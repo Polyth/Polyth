@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 polyth-link-core = { path = "../polyth-link-core" }
 iroh.workspace = true
-iroh-http-discovery = "0.6.1"
+iroh-http-discovery = "0.8.0"
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
