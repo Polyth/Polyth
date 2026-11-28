@@ -1888,9 +1888,9 @@ dependencies = [
 
 [[package]]
 name = "iroh-http-core"
-version = "0.6.2"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ebe3e3ff38d9e4ce6e78c11bfc0818b0001e08019cc0ac69b76f75c5f8c7b71"
+checksum = "b923b4723bf8e679d73610637ee73230a3a346fe5c30a442e7ac784da8386cf1"
 dependencies = [
  "base32",
  "bytes",
@@ -1918,9 +1918,9 @@ dependencies = [
 
 [[package]]
 name = "iroh-http-discovery"
-version = "0.6.2"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8531a0807354a321f49142506fd6f22a8ee00c533256e31d28188712ab5b223"
+checksum = "1c84c569c854ad26f60409440ff7f61c0e58cb8acc048c1ee50293fb4e338fa4"
 dependencies = [
  "base32",
  "futures",
