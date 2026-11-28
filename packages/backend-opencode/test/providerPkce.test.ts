@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -221,7 +221,9 @@ test("the redirect callback completes by state and refuses a bad or unknown one"
   assert.deepEqual(stored, ["sk-or-v1-callback"]);
 });
 
-test("the HTTP surface offers the method and the callback route finishes the sign-in", async () => {
+test("the HTTP surface offers the method and the callback route finishes the sign-in", async (t) => {
+  const webDist = mkdtempSync(join(tmpdir(), "polyth-provider-pkce-"));
+  t.after(() => rmSync(webDist, { recursive: true, force: true }));
   const stored: string[] = [];
   const runtime = {
     providerAuthMethods: async () => openRouterOnlyKeyMethod,
@@ -238,7 +240,7 @@ test("the HTTP surface offers the method and the callback route finishes the sig
     spaces: tenancy.gateway,
     runtimes: { forProject: async () => runtime },
     capabilities: () => [],
-    webDist: mkdtempSync(join(tmpdir(), "polyth-provider-pkce-")),
+    webDist,
     version: "test",
     routes: [providerAuthRoutes({ auth, runtime: async () => runtime })],
     visibility: {
