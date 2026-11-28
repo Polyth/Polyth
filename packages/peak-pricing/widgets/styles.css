@@ -22,7 +22,7 @@
 }
 
 .peak-pricing-chip.config-chip:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -147,7 +147,7 @@
 }
 
 .peak-pricing-chip[data-display="dot"]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -229,7 +229,7 @@
 
 .peak-pricing-tip-state {
   font-weight: 650;
-  color: #fff;
+  color: var(--text);
 }
 
 .peak-pricing-tip-state[data-phase="off-peak"] {
@@ -363,7 +363,7 @@
 }
 
 .peak-pricing-card-facts a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 

@@ -957,7 +957,7 @@
 }
 
 /* Turn: accent while a turn runs; the finished readout keeps the bar's ink. */
-.usage-sb-turn[data-state="running"] :is(.sb-text, .ui-icon) { color: var(--accent); }
+.usage-sb-turn[data-state="running"] :is(.sb-text, .ui-icon) { color: var(--accent-text); }
 
 /* Keep warm: a label, then either the period choices or the running state. */
 .usage-keep-warm {

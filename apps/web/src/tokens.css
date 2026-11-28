@@ -97,6 +97,10 @@
   --amber-rgb: 224, 175, 104;
   --red: #f7768e;
   --red-ink: #101216;
+  --green-ink: #101216;
+  --amber-ink: #101216;
+  --blue-ink: #101216;
+  --purple-ink: #101216;
   --blue: #7dcfff;
   --purple: #bb9af7;
   --surface-overlay: rgba(232, 234, 240, 0.022);
@@ -358,7 +362,8 @@
   --z-tooltip: 370;
 
   /* focus, elevation, and motion */
-  --focus-ring: var(--accent);
+  /* A focus ring is a mark on the surface: the text-safe accent. */
+  --focus-ring: var(--accent-text);
   --scrim: rgba(9, 8, 7, 0.62);
   --scrim-media: rgba(6, 6, 8, 0.92);
   --shadow-sm: 0 4px 14px -10px rgba(0, 0, 0, 0.55);

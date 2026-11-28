@@ -13,7 +13,7 @@
 .orch-hint--danger { color: var(--red); }
 .orch-inline-note { margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--font-meta); }
 .orch-link {
-  appearance: none; background: none; border: 0; padding: 0; font: inherit; color: var(--accent);
+  appearance: none; background: none; border: 0; padding: 0; font: inherit; color: var(--accent-text);
   cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
 }
 .orch-link:hover:where(:not(:disabled)) { background: transparent; }
@@ -76,9 +76,9 @@ button.orch-window--link:hover .orch-window-label > span:first-child { text-deco
   cursor: pointer; white-space: nowrap;
 }
 .orch-filter-chip em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
-.orch-filter-chip[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
+.orch-filter-chip[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent-text); font-weight: 600; }
 .orch-filter-chip[aria-pressed="true"] em { color: inherit; font-weight: 400; }
-.orch-filter-chip[data-rule="prefer"] .orch-filter-rule { color: var(--accent); }
+.orch-filter-chip[data-rule="prefer"] .orch-filter-rule { color: var(--accent-text); }
 .orch-filter-chip[data-rule="never"] .orch-filter-rule { color: var(--red); }
 .orch-filter-chip[data-rule="never"] > span { text-decoration: line-through; text-decoration-color: var(--faint); }
 button.orch-filter-chip:hover:where(:not(:disabled)) { background: var(--surface-overlay-strong); }
@@ -98,7 +98,7 @@ button.orch-filter-chip[aria-pressed="true"]:hover:where(:not(:disabled)) { back
 
 /* Ranked rows: why chip, the row menu, and the menu's explanation. */
 .orch-chip--place { background: transparent; box-shadow: inset 0 0 0 1px var(--border-soft); color: var(--text-dim); }
-.orch-chip--pinned, .orch-chip--preferred { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent); }
+.orch-chip--pinned, .orch-chip--preferred { color: var(--accent-text); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent); }
 .orch-row-menu { margin-inline-start: var(--space-1); }
 .orch-why { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3) var(--space-2); max-inline-size: 22rem; }
 .orch-why > strong { font-size: var(--font-label); }
@@ -126,7 +126,7 @@ button.orch-filter-chip[aria-pressed="true"]:hover:where(:not(:disabled)) { back
 .orch-chip--success { color: var(--green); }
 .orch-chip--warning { color: var(--amber); }
 .orch-chip--danger { color: var(--red); }
-.orch-chip--accent { color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); font-weight: 600; }
+.orch-chip--accent { color: var(--accent-text); background: color-mix(in oklab, var(--accent) 14%, transparent); font-weight: 600; }
 
 /* How it works */
 .orch-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }

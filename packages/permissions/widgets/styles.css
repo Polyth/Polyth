@@ -43,7 +43,7 @@
   place-items: center;
   border-radius: 50%;
   background: var(--accent-wash);
-  color: var(--accent-hi);
+  color: var(--accent-text);
 }
 
 .perm-banner .permission-mode-icon svg {
@@ -223,7 +223,7 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
   margin-inline-start: auto;
 }
 
-.perm-banner .permission-delegated { color: var(--accent-hi); }
+.perm-banner .permission-delegated { color: var(--accent-text); }
 
 /* Auto-Approve's Judgment second opinion left this routine request for the person. */
 .perm-banner .permission-outside-task {
@@ -414,7 +414,7 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
   padding: 1px var(--space-2);
   border-radius: var(--radius-round);
   background: var(--accent-wash);
-  color: var(--accent-hi);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
   line-height: 1.4;
@@ -479,7 +479,7 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
 }
 
 .perm-banner .permission-mcp-link {
-  color: var(--accent-hi);
+  color: var(--accent-text);
   text-decoration: underline;
   display: inline-flex;
   align-items: center;
@@ -530,7 +530,7 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
    differs, so the row reads as one control group. */
 .perm-banner .permission-session {
   border-color: var(--accent-line);
-  color: var(--accent-hi);
+  color: var(--accent-text);
 }
 
 .perm-banner .permission-action-short { display: none; }
@@ -771,7 +771,7 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
 .approval-choice-check {
   display: grid;
   place-items: center;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .approval-choice[data-level="all"] .approval-choice-check { color: var(--red); }

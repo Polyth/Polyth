@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   ACCENT_SWATCHES, DEFAULT_THEME, PRESET_THEMES, THEME_STYLES, THEME_STYLE_CHOICES, TOKEN_KEYS, accentRoles, adaptThemeAppearance,
   effectiveThemeStyle, parseCustomThemes, parseThemeJson, resolveTheme, themeCssVars, validateTheme, exportThemeJson,
-  themeContrastIssues, termAnsiPalette, type ThemeSpec,
+  themeContrastIssues, termAnsiPalette, accentTextColor, readableThemeTokens, themeReadingSurfaces, type ThemeSpec,
 } from "../src/theme.ts";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -36,13 +36,13 @@ const validTheme = (): Record<string, unknown> => ({
 });
 
 test("preset set: built-ins have unique stable ids and valid tokens", () => {
-  assert.equal(PRESET_THEMES.length, 34);
+  assert.equal(PRESET_THEMES.length, 38);
   assert.equal(new Set(PRESET_THEMES.map((t) => t.id)).size, PRESET_THEMES.length);
   // Legacy settings values keep resolving
   assert.ok(PRESET_THEMES.some((t) => t.id === "dark" && t.appearance === "dark"));
   assert.ok(PRESET_THEMES.some((t) => t.id === "light" && t.appearance === "light"));
-  assert.equal(PRESET_THEMES.filter((t) => t.appearance === "dark").length, 16);
-  assert.equal(PRESET_THEMES.filter((t) => t.appearance === "light").length, 18);
+  assert.equal(PRESET_THEMES.filter((t) => t.appearance === "dark").length, 18);
+  assert.equal(PRESET_THEMES.filter((t) => t.appearance === "light").length, 20);
   assert.equal(DEFAULT_THEME.id, "liquid-glass");
   assert.equal(DEFAULT_THEME.name, "macOS 27");
   assert.ok(PRESET_THEMES.every((theme) => !/\b(?:dark|light|night|black)\b/i.test(theme.name)));
@@ -186,10 +186,18 @@ test("themeCssVars maps roles, derives washes/rgb, and honors syntax overrides",
   const light = themeCssVars(PRESET_THEMES.find((t) => t.id === "light")!);
   assert.equal(light["--accent-wash"], "rgba(181, 77, 0, 0.12)"); // light alpha differs
 
-  const withSyntax: ThemeSpec = { ...PRESET_THEMES[0]!, id: "s", syntax: { kw: "#ff0000" } };
+  const withSyntax: ThemeSpec = { ...PRESET_THEMES[0]!, id: "s", syntax: { kw: "#ff6b6b" } };
   const vars = themeCssVars(withSyntax);
-  assert.equal(vars["--syntax-kw"], "#ff0000");
+  assert.equal(vars["--syntax-kw"], "#ff6b6b");
   assert.equal(vars["--syntax-str"], PRESET_THEMES[0]!.tokens.green); // others keep defaults
+  // An override that would be unreadable code text keeps its hue and moves
+  // only as far as 4.5:1 on every code surface needs.
+  const dim = themeCssVars({ ...PRESET_THEMES[0]!, id: "s", syntax: { kw: "#ff0000" } })["--syntax-kw"]!;
+  const t = PRESET_THEMES[0]!.tokens;
+  for (const surface of [t.bg, t.panel, t.elevated, t.raised, t.sunken, t.inputBg]) {
+    assert.ok(contrast(dim, surface) >= 4.5, `syntax override ${dim} on ${surface}`);
+  }
+  assert.match(dim, /^#ff[0-9a-f]{2}[0-9a-f]{2}$/, "still a red");
 });
 
 test("semantic control borders remain recognizable on every theme", () => {
@@ -255,6 +263,79 @@ test("accent text on the accent wash meets 4.5:1 for every palette, style and sw
       }
     }
   }
+});
+
+/** Every concrete theme a person can pick: palette × appearance × style
+ *  setting × (own accent + every swatch that style offers). */
+function everyResolvedTheme(): Array<[string, ThemeSpec]> {
+  const out: Array<[string, ThemeSpec]> = [];
+  for (const preset of PRESET_THEMES) {
+    for (const appearance of ["dark", "light"] as const) {
+      for (const style of ["auto", ...THEME_STYLE_CHOICES] as const) {
+        out.push([`${preset.id}/${appearance}/${style}`, resolveTheme(preset.id, appearance, { style })]);
+        for (const swatch of ACCENT_SWATCHES[effectiveThemeStyle(preset, style)]) {
+          out.push([`${preset.id}/${appearance}/${style}/${swatch.id}`, resolveTheme(preset.id, appearance, { style, accent: swatch.source })]);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// The phone Workspace drew its launcher glyphs in raw --accent: macOS 27's
+// dark-appearance blue is a fill under white ink and fell to ~2.3:1 on Air's
+// lifted tiles. What the shell draws (the CSS variables) is held to one
+// contract for every combination instead: inks, signals and the text-safe
+// accent reach 4.5:1 on every reading surface (the six theme surfaces, a
+// lifted card and a selected row), and the accent also on its own washes.
+test("every drawn foreground holds 4.5:1 on every reading surface for every palette, style and accent", () => {
+  const inks = ["--text", "--text-dim", "--muted", "--faint", "--green", "--amber", "--red", "--blue", "--purple", "--accent-text"];
+  for (const [label, theme] of everyResolvedTheme()) {
+    const vars = themeCssVars(theme);
+    const t = theme.tokens;
+    const surfaces = themeReadingSurfaces(t);
+    assert.equal(surfaces.length, 8);
+    assert.ok(surfaces.includes(blend(t.text, t.elevated, 0.08)), `${label}: the lifted card is a reading surface`);
+    for (const ink of inks) {
+      for (const surface of surfaces) {
+        const ratio = contrast(vars[ink]!, surface);
+        assert.ok(ratio >= 4.5, `${label}: ${ink} ${vars[ink]} on ${surface} is ${ratio.toFixed(2)}:1`);
+      }
+    }
+    for (const surface of [t.bg, t.panel, t.elevated, blend(t.text, t.elevated, 0.08)]) {
+      const wash = blend(t.accent, surface, 0.18);
+      const ratio = contrast(vars["--accent-text"]!, wash);
+      assert.ok(ratio >= 4.5, `${label}: accent text on its wash ${wash} is ${ratio.toFixed(2)}:1`);
+    }
+    for (const signal of ["red", "green", "amber", "blue", "purple"]) {
+      const ratio = contrast(vars[`--${signal}-ink`]!, vars[`--${signal}`]!);
+      assert.ok(ratio >= 4.5, `${label}: --${signal}-ink on a solid --${signal} is ${ratio.toFixed(2)}:1`);
+    }
+    assert.ok(contrast(vars["--accent-ink"]!, vars["--accent"]!) >= 4.5, `${label}: accent ink on the accent fill`);
+    assert.equal(vars["--accent-on-wash"], vars["--accent-text"], `${label}: one accent foreground`);
+    assert.equal(vars["--accent-text"], accentTextColor(theme));
+  }
+});
+
+test("readable inks keep authored values that already hold and keep the hue of the ones they move", () => {
+  // macOS 27 light's inks are authored to the kit and already hold.
+  const base = resolveTheme("liquid-glass", "light");
+  const drawn = readableThemeTokens(base);
+  assert.equal(drawn.text, base.tokens.text);
+  assert.equal(drawn.textDim, base.tokens.textDim);
+  // A generated light variant of a dark palette lifts nothing out of its hue:
+  // the green that failed at a fixed lightness is only deepened.
+  const adapted = adaptThemeAppearance(PRESET_THEMES.find((theme) => theme.id === "midnight")!, "light");
+  const green = readableThemeTokens(adapted).green;
+  assert.ok(luminance(green) < luminance(adapted.tokens.green), "deepened on a light appearance");
+  const hue = (hex: string) => {
+    const [r, g, b] = hex.slice(1).match(/../g)!.map((value) => Number.parseInt(value, 16) / 255) as [number, number, number];
+    const max = Math.max(r, g, b);
+    const delta = max - Math.min(r, g, b);
+    const raw = max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+    return (raw * 60 + 360) % 360;
+  };
+  assert.ok(Math.abs(hue(green) - hue(adapted.tokens.green)) < 4, "same hue");
 });
 
 test("parseCustomThemes drops invalid entries, dedupes ids, survives garbage", () => {

@@ -71,7 +71,7 @@
   height: calc(var(--control-h-sm) + var(--space-1));
   border-radius: var(--radius-control);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pkg-plugins .plugin-empty-copy {
@@ -709,7 +709,7 @@ body .plugin-install-dialog .plugin-install.is-dragging .plugin-drop {
   place-items: center;
   border-radius: var(--radius-circle);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .plugin-install-dialog .plugin-drop-copy {

@@ -166,7 +166,7 @@
    the new one grows in while the colour eases over. */
 .subagent-branch-mark { transition: color var(--motion-normal) var(--motion-ease); }
 .subagent-branch-mark[data-state="working"],
-.subagent-branch-question { color: var(--session-blue, var(--accent)); }
+.subagent-branch-question { color: var(--session-blue, var(--accent-text)); }
 .subagent-branch-mark[data-state="paused"] { color: var(--text-dim); }
 .subagent-branch-glyph {
   width: 100%;

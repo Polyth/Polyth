@@ -106,14 +106,14 @@
 .chat-block-link:focus-visible { outline: none; }
 /* A URL inside running cell text, styled like an answer's prose link. */
 .chat-block .chat-block-inline-link {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
   text-decoration-color: var(--accent-line);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
   overflow-wrap: anywhere;
 }
-.chat-block .chat-block-inline-link:hover { color: var(--accent-hi); text-decoration-color: currentColor; }
+.chat-block .chat-block-inline-link:hover { color: var(--accent-text); text-decoration-color: currentColor; }
 
 /* The block renders inside an assistant bubble, whose prose rules indent
    lists (`.bubble :is(ul, ol):not(.md-task-list)`) and space list items.
@@ -632,7 +632,7 @@ th[aria-sort="descending"] .chat-block-sort svg { opacity: 1; }
   inline-size: 100%;
   block-size: 28px;
   margin-block-start: var(--space-2);
-  color: var(--accent);
+  color: var(--accent-text);
   overflow: visible;
 }
 .chat-block-stat:has(.chat-block-delta.is-down) .chat-block-spark { color: var(--red); }
@@ -854,7 +854,7 @@ th[aria-sort="descending"] .chat-block-sort svg { opacity: 1; }
 .chat-block-zero { stroke: var(--hair-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chat-block-line {
   fill: none;
-  stroke: var(--chat-block-series, var(--accent));
+  stroke: var(--chat-block-series, var(--accent-text));
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -921,7 +921,7 @@ th[aria-sort="descending"] .chat-block-sort svg { opacity: 1; }
 .chat-block-donut-track { fill: none; stroke: var(--sunken); stroke-width: 5.5; }
 .chat-block-donut-slice {
   fill: none;
-  stroke: var(--chat-block-series, var(--accent));
+  stroke: var(--chat-block-series, var(--accent-text));
   stroke-width: 5.5;
   transition: opacity var(--motion-fast) var(--motion-ease);
 }
@@ -1087,7 +1087,7 @@ button.chat-block-compare-head:disabled { opacity: 1; filter: none; cursor: defa
 .chat-block-step.is-skip .chat-block-step-mark { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--faint); }
 .chat-block-step.is-doing .chat-block-step-mark {
   background: var(--accent);
-  color: var(--bg);
+  color: var(--accent-ink);
   animation: chat-block-pulse 1.8s var(--motion-ease) infinite;
 }
 @keyframes chat-block-pulse {
@@ -1111,7 +1111,7 @@ html[data-reduce-animations="true"] .chat-block-step.is-doing .chat-block-step-m
   line-height: var(--font-response-meta-lh);
   font-weight: 500;
 }
-.chat-block-step.is-doing .chat-block-step-state { color: var(--accent); }
+.chat-block-step.is-doing .chat-block-step-state { color: var(--accent-text); }
 .chat-block-step.is-fail .chat-block-step-state { color: var(--red); }
 .chat-block-step-detail {
   min-width: 0;

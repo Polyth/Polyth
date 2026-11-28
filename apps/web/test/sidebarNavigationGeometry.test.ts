@@ -223,7 +223,7 @@ test("the highlight pill hugs the title when the state column is empty, and a re
     assert.doesNotMatch(css, /\.session-btn::before\s*\{[^}]*inset/, "a theme never moves the pill start");
   }
   // The pin is a state-column mark, quiet accent; looks keep it in quiet ink.
-  assert.match(styles, /\.session-lead-pin\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*color:\s*color-mix\(in oklab, var\(--accent\) 65%, var\(--muted\)\);/);
+  assert.match(styles, /\.session-lead-pin\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*color:\s*color-mix\(in oklab, var\(--accent-text\) 65%, var\(--muted\)\);/);
   // Sized like the old trailing pin, centred in the column: quieter than a live mark.
   assert.match(styles, /\.session-lead-pin svg\s*\{\s*width:\s*calc\(var\(--icon-sm\) - 3px\);\s*height:\s*calc\(var\(--icon-sm\) - 3px\);\s*\}/);
   assert.match(looks, /:is\(\.session-pinned-divider, \.session-lead-pin, \.mobile-nav-lead-pin\)\s*\{\s*color:\s*var\(--look-ink-quiet\);/);

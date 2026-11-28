@@ -13,6 +13,6 @@ export const editorHighlight = syntaxHighlighting(HighlightStyle.define([
   { tag: [t.typeName, t.className, t.namespace], color: "var(--purple)" },
   { tag: [t.tagName, t.angleBracket], color: "var(--red)" },
   { tag: t.heading, fontWeight: "600" },
-  { tag: t.link, color: "var(--accent)", textDecoration: "underline" },
+  { tag: t.link, color: "var(--accent-text)", textDecoration: "underline" },
   { tag: t.invalid, color: "var(--red)" },
 ]));

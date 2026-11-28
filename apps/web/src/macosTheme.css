@@ -73,7 +73,7 @@ html[data-theme-style="macos"][data-appearance="light"] {
   --macos-knob: #ffffff;
   --macos-bevel: linear-gradient(rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0));
   --macos-press: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.12));
-  --macos-focus-ring: color-mix(in srgb, var(--accent) 50%, transparent);
+  --macos-focus-ring: color-mix(in srgb, var(--accent-text) 80%, transparent);
   --macos-selection: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 html[data-theme-style="macos"][data-appearance="dark"] {
@@ -93,7 +93,6 @@ html[data-theme-style="macos"][data-appearance="dark"] {
   --macos-knob: #e3e3e3;
   --macos-bevel: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0));
   --macos-press: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14));
-  --macos-focus-ring: color-mix(in srgb, var(--accent) 65%, transparent);
   --macos-selection: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 

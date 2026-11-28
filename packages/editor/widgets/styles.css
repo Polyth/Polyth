@@ -48,7 +48,7 @@ body[data-hide-borders="true"] .cm-editor .cm-searchMatch {
 }
 body[data-hide-borders="true"] .cm-editor .cm-searchMatch.cm-searchMatch-selected {
   background-color: var(--surface-overlay-strong) !important;
-  outline-color: var(--accent) !important;
+  outline-color: var(--accent-text) !important;
 }
 body[data-hide-borders="true"] .cm-editor .cm-foldPlaceholder {
   background-color: var(--surface-overlay-strong) !important;

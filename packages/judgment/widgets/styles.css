@@ -50,7 +50,7 @@
 .judgment-settings .judgment-route-note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
 .judgment-link {
   display: inline-flex; align-items: center; gap: var(--space-1); min-height: max(var(--control-h-sm), var(--hit-min));
-  padding-inline: var(--space-1); border-radius: var(--radius-control); color: var(--accent); font-size: var(--font-meta); text-decoration: none;
+  padding-inline: var(--space-1); border-radius: var(--radius-control); color: var(--accent-text); font-size: var(--font-meta); text-decoration: none;
 }
 .judgment-link:hover { text-decoration: underline; }
 .judgment-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -80,7 +80,7 @@
 .judgment-use-toggle svg { transition: transform var(--motion-fast) var(--motion-ease); }
 .judgment-use-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .judgment-use-origin { color: var(--muted); font-size: var(--font-meta); }
-.judgment-use-origin[data-overridden] { color: var(--accent); font-weight: 500; }
+.judgment-use-origin[data-overridden] { color: var(--accent-text); font-weight: 500; }
 .judgment-use-foot .settings-reset-link { margin-inline-start: calc(-1 * var(--space-2)); }
 .judgment-use-options {
   display: grid; padding: 0 var(--space-3);

@@ -77,5 +77,5 @@ test("a tab just selected by touch keeps its fill: no hover reaches a tapped but
   assert.doesNotMatch(css, /@media \(hover: none\) \{\s*button:not\(/, "no touch reset paints tapped buttons transparent");
   assert.match(css, /@media \(hover: hover\) \{\s*\.ui-tab:hover:not\(:disabled\) \{/, "tab hover is pointer-only");
   assert.match(css, /\.ui-tab--selected \{ background: var\(--elevated\);/, "a selected tab owns its fill");
-  assert.match(css, /\.ui-icon-btn\[aria-pressed="true"\] \{ color: var\(--accent\); background: var\(--accent-wash\); \}/, "a pressed toggle owns its fill");
+  assert.match(css, /\.ui-icon-btn\[aria-pressed="true"\] { color: var\(--accent-text\); background: var\(--accent-wash\); \}/, "a pressed toggle owns its fill");
 });

@@ -59,7 +59,7 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
 }
@@ -242,7 +242,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 650;
   line-height: var(--font-meta-lh);
@@ -494,7 +494,7 @@
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-surface);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: var(--inset-hi);
 }
 .planner .planner-welcome-title {
@@ -932,7 +932,7 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
   white-space: nowrap;

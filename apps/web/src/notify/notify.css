@@ -69,7 +69,7 @@ body:has(.statusbar) .notify-stack[data-shell="desktop"] { --notify-lift: calc(v
    the accent keeps its meaning; a hint is teal, derived from the theme's own
    green and blue so it differs from the accent in every theme. */
 :is(.notify-card, .notify-glyph, .ntc-row) {
-  --notify-tone: var(--accent);
+  --notify-tone: var(--accent-text);
   --notify-wash: color-mix(in srgb, var(--notify-tone) 15%, transparent);
 }
 :is(.notify-card, .notify-glyph, .ntc-row)[data-kind="error"] { --notify-tone: var(--red); }
@@ -392,7 +392,7 @@ body:has(.statusbar) .notify-stack[data-shell="desktop"] { --notify-lift: calc(v
   white-space: nowrap;
 }
 .notify-conversation-where > * { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
-.notify-conversation-mentioned { flex: none; color: var(--accent); font-weight: 600; }
+.notify-conversation-mentioned { flex: none; color: var(--accent-text); font-weight: 600; }
 .notify-conversation-mentioned::after { content: "·"; margin-inline-start: .4em; color: var(--muted); font-weight: 400; }
 
 /* The words themselves: full ink, the card's main event. One message may run

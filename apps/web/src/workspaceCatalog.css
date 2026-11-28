@@ -394,7 +394,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
   border-radius: var(--radius-control);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .catalog-picker-item-icon > svg,
@@ -442,7 +442,7 @@
   padding-inline: var(--space-1);
   border-radius: var(--radius-round);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 650;
   line-height: 1.4;
@@ -500,11 +500,11 @@
   place-items: center;
   flex: none;
   border-radius: var(--radius-control);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .catalog-picker-item.is-active .catalog-picker-item-action {
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 

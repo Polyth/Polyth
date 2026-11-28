@@ -281,7 +281,7 @@
 }
 .rail-editor-tile .rail-editor-glyph svg { width: var(--icon-lg, 18px); height: var(--icon-lg, 18px); }
 @media (hover: hover) {
-  .rail-editor-tile:hover:where(:not(:disabled)) .rail-editor-glyph { background: var(--accent-wash); color: var(--accent); }
+  .rail-editor-tile:hover:where(:not(:disabled)) .rail-editor-glyph { background: var(--accent-wash); color: var(--accent-text); }
 }
 .rail-editor-tile-label {
   display: -webkit-box;
@@ -305,7 +305,7 @@
   height: 18px;
   border-radius: var(--radius-round);
   background: var(--accent);
-  color: var(--on-accent, #fff);
+  color: var(--accent-ink);
   opacity: 0;
   transform: scale(0.7);
   transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);

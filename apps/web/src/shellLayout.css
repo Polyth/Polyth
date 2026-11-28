@@ -488,7 +488,7 @@ body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-l
     background: var(--surface-overlay-hover);
   }
 }
-.shell-dock .view-icon.active { color: var(--accent); background: var(--accent-wash); }
+.shell-dock .view-icon.active { color: var(--accent-text); background: var(--accent-wash); }
 /* A thin seam parts a docked group from the rail's own icons. */
 .shell-dock[data-orientation="vertical"]::after,
 .shell-dock--actions[data-orientation="vertical"]::before {

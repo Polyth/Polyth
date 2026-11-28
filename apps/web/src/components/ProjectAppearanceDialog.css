@@ -3,7 +3,7 @@
 }
 
 .project-appearance-body {
-  --project-color: var(--accent);
+  --project-color: var(--accent-text);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

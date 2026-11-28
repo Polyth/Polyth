@@ -77,9 +77,9 @@ html[data-theme-style="liquid-glass"][data-appearance="light"] {
   --lg-track: rgba(0, 0, 0, 0.09);
   --lg-knob: #ffffff;
   --lg-press: linear-gradient(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.14));
-  --lg-focus-ring: color-mix(in srgb, var(--accent) 45%, transparent);
+  --lg-focus-ring: color-mix(in srgb, var(--accent-text) 80%, transparent);
   --lg-selection: color-mix(in srgb, var(--accent) 24%, transparent);
-  --lg-glyph: var(--accent);
+  --lg-glyph: var(--accent-text);
   --lg-tint: 14%;
 }
 html[data-theme-style="liquid-glass"][data-appearance="dark"] {
@@ -95,11 +95,7 @@ html[data-theme-style="liquid-glass"][data-appearance="dark"] {
   --lg-track: rgba(255, 255, 255, 0.14);
   --lg-knob: #ffffff;
   --lg-press: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14));
-  --lg-focus-ring: color-mix(in srgb, var(--accent) 60%, transparent);
   --lg-selection: color-mix(in srgb, var(--accent) 40%, transparent);
-  /* A sidebar glyph on the dark sidebar lifts the accent toward white, as
-     the kit's brighter dark blue does. */
-  --lg-glyph: color-mix(in srgb, var(--accent) 72%, #ffffff);
   --lg-tint: 22%;
 }
 

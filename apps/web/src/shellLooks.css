@@ -95,7 +95,7 @@
   /* A text area grows past one line, so a pill field corner would round it
      into an oval: it keeps the field corner up to a card's. */
   --look-area-radius: min(var(--look-field-radius), calc(12px * var(--look-round)));
-  --look-focus-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+  --look-focus-ring: color-mix(in srgb, var(--accent-text) 80%, transparent);
   /* Composer outline while typing, per side; transparent keeps the look's
      own composer instead of the base accent ring. */
   --look-focus-top: transparent;
@@ -160,7 +160,7 @@
   --look-tile: var(--look-option);
   --look-tile-edge: inset 0 0 0 1px var(--look-option-edge);
   --look-tile-radius: var(--look-card-radius);
-  --look-tile-ink: var(--accent);
+  --look-tile-ink: var(--accent-text);
   --look-tile-press: var(--look-hover);
   --look-tile-press-edge: var(--look-tile-edge);
   /* A pressed navigator line (a project's head): a plate in the look's row
@@ -1590,7 +1590,7 @@ body[data-shell-look="line"]:not(#\#) {
      the accent bar, not a box over the rules; launchers are hairline cells. */
   --look-phone-layer: color-mix(in srgb, var(--bg) var(--look-overlay-a), transparent);
   --look-phone-select-edge: none;
-  --look-select-mark: var(--accent);
+  --look-select-mark: var(--accent-text);
   --look-tile: transparent;
   --look-tile-edge: inset 0 0 0 1px var(--look-line);
   --look-tile-radius: var(--look-r);
@@ -2086,7 +2086,7 @@ body[data-shell-look="air"]:not(#\#) .mobile-nav-place {
 body[data-shell-look="air"]:not(#\#) .mobile-navigator .project-glyph:not(:has(> img)) {
   border-radius: var(--look-pill-radius);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: none;
 }
 
@@ -2679,7 +2679,7 @@ body[data-shell-look="obsidian"]:not(#\#) {
   --look-tile: linear-gradient(var(--look-fill), var(--look-fill)) padding-box, var(--look-rim) border-box;
   --look-tile-edge: 0 1px 0 0 color-mix(in srgb, white 6%, transparent) inset;
   --look-tile-radius: calc(16px * var(--look-round));
-  --look-tile-ink: var(--accent-hi);
+  --look-tile-ink: var(--accent-text);
   --look-tile-press: linear-gradient(var(--look-fill-strong), var(--look-fill-strong)) padding-box, var(--look-rim-accent) border-box;
   --look-tile-press-edge: 0 8px 22px -8px var(--accent);
   /* A pressed line is the selection's accent glass, a step lighter. */
@@ -3017,7 +3017,7 @@ body[data-shell-look="editorial"]:not(#\#) .project-path {
 body[data-shell-look="editorial"]:not(#\#) :is(.session-row.active .session-title-text, .workspace-mode-switch button.active),
 body[data-shell-look="editorial"]:not(#\#) .project-tree-node:not(:has(.session-row.active)) > .project-card-shell > .project-card.active .project-name {
   text-decoration: underline;
-  text-decoration-color: var(--accent);
+  text-decoration-color: var(--accent-text);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 5px;
 }

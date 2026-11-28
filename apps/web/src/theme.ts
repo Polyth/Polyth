@@ -279,6 +279,49 @@ export const PRESET_THEMES: ThemeSpec[] = [
     bg: "#160f1c", panel: "#201628", elevated: "#2a1e34", raised: "#352641", sunken: "#100a15", inputBg: "#1a121f",
     border: "#4b3659", borderSoft: "#3a2a46", accent: "#d5a6ff", accentHi: "#e0b8ff",
   }),
+  // Garnet, Reef, Linen and Mint are authored in both appearances on one hue
+  // pair each, with inks tinted to the surfaces, and every role already holds
+  // the reading-surface contract (readableThemeTokens moves none of them).
+  {
+    // Wine surfaces with a ruby accent: an analogous red pair.
+    id: "garnet", name: "Garnet", appearance: "dark",
+    tokens: {
+      bg: "#160d10", panel: "#1e1216", elevated: "#28181e", raised: "#322027", sunken: "#0f080b", inputBg: "#1a0f13",
+      border: "#4b2f39", borderSoft: "#3a242c",
+      text: "#f6eef0", textDim: "#d9c6cb", muted: "#b49ba2", faint: "#ae959c",
+      accent: "#ff8fa0", accentInk: "#1f0a10", accentHi: "#ffa4b2",
+      green: "#8fd18b", amber: "#ecc074", red: "#ff8a7a", blue: "#8cc3f5", purple: "#d4a8f0",
+    },
+    counterpart: {
+      tokens: {
+        bg: "#fcf7f8", panel: "#f5ebee", elevated: "#ffffff", raised: "#f7eef1", sunken: "#ecdde2", inputBg: "#ffffff",
+        border: "#d9c2ca", borderSoft: "#e8d8de",
+        text: "#2b1f23", textDim: "#4d3b41", muted: "#59464c", faint: "#614e54",
+        accent: "#9e2843", accentInk: "#ffffff", accentHi: "#ab3450",
+        green: "#2b682f", amber: "#704f00", red: "#a8352e", blue: "#2a5899", purple: "#6a47a2",
+      },
+    },
+  },
+  {
+    // Deep sea-slate surfaces with a coral accent: a complementary pair.
+    id: "reef", name: "Reef", appearance: "dark",
+    tokens: {
+      bg: "#0b1519", panel: "#101d22", elevated: "#16272e", raised: "#1d3139", sunken: "#071013", inputBg: "#0d191e",
+      border: "#2c4651", borderSoft: "#223841",
+      text: "#e8f2f4", textDim: "#c2d4d8", muted: "#93adb4", faint: "#8ca6ad",
+      accent: "#ff9f80", accentInk: "#1d0d07", accentHi: "#ffb197",
+      green: "#86d6a0", amber: "#f0c674", red: "#ff8b85", blue: "#7cc8f0", purple: "#c3a8f2",
+    },
+    counterpart: {
+      tokens: {
+        bg: "#f4f9fa", panel: "#e8f1f3", elevated: "#ffffff", raised: "#ecf4f6", sunken: "#d9e7eb", inputBg: "#ffffff",
+        border: "#bcd1d7", borderSoft: "#d2e2e6",
+        text: "#1c2a2f", textDim: "#36494f", muted: "#3f5258", faint: "#475a60",
+        accent: "#a6402a", accentInk: "#ffffff", accentHi: "#b24c35",
+        green: "#21633a", amber: "#684a00", red: "#a3302c", blue: "#1f5a84", purple: "#644298",
+      },
+    },
+  },
   lightPreset("cloud", "Cloud", {
     bg: "#f9fbfd", panel: "#f1f4f7", elevated: "#ffffff", raised: "#eef1f4", sunken: "#e2e7ec", inputBg: "#ffffff",
     border: "#c9d1d9", borderSoft: "#dbe1e7", accent: "#285b91", accentHi: "#326ba6",
@@ -327,6 +370,46 @@ export const PRESET_THEMES: ThemeSpec[] = [
     bg: "#fff9f5", panel: "#f7ede6", elevated: "#ffffff", raised: "#f8eee8", sunken: "#ebddd3", inputBg: "#ffffff",
     border: "#d7c3b6", borderSoft: "#e7d8ce", accent: "#7c4328", accentHi: "#8b5033",
   }),
+  {
+    // Warm linen surfaces with an indigo accent: warm ground, cool ink.
+    id: "linen", name: "Linen", appearance: "light",
+    tokens: {
+      bg: "#faf7f1", panel: "#f2ede3", elevated: "#fffdf9", raised: "#f4efe6", sunken: "#e9e2d5", inputBg: "#fffdf9",
+      border: "#d4cab8", borderSoft: "#e3dbcd",
+      text: "#29261f", textDim: "#49443a", muted: "#554f44", faint: "#5d564a",
+      accent: "#3d4a9e", accentInk: "#ffffff", accentHi: "#4855ab",
+      green: "#2b682f", amber: "#704f00", red: "#a8352e", blue: "#2a5899", purple: "#6a47a2",
+    },
+    counterpart: {
+      tokens: {
+        bg: "#15130f", panel: "#1c1915", elevated: "#25211c", raised: "#2e2a23", sunken: "#0f0d0a", inputBg: "#191612",
+        border: "#3e382e", borderSoft: "#302b24",
+        text: "#f3efe7", textDim: "#d4cdbf", muted: "#aba395", faint: "#a49c8e",
+        accent: "#a3acf0", accentInk: "#10142e", accentHi: "#b4bcf5",
+        green: "#92cf86", amber: "#e6bf6e", red: "#f08a7c", blue: "#8ec0f2", purple: "#c6abee",
+      },
+    },
+  },
+  {
+    // Pale mint surfaces with a plum accent: a complementary pair.
+    id: "mint", name: "Mint", appearance: "light",
+    tokens: {
+      bg: "#f5faf7", panel: "#eaf3ee", elevated: "#ffffff", raised: "#edf5f0", sunken: "#dce9e2", inputBg: "#ffffff",
+      border: "#bfd3c8", borderSoft: "#d4e3db",
+      text: "#1f2a25", textDim: "#3c4a43", muted: "#44524b", faint: "#4c5a53",
+      accent: "#7b3a6f", accentInk: "#ffffff", accentHi: "#884679",
+      green: "#215f35", amber: "#664a00", red: "#a3333a", blue: "#225a92", purple: "#6a3f97",
+    },
+    counterpart: {
+      tokens: {
+        bg: "#0d1411", panel: "#121b17", elevated: "#18241f", raised: "#202e28", sunken: "#09100d", inputBg: "#101814",
+        border: "#2d3f37", borderSoft: "#23332c",
+        text: "#eaf3ee", textDim: "#c6d6cd", muted: "#97ada1", faint: "#90a59a",
+        accent: "#e3a3d6", accentInk: "#200d1c", accentHi: "#ebb6e0",
+        green: "#8bd49c", amber: "#e6c06f", red: "#f2877f", blue: "#85c1ec", purple: "#cfa9ef",
+      },
+    },
+  },
   {
     // Windows 11. Both appearances are authored from the WinUI 3 theme
     // resources rather than generated: panel is the Mica base, bg the content
@@ -853,8 +936,8 @@ const signalOnWash = (signal: string, surfaces: string[], lighten: boolean): str
   return color;
 };
 
-/** The accent as small text: its lightness moved, hue kept, only until it
- *  holds 4.5:1 on every reading surface. A theme tunes --accent as a fill
+/** A colour as small text: its lightness moved, hue kept, only until it
+ *  holds 4.5:1 on every given surface. A theme tunes --accent as a fill
  *  under --accent-ink, which can leave it unreadable as text (macOS 27's dark
  *  blue is 3.5:1 on its window colour) — and any accent colour is a choice. */
 const textOnSurfaces = (color: string, surfaces: string[], lighten: boolean): string => {
@@ -866,6 +949,55 @@ const textOnSurfaces = (color: string, surfaces: string[], lighten: boolean): st
   }
   return text;
 };
+
+/** Ink over elevated in the lightest card a style or interface look lays on
+ *  the theme (Air's islands, a hovered or pressed row, a glass control). */
+const LIFTED_CARD_INK = 0.08;
+/** The accent wash of a selected row (13%/12%) and of a hovered one (18%). */
+const SELECTED_WASH = 0.13;
+const HOVER_WASH = 0.18;
+
+/** Every surface the shell sets text and icons on, for one palette: the six
+ *  theme surfaces, the lifted card and the selected row. Foreground roles are
+ *  held to 4.5:1 on all of them. */
+export function themeReadingSurfaces(t: ThemeTokens): string[] {
+  return [
+    t.bg, t.panel, t.elevated, t.raised, t.sunken, t.inputBg,
+    blend(t.text, t.elevated, LIFTED_CARD_INK),
+    blend(t.accent, t.panel, SELECTED_WASH),
+  ];
+}
+
+/** The accent's own washes under the pointer, over the surfaces a wash is
+ *  laid on: accent text and icons sit on them in selected and hovered rows. */
+function accentWashSurfaces(t: ThemeTokens): string[] {
+  return [t.bg, t.panel, t.elevated, blend(t.text, t.elevated, LIFTED_CARD_INK)]
+    .map((surface) => blend(t.accent, surface, HOVER_WASH));
+}
+
+const INK_ROLES = ["text", "textDim", "muted", "faint", "green", "amber", "red", "blue", "purple"] as const;
+
+/** The tokens as the shell draws them: every foreground role (the inks and
+ *  the signals, which are set as text) moved in lightness, hue kept, only as
+ *  far as 4.5:1 on every reading surface needs. A role that already holds is
+ *  left byte for byte, so authored palettes keep their values; generated
+ *  appearances, custom skins and accents cannot draw unreadable text. */
+export function readableThemeTokens(spec: ThemeSpec): ThemeTokens {
+  const t = spec.tokens;
+  const surfaces = themeReadingSurfaces(t);
+  const lighten = spec.appearance === "dark";
+  const out = { ...t };
+  for (const role of INK_ROLES) out[role] = textOnSurfaces(t[role], surfaces, lighten);
+  return out;
+}
+
+/** The accent as text and icons (--accent-text): readable on every reading
+ *  surface and on its own washes, so one token serves a label, a glyph, a
+ *  selected row and a focus ring. */
+export function accentTextColor(spec: ThemeSpec): string {
+  const t = spec.tokens;
+  return textOnSurfaces(t.accent, [...themeReadingSurfaces(t), ...accentWashSurfaces(t)], spec.appearance === "dark");
+}
 
 /** Theme-aware ANSI 16-color palette for the terminal: chromatic slots come
  *  from the theme's signal tokens (red/green/amber/blue/purple; cyan blends
@@ -893,10 +1025,11 @@ export function termAnsiPalette(spec: ThemeSpec): string[] {
 /** Resolve a theme to the CSS custom properties it sets. One place derives
  *  every wash/hairline/rgb variant so custom themes only supply base roles. */
 export function themeCssVars(spec: ThemeSpec): Record<string, string> {
-  const t = spec.tokens;
+  const t = readableThemeTokens(spec);
   const dark = spec.appearance === "dark";
   const accentRgb = hexToRgb(t.accent).join(", ");
-  const ansi = termAnsiPalette(spec);
+  const accentText = accentTextColor(spec);
+  const ansi = termAnsiPalette({ ...spec, tokens: t });
   const termVars: Record<string, string> = {
     "--term-bg": t.sunken,
     "--term-fg": t.text,
@@ -909,6 +1042,8 @@ export function themeCssVars(spec: ThemeSpec): Record<string, string> {
   for (let i = 0; i < 16; i++) termVars[`--term-a${i}`] = ansi[i]!;
   const amberRgb = hexToRgb(t.amber).join(", ");
   const surfaces = [t.bg, t.panel, t.elevated, t.raised, t.sunken, t.inputBg];
+  // A skin's syntax colours are code text on the code surfaces.
+  const syntaxInk = (color: string | undefined) => color && textOnSurfaces(color, surfaces, dark);
   return {
     "--bg": t.bg, "--panel": t.panel, "--elevated": t.elevated, "--raised": t.raised,
     "--sunken": t.sunken, "--input-bg": t.inputBg,
@@ -920,10 +1055,12 @@ export function themeCssVars(spec: ThemeSpec): Record<string, string> {
     "--hair-solid": blend(t.text, blend(t.elevated, t.panel, 0.88), dark ? 0.055 : 0.07),
     "--text": t.text, "--text-dim": t.textDim, "--muted": t.muted, "--faint": t.faint,
     "--accent": t.accent, "--accent-ink": t.accentInk, "--accent-hi": t.accentHi,
-    "--accent-text": textOnSurfaces(t.accent, [t.bg, t.panel, t.elevated], dark),
-    // Accent text that sits on its own wash (13%/12% at rest, 18% under the
-    // pointer): checked against the stronger wash so both states hold 4.5:1.
-    "--accent-on-wash": signalOnWash(t.accent, [t.bg, t.panel, t.elevated], dark),
+    // The accent as text, icons and marks. --accent stays the fill under
+    // --accent-ink; drawn as a foreground it can sink into the surface.
+    "--accent-text": accentText,
+    // Kept for callers that name the wash: --accent-text already holds 4.5:1
+    // on the accent's washes (13%/12% at rest, 18% under the pointer).
+    "--accent-on-wash": accentText,
     "--accent-wash": rgba(t.accent, dark ? 0.13 : 0.12),
     "--accent-line": rgba(t.accent, dark ? 0.32 : 0.4),
     "--focus-wash": rgba(t.accent, 0.1),
@@ -934,10 +1071,17 @@ export function themeCssVars(spec: ThemeSpec): Record<string, string> {
     "--amber-rgb": amberRgb,
     "--red": t.red, "--blue": t.blue, "--purple": t.purple,
     "--red-ink": readableInk(t.red),
+    // Ink on a solid signal fill (a badge, a count): a signal is light on a
+    // dark appearance, so a fixed white glyph sinks into it.
+    "--green-ink": readableInk(t.green),
+    "--amber-ink": readableInk(t.amber),
+    "--blue-ink": readableInk(t.blue),
+    "--purple-ink": readableInk(t.purple),
     // Red text (a removed-lines count) on a tinted or translucent surface:
     // the raw signal red falls under 4.5:1 there on dark themes.
     "--red-on-wash": signalOnWash(t.red, surfaces, dark),
-    ...sealCssVars(t, dark),
+    // Seals walk their own tone to readable from the authored hue.
+    ...sealCssVars(spec.tokens, dark),
     "--surface-overlay": rgba(t.text, dark ? 0.022 : 0.025),
     "--surface-overlay-hover": rgba(t.text, dark ? 0.045 : 0.04),
     "--surface-overlay-strong": rgba(t.text, dark ? 0.09 : 0.08),
@@ -959,11 +1103,11 @@ export function themeCssVars(spec: ThemeSpec): Record<string, string> {
     "--inset-hi": dark ? "inset 0 1px 0 rgba(255, 255, 255, 0.045)" : "inset 0 1px 0 rgba(255, 255, 255, 0.6)",
     "--bubble-user-bg": blend(t.accent, t.panel, 0.13),
     "--bubble-user-line": blend(t.accent, t.panel, 0.33),
-    "--syntax-kw": spec.syntax?.kw ?? t.purple,
-    "--syntax-str": spec.syntax?.str ?? t.green,
-    "--syntax-cmt": spec.syntax?.cmt ?? t.faint,
-    "--syntax-num": spec.syntax?.num ?? t.amber,
-    "--syntax-punc": spec.syntax?.punc ?? t.muted,
+    "--syntax-kw": syntaxInk(spec.syntax?.kw) ?? t.purple,
+    "--syntax-str": syntaxInk(spec.syntax?.str) ?? t.green,
+    "--syntax-cmt": syntaxInk(spec.syntax?.cmt) ?? t.faint,
+    "--syntax-num": syntaxInk(spec.syntax?.num) ?? t.amber,
+    "--syntax-punc": syntaxInk(spec.syntax?.punc) ?? t.muted,
     ...termVars,
     ...(spec.style === "fluent" ? fluentCssVars(spec) : {}),
     ...(spec.style === "macos" ? macosCssVars(spec) : {}),

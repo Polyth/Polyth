@@ -102,7 +102,7 @@
 
 .chat-action-button.ui-icon-btn[aria-pressed="true"],
 .msg.user .chat-action-button.ui-icon-btn[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-wash);
 }
 

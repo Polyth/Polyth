@@ -396,7 +396,7 @@
 }
 .arrange-badge:active:where(:not(:disabled)) { scale: .82; }
 .arrange-badge .ui-icon { stroke-width: 3; }
-.arrange-badge--add { position: static; flex: 0 0 auto; color: #fff; background: var(--green); box-shadow: none; animation: none; }
+.arrange-badge--add { position: static; flex: 0 0 auto; color: var(--green-ink); background: var(--green); box-shadow: none; animation: none; }
 .arrange-badge--add::after { content: none; }
 .workspace-arrange-ghost .arrange-badge { display: none; }
 
@@ -618,7 +618,7 @@
   height: calc(var(--tap) + var(--space-4));
   margin-bottom: var(--space-1);
   border-radius: calc(var(--radius-surface) + var(--space-1));
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-wash);
 }
 

@@ -245,7 +245,7 @@ test("the pin lives in the status slot while package identity badges use the sha
   assert.match(css, /\.mobile-nav-session-body\s*\{[^}]*grid-template-columns:\s*var\(--nav-lead-col\) minmax\(0, 1fr\) max-content;[^}]*pointer-events:\s*none;/s);
   assert.match(css, /\.mobile-nav-subagent-toggle\s*\{[^}]*pointer-events:\s*auto;/s);
   assert.match(css, /\.mobile-nav-session-flags\s*\{[^}]*display:\s*inline-flex;/s);
-  assert.match(css, /\.mobile-nav-lead-pin\s*\{[^}]*width:\s*var\(--icon-sm\);[^}]*height:\s*var\(--icon-sm\);[^}]*color:\s*color-mix\(in oklab, var\(--accent\) 65%, var\(--muted\)\);[^}]*\}\s*\.mobile-nav-lead-pin svg\s*\{\s*width:\s*100%;\s*height:\s*100%;\s*\}/s);
+  assert.match(css, /\.mobile-nav-lead-pin\s*\{[^}]*width:\s*var\(--icon-sm\);[^}]*height:\s*var\(--icon-sm\);[^}]*color:\s*color-mix\(in oklab, var\(--accent-text\) 65%, var\(--muted\)\);[^}]*\}\s*\.mobile-nav-lead-pin svg\s*\{\s*width:\s*100%;\s*height:\s*100%;\s*\}/s);
   assert.doesNotMatch(css, /mobile-nav-pin-icon/);
   // The fill is a ::before layer whose start hugs the title when the slot is empty.
   // The fill reaches --nav-pill-air past the row box, 2px short of the list
@@ -303,7 +303,7 @@ test("phone chats are pinned-first, date-filtered, and grouped without row ages"
   assert.match(css, /\.mobile-nav-date-divider::before,\s*\.mobile-nav-date-divider::after\s*\{[\s\S]*?flex:\s*0 1 [^;]+;[\s\S]*?linear-gradient\(to right, transparent, var\(--date-rule\)\)/);
   assert.match(css, /\.mobile-nav-date-divider::after\s*\{[\s\S]*?linear-gradient\(to left, transparent, var\(--date-rule\)\)/);
   assert.doesNotMatch(css, /\.mobile-nav-date-divider\.is-pinned\s*\{[^}]*(?:--date-rule|color):/);
-  assert.match(css, /\.mobile-nav-date-divider\.is-pinned svg\s*\{[^}]*color:\s*var\(--accent\);/s);
+  assert.match(css, /\.mobile-nav-date-divider\.is-pinned svg\s*\{[^}]*color:\s*var\(--accent-text\);/s);
 });
 
 test("phone navigator shares project sorting and moves projects from the project row", async () => {

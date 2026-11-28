@@ -119,7 +119,7 @@ export const editorTheme = EditorView.theme({
     color: "var(--muted)",
   },
   ".cm-completionMatchedText": {
-    color: "var(--accent)",
+    color: "var(--accent-text)",
     fontWeight: "650",
     textDecoration: "none",
   },

@@ -43,7 +43,7 @@
 
 .compact-shortcuts-item[data-pinned="true"] .compact-shortcuts-glyph {
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .compact-shortcuts-glyph svg {

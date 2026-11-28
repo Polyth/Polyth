@@ -157,7 +157,7 @@
     width: var(--icon-xl);
     height: var(--icon-xl);
     flex: none;
-    color: var(--accent);
+    color: var(--accent-text);
     stroke-width: 1.75;
   }
 
@@ -211,7 +211,7 @@
   .workspace-panel-sheet .workspace-panel-widget-head > svg {
     width: var(--icon-lg);
     height: var(--icon-lg);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .workspace-panel-sheet .workspace-panel-widget-head strong {

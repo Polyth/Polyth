@@ -180,7 +180,7 @@ button.pkg-monw-host:first-child { border-block-start: 0; }
 .pkg-monw-settings-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 1.15; border: 1px solid var(--hair-strong); border-radius: var(--radius-control); background: var(--panel); color: var(--text-dim); }
 .pkg-monw-settings-thumb svg { width: 62%; height: 62%; }
 .pkg-monw-settings-look[aria-checked="true"] { color: var(--text); font-weight: 550; }
-.pkg-monw-settings-look[aria-checked="true"] .pkg-monw-settings-thumb { border-color: var(--accent); outline: 1px solid var(--accent); color: var(--text); }
+.pkg-monw-settings-look[aria-checked="true"] .pkg-monw-settings-thumb { border-color: var(--accent); outline: 1px solid var(--accent-text); color: var(--text); }
 .pkg-monw-settings-metrics { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding-block-start: var(--space-2); }
 .pkg-monw-settings-metrics .ui-checkbox { min-height: var(--hit-min, 28px); }
 .pkg-monw-settings-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-block-start: var(--space-3); border-block-start: 1px solid var(--hair); color: var(--muted); font-size: var(--font-meta); }

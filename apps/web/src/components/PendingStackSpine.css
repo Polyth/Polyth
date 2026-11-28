@@ -116,7 +116,7 @@
   max-inline-size: var(--icon-sm);
   max-block-size: var(--icon-sm);
 }
-.pending-stack-mark[data-accent] { color: var(--accent); }
+.pending-stack-mark[data-accent] { color: var(--accent-text); }
 /* Something waits on the person: one accent dot on the mark, never a hue for
    the whole token. */
 .pending-stack-token[data-attention] .pending-stack-mark::after {

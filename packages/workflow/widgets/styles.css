@@ -127,7 +127,7 @@ width: 100%; max-height: 260px; margin: var(--space-1) 0 0; padding: 10px; overf
 .workflow-card-art { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-control); background: var(--sunken); }
 .workflow-card-glyph { width: 40px; height: 30px; display: block; }
 .workflow-card-glyph line { stroke: var(--accent-line); stroke-width: 1.4; }
-.workflow-card-glyph circle { stroke: var(--accent); stroke-width: 1.4; fill: var(--elevated); }
+.workflow-card-glyph circle { stroke: var(--accent-text); stroke-width: 1.4; fill: var(--elevated); }
 .workflow-card-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .workflow-card-title { min-width: 0; display: flex; align-items: center; gap: 6px; }
 .workflow-card-title strong { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--font-label); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
@@ -176,7 +176,7 @@ width: 100%; max-height: 260px; margin: var(--space-1) 0 0; padding: 10px; overf
 .workflow-canvas-stage-nodes { min-width: 0; display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--space-2); }
 .workflow-canvas-group { display: flex; flex-direction: column; gap: var(--space-2); }
 .workflow-canvas-group-controls { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
-.workflow-canvas-connector-list { min-width: 28px; display: flex; flex-direction: column; justify-content: center; gap: var(--space-2); color: var(--accent); font-size: var(--font-heading); text-align: center; }
+.workflow-canvas-connector-list { min-width: 28px; display: flex; flex-direction: column; justify-content: center; gap: var(--space-2); color: var(--accent-text); font-size: var(--font-heading); text-align: center; }
 .workflow-canvas-connector { display: block; min-height: 24px; line-height: 24px; }
 .workflow-canvas:dir(rtl) .workflow-canvas-connector { transform: rotate(180deg); }
 .workflow-canvas[data-layout="phone"] { overflow-x: hidden; overflow-y: visible; }
@@ -193,8 +193,8 @@ width: 100%; max-height: 260px; margin: var(--space-1) 0 0; padding: 10px; overf
 .workflow-canvas-node:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .workflow-canvas-node strong, .workflow-canvas-node small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workflow-canvas-node small { color: var(--muted); font-size: var(--font-meta); }
-.workflow-canvas-node em { color: var(--accent); font-size: var(--font-meta); font-style: normal; }
-.workflow-node-kind { color: var(--accent); font-size: var(--font-meta); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.workflow-canvas-node em { color: var(--accent-text); font-size: var(--font-meta); font-style: normal; }
+.workflow-node-kind { color: var(--accent-text); font-size: var(--font-meta); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .workflow-canvas-node .workflow-node-gate { display: inline-flex; align-items: center; gap: 4px; color: var(--amber-on-wash); }
 .workflow-node-gate svg { width: 12px; height: 12px; }
 .workflow-desktop-inspector { min-width: 0; margin-top: var(--space-3); padding: var(--space-3); border: 1px solid var(--hair); border-radius: var(--radius-card); background: var(--panel); }

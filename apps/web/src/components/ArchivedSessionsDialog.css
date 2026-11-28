@@ -56,7 +56,7 @@
 }
 .archived-sessions-field:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 3px var(--focus-wash); }
 .archived-sessions-field-icon { flex: none; color: var(--muted); }
-.archived-sessions-field:focus-within .archived-sessions-field-icon { color: var(--accent); }
+.archived-sessions-field:focus-within .archived-sessions-field-icon { color: var(--accent-text); }
 .archived-sessions-input {
   flex: 1;
   min-width: 0;
@@ -114,7 +114,7 @@
   cursor: pointer;
   transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
-.archived-sessions-chip.active { background: var(--accent-wash); color: var(--accent); }
+.archived-sessions-chip.active { background: var(--accent-wash); color: var(--accent-text); }
 .archived-sessions-branch { flex: none; margin-inline-start: auto; max-width: 220px; }
 
 .archived-sessions-list {

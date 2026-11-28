@@ -108,7 +108,7 @@
   transition: color var(--motion-normal) var(--motion-ease);
 }
 .workflow-timeline-icon svg { width: 15px; height: 15px; }
-.workflow-timeline-card.status-running .workflow-timeline-icon { color: var(--accent); }
+.workflow-timeline-card.status-running .workflow-timeline-icon { color: var(--accent-text); }
 .workflow-timeline-card.status-done .workflow-timeline-icon { color: var(--green); }
 .workflow-timeline-card.status-error .workflow-timeline-icon { color: var(--red); }
 .workflow-timeline-card.has-attention .workflow-timeline-icon { color: var(--amber); }
@@ -268,10 +268,10 @@ button.workflow-timeline-input:focus-visible { outline: 2px solid var(--focus-ri
 }
 .workflow-timeline-status-icon svg { width: var(--wf-unit-mark); height: var(--wf-unit-mark); }
 li.status-done .workflow-timeline-status-icon { color: var(--muted); }
-li.status-running .workflow-timeline-status-icon { color: var(--accent); }
+li.status-running .workflow-timeline-status-icon { color: var(--accent-text); }
 li.status-error .workflow-timeline-status-icon { color: var(--red); }
 li:is(.needs-human, .needs-fix) .workflow-timeline-status-icon { color: var(--amber); }
-.workflow-timeline-nodes > li.agent-handling .workflow-timeline-status-icon { color: var(--accent); }
+.workflow-timeline-nodes > li.agent-handling .workflow-timeline-status-icon { color: var(--accent-text); }
 
 .workflow-timeline-node-copy { grid-area: copy; min-width: 0; display: flex; align-items: baseline; gap: var(--space-2); }
 .workflow-timeline-node-copy strong {

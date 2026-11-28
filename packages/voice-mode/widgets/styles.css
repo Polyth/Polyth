@@ -10,7 +10,7 @@
 }
 
 .voice-mode-launch .voice-mode-btn { color: var(--muted); }
-.voice-mode-launch[data-active] .voice-mode-btn { color: var(--accent); }
+.voice-mode-launch[data-active] .voice-mode-btn { color: var(--accent-text); }
 
 @media (pointer: coarse) {
   .voice-mode-launch .voice-mode-btn {
@@ -89,7 +89,7 @@
   white-space: nowrap;
 }
 
-.voice-agent { color: var(--accent); }
+.voice-agent { color: var(--accent-text); }
 .voice-agent[data-agent="needs-input"] { color: var(--amber); }
 
 .voice-agent-line {
@@ -202,7 +202,7 @@
 }
 
 .voice-replies .voice-replies-option[aria-pressed="true"] { color: var(--text); }
-.voice-replies[data-value="voice"] .voice-replies-option[aria-pressed="true"] { color: var(--accent-hi); }
+.voice-replies[data-value="voice"] .voice-replies-option[aria-pressed="true"] { color: var(--accent-text); }
 
 .voice-replies .voice-replies-option:focus-visible {
   outline: 2px solid var(--focus-ring);

@@ -138,7 +138,7 @@
 
 .session-hover-card-status[data-tone="working"],
 .session-hover-card-status[data-tone="needs-reply"],
-.session-hover-card-status[data-tone="unread"] { color: var(--session-blue, var(--accent)); }
+.session-hover-card-status[data-tone="unread"] { color: var(--session-blue, var(--accent-text)); }
 .session-hover-card-status[data-tone="needs-approval"],
 .session-hover-card-status[data-tone="epoch-pending"],
 .session-hover-card-status[data-tone="reconciling"] { color: var(--amber); }

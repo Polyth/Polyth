@@ -449,10 +449,10 @@ flex: none; width: var(--ft-icon-size, var(--icon-md)); height: var(--ft-icon-si
   color: var(--muted);
 }
 .ft-icon[data-ft="folder"] {
-  color: color-mix(in srgb, var(--accent) 72%, var(--muted));
+  color: color-mix(in srgb, var(--accent-text) 72%, var(--muted));
 }
 .ft-icon[data-ft="folder"].open {
-  color: color-mix(in srgb, var(--accent) 88%, var(--text-dim));
+  color: color-mix(in srgb, var(--accent-text) 88%, var(--text-dim));
 }
 .ft-icon[data-ft="code"] {
 color: var(--blue);
@@ -486,7 +486,7 @@ width: clamp(100px, 24%, 180px); min-width: 0;
 }
 .file-ref {
 position: relative; background: none; border: 0; padding: 0; cursor: pointer;
-  color: var(--accent); font-family: inherit; font-size: inherit;
+  color: var(--accent-text); font-family: inherit; font-size: inherit;
   text-decoration: underline dotted; text-underline-offset: 2px;
 }
 .file-ref::after {
@@ -505,7 +505,7 @@ width: 82px;
 background: var(--accent-wash);
 }
 .cl-row.hl .cl-ln {
-color: var(--accent);
+color: var(--accent-text);
 }
 .editor-md-preview {
 padding: var(--space-4) var(--space-5); overflow-y: auto;
@@ -543,7 +543,7 @@ font-size: var(--subheader-font-size); padding-bottom: var(--space-1);
 margin: var(--prose-gap) 0; padding-inline-start: 1.45em;
 }
 .editor-md-preview .md-task-list { margin: var(--prose-gap) 0; }
-.editor-md-preview a { color: var(--accent); }
+.editor-md-preview a { color: var(--accent-text); }
 .editor-md-preview :not(pre) > code {
 padding: 0.14em 0.36em; border-radius: min(var(--radius-control), 0.4em);
   background: color-mix(in srgb, var(--text) 8%, transparent);
@@ -1023,7 +1023,7 @@ min-height: var(--ft-row-min-height);
 .files-hit-name,
 .files-hit-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-hit-name { color: var(--text); font: 400 var(--font-label)/var(--font-meta-lh) var(--ui-font-family); }
-.files-hit-name mark { background: none; color: var(--accent); font-weight: 650; }
+.files-hit-name mark { background: none; color: var(--accent-text); font-weight: 650; }
 .files-hit-dir { color: var(--faint); font: 400 var(--font-meta)/var(--font-meta-lh) var(--ui-font-family); }
 .files-hit--default { background: var(--surface-overlay); }
 
@@ -1067,7 +1067,7 @@ min-height: var(--ft-row-min-height);
 }
 .files-window-drop-card strong { font: 600 var(--font-label)/var(--font-meta-lh) var(--ui-font-family); overflow-wrap: anywhere; }
 .files-window-drop-card > span { color: var(--muted); font: 400 var(--font-meta)/var(--font-meta-lh) var(--ui-font-family); }
-.files-window-drop-card .ui-icon { color: var(--accent); }
+.files-window-drop-card .ui-icon { color: var(--accent-text); }
 .files-side-drop-hint { margin: var(--space-1) 0 0; }
 
 /* ---- Flat list view ---- */
@@ -1113,7 +1113,7 @@ min-height: var(--ft-row-min-height);
   font: 600 10px/1 var(--mono);
 }
 .files-symbol-kind[data-kind="class"], .files-symbol-kind[data-kind="interface"], .files-symbol-kind[data-kind="type"], .files-symbol-kind[data-kind="enum"] { color: var(--amber-on-wash); }
-.files-symbol-kind[data-kind="function"], .files-symbol-kind[data-kind="method"] { color: var(--accent); }
+.files-symbol-kind[data-kind="function"], .files-symbol-kind[data-kind="method"] { color: var(--accent-text); }
 .files-symbol-kind[data-kind="heading"], .files-symbol-kind[data-kind="selector"], .files-symbol-kind[data-kind="key"] { color: var(--green-on-wash); }
 .files-symbol-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-symbols-empty { padding: var(--space-2); color: var(--muted); font: 400 var(--font-meta)/var(--font-meta-lh) var(--ui-font-family); }
@@ -1147,7 +1147,7 @@ min-height: var(--ft-row-min-height);
 }
 .editor-csv-table .numeric .editor-csv-sort { justify-content: flex-end; }
 .editor-csv-sort > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.editor-csv-sort-mark { flex: none; min-width: 1ch; color: var(--accent); font-size: var(--font-meta); }
+.editor-csv-sort-mark { flex: none; min-width: 1ch; color: var(--accent-text); font-size: var(--font-meta); }
 @media (hover: hover) { .editor-csv-sort:hover:where(:not(:disabled)) { background: var(--elevated); } }
 .editor-csv-table .editor-csv-ln {
   position: sticky; inset-inline-start: 0; min-width: 4ch; padding: 3px var(--space-2);

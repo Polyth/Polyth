@@ -122,7 +122,7 @@
 .pkg-monitoring .pkg-monitoring-rules { color: var(--text-dim); font-size: var(--font-meta); }
 .pkg-monitoring .pkg-monitoring-rules > summary { cursor: pointer; width: fit-content; border-radius: var(--radius-control); padding-block: var(--space-1); }
 .pkg-monitoring .pkg-monitoring-rules > summary:hover { color: var(--text); }
-.pkg-monitoring .pkg-monitoring-rules > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pkg-monitoring .pkg-monitoring-rules > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pkg-monitoring .pkg-monitoring-rules ul { margin-block: var(--space-2) 0; padding-inline-start: var(--space-5); }
 .pkg-monitoring .pkg-monitoring-rules li { margin-block: var(--space-1); line-height: var(--font-meta-lh); }
 .pkg-monitoring.pkg-monitoring-settings { gap: var(--space-2); }

@@ -331,7 +331,7 @@
 }
 .creative-studio .cs-film-wave { block-size: 24px; }
 .creative-studio .cs-film-wave svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
-.creative-studio .cs-film-energy { fill: var(--accent-wash); stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.creative-studio .cs-film-energy { fill: var(--accent-wash); stroke: var(--accent-text); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .creative-studio .cs-film-beat { stroke: var(--hair-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .creative-studio .cs-film-downbeat { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .creative-studio .cs-film-lyrics { block-size: 3px; }
@@ -402,7 +402,7 @@
 
 /* next step */
 .creative-studio .cs-moment {
-  --cs-moment-tone: var(--accent);
+  --cs-moment-tone: var(--accent-text);
   --cs-moment-wash: var(--accent-wash);
   flex-shrink: 0;
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start;
@@ -526,7 +526,7 @@
 .creative-studio .cs-energy-plot { position: relative; block-size: 72px; border-radius: var(--radius-control); background: var(--sunken); overflow: hidden; }
 .creative-studio .cs-energy-sections span { position: absolute; inset-block: 0; background: var(--cs-kind, transparent); opacity: 0.6; border-inline-end: 1px solid var(--bg); }
 .creative-studio .cs-energy-plot svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
-.creative-studio .cs-energy-plot path { fill: var(--accent-wash); stroke: var(--accent); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.creative-studio .cs-energy-plot path { fill: var(--accent-wash); stroke: var(--accent-text); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .creative-studio .cs-sections { display: flex; flex-direction: column; }
 .creative-studio .cs-sections button,
 .creative-studio .cs-lyrics button {
@@ -667,7 +667,7 @@
 }
 .creative-studio .cs-activity li:last-child { border-block-end: 0; }
 .creative-studio .cs-activity-role { color: var(--muted); font-weight: 600; }
-.creative-studio .cs-activity li[data-role="builder"] .cs-activity-role { color: var(--accent); }
+.creative-studio .cs-activity li[data-role="builder"] .cs-activity-role { color: var(--accent-text); }
 .creative-studio .cs-activity li[data-role="reviewer"] .cs-activity-role { color: var(--amber); }
 .creative-studio .cs-activity li[data-role="art"] .cs-activity-role { color: var(--purple); }
 .creative-studio .cs-activity li[data-role="user"] .cs-activity-role { color: var(--green); }
@@ -836,7 +836,7 @@
 .creative-studio .cs-create-actions,
 .creative-studio .cs-create-error { inline-size: 100%; max-inline-size: var(--cs-create-w); margin-inline: auto; }
 .creative-studio .cs-create-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
-.creative-studio .cs-eyebrow { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: var(--font-meta); font-weight: 650; letter-spacing: 0.02em; }
+.creative-studio .cs-eyebrow { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-size: var(--font-meta); font-weight: 650; letter-spacing: 0.02em; }
 .creative-studio .cs-levels {
   display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px;
   padding: 3px;
@@ -963,7 +963,7 @@
 .creative-studio .cs-art-line,
 .creative-studio .cs-art-arc,
 .creative-studio .cs-art-ring,
-.creative-studio .cs-art-frame { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.creative-studio .cs-art-frame { fill: none; stroke: var(--accent-text); stroke-width: 2; stroke-linecap: round; }
 .creative-studio .cs-art-ring { stroke: var(--accent-line); }
 .creative-studio .cs-art-arc { stroke: var(--purple); opacity: 0.6; }
 .creative-studio .cs-art-frame { stroke: var(--text-dim); }
@@ -1114,7 +1114,7 @@
 .creative-studio .cs-poster-art { display: grid; place-items: center; padding: var(--space-4); background: radial-gradient(120% 90% at 30% 20%, var(--accent-wash), transparent 70%), var(--sunken); }
 .creative-studio .cs-poster[data-aspect="9:16"] .cs-poster-art .cs-art { max-inline-size: 64%; }
 .creative-studio .cs-poster-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
-.creative-studio .cs-poster-kind { color: var(--accent); font-size: var(--font-meta); font-weight: 650; letter-spacing: 0.02em; }
+.creative-studio .cs-poster-kind { color: var(--accent-text); font-size: var(--font-meta); font-weight: 650; letter-spacing: 0.02em; }
 .creative-studio .cs-poster-title { font-size: var(--font-label); font-weight: 650; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .creative-studio .cs-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .creative-studio .cs-tags li { padding: 1px var(--space-2); border-radius: var(--radius-round); background: var(--surface-overlay); color: var(--text-dim); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }

@@ -60,7 +60,7 @@
   background: var(--surface-overlay);
   color: var(--muted);
 }
-.pkg-mcp-scope-option[aria-checked="true"] .pkg-mcp-scope-icon { background: var(--raised); color: var(--accent); }
+.pkg-mcp-scope-option[aria-checked="true"] .pkg-mcp-scope-icon { background: var(--raised); color: var(--accent-text); }
 .pkg-mcp-scope-text { display: grid; gap: 2px; min-width: 0; }
 .pkg-mcp-scope-title {
   display: flex;
@@ -246,7 +246,7 @@
   background: var(--surface-overlay);
   color: var(--text-dim);
 }
-.pkg-mcp-server-icon[data-kind="http"] { color: var(--accent); }
+.pkg-mcp-server-icon[data-kind="http"] { color: var(--accent-text); }
 .pkg-mcp-server-text { display: grid; gap: 3px; min-width: 0; }
 .pkg-mcp-server-title {
   display: flex;

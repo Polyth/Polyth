@@ -33,7 +33,7 @@ Full catalog in `docs/dev/styles.md`. The roles new UI reaches for:
 | Surfaces | `--bg` (canvas) → `--panel` → `--elevated` → `--raised` (hover/selected); `--sunken`/`--input-bg` (wells, editors); `--overlay-bg/-border/-shadow` (floating surfaces) |
 | Selection/hover washes | `--surface-overlay`, `--surface-overlay-hover`, `--surface-overlay-strong` |
 | Borders | `--border` (structural) · `--border-soft` (subtle) · `--control-border` (controls) · `--surface-divider` (separator) · `--hair`/`--hair-strong` (hairlines) · `--focus-ring` + `--focus-wash` (focus) |
-| Ink | `--text` → `--text-dim` → `--muted` → `--faint`; `--accent-text` for accent-coloured small text (`--accent` is a fill) |
+| Ink | `--text` → `--text-dim` → `--muted` → `--faint`; `--accent-text` for every accent-coloured foreground — text, icons, strokes, marks, outlines (`--accent` is a fill under `--accent-ink`). All hold 4.5:1 on every reading surface in every palette, style and accent ([styles](styles.md), "Readable foregrounds") |
 | Signals | `--green/--amber/--red/--blue/--purple` + `--*-wash` surfaces + `--green-on-wash`/`--amber-on-wash`/`--red-on-wash` ink |
 | Spacing | `--space-1..6` (4/8/12/16/24/32), `--gutter`, `--screen-gutter` |
 | Control geometry | `--control-h-sm/-h/-h-lg` (32/40/48), `--control-pad-x(-sm)`, `--control-gap`, `--tap`, `--hit-min` |

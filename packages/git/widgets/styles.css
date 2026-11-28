@@ -142,7 +142,7 @@
   block-size: max(100%, var(--hit-min));
   transform: translateY(-50%);
 }
-.pending-changes-bar .pending-changes-actions .pending-changes-review { color: var(--chat-ink-accent, var(--accent)); }
+.pending-changes-bar .pending-changes-actions .pending-changes-review { color: var(--chat-ink-accent, var(--accent-text)); }
 @media (hover: hover) {
   .pending-changes-actions .ui-btn:hover:where(:not(:disabled)),
   .pending-changes-bar .pending-changes-toggle:hover:where(:not(:disabled)),
@@ -397,7 +397,7 @@
   /* Matches the title's first-line box so the glyph optically centres on it. */
   width: var(--icon-sm);
   min-height: calc(var(--font-label) * 1.35);
-  color: var(--accent);
+  color: var(--accent-text);
   transition: color var(--motion-surface) ease;
 }
 /* One glyph at a time; a new one mounts fresh (keyed) and crossfades in. */
@@ -705,7 +705,7 @@
   gap: 2px;
   padding: 2px var(--space-1) 2px var(--space-2);
   border-radius: var(--radius-sm);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 .isolation-target-chevron {
@@ -833,7 +833,7 @@
 .isolation-target-mark {
   display: grid;
   place-items: center;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .isolation-target-text {
   display: flex;
@@ -1163,7 +1163,7 @@
 }
 .git-recent-open .ui-icon {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 @container git-recent (max-height: 220px) {
@@ -1325,7 +1325,7 @@
   padding: 0.1em 0.45em;
   border-radius: var(--radius-round);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 650;
 }

@@ -53,7 +53,7 @@ test("every error category keeps its own glyph", () => {
 });
 
 test("kind tones: info is neutral, update/progress keep the accent, a hint is teal off the accent", () => {
-  assert.match(notifyCss, /:is\(\.notify-card, \.notify-glyph, \.ntc-row\)\s*\{\s*--notify-tone:\s*var\(--accent\);/);
+  assert.match(notifyCss, /:is\(\.notify-card, \.notify-glyph, \.ntc-row\)\s*\{\s*--notify-tone:\s*var\(--accent-text\);/);
   assert.match(notifyCss, /\[data-kind="info"\]\s*\{\s*--notify-tone:\s*var\(--muted\);\s*--notify-wash:\s*color-mix\(in srgb, var\(--text\) 8%, transparent\);/);
   assert.match(notifyCss, /\[data-kind="hint"\]\s*\{\s*--notify-tone:\s*color-mix\(in oklab, var\(--green\) 45%, var\(--blue\)\);/);
   assert.doesNotMatch(notifyCss, /\[data-kind="(update|progress)"\]/, "they inherit the accent");

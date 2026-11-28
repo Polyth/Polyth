@@ -25,7 +25,7 @@
 @media (max-width: 640px) {
   .pkg-harnesses-transition-status .ui-notice-actions { margin-left: 0; width: 100%; }
 }
-.pkg-harnesses-setup-link { color: var(--accent); text-decoration: none; min-height: max(var(--control-h-sm), var(--hit-min)); display: inline-flex; align-items: center; }
+.pkg-harnesses-setup-link { color: var(--accent-text); text-decoration: none; min-height: max(var(--control-h-sm), var(--hit-min)); display: inline-flex; align-items: center; }
 .pkg-harnesses-setup-link:hover { text-decoration: underline; }
 .pkg-harnesses-picker-state { margin: 0; color: var(--muted); font-size: var(--font-meta); }
 .pkg-harnesses-picker-retry { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--hit-min); }
@@ -64,7 +64,7 @@
 .pkg-harnesses-summary > li > b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
 .pkg-harnesses-summary > li[data-tone="success"] { background: var(--green-wash); color: var(--green-on-wash); }
 .pkg-harnesses-summary > li[data-tone="warning"] { background: var(--amber-wash); color: var(--amber-on-wash); }
-.pkg-harnesses-summary > li[data-tone="accent"] { background: var(--accent-wash); color: var(--accent); }
+.pkg-harnesses-summary > li[data-tone="accent"] { background: var(--accent-wash); color: var(--accent-text); }
 .pkg-harnesses-summary > li:is([data-tone="success"], [data-tone="warning"], [data-tone="accent"]) > b { color: inherit; }
 .pkg-harnesses-summary > li[data-busy] { color: var(--text-dim); }
 
@@ -131,7 +131,7 @@
 .pkg-harnesses-status:is([data-state="auth-required"], [data-state="degraded"], [data-state="setup-required"], [data-state="partially-configured"])::before { background: var(--amber); }
 .pkg-harnesses-status:is([data-state="offline"], [data-state="incompatible"])::before { background: var(--red); }
 .pkg-harnesses-version { display: inline-flex; align-items: baseline; gap: var(--space-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pkg-harnesses-version-next { display: inline-flex; gap: var(--space-1); color: var(--accent); font-weight: 550; }
+.pkg-harnesses-version-next { display: inline-flex; gap: var(--space-1); color: var(--accent-text); font-weight: 550; }
 .pkg-harnesses-update-target { display: none; }
 
 .pkg-harnesses-chip { color: inherit; background: transparent; border: 0; border-radius: var(--radius-control); font: inherit; padding: 0; cursor: help; text-align: start; overflow-wrap: anywhere; max-width: 100%; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
@@ -276,7 +276,7 @@
 .pkg-harnesses-compaction-icon {
   flex: none; display: grid; place-items: center;
   inline-size: var(--icon-md); block-size: var(--icon-md); margin-block-start: 1px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .pkg-harnesses-compaction-copy { display: grid; gap: var(--space-1); min-width: 0; flex: 1 1 auto; }
 .pkg-harnesses-compaction-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-width: 0; }
@@ -451,7 +451,7 @@
 /* Guided install / sign-in / sign-in again. */
 .pkg-harnesses-signin { display: grid; gap: var(--space-4); min-width: 0; }
 .pkg-harnesses-signin-lead { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; color: var(--text-dim); line-height: var(--font-meta-lh); }
-.pkg-harnesses-signin-lead > svg { flex: none; margin-block-start: 2px; color: var(--accent); }
+.pkg-harnesses-signin-lead > svg { flex: none; margin-block-start: 2px; color: var(--accent-text); }
 .pkg-harnesses-signin-steps { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; counter-reset: none; }
 .pkg-harnesses-signin-steps > li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--space-3); }
 .pkg-harnesses-signin-steps > li > span { display: grid; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; border-radius: 50%; background: var(--surface-overlay-strong); color: var(--text-dim); font-size: var(--font-meta); font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -601,7 +601,7 @@
    they read with borders hidden and in every look. */
 .pkg-harnesses-accounts-use { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-inline-end: var(--space-1); }
 .pkg-harnesses-accounts-use > .ui-btn.pkg-harnesses-use-chip { gap: var(--space-1); padding-inline: var(--space-2) calc(var(--space-2) + 2px); border-color: transparent; border-radius: var(--radius-round); background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: none; color: var(--muted); font-weight: 500; transition: background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease); }
-.pkg-harnesses-accounts-use > .ui-btn.pkg-harnesses-use-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 17%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); color: var(--accent-text, var(--accent)); font-weight: 650; }
+.pkg-harnesses-accounts-use > .ui-btn.pkg-harnesses-use-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 17%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); color: var(--accent-text); font-weight: 650; }
 @media (hover: hover) {
   .pkg-harnesses-accounts-use > .ui-btn.pkg-harnesses-use-chip[aria-pressed="false"]:hover:not(:disabled, [aria-disabled="true"]) { border-color: transparent; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-dim); }
   .pkg-harnesses-accounts-use > .ui-btn.pkg-harnesses-use-chip[aria-pressed="true"]:hover:not(:disabled, [aria-disabled="true"]) { border-color: transparent; background: color-mix(in srgb, var(--accent) 22%, transparent); }

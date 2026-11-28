@@ -344,7 +344,7 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-control);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-label);
   font-weight: 650;
 }

@@ -1,7 +1,7 @@
 /* Session import package surface. Uses canonical tokens only, so density,
    font size, transparency, corner rounding and motion preferences all apply. */
 
-.pkg-session-import-trigger .ui-icon { color: var(--accent); }
+.pkg-session-import-trigger .ui-icon { color: var(--accent-text); }
 
 .pkg-session-import-body {
   display: flex;
@@ -89,7 +89,7 @@
 }
 
 .pkg-session-import-search[data-searching="true"] .pkg-session-import-search-icon {
-  color: var(--accent);
+  color: var(--accent-text);
   animation: pkg-session-import-search-spin 0.9s linear infinite;
 }
 
@@ -101,7 +101,7 @@
 .pkg-session-import-search-status {
   position: absolute;
   inset-inline-end: var(--space-3);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   pointer-events: none;
 }
@@ -156,7 +156,7 @@
 @media (hover: hover) {
   .pkg-session-import-group-toggle:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
 }
-.pkg-session-import-group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pkg-session-import-group-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .pkg-session-import-group-toggle:disabled { cursor: default; }
 .pkg-session-import-group-toggle:disabled:hover { background: transparent; }
 .pkg-session-import-group-toggle > .ui-icon { flex: none; color: var(--muted); }
@@ -179,7 +179,7 @@
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-control);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pkg-session-import-harness-logo .provider-logo {

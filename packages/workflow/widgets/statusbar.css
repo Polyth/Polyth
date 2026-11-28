@@ -2,12 +2,12 @@
    tone-on-hover above the host's generic action hover regardless of load order. */
 @media (hover: hover) {
   /* Tone is state, not decoration: hover keeps it. */
-  .sb.sb-action.sb-workflow:hover:where(:not(:disabled)) { color: var(--accent-hi); }
+  .sb.sb-action.sb-workflow:hover:where(:not(:disabled)) { color: var(--accent-text); }
   .sb.sb-action.sb-workflow.waiting:hover:where(:not(:disabled)) { color: var(--amber); }
 }
 
 /* Workflow: accent while it runs, amber and bold while it waits for the user. */
-.sb-workflow { color: var(--accent); }
+.sb-workflow { color: var(--accent-text); }
 .sb-workflow .sb-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sb-workflow.waiting { color: var(--amber); font-weight: 700; }
 /* A wait shows what it waits for (shield: approval, question: answer), not the arc. */

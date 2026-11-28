@@ -89,7 +89,7 @@
 
 .project-setup-step {
   min-width: 0;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   font-weight: 650;

@@ -363,8 +363,9 @@ there instead of copying values. What matters when writing package CSS:
   another package's prefix, or target generic shell selectors (`styles.md`).
 - **Pick by intent**: `--bg`/`--panel`/`--elevated`/`--raised` for surfaces,
   `--border`/`--border-soft`/`--contour`/`--control-border` for edges, `--text`/
-  `--text-dim`/`--muted`/`--faint` for ink, `--accent`/`--accent-text` for
-  emphasis, `--space-1…6`, `--radius-control/card/surface`, `--font-body/
+  `--text-dim`/`--muted`/`--faint` for ink, `--accent` for an emphasis fill
+  under `--accent-ink` and `--accent-text` for accent text, icons, strokes and
+  outlines (never raw `--accent` as a foreground), `--space-1…6`, `--radius-control/card/surface`, `--font-body/
   heading/label/meta`, `--motion-*`, `--tap`, `--control-h*` for geometry.
 - **Density, text scale and rounding are already in the tokens**
   (`--density-scale`, `--text-scale`, `--corner-radius-scale`). Never hardcode a

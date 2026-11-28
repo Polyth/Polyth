@@ -11,7 +11,7 @@
 .pkg-harnesses-relay > .pkg-harnesses-relay-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
 .pkg-harnesses-relay-head > h4 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--font-label); font-weight: 600; }
 .pkg-harnesses-relay-mark { display: inline-grid; flex: none; place-items: center; inline-size: var(--control-h-sm); block-size: var(--control-h-sm); border-radius: var(--radius-round); background: var(--surface-overlay-strong); color: var(--text-dim); }
-.pkg-harnesses-relay[data-listed="true"] .pkg-harnesses-relay-mark { background: var(--accent-wash); color: var(--accent-text, var(--accent)); }
+.pkg-harnesses-relay[data-listed="true"] .pkg-harnesses-relay-mark { background: var(--accent-wash); color: var(--accent-text); }
 .pkg-harnesses-relay-sub { margin-inline-start: var(--space-2); color: var(--muted); font-size: var(--font-meta); font-weight: 400; }
 /* The route: account stops joined by arrows, the current one lit. */
 .pkg-harnesses-relay-route { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--font-meta); line-height: var(--font-meta-lh); }
@@ -21,7 +21,7 @@
 .pkg-harnesses-relay-stop { display: inline-flex; align-items: baseline; gap: var(--space-1); min-width: 0; max-inline-size: 22ch; padding: 2px var(--space-2); border-radius: var(--radius-round); background: var(--surface-overlay-strong); color: var(--text-dim); font-weight: 500; }
 .pkg-harnesses-relay-stop-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pkg-harnesses-relay-stop > small { flex: none; font-size: inherit; font-weight: 400; opacity: .8; }
-.pkg-harnesses-relay-route > li[data-state="now"] > .pkg-harnesses-relay-stop { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--accent-text, var(--accent)); font-weight: 600; }
+.pkg-harnesses-relay-route > li[data-state="now"] > .pkg-harnesses-relay-stop { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--accent-text); font-weight: 600; }
 .pkg-harnesses-relay-route > li[data-state="exhausted"] > .pkg-harnesses-relay-stop { background: var(--amber-wash); color: var(--amber-on-wash); }
 .pkg-harnesses-relay-route > li[data-state="skipped"] > .pkg-harnesses-relay-stop { background: transparent; box-shadow: inset 0 0 0 1px var(--border-soft); color: var(--muted); }
 /* Less frequent options fold into the card's foot. */
@@ -52,7 +52,7 @@
 /* Row parts: order handle, place badge and limit reading. */
 .pkg-harnesses-relay-lead { display: inline-flex; flex: none; align-items: center; inline-size: calc(var(--space-5) + 1.25rem); }
 .pkg-harnesses-relay-handle { flex: none; margin-inline-start: 0; }
-.pkg-harnesses-relay-handle:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+.pkg-harnesses-relay-handle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .pkg-harnesses-relay-pos { flex: none; inline-size: 1.25rem; color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; text-align: center; }
 .pkg-harnesses-relay-badge { flex: none; }
 .pkg-harnesses-relay-reading { display: grid; gap: 3px; max-inline-size: 24rem; margin-block-start: var(--space-1); }

@@ -124,13 +124,31 @@ these inks.
 
 ### Accent, status, and overlays
 
+**Readable foregrounds.** A palette's tokens are authored, but what the shell
+draws are the CSS variables `themeCssVars` derives from them. Palette,
+appearance (authored or generated), style recipe and accent combine freely,
+and custom skins add more, so contrast is enforced at that one apply point
+rather than hoped for per palette. `readableThemeTokens` moves every
+foreground role (`--text`, `--text-dim`, `--muted`, `--faint` and the signals
+`--green`, `--amber`, `--red`, `--blue`, `--purple`, which are set as text)
+in lightness, hue kept, only as far as 4.5:1 on every reading surface needs;
+a role that already holds keeps its authored value byte for byte. The reading
+surfaces (`themeReadingSurfaces`) are the six theme surfaces, the lifted card
+(8% `--text` over `--elevated`: Air's islands, a hovered or pressed row) and
+the selected row (13% accent wash over `--panel`). `--accent-text` adds the
+accent's 18% washes, and a skin's syntax overrides are held to the code
+surfaces. Seals keep their own APCA walk from the authored hues.
+`apps/web/test/theme.test.ts` checks every palette × appearance × style ×
+accent swatch; a new palette should hold the contract with nothing moved
+(Garnet, Reef, Linen and Mint are authored that way in both appearances).
+
 | Token | Purpose |
 | --- | --- |
 | `--accent` | Primary brand/action color. |
 | `--accent-ink` | Text or glyph on a solid accent. |
 | `--accent-hi` | Highlight end of an accent treatment. |
-| `--accent-text` | The accent as small text: `theme.ts` moves its lightness (hue kept) only until it holds 4.5:1 on `--bg`, `--panel` and `--elevated`. `--accent` is tuned as a fill under `--accent-ink` and can be unreadable as text (macOS 27's dark blue is 3.5:1 on its window), and any accent colour can be chosen. |
-| `--accent-on-wash` | Accent text or glyph on its own `--accent-wash` (the navigator's New chat row). `theme.ts` moves its lightness until it holds 4.5:1 on the 18% hover wash over `--bg`, `--panel` and `--elevated`; `--accent-text` is measured on bare surfaces and slips under 4.5:1 once the wash sits behind it. |
+| `--accent-text` | The accent as a foreground: text, icons and glyphs, strokes, carets, indicator marks, non-focus outlines and the focus ring. `theme.ts` (`accentTextColor`) moves its lightness (hue kept) only until it holds 4.5:1 on every reading surface (see "Readable foregrounds" below) and on the accent's own 18% wash over `--bg`, `--panel`, `--elevated` and the lifted card. `--accent` is tuned as a fill under `--accent-ink` and sinks into the surface when drawn as a foreground: the macOS styles keep a dark-appearance accent deep enough for white ink, which fell to ~2.3:1 as a launcher glyph on Air's lifted tiles. Never draw `--accent`/`--accent-hi` as `color`, `stroke`, `caret-color`, `text-decoration-color` or `outline`; `apps/web/test/accentForeground.test.ts` scans every host and package stylesheet for it. |
+| `--accent-on-wash` | Kept for callers that name the wash; equal to `--accent-text`, which already holds 4.5:1 on the accent's washes. |
 | `--accent-wash` | Subtle accent background. |
 | `--accent-line` | Accent-tinted boundary. |
 | `--focus-wash` | Outer focus halo. |
@@ -139,6 +157,7 @@ these inks.
 | `--amber` | Warning signal. |
 | `--red` | Danger/error signal. |
 | `--red-ink` | Readable ink on a solid danger surface. |
+| `--green-ink`, `--amber-ink`, `--blue-ink`, `--purple-ink` | Readable ink on a solid signal fill (a badge or count). A signal is light on a dark appearance, so never set a fixed white glyph on it. |
 | `--blue` | Informational signal. |
 | `--purple` | Auxiliary/syntax signal. |
 | `--green-on-wash` | Accessible success text on a success wash. |
@@ -576,7 +595,7 @@ to it during the Phase 1 cleanup.
 
 | Token | Purpose |
 | --- | --- |
-| `--focus-ring` | High-contrast focus outline. |
+| `--focus-ring` | High-contrast focus outline: `--accent-text` (Fluent `--text`; the macOS styles a halo of 80% `--accent-text`, which holds 3:1 on every reading surface). |
 | `--scrim` | Modal backdrop. |
 | `--scrim-media` | Near-opaque dark field behind the full-screen media/attachment viewer, in every theme. |
 | `--shadow-sm` | Small control/card elevation. |

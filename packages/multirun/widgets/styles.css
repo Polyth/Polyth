@@ -195,7 +195,7 @@
 .multirun-view .multirun-detail-meta .multirun-score,
 .multirun-view .multirun-overview-status .multirun-score,
 .multirun-view .multirun-tab-label .multirun-score {
-  color: var(--accent);
+  color: var(--accent-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

@@ -1629,7 +1629,7 @@
 
 .tt-choice-cta {
   margin-top: auto;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
 }
@@ -1834,7 +1834,7 @@
   overflow: hidden;
   border-radius: 50%;
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 700;
 }
@@ -1965,7 +1965,7 @@
 
 .tt-stepper li.current .tt-stepper-dot {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tt-stepper li.done .tt-stepper-dot {
@@ -2068,7 +2068,7 @@
   place-items: center;
   border-radius: 50%;
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   content: counter(tt-guide);
   font-size: var(--font-meta);
   font-weight: 700;
@@ -2319,7 +2319,7 @@
   gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: var(--radius-round);
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-wash);
   font-size: var(--font-meta);
   font-weight: 500;
@@ -2853,7 +2853,7 @@
 }
 
 .tt-compose-editor.is-dragging .tt-compose-hint {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tt-compose-option {
@@ -3063,7 +3063,7 @@
 }
 
 .tt-default-radio:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -3439,7 +3439,7 @@
   border: 2px dashed var(--accent);
   border-radius: calc(var(--radius-sheet) - var(--space-2));
   background: color-mix(in srgb, var(--elevated) 82%, var(--accent-wash));
-  color: var(--accent);
+  color: var(--accent-text);
   pointer-events: none;
 }
 
@@ -3520,7 +3520,7 @@
   align-items: center;
   justify-content: center;
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 650;
   line-height: 1;
@@ -3620,7 +3620,7 @@ body[data-desktop-low-resource="true"] .tt-modal-cover-glow {
   place-items: center;
   overflow: hidden;
   border-radius: var(--radius-circle);
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-wash);
   font-size: var(--font-meta);
   font-weight: 650;
@@ -3885,7 +3885,7 @@ body[data-desktop-low-resource="true"] .tt-modal-cover-glow {
 }
 
 .tt-board-note a {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ---- Grouped list -------------------------------------------------------- */
