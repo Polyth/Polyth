@@ -27,7 +27,7 @@
     "typescript": "^5.9.3"
   },
   "devDependencies": {
-    "electron": "45.4.1"
+    "electron": "45.5.0"
   },
   "build": {
     "appId": "com.polyth.desktop",
