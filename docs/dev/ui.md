@@ -640,7 +640,10 @@ driver (`navigatorPins.ts`) works outside React renders:
 - The cards are a picture in `.mobile-nav-pins`, a layer over the list that
   takes no touch.
 - The list is masked under both stacks, so it vanishes on any material,
-  translucent glass included.
+  translucent glass included. On an island look (`--nav-pin-islands: 1`)
+  an island running on under the bottom stack ends one section gap
+  above it, with its own round corners (`pinListEnd`), never straight into the
+  next project's card.
 - `.mobile-nav-pin-shield`, a sticky invisible layer inside the list, covers the
   stacks. A touch there still scrolls the list and reaches the drawer's swipes,
   but never presses a hidden chat.
@@ -650,7 +653,8 @@ header's name folds or opens the project in place: the driver first rests it
 on its dock line. Pinning is off during a search, while a project is being
 moved, and for the lone personal project. A look styles the cards through
 `--nav-pin-surface`, `--nav-pin-radius`, `--nav-pin-step` (narrower per card
-behind) and `--nav-pin-fade`. Air draws them as islands (`shellLooks.css`).
+behind), `--nav-pin-fade` and `--nav-pin-islands`. Air draws them as islands
+(`shellLooks.css`).
 
 A browser keeps them in localStorage. The mobile app cannot: it serves the shell
 from a Link loopback port that changes on every launch, so localStorage starts

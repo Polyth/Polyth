@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   layoutPins,
   pinDockLine,
+  pinListEnd,
   pinSlot,
   pinTabHeight,
   type PinBox,
@@ -159,4 +160,53 @@ test("the cut lines follow the stacks: the pinned header's bottom and the bottom
 test("pinning is off for max 0 and for an empty list", () => {
   assert.deepEqual(layoutPins(boxesAt(HEIGHTS, 300), metrics, 0).cards, []);
   assert.deepEqual(layoutPins([], metrics, 3).cards, []);
+});
+
+// An open project in the middle of the list, running on under the bottom stack.
+const MIDDLE = [CLOSED, CLOSED + 420, CLOSED, CLOSED, CLOSED, CLOSED];
+const ISLAND = 22;
+
+test("on a plain look the list ends at the bottom stack itself", () => {
+  const boxes = boxesAt(MIDDLE, 0);
+  const layout = layoutPins(boxes, metrics, 3);
+  assert.deepEqual(pinListEnd(boxes, layout, GAP, MIDDLE.map(() => 0)), { cut: layout.bottomCut, index: -1, radius: 0 });
+});
+
+test("on an island look an island running under the bottom stack ends a gap above it with round corners", () => {
+  const boxes = boxesAt(MIDDLE, 0);
+  const layout = layoutPins(boxes, metrics, 3);
+  assert.ok(boxes[1]!.bottom > layout.bottomCut, "the open project runs on under the stack");
+  const end = pinListEnd(boxes, layout, GAP, MIDDLE.map(() => ISLAND));
+  assert.deepEqual(end, { cut: layout.bottomCut - GAP, index: 1, radius: ISLAND });
+});
+
+test("the island's drawn end meets its real end without a jump, and never climbs into the top stack", () => {
+  const { end: listEnd } = listOf(MIDDLE);
+  const radii = MIDDLE.map(() => ISLAND);
+  let met = 0;
+  for (let scroll = 0; scroll <= listEnd - HEIGHT; scroll += 1) {
+    const boxes = boxesAt(MIDDLE, scroll);
+    const layout = layoutPins(boxes, metrics, 3);
+    const end = pinListEnd(boxes, layout, GAP, radii);
+    const front = layout.cards.find((card) => card.role === "below" && card.depth === 0);
+    if (!front) {
+      assert.deepEqual(end, { cut: layout.bottomCut, index: -1, radius: 0 }, `scroll ${scroll}`);
+      continue;
+    }
+    assert.ok(end.cut >= layout.topCut && end.cut <= layout.bottomCut, `scroll ${scroll}: cut between the stacks`);
+    if (end.index >= 0) {
+      const box = boxes[end.index]!;
+      assert.ok(box.top < end.cut && box.bottom > end.cut, `scroll ${scroll}: the closed island spans the cut`);
+      assert.ok(end.radius > 0 && end.radius <= end.cut - Math.max(box.top, layout.topCut), `scroll ${scroll}: corners inside the island`);
+    } else {
+      assert.equal(end.radius, 0);
+    }
+    // Once the next project comes up to its card, the island's real end is
+    // exactly where its drawn end was.
+    if (front.top === boxes[front.index]!.top && front.index > 0 && layout.topCut <= boxes[front.index - 1]!.bottom) {
+      assert.equal(end.cut, boxes[front.index - 1]!.bottom, `scroll ${scroll}`);
+      met++;
+    }
+  }
+  assert.ok(met > 0, "the sweep reaches a project coming up to its card");
 });

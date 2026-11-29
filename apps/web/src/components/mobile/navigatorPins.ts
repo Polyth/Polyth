@@ -9,7 +9,9 @@
  *  - The cards are drawn in `.mobile-nav-pins`, a layer over the list that
  *    never takes a touch; the list itself is masked above and below the two
  *    stacks, so whatever scrolled under them disappears on any material,
- *    translucent glass included.
+ *    translucent glass included. On island looks the island running on
+ *    under the bottom stack ends a section gap above it, with its own round
+ *    corners (`pinListEnd`), so it never runs into the next project's card.
  *  - A mask does not stop hits, so `.mobile-nav-pin-shield`, a sticky,
  *    invisible layer inside the list, covers the two stacks: a touch there
  *    still scrolls the list (and still reaches the drawer's own swipes), but
@@ -21,6 +23,7 @@
 import {
   layoutPins,
   pinDockLine,
+  pinListEnd,
   pinSlot,
   pinTabHeight,
   type PinCard,
@@ -57,10 +60,20 @@ interface Measure {
   metrics: PinMetrics;
   pad: number;
   inset: { left: number; right: number }[];
+  /** Each section's bottom corner radius (an island look's round end). */
+  radii: number[];
   fade: number;
 }
 
 const SECTION = ":scope > .mobile-nav-project[data-project-id]";
+const MASK_PARTS = ["image", "position", "size", "repeat"] as const;
+
+/** The list's mask, one entry per layer. */
+interface MaskLayers {
+  image: string[];
+  position: string[];
+  size: string[];
+}
 
 export function attachNavigatorPins(
   scroller: HTMLElement,
@@ -111,6 +124,14 @@ export function attachNavigatorPins(
       const rect = section.getBoundingClientRect();
       return { left: rect.left - box.left, right: box.right - rect.right };
     });
+    // Only a look that draws its sections as islands says so; a plain
+    // section may still carry a radius it never paints.
+    const islands = Number.parseFloat(view.getComputedStyle(layer).getPropertyValue("--nav-pin-islands")) > 0;
+    const radii = sections.map((section) => {
+      if (!islands) return 0;
+      const own = view.getComputedStyle(section);
+      return Math.min(Number.parseFloat(own.borderBottomLeftRadius) || 0, Number.parseFloat(own.borderBottomRightRadius) || 0);
+    });
     // A sticky header's `top` counts from inside the list's top padding; the
     // cards count from the list's edge.
     const listPad = Number.parseFloat(style.paddingTop) || 0;
@@ -140,6 +161,7 @@ export function attachNavigatorPins(
       metrics: { head: headBottom, tab, slot, gap, height, floor },
       pad,
       inset,
+      radii,
       fade,
     };
   }
@@ -194,20 +216,56 @@ export function attachNavigatorPins(
     shown.clear();
     for (const card of now) shown.add(card);
 
-    // Mask the list under both stacks (a soft edge where the look asks).
+    // Mask the list under both stacks (a soft edge where the look asks). An
+    // island cut short above the bottom stack ends in round corners: the
+    // straight cut stops a radius higher, and more layers draw the strip
+    // between the corners, the corners themselves and the margins beside
+    // them (the island's own shadow). The strip overlaps the corners by 1px
+    // and the cut runs 1px into them, so no hairline seam shows between
+    // layers; the arc moves less than a tenth of a pixel there.
     const height = m.metrics.height;
     const topCut = layout.topCut;
-    const bottomCut = layout.bottomCut;
-    let next = "none";
+    const end = pinListEnd(boxes, layout, m.metrics.gap, m.radii);
+    const bottomCut = end.cut;
+    let next: MaskLayers | null = null;
     if (topCut > 0 || bottomCut < height) {
+      const r = end.radius;
       const fadeTop = topCut > 0 ? m.fade : 0;
-      const fadeBottom = bottomCut < height ? m.fade : 0;
-      next = `linear-gradient(to bottom, transparent ${px(topCut)}, #000 ${px(topCut + fadeTop)}, #000 ${px(bottomCut - fadeBottom)}, transparent ${px(bottomCut)})`;
+      const fadeBottom = bottomCut < height && r <= 0 ? m.fade : 0;
+      const stop = bottomCut - r;
+      const seam = r > 1 ? 1 : 0;
+      next = {
+        image: [`linear-gradient(to bottom, transparent ${px(topCut)}, #000 ${px(topCut + fadeTop)}, #000 ${px(stop - fadeBottom + seam)}, transparent ${px(stop + seam)})`],
+        position: ["0 0"],
+        size: ["100% 100%"],
+      };
+      if (r > 0) {
+        const inset = m.inset[end.index]!;
+        const left = inset.left;
+        const right = box.width - inset.right;
+        const corner = (at: string) => `radial-gradient(circle ${px(r)} at ${at}, #000 ${px(Math.max(0, r - .75))}, transparent ${px(r)})`;
+        const solid = "linear-gradient(#000, #000)";
+        next.image.push(solid, corner("100% 0"), corner("0 0"), solid, solid);
+        next.position.push(
+          `${px(left + r - seam)} ${px(stop)}`,
+          `${px(left)} ${px(stop)}`,
+          `${px(right - r)} ${px(stop)}`,
+          `0 ${px(stop)}`,
+          `${px(right)} ${px(stop)}`,
+        );
+        next.size.push(
+          `${px(Math.max(0, right - left - 2 * r + 2 * seam))} ${px(r)}`,
+          `${px(r)} ${px(r)}`,
+          `${px(r)} ${px(r)}`,
+          `${px(Math.max(0, left))} ${px(r)}`,
+          `${px(Math.max(0, box.width - right))} ${px(r)}`,
+        );
+      }
     }
-    if (next !== mask) {
-      mask = next;
-      scroller.style.setProperty("-webkit-mask-image", next);
-      scroller.style.setProperty("mask-image", next);
+    const key = next ? `${next.image.join(",")}|${next.position.join(",")}|${next.size.join(",")}` : "none";
+    if (key !== mask) {
+      mask = key;
+      setMask(next);
     }
 
     // The shield covers the folded cards above the pinned header (or the
@@ -225,14 +283,24 @@ export function attachNavigatorPins(
     }
   }
 
+  function setMask(layers: MaskLayers | null) {
+    for (const prefix of ["-webkit-", ""]) {
+      if (!layers) {
+        for (const part of MASK_PARTS) scroller.style.removeProperty(`${prefix}mask-${part}`);
+        continue;
+      }
+      scroller.style.setProperty(`${prefix}mask-image`, layers.image.join(", "));
+      scroller.style.setProperty(`${prefix}mask-position`, layers.position.join(", "));
+      scroller.style.setProperty(`${prefix}mask-size`, layers.size.join(", "));
+      scroller.style.setProperty(`${prefix}mask-repeat`, "no-repeat");
+    }
+  }
+
   function clear() {
     for (const card of shown) card.classList.remove("is-on");
     shown.clear();
     last = null;
-    if (mask !== "none" && mask !== "") {
-      scroller.style.removeProperty("-webkit-mask-image");
-      scroller.style.removeProperty("mask-image");
-    }
+    if (mask !== "none" && mask !== "") setMask(null);
     mask = "";
     shieldTop.style.height = "0px";
     shieldBottom.style.height = "0px";

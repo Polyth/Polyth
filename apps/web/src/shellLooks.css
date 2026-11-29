@@ -2069,12 +2069,15 @@ body[data-shell-look="air"]:not(#\#) .mobile-nav-project.is-expanded > .mobile-n
 /* Pinned projects (MobileNavigator.css) are islands too: the stacks under
    the toolbar and on the bottom edge are small islands, each one behind
    the front narrower, and the list under them is cut clean. The pinned
-   header lifts off the chats running under it. */
+   header lifts off the chats running under it; an island running on under
+   the bottom stack ends a gap above it in its own round corners
+   (`--nav-pin-islands`; the driver reads the section's radius). */
 body[data-shell-look="air"]:not(#\#) .mobile-navigator {
   --nav-pin-surface: var(--look-island);
   --nav-pin-radius: calc(22px * var(--look-round));
   --nav-pin-step: 5px;
   --nav-pin-fade: 0px;
+  --nav-pin-islands: 1;
 }
 
 /* Cards cast the islands' own shadow, so the margins beside a pinned header

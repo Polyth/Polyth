@@ -233,3 +233,41 @@ export function layoutPins(boxes: readonly PinBox[], m: PinMetrics, max: number)
 
   return { cards, topCut, bottomCut, current };
 }
+
+/** Where the list visibly ends above the bottom stack. */
+export interface PinListEnd {
+  /** Nothing of the list shows below this line. */
+  cut: number;
+  /** The section whose island the cut closes (its bottom corners round off
+   *  there), -1 = none. */
+  index: number;
+  /** Those corners' radius, 0 = a straight cut. */
+  radius: number;
+}
+
+/** The stack's front card is the next project, never part of the one running
+ *  on under it. On a plain look the list simply ends at the stack. On an
+ *  island look (sections with round corners, `radii` per section) the list
+ *  ends one section gap above the stack, and an island running on under the
+ *  stack ends there with its own round corners, as if that were its end; once
+ *  its real end comes up to that line, the two are the same. */
+export function pinListEnd(
+  boxes: readonly PinBox[],
+  layout: PinLayout,
+  gap: number,
+  radii: readonly number[],
+): PinListEnd {
+  const bottomCut = layout.bottomCut;
+  const plain: PinListEnd = { cut: bottomCut, index: -1, radius: 0 };
+  if (!layout.cards.some((pin) => pin.role === "below")) return plain;
+  // The section running on toward the stack: the last one that starts above it.
+  let index = -1;
+  for (let i = 0; i < boxes.length && boxes[i]!.top < bottomCut; i++) index = i;
+  if (index < 0 || !((radii[index] ?? 0) > 0)) return plain;
+  const cut = Math.max(layout.topCut, bottomCut - Math.max(0, gap));
+  const box = boxes[index]!;
+  if (box.bottom <= cut) return { cut, index: -1, radius: 0 };
+  // The corners never climb above what shows of the island.
+  const radius = Math.min(radii[index]!, Math.max(0, cut - Math.max(box.top, layout.topCut)));
+  return { cut, index: radius > 0 ? index : -1, radius };
+}

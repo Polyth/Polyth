@@ -1324,6 +1324,9 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   --nav-pin-step: 0px;
   /* Soft edge where the list runs under a stack; islands cut clean. */
   --nav-pin-fade: var(--space-2);
+  /* 1 where the sections are islands: one running on under the bottom stack
+     ends a gap above it in its own round corners (navigatorPins.ts). */
+  --nav-pin-islands: 0;
 }
 
 /* Each header stops on its own dock line (set per section by the driver),
