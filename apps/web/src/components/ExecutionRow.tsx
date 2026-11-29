@@ -996,9 +996,11 @@ export function useExecutionSummary(message: ToolMsg | undefined, sessionIdProp?
   const presentation = useMemo(() => message ? executionPresentation(message, {
     sessionTitle: (id) => sessions.find((session) => session.id === id || session.backendSessionId === id)?.title,
   }) : null, [message, message?.rev, sessions]);
+  // A running step reads in progress ("Searching"), a settled one as done.
+  const active = message?.status === "pending" || message?.status === "running";
   const words = useMemo(
-    () => presentation ? executionSummaryWords(presentation, projectRoot) : null,
-    [presentation, projectRoot],
+    () => presentation ? executionSummaryWords(presentation, projectRoot, active) : null,
+    [presentation, projectRoot, active],
   );
   if (!presentation || !words) return null;
   return {
@@ -1170,10 +1172,12 @@ export function ExecutionRow({
   const stats = presentation.stats;
   const elapsed = fmtMs(Math.max(0, (message.finishTime ?? Date.now()) - message.time));
   const webUrl = typeof message.input.url === "string" ? message.input.url : undefined;
-  const summaryTitle = pathParts?.filename ?? presentation.label;
+  // A running step reads in progress ("Searching"), a settled one as done.
+  const actionLabel = status === "pending" || status === "running" ? presentation.activeLabel : presentation.label;
+  const summaryTitle = pathParts?.filename ?? actionLabel;
   const image = isImagePath(presentation.path) && !presentation.files?.length;
   const summaryPreview = pathParts
-    ? [presentation.label, pathParts.directory].filter(Boolean).join(" · ")
+    ? [actionLabel, pathParts.directory].filter(Boolean).join(" · ")
     : presentation.preview;
   const typedPreview = usePrintText(summaryPreview, entering);
   const hasOutput = Boolean(message.output?.trim());
@@ -1227,7 +1231,10 @@ export function ExecutionRow({
                 add: stats.add,
                 del: stats.del,
               })
-              : tr(open ? "execution.collapseSummary" : "execution.expandSummary", { title: summaryTitle, preview: summaryPreview })}
+              : summaryPreview
+                ? tr(open ? "execution.collapseSummary" : "execution.expandSummary", { title: summaryTitle, preview: summaryPreview })
+                // A step with no detail ("Took a screenshot") has no colon to follow.
+                : tr(open ? "execution.collapseTitle" : "execution.expandTitle", { title: summaryTitle })}
             onClick={() => setOpen((value) => !value)}
           >
             <span className="tool-icon execution-icon" aria-hidden="true"><ExecutionIcon kind={presentation.kind} image={image} mcp={presentation.mcp?.icon} /></span>

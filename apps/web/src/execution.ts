@@ -2,13 +2,18 @@ import type { JsonObject, JsonValue } from "@polyth/contracts";
 import type { ToolActivityDescription } from "@polyth/web-sdk";
 import type { FileDiff } from "./diff.ts";
 import { fileDiffsFromInput, looksLikeDiff, splitFileDiffs } from "./diff.ts";
+import { tr, type TranslationKey } from "./i18n/index.ts";
 import {
+  actionWords,
   describeMcpCall,
   effectiveToolCall,
+  humanizeName,
   endTruncate,
   isNativeTodoTool,
   isPolythMcpCall,
   nativeTodoItems,
+  type ActionKey,
+  type ActionWords,
   type McpCall,
   type McpCallView,
   type McpDescribeContext,
@@ -36,7 +41,12 @@ export type ExecutionKind =
 
 export interface ExecutionPresentation {
   kind: ExecutionKind;
+  /** What the step did, once finished: "Searched", "Picked a subagent model". */
   label: string;
+  /** What the step is doing while it runs: "Searching", "Picking a subagent model". */
+  activeLabel: string;
+  /** The step updates the agent's plan. */
+  plan?: boolean;
   preview: string;
   path?: string;
   command?: string;
@@ -275,6 +285,9 @@ export function classifyTool(rawTool: string, rawInput: JsonObject): ExecutionKi
   );
   const action = firstString(input, ["action"]);
   if (value === "polyth" && action === "agent.spawn") return "subagent";
+  // Harness bookkeeping (TaskCreate, AskUserQuestion, Skill, …) is named by
+  // what it is; "TaskCreate" must not read as a file creation.
+  if (Object.hasOwn(NATIVE_TOOLS, value)) return "tool";
   // A Code Mode script calls tools; it is not a shell command.
   if (codeModeScript(value, input)) return "tool";
   // `execute` is ACP's standard kind for a shell call (Copilot, DeepSeek, …).
@@ -320,26 +333,99 @@ export function classifyTool(rawTool: string, rawInput: JsonObject): ExecutionKi
   return "tool";
 }
 
-function displayLabel(kind: ExecutionKind, tool: string): string {
-  return {
-    shell: "Shell",
-    read: "Read",
-    edit: "Edit",
-    write: "Write",
-    create: "Create",
-    delete: "Delete",
-    move: "Move",
-    search: "Search",
-    web: "Web",
-    browser: "Browser",
-    mcp: "MCP",
-    subagent: "Subagent",
-    test: "Test",
-    git: "Git",
-    // ACP's catch-all kind `other` names no tool.
-    tool: tool.toLowerCase() === "other" ? "Tool" : tool.replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) || "Tool",
-  }[kind];
+const KIND_WORDS: Readonly<Record<Exclude<ExecutionKind, "tool" | "mcp">, ActionKey>> = {
+  shell: "execution.action.ran",
+  read: "execution.action.read",
+  edit: "execution.action.edited",
+  write: "execution.action.wrote",
+  create: "execution.action.created",
+  delete: "execution.action.deleted",
+  move: "execution.action.moved",
+  search: "execution.action.searched",
+  web: "execution.action.usedWeb",
+  browser: "execution.action.usedBrowser",
+  subagent: "execution.action.delegated",
+  test: "execution.action.ranChecks",
+  git: "execution.action.ranGit",
+};
+
+/** The words a step of this kind is named by, before anything more specific. */
+function kindWords(kind: ExecutionKind, tool: string): ActionWords {
+  if (kind !== "tool" && kind !== "mcp") return actionWords(KIND_WORDS[kind]);
+  // ACP's catch-all kind `other` names no tool.
+  const name = /^(?:other|tool)$/i.test(tool) ? "" : humanizeName(tool.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, ""));
+  return name ? actionWords("execution.action.usedTool", { tool: name }) : actionWords("execution.action.usedATool");
 }
+
+const textOf = (value: unknown): string | undefined => typeof value === "string" && value.trim() ? value.trim() : undefined;
+
+/** The first question an ask-the-person tool carried. */
+function firstQuestion(input: JsonObject): string | undefined {
+  const questions = Array.isArray(input.questions) ? input.questions : [];
+  const first = questions[0];
+  const fromList = first && typeof first === "object" && !Array.isArray(first)
+    ? textOf((first as JsonObject).question) ?? textOf((first as JsonObject).header)
+    : textOf(first);
+  return fromList ?? textOf(input.question) ?? textOf(input.prompt);
+}
+
+const TASK_STATUS: Readonly<Record<string, TranslationKey>> = {
+  completed: "toolcall.todoDone",
+  done: "toolcall.todoDone",
+  in_progress: "toolcall.todoStarted",
+  deleted: "toolcall.todoCancelled",
+  cancelled: "toolcall.todoCancelled",
+  pending: "toolcall.todoAdded",
+};
+
+type NativeTool = (input: JsonObject) => { words: ActionWords; preview: string; plan?: boolean };
+
+/** Harness tools that keep the agent's own books rather than touch the
+ *  project, by lower-case name. Each says what happened in plain words. */
+const NATIVE_TOOLS: Readonly<Record<string, NativeTool>> = {
+  taskcreate: (input) => ({ words: actionWords("execution.action.addedTask"), preview: textOf(input.subject) ?? textOf(input.description) ?? "" }),
+  taskupdate: (input) => {
+    const status = textOf(input.status);
+    const verb = status && TASK_STATUS[status] ? tr(TASK_STATUS[status]) : undefined;
+    const id = textOf(input.taskId) ?? (typeof input.taskId === "number" ? String(input.taskId) : undefined);
+    return {
+      words: actionWords("execution.action.updatedTask"),
+      preview: textOf(input.subject) ?? [verb, id && `#${id}`].filter(Boolean).join(" · "),
+    };
+  },
+  tasklist: () => ({ words: actionWords("execution.action.checkedTasks"), preview: "" }),
+  taskget: (input) => ({ words: actionWords("execution.action.checkedTask"), preview: textOf(input.taskId) ? `#${textOf(input.taskId)}` : "" }),
+  taskstop: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
+  killshell: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
+  killtask: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
+  monitor: (input) => ({ words: actionWords("execution.action.watchedBackground"), preview: textOf(input.description) ?? "" }),
+  taskoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "" }),
+  bashoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "" }),
+  manage_task: () => ({ words: actionWords("execution.action.checkedBackgroundTask"), preview: "" }),
+  askuserquestion: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
+  question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
+  ask_user: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
+  ask_followup_question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
+  toolsearch: (input) => ({ words: actionWords("execution.action.loadedTools"), preview: (textOf(input.query) ?? "").replace(/^select:/, "").replace(/mcp__[^_]+(?:[-_][^_]+)*?__/g, "").replace(/,/g, ", ") }),
+  search_tool_functions: () => ({ words: actionWords("execution.action.loadedTools"), preview: "" }),
+  skill: (input) => {
+    const raw = textOf(input.skill) ?? textOf(input.id) ?? textOf(input.name) ?? "";
+    const name = raw.replace(/^[^:]*:/, "").replace(/-[0-9a-f]{8,}$/i, "");
+    return { words: actionWords("execution.action.usedSkill"), preview: name ? humanizeName(name) : "" };
+  },
+  think: (input) => ({ words: actionWords("execution.action.thought"), preview: textOf(input.thought) ?? "" }),
+  enterplanmode: () => ({ words: actionWords("execution.action.startedPlanning"), preview: "" }),
+  exitplanmode: () => ({ words: actionWords("execution.action.proposedPlan"), preview: "" }),
+  update_steps: (input) => {
+    const steps = Array.isArray(input.steps) ? input.steps.filter((step): step is JsonObject => !!step && typeof step === "object" && !Array.isArray(step)) : [];
+    const done = steps.filter((step) => /^(?:done|completed)$/i.test(String(step.status ?? ""))).length;
+    const current = steps.find((step) => /^in_progress$/i.test(String(step.status ?? "")));
+    const progress = steps.length ? tr("toolcall.todoProgress", { done, total: steps.length }) : "";
+    return { words: actionWords("toolcall.planUpdated"), preview: [progress, textOf(current?.title)].filter(Boolean).join(" · "), plan: true };
+  },
+  "vibe.todo": () => ({ words: actionWords("toolcall.planUpdated"), preview: "", plan: true }),
+  schedule: (input) => ({ words: actionWords("execution.action.scheduledWakeUp"), preview: textOf(input.Prompt) ?? textOf(input.prompt) ?? "" }),
+};
 
 function resultCount(output: string | undefined): number | undefined {
   if (!output?.trim()) return undefined;
@@ -378,23 +464,58 @@ function shellWords(command: string): string[] {
 
 const commandBasename = (value: string): string => value.replaceAll("\\", "/").split("/").at(-1) ?? value;
 
-function testCommandPreview(command: string): string {
+interface CommandWords {
+  words?: ActionWords;
+  preview: string;
+}
+
+function testCommandPreview(command: string): CommandWords {
   const words = shellWords(command);
   const executable = commandBasename(words[0] ?? "").toLowerCase();
   const npmAction = command.match(/^(?:npm|pnpm|yarn)\s+(?:run\s+)?(build(?::[^\s]+)?|test|check|lint)\b/i)?.[1];
   if (npmAction) {
     const [action, target] = npmAction.split(":", 2);
-    const verb = action === "build" ? "Build" : action === "lint" ? "Lint" : action === "check" ? "Check" : "Run tests";
-    return target ? `${verb} ${target}` : verb;
+    const key: ActionKey = action === "build" ? "execution.action.built" : action === "lint" ? "execution.action.linted"
+      : action === "check" ? "execution.action.ranChecks" : "execution.action.ranTests";
+    return { words: actionWords(key), preview: target ?? "" };
   }
   if (executable === "node" && words.includes("--test")) {
     const pattern = words.find((word) => word.startsWith("--test-name-pattern="))?.slice("--test-name-pattern=".length);
     const testIndex = words.indexOf("--test");
     const path = words.slice(testIndex + 1).find((word) => !word.startsWith("-") && /(?:^|[\\/])[^\\/]+(?:\.test)?\.[cm]?[jt]sx?$/.test(word));
-    const subject = path ? middleTruncatePath(path, 58) : "Node tests";
-    return pattern ? `${subject} · “${endTruncate(pattern, 42)}”` : subject;
+    const subject = path ? middleTruncatePath(path, 58) : "";
+    return { words: actionWords("execution.action.ranTests"), preview: pattern ? [subject, `“${endTruncate(pattern, 42)}”`].filter(Boolean).join(" · ") : subject };
   }
-  return "Run checks";
+  return { words: actionWords("execution.action.ranChecks"), preview: "" };
+}
+
+/** The first command of a chain, as typed. */
+function firstCommandSegment(command: string): string {
+  const segment = shellSegments(command).find((part) => !/^(?:cd|pushd|popd)\s/.test(part.trim())) ?? command;
+  return stripEnvironmentPrefix(segment.trim()).replace(/\s+/g, " ");
+}
+
+/** The program a command runs ("npm", "curl"). A collapsed row never shows
+ *  the arguments: they can carry tokens, and the row is copied into the status
+ *  line and notifications. The full command stays in the expanded section. */
+function commandProgram(command: string): string {
+  const words = shellWords(firstCommandSegment(command));
+  // Wrappers name how a command runs, not what: `timeout 60 node …` ran node.
+  let index = 0;
+  while (index < words.length - 1 && /^(?:timeout|sudo|nice|nohup|env|time|exec|xargs|stdbuf)$/.test(commandBasename(words[index]!))) {
+    index++;
+    while (index < words.length - 1) {
+      const word = words[index]!;
+      // An option that takes a value (`-u deploy`, `-s KILL`, `-I {}`) skips
+      // both; a bare option, a duration or `NAME=value` skips one.
+      if (/^-[A-Za-z]$/.test(word) && /^-(?:u|g|s|k|n|I|L|P|C|D|h|p|r|i|o|e)$/.test(word)) index += 2;
+      else if (word.startsWith("-") || /^\d+(?:\.\d+)?[smhd]?$/.test(word) || /^\w+=/.test(word)) index++;
+      else break;
+    }
+  }
+  // A program name looks like one: not a placeholder, value or quoted script.
+  const program = commandBasename(words[index] ?? "");
+  return /^[\w.+-]+$/.test(program) ? program : "";
 }
 
 function readCommandPreview(command: string): string {
@@ -410,8 +531,9 @@ function readCommandPreview(command: string): string {
       return `${middleTruncatePath(path, 62)}${line}`;
     }
   }
-  const path = [...words].reverse().find((word) => word !== "-" && !word.startsWith("-") && !/[|;&]/.test(word));
-  return path ? middleTruncatePath(path, 72) : "Workspace content";
+  const path = [...words].reverse().find((word) => word !== "-" && !word.startsWith("-") && !/[|;&<>]/.test(word)
+    && !/^\d+(?:,\d+)?p$/.test(word) && !/^(?:sed|cat|head|tail|less|more|bat|nl)$/.test(commandBasename(word)));
+  return path ? middleTruncatePath(path, 72) : "";
 }
 
 const RG_OPTIONS_WITH_VALUE = new Set([
@@ -425,14 +547,14 @@ function searchCommandPreview(command: string): string {
   const executable = commandBasename(words[0] ?? "").toLowerCase();
   if (executable === "find") {
     const root = words.slice(1).find((word) => !word.startsWith("-") && !word.startsWith("!"));
-    return root && root !== "." ? `Workspace items · ${middleTruncatePath(root, 48)}` : "Workspace items";
+    return root && root !== "." ? middleTruncatePath(root, 48) : tr("execution.preview.workspaceFiles");
   }
   if (executable === "fd") {
     const query = words.slice(1).find((word) => !word.startsWith("-"));
-    return query ? `“${endTruncate(query, 54)}”` : "Workspace files";
+    return query ? `“${endTruncate(query, 54)}”` : tr("execution.preview.workspaceFiles");
   }
   if (/^(?:rg|ripgrep|grep|egrep|fgrep)$/.test(executable)) {
-    if (words.includes("--files")) return "Workspace files";
+    if (words.includes("--files")) return tr("execution.preview.workspaceFiles");
     const positionals: string[] = [];
     for (let index = 1; index < words.length; index++) {
       const word = words[index]!;
@@ -442,47 +564,66 @@ function searchCommandPreview(command: string): string {
       }
       if (word.startsWith("-")) continue;
       if (/^[|;&]/.test(word)) break;
+      if (/^\d*[<>]/.test(word)) continue;
       positionals.push(word);
     }
     const query = positionals[0];
     const scopes = positionals.slice(1, 4);
     if (query) return `“${endTruncate(query, 48)}”${scopes.length ? ` · ${scopes.map((scope) => middleTruncatePath(scope, 24)).join(", ")}` : ""}`;
   }
-  return "Workspace";
+  return "";
 }
 
-function gitCommandPreview(command: string): string {
-  if (/^git\s+diff\s+--check\b/.test(command)) return "Check diff whitespace";
-  if (/^git\s+diff\b/.test(command)) return "Review changes";
-  if (/^git\s+status\b/.test(command)) return "Check working tree";
-  if (/^git\s+log\b/.test(command)) return "Review history";
-  if (/^git\s+(?:show|blame)\b/.test(command)) return "Inspect history";
-  return "Repository operation";
+function gitCommandPreview(command: string): CommandWords {
+  const key: ActionKey = /^git\s+diff\s+--check\b/.test(command) ? "execution.action.checkedWhitespace"
+    : /^git\s+diff\b/.test(command) ? "execution.action.reviewedChanges"
+      : /^git\s+status\b/.test(command) ? "execution.action.checkedWorkingTree"
+        : /^git\s+log\b/.test(command) ? "execution.action.reviewedHistory"
+          : /^git\s+(?:show|blame)\b/.test(command) ? "execution.action.inspectedHistory"
+            : "execution.action.ranGit";
+  // The paths and ranges after `git <verb>` are the useful detail; options,
+  // pipes and redirects are not.
+  const detail = shellWords(firstCommandSegment(command)).slice(2)
+    .filter((word) => !/^(?:-|\||&|;|\d*[<>])/.test(word)).join(" ");
+  const subcommand = shellWords(firstCommandSegment(command))[1] ?? "";
+  return { words: actionWords(key), preview: endTruncate(key === "execution.action.ranGit" ? subcommand : detail, 72) };
 }
 
 /** Browser-transport previews: helper commands carrying
  *  `polyth-browser.mjs <verb>` read as browser actions, not "Run node". */
-const BROWSER_VERBS: Readonly<Record<string, string>> = {
-  capability: "Check browser capability",
-  projects: "List projects",
-  sessions: "List browser sessions",
-  open: "Open page",
-  navigate: "Go to",
-  snapshot: "Read page",
-  click: "Click",
-  type: "Type",
-  scroll: "Scroll",
-  action: "Browser action",
-  capture: "Screenshot",
-  close: "Close page",
+const BROWSER_VERBS: Readonly<Record<string, ActionKey>> = {
+  capability: "execution.browser.checkedBrowser",
+  projects: "execution.browser.listedProjects",
+  sessions: "execution.browser.listedSessions",
+  open: "execution.browser.opened",
+  navigate: "execution.browser.wentTo",
+  snapshot: "execution.browser.readPage",
+  click: "execution.browser.clicked",
+  type: "execution.browser.typed",
+  scroll: "execution.browser.scrolled",
+  action: "execution.action.usedBrowser",
+  capture: "execution.browser.tookScreenshot",
+  close: "execution.browser.closedPage",
 };
 
+const MORE_BROWSER_VERBS: Readonly<Record<string, ActionKey>> = {
+  back: "execution.browser.wentBack",
+  forward: "execution.browser.wentForward",
+  inspect: "execution.browser.inspectedPage",
+  resize: "execution.browser.resized",
+  colorScheme: "execution.browser.changedAppearance",
+};
+
+function browserActionWords(action: string): ActionWords {
+  const verb = action.replace(/^browser[._:/-]/, "");
+  return actionWords((Object.hasOwn(BROWSER_VERBS, verb) ? BROWSER_VERBS[verb] : undefined)
+    ?? (Object.hasOwn(MORE_BROWSER_VERBS, verb) ? MORE_BROWSER_VERBS[verb] : undefined)
+    ?? "execution.action.usedBrowser");
+}
+
+/** The target of one browser action: the page, element or direction. */
 function browserActionPreview(action: string, input: JsonObject): string {
   const verb = action.replace(/^browser[._:/-]/, "");
-  const label = BROWSER_VERBS[verb] ?? ({
-    back: "Go back", forward: "Go forward", inspect: "Inspect page",
-    resize: "Resize browser", colorScheme: "Change browser appearance",
-  } as Record<string, string>)[verb] ?? "Browser action";
   const target = verb === "open" || verb === "navigate"
     ? firstString(input, ["url"])
     : verb === "click" ? firstString(input, ["text", "selector"])
@@ -491,11 +632,14 @@ function browserActionPreview(action: string, input: JsonObject): string {
     : verb === "resize" ? firstString(input, ["viewport"])
     : undefined;
   // Typed values and opaque session/project IDs are never summary text.
-  return target ? `${label} · ${endTruncate(verb === "open" || verb === "navigate" ? compactUrl(target) : target, 48)}` : label;
+  return target ? endTruncate(verb === "open" || verb === "navigate" ? compactUrl(target) : target, 48) : "";
 }
 
-function browserCommandPreview(command: string): string | undefined {
+/** A `polyth-browser.mjs` helper chain: the first action names the row, the
+ *  targets of every action follow. */
+function browserCommandPreview(command: string): CommandWords | undefined {
   const previews: string[] = [];
+  let first: string | undefined;
   for (const segment of shellSegments(unwrapShellLauncher(command.trim()))) {
     if (/^(?:cd|pushd|popd)\s/.test(segment)) continue;
     const words = shellWords(stripEnvironmentPrefix(segment));
@@ -507,40 +651,50 @@ function browserCommandPreview(command: string): string | undefined {
     const args = words.slice(scriptIndex + 2);
     if (args.some((arg) => /^(?:\|\|?|&|>|>>|<)$/.test(arg))) return undefined;
     const target = args[1]; // Every target follows an opaque project/session ID.
+    first ??= verb;
     previews.push(browserActionPreview(verb, {
       ...(/^(?:open|navigate)$/.test(verb) && target ? { url: target } : {}),
       ...(/^(?:click|type|snapshot)$/.test(verb) && target ? { selector: target } : {}),
       ...(verb === "scroll" && target ? { direction: target } : {}),
     }));
   }
-  return previews.length ? previews.join("; ") : undefined;
+  return first ? { words: browserActionWords(first), preview: previews.filter(Boolean).join("; ") } : undefined;
 }
 
 /** Collapsed rows describe intent; the complete command remains available in
  * the expanded Command section for inspection and copying. */
-function shellCommandPreview(kind: ExecutionKind, command: string): string {
+function shellCommandPreview(kind: ExecutionKind, command: string, description?: string): CommandWords {
   const cleaned = cleanShellCommand(command);
-  if (kind === "read") return readCommandPreview(cleaned);
-  if (kind === "search") return searchCommandPreview(cleaned);
+  if (kind === "read") return { preview: readCommandPreview(cleaned) };
+  if (kind === "search") return { preview: searchCommandPreview(cleaned) };
   if (kind === "test") return testCommandPreview(cleaned);
   if (kind === "git") return gitCommandPreview(cleaned);
-  if (/^command\s+-v\b/.test(cleaned)) return "Check command availability";
-  const words = shellWords(cleaned);
-  const executable = commandBasename(words[0] ?? "");
-  return executable ? `Run ${executable}` : "Run command";
+  if (/^command\s+-v\b/.test(cleaned)) return { words: actionWords("execution.action.checkedCommand"), preview: shellWords(cleaned)[2] ?? "" };
+  // The agent's own description of the command ("Find source of the label")
+  // says why it ran; without one, the program it ran.
+  return { preview: description ?? commandProgram(cleaned) };
 }
 
 /** The words a step is named by everywhere: the timeline row, the activity
- *  line and the agent's status line above the composer ("Test · Run tests").
- *  The title is the file name for a path step, else the kind label; the rest
- *  is the label and folder, or the preview. One naming path for all of them. */
-export function executionSummaryWords(presentation: ExecutionPresentation, projectRoot?: string | null): { title: string; preview: string } {
+ *  line and the agent's status line above the composer ("Ran tests · web").
+ *  The title is the file name for a path step, else the action; the rest is
+ *  the action and folder, or the preview. A running step names its action in
+ *  progress ("Searching"), a settled one as done ("Searched"). One naming path
+ *  for all of them. */
+export function executionSummaryWords(
+  presentation: ExecutionPresentation,
+  projectRoot?: string | null,
+  active = false,
+): { title: string; preview: string } {
+  const label = active ? presentation.activeLabel : presentation.label;
   const pathParts = presentation.path ? executionPathParts(presentation.path, projectRoot) : undefined;
   return {
-    title: pathParts?.filename ?? presentation.label,
-    preview: pathParts ? [presentation.label, pathParts.directory].filter(Boolean).join(" · ") : presentation.preview,
+    title: pathParts?.filename ?? label,
+    preview: pathParts ? [label, pathParts.directory].filter(Boolean).join(" · ") : presentation.preview,
   };
 }
+
+const quote = (text: string, max: number): string => `“${endTruncate(text, max)}”`;
 
 export function executionPresentation(
   message: Pick<ToolMsg, "tool" | "input" | "output" | "title">,
@@ -551,7 +705,8 @@ export function executionPresentation(
   const { tool, input } = effective;
   const kind = classifyTool(tool, input);
   const script = kind === "tool" ? codeModeScript(tool, input) : undefined;
-  let label = script ? "Code" : displayLabel(kind, tool);
+  let words = script ? actionWords("execution.action.ranCode") : kindWords(kind, tool);
+  let plan = false;
   let mcp: McpCallView | undefined;
   const path = firstString(input, [
     "filePath", "file_path", "path", "file", "target", "destination",
@@ -566,39 +721,48 @@ export function executionPresentation(
   const diff = files.length === 0 ? undefined : files.map((file) => file.diff).join("\n");
   const displayPath = path ?? (files.length === 1 ? files[0]?.path : undefined);
   const compactPath = displayPath ? middleTruncatePath(displayPath) : undefined;
+  const native = kind === "tool" && !script ? NATIVE_TOOLS[tool.toLowerCase()] : undefined;
   let preview = "";
 
   if (command && (kind === "shell" || kind === "read" || kind === "search" || kind === "test" || kind === "git")) {
-    preview = endTruncate(shellCommandPreview(kind, command));
+    const said = shellCommandPreview(kind, command, firstString(input, ["description"]));
+    if (said.words) words = said.words;
+    preview = endTruncate(said.preview);
   } else if (kind === "read") {
     const offset = typeof input.offset === "number" ? input.offset : undefined;
     const limit = typeof input.limit === "number" ? input.limit : undefined;
     const range = offset !== undefined ? ` · L${offset}${limit ? `–${offset + limit - 1}` : ""}` : "";
-    preview = `${compactPath ?? title ?? "File"}${range}`;
+    preview = `${compactPath ?? title ?? tr("execution.preview.aFile")}${range}`;
   } else if (kind === "edit" || kind === "write" || kind === "create") {
     preview = files.length > 1
-      ? `${files.length} files`
-      : (compactPath ?? title ?? "File");
+      ? tr("execution.preview.files", { count: files.length })
+      : (compactPath ?? title ?? tr("execution.preview.aFile"));
   } else if (kind === "delete") {
-    preview = compactPath ?? description ?? title ?? "Item";
+    preview = compactPath ?? description ?? title ?? "";
   } else if (kind === "move") {
     const from = firstString(input, ["from", "source", "oldPath", "old_path"]);
     const to = firstString(input, ["to", "destination", "newPath", "new_path", "path"]);
     preview = from && to ? `${middleTruncatePath(from, 28)} → ${middleTruncatePath(to, 28)}` : compactPath ?? description ?? "";
   } else if (kind === "search") {
     const count = resultCount(output);
-    preview = `${query ? `"${endTruncate(query, 46)}"` : description ?? title ?? "Workspace"}${count !== undefined ? ` · ${count} ${count === 1 ? "match" : "matches"}` : ""}`;
+    preview = [
+      query ? quote(query, 46) : description ?? title,
+      count === undefined ? undefined : tr(count === 1 ? "execution.preview.matchOne" : "execution.preview.matchOther", { count }),
+    ].filter(Boolean).join(" · ");
   } else if (kind === "web") {
-    const operation = description ?? (query ? `Search "${endTruncate(query, 38)}"` : "Open");
-    preview = `${operation}${url ? ` · ${compactUrl(url, 48)}` : ""}`;
+    words = actionWords(query && !url ? "toolcall.webSearch" : url ? "toolcall.readWebPage" : "execution.action.usedWeb");
+    preview = [query && !url ? quote(query, 56) : description, url ? compactUrl(url, 56) : undefined].filter(Boolean).join(" · ");
   } else if (kind === "browser") {
     const parameters = input.parameters;
     const browserInput = parameters && typeof parameters === "object" && !Array.isArray(parameters) ? parameters : input;
     const action = firstString(input, ["action", "kind", "operation"]) ?? tool.split(/[._:/-]/).at(-1) ?? "browse";
-    preview = endTruncate((command ? browserCommandPreview(command) : undefined) ?? browserActionPreview(action, browserInput));
+    const chain = command ? browserCommandPreview(command) : undefined;
+    words = chain?.words ?? browserActionWords(action);
+    preview = endTruncate(chain?.preview ?? browserActionPreview(action, browserInput));
   } else if (kind === "mcp") {
     mcp = describeMcpCall(effective.mcp ?? looseMcpCall(tool, input), output, context);
-    label = mcp.title;
+    words = { done: mcp.title, active: mcp.activeTitle };
+    plan = mcp.icon === "plan";
     preview = endTruncate(mcp.preview, 96);
   } else if (kind === "subagent") {
     const parameters = input.parameters && typeof input.parameters === "object" && !Array.isArray(input.parameters)
@@ -609,29 +773,40 @@ export function executionPresentation(
         ?? description
         ?? firstString(parameters, ["prompt"])
         ?? firstString(input, ["prompt"])
-        ?? "Delegated task",
+        ?? "",
       86,
     );
   } else if (script) {
     // The calls say what the script did; a script without one shows its
     // first line.
     const calls = codeModeToolCalls(script);
-    preview = endTruncate(calls.length ? calls.join(" · ") : script.trim().split(/\r?\n/)[0] ?? "", 86);
+    preview = endTruncate(calls.length ? calls.map((call) => humanizeName(call)).join(" · ") : script.trim().split(/\r?\n/)[0] ?? "", 86);
   } else if (isNativeTodoTool(tool)) {
-    label = "Plan";
+    words = actionWords("toolcall.planUpdated");
+    plan = true;
     const items = nativeTodoItems(tool, input);
     const done = items?.filter((item) => item.status === "done").length ?? 0;
     const current = items?.find((item) => item.status === "active") ?? items?.find((item) => item.status === "pending");
     preview = items
-      ? endTruncate(`${done}/${items.length} done${current ? ` · ${current.text}` : ""}`, 86)
-      : endTruncate(description ?? title ?? tool, 86);
+      ? endTruncate([tr("toolcall.todoProgress", { done, total: items.length }), current?.text].filter(Boolean).join(" · "), 86)
+      : endTruncate(description ?? title ?? "", 86);
+  } else if (native) {
+    const said = native(input);
+    words = said.words;
+    plan = said.plan === true;
+    preview = endTruncate(said.preview.replace(/\s+/g, " "), 86);
+  } else if (description && /^MCP: tool$/i.test(description)) {
+    // Cursor names a call it hides only as "MCP: tool".
+    words = actionWords("toolcall.usedMcpTool");
   } else {
-    preview = endTruncate(description ?? compactPath ?? query ?? url ?? title ?? tool, 86);
+    preview = endTruncate(description ?? compactPath ?? query ?? url ?? title ?? "", 86);
   }
 
   return {
     kind,
-    label,
+    label: words.done,
+    activeLabel: words.active,
+    ...(plan ? { plan } : {}),
     preview,
     ...(displayPath ? { path: displayPath } : {}),
     ...(command ? { command } : {}),
@@ -815,7 +990,7 @@ export function describeToolActivity(tool: string, input: JsonObject): ToolActiv
     case "mcp":
       return withTarget(presentation.mcp && !presentation.mcp.polyth ? speakableTerm(presentation.mcp.service, 30) : undefined);
     case "tool":
-      if (presentation.label === "Plan") return { kind: "plan" };
+      if (presentation.plan) return { kind: "plan" };
       return withTarget(speakableTerm(presentation.label, 30));
     default:
       return { kind };

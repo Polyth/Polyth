@@ -1263,7 +1263,22 @@ Host-owned (`apps/web`), not a package seam.
   stays the only toggle and keeps the tail and Stop, and the call shows only its
   details (`ExecutionRow` `headless`). The agent's status line above the
   composer names the running call with the row's own words through
-  `executionSummaryWords` (`execution.ts`), e.g. "Test · Run tests".
+  `executionSummaryWords` (`execution.ts`), e.g. "Running tests · web".
+- **Action wording.** Every step has two names, never an imperative: the
+  in-progress form while it is pending or running ("Searching", "Picking a
+  subagent model") and the finished form once settled ("Searched", "Picked a
+  subagent model"). `ExecutionPresentation.activeLabel`/`label` and
+  `McpCallView.activeTitle`/`title` carry them; each message key `X` used as
+  an action has an `X.active` twin (`ActionKey`/`actionWords` in
+  `toolCallView.ts`, so a missing twin fails typecheck). Translations keep the
+  finished form free of the agent's gender (uk "Прочитано", in progress
+  "Читає"). A collapsed plain shell row shows the agent's `description` or
+  only the program name, never the arguments: they can carry tokens and the
+  words reach the status line and notifications. Harness transport is named
+  by the tool it carries: Grok/Cursor ACP kinds (`other`, `tool`, `think`…)
+  by `variant`/`_toolName`/MCP fields or, failing that, their argument shape;
+  harness bookkeeping (TaskCreate, AskUserQuestion, Skill, ToolSearch) by
+  what it did, never as a file operation or a raw tool id.
   `fmtDuration` drops zero parts ("1m", "2h 5m").
 - **Incomplete answer.** `turn/incomplete { turnId, kind, autoContinued }`
   reduces to a `notice` row with topic `turn-incomplete`

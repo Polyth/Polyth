@@ -200,9 +200,14 @@ test("the agent's status line names a running call exactly as its timeline row d
   const { liveActionOf } = await import("../src/liveAction.ts");
   const { executionPresentation, executionSummaryWords } = await import("../src/execution.ts");
   const call = { kind: "tool" as const, id: "c1", callId: "c1", eventSeq: 3, tool: "bash", input: { command: "npm test -- --runInBand", description: "Run the full test suite" }, status: "running" as const, time: 0 };
-  const words = executionSummaryWords(executionPresentation(call));
   const model = { messages: [call], tasks: null, subagents: null } as unknown as Parameters<typeof liveActionOf>[0];
-  assert.equal(liveActionOf(model), `${words.title} · ${words.preview}`);
+  // A test run with no named file has no preview: the line is the action alone.
+  assert.deepEqual(executionSummaryWords(executionPresentation(call), undefined, true), { title: "Running tests", preview: "" });
+  assert.equal(liveActionOf(model), "Running tests");
+  const described = { ...call, input: { command: "ls -la", description: "List files" } };
+  const words = executionSummaryWords(executionPresentation(described), undefined, true);
+  assert.equal(liveActionOf({ ...model, messages: [described] }), `${words.title} · ${words.preview}`);
+  assert.equal(liveActionOf({ ...model, messages: [described] }), "Running · List files");
   assert.doesNotMatch(liveActionOf(model), /Bash/, "never the raw tool name beside the row's kind label");
 });
 
