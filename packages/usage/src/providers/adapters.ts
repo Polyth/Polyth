@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import type { QuotaSnapshot } from "@polyth/contracts";
 import type { QuotaProvider } from "../index.ts";
 import {
@@ -235,9 +236,11 @@ const createBalanceProvider = (
     aliases: string[];
     url: string;
     balance: (payload: Record<string, unknown>) => { amount: number; symbol: string } | null;
+    /** Where the API key comes from; the provider's auth entry by default. */
+    key?: () => string | null;
   },
 ): DiscoverableProvider => {
-  const key = () => authSecret(runtime, config.aliases);
+  const key = config.key ?? (() => authSecret(runtime, config.aliases));
   return createProvider(runtime, config.id, config.name, () => Boolean(key()), async (signal) => {
     const payload = await safeJson(runtime, config.name, config.url, {
       method: "GET",
@@ -272,11 +275,43 @@ const createCrof = (runtime: QuotaRuntime): DiscoverableProvider =>
     },
   });
 
+const DSH_ENV_KEY = /^\s*(?:export\s+)?DEEPSEEK_API_KEY\s*=\s*(.*)$/;
+
+/**
+ * The `DEEPSEEK_API_KEY` assignment in `$DSH_HOME/.env` (default `~/.dsh/.env`),
+ * the file the DeepSeek harness's sign-in writes. The last assignment wins,
+ * as in a dotenv file; quotes and a trailing comment are not part of the key.
+ */
+const dshEnvFileKey = (runtime: QuotaRuntime): string | null => {
+  const configured = runtime.env.DSH_HOME?.trim();
+  const home = configured ? resolve(configured) : join(runtime.home, ".dsh");
+  let text: string;
+  try {
+    text = runtime.readFile(join(home, ".env"));
+  } catch {
+    return null;
+  }
+  let key: string | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const raw = DSH_ENV_KEY.exec(line)?.[1]?.trim();
+    if (raw === undefined) continue;
+    const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(raw);
+    key = stringValue(quoted ? quoted[2] : raw.replace(/\s+#.*$/, ""));
+  }
+  return key;
+};
+
+/**
+ * DeepSeek's balance belongs to the API key, wherever this host keeps it: the
+ * server's `DEEPSEEK_API_KEY`, an OpenCode login, then the DeepSeek
+ * harness's own `.env`. dsh's write-only `.credentials.yaml` is not read.
+ */
 const createDeepSeek = (runtime: QuotaRuntime): DiscoverableProvider =>
   createBalanceProvider(runtime, {
     id: "deepseek",
     name: "DeepSeek",
     aliases: ["deepseek"],
+    key: () => providerKey(runtime, ["deepseek"], ["DEEPSEEK_API_KEY"]) ?? dshEnvFileKey(runtime),
     url: "https://api.deepseek.com/user/balance",
     balance: (payload) => {
       const balances = Array.isArray(payload.balance_infos) ? payload.balance_infos : [];
