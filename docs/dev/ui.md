@@ -625,6 +625,33 @@ chat would sit below the fold). The placement is instant and repeats only for
 ends it, and a fold made while the navigator is open stands until it next
 opens (`mobileNavigatorRelaunch.test.ts`).
 
+While the phone navigator's list scrolls it keeps projects pinned on both
+edges. The projects already passed fold, in step with the scroll, into a stack
+of slim cards under the toolbar: the current project's header stays in full,
+the ones before it shrink to a mark and a name. The projects still ahead wait
+in a stack on the bottom edge, nearest in front. Each edge holds at most the
+count chosen under *Pinned while scrolling* in the list options (Off, 1–4;
+default 3, `polyth.sidebar.pinnedProjects`), and the farthest card counts the
+rest (`+k`). The geometry is pure (`navigatorPinLayout.ts`, with
+`navigatorPinLayout.test.ts` holding the no-jump and per-edge limits). The
+driver (`navigatorPins.ts`) works outside React renders:
+- Every project header is `position: sticky` on its own dock line, so the
+  header a finger presses, and the menu it opens, stand where the card is drawn.
+- The cards are a picture in `.mobile-nav-pins`, a layer over the list that
+  takes no touch.
+- The list is masked under both stacks, so it vanishes on any material,
+  translucent glass included.
+- `.mobile-nav-pin-shield`, a sticky invisible layer inside the list, covers the
+  stacks. A touch there still scrolls the list and reaches the drawer's swipes,
+  but never presses a hidden chat.
+
+A tap on a folded card scrolls to its project and opens it. A tap on the pinned
+header's name folds or opens the project in place: the driver first rests it
+on its dock line. Pinning is off during a search, while a project is being
+moved, and for the lone personal project. A look styles the cards through
+`--nav-pin-surface`, `--nav-pin-radius`, `--nav-pin-step` (narrower per card
+behind) and `--nav-pin-fade`. Air draws them as islands (`shellLooks.css`).
+
 A browser keeps them in localStorage. The mobile app cannot: it serves the shell
 from a Link loopback port that changes on every launch, so localStorage starts
 empty. `apps/web/src/navigatorState.ts` owns these keys. Every write goes

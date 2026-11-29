@@ -6,6 +6,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { SessionProjection } from "@polyth/contracts";
 import { tr } from "./i18n/index.ts";
 import {
+  PINNED_PROJECTS_KEY,
   PROJECT_ORDER_KEY,
   PROJECT_SORT_KEY,
   readNavigatorState,
@@ -568,6 +569,41 @@ export function useProjectSortMode(): ProjectSortMode {
   );
 }
 
+/** Projects the phone Navigator keeps pinned on each edge while its list
+ *  scrolls (navigatorPinLayout.ts); 0 turns pinning off. */
+export const PINNED_PROJECTS_CHOICES = [0, 1, 2, 3, 4] as const;
+export const DEFAULT_PINNED_PROJECTS = 3;
+
+export function parsePinnedProjects(raw: string | null): number {
+  const value = raw === null || raw.trim() === "" ? Number.NaN : Number(raw);
+  return (PINNED_PROJECTS_CHOICES as readonly number[]).includes(value) ? value : DEFAULT_PINNED_PROJECTS;
+}
+
+let storedPinnedProjects = parsePinnedProjects(readNavigatorState(PINNED_PROJECTS_KEY));
+const pinnedProjectsListeners = new Set<() => void>();
+
+export function getPinnedProjects(): number {
+  return storedPinnedProjects;
+}
+
+export function setPinnedProjects(count: number): void {
+  storedPinnedProjects = parsePinnedProjects(String(count));
+  writeNavigatorState(PINNED_PROJECTS_KEY, String(storedPinnedProjects));
+  for (const l of [...pinnedProjectsListeners]) l();
+  for (const l of [...aggregateListeners]) l();
+}
+
+export function usePinnedProjects(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      pinnedProjectsListeners.add(cb);
+      return () => { pinnedProjectsListeners.delete(cb); };
+    },
+    getPinnedProjects,
+    () => DEFAULT_PINNED_PROJECTS,
+  );
+}
+
 function parseProjectOrder(raw: string | null): string[] {
   try {
     const value = JSON.parse(raw ?? "[]") as unknown;
@@ -584,8 +620,10 @@ const projectOrderListeners = new Set<() => void>();
 subscribeNavigatorStateHydrated(() => {
   storedProjectSort = parseProjectSortMode(readNavigatorState(PROJECT_SORT_KEY));
   storedProjectOrder = parseProjectOrder(readNavigatorState(PROJECT_ORDER_KEY));
+  storedPinnedProjects = parsePinnedProjects(readNavigatorState(PINNED_PROJECTS_KEY));
   for (const l of [...projectSortListeners]) l();
   for (const l of [...projectOrderListeners]) l();
+  for (const l of [...pinnedProjectsListeners]) l();
 });
 
 export function getProjectOrder(): string[] {

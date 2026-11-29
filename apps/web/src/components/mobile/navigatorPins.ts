@@ -1,0 +1,321 @@
+/* Draws the pinned projects of the phone Navigator (navigatorPinLayout.ts)
+ * over its list, frame by frame, without React renders.
+ *
+ * Three pieces, so the list keeps its native scrolling and nothing lags at
+ * rest:
+ *  - Each project's real header is `position: sticky` on its own dock line
+ *    (`--nav-pin-top`), so the header the user taps, and the menus it opens,
+ *    stop exactly where the pinned card is drawn, by the browser itself.
+ *  - The cards are drawn in `.mobile-nav-pins`, a layer over the list that
+ *    never takes a touch; the list itself is masked above and below the two
+ *    stacks, so whatever scrolled under them disappears on any material,
+ *    translucent glass included.
+ *  - A mask does not stop hits, so `.mobile-nav-pin-shield`, a sticky,
+ *    invisible layer inside the list, covers the two stacks: a touch there
+ *    still scrolls the list (and still reaches the drawer's own swipes), but
+ *    never presses a chat hidden under a card. A tap on it goes to the card.
+ *
+ * The cards only move while a section docks, folds or leaves; then they
+ * follow the scroll event of the same frame. */
+
+import {
+  layoutPins,
+  pinDockLine,
+  pinSlot,
+  pinTabHeight,
+  type PinCard,
+  type PinLayout,
+  type PinMetrics,
+} from "./navigatorPinLayout.ts";
+
+export interface NavigatorPinsOptions {
+  /** At most this many projects pinned on each edge. */
+  max: number;
+  /** A folded card (or a pinned header mid-fold) was tapped. */
+  onJump: (projectId: string) => void;
+}
+
+export interface NavigatorPins {
+  /** The scroll position that pins the section's header in full, with its
+   *  content starting right under it. */
+  targetFor(section: HTMLElement): number;
+  /** Before a pinned project folds or opens, put its top on its dock line,
+   *  so its header stays where the finger is and the list does not jump. */
+  alignIfPinned(projectId: string): void;
+  /** The section's dock line, px from the top of the list's viewport. */
+  dockFor(section: HTMLElement): number;
+  /** The project id of the card under a viewport point, if any. */
+  cardAt(clientY: number): string | null;
+  /** Re-measures (sections added, moved, opened or closed). */
+  refresh(): void;
+  detach(): void;
+}
+
+interface Measure {
+  sections: HTMLElement[];
+  ids: string[];
+  metrics: PinMetrics;
+  pad: number;
+  inset: { left: number; right: number }[];
+  fade: number;
+}
+
+const SECTION = ":scope > .mobile-nav-project[data-project-id]";
+
+export function attachNavigatorPins(
+  scroller: HTMLElement,
+  layer: HTMLElement,
+  shield: HTMLElement,
+  options: NavigatorPinsOptions,
+): NavigatorPins {
+  // The list's own window (a test DOM may lack the observers; the window's
+  // resize still counts).
+  const view = scroller.ownerDocument.defaultView ?? window;
+  let measure: Measure | null = null;
+  let last: PinLayout | null = null;
+  let mask = "";
+  let frameQueued = 0;
+  const shown = new Set<HTMLElement>();
+  const written = new WeakMap<HTMLElement, string>();
+  let shieldState = "";
+  const cards = new Map<string, HTMLElement>();
+  const shieldTop = shield.ownerDocument.createElement("div");
+  const shieldBottom = shield.ownerDocument.createElement("div");
+  shieldTop.className = "mobile-nav-pin-shield-zone";
+  shieldBottom.className = "mobile-nav-pin-shield-zone";
+  shield.append(shieldTop, shieldBottom);
+  scroller.dataset.pins = "";
+
+  const px = (value: number) => `${Math.round(value * 100) / 100}px`;
+
+  function readMeasure(): Measure | null {
+    const sections = [...scroller.querySelectorAll<HTMLElement>(SECTION)];
+    const head = sections[0]?.querySelector<HTMLElement>(":scope > .mobile-nav-project-head");
+    if (!head) return null;
+    const style = view.getComputedStyle(scroller);
+    const height = scroller.clientHeight;
+    // The header opens the section's content box. Its offsetTop would carry
+    // its own sticky displacement once the list has scrolled.
+    const sectionStyle = view.getComputedStyle(sections[0]!);
+    const pad = (Number.parseFloat(sectionStyle.paddingTop) || 0) + (Number.parseFloat(sectionStyle.borderTopWidth) || 0);
+    const headBottom = pad + head.offsetHeight;
+    const tab = pinTabHeight(headBottom);
+    const slot = pinSlot(tab);
+    let gap = 8;
+    if (sections.length > 1) {
+      gap = Math.max(0, sections[1]!.getBoundingClientRect().top - sections[0]!.getBoundingClientRect().bottom);
+    }
+    const floor = height - (Number.parseFloat(style.paddingBottom) || 0) + 8;
+    const box = scroller.getBoundingClientRect();
+    const inset = sections.map((section) => {
+      const rect = section.getBoundingClientRect();
+      return { left: rect.left - box.left, right: box.right - rect.right };
+    });
+    // A sticky header's `top` counts from inside the list's top padding; the
+    // cards count from the list's edge.
+    const listPad = Number.parseFloat(style.paddingTop) || 0;
+    sections.forEach((section, index) => {
+      const top = px(pinDockLine(index, options.max, slot) + pad - listPad);
+      if (section.style.getPropertyValue("--nav-pin-top") !== top) section.style.setProperty("--nav-pin-top", top);
+    });
+    // The layer sits exactly over the list's box.
+    layer.style.top = px(scroller.offsetTop);
+    layer.style.left = px(scroller.offsetLeft);
+    layer.style.width = px(scroller.clientWidth);
+    layer.style.height = px(height);
+    // A folded card keeps its header row centred: the row rises this far.
+    const rowCentre = pad + (headBottom - pad) / 2;
+    layer.style.setProperty("--nav-pin-rise", px(tab / 2 - rowCentre));
+    layer.style.setProperty("--nav-pin-pad", px(pad));
+    layer.style.setProperty("--nav-pin-row", px(headBottom - pad));
+    const fade = Number.parseFloat(view.getComputedStyle(layer).getPropertyValue("--nav-pin-fade")) || 0;
+    cards.clear();
+    for (const card of layer.querySelectorAll<HTMLElement>("[data-pin-id]")) {
+      cards.set(card.dataset.pinId!, card);
+      written.delete(card);
+    }
+    return {
+      sections,
+      ids: sections.map((section) => section.dataset.projectId!),
+      metrics: { head: headBottom, tab, slot, gap, height, floor },
+      pad,
+      inset,
+      fade,
+    };
+  }
+
+  function place(card: HTMLElement, pin: PinCard, m: Measure) {
+    const inset = m.inset[pin.index]!;
+    // At rest nothing changes between scroll events: write only what moved.
+    const signature = `${pin.role}|${pin.top.toFixed(2)}|${pin.height.toFixed(2)}|${pin.fold.toFixed(3)}|${pin.depth}|${pin.open.toFixed(3)}|${pin.opacity}|${pin.more}|${inset.left}|${inset.right}`;
+    if (written.get(card) === signature) return;
+    written.set(card, signature);
+    card.dataset.pinRole = pin.role;
+    if (pin.fold >= .5) card.dataset.pinFolded = "";
+    else delete card.dataset.pinFolded;
+    card.style.left = px(inset.left);
+    card.style.right = px(inset.right);
+    card.style.transform = `translate3d(0, ${px(pin.top)}, 0)`;
+    card.style.height = px(pin.height);
+    card.style.opacity = String(pin.opacity);
+    card.style.zIndex = String(20 - pin.depth);
+    card.style.setProperty("--pin-fold", pin.fold.toFixed(3));
+    card.style.setProperty("--pin-depth", String(pin.depth));
+    card.style.setProperty("--pin-open", pin.open.toFixed(3));
+    const more = card.querySelector<HTMLElement>(".mobile-nav-pin-more");
+    if (more) {
+      const text = pin.more > 0 ? `+${pin.more}` : "";
+      if (more.textContent !== text) more.textContent = text;
+      more.hidden = pin.more <= 0;
+    }
+  }
+
+  function frame() {
+    frameQueued = 0;
+    if (!measure) measure = readMeasure();
+    const m = measure;
+    if (!m) return clear();
+    const box = scroller.getBoundingClientRect();
+    const boxes = m.sections.map((section) => {
+      const rect = section.getBoundingClientRect();
+      return { top: rect.top - box.top, bottom: rect.bottom - box.top };
+    });
+    const layout = layoutPins(boxes, m.metrics, options.max);
+    last = layout;
+    const now = new Set<HTMLElement>();
+    for (const pin of layout.cards) {
+      const card = cards.get(m.ids[pin.index]!);
+      if (!card || pin.opacity <= 0) continue;
+      place(card, pin, m);
+      now.add(card);
+    }
+    for (const card of shown) if (!now.has(card)) card.classList.remove("is-on");
+    for (const card of now) if (!shown.has(card)) card.classList.add("is-on");
+    shown.clear();
+    for (const card of now) shown.add(card);
+
+    // Mask the list under both stacks (a soft edge where the look asks).
+    const height = m.metrics.height;
+    const topCut = layout.topCut;
+    const bottomCut = layout.bottomCut;
+    let next = "none";
+    if (topCut > 0 || bottomCut < height) {
+      const fadeTop = topCut > 0 ? m.fade : 0;
+      const fadeBottom = bottomCut < height ? m.fade : 0;
+      next = `linear-gradient(to bottom, transparent ${px(topCut)}, #000 ${px(topCut + fadeTop)}, #000 ${px(bottomCut - fadeBottom)}, transparent ${px(bottomCut)})`;
+    }
+    if (next !== mask) {
+      mask = next;
+      scroller.style.setProperty("-webkit-mask-image", next);
+      scroller.style.setProperty("mask-image", next);
+    }
+
+    // The shield covers the folded cards above the pinned header (or the
+    // header too while it folds) and the whole bottom stack.
+    const current = layout.cards.find((pin) => pin.role === "current");
+    const guardTop = current ? (current.fold >= .5 ? layout.topCut : Math.max(0, current.top)) : 0;
+    const offset = shield.getBoundingClientRect().top - box.top;
+    const state = `${offset}|${guardTop}|${bottomCut}|${height}`;
+    if (state !== shieldState) {
+      shieldState = state;
+      shieldTop.style.transform = `translate3d(0, ${px(-offset)}, 0)`;
+      shieldTop.style.height = px(guardTop);
+      shieldBottom.style.transform = `translate3d(0, ${px(bottomCut - offset)}, 0)`;
+      shieldBottom.style.height = px(Math.max(0, height - bottomCut));
+    }
+  }
+
+  function clear() {
+    for (const card of shown) card.classList.remove("is-on");
+    shown.clear();
+    last = null;
+    if (mask !== "none" && mask !== "") {
+      scroller.style.removeProperty("-webkit-mask-image");
+      scroller.style.removeProperty("mask-image");
+    }
+    mask = "";
+    shieldTop.style.height = "0px";
+    shieldBottom.style.height = "0px";
+    shieldState = "";
+  }
+
+  const schedule = () => {
+    if (!frameQueued) frameQueued = view.requestAnimationFrame(frame);
+  };
+  const remeasure = () => {
+    measure = null;
+    schedule();
+  };
+  // Scrolling is drawn in the same frame as its event; layout changes are
+  // re-measured on the next frame.
+  const onScroll = () => frame();
+  scroller.addEventListener("scroll", onScroll, { passive: true });
+  const resize = view.ResizeObserver ? new view.ResizeObserver(remeasure) : null;
+  resize?.observe(scroller);
+  view.addEventListener("resize", remeasure);
+  let watched = new Set<Element>();
+  const watchSections = () => {
+    const now = new Set<Element>(scroller.querySelectorAll(SECTION));
+    for (const section of watched) if (!now.has(section)) resize?.unobserve(section);
+    for (const section of now) if (!watched.has(section)) resize?.observe(section);
+    watched = now;
+  };
+  watchSections();
+  const mutations = view.MutationObserver ? new view.MutationObserver(() => {
+    watchSections();
+    remeasure();
+  }) : null;
+  mutations?.observe(scroller, { childList: true });
+  mutations?.observe(layer, { childList: true });
+  schedule();
+
+  return {
+    targetFor(section) {
+      const m = measure ?? readMeasure();
+      const index = m ? m.sections.indexOf(section) : -1;
+      const line = m && index >= 0 ? pinDockLine(index, options.max, m.metrics.slot) : 0;
+      const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      return Math.min(max, Math.max(0, scroller.scrollTop + top - line));
+    },
+    dockFor(section) {
+      const m = measure ?? readMeasure();
+      const index = m ? m.sections.indexOf(section) : -1;
+      return m && index >= 0 ? pinDockLine(index, options.max, m.metrics.slot) : 0;
+    },
+    alignIfPinned(projectId) {
+      const m = measure;
+      if (!m || !last || last.current < 0 || m.ids[last.current] !== projectId) return;
+      const section = m.sections[last.current]!;
+      const line = pinDockLine(last.current, options.max, m.metrics.slot);
+      const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (top < line) scroller.scrollTop += top - line;
+    },
+    cardAt(clientY) {
+      const m = measure;
+      if (!m || !last) return null;
+      const y = clientY - scroller.getBoundingClientRect().top;
+      let hit: PinCard | null = null;
+      for (const pin of last.cards) {
+        if (pin.opacity <= 0 || y < pin.top || y > pin.top + pin.height) continue;
+        // Overlapping during a fold: the front card wins.
+        if (!hit || pin.depth < hit.depth) hit = pin;
+      }
+      return hit ? m.ids[hit.index] ?? null : null;
+    },
+    refresh: remeasure,
+    detach() {
+      if (frameQueued) view.cancelAnimationFrame(frameQueued);
+      scroller.removeEventListener("scroll", onScroll);
+      resize?.disconnect();
+      view.removeEventListener("resize", remeasure);
+      mutations?.disconnect();
+      clear();
+      shieldTop.remove();
+      shieldBottom.remove();
+      delete scroller.dataset.pins;
+      for (const section of scroller.querySelectorAll<HTMLElement>(SECTION)) section.style.removeProperty("--nav-pin-top");
+      for (const card of layer.querySelectorAll<HTMLElement>("[data-pin-id]")) card.classList.remove("is-on");
+    },
+  };
+}

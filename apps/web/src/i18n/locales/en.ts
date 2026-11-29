@@ -2198,6 +2198,8 @@ export const en = {
   "sidebar.isolated": "Isolated",
   "sidebar.listOptions": "Sort and filter",
   "sidebar.manualOrder": "Custom order",
+  "sidebar.pinnedProjects": "Pinned while scrolling",
+  "sidebar.pinnedProjectsOff": "Off",
   "sidebar.loadingProjects": "Loading projects…",
   "sidebar.localServer": "Local server",
   "sidebar.message": "×",

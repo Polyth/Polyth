@@ -200,7 +200,7 @@ html[data-appearance="light"] .mobile-navigator {
   animation: mobile-nav-toolbar-in var(--motion-normal) var(--motion-ease) 36ms both;
 }
 
-.mobile-navigator:not(.is-closing) > .mobile-nav-scroll {
+.mobile-navigator:not(.is-closing) > :is(.mobile-nav-scroll, .mobile-nav-pins) {
   animation: mobile-nav-scroll-in var(--motion-surface) var(--motion-ease) 68ms both;
 }
 
@@ -245,7 +245,7 @@ html[data-appearance="light"] .mobile-navigator {
 }
 
 /* The content is already there while it is dragged; it never re-enters. */
-.mobile-navigator:is(.is-peeking, [data-swiping], [data-swipe-handoff]) > :is(.mobile-nav-toolbar, .mobile-nav-scroll) {
+.mobile-navigator:is(.is-peeking, [data-swiping], [data-swipe-handoff]) > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins) {
   animation: none;
 }
 
@@ -1306,6 +1306,132 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   color: var(--muted);
   font-size: var(--nav-meta-size);
   line-height: var(--font-meta-lh);
+}
+
+/* ---- pinned projects -----------------------------------------------------
+ * While the list scrolls, the projects passed fold into a stack under the
+ * toolbar and the ones ahead wait in a stack on the bottom edge
+ * (navigatorPinLayout.ts, drawn by navigatorPins.ts). A card is a picture of
+ * its project's header on the look's own project material: plain looks
+ * draw it straight on the sheet (the list is masked under the stacks, so
+ * translucent glass stays clean), island looks set the four values below.
+ * Folding shrinks the mark and the name and lets the actions go; a deeper
+ * card is quieter (and, on islands, narrower). */
+.mobile-navigator {
+  --nav-pin-surface: transparent;
+  --nav-pin-radius: var(--radius-control);
+  /* How much narrower each card behind the front one is, per side. */
+  --nav-pin-step: 0px;
+  /* Soft edge where the list runs under a stack; islands cut clean. */
+  --nav-pin-fade: var(--space-2);
+}
+
+/* Each header stops on its own dock line (set per section by the driver),
+   so the header a finger presses, and the menu it opens, sit exactly under
+   the pinned card. */
+.mobile-nav-scroll[data-pins] > .mobile-nav-project > .mobile-nav-project-head {
+  position: sticky;
+  top: var(--nav-pin-top, 0px);
+  z-index: 1;
+}
+
+/* Invisible, over the two stacks, inside the list: a touch there scrolls the
+   list as anywhere else, but never presses a hidden chat. */
+.mobile-nav-pin-shield {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 0;
+  pointer-events: none;
+}
+
+.mobile-nav-pin-shield-hits {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 0;
+}
+
+.mobile-nav-pin-shield-zone {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 0;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-nav-pins {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mobile-nav-pin {
+  position: absolute;
+  top: 0;
+  display: none;
+  overflow: hidden;
+  margin-inline: calc(var(--pin-depth, 0) * var(--nav-pin-step));
+  background: color-mix(in srgb, var(--nav-pin-surface) calc(100% - var(--pin-depth, 0) * 14%), transparent);
+  border-radius:
+    var(--nav-pin-radius) var(--nav-pin-radius)
+    calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)))
+    calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)));
+  will-change: transform, height;
+}
+
+.mobile-nav-pin.is-on {
+  display: block;
+}
+
+/* The header row keeps its own height and stays centred in a folded card. */
+.mobile-nav-pin-head {
+  position: absolute;
+  inset-inline: 0;
+  top: var(--nav-pin-pad, 0px);
+  height: var(--nav-pin-row, var(--tap));
+  transform: translate3d(0, calc(var(--pin-fold, 0) * var(--nav-pin-rise, 0px)), 0);
+  opacity: calc(1 - var(--pin-depth, 0) * .16);
+}
+
+.mobile-nav-pin .project-glyph {
+  scale: calc(1 - var(--pin-fold, 0) * .18);
+}
+
+.mobile-nav-pin .mobile-nav-project-name {
+  transform-origin: left center;
+  scale: calc(1 - var(--pin-fold, 0) * .12);
+}
+
+html[dir="rtl"] .mobile-nav-pin .mobile-nav-project-name {
+  transform-origin: right center;
+}
+
+.mobile-nav-pin .mobile-nav-project-actions {
+  opacity: calc(1 - var(--pin-fold, 0) * 2.2);
+}
+
+/* "+k": the projects beyond the card, where ⋯ stands on a header. */
+.mobile-nav-pin-more {
+  position: absolute;
+  inset-inline-end: calc(var(--nav-axis) - var(--nav-edge) - var(--space-3));
+  top: 50%;
+  translate: 0 -50%;
+  padding: 1px var(--space-2);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 600;
+  line-height: var(--font-meta-lh);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  border-radius: 999px;
+  opacity: var(--pin-fold, 0);
+}
+
+.mobile-nav-pin-more[hidden] {
+  display: none;
 }
 
 /* ---- chat lanes ----------------------------------------------------------

@@ -2195,6 +2195,8 @@ export const zhCN: AppMessages = {
   "sidebar.isolated": "隔离",
   "sidebar.listOptions": "排序与筛选",
   "sidebar.manualOrder": "自定义顺序",
+  "sidebar.pinnedProjects": "滚动时固定",
+  "sidebar.pinnedProjectsOff": "关闭",
   "sidebar.loadingProjects": "正在加载项目…",
   "sidebar.localServer": "本地服务器",
   "sidebar.message": "×",

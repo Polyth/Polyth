@@ -2195,6 +2195,8 @@ export const pt: AppMessages = {
   "sidebar.isolated": "Isoladas",
   "sidebar.listOptions": "Ordenar e filtrar",
   "sidebar.manualOrder": "Ordem personalizada",
+  "sidebar.pinnedProjects": "Fixados ao deslocar",
+  "sidebar.pinnedProjectsOff": "Desativado",
   "sidebar.loadingProjects": "A carregar projetos…",
   "sidebar.localServer": "Servidor local",
   "sidebar.message": "×",

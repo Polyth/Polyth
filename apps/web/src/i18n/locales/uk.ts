@@ -2195,6 +2195,8 @@ export const uk: AppMessages = {
   "sidebar.isolated": "Ізольовані",
   "sidebar.listOptions": "Сортування та фільтри",
   "sidebar.manualOrder": "Власний порядок",
+  "sidebar.pinnedProjects": "Закріплені під час гортання",
+  "sidebar.pinnedProjectsOff": "Вимкнено",
   "sidebar.loadingProjects": "Завантаження проєктів…",
   "sidebar.localServer": "Локальний сервер",
   "sidebar.message": "×",

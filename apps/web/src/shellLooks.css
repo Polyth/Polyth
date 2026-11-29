@@ -2066,6 +2066,29 @@ body[data-shell-look="air"]:not(#\#) .mobile-nav-project.is-expanded > .mobile-n
   --nav-press-radius: calc(22px * var(--look-round)) calc(22px * var(--look-round)) 0 0;
 }
 
+/* Pinned projects (MobileNavigator.css) are islands too: the stacks under
+   the toolbar and on the bottom edge are small islands, each one behind
+   the front narrower, and the list under them is cut clean. The pinned
+   header lifts off the chats running under it. */
+body[data-shell-look="air"]:not(#\#) .mobile-navigator {
+  --nav-pin-surface: var(--look-island);
+  --nav-pin-radius: calc(22px * var(--look-round));
+  --nav-pin-step: 5px;
+  --nav-pin-fade: 0px;
+}
+
+/* Cards cast the islands' own shadow, so the margins beside a pinned header
+   shade like the island running on under it. */
+body[data-shell-look="air"]:not(#\#) .mobile-nav-pin {
+  box-shadow: var(--look-shadow);
+}
+
+body[data-shell-look="air"]:not(#\#) .mobile-nav-pin[data-pin-role="current"] {
+  box-shadow:
+    var(--look-shadow),
+    0 12px 18px -16px color-mix(in srgb, #000 calc(var(--pin-open, 0) * 70%), transparent);
+}
+
 /* Rows on the field after the islands (Add project, the next remote page)
    keep the islands' mark and name columns. */
 body[data-shell-look="air"]:not(#\#) .mobile-nav-scroll > :is(.mobile-nav-add-project, .mobile-nav-more-sessions) {

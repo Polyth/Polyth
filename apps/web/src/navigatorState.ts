@@ -40,7 +40,12 @@ export const NAVIGATOR_SECTIONS_KEY = "polyth.sidebar.navigatorSections";
  *  project id → repository id; absent = All). */
 export const REPOSITORY_FILTER_KEY = "polyth.sidebar.repositoryFilter";
 
+/** How many projects the phone Navigator keeps pinned on each edge while
+ *  its list scrolls ("0" = off). */
+export const PINNED_PROJECTS_KEY = "polyth.sidebar.pinnedProjects";
+
 export type NavigatorStateKey =
+  | typeof PINNED_PROJECTS_KEY
   | typeof EXPANDED_PROJECTS_KEY
   | typeof SHOW_ALL_PROJECTS_KEY
   | typeof SESSION_VISIBLE_COUNTS_KEY
@@ -52,6 +57,7 @@ export type NavigatorStateKey =
   | typeof REPOSITORY_FILTER_KEY;
 
 const RECORD_KIND: Record<NavigatorStateKey, string> = {
+  [PINNED_PROJECTS_KEY]: "navigator-pinned-projects",
   [EXPANDED_PROJECTS_KEY]: "navigator-open-projects",
   [SHOW_ALL_PROJECTS_KEY]: "navigator-show-all",
   [SESSION_VISIBLE_COUNTS_KEY]: "navigator-session-counts",

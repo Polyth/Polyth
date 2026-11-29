@@ -1,12 +1,12 @@
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { switchWorkbenchNavigation, useLaneSessions, useWorkbenchNavigation } from "../../workbench/profileNavigation.ts";
 import { projectIsolationLevel, type SessionProjection } from "@polyth/contracts";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   getState,
   openArchivedSessions,
@@ -61,7 +61,8 @@ import { successFeedback, tapFeedback } from "../../haptics.ts";
 import { copyText } from "../../utils.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
-import { scheduleSurfaceExit } from "../../motionPresence.ts";
+import { motionIsReduced, scheduleSurfaceExit } from "../../motionPresence.ts";
+import { attachNavigatorPins, type NavigatorPins } from "./navigatorPins.ts";
 import { swipeZoneInHost, useSwipePeek } from "../../shellSwipe.ts";
 import { animateSettle, attachSwipeSurface } from "../../swipeSurface.ts";
 import { useUiSettings } from "../../uiPrefs.ts";
@@ -120,9 +121,12 @@ import {
   applyManualProjectOrder,
   arrangeSessions,
   permuteManualProjects,
+  PINNED_PROJECTS_CHOICES,
   sessionGroupsOf,
+  setPinnedProjects,
   setProjectOrder,
   setProjectSortMode,
+  usePinnedProjects,
   useProjectOrder,
   useProjectSortMode,
   useSessionGrouping,
@@ -173,9 +177,11 @@ const NAVIGATOR_CLOCK_MS = 60_000;
  *  listed — is in view. Already in view, nothing moves; otherwise the
  *  project's row leads the list, pulled up further only when the chat would
  *  still sit below the fold. Instant: the drawer is arriving, not scrolling. */
-function revealProjectInList(scroller: HTMLElement, section: HTMLElement, row: HTMLElement | null): void {
+function revealProjectInList(scroller: HTMLElement, section: HTMLElement, row: HTMLElement | null, pins: NavigatorPins | null): void {
   const style = getComputedStyle(scroller);
-  const padTop = Number.parseFloat(style.paddingTop) || 0;
+  // With pinned projects the section comes to rest on its dock line, under
+  // the folded cards of the projects before it.
+  const padTop = pins ? pins.dockFor(section) : Number.parseFloat(style.paddingTop) || 0;
   const padBottom = Number.parseFloat(style.paddingBottom) || 0;
   const box = scroller.getBoundingClientRect();
   const offset = (rect: DOMRect) => ({
@@ -1278,7 +1284,7 @@ export default function MobileNavigator() {
     const row = reveal.sessionId
       ? section.querySelector<HTMLElement>(".mobile-nav-session-row.is-active")
       : null;
-    revealProjectInList(scroller, section, row);
+    revealProjectInList(scroller, section, row, pinsRef.current);
   });
   // The user's own touch, wheel or key in the list ends the placement.
   const endReveal = () => { revealRef.current = null; };
@@ -1380,6 +1386,7 @@ export default function MobileNavigator() {
   });
   const scrollRef = useCallback((element: HTMLDivElement | null) => {
     navScrollRef.current = element;
+    setPinScroller(element);
     arrange.engine.listRef(element);
   }, [arrange.engine]);
   const shownProjects = useMemo(() => {
@@ -1387,6 +1394,30 @@ export default function MobileNavigator() {
     const byId = new Map(visibleProjects.map((project) => [project.id, project]));
     return arrange.order.flatMap((id) => byId.get(id) ?? []);
   }, [arrange.draggingId, arrange.order, visibleProjects]);
+  // Pinned projects ("both edges", navigatorPins.ts): the passed projects
+  // fold under the toolbar, the ones ahead wait on the bottom edge. Off while
+  // a search lists everything open, while a project is being moved, and for
+  // the lone personal project, which has no header to pin.
+  const pinMax = usePinnedProjects();
+  const pinsEnabled = pinMax > 0 && !searchMode && !arrange.draggingId && soloPersonal === null && registry.status === "ready";
+  const [pinLayer, setPinLayer] = useState<HTMLDivElement | null>(null);
+  const [pinShield, setPinShield] = useState<HTMLDivElement | null>(null);
+  const [pinScroller, setPinScroller] = useState<HTMLDivElement | null>(null);
+  const pinsRef = useRef<NavigatorPins | null>(null);
+  const jumpToProjectRef = useRef<(projectId: string) => void>(() => {});
+  useEffect(() => {
+    if (!pinsEnabled || !pinScroller || !pinLayer || !pinShield) return;
+    const pins = attachNavigatorPins(pinScroller, pinLayer, pinShield, {
+      max: pinMax,
+      onJump: (projectId) => jumpToProjectRef.current(projectId),
+    });
+    pinsRef.current = pins;
+    return () => {
+      pins.detach();
+      if (pinsRef.current === pins) pinsRef.current = null;
+    };
+  }, [pinsEnabled, pinScroller, pinLayer, pinShield, pinMax]);
+
   const moveProjectBy = (id: string, delta: -1 | 1) => {
     const shown = visibleProjects.map((project) => project.id);
     const index = shown.indexOf(id);
@@ -1427,6 +1458,21 @@ export default function MobileNavigator() {
       return next;
     });
     void refreshSessions(projectId);
+  };
+
+  // A folded card sends the list to its project, opened, its header pinned
+  // in full with its chats right under it.
+  jumpToProjectRef.current = (projectId: string) => {
+    const scroller = navScrollRef.current;
+    const pins = pinsRef.current;
+    const section = scroller
+      ? [...scroller.querySelectorAll<HTMLElement>(":scope > [data-project-id]")].find((element) => element.dataset.projectId === projectId)
+      : undefined;
+    if (!scroller || !pins || !section) return;
+    endReveal();
+    const top = pins.targetFor(section);
+    if (!expandedProjects.has(projectId)) flushSync(() => toggleProject(projectId));
+    scroller.scrollTo({ top, behavior: motionIsReduced() ? "auto" : "smooth" });
   };
 
   const refreshProject = (projectId: string) => {
@@ -1484,6 +1530,16 @@ export default function MobileNavigator() {
       checked: sort === "manual",
       onSelect: () => setSort("manual"),
     },
+    "separator",
+    // How many projects stay pinned on each edge while the list scrolls.
+    { heading: tr("sidebar.pinnedProjects") },
+    ...PINNED_PROJECTS_CHOICES.map((count): MenuEntry => ({
+      id: `pinned-projects:${count}`,
+      label: count === 0 ? tr("sidebar.pinnedProjectsOff") : String(count),
+      kind: "radio",
+      checked: pinMax === count,
+      onSelect: () => setPinnedProjects(count),
+    })),
     "separator",
     { heading: tr("sidebarprefs.sessions") },
     {
@@ -1669,6 +1725,21 @@ export default function MobileNavigator() {
           onWheelCapture={endReveal}
           onKeyDownCapture={endReveal}
         >
+          {pinsEnabled && (
+            // Over the pinned stacks a touch still scrolls the list but never
+            // presses a chat hidden under a card; a tap opens the card's project.
+            <div className="mobile-nav-pin-shield" aria-hidden="true">
+              <div
+                ref={setPinShield}
+                className="mobile-nav-pin-shield-hits"
+                onClick={(event) => {
+                  const projectId = pinsRef.current?.cardAt(event.clientY);
+                  if (projectId) jumpToProjectRef.current(projectId);
+                }}
+                onContextMenu={(event) => event.preventDefault()}
+              />
+            </div>
+          )}
           {visibleProjects.length === 0 && (
             <div className="mobile-nav-empty">{tr("sidebar.noMatchingSessions")}</div>
           )}
@@ -1739,6 +1810,45 @@ export default function MobileNavigator() {
               completedCount > 0 ? `${completedCount} ${tr("sidebar.sessionlist.unreadActivity")}` : "",
             ].filter(Boolean).join(", ");
             const pinnedSessions = all.filter((session) => !!session.pinned);
+            // One line in both states: the pills sit beside the name instead
+            // of under it, so expanding never moves the name and the row
+            // stays vertically centred. Most urgent first: on a narrow phone
+            // the pills that do not fit drop from the end. The pinned card
+            // repeats them, so a project's state stays in sight in a stack.
+            const statusPills = statusLabel ? (
+            <span className="mobile-nav-project-statuses" aria-label={statusLabel}>
+              {activeCount > 0 && (
+                <span className="mobile-nav-project-status is-running" title={`${activeCount} ${tr("common.running")}`}>
+                  {statusIcon("working")}
+                  <span>{activeCount}</span>
+                </span>
+              )}
+              {waitingCount > 0 && (
+                <span className="mobile-nav-project-status is-waiting" title={`${waitingCount} ${tr("sidebar.needsAttention")}`}>
+                  {statusIcon("waiting")}
+                  <span>{waitingCount}</span>
+                </span>
+              )}
+              {failedCount > 0 && (
+                <span className="mobile-nav-project-status is-failed" title={`${failedCount} ${tr("common.error")}`}>
+                  {statusIcon("failed")}
+                  <span>{failedCount}</span>
+                </span>
+              )}
+              {limitedCount > 0 && (
+                <span className="mobile-nav-project-status is-limited" title={`${limitedCount} ${tr("sessionStatus.resumesAfterLimit")}`}>
+                  {statusIcon("rate-limited")}
+                  <span>{limitedCount}</span>
+                </span>
+              )}
+              {completedCount > 0 && (
+                <span className="mobile-nav-project-status is-complete" title={`${completedCount} ${tr("sidebar.sessionlist.unreadActivity")}`}>
+                  {statusIcon("complete")}
+                  <span>{completedCount}</span>
+                </span>
+              )}
+            </span>
+            ) : null;
 
             const renderNode = (node: SessionTreeNode<SessionProjection>, depth: number): ReactNode => {
               const expandedChildren = expandedSubagents.has(node.item.id);
@@ -1853,12 +1963,35 @@ export default function MobileNavigator() {
               },
             ];
 
+            // The project's card in the pinned stacks: a picture of its
+            // header (taps land on the real header, pinned under it, or on
+            // the shield that sends the list to the project).
+            const pinCard = pinLayer && pinsEnabled ? createPortal(
+              <div className="mobile-nav-pin" data-pin-id={project.id}>
+                {/* The same elements as the header, so every glyph lands on
+                    the real one; the layer takes no touch and no focus. */}
+                <div className="mobile-nav-project-head mobile-nav-pin-head">
+                  <ProjectGlyph project={project} />
+                  <button type="button" className="mobile-nav-project-main" tabIndex={-1}>
+                    <span className="mobile-nav-project-name" dir="auto" data-private="">{project.name || project.path}</span>
+                    {statusPills}
+                  </button>
+                  <span className="mobile-nav-pin-more" hidden />
+                  <div className="mobile-nav-project-actions">
+                    <button type="button" className="mobile-nav-project-action" tabIndex={-1}><UiIcon icon={NewChatIcon} size="lg" /></button>
+                    <button type="button" className="mobile-nav-project-action" aria-haspopup="menu" tabIndex={-1}><UiIcon icon={MoreIcon} size="lg" /></button>
+                  </div>
+                </div>
+              </div>,
+              pinLayer,
+            ) : null;
+
             return (
+              <Fragment key={project.id}>
               <section
                 className={`mobile-nav-project${project.id === activeProjectId ? " is-current" : ""}${expanded ? " is-expanded" : ""}${reorderable ? " is-reorderable" : ""}${arrange.draggingId === project.id ? " is-arrange-held" : ""}`}
                 data-project-id={project.id}
                 data-arrange-id={reorderable ? project.id : undefined}
-                key={project.id}
               >
                 {!soloPersonal && <div
                   className="mobile-nav-project-head"
@@ -1878,7 +2011,12 @@ export default function MobileNavigator() {
                       className="mobile-nav-project-main"
                       aria-expanded={expanded}
                       aria-keyshortcuts={reorderable ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : undefined}
-                      onClick={() => toggleProject(project.id)}
+                      onClick={() => {
+                        // A pinned header folds or opens in place: its
+                        // project first comes to rest on the dock line.
+                        pinsRef.current?.alignIfPinned(project.id);
+                        toggleProject(project.id);
+                      }}
                       onKeyDown={(event) => {
                         if (!reorderable || !event.altKey || !event.shiftKey) return;
                         if (event.key === "ArrowUp") {
@@ -1891,45 +2029,7 @@ export default function MobileNavigator() {
                       }}
                     >
                       <span className="mobile-nav-project-name" dir="auto" data-private="">{project.name || project.path}</span>
-                      {/* One line in both states: the pills sit beside the
-                          name instead of under it, so expanding never moves
-                          the name and the row stays vertically centred.
-                          Most urgent first: on a narrow phone the pills that
-                          do not fit drop from the end. */}
-                      {statusLabel && (
-                        <span className="mobile-nav-project-statuses" aria-label={statusLabel}>
-                          {activeCount > 0 && (
-                            <span className="mobile-nav-project-status is-running" title={`${activeCount} ${tr("common.running")}`}>
-                              {statusIcon("working")}
-                              <span>{activeCount}</span>
-                            </span>
-                          )}
-                          {waitingCount > 0 && (
-                            <span className="mobile-nav-project-status is-waiting" title={`${waitingCount} ${tr("sidebar.needsAttention")}`}>
-                              {statusIcon("waiting")}
-                              <span>{waitingCount}</span>
-                            </span>
-                          )}
-                          {failedCount > 0 && (
-                            <span className="mobile-nav-project-status is-failed" title={`${failedCount} ${tr("common.error")}`}>
-                              {statusIcon("failed")}
-                              <span>{failedCount}</span>
-                            </span>
-                          )}
-                          {limitedCount > 0 && (
-                            <span className="mobile-nav-project-status is-limited" title={`${limitedCount} ${tr("sessionStatus.resumesAfterLimit")}`}>
-                              {statusIcon("rate-limited")}
-                              <span>{limitedCount}</span>
-                            </span>
-                          )}
-                          {completedCount > 0 && (
-                            <span className="mobile-nav-project-status is-complete" title={`${completedCount} ${tr("sidebar.sessionlist.unreadActivity")}`}>
-                              {statusIcon("complete")}
-                              <span>{completedCount}</span>
-                            </span>
-                          )}
-                        </span>
-                      )}
+                      {statusPills}
                     </button>
                   )}
                   <div className="mobile-nav-project-actions" data-arrange-control="">
@@ -2044,6 +2144,8 @@ export default function MobileNavigator() {
                   </div>
                 )}
               </section>
+              {pinCard}
+              </Fragment>
             );
           })}
           {showRemotePages && pages.hasMore && <button className="mobile-nav-more-sessions" disabled={pages.busy} onClick={() => void pages.more()}>{tr("mobile.island.loadMore")}</button>}
@@ -2067,6 +2169,7 @@ export default function MobileNavigator() {
           {!searchMode && !selectMode && registry.status === "ready" && <ServerZonesTree />}
         </div>
         </RowSelection.Provider>
+        {pinsEnabled && <div className="mobile-nav-pins" aria-hidden="true" ref={setPinLayer} />}
       </nav>
       {appearanceProjectId && (() => {
         const target = projects.find((project) => project.id === appearanceProjectId);

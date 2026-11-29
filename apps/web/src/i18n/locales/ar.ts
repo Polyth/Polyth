@@ -2195,6 +2195,8 @@ export const ar: AppMessages = {
   "sidebar.isolated": "معزولة",
   "sidebar.listOptions": "الترتيب والتصفية",
   "sidebar.manualOrder": "ترتيب مخصص",
+  "sidebar.pinnedProjects": "مثبّتة أثناء التمرير",
+  "sidebar.pinnedProjectsOff": "إيقاف",
   "sidebar.loadingProjects": "جارٍ تحميل المشاريع…",
   "sidebar.localServer": "خادم محلي",
   "sidebar.message": "×",
