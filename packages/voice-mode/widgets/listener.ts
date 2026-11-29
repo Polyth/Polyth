@@ -25,7 +25,9 @@ const words = () => voiceModeStrings(getLocale());
 
 export type RecognitionRoute =
   | { kind: "browser"; lang: string; onDevice: boolean; punctuation: boolean }
-  | { kind: "server"; language: string; sessionId?: string }
+  /** `provider`: the engine the server itself named (never a local guess);
+   *  standby uses it to tell whether the audio stays on the computer. */
+  | { kind: "server"; language: string; sessionId?: string; provider?: DictationProviderId }
   | { kind: "direct"; provider: DictationProviderId; model?: string; language: string };
 
 export interface ListenerEvents {

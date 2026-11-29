@@ -1,6 +1,9 @@
 import "./styles.css";
-import { defineWebPackage } from "@polyth/web-sdk";
+import { createElement } from "react";
+import { defineWebPackage, type SettingsNavigationTarget } from "@polyth/web-sdk";
 import VoicePage from "./VoicePage.tsx";
+import { VOICE_SECTIONS_SLOT } from "./VoiceLanding.tsx";
+import type { VoiceSection } from "./voiceRoute.ts";
 import {
   dictationControlsMounted,
   getVoicePrefs,
@@ -14,6 +17,14 @@ import {
 import { voiceTour } from "./onboardingTour.ts";
 
 export default defineWebPackage((host) => () => {
+  // Parts of Settings → Voice that other packages contribute.
+  const listSections = (): VoiceSection[] => host.slots.list(VOICE_SECTIONS_SLOT).flatMap((item) => {
+    const id = item.meta?.sectionId;
+    const label = item.meta?.label;
+    return typeof id === "string" && typeof label === "string" ? [{ id, label }] : [];
+  });
+  const Page = ({ settingsTarget }: { settingsTarget?: SettingsNavigationTarget }) =>
+    createElement(VoicePage, { ...(settingsTarget ? { settingsTarget } : {}), Slot: host.ui.Slot, listSections });
   const off = [
     host.preferences.register("package.dictation.voice", {
       read: getVoicePrefs,
@@ -23,11 +34,11 @@ export default defineWebPackage((host) => () => {
     host.settings.registerPage({
       id: "voice",
       packageId: "dictation",
-      label: "Voice",
+      label: host.ui.locale.translate("voicepage.title"),
       group: "Workspace",
       icon: "mic",
       order: 30,
-      component: VoicePage,
+      component: Page,
     }),
     installVoice(host),
     host.onboarding

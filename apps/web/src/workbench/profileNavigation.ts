@@ -694,7 +694,7 @@ export function activateWorkbenchNavigationProfile(profileId: string): boolean {
   return switchWorkbenchNavigation({ profileId });
 }
 
-export function sendToConversation(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" }): Promise<boolean> {
+export function sendToConversation(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" | "steer" }): Promise<boolean> {
   return sendMessage(text, undefined, undefined, { targetSessionId: sessionId, delivery: options?.delivery });
 }
 

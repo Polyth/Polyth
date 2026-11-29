@@ -52,7 +52,7 @@ test("voice mode installs, runs a spoken turn through the composer, and cleans u
   const slots: SlotRegistration[] = [];
   const plugins: WidgetPlugin[] = [];
   const capabilities: Array<{ id: string; open(): void }> = [];
-  const pages: string[] = [];
+  const pages: Array<{ id: string; nav?: boolean; redirect?: unknown; component(): unknown }> = [];
   const prefs: string[] = [];
   const disposed: string[] = [];
   const dictated: Array<{ text: string; final: boolean }> = [];
@@ -67,7 +67,7 @@ test("voice mode installs, runs a spoken turn through the composer, and cleans u
     },
     navigation: { setActiveView() {}, openSettingsPage() {} },
     preferences: { register: (id: string) => { prefs.push(id); return () => disposed.push(`pref:${id}`); } },
-    settings: { registerPage: (page: { id: string }) => { pages.push(page.id); return () => disposed.push(`page:${page.id}`); } },
+    settings: { registerPage: (page: (typeof pages)[number]) => { pages.push(page); return () => disposed.push(`page:${page.id}`); } },
     slots: { register: (slot: SlotRegistration) => { slots.push(slot); return () => disposed.push(`slot:${slot.id}`); } },
     widgets: { registerPlugin: (plugin: WidgetPlugin) => { plugins.push(plugin); return () => disposed.push(`widgets:${plugin.id}`); } },
     capabilities: { register: (capability: { id: string; open(): void }) => { capabilities.push(capability); return () => disposed.push(`capability:${capability.id}`); } },
@@ -76,11 +76,19 @@ test("voice mode installs, runs a spoken turn through the composer, and cleans u
   const { default: entry } = await import("../widgets/index.tsx");
   const uninstall = entry(host)();
   assert.deepEqual(prefs, ["package.voice-mode"]);
-  assert.deepEqual(pages, ["voice-mode"]);
+  // Conversation is a part of Settings → Voice; the old page id only redirects.
+  assert.deepEqual(pages.map(({ id, nav, redirect }) => ({ id, nav, redirect })), [
+    { id: "voice-mode", nav: false, redirect: { pageId: "voice", target: { sectionId: "conversation" } } },
+  ]);
   assert.deepEqual(slots.map(({ slot, id }) => [slot, id]), [
+    ["settings.voice.sections", "voice-mode.conversation"],
     ["session.composer.before", "voice-mode.layer"],
     ["composer.pending", "voice-mode.layer-fallback"],
   ]);
+  const section = slots[0]!;
+  assert.deepEqual(section.meta, { sectionId: "conversation", label: "Conversation" });
+  const above = slots[1]!;
+  const inside = slots[2]!;
   assert.deepEqual(capabilities.map(({ id }) => id), ["voice-mode"]);
   const widget = plugins[0]!.widgets![0]!;
   assert.equal(widget.defaultSlot, "composer.trailing", "the launcher sits beside Send, like other voice assistants");
@@ -91,10 +99,27 @@ test("voice mode installs, runs a spoken turn through the composer, and cleans u
   const root = createRoot(container as unknown as HTMLElement);
   const render = (node: ReactNode) => act(async () => { root.render(node); });
   try {
+    // The Voice page mounts the slot once per part: this contribution draws
+    // only its own section, as a line on the landing or as its page.
+    assert.equal(section.render({ part: "line", sectionId: "other", open() {} }), null, "another part's line draws nothing");
+    assert.equal(section.render({ part: "page", sectionId: "other" }), null, "another part's page draws nothing");
+    let opened = 0;
+    await render(section.render({ part: "line", sectionId: "conversation", open: () => { opened++; } }));
+    const line = container.querySelector('[data-voice-role="conversation"]');
+    assert.ok(line, "the Conversation line draws with the shared role line");
+    assert.equal(line?.querySelector(".vp-role-kicker")?.textContent, "Conversation");
+    assert.equal(line?.querySelector(".vp-role-pick")?.textContent, "Sends when you pause");
+    assert.equal(line?.querySelector(".vp-role-facts")?.textContent, "Replies spoken · narrates the work · spoken commands");
+    await act(async () => { (line?.querySelector("button") as unknown as HTMLButtonElement).click(); });
+    assert.equal(opened, 1, "Open goes to the Conversation page");
+    await render(section.render({ part: "page", sectionId: "conversation" }));
+    assert.ok(container.querySelector('[data-settings-item="voice-mode.turn-taking"]'), "the page is the conversation settings");
+    assert.equal(container.querySelector('[data-voice-role="conversation"]'), null);
+
     // Inside-composer fallback mounted first: the area above still wins.
     await render(createElement(Fragment, null,
-      createElement("div", { id: "inside" }, slots[1]!.render({})),
-      createElement("div", { id: "above" }, slots[0]!.render({})),
+      createElement("div", { id: "inside" }, inside.render({})),
+      createElement("div", { id: "above" }, above.render({})),
       widget.render({} as never)));
     const launcher = container.querySelector(".voice-mode-btn") as unknown as HTMLButtonElement;
     assert.ok(launcher, "the launcher renders");
@@ -148,7 +173,7 @@ test("voice mode installs, runs a spoken turn through the composer, and cleans u
 
     // New chat has no area above the composer: voice mode must still show.
     await render(createElement(Fragment, null,
-      createElement("div", { id: "inside" }, slots[1]!.render({})),
+      createElement("div", { id: "inside" }, inside.render({})),
       widget.render({} as never)));
     await act(async () => { (container.querySelector(".voice-mode-btn") as unknown as HTMLButtonElement).click(); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });

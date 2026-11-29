@@ -7,8 +7,12 @@ export interface LocalModelDescriptor {
   provider: "local-nemotron" | "local-parakeet";
   languages: readonly string[];
   streaming: boolean;
-  /** Upstream streaming chunk/latency preset, not an end-to-end benchmark. */
-  latencyMs: number;
+  /** How the recognizer process loads the files: a streaming model decodes
+   *  chunks as they arrive, an offline one decodes buffered audio. */
+  recognizer: "streaming" | "offline";
+  /** Upstream streaming chunk/latency preset, not an end-to-end benchmark.
+   *  Absent for offline models. */
+  latencyMs?: number;
   preset?: LocalModelPreset;
   archiveUrl: string;
   archiveBytes: number;
@@ -40,6 +44,7 @@ const nemotron = (
   provider: "local-nemotron",
   languages: NEMOTRON_LANGUAGES,
   streaming: true,
+  recognizer: "streaming",
   latencyMs,
   preset,
   archiveUrl: `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-${latencyMs}ms-int8-2026-06-11.tar.bz2`,
@@ -78,7 +83,44 @@ const NEMOTRON_MODELS: readonly LocalModelDescriptor[] = [
   ),
 ] as const;
 
+/** The languages NVIDIA publishes for Parakeet TDT 0.6b v3. */
+export const PARAKEET_LANGUAGES = [
+  "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it",
+  "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk-UA",
+] as const;
+
+export const DEFAULT_PARAKEET_MODEL_ID = "parakeet-tdt-0.6b-v3-int8";
+
+const PARAKEET_MODELS: readonly LocalModelDescriptor[] = [{
+  id: DEFAULT_PARAKEET_MODEL_ID,
+  label: "Parakeet TDT 0.6B v3 · int8",
+  provider: "local-parakeet",
+  languages: PARAKEET_LANGUAGES,
+  streaming: false,
+  recognizer: "offline",
+  archiveUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+  archiveBytes: 487_211_443,
+  sha256: "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9",
+}];
+
 /** Balanced multilingual preset until comparative end-to-end benchmarks justify another default. */
 export const DEFAULT_LOCAL_MODEL_ID = "nemotron-3.5-streaming-0.6b-560ms";
 
-export const localModelCatalog = (): readonly LocalModelDescriptor[] => NEMOTRON_MODELS;
+const MODELS: readonly LocalModelDescriptor[] = [...NEMOTRON_MODELS, ...PARAKEET_MODELS];
+
+export const localModelCatalog = (): readonly LocalModelDescriptor[] => MODELS;
+
+/** The model a local provider runs for a saved `localModel`. Both local
+ *  providers share that one preference, so an unset value or the other
+ *  family's id resolves to this provider's default; an unknown id resolves to
+ *  nothing. The result always belongs to `provider`. */
+export function localModelFor(
+  provider: LocalModelDescriptor["provider"],
+  requested?: string,
+): LocalModelDescriptor | undefined {
+  const named = requested ? MODELS.find((model) => model.id === requested) : undefined;
+  if (requested && !named) return undefined;
+  if (named?.provider === provider) return named;
+  const fallback = provider === "local-parakeet" ? DEFAULT_PARAKEET_MODEL_ID : DEFAULT_LOCAL_MODEL_ID;
+  return MODELS.find((model) => model.id === fallback);
+}

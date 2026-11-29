@@ -994,7 +994,7 @@ export interface VoiceSettingsDto {
   stt: { baseUrl: string; model: string; language: string; apiKeyEnv: string };
   tts: {
     /** Absent on older servers, which only speak to an OpenAI-compatible server. */
-    provider?: "openai-compatible" | "openai" | "elevenlabs" | "google" | "polly" | "gradium";
+    provider?: "openai-compatible" | "openai" | "elevenlabs" | "google" | "polly" | "gradium" | "azure" | "cartesia";
     baseUrl: string; model: string; voice: string; apiKeyEnv: string;
     secretKeyEnv?: string; region?: string;
   };

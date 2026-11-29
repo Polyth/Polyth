@@ -3,7 +3,9 @@
 // reads it itself, so a client never ships tool content. The model sees a
 // digest only: each step's tool name and one trimmed key argument, its
 // outcome, or the reasoning text — never tool output or file content. The
-// remark is presentation only: nothing is written to history.
+// remark is presentation only: nothing is written to history. A remark naming
+// a number, path, identifier, quote or URL the digest does not have is refused
+// (`ungrounded`) and the client says its own phrase.
 //
 // Scope comes first: a session outside the request's Space answers exactly
 // like one that does not exist, before anything else is read. Without an
@@ -98,7 +100,7 @@ const ARG_KEYS = [
 ] as const;
 
 /** The one argument that says what a step is about, trimmed and scrubbed. */
-function keyArgument(input: Record<string, unknown>): string {
+export function keyArgument(input: Record<string, unknown>): string {
   for (const key of ARG_KEYS) {
     const value = input[key];
     if (typeof value !== "string" || !value.trim()) continue;
@@ -167,6 +169,70 @@ export function cleanRemark(text: string): string {
   const line = text.split(/\r?\n/).map((value) => value.trim()).find(Boolean) ?? "";
   const plain = line.replace(/[*_`#>]+/g, "").replace(/^["“«„']+|["”»“']+$/g, "").replace(/\s+/g, " ").trim();
   return plain.length > MAX_REMARK_CHARS ? `${plain.slice(0, MAX_REMARK_CHARS - 1)}…` : plain;
+}
+
+/** Arabic-Indic digits as ASCII ones: the digest has only those. */
+const asciiDigits = (value: string): string =>
+  value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 0xf));
+
+/** `token` stands in `text` on its own, not inside a longer word or number. */
+function standsIn(text: string, token: string): boolean {
+  const word = /[a-z0-9_]/;
+  const numeric = /^\d+(?:\.\d+)*$/.test(token);
+  for (let at = text.indexOf(token); at >= 0; at = text.indexOf(token, at + 1)) {
+    const end = at + token.length;
+    if (word.test(token[0]!) && word.test(text[at - 1] ?? "")) continue;
+    if (word.test(token.at(-1)!) && word.test(text[end] ?? "")) continue;
+    if (numeric && (/\d\.$/.test(text.slice(0, at)) || /^\.\d/.test(text.slice(end)))) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Looks like a name from code: `snake_case`, `camelCase`, `file.ext`,
+ *  `call()`, or letters mixed with digits. Abbreviations ("e.g") do not. */
+const isIdentifier = (token: string): boolean =>
+  /_|\$[A-Za-z]|[a-z][A-Z]|\(\)$/.test(token)
+  || (/[A-Za-z]/.test(token) && /\d/.test(token))
+  || (/\.[A-Za-z]/.test(token) && token.split(".").some((segment) => segment.length > 1));
+
+/** What a remark may not invent, most specific first: each is looked for in
+ *  what the ones before it left. */
+const CONCRETE: ReadonlyArray<{ pattern: RegExp; accepts?: (token: string) => boolean }> = [
+  // Quoted strings, in the marks the spoken languages use.
+  { pattern: /"([^"]+)"|„([^“”"]+)[“”"]|“([^”]+)”|«([^»]+)»|「([^」]+)」|`([^`]+)`/g },
+  { pattern: /(?<![\p{L}\p{N}])['‘]((?:[^'‘’\n]|['’](?=\p{L}))+?)['’](?![\p{L}\p{N}])/gu },
+  { pattern: /((?:\b[A-Za-z][A-Za-z0-9+.-]*:\/\/|\bwww\.)[^\s"'“”«»<>]+)/g },
+  // File paths.
+  { pattern: /([A-Za-z0-9_.~@-]*[/\\][A-Za-z0-9_.~@/\\-]*)/g, accepts: (token) => /[A-Za-z0-9]/.test(token) },
+  // Command flags.
+  { pattern: /(?<![\p{L}\p{N}_-])(--?[A-Za-z][A-Za-z0-9-]*)/gu },
+  { pattern: /([A-Za-z0-9_$]+(?:[.-][A-Za-z0-9_$]+)*(?:\(\))?)/g, accepts: isIdentifier },
+  // Numbers.
+  { pattern: /(\d+(?:[.,]\d+)*)/g },
+];
+
+/** The numbers, paths, identifiers, quoted strings and URLs of a remark that
+ *  are not in the digest the model was given; empty when it is grounded. Plain
+ *  words are not checked. */
+export function ungrounded(remark: string, digest: string): string[] {
+  const comparable = (value: string) =>
+    asciiDigits(value).toLowerCase().replace(/(?<=\d),(?=\d)/g, ".").replace(/\s+/g, " ").trim();
+  const known = comparable(digest);
+  // Emphasis around words and quotes around the whole remark are wrapping.
+  let rest = asciiDigits(remark).trim().replace(/^[#>\s]+/, "").replace(/\*\*|\*/g, "")
+    .replace(/^["“«„']([^"“”«»„]*)["”“»']$/, "$1");
+  const invented: string[] = [];
+  for (const { pattern, accepts } of CONCRETE) {
+    rest = rest.replace(pattern, (match: string, ...groups: unknown[]) => {
+      const captured = groups.find((group): group is string => typeof group === "string") ?? match;
+      if (accepts && !accepts(captured)) return match;
+      const token = captured.trim().replace(/[.,;:!?…\]}/]+$/, "").replace(/\(\)$/, "");
+      if (token && !standsIn(known, comparable(token))) invented.push(token);
+      return " ";
+    });
+  }
+  return invented;
 }
 
 export function narrateRoutes(deps: NarrateRouteDeps): RouteHandler & { dispose(): void } {
@@ -241,7 +307,13 @@ export function narrateRoutes(deps: NarrateRouteDeps): RouteHandler & { dispose(
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), NARRATE_TIMEOUT_MS);
     try {
-      const text = cleanRemark(await deps.complete({ userId: rc.space.userId, systemPrompt, prompt, signal: abort.signal }));
+      const reply = await deps.complete({ userId: rc.space.userId, systemPrompt, prompt, signal: abort.signal });
+      // The line that would be spoken, before cleanup drops the quotes and
+      // underscores the check reads.
+      const line = reply.split(/\r?\n/).find((value) => value.trim()) ?? "";
+      // An invented detail makes the remark unusable: nothing is returned and
+      // the client says its template phrase.
+      const text = ungrounded(line, digest).length ? "" : cleanRemark(reply);
       if (text) remember(cacheKey, text);
       rc.json(200, { text });
     } catch (error) {

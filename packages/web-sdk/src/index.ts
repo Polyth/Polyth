@@ -1748,7 +1748,12 @@ export interface WebPackageHost {
        *  alone is shown when the text is no longer in it. */
       passage?: string;
     }): Promise<boolean>;
-    send(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" }): Promise<boolean>;
+    /** Send text to a conversation without the composer. While a turn runs,
+     * `queue` waits behind it, `interrupt` stops it and sends, and `steer`
+     * adds the text to the running turn (a harness that cannot steer stops
+     * the turn and sends it instead). `steer` is absent on older hosts, which
+     * treat it as a plain send. */
+    send(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" | "steer" }): Promise<boolean>;
     /** Stream a spoken transcript into the mounted composer as a run-scoped
      * span (a draft, never a canonical turn). False when no composer took it.
      * Optional for older hosts. */

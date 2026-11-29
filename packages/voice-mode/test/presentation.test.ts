@@ -163,3 +163,18 @@ test("a host outside the shell falls back to the viewport layer", async () => {
     await dom.happyDOM.close();
   }
 });
+
+test("the status line says words are being decided, and the hint only promises routing while it can happen", async () => {
+  const { agentLabel, phaseHint } = await import("../widgets/VoiceModeLayer.tsx");
+  const { voiceModeStrings } = await import("../src/strings.ts");
+  const strings = voiceModeStrings("en");
+  const snapshot: VoiceModeSnapshot = {
+    phase: "listening", agent: "working", userText: "", assistantText: "", tool: null, action: null,
+    error: null, notice: null, muted: false, immersive: null, route: null, sessionId: "s1",
+  };
+  assert.equal(agentLabel(snapshot, strings), strings.phaseWorking);
+  assert.equal(agentLabel({ ...snapshot, deciding: true }, strings), strings.deciding);
+  assert.equal(agentLabel({ ...snapshot, agent: "idle", deciding: true }, strings), strings.deciding);
+  assert.equal(phaseHint(snapshot, strings, false, true), strings.hintQueue);
+  assert.equal(phaseHint(snapshot, strings, false, true, null, true), strings.hintRoute);
+});

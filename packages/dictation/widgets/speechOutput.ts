@@ -179,7 +179,9 @@ export function pcmStreamRate(contentType: string | null): number | null {
 let outputs = 0;
 
 export function createSpeechOutput(
-  settings: () => SpeechOutputSettings,
+  /** Read per chunk. Given the chunk's text, it may answer with the voice for
+   *  the language that text is written in. */
+  settings: (text?: string) => SpeechOutputSettings,
   events: SpeechOutputEvents = {},
 ): SpeechOutput {
   const owner = `speech-output:${++outputs}`;
@@ -249,7 +251,7 @@ export function createSpeechOutput(
    *  were made with is part of the key. */
   const cacheKey = (item: QueueItem): string | null => {
     if (item.kind !== "aside" || item.text.length > CACHE_TEXT_CHARS) return null;
-    const prefs = settings();
+    const prefs = settings(item.text);
     return [prefs.engine, prefs.localVoice ?? "", prefs.localSpeaker ?? "", prefs.lang, prefs.engine === "local" ? prefs.rate : "", item.text].join("\n");
   };
 
@@ -312,7 +314,7 @@ export function createSpeechOutput(
     const abort = new AbortController();
     item.abort = abort;
     item.clip = (async (): Promise<Clip> => {
-      const prefs = settings();
+      const prefs = settings(item.text);
       // Built-in voices take the pace server-side, so it never shifts pitch.
       const response = prefs.engine === "local"
         ? await fetch("/api/tts/local", {
@@ -361,8 +363,10 @@ export function createSpeechOutput(
   };
 
   const prefetch = () => {
-    if (settings().engine === "browser" || serverFailed) return;
-    for (const item of queue.slice(0, 2)) void fetchClip(item);
+    if (serverFailed) return;
+    for (const item of queue.slice(0, 2)) {
+      if (settings(item.text).engine !== "browser") void fetchClip(item);
+    }
   };
 
   const finishChunk = (expected: number) => {
@@ -380,7 +384,7 @@ export function createSpeechOutput(
    *  a stop. */
   const playStream = (item: QueueItem, feed: PcmFeed, expected: number, context: AudioContext): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
-      const prefs = settings();
+      const prefs = settings(item.text);
       const rate = prefs.engine === "local" ? 1 : Math.max(0.5, Math.min(2, prefs.rate * prefs.pitch));
       const gain = context.createGain();
       gain.gain.value = prefs.volume;
@@ -493,7 +497,7 @@ export function createSpeechOutput(
       return false;
     }
     const buffer = clip.buffer;
-    const prefs = settings();
+    const prefs = settings(item.text);
     const node = context.createBufferSource();
     node.buffer = buffer;
     node.playbackRate.value = prefs.engine === "local" ? 1 : Math.max(0.5, Math.min(2, prefs.rate * prefs.pitch));
@@ -530,7 +534,7 @@ export function createSpeechOutput(
       finishChunk(expected);
       return;
     }
-    const prefs = settings();
+    const prefs = settings(item.text);
     const lang = !prefs.lang || prefs.lang === "auto" ? navigator.language : prefs.lang;
     const voices = await loadVoices(speech);
     if (expected !== generation) return;
@@ -599,10 +603,10 @@ export function createSpeechOutput(
     }
     current = item;
     const expected = generation;
-    if (settings().engine !== "browser" && !serverFailed) {
+    if (settings(item.text).engine !== "browser" && !serverFailed) {
       if (await playServer(item, expected)) return;
       if (expected !== generation) return;
-      if (settings().fallback === false) {
+      if (settings(item.text).fallback === false) {
         // Nothing else of this group can play on the chosen voice either.
         queue.length = 0;
         ended = true;

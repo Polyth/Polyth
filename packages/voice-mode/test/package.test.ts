@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LOCALES } from "@polyth/contracts";
 import {
+  BRIEF_TEMPLATES,
   VOICE_MODE_STRINGS,
   bargeInEnabled,
   createReplyTracker,
@@ -77,6 +78,15 @@ test("preferences parse defensively", () => {
   assert.equal(parseVoiceModePrefs(JSON.stringify({ presentation: "immersive" })).presentation, "immersive");
 });
 
+test("routing by what was said is on unless switched off, also for settings saved before it", () => {
+  assert.equal(defaultVoiceModePrefs().corrections, "auto");
+  const stored = parseVoiceModePrefs(JSON.stringify({ pause: "quick", defaultsVersion: 2, later: 1 }));
+  assert.equal(stored.corrections, "auto");
+  assert.equal((stored as unknown as Record<string, unknown>).later, 1, "unknown keys are still carried");
+  assert.equal(parseVoiceModePrefs(JSON.stringify({ corrections: "off" })).corrections, "off");
+  assert.equal(parseVoiceModePrefs(JSON.stringify({ corrections: "always" })).corrections, "auto");
+});
+
 test("automatic barge-in stays off on Apple mobile WebKit", () => {
   const iphone = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 };
   const ipad = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 5 };
@@ -100,4 +110,17 @@ test("every Polyth locale has a complete, non-empty voice mode catalog", () => {
   }
   assert.equal(voiceModeStrings("xx").title, "Voice mode", "an unknown locale falls back to English");
   assert.equal(formatVoiceString("Working: {tool}", { tool: "edit" }), "Working: edit");
+});
+
+test("every Polyth locale has complete brief templates with the English placeholders", () => {
+  const placeholders = (value: string) => value.match(/\{\w+\}/g) ?? [];
+  const keys = Object.keys(BRIEF_TEMPLATES.en).sort() as Array<keyof typeof BRIEF_TEMPLATES.en>;
+  for (const locale of LOCALES) {
+    const catalog = BRIEF_TEMPLATES[locale];
+    assert.deepEqual(Object.keys(catalog).sort(), keys, `${locale} has exactly the English keys`);
+    for (const key of keys) {
+      assert.ok(catalog[key].trim(), `${locale}.${key} is not empty`);
+      assert.deepEqual(placeholders(catalog[key]), placeholders(BRIEF_TEMPLATES.en[key]), `${locale}.${key} keeps its placeholder`);
+    }
+  }
 });

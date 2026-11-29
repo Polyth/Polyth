@@ -1,17 +1,19 @@
 // Spoken commands. A command acts at once instead of being sent as a message:
 // "stop" stops the agent's turn, "send now" delivers immediately (what was
 // just said, or the queued messages), "send" ends a turn by voice and
-// "cancel" discards it. Phrases are configurable per command; the defaults
+// "cancel" discards it, and "status" has the server's brief of the
+// conversation read aloud. Phrases are configurable per command; the defaults
 // cover English and the UI/recognition language.
 
-export type VoiceCommandId = "stop" | "sendNow" | "send" | "cancel";
+export type VoiceCommandId = "stop" | "sendNow" | "send" | "cancel" | "status";
 
-export const VOICE_COMMAND_IDS: readonly VoiceCommandId[] = ["stop", "sendNow", "send", "cancel"];
+export const VOICE_COMMAND_IDS: readonly VoiceCommandId[] = ["stop", "sendNow", "send", "cancel", "status"];
 
 export type VoiceCommandPhrases = Readonly<Record<VoiceCommandId, readonly string[]>>;
 
 /** Commands that may close a longer utterance ("fix the test, send now").
- *  "stop" only counts on its own: "please don't stop" is a message. */
+ *  "stop" and "status" only count on their own: "please don't stop" and
+ *  "update the build status" are messages. */
 const TRAILING: ReadonlySet<VoiceCommandId> = new Set(["sendNow", "send", "cancel"]);
 
 const DEFAULTS: Readonly<Record<string, VoiceCommandPhrases>> = {
@@ -20,66 +22,77 @@ const DEFAULTS: Readonly<Record<string, VoiceCommandPhrases>> = {
     sendNow: ["send now", "send it now", "send immediately"],
     send: ["send", "send it"],
     cancel: ["cancel", "cancel that", "scratch that", "never mind"],
+    status: ["status", "what's happening", "what is happening", "where are we"],
   },
   uk: {
     stop: ["стоп", "зупинись", "зупинити", "зупини", "припини"],
     sendNow: ["надіслати зараз", "надішли зараз", "надішли вже", "відправити вже", "відправ вже", "відправити зараз", "відправ зараз"],
     send: ["надіслати", "надішли", "відправити", "відправ"],
     cancel: ["скасувати", "скасуй", "відміна", "відмінити"],
+    status: ["статус", "що там", "що відбувається"],
   },
   de: {
     stop: ["stopp", "stop", "halt", "anhalten"],
     sendNow: ["jetzt senden", "sofort senden"],
     send: ["senden", "abschicken"],
     cancel: ["abbrechen", "vergiss es"],
+    status: ["status", "was passiert gerade", "wie ist der stand"],
   },
   fr: {
     stop: ["stop", "arrête", "arrêter"],
     sendNow: ["envoie maintenant", "envoyer maintenant"],
     send: ["envoie", "envoyer"],
     cancel: ["annule", "annuler", "laisse tomber"],
+    status: ["statut", "où en es-tu", "que se passe-t-il"],
   },
   pl: {
     stop: ["stop", "zatrzymaj", "przestań"],
     sendNow: ["wyślij teraz", "wyślij od razu"],
     send: ["wyślij"],
     cancel: ["anuluj", "nieważne"],
+    status: ["status", "co się dzieje", "jak idzie"],
   },
   pt: {
     stop: ["parar", "para", "pare"],
     sendNow: ["enviar agora", "envia agora", "envie agora"],
     send: ["enviar", "envia", "envie"],
     cancel: ["cancelar", "cancela", "esquece"],
+    status: ["status", "o que está acontecendo", "como está"],
   },
   it: {
     stop: ["stop", "fermati", "ferma"],
     sendNow: ["invia ora", "invia subito", "manda ora"],
     send: ["invia", "manda"],
     cancel: ["annulla", "lascia perdere"],
+    status: ["stato", "cosa succede", "a che punto sei"],
   },
   es: {
     stop: ["para", "detente", "alto", "stop"],
     sendNow: ["envía ahora", "enviar ahora", "manda ahora"],
     send: ["envía", "enviar", "manda"],
     cancel: ["cancela", "cancelar", "olvídalo"],
+    status: ["estado", "qué está pasando", "cómo va"],
   },
   zh: {
     stop: ["停", "停止", "停下"],
     sendNow: ["立即发送", "马上发送", "现在发送"],
     send: ["发送"],
     cancel: ["取消", "算了"],
+    status: ["状态", "进展如何", "现在怎么样"],
   },
   bg: {
     stop: ["стоп", "спри", "спрете"],
     sendNow: ["изпрати сега", "изпрати веднага"],
     send: ["изпрати"],
     cancel: ["отказ", "откажи"],
+    status: ["статус", "какво става", "докъде стигна"],
   },
   ar: {
     stop: ["توقف", "قف"],
     sendNow: ["أرسل الآن", "ارسل الآن"],
     send: ["أرسل", "ارسل"],
     cancel: ["إلغاء", "الغاء"],
+    status: ["الحالة", "ماذا يحدث", "أين وصلت"],
   },
 };
 

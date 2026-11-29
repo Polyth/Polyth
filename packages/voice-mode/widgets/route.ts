@@ -63,6 +63,9 @@ export async function resolveRecognitionRoutes(
   const model = server?.model || prefs.dictationModel;
   const language = server?.language || prefs.lang || "auto";
   const policy = server?.processingPolicy ?? prefs.processingPolicy;
+  // Only the server's own word says which engine its route uses: standby
+  // treats a server route as private only when it names a local model.
+  const named = server?.provider ? { provider: server.provider } : {};
 
   const routes: RecognitionRoute[] = [];
   const browserAllowed = support.stt && (choice === "browser" || policy !== "local-only");
@@ -94,13 +97,13 @@ export async function resolveRecognitionRoutes(
     const entry = listed.providers?.find((item) => item.id === provider);
     if (entry?.available) {
       routes.push({ kind: "direct", provider, ...(model ? { model } : {}), language });
-      if (transport === "auto") routes.push({ kind: "server", language, ...(sessionId ? { sessionId } : {}) });
+      if (transport === "auto") routes.push({ kind: "server", language, ...named, ...(sessionId ? { sessionId } : {}) });
     } else {
       reason = entry?.reason;
     }
   } else {
     const available = await api.dictationCapability().catch(() => ({ available: false, reason: undefined }));
-    if (available.available) routes.push({ kind: "server", language, ...(sessionId ? { sessionId } : {}) });
+    if (available.available) routes.push({ kind: "server", language, ...named, ...(sessionId ? { sessionId } : {}) });
     else reason = available.reason;
   }
   if (browserAllowed) routes.push(await browserRoute());

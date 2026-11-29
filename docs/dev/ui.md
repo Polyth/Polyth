@@ -2830,6 +2830,18 @@ server's Spaces (see *Settings → Spaces*). The host mounts `render` with
 the page's `join` target, and only then do the Space menus offer "Join another
 server…". Polyth Link contributes the other servers joined and joining one.
 
+`settings.voice.sections` adds a part to Settings → Voice, the one destination
+for speech (`packages/dictation/widgets/VoicePage.tsx`). The page lists the
+contributions by `meta.sectionId` and `meta.label` and mounts the slot once per
+part, so a contribution draws only when `context.sectionId` is its own:
+`{ part: "line", sectionId, open }` is its line on the landing (use `RoleLine`
+from `@polyth/dictation/voice-runtime`; `open` goes to its page) and
+`{ part: "page", sectionId, settingsTarget }` is its own page under the Voice
+heading and back link. `openSettingsPage("voice", { sectionId })` opens any
+view of the destination: `setup`, `listening`, `voice`, `engines` or a
+contributed id. A package that used to own a settings page of its own keeps
+the old id addressable with `nav: false` and a `redirect` to its section.
+
 `host.conversation.revealEvent` takes an optional `passage`: text inside the
 message to land on and light for a moment with the CSS Custom Highlight API,
 without touching the message's DOM (`conversationPassage.ts`). The message alone
@@ -6589,9 +6601,11 @@ its revealed chats.
 - `host.conversation.send(sessionId, text, { delivery? })` targets an explicit
   canonical session without changing the visible profile. Use it only for an
   explicit user action such as a cross-profile handoff, or voice mode talking
-  to its pinned conversation; `normal`, `queue` and `interrupt` are the
-  supported delivery modes (`queue`/`interrupt` only change anything while a
-  turn runs). It never dismisses a pending permission/question request.
+  to its pinned conversation; `normal`, `queue`, `interrupt` and `steer` are
+  the supported delivery modes (all but `normal` only change anything while a
+  turn runs: `queue` waits behind it, `interrupt` stops it and sends, `steer`
+  adds the text to the running turn, and a harness that cannot steer stops the
+  turn instead). It never dismisses a pending permission/question request.
 - `host.conversation.dictate?(update)` streams a spoken transcript into the
   mounted composer as a run-scoped span (`{ runId, text, final, discard? }`,
   `text` always cumulative). It edits only the draft — never a canonical turn —

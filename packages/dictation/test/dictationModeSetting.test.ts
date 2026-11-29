@@ -1,4 +1,4 @@
-// Settings → Voice → Dictation mode against the real settings service and
+// Settings → Voice → While I talk (the dictation mode) against the real settings service and
 // routes: the row switches between live and record-first, explains each, and
 // is locked to live while the server's engine is browser recognition.
 import test from "node:test";
@@ -26,6 +26,12 @@ test("the dictation mode row switches between live and record-first", async () =
   Object.assign(globalThis, {
     window: dom,
     document: dom.document,
+    HTMLElement: dom.HTMLElement,
+    Element: dom.Element,
+    Node: dom.Node,
+    getComputedStyle: dom.getComputedStyle.bind(dom),
+    requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
+    cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
     localStorage: dom.localStorage,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
@@ -56,21 +62,28 @@ test("the dictation mode row switches between live and record-first", async () =
   const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0)); });
   const row = () => container.querySelector('[data-settings-item="voice.dictation-mode"]')!;
   const hint = () => row().querySelector(".set-row-hint")?.textContent ?? "";
-  const option = (label: string) => [...row().querySelectorAll("button")]
-    .find((button) => button.textContent === label) as unknown as HTMLButtonElement;
+  const chip = () => row().querySelector("button.picker-chip") as unknown as HTMLButtonElement;
+  const chosen = () => chip().querySelector(".picker-chip-text")?.textContent;
+  const pick = async (label: string) => {
+    await act(async () => { chip().click(); });
+    const option = [...dom.document.querySelectorAll('[role="option"]')]
+      .find((item) => item.textContent === label) as unknown as HTMLButtonElement;
+    assert.ok(option, `the list offers ${label}`);
+    await act(async () => { option.click(); });
+  };
   try {
     setVoicePrefs({ dictationMode: "live" });
     await act(async () => { root.render(createElement(VoicePage)); });
     await settle();
 
-    assert.ok(row(), "the dictation section has a mode row");
-    assert.equal(row().querySelector(".set-row-label")?.textContent, tr("settings.voicepage.dictationMode"));
-    assert.equal(option(tr("settings.voicepage.dictationModeLive")).getAttribute("aria-pressed"), "true");
+    assert.ok(row(), "the landing has a mode row");
+    assert.equal(row().querySelector(".set-row-label")?.textContent, tr("voicepage.line.whileTalking"));
+    assert.equal(chosen(), tr("voicepage.line.live"));
     assert.equal(hint(), tr("settings.voicepage.dictationModeLiveHint"));
 
-    await act(async () => { option(tr("settings.voicepage.dictationModeRecord")).click(); });
+    await pick(tr("voicepage.line.record"));
     assert.equal(getVoicePrefs().dictationMode, "record");
-    assert.equal(option(tr("settings.voicepage.dictationModeRecord")).getAttribute("aria-pressed"), "true");
+    assert.equal(chosen(), tr("voicepage.line.record"));
     assert.equal(hint(), tr("settings.voicepage.dictationModeRecordHint"));
     assert.equal(JSON.parse(dom.localStorage.getItem("polyth.voice") ?? "{}").dictationMode, "record",
       "the choice is stored with the other voice prefs, which sync per person");
@@ -83,10 +96,10 @@ test("the dictation mode row switches between live and record-first", async () =
     await act(async () => { root.render(createElement(VoicePage)); });
     await settle();
     assert.equal(hint(), tr("settings.voicepage.dictationModeBrowserOnly"));
-    assert.equal(option(tr("settings.voicepage.dictationModeLive")).disabled, false);
-    await act(async () => { option(tr("settings.voicepage.dictationModeLive")).click(); });
+    assert.equal(chip().disabled, false);
+    await pick(tr("voicepage.line.live"));
     assert.equal(getVoicePrefs().dictationMode, "live");
-    assert.equal(option(tr("settings.voicepage.dictationModeRecord")).disabled, true);
+    assert.equal(chip().disabled, true);
     assert.equal(row().classList.contains("is-disabled"), true);
   } finally {
     await act(async () => { root.unmount(); });

@@ -17,3 +17,19 @@ export {
   type SpeechOutputEvents,
   type SpeechOutputSettings,
 } from "./speechOutput.ts";
+// The voice guide, for a package that shows or switches the engine in use
+// (the voice window names who listens and where the audio goes).
+export {
+  VoiceGuideError,
+  applyVoiceOffer,
+  canConfigureVoice,
+  loadVoiceGuide,
+  loadVoiceUsage,
+  planVoice,
+  readDeviceFacts,
+  suggestedNeeds,
+  type VoiceDeviceFacts,
+} from "./voiceGuideClient.ts";
+// The line a role draws on the Voice landing, for a package that adds its
+// part there through the `settings.voice.sections` slot.
+export { RoleLine, type RoleProgress } from "./voiceRoleLine.tsx";

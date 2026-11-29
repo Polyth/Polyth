@@ -29,6 +29,8 @@ import type { VoiceCommandPhrases } from "../src/commands.ts";
 import type { VoiceFeedback } from "../src/prefs.ts";
 import { formatVoiceString, type VoiceModeStrings } from "../src/strings.ts";
 import type { VoiceModeController, VoiceModeSnapshot, VoicePhase } from "./controller.ts";
+import EngineLine, { useVoiceEngine, type VoiceEngineState } from "./EngineLine.tsx";
+import type { VoiceEngineSource } from "./engine.ts";
 import Orb from "./Orb.tsx";
 import { setVoiceModePrefs, useVoiceModePrefs } from "./prefsStore.ts";
 
@@ -41,12 +43,20 @@ export function phaseLabel(snapshot: VoiceModeSnapshot, strings: VoiceModeString
     case "speaking": return strings.phaseSpeaking;
     case "paused": return strings.phasePaused;
     case "error": return strings.phaseError;
+    case "standby": return strings.phaseStandby;
     default: return strings.title;
   }
 }
 
+/** Standby's one line about where the audio goes; true for the route. */
+export function standbyPrivacy(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings): string {
+  if (snapshot.phase !== "standby" || !snapshot.standby) return "";
+  return snapshot.standby.place === "device" ? strings.standbyPrivacyDevice : strings.standbyPrivacyComputer;
+}
+
 /** What the agent is doing, beside the microphone state; empty when idle. */
 export function agentLabel(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings): string {
+  if (snapshot.deciding) return strings.deciding;
   switch (snapshot.agent) {
     case "working":
       if (snapshot.action) return snapshot.action;
@@ -59,7 +69,7 @@ export function agentLabel(snapshot: VoiceModeSnapshot, strings: VoiceModeString
 const quoted = (phrases: readonly string[] | undefined): string => phrases?.[0] ? `“${phrases[0]}”` : "";
 
 export function phaseHint(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings, manual: boolean, bargeIn: boolean,
-  commands: VoiceCommandPhrases | null = null): string {
+  commands: VoiceCommandPhrases | null = null, routed = false): string {
   switch (snapshot.phase) {
     case "listening":
     case "hearing": {
@@ -67,11 +77,15 @@ export function phaseHint(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings
       if (snapshot.agent === "idle") return manual ? strings.hintListeningManual : strings.hintListening;
       const stop = quoted(commands?.stop);
       const sendNow = quoted(commands?.sendNow);
-      return stop && sendNow ? formatVoiceString(strings.hintQueueCommands, { stop, sendNow }) : strings.hintQueue;
+      return stop && sendNow
+        ? formatVoiceString(routed ? strings.hintRouteCommands : strings.hintQueueCommands, { stop, sendNow })
+        : routed ? strings.hintRoute : strings.hintQueue;
     }
     case "speaking": return bargeIn && !snapshot.muted ? strings.hintSpeaking : strings.hintSpeakingTap;
     case "paused": return strings.hintPaused;
     case "error": return snapshot.error ?? strings.hintError;
+    // The person's own first variant, as they taught it.
+    case "standby": return formatVoiceString(strings.hintStandby, { phrase: snapshot.standby?.phrase ?? "" });
     default: return "";
   }
 }
@@ -84,6 +98,7 @@ function primaryLabel(phase: VoicePhase, strings: VoiceModeStrings): string {
     case "speaking": return strings.interrupt;
     case "paused": return strings.resume;
     case "error": return strings.retry;
+    case "standby": return strings.wake;
     default: return strings.title;
   }
 }
@@ -104,6 +119,8 @@ function useVoiceKeys(controller: VoiceModeController) {
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      // An open menu owns its keys: Escape closes it, not the conversation.
+      if ((event.target as HTMLElement | null)?.closest?.("[role='menu']")) return;
       if (event.key === "Escape") {
         if (editable(event.target)) return;
         event.preventDefault();
@@ -124,14 +141,29 @@ function useVoiceKeys(controller: VoiceModeController) {
   }, [controller]);
 }
 
-/** Screen readers hear each turn change once; captions stay visual. */
+/** Screen readers hear each turn change once; captions stay visual.
+ *  Standby is announced once with how to wake it and where audio stays. */
 function usePhaseAnnouncements(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings) {
   const last = useRef("");
   useEffect(() => {
-    const text = snapshot.phase === "off" ? "" : [phaseLabel(snapshot, strings), agentLabel(snapshot, strings)].filter(Boolean).join(" · ");
+    const text = snapshot.phase === "off"
+      ? ""
+      : snapshot.phase === "standby"
+        ? [phaseLabel(snapshot, strings), phaseHint(snapshot, strings, false, false), standbyPrivacy(snapshot, strings)].filter(Boolean).join(". ")
+        : [phaseLabel(snapshot, strings), agentLabel(snapshot, strings)].filter(Boolean).join(" · ");
     if (text && text !== last.current) announce(text);
     last.current = text;
-  }, [snapshot.phase, snapshot.agent, snapshot.tool, snapshot.action, strings]);
+  }, [snapshot.phase, snapshot.agent, snapshot.tool, snapshot.action, snapshot.deciding, snapshot.standby, strings]);
+}
+
+/** Where standby's audio stays, in place of the engine line. */
+function StandbyPrivacy({ snapshot, strings, as: Tag = "span" }: {
+  snapshot: VoiceModeSnapshot;
+  strings: VoiceModeStrings;
+  as?: "span" | "p";
+}) {
+  const text = standbyPrivacy(snapshot, strings);
+  return text ? <Tag className="voice-standby-privacy">{text}</Tag> : null;
 }
 
 const userTurn = (snapshot: VoiceModeSnapshot): boolean =>
@@ -222,7 +254,7 @@ export function RepliesSwitch({ strings, size }: { strings: VoiceModeStrings; si
   );
 }
 
-function CompactDock({ controller, snapshot, strings, captions, hint, elsewhere }: {
+function CompactDock({ controller, snapshot, strings, captions, hint, elsewhere, engine, above }: {
   controller: VoiceModeController;
   snapshot: VoiceModeSnapshot;
   strings: VoiceModeStrings;
@@ -230,7 +262,11 @@ function CompactDock({ controller, snapshot, strings, captions, hint, elsewhere 
   hint: string;
   /** Title of the conversation voice mode talks to, when another is open. */
   elsewhere: string;
+  engine: VoiceEngineState | null;
+  /** The dock sits above the composer rather than inside it. */
+  above: boolean;
 }) {
+  const standby = snapshot.phase === "standby";
   return (
     <GlassIsland
       strength="medium"
@@ -238,6 +274,7 @@ function CompactDock({ controller, snapshot, strings, captions, hint, elsewhere 
       role="region"
       aria-label={strings.title}
       data-phase={snapshot.phase}
+      data-placement={above ? "above" : "within"}
     >
       <Orb controller={controller} phase={snapshot.phase} size={44} onActivate={() => controller.primary()}
         label={primaryLabel(snapshot.phase, strings)} />
@@ -252,9 +289,12 @@ function CompactDock({ controller, snapshot, strings, captions, hint, elsewhere 
           : captions && captionText(snapshot)
             ? <Captions snapshot={snapshot} strings={strings} />
             : hint ? <span className="voice-hint">{hint}</span> : null}
+        {standby
+          ? <StandbyPrivacy snapshot={snapshot} strings={strings} />
+          : engine && <EngineLine state={engine} strings={strings} />}
       </div>
       <div className="voice-dock-actions">
-        <RepliesSwitch strings={strings} size="md" />
+        {!standby && <RepliesSwitch strings={strings} size="md" />}
         <StopAgentButton controller={controller} snapshot={snapshot} strings={strings} size="md" />
         <MuteButton controller={controller} snapshot={snapshot} strings={strings} size="md" />
         <IconButton icon={ExpandIcon} size="md" variant="ghost" label={strings.expand} onClick={() => controller.setImmersive(true)} />
@@ -264,7 +304,7 @@ function CompactDock({ controller, snapshot, strings, captions, hint, elsewhere 
   );
 }
 
-function ImmersiveLayer({ controller, snapshot, strings, captions, hint, title, workspace, shell }: {
+function ImmersiveLayer({ controller, snapshot, strings, captions, hint, title, workspace, shell, engine }: {
   controller: VoiceModeController;
   snapshot: VoiceModeSnapshot;
   strings: VoiceModeStrings;
@@ -275,6 +315,7 @@ function ImmersiveLayer({ controller, snapshot, strings, captions, hint, title, 
   workspace: HTMLElement | null;
   /** The shell containing block; the layer falls back to the viewport without it. */
   shell: HTMLElement | null;
+  engine: VoiceEngineState | null;
 }) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const headingId = useId();
@@ -381,8 +422,13 @@ function ImmersiveLayer({ controller, snapshot, strings, captions, hint, title, 
           {snapshot.notice
             ? <p className="voice-notice" role="status">{snapshot.notice}</p>
             : <p className="voice-hint">{hint}</p>}
-          {captions && <Captions snapshot={snapshot} strings={strings} />}
-          <RepliesSwitch strings={strings} size="lg" />
+          {snapshot.phase === "standby"
+            ? <StandbyPrivacy snapshot={snapshot} strings={strings} as="p" />
+            : <>
+                {captions && <Captions snapshot={snapshot} strings={strings} />}
+                <RepliesSwitch strings={strings} size="lg" />
+                {engine && <EngineLine state={engine} strings={strings} />}
+              </>}
         </div>
       </div>
       <footer className="voice-immersive-controls">
@@ -436,7 +482,7 @@ function useLayerClaim(priority: number): boolean {
   return owner;
 }
 
-export function VoiceModeHost({ controller, strings, sessionTitle, activeSessionId, bargeIn, commands, priority = 0 }: {
+export function VoiceModeHost({ controller, strings, sessionTitle, activeSessionId, bargeIn, commands, engine: engineSource, priority = 0 }: {
   controller: VoiceModeController;
   strings: VoiceModeStrings;
   sessionTitle(sessionId: string | null): string;
@@ -444,6 +490,8 @@ export function VoiceModeHost({ controller, strings, sessionTitle, activeSession
   bargeIn(): boolean;
   /** Resolved command phrases, for the hint; null when commands are off. */
   commands(): VoiceCommandPhrases | null;
+  /** Reads and switches the listening engine; without it no engine line. */
+  engine?: VoiceEngineSource;
   /** Higher draws first when several hosts are mounted. */
   priority?: number;
 }) {
@@ -460,17 +508,20 @@ export function VoiceModeHost({ controller, strings, sessionTitle, activeSession
   });
   usePhaseAnnouncements(snapshot, strings);
   useVoiceKeys(controller);
+  const engine = useVoiceEngine(engineSource, controller, snapshot, strings, owner && snapshot.phase !== "off");
 
   if (!owner || snapshot.phase === "off") return null;
-  const hint = phaseHint(snapshot, strings, prefs.turnTaking === "manual", bargeIn(), commands());
+  const hint = phaseHint(snapshot, strings, prefs.turnTaking === "manual", bargeIn(), commands(),
+    !!snapshot.routing && prefs.corrections === "auto");
   const shell = workspace?.closest<HTMLElement>(".app-shell") ?? null;
   return (
     <>
       <span ref={anchorRef} className="voice-host-anchor" hidden />
       {immersive
         ? <ImmersiveLayer controller={controller} snapshot={snapshot} strings={strings} captions={prefs.captions}
-            hint={hint} title={sessionTitle(snapshot.sessionId)} workspace={workspace} shell={shell} />
+            hint={hint} title={sessionTitle(snapshot.sessionId)} workspace={workspace} shell={shell} engine={engine} />
         : <CompactDock controller={controller} snapshot={snapshot} strings={strings} captions={prefs.captions} hint={hint}
+            engine={engine} above={priority > 0}
             elsewhere={snapshot.sessionId && snapshot.sessionId !== activeSessionId() ? sessionTitle(snapshot.sessionId) || strings.anotherChat : ""} />}
     </>
   );
@@ -487,7 +538,7 @@ export function VoiceModeButton({ controller, strings }: { controller: VoiceMode
         icon={VoiceModeIcon}
         size="md"
         variant="ghost"
-        label={active ? strings.end : strings.start}
+        label={snapshot.phase === "standby" ? strings.wake : active ? strings.end : strings.start}
         pressed={active}
         onClick={() => controller.toggle()}
       />

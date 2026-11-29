@@ -9,6 +9,7 @@ const model = (state: LocalModelStatus["state"]): LocalModelStatus => ({
   id: "nemotron-3.5-streaming-0.6b-560ms",
   label: "Balanced",
   provider: "local-nemotron",
+  recognizer: "streaming",
   languages: ["uk-UA", "en"],
   streaming: true,
   latencyMs: 560,

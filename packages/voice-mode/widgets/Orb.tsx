@@ -44,6 +44,11 @@ function palette(canvas: HTMLCanvasElement, phase: VoicePhase): Palette {
       const purple = resolveRgb(canvas, "var(--purple, var(--accent))", accent);
       return { core: accentHi, edge: purple, glow: purple };
     }
+    case "standby": {
+      // At rest: the accent, quieted, so it reads as waiting rather than off.
+      const muted = resolveRgb(canvas, "var(--muted)", [143, 150, 168]);
+      return { core: accentHi, edge: muted, glow: accent };
+    }
     case "paused": {
       const muted = resolveRgb(canvas, "var(--muted)", [143, 150, 168]);
       return { core: resolveRgb(canvas, "var(--text-dim)", muted), edge: muted, glow: muted };

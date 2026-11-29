@@ -1,6 +1,8 @@
 // Voice mode preferences. Voice, speed and recognition engines belong to the
 // Voice (dictation) settings; these only shape the conversation itself.
 import { VOICE_COMMAND_IDS, parsePhraseList, type VoiceCommandId } from "./commands.ts";
+import { APPROVAL_PHRASE_IDS, parseApprovalPhraseList, type ApprovalPhraseId } from "./approvals.ts";
+import { parseWakePhrases } from "./standby.ts";
 
 export type VoiceTurnTaking = "auto" | "manual";
 export type VoicePause = "quick" | "normal" | "patient";
@@ -17,6 +19,18 @@ export type VoiceThoughts = "off" | "brief" | "full";
 export type VoiceNarrationCadence = "key" | "every";
 /** Who words the narration: built-in phrases, or the account's small model. */
 export type VoiceNarrator = "templates" | "model";
+/** Words spoken while the agent works: the small model decides by what was
+ *  said whether they join the running turn, or they always wait for it. */
+export type VoiceCorrections = "auto" | "off";
+/** An idle conversation stays open, or waits for the person's wake phrase. */
+export type VoiceStandby = "off" | "wake";
+/** Seconds of quiet before an idle conversation goes to standby. */
+export type VoiceStandbyAfter = 10 | 20 | 60;
+/** Permission requests are answered on screen only, or also by a spoken
+ *  allow/deny after they were read in full. */
+export type VoiceApprovals = "screen" | "voice";
+
+export const STANDBY_AFTER_CHOICES: readonly VoiceStandbyAfter[] = [10, 20, 60];
 
 export interface VoiceModePrefs {
   /** Send a turn when the speaker pauses, or only on an explicit tap. */
@@ -39,8 +53,17 @@ export interface VoiceModePrefs {
   actions: boolean;
   narrationCadence: VoiceNarrationCadence;
   narrator: VoiceNarrator;
+  corrections: VoiceCorrections;
   /** A short spoken "Got it" when a turn is accepted and no reply has begun. */
   acknowledge: boolean;
+  /** Wait for the wake phrase after a quiet spell (only on a private route). */
+  standby: VoiceStandby;
+  /** The wake phrase as the recognizer heard it, normalized (≤ 12, ≤ 6 words). */
+  wakePhrases: string[];
+  standbyAfter: VoiceStandbyAfter;
+  approvals: VoiceApprovals;
+  /** Custom allow/deny/repeat phrases; a missing one uses the defaults. */
+  approvalPhrases: Partial<Record<ApprovalPhraseId, string[]>>;
   /** The defaults these settings were last read with (`VOICE_MODE_DEFAULTS`). */
   defaultsVersion: number;
 }
@@ -75,7 +98,13 @@ export function defaultVoiceModePrefs(): VoiceModePrefs {
     actions: true,
     narrationCadence: "key",
     narrator: "templates",
+    corrections: "auto",
     acknowledge: true,
+    standby: "off",
+    wakePhrases: [],
+    standbyAfter: 20,
+    approvals: "screen",
+    approvalPhrases: {},
     defaultsVersion: VOICE_MODE_DEFAULTS,
   };
 }
@@ -100,6 +129,10 @@ export function parseVoiceModePrefs(raw: string | null | undefined): VoiceModePr
   // they move to the new default once. Turning it off afterwards sticks,
   // because the save carries the version.
   if (version < 2 && thoughts === "off") actions = true;
+  const wakePhrases = parseWakePhrases(data.wakePhrases);
+  const standbyAfter = (STANDBY_AFTER_CHOICES as readonly unknown[]).includes(data.standbyAfter)
+    ? data.standbyAfter as VoiceStandbyAfter
+    : d.standbyAfter;
   const known: VoiceModePrefs = {
     turnTaking: oneOf(data.turnTaking, ["auto", "manual"], d.turnTaking),
     pause: oneOf(data.pause, ["quick", "normal", "patient"], d.pause),
@@ -116,7 +149,14 @@ export function parseVoiceModePrefs(raw: string | null | undefined): VoiceModePr
     actions,
     narrationCadence: oneOf(data.narrationCadence, ["key", "every"], d.narrationCadence),
     narrator: oneOf(data.narrator, ["templates", "model"], d.narrator),
+    corrections: oneOf(data.corrections, ["auto", "off"], d.corrections),
     acknowledge: typeof data.acknowledge === "boolean" ? data.acknowledge : d.acknowledge,
+    // Standby cannot be on without a phrase to wake it.
+    standby: wakePhrases.length ? oneOf(data.standby, ["off", "wake"], d.standby) : "off",
+    wakePhrases,
+    standbyAfter,
+    approvals: oneOf(data.approvals, ["screen", "voice"], d.approvals),
+    approvalPhrases: parseApprovalPhrases(data.approvalPhrases),
     defaultsVersion: Math.max(version, VOICE_MODE_DEFAULTS),
   };
   // Keys this client does not know (a newer client's settings) are carried
@@ -132,6 +172,17 @@ function parseCommandPhrases(value: unknown): Partial<Record<VoiceCommandId, str
     const list = (value as Record<string, unknown>)[id];
     if (!Array.isArray(list)) continue;
     out[id] = parsePhraseList(list.filter((item): item is string => typeof item === "string").join(",")).slice(0, 12);
+  }
+  return out;
+}
+
+function parseApprovalPhrases(value: unknown): Partial<Record<ApprovalPhraseId, string[]>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Partial<Record<ApprovalPhraseId, string[]>> = {};
+  for (const id of APPROVAL_PHRASE_IDS) {
+    const list = (value as Record<string, unknown>)[id];
+    if (!Array.isArray(list)) continue;
+    out[id] = parseApprovalPhraseList(list.filter((item): item is string => typeof item === "string").join(","));
   }
   return out;
 }

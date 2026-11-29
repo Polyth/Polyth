@@ -16,6 +16,8 @@ type DictationProviderId =
   | "openai-transcribe"
   | "deepgram"
   | "speechmatics"
+  | "soniox"
+  | "azure"
   | "openai-compatible"
   | "local-nemotron"
   | "local-parakeet"
@@ -32,7 +34,7 @@ type DictationProcessingPolicy =
 const DEFAULT_LOCAL_MODEL_ID = "nemotron-3.5-streaming-0.6b-560ms";
 const CLOUD_DICTATION_PROVIDERS = new Set<DictationProviderId>([
   "elevenlabs", "wispr", "openai-live", "openai-transcribe", "deepgram",
-  "speechmatics", "openai-compatible",
+  "speechmatics", "soniox", "azure", "openai-compatible",
 ]);
 const isCloudDictationProvider = (provider: DictationProviderId): boolean =>
   CLOUD_DICTATION_PROVIDERS.has(provider);
@@ -45,8 +47,22 @@ export interface VoiceSttSettings {
   apiKeyEnv: string;
 }
 
-type TtsProviderId = "openai-compatible" | "openai" | "elevenlabs" | "google" | "polly" | "gradium";
-const TTS_PROVIDERS = new Set<TtsProviderId>(["openai-compatible", "openai", "elevenlabs", "google", "polly", "gradium"]);
+type TtsProviderId = "openai-compatible" | "openai" | "elevenlabs" | "google" | "polly" | "gradium" | "azure" | "cartesia";
+const TTS_PROVIDERS = new Set<TtsProviderId>(["openai-compatible", "openai", "elevenlabs", "google", "polly", "gradium", "azure", "cartesia"]);
+
+/** An Azure region becomes part of the host that receives the key, so only
+ *  these are stored. A copy of the voice package's list (the host does not
+ *  depend on that package, whose tests hold the two equal), taken from
+ *  https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions */
+export const AZURE_SPEECH_REGIONS: readonly string[] = [
+  "australiaeast", "brazilsouth", "canadacentral", "canadaeast", "centralindia",
+  "centralus", "eastasia", "eastus", "eastus2", "francecentral",
+  "germanywestcentral", "italynorth", "japaneast", "japanwest", "koreacentral",
+  "northcentralus", "northeurope", "norwayeast", "qatarcentral", "southafricanorth",
+  "southcentralus", "southeastasia", "swedencentral", "switzerlandnorth",
+  "switzerlandwest", "uaenorth", "uksouth", "ukwest", "westcentralus", "westeurope",
+  "westus", "westus2", "westus3",
+];
 
 export interface VoiceTtsSettings {
   /** Which service the server voice calls; legacy files are OpenAI-compatible. */
@@ -58,7 +74,7 @@ export interface VoiceTtsSettings {
   apiKeyEnv: string;
   /** Second env reference for services signing with a key pair (Amazon Polly). */
   secretKeyEnv: string;
-  /** Service region (Amazon Polly). */
+  /** Service region (Amazon Polly, Azure Speech). */
   region: string;
 }
 
@@ -77,6 +93,8 @@ export interface VoiceDictationSettings {
   latencyPreference: DictationLatencyPreference;
   /** Env-var reference for the selected cloud provider; never the key value. */
   apiKeyEnv: string;
+  /** Azure Speech resource region, for it as engine or backup; absent until set. */
+  region?: string;
 }
 
 export interface VoiceSettings {
@@ -105,7 +123,7 @@ const err = (code: string, message: string): Error => Object.assign(new Error(me
 
 const DICTATION_PROVIDERS = new Set<DictationProviderId>([
   "elevenlabs", "wispr", "openai-live", "openai-transcribe", "deepgram",
-  "speechmatics", "openai-compatible", "local-nemotron", "local-parakeet", "web-speech",
+  "speechmatics", "soniox", "azure", "openai-compatible", "local-nemotron", "local-parakeet", "web-speech",
 ]);
 const DICTATION_TRANSPORTS = new Set<DictationTransport>(["auto", "direct-browser", "server-proxy", "local-worker"]);
 const LATENCY = new Set<DictationLatencyPreference>(["lowest", "balanced", "quality"]);
@@ -179,6 +197,8 @@ const providerDefaultEnv = (provider: DictationProviderId): string => {
     case "elevenlabs": return "ELEVENLABS_API_KEY";
     case "deepgram": return "DEEPGRAM_API_KEY";
     case "speechmatics": return "SPEECHMATICS_API_KEY";
+    case "soniox": return "SONIOX_API_KEY";
+    case "azure": return "AZURE_SPEECH_KEY";
     case "wispr": return "WISPR_API_KEY";
     case "openai-live":
     case "openai-transcribe":
@@ -289,6 +309,7 @@ export function createVoiceSettings(opts: {
       : "";
     const cloudFallback = Boolean(fallbackProvider)
       && (processingPolicy === "prefer-local" || processingPolicy === "auto-fallback");
+    const region = str(r.dictation?.region, 32).toLowerCase();
 
     const out: VoiceSettings = {
       stt: legacyStt,
@@ -316,6 +337,7 @@ export function createVoiceSettings(opts: {
         cloudFallback,
         latencyPreference: LATENCY.has(requestedLatency) ? requestedLatency : d.dictation.latencyPreference,
         apiKeyEnv,
+        ...(region ? { region } : {}),
       },
     };
     return out;
@@ -327,8 +349,13 @@ export function createVoiceSettings(opts: {
     checkEnvRef(out.stt.apiKeyEnv, "speech-to-text");
     checkEnvRef(out.tts.apiKeyEnv, "text-to-speech");
     checkEnvRef(out.tts.secretKeyEnv, "text-to-speech secret");
-    if (out.tts.region && !/^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/.test(out.tts.region)) {
+    if (out.tts.region && !(out.tts.provider === "azure"
+      ? AZURE_SPEECH_REGIONS.includes(out.tts.region)
+      : /^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/.test(out.tts.region))) {
       throw err("invalid-input", "text-to-speech region is invalid");
+    }
+    if (out.dictation.region && !AZURE_SPEECH_REGIONS.includes(out.dictation.region)) {
+      throw err("invalid-input", "dictation region is invalid");
     }
     // Hosted services path-embed the voice id; keep it to a plain name.
     if (out.tts.provider !== "openai-compatible" && out.tts.voice && !/^[A-Za-z0-9._-]+$/.test(out.tts.voice)) {
@@ -401,9 +428,14 @@ export function createVoiceSettings(opts: {
     get: () => structuredClone(settings),
     put(next) {
       const incoming = next && typeof next === "object" ? next as Record<string, unknown> : {};
+      // A writer that does not know the region keeps it; "" forgets it.
+      const dictation = incoming.dictation as Record<string, unknown> | undefined | null;
       const shaped = shape({
         ...incoming,
-        dictation: incoming.dictation ?? settings.dictation,
+        dictation: dictation == null ? settings.dictation
+          : typeof dictation === "object" && dictation.region === undefined
+            ? { ...dictation, region: settings.dictation.region }
+            : dictation,
       });
       const nextKeys = { ...keys };
       let keysChanged = adoptPastedKeys(shaped, nextKeys);

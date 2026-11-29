@@ -1,7 +1,7 @@
 // Voice mode turn-taking with fake recognition, speech output and host. The
 // microphone stays open for the whole conversation: idle turns stream into
 // the composer and are sent through it, turns spoken while the agent works are
-// queued, spoken commands act at once, and nothing gives up on its own.
+// queued (or, with routing, steered when they correct the work), spoken commands act at once, and nothing gives up on its own.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createVoiceModeController, type VoiceHost, type VoiceModeDeps } from "../widgets/controller.ts";
@@ -9,11 +9,15 @@ import type { Listener, ListenerEvents, RecognitionRoute } from "../widgets/list
 import type { MicMonitorEvents } from "../widgets/micMonitor.ts";
 import type { TrackedEvent } from "../src/replyTracker.ts";
 import { defaultCommandPhrases } from "../src/commands.ts";
+import { defaultApprovalPhrases } from "../src/approvals.ts";
+import type { BriefOutcome, BriefRequest } from "../widgets/briefClient.ts";
 import { defaultVoiceModePrefs, type VoiceModePrefs } from "../src/prefs.ts";
-import { voiceModeStrings } from "../src/strings.ts";
+import { formatVoiceString, voiceModeStrings } from "../src/strings.ts";
 import { narrationPhrases } from "../src/narrationPhrases.ts";
 import type { NarrateRequest } from "../src/narrateRoutes.ts";
 import type { NarrateOutcome } from "../widgets/narrateClient.ts";
+import type { CorrectionOutcome } from "../widgets/correctionClient.ts";
+import { CORRECTION_MAX_UTTERANCE_CHARS, type CorrectionRequest } from "../src/correctionRoutes.ts";
 import type { SpeechOutputEvents } from "@polyth/dictation/voice-runtime";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -37,10 +41,21 @@ function harness(options: {
   describe?: boolean;
   /** The small-model narrator's answers, in order; absent: no narrator. */
   narrate?: Array<NarrateOutcome | "hang">;
+  /** Words spoken while the agent works can be routed; the test answers. */
+  routed?: boolean;
+  routeWaitMs?: number;
+  routeGapMs?: number;
   /** A clock the test moves; absent: the real one. */
   now?: () => number;
   /** The conversation-long capture is available (streaming routes use it). */
   shared?: boolean | "denied" | "broken";
+  /** Requests can be answered (allow/deny/repeat phrases, a reply recorder). */
+  approvals?: boolean;
+  replyFails?: boolean;
+  /** The server's brief for the spoken "status". */
+  brief?: BriefOutcome | "throw";
+  /** Quiet before standby, in place of the preference's seconds. */
+  standbyAfterMs?: number;
 } = {}) {
   const dictated: Array<{ runId: string; text: string; final: boolean; discard?: boolean }> = [];
   const submits: Array<{ delivery?: string } | undefined> = [];
@@ -49,8 +64,11 @@ function harness(options: {
   const sentNow: string[] = [];
   const narrations: Array<{ request: NarrateRequest; signal: AbortSignal }> = [];
   const earcons: string[] = [];
+  const routings: Array<{ request: CorrectionRequest; signal: AbortSignal; answer(outcome: CorrectionOutcome): Promise<void> }> = [];
   const claims: string[] = [];
   const speakerClaims: string[] = [];
+  const replies: Array<{ sessionId: string; requestId: string; reply: string }> = [];
+  const briefs: BriefRequest[] = [];
   let tabClaims = 0;
   let eventListener: ((event: TrackedEvent) => void) | null = null;
   let claimListener: ((owner: string) => void) | null = null;
@@ -133,6 +151,13 @@ function harness(options: {
       },
     } : {}),
     shownPhrases: () => narrationPhrases("en"),
+    ...(options.routed ? {
+      routeUtterance: (request: CorrectionRequest, signal: AbortSignal) => new Promise<CorrectionOutcome>((resolve) => {
+        routings.push({ request, signal, answer: async (outcome) => { resolve(outcome); await flush(); } });
+      }),
+      routeWaitMs: options.routeWaitMs ?? 5_000,
+      routeGapMs: options.routeGapMs ?? 0,
+    } : {}),
     createOutput: (_settings, events) => {
       output.events = events;
       return {
@@ -214,6 +239,21 @@ function harness(options: {
       visibilityListener = listener;
       return () => { visibilityListener = null; };
     },
+    ...(options.approvals ? {
+      approvalPhrases: () => defaultApprovalPhrases(["en", "uk"]),
+      replyPermission: async (sessionId: string, requestId: string, reply: "once" | "reject") => {
+        replies.push({ sessionId, requestId, reply });
+        if (options.replyFails) throw new Error("refused");
+      },
+    } : {}),
+    ...(options.brief ? {
+      requestBrief: async (request: BriefRequest) => {
+        briefs.push(request);
+        if (options.brief === "throw") throw new Error("down");
+        return options.brief as BriefOutcome;
+      },
+    } : {}),
+    ...(options.standbyAfterMs !== undefined ? { standbyAfterMs: () => options.standbyAfterMs! } : {}),
     latencyStore: { load: () => [], save: (list) => { stored.latency = [...list]; } },
     announceLive: (state) => { live.push(state); },
     liveRenewMs: 40,
@@ -233,8 +273,8 @@ function harness(options: {
     await flush();
   };
   return {
-    controller, narrations, dictated, submits, sent, stopped, sentNow, earcons, claims, speakerClaims, listeners, output, monitors,
-    emit, say, stored, live, captures, startOptions,
+    controller, routings, narrations, dictated, submits, sent, stopped, sentNow, earcons, claims, speakerClaims, listeners, output, monitors,
+    emit, say, stored, live, captures, startOptions, replies, briefs,
     /** The playing chunk ends: the next one plays, or the speaker goes idle. */
     finishChunk: () => {
       const next = output.queue.shift();
@@ -1142,4 +1182,637 @@ test("a shared microphone that died is replaced on the next turn", async () => {
   assert.equal(h.controller.getSnapshot().phase, "listening");
   h.controller.stop();
   assert.equal(h.captures[1]!.stopped, true);
+});
+
+test("a switched engine hears the next utterance; words already spoken finish on the old one", async () => {
+  let current: RecognitionRoute[] = [{ kind: "server", language: "en-US" }];
+  const h = harness({ get routes() { return current; } });
+  h.controller.start();
+  await flush();
+  assert.equal(h.listener().route.kind, "server");
+
+  // Nothing said yet: the open microphone is reopened on the new choice.
+  const waiting = h.listener();
+  current = [{ kind: "browser", lang: "en-US", onDevice: true, punctuation: true }];
+  h.controller.refreshRoutes();
+  await flush();
+  assert.equal(waiting.cancelled, true);
+  assert.equal(h.listener().route.kind, "browser");
+  assert.equal(h.controller.getSnapshot().route, "browser");
+  assert.equal(h.controller.getSnapshot().routeOnDevice, true);
+
+  // Mid-utterance: this turn is not cut, the next one uses the new route.
+  const speaking = h.listener();
+  speaking.events.onPartial("still talking");
+  current = [{ kind: "server", language: "en-US" }];
+  h.controller.refreshRoutes();
+  await flush();
+  assert.equal(speaking.cancelled, false);
+  assert.equal(h.listener() === speaking, true);
+  speaking.final = "still talking";
+  speaking.events.onEndOfTurn();
+  await flush();
+  assert.equal(speaking.stopped, true);
+  assert.equal(h.listener().route.kind, "server");
+  h.controller.stop();
+});
+
+const steer: CorrectionOutcome = { kind: "delivery", delivery: "steer" };
+const queue: CorrectionOutcome = { kind: "delivery", delivery: "queue" };
+
+/** Voice mode on a conversation whose agent is working, with routing. */
+async function working(options: Parameters<typeof harness>[0] = {}) {
+  const h = harness({ status: "working", routed: true, ...options });
+  h.controller.start();
+  await flush();
+  return h;
+}
+
+test("a correction spoken while the agent works is steered into the turn, and said so on screen only", async () => {
+  const h = await working();
+  await h.say("no, use fake timers");
+  assert.deepEqual(h.routings[0]!.request, { sessionId: "s1", text: "no, use fake timers", lang: "en-US" });
+  assert.equal(h.controller.getSnapshot().deciding, true);
+  assert.equal(h.controller.getSnapshot().phase, "listening", "the microphone keeps listening for the next words");
+  assert.equal(h.sent.length, 0);
+  await h.routings[0]!.answer(steer);
+  assert.deepEqual(h.sent, [{ sessionId: "s1", text: "no, use fake timers", delivery: "steer" }]);
+  assert.equal(h.dictated.length + h.submits.length, 0);
+  assert.equal(h.controller.getSnapshot().deciding, false);
+  assert.equal(h.controller.getSnapshot().notice, strings.routedSteer);
+  assert.deepEqual(h.output.chunks, [], "the outcome is not spoken");
+  assert.deepEqual(h.controller.getLatency(), []);
+  h.controller.stop();
+});
+
+test("anything else waits for the turn, and says so", async () => {
+  const h = await working();
+  await h.say("and also update the docs");
+  await h.routings[0]!.answer(queue);
+  assert.deepEqual(h.sent, [{ sessionId: "s1", text: "and also update the docs", delivery: "queue" }]);
+  assert.equal(h.controller.getSnapshot().notice, strings.routedQueue);
+  h.controller.stop();
+});
+
+test("an answer that does not come in time queues, and a later one changes nothing", async () => {
+  const h = await working({ routeWaitMs: 30 });
+  await h.say("no, the other file");
+  await wait(60);
+  assert.equal(h.routings[0]!.signal.aborted, true);
+  assert.deepEqual(h.sent.map(({ delivery }) => delivery), ["queue"]);
+  await h.routings[0]!.answer(steer);
+  assert.equal(h.sent.length, 1);
+  h.controller.stop();
+});
+
+test("without a small model the first answer ends the asking for this conversation", async () => {
+  const h = await working();
+  assert.equal(h.controller.getSnapshot().routing, true);
+  await h.say("first");
+  await h.routings[0]!.answer({ kind: "unconfigured" });
+  assert.equal(h.controller.getSnapshot().routing, false);
+  await h.say("second");
+  assert.equal(h.routings.length, 1);
+  assert.deepEqual(h.sent.map(({ text, delivery }) => [text, delivery]), [["first", "queue"], ["second", "queue"]]);
+  h.controller.stop();
+  h.controller.start();
+  await flush();
+  await h.say("a new conversation asks again");
+  assert.equal(h.routings.length, 2);
+  h.controller.stop();
+});
+
+test("two failures in a row stop the asking and say why; a limit does not count and an answer resets", async () => {
+  const h = await working();
+  const failed: CorrectionOutcome = { kind: "failed" };
+  for (const [index, outcome] of [failed, queue, failed, { kind: "limited" } as const].entries()) {
+    await h.say(`words ${index}`);
+    await h.routings[index]!.answer(outcome);
+  }
+  assert.equal(h.controller.getSnapshot().routing, true);
+  await h.say("words 4");
+  await h.routings[4]!.answer(failed);
+  assert.equal(h.controller.getSnapshot().notice, strings.routerFellBack);
+  await h.say("words 5");
+  assert.equal(h.routings.length, 5);
+  assert.deepEqual(h.sent.map(({ delivery }) => delivery), Array(6).fill("queue"));
+  h.controller.stop();
+});
+
+test("words that end before the answer join the first ones and are decided once", async () => {
+  const h = await working();
+  await h.say("no, not that file");
+  await h.say("the other one");
+  assert.equal(h.routings.length, 1, "one question at a time");
+  await h.routings[0]!.answer(queue);
+  assert.equal(h.sent.length, 0, "the answer about the first words alone is dropped");
+  assert.equal(h.routings[1]!.request.text, "no, not that file the other one");
+  assert.equal(h.controller.getSnapshot().deciding, true);
+  await h.routings[1]!.answer(steer);
+  assert.deepEqual(h.sent, [{ sessionId: "s1", text: "no, not that file the other one", delivery: "steer" }]);
+  h.controller.stop();
+});
+
+test("the second question waits out the server's gap", async () => {
+  const h = await working({ routeGapMs: 60 });
+  await h.say("one");
+  await h.say("two");
+  await h.routings[0]!.answer(steer);
+  assert.equal(h.routings.length, 1);
+  await wait(90);
+  assert.equal(h.routings[1]!.request.text, "one two");
+  await h.routings[1]!.answer(steer);
+  assert.equal(h.sent.length, 1);
+  h.controller.stop();
+});
+
+test("words too long to route queue without asking", async () => {
+  const h = await working();
+  const long = "word ".repeat(CORRECTION_MAX_UTTERANCE_CHARS / 4).trim();
+  await h.say(long);
+  assert.equal(h.routings.length, 0);
+  assert.deepEqual(h.sent, [{ sessionId: "s1", text: long, delivery: "queue" }]);
+  h.controller.stop();
+});
+
+test("with the preference off, words queue without asking", async () => {
+  const h = await working({ prefs: { corrections: "off" } });
+  await h.say("no, use fake timers");
+  assert.equal(h.routings.length, 0);
+  assert.deepEqual(h.sent.map(({ delivery }) => delivery), ["queue"]);
+  assert.equal(h.controller.getSnapshot().notice, strings.queued);
+  h.controller.stop();
+});
+
+test("an agent waiting for the person's input is never routed, and a request that arrives mid-question queues the words", async () => {
+  const h = await working();
+  await h.say("no, the other branch");
+  h.emit("permission/requested", { requestId: "r1", permission: "bash", patterns: [] });
+  await flush();
+  assert.equal(h.routings[0]!.signal.aborted, true);
+  assert.deepEqual(h.sent.map(({ delivery }) => delivery), ["queue"]);
+  h.output.events?.onDone?.();
+  await flush();
+  await h.say("why do you need that");
+  assert.equal(h.routings.length, 1);
+  assert.deepEqual(h.sent.map(({ delivery }) => delivery), ["queue", "queue"]);
+  h.controller.stop();
+});
+
+test("a turn that ends first takes the words as the next message", async () => {
+  const h = await working();
+  await h.say("no, use fake timers");
+  h.emit("turn/stopped", { reason: "completed" });
+  await flush();
+  assert.deepEqual(h.sent.map(({ delivery }) => delivery), ["queue"]);
+  assert.equal(h.controller.getSnapshot().notice, null, "nothing is left to wait for");
+  await h.routings[0]!.answer(steer);
+  assert.equal(h.sent.length, 1);
+  h.controller.stop();
+});
+
+test("spoken commands and “send now” are not routed; words still being decided queue ahead of them", async () => {
+  const h = await working({ queued: 1 });
+  await h.say("Stop.");
+  await h.say("use yarn, send now");
+  await flush();
+  await h.say("Send now.");
+  await flush();
+  assert.equal(h.routings.length, 0);
+  assert.deepEqual(h.stopped, ["s1"]);
+  assert.deepEqual(h.sent, [{ sessionId: "s1", text: "use yarn", delivery: "interrupt" }]);
+  assert.deepEqual(h.sentNow, ["s1"]);
+  h.controller.stop();
+
+  const pending = await working({ queued: 1 });
+  await pending.say("also the docs");
+  await pending.say("Send now.");
+  await flush();
+  assert.equal(pending.routings[0]!.signal.aborted, true);
+  assert.deepEqual(pending.sent.map(({ text, delivery }) => [text, delivery]), [["also the docs", "queue"]]);
+  assert.deepEqual(pending.sentNow, ["s1"]);
+  pending.controller.stop();
+
+  for (const stop of ["spoken", "button"] as const) {
+    const stopping = await working();
+    await stopping.say("also the docs");
+    if (stop === "spoken") await stopping.say("Stop.");
+    else stopping.controller.stopAgent();
+    await flush();
+    assert.deepEqual(stopping.sent.map(({ delivery }) => delivery), ["queue"], stop);
+    assert.deepEqual(stopping.stopped, ["s1"], stop);
+    assert.equal(stopping.controller.getSnapshot().notice, strings.stopped, `${stop}: the command's own outcome stays on screen`);
+    stopping.controller.stop();
+  }
+});
+
+test("ending voice mode while deciding still delivers the words", async () => {
+  const h = await working();
+  await h.say("and the changelog");
+  h.controller.stop();
+  assert.deepEqual(h.sent, [{ sessionId: "s1", text: "and the changelog", delivery: "queue" }]);
+  assert.equal(h.controller.getSnapshot().deciding, false);
+  await h.routings[0]!.answer(steer);
+  assert.equal(h.sent.length, 1);
+});
+
+test("an utterance begun while idle and ended during a turn leaves the draft and is routed", async () => {
+  const h = harness({ routed: true });
+  h.controller.start();
+  await flush();
+  const turn = h.listener();
+  turn.events.onSpeechStart();
+  turn.events.onPartial("no wait");
+  h.emit("turn/started", { turnId: "t1" });
+  turn.final = "No, wait.";
+  turn.events.onEndOfTurn();
+  await flush();
+  assert.equal(h.dictated.at(-1)!.discard, true);
+  assert.equal(h.submits.length, 0);
+  await h.routings[0]!.answer(steer);
+  assert.deepEqual(h.sent, [{ sessionId: "s1", text: "No, wait.", delivery: "steer" }]);
+  h.controller.stop();
+});
+
+// ── Standby with a taught wake phrase ──────────────────────────────────────
+
+const LOCAL: RecognitionRoute = { kind: "server", language: "en", provider: "local-nemotron" };
+const WAKE = { standby: "wake" as const, wakePhrases: ["hey polyth"] };
+
+async function standingBy(options: Parameters<typeof harness>[0] = {}) {
+  const h = harness({ routes: [LOCAL], standbyAfterMs: 40, ...options, prefs: { ...WAKE, ...options.prefs } });
+  h.controller.start();
+  await flush();
+  await wait(70);
+  assert.equal(h.controller.getSnapshot().phase, "standby");
+  return h;
+}
+
+test("an idle conversation goes to standby after the quiet time, and not before", async () => {
+  const h = harness({ routes: [{ ...LOCAL, sessionId: "s1" } as RecognitionRoute], standbyAfterMs: 80, prefs: WAKE });
+  h.controller.start();
+  await flush();
+  await wait(40);
+  assert.equal(h.controller.getSnapshot().phase, "listening", "not before the quiet time");
+  // Speech starts the quiet time over.
+  h.listener().events.onSpeechStart();
+  await wait(60);
+  assert.equal(h.controller.getSnapshot().phase, "hearing");
+  h.listener().events.onEndOfTurn();
+  await flush();
+  await wait(50);
+  assert.equal(h.controller.getSnapshot().phase, "listening");
+  await wait(60);
+  const snapshot = h.controller.getSnapshot();
+  assert.equal(snapshot.phase, "standby");
+  assert.deepEqual(snapshot.standby, { place: "computer", phrase: "hey polyth" });
+  const route = h.listener().route as { sessionId?: string };
+  assert.equal(route.sessionId, undefined, "what standby hears is not tied to the conversation");
+  h.controller.stop();
+  assert.equal(h.controller.getSnapshot().phase, "off", "ending the conversation ends standby");
+  assert.equal(h.listener().cancelled, true);
+});
+
+test("a busy agent, a request or the preference off keeps the conversation open", async () => {
+  const busy = harness({ routes: [LOCAL], standbyAfterMs: 30, prefs: WAKE, status: "working" });
+  busy.controller.start();
+  await flush();
+  await wait(60);
+  assert.equal(busy.controller.getSnapshot().phase, "listening");
+  busy.controller.stop();
+  const off = harness({ routes: [LOCAL], standbyAfterMs: 30, prefs: { standby: "off", wakePhrases: ["hey polyth"] } });
+  off.controller.start();
+  await flush();
+  await wait(60);
+  assert.equal(off.controller.getSnapshot().phase, "listening");
+  off.controller.stop();
+});
+
+test("standby is refused on a route that may send audio away", async () => {
+  const cloud: RecognitionRoute[][] = [
+    [{ kind: "direct", provider: "speechmatics", language: "en" }],
+    [{ kind: "server", language: "en" }],
+    [{ kind: "server", language: "en", provider: "speechmatics" }],
+    [{ kind: "browser", lang: "en-US", onDevice: false, punctuation: true }],
+  ];
+  for (const routes of cloud) {
+    const h = harness({ routes, standbyAfterMs: 30, prefs: WAKE });
+    h.controller.start();
+    await flush();
+    await wait(60);
+    assert.equal(h.controller.getSnapshot().phase, "listening", `${JSON.stringify(routes[0])} keeps the conversation open`);
+    h.controller.stop();
+  }
+  const device = harness({ routes: [{ kind: "browser", lang: "uk-UA", onDevice: true, punctuation: false }], standbyAfterMs: 30, prefs: WAKE });
+  device.controller.start();
+  await flush();
+  await wait(60);
+  assert.deepEqual(device.controller.getSnapshot().standby, { place: "device", phrase: "hey polyth" });
+  device.controller.stop();
+});
+
+test("the wake phrase with words after it wakes and sends them as the first message", async () => {
+  const h = await standingBy();
+  await h.say("Hey Polyth, fix the failing test.");
+  await flush();
+  assert.equal(h.controller.getSnapshot().phase, "listening");
+  assert.equal(h.controller.getSnapshot().standby, null);
+  assert.ok(h.earcons.includes("wake"));
+  assert.deepEqual(h.dictated.map(({ text, final }) => [text, final]),
+    [["fix the failing test", false], ["fix the failing test", false], ["fix the failing test", true]],
+    "only the words after the phrase reach the composer");
+  assert.equal(h.submits.length, 1, "sent the normal way, through the composer");
+  h.controller.stop();
+});
+
+test("the wake phrase alone, or with one stray word, only wakes", async () => {
+  for (const said of ["hey polyth", "Hey, Polyth please"]) {
+    const h = await standingBy();
+    await h.say(said);
+    assert.equal(h.controller.getSnapshot().phase, "listening");
+    assert.deepEqual([h.dictated.length, h.submits.length, h.sent.length], [0, 0, 0], said);
+    h.controller.stop();
+  }
+});
+
+test("anything else standby hears leaves no trace: no caption, no send, no draft, no latency", async () => {
+  const h = await standingBy();
+  const seen: string[] = [];
+  h.controller.subscribe(() => {
+    const { userText, assistantText, notice } = h.controller.getSnapshot();
+    seen.push(userText, assistantText, notice ?? "");
+  });
+  const before = h.listeners.length;
+  await h.say("what a lovely day, hey polyth");
+  await h.say("please hey polyth fix it");
+  assert.equal(h.controller.getSnapshot().phase, "standby");
+  assert.deepEqual(seen.filter(Boolean), [], "nothing heard is ever shown");
+  assert.deepEqual([h.dictated.length, h.submits.length, h.sent.length], [0, 0, 0]);
+  assert.deepEqual(h.stored.latency, []);
+  assert.equal(h.listeners.length, before + 2, "standby listens again at once");
+  h.controller.stop();
+});
+
+test("a tap, Space or the voice button wakes standby; a turn started elsewhere wakes it quietly", async () => {
+  const tap = await standingBy();
+  tap.controller.primary();
+  assert.equal(tap.controller.getSnapshot().phase, "listening");
+  assert.ok(tap.earcons.includes("wake"));
+  tap.controller.stop();
+  const button = await standingBy();
+  button.controller.toggle();
+  assert.equal(button.controller.getSnapshot().phase, "listening", "the voice button wakes instead of ending");
+  button.controller.stop();
+  const agent = await standingBy();
+  agent.emit("turn/started", {});
+  assert.equal(agent.controller.getSnapshot().phase, "listening");
+  assert.equal(agent.earcons.includes("wake"), false);
+  agent.controller.stop();
+});
+
+test("switching to an engine that sends audio away ends standby", async () => {
+  const options = { routes: [LOCAL] as RecognitionRoute[] };
+  const h = await standingBy(options);
+  options.routes.splice(0, 1, { kind: "direct", provider: "speechmatics", language: "en" });
+  h.controller.refreshRoutes();
+  await flush();
+  assert.equal(h.controller.getSnapshot().phase, "listening");
+  assert.equal(h.controller.getSnapshot().standby, null);
+  h.controller.stop();
+});
+
+// ── Requests read aloud and answered by voice ──────────────────────────────
+
+async function asked(options: Parameters<typeof harness>[0] & { clock?: { now: number } } = {}) {
+  const clock = options.clock ?? { now: 1_000 };
+  const h = harness({ approvals: true, now: () => clock.now, ...options, prefs: { approvals: "voice", ...options.prefs } });
+  h.controller.start();
+  await flush();
+  h.emit("turn/started", {});
+  return { h, clock };
+}
+
+const bashRequest = (requestId = "r1", command = "npm test") =>
+  ({ requestId, permission: "bash", tool: "bash", patterns: [command] });
+
+/** The reading finishes; the microphone reopens. */
+async function heard(h: ReturnType<typeof harness>) {
+  h.output.events?.onDone?.();
+  await flush();
+}
+
+test("a permission request is read verbatim from the event", async () => {
+  const { h } = await asked();
+  h.emit("permission/requested", { requestId: "r1", permission: "bash", patterns: ["x"], preview: { title: "Run command", lines: ["rm -rf build"] } });
+  assert.deepEqual(h.output.chunks, [
+    formatVoiceString(strings.approvalPermissionTarget, { action: "Run command", target: "rm -rf build" }),
+    formatVoiceString(strings.approvalSayAnswer, { allow: "allow", deny: "deny" }),
+  ]);
+  h.controller.stop();
+});
+
+test("“allow” after the reading allows once; “deny” denies; never “always”", async () => {
+  for (const [said, reply, confirmation] of [["Allow.", "once", strings.approvalAllowed], ["відхилити", "reject", strings.approvalDenied]] as const) {
+    const { h, clock } = await asked();
+    h.emit("permission/requested", bashRequest());
+    await heard(h);
+    clock.now += 1_000;
+    await h.say(said);
+    await flush();
+    assert.deepEqual(h.replies, [{ sessionId: "s1", requestId: "r1", reply }]);
+    assert.equal(h.output.chunks.at(-1), confirmation);
+    assert.deepEqual([h.sent.length, h.submits.length], [0, 0], "an answer is not a message");
+    h.controller.stop();
+  }
+});
+
+test("other words are not an answer: said once, then handled as before", async () => {
+  const { h, clock } = await asked();
+  h.emit("permission/requested", bashRequest());
+  await heard(h);
+  clock.now += 1_000;
+  await h.say("always allow");
+  assert.deepEqual(h.replies, [], "“always” is never given by voice");
+  assert.deepEqual(h.sent.at(-1), { sessionId: "s1", text: "always allow", delivery: "queue" });
+  assert.equal(h.output.chunks.at(-1), strings.approvalOnlyAnswers);
+  await heard(h);
+  clock.now += 1_000;
+  await h.say("why do you need it");
+  assert.equal(h.output.chunks.filter((chunk) => chunk === strings.approvalOnlyAnswers).length, 1, "said once per request");
+  h.controller.stop();
+});
+
+test("“repeat” reads the request again", async () => {
+  const { h, clock } = await asked();
+  h.emit("permission/requested", bashRequest());
+  await heard(h);
+  const reading = h.output.chunks.length;
+  clock.now += 1_000;
+  await h.say("repeat");
+  assert.deepEqual(h.output.chunks.slice(reading), h.output.chunks.slice(0, reading));
+  assert.deepEqual(h.replies, []);
+  h.controller.stop();
+});
+
+test("an utterance that overlaps the reading, or starts as it ends, never answers", async () => {
+  const { h, clock } = await asked();
+  h.emit("permission/requested", bashRequest());
+  // Talking over the reading interrupts it: it was not heard in full.
+  h.monitors.at(-1)!.events.onSpeech();
+  await flush();
+  await h.say("allow");
+  assert.deepEqual(h.replies, []);
+  await heard(h);
+  // The reply's own tail: begun at the moment the reading ended.
+  await h.say("allow");
+  assert.deepEqual(h.replies, []);
+  await heard(h);
+  clock.now += 1_000;
+  await h.say("allow");
+  assert.deepEqual(h.replies, [{ sessionId: "s1", requestId: "r1", reply: "once" }], "heard in full, then answered");
+  h.controller.stop();
+});
+
+test("a changed set of requests is read again instead of answered", async () => {
+  const { h, clock } = await asked();
+  h.emit("permission/requested", bashRequest("r1"));
+  h.emit("permission/requested", bashRequest("r2", "git push"));
+  await heard(h);
+  h.emit("permission/resolved", { requestId: "r2" });
+  clock.now += 1_000;
+  const before = h.output.chunks.length;
+  await h.say("allow");
+  assert.deepEqual(h.replies, []);
+  assert.equal(h.output.chunks[before], formatVoiceString(strings.approvalPermissionTarget, { action: "bash", target: "npm test" }));
+  h.controller.stop();
+});
+
+test("several requests: how many and the first, answered one at a time", async () => {
+  const { h, clock } = await asked();
+  h.emit("permission/requested", bashRequest("r1"));
+  h.emit("permission/requested", bashRequest("r2", "git push"));
+  assert.ok(h.output.chunks.includes(formatVoiceString(strings.approvalMany, { count: "2" })));
+  await heard(h);
+  clock.now += 1_000;
+  await h.say("allow");
+  await flush();
+  assert.deepEqual(h.replies.map(({ requestId }) => requestId), ["r1"]);
+  const after = h.output.chunks.slice(h.output.chunks.indexOf(strings.approvalAllowed));
+  assert.deepEqual(after.slice(0, 2), [strings.approvalAllowed, formatVoiceString(strings.approvalPermissionTarget, { action: "bash", target: "git push" })],
+    "the next one is read after the answer");
+  await heard(h);
+  clock.now += 1_000;
+  await h.say("deny");
+  await flush();
+  assert.deepEqual(h.replies, [
+    { sessionId: "s1", requestId: "r1", reply: "once" },
+    { sessionId: "s1", requestId: "r2", reply: "reject" },
+  ]);
+  h.controller.stop();
+});
+
+test("a Credential Vault or secret request is only announced as needing the screen", async () => {
+  for (const [type, data] of [
+    ["permission/requested", { requestId: "v1", permission: "package-tool", tool: "polyth_credential_vault_run", patterns: ["npm publish"] }],
+    ["permission/requested", { requestId: "v2", permission: "bash", patterns: ["deploy"], metadata: { handles: ["NPM"] } }],
+    ["secret/requested", { requestId: "v3", handle: "NPM", label: "npm token" }],
+    ["permission/requested", { requestId: "", permission: "", patterns: [] }],
+  ] as const) {
+    const { h, clock } = await asked();
+    h.emit(type, data);
+    assert.deepEqual(h.output.chunks, [strings.needsInputSpoken], `${type} ${data.requestId}`);
+    await heard(h);
+    clock.now += 1_000;
+    await h.say("allow");
+    assert.deepEqual(h.replies, []);
+    h.controller.stop();
+  }
+});
+
+test("silent replies: nothing is read, so nothing is answered", async () => {
+  const { h, clock } = await asked({ prefs: { feedback: "silent" } });
+  h.emit("permission/requested", bashRequest());
+  assert.deepEqual(h.output.chunks, []);
+  clock.now += 1_000;
+  await h.say("allow");
+  assert.deepEqual(h.replies, []);
+  assert.deepEqual(h.sent.at(-1), { sessionId: "s1", text: "allow", delivery: "queue" }, "handled as words, as before");
+  h.controller.stop();
+});
+
+test("answers on screen only, another conversation's request, and a question are never answered by voice", async () => {
+  const screen = await asked({ prefs: { approvals: "screen" } });
+  screen.h.emit("permission/requested", bashRequest());
+  assert.equal(screen.h.output.chunks.at(-1), strings.needsInputSpoken);
+  await heard(screen.h);
+  screen.clock.now += 1_000;
+  await screen.h.say("allow");
+  assert.deepEqual(screen.h.replies, []);
+  screen.h.controller.stop();
+
+  const other = await asked();
+  other.h.emit("permission/requested", bashRequest(), "s2");
+  assert.deepEqual(other.h.output.chunks, []);
+  other.clock.now += 1_000;
+  await other.h.say("allow");
+  assert.deepEqual(other.h.replies, []);
+  other.h.controller.stop();
+
+  const question = await asked();
+  question.h.emit("question/asked", { requestId: "q1", questions: [{ prompt: "Which branch?", options: [{ label: "main" }, { label: "dev" }] }] });
+  assert.deepEqual(question.h.output.chunks, [formatVoiceString(strings.approvalQuestion, { text: "Which branch? — main, dev" }), strings.needsInputSpoken]);
+  await heard(question.h);
+  question.clock.now += 1_000;
+  await question.h.say("allow");
+  assert.deepEqual(question.h.replies, []);
+  question.h.controller.stop();
+});
+
+test("a request cut short for reading is answered on screen", async () => {
+  const { h, clock } = await asked();
+  h.emit("permission/requested", bashRequest("r1", `echo ${"word ".repeat(80)}`));
+  assert.ok(h.output.chunks.includes(strings.approvalRestOnScreen));
+  assert.equal(h.output.chunks.at(-1), strings.needsInputSpoken);
+  await heard(h);
+  clock.now += 1_000;
+  await h.say("allow");
+  assert.deepEqual(h.replies, []);
+  h.controller.stop();
+});
+
+// ── The spoken "status" ────────────────────────────────────────────────────
+
+test("“status” speaks the server's sentences, captioned and interruptible", async () => {
+  const h = harness({ brief: { kind: "brief", sentences: ["Tests are running.", "Two files changed."] } });
+  h.controller.start();
+  await flush();
+  await h.say("What's happening?");
+  await flush();
+  assert.deepEqual(h.briefs, [{ sessionId: "s1", lang: "en-US" }]);
+  assert.deepEqual(h.output.chunks, ["Tests are running.", "Two files changed."]);
+  assert.equal(h.controller.getSnapshot().phase, "speaking");
+  assert.equal(h.controller.getSnapshot().assistantText, "Two files changed.", "the caption is the sentence being said");
+  assert.deepEqual([h.sent.length, h.submits.length], [0, 0]);
+  h.monitors.at(-1)!.events.onSpeech();
+  assert.equal(h.controller.getSnapshot().phase, "listening", "talking over it interrupts");
+  h.controller.stop();
+});
+
+test("a status that cannot be read says so in one line; “status” inside a sentence is a message", async () => {
+  for (const brief of [{ kind: "missing" } as const, { kind: "limited" } as const, "throw" as const]) {
+    const h = harness({ brief });
+    h.controller.start();
+    await flush();
+    await h.say("статус");
+    await flush();
+    assert.deepEqual(h.output.chunks, [strings.statusFailed]);
+    h.controller.stop();
+  }
+  const h = harness({ brief: { kind: "brief", sentences: ["x"] } });
+  h.controller.start();
+  await flush();
+  await h.say("check the build status");
+  assert.deepEqual(h.briefs, []);
+  assert.equal(h.submits.length, 1);
+  h.controller.stop();
 });

@@ -25,7 +25,9 @@ import {
 
 export {
   DEFAULT_LOCAL_MODEL_ID,
+  DEFAULT_PARAKEET_MODEL_ID,
   localModelCatalog,
+  localModelFor,
   type LocalModelDescriptor,
   type LocalModelPreset,
   type LocalModelState,

@@ -210,6 +210,8 @@ body[data-dictate="false"] .mic-control .mic-btn {
 }
 
 .pkg-dictation .voice-stack > .picker-select { width: 100%; }
+/* A model name is a choice: it wraps rather than being cut off. */
+.pkg-dictation .voice-stack .picker-select .picker-chip-text { white-space: normal; }
 
 .pkg-dictation .voice-inline,
 .pkg-dictation .voice-confirm {
@@ -347,6 +349,7 @@ body[data-dictate="false"] .mic-control .mic-btn {
 /* Reduced motion wants the state, not the movement: listening stays at a
    steady bright level instead of tracking the voice. */
 @media (prefers-reduced-motion: reduce) {
+  .pkg-dictation .vp-card { animation: none; }
   .mic-control {
     --mic-speech: 1;
   }
@@ -449,4 +452,258 @@ body[data-dictate="false"] .mic-control .mic-btn {
 @container dictation-settings (max-width: 520px) {
   .pkg-dictation .voice-local-item { flex-direction: column; align-items: stretch; }
   .pkg-dictation .voice-local-actions { justify-content: flex-start; }
+}
+
+/* ---- the mic's setup popover (a sheet on the phone) --------------------- */
+/* Opened by a press that could not dictate: one heading, one line of why and
+   at most one primary action. The surface itself is the shared overlay. */
+.ui-popover.mic-setup {
+  width: min(340px, calc(100vw - var(--space-5)));
+  padding: var(--space-4);
+}
+
+.mic-setup-content {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mic-setup-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-label);
+  font-weight: 650;
+}
+
+.mic-setup-body,
+.mic-setup-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+
+.mic-setup-note { color: var(--text); font-weight: 600; }
+
+.mic-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .mic-setup .mic-setup-actions .ui-btn { min-height: var(--hit-min); }
+}
+
+/* In the sheet the actions are thumb targets across the whole width. */
+/* The sheet already insets its body; this brings the copy under its title. */
+.mic-setup:not(.ui-popover) .mic-setup-content { padding: 0 var(--space-2) var(--space-3); }
+.mic-setup:not(.ui-popover) .mic-setup-body { font-size: var(--font-body); line-height: var(--font-body-lh); }
+.mic-setup:not(.ui-popover) .mic-setup-actions { flex-direction: column; align-items: stretch; }
+
+/* Settings → Voice: one destination with in-page views. Three type sizes
+   (heading, label/body, meta), weights 400 / 600 / 650, and the accent kept
+   for one primary action and one note or link. */
+.pkg-dictation.vp-page { max-inline-size: 760px; }
+.pkg-dictation .vp-stack { display: flex; flex-direction: column; gap: var(--space-5); min-inline-size: 0; }
+.pkg-dictation .vp-section { display: flex; flex-direction: column; gap: var(--space-2); }
+.pkg-dictation .vp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); }
+.pkg-dictation .vp-h2 { margin: 0; font-size: var(--font-heading); font-weight: 650; color: var(--text); }
+.pkg-dictation .vp-h2:focus:not(:focus-visible) { outline: none; }
+.pkg-dictation .vp-h3 { margin: 0; font-size: var(--font-label); font-weight: 650; color: var(--text); }
+.pkg-dictation .vp-text { margin: 0; max-inline-size: 62ch; color: var(--muted); font-size: var(--font-body); line-height: 1.5; }
+.pkg-dictation .vp-meta { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+
+.pkg-dictation :is(.vp-link, .vp-back, .vp-more, .vp-value) {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  min-block-size: var(--hit-min); max-inline-size: 100%;
+  margin: 0; padding: 0; border: 0; background: none;
+  font: inherit; font-size: var(--font-label); color: var(--text); text-align: start; cursor: pointer;
+}
+.pkg-dictation .vp-link { color: var(--accent-text); }
+.pkg-dictation .vp-link:disabled { cursor: default; color: var(--muted); }
+.pkg-dictation .vp-link--meta { font-size: var(--font-meta); min-block-size: 0; }
+.pkg-dictation .vp-back { align-self: flex-start; margin-block-end: calc(-1 * var(--space-3)); color: var(--muted); font-size: var(--font-meta); }
+.pkg-dictation .vp-more, .pkg-dictation .vp-start { align-self: flex-start; }
+.pkg-dictation :is(.vp-more, .vp-back) .ui-icon, .pkg-dictation .vp-value .ui-icon { flex: none; color: var(--muted); }
+.pkg-dictation .vp-value { min-block-size: max(var(--control-h-sm), var(--hit-min)); }
+.pkg-dictation .vp-value-text { min-inline-size: 0; overflow-wrap: anywhere; }
+
+/* Role lines: type over boxes, a hairline between. */
+.pkg-dictation .vp-roles { display: flex; flex-direction: column; }
+.pkg-dictation .vp-roles > * + * { border-block-start: 1px solid var(--surface-divider); padding-block-start: var(--space-2); }
+.pkg-dictation .vp-group { display: flex; flex-direction: column; padding-block-end: var(--space-3); }
+.pkg-dictation .vp-role {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: var(--space-3);
+  align-items: start; padding-block: var(--space-3);
+}
+.pkg-dictation .vp-role-icon { color: var(--muted); margin-block-start: 2px; }
+.pkg-dictation .vp-role-text { display: flex; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
+.pkg-dictation .vp-role-kicker { color: var(--muted); font-size: var(--font-meta); }
+.pkg-dictation .vp-role-pick { color: var(--text); font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-role-facts { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); margin-block-start: 2px; text-wrap: pretty; }
+.pkg-dictation .vp-role-why { color: var(--text); font-size: var(--font-body); margin-block-start: var(--space-1); max-inline-size: 58ch; }
+.pkg-dictation .vp-role-note { color: var(--accent-text); font-size: var(--font-meta); margin-block-start: var(--space-1); }
+.pkg-dictation .vp-role-error { margin: var(--space-1) 0 0; color: var(--red); font-size: var(--font-meta); }
+.pkg-dictation .vp-role-progress { max-inline-size: 320px; margin-block-start: var(--space-2); }
+.pkg-dictation .vp-role-trailing { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); align-self: center; }
+.pkg-dictation .vp-role-trailing .ui-btn--ghost { margin-inline-end: calc(-1 * var(--control-pad-x-sm)); }
+.pkg-dictation .vp-ready { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); font-size: var(--font-meta); white-space: nowrap; }
+.pkg-dictation .vp-ready-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--accent); }
+
+/* Plain setting lines under a role, starting at the role's text column. */
+.pkg-dictation .vp-lines { display: flex; flex-direction: column; padding-inline-start: calc(22px + var(--space-3)); }
+.pkg-dictation .vp-group > .vp-more { margin-inline-start: calc(22px + var(--space-3)); }
+.pkg-dictation.pkg-dictation .vp-lines .set-row { min-block-size: 40px; padding-block: var(--space-1); border: 0; gap: var(--space-4); }
+.pkg-dictation.pkg-dictation .vp-lines .set-row-control { max-width: 64%; }
+.pkg-dictation.pkg-dictation [data-voice-view] .set-row-label { font-weight: 400; }
+.pkg-dictation.pkg-dictation [data-voice-view] .vp-section .set-row { min-block-size: 40px; padding-block: var(--space-1); border: 0; }
+.pkg-dictation.pkg-dictation [data-voice-view] .picker-select { max-width: 100%; }
+.pkg-dictation.pkg-dictation [data-voice-view] .set-row:not(.is-stacked) > .set-row-control > .picker-select { width: auto; min-width: 0; }
+.pkg-dictation.pkg-dictation [data-voice-view] .picker-select .picker-chip {
+  width: auto; background: transparent; border-color: transparent; padding-inline-end: 0; justify-content: flex-end;
+}
+.pkg-dictation.pkg-dictation [data-voice-view] .set-row-control { justify-content: flex-end; }
+
+.pkg-dictation .vp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.pkg-dictation .vp-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4);
+  padding-block-start: var(--space-3); border-block-start: 1px solid var(--surface-divider);
+}
+.pkg-dictation .vp-fresh { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* Refresh ends on the trailing column, like Change above it. */
+.pkg-dictation .vp-fresh > .ui-btn--ghost { margin-inline-end: calc(-1 * var(--control-pad-x-sm)); }
+
+/* Setup: choices are plain rows; the chosen one is raised and checked. */
+.pkg-dictation .vp-setup-head { display: flex; flex-direction: column; gap: var(--space-1); }
+.pkg-dictation .vp-choices { display: flex; flex-direction: column; }
+.pkg-dictation :is(.vp-choice, .vp-alternative) {
+  border: 0; border-radius: var(--radius-control); background: none;
+  color: var(--text); font: inherit; text-align: start; cursor: pointer;
+}
+.pkg-dictation .vp-choice {
+  display: grid; grid-template-columns: minmax(0, 1fr) 20px; gap: var(--space-3); align-items: center;
+  padding: var(--space-3); margin-inline: calc(-1 * var(--space-3));
+}
+.pkg-dictation .vp-choice[aria-checked="true"] { background: var(--raised); }
+.pkg-dictation .vp-choice > .ui-icon { color: var(--accent); }
+.pkg-dictation .vp-choice-title { display: block; font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-choice-desc { display: block; margin-block-start: 2px; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-alternatives { display: flex; flex-direction: column; margin-block-start: var(--space-2); }
+.pkg-dictation .vp-alternative { padding: var(--space-2) var(--space-3); margin-inline: calc(-1 * var(--space-3)); min-block-size: var(--hit-min); }
+@media (hover: hover) {
+  .pkg-dictation :is(.vp-choice, .vp-alternative):hover { background: var(--raised); }
+}
+
+.pkg-dictation .vp-key { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); max-inline-size: 420px; margin-block-start: var(--space-2); }
+
+/* An engine's head: its name opens the detail card; the glyph row under it
+   says where it runs, cost, privacy, live or not, languages and what it still
+   needs. Monochrome marks in the muted ink, a word only where the mark alone
+   cannot tell the value. */
+.pkg-dictation .vp-offer { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; }
+.pkg-dictation .vp-offer-name {
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-label); font-weight: 600;
+  color: var(--text); text-align: start; cursor: pointer; overflow-wrap: anywhere;
+  text-decoration: underline dotted transparent; text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .pkg-dictation .vp-offer-name:hover { text-decoration-color: var(--muted); }
+}
+.pkg-dictation .vp-offer-name[aria-expanded="true"] { text-decoration-color: var(--muted); }
+.pkg-dictation .vp-glyphs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3);
+  margin-block-start: 2px; margin-inline-start: -4px;
+}
+.pkg-dictation .vp-glyph {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  min-block-size: 24px; padding: 0 4px; border: 0; border-radius: var(--radius-control); background: none;
+  color: var(--muted); font: inherit; font-size: var(--font-meta); line-height: var(--font-meta-lh); cursor: default;
+}
+.pkg-dictation .vp-glyph .ui-icon { flex: none; inline-size: 15px; block-size: 15px; }
+.pkg-dictation .vp-glyph-word { white-space: nowrap; }
+@media (hover: hover) {
+  .pkg-dictation .vp-glyph:hover { color: var(--text); }
+}
+.pkg-dictation .vp-glyph:focus-visible { color: var(--text); }
+@media (pointer: coarse) {
+  .pkg-dictation .vp-glyph { min-block-size: var(--hit-min); }
+}
+
+.pkg-dictation .vp-card {
+  position: absolute; inset-block-start: calc(100% + var(--space-1)); inset-inline-start: 0; z-index: var(--z-popover);
+  inline-size: min(380px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3) var(--space-4);
+  background: var(--material-glass); border: 1px solid var(--material-glass-border); border-radius: var(--radius-card);
+  box-shadow: var(--material-glass-highlight), var(--material-glass-shadow);
+  color: var(--text); font-size: var(--font-meta); line-height: var(--font-meta-lh);
+  animation: ui-pop-in var(--motion-fast) var(--motion-ease);
+}
+.pkg-dictation .vp-card-title { margin: 0 0 var(--space-2); font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-card-title .vp-card-meta { font-size: var(--font-meta); font-weight: 400; }
+.pkg-dictation .vp-card-meta { color: var(--muted); }
+.pkg-dictation .vp-card-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.pkg-dictation .vp-card-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.pkg-dictation .vp-card-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin: 0; }
+.pkg-dictation .vp-card-list dt { color: var(--muted); }
+.pkg-dictation .vp-card-list dd { display: flex; flex-direction: column; margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+.pkg-dictation .vp-card-usage { font-weight: 600; }
+.pkg-dictation .vp-card-sources { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); margin: 0; padding-block-start: var(--space-2); border-block-start: 1px solid var(--surface-divider); }
+.pkg-dictation .vp-card-source { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.pkg-dictation .vp-card-source:hover { color: var(--text); }
+.vp-card-sheet .vp-card-body { padding: 0 0 var(--space-4); font-size: var(--font-body); line-height: var(--font-body-lh, 1.45); }
+.vp-card-sheet .vp-card-list dt { font-size: var(--font-meta); }
+
+/* The vendor's steps, the key page, then the field. */
+.pkg-dictation .vp-howto { display: flex; flex-direction: column; gap: var(--space-1); }
+.pkg-dictation .vp-howto-steps {
+  margin: 0; padding-inline-start: 1.4em; color: var(--text);
+  font-size: var(--font-meta); line-height: var(--font-meta-lh);
+}
+.pkg-dictation .vp-howto-steps li + li { margin-block-start: 2px; }
+.pkg-dictation .vp-howto-steps li::marker { color: var(--muted); }
+.pkg-dictation .vp-howto-link { align-self: flex-start; font-size: var(--font-meta); }
+.pkg-dictation .vp-region { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.pkg-dictation.pkg-dictation .vp-region .picker-select { inline-size: auto; }
+.pkg-dictation .vp-engine-howto { max-inline-size: 560px; padding-block: var(--space-2); }
+
+/* Narrowing the list: plain words, the chosen one in the text ink and weight. */
+.pkg-dictation .vp-narrow-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.pkg-dictation .vp-narrow { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+.pkg-dictation .vp-narrow-option {
+  min-block-size: var(--hit-min); padding: var(--space-1) 0; border: 0; border-block-end: 2px solid transparent; background: none;
+  color: var(--muted); font: inherit; font-size: var(--font-meta); cursor: pointer;
+}
+.pkg-dictation .vp-narrow-option[aria-checked="true"] { color: var(--text); font-weight: 600; border-block-end-color: currentColor; }
+@media (hover: hover) {
+  .pkg-dictation .vp-narrow-option:hover { color: var(--text); }
+}
+.pkg-dictation .vp-filter { inline-size: min(220px, 100%); }
+.pkg-dictation .vp-link--inline { min-block-size: 0; font-size: inherit; }
+
+/* Try your voice */
+.pkg-dictation .vp-try { display: flex; flex-direction: column; gap: var(--space-3); }
+.pkg-dictation .vp-try-mic { display: flex; align-items: center; gap: var(--space-3); }
+.pkg-dictation .vp-bigmic.vp-bigmic {
+  inline-size: 64px; block-size: 64px; border-radius: 50%; border: 0;
+  background: var(--accent); color: var(--accent-ink);
+}
+.pkg-dictation .vp-wave { display: inline-flex; color: var(--muted); }
+.pkg-dictation .vp-wave .mic-wave { inline-size: 120px; block-size: 28px; }
+.pkg-dictation .vp-transcript { margin: 0; min-block-size: 2.8em; max-inline-size: 40ch; color: var(--text); font-size: var(--font-heading); line-height: 1.4; }
+.pkg-dictation .vp-transcript.is-empty { color: var(--muted); }
+.pkg-dictation .vp-engine-panel[hidden] { display: none; }
+
+@container dictation-settings (max-width: 480px) {
+  /* A line stacks: the label, then its value. */
+  .pkg-dictation.pkg-dictation .vp-lines .set-row { flex-direction: column; align-items: stretch; gap: 0; padding-block: var(--space-2); }
+  .pkg-dictation.pkg-dictation .vp-lines .set-row-control { width: 100%; max-width: 100%; justify-content: flex-start; }
+  .pkg-dictation.pkg-dictation [data-voice-view] .picker-select .picker-chip { padding-inline-start: 0; }
+  .pkg-dictation.pkg-dictation [data-voice-view] .set-row-control { justify-content: flex-start; }
+  .pkg-dictation .vp-role { grid-template-columns: 22px minmax(0, 1fr); }
+  .pkg-dictation .vp-role-trailing { grid-column: 2; justify-content: flex-start; }
+  /* Flush with the text, still a full finger wide. */
+  .pkg-dictation .vp-role-trailing .ui-btn--ghost { margin-inline: 0; padding-inline: 0; min-width: var(--hit-min); justify-content: flex-start; }
+  .pkg-dictation .vp-fresh > .ui-btn--ghost { margin-inline-end: 0; }
 }

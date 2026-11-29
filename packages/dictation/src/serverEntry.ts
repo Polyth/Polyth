@@ -33,9 +33,12 @@ import { createElevenLabsSttAdapter } from "./elevenlabs.ts";
 import { createWisprSttAdapter } from "./wispr.ts";
 import { createOpenAIRealtimeSttAdapter } from "./openaiRealtime.ts";
 import { createSpeechmaticsSttAdapter } from "./speechmatics.ts";
-import { createLocalModelManager, localModelCatalog } from "./localModels.ts";
+import { createSonioxSttAdapter } from "./soniox.ts";
+import { createAzureSttAdapter } from "./azureSpeech.ts";
+import { isAzureSpeechRegion } from "./azureRegions.ts";
+import { createLocalModelManager, localModelCatalog, localModelFor, type LocalModelDescriptor } from "./localModels.ts";
 import { localModelRoutes } from "./localModelRoutes.ts";
-import { createLocalNemotronSttAdapter } from "./localNemotron.ts";
+import { createLocalSttAdapter } from "./localNemotron.ts";
 import { createLocalRuntimeManager, SHERPA_RUNTIME_VERSION } from "./localRuntime.ts";
 import { localRuntimeRoutes } from "./localRuntimeRoutes.ts";
 import { localVoiceCatalog, type LocalVoiceDescriptor } from "./localVoiceCatalog.ts";
@@ -43,6 +46,9 @@ import { createLocalTts } from "./localTts.ts";
 import { localVoiceRoutes } from "./localVoiceRoutes.ts";
 import { ttsProviderInfo, type TtsProviderId } from "./ttsCatalog.ts";
 import { streamsPcm, synthesizeSpeech, synthesizeSpeechStream } from "./ttsProviders.ts";
+import { VOICE_ENDPOINT_HOSTS } from "./voiceCatalog.ts";
+import { createVoiceCatalogStore } from "./voiceCatalogStore.ts";
+import { voiceGuideRoutes } from "./voiceGuideRoutes.ts";
 
 interface VoiceEngineSettings {
   baseUrl: string;
@@ -63,6 +69,8 @@ interface VoiceDictationSettings {
   cloudFallback: boolean;
   latencyPreference: DictationLatencyPreference;
   apiKeyEnv: string;
+  /** Azure Speech resource region; absent until one is chosen. */
+  region?: string;
 }
 
 interface VoiceSettings {
@@ -241,7 +249,8 @@ const ttsConfigured = (voice: VoiceSettingsService): boolean => {
   const tts = voice.get().tts;
   const info = ttsProviderInfo(tts.provider ?? "openai-compatible");
   if (info.needsBaseUrl) return !!tts.baseUrl;
-  return !!voice.resolveKey("tts") && (!info.needsSecret || !!voice.resolveTtsSecret?.());
+  return !!voice.resolveKey("tts") && (!info.needsSecret || !!voice.resolveTtsSecret?.())
+    && (!info.needsRegion || !!(tts.region || info.defaultRegion));
 };
 
 /** Settings plus what is usable. Typed keys are reported by slot name only. */
@@ -261,6 +270,8 @@ const providerDefaultEnv = (provider: DictationProviderId): string => {
     case "elevenlabs": return "ELEVENLABS_API_KEY";
     case "deepgram": return "DEEPGRAM_API_KEY";
     case "speechmatics": return "SPEECHMATICS_API_KEY";
+    case "soniox": return "SONIOX_API_KEY";
+    case "azure": return "AZURE_SPEECH_KEY";
     case "wispr": return "WISPR_API_KEY";
     case "openai-live":
     case "openai-transcribe":
@@ -288,17 +299,21 @@ const providerAvailability = (
     let available = false;
     let reason: string | undefined;
     const participating = provider.id === selected || provider.id === fallback;
-    if (["elevenlabs", "wispr", "deepgram", "openai-live", "openai-transcribe", "speechmatics"].includes(provider.id)) {
-      available = !!voice.resolveDictationProviderKey(provider.id);
-      if (!available) reason = participating
-        ? `missing ${provider.id === fallback ? settings.dictation.fallbackApiKeyEnv : settings.dictation.apiKeyEnv || providerDefaultEnv(provider.id)}`
-        : "not configured for this route";
+    if (["elevenlabs", "wispr", "deepgram", "openai-live", "openai-transcribe", "speechmatics", "soniox", "azure"].includes(provider.id)) {
+      const key = !!voice.resolveDictationProviderKey(provider.id);
+      const region = provider.id !== "azure" || isAzureSpeechRegion(settings.dictation.region);
+      available = key && region;
+      if (!available) reason = !participating
+        ? "not configured for this route"
+        : !key
+          ? `missing ${provider.id === fallback ? settings.dictation.fallbackApiKeyEnv : settings.dictation.apiKeyEnv || providerDefaultEnv(provider.id)}`
+          : "Azure Speech region is not set";
     } else if (provider.id === "openai-compatible") {
       available = !!settings.stt.baseUrl;
       if (!available) reason = participating ? "OpenAI-compatible STT base URL is missing" : "not configured for this route";
-    } else if (provider.id === "local-nemotron") {
-      const model = settings.dictation.localModel || DEFAULT_LOCAL_MODEL_ID;
-      const modelReady = !!localModelInstalled?.(model);
+    } else if (provider.id === "local-nemotron" || provider.id === "local-parakeet") {
+      const model = localModelFor(provider.id, settings.dictation.localModel);
+      const modelReady = !!model && !!localModelInstalled?.(model.id);
       const runtimeReady = !!localRuntimeInstalled?.();
       available = modelReady && runtimeReady;
       if (!runtimeReady) reason = "local sherpa runtime is not downloaded";
@@ -463,7 +478,9 @@ export function voiceRoutes(deps: {
           error: "unavailable",
           message: info.needsBaseUrl
             ? "no text-to-speech server configured (Settings → Voice)"
-            : `${info.label} key is not set in the server environment (Settings → Voice)`,
+            : info.needsRegion && !settings.region && !info.defaultRegion
+              ? `${info.label} region is not set (Settings → Voice)`
+              : `${info.label} key is not set in the server environment (Settings → Voice)`,
         });
         return true;
       }
@@ -602,6 +619,10 @@ export const DICTATION_REMOTE_ACCESS = {
     // PCM) plus its JSON envelope.
     { methods: ["POST"] as const, path: "/api/dictation/sessions/:id/audio", capability: "dictation.use", mutation: true, maxBodyBytes: 768 * 1024 },
     { methods: ["GET"] as const, path: "/api/voice/providers", capability: "dictation.use", mutation: false },
+    // The guide a phone reads: the list of ready-made choices and what this
+    // installation has. Applying a choice and refreshing the list change the
+    // server's settings and stay on its own screen.
+    { methods: ["GET"] as const, path: "/api/voice/guide", capability: "dictation.use", mutation: false },
     { methods: ["POST"] as const, path: "/api/dictation/token", capability: "dictation.use", mutation: true, maxBodyBytes: 512 },
     // Built-in voices run on this server at no cost, so a paired phone may
     // pick one and hear it. Installing/removing voices and the paid custom
@@ -648,6 +669,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   const localModels = createLocalModelManager({ root: modelsRoot });
   const localVoices = createLocalModelManager<LocalVoiceDescriptor>({ root: join(dataDir, "voices"), catalog: localVoiceCatalog });
   const localRuntime = createLocalRuntimeManager({ root: runtimeRoot });
+  const voiceCatalog = createVoiceCatalogStore({
+    dir: dataDir,
+    limits: { hosts: VOICE_ENDPOINT_HOSTS, localModels: [...modelIds], localVoices: [...voiceIds] },
+  });
   const runtimePath = () => join(runtimeRoot, `sherpa-onnx-node-${SHERPA_RUNTIME_VERSION}`);
   let localAdapter: SttAdapter | null = null;
   let localAdapterKey = "";
@@ -661,14 +686,17 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     return existsSync(path) ? path : null;
   };
 
-  const localNemotronAdapter = (id: string): SttAdapter | null => {
-    const modelDir = installedLocalModel(id);
+  // The catalog entry, never the provider setting alone, decides which
+  // recognizer loads a model directory.
+  const localModelAdapter = (model: LocalModelDescriptor | undefined): SttAdapter | null => {
+    if (!model) return null;
+    const modelDir = installedLocalModel(model.id);
     const runtimeDir = installedLocalRuntime();
     if (!modelDir || !runtimeDir) return null;
     const key = `${runtimeDir}\0${modelDir}`;
     if (!localAdapter || localAdapterKey !== key) {
       (localAdapter as (SttAdapter & { dispose?(): void }) | null)?.dispose?.();
-      localAdapter = createLocalNemotronSttAdapter({ modelDir, runtimeDir });
+      localAdapter = createLocalSttAdapter({ model, modelDir, runtimeDir });
       localAdapterKey = key;
     }
     return localAdapter;
@@ -689,10 +717,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const extension = registeredAdapter(id);
     if (extension) return extension;
 
-    if (id === "local-nemotron") {
-      return localNemotronAdapter(settings.dictation.localModel || DEFAULT_LOCAL_MODEL_ID);
+    if (id === "local-nemotron" || id === "local-parakeet") {
+      return localModelAdapter(localModelFor(id, settings.dictation.localModel));
     }
-    if (id === "local-parakeet" || id === "web-speech") return null;
+    if (id === "web-speech") return null;
 
     const apiKey = voice.resolveDictationProviderKey(id);
     const model = primary && settings.dictation.provider === id && settings.dictation.model
@@ -727,6 +755,18 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         latencyPreference: settings.dictation.latencyPreference,
       }) : null;
     }
+    if (id === "soniox") {
+      return apiKey ? createSonioxSttAdapter({
+        apiKey,
+        model: model || "stt-rt-v6",
+        recordingModel: recordingModelFor(id, model) ?? "stt-async-v6",
+      }) : null;
+    }
+    if (id === "azure") {
+      // The region becomes the host that receives the key: list members only.
+      const region = settings.dictation.region;
+      return apiKey && isAzureSpeechRegion(region) ? createAzureSttAdapter({ apiKey, region }) : null;
+    }
     if (id === "openai-compatible") {
       const stt = settings.stt;
       if (!stt.baseUrl) return null;
@@ -749,10 +789,19 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     // A recording always reaches the provider from this server, so a
     // browser-direct live route still has a server engine for recordings.
     if (selected.transport === "direct-browser" && !forRecording) return null;
-    if (selected.transport === "local-worker" && selected.provider !== "local-nemotron") return null;
+    const provider = selected.provider;
+    const localProvider = provider === "local-nemotron" || provider === "local-parakeet";
+    if (selected.transport === "local-worker" && !localProvider) return null;
 
-    const local = localNemotronAdapter(selected.localModel || DEFAULT_LOCAL_MODEL_ID);
-    const primary = adapterFor(selected.provider, settings, true);
+    const primary = adapterFor(provider, settings, true);
+    // The on-host engine of this route: the selected local provider's own, or
+    // for a cloud route the family of the saved local model.
+    const savedModel = selected.localModel || DEFAULT_LOCAL_MODEL_ID;
+    const local = provider === "local-parakeet"
+      ? primary
+      : localModelAdapter(provider === "local-nemotron"
+        ? localModelFor(provider, savedModel)
+        : localModelCatalog().find((model) => model.id === savedModel));
     const explicitFallback = selected.fallbackProvider
       ? adapterFor(selected.fallbackProvider, settings, false)
       : null;
@@ -813,7 +862,22 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       });
       localTts ??= createLocalTts({ runtimeDir: installedLocalRuntime });
       const voicesRoute = localVoiceRoutes({ voices: localVoices, runtime: localRuntime, tts: localTts });
+      const guideRoute = voiceGuideRoutes({
+        voice,
+        catalog: voiceCatalog,
+        models: localModels,
+        voices: localVoices,
+        runtime: localRuntime,
+        defaultKeyEnv: providerDefaultEnv,
+        // The same answer `/api/voice/providers` gives for the selected engine.
+        listenReady: () => {
+          const selected = voice.get().dictation.provider;
+          return providerAvailability(voice, providers, (id) => !!installedLocalModel(id), () => !!installedLocalRuntime())
+            .some((provider) => provider.id === selected && provider.available);
+        },
+      });
       routes ??= async (request) => {
+        if (await guideRoute(request)) return true;
         if (await voicesRoute(request)) return true;
         if (await runtimeRoute(request)) return true;
         if (await modelRoute(request)) return true;

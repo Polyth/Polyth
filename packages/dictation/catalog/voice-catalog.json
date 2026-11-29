@@ -1,0 +1,1462 @@
+{
+  "schema": 1,
+  "revision": 5,
+  "updated": "2026-11-29",
+  "vendors": {
+    "groq": {
+      "name": "Groq",
+      "keyUrl": "https://console.groq.com/keys",
+      "howTo": {
+        "en": [
+          "Sign up or sign in to the Groq console. The free plan needs no card.",
+          "Open API Keys and choose Create API Key.",
+          "Copy the key right away and paste it here."
+        ],
+        "uk": [
+          "Зареєструйтеся або увійдіть у консоль Groq. Безкоштовний план не потребує картки.",
+          "Відкрийте розділ API Keys і натисніть Create API Key.",
+          "Одразу скопіюйте ключ і вставте його тут."
+        ]
+      }
+    },
+    "elevenlabs": {
+      "name": "ElevenLabs",
+      "keyUrl": "https://elevenlabs.io/app/settings/api-keys",
+      "howTo": {
+        "en": [
+          "Sign up or sign in to ElevenLabs.",
+          "Open Developers, then API Keys, and create a key.",
+          "A new key is restricted: allow Speech to Text, Text to Speech and User (read), so Polyth can show what is left.",
+          "Copy the key right away; it is shown only once."
+        ],
+        "uk": [
+          "Зареєструйтеся або увійдіть в ElevenLabs.",
+          "Відкрийте Developers, потім API Keys, і створіть ключ.",
+          "Новий ключ обмежений: дозвольте Speech to Text, Text to Speech і User (read), щоб Polyth показував залишок.",
+          "Одразу скопіюйте ключ: його показують лише один раз."
+        ]
+      },
+      "usage": "elevenlabs"
+    },
+    "deepgram": {
+      "name": "Deepgram",
+      "keyUrl": "https://console.deepgram.com/",
+      "howTo": {
+        "en": [
+          "Sign up or sign in to the Deepgram console.",
+          "Pick your project, then open Settings and API Keys.",
+          "Choose Create a New API Key with the Member role, which is enough for dictation.",
+          "Copy the key secret right away; it is shown only once.",
+          "Polyth can show the balance only with an Admin or Owner key, which is allowed to do much more."
+        ],
+        "uk": [
+          "Зареєструйтеся або увійдіть у консоль Deepgram.",
+          "Виберіть свій проєкт, потім відкрийте Settings і API Keys.",
+          "Натисніть Create a New API Key з роллю Member: для диктування цього досить.",
+          "Одразу скопіюйте секрет ключа: його показують лише один раз.",
+          "Баланс Polyth покаже лише з ключем Admin або Owner, а такий ключ має значно ширші права."
+        ]
+      },
+      "usage": "deepgram"
+    },
+    "speechmatics": {
+      "name": "Speechmatics",
+      "keyUrl": "https://portal.speechmatics.com/",
+      "howTo": {
+        "en": [
+          "Sign up or sign in to the Speechmatics portal.",
+          "In the sidebar under Projects, open API keys.",
+          "Choose Create new key, give it a name and generate it.",
+          "Copy the key from the dialog; it cannot be shown again."
+        ],
+        "uk": [
+          "Зареєструйтеся або увійдіть на портал Speechmatics.",
+          "У бічній панелі в розділі Projects відкрийте API keys.",
+          "Натисніть Create new key, назвіть ключ і згенеруйте його.",
+          "Скопіюйте ключ із вікна: вдруге його не покажуть."
+        ]
+      }
+    },
+    "openai": {
+      "name": "OpenAI",
+      "keyUrl": "https://platform.openai.com/api-keys",
+      "howTo": {
+        "en": [
+          "Sign in to the OpenAI API platform.",
+          "Add payment details or credit under Billing. The API is paid separately from ChatGPT.",
+          "Open API keys and choose Create new secret key.",
+          "Copy the key right away and paste it here."
+        ],
+        "uk": [
+          "Увійдіть на API-платформу OpenAI.",
+          "У розділі Billing додайте спосіб оплати або кредит. API оплачується окремо від ChatGPT.",
+          "Відкрийте API keys і натисніть Create new secret key.",
+          "Одразу скопіюйте ключ і вставте його тут."
+        ]
+      }
+    },
+    "google-cloud": {
+      "name": "Google Cloud",
+      "keyUrl": "https://console.cloud.google.com/apis/credentials",
+      "howTo": {
+        "en": [
+          "In the Google Cloud console, create or pick a project and link a billing account.",
+          "Enable the Cloud Text-to-Speech API for that project.",
+          "Open APIs & Services, then Credentials, and create an API key.",
+          "Restrict the key to the Cloud Text-to-Speech API, then copy it."
+        ],
+        "uk": [
+          "У консолі Google Cloud створіть або виберіть проєкт і прив’яжіть платіжний обліковий запис.",
+          "Увімкніть Cloud Text-to-Speech API для цього проєкту.",
+          "Відкрийте APIs & Services, потім Credentials, і створіть API-ключ.",
+          "Обмежте ключ до Cloud Text-to-Speech API і скопіюйте його."
+        ]
+      }
+    },
+    "soniox": {
+      "name": "Soniox",
+      "keyUrl": "https://console.soniox.com/signup",
+      "howTo": {
+        "en": [
+          "Create an account in the Soniox console.",
+          "Add funds under Billing. New accounts get no free credit.",
+          "Open a project in the US region, then API keys, and choose Create API key.",
+          "Allow real-time and async Speech-to-text, Files (write) and Usage and limits, or choose Full access.",
+          "Copy the key right away; it is shown only once."
+        ],
+        "uk": [
+          "Створіть обліковий запис у консолі Soniox.",
+          "Поповніть баланс у розділі Billing. Нові облікові записи не отримують безкоштовного кредиту.",
+          "Відкрийте проєкт у регіоні US, потім API keys, і натисніть Create API key.",
+          "Дозвольте Speech-to-text (real-time і async), Files (write) та Usage and limits або виберіть Full access.",
+          "Одразу скопіюйте ключ: його показують лише один раз."
+        ]
+      },
+      "usage": "soniox"
+    },
+    "azure": {
+      "name": "Microsoft Azure",
+      "keyUrl": "https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices",
+      "howTo": {
+        "en": [
+          "Sign in to the Azure portal. A new Azure account asks for a card.",
+          "Create a Speech service resource: pick a region and the Free F0 tier.",
+          "Open the resource, then Keys and Endpoint.",
+          "Copy KEY 1 and note the region: Polyth needs both.",
+          "F0 has no fast transcription, so dictation over a minute or with automatic language needs the S0 tier."
+        ],
+        "uk": [
+          "Увійдіть на портал Azure. Новий обліковий запис Azure просить картку.",
+          "Створіть ресурс Speech service: виберіть регіон і безкоштовний рівень F0.",
+          "Відкрийте ресурс, потім Keys and Endpoint.",
+          "Скопіюйте KEY 1 і запам’ятайте регіон: Polyth потрібні обидва.",
+          "У F0 немає fast transcription: диктування понад хвилину або з автовизначенням мови потребує рівня S0."
+        ]
+      }
+    },
+    "cartesia": {
+      "name": "Cartesia",
+      "keyUrl": "https://play.cartesia.ai/keys",
+      "howTo": {
+        "en": [
+          "Sign up or sign in to the Cartesia playground.",
+          "Open API Keys and create a new key. A standard key is enough.",
+          "Copy the key and paste it here. The free plan is not for commercial use."
+        ],
+        "uk": [
+          "Зареєструйтеся або увійдіть у Cartesia Playground.",
+          "Відкрийте API Keys і створіть новий ключ. Досить стандартного.",
+          "Скопіюйте ключ і вставте його тут. Безкоштовний план не для комерційного використання."
+        ]
+      }
+    }
+  },
+  "offers": [
+    {
+      "id": "listen.parakeet",
+      "role": "listen",
+      "label": "Parakeet v3",
+      "vendor": "NVIDIA",
+      "placement": "computer",
+      "languages": [
+        "bg",
+        "hr",
+        "cs",
+        "da",
+        "nl",
+        "en",
+        "et",
+        "fi",
+        "fr",
+        "de",
+        "el",
+        "hu",
+        "it",
+        "lv",
+        "lt",
+        "mt",
+        "pl",
+        "pt",
+        "ro",
+        "sk",
+        "sl",
+        "es",
+        "sv",
+        "ru",
+        "uk"
+      ],
+      "strong": [
+        "en",
+        "uk",
+        "de",
+        "es",
+        "fr",
+        "it"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": true,
+      "speed": 2,
+      "quality": 3,
+      "cost": {
+        "kind": "free"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {
+        "downloadBytes": 487211443,
+        "memoryMb": 2560
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "local-parakeet",
+        "localModel": "parakeet-tdt-0.6b-v3-int8"
+      },
+      "status": "recommended",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models"
+      ]
+    },
+    {
+      "id": "listen.nemotron",
+      "role": "listen",
+      "label": "Nemotron Streaming",
+      "vendor": "NVIDIA",
+      "placement": "computer",
+      "languages": [
+        "ar",
+        "de",
+        "en",
+        "es",
+        "fr",
+        "hi",
+        "it",
+        "ja",
+        "ko",
+        "nl",
+        "pl",
+        "pt",
+        "ru",
+        "sv",
+        "tr",
+        "uk",
+        "vi",
+        "zh"
+      ],
+      "strong": [
+        "en"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 2,
+      "cost": {
+        "kind": "free"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {
+        "downloadBytes": 475271763,
+        "memoryMb": 2048
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "local-nemotron",
+        "localModel": "nemotron-3.5-streaming-0.6b-560ms"
+      },
+      "status": "recommended",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b"
+      ]
+    },
+    {
+      "id": "listen.groq-whisper",
+      "role": "listen",
+      "label": "Groq Whisper Turbo",
+      "vendor": "Groq",
+      "vendorId": "groq",
+      "placement": "cloud",
+      "languages": [
+        "*"
+      ],
+      "strong": [
+        "en",
+        "es",
+        "de",
+        "fr",
+        "it",
+        "pt",
+        "nl",
+        "ja"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": false,
+      "speed": 3,
+      "quality": 3,
+      "cost": {
+        "kind": "free-tier",
+        "note": "Free plan with daily limits, no card"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "unknown"
+      },
+      "needs": {
+        "key": {
+          "slot": "dictation:openai-compatible",
+          "url": "https://console.groq.com/keys"
+        }
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "openai-compatible",
+        "baseUrl": "https://api.groq.com/openai/v1",
+        "model": "whisper-large-v3-turbo"
+      },
+      "status": "recommended",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://console.groq.com/docs/rate-limits",
+        "https://console.groq.com/docs/your-data",
+        "https://console.groq.com/docs/quickstart"
+      ]
+    },
+    {
+      "id": "listen.elevenlabs-scribe",
+      "role": "listen",
+      "label": "ElevenLabs Scribe",
+      "vendor": "ElevenLabs",
+      "vendorId": "elevenlabs",
+      "placement": "cloud",
+      "languages": [
+        "*"
+      ],
+      "strong": [
+        "en",
+        "uk",
+        "de",
+        "es",
+        "fr",
+        "it",
+        "pt",
+        "pl"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 3,
+      "cost": {
+        "kind": "credit",
+        "note": "Small free monthly allowance, then paid"
+      },
+      "privacy": {
+        "keeps": "unknown",
+        "trains": "unknown"
+      },
+      "needs": {
+        "key": {
+          "slot": "dictation:elevenlabs",
+          "url": "https://elevenlabs.io/app/settings/api-keys"
+        }
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "elevenlabs",
+        "model": "scribe_v2_realtime"
+      },
+      "status": "recommended",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://elevenlabs.io/docs/overview/models",
+        "https://elevenlabs.io/pricing/api",
+        "https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key"
+      ]
+    },
+    {
+      "id": "listen.deepgram-nova",
+      "role": "listen",
+      "label": "Deepgram Nova-3",
+      "vendor": "Deepgram",
+      "vendorId": "deepgram",
+      "placement": "cloud",
+      "languages": [
+        "*"
+      ],
+      "strong": [
+        "en",
+        "es",
+        "de",
+        "fr"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": false,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 3,
+      "cost": {
+        "kind": "credit",
+        "note": "$200 starting credit, no card, then paid"
+      },
+      "privacy": {
+        "keeps": "briefly",
+        "trains": "opt-out"
+      },
+      "needs": {
+        "key": {
+          "slot": "dictation:deepgram",
+          "url": "https://console.deepgram.com/"
+        }
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "deepgram",
+        "model": "nova-3"
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://www.deepgram.com/pricing",
+        "https://developers.deepgram.com/docs/models-languages-overview",
+        "https://developers.deepgram.com/docs/create-additional-api-keys",
+        "https://developers.deepgram.com/guides/deep-dives/working-with-roles"
+      ]
+    },
+    {
+      "id": "listen.speechmatics",
+      "role": "listen",
+      "label": "Speechmatics Realtime",
+      "vendor": "Speechmatics",
+      "vendorId": "speechmatics",
+      "placement": "cloud",
+      "languages": [
+        "*"
+      ],
+      "strong": [
+        "en"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": true,
+      "speed": 2,
+      "quality": 3,
+      "cost": {
+        "kind": "credit",
+        "note": "Starting credit for the first year, no card, then paid"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {
+        "key": {
+          "slot": "dictation:speechmatics",
+          "url": "https://portal.speechmatics.com/"
+        }
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "speechmatics"
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://www.speechmatics.com/pricing",
+        "https://docs.speechmatics.com/administration/api-keys"
+      ]
+    },
+    {
+      "id": "listen.openai-transcribe",
+      "role": "listen",
+      "label": "OpenAI GPT Transcribe",
+      "vendor": "OpenAI",
+      "vendorId": "openai",
+      "placement": "cloud",
+      "languages": [
+        "*"
+      ],
+      "strong": [
+        "en",
+        "es",
+        "de",
+        "fr",
+        "it",
+        "pt",
+        "ja"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": true,
+      "speed": 2,
+      "quality": 3,
+      "cost": {
+        "kind": "paid",
+        "note": "Pay as you go"
+      },
+      "privacy": {
+        "keeps": "briefly",
+        "trains": "no"
+      },
+      "needs": {
+        "key": {
+          "slot": "dictation:openai-transcribe",
+          "url": "https://platform.openai.com/api-keys"
+        }
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "openai-transcribe",
+        "model": "gpt-transcribe"
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/guides/your-data",
+        "https://developers.openai.com/api/docs/quickstart"
+      ]
+    },
+    {
+      "id": "listen.soniox",
+      "role": "listen",
+      "label": "Soniox",
+      "vendor": "Soniox",
+      "vendorId": "soniox",
+      "placement": "cloud",
+      "languages": [
+        "af",
+        "sq",
+        "ar",
+        "az",
+        "eu",
+        "be",
+        "bn",
+        "bs",
+        "bg",
+        "ca",
+        "zh",
+        "hr",
+        "cs",
+        "da",
+        "nl",
+        "en",
+        "et",
+        "fi",
+        "fr",
+        "gl",
+        "de",
+        "el",
+        "gu",
+        "he",
+        "hi",
+        "hu",
+        "id",
+        "it",
+        "ja",
+        "kn",
+        "kk",
+        "ko",
+        "lv",
+        "lt",
+        "mk",
+        "ms",
+        "ml",
+        "mr",
+        "no",
+        "fa",
+        "pl",
+        "pt",
+        "pa",
+        "ro",
+        "ru",
+        "sr",
+        "sk",
+        "sl",
+        "es",
+        "sw",
+        "sv",
+        "tl",
+        "ta",
+        "te",
+        "th",
+        "tr",
+        "uk",
+        "ur",
+        "vi",
+        "cy"
+      ],
+      "strong": [],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 3,
+      "cost": {
+        "kind": "paid",
+        "note": "From $0.10 an hour"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {
+        "key": {
+          "slot": "dictation:soniox",
+          "url": "https://console.soniox.com/signup"
+        }
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "soniox"
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://soniox.com/pricing",
+        "https://soniox.com/blog/2025-10-27-free-credits-update-for-soniox-api",
+        "https://docs.soniox.com/security-and-privacy",
+        "https://docs.soniox.com/stt/concepts/supported-languages",
+        "https://docs.soniox.com/authentication/api-key-permissions"
+      ]
+    },
+    {
+      "id": "listen.azure",
+      "role": "listen",
+      "label": "Azure Speech",
+      "vendor": "Microsoft Azure",
+      "vendorId": "azure",
+      "placement": "cloud",
+      "languages": [
+        "af",
+        "am",
+        "ar",
+        "as",
+        "az",
+        "bg",
+        "bho",
+        "bn",
+        "bs",
+        "ca",
+        "cs",
+        "cy",
+        "da",
+        "de",
+        "el",
+        "en",
+        "es",
+        "et",
+        "eu",
+        "fa",
+        "fi",
+        "fil",
+        "fr",
+        "ga",
+        "gl",
+        "gu",
+        "he",
+        "hi",
+        "hr",
+        "hu",
+        "hy",
+        "id",
+        "is",
+        "it",
+        "ja",
+        "jv",
+        "ka",
+        "kk",
+        "km",
+        "kn",
+        "ko",
+        "lo",
+        "lt",
+        "lv",
+        "mk",
+        "ml",
+        "mn",
+        "mr",
+        "ms",
+        "mt",
+        "my",
+        "nb",
+        "ne",
+        "nl",
+        "no",
+        "or",
+        "pa",
+        "pl",
+        "ps",
+        "pt",
+        "ro",
+        "ru",
+        "si",
+        "sk",
+        "sl",
+        "so",
+        "sq",
+        "sr",
+        "sv",
+        "sw",
+        "ta",
+        "te",
+        "th",
+        "tl",
+        "tr",
+        "uk",
+        "ur",
+        "uz",
+        "vi",
+        "wuu",
+        "yue",
+        "zh",
+        "zu"
+      ],
+      "strong": [],
+      "weak": [],
+      "except": [],
+      "autoLanguage": false,
+      "mixed": false,
+      "live": false,
+      "speed": 2,
+      "quality": 3,
+      "cost": {
+        "kind": "free-tier",
+        "note": "5 audio hours a month free on the F0 tier; an Azure account needs a card"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "unknown"
+      },
+      "needs": {
+        "key": {
+          "slot": "dictation:azure",
+          "url": "https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices"
+        },
+        "region": {
+          "options": [
+            "australiaeast",
+            "brazilsouth",
+            "canadacentral",
+            "canadaeast",
+            "centralindia",
+            "centralus",
+            "eastasia",
+            "eastus",
+            "eastus2",
+            "francecentral",
+            "germanywestcentral",
+            "italynorth",
+            "japaneast",
+            "japanwest",
+            "koreacentral",
+            "northcentralus",
+            "northeurope",
+            "norwayeast",
+            "qatarcentral",
+            "southafricanorth",
+            "southcentralus",
+            "southeastasia",
+            "swedencentral",
+            "switzerlandnorth",
+            "switzerlandwest",
+            "uaenorth",
+            "uksouth",
+            "ukwest",
+            "westcentralus",
+            "westeurope",
+            "westus",
+            "westus2",
+            "westus3"
+          ]
+        }
+      },
+      "apply": {
+        "kind": "listen",
+        "provider": "azure"
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://azure.microsoft.com/en-us/pricing/details/speech/",
+        "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits",
+        "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=stt",
+        "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions",
+        "https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/speech-to-text/data-privacy-security"
+      ]
+    },
+    {
+      "id": "listen.browser",
+      "role": "listen",
+      "label": "This device's recognizer",
+      "vendor": "This device",
+      "placement": "device",
+      "languages": [
+        "*"
+      ],
+      "strong": [],
+      "weak": [],
+      "except": [],
+      "autoLanguage": false,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 1,
+      "cost": {
+        "kind": "free"
+      },
+      "privacy": {
+        "keeps": "unknown",
+        "trains": "unknown"
+      },
+      "needs": {},
+      "apply": {
+        "kind": "listen",
+        "provider": "web-speech"
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition"
+      ]
+    },
+    {
+      "id": "speak.kokoro",
+      "role": "speak",
+      "label": "Kokoro",
+      "vendor": "Open model",
+      "placement": "computer",
+      "languages": [
+        "en",
+        "es",
+        "fr",
+        "hi",
+        "it",
+        "pt",
+        "zh"
+      ],
+      "strong": [
+        "en"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": false,
+      "speed": 2,
+      "quality": 3,
+      "cost": {
+        "kind": "free"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {
+        "downloadBytes": 132303094,
+        "memoryMb": 1024
+      },
+      "apply": {
+        "kind": "speak",
+        "engine": "local",
+        "localVoices": {
+          "en": "kokoro-int8-multi-lang-v1_0",
+          "es": "kokoro-int8-multi-lang-v1_0",
+          "fr": "kokoro-int8-multi-lang-v1_0",
+          "hi": "kokoro-int8-multi-lang-v1_0",
+          "it": "kokoro-int8-multi-lang-v1_0",
+          "pt": "kokoro-int8-multi-lang-v1_0",
+          "zh": "kokoro-int8-multi-lang-v1_0"
+        }
+      },
+      "status": "recommended",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://huggingface.co/hexgrad/Kokoro-82M"
+      ]
+    },
+    {
+      "id": "speak.supertonic",
+      "role": "speak",
+      "label": "Supertonic 3",
+      "vendor": "Open model",
+      "placement": "computer",
+      "languages": [
+        "uk",
+        "en",
+        "ar",
+        "de",
+        "es",
+        "fr",
+        "hi",
+        "it",
+        "ja",
+        "ko",
+        "nl",
+        "pl",
+        "pt",
+        "ru",
+        "sv",
+        "tr",
+        "vi"
+      ],
+      "strong": [],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": false,
+      "speed": 2,
+      "quality": 3,
+      "cost": {
+        "kind": "free"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {
+        "downloadBytes": 128774318,
+        "memoryMb": 768
+      },
+      "apply": {
+        "kind": "speak",
+        "engine": "local",
+        "localVoices": {
+          "uk": "supertonic-3-int8",
+          "en": "supertonic-3-int8",
+          "ar": "supertonic-3-int8",
+          "de": "supertonic-3-int8",
+          "es": "supertonic-3-int8",
+          "fr": "supertonic-3-int8",
+          "hi": "supertonic-3-int8",
+          "it": "supertonic-3-int8",
+          "ja": "supertonic-3-int8",
+          "ko": "supertonic-3-int8",
+          "nl": "supertonic-3-int8",
+          "pl": "supertonic-3-int8",
+          "pt": "supertonic-3-int8",
+          "ru": "supertonic-3-int8",
+          "sv": "supertonic-3-int8",
+          "tr": "supertonic-3-int8",
+          "vi": "supertonic-3-int8"
+        }
+      },
+      "status": "recommended",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://github.com/supertone-oss-archive/supertonic",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models"
+      ]
+    },
+    {
+      "id": "speak.piper",
+      "role": "speak",
+      "label": "Piper",
+      "vendor": "Open Home Foundation",
+      "placement": "computer",
+      "languages": [
+        "en",
+        "uk",
+        "de",
+        "fr",
+        "es",
+        "it",
+        "pt",
+        "pl",
+        "ar",
+        "zh"
+      ],
+      "strong": [],
+      "weak": [
+        "uk"
+      ],
+      "except": [],
+      "autoLanguage": false,
+      "mixed": false,
+      "live": false,
+      "speed": 3,
+      "quality": 2,
+      "cost": {
+        "kind": "free"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {
+        "downloadBytes": 67200000,
+        "memoryMb": 512
+      },
+      "apply": {
+        "kind": "speak",
+        "engine": "local",
+        "localVoices": {
+          "en": "piper-en_US-lessac-medium",
+          "uk": "piper-uk_UA-lada-x_low",
+          "de": "piper-de_DE-thorsten-medium",
+          "fr": "piper-fr_FR-siwis-medium",
+          "es": "piper-es_ES-davefx-medium",
+          "it": "piper-it_IT-paola-medium",
+          "pt": "piper-pt_BR-faber-medium",
+          "pl": "piper-pl_PL-gosia-medium",
+          "ar": "piper-ar_JO-kareem-medium",
+          "zh": "piper-zh_CN-huayan-medium"
+        }
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://huggingface.co/rhasspy/piper-voices"
+      ]
+    },
+    {
+      "id": "speak.elevenlabs-flash",
+      "role": "speak",
+      "label": "ElevenLabs Flash",
+      "vendor": "ElevenLabs",
+      "vendorId": "elevenlabs",
+      "placement": "cloud",
+      "languages": [
+        "en",
+        "ja",
+        "zh",
+        "de",
+        "hi",
+        "fr",
+        "ko",
+        "pt",
+        "it",
+        "es",
+        "id",
+        "nl",
+        "tr",
+        "fil",
+        "pl",
+        "sv",
+        "bg",
+        "ro",
+        "ar",
+        "cs",
+        "el",
+        "fi",
+        "hr",
+        "ms",
+        "sk",
+        "da",
+        "ta",
+        "uk",
+        "ru",
+        "hu",
+        "no",
+        "vi"
+      ],
+      "strong": [
+        "en"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 3,
+      "cost": {
+        "kind": "credit",
+        "note": "10,000 free credits a month (about ten minutes of speech), then paid"
+      },
+      "privacy": {
+        "keeps": "unknown",
+        "trains": "unknown"
+      },
+      "needs": {
+        "key": {
+          "slot": "tts:elevenlabs",
+          "url": "https://elevenlabs.io/app/settings/api-keys"
+        }
+      },
+      "apply": {
+        "kind": "speak",
+        "engine": "server",
+        "provider": "elevenlabs",
+        "model": "eleven_flash_v2_5"
+      },
+      "status": "recommended",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://elevenlabs.io/pricing/api",
+        "https://elevenlabs.io/docs/overview/models",
+        "https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key"
+      ]
+    },
+    {
+      "id": "speak.google-chirp",
+      "role": "speak",
+      "label": "Google Chirp 3 HD",
+      "vendor": "Google Cloud",
+      "vendorId": "google-cloud",
+      "placement": "cloud",
+      "languages": [
+        "en",
+        "uk",
+        "de",
+        "fr",
+        "es",
+        "it",
+        "pl",
+        "pt",
+        "nl",
+        "ja",
+        "ko",
+        "tr",
+        "hi",
+        "ar",
+        "ru",
+        "vi",
+        "id"
+      ],
+      "strong": [
+        "en"
+      ],
+      "weak": [],
+      "except": [],
+      "autoLanguage": false,
+      "mixed": false,
+      "live": false,
+      "speed": 2,
+      "quality": 3,
+      "cost": {
+        "kind": "free-tier",
+        "note": "1 million characters a month free; needs a billing account"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {
+        "key": {
+          "slot": "tts:google",
+          "url": "https://console.cloud.google.com/apis/credentials"
+        }
+      },
+      "apply": {
+        "kind": "speak",
+        "engine": "server",
+        "provider": "google",
+        "voices": {
+          "en": "en-US-Chirp3-HD-Aoede",
+          "uk": "uk-UA-Chirp3-HD-Aoede",
+          "de": "de-DE-Chirp3-HD-Aoede",
+          "fr": "fr-FR-Chirp3-HD-Aoede",
+          "es": "es-ES-Chirp3-HD-Aoede",
+          "it": "it-IT-Chirp3-HD-Aoede",
+          "pl": "pl-PL-Chirp3-HD-Aoede",
+          "pt": "pt-BR-Chirp3-HD-Aoede",
+          "nl": "nl-NL-Chirp3-HD-Aoede",
+          "ja": "ja-JP-Chirp3-HD-Aoede",
+          "ko": "ko-KR-Chirp3-HD-Aoede",
+          "tr": "tr-TR-Chirp3-HD-Aoede",
+          "hi": "hi-IN-Chirp3-HD-Aoede",
+          "ar": "ar-XA-Chirp3-HD-Aoede",
+          "ru": "ru-RU-Chirp3-HD-Aoede",
+          "vi": "vi-VN-Chirp3-HD-Aoede",
+          "id": "id-ID-Chirp3-HD-Aoede"
+        }
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://cloud.google.com/text-to-speech/pricing",
+        "https://cloud.google.com/text-to-speech/docs/data-logging",
+        "https://docs.cloud.google.com/text-to-speech/docs/get-started"
+      ]
+    },
+    {
+      "id": "speak.azure",
+      "role": "speak",
+      "label": "Azure neural voices",
+      "vendor": "Microsoft Azure",
+      "vendorId": "azure",
+      "placement": "cloud",
+      "languages": [
+        "en",
+        "uk",
+        "de",
+        "fr",
+        "es",
+        "it",
+        "pl",
+        "pt",
+        "nl",
+        "ja",
+        "ko",
+        "tr",
+        "hi",
+        "ar",
+        "ru",
+        "vi",
+        "id"
+      ],
+      "strong": [],
+      "weak": [],
+      "except": [],
+      "autoLanguage": false,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 3,
+      "cost": {
+        "kind": "free-tier",
+        "note": "500,000 characters a month free on the F0 tier"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "unknown"
+      },
+      "needs": {
+        "key": {
+          "slot": "tts:azure",
+          "url": "https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices"
+        },
+        "region": {
+          "options": [
+            "australiaeast",
+            "brazilsouth",
+            "canadacentral",
+            "canadaeast",
+            "centralindia",
+            "centralus",
+            "eastasia",
+            "eastus",
+            "eastus2",
+            "francecentral",
+            "germanywestcentral",
+            "italynorth",
+            "japaneast",
+            "japanwest",
+            "koreacentral",
+            "northcentralus",
+            "northeurope",
+            "norwayeast",
+            "qatarcentral",
+            "southafricanorth",
+            "southcentralus",
+            "southeastasia",
+            "swedencentral",
+            "switzerlandnorth",
+            "switzerlandwest",
+            "uaenorth",
+            "uksouth",
+            "ukwest",
+            "westcentralus",
+            "westeurope",
+            "westus",
+            "westus2",
+            "westus3"
+          ]
+        }
+      },
+      "apply": {
+        "kind": "speak",
+        "engine": "server",
+        "provider": "azure",
+        "voices": {
+          "en": "en-US-AvaMultilingualNeural",
+          "uk": "uk-UA-PolinaNeural",
+          "de": "de-DE-KatjaNeural",
+          "fr": "fr-FR-DeniseNeural",
+          "es": "es-ES-ElviraNeural",
+          "it": "it-IT-ElsaNeural",
+          "pl": "pl-PL-ZofiaNeural",
+          "pt": "pt-BR-FranciscaNeural",
+          "nl": "nl-NL-FennaNeural",
+          "ja": "ja-JP-NanamiNeural",
+          "ko": "ko-KR-SunHiNeural",
+          "tr": "tr-TR-EmelNeural",
+          "hi": "hi-IN-SwaraNeural",
+          "ar": "ar-SA-ZariyahNeural",
+          "ru": "ru-RU-SvetlanaNeural",
+          "vi": "vi-VN-HoaiMyNeural",
+          "id": "id-ID-GadisNeural"
+        }
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://azure.microsoft.com/en-us/pricing/details/speech/",
+        "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts",
+        "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech",
+        "https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security"
+      ]
+    },
+    {
+      "id": "speak.cartesia",
+      "role": "speak",
+      "label": "Cartesia Sonic",
+      "vendor": "Cartesia",
+      "vendorId": "cartesia",
+      "placement": "cloud",
+      "languages": [
+        "en",
+        "fr",
+        "de",
+        "es",
+        "pt",
+        "zh",
+        "ja",
+        "hi",
+        "ko",
+        "it",
+        "nl",
+        "pl",
+        "ru",
+        "sv",
+        "tr",
+        "tl",
+        "bg",
+        "ro",
+        "ar",
+        "cs",
+        "el",
+        "fi",
+        "hr",
+        "ms",
+        "sk",
+        "da",
+        "ta",
+        "uk",
+        "hu",
+        "no",
+        "vi",
+        "bn",
+        "th",
+        "he",
+        "ka",
+        "id",
+        "te",
+        "gu",
+        "kn",
+        "ml",
+        "mr",
+        "pa",
+        "or",
+        "ur"
+      ],
+      "strong": [],
+      "weak": [],
+      "except": [],
+      "autoLanguage": true,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 3,
+      "cost": {
+        "kind": "credit",
+        "note": "20,000 free credits a month, not for commercial use; paid after"
+      },
+      "privacy": {
+        "keeps": "unknown",
+        "trains": "opt-out"
+      },
+      "needs": {
+        "key": {
+          "slot": "tts:cartesia",
+          "url": "https://play.cartesia.ai/keys"
+        }
+      },
+      "apply": {
+        "kind": "speak",
+        "engine": "server",
+        "provider": "cartesia"
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://cartesia.ai/pricing",
+        "https://docs.cartesia.ai/build-with-cartesia/tts-models/latest",
+        "https://docs.cartesia.ai/build-with-cartesia/capability-guides/multilingual-voices",
+        "https://www.cartesia.ai/legal/terms",
+        "https://www.cartesia.ai/legal/privacy"
+      ]
+    },
+    {
+      "id": "speak.browser",
+      "role": "speak",
+      "label": "This device's voices",
+      "vendor": "This device",
+      "placement": "device",
+      "languages": [
+        "*"
+      ],
+      "strong": [],
+      "weak": [],
+      "except": [],
+      "autoLanguage": false,
+      "mixed": false,
+      "live": true,
+      "speed": 3,
+      "quality": 2,
+      "cost": {
+        "kind": "free"
+      },
+      "privacy": {
+        "keeps": "nothing",
+        "trains": "no"
+      },
+      "needs": {},
+      "apply": {
+        "kind": "speak",
+        "engine": "browser"
+      },
+      "status": "listed",
+      "checked": "2026-11-29",
+      "sources": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis"
+      ]
+    }
+  ]
+}

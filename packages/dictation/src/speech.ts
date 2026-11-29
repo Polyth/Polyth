@@ -523,3 +523,77 @@ export function createVoiceActivityDetector(options: VoiceActivityOptions = {}):
     },
   };
 }
+
+// ---------------------------------------------------------------- reply language
+
+/** Scripts told apart by their letters; a language not listed writes in Latin. */
+const SCRIPT_RANGES: readonly (readonly [string, RegExp])[] = [
+  ["cyrillic", /[\u0400-\u04FF]/g],
+  ["greek", /[\u0370-\u03FF]/g],
+  ["hebrew", /[\u0590-\u05FF]/g],
+  ["arabic", /[\u0600-\u06FF]/g],
+  ["devanagari", /[\u0900-\u097F]/g],
+  ["thai", /[\u0E00-\u0E7F]/g],
+  ["kana", /[\u3040-\u30FF]/g],
+  ["hangul", /[\uAC00-\uD7AF]/g],
+  ["han", /[\u4E00-\u9FFF]/g],
+  ["latin", /[A-Za-z\u00C0-\u024F]/g],
+];
+
+const LANGUAGE_SCRIPTS: Readonly<Record<string, readonly string[]>> = {
+  uk: ["cyrillic"], ru: ["cyrillic"], bg: ["cyrillic"], be: ["cyrillic"], sr: ["cyrillic", "latin"], mk: ["cyrillic"], kk: ["cyrillic"],
+  el: ["greek"], he: ["hebrew"], ar: ["arabic"], fa: ["arabic"], ur: ["arabic"],
+  hi: ["devanagari"], mr: ["devanagari"], ne: ["devanagari"], th: ["thai"],
+  ja: ["kana", "han"], ko: ["hangul"], zh: ["han"],
+};
+
+/** Letters one language of a shared script uses and its neighbours do not. */
+const OWN_LETTERS: Readonly<Record<string, RegExp>> = {
+  uk: /[\u0456\u0457\u0454\u0491\u0406\u0407\u0404\u0490]/g,
+  ru: /[\u044B\u044D\u044A\u0451\u042B\u042D\u042A\u0401]/g,
+  be: /[\u045E\u040E]/g,
+};
+
+const REPLY_SAMPLE_CHARS = 600;
+const MIN_LETTERS = 3;
+
+/**
+ * Which of the person's languages a text is written in, so it is read by a
+ * voice for that language. Told by script (Cyrillic, Latin, Greek, ...), and
+ * inside one script by a language's own letters; two languages that cannot be
+ * told apart this way (English and German) resolve to the earlier one in the
+ * list. Undefined when the text has too few letters to say.
+ */
+export function textLanguage(text: string, languages: readonly string[]): string | undefined {
+  if (languages.length === 0) return undefined;
+  const sample = text.slice(0, REPLY_SAMPLE_CHARS);
+  let script = "";
+  let most = 0;
+  for (const [name, range] of SCRIPT_RANGES) {
+    const count = sample.match(range)?.length ?? 0;
+    // Japanese mixes kana with Han characters: any kana settles it.
+    if (name === "kana" && count >= MIN_LETTERS) {
+      script = name;
+      break;
+    }
+    if (count > most) {
+      most = count;
+      script = name;
+    }
+  }
+  if (!script || (script !== "kana" && most < MIN_LETTERS)) return undefined;
+  const candidates = languages.filter((language) => (LANGUAGE_SCRIPTS[language] ?? ["latin"]).includes(script));
+  if (candidates.length < 2) return candidates[0];
+  // Han characters with no kana among them are Chinese, not Japanese.
+  if (script === "han" && candidates.includes("zh")) return "zh";
+  let best = candidates[0];
+  let bestOwn = 0;
+  for (const language of candidates) {
+    const own = OWN_LETTERS[language] ? sample.match(OWN_LETTERS[language])?.length ?? 0 : 0;
+    if (own > bestOwn) {
+      bestOwn = own;
+      best = language;
+    }
+  }
+  return best;
+}

@@ -7089,6 +7089,13 @@ export const UI_SLOTS = [
   // `meta.joinsServers: true` says it handles the page's `join` target, and
   // the Space menus then offer "Join another server…".
   "settings.spaces.sections",
+  // Settings → Voice: another package's part of the one Voice destination
+  // (voice mode adds Conversation). `meta.sectionId` and `meta.label` name the
+  // part. Every contribution is mounted for every part, so it draws only when
+  // `context.sectionId` is its own: with `{ part: "line", sectionId, open }`
+  // its line on the landing, with `{ part: "page", sectionId, settingsTarget }`
+  // its own page.
+  "settings.voice.sections",
   // Fresh-session widgets (starters, recents, or a plugin replacement). This
   // is deliberately a slot rather than a SessionHero import: idle-screen
   // information density is user-configurable and plugins can replace it.

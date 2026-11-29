@@ -44,7 +44,7 @@ process.on("message", async (message) => {
     }
     return;
   }
-  const { id, key, config, text, sid, speed } = message;
+  const { id, key, config, generation, text, sid, speed } = message;
   try {
     let tts = loaded.get(key);
     if (tts) loaded.delete(key);
@@ -52,7 +52,10 @@ process.on("message", async (message) => {
     loaded.set(key, tts);
     while (loaded.size > MAX_LOADED) loaded.delete(loaded.keys().next().value);
     const started = Date.now();
-    const audio = await tts.generateAsync({ text, sid, speed });
+    // Engines that take per-request options (Supertonic's language) get a generation config.
+    const audio = await tts.generateAsync(generation
+      ? { text, generationConfig: { ...generation, sid, speed } }
+      : { text, sid, speed });
     const seconds = audio.samples.length / audio.sampleRate;
     send({ id, ok: true, wav: wav(audio.samples, audio.sampleRate), seconds, genMs: Date.now() - started });
   } catch (error) {
@@ -67,7 +70,7 @@ export interface LocalSpeechRequest {
   text: string;
   /** Speaker id for multi-speaker voices; defaults per language. */
   speaker?: number;
-  /** Language the text is in (Kokoro picks its phonemizer from it). */
+  /** Language the text is in (Kokoro picks its phonemizer from it, Supertonic its language tag). */
   lang?: string;
   /** 0.5–2, 1 is the voice's natural pace. */
   speed?: number;
@@ -86,8 +89,19 @@ export interface LocalTts {
   dispose(): void;
 }
 
-/** The sherpa config for one installed voice (and, for Kokoro, one language). */
-export function localVoiceConfig(voice: LocalVoiceDescriptor, dir: string, speaker: number, threads: number) {
+// Denoising steps per Supertonic chunk, the runtime's default. More steps are
+// slower; at 8 some sentences took longer than their audio on a 4-core ARM host.
+const SUPERTONIC_STEPS = 5;
+
+/** The sherpa config for one installed voice (and, for Kokoro, one language).
+ *  `generation` is set for engines that choose the language per request. */
+export function localVoiceConfig(
+  voice: LocalVoiceDescriptor,
+  dir: string,
+  speaker: number,
+  threads: number,
+  textLang?: string,
+): { key: string; config: Record<string, unknown>; generation?: { numSteps: number; extra: { lang: string } } } {
   const base = { numThreads: threads, provider: "cpu", debug: 0 };
   if (voice.engine === "piper") {
     const name = voice.id.slice("piper-".length);
@@ -97,6 +111,31 @@ export function localVoiceConfig(voice: LocalVoiceDescriptor, dir: string, speak
         model: { vits: { model: join(dir, `${name}.onnx`), tokens: join(dir, "tokens.txt"), dataDir: join(dir, "espeak-ng-data") }, ...base },
         maxNumSentences: 1,
       },
+    };
+  }
+  if (voice.engine === "supertonic") {
+    // The runtime returns no audio for a language tag it does not know, so only
+    // a language this voice lists is passed on; anything else reads as the first.
+    const listed = voice.languages.map((entry) => entry.split("-")[0]!.toLowerCase());
+    const requested = textLang?.split(/[-_]/)[0]!.toLowerCase();
+    return {
+      key: voice.id,
+      config: {
+        model: {
+          supertonic: {
+            durationPredictor: join(dir, "duration_predictor.int8.onnx"),
+            textEncoder: join(dir, "text_encoder.int8.onnx"),
+            vectorEstimator: join(dir, "vector_estimator.int8.onnx"),
+            vocoder: join(dir, "vocoder.int8.onnx"),
+            ttsJson: join(dir, "tts.json"),
+            unicodeIndexer: join(dir, "unicode_indexer.bin"),
+            voiceStyle: join(dir, "voice.bin"),
+          },
+          ...base,
+        },
+        maxNumSentences: 1,
+      },
+      generation: { numSteps: SUPERTONIC_STEPS, extra: { lang: requested && listed.includes(requested) ? requested : listed[0]! } },
     };
   }
   const lang = voice.speakers?.find((entry) => entry.id === speaker)?.lang ?? "en-US";
@@ -214,7 +253,7 @@ export function createLocalTts(options: {
     if (idle) clearTimeout(idle);
     const current = await start();
     const speaker = request.speaker ?? defaultSpeaker(voice, request.lang ?? voice.languages[0] ?? "en-US");
-    const { key, config } = localVoiceConfig(voice, dir, speaker, threads);
+    const { key, config, generation } = localVoiceConfig(voice, dir, speaker, threads, request.lang);
     const id = ++requestId;
     const result = new Promise<LocalSpeech>((resolve, reject) => pending.set(id, { resolve, reject }));
     const timer = setTimeout(() => {
@@ -223,7 +262,7 @@ export function createLocalTts(options: {
       stop(new DictationError("worker_crashed", `Speech synthesis took longer than ${Math.round(timeoutMs / 1000)} s`));
     }, timeoutMs);
     timer.unref?.();
-    current.send({ id, key, config, text: request.text, sid: speaker, speed: Math.max(0.5, Math.min(2, request.speed ?? 1)) });
+    current.send({ id, key, config, generation, text: request.text, sid: speaker, speed: Math.max(0.5, Math.min(2, request.speed ?? 1)) });
     try {
       return await result;
     } finally {

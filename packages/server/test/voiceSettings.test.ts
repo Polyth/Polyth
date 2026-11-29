@@ -123,3 +123,46 @@ test("unsupported provider transports normalize to auto while supported direct r
     }).dictation.transport, "direct-browser");
   });
 });
+
+test("Soniox, Azure and Cartesia are known engines with their own key slots and default variables", async () => {
+  await withSettings((settings) => {
+    for (const provider of ["soniox", "azure"] as const) {
+      const saved = settings.put({ dictation: { provider, transport: "direct-browser" } });
+      assert.equal(saved.dictation.provider, provider);
+      assert.equal(saved.dictation.transport, "auto", "neither offers a browser-direct route");
+      assert.equal(saved.dictation.processingPolicy, "prefer-cloud");
+      assert.equal(saved.dictation.apiKeyEnv, provider === "azure" ? "AZURE_SPEECH_KEY" : "SONIOX_API_KEY");
+      assert.equal(settings.resolveDictationProviderKey(provider), `from-env-${provider}`);
+    }
+    settings.put({ keys: { "dictation:soniox": "typed-soniox", "dictation:azure": "typed-azure", "tts:azure": "typed-voice", "tts:cartesia": "typed-cartesia" } });
+    assert.deepEqual(settings.storedKeys(), ["dictation:azure", "dictation:soniox", "tts:azure", "tts:cartesia"]);
+    assert.equal(settings.resolveDictationProviderKey("azure"), "typed-azure");
+    settings.put({ tts: { provider: "cartesia" } });
+    assert.equal(settings.resolveKey("tts"), "typed-cartesia");
+    settings.put({ tts: { provider: "azure", region: "eastus" } });
+    assert.equal(settings.resolveKey("tts"), "typed-voice");
+    const unknown = settings.put({ tts: { provider: "nobody" }, dictation: { provider: "nobody" } });
+    assert.equal(unknown.tts.provider, "openai-compatible");
+    assert.equal(unknown.dictation.provider, "elevenlabs");
+    assert.throws(() => settings.put({ keys: { "dictation:cartesia": "x" } }), /unknown voice key slot/);
+  }, { SONIOX_API_KEY: "from-env-soniox", AZURE_SPEECH_KEY: "from-env-azure" });
+});
+
+test("Azure regions come from a fixed list; other voices keep the AWS-style rule", async () => {
+  await withSettings((settings) => {
+    assert.equal("region" in settings.get().dictation, false);
+    assert.equal(settings.put({ dictation: { provider: "azure", region: "WestEurope" } }).dictation.region, "westeurope");
+    // A writer that does not know the field keeps it; an empty value forgets it.
+    assert.equal(settings.put({ dictation: { provider: "azure" } }).dictation.region, "westeurope");
+    assert.equal(settings.put({ tts: {} }).dictation.region, "westeurope");
+    assert.equal(settings.put({ dictation: { provider: "soniox", fallbackProvider: "azure" } }).dictation.region, "westeurope");
+    assert.equal("region" in settings.put({ dictation: { provider: "azure", region: "" } }).dictation, false);
+    for (const region of ["evil.example", "eastus.evil.example", "us-east-1", "mars"]) {
+      assert.throws(() => settings.put({ dictation: { provider: "azure", region } }), /dictation region is invalid/, region);
+      assert.throws(() => settings.put({ tts: { provider: "azure", region } }), /text-to-speech region is invalid/, region);
+    }
+    assert.equal(settings.put({ tts: { provider: "azure", region: "swedencentral" } }).tts.region, "swedencentral");
+    assert.throws(() => settings.put({ tts: { provider: "polly", region: "swedencentral" } }), /text-to-speech region is invalid/);
+    assert.equal(settings.put({ tts: { provider: "polly", region: "eu-central-1" } }).tts.region, "eu-central-1");
+  });
+});

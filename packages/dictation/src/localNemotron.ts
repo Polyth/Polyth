@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { DictationError, normalizeDictationError } from "./providers.ts";
-import type { DictationFormat, SttAdapter, SttStream } from "./streaming.ts";
+import { DICTATION_RECORDING_LIMITS, type DictationFormat, type SttAdapter, type SttStream } from "./streaming.ts";
+import type { LocalModelDescriptor } from "./localModelCatalog.ts";
 
 // Loads the package-owned sherpa runtime inside a child process. Shared by
 // the recognizer and the built-in voice process.
@@ -49,6 +50,8 @@ const joinText = (a, b) => {
 };
 
 let recognizer;
+// Set when the model is an offline one: { partialIntervalMs, segmentSamples }.
+let offline = null;
 let initialized = false;
 const streams = new Map();
 
@@ -58,20 +61,27 @@ const loadRecognizer = (config) => {
   try {
     const sherpa = loadSherpa(config.runtimeDir);
     const modelDir = config.modelDir;
-    recognizer = new sherpa.OnlineRecognizer({
-      featConfig: { sampleRate: 16000, featureDim: 128 },
-      modelConfig: {
-        transducer: {
-          encoder: path.join(modelDir, "encoder.int8.onnx"),
-          decoder: path.join(modelDir, "decoder.int8.onnx"),
-          joiner: path.join(modelDir, "joiner.int8.onnx"),
-        },
-        tokens: path.join(modelDir, "tokens.txt"),
-        numThreads: config.threads,
-        provider: "cpu",
-        debug: 0,
+    const featConfig = { sampleRate: 16000, featureDim: 128 };
+    const modelConfig = {
+      transducer: {
+        encoder: path.join(modelDir, "encoder.int8.onnx"),
+        decoder: path.join(modelDir, "decoder.int8.onnx"),
+        joiner: path.join(modelDir, "joiner.int8.onnx"),
       },
-    });
+      tokens: path.join(modelDir, "tokens.txt"),
+      numThreads: config.threads,
+      provider: "cpu",
+      debug: 0,
+    };
+    if (config.recognizer === "offline") {
+      recognizer = new sherpa.OfflineRecognizer({ featConfig, modelConfig: { ...modelConfig, modelType: "nemo_transducer" } });
+      offline = {
+        partialIntervalMs: config.partialIntervalMs,
+        segmentSamples: Math.round(config.segmentMs * 16),
+      };
+    } else {
+      recognizer = new sherpa.OnlineRecognizer({ featConfig, modelConfig });
+    }
     send({ type: "ready" });
   } catch (error) {
     send({ type: "fatal", message: error && error.message ? error.message : String(error) });
@@ -100,6 +110,125 @@ const currentText = (state) => {
   return joinText(state.committed, result && result.text);
 };
 
+// Offline models decode a whole buffer at once. Audio gathers per stream, a
+// long take is cut at a quiet spot so one decode stays bounded, and one native
+// decode runs at a time, off the event loop, so IPC keeps answering.
+const MIN_SAMPLES = 1600; // the model rejects an empty buffer
+let queuedDecodes = 0;
+let decodeTail = Promise.resolve();
+
+const enqueueDecode = (state, samples) => {
+  queuedDecodes += 1;
+  const run = decodeTail.then(async () => {
+    if (state.closed || samples.length < MIN_SAMPLES) return "";
+    const stream = recognizer.createStream();
+    stream.acceptWaveform({ sampleRate: 16000, samples });
+    const result = await recognizer.decodeAsync(stream);
+    return String((result && result.text) || "").trim();
+  });
+  const settled = () => { queuedDecodes -= 1; };
+  decodeTail = run.then(settled, settled);
+  return run;
+};
+
+const emitPartial = (state) => {
+  if (!state.partials || state.closed) return;
+  send({ type: "partial", streamId: state.id, text: joinText(state.committed, state.tail) });
+};
+
+const buffered = (state) => {
+  const samples = new Float32Array(state.length);
+  let at = 0;
+  for (const chunk of state.chunks) { samples.set(chunk, at); at += chunk.length; }
+  return samples;
+};
+
+// The middle of the quietest short window in the second half of a segment.
+const quietCut = (samples, limit) => {
+  const size = Math.max(1, Math.min(3200, limit >> 2));
+  let cut = limit;
+  let quietest = Infinity;
+  for (let start = limit >> 1; start + size <= limit; start += Math.max(1, size >> 1)) {
+    let energy = 0;
+    for (let i = start; i < start + size; i++) energy += samples[i] * samples[i];
+    if (energy <= quietest) {
+      quietest = energy;
+      cut = start + (size >> 1);
+    }
+  }
+  return cut;
+};
+
+// Applied in the decode's own turn, so a later decode of the same stream always
+// finds it in place.
+const commitSegment = (state, samples) => {
+  const applied = enqueueDecode(state, samples).then((text) => {
+    state.committed = joinText(state.committed, text);
+    state.tail = "";
+  });
+  state.done = Promise.all([state.done, applied]);
+  state.done.catch((error) => { state.error = error; });
+};
+
+const decodePartial = (state) => {
+  state.partialAt = Date.now();
+  // A failed partial is dropped: the segment or final decode reports it.
+  enqueueDecode(state, buffered(state)).then((text) => {
+    state.tail = text;
+    emitPartial(state);
+  }, () => {});
+};
+
+const offlineOperation = (message) => {
+  const { op, streamId } = message;
+  if (op === "open") {
+    streams.set(streamId, {
+      id: streamId, chunks: [], length: 0, committed: "", tail: "", error: null, closed: false,
+      partials: message.partials !== false, partialAt: Date.now(), done: Promise.resolve(),
+    });
+    return "";
+  }
+  const state = streams.get(streamId);
+  if (op === "cancel") {
+    if (state) state.closed = true;
+    streams.delete(streamId);
+    return "";
+  }
+  if (!state) throw new Error("local ASR stream is not open");
+  if (state.error) throw state.error;
+  if (op === "push") {
+    const samples = pcmToFloat(message.pcm);
+    state.chunks.push(samples);
+    state.length += samples.length;
+    let cutNow = false;
+    while (state.length >= offline.segmentSamples) {
+      const all = buffered(state);
+      const cut = quietCut(all, offline.segmentSamples);
+      state.chunks = [all.slice(cut)];
+      state.length -= cut;
+      commitSegment(state, all.slice(0, cut));
+      cutNow = true;
+    }
+    // A cut is shown together with the audio after it (queued behind the
+    // segment), so live text does not drop the words past the cut meanwhile.
+    const due = queuedDecodes === 0 && state.length >= MIN_SAMPLES
+      && Date.now() - state.partialAt >= offline.partialIntervalMs;
+    if (state.partials && (cutNow || due)) decodePartial(state);
+    // Live text travels only as partial events: a reply could overtake a newer one.
+    return "";
+  }
+  if (op === "final") {
+    if (state.length) {
+      const rest = buffered(state);
+      state.chunks = [];
+      state.length = 0;
+      commitSegment(state, rest);
+    }
+    return state.done.then(() => state.committed).finally(() => streams.delete(streamId));
+  }
+  throw new Error("unknown local ASR process operation");
+};
+
 process.on("message", (message) => {
   if (!message || typeof message !== "object") return;
   if (message.type === "init") {
@@ -110,6 +239,7 @@ process.on("message", (message) => {
   Promise.resolve().then(() => {
     if (!recognizer) throw new Error("local ASR recognizer is unavailable");
     if (op === "ping") return "ok";
+    if (offline) return offlineOperation(message);
     if (op === "open") {
       const stream = recognizer.createStream();
       if (message.language) stream.setOption("language", message.language);
@@ -177,6 +307,15 @@ export interface LocalNemotronOptions {
   processFactory?: (source: string) => ChildProcess;
 }
 
+export interface LocalSttOptions extends LocalNemotronOptions {
+  /** Catalog entry of the files in `modelDir`; it decides engine and loader. */
+  model: Pick<LocalModelDescriptor, "provider" | "recognizer">;
+  /** Offline models: shortest gap between two partial decodes of one stream. */
+  partialIntervalMs?: number;
+  /** Offline models: longest stretch of audio given to one decode. */
+  segmentMs?: number;
+}
+
 export interface LocalNemotronAdapter extends SttAdapter {
   /** Liveness probe against the isolated recognizer process. */
   health(): Promise<boolean>;
@@ -191,9 +330,18 @@ const languageOption = (language?: string): string | undefined => {
 };
 
 export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): LocalNemotronAdapter {
+  return createLocalSttAdapter({ ...options, model: { provider: "local-nemotron", recognizer: "streaming" } });
+}
+
+export function createLocalSttAdapter(options: LocalSttOptions): LocalNemotronAdapter {
+  const offline = options.model.recognizer === "offline";
+  const engine = options.model.provider;
+  const family = engine === "local-parakeet" ? "Parakeet" : "Nemotron";
+  const partialIntervalMs = Math.max(0, options.partialIntervalMs ?? 1_200);
+  const segmentMs = Math.max(200, options.segmentMs ?? 20_000);
   const threads = Math.max(1, Math.min(8, options.threads ?? 2));
   const idleMs = Math.max(5_000, options.idleMs ?? 60_000);
-  const startupTimeoutMs = Math.max(10, options.startupTimeoutMs ?? 10_000);
+  const startupTimeoutMs = Math.max(10, options.startupTimeoutMs ?? (offline ? 30_000 : 10_000));
   const rpcTimeoutMs = Math.max(100, options.rpcTimeoutMs ?? 15_000);
   const maxCrashes = Math.max(1, options.maxCrashes ?? 3);
   const crashWindowMs = Math.max(1_000, options.crashWindowMs ?? 60_000);
@@ -216,6 +364,10 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
   const pending = new Map<number, PendingRpc>();
   const crashTimes: number[] = [];
   const countedFailures = new WeakSet<object>();
+  /** Offline streams: where unsolicited partial text goes, and the audio each
+   *  open stream holds (a final decode may have to wait for all of it). */
+  const partialSinks = new Map<string, (text: string) => void>();
+  const heldAudioMs = new Map<string, number>();
 
   const pruneCrashes = (): void => {
     const floor = now() - crashWindowMs;
@@ -313,7 +465,7 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
       if (child !== next || !readyReject) return;
       const failure = new DictationError(
         "worker_crashed",
-        `Local Nemotron process did not become ready within ${startupTimeoutMs} ms`,
+        `Local ${family} process did not become ready within ${startupTimeoutMs} ms`,
       );
       failProcess(next, failure);
       try { next.kill(); } catch { /* already exited */ }
@@ -334,10 +486,15 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
       if (data.type === "fatal") {
         const failure = new DictationError(
           "provider_unavailable",
-          `Local Nemotron runtime failed to initialize: ${data.message ?? "unknown process error"}`,
+          `Local ${family} runtime failed to initialize: ${data.message ?? "unknown process error"}`,
         );
         failProcess(next, failure);
         try { next.kill(); } catch { /* already exited */ }
+        return;
+      }
+      if (data.type === "partial") {
+        const event = message as { streamId: string; text: string };
+        if (child === next) partialSinks.get(event.streamId)?.(event.text);
         return;
       }
       if (typeof data.id !== "number") return;
@@ -365,6 +522,7 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
           modelDir: options.modelDir,
           ...(options.runtimeDir ? { runtimeDir: options.runtimeDir } : {}),
           threads,
+          ...(offline ? { recognizer: "offline", partialIntervalMs, segmentMs } : {}),
         },
       });
     } catch (error) {
@@ -375,7 +533,12 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
     return ready;
   };
 
-  const rpc = async (op: string, streamId: string, extra: Record<string, unknown> = {}): Promise<string> => {
+  const rpc = async (
+    op: string,
+    streamId: string,
+    extra: Record<string, unknown> = {},
+    deadlineMs = rpcTimeoutMs,
+  ): Promise<string> => {
     await ensureProcess();
     const current = child;
     if (!current?.connected) throw new DictationError("worker_crashed", "Local ASR process is unavailable");
@@ -386,11 +549,11 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
         const entry = pending.get(id);
         if (!entry || child !== current) return;
         pending.delete(id);
-        const failure = new DictationError("worker_crashed", `Local ASR ${op} timed out after ${rpcTimeoutMs} ms`);
+        const failure = new DictationError("worker_crashed", `Local ASR ${op} timed out after ${deadlineMs} ms`);
         entry.reject(failure);
         failProcess(current, failure);
         try { current.kill(); } catch { /* already exited */ }
-      }, rpcTimeoutMs);
+      }, deadlineMs);
       timer.unref?.();
       pending.set(id, { resolve, reject, timer });
     });
@@ -423,8 +586,105 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
     return result;
   };
 
+  const checkFormat = (format: DictationFormat): void => {
+    if (disposed) throw new DictationError("session_expired", "Local ASR adapter was disposed");
+    if (format.encoding !== "pcm_s16le" || format.sampleRate !== 16_000 || format.channels !== 1) {
+      throw new DictationError("audio_format_error", `Local ${family} requires mono PCM16 at 16 kHz`);
+    }
+  };
+
+  const openStream = (
+    { format, language }: { format: DictationFormat; language?: string },
+    partials: boolean,
+  ): SttStream => {
+    checkFormat(format);
+    const streamId = randomUUID();
+    let latest = "";
+    let closed = false;
+    activeStreams += 1;
+    if (offline) partialSinks.set(streamId, (text) => { latest = text; });
+    const close = (): void => {
+      if (closed) return;
+      closed = true;
+      partialSinks.delete(streamId);
+      heldAudioMs.delete(streamId);
+      activeStreams = Math.max(0, activeStreams - 1);
+      scheduleIdleShutdown();
+    };
+    // An offline model detects the language itself and takes no hint.
+    const open = rpc("open", streamId, offline ? { partials } : { language: languageOption(language) }).catch((error) => {
+      close();
+      throw error;
+    });
+    return {
+      async push(pcm) {
+        await open;
+        if (closed) throw new DictationError("session_expired", "Local dictation stream is closed");
+        if (offline) {
+          const heldMs = (heldAudioMs.get(streamId) ?? 0) + pcm.byteLength / 32;
+          if (heldMs > DICTATION_RECORDING_LIMITS.maxDurationMs) {
+            throw new DictationError("audio_format_error", "Recording is longer than the dictation limit");
+          }
+          heldAudioMs.set(streamId, heldMs);
+        }
+        const text = await rpc("push", streamId, { pcm });
+        if (!offline) latest = text;
+      },
+      partial: () => latest,
+      async finalize() {
+        await open;
+        if (closed) return latest;
+        try {
+          // An offline final may wait for every queued decode, so its deadline
+          // grows with the audio the open streams hold.
+          let queuedMs = 0;
+          for (const ms of heldAudioMs.values()) queuedMs += ms;
+          latest = await rpc("final", streamId, {}, rpcTimeoutMs + Math.ceil(queuedMs));
+          return latest;
+        } finally {
+          close();
+        }
+      },
+      async cancel() {
+        try {
+          await open;
+          if (!closed) await rpc("cancel", streamId);
+        } catch {
+          // Cancellation is best effort; process crash/disposal is already surfaced to the active request.
+        } finally {
+          close();
+        }
+      },
+    };
+  };
+
+  /** A finished recording: the same buffered decode without partial passes. */
+  const transcribe: NonNullable<SttAdapter["transcribe"]> = async (input) => {
+    input.signal?.throwIfAborted();
+    const stream = openStream(input, false);
+    const cancel = () => { void stream.cancel?.(); };
+    input.signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      for (let at = 0; at < input.audio.byteLength; at += 32_000) {
+        input.signal?.throwIfAborted();
+        await stream.push(input.audio.subarray(at, Math.min(at + 32_000, input.audio.byteLength)));
+      }
+      input.signal?.throwIfAborted();
+      const text = await stream.finalize();
+      input.signal?.throwIfAborted();
+      return text;
+    } catch (error) {
+      void stream.cancel?.();
+      input.signal?.throwIfAborted();
+      throw error;
+    } finally {
+      input.signal?.removeEventListener("abort", cancel);
+    }
+  };
+
   return {
-    engine: "local-nemotron",
+    engine,
+    ...(offline ? { transcribe } : {}),
     async health() {
       try {
         return await rpc("ping", "__health__") === "ok";
@@ -432,61 +692,12 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
         return false;
       }
     },
-    createStream({ format, language }: { format: DictationFormat; language?: string }): SttStream {
-      if (disposed) throw new DictationError("session_expired", "Local ASR adapter was disposed");
-      if (format.encoding !== "pcm_s16le" || format.sampleRate !== 16_000 || format.channels !== 1) {
-        throw new DictationError("audio_format_error", "Local Nemotron requires mono PCM16 at 16 kHz");
-      }
-      const streamId = randomUUID();
-      let latest = "";
-      let closed = false;
-      activeStreams += 1;
-      const open = rpc("open", streamId, { language: languageOption(language) }).catch((error) => {
-        if (!closed) {
-          closed = true;
-          activeStreams = Math.max(0, activeStreams - 1);
-          scheduleIdleShutdown();
-        }
-        throw error;
-      });
-      const close = (): void => {
-        if (closed) return;
-        closed = true;
-        activeStreams = Math.max(0, activeStreams - 1);
-        scheduleIdleShutdown();
-      };
-      return {
-        async push(pcm) {
-          await open;
-          if (closed) throw new DictationError("session_expired", "Local dictation stream is closed");
-          latest = await rpc("push", streamId, { pcm });
-        },
-        partial: () => latest,
-        async finalize() {
-          await open;
-          if (closed) return latest;
-          try {
-            latest = await rpc("final", streamId);
-            return latest;
-          } finally {
-            close();
-          }
-        },
-        async cancel() {
-          try {
-            await open;
-            if (!closed) await rpc("cancel", streamId);
-          } catch {
-            // Cancellation is best effort; process crash/disposal is already surfaced to the active request.
-          } finally {
-            close();
-          }
-        },
-      };
-    },
+    createStream: (opts) => openStream(opts, true),
     dispose() {
       if (disposed) return;
       disposed = true;
+      partialSinks.clear();
+      heldAudioMs.clear();
       terminateProcess(new DictationError("session_expired", "Local ASR adapter was disposed"));
     },
   };
