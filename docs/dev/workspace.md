@@ -1013,8 +1013,15 @@ runtime test does not establish native process release or device behavior.
 
 ### Isolated integration commit messages
 
-Git generates the integration commit message from the staged squash diff before
-publishing the target ref. The Space's commit settings
+When exactly one ordinary (non-merge) commit sits between the target head and
+the isolated snapshot — the session committed once and left nothing uncommitted —
+the squash reuses that commit's full message and the generator is not called
+(`singleCommitMessage`, logged as `isolation commit-message-carried`). Several
+commits, a merge commit, or uncommitted work (which adds the snapshot commit)
+take the generated message below.
+
+Otherwise Git generates the integration commit message from the staged squash
+diff before publishing the target ref. The Space's commit settings
 (`packages/git/src/commitSettings.ts`, `/api/git/commit-settings`, revision-checked;
 GET also returns `canEdit`, PUT is Space-admin only because every member's
 integrations run with them) hold two things:

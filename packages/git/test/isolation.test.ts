@@ -2944,6 +2944,52 @@ test("integration commits the generated message from the staged squash diff", as
   assert.equal(runGit(root, "log", "-1", "--format=%b"), "- Export a feature flag for the new path");
 });
 
+test("integration of a lone commit keeps its message and skips the generator", async () => {
+  const root = repo();
+  let generated = 0;
+  const { isolation, sessions } = harness(root, {
+    generateCommitMessage: async () => { generated += 1; return "Generated message"; },
+  });
+  const created = await isolation.createIsolatedSession({ projectId: "p1", title: "Unrelated session title" });
+  const worktree = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(worktree, "feature.ts"), "export const feature = true;\n");
+  runGit(worktree, "add", "-A");
+  runGit(worktree, "commit", "-qm", "[Feature] Add feature flag", "-m", "Why: the new path needs it.");
+  // The target moving on does not change which commits the squash carries.
+  writeFileSync(join(root, "other.ts"), "export const other = 1;\n");
+  runGit(root, "add", "-A");
+  runGit(root, "commit", "-qm", "Unrelated target work");
+  assert.equal((await isolation.mergeBack(created.id)).ok, true);
+  assert.equal(generated, 0, "a lone commit must not be re-described by the model");
+  assert.equal(runGit(root, "log", "-1", "--format=%s"), "[Feature] Add feature flag");
+  assert.equal(runGit(root, "log", "-1", "--format=%b"), "Why: the new path needs it.");
+  assert.equal(runGit(root, "rev-list", "--count", "HEAD"), "3", "the commit is squashed, not merged");
+});
+
+test("several commits, or a commit plus uncommitted work, take the generated message", async () => {
+  for (const shape of ["two-commits", "commit-plus-dirty"] as const) {
+    const root = repo();
+    let generated = 0;
+    const { isolation, sessions } = harness(root, {
+      generateCommitMessage: async () => { generated += 1; return "Generated message"; },
+    });
+    const created = await isolation.createIsolatedSession({ projectId: "p1" });
+    const worktree = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+    writeFileSync(join(worktree, "feature.ts"), "export const feature = true;\n");
+    runGit(worktree, "add", "-A");
+    runGit(worktree, "commit", "-qm", "First step");
+    writeFileSync(join(worktree, "second.ts"), "export const second = true;\n");
+    if (shape === "two-commits") {
+      runGit(worktree, "add", "-A");
+      runGit(worktree, "commit", "-qm", "Second step");
+    }
+    assert.equal((await isolation.mergeBack(created.id)).ok, true, shape);
+    assert.equal(generated, 1, shape);
+    assert.equal(runGit(root, "log", "-1", "--format=%s"), "Generated message", shape);
+    assert.equal(readFileSync(join(root, "second.ts"), "utf8"), "export const second = true;\n", shape);
+  }
+});
+
 test("an AI target repair is noted on the title line and keeps the body", () => {
   assert.equal(markTargetRepair("Add flag"), "Add flag (AI target repair)");
   assert.equal(markTargetRepair("Add flag\n\n- detail"), "Add flag (AI target repair)\n\n- detail");

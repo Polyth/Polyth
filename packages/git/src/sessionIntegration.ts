@@ -2328,6 +2328,31 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     return "published";
   };
 
+  /** A lone ordinary commit above the target already describes the whole
+   * change, so the squash keeps its message instead of asking a model to
+   * restate it. Several commits, a merge commit, or uncommitted work (the
+   * snapshot commit) return undefined and take the generated message. */
+  const singleCommitMessage = async (
+    sessionId: string,
+    integrationPath: string,
+    targetHead: string,
+    isolatedHead: string,
+  ): Promise<string | undefined> => {
+    try {
+      const commits = await git.commitsBetween(integrationPath, targetHead, isolatedHead, 2);
+      const only = commits.length === 1 ? commits[0] : undefined;
+      if (!only || only.parents !== 1 || !only.message || only.message.startsWith(SNAPSHOT_MESSAGE)) return undefined;
+      isolationLog("commit-message-carried", { sessionId, commit: only.sha });
+      return only.message;
+    } catch (error) {
+      isolationLog("commit-message-carry-skipped", {
+        sessionId,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    }
+  };
+
   const commitMessageFor = async (
     session: SessionProjection,
     isolation: SessionIsolation,
@@ -2429,7 +2454,8 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       }
       const staged = await git.diff(integrationPath, { staged: true });
       if (!staged.diff.trim()) return { kind: "empty" };
-      const baseMessage = await commitMessageFor(session, isolation, integrationPath);
+      const baseMessage = await singleCommitMessage(session.id, integrationPath, targetHead, isolatedHead)
+        ?? await commitMessageFor(session, isolation, integrationPath);
       const message = isolation.targetRepair ? markTargetRepair(baseMessage) : baseMessage;
       const identity = await commitIdentityFor(isolation.targetPath);
       const committed = await git.commitStagedTree(integrationPath, message, identity);

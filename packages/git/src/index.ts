@@ -59,6 +59,14 @@ export interface GitCommit {
   date: string;
 }
 
+export interface GitRangeCommit {
+  sha: string;
+  /** Number of parents: 1 for an ordinary commit, 2+ for a merge. */
+  parents: number;
+  /** Full message (subject and body), trimmed. */
+  message: string;
+}
+
 export interface GitGraphCommit extends GitCommit {
   parents: string[];
   /** Decorations: branch heads, remote heads, tags pointing at this commit. */
@@ -290,6 +298,9 @@ export interface GitService {
   /** Resolve a ref to a 40-char SHA. */
   revParse(root: string, rev: string): Promise<string>;
   mergeBase(root: string, first: string, second: string): Promise<string>;
+  /** At most `limit` commits reachable from `head` but not from `base`,
+   * newest first, each with its parent count and full message. */
+  commitsBetween(root: string, base: string, head: string, limit: number): Promise<GitRangeCommit[]>;
   /** Exact ref lookup. Null means proven absence; lookup/corruption errors throw. */
   readRef(root: string, ref: string): Promise<string | null>;
   /** Refs under `prefix` (e.g. `refs/polyth/isolation/`) whose tips are
@@ -1983,6 +1994,21 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
     async mergeBase(root, first, second) {
       const result = await run(root, ["merge-base", assertRev(first), assertRev(second)]);
       return result.stdout.trim();
+    },
+
+    async commitsBetween(root, base, head, limit) {
+      const count = Math.max(1, Math.min(Math.floor(limit) || 1, 100));
+      const result = await run(root, [
+        "log", `--max-count=${count}`, "--format=%H%x00%P%x00%B%x1e",
+        `${assertRev(base)}..${assertRev(head)}`, "--",
+      ]);
+      return result.stdout.split("\x1e").flatMap((record) => {
+        const [sha = "", parents = "", message = ""] = record.split("\x00");
+        const id = sha.trim();
+        if (!id) return [];
+        const parentList = parents.trim();
+        return [{ sha: id, parents: parentList ? parentList.split(/\s+/).length : 0, message: message.trim() }];
+      });
     },
 
     async readRef(root, ref) {
