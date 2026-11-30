@@ -123,13 +123,16 @@ export function GoalStrip({ forceOpen = false }: { forceOpen?: boolean }) {
   );
 }
 
-export function GoalAttachForm({ onDone }: { onDone: () => void }) {
+export function GoalAttachForm({ onDone, onAttached }: { onDone: () => void; onAttached?: (goal: GoalState) => void }) {
   const activeSessionId = useStore((s) => s.activeSessionId);
   const [objective, setObjective] = useState("");
   const [budget, setBudget] = useState("");
   const [maxCont, setMaxCont] = useState("");
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState("");
+  // A successful attach stays visible inside the dialog: the POST result is
+  // shown with a close button, so every entry point gets the feedback.
+  const [attached, setAttached] = useState<GoalState | null>(null);
   const limitError = (value: string, label: string) => {
     if (!value) return "";
     const number = Number(value);
@@ -145,13 +148,14 @@ export function GoalAttachForm({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setServerError("");
     try {
-      await api.goalAttach(
+      const goal = await api.goalAttach(
         activeSessionId,
         objective.trim(),
         budget ? Number(budget) : undefined,
         maxCont ? Number(maxCont) : undefined,
       );
-      onDone();
+      setAttached(goal);
+      onAttached?.(goal);
     } catch (error) {
       setServerError(error instanceof Error ? error.message : tr("goalstrip.couldnTAttachTheGoal"));
     }
@@ -165,20 +169,34 @@ export function GoalAttachForm({ onDone }: { onDone: () => void }) {
       className="goal-dialog"
       initialFocus="textarea"
       footer={
-        <>
-          <Button onClick={onDone}>{tr("common.cancel")}</Button>
-          <Button
-            variant="primary"
-            className="goal-attach-submit"
-            busy={busy}
-            disabled={!objective.trim() || !!budgetError || !!continuationError}
-            onClick={() => void submit()}
-          >
-            {busy ? tr("goalstrip.attaching") : tr("goalstrip.attachGoal")}
-          </Button>
-        </>
+        attached ? (
+          <Button variant="primary" onClick={onDone}>{tr("common.close")}</Button>
+        ) : (
+          <>
+            <Button onClick={() => onDone()}>{tr("common.cancel")}</Button>
+            <Button
+              variant="primary"
+              className="goal-attach-submit"
+              busy={busy}
+              disabled={!objective.trim() || !!budgetError || !!continuationError}
+              onClick={() => void submit()}
+            >
+              {busy ? tr("goalstrip.attaching") : tr("goalstrip.attachGoal")}
+            </Button>
+          </>
+        )
       }
     >
+      {attached ? (
+        <div className="goal-dialog-intro" role="status">
+          <span className="goal-dialog-mark" aria-hidden="true">◎</span>
+          <div>
+            <strong>{tr("composer.goalAttached")}</strong>
+            <p>{attached.objective}</p>
+          </div>
+        </div>
+      ) : (
+        <>
       <div className="goal-dialog-intro">
         <span className="goal-dialog-mark" aria-hidden="true">◎</span>
         <div>
@@ -228,6 +246,8 @@ export function GoalAttachForm({ onDone }: { onDone: () => void }) {
         </div>
         {serverError && <div className="form-error goal-dialog-error" role="alert">{serverError}</div>}
       </div>
+        </>
+      )}
     </Dialog>
   );
 }
