@@ -14935,14 +14935,13 @@ button:not(:disabled):active { box-shadow: inset 0 1px 3px color-mix(in srgb, bl
 /* These are intentionally late in the cascade. The settings values need to
    reach both the older shell surfaces and the newer focused conversation. */
 html[data-font="theme"],
-html[data-font="opensans"] { --ui-font-family: "Open Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 html[data-font="inter"] { --ui-font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+html[data-font="opensans"] { --ui-font-family: "Open Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+html[data-font="golos-text"] { --ui-font-family: "Golos Text", Inter, ui-sans-serif, system-ui, sans-serif; }
 html[data-font="montserrat"] { --ui-font-family: Montserrat, Inter, ui-sans-serif, system-ui, sans-serif; }
 html[data-font="roboto"] { --ui-font-family: Roboto, Inter, ui-sans-serif, system-ui, sans-serif; }
 html[data-font="noto-sans"] { --ui-font-family: "Noto Sans", Inter, ui-sans-serif, system-ui, sans-serif; }
 html[data-font="geist"] { --ui-font-family: Geist, Inter, ui-sans-serif, system-ui, sans-serif; }
-html[data-font="plus-jakarta-sans"] { --ui-font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, sans-serif; }
-html[data-font="figtree"] { --ui-font-family: Figtree, Inter, ui-sans-serif, system-ui, sans-serif; }
 html[data-font="outfit"] { --ui-font-family: Outfit, Inter, ui-sans-serif, system-ui, sans-serif; }
 html[data-font="dm-sans"] { --ui-font-family: "DM Sans", Inter, ui-sans-serif, system-ui, sans-serif; }
 html[data-font="manrope"] { --ui-font-family: Manrope, Inter, ui-sans-serif, system-ui, sans-serif; }

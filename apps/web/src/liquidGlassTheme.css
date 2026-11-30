@@ -100,8 +100,8 @@ html[data-theme-style="liquid-glass"][data-appearance="dark"] {
 }
 
 /* Interface font: San Francisco where the platform has it, Inter (the closest
-   bundled face) elsewhere. Only the default faces (Open Sans now, Inter for
-   older profiles) yield to it; an explicitly chosen font keeps its place. The
+   bundled face) elsewhere. Only the default face yields to it; an explicitly
+   chosen font keeps its place. The
    setting is an inline style on <html>, so html keeps a copy and body prepends
    the system face to it (a property cannot reference itself). */
 html[data-theme-style="liquid-glass"] { --lg-font-chosen: var(--ui-font-family); }

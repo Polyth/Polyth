@@ -108,10 +108,10 @@ html[data-theme-style="fluent"][data-appearance="dark"] {
 }
 
 /* Interface font: Segoe UI Variable where Windows has it. Only the default
-   faces (Open Sans now, Inter for older profiles) yield to it; an explicitly
-   chosen font keeps its place, and without Segoe the stack falls through to
-   the chosen one. The setting is an inline style on <html>, so html keeps a
-   copy and body prepends Segoe to it (a property cannot reference itself). */
+   face yields to it; an explicitly chosen font keeps its place, and without
+   Segoe the stack falls through to the chosen one. The setting is an inline
+   style on <html>, so html keeps a copy and body prepends Segoe to it (a
+   property cannot reference itself). */
 html[data-theme-style="fluent"] { --fluent-font-chosen: var(--ui-font-family); }
 html[data-theme-style="fluent"][data-font="theme"] body {
   --ui-font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", var(--fluent-font-chosen);

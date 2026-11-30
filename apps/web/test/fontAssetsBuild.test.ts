@@ -78,6 +78,45 @@ test("JetBrains Mono declares its box drawing for both styles from one file", ()
   }
 });
 
+const SUPPLEMENT_RANGE = "U+0300-0301, U+0306, U+0308, U+0400-045F, U+0490-0491, U+04AE-04AF, U+04E8-04E9, U+20B4, U+2116";
+
+// The offered interface and code faces must not drop Cyrillic (or the hryvnia)
+// to a system font. Every supplement is cut from the family's upstream, so the
+// declared range and the bundled file have to agree.
+test("offered families declare their bundled Cyrillic supplement", () => {
+  const faces = [...fontCss.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((match) => match[1]!);
+  const supplements: [string, string, string][] = [
+    ["Inter", "inter-cyrillic-normal.woff2", "normal"],
+    ["Inter", "inter-cyrillic-italic.woff2", "italic"],
+    ["Golos Text", "golos-text-cyrillic-normal.woff2", "normal"],
+    ["Cascadia Code", "cascadia-code-cyrillic-normal.woff2", "normal"],
+    ["Cascadia Code", "cascadia-code-cyrillic-italic.woff2", "italic"],
+  ];
+  for (const [family, file, style] of supplements) {
+    const face = faces.find((body) => body.includes(`font-family: "${family}"`) && body.includes(file));
+    assert.ok(face, `${family} declares ${file}`);
+    assert.ok(existsSync(join(fontsDir, file)), `${file} is bundled`);
+    assert.ok(face!.includes(`font-style: ${style};`), `${file} is the ${style} face`);
+    const range = /unicode-range:\s*([^;]+);/.exec(face!)?.[1]?.trim();
+    assert.equal(range, SUPPLEMENT_RANGE, `${file} claims the supplement range`);
+  }
+});
+
+// Its Latin file carries no box drawing, so a tree or tmux frame in Cascadia
+// Code would otherwise mix in a system face with another cell width.
+test("Cascadia Code declares its box drawing for both styles from one file", () => {
+  const file = "cascadia-code-box.woff2";
+  const faces = [...fontCss.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((match) => match[1]!)
+    .filter((body) => body.includes('font-family: "Cascadia Code"') && body.includes(file));
+  assert.ok(existsSync(join(fontsDir, file)), `${file} is bundled`);
+  for (const style of ["normal", "italic"]) {
+    const face = faces.find((body) => body.includes(`font-style: ${style};`));
+    assert.ok(face, `a box-drawing ${style} face is declared`);
+    assert.match(face!, /font-weight: 200 700;/, "the same weight axis as the Latin face");
+    assert.match(face!, /unicode-range: U\+2500-259F;/, "box drawing and block elements only");
+  }
+});
+
 test("changed font bytes move to a new URL", async () => {
   const source = tempDir();
   const target = tempDir();

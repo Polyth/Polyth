@@ -81,8 +81,11 @@ test("style and accent are their own settings; a saved record keeps its palette'
 
 test("interface font catalog accepts curated fonts, migrates legacy ids, and rejects unknown values", () => {
   assert.equal(product.normalizeSettings({ fontFamily: "jetbrains-mono" }).fontFamily, "jetbrains-mono");
-  assert.equal(product.normalizeSettings({ fontFamily: "plus-jakarta-sans" }).fontFamily, "plus-jakarta-sans");
-  assert.equal(product.normalizeSettings({ fontFamily: "figtree" }).fontFamily, "figtree");
+  // Their upstream has no Cyrillic; a saved choice moves to Inter, which does.
+  assert.equal(product.normalizeSettings({ fontFamily: "plus-jakarta-sans" }).fontFamily, "inter");
+  assert.equal(product.normalizeSettings({ fontFamily: "figtree" }).fontFamily, "inter");
+  assert.equal(product.normalizeSettings({ fontFamily: "public-sans" }).fontFamily, "inter");
+  assert.equal(product.normalizeSettings({ fontFamily: "golos-text" }).fontFamily, "golos-text");
   assert.equal(product.normalizeSettings({ fontFamily: "outfit" }).fontFamily, "outfit");
   assert.equal(product.normalizeSettings({ fontFamily: "dm-sans" }).fontFamily, "dm-sans");
   assert.equal(product.normalizeSettings({ fontFamily: "manrope" }).fontFamily, "manrope");
@@ -100,6 +103,9 @@ test("interface font catalog accepts curated fonts, migrates legacy ids, and rej
   assert.ok(product.INTERFACE_FONTS.filter((font) => font.mono).length >= 5);
   assert.ok(product.INTERFACE_FONTS.filter((font) => !font.mono).length >= 8);
   assert.ok(product.INTERFACE_FONTS.length <= 20);
+  for (const removed of ["figtree", "plus-jakarta-sans", "public-sans"]) {
+    assert.equal(product.INTERFACE_FONTS.some((font) => font.id === removed), false, `${removed} has no Cyrillic upstream`);
+  }
 });
 
 test("the kept pinned window is on by default, and an opt-in era false switches on once", () => {

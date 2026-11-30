@@ -1125,7 +1125,7 @@ and user aborts remain recoverable.
   (`applyTheme`); 34 bundled palettes. New installations start from the
   curated appearance in `DEFAULT_SETTINGS`/`UI_DEFAULTS` (the Glass look, the
   macOS 27 theme — id `liquid-glass`, the Liquid Glass style — following the
-  system's light/dark mode, compact density, Open Sans 14px menus / 15px chat,
+  system's light/dark mode, compact density, Inter 14px menus / 15px chat,
   rounding 9, the bare window layout with floating columns); a
   saved record that lacks one of those fields keeps its earlier value
   (`midnight`/`Midnight`, `appearanceMode: "system"` following

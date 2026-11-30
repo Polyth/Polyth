@@ -8,18 +8,19 @@ import { isRequestAbort, isTransportFailure, shortMessage } from "./errorPresent
 import { tr } from "./i18n/index.ts";
 
 // `theme` is the face the theme style draws in (SF Pro on macOS and Liquid
-// Glass, Segoe on Fluent, Open Sans on Classic); every other id is that exact
-// face on every style. The stack here is Classic's — styles override it in CSS.
+// Glass, Segoe on Fluent, Inter on Classic); every other id is that exact face
+// on every style. The stack here is Classic's — styles override it in CSS.
+// Families whose upstream has no Cyrillic (Figtree, Plus Jakarta Sans, Public
+// Sans) are not offered: their text would silently fall back to a system face.
 export const INTERFACE_FONTS = [
-  { id: "theme", label: "Theme font", stack: '"Open Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', mono: false },
+  { id: "theme", label: "Theme font", stack: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', mono: false },
   { id: "inter", label: "Inter", stack: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', mono: false },
   { id: "opensans", label: "Open Sans", stack: '"Open Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', mono: false },
+  { id: "golos-text", label: "Golos Text", stack: '"Golos Text", Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "montserrat", label: "Montserrat", stack: 'Montserrat, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "roboto", label: "Roboto", stack: 'Roboto, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "noto-sans", label: "Noto Sans", stack: '"Noto Sans", Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "geist", label: "Geist", stack: 'Geist, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
-  { id: "plus-jakarta-sans", label: "Plus Jakarta Sans", stack: '"Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
-  { id: "figtree", label: "Figtree", stack: 'Figtree, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "outfit", label: "Outfit", stack: 'Outfit, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "dm-sans", label: "DM Sans", stack: '"DM Sans", Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "manrope", label: "Manrope", stack: 'Manrope, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
@@ -51,6 +52,11 @@ const LEGACY_FONT_ALIASES: Record<string, InterfaceFont> = {
   "open-sans": "theme",
   "ibm-plex-sans": "theme",
   "source-sans": "theme",
+  // Their upstream has no Cyrillic, so they left the catalog: Inter is the
+  // closest bundled face with the same neutral, Latin-only-era look.
+  "plus-jakarta-sans": "inter",
+  "figtree": "inter",
+  "public-sans": "inter",
   "berkeley-mono": "jetbrains-mono",
   "commit-mono": "jetbrains-mono",
   "iosevka": "fira-code",

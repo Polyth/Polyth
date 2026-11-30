@@ -459,11 +459,13 @@ interior-facing corners and seams.
 #### Interface fonts
 
 Polyth bundles curated, high-performance variable `.woff2` fonts served locally (`font-src 'self' data:`):
-- **UI Sans:** Open Sans (default), Inter, Montserrat, Roboto, Noto Sans, Geist, Plus Jakarta Sans, Figtree, Outfit, DM Sans, Manrope, Atkinson Hyperlegible, and native System UI.
+- **UI Sans:** Inter (default on Classic), Open Sans, Golos Text, Montserrat, Roboto, Noto Sans, Geist, Outfit, DM Sans, Manrope, Atkinson Hyperlegible, and native System UI.
 - **Serif:** Source Serif 4 (editorial reading typeface).
 - **Programmer Monospace:** JetBrains Mono, Fira Code, Geist Mono, Cascadia Code, and native System Monospace.
 
-All web font files reside in `apps/web/src/assets/fonts/`, are declared in `apps/web/src/fonts.css` with `font-display: swap`, and are copied to `dist/assets/fonts/` during the web build. They are all SIL OFL 1.1 fonts: a new font adds its copyright notice to `OFL.txt` and a row to the [font provenance table](../../apps/web/src/assets/fonts/README.md) in that directory. The files are Latin-only subsets, except that JetBrains Mono adds its Cyrillic and its box drawing and block elements (U+2500–259F) as separate `unicode-range` files, so Cyrillic text, `tree` output and tmux or prompt frames in terminals and code stay in the same face and cell width; other families still render Cyrillic in a system font.
+All web font files reside in `apps/web/src/assets/fonts/`, are declared in `apps/web/src/fonts.css` with `font-display: swap`, and are copied to `dist/assets/fonts/` during the web build. They are all SIL OFL 1.1 fonts: a new font adds its copyright notice to `OFL.txt` and a row to the [font provenance table](../../apps/web/src/assets/fonts/README.md) in that directory.
+
+The files are Latin-only subsets. Inter, Golos Text, JetBrains Mono and Cascadia Code add Cyrillic as separate `unicode-range` files, and JetBrains Mono and Cascadia Code add box drawing and block elements (U+2500–259F) the same way, so Cyrillic text, `tree` output and tmux or prompt frames in terminals and code stay in the chosen face and cell width. Every other family still renders Cyrillic in a system font; a family whose upstream has no Cyrillic at all (Figtree, Plus Jakarta Sans, Public Sans) is not offered in the catalog.
 
 Meaningful metadata uses `--font-meta`; 10–11px literals are only for
 tertiary decorative labels, never instructions or state. Navigator session
@@ -1278,7 +1280,7 @@ Polyth's contrast rules it is adjusted and the source is named:
 | Menus | The highlighted item is an accent plate with white ink, icons, details and checkmarks included; a destructive item highlights in red; a row with a switch keeps a neutral highlight. Key equivalents are plain trailing text. |
 | Selection | Navigation rows (sessions, Settings) take the unemphasized sidebar selection: a rounded 8% (12%) ink plate behind an unchanged label. Settings sidebar glyphs take the accent (lifted toward white in dark) and its section titles are sentence-case. Text selection is the accent at 24% (40%). |
 | Focus | A 3px accent halo at 45% (60%) hugging the control (`--focus-ring`). |
-| Type | San Francisco (`-apple-system`, SF Pro Text) is put in front of the default faces (Open Sans, and Inter for older profiles) where the platform has it, then Inter; an explicitly chosen font is kept. Menus and navigation use regular weight, buttons and segments medium. |
+| Type | San Francisco (`-apple-system`, SF Pro Text) is put in front of the default face where the platform has it, then Inter; an explicitly chosen font is kept. Menus and navigation use regular weight, buttons and segments medium. |
 | Motion | `cubic-bezier(0.32, 0.72, 0, 1)` — a fast attack and a long, soft landing; 120ms state changes, 220ms normal, 300ms surfaces. |
 
 Links in the conversation take `--blue` instead of the accent, as AppKit
@@ -1307,7 +1309,7 @@ variables, so each customization layers on without a second recipe.
   exactly), down to square at 0 and up to 1.25× at 10. Fluent, macOS and the
   interface styles (`--look-round`) use the same divisor.
 - **Interface font** `theme` (the default) draws SF Pro here, Segoe on Fluent
-  and Open Sans on Classic; any other choice, Inter and Open Sans included, is
+  and Inter on Classic; any other choice, Open Sans and Inter included, is
   that exact face on every style.
 - **Glass** (Off / Matte / Clear), **Hide interface borders**, **density**,
   **fonts** and **reduced motion** act through their shared variables; the
@@ -1342,7 +1344,7 @@ guidance (geometry, materials, acrylic):
 | Controls | Standard button: control fill on the elevation edge; accent button: flat accent, 90% on hover, 80% pressed; subtle button: transparent with a 3.7% / 6% fill. Text fields: strong (or elevation) bottom edge that becomes a 2px accent underline on focus; the composer rests on the surface stroke and takes the same underline on focus. Check box 20px; toggle switch 40×20 with a 12px knob that grows to 14px under the pointer. Segmented control and tabs: a recessed well whose selected segment is a standard-button card with a 16×3px accent pill. |
 | Selection | Navigation rows (sessions, Settings) keep a subtle backplate and a 3×16px accent pill on the inline-start edge; the label stays ink. |
 | Focus | Ink, not accent: a 2px outline 1px off the control with a 1px contrasting inner stroke. |
-| Type | Segoe UI Variable (Text; Display for 20px+ headings) is put in front of the default faces (Open Sans, and Inter for older profiles) where Windows has it; an explicitly chosen font is kept. Buttons, segments and navigation use regular weight; titles semibold. |
+| Type | Segoe UI Variable (Text; Display for 20px+ headings) is put in front of the default face where Windows has it; an explicitly chosen font is kept. Buttons, segments and navigation use regular weight; titles semibold. |
 | Motion | `cubic-bezier(0, 0, 0, 1)`; 83ms control state changes, 167ms normal, 250ms surfaces. |
 
 *Hide interface borders* still clears structural borders and decorative
@@ -1377,7 +1379,7 @@ fails Polyth's contrast rules it is adjusted and the AppKit source is named:
 | Menus | The highlighted item is an accent plate with white ink, icons, details and checkmarks included; a destructive item highlights in red; a row with a switch keeps a neutral highlight. Checkmarks and icons take the label ink; key equivalents are plain trailing text. |
 | Selection | Navigation rows (sessions, Settings) take the unemphasized source-list selection: a rounded 10% (13%) ink plate behind an unchanged label. Text selection is the accent at 30% (45%). |
 | Focus | The macOS focus ring: a 3px accent halo at 50% (65%) hugging the control (`--focus-ring`). |
-| Type | San Francisco (`-apple-system`, SF Pro Text) is put in front of the default faces (Open Sans, and Inter for older profiles) where the platform has it, then Inter, the closest bundled face; an explicitly chosen font is kept. Buttons, segments, menus and navigation use regular weight. |
+| Type | San Francisco (`-apple-system`, SF Pro Text) is put in front of the default face where the platform has it, then Inter, the closest bundled face; an explicitly chosen font is kept. Buttons, segments, menus and navigation use regular weight. |
 | Motion | Core Animation's default curve `cubic-bezier(0.25, 0.1, 0.25, 1)`; 100ms state changes, 200ms normal, 250ms surfaces. |
 
 Links in the conversation take `--blue` (linkColor) instead of the accent, as
