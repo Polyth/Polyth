@@ -23,6 +23,7 @@ import {
   openNativePushTarget,
   withoutNativePushOpen,
 } from "./nativePushOpen.ts";
+import { syncNotificationSounds } from "./notificationSoundSync.ts";
 
 const json = (method: string, body?: Record<string, unknown>): RequestInit => ({
   method,
@@ -81,6 +82,7 @@ export async function enableNativePushForCurrentAccount(): Promise<NativePushSta
   try {
     const result = await controller().enable({ accountId: activeBrowserAccountId() });
     setNativePushAuthoritativeProjection(result.status.state === "enabled");
+    void syncNotificationSounds();
     return result.status;
   } catch (error) {
     setNativePushAuthoritativeProjection(false);
@@ -130,6 +132,7 @@ export async function reconcileNativePushForeground(active: boolean): Promise<vo
   // Status must be refreshed after the native foreground mapping is set;
   // after a process restart the initial status is deliberately disabled.
   await authoritativeStatus();
+  void syncNotificationSounds();
 }
 
 // Read while this module loads, before boot restoration rewrites the address

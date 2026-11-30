@@ -332,6 +332,123 @@ test("the relay's reachability check reads /v1/health without following a redire
   assert.deepEqual(await sender.probe!(), { reach: "transient" });
 });
 
+const SOUND = "polyth-cue-0123456789abcdef0123.wav";
+
+test("an alert names the person's cue for its kind, and no sound without one", async () => {
+  const relay = new FakeSender();
+  const asked: unknown[] = [];
+  const service = createNativePushService({
+    file: file(), relay, authority: presenceAuthority,
+    soundFor: (account, kind) => { asked.push([account, kind]); return account.userId === alice.userId && kind === "completed" ? SOUND : undefined; },
+  });
+  try {
+    await service.register({ ...phoneA, subscriptionId: subA, providerToken: tokA, environment: "production" });
+    await service.register({ ...phoneB, subscriptionId: subB, providerToken: tokB, environment: "production" });
+    await service.register({ ...bob, subscriptionId, providerToken: apnsToken, environment: "production" });
+    const to = { userId: alice.userId, spaceId: alice.spaceId, ...send };
+    await service.send(to);
+    assert.deepEqual(relay.alerts.map((call) => call.input.sound), [SOUND, SOUND], "every one of that person's phones");
+    assert.deepEqual(asked, [[{ userId: alice.userId, spaceId: alice.spaceId }, "completed"]]);
+    relay.alerts.length = 0;
+    await service.send({ ...to, kind: "failed", notificationId: "n-2", transitionKey: "k2" });
+    await service.send({ ...to, userId: bob.userId, spaceId: bob.spaceId, notificationId: "n-3", transitionKey: "k3" });
+    assert.equal(relay.alerts.length, 3);
+    for (const call of relay.alerts) assert.equal("sound" in call.input, false);
+  } finally { service.close(); }
+});
+
+test("a push service that refuses sounds gets the alert again without one, and is not offered one for six hours", async () => {
+  const ios: Destination = { subscriptionId, version: 1, platform: "ios", environment: "production", providerToken: apnsToken };
+  const alert: DeliveryInput = { version: 1, subscriptionId, notificationId: "n-1", kind: "completed", tag: "t", sound: SOUND };
+  const lines: string[] = [];
+  const sounds: Array<string | undefined> = [];
+  let old = true;
+  let clock = 1_000;
+  const sender = relaySender("http://127.0.0.1:8787", async (_url, init) => {
+    const { sound } = (JSON.parse(String(init!.body)) as { alert: DeliveryInput }).alert;
+    sounds.push(sound);
+    return old && sound ? new Response("{}", { status: 400 }) : new Response(JSON.stringify({ result: "success" }), { status: 200 });
+  }, { log: (line) => lines.push(line), retryDelayMs: 0, now: () => clock })!;
+
+  assert.equal(await sender.deliver(ios, alert), "success");
+  assert.deepEqual(sounds.splice(0), [SOUND, undefined], "sent once more without the sound");
+  assert.deepEqual(lines, ["[native-push] push service 127.0.0.1:8787 does not accept notification sounds or reminders yet; phones get the default sound and reminders arrive as messages"]);
+  assert.equal(alert.sound, SOUND, "the caller's alert is untouched");
+
+  clock += 6 * 60 * 60 * 1_000 - 1;
+  assert.equal(await sender.deliver(ios, alert), "success");
+  assert.deepEqual(sounds.splice(0), [undefined], "remembered: stripped up front");
+
+  clock += 1;
+  assert.equal(await sender.deliver(ios, alert), "success");
+  assert.deepEqual(sounds.splice(0), [SOUND, undefined], "offered again after six hours");
+  assert.equal(lines.length, 1, "logged once");
+
+  clock += 6 * 60 * 60 * 1_000;
+  old = false;
+  assert.equal(await sender.deliver(ios, alert), "success");
+  assert.deepEqual(sounds.splice(0), [SOUND], "an upgraded service keeps the sound");
+});
+
+test("a request refused with and without its sound does not turn sounds off; other answers are never repeated", async () => {
+  const ios: Destination = { subscriptionId, version: 1, platform: "ios", environment: "production", providerToken: apnsToken };
+  const alert: DeliveryInput = { version: 1, subscriptionId, notificationId: "n-1", kind: "completed", tag: "t", sound: SOUND };
+  const lines: string[] = [];
+  const sounds: Array<string | undefined> = [];
+  const replies: Response[] = [];
+  const sender = relaySender("http://127.0.0.1:8787", async (_url, init) => {
+    sounds.push((JSON.parse(String(init!.body)) as { alert: DeliveryInput }).alert.sound);
+    return replies.shift()!;
+  }, { log: (line) => lines.push(line), retryDelayMs: 0 })!;
+  const reply = (status: number, result?: string) => new Response(JSON.stringify({ result }), { status });
+
+  replies.push(reply(400), reply(400));
+  assert.equal(await sender.deliver(ios, alert), "invalid");
+  assert.deepEqual(sounds.splice(0), [SOUND, undefined]);
+  for (const [status, result, expected] of [[200, "invalid", "invalid"], [200, "permanent", "permanent"], [429, undefined, "rate"], [502, undefined, "transient"]] as const) {
+    replies.push(reply(status, result));
+    assert.equal(await sender.deliver(ios, alert), expected);
+    assert.deepEqual(sounds.splice(0), [SOUND], `${status} ${result}`);
+  }
+  replies.push(reply(400));
+  const { sound: _sound, ...plain } = alert;
+  assert.equal(await sender.deliver(ios, plain), "invalid", "an alert without a sound is not repeated");
+  assert.deepEqual(sounds.splice(0), [undefined]);
+  assert.equal(lines.some((line) => line.includes("notification sounds")), false);
+});
+
+test("an older push service gets a reminder as a message without a sound, and keeps getting it so for six hours", async () => {
+  const ios: Destination = { subscriptionId, version: 1, platform: "ios", environment: "production", providerToken: apnsToken };
+  const plain: DeliveryInput = { version: 1, subscriptionId, notificationId: "n-1", kind: "reminder", tag: "t" };
+  const spoken: DeliveryInput = { ...plain, sound: SOUND };
+  for (const alert of [spoken, plain]) {
+    const lines: string[] = [];
+    const sent: Array<[string, string | undefined]> = [];
+    let old = true;
+    let clock = 1_000;
+    const sender = relaySender("http://127.0.0.1:8787", async (_url, init) => {
+      const { kind, sound } = (JSON.parse(String(init!.body)) as { alert: DeliveryInput }).alert;
+      sent.push([kind, sound]);
+      const refused = old && (kind === "reminder" || sound !== undefined);
+      return refused ? new Response("{}", { status: 400 }) : new Response(JSON.stringify({ result: "success" }), { status: 200 });
+    }, { log: (line) => lines.push(line), retryDelayMs: 0, now: () => clock })!;
+
+    assert.equal(await sender.deliver(ios, alert), "success");
+    assert.deepEqual(sent.splice(0), [["reminder", alert.sound], ["message", undefined]]);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /reminders arrive as messages/);
+    assert.equal(alert.kind, "reminder", "the caller's alert is untouched");
+
+    assert.equal(await sender.deliver(ios, alert), "success");
+    assert.deepEqual(sent.splice(0), [["message", undefined]], "remembered: downgraded up front");
+
+    clock += 6 * 60 * 60 * 1_000;
+    old = false;
+    assert.equal(await sender.deliver(ios, alert), "success");
+    assert.deepEqual(sent.splice(0), [["reminder", alert.sound]], "an upgraded service gets it as it is");
+  }
+});
+
 test("GET /api/native-push/delivery answers any signed-in principal for its own account; the rest stays paired-device only", async () => {
   const asked: Array<{ userId: string; spaceId: string }> = [];
   const service = { delivery: async (account: { userId: string; spaceId: string }) => { asked.push(account); return { phones: 2, route: "service", state: "ok", pending: 0 }; } };

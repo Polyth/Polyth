@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <!-- Voice cue clips the system UI reads to play a notification sound. -->
+    <files-path name="notification_sounds" path="notification-sounds/" />
 </paths>

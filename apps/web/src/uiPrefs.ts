@@ -153,7 +153,7 @@ export interface UiSettings {
   notifyKinds: NotificationKindPref[];
   /** Which kinds `notifyKinds` was chosen against. A record from before a
    *  kind existed (older shells drop fields they do not know) gets that kind
-   *  switched on once: `mention` (2), `message` (3). */
+   *  switched on once: `mention` (2), `message` (3), `reminder` (4). */
   notifyKindsVersion: number;
   notifyOnlyWhenHidden: boolean;
   /** Notification body template; allowlisted vars {project} {session} {status} {preview}. */
@@ -284,7 +284,7 @@ export const LEGACY_UI_SETTINGS_KEY = "polyth.settings";
  *  field's earlier value (see `parseUiSettings`), so changing a default here
  *  never silently restyles an existing profile. */
 /** Bumped when a notification kind that should default on is added. */
-const NOTIFY_KINDS_VERSION = 3;
+const NOTIFY_KINDS_VERSION = 4;
 /** Bumped when the kept pinned frame became the default. */
 const SHARED_PINNED_WINDOW_VERSION = 2;
 
@@ -305,7 +305,7 @@ export const UI_DEFAULTS: UiSettings = {
   chatWidth: "normal",
   notifyOnComplete: false,
   notifySound: false,
-  notifyKinds: ["completed", "failed", "question", "permission", "mention", "message"],
+  notifyKinds: ["completed", "failed", "question", "permission", "mention", "message", "reminder"],
   notifyKindsVersion: NOTIFY_KINDS_VERSION,
   notifyOnlyWhenHidden: true,
   notifyTemplate: "{session} — {status}",
@@ -373,7 +373,7 @@ export const UI_DEFAULTS: UiSettings = {
   promptHistoryLimit: PROMPT_HISTORY_DEFAULT_LIMIT,
 };
 
-const NOTIFY_KINDS: NotificationKindPref[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message"];
+const NOTIFY_KINDS: NotificationKindPref[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message", "reminder"];
 
 function orderedIds<T extends string>(value: unknown, allowed: readonly T[]): T[] {
   if (!Array.isArray(value)) return [...allowed];
@@ -430,10 +430,12 @@ function parseNotifyKinds(value: unknown, version: unknown): NotificationKindPre
   if (!Array.isArray(value)) return [...UI_DEFAULTS.notifyKinds];
   const kinds = value.filter((k): k is NotificationKindPref => NOTIFY_KINDS.includes(k as NotificationKindPref));
   // A list chosen before a kind existed gains it once; after that the
-  // person's opt-out sticks. Version 2 added `mention`, 3 `message`.
+  // person's opt-out sticks. Version 2 added `mention`, 3 `message`,
+  // 4 `reminder`.
   const chosenAt = typeof version === "number" ? version : 1;
   if (chosenAt < 2 && !kinds.includes("mention")) kinds.push("mention");
   if (chosenAt < 3 && !kinds.includes("message")) kinds.push("message");
+  if (chosenAt < 4 && !kinds.includes("reminder")) kinds.push("reminder");
   return kinds;
 }
 

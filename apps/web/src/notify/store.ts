@@ -20,9 +20,9 @@ import type {
   WebNotificationPatch,
 } from "@polyth/web-sdk";
 
-/** Transient kinds mirror the web-sdk set plus the two people kinds the
- *  notification centre can carry, so one glyph/duration record stays total. */
-export type NotificationKind = WebNotificationKind | "mention" | "message";
+/** Transient kinds mirror the web-sdk set plus the people kinds and reminders
+ *  the notification centre can carry, so one glyph/duration record stays total. */
+export type NotificationKind = WebNotificationKind | "mention" | "message" | "reminder";
 /** One message on a conversation card, oldest first. */
 export interface ConversationNoticeLine {
   /** The inbox row it came from. */
@@ -101,6 +101,7 @@ export const DEFAULT_DURATION: Readonly<Record<NotificationKind, number | "stick
   info: 5_000,
   mention: 10_000,
   message: 8_000,
+  reminder: 8_000,
   hint: 8_000,
   news: 10_000,
   progress: "sticky",

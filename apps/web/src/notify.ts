@@ -23,6 +23,8 @@ import {
   showNativeLocalNotification,
 } from "@polyth/mobile/native";
 import { COMPLETION_SOUND_URI } from "./assets/completionSound.ts";
+import { playCuePreview, primeCuePreview } from "./notificationCueAudio.ts";
+import { api } from "@polyth/session/web-api";
 import type { NotificationRecord } from "@polyth/contracts";
 import { dismissNotification, notify as showBanner } from "./notify/store.ts";
 import {
@@ -110,6 +112,8 @@ function primeCompletionSoundOnGesture(): void {
   if (completionGestureBound || typeof document === "undefined") return;
   completionGestureBound = true;
   const prime = () => {
+    // The clip context too: a spoken reminder may arrive before any preview.
+    primeCuePreview();
     if (completionContext?.state === "running" && completionBuffer) return;
     primeCompletionSound();
   };
@@ -299,9 +303,63 @@ function remember(set: Set<string>, id: string): void {
   if (set.size > 500) set.delete(set.values().next().value!);
 }
 
-/** A person's message or mention arrived live (WS `notification/added`, after
- *  the inbox took the row). Routed by `planPeopleAlert`. */
+/** Records whose own clip was already played (or skipped for good). */
+const clipHandled = new Set<string>();
+const reminderHandled = new Set<string>();
+
+/** Something the person asked an agent to tell them (`polyth_say`). On screen:
+ *  a card with the words, beside the clip (or the ding when there is none).
+ *  Hidden: the OS notification, unless Web Push or the phone push covers it. */
+function alertReminder(record: NotificationRecord, clipPlays: boolean): void {
+  if (reminderHandled.has(record.id)) return;
+  remember(reminderHandled, record.id);
+  const ui = getUiSettings();
+  if (!ui.notifyKinds.includes("reminder") || activeElsewhere()) return;
+  if (pageVisible()) {
+    showBanner({
+      id: `reminder:${record.key}`,
+      kind: "reminder",
+      title: record.title,
+      body: record.body,
+      ...(record.sessionId ? {
+        actions: [{ label: tr("notify.openChat"), primary: true, run: () => openNotificationRecord(record, openSession).catch(() => undefined) }],
+      } : {}),
+    });
+    if (!clipPlays && ui.notifySound) playCompletionSound();
+    return;
+  }
+  if (ui.notifyOnComplete && !webPushDeliveryActive()) {
+    presentNative({ key: record.key, kind: record.kind, sessionId: record.sessionId, title: record.title, body: record.body }, `reminder:${record.key}`, true);
+  }
+}
+
+/** Whether a live record's one-off clip (`NotificationRecord.sound`) plays on
+ *  this page now: the page is on screen, the person chose its kind and is not
+ *  working on another device. A true answer claims the record: the caller owes
+ *  it the sound, and no completion ding. */
+function claimRecordClip(record: NotificationRecord): string | null {
+  if (!record.sound || clipHandled.has(record.id)) return null;
+  remember(clipHandled, record.id);
+  if (!pageVisible() || activeElsewhere() || !getUiSettings().notifyKinds.includes(record.kind)) return null;
+  return record.sound;
+}
+
+/** The clip, or the completion ding when it cannot be fetched or played. */
+async function playRecordClip(sound: string): Promise<void> {
+  try {
+    await playCuePreview(await api.notificationSoundAudio(sound));
+  } catch {
+    playCompletionSound();
+  }
+}
+
+/** A record arrived live (WS `notification/added`, after the inbox took the
+ *  row): its clip plays, and a person's message or mention is routed by
+ *  `planPeopleAlert`. */
 export function alertPersonMessage(record: NotificationRecord): void {
+  const clip = claimRecordClip(record);
+  if (clip) void playRecordClip(clip);
+  if (record.kind === "reminder") { alertReminder(record, Boolean(clip)); return; }
   if (!isPeopleKind(record.kind) || peopleHandled.has(record.id)) return;
   remember(peopleHandled, record.id);
   const ui = getUiSettings();
@@ -326,7 +384,7 @@ export function alertPersonMessage(record: NotificationRecord): void {
   const away = activeElsewhere();
   // The banner shows every person message; a vibration only the chosen kinds.
   if (!away && ui.notifyKinds.includes(record.kind)) eventHaptic(EVENT_HAPTIC[record.kind]);
-  if (plan.sound && !away) playCompletionSound();
+  if (plan.sound && !away && !clip) playCompletionSound();
   if (plan.os && !away) {
     const tag = peopleNotificationTag(record.sessionId);
     presentNative({ key: record.key, kind: record.kind, sessionId: record.sessionId, title: record.title, body: record.body }, tag, true);

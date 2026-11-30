@@ -44,6 +44,7 @@ const messageFor = (kind: DeliveryInput["kind"]): { title: string; body: string;
     // Generic until the device opens the sealed text; a person waits on these.
     case "mention": return { title: "Polyth", body: "Someone mentioned you", channel: "polyth_attention" };
     case "message": return { title: "Polyth", body: "New message", channel: "polyth_attention" };
+    case "reminder": return { title: "Polyth", body: "Reminder", channel: "polyth_attention" };
   }
 };
 /** How long APNs/FCM keep an alert for a phone that is offline (and how long
@@ -54,7 +55,7 @@ const messageFor = (kind: DeliveryInput["kind"]): { title: string; body: string;
  *  The canonical inbox stays the durable source either way. */
 export const pushTtlSeconds = (kind: DeliveryInput["kind"]): number => {
   switch (kind) {
-    case "question": case "permission": case "failed": case "mention": case "message": return 43_200;
+    case "question": case "permission": case "failed": case "mention": case "message": case "reminder": return 43_200;
     case "completed": return 3_600;
     case "subagent": return 300;
   }
@@ -86,7 +87,7 @@ export const apnsActivityBody = (input: ActivityInput, nowSeconds: number): stri
 
 const apnsBody = (input: DeliveryInput, notice: { title: string; body: string }, sealed: string | undefined): string => {
   const build = (withSealed: boolean) => JSON.stringify({
-    aps: { alert: { title: notice.title, body: notice.body }, sound: "default", ...(withSealed ? { "mutable-content": 1 } : {}) },
+    aps: { alert: { title: notice.title, body: notice.body }, sound: input.sound ?? "default", ...(withSealed ? { "mutable-content": 1 } : {}) },
     version: input.version,
     subscriptionId: input.subscriptionId,
     notificationId: input.notificationId,
@@ -393,16 +394,20 @@ const fcmBody = (token: string, input: DeliveryInput, notice: { title: string; b
     notificationId: input.notificationId,
     kind: input.kind,
     tag: input.tag,
+    ...(input.sound ? { sound: input.sound } : {}),
   };
+  // Data-only: the app posts the notification itself, so it can open sealed
+  // text and choose the channel that plays a named sound.
+  const dataOnly = (extra: { sealed?: string }) => JSON.stringify({ message: {
+    token,
+    data: { ...data, ...extra },
+    android: { priority: "high", ttl: `${ttlSeconds(input.kind)}s` },
+  } });
   if (input.sealed) {
-    // Data-only: the app opens the sealed text and posts the notification itself.
-    const sealedBody = JSON.stringify({ message: {
-      token,
-      data: { ...data, sealed: input.sealed },
-      android: { priority: "high", ttl: `${ttlSeconds(input.kind)}s` },
-    } });
+    const sealedBody = dataOnly({ sealed: input.sealed });
     if (Buffer.byteLength(sealedBody) <= MAX_PROVIDER_PAYLOAD_BYTES) return sealedBody;
   }
+  if (input.sound) return dataOnly({});
   // The locally built message is shape-valid, so INVALID_ARGUMENT is a permanent token result.
   return JSON.stringify({ message: {
     token,

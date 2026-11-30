@@ -19,7 +19,8 @@ answers the provider's classification and forgets.
 ```json
 { "to": { "platform": "ios", "environment": "production", "token": "<hex>" },
   "alert": { "version": 1, "subscriptionId": "sub_…", "notificationId": "<uuid>",
-             "kind": "completed", "tag": "<opaque>", "sealed": "<base64url, optional>" } }
+             "kind": "completed", "tag": "<opaque>", "sealed": "<base64url, optional>",
+             "sound": "polyth-cue-<20 hex>.wav (optional)" } }
 ```
 
 or `"activity": { "event": "update"|"end", "state", "waiting", "working",
@@ -37,6 +38,11 @@ a Polyth server reads it to tell its owner why phones get nothing.
   ([native push content](../../docs/mobile/native-push-content.md)). APNs gets
   `mutable-content` and FCM a data-only message only with `sealed`; a provider
   payload over 4096 bytes goes without it.
+- `sound` names a voice cue the phone already holds (an opaque content hash,
+  never the phrase): APNs gets it as `aps.sound` (otherwise `"default"`), FCM
+  as `data.sound` in a data-only message, so the app picks that cue's channel.
+  A Polyth server that meets a service without this field (400) resends the
+  alert without it ([notification sounds](../../docs/mobile/native-push-content.md#notification-sounds)).
 - A Live Activity push carries a state, counts and times, never words
   (`apns-push-type: liveactivity`, priority 10 when `urgent`, otherwise 5;
   `startedAt` in seconds since 2001 as ActivityKit decodes a `Date`).

@@ -97,6 +97,7 @@ const STATUS_TEXT: Record<PushKind, string> = {
   subagent: "delegated agent finished",
   mention: "mentioned you",
   message: "posted a message",
+  reminder: "reminder",
 };
 
 const MAX_VAR_CHARS = 80;
@@ -720,11 +721,12 @@ export function createPushService(opts: {
         && (except === undefined || sub.device !== except));
       if (owned.length === 0) return { sent: 0, dropped: 0, failed: 0, droppedEndpoints: [] };
       const plaintext = Buffer.from(JSON.stringify(payload));
-      // A person's message is worth delivering after a phone wakes from doze
-      // and should wake it; a turn outcome goes stale within minutes.
-      const people = payload.kind === "mention" || payload.kind === "message";
-      const ttl = people ? "43200" : "300";
-      const urgency = people ? "high" : "normal";
+      // A person's message or a reminder they asked for is worth delivering
+      // after a phone wakes from doze and should wake it; a turn outcome goes
+      // stale within minutes.
+      const lasting = payload.kind === "mention" || payload.kind === "message" || payload.kind === "reminder";
+      const ttl = lasting ? "43200" : "300";
+      const urgency = lasting ? "high" : "normal";
       let sent = 0;
       let failed = 0;
       const dead: string[] = [];

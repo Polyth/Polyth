@@ -70,8 +70,8 @@ App's own copy. See [Live Activity](platform-behavior.md#live-activity-dynamic-i
   ≤ 3072). The service never inspects it.
 - APNs, only with `sealed`: `aps["mutable-content"] = 1` and a top-level
   `sealed`; the alert stays generic.
-- FCM, only with `sealed`: a data-only message (no `notification`, no
-  `android.notification`) with `android.priority = "high"`, `ttl` and
+- FCM, only with `sealed` (or `sound`, [below](#notification-sounds)): a
+  data-only message (no `notification`, no `android.notification`) with `android.priority = "high"`, `ttl` and
   `data.sealed`; the app posts the notification itself.
 - Lifetime (APNs `apns-expiration`, FCM `ttl`, `pushTtlSeconds` in
   `packages/push-relay/src/providers.ts`): 12 hours for what a person must act
@@ -83,6 +83,68 @@ App's own copy. See [Live Activity](platform-behavior.md#live-activity-dynamic-i
   (`pushKind`) and the iOS delegate (`payloadKind`) each refuse a kind they do
   not list, so a new host notification kind must join all three.
 - A provider payload over 4096 bytes is delivered without `sealed`.
+
+## Notification sounds
+
+A person may approve a spoken phrase per notification kind (a voice cue). The
+server keeps the phrase and its WAV per Space and person
+(`packages/server/src/notificationSounds.ts`; 16-bit PCM, mono or stereo,
+8-48 kHz, at most 29.5 s and 2 MiB) and serves them only to that person
+(`/api/notification-sounds`). A cue may start with an intro (a built-in sound
+or one of the person's uploads) and then needs no phrase; the client mixes both
+into the one WAV. Each person may also keep up to 24 uploaded sounds per Space,
+stored and served the same way. A push still carries only the opaque name of the
+final mixed clip, never the intro, an upload's label or any audio.
+
+The person makes them in Settings → Notifications → Voice on phone
+(`apps/web/src/components/settings/VoiceCuesSection.tsx`). For each of
+completed, failed, question and permission they choose a sound (none, a
+built-in one, or one of their uploads, which the same section adds, plays and
+deletes) and write a phrase, or leave it empty. The built-in sounds are synthesized in the
+browser from sine partials, plus the app's own completion ding, so no recorded
+asset ships. **Listen** asks the server voice from Settings → Voice for the
+phrase (`api.ttsSpeak`, so a phrase needs a configured speech provider; the
+package's built-in local voices are not offered here yet). The browser decodes
+every part to mono 24 kHz, trims silent ends, brings both to one peak level,
+puts the sound first with a 0.15 s pause, cuts the result at 29 s and encodes
+16-bit WAV (`apps/web/src/notificationCueAudio.ts`). An uploaded file goes
+through the same decoding, so any format the browser plays becomes the cue
+format before it is stored. **Approve** uploads exactly the clip that was heard. Drafts never leave the browser; besides uploaded sounds, only
+approved clips exist on the server. The phone installs them as described in
+[platform behavior](platform-behavior.md#voice-cues-on-the-phone).
+
+- **What leaves the server with a push** is only the opaque file name,
+  `polyth-cue-<first 20 hex of the WAV's SHA-256>.wav`
+  (`NOTIFICATION_SOUND_NAME`). The push service, APNs and FCM never get the
+  phrase or the audio. The same clip keeps the same name, so they can tell that
+  two alerts name the same one. The phone downloads the bytes from its own
+  server.
+- `POST /v1/send` takes the alert with an optional `sound`. The push service
+  accepts only that name shape (`PUSH_SOUND_NAME`).
+- APNs: `aps.sound` is the name, otherwise `"default"`.
+- FCM, with `sound`: the data-only high-priority message used for `sealed`,
+  with `data.sound` (and `data.sealed` when there is one), so the app chooses
+  the notification channel and posts the notification itself. A payload over
+  4096 bytes drops `sealed` and keeps `sound`.
+- A push service older than this field or than the `reminder` kind refuses the
+  alert with HTTP 400, before any provider call. The host sends it once more
+  without `sound` and with `reminder` as `message`; when that is accepted, it
+  does the same to every alert for 6 hours and logs the reason once. Phones get
+  the default sound meanwhile. A server with its own APNs key needs no push
+  service update.
+- A phone that does not hold the named file plays its default sound.
+
+A **one-shot** is a clip prepared for one scheduled spoken reminder
+(`server.voice-notices`, `packages/server/src/voiceNotices.ts`): kept for one
+person and Space until it expires (at most 8 days ahead, at most 50 waiting),
+listed soonest first in `oneShots` of `GET /api/notification-sounds`, served by
+the same audio route, and deleted after expiry on that person's next sound read
+or write. Preparing one, and every cue or upload write, sends
+`notification-sounds/changed` over `/ws` to that person's open apps in that
+Space so they install it. The notice itself has kind `reminder` (generic push
+text "Reminder"), carries the clip's name as its own `sound`, which overrides a
+cue, names a chat or project only when the person can open it in that Space,
+and replaces an earlier reminder with the same key in the inbox.
 
 ## Opening (device)
 

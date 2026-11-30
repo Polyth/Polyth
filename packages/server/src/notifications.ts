@@ -4,12 +4,23 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins";
 import { dirname } from "node:path";
-import type { NotificationKind, NotificationRecord } from "@polyth/contracts";
+import { NOTIFICATION_SOUND_NAME, type NotificationKind, type NotificationRecord } from "@polyth/contracts";
+import { createDeferredAlerts } from "./deferredAlerts.ts";
+import type { DevicePresence } from "./devicePresence.ts";
+import type { NativePushService } from "./nativePush.ts";
+import type { PushPayload, PushService } from "./push.ts";
 
 /** Retain the newest 200 rows independently for each account in each Space. */
 export const NOTIFICATION_CAP = 200;
 
-const KINDS: readonly NotificationKind[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message"];
+const KINDS: readonly NotificationKind[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message", "reminder"];
+
+/** The project id of a reminder that came from no chat. */
+const NO_PROJECT = "";
+/** The projects whose rows a person sees: those they can open, and none at all. */
+export const shownNotificationProjects = (openable: readonly string[]): ReadonlySet<string> => new Set([...openable, NO_PROJECT]);
+/** A reminder may name no chat; every other chat notice names one. */
+const mayLackChat = (kind: unknown): boolean => kind === "reminder";
 
 /** Private routing identity. Never serialize this in NotificationRecord/WS DTOs. */
 export interface NotificationAccount {
@@ -102,7 +113,7 @@ function validateRecord(raw: unknown): NotificationRecord | null {
   if (!KINDS.includes(r.kind as NotificationKind)) return null;
   const settings = settingsOf(r.settings);
   if (typeof r.sessionId !== "string" || typeof r.projectId !== "string") return null;
-  if (!settings && (!isNonEmptyString(r.sessionId) || !isNonEmptyString(r.projectId))) return null;
+  if (!settings && !mayLackChat(r.kind) && (!isNonEmptyString(r.sessionId) || !isNonEmptyString(r.projectId))) return null;
   if (typeof r.title !== "string" || typeof r.body !== "string") return null;
   if (typeof r.ts !== "number" || !Number.isSafeInteger(r.ts) || r.ts < 0) return null;
   if (typeof r.read !== "boolean") return null;
@@ -112,8 +123,13 @@ function validateRecord(raw: unknown): NotificationRecord | null {
     title: r.title, body: r.body, ts: r.ts, read: r.read,
     ...peopleFields(r),
     ...(settings ? { settings } : {}),
+    ...soundField(r.sound),
   };
 }
+
+/** The clip to play with a notice, kept only when it is a sound name. */
+const soundField = (raw: unknown): Pick<NotificationRecord, "sound"> =>
+  typeof raw === "string" && NOTIFICATION_SOUND_NAME.test(raw) ? { sound: raw } : {};
 
 /** Where a notice about this server leads, when well formed. */
 function settingsOf(raw: unknown): NotificationRecord["settings"] {
@@ -300,7 +316,9 @@ export function createNotificationStore(opts: {
       const input = second === undefined ? first as Omit<NotificationRecord, "id" | "ts" | "read"> : second;
       if (!authorized(account)) return undefined;
       const settings = settingsOf(input.settings);
-      if (!isNonEmptyString(input.key) || (!settings && (!isNonEmptyString(input.sessionId) || !isNonEmptyString(input.projectId)))) {
+      const chatless = Boolean(settings) || (mayLackChat(input.kind)
+        && typeof input.sessionId === "string" && typeof input.projectId === "string");
+      if (!isNonEmptyString(input.key) || (!chatless && (!isNonEmptyString(input.sessionId) || !isNonEmptyString(input.projectId)))) {
         throw Object.assign(new Error("notification needs key, sessionId, and projectId"), { code: "invalid-input" });
       }
       if (!KINDS.includes(input.kind)) throw Object.assign(new Error("unknown notification kind"), { code: "invalid-input" });
@@ -311,8 +329,12 @@ export function createNotificationStore(opts: {
         title: String(input.title ?? ""), body: String(input.body ?? ""), ts, read: false,
         ...peopleFields(input as unknown as Record<string, unknown>),
         ...(settings ? { settings } : {}),
+        ...soundField(input.sound),
       };
-      const nextItems = evictFor([...items, { record, recipient: { ...account } }], account);
+      // A later reminder with the same key takes the earlier one's place.
+      const kept = record.kind !== "reminder" ? items : items.filter((entry) =>
+        !(sameAccount(entry.recipient, account) && entry.record.kind === "reminder" && entry.record.key === record.key));
+      const nextItems = evictFor([...kept, { record, recipient: { ...account } }], account);
       persist(nextItems);
       items = nextItems;
       lastTs = ts;
@@ -451,4 +473,67 @@ export function createNotificationStore(opts: {
       return removed;
     }),
   } as NotificationStore;
+}
+
+/** Files one recipient's notice and alerts them. Resolves once the row is in
+ *  the inbox (nothing when they may not receive it); `sent` settles when the
+ *  device legs do. */
+export type RecipientDelivery = (
+  recipient: NotificationAccount,
+  payload: PushPayload,
+  extra?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "settings" | "sound">,
+) => Promise<{ sent: Promise<unknown> } | undefined>;
+
+/** One recipient's delivery leg: durable inbox row -> recipient-filtered WS
+ *  broadcast -> independent Web/native push. Shared by the turn notifier,
+ *  person messages and voice reminders so none duplicates the ordering. */
+export function createRecipientDelivery(opts: {
+  store: Pick<NotificationStore, "add" | "list">;
+  broadcast(record: NotificationRecord, recipient: NotificationAccount): void;
+  push: Pick<PushService, "send">;
+  nativePush: Pick<NativePushService, "send">;
+  presence: Pick<DevicePresence, "activeUse" | "subscribe">;
+}): { deliver: RecipientDelivery; close(): void } {
+  const alert = (account: NotificationAccount, payload: PushPayload, record: NotificationRecord, exceptDevice?: string) => {
+    const except = exceptDevice === undefined ? undefined : { exceptDevice };
+    // Delivery transports are independent best-effort legs after the durable
+    // row + WS fan-out. A failed or stalled leg cannot suppress the other.
+    return Promise.allSettled([
+      opts.push.send(account, payload, except),
+      opts.nativePush.send({
+        userId: account.userId, spaceId: account.spaceId,
+        notificationId: record.id, kind: record.kind, transitionKey: record.key,
+        title: record.title, body: record.body,
+        ...(record.sound ? { sound: record.sound } : {}),
+        ...except,
+      }),
+    ]);
+  };
+  // What only the device in use was told is sent on to the person's other
+  // devices if it stays unread there (deferredAlerts.ts).
+  const deferred = createDeferredAlerts<{ payload: PushPayload; record: NotificationRecord }>({
+    activeUse: opts.presence.activeUse,
+    unread: async (account, id) => (await opts.store.list(account)).items.some((item) => item.id === id && !item.read),
+    deliver: async (account, { payload, record }, exceptDevice) => { await alert(account, payload, record, exceptDevice); },
+  });
+  opts.presence.subscribe(deferred.presenceChanged);
+
+  const deliver: RecipientDelivery = async (recipient, payload, extra) => {
+    const { key, sessionId, projectId } = payload;
+    if (!key || (!extra?.settings && !mayLackChat(payload.kind) && (!sessionId || !projectId))) {
+      throw Object.assign(new Error("notification payload missing key/session/project"), { code: "invalid-input" });
+    }
+    const record = await opts.store.add(recipient, {
+      key, kind: payload.kind, sessionId, projectId,
+      title: payload.title, body: payload.body,
+      ...extra,
+    });
+    if (!record) return undefined;
+    opts.broadcast(record, recipient);
+    // Held before the sends, so a device going quiet meanwhile is not missed.
+    const inUse = opts.presence.activeUse(recipient);
+    if (inUse) deferred.hold(recipient, record.id, { payload, record }, inUse.device);
+    return { sent: alert(recipient, payload, record) };
+  };
+  return { deliver, close: () => deferred.close() };
 }

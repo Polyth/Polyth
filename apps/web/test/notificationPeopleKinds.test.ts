@@ -47,11 +47,11 @@ test("mentions and conversation messages are routed to local alerts by default",
 test("a kinds list saved before a people kind existed gains it once; a current one is honoured", () => {
   // An older shell (or one that drops unknown fields) saved kinds without a version.
   const legacy = parseUiSettings(JSON.stringify({ notifyKinds: ["completed", "question"] }));
-  assert.deepEqual(legacy.notifyKinds, ["completed", "question", "mention", "message"]);
+  assert.deepEqual(legacy.notifyKinds, ["completed", "question", "mention", "message", "reminder"]);
   // Chosen when mentions existed but messages did not: only `message` is added,
   // so a mention opt-out from then sticks.
   const v2 = parseUiSettings(JSON.stringify({ notifyKinds: ["completed"], notifyKindsVersion: 2 }));
-  assert.deepEqual(v2.notifyKinds, ["completed", "message"]);
+  assert.deepEqual(v2.notifyKinds, ["completed", "message", "reminder"]);
   // Once saved by this shell the version is current and an opt-out sticks.
   const current = parseUiSettings(JSON.stringify({ notifyKinds: ["completed"], notifyKindsVersion: legacy.notifyKindsVersion }));
   assert.deepEqual(current.notifyKinds, ["completed"]);

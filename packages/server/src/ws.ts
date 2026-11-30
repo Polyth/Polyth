@@ -203,6 +203,7 @@ export interface WsGatewayOptions {
 }
 
 export interface WsGateway extends Broadcaster {
+  notificationSoundsChanged(recipient: NotificationAccount): void;
   attach(server: Server, auth?: WsAuthorize | WsAttachAuth): void;
   close(): void;
 }
@@ -1160,13 +1161,25 @@ export function createWsGateway(
         // Same rule as `/api/notifications`: a row from a project the
         // recipient can no longer open (removed or limited away) is not shown.
         // A joined Space's notice names the other server's project instead;
-        // a notice about this server (`settings`) names none.
-        if (!record.joinedSpace && !record.settings) {
+        // a notice about this server (`settings`) names none, and neither
+        // does a reminder from no chat.
+        if (!record.joinedSpace && !record.settings && !(record.kind === "reminder" && !record.projectId)) {
           try { spaces?.guard.assertProject({ spaceId: account.spaceId }, record.projectId); }
           catch { continue; }
           if (!projectVisibleToUser(account.userId, record.projectId)) continue;
         }
         send(ws, { type: "notification/added", notification: record });
+      }
+    },
+    /** That person's cues, uploads or one-shots in one Space changed: their
+     *  open apps there read the list again. */
+    notificationSoundsChanged(recipient: NotificationAccount) {
+      if (closed) return;
+      for (const [ws, sub] of clients) {
+        const account = currentNotificationAccount(ws, sub);
+        if (!account || account.userId !== recipient.userId || account.spaceId !== recipient.spaceId) continue;
+        if (!allowWsCapability(sub.principal, REMOTE_CAPABILITY.coreNotificationsRead)) continue;
+        send(ws, { type: "notification-sounds/changed" });
       }
     },
     pluginChanged(packageId: string) {

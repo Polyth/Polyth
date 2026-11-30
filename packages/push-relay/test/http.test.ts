@@ -51,6 +51,8 @@ test("only exact alert and Live Activity shapes reach a provider", async () => {
       { to: { platform: "ios", environment: "production", token: IOS }, activity: { ...activity(), waiting: 100 } },
       { to: { platform: "ios", environment: "production", token: IOS }, activity: { ...activity(), staleAt: now() + 3 * 86_400 } },
       { to: { platform: "ios", environment: "production", token: IOS }, extra: 1, alert },
+      ...["default", "polyth-cue-0123456789abcdef012.wav", "polyth-cue-0123456789ABCDEF0123.wav", "../polyth-cue-0123456789abcdef0123.wav",
+        "polyth-cue-0123456789abcdef0123.wav\n", "", 1, null].map((sound) => ({ to: { platform: "android", token: FCM }, alert: { ...alert, sound } })),
     ];
     for (const body of refused) assert.equal((await setup.send(body)).status, 400, JSON.stringify(body));
     assert.equal(setup.ios.sent.length + setup.android.sent.length, 0);
@@ -66,6 +68,13 @@ test("only exact alert and Live Activity shapes reach a provider", async () => {
     assert.equal(setup.ios.sent[1]!.activity?.state, "working");
     await setup.send({ to: { platform: "android", token: FCM }, alert });
     assert.equal(setup.android.sent[0]!.to.providerToken, FCM);
+
+    const sound = "polyth-cue-0123456789abcdef0123.wav";
+    assert.equal((await setup.send({ to: { platform: "android", token: FCM }, alert: { ...alert, sound } })).status, 200);
+    assert.deepEqual(setup.android.sent[1]!.alert, { ...alert, sound });
+    const reminder = { ...alert, kind: "reminder", sound };
+    assert.equal((await setup.send({ to: { platform: "android", token: FCM }, alert: reminder })).status, 200);
+    assert.deepEqual(setup.android.sent[2]!.alert, reminder);
 
     setup.ios.result = "permanent";
     assert.deepEqual(await (await setup.send({ to: { platform: "ios", environment: "production", token: IOS }, alert })).json(), { result: "permanent" });

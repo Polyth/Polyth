@@ -1,10 +1,11 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { RouteHandler } from "@polyth/contracts";
+import type { AgentCapabilityContributionRegistry, Disposable, RouteHandler } from "@polyth/contracts";
 import {
   adoptLegacyPackageData,
   localOnlyRemoteAccess,
   packageDataDir,
+  SERVER_VOICE_NOTICES,
   serverServiceKey,
   type ServerPackage,
   type ServerPackageHost,
@@ -49,6 +50,9 @@ import { streamsPcm, synthesizeSpeech, synthesizeSpeechStream } from "./ttsProvi
 import { VOICE_ENDPOINT_HOSTS } from "./voiceCatalog.ts";
 import { createVoiceCatalogStore } from "./voiceCatalogStore.ts";
 import { voiceGuideRoutes } from "./voiceGuideRoutes.ts";
+import { createSayScheduler } from "./sayScheduler.ts";
+import { synthesizeSayClip } from "./saySpeech.ts";
+import { createSayAgentTool, deliverSayJob } from "./sayTool.ts";
 
 interface VoiceEngineSettings {
   baseUrl: string;
@@ -837,6 +841,40 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   let routes: RouteHandler | null = null;
   let localTts: ReturnType<typeof createLocalTts> | null = null;
+
+  // Spoken reminders (`polyth_say`): pending ones live per Space.
+  let sayEnabled = false;
+  const sayNotices = () => host.services.get(SERVER_VOICE_NOTICES);
+  const sayScheduler = createSayScheduler({
+    file: (spaceId) =>
+      join(host.spaceStorage(host.systemSpaceContext(spaceId)).packageDir(host.pluginId), "spoken-reminders.json"),
+    spaceIds: async () =>
+      [...new Set((await host.projects.list()).flatMap((project) => project.spaceId ? [project.spaceId] : []))],
+    deliver: (job) => deliverSayJob(sayNotices(), job),
+  });
+  const sayTool = createSayAgentTool({
+    scheduler: sayScheduler,
+    notices: sayNotices,
+    enabled: () => sayEnabled,
+    speak: (text, lang) => synthesizeSayClip({
+      settings: () => voice.get().tts,
+      configured: () => ttsConfigured(voice),
+      key: () => voice.resolveKey("tts"),
+      secret: () => voice.resolveTtsSecret?.(),
+      localTts: () => localTts,
+      localVoices: localVoiceCatalog,
+      voiceDir: (id) => localVoices.path(id),
+      runtimeInstalled: () => !!installedLocalRuntime(),
+    }, text, lang),
+    sessionProject: async (spaceId, sessionId) => {
+      try {
+        return (await host.forSpace(host.systemSpaceContext(spaceId)).sessions.snapshot(sessionId)).projectId;
+      } catch {
+        return undefined;
+      }
+    },
+  });
+  let capabilities: Disposable[] = [];
   return {
     remoteAccess: DICTATION_REMOTE_ACCESS,
     routes: async (request) => routes ? routes(request) : false,
@@ -890,8 +928,18 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         if (await dictationRoute(request)) return true;
         return voiceRoute(request);
       };
+      sayEnabled = true;
+      const registry = host.services.get(
+        serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"),
+      );
+      if (registry && capabilities.length === 0) capabilities.push(registry.register(host.pluginId, sayTool));
+      void sayScheduler.start();
     },
     async onDisable() {
+      sayEnabled = false;
+      sayScheduler.stop();
+      for (const capability of capabilities.toReversed()) await capability.dispose();
+      capabilities = [];
       dictation.closeAll();
       (localAdapter as (SttAdapter & { dispose?(): void }) | null)?.dispose?.();
       localAdapter = null;

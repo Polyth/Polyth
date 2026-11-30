@@ -6,6 +6,9 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -16,8 +19,10 @@ import android.util.Base64;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.Bridge;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -30,11 +35,14 @@ import com.google.firebase.messaging.FirebaseMessaging;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +70,19 @@ import javax.crypto.spec.GCMParameterSpec;
 public final class PolythPushPlugin extends Plugin {
     static final String ACTIVITY_CHANNEL = "polyth_activity";
     static final String ATTENTION_CHANNEL = "polyth_attention";
+    /** One-off spoken clips: the channel is silent and the app plays the file,
+     * because a channel per clip would pile up in system settings. */
+    static final String VOICE_CHANNEL = "polyth_voice";
+    /** Voice cues: approved phrases a push names as `data.sound`. Each
+     * installed cue has its own channel, because a channel's sound is fixed;
+     * a one-shot clip is a file only. */
+    private static final String SOUND_DIRECTORY = "notification-sounds";
+    private static final String SOUND_PREFIX = "polyth-cue-";
+    private static final String SOUND_PATTERN = "^polyth-cue-[0-9a-f]{20}\\.wav$";
+    private static final String SOUND_CHANNEL_PREFIX = "polyth_cue_";
+    private static final int MAX_SOUND_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_SOUNDS = 64;
+    private static final int MAX_SOUND_LABEL = 80;
     private static final String STORE = "polyth_native_push_secure";
     private static final String KEY_ALIAS = "polyth-native-push-v1";
     private static final String KEY_PENDING = "pending-open";
@@ -79,6 +100,8 @@ public final class PolythPushPlugin extends Plugin {
     /** The tapped notification a workspace page has claimed and not yet settled. */
     private static final AtomicReference<String> CLAIMED_OPEN = new AtomicReference<>();
     private static final AtomicReference<String> LATEST_PROVIDER_TOKEN = new AtomicReference<>();
+    /** The one-shot clip playing now; the reference also keeps it from being collected. */
+    private static final AtomicReference<MediaPlayer> VOICE_PLAYER = new AtomicReference<>();
     private final AtomicReference<JSONObject> permissionInput = new AtomicReference<>();
 
     private SecureStore secure;
@@ -106,7 +129,7 @@ public final class PolythPushPlugin extends Plugin {
     private static boolean pushKind(String value) {
         return "completed".equals(value) || "failed".equals(value) || "question".equals(value)
             || "permission".equals(value) || "subagent".equals(value)
-            || "mention".equals(value) || "message".equals(value);
+            || "mention".equals(value) || "message".equals(value) || "reminder".equals(value);
     }
 
     private boolean bundled(PluginCall call) {
@@ -344,6 +367,146 @@ public final class PolythPushPlugin extends Plugin {
         });
     }
 
+    @PluginMethod public void getSounds(PluginCall call) {
+        if (!requireSemanticReader(call)) return;
+        EXECUTOR.execute(() -> call.resolve(new JSObject().put("supported", true).put("sounds", installedSounds(getContext()))));
+    }
+
+    /** Makes the installed clips exactly the listed ones: new clips are written,
+     * listed ones are kept, every other `polyth-cue-*` file is deleted, and so
+     * is every cue channel not named by a listed cue (a `oneShot` entry gets
+     * none). The whole list is validated before anything changes. */
+    @PluginMethod public void setSounds(PluginCall call) {
+        if (!requireSemanticReader(call)) return;
+        JSArray entries = call.getArray("sounds");
+        if (entries == null || entries.length() > MAX_SOUNDS) { call.reject("push-sound-invalid", "push-sound-invalid"); return; }
+        EXECUTOR.execute(() -> {
+            try {
+                // One entry per name; a clip shared by two kinds is attention if either is.
+                Map<String, SoundEntry> listed = new LinkedHashMap<>();
+                for (int index = 0; index < entries.length(); index++) {
+                    JSONObject entry = entries.getJSONObject(index);
+                    String name = entry.optString("name");
+                    if (!soundName(name)) throw new PushFailure("push-sound-invalid");
+                    SoundEntry sound = listed.get(name);
+                    if (sound == null) { sound = new SoundEntry(); listed.put(name, sound); }
+                    sound.attention |= entry.optBoolean("attention", false);
+                    sound.cue |= !entry.optBoolean("oneShot", false);
+                    String label = entry.optString("label").trim();
+                    if (sound.label == null && !label.isEmpty()) sound.label = label.substring(0, Math.min(label.length(), MAX_SOUND_LABEL));
+                    if (entry.has("data")) sound.clip = soundClip(entry.getString("data"));
+                }
+                Context context = getContext();
+                File directory = soundDirectory(context);
+                if (!directory.isDirectory() && !directory.mkdirs()) throw new PushFailure("push-sound-failed");
+                for (Map.Entry<String, SoundEntry> item : listed.entrySet()) {
+                    File target = new File(directory, item.getKey());
+                    if (item.getValue().clip != null && !target.isFile()) writeSound(directory, target, item.getValue().clip);
+                    if (item.getValue().cue && target.isFile()) installSoundChannel(context, target, item.getValue());
+                }
+                Set<String> cues = new java.util.HashSet<>();
+                for (Map.Entry<String, SoundEntry> item : listed.entrySet()) if (item.getValue().cue) cues.add(item.getKey());
+                removeStaleSounds(context, listed.keySet(), cues);
+                call.resolve(new JSObject().put("sounds", installedSounds(context)));
+            } catch (PushFailure failure) {
+                call.reject(failure.getMessage(), failure.getMessage());
+            } catch (Exception ignored) { call.reject("push-sound-failed", "push-sound-failed"); }
+        });
+    }
+
+    private static final class SoundEntry {
+        boolean attention;
+        /** Listed at least once as a cue, not only as a one-shot. */
+        boolean cue;
+        String label;
+        byte[] clip;
+    }
+
+    private static boolean soundName(String value) {
+        return value != null && value.matches(SOUND_PATTERN);
+    }
+
+    /** `polyth_cue_<20hex>` for a valid cue name. */
+    private static String soundChannelId(String name) {
+        return SOUND_CHANNEL_PREFIX + name.substring(SOUND_PREFIX.length(), name.length() - ".wav".length());
+    }
+
+    /** A decoded RIFF/WAVE clip within the size limit. */
+    private static byte[] soundClip(String encoded) throws PushFailure {
+        if (encoded.length() > (MAX_SOUND_BYTES + 2) / 3 * 4) throw new PushFailure("push-sound-invalid");
+        byte[] clip;
+        try { clip = Base64.decode(encoded, Base64.DEFAULT); }
+        catch (IllegalArgumentException ignored) { throw new PushFailure("push-sound-invalid"); }
+        if (clip.length < 12 || clip.length > MAX_SOUND_BYTES
+            || !"RIFF".equals(new String(clip, 0, 4, StandardCharsets.US_ASCII))
+            || !"WAVE".equals(new String(clip, 8, 4, StandardCharsets.US_ASCII))) throw new PushFailure("push-sound-invalid");
+        return clip;
+    }
+
+    private static File soundDirectory(Context context) {
+        return new File(context.getFilesDir(), SOUND_DIRECTORY);
+    }
+
+    private static JSArray installedSounds(Context context) {
+        JSArray sounds = new JSArray();
+        String[] files = soundDirectory(context).list();
+        if (files == null) return sounds;
+        java.util.Arrays.sort(files);
+        for (String file : files) if (soundName(file)) sounds.put(file);
+        return sounds;
+    }
+
+    private static void writeSound(File directory, File target, byte[] clip) throws Exception {
+        File temporary = File.createTempFile(SOUND_PREFIX, ".tmp", directory);
+        try {
+            try (FileOutputStream output = new FileOutputStream(temporary)) {
+                output.write(clip);
+                output.getFD().sync();
+            }
+            if (!temporary.renameTo(target)) throw new PushFailure("push-sound-failed");
+        } finally { temporary.delete(); }
+    }
+
+    /** The clip's content URI, readable by the system UI that plays it. The
+     * grant ends at reboot, so it is renewed on every sync and every push. */
+    private static Uri soundUri(Context context, File file) {
+        Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", file);
+        context.grantUriPermission("com.android.systemui", uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return uri;
+    }
+
+    private static void installSoundChannel(Context context, File file, SoundEntry sound) {
+        Uri uri = soundUri(context, file);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationChannel channel = new NotificationChannel(soundChannelId(file.getName()),
+            sound.label != null ? sound.label : "Polyth voice",
+            sound.attention ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setSound(uri, new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build());
+        channel.enableVibration(true);
+        context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+    }
+
+    private static void removeStaleSounds(Context context, Set<String> keep, Set<String> cues) {
+        File[] files = soundDirectory(context).listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.getName().startsWith(SOUND_PREFIX) && !keep.contains(file.getName())) file.delete();
+            }
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        Set<String> channels = new java.util.HashSet<>();
+        for (String name : cues) channels.add(soundChannelId(name));
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        for (NotificationChannel channel : manager.getNotificationChannels()) {
+            if (channel.getId().startsWith(SOUND_CHANNEL_PREFIX) && !channels.contains(channel.getId())) {
+                manager.deleteNotificationChannel(channel.getId());
+            }
+        }
+    }
+
     /** Pull identities from the saved Polyth Link secret, never caller input.
      * `connectionId` is the pinned host endpoint id in the Link contract. */
     private static JSONObject currentInput(Context context, String accountId) throws Exception {
@@ -396,9 +559,10 @@ public final class PolythPushPlugin extends Plugin {
             if ((mapping.getString("connectionId") + "\0" + mapping.getString("accountId")).equals(FOREGROUND_MAPPING.get())) return;
             ensureChannels(context);
             String kind = data.get("kind");
-            // A person waiting on a reply is attention, like a question.
+            // A person waiting on a reply is attention, like a question; so is
+            // a reminder the person asked for.
             String channel = ("failed".equals(kind) || "question".equals(kind) || "permission".equals(kind)
-                || "mention".equals(kind) || "message".equals(kind)) ? ATTENTION_CHANNEL : ACTIVITY_CHANNEL;
+                || "mention".equals(kind) || "message".equals(kind) || "reminder".equals(kind)) ? ATTENTION_CHANNEL : ACTIVITY_CHANNEL;
             String title = "Polyth";
             String body;
             switch (data.get("kind")) {
@@ -408,6 +572,7 @@ public final class PolythPushPlugin extends Plugin {
                 case "permission": body = "A task needs permission"; break;
                 case "mention": body = "Someone mentioned you"; break;
                 case "message": body = "New message"; break;
+                case "reminder": body = "You have a reminder"; break;
                 default: body = "A delegated task changed";
             }
             String sealed = data.get("sealed");
@@ -425,9 +590,86 @@ public final class PolythPushPlugin extends Plugin {
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
             android.app.PendingIntent tap = android.app.PendingIntent.getActivity(context, data.get("notificationId").hashCode(), intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
             NotificationManager manager = context.getSystemService(NotificationManager.class);
-            manager.notify(data.get("tag"), data.get("notificationId").hashCode(), new NotificationCompat.Builder(context, channel)
-                .setSmallIcon(com.polyth.mobile.R.drawable.ic_stat_polyth).setContentTitle(title).setContentText(body).setAutoCancel(true).setContentIntent(tap).build());
+            // A voice cue installed on this phone replaces the kind's channel.
+            Uri cue = installedCue(context, data.get("sound"));
+            if (cue != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) channel = soundChannelId(data.get("sound"));
+            // A one-shot clip has no channel: a silent one, and the app plays it.
+            File voice = cue == null ? installedOneShot(context, data.get("sound")) : null;
+            if (voice != null) channel = VOICE_CHANNEL;
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channel)
+                .setSmallIcon(com.polyth.mobile.R.drawable.ic_stat_polyth).setContentTitle(title).setContentText(body).setAutoCancel(true).setContentIntent(tap);
+            // Before channels (Android 7) the notification carries the sound.
+            if (cue != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) builder.setSound(cue);
+            manager.notify(data.get("tag"), data.get("notificationId").hashCode(), builder.build());
+            // After the notification, so playback can never cost it.
+            if (voice != null) playVoice(context, voice);
         } catch (Exception ignored) { }
+    }
+
+    /** The URI of the named cue when its file (and, from Android 8, its
+     * channel) is installed; otherwise null, and the kind's channel is used.
+     * A cue never costs the notification: any failure is null too. */
+    private static Uri installedCue(Context context, String name) {
+        try {
+            if (!soundName(name)) return null;
+            File file = new File(soundDirectory(context), name);
+            if (!file.isFile()) return null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && context.getSystemService(NotificationManager.class).getNotificationChannel(soundChannelId(name)) == null) return null;
+            return soundUri(context, file);
+        } catch (Exception ignored) { return null; }
+    }
+
+    /** The named one-shot clip: from Android 8, an installed file with no cue
+     * channel. Older systems play any installed clip as a cue. Any failure is
+     * null, and the kind's channel is used. */
+    private static File installedOneShot(Context context, String name) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !soundName(name)) return null;
+            File file = new File(soundDirectory(context), name);
+            if (!file.isFile()
+                || context.getSystemService(NotificationManager.class).getNotificationChannel(soundChannelId(name)) != null) return null;
+            return file;
+        } catch (Exception ignored) { return null; }
+    }
+
+    /** Whether the phone would make a sound for the voice channel now: no Do Not
+     * Disturb, ringer on, and the person has not silenced or blocked it. */
+    private static boolean voiceAudible(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager.getNotificationChannel(VOICE_CHANNEL);
+        return manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL
+            && context.getSystemService(AudioManager.class).getRingerMode() == AudioManager.RINGER_MODE_NORMAL
+            && manager.areNotificationsEnabled()
+            && channel != null && channel.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT;
+    }
+
+    /** Plays a one-shot clip once, replacing one still playing. */
+    private static void playVoice(Context context, File file) {
+        MediaPlayer player = null;
+        try {
+            if (!voiceAudible(context)) return;
+            player = new MediaPlayer();
+            player.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build());
+            player.setDataSource(file.getAbsolutePath());
+            player.setOnCompletionListener(PolythPushPlugin::releaseVoice);
+            player.setOnErrorListener((failed, what, extra) -> { releaseVoice(failed); return true; });
+            player.prepare();
+            MediaPlayer previous = VOICE_PLAYER.getAndSet(player);
+            if (previous != null) previous.release();
+            player.start();
+        } catch (Exception ignored) {
+            if (player != null) releaseVoice(player);
+        }
+    }
+
+    private static void releaseVoice(MediaPlayer player) {
+        VOICE_PLAYER.compareAndSet(player, null);
+        player.release();
     }
 
     /** Sealed text for this mapping's device key, or null (generic text). */
@@ -532,6 +774,10 @@ public final class PolythPushPlugin extends Plugin {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(ACTIVITY_CHANNEL, "Polyth activity", NotificationManager.IMPORTANCE_DEFAULT));
         manager.createNotificationChannel(new NotificationChannel(ATTENTION_CHANNEL, "Polyth needs attention", NotificationManager.IMPORTANCE_HIGH));
+        NotificationChannel voice = new NotificationChannel(VOICE_CHANNEL, "Polyth voice reminders", NotificationManager.IMPORTANCE_HIGH);
+        voice.setSound(null, null);
+        voice.enableVibration(true);
+        manager.createNotificationChannel(voice);
     }
 
     /** Small Keystore-backed record store; regular web storage never sees it. */

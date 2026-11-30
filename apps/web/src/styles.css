@@ -4684,6 +4684,22 @@ input.notification-preview { font-family: var(--mono); font-size: var(--font-met
 @media (max-width: 700px) {
   .notification-template { width: 100%; }
 }
+/* Voice on phone: sound, phrase and actions on one line; on a narrow row the
+   sound and the phrase take a line each and the actions wrap under them. */
+.voice-cue { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; width: 100%; }
+.voice-cue > .voice-cue-intro { flex: 0 1 11.5rem; min-width: 0; }
+.voice-cue > .ui-input { flex: 1 1 14rem; min-width: 0; }
+.voice-cue-actions { display: flex; align-items: center; gap: var(--space-1); flex: 0 0 auto; }
+@media (max-width: 700px) {
+  .voice-cue > .voice-cue-intro, .voice-cue > .ui-input { flex: 1 1 100%; }
+}
+.voice-cue-uploads { display: grid; gap: var(--space-2); justify-items: start; min-width: 0; width: 100%; }
+/* A short list: the name stays next to its length and delete button. Each row
+   is at least one touch target tall on a coarse pointer (--hit-min). */
+.voice-cue-upload-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); width: min(100%, 26rem); }
+.voice-cue-upload { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: max(2rem, var(--hit-min, 0px)); }
+.voice-cue-upload-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-cue-upload-meta { color: var(--text-dim); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
 
 /* ---------- context rail ---------- */
 .rail {

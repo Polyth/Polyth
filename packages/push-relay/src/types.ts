@@ -1,7 +1,7 @@
 /** Every host notification kind (`NotificationKind` in @polyth/contracts). A
  *  kind missing here is refused as invalid, so people's messages never reached
  *  a phone until `mention` and `message` joined. */
-export const PUSH_KINDS = ["completed", "failed", "question", "permission", "subagent", "mention", "message"] as const;
+export const PUSH_KINDS = ["completed", "failed", "question", "permission", "subagent", "mention", "message", "reminder"] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
 export type Platform = "ios" | "android";
 export type Environment = "sandbox" | "production";
@@ -11,6 +11,10 @@ export type Channel = "alert" | "liveactivity";
 /** The Live Activity's states (`PolythActivityAttributes.ContentState.state`). */
 export const ACTIVITY_STATES = ["needs-approval", "needs-reply", "working", "failed", "done"] as const;
 export type ActivityState = (typeof ACTIVITY_STATES)[number];
+/** The only notification sound name an alert may carry: opaque, and the same
+ *  as `NOTIFICATION_SOUND_NAME` in @polyth/contracts (a server test keeps the
+ *  two equal; the relay does not depend on that package). */
+export const PUSH_SOUND_NAME = /^polyth-cue-[0-9a-f]{20}\.wav$/;
 
 export type ProviderClass = "success" | "permanent" | "auth" | "rate" | "transient" | "config" | "invalid";
 
@@ -56,6 +60,9 @@ export interface DeliveryInput {
   tag: string;
   /** Opaque device-sealed content (base64url). Never decoded, logged or returned by the relay. */
   sealed?: string;
+  /** `PUSH_SOUND_NAME`: a file the phone already holds. A phone without it
+   *  plays the default sound. */
+  sound?: string;
 }
 
 export interface ProviderAdapter {

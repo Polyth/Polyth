@@ -1510,9 +1510,19 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
         CAPPluginMethod(name: "claimPendingOpen", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "settlePendingOpen", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setForeground", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getSounds", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setSounds", returnType: CAPPluginReturnPromise),
     ]
 
     private static let service = "com.polyth.mobile.native-push"
+    /** Voice cues: approved phrases a push names as `aps.sound`. APNs looks
+     * them up in `Library/Sounds` of the app container and plays the default
+     * sound for a name that is not there. */
+    private static let soundPrefix = "polyth-cue-"
+    private static let soundPattern = "^polyth-cue-[0-9a-f]{20}\\.wav$"
+    private static let maxSoundBytes = 2 * 1024 * 1024
+    private static let maxSounds = 64
+    private let soundQueue = DispatchQueue(label: "com.polyth.mobile.notification-sounds", qos: .utility)
     /** Sealed-content key shared with the Notification Service Extension:
      * a generic password, account = subscription id, value = 32-byte raw P-256
      * private key followed by the 16-byte auth secret (docs/mobile/native-push-content.md). */
@@ -1632,7 +1642,7 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
 
     private func payloadKind(_ value: String?) -> Bool {
         switch value {
-        case "completed", "failed", "question", "permission", "subagent", "mention", "message": return true
+        case "completed", "failed", "question", "permission", "subagent", "mention", "message", "reminder": return true
         default: return false
         }
     }
@@ -1972,6 +1982,73 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
             self.foregroundMapping = call.getBool("active", false) ? key : (self.foregroundMapping == key ? nil : self.foregroundMapping)
             call.resolve()
         }
+    }
+
+    @objc func getSounds(_ call: CAPPluginCall) {
+        guard requireSemanticReader(call) else { return }
+        soundQueue.async { call.resolve(["supported": true, "sounds": self.installedSounds()]) }
+    }
+
+    /** Makes the installed cues exactly the listed ones: new clips are written,
+     * listed ones are kept, every other `polyth-cue-*` file is deleted. The
+     * whole list is validated before anything on disk changes. */
+    @objc func setSounds(_ call: CAPPluginCall) {
+        guard requireSemanticReader(call) else { return }
+        guard let entries = call.getArray("sounds"), entries.count <= Self.maxSounds else {
+            call.reject("push-sound-invalid", "push-sound-invalid"); return
+        }
+        soundQueue.async {
+            var listed = Set<String>()
+            var clips: [String: Data] = [:]
+            for value in entries {
+                guard let entry = value as? JSObject, let name = entry["name"] as? String, self.soundName(name) else {
+                    call.reject("push-sound-invalid", "push-sound-invalid"); return
+                }
+                listed.insert(name)
+                guard let encoded = entry["data"] as? String else { continue }
+                guard let clip = self.soundClip(encoded) else { call.reject("push-sound-invalid", "push-sound-invalid"); return }
+                clips[name] = clip
+            }
+            do {
+                let directory = try self.soundDirectory()
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let installed = Set(self.installedSounds())
+                for (name, clip) in clips where !installed.contains(name) {
+                    // `.atomic` writes a temporary file and renames it. The
+                    // system must be able to read it while the phone is locked.
+                    try clip.write(to: directory.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                }
+                for file in try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                where file.hasPrefix(Self.soundPrefix) && !listed.contains(file) {
+                    try FileManager.default.removeItem(at: directory.appendingPathComponent(file))
+                }
+                call.resolve(["sounds": self.installedSounds()])
+            } catch { call.reject("push-sound-failed", "push-sound-failed") }
+        }
+    }
+
+    private func soundName(_ value: String) -> Bool {
+        // The whole string: `$` alone would also accept a trailing newline.
+        value.range(of: Self.soundPattern, options: .regularExpression) == value.startIndex..<value.endIndex
+    }
+
+    /** A decoded RIFF/WAVE clip within the size limit, or nil. */
+    private func soundClip(_ encoded: String) -> Data? {
+        guard encoded.utf8.count <= (Self.maxSoundBytes + 2) / 3 * 4,
+              let clip = Data(base64Encoded: encoded), clip.count >= 12, clip.count <= Self.maxSoundBytes,
+              clip.prefix(4).elementsEqual("RIFF".utf8), clip.dropFirst(8).prefix(4).elementsEqual("WAVE".utf8) else { return nil }
+        return clip
+    }
+
+    private func soundDirectory() throws -> URL {
+        try FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            .appendingPathComponent("Sounds", isDirectory: true)
+    }
+
+    private func installedSounds() -> [String] {
+        guard let directory = try? soundDirectory(),
+              let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
+        return files.filter { soundName($0) }.sorted()
     }
 
     func providerToken(_ token: Data) {

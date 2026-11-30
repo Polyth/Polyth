@@ -7,6 +7,7 @@ import Icon from "../components/ui/Icon.tsx";
 import Spinner from "../components/ui/Spinner.tsx";
 import {
   AssistIcon,
+  BellIcon,
   ChatIcon,
   DownloadIcon,
   ErrorIcon,
@@ -32,6 +33,7 @@ export const NOTIFICATION_KIND_ICON: Readonly<Record<NotificationKind, LucideIco
   hint: LightbulbIcon,
   mention: MentionIcon,
   message: ChatIcon,
+  reminder: BellIcon,
 };
 
 /** Tinted round glyph for a kind. `busy` draws activity instead of the icon

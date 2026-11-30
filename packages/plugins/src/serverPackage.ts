@@ -436,6 +436,36 @@ export interface ServerPersonNotices {
 export const SERVER_PERSON_NOTICES =
   serverServiceKey<ServerPersonNotices>("server.person-notices");
 
+/** Spoken notices for one person (a reminder an agent was asked to say).
+ *  The package that speaks owns the words, the voice and the timing; the host
+ *  owns the clip's storage, the person's inbox and every device delivery
+ *  (packages/server/src/notificationSounds.ts, docs/mobile/native-push-content.md). */
+export interface ServerVoiceNotices {
+  /** Keeps a one-off clip for one person until `expiresAt` and asks that
+   *  person's open apps to install it now (a phone then plays it from a push
+   *  even while closed). `wav` is 16-bit PCM WAV, 8–48 kHz, at most 29.5 s and
+   *  2 MiB. Returns its opaque `NOTIFICATION_SOUND_NAME`. Throws `{code:
+   *  "invalid"}` for a clip outside those limits. */
+  prepare(account: { userId: string; spaceId: string }, clip: { wav: Buffer; expiresAt: number }): string;
+  /** Files a `reminder` notice in the person's inbox and alerts their devices
+   *  by their notification settings. `sound` (from `prepare`) plays on a phone
+   *  that holds it, else the phone's usual sound; an open Polyth plays it
+   *  in-app. `sessionId`/`projectId` name the chat it came from, if any, so
+   *  opening the notice opens that chat. A later notice with the same `key`
+   *  replaces the earlier one. Resolves once filed; device delivery goes on. */
+  deliver(account: { userId: string; spaceId: string }, notice: {
+    key: string;
+    title: string;
+    body: string;
+    sound?: string;
+    sessionId?: string;
+    projectId?: string;
+  }): Promise<void>;
+}
+
+export const SERVER_VOICE_NOTICES =
+  serverServiceKey<ServerVoiceNotices>("server.voice-notices");
+
 /** True for an id shaped like a joined Space's (not proof that it is one). */
 export const isJoinedSpaceId = (value: string | null | undefined): value is string =>
   typeof value === "string" && /^rmt_[0-9a-f]{24}$/.test(value);

@@ -530,6 +530,74 @@ on; the inbox rows stay. A phone whose app went to the background counts
 like any hidden page, for as long as its last report lasts (150 s), and a
 device touched later takes over at once.
 
+### Voice cues on the phone
+
+A person's approved voice cues (one short phrase per notification kind, kept
+by their server) and their one-off clips (below) are copied into the app, so a push can name one as its sound.
+The name is opaque (`NOTIFICATION_SOUND_NAME`, a hash of the WAV). It arrives
+as APNs `aps.sound`, or on Android as the `sound` key of a data-only FCM
+message. The native side (`PolythPush.getSounds` / `setSounds`) checks each
+name, a 2 MiB limit and the RIFF/WAVE header, and writes through a temporary
+file.
+
+| | Files | Presented as |
+|---|---|---|
+| iOS | `Library/Sounds/<name>` in the app container | APNs plays the file by name; the Notification Service Extension keeps the push's sound |
+| Android | `filesDir/notification-sounds/<name>`, readable by the system UI through the app's `FileProvider` | one channel per installed cue, `polyth_cue_<20 hex>`; one-shots share `polyth_voice` |
+
+**When they sync** (`apps/web/src/notificationSoundSync.ts`): when the app
+opens, on every return to the foreground, after push is turned on, and after a
+cue changes in Settings, and only while push is confirmed on for the server on
+screen. Only missing clips are downloaded. The phone then keeps exactly that
+person's cues: other `polyth-cue-*` files, and on Android their channels, are
+deleted. The app holds one set, so after opening another server or account it
+holds that one's cues. A change made on another device reaches the phone the
+next time the app is in the foreground.
+
+**Android channels.** A cue's channel is named after the notification kind ("Polyth
+voice: …"), is high importance for failed, question, permission, mention,
+message and reminder and default otherwise, and vibrates. People can change its sound,
+importance or blocking in system settings; those choices, not the kind's
+`polyth_activity` / `polyth_attention` channel, govern a push with a cue. A
+changed phrase is a new clip and so a new channel with default choices; system
+settings may count the removed ones as deleted categories. Android does not let
+the app raise the importance of an existing channel. The system UI's read
+access to a clip ends at reboot and is renewed on each sync and each received
+push. Before Android 8 the notification itself carries the sound.
+
+**One-shots (spoken reminders).** A clip prepared for one notice, such as a
+scheduled reminder, is listed as `oneShots` by `GET /api/notification-sounds`
+until it expires. The sync installs it with the cues (`oneShot: true`); it runs
+on the times above and also when the open app receives the server's
+`notification-sounds/changed` message. So a clip reaches the phone only if the
+app was open, or was opened, between its creation and its push. The phone takes
+64 sounds; when there are more, cues and the one-shots that expire first are
+kept, and the first sync after a clip leaves the list deletes it. A push of kind
+`reminder` is attention, like a question.
+
+- iOS needs nothing further: APNs plays the installed file by name.
+- Android gives a one-shot no channel of its own. A push naming an installed
+  one-shot is posted on the `polyth_voice` channel ("Polyth voice reminders":
+  high importance, no sound, vibration) and the app then plays the file itself
+  as notification speech. It plays only with Do Not Disturb off, the ringer in
+  normal mode, app notifications on and that channel not lowered below default
+  importance or blocked. A failed playback leaves the notification in place.
+  Before Android 8 the notification carries the file, like a cue.
+
+In the open app, a live notification with a `sound` plays that clip in place of
+the completion ding while the page is visible and its kind is chosen under
+"Notify about"; if the clip cannot be loaded or decoded, the ding plays.
+
+**Fallback.** A clip the phone does not have never costs the notification: iOS
+plays the default sound for a missing file, and Android posts on the kind's
+usual channel, with its usual sound. The system's rules still apply: the Silent switch or mode, Focus
+and Do Not Disturb, volume and per-app notification settings can mute a cue.
+iOS plays the default sound instead of a custom one longer than 30 seconds.
+
+Device behaviour (playback, channels, the fallback, one-shots and Android's own
+playback while the app is closed) is not device-verified; the repository tests
+cover the sync logic and pin the native sources.
+
 ### Polyth's push service
 
 APNs and FCM deliver only for keys of the team that publishes the app, so the

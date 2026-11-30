@@ -27,6 +27,10 @@ import type {
   ModelRef,
   MultirunDto,
   NotificationRecord,
+  NotificationKind,
+  NotificationSoundCue,
+  NotificationSoundUpload,
+  NotificationSoundOneShot,
   OpenCodeApplyRestartResponseDto,
   OpenCodePendingResponseDto,
   OpenCodePluginImportRequestDto,
@@ -1341,6 +1345,25 @@ export const api = {
     phones: number; route: "direct" | "service" | "none"; state: "ok" | "failing" | "unknown";
     problem?: "unreachable" | "rate-limited" | "no-credential" | "credential-rejected" | "error"; checkedAt?: number; pending: number;
   }>("/api/native-push/delivery"),
+  /** This person's approved voice cues and uploaded sounds (packages/server/src/notificationSounds.ts). */
+  notificationSounds: () => jfetch<{ cues: NotificationSoundCue[]; uploads: NotificationSoundUpload[]; oneShots?: NotificationSoundOneShot[] }>("/api/notification-sounds"),
+  /** Approves `audio` (a base64 PCM WAV: intro, then phrase) as the cue for
+   *  `kind`, replacing the previous one. `text` may be empty when `intro` is set. */
+  putNotificationSound: (kind: NotificationKind, input: { text: string; intro?: string; audio: string }) =>
+    jfetch<{ cue: NotificationSoundCue }>(`/api/notification-sounds/${encodeURIComponent(kind)}`, json("PUT", input)),
+  deleteNotificationSound: (kind: NotificationKind) =>
+    jfetch<{ ok: true }>(`/api/notification-sounds/${encodeURIComponent(kind)}`, { method: "DELETE" }),
+  /** Keeps one of the person's own sounds (a base64 cue-format WAV) for use as an intro or a cue. */
+  uploadNotificationSound: (input: { label: string; audio: string }) =>
+    jfetch<{ upload: NotificationSoundUpload }>("/api/notification-sounds/uploads", json("POST", input)),
+  deleteNotificationSoundUpload: (sound: string) =>
+    jfetch<{ ok: true }>(`/api/notification-sounds/uploads/${encodeURIComponent(sound)}`, { method: "DELETE" }),
+  /** The WAV bytes of one of this person's cues or uploads, by its opaque name. */
+  notificationSoundAudio: async (sound: string): Promise<ArrayBuffer> => {
+    const res = await fetch(`/api/notification-sounds/audio/${encodeURIComponent(sound)}`);
+    if (!res.ok) throw Object.assign(new Error(errorBodyText(await res.text()) || tr("api.httpStatusValue", { status: res.status })), { status: res.status });
+    return res.arrayBuffer();
+  },
   behaviorPut: (text: string, expectedRevision: string) =>
     jfetch<{ text: string; revision: string; pathLabel: string }>("/api/settings/behavior", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, expectedRevision }) }),
   subagentPolicyGet: () => jfetch<{ enabled: boolean }>("/api/settings/behavior/subagents"),
@@ -2368,7 +2391,7 @@ export const api = {
     keys?: Record<string, string | null>;
   }) => jfetch<VoiceSettingsDto>(`/api/settings/voice`, json("PUT", next)),
   /** Buffered clip from the configured OpenAI-compatible TTS server. */
-  ttsSpeak: async (text: string, opts: { model?: string; voice?: string } = {}): Promise<ArrayBuffer> => {
+  ttsSpeak: async (text: string, opts: { model?: string; voice?: string; lang?: string } = {}): Promise<ArrayBuffer> => {
     const res = await fetch(`/api/tts/speak`, json("POST", { text, ...opts }));
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as { message?: string };

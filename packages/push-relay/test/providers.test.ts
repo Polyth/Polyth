@@ -110,7 +110,7 @@ test("people's mentions and messages are accepted, alert on the attention channe
     accessTokenProvider: { async getAccessToken() { return { accessToken: "access-token", expiresAt: Date.now() + 3_600_000 }; } },
     transport: fcm,
   });
-  for (const [kind, body] of [["message", "New message"], ["mention", "Someone mentioned you"]] as const) {
+  for (const [kind, body] of [["message", "New message"], ["mention", "Someone mentioned you"], ["reminder", "Reminder"]] as const) {
     assert.equal(await provider.deliver(android, { ...message, kind }), "success");
     const payload = JSON.parse(fcm.calls.at(-1)!.body).message;
     assert.deepEqual(payload.notification, { title: "Polyth", body });
@@ -205,6 +205,36 @@ test("FCM sends data-only high-priority with sealed, and the unchanged notificat
   });
   await provider.deliver(android, { ...message, sealed: "A".repeat(4200) });
   assert.equal(fake.calls[2]!.body, fake.calls[0]!.body, "oversize falls back to the generic message");
+});
+
+const SOUND = "polyth-cue-0123456789abcdef0123.wav";
+
+test("APNs names the sound in aps only, and keeps it when oversized sealed text is left out", async () => {
+  const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const fake = new ApnsFake();
+  const provider = new ApnsProvider({ teamId: "TEAM123", keyId: "KEY123", p8: pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(), topic: "com.polyth.app", transport: fake, nowSeconds: () => 1_700_000_000 });
+  await provider.deliver(ios, { ...message, sound: SOUND });
+  await provider.deliver(ios, { ...message, sound: SOUND, sealed: SEALED });
+  await provider.deliver(ios, { ...message, sound: SOUND, sealed: "A".repeat(4200) });
+  assert.deepEqual(JSON.parse(fake.calls[0]!.body), {
+    aps: { alert: { title: "Polyth", body: "A task needs permission" }, sound: SOUND },
+    version: 1, subscriptionId: message.subscriptionId, notificationId: message.notificationId, kind: "permission", tag: message.tag,
+  });
+  assert.deepEqual(JSON.parse(fake.calls[1]!.body).aps, { alert: { title: "Polyth", body: "A task needs permission" }, sound: SOUND, "mutable-content": 1 });
+  assert.equal(fake.calls[2]!.body, fake.calls[0]!.body);
+});
+
+test("FCM sends a named sound data-only, with or without sealed text", async () => {
+  const fake = new FcmFake();
+  const provider = new FcmProvider({ project: "proj", accessTokenProvider: { getAccessToken: async () => ({ accessToken: "access-token-abcdefgh", expiresAt: Date.now() + 3_600_000 }) }, transport: fake });
+  await provider.deliver(android, { ...message, sound: SOUND });
+  await provider.deliver(android, { ...message, sound: SOUND, sealed: SEALED });
+  await provider.deliver(android, { ...message, sound: SOUND, sealed: "A".repeat(4200) });
+  const data = { version: "1", subscriptionId: message.subscriptionId, notificationId: message.notificationId, kind: "permission", tag: message.tag, sound: SOUND };
+  const dataOnly = { token: android.providerToken, data, android: { priority: "high", ttl: "43200s" } };
+  assert.deepEqual(JSON.parse(fake.calls[0]!.body), { message: dataOnly });
+  assert.deepEqual(JSON.parse(fake.calls[1]!.body), { message: { ...dataOnly, data: { ...data, sealed: SEALED } } });
+  assert.equal(fake.calls[2]!.body, fake.calls[0]!.body, "oversize drops the sealed text, not the sound");
 });
 
 test("APNs sends a Live Activity as liveactivity on its own topic, by urgency, with reference-date times and no words", async () => {

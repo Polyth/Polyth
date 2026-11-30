@@ -33,6 +33,7 @@ export const CENTRE_NOTICE_KIND: Readonly<Record<CentreKind, NoticeKind>> = {
   subagent: "info",
   mention: "mention",
   message: "message",
+  reminder: "reminder",
 };
 
 /** The rail-surface id the workspace.right.tabs slot bridge derives for the

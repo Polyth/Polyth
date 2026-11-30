@@ -46,6 +46,28 @@ export { parseNativePushOpen, parseNativePushOpenId, type NativePushOpen } from 
  * `offerPendingOpenToLivePage`). It carries nothing: the page claims the id. */
 export const NATIVE_PUSH_OPEN_EVENT = "polythNativePushOpen";
 
+/** One voice cue to keep on the phone. `name` is a `NOTIFICATION_SOUND_NAME`
+ * (contracts); native validates it again before touching a file. */
+export interface NativeNotificationSound {
+  name: string;
+  /** Android: the cue's channel interrupts, like the attention channel. */
+  attention: boolean;
+  /** Android: the cue's channel name, as system settings shows it. */
+  label: string;
+  /** Base64 WAV, only for a name the phone does not have yet. */
+  data?: string;
+  /** A one-off clip (a spoken reminder). Android keeps the file without a
+   *  channel of its own and plays it itself; iOS treats it like any clip. */
+  oneShot?: boolean;
+}
+
+export interface NativeNotificationSounds {
+  /** False outside the native app and in an app build without voice cues. */
+  supported: boolean;
+  /** Installed cue names. */
+  sounds: string[];
+}
+
 interface NativePushPlugin {
   getStatus(): Promise<NativePushStatus>;
   enable(options: NativePushEnableInput): Promise<NativePushClaim>;
@@ -54,6 +76,8 @@ interface NativePushPlugin {
   claimPendingOpen(options: Pick<NativePushEnableInput, "accountId">): Promise<{ notificationId?: unknown }>;
   settlePendingOpen(options: { notificationId: string }): Promise<void>;
   setForeground(options: Pick<NativePushEnableInput, "accountId"> & { active: boolean }): Promise<void>;
+  getSounds(): Promise<NativeNotificationSounds>;
+  setSounds(options: { sounds: NativeNotificationSound[] }): Promise<{ sounds: string[] }>;
 }
 
 const NativePush = registerPlugin<NativePushPlugin>("PolythPush");
@@ -176,4 +200,26 @@ export async function setNativePushForeground(
   if (!nativePushAvailable()) return;
   assertOpaque(input.accountId, "account id");
   await NativePush.setForeground(input);
+}
+
+function soundNames(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
+}
+
+export async function getNativeNotificationSounds(): Promise<NativeNotificationSounds> {
+  if (!nativePushAvailable()) return { supported: false, sounds: [] };
+  try {
+    const result = await NativePush.getSounds();
+    return { supported: result.supported === true, sounds: soundNames(result.sounds) };
+  } catch (error) {
+    // An installed app older than the page has no such method.
+    if ((error as { code?: unknown } | null)?.code === "UNIMPLEMENTED") return { supported: false, sounds: [] };
+    throw error;
+  }
+}
+
+/** Replaces the phone's cues with exactly `sounds`; returns the installed names. */
+export async function setNativeNotificationSounds(sounds: NativeNotificationSound[]): Promise<string[]> {
+  if (!nativePushAvailable()) return [];
+  return soundNames((await NativePush.setSounds({ sounds })).sounds);
 }

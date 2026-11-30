@@ -22,6 +22,7 @@ export const EVENT_HAPTIC: Record<NotifyKind, HapticKind> = {
   subagent: "selection",
   mention: "tap",
   message: "tap",
+  reminder: "tap",
 };
 
 export interface SessionSnapshot {

@@ -79,6 +79,7 @@ import {
   isJoinedSpaceId,
   SERVER_PERSON_DATA_VOLUME,
   SERVER_PERSON_NOTICES,
+  SERVER_VOICE_NOTICES,
   SERVER_SELF_UPDATE,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
@@ -142,12 +143,17 @@ import { createServerApplicationSurface } from "./applicationSurface.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { createLimitAnnouncements, createPushNotifier, createPushService, plainTextExcerpt, type PushPayload } from "./push.ts";
 import { pushRoutes } from "./routes/push.ts";
-import { createNotificationStore, type NotificationAccount } from "./notifications.ts";
+import {
+  createNotificationStore, createRecipientDelivery, shownNotificationProjects,
+  type NotificationAccount, type RecipientDelivery,
+} from "./notifications.ts";
 import { createPersonNotices } from "./notificationsPersonNotices.ts";
 import { createPackageNotify } from "./packageNotify.ts";
 import { resolveSessionAccount } from "./sessionAccount.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { apnsFromDir, createNativePushService, nativePushRoutes, relaySender } from "./nativePush.ts";
+import { createNotificationSounds, notificationSoundRoutes } from "./notificationSounds.ts";
+import { createVoiceNotices } from "./voiceNotices.ts";
 import { workstationPushDisabled } from "./workstationPolicy.ts";
 import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
 import { queueRoutes } from "./routes/queue.ts";
@@ -199,7 +205,6 @@ import {
 } from "./smallModel.ts";
 import { createWsGateway, type WsGateway } from "./ws.ts";
 import { createDevicePresence } from "./devicePresence.ts";
-import { createDeferredAlerts } from "./deferredAlerts.ts";
 import { createRouteRegistry } from "./routeRegistry.ts";
 import { createPackageLifecycle } from "./packageLifecycle.ts";
 import {
@@ -2434,8 +2439,14 @@ export async function boot(opts: BootOptions = {}) {
     file: `${dataDir}/notifications.json`,
     hasAccess: notificationAccess,
   });
+  // Each person's approved voice cues; a push names the matching one.
+  const notificationSounds = createNotificationSounds({
+    dataDir,
+    spaceOf: ({ userId, spaceId }) => spaceGateway.store.requireMembership(userId, spaceId).space,
+  });
   const nativePush = createNativePushService({
     file: `${dataDir}/native-push.json`,
+    soundFor: notificationSounds.soundFor,
     // Phones register over Polyth Link; pushes go out through Polyth's push
     // service, or straight to APNs when this server's owner placed the app's key.
     // The workstation edition sends none (workstationPolicy.ts).
@@ -2461,23 +2472,12 @@ export async function boot(opts: BootOptions = {}) {
   });
   liveActivityTouched = nativePush.sessionTouched;
   devicePresence.subscribe(nativePush.presenceChanged);
-  // What only the device in use was told is sent on to the person's other
-  // devices if it stays unread there (deferredAlerts.ts).
-  const deferredAlerts = createDeferredAlerts<{ payload: PushPayload; record: NotificationRecord }>({
-    activeUse: devicePresence.activeUse,
-    unread: async (account, id) => (await notifications.list(account)).items.some((item) => item.id === id && !item.read),
-    deliver: async (account, { payload, record }, exceptDevice) => {
-      await Promise.allSettled([
-        push.send(account, payload, { exceptDevice }),
-        nativePush.send({
-          userId: account.userId, spaceId: account.spaceId,
-          notificationId: record.id, kind: record.kind, transitionKey: record.key,
-          title: record.title, body: record.body, exceptDevice,
-        }),
-      ]);
-    },
+  // One recipient's delivery leg (inbox row -> WS -> pushes), with what only
+  // the device in use was told held back for their other devices.
+  const recipientDelivery = createRecipientDelivery({
+    store: notifications, push, nativePush, presence: devicePresence,
+    broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
   });
-  devicePresence.subscribe(deferredAlerts.presenceChanged);
   // Notices from Spaces a person joined on other servers (Polyth Link).
   services.provide(SERVER_PERSON_NOTICES, {
     ...createPersonNotices({
@@ -2498,39 +2498,20 @@ export async function boot(opts: BootOptions = {}) {
       }).catch((error: unknown) => console.error("[polyth] server notice failed", error));
     },
   });
-  // One recipient's delivery leg: durable inbox row -> recipient-filtered WS
-  // broadcast -> independent Web/native push. Shared by the turn notifier and
-  // by person-message notifications so neither duplicates the ordering.
-  const deliverToRecipient = async (
-    recipient: NotificationAccount,
-    payload: PushPayload,
-    people?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "settings">,
-  ): Promise<void> => {
-    const { key, projectId } = payload;
-    if (!key || (!people?.settings && (!payload.sessionId || !projectId))) {
-      throw Object.assign(new Error("notification payload missing key/session/project"), { code: "invalid-input" });
-    }
-    const record = await notifications.add(recipient, {
-      key, kind: payload.kind, sessionId: payload.sessionId, projectId,
-      title: payload.title, body: payload.body,
-      ...people,
-    });
-    if (!record) return;
-    broadcast.notification?.(record, recipient);
-    // Held before the sends, so a device going quiet meanwhile is not missed.
-    const inUse = devicePresence.activeUse(recipient);
-    if (inUse) deferredAlerts.hold(recipient, record.id, { payload, record }, inUse.device);
-    // Delivery transports are independent best-effort legs after the durable
-    // row + WS fan-out. A failed or stalled leg cannot suppress the other.
-    await Promise.allSettled([
-      push.send(recipient, payload),
-      nativePush.send({
-        userId: recipient.userId, spaceId: recipient.spaceId,
-        notificationId: record.id, kind: record.kind, transitionKey: record.key,
-        title: record.title, body: record.body,
-      }),
-    ]);
+  const deliverToRecipient = async (...[recipient, payload, extra]: Parameters<RecipientDelivery>): Promise<void> => {
+    await (await recipientDelivery.deliver(recipient, payload, extra))?.sent;
   };
+  // Spoken reminders a package files for one person (server.voice-notices).
+  services.provide(SERVER_VOICE_NOTICES, createVoiceNotices({
+    sounds: notificationSounds,
+    soundsChanged: (account) => live?.notificationSoundsChanged(account),
+    member: notificationAccess,
+    chat: (sessionId) => store.projection(sessionId),
+    mayRead: ({ userId, spaceId }, row) => Boolean(rowForReader(row, userId, spaceId)),
+    projects: async ({ userId, spaceId }) => new Set(
+      (await spaceServices(spaceGateway.resolver.forUser(userId, spaceId)).projects.list()).map((project) => project.id)),
+    deliver: recipientDelivery.deliver,
+  }));
   // One provider-limit notice per recipient and limit window, however many
   // chats stop on it (read by the notifier's send sink below).
   const limitAnnouncements = createLimitAnnouncements();
@@ -3849,7 +3830,8 @@ export async function boot(opts: BootOptions = {}) {
     runtimeDiagnosticsRoutes(runtimeDiagnostics),
     pushRoutes(push),
     nativePushRoutes(nativePush),
-    notificationRoutes(notifications, async (space) => new Set((await spaceServices(space).projects.list()).map((p) => p.id))),
+    notificationSoundRoutes(notificationSounds, (account) => live?.notificationSoundsChanged(account)),
+    notificationRoutes(notifications, async (space) => shownNotificationProjects((await spaceServices(space).projects.list()).map((p) => p.id))),
     browseRoutes(dataDir),
     iconifyRoutes(),
     releasesRoutes({ serverVersion: version, updateCommand: updateCommand(opts.updateCommand) }),
@@ -3996,7 +3978,7 @@ export async function boot(opts: BootOptions = {}) {
       live?.close();
       liveActivityTouched = null;
       nativePush.close();
-      deferredAlerts.close();
+      recipientDelivery.close();
       devicePresence.close();
       await runtimeStorageMaintenance.dispose();
       await packageLifecycle.stopIngress();

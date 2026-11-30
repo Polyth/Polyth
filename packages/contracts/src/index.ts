@@ -8611,8 +8611,62 @@ export interface FileSearchItem {
 // ---------------------------------------------------------------- notifications
 
 /** `mention`: someone mentioned the recipient in a `person/message`.
- *  `message`: a new message in a conversation the recipient takes part in. */
-export type NotificationKind = "completed" | "failed" | "question" | "permission" | "subagent" | "mention" | "message";
+ *  `message`: a new message in a conversation the recipient takes part in.
+ *  `reminder`: something the person asked an agent to tell them, now or at a
+ *  time, usually spoken (`NotificationRecord.sound`). */
+export type NotificationKind = "completed" | "failed" | "question" | "permission" | "subagent" | "mention" | "message" | "reminder";
+
+/** A one-off clip prepared for one person (a scheduled spoken reminder),
+ *  listed by `GET /api/notification-sounds` → `oneShots` until it expires, so
+ *  their phones can install it before the push that names it arrives. */
+export interface NotificationSoundOneShot {
+  /** `NOTIFICATION_SOUND_NAME`; also the audio route's file name. */
+  sound: string;
+  seconds: number;
+  /** Unix ms; after it the clip is gone from the list and the server. */
+  expiresAt: number;
+}
+
+/** Opaque name of an approved notification sound as a phone stores it and a
+ *  push names it: `polyth-cue-` + the first 20 hex digits of the WAV's
+ *  SHA-256 + `.wav`. It says nothing about the phrase; the push service and
+ *  APNs/FCM only ever see this name (docs/mobile/native-push-content.md). */
+export const NOTIFICATION_SOUND_NAME = /^polyth-cue-[0-9a-f]{20}\.wav$/;
+
+/** What a cue plays before its phrase: one of the client's built-in sounds
+ *  (`builtin:<id>`) or one of the person's uploads (its sound name). */
+export const NOTIFICATION_SOUND_INTRO = /^(builtin:[a-z0-9-]{1,32}|polyth-cue-[0-9a-f]{20}\.wav)$/;
+
+/** A sound the person uploaded to use in their cues
+ *  (`GET /api/notification-sounds` → `uploads`). Stored already converted to
+ *  the cue WAV format; reusable by any kind until deleted. */
+export interface NotificationSoundUpload {
+  /** `NOTIFICATION_SOUND_NAME`; also the audio route's file name. */
+  sound: string;
+  /** The person's name for it (by default the file name). */
+  label: string;
+  seconds: number;
+  createdAt: number;
+}
+
+/** One person's approved voice cue for one notification kind
+ *  (`GET /api/notification-sounds`). Only approved cues exist on the server:
+ *  drafts stay in the client until the person chooses one. The clip is the
+ *  intro sound (if any) followed by the spoken phrase (if any), mixed by the
+ *  client into one WAV. */
+export interface NotificationSoundCue {
+  kind: NotificationKind;
+  /** The phrase the clip says, as the person approved it; empty when the cue
+   *  is a sound alone (then `intro` is set). */
+  text: string;
+  /** `NOTIFICATION_SOUND_INTRO`: the sound before the phrase. */
+  intro?: string;
+  /** `NOTIFICATION_SOUND_NAME`; also the audio route's file name. */
+  sound: string;
+  seconds: number;
+  updatedAt: number;
+}
+
 export interface NotificationPrefs {
   enabled: boolean;
   sound: boolean;
@@ -8652,6 +8706,10 @@ export type NotificationRecord = {
    *  invitation): `sessionId`/`projectId` are empty and opening it shows this
    *  Settings page. */
   settings?: { pageId: string; itemId?: string };
+  /** A clip to play with this notice (`NOTIFICATION_SOUND_NAME`, one of the
+   *  recipient's one-shots): an open Polyth plays it instead of its usual
+   *  sound, and a phone that holds it plays it as the notification sound. */
+  sound?: string;
 };
 
 // Well-known capability keys

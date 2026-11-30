@@ -206,6 +206,7 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
   get subagent() { return tr("notificationcentre.delegatedAgent"); },
   get mention() { return tr("notificationcentre.mention"); },
   get message() { return tr("notificationcentre.message"); },
+  get reminder() { return tr("notificationcentre.reminder"); },
 };
 
 /** The server keys a provider-limit notice by its limit window (`limitEpisode`

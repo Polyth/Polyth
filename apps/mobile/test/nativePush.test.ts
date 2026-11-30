@@ -37,7 +37,7 @@ test("local notification suppression requires matching authoritative server stat
   // A backgrounded page keeps its registration: re-reading the status there
   // (native answers "disabled" off the foreground) brought the local copies
   // back beside the server's pushes.
-  assert.match(web, /export async function reconcileNativePushForeground[\s\S]*?if \(!active\) return;\n[\s\S]*?await authoritativeStatus\(\);\n\}/);
+  assert.match(web, /export async function reconcileNativePushForeground[\s\S]*?if \(!active\) return;\n[\s\S]*?await authoritativeStatus\(\);\n  void syncNotificationSounds\(\);\n\}/);
 });
 
 test("native push pending opens accept only a known mapping and canonical notification UUID", () => {

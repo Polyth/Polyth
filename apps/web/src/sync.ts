@@ -3,6 +3,7 @@
 // sessions, rather than to the lifetime of the browser tab.
 import type { ClientSettingsDto, NotificationKind, NotificationRecord, PackageDescriptorDto, ProjectPresentationSettingsDto, SessionEvent, SessionProjection } from "@polyth/contracts";
 import { clearToolProgress, clearToolProgressCall, clearToolProgressSession, noteToolProgress } from "./toolProgress.ts";
+import { syncNotificationSounds } from "./notificationSoundSync.ts";
 
 export type SyncInbound =
   | { type: "event"; event: SessionEvent }
@@ -10,6 +11,8 @@ export type SyncInbound =
   | { type: "projection"; session: SessionProjection }
   | { type: "projections"; sessions: SessionProjection[] }
   | { type: "notification/added"; notification: NotificationRecord }
+  /** This person's voice cues, uploads or one-off clips changed. */
+  | { type: "notification-sounds/changed" }
   | { type: "plugin/changed"; packageId: string }
   | { type: "package/changed"; package: PackageDescriptorDto }
   | { type: "client-settings/changed"; settings: ClientSettingsDto }
@@ -132,6 +135,7 @@ export function createSeqDedupe(limit = 1_024): SeqDedupe {
 // `mention`/`message` rows once never arrived live at all).
 const NOTIFICATION_KIND_SET: Readonly<Record<NotificationKind, true>> = {
   completed: true, failed: true, question: true, permission: true, subagent: true, mention: true, message: true,
+  reminder: true,
 };
 const NOTIFICATION_KINDS = Object.keys(NOTIFICATION_KIND_SET) as NotificationKind[];
 const WS_OPEN = 1;
@@ -187,6 +191,7 @@ export function isSyncInbound(raw: unknown): raw is SyncInbound {
   }
   if (m.type === "session/removed") return typeof m.sessionId === "string" && m.sessionId.length > 0;
   if (m.type === "presence/state") return typeof m.activeElsewhere === "boolean";
+  if (m.type === "notification-sounds/changed") return true;
   return m.type === "error" && typeof m.code === "string" && typeof m.message === "string";
 }
 
@@ -804,6 +809,8 @@ export class SyncClient {
       parsed = { type: "events", events: accepted, ...(parsed.live === true ? { live: true } : {}) } satisfies SyncInbound;
     }
     if (!this.isCurrent(ws, generation)) return;
+    // The phone installs a new clip before the push that names it arrives.
+    if ((parsed as SyncInbound).type === "notification-sounds/changed") void syncNotificationSounds();
     for (const listener of [...this.listeners]) {
       if (!this.isCurrent(ws, generation)) return;
       listener(parsed as SyncInbound);

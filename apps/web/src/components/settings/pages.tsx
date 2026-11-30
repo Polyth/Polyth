@@ -26,6 +26,7 @@ import { desktopBridge, onServerHostSurface } from "../../desktopBridge.ts";
 import { confirmAlert } from "../../alerts.ts";
 import { CheckGroup, EmptyState, ErrorState, PageHead, ResetLink, Row, SaveBar, Section, Seg, SizeStepper, Toggle } from "./parts.tsx";
 import CompactShortcutsEditor, { CompactShortcutsReset } from "./CompactShortcutsEditor.tsx";
+import { VoiceCuesSection } from "./VoiceCuesSection.tsx";
 import AccentColorPicker from "./AccentColorPicker.tsx";
 import { ShellLayoutSection, SHELL_LAYOUT_ITEMS } from "./ShellLayoutSection.tsx";
 import { blocksOnDevice, OtherDevicesSection, useSettingsDevice, type DeviceBlock } from "./OtherDevicesSection.tsx";
@@ -1193,7 +1194,7 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
   );
 }
 
-type NotifyKindId = "completed" | "failed" | "question" | "permission" | "subagent" | "mention" | "message";
+type NotifyKindId = "completed" | "failed" | "question" | "permission" | "subagent" | "mention" | "message" | "reminder";
 
 // Resolved per render: a module-level tr() would freeze the labels in the
 // locale that happened to be loaded when this module was first imported.
@@ -1205,6 +1206,7 @@ const notifyKindLabels = (): Array<[kind: NotifyKindId, label: string]> => [
   ["subagent", tr("settings.pages.delegatedAgentFinished")],
   ["mention", tr("settings.pages.mention")],
   ["message", tr("settings.pages.personMessage")],
+  ["reminder", tr("settings.pages.voiceReminder")],
 ];
 
 export function NotificationsPage() {
@@ -1338,6 +1340,7 @@ export function NotificationsPage() {
           />
         </Row>
       </Section>
+      <VoiceCuesSection />
       <Section title={tr("settings.pages.notificationTextGroup")}>
         <Row
           label={tr("settings.pages.notificationTitle")}
