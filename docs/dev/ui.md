@@ -4742,8 +4742,18 @@ host.surfaces.register({
     the finger 1:1, rubber-bands past the tray and settles with the release
     velocity (a fast flick opens or closes below the distance threshold).
     Dragging past 60% of the row (again from an open tray) commits the first
-    action with a haptic tick at the threshold and on commit; archive slides the
-    row out first, pin/mute snap back. Delete never commits from a swipe: only
+    action with a haptic tick at the threshold and on commit; pin/mute snap
+    back. Archive leaves as one motion, whether swiped, tapped in the tray or
+    picked from the menu: the row carries on off its side (at the release
+    speed, at most 200 ms) with the Archive tile taking the tray, its slot
+    folds shut (height and fill, `--motion-surface`) from 40% into the slide,
+    and the optimistic archive drops the row only once the slot is closed, via
+    `archiveSessionWithPolicy`'s `beforeArchive` hook after any confirmation.
+    That confirmation is Delete's anchored card (`origin`), grown out of the
+    menu row, the tapped tile or the swiped slot; a tap or menu pick asks before
+    anything moves, and declining a tray tap leaves the tray open. A declined
+    or failed archive unfolds the slot and brings the row home. Delete never
+    commits from a swipe: only
     its tray button, behind the usual confirmation. Pure maths and setting
     normalisation: `components/mobile/sessionRowSwipe.ts`. Reduced motion and
     low-resource mode keep the 1:1 tracking and drop every transition.

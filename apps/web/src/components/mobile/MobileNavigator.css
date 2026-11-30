@@ -1563,19 +1563,31 @@ html[dir="rtl"] .mobile-nav-pin .mobile-nav-project-name {
 }
 
 /* Past the commit threshold the side's first action takes the whole revealed
-   area (the others fold away) and deepens: releasing now runs it. */
+   area (the others fold away) and deepens: releasing now runs it. While a row
+   leaves (archive), the action being run takes it the same way. */
 .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action {
   transition: flex-grow var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease);
 }
-.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action:not(.is-first) {
+.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action:not(.is-taking) {
   flex-grow: 0;
 }
-.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action.is-first {
+.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action.is-taking {
   background: color-mix(in srgb, var(--swipe-tone) 30%, color-mix(in srgb, var(--material-glass) var(--material-glass-readable-control-fill), transparent));
 }
-.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action.is-first > .ui-icon {
+.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action.is-taking > .ui-icon {
   transform: scale(1.2);
   transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+/* A row leaving (archive) is one motion: the tray widens with the row's slide
+   on the same clock and curve, so its glyph glides to the middle instead of
+   jumping there, and then the slot folds shut under it (foldSlot in
+   MobileNavigator.tsx). Nothing in it takes a tap meanwhile. */
+.mobile-nav-session-swipe.is-leaving {
+  pointer-events: none;
+}
+.mobile-nav-session-swipe.is-leaving .mobile-nav-swipe-tray {
+  transition: inline-size var(--swipe-settle, 200ms) cubic-bezier(.2,.75,.2,1);
 }
 
 .mobile-nav-session-row {
@@ -1628,12 +1640,14 @@ html[dir="rtl"] .mobile-nav-pin .mobile-nav-project-name {
    lands where it is going, with nothing animated in between. */
 @media (prefers-reduced-motion: reduce) {
   .mobile-nav-session-swipe > .mobile-nav-session-row,
+  .mobile-nav-session-swipe.is-leaving .mobile-nav-swipe-tray,
   .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action,
   .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action > .ui-icon {
     transition: none;
   }
 }
 body[data-desktop-low-resource="true"] .mobile-nav-session-swipe > .mobile-nav-session-row,
+body[data-desktop-low-resource="true"] .mobile-nav-session-swipe.is-leaving .mobile-nav-swipe-tray,
 body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action,
 body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action > .ui-icon {
   transition: none;

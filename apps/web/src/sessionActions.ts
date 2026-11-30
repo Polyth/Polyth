@@ -1,6 +1,6 @@
 import { api } from "@polyth/session/web-api";
 import { archiveSession, withOptimisticSessionChange } from "./init.ts";
-import { confirmAlert } from "./alerts.ts";
+import { confirmAlert, type AlertOrigin } from "./alerts.ts";
 import { getUiSettings } from "./uiPrefs.ts";
 import { tr } from "./i18n/index.ts";
 
@@ -26,6 +26,14 @@ export interface ArchiveSessionOptions {
    * `confirmSessionArchive` preference prompt, which exists for accidental
    * menu clicks. Live agent activity still confirms in every mode. */
   deliberate?: boolean;
+  /** The control the archive was asked from (a menu row, a swipe-tray
+   * button): on a phone the confirmation opens as a card grown out of that
+   * spot, the way Delete's does, instead of a bottom sheet. */
+  origin?: AlertOrigin;
+  /** Runs once the archive is confirmed, before it applies (the row leaves
+   * the list then): the phone row folds its slot shut here, so the rows below
+   * rise with that motion instead of jumping when the row disappears. */
+  beforeArchive?: () => Promise<void>;
 }
 
 /** Archive through the canonical session action after applying the same user
@@ -42,6 +50,7 @@ export async function archiveSessionWithPolicy(
       {
         title: tr("sidebar.sessionlist.archiveActiveSession"),
         confirmLabel: tr("common.archive"),
+        ...(options.origin ? { origin: options.origin } : {}),
       },
     )
   ) return false;
@@ -54,9 +63,11 @@ export async function archiveSessionWithPolicy(
       {
         title: tr("sidebar.sessionlist.archiveSession"),
         confirmLabel: tr("common.archive"),
+        ...(options.origin ? { origin: options.origin } : {}),
       },
     )
   ) return false;
+  await options.beforeArchive?.();
   await archiveSession(session.id);
   return true;
 }

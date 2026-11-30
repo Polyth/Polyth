@@ -61,7 +61,7 @@ import { successFeedback, tapFeedback } from "../../haptics.ts";
 import { copyText } from "../../utils.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
-import { motionIsReduced, scheduleSurfaceExit } from "../../motionPresence.ts";
+import { motionDurationMs, motionIsReduced, scheduleSurfaceExit } from "../../motionPresence.ts";
 import { attachNavigatorPins, type NavigatorPins } from "./navigatorPins.ts";
 import { swipeZoneInHost, useSwipePeek } from "../../shellSwipe.ts";
 import { animateSettle, attachSwipeSurface } from "../../swipeSurface.ts";
@@ -153,8 +153,12 @@ import "./MobileNavigator.css";
 const LONG_PRESS_MS = 550;
 /** A drag this long keeps the tap that follows it from opening the chat. */
 const SWIPE_THRESHOLD = 38;
-/** How long a committed archive slides the row out before the action runs. */
-const SWIPE_COMMIT_SLIDE_MS = 180;
+/** Longest slide of an archived row off its side (a fast flick goes quicker). */
+const ARCHIVE_SLIDE_MS = 200;
+/** Share of that slide after which the row's slot starts folding shut, so
+ *  the slide and the fold read as one motion rather than two steps. */
+const ARCHIVE_FOLD_LEAD = 0.4;
+const FOLD_EASE_FALLBACK = "cubic-bezier(0.2, 0.8, 0.3, 1)";
 const SWIPE_ACTION_ICONS = { pin: PinIcon, archive: ArchiveIcon, mute: BellIcon, delete: DeleteIcon } as const;
 
 function swipeActionLabel(id: RowSwipeActionId, session: SessionProjection): string {
@@ -349,14 +353,17 @@ function SessionRow({
   const [swipeCommitting, setSwipeCommitting] = useState(false);
   // Settle time of the transition that finishes a release (velocity-aware).
   const [settleMs, setSettleMs] = useState(220);
+  // The tray action whose tile takes the whole tray while the row leaves.
+  const [leavingAction, setLeavingAction] = useState<RowSwipeActionId | null>(null);
   const quickActions = useUiSettings();
+  const swipeRef = useRef<HTMLDivElement>(null);
+  const foldRef = useRef<Animation | null>(null);
   const swipeVisualRef = useRef(0);
   const swipeRawRef = useRef<number | null>(null);
   const swipeSamplesRef = useRef<VelocitySample[]>([]);
   const swipeCommittingRef = useRef(false);
   const swipeRowWidthRef = useRef(320);
   const swipeBusyRef = useRef(false);
-  const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const swipeSettledRef = useRef(0);
   const swipedOpenAtStart = useRef(false);
   const swipedDuringTouch = useRef(false);
@@ -385,7 +392,6 @@ function SessionRow({
   useEffect(() => setTitle(session.title), [session.title]);
   useEffect(() => () => {
     if (pressTimer.current) clearTimeout(pressTimer.current);
-    if (commitTimer.current) clearTimeout(commitTimer.current);
   }, []);
 
   /** Bring the row home. `ms` is the settle time; the swipe tray closes with it. */
@@ -395,8 +401,63 @@ function SessionRow({
     swipeVisualRef.current = 0;
     swipeCommittingRef.current = false;
     setSwipeCommitting(false);
+    setLeavingAction(null);
     setSettleMs(ms);
     setSwipeX(0);
+  };
+
+  /** Slide the row the rest of the way off toward `sign`'s side; the tray
+   *  grows with it and `action`'s tile takes the whole of it. */
+  const slideOff = (sign: 1 | -1, action: RowSwipeActionId, ms: number) => {
+    const width = swipeRef.current?.getBoundingClientRect().width || swipeRowWidthRef.current;
+    swipeBusyRef.current = true;
+    swipeSettledRef.current = 0;
+    swipeVisualRef.current = sign * width;
+    setLeavingAction(action);
+    setSettleMs(ms);
+    setSwipeX(swipeVisualRef.current);
+  };
+
+  /** Fold the row's slot shut, its height and its fill together, so the rows
+   *  below rise with it; resolves once it is closed. `delay` lets the fold
+   *  start while a slide is still under way. Reduced motion skips it. */
+  const foldSlot = (delay: number): Promise<void> => {
+    const slot = swipeRef.current;
+    if (!slot || typeof slot.animate !== "function") return Promise.resolve();
+    const duration = motionDurationMs("--motion-surface");
+    if (duration <= 0) return Promise.resolve();
+    const height = `${slot.getBoundingClientRect().height}px`;
+    const easing = globalThis.getComputedStyle?.(document.documentElement)
+      .getPropertyValue("--motion-ease").trim() || FOLD_EASE_FALLBACK;
+    foldRef.current?.cancel();
+    const fold = slot.animate(
+      [
+        { height, minHeight: height, opacity: 1 },
+        { opacity: 0, offset: 0.75 },
+        { height: "0px", minHeight: "0px", opacity: 0 },
+      ],
+      // Held closed until the archive takes the row out of the list.
+      { duration, delay, easing, fill: "forwards" },
+    );
+    foldRef.current = fold;
+    // The clock backs the animation up: the archive must still run if the
+    // row is unmounted mid-fold (the Navigator closed) and its end never fires.
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, delay + duration + 100);
+      void fold.finished.then(() => {}, () => {}).then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  };
+
+  /** Open a folded slot again (the archive did not happen). */
+  const unfoldSlot = () => {
+    const fold = foldRef.current;
+    foldRef.current = null;
+    if (!fold) return;
+    fold.reverse();
+    void fold.finished.then(() => fold.cancel(), () => {});
   };
 
   const clearPress = () => {
@@ -425,22 +486,47 @@ function SessionRow({
     }
   };
 
-  // `slidOut`: a full swipe already moved the row off; keep it there while the
-  // archive runs and bring it back only when it did not happen.
-  const archive = async (slidOut = false) => {
+  // Archive as one motion. `sign`: the side a swipe or a tray tap sends the
+  // row off toward (0 from the menu: the row folds where it stands).
+  // `origin`: the control it was asked from; a confirmation opens there as a
+  // card, as Delete's does. A tap or a menu pick asks first and only then
+  // moves the row; a committed full swipe is already leaving, so it carries on
+  // and any confirmation waits over its slot. Once confirmed the slot folds
+  // shut while the slide finishes, and the list drops the row only when the
+  // slot is closed, so the rows below rise with the same motion instead of
+  // jumping after it. A declined confirmation or a failed request brings the
+  // row back; a declined tray tap leaves the tray open, like Delete.
+  const archive = async (
+    sign: 1 | -1 | 0,
+    { slideMs = ARCHIVE_SLIDE_MS, origin, committed = false }: { slideMs?: number; origin?: AlertOrigin; committed?: boolean } = {},
+  ) => {
+    let slid = false;
+    let started = performance.now();
+    const leave = () => {
+      if (sign === 0 || slid) return;
+      slid = true;
+      started = performance.now();
+      slideOff(sign, "archive", slideMs);
+    };
+    if (committed) leave();
     try {
-      if (!slidOut) {
-        swipeSettledRef.current = 0;
-        setSwipeX(0);
-      }
-      if (await archiveSessionWithPolicy(session)) {
+      const archived = await archiveSessionWithPolicy(session, {
+        ...(origin ? { origin } : {}),
+        beforeArchive: () => {
+          leave();
+          const foldAt = sign === 0 ? performance.now() : started + slideMs * ARCHIVE_FOLD_LEAD;
+          return foldSlot(Math.max(0, foldAt - performance.now()));
+        },
+      });
+      if (archived) {
         onChanged();
         return;
       }
     } catch (error) {
       setUiError(friendlyError(tr("common.error"), error));
     }
-    if (slidOut) closeSwipe(220);
+    unfoldSlot();
+    if (slid) closeSwipe(220);
   };
 
   // `origin`: the Delete control's rect, so the confirmation opens there.
@@ -540,7 +626,7 @@ function SessionRow({
       {
         id: "archive",
         label: tr("common.archive"),
-        onSelect: () => void archive(),
+        onSelect: (context) => void archive(0, context ? { origin: context.origin } : {}),
       },
       {
         id: "delete",
@@ -609,19 +695,19 @@ function SessionRow({
     setSwipeX(visual);
   };
 
-  const runCommit = (action: RowSwipeActionId, sign: 1 | -1) => {
+  const runCommit = (action: RowSwipeActionId, sign: 1 | -1, velocity: number) => {
     swipeBusyRef.current = true;
     if (action === "archive") {
-      // Slide the row out, then run the archive; it comes back if it did not happen.
+      // The row carries on off the side at the release speed; it comes back
+      // if the archive did not happen.
       successFeedback();
-      swipeSettledRef.current = 0;
-      swipeVisualRef.current = sign * swipeRowWidthRef.current;
-      setSettleMs(SWIPE_COMMIT_SLIDE_MS);
-      setSwipeX(swipeVisualRef.current);
-      commitTimer.current = setTimeout(() => {
-        commitTimer.current = null;
-        void archive(true);
-      }, SWIPE_COMMIT_SLIDE_MS);
+      const remaining = sign * swipeRowWidthRef.current - swipeVisualRef.current;
+      const towardSide = Math.sign(velocity) === sign;
+      void archive(sign, {
+        slideMs: towardSide ? Math.min(ARCHIVE_SLIDE_MS, settleDuration(remaining, velocity)) : ARCHIVE_SLIDE_MS,
+        committed: true,
+        ...(swipeRef.current ? { origin: swipeRef.current.getBoundingClientRect() } : {}),
+      });
       return;
     }
     if (action === "pin") void togglePin();
@@ -648,7 +734,7 @@ function SessionRow({
       canCommit: action !== null, openAtStart: swipedOpenAtStart.current,
     });
     if (settle === "commit" && action) {
-      runCommit(action, side);
+      runCommit(action, side, velocity);
       return;
     }
     swipeCommittingRef.current = false;
@@ -660,10 +746,10 @@ function SessionRow({
     setSwipeX(target);
   };
 
-  // `button`: the tapped tray button; Delete's confirmation opens over it.
+  // `button`: the tapped tray button; an Archive or Delete confirmation opens over it.
   const runTrayAction = (id: RowSwipeActionId, button: HTMLElement) => {
     if (id === "pin") void togglePin();
-    else if (id === "archive") void archive();
+    else if (id === "archive") void archive(swipeX < 0 ? -1 : 1, { origin: button.getBoundingClientRect() });
     else if (id === "mute") {
       closeSwipe();
       void toggleMute();
@@ -672,7 +758,8 @@ function SessionRow({
 
   return (
     <div
-      className={`mobile-nav-session-swipe${swipeX !== 0 ? " is-swiped" : ""}${rowDragging ? " is-dragging" : ""}`}
+      ref={swipeRef}
+      className={`mobile-nav-session-swipe${swipeX !== 0 ? " is-swiped" : ""}${rowDragging ? " is-dragging" : ""}${leavingAction ? " is-leaving" : ""}`}
       // At rest the row owns only the directions that have a tray; a swipe the
       // other way closes the Navigator (so with no trailing actions, a swipe
       // toward the inline start still closes it). Once a tray shows, the drag
@@ -701,20 +788,23 @@ function SessionRow({
           if (actions.length === 0) return null;
           const showing = side === "leading" ? swipeX > 0 : swipeX < 0;
           const tray = side === "leading" ? leadTray : trailTray;
+          // The tile that takes the tray: the side's first action past the
+          // commit threshold, the one being run while the row leaves.
+          const takingId = (showing && leavingAction) || actions[0];
           return (
             <div
               key={side}
-              className={`mobile-nav-swipe-tray is-${side}${showing && swipeCommitting ? " is-committing" : ""}`}
+              className={`mobile-nav-swipe-tray is-${side}${showing && (swipeCommitting || leavingAction) ? " is-committing" : ""}`}
               style={{
                 inlineSize: showing ? Math.abs(swipeX) : 0,
                 "--swipe-progress": showing ? revealProgress(swipeX, tray) : 0,
               } as CSSProperties}
             >
-              {actions.map((id, index) => (
+              {actions.map((id) => (
                 <button
                   key={id}
                   type="button"
-                  className={`mobile-nav-swipe-action is-${id}${index === 0 ? " is-first" : ""}`}
+                  className={`mobile-nav-swipe-action is-${id}${id === takingId ? " is-taking" : ""}`}
                   tabIndex={showing ? 0 : -1}
                   aria-label={swipeActionLabel(id, session)}
                   onClick={(event) => runTrayAction(id, event.currentTarget)}
