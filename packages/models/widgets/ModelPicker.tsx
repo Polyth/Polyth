@@ -31,6 +31,7 @@ import { createPortal } from "react-dom";
 import type { ModelDescriptor, ModelRef } from "@polyth/contracts";
 import { resolveModelContextLimit } from "@polyth/contracts/model-context";
 import { chatOverflowsModel } from "./chatFit.ts";
+import { refreshRuntimeCatalogs } from "./runtimeCatalog.ts";
 import { ModelAnnotationMarks } from "./ModelAnnotationMarks.tsx";
 import { hiddenModelMatcher, isFavorite, modelKey, orderProviders, providerPreferenceKey } from "@polyth/models";
 import {
@@ -751,6 +752,12 @@ export default function ModelPicker({
       strip.scrollLeft += (tabRect.left + tabRect.width / 2) - (stripRect.left + stripRect.width / 2);
     });
     return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  // Opening the list is the moment its content matters: catalogs older than
+  // their freshness window are asked again behind the list already shown.
+  useEffect(() => {
+    if (open) refreshRuntimeCatalogs();
   }, [open]);
 
   const close = () => {

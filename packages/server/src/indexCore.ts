@@ -2039,6 +2039,11 @@ export async function boot(opts: BootOptions = {}) {
     invalidateHarness: (harnessId) => harnesses.invalidate({ harnessId }),
   });
   invalidateModelCatalog = () => runtimeCatalog.invalidateModels();
+  // The aggregate is built from registry discoveries and kept without a
+  // lifetime. When a later discovery lists something else (a provider added or
+  // removed in the harness's own configuration, a CLI update), the aggregate
+  // built from the earlier one is no longer what the harness offers.
+  harnesses.onCatalogChange(() => runtimeCatalog.invalidateModels());
   services.provide(SERVER_RUNTIME_CATALOG, {
     invalidateModels: () => runtimeCatalog.invalidateModels(),
     models: (options) => runtimeCatalog.models(options),

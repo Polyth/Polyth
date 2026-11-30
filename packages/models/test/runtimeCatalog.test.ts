@@ -65,9 +65,11 @@ const {
   readHarnessRoster,
   readHarnessSnapshots,
   reconcileHarnessTopology,
+  refreshRuntimeCatalogs,
   resetRuntimeCatalogMemory,
   retryUnavailableRuntimeCatalogs,
   useHarnessColors,
+  useOtherHarnessModels,
   useRuntimeCatalog,
   useVisibleHarnessIds,
 } = await import("../widgets/runtimeCatalog.ts");
@@ -901,5 +903,276 @@ test("a persistently empty live catalog retries four times and then stops", asyn
     await act(async () => { root.unmount(); });
     container.remove();
     t.mock.timers.reset();
+  }
+});
+
+// --- a stored catalog is checked against the server -------------------------
+const settleAll = async () => {
+  for (let attempt = 0; attempt < 20; attempt++) await new Promise<void>((resolve) => setImmediate(resolve));
+};
+/** Answer the next detail request for a harness. */
+const answerHarness = async (harnessId: string, rows: unknown[]) => {
+  for (let attempt = 0; attempt < 40 && !pending.has(harnessId); attempt++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  const resolve = pending.get(harnessId);
+  assert.ok(resolve, `a detail request for ${harnessId} is waiting`);
+  pending.delete(harnessId);
+  resolve(rows);
+  await settleAll();
+};
+const mountCatalog = async (render: () => void) => {
+  function Harness() {
+    render();
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(Harness)); });
+  return async () => {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  };
+};
+const detailRequests = (harnessId: string) => requests.filter((path) =>
+  path.includes("/api/harnesses/snapshots") && path.includes(`harnessId=${harnessId}`) && path.includes("detail=1"));
+
+test("the server's last-known catalog is replaced by the discovery running behind it", async () => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  let catalog: ReturnType<typeof useRuntimeCatalog> | undefined;
+  const unmount = await mountCatalog(() => {
+    catalog = useRuntimeCatalog(null, models, agents, { projectId: "swr", harnessId: "cursor", spaceId: "space-a", cwd: "/swr" });
+  });
+  try {
+    // The server answers at once with what it discovered last and re-discovers.
+    await act(async () => {
+      await answerHarness("cursor", [{ ...snapshot("cursor", "removed-model", "swr", "space-a", "/swr")[0], stale: true }]);
+    });
+    assert.equal(catalog?.models[0]?.modelID, "removed-model", "the last-known list paints meanwhile");
+    // The client joins that discovery instead of keeping the old answer.
+    await act(async () => {
+      await answerHarness("cursor", snapshot("cursor", "current-model", "swr", "space-a", "/swr"));
+    });
+    assert.equal(catalog?.models[0]?.modelID, "current-model");
+    assert.deepEqual(
+      detailRequests("cursor").map((path) => path.includes("verify=1")),
+      [false, true],
+      "one read, then one verifying read that waits for the native answer",
+    );
+  } finally {
+    await unmount();
+  }
+});
+
+test("a harness that stays on its last-known catalog is not asked in a loop", async (t) => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const degraded = [{ ...snapshot("cursor", "last-good", "degraded", "space-a", "/degraded")[0], stale: true }];
+  let catalog: ReturnType<typeof useRuntimeCatalog> | undefined;
+  const unmount = await mountCatalog(() => {
+    catalog = useRuntimeCatalog(null, models, agents, { projectId: "degraded", harnessId: "cursor", spaceId: "space-a", cwd: "/degraded" });
+  });
+  try {
+    await act(async () => { await answerHarness("cursor", degraded); });
+    // The confirmation finds the harness still degraded.
+    await act(async () => { await answerHarness("cursor", degraded); });
+    assert.equal(catalog?.models[0]?.modelID, "last-good");
+    assert.deepEqual(detailRequests("cursor").map((path) => path.includes("verify=1")), [false, true]);
+    // An opened picker asks once more, without forcing another native probe.
+    now += 10_000;
+    await act(async () => {
+      refreshRuntimeCatalogs();
+      await answerHarness("cursor", degraded);
+    });
+    assert.deepEqual(detailRequests("cursor").map((path) => path.includes("verify=1")), [false, true, false]);
+    // Opening it again and again inside the cooldown asks nothing.
+    now += 10_000;
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    assert.equal(detailRequests("cursor").length, 3);
+    assert.equal(catalog?.models[0]?.modelID, "last-good", "the last good list stays on screen");
+  } finally {
+    await unmount();
+  }
+});
+
+test("Harness settings' verified answer replaces the list the picker holds", async () => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  let catalog: ReturnType<typeof useRuntimeCatalog> | undefined;
+  const unmount = await mountCatalog(() => {
+    catalog = useRuntimeCatalog(null, models, agents, { projectId: "settings-sync", harnessId: "cursor", spaceId: "space-a", cwd: "/settings-sync" });
+  });
+  try {
+    await act(async () => {
+      await answerHarness("cursor", snapshot("cursor", "removed-model", "settings-sync", "space-a", "/settings-sync"));
+    });
+    assert.equal(catalog?.models[0]?.modelID, "removed-model");
+    // Settings reads without a cwd and waits for the native answer.
+    let settings: Promise<unknown> | undefined;
+    await act(async () => {
+      settings = readHarnessSnapshots({ projectId: "settings-sync", spaceId: "space-a", harnessId: "cursor", verify: true });
+      await answerHarness("cursor", snapshot("cursor", "current-model", "settings-sync", "space-a", "/settings-sync"));
+      await settings;
+    });
+    assert.equal(catalog?.models[0]?.modelID, "current-model", "both surfaces show the same catalog");
+    assert.equal(detailRequests("cursor").length, 2, "the picker asked nothing of its own");
+    // A reload paints the adopted list, not the one stored before it.
+    resetRuntimeCatalogMemory(false);
+    let reloaded: ReturnType<typeof useRuntimeCatalog> | undefined;
+    const unmountReloaded = await mountCatalog(() => {
+      reloaded = useRuntimeCatalog(null, models, agents, { projectId: "settings-sync", harnessId: "cursor", spaceId: "space-a", cwd: "/settings-sync" });
+    });
+    await act(async () => { await settleAll(); });
+    assert.equal(reloaded?.models[0]?.modelID, "current-model");
+    assert.equal(detailRequests("cursor").length, 2);
+    await unmountReloaded();
+  } finally {
+    await unmount();
+  }
+});
+
+test("opening the picker asks again about a route's catalog only once it is five minutes old", async (t) => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  let catalog: ReturnType<typeof useRuntimeCatalog> | undefined;
+  const unmount = await mountCatalog(() => {
+    catalog = useRuntimeCatalog(null, models, agents, { projectId: "aging", harnessId: "cursor", spaceId: "space-a", cwd: "/aging" });
+  });
+  try {
+    await act(async () => {
+      await answerHarness("cursor", snapshot("cursor", "removed-model", "aging", "space-a", "/aging"));
+    });
+    now += 4 * 60_000;
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    assert.equal(detailRequests("cursor").length, 1, "a fresh answer is not asked again");
+    now += 2 * 60_000;
+    await act(async () => {
+      refreshRuntimeCatalogs();
+      // A second surface opening at the same moment shares the question.
+      refreshRuntimeCatalogs();
+      await answerHarness("cursor", snapshot("cursor", "current-model", "aging", "space-a", "/aging"));
+    });
+    assert.equal(catalog?.models[0]?.modelID, "current-model");
+    assert.equal(detailRequests("cursor").length, 2);
+    assert.ok(!detailRequests("cursor")[1]!.includes("verify=1"), "the question never forces a native probe");
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    assert.equal(detailRequests("cursor").length, 2, "the new answer is fresh again");
+    // The same list again: asked, and nothing a picker renders changes.
+    const shown = catalog;
+    now += 6 * 60_000;
+    await act(async () => {
+      refreshRuntimeCatalogs();
+      await answerHarness("cursor", snapshot("cursor", "current-model", "aging", "space-a", "/aging"));
+    });
+    assert.equal(detailRequests("cursor").length, 3);
+    assert.equal(catalog, shown, "an unchanged answer keeps the catalog object the picker already has");
+  } finally {
+    await unmount();
+  }
+});
+
+test("a live chat's catalog is asked again when the picker opens, once for every surface showing it", async (t) => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const liveCatalog = (modelID: string) => ({
+    models: [{ harnessId: "pi", providerID: "native", modelID, name: modelID }],
+    agents: [],
+    nativeDefault: false,
+    ready: true,
+    harnessId: "pi",
+    discovery: { state: "available" },
+  });
+  liveCatalogs.set("session-aging", liveCatalog("removed-model"));
+  const session = {
+    id: "session-aging",
+    projectId: "live-aging",
+    spaceId: "space-a",
+    resolvedHarnessId: "pi",
+    status: "idle",
+    runtimeLeg: { id: "leg-1" },
+  } as SessionProjection;
+  const scope = { projectId: "live-aging", spaceId: "space-a", cwd: "/live-aging" };
+  let composer: ReturnType<typeof useRuntimeCatalog> | undefined;
+  let timeline: ReturnType<typeof useRuntimeCatalog> | undefined;
+  const unmount = await mountCatalog(() => {
+    composer = useRuntimeCatalog(session, [], [], scope);
+    timeline = useRuntimeCatalog(session, [], [], scope);
+  });
+  const liveRequests = () => requests.filter((path) => path.includes("/api/runtime-catalog")).length;
+  try {
+    await act(async () => { await settleAll(); });
+    assert.equal(composer?.models[0]?.modelID, "removed-model");
+    assert.equal(liveRequests(), 1, "two surfaces share one request");
+    liveCatalogs.set("session-aging", liveCatalog("current-model"));
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    assert.equal(liveRequests(), 1, "a fresh answer is not asked again");
+    now += 6 * 60_000;
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    assert.equal(liveRequests(), 2);
+    assert.equal(composer?.models[0]?.modelID, "current-model");
+    assert.equal(timeline?.models[0]?.modelID, "current-model");
+    // Asking again and hearing the same list changes nothing a picker renders.
+    const shown = [composer, timeline];
+    now += 6 * 60_000;
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    assert.equal(liveRequests(), 3);
+    assert.equal(composer, shown[0], "an unchanged answer keeps the catalog object the picker already has");
+    assert.equal(timeline, shown[1], "on every surface showing the chat");
+  } finally {
+    liveCatalogs.delete("session-aging");
+    await unmount();
+  }
+});
+
+test("other harnesses' stored catalogs are asked again when the picker opens after half an hour", async (t) => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  cheapSnapshots = [];
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const scope = { projectId: "others", spaceId: "space-a", cwd: "/others" };
+  await readHarnessRoster(scope);
+  // Codex was listed once, as another chat's route.
+  const unmountWarm = await mountCatalog(() => {
+    useRuntimeCatalog(null, models, agents, { ...scope, harnessId: "codex" });
+  });
+  await act(async () => {
+    await answerHarness("codex", snapshot("codex", "removed-model", "others", "space-a", "/others"));
+  });
+  await unmountWarm();
+  let groups: ReturnType<typeof useOtherHarnessModels> = [];
+  const unmount = await mountCatalog(() => {
+    groups = useOtherHarnessModels({ ...scope, excludeHarnessId: "cursor" });
+  });
+  try {
+    assert.deepEqual(groups.map((group) => [group.harnessId, group.models[0]?.modelID]), [["codex", "removed-model"]]);
+    now += 10 * 60_000;
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    assert.equal(detailRequests("codex").length, 1, "another harness is asked less often than the picker's own route");
+    now += 25 * 60_000;
+    await act(async () => {
+      refreshRuntimeCatalogs();
+      await answerHarness("codex", snapshot("codex", "current-model", "others", "space-a", "/others"));
+    });
+    assert.deepEqual(groups.map((group) => [group.harnessId, group.models[0]?.modelID]), [["codex", "current-model"]]);
+    assert.equal(detailRequests("codex").length, 2);
+    assert.equal(detailRequests("cursor").length, 0, "the picker's own harness is not asked as another one");
+  } finally {
+    await unmount();
   }
 });

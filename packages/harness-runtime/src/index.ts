@@ -196,6 +196,19 @@ export function createHarnessRegistry() {
     const unregistering = new Set<HarnessProvider>();
     const unregistrationListeners = new Set<(provider: HarnessProvider) => void | Promise<void>>();
     const unregistrationFlights = new WeakMap<HarnessProvider, Promise<void>>();
+    const catalogChangeListeners = new Set<(harnessId: string) => void>();
+    /** What a catalog offers, for telling one discovery from the next. Only
+     *  the fields a list is built from: an adapter's volatile detail must not
+     *  read as a change on every discovery. */
+    const catalogIdentity = (snapshot: HarnessSnapshot | undefined): string | undefined => {
+        const catalog = snapshot?.catalog;
+        if (!catalog?.models)
+            return undefined;
+        return JSON.stringify([
+            catalog.models.map((model) => [model.providerID, model.modelID, model.name ?? null, model.variants ?? null]),
+            (catalog.agents ?? catalog.roles ?? []).map((agent) => agent.name),
+        ]);
+    };
     const snapshots = new Map<string, {
         current?: HarnessSnapshot;
         lastGood?: HarnessSnapshot;
@@ -291,6 +304,13 @@ export function createHarnessRegistry() {
         onUnregister(listener: (provider: HarnessProvider) => void | Promise<void>) {
             unregistrationListeners.add(listener);
             return { dispose() { unregistrationListeners.delete(listener); } };
+        },
+        /** Called with a harness id when a native discovery lists a different
+         *  catalog than the previous one known for the same context. A first
+         *  discovery is not a change. */
+        onCatalogChange(listener: (harnessId: string) => void) {
+            catalogChangeListeners.add(listener);
+            return { dispose() { catalogChangeListeners.delete(listener); } };
         },
         providers: list,
         get(id: string) {
@@ -510,6 +530,22 @@ export function createHarnessRegistry() {
                             : retained?.native !== undefined ? { native: retained.native } : {}),
                     };
                     if (entry.generation === generation && snapshots.get(key) === entry) {
+                        // A native discovery that lists something else than
+                        // the one before it outdates every list built from the
+                        // earlier catalog. Tell the owners of such lists after
+                        // this entry is settled; they may invalidate it.
+                        const before = detail && discoveredCatalog ? catalogIdentity(currentAtStart ?? lastGoodAtStart) : undefined;
+                        if (before !== undefined && before !== catalogIdentity(snapshot)) {
+                            const harnessId = provider.descriptor.id;
+                            queueMicrotask(() => {
+                                for (const listener of [...catalogChangeListeners]) {
+                                    try {
+                                        listener(harnessId);
+                                    }
+                                    catch { /* one owner's failure is not the registry's */ }
+                                }
+                            });
+                        }
                         entry.current = snapshot;
                         if (detail && provider.discover && discoveryError === undefined)
                             entry.detailedAt = checkedAt;
