@@ -6,6 +6,12 @@ tools (`web_search`, `web_fetch`); disablement removes them and cancels
 package-owned in-flight work. Like every package tool they reach every shipped
 harness through the generic `polyth-agent-tools` MCP projection.
 
+The package is direction-universal (`projectAffinity` has no `directions`):
+project relevance also narrows agent tools (`capabilityProvisioning.ts`), so
+any direction list would hide `web_search`/`web_fetch` from agents in every
+project outside it. Only a project's explicit `exclude` override removes them;
+`projectCompositionMetadata.test.ts` guards this.
+
 ## Agent surface
 
 - `web_search` accepts a query, an optional result count (`1..10`), and an
