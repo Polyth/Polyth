@@ -209,3 +209,13 @@ test("a step is said by a file name, program or site, never a command line or fu
   assert.equal(describeStep("mcp__github__create_issue", {}).kind, "mcp");
   assert.equal(describeStep("exec_command", { cmd: ["git", "status"] }).kind, "git");
 });
+
+test("describeStep and message text stay linear on hostile tool names, paths and tags", () => {
+  assert.deepEqual(describeStep("mcp__github__create_issue", {}), { kind: "mcp", argument: "", target: "github" });
+  assert.equal(describeStep("Read", { file_path: "/repo/src/app.ts//" }).target, "app.ts");
+  const started = performance.now();
+  describeStep(`mcp__a__${"a__a".repeat(20_000)}\n`, {});
+  describeStep("Read", { file_path: `x${"/".repeat(50_000)}x` });
+  buildBrief([ev(1, "user/message", { text: `<polyth-${"-".repeat(20_000)}` })], { now: NOW });
+  assert.ok(performance.now() - started < 500);
+});

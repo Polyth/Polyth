@@ -87,7 +87,7 @@ export function parseNarrateRequest(body: unknown): NarrateRequest | null {
 /** Inline credentials and long opaque tokens never reach the model. */
 export function scrub(value: string): string {
   return value
-    .replace(/\b([A-Za-z_][A-Za-z0-9_]*(?:TOKEN|SECRET|KEY|PASSWORD|PASS|AUTH)[A-Za-z0-9_]*)=\S+/gi, "$1=…")
+    .replace(/\b([A-Za-z_]\w*)=\S+/g, (match, name: string) => /TOKEN|SECRET|KEY|PASS|AUTH/i.test(name) ? `${name}=…` : match)
     .replace(/\b(?:bearer|basic)\s+\S+/gi, "…")
     .replace(/(?:--?(?:token|password|secret|api-key|key)[= ])\S+/gi, "…")
     .replace(/[A-Za-z0-9+/_=-]{32,}/g, "…")

@@ -423,7 +423,8 @@ export function matchListenOffer(
   catalog: VoiceCatalog,
   selection: { provider: string; model?: string; baseUrl?: string; localModel?: string },
 ): VoiceOffer | undefined {
-  const base = (selection.baseUrl ?? "").replace(/\/+$/, "");
+  let base = selection.baseUrl ?? "";
+  while (base.endsWith("/")) base = base.slice(0, -1);
   let loose: VoiceOffer | undefined;
   for (const offer of catalog.offers) {
     const apply = offer.apply;

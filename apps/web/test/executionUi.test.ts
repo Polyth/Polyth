@@ -3645,3 +3645,11 @@ test("a tool row announces its changed files once, when it finishes, never from 
     });
   }
 });
+
+test("ToolSearch preview drops MCP server prefixes in linear time", () => {
+  const preview = (query: string) => executionPresentation({ tool: "ToolSearch", input: { query }, output: "", title: "" }).preview;
+  assert.equal(preview("select:mcp__claude_ai_Claude_Docs__batch,mcp__polyth-agent-tools__polyth_wait,Read"), "batch, polyth_wait, Read");
+  const started = performance.now();
+  preview(`mcp__${"^-".repeat(5_000)}`);
+  assert.ok(performance.now() - started < 500);
+});

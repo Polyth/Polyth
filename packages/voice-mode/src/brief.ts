@@ -125,7 +125,7 @@ export function isPersonMessage(event: SessionEvent): boolean {
 const messageText = (event: SessionEvent): string => {
   const data = record(event.data);
   const shown = typeof data.displayText === "string" ? data.displayText : str(data.text);
-  return cutWords(shown.replace(/<(polyth-[\w-]+)[^>]*>[\s\S]*?<\/\1>/g, " "), BRIEF_MESSAGE_CHARS);
+  return cutWords(shown.replace(/<(polyth-[\w-]+)(?:[^\w>-][^>]*)?>[\s\S]*?<\/\1>/g, " "), BRIEF_MESSAGE_CHARS);
 };
 
 /** Tools and commands that reach the Credential Vault. */
@@ -168,12 +168,14 @@ export function describeStep(tool: string, input: Record<string, unknown>): Omit
   const command = commandOf(input);
   if (CREDENTIAL.test(tool) || CREDENTIAL.test(command)) return { kind: "tool", argument: "" };
   const argument = keyArgument(input) || keyArgument({ command });
-  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
-  const own = mcp?.[1] === "polyth-agent-tools";
-  const name = (own ? mcp[2]! : tool).toLowerCase();
+  // indexOf, not /^mcp__(.+?)__(.+)$/, which is quadratic on a long name.
+  const split = tool.startsWith("mcp__") ? tool.indexOf("__", 6) : -1;
+  const mcp = split > 0 && split + 2 < tool.length ? [tool.slice(5, split), tool.slice(split + 2)] as const : undefined;
+  const own = mcp?.[0] === "polyth-agent-tools";
+  const name = (own ? mcp[1] : tool).toLowerCase();
   const step = (kind: ToolActivityKind, target?: string): Omit<BriefStep, "outcome"> =>
     ({ kind, argument, ...(target ? { target } : {}) });
-  if (mcp && !own) return step("mcp", speakable(mcp[1]!, 30));
+  if (mcp && !own) return step("mcp", speakable(mcp[0], 30));
   if (name === "polyth" && input.action === "agent.spawn") return step("subagent");
   if (/^(?:bash|shell|shell_command|run_shell|run_command|exec|execute|exec_command|terminal)$/.test(name)) {
     const kind = shellKind(command);
@@ -193,7 +195,7 @@ export function describeStep(tool: string, input: Record<string, unknown>): Omit
   }
   if (/grep|glob|search|find/.test(name)) return step("search", speakable(scrub(str(input.pattern) || str(input.query)), 40));
   const path = str(input.file_path) || str(input.filePath) || str(input.path) || str(input.file) || str(input.notebook_path);
-  const file = scrub(path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "");
+  const file = scrub(path.split(/[\\/]/).filter(Boolean).at(-1) ?? "");
   const target = file.length <= 60 && !file.includes("…") ? file : "";
   if (/delete|remove|unlink/.test(name)) return step("delete", target);
   if (/move|rename/.test(name)) return step("move");

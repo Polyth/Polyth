@@ -235,3 +235,9 @@ test("needs are read field by field and kept in the person's voice preferences",
   assert.equal(prefs.guideRevision, 3);
   assert.equal(parseVoicePrefs("{}").needs, undefined);
 });
+
+test("matchListenOffer trims trailing slashes in linear time", () => {
+  const started = performance.now();
+  assert.equal(matchListenOffer({ offers: [] } as never, { provider: "openai-compatible", baseUrl: `x${"/".repeat(50_000)}x` }), undefined);
+  assert.ok(performance.now() - started < 500);
+});

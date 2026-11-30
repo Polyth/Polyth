@@ -196,3 +196,10 @@ test("an ungrounded remark is answered as an unusable one, so the client says it
   const quoted = setup({ complete: async () => "\"Reading clock.ts now.\"" });
   assert.deepEqual((await quoted.narrate()).payload, { text: "Reading clock.ts now." });
 });
+
+test("scrub hides credential assignments in linear time", () => {
+  assert.equal(scrub("API_KEY=abc FOO=bar my_password=x"), "API_KEY=… FOO=bar my_password=…");
+  const started = performance.now();
+  scrub("key".repeat(20_000));
+  assert.ok(performance.now() - started < 500);
+});
