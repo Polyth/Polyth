@@ -29,9 +29,8 @@ test("Nemotron catalog pins every verified multilingual latency preset", () => {
 });
 
 test("Parakeet catalog entry pins the offline int8 archive and its 25 languages", () => {
-  const models = localModelCatalog().filter((model) => model.provider === "local-parakeet");
-  assert.equal(models.length, 1);
-  const model = models[0]!;
+  const model = localModelCatalog().find((entry) => entry.id === DEFAULT_PARAKEET_MODEL_ID)!;
+  assert.equal(model.provider, "local-parakeet");
   assert.equal(model.id, DEFAULT_PARAKEET_MODEL_ID);
   assert.equal(model.recognizer, "offline");
   assert.equal(model.streaming, false);
@@ -72,7 +71,7 @@ test("constructing or inspecting the model manager never downloads implicitly", 
     });
     const list = await manager.list();
     const state = await manager.status(DEFAULT_LOCAL_MODEL_ID);
-    assert.equal(list.length, 5);
+    assert.equal(list.length, localModelCatalog().length);
     assert.equal(state.state, "missing");
     assert.equal(state.downloadedBytes, 0);
     assert.equal(fetches, 0);

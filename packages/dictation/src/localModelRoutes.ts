@@ -22,7 +22,12 @@ export function localModelRoutes(models: LocalModelManager, runtime?: LocalRunti
   return async ({ path, method, json }) => {
     try {
       if (path === "/api/dictation/models" && method === "GET") {
-        json(200, await withRuntime({ models: await models.list() }));
+        // Free space lets the model list say whether a download fits.
+        const freeBytes = await models.freeBytes?.().catch(() => undefined);
+        json(200, await withRuntime({
+          models: await models.list(),
+          ...(typeof freeBytes === "number" && Number.isFinite(freeBytes) ? { freeBytes } : {}),
+        }));
         return true;
       }
       let match = path.match(/^\/api\/dictation\/models\/([^/]+)$/);

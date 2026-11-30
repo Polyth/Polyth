@@ -11,6 +11,8 @@ export type VoiceRoute =
   | { view: "setup" }
   | { view: "languages" }
   | { view: "listening" }
+  /** The speech models on the server's computer, under Listening. */
+  | { view: "models" }
   | { view: "voice" }
   | { view: "engines"; tab: EngineTabId }
   | { view: "section"; id: string };
@@ -40,6 +42,7 @@ const ITEM_ROUTES: Readonly<Record<string, VoiceRoute>> = {
   "voice.ttsProvider": { view: "engines", tab: "voice" },
   "voice.local-speaker": { view: "engines", tab: "voice" },
   "voice.listening": { view: "listening" },
+  "voice.models": { view: "models" },
   "voice.engines": { view: "engines", tab: "listening" },
   "voice.engines.listening": { view: "engines", tab: "listening" },
   "voice.engines.voice": { view: "engines", tab: "voice" },
@@ -51,7 +54,7 @@ export function routeFromTarget(target: SettingsNavigationTarget | undefined, se
   const section = target?.sectionId;
   const item = target?.itemId ? ITEM_ROUTES[target.itemId] : undefined;
   if (section) {
-    if (section === "landing" || section === "setup" || section === "languages" || section === "listening" || section === "voice") {
+    if (section === "landing" || section === "setup" || section === "languages" || section === "listening" || section === "voice" || section === "models") {
       return { view: section };
     }
     if (section === "engines") return item?.view === "engines" ? item : { view: "engines", tab: "listening" };

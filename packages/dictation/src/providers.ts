@@ -1,6 +1,5 @@
 // Provider-neutral dictation contracts and capability registry. Vendor SDKs do
 // not leak past this boundary; transports and UI consume normalized metadata.
-import { PARAKEET_LANGUAGES } from "./localModelCatalog.ts";
 
 export type DictationProviderId =
   | "elevenlabs"
@@ -261,13 +260,15 @@ const CATALOG: readonly ProviderCapabilities[] = [
     localModelDownloadRequired: true, ephemeralClientAuth: false, publicApi: true,
   },
   {
-    // An offline model: partial text comes from decoding the audio so far again,
-    // and the language is always detected by the model.
-    id: "local-parakeet", label: "Parakeet TDT 0.6B v3", streaming: false,
+    // Any offline model on this computer (the id is historical: Parakeet was the
+    // first). Partial text comes from decoding the audio so far again; the
+    // model's catalog entry says which languages it reads and whether it takes
+    // a language hint (Whisper, Canary) or finds the language itself.
+    id: "local-parakeet", label: "Local model on this computer", streaming: false,
     partials: true, commits: false, finalOnly: false, manualCommit: true, vadCommit: false,
-    languageAutoDetection: true, languageHints: false, contextualPrompting: false, vocabulary: false,
+    languageAutoDetection: true, languageHints: true, contextualPrompting: false, vocabulary: false,
     timestamps: false, transports: ["auto"],
-    languages: PARAKEET_LANGUAGES, audioFormats: RAW_16K, context: false, local: true,
+    languages: ["*"], audioFormats: RAW_16K, context: false, local: true,
     localModelDownloadRequired: true, ephemeralClientAuth: false, publicApi: true,
   },
   {

@@ -46,6 +46,8 @@ export interface Script {
   /** What `/api/voice/guide/usage?vendor=` answers; `none` by default. */
   usage?: (vendor: string) => unknown;
   capability?: Record<string, unknown>;
+  /** What `/api/dictation/models` answers; no models by default. */
+  models?: () => { models: unknown[]; freeBytes?: number };
 }
 
 export interface Mounted {
@@ -107,7 +109,8 @@ export async function mountVoice(script: Script, props: Record<string, unknown> 
       return answer(script.usage?.(vendor) ?? { vendor, state: "none" });
     }
     if (url.pathname === "/api/voice/providers") return answer({ providers: [] });
-    if (url.pathname === "/api/dictation/models") return answer({ models: [] });
+    if (url.pathname === "/api/dictation/models") return answer(script.models?.() ?? { models: [] });
+    if (url.pathname === "/api/dictation/runtime" || url.pathname.startsWith("/api/dictation/models/")) return answer({ ok: true });
     if (url.pathname === "/api/dictation/capability") return answer({ available: true, ...script.capability });
     if (url.pathname === "/api/tts/voices") return answer({ runtime: { state: "installed" }, voices: [] });
     return answer({ error: "not-found" }, 404);

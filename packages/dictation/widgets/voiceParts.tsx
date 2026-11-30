@@ -31,11 +31,12 @@ export function ViewHeading({ title, note, focus = false, describedBy }: {
   );
 }
 
-export function BackLink({ onClick }: { onClick: () => void }) {
+/** Back to the destination's landing, or to the view named by `label`. */
+export function BackLink({ onClick, label }: { onClick: () => void; label?: string }) {
   return (
-    <button type="button" className="vp-back" aria-label={tr("voicepage.back")} onClick={onClick}>
+    <button type="button" className="vp-back" aria-label={label ? tr("voicepage.backTo", { name: label }) : tr("voicepage.back")} onClick={onClick}>
       <Icon icon={ChevronLeftIcon} size="sm" />
-      <span>{tr("voicepage.title")}</span>
+      <span>{label ?? tr("voicepage.title")}</span>
     </button>
   );
 }

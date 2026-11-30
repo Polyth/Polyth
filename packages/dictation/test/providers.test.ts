@@ -26,7 +26,7 @@ test("catalog keeps Ukrainian on the primary local Nemotron path", () => {
   assert.ok(local?.transports.includes("local-worker"));
 });
 
-test("local Parakeet is a usable offline provider with its published languages", () => {
+test("the local offline provider runs any offline model; each model names its own languages", () => {
   const parakeet = providerCapabilities("local-parakeet");
   assert.equal(parakeet?.publicApi, true);
   assert.equal(parakeet?.local, true);
@@ -34,12 +34,10 @@ test("local Parakeet is a usable offline provider with its published languages",
   // Partial text comes from re-decoding, not from a streaming model.
   assert.equal(parakeet?.streaming, false);
   assert.equal(parakeet?.partials, true);
-  assert.equal(parakeet?.languageHints, false);
+  // Whisper and Canary take the language as a hint; the rest detect it.
+  assert.equal(parakeet?.languageHints, true);
   assert.equal(parakeet?.languageAutoDetection, true);
-  assert.equal(parakeet?.languages.length, 25);
-  assert.ok(parakeet?.languages.includes("uk-UA"));
-  assert.ok(parakeet?.languages.includes("en"));
-  assert.equal(parakeet?.languages.includes("*"), false);
+  assert.deepEqual(parakeet?.languages, ["*"]);
 });
 
 test("Wispr is first-class now that the public Voice Interface contract is documented", () => {

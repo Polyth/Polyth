@@ -696,7 +696,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const key = `${runtimeDir}\0${modelDir}`;
     if (!localAdapter || localAdapterKey !== key) {
       (localAdapter as (SttAdapter & { dispose?(): void }) | null)?.dispose?.();
-      localAdapter = createLocalSttAdapter({ model, modelDir, runtimeDir });
+      localAdapter = createLocalSttAdapter({
+        model,
+        modelDir,
+        runtimeDir,
+        // A large model takes longer to load: 30 s, plus a minute per GB.
+        startupTimeoutMs: 30_000 + Math.ceil(model.archiveBytes / 1e9 * 60_000),
+      });
       localAdapterKey = key;
     }
     return localAdapter;

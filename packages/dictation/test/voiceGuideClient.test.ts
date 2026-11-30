@@ -104,10 +104,11 @@ test("the speaking choice in use follows the person's own preference", () => {
 test("a plan uses the server's facts and the device's together", () => {
   const needs = { languages: ["en"], mixed: false, privacy: "computer", priority: "balanced" } as const;
   const plan = planVoice(view(), needs, { deviceListening: "cloud", deviceVoices: [] });
-  assert.deepEqual(plan.listen.map((pick) => pick.offer.id), ["listen.parakeet", "listen.nemotron"]);
-  assert.deepEqual(plan.listen[0]?.steps, [{ kind: "download", bytes: 487211443 }]);
+  assert.deepEqual(plan.listen.slice(0, 3).map((pick) => pick.offer.id), ["listen.parakeet-v2", "listen.canary-flash", "listen.parakeet"]);
+  assert.ok(plan.listen.every((pick) => pick.offer.placement === "computer"));
+  assert.deepEqual(plan.listen[0]?.steps, [{ kind: "download", bytes: 482440461 }]);
   assert.ok(!plan.speak.some((pick) => pick.offer.id === "speak.browser"));
-  assert.equal(pickOrBest(plan.listen, "listen.groq-whisper")?.offer.id, "listen.parakeet");
+  assert.equal(pickOrBest(plan.listen, "listen.groq-whisper")?.offer.id, "listen.parakeet-v2");
   assert.equal(pickOrBest(plan.speak, "speak.piper")?.offer.id, "speak.piper");
   assert.equal(pickOrBest([], "speak.piper"), undefined);
 });

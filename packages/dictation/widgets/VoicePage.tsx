@@ -11,6 +11,7 @@ import { routeFromTarget, type VoiceRoute, type VoiceSection } from "./voiceRout
 import VoiceLanding, { VOICE_SECTIONS_SLOT, type SlotComponent, type VoiceViewProps } from "./VoiceLanding.tsx";
 import VoiceSetup, { VoiceLanguages } from "./VoiceSetup.tsx";
 import VoiceRolePage from "./VoiceRolePage.tsx";
+import VoiceModels from "./VoiceModels.tsx";
 import VoiceEngines from "./VoiceEngines.tsx";
 import { BackLink, ViewHeading } from "./voiceParts.tsx";
 import { useVoicePrefs } from "./voice.tsx";
@@ -82,6 +83,8 @@ export default function VoicePage({ settingsTarget, Slot, listSections }: VoiceP
     );
   } else if (current.view === "listening" || current.view === "voice") {
     view = <VoiceRolePage key={current.view} {...props} role={current.view} {...(settingsTarget?.itemId ? { itemId: settingsTarget.itemId } : {})} />;
+  } else if (current.view === "models") {
+    view = <VoiceModels guide={guide} needs={needs} go={go} focus={moved} />;
   } else if (current.view === "section" && section && Slot) {
     view = (
       <div className="vp-stack" data-voice-view="section">

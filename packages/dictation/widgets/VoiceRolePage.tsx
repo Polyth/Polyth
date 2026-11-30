@@ -32,7 +32,7 @@ import {
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { formatNumber, tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  Button, MicIcon, MonitorIcon, Select, SpeakerIcon, StopIcon, TextInput,
+  Button, MicIcon, MonitorIcon, Select, SpeakerIcon, StopIcon, StorageIcon, TextInput,
 } from "../../../apps/web/src/components/ui/index.ts";
 
 /** A choice waiting for its key or region before it can be taken. */
@@ -305,6 +305,31 @@ function Choices({ role, guide, needs }: Pick<VoiceViewProps, "guide" | "needs">
   );
 }
 
+/** The way to every model the server's computer can run: how many are here
+ *  and how many more could be. */
+function ModelsLine({ guide, onOpen }: { guide: VoiceViewProps["guide"]; onOpen: () => void }) {
+  const view = guide.view!;
+  const local = new Set(view.catalog.offers
+    .filter((offer) => offer.role === "listen" && offer.status !== "retired" && offer.apply.kind === "listen" && offer.apply.localModel)
+    .map((offer) => (offer.apply as { localModel: string }).localModel));
+  if (local.size === 0) return null;
+  const here = view.environment.installedModels.filter((id) => local.has(id)).length;
+  return (
+    <div data-voice-line="models">
+    <RoleLine
+      icon={StorageIcon}
+      title={tr("voicepage.models.title")}
+      facts={joinFacts([
+        tr("voicepage.models.countHere", { count: here }),
+        tr("voicepage.models.countMore", { count: local.size - here }),
+        tr("voicepage.models.lineNote"),
+      ])}
+      trailing={<Button variant="ghost" size="sm" onClick={onOpen}>{tr("voicepage.models.open")}</Button>}
+    />
+    </div>
+  );
+}
+
 /** The browser's on-device recognizer for the person's language, where the
  *  browser offers one (`SpeechRecognition.available`). Downloading a language
  *  pack is the person's explicit choice. */
@@ -440,6 +465,8 @@ export default function VoiceRolePage({ role, itemId, ...props }: VoiceViewProps
       <BackLink onClick={() => go({ view: "landing" })} />
       <ViewHeading title={tr(role === "listening" ? "voicepage.role.listening" : "voicepage.role.voice")}
         note={tr("voicepage.for", { languages: names })} focus={focus} />
+      {/* First on the page: every model this computer can run, in one place. */}
+      {role === "listening" && configurable && guide.view && <ModelsLine guide={guide} onOpen={() => go({ view: "models" })} />}
       {guide.view
         ? configurable && <Choices role={role} guide={guide} needs={needs} />
         : guide.loading

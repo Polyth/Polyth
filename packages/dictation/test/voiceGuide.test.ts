@@ -116,10 +116,17 @@ test("language fit: named, strong, weak, excluded and broad models", () => {
 
 test("only this computer: nothing leaves, whatever else would score higher", () => {
   const plan = recommendVoice(catalog(), needs({ languages: ["uk", "en"], privacy: "computer" }), env());
-  // The model that is strong in Ukrainian leads; a person who asks for speed
-  // in English alone gets the streaming one.
-  assert.deepEqual(plan.listen.map((pick) => pick.offer.id), ["listen.parakeet", "listen.nemotron"]);
-  assert.equal(top("listen", needs({ languages: ["en"], privacy: "computer", priority: "speed" })), "listen.nemotron");
+  // The model that is strong in Ukrainian leads; the slow but accurate Whisper
+  // follows, and a model that hears only Ukrainian comes last for two languages.
+  assert.deepEqual(plan.listen.map((pick) => pick.offer.id), [
+    "listen.parakeet", "listen.whisper-turbo", "listen.nemotron", "listen.whisper-small",
+    "listen.omnilingual", "listen.whisper-tiny", "listen.whisper-base", "listen.moonshine-uk",
+  ]);
+  // Each language gets the model made for it.
+  assert.equal(top("listen", needs({ languages: ["en"], privacy: "computer", priority: "speed" })), "listen.parakeet-v2");
+  assert.equal(top("listen", needs({ languages: ["zh"], privacy: "computer" })), "listen.sense-voice");
+  assert.equal(top("listen", needs({ languages: ["de"], privacy: "computer" })), "listen.canary-flash");
+  assert.equal(top("listen", needs({ languages: ["uk"], privacy: "computer" })), "listen.parakeet");
   for (const pick of [...plan.listen, ...plan.speak]) assert.notEqual(pick.offer.placement, "cloud");
   // The browser's recognizer sends audio to its vendor unless it runs on the device.
   assert.ok(!plan.listen.some((pick) => pick.offer.id === "listen.browser"));
@@ -134,10 +141,16 @@ test("a computer that cannot run local models is offered none", () => {
   const plan = recommendVoice(catalog(), needs({ privacy: "computer" }), env({ runtime: "unsupported", deviceListening: "none" }));
   assert.deepEqual(plan.listen, []);
   assert.deepEqual(plan.speak.map((pick) => pick.offer.id), ["speak.browser"]);
-  // Too little memory for the larger model leaves the smaller one; less still, neither.
+  // Too little memory for the larger models leaves the smaller ones; less still, none.
   const local = (memoryMb: number) => recommendVoice(catalog(), needs({ privacy: "computer" }), env({ memoryMb })).listen.map((pick) => pick.offer.id);
-  assert.deepEqual(local(4_000), ["listen.nemotron"]);
-  assert.deepEqual(local(2_000), []);
+  assert.deepEqual(local(4_000), [
+    "listen.parakeet-v2", "listen.canary-flash", "listen.nemotron", "listen.whisper-base", "listen.whisper-small",
+    "listen.moonshine-en", "listen.sense-voice", "listen.whisper-tiny", "listen.omnilingual",
+  ]);
+  assert.deepEqual(local(2_000), [
+    "listen.canary-flash", "listen.whisper-base", "listen.moonshine-en", "listen.sense-voice", "listen.whisper-tiny",
+  ]);
+  assert.deepEqual(local(600), []);
 });
 
 test("free: paid services are left out and a free choice leads", () => {
@@ -149,7 +162,8 @@ test("free: paid services are left out and a free choice leads", () => {
     const kinds = plan[role].map((pick) => pick.offer.cost.kind);
     assert.ok(kinds.includes("credit") && kinds.indexOf("credit") > 0);
   }
-  assert.equal(top("listen", needs({ languages: ["en"], privacy: "free" })), "listen.parakeet");
+  assert.equal(top("listen", needs({ languages: ["en"], privacy: "free" })), "listen.parakeet-v2");
+  assert.equal(top("listen", needs({ languages: ["uk"], privacy: "free" })), "listen.parakeet");
   // A language no local model covers goes to the free service that does.
   assert.equal(top("listen", needs({ languages: ["ja"], privacy: "free" }), env({ deviceListening: "none" })), "listen.groq-whisper");
   // A device without a voice for the language: the natural voice on this computer,

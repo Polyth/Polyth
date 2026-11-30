@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { DictationError, normalizeDictationError } from "./providers.ts";
 import { DICTATION_RECORDING_LIMITS, type DictationFormat, type SttAdapter, type SttStream } from "./streaming.ts";
-import type { LocalModelDescriptor } from "./localModelCatalog.ts";
+import { LANGUAGE_BY_CONFIG, type LocalModelDescriptor } from "./localModelCatalog.ts";
 
 // Loads the package-owned sherpa runtime inside a child process. Shared by
 // the recognizer and the built-in voice process.
@@ -54,6 +54,65 @@ let recognizer;
 let offline = null;
 let initialized = false;
 const streams = new Map();
+// Offline models told their language: the spec, files and the language loaded.
+let configured = null;
+// Silence appended to every decode: Whisper drops the last syllable of a take
+// that ends without a pause.
+let tailSamples = 0;
+
+const DEFAULT_SPEC = {
+  kind: "transducer", encoder: "encoder.int8.onnx", decoder: "decoder.int8.onnx",
+  joiner: "joiner.int8.onnx", tokens: "tokens.txt", featureDim: 128,
+};
+
+// The sherpa config for one catalog spec. Every name is joined under the model
+// directory; names come from the package's own catalog, never from a request.
+const offlineConfig = (spec, modelDir, threads, language) => {
+  const file = (name) => path.join(modelDir, name);
+  const base = { numThreads: threads, provider: "cpu", debug: 0 };
+  const feat = (featureDim) => ({ sampleRate: 16000, featureDim });
+  switch (spec.kind) {
+    case "transducer":
+      return { featConfig: feat(spec.featureDim || 128), modelConfig: { ...base, modelType: "nemo_transducer",
+        transducer: { encoder: file(spec.encoder), decoder: file(spec.decoder), joiner: file(spec.joiner) }, tokens: file(spec.tokens) } };
+    case "whisper":
+      return { featConfig: feat(80), modelConfig: { ...base,
+        whisper: { encoder: file(spec.encoder), decoder: file(spec.decoder), language: language === "jv" ? "jw" : (language || ""), task: "transcribe" },
+        tokens: file(spec.tokens) } };
+    case "canary":
+      return { featConfig: feat(80), modelConfig: { ...base,
+        canary: { encoder: file(spec.encoder), decoder: file(spec.decoder), srcLang: language || "en", tgtLang: language || "en", usePnc: 1 },
+        tokens: file(spec.tokens) } };
+    case "cohere":
+      return { featConfig: feat(80), modelConfig: { ...base,
+        cohereTranscribe: { encoder: file(spec.encoder), decoder: file(spec.decoder), language: language || "", usePunct: 1, useItn: 1 },
+        tokens: file(spec.tokens) } };
+    case "sensevoice":
+      return { featConfig: feat(80), modelConfig: { ...base,
+        senseVoice: { model: file(spec.model), language: "auto", useInverseTextNormalization: 1 }, tokens: file(spec.tokens) } };
+    case "moonshine":
+      return { featConfig: feat(80), modelConfig: { ...base,
+        moonshine: { encoder: file(spec.encoder), mergedDecoder: file(spec.mergedDecoder) }, tokens: file(spec.tokens) } };
+    case "omnilingual":
+      return { featConfig: feat(80), modelConfig: { ...base, omnilingual: { model: file(spec.model) }, tokens: file(spec.tokens) } };
+    case "qwen3":
+      return { featConfig: feat(128), modelConfig: { ...base,
+        qwen3Asr: { convFrontend: file(spec.convFrontend), encoder: file(spec.encoder), decoder: file(spec.decoder), tokenizer: file(spec.tokenizer), maxNewTokens: 512 },
+        tokens: "" } };
+    default:
+      throw new Error("unknown local model kind: " + spec.kind);
+  }
+};
+
+// A model told its language decodes with the stream's language when it can
+// read it; otherwise with its default (Whisper detects, Canary assumes English).
+const useLanguage = (language) => {
+  if (!configured) return;
+  const wanted = language && configured.languages.includes(language) ? language : "";
+  if (wanted === configured.language) return;
+  recognizer.setConfig(offlineConfig(configured.spec, configured.modelDir, configured.threads, wanted));
+  configured.language = wanted;
+};
 
 const loadRecognizer = (config) => {
   if (initialized) return;
@@ -61,26 +120,28 @@ const loadRecognizer = (config) => {
   try {
     const sherpa = loadSherpa(config.runtimeDir);
     const modelDir = config.modelDir;
-    const featConfig = { sampleRate: 16000, featureDim: 128 };
-    const modelConfig = {
-      transducer: {
-        encoder: path.join(modelDir, "encoder.int8.onnx"),
-        decoder: path.join(modelDir, "decoder.int8.onnx"),
-        joiner: path.join(modelDir, "joiner.int8.onnx"),
-      },
-      tokens: path.join(modelDir, "tokens.txt"),
-      numThreads: config.threads,
-      provider: "cpu",
-      debug: 0,
-    };
+    const spec = config.spec || DEFAULT_SPEC;
     if (config.recognizer === "offline") {
-      recognizer = new sherpa.OfflineRecognizer({ featConfig, modelConfig: { ...modelConfig, modelType: "nemo_transducer" } });
+      recognizer = new sherpa.OfflineRecognizer(offlineConfig(spec, modelDir, config.threads, ""));
+      tailSamples = spec.kind === "whisper" ? 9600 : 0;
+      if (config.languageByConfig) {
+        configured = { spec, modelDir, threads: config.threads, language: "", languages: config.languages || [] };
+      }
       offline = {
         partialIntervalMs: config.partialIntervalMs,
         segmentSamples: Math.round(config.segmentMs * 16),
       };
     } else {
-      recognizer = new sherpa.OnlineRecognizer({ featConfig, modelConfig });
+      recognizer = new sherpa.OnlineRecognizer({
+        featConfig: { sampleRate: 16000, featureDim: spec.featureDim || 128 },
+        modelConfig: {
+          transducer: { encoder: path.join(modelDir, spec.encoder), decoder: path.join(modelDir, spec.decoder), joiner: path.join(modelDir, spec.joiner) },
+          tokens: path.join(modelDir, spec.tokens),
+          numThreads: config.threads,
+          provider: "cpu",
+          debug: 0,
+        },
+      });
     }
     send({ type: "ready" });
   } catch (error) {
@@ -121,8 +182,11 @@ const enqueueDecode = (state, samples) => {
   queuedDecodes += 1;
   const run = decodeTail.then(async () => {
     if (state.closed || samples.length < MIN_SAMPLES) return "";
+    // Inside the queue: no other decode runs while the language changes.
+    useLanguage(state.language);
     const stream = recognizer.createStream();
     stream.acceptWaveform({ sampleRate: 16000, samples });
+    if (tailSamples) stream.acceptWaveform({ sampleRate: 16000, samples: new Float32Array(tailSamples) });
     const result = await recognizer.decodeAsync(stream);
     return String((result && result.text) || "").trim();
   });
@@ -185,6 +249,7 @@ const offlineOperation = (message) => {
     streams.set(streamId, {
       id: streamId, chunks: [], length: 0, committed: "", tail: "", error: null, closed: false,
       partials: message.partials !== false, partialAt: Date.now(), done: Promise.resolve(),
+      language: typeof message.language === "string" ? message.language : "",
     });
     return "";
   }
@@ -308,8 +373,10 @@ export interface LocalNemotronOptions {
 }
 
 export interface LocalSttOptions extends LocalNemotronOptions {
-  /** Catalog entry of the files in `modelDir`; it decides engine and loader. */
-  model: Pick<LocalModelDescriptor, "provider" | "recognizer">;
+  /** Catalog entry of the files in `modelDir`; it decides engine and loader.
+   *  Without `engine` the Parakeet/Nemotron transducer layout is assumed. */
+  model: Pick<LocalModelDescriptor, "provider" | "recognizer">
+    & Partial<Pick<LocalModelDescriptor, "engine" | "languages" | "partials" | "maxSegmentMs" | "label">>;
   /** Offline models: shortest gap between two partial decodes of one stream. */
   partialIntervalMs?: number;
   /** Offline models: longest stretch of audio given to one decode. */
@@ -336,9 +403,13 @@ export function createLocalNemotronSttAdapter(options: LocalNemotronOptions): Lo
 export function createLocalSttAdapter(options: LocalSttOptions): LocalNemotronAdapter {
   const offline = options.model.recognizer === "offline";
   const engine = options.model.provider;
-  const family = engine === "local-parakeet" ? "Parakeet" : "Nemotron";
+  const spec = options.model.engine;
+  const family = options.model.label?.split(" · ")[0] ?? (engine === "local-parakeet" ? "Parakeet" : "Nemotron");
+  const languageByConfig = offline && !!spec && LANGUAGE_BY_CONFIG.has(spec.kind);
+  // A model without live text decodes only what the person said, once.
+  const livePartials = options.model.partials !== false;
   const partialIntervalMs = Math.max(0, options.partialIntervalMs ?? 1_200);
-  const segmentMs = Math.max(200, options.segmentMs ?? 20_000);
+  const segmentMs = Math.max(200, Math.min(options.segmentMs ?? 20_000, options.model.maxSegmentMs ?? Infinity));
   const threads = Math.max(1, Math.min(8, options.threads ?? 2));
   const idleMs = Math.max(5_000, options.idleMs ?? 60_000);
   const startupTimeoutMs = Math.max(10, options.startupTimeoutMs ?? (offline ? 30_000 : 10_000));
@@ -522,7 +593,12 @@ export function createLocalSttAdapter(options: LocalSttOptions): LocalNemotronAd
           modelDir: options.modelDir,
           ...(options.runtimeDir ? { runtimeDir: options.runtimeDir } : {}),
           threads,
+          ...(spec ? { spec } : {}),
           ...(offline ? { recognizer: "offline", partialIntervalMs, segmentMs } : {}),
+          ...(languageByConfig ? {
+            languageByConfig: true,
+            languages: (options.model.languages ?? []).map((tag) => languageOption(tag)).filter(Boolean),
+          } : {}),
         },
       });
     } catch (error) {
@@ -611,8 +687,12 @@ export function createLocalSttAdapter(options: LocalSttOptions): LocalNemotronAd
       activeStreams = Math.max(0, activeStreams - 1);
       scheduleIdleShutdown();
     };
-    // An offline model detects the language itself and takes no hint.
-    const open = rpc("open", streamId, offline ? { partials } : { language: languageOption(language) }).catch((error) => {
+    // Most offline models detect the language themselves; those told it get
+    // the stream's language with the stream.
+    const hint = languageOption(language);
+    const open = rpc("open", streamId, offline
+      ? { partials: partials && livePartials, ...(languageByConfig && hint ? { language: hint } : {}) }
+      : { language: hint }).catch((error) => {
       close();
       throw error;
     });
@@ -636,10 +716,11 @@ export function createLocalSttAdapter(options: LocalSttOptions): LocalNemotronAd
         if (closed) return latest;
         try {
           // An offline final may wait for every queued decode, so its deadline
-          // grows with the audio the open streams hold.
+          // grows with the audio the open streams hold (a large model on a
+          // modest computer decodes slower than real time).
           let queuedMs = 0;
           for (const ms of heldAudioMs.values()) queuedMs += ms;
-          latest = await rpc("final", streamId, {}, rpcTimeoutMs + Math.ceil(queuedMs));
+          latest = await rpc("final", streamId, {}, rpcTimeoutMs + Math.ceil(queuedMs * 3));
           return latest;
         } finally {
           close();

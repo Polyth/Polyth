@@ -45,8 +45,10 @@ the build that reads it:
   that takes no key.
 - `apply.localModel` / `apply.localVoices`: ids from `src/localModelCatalog.ts`
   and `src/localVoiceCatalog.ts`. A new archive needs a release: its size and
-  SHA-256 are pinned in code and the voice is listed only after it was
-  synthesized and transcribed back.
+  SHA-256 are pinned in code, a voice is listed only after it was synthesized
+  and transcribed back, and a recognition model only after it was loaded in the
+  pinned runtime and run over the same clips as the listed ones (the timings
+  and memory go into the offer's `needs`, `speed` and `scores`).
 - `needs.key.slot`: `dictation:<provider>`, `tts:<provider>` or `stt`.
 - `needs.region` (`{ "options": [...], "default"?: ... }`): Azure offers only.
   Every option must be in `src/azureRegions.ts`, because the region becomes
@@ -58,6 +60,20 @@ A new engine family, a new endpoint host, a new region or a new local archive
 is a code change. Facts, key steps, rankings, model ids of existing services,
 retiring an offer
 (`"status": "retired"`) and new offers over existing adapters are list changes.
+
+## Summaries and marks
+
+Two optional offer fields feed the model list in Settings → Voice → Listening →
+Models on this computer; an older build ignores both.
+
+- `summary`: one plain line per locale saying what the choice is good for,
+  at most 120 characters, the same plain-text rule as a how-to step. `en` is
+  required; a translation that breaks the rules is dropped and English stands
+  in.
+- `scores`: `{ "accuracy": 1–5, "speed": 1–5 }`, both or neither. For local
+  models they compare the models with each other as measured on one reference
+  computer; they are shown as meters and never used to rank. `speed` and
+  `quality` (1–3) stay the inputs of the recommendation.
 
 ## Vendors
 

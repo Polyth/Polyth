@@ -29,6 +29,8 @@ export type VoicePlacement = "device" | "computer" | "cloud";
  *  small for daily use), paid after. `paid`: paid from the first use. */
 export type VoiceCostKind = "free" | "free-tier" | "credit" | "paid";
 export type VoiceGrade = 1 | 2 | 3;
+/** A finer mark for the model list's meters; 5 is the best or fastest. */
+export type VoiceScore = 1 | 2 | 3 | 4 | 5;
 export type VoiceOfferStatus = "recommended" | "listed" | "retired";
 
 export interface VoiceOfferCost {
@@ -51,6 +53,9 @@ export type VoiceUsageReaderName = (typeof VOICE_USAGE_READERS)[number];
 
 /** Plain steps for getting a key, by app locale; English is always there. */
 export type VoiceHowTo = Readonly<{ en: readonly string[] } & Partial<Record<Locale, readonly string[]>>>;
+
+/** One plain line by app locale; English is always there. */
+export type VoiceLine = Readonly<{ en: string } & Partial<Record<Locale, string>>>;
 
 export interface VoiceVendor {
   name: string;
@@ -128,6 +133,12 @@ export interface VoiceOffer {
   speed: VoiceGrade;
   /** 3 is the best. */
   quality: VoiceGrade;
+  /** Finer marks than `speed` and `quality` for comparing models side by side:
+   *  for local models, measured against each other on one reference computer
+   *  (the order holds elsewhere, the times do not). Shown, never ranked by. */
+  scores?: { accuracy: VoiceScore; speed: VoiceScore };
+  /** What the choice is good for, in one plain line. */
+  summary?: VoiceLine;
   cost: VoiceOfferCost;
   privacy: VoiceOfferPrivacy;
   needs: VoiceOfferNeeds;
@@ -225,6 +236,44 @@ const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | und
 
 const grade = (value: unknown): VoiceGrade | undefined =>
   value === 1 || value === 2 || value === 3 ? value : undefined;
+
+const score = (value: unknown): VoiceScore | undefined =>
+  value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : undefined;
+
+/** Both marks or none: a half-filled pair would read as a model's weakness. */
+function parseScores(value: unknown): VoiceOffer["scores"] {
+  if (!isRecord(value)) return undefined;
+  const accuracy = score(value.accuracy);
+  const speed = score(value.speed);
+  return accuracy && speed ? { accuracy, speed } : undefined;
+}
+
+const MAX_SUMMARY = 120;
+
+/** A summary is plain text like a how-to step; a translation that breaks the
+ *  rules is left out and English stands in for it. */
+function parseSummary(value: unknown): VoiceLine | undefined {
+  if (!isRecord(value)) return undefined;
+  const plain = (entry: unknown): string | undefined => {
+    const line = text(entry, MAX_SUMMARY);
+    return line && !NOT_PLAIN_PATTERN.test(line) ? line : undefined;
+  };
+  const en = plain(value.en);
+  if (!en) return undefined;
+  const summary: { en: string } & Partial<Record<Locale, string>> = { en };
+  for (const locale of LOCALES) {
+    const line = locale === "en" ? undefined : plain(value[locale]);
+    if (line) summary[locale] = line;
+  }
+  return summary;
+}
+
+/** The summary in the reader's language, or English. */
+export function voiceLine(line: VoiceLine | undefined, locale: string): string | undefined {
+  if (!line) return undefined;
+  const own = (line as Partial<Record<string, string>>)[locale] ?? (line as Partial<Record<string, string>>)[locale.split("-")[0]!];
+  return own ?? line.en;
+}
 
 function languages(value: unknown, allowAny: boolean): string[] | undefined {
   if (value === undefined) return [];
@@ -499,6 +548,8 @@ function parseOffer(value: unknown, limits: VoiceCatalogLimits): VoiceOffer | st
   }
   const note = text(value.cost.note, 120);
   const vendorId = text(value.vendorId, 40);
+  const scores = parseScores(value.scores);
+  const summary = parseSummary(value.summary);
   return {
     id,
     role,
@@ -515,6 +566,8 @@ function parseOffer(value: unknown, limits: VoiceCatalogLimits): VoiceOffer | st
     live: value.live === true,
     speed,
     quality,
+    ...(scores ? { scores } : {}),
+    ...(summary ? { summary } : {}),
     cost: note ? { kind: costKind, note } : { kind: costKind },
     privacy: {
       keeps: oneOf(privacy.keeps, ["nothing", "briefly", "stored", "unknown"] as const) ?? "unknown",

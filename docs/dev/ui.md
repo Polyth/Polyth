@@ -2838,8 +2838,8 @@ part, so a contribution draws only when `context.sectionId` is its own:
 from `@polyth/dictation/voice-runtime`; `open` goes to its page) and
 `{ part: "page", sectionId, settingsTarget }` is its own page under the Voice
 heading and back link. `openSettingsPage("voice", { sectionId })` opens any
-view of the destination: `setup`, `listening`, `voice`, `engines` or a
-contributed id. A package that used to own a settings page of its own keeps
+view of the destination: `setup`, `listening`, `models` (the speech models
+the server's computer can run), `voice`, `engines` or a contributed id. A package that used to own a settings page of its own keeps
 the old id addressable with `nav: false` and a `redirect` to its section.
 
 `host.conversation.revealEvent` takes an optional `passage`: text inside the
