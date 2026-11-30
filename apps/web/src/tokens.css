@@ -448,6 +448,24 @@
   --term-a15: #f6f7f9;
 }
 
+/* Engines without dynamic viewport units (Android System WebView before
+   Chromium 108, which a phone on our minSdk 24 can still run) drop `100dvh`
+   at computed-value time, so every height built from the frame defaults above
+   becomes `auto`. Until mobileViewport.ts publishes measured pixels — and the
+   Connection Hub never runs it — the clipped html/body/#root chain then grew
+   to its content and nothing could scroll: the pairing check's Confirm button
+   sat unreachable below a small screen. There `100vh` is the WebView's own
+   height. */
+@supports not (height: 100dvh) {
+  :root {
+    --visual-vh: 100vh;
+    --visual-frame-height: 100vh;
+    --visual-frame-bottom: 100vh;
+    --visual-bottom: 100vh;
+    --layer-frame-bottom: var(--visual-frame-bottom, 100vh);
+  }
+}
+
 /* The phone layer stack arrives from, and returns to, the inline-end edge.
    Keyed on `dir` wherever it is set, not only on <html>: a mirrored shell
    flips its frames' `dir` (shellDirection.ts) and every transform that

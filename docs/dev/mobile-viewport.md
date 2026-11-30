@@ -62,6 +62,18 @@ truth. Electron retains its original frame and transparent-window handling.
   `apps/web/test/mobileFoundation.test.ts` rejects `100%`/`vh`/`dvh` and any
   `position: fixed` in the measured chain block; `mobileViewportFrame.test.ts`
   asserts a `static` chain and `scrollHeight <= innerHeight`.
+- **Until `mobileViewport.ts` measures, the chain resolves the `tokens.css`
+  defaults (`100dvh`).** The Connection Hub never runs `mobileViewport.ts`,
+  so it lives on those defaults. An engine without dynamic viewport units
+  (Android System WebView before Chromium 108, still possible on our
+  minSdk 24) drops `100dvh` at computed-value time. The chain then became
+  `auto` and grew to its content under `overflow: clip`, so nothing scrolled
+  and the pairing check's Confirm button stayed below a small screen.
+  `tokens.css` therefore re-declares the frame defaults as `100vh` under
+  `@supports not (height: 100dvh)`. That is the WebView's own height in the
+  native app. In an old browser it is the large viewport, which is still
+  bounded where `auto` was not. Measured pixels override both as soon as
+  `mobileViewport.ts` runs. Guarded by `mobileFoundation.test.ts`.
 - The installed iOS web app fills the large viewport while the keyboard is
   closed. `@supports (-webkit-touch-callout: none)` +
   `@media (display-mode: standalone)` gives unused `body`/`#root`

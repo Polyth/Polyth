@@ -88,6 +88,21 @@ test("global CSS provides mobile-first sizing, touch, overflow, and focus contra
     "no box in the mobile viewport sheet may be fixed — Safari lays it out against the large viewport");
 });
 
+test("the frame defaults keep a height on engines without dynamic viewport units", async () => {
+  // A WebView before Chromium 108 drops `100dvh` at computed-value time, so
+  // the document chain above fell back to `auto` before mobileViewport.ts
+  // measured anything: the Connection Hub (which never runs it) grew past the
+  // clipped screen and its pairing Confirm button could not be scrolled to.
+  const tokens = (await read("../src/tokens.css")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const fallback = /@supports not \(height: 100dvh\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(tokens);
+  assert.ok(fallback, "tokens.css carries a non-dvh fallback for the frame defaults");
+  for (const token of ["--visual-vh", "--visual-frame-height", "--visual-frame-bottom", "--visual-bottom"]) {
+    assert.match(fallback[1]!, new RegExp(`${token}:\\s*100vh;`), `${token} falls back to 100vh`);
+  }
+  assert.match(fallback[1]!, /--layer-frame-bottom:\s*var\(--visual-frame-bottom, 100vh\);/);
+  assert.doesNotMatch(fallback[1]!, /dvh/, "the fallback must not name the unit it replaces");
+});
+
 test("specific phone and coarse-pointer fields retain the 16px iOS input guard", async () => {
   const css = await readWebStyles();
   const guard = css;
