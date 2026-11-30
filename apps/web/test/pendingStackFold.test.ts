@@ -60,7 +60,7 @@ async function fixture(): Promise<string> {
     api.gitBranches = async () => ({ current: "master", branches: [{ name: "master", current: true }] });
     const WAITS = params.get("waits") === "0" ? [] : [{ id: "w1", kind: "seconds", since: Date.now(), deadline: Date.now() + (3 * 60 + 26) * 60_000 + 30_000 }];
     function Dock() {
-      const [stack] = useState(() => new PendingStackStore({ defaultFolded: params.get("phone") === "1", motion: () => false }));
+      const [stack] = useState(() => new PendingStackStore({ defaultFolded: params.get("phone") === "1", motion: () => params.get("motion") === "1" }));
       return h("div", { className: "focus-conversation" },
         h("div", { className: "conversation-composer-dock", [PENDING_STACK_CONTAINER]: "" },
           h(PendingStackProvider, { store: stack },
@@ -125,7 +125,7 @@ const probe = (page: Page) => page.evaluate(() => {
   };
   const spine = document.querySelector<HTMLElement>(".pending-stack-spine");
   const spineShown = Boolean(spine && spine.getBoundingClientRect().height > 1
-    && spine.closest(".composer-notice-row")?.getAttribute("data-open") === "true");
+    && spine.closest(".pending-stack-spine-row")?.hasAttribute("aria-hidden") === false);
   const rect = (element: Element | null | undefined) => element ? element.getBoundingClientRect() : null;
   const firstMark = rect(spine?.querySelector(".pending-stack-mark"));
   const chevron = rect(spine?.querySelector(".pending-stack-chevron"));
@@ -181,7 +181,7 @@ test("the open stack folds into one spine on the stack's grid and opens again", 
       `the fold glyph centres on the first row (${state.foldGlyph?.offset})`);
 
     await page.click(".pending-stack-fold");
-    await page.waitForFunction(() => document.querySelector(".pending-stack-spine")?.closest(".composer-notice-row")?.getAttribute("data-open") === "true");
+    await page.waitForFunction(() => document.querySelector(".pending-stack-spine")?.closest(".pending-stack-spine-row")?.hasAttribute("aria-hidden") === false);
     state = await probe(page);
     assert.equal(state.waits || state.queue || state.suggestion, false, "every token line is folded away");
     assert.equal(state.spine, true);
@@ -270,7 +270,7 @@ test("the fold control lights every line it would fold, as one run on the card's
 
     await page.hover(".pending-stack-fold");
     await page.click(".pending-stack-fold");
-    await page.waitForFunction(() => document.querySelector(".pending-stack-spine")?.closest(".composer-notice-row")?.getAttribute("data-open") === "true");
+    await page.waitForFunction(() => document.querySelector(".pending-stack-spine")?.closest(".pending-stack-spine-row")?.hasAttribute("aria-hidden") === false);
     shown = await lit();
     assert.deepEqual(shown, [], "the folded lines keep no light");
   } finally {
@@ -293,10 +293,56 @@ test("the keyboard folds and opens the stack, and the focus follows", { skip: !C
   }
 });
 
+test("opening and folding move the whole stack in one sweep, the spine with the lines", { skip: !CHROME }, async () => {
+  const { page, context } = await open("?motion=1&phone=1", true);
+  try {
+    await page.waitForSelector(".queue-chip[role='listitem']", { state: "attached" });
+    await page.waitForSelector(".pending-stack-spine");
+    // Per frame: how far the card stands below the dock's top (the stack's
+    // height), and the start times of the fold's moving boxes.
+    const sweep = (action: string) => page.evaluate(async (selector) => {
+      const dock = document.querySelector(".conversation-composer-dock")!;
+      const card = document.querySelector(".composer-card")!;
+      const heights: number[] = [];
+      const starts = new Set<number>();
+      document.querySelector<HTMLElement>(selector)!.click();
+      const t0 = Number(document.timeline.currentTime);
+      await new Promise<void>((resolve) => {
+        const tick = () => {
+          heights.push(card.getBoundingClientRect().top - dock.getBoundingClientRect().top);
+          for (const animation of document.getAnimations()) {
+            if (animation.id === "pending-stack-fold" && animation.startTime !== null) starts.add(Number(animation.startTime));
+          }
+          if (Number(document.timeline.currentTime) - t0 < 600) requestAnimationFrame(tick); else resolve();
+        };
+        requestAnimationFrame(tick);
+      });
+      return { heights, starts: [...starts] };
+    }, action);
+    const open = await sweep(".pending-stack-spine");
+    const end = open.heights.at(-1)!;
+    open.heights.forEach((height, index) => {
+      if (index === 0) return;
+      assert.ok(height >= open.heights[index - 1]! - 0.5, `the stack only grows while it opens (${open.heights.join(", ")})`);
+      assert.ok(height <= end + 0.5, `no frame shows more than the open stack (${open.heights.join(", ")})`);
+    });
+    assert.equal(open.starts.length, 1, `every box opens on one clock (${open.starts.join(", ")})`);
+    await page.waitForSelector(".pending-stack-fold");
+    const fold = await sweep(".pending-stack-fold");
+    fold.heights.forEach((height, index) => {
+      if (index === 0) return;
+      assert.ok(height <= fold.heights[index - 1]! + 0.5, `the stack only shrinks while it folds (${fold.heights.join(", ")})`);
+    });
+    assert.equal(fold.starts.length, 1, `every box folds on one clock (${fold.starts.join(", ")})`);
+  } finally {
+    await context.close();
+  }
+});
+
 test("a phone starts folded, and one row never offers a fold", { skip: !CHROME }, async () => {
   const phone = await open("?phone=1", true);
   try {
-    await phone.page.waitForFunction(() => document.querySelector(".pending-stack-spine")?.closest(".composer-notice-row")?.getAttribute("data-open") === "true");
+    await phone.page.waitForFunction(() => document.querySelector(".pending-stack-spine")?.closest(".pending-stack-spine-row")?.hasAttribute("aria-hidden") === false);
     const state = await probe(phone.page);
     assert.equal(state.spine, true, "a phone starts folded");
     assert.equal(state.suggestion, false);

@@ -73,7 +73,6 @@ const PREVIEW = "data-stack-preview";
 const ANIMATION_ID = "pending-stack-fold";
 const PREFERENCE_KEY = "polyth.composerStack.folded.v1";
 const DURATION_MS = 240; // --motion-surface
-const STAGGER_MS = 24;
 const EASING = "cubic-bezier(0.2, 0.8, 0.3, 1)"; // --motion-ease
 
 interface Registration {
@@ -117,18 +116,35 @@ function writePreference(folded: boolean): void {
   try { globalThis.localStorage?.setItem(PREFERENCE_KEY, String(folded)); } catch { /* private mode */ }
 }
 
-function stopMotion(line: HTMLElement): void {
-  for (const animation of line.getAnimations?.() ?? []) {
-    if (animation.id === ANIMATION_ID) animation.cancel();
-  }
-  line.removeAttribute(MOVING);
+function motionOf(element: HTMLElement): Animation | undefined {
+  return element.getAnimations?.().find((animation) => animation.id === ANIMATION_ID);
 }
 
-/** The line's own box, so it can fold to nothing and open back to itself. */
-function boxOf(line: HTMLElement): Keyframe {
-  const style = getComputedStyle(line);
+function stopMotion(element: HTMLElement): void {
+  for (const animation of element.getAnimations?.() ?? []) {
+    if (animation.id === ANIMATION_ID) animation.cancel();
+  }
+  element.removeAttribute(MOVING);
+}
+
+/** A line back from `display: none` restarts every CSS entrance inside it
+ *  (a subagent row rising in, its glyph popping): that would be a second
+ *  motion after the stack's own. They end at once; endless ones (spinners)
+ *  run on. */
+function settleEntrances(line: HTMLElement): void {
+  if (typeof CSSAnimation === "undefined") return;
+  for (const animation of line.getAnimations?.({ subtree: true }) ?? []) {
+    if (!(animation instanceof CSSAnimation)) continue;
+    if (animation.effect?.getComputedTiming().endTime === Infinity) continue;
+    animation.finish();
+  }
+}
+
+/** The box at rest, so it can fold to nothing and open back to itself. */
+function boxOf(element: HTMLElement): Keyframe {
+  const style = getComputedStyle(element);
   return {
-    height: `${line.getBoundingClientRect().height}px`,
+    height: `${element.getBoundingClientRect().height}px`,
     paddingTop: style.paddingTop,
     paddingBottom: style.paddingBottom,
     marginTop: style.marginTop,
@@ -138,8 +154,24 @@ function boxOf(line: HTMLElement): Keyframe {
   };
 }
 
-/** The words go before the box does: a line that folds is clear by half
- *  way, one that opens shows from 40%, so squeezed lines never overlap. */
+/** Where a moving box stands right now, so a reversed fold turns back from
+ *  there instead of jumping to an end. */
+function nowOf(element: HTMLElement): Keyframe & { height: string } {
+  const style = getComputedStyle(element);
+  return {
+    height: `${element.getBoundingClientRect().height}px`,
+    paddingTop: style.paddingTop,
+    paddingBottom: style.paddingBottom,
+    marginTop: style.marginTop,
+    marginBottom: style.marginBottom,
+    opacity: Number(style.opacity),
+    transform: style.transform === "none" ? "translateY(0)" : style.transform,
+  };
+}
+
+/** The words go before the box does: a box that folds is clear by half
+ *  way, one that opens shows from 40%, so a line and the spine that trade
+ *  places never show words over each other. */
 const CLEAR: Keyframe = { offset: 0.5, opacity: 0 };
 const UNCLEAR: Keyframe = { offset: 0.4, opacity: 0 };
 
@@ -168,6 +200,8 @@ export class PendingStackStore {
   private folded: boolean;
   private snapshot: PendingStackSnapshot;
   private notifyQueued = false;
+  private starting: Animation[] = [];
+  private startFrame = 0;
   private readonly motion: () => boolean;
 
   constructor(options: { defaultFolded: boolean; motion?: () => boolean }) {
@@ -225,6 +259,9 @@ export class PendingStackStore {
       this.unlight(line);
     }
     this.applied.clear();
+    if (this.startFrame) cancelAnimationFrame(this.startFrame);
+    this.startFrame = 0;
+    this.starting = [];
     this.setHost(null);
     this.listeners.clear();
   }
@@ -321,38 +358,99 @@ export class PendingStackStore {
       this.intent.delete(line);
     }
     const moving = animate && this.motion();
-    // Lines open from the bottom up, the one nearest the composer first.
-    lines.forEach((line, index) => {
+    // Every line moves at once with the spine, on one clock and one curve:
+    // the stack's height then changes in one sweep, never in waves.
+    for (const line of lines) {
       this.applied.add(line);
       // What the line is headed for, not what it shows mid-fold: a fold the
       // person reverses halfway must open again, not finish.
       const intended = this.intent.get(line) ?? line.hasAttribute(FOLDED);
-      if (intended === active) return;
+      if (intended === active) continue;
       this.intent.set(line, active);
-      stopMotion(line);
       if (!moving || typeof line.animate !== "function") {
+        stopMotion(line);
         if (active) line.setAttribute(FOLDED, "true");
-        else line.removeAttribute(FOLDED);
-        return;
+        else {
+          line.removeAttribute(FOLDED);
+          settleEntrances(line);
+        }
+        continue;
       }
-      line.setAttribute(MOVING, "");
-      if (active) {
-        const from = boxOf(line);
-        const motion = line.animate([from, CLEAR, NONE], { duration: DURATION_MS, easing: EASING, id: ANIMATION_ID });
-        motion.onfinish = () => {
+      this.move(line, !active, {
+        reveal: () => {
+          line.removeAttribute(FOLDED);
+          settleEntrances(line);
+        },
+        conceal: () => {
           line.setAttribute(FOLDED, "true");
-          line.removeAttribute(MOVING);
           this.unlight(line);
-          motion.cancel();
-        };
-      } else {
-        line.removeAttribute(FOLDED);
-        const to = boxOf(line);
-        const delay = (lines.length - 1 - index) * STAGGER_MS;
-        const motion = line.animate([NONE, UNCLEAR, to], {
-          duration: DURATION_MS, delay, easing: EASING, fill: "backwards", id: ANIMATION_ID,
-        });
-        motion.onfinish = () => { line.removeAttribute(MOVING); };
+        },
+      });
+    }
+  }
+
+  /**
+   * The folded spine's own box moves with the lines, on their clock: it
+   * opens out of nothing as they fold and folds away as they open. `gone`
+   * runs once it has folded away (at once without motion).
+   */
+  moveSpine(row: HTMLElement, shown: boolean, gone: () => void): void {
+    // Folded away, it leaves the layout at once: the unmount `gone` asks for
+    // lands a frame later and must not show it whole for that frame.
+    const conceal = () => {
+      row.setAttribute(FOLDED, "true");
+      gone();
+    };
+    if (!this.motion() || typeof row.animate !== "function") {
+      stopMotion(row);
+      if (shown) row.removeAttribute(FOLDED);
+      else conceal();
+      return;
+    }
+    this.move(row, shown, { reveal: () => row.removeAttribute(FOLDED), conceal });
+  }
+
+  /** Moves one box between shown and gone. A box already moving turns back
+   *  from where it stands, in the share of the time its way back takes. */
+  private move(element: HTMLElement, show: boolean, edges: { reveal: () => void; conceal: () => void }): void {
+    const from = motionOf(element) ? nowOf(element) : null;
+    stopMotion(element);
+    if (show) edges.reveal();
+    const rest = boxOf(element);
+    const full = parseFloat(String(rest.height)) || 0;
+    const at = from ? parseFloat(from.height) : show ? 0 : full;
+    const left = full > 0 ? Math.min(1, Math.max(0, show ? (full - at) / full : at / full)) : 1;
+    if (left < 0.02) {
+      if (!show) edges.conceal();
+      return;
+    }
+    const frames = show
+      ? (from ? [from, rest] : [NONE, UNCLEAR, rest])
+      : (from ? [from, NONE] : [rest, CLEAR, NONE]);
+    element.setAttribute(MOVING, "");
+    const motion = element.animate(frames, {
+      duration: Math.round(DURATION_MS * Math.max(left, 0.3)), easing: EASING, id: ANIMATION_ID,
+    });
+    this.together(motion);
+    motion.onfinish = () => {
+      if (!show) edges.conceal();
+      element.removeAttribute(MOVING);
+      motion.cancel();
+    };
+  }
+
+  /** Boxes that start moving in one turn of the event loop (the lines at the
+   *  press, the spine when React commits it) share one start time: the next
+   *  frame's. A composited opacity would otherwise start a frame or two
+   *  after a laid-out height, and the stack would breathe in two steps. */
+  private together(motion: Animation): void {
+    this.starting.push(motion);
+    if (this.startFrame || typeof requestAnimationFrame !== "function") return;
+    this.startFrame = requestAnimationFrame(() => {
+      this.startFrame = 0;
+      const start = document.timeline?.currentTime ?? null;
+      for (const animation of this.starting.splice(0)) {
+        if (start !== null && animation.playState === "running") animation.startTime = start;
       }
     });
   }

@@ -4055,10 +4055,17 @@ opening the stack. A line folds only if it says what it holds: a line registers
 a token through `usePendingStackToken` (`@polyth/web-sdk/pending-stack`, with a
 ref on the line's own box on the grid), and lines that register none (package
 rows, the cleared-draft and mention lines, a queued prompt being edited) stay
-in sight. Lines fold and open by their own height in `--motion-surface`, the
-one nearest the card first, and not at all under reduced motion; their words go
-before the box does (clear by half the fold, shown from 40% of an opening), so
-squeezed lines never overlap. The choice is
+in sight. Lines fold and open by their own height in `--motion-surface`, and
+not at all under reduced motion. Every line and the spine move as one sweep:
+all at once, on one curve and one start time (the store aligns them to the
+next frame, so a composited fade never trails a laid-out height), with the
+spine's own box moved by the store (`moveSpine`) instead of a CSS transition
+of its own, so the stack's height never dips or steps. Words go before the box
+does (clear by half the fold, shown from 40% of an opening), so the spine and
+the lines it trades places with never show words over each other. A fold
+reversed midway turns back from where each box stands. A line back from
+`display: none` ends the CSS entrances inside it at once (a subagent row's
+rise), so nothing plays a second motion after the stack's. The choice is
 a per-device preference (`polyth.composerStack.folded.v1`): a phone starts
 folded, a desktop open. `apps/web/test/pendingStackFold.test.ts` measures it in
 the real Composer.

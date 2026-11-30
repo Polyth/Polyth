@@ -4,12 +4,11 @@
 // fold control sits at the end of its first line. State and the fold itself
 // live in @polyth/web-sdk/pending-stack; docs/dev/ui.md "Folding the pending
 // stack".
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { usePendingStack, type PendingStackEntry } from "@polyth/web-sdk/pending-stack";
 import { tr } from "../i18n/index.ts";
 import { closeSessionStatusPopover } from "../sessionStatusPopover.ts";
-import ComposerNoticeRow from "./ui/ComposerNoticeRow.tsx";
 import { ChevronDownIcon, ChevronUpIcon, Icon, IconButton } from "./ui/index.ts";
 import "./PendingStackSpine.css";
 
@@ -37,6 +36,19 @@ export default function PendingStackSpine() {
   const handoff = useRef<"spine" | "fold" | null>(null);
   const active = stack?.state.active ?? false;
   const foldHost = stack?.state.foldHost ?? null;
+  // The spine stays mounted while it folds away; the store moves its box
+  // with the lines, on their clock, so the stack changes in one sweep.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [present, setPresent] = useState(active);
+  if (active && !present) setPresent(true);
+  const wasActive = useRef(active);
+  useLayoutEffect(() => {
+    if (wasActive.current === active) return;
+    wasActive.current = active;
+    const row = rowRef.current;
+    if (!stack || !row) return;
+    stack.store.moveSpine(row, active, () => setPresent(false));
+  }, [active, stack]);
   useEffect(() => {
     const target = handoff.current;
     if (!target) return;
@@ -65,7 +77,8 @@ export default function PendingStackSpine() {
 
   return (
     <>
-      <ComposerNoticeRow open={state.active}>
+      {(state.active || present) && (
+      <div ref={rowRef} className="pending-stack-spine-row" aria-hidden={state.active ? undefined : true}>
         <button
           ref={spineRef}
           type="button"
@@ -100,7 +113,8 @@ export default function PendingStackSpine() {
           <Icon icon={ChevronUpIcon} size="sm" className="pending-stack-chevron" />
           </span>
         </button>
-      </ComposerNoticeRow>
+      </div>
+      )}
       {foldHost && createPortal(
         <IconButton
           className="pending-stack-fold"
