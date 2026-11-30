@@ -297,6 +297,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ matrix.target == 'android-apk' && secrets.ANDROID_KEY_ALIAS || '' }}
           ANDROID_KEY_PASSWORD: ${{ matrix.target == 'android-apk' && secrets.ANDROID_KEY_PASSWORD || '' }}
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ matrix.target == 'android-apk' && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || '' }}
+          # Firebase app configuration (FCM); unset = a build without push.
+          GOOGLE_SERVICES_JSON_BASE64: ${{ matrix.target == 'android-apk' && secrets.GOOGLE_SERVICES_JSON_BASE64 || '' }}
           POLYTH_ANDROID_PLAY_STATUS: ${{ vars.POLYTH_ANDROID_PLAY_STATUS || '' }}
           POLYTH_ANDROID_PLAY_TRACK: ${{ vars.POLYTH_ANDROID_PLAY_TRACK || '' }}
         run: |

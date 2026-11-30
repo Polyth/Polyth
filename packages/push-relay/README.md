@@ -58,7 +58,12 @@ Node 22.16+, no dependencies. Keys live in `PUSH_RELAY_KEYS_DIR` (default
 - `apns.json` `{"teamId", "keyId", "topic"?}` and `apns.p8`, re-read when they
   change (the same files a server reads for its [own key](../../docs/mobile/platform-behavior.md#own-apns-key));
 - `fcm.json`: the Firebase service-account JSON (its `project_id` names the
-  project), read at start.
+  project), read at start; a malformed file stops the service. The app's project
+  is `polyth-a1c10`, and the key comes from its Firebase console (Project
+  settings → Service accounts). On `push.polyth.app`,
+  `sudo -n polyth-push-fcm polyth-a1c10 < key.json` checks and places it (stdin,
+  e.g. through Credential Vault and SSH, never as an argument); then
+  `docker restart polyth-push` and check `/v1/health` says `"android": true`.
 
 It refuses a non-loopback listener unless `PUSH_RELAY_TLS_TERMINATED=1` (a
 reverse proxy terminates TLS). `PUSH_RELAY_TRUSTED_PROXY` is the proxy's

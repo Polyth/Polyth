@@ -464,8 +464,12 @@ push row: browser Web Push can never subscribe from the WebView, so its row is
 hidden there. An iOS build without `POLYTH_PUSH_ENVIRONMENT`, an Android build
 without `google-services.json`, or a server with neither the push service nor
 an own APNs key (`POLYTH_NATIVE_PUSH_RELAY_ORIGIN=off`) reports `unavailable`, and the row says local
-alerts still appear while the app is open. APNs/FCM provider delivery, signing, Firebase
-configuration, and device lifecycle behavior remain external-verification work;
+alerts still appear while the app is open. The app's Firebase
+project is `polyth-a1c10` and the push service holds its FCM key (checked
+2026-11-30: health says `android: true` and FCM itself rejects a fake token);
+how builds get `google-services.json` is in
+[releases](../operations/releases.md#android--google-play). Delivery to a real
+phone, signing and device lifecycle behavior remain external-verification work;
 the repository tests do not make provider calls.
 
 ### Only the device in use

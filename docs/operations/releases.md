@@ -332,6 +332,14 @@ install (`com.polyth.mobile`) to either app is a fresh install: the old one must
 be removed first, and its app data does not carry over. The debug build gets
 Firebase only when `google-services.json` also registers the `.dev` id.
 
+`google-services.json` is gitignored. CI passes it as the
+`GOOGLE_SERVICES_JSON_BASE64` secret (`base64 -w0` of the file; Firebase project
+`polyth-a1c10`, registering both ids) to the Android jobs of `nightly.yml`,
+`release.yml` and `build-apps.yml`, and `app/build.gradle` writes it when the file
+is absent. Without the secret the build succeeds without push. The external
+builder does not pass it, so its APKs have no push. A local build reads
+`apps/mobile/android/app/google-services.json`.
+
 When all four upload-key secrets are present (`ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; a
 partial set fails the build), the job also builds `:app:bundleRelease`, signed

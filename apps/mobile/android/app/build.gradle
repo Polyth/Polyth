@@ -33,6 +33,12 @@ def polythVersionCode = project.hasProperty('polythVersionCode')
     ? project.polythVersionCode.toString().toInteger()
     : defaultVersionCode
 def googleServicesFile = file('google-services.json')
+// CI has no checked-in google-services.json (gitignored): it hands the file over
+// base64-encoded. A file already on disk wins.
+def googleServicesBase64 = System.getenv('GOOGLE_SERVICES_JSON_BASE64')
+if (googleServicesBase64 && !googleServicesFile.exists()) {
+    googleServicesFile.bytes = Base64.mimeDecoder.decode(googleServicesBase64)
+}
 def polythFirebaseConfigured = googleServicesFile.isFile() && googleServicesFile.length() > 0
 // The debug build installs beside the release one under its own id, and gets
 // Firebase only when google-services.json also registers that id.
