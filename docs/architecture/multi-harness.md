@@ -441,6 +441,13 @@ The opposite case, a harness that offers one model under several ids over time
 otherwise the one row that claims the alias, so a saved selection passes the
 server preflight and the adapter; the ACP adapter then applies the matched row's
 id. ACP profiles supply aliases through `AcpModelIdCodec.aliases`.
+The answer footer, the live status line and subagent rows label a reported
+model through `resolveModelPresentation` (`packages/contracts/src/modelPresentation.ts`):
+the row of the harness that ran it (exact id, then `aliases`, then
+`resolvedModelID`), then its family's row (`claude` for `claude-iryna` or
+`claude-relay`), then a harness-less row. A row that only another harness lists
+may lend its model name but never its identity, so a Claude Code turn that
+reported `claude-opus-5-5` does not wear the Pi mark of Pi's row with that id.
 
 #### OpenCode free auto-picks
 

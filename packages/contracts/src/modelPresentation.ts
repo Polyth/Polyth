@@ -132,24 +132,69 @@ export function presentModelDescriptor(model: ModelDescriptor): ModelDescriptor 
   return name === model.name ? model : { ...model, name };
 }
 
-/** Resolve the harness-qualified row first, then a generic row, then any
- * matching runtime row. The returned descriptor is a presentation copy only. */
+/** How a catalog row names a model reference, best first: its own id, a name
+ * the harness resolves to it (`aliases`), or the concrete model its alias runs
+ * (`resolvedModelID`: Claude Code's `opus` row runs `claude-opus-5-5`, and
+ * turn telemetry records the concrete id). */
+type RowMatch = "exact" | "alias" | "resolved";
+const MATCH_ORDER: readonly RowMatch[] = ["exact", "alias", "resolved"];
+
+const rowMatch = (row: ModelDescriptor, model: ModelRef): RowMatch | undefined => {
+  if (row.providerID !== model.providerID) return undefined;
+  if (row.modelID === model.modelID) return "exact";
+  if (row.aliases?.includes(model.modelID)) return "alias";
+  if (row.resolvedModelID === model.modelID) return "resolved";
+  return undefined;
+};
+
+/** A harness's extra native logins (`claude-iryna`) and its Relay
+ * (`claude-relay`) are `<family>-<name>` harnesses that run the family's own
+ * catalog, so the family row (`claude`) describes their models too. Sibling
+ * ids that merely share a prefix are not related. */
+const sameHarnessFamily = (wanted: string, row: string): boolean =>
+  wanted.startsWith(`${row}-`) || row.startsWith(`${wanted}-`);
+
+/** Resolve the row of the harness that ran the model, then its family's row,
+ * then a generic (harness-less) row. A row another harness lists never
+ * describes a harness-qualified reference: it would carry that harness's
+ * identity (logo, context window), so a Claude Code turn reported as
+ * `anthropic/claude-opus-5-5` would wear the Pi mark of Pi's row with the same
+ * id. Such a row may still lend its model name. Without a harness, any
+ * matching row describes the model. The returned descriptor is a presentation
+ * copy only. */
 export function resolveModelPresentation(
   model: ModelRef | null | undefined,
   catalog: readonly ModelDescriptor[],
   harnessId?: string,
 ): RuntimeModelPresentation {
   if (!model) return { name: "Auto" };
-  const matches = catalog.filter((candidate) =>
-    candidate.providerID === model.providerID && candidate.modelID === model.modelID);
-  const rawDescriptor = (harnessId
-    ? matches.find((candidate) => candidate.harnessId === harnessId)
-    : undefined)
-    ?? matches.find((candidate) => !candidate.harnessId)
-    ?? matches[0];
-  const descriptor = rawDescriptor ? presentModelDescriptor(rawDescriptor) : undefined;
-  return {
-    ...(descriptor ? { descriptor } : {}),
-    name: descriptor?.name ?? friendlyModelId(model.modelID),
+  const matches = catalog.flatMap((row) => {
+    const match = rowMatch(row, model);
+    return match ? [{ row, match }] : [];
+  });
+  const pick = (accept: (row: ModelDescriptor) => boolean) => {
+    for (const kind of MATCH_ORDER) {
+      const found = matches.find((candidate) => candidate.match === kind && accept(candidate.row));
+      if (found) return found;
+    }
+    return undefined;
   };
+  const chosen = (harnessId
+    ? pick((row) => row.harnessId === harnessId)
+      ?? pick((row) => row.harnessId !== undefined && sameHarnessFamily(harnessId, row.harnessId))
+    : undefined)
+    ?? pick((row) => !row.harnessId)
+    ?? (harnessId ? undefined : pick(() => true));
+  if (!chosen) {
+    // Only another harness lists this id: borrow its model name, never its
+    // identity.
+    const named = matches.find((candidate) => candidate.match === "exact");
+    return { name: named ? displayModelName(named.row) : friendlyModelId(model.modelID) };
+  }
+  // An alias row (`opus`, `default`) found through the concrete model it runs
+  // is labelled with that concrete model, which is what actually answered.
+  const descriptor = chosen.match === "resolved"
+    ? { ...chosen.row, name: friendlyModelId(model.modelID) }
+    : presentModelDescriptor(chosen.row);
+  return { descriptor, name: descriptor.name };
 }
