@@ -70,10 +70,31 @@ const FIRST = "data-stack-first";
 /** The fold control is under the pointer or keyboard: the lines it would
  *  fold say so, as one run ("start", "mid", "end", or "both" for one line). */
 const PREVIEW = "data-stack-preview";
-const ANIMATION_ID = "pending-stack-fold";
 const PREFERENCE_KEY = "polyth.composerStack.folded.v1";
-const DURATION_MS = 240; // --motion-surface
-const EASING = "cubic-bezier(0.2, 0.8, 0.3, 1)"; // --motion-ease
+/** One fold or opening, end to end. Longer than --motion-surface: the stack
+ *  travels its whole height, and a soft start reads as a slide, not a snap. */
+const DURATION_MS = 300;
+
+/** A CSS cubic-bezier timing function as a function of progress. */
+function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
+  const at = (a: number, b: number, s: number) => ((1 - 3 * b + 3 * a) * s + (3 * b - 6 * a)) * s * s + 3 * a * s;
+  return (t) => {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    let low = 0;
+    let high = 1;
+    let s = t;
+    for (let step = 0; step < 24; step += 1) {
+      const x = at(x1, x2, s);
+      if (Math.abs(x - t) < 1e-5) break;
+      if (x < t) low = s; else high = s;
+      s = (low + high) / 2;
+    }
+    return at(y1, y2, s);
+  };
+}
+/** Starts gently, travels, lands softly: no first-frame jump. */
+const EASE = cubicBezier(0.4, 0, 0.2, 1);
 
 interface Registration {
   token: PendingStackToken | null;
@@ -116,17 +137,6 @@ function writePreference(folded: boolean): void {
   try { globalThis.localStorage?.setItem(PREFERENCE_KEY, String(folded)); } catch { /* private mode */ }
 }
 
-function motionOf(element: HTMLElement): Animation | undefined {
-  return element.getAnimations?.().find((animation) => animation.id === ANIMATION_ID);
-}
-
-function stopMotion(element: HTMLElement): void {
-  for (const animation of element.getAnimations?.() ?? []) {
-    if (animation.id === ANIMATION_ID) animation.cancel();
-  }
-  element.removeAttribute(MOVING);
-}
-
 /** A line back from `display: none` restarts every CSS entrance inside it
  *  (a subagent row rising in, its glyph popping): that would be a second
  *  motion after the stack's own. They end at once; endless ones (spinners)
@@ -140,50 +150,49 @@ function settleEntrances(line: HTMLElement): void {
   }
 }
 
-/** The box at rest, so it can fold to nothing and open back to itself. */
-function boxOf(element: HTMLElement): Keyframe {
-  const style = getComputedStyle(element);
-  return {
-    height: `${element.getBoundingClientRect().height}px`,
-    paddingTop: style.paddingTop,
-    paddingBottom: style.paddingBottom,
-    marginTop: style.marginTop,
-    marginBottom: style.marginBottom,
-    opacity: 1,
-    transform: "translateY(0)",
-  };
+/** A moving line at rest: its outer box, top margin to bottom margin. Its
+ *  own layout never changes while it moves (so its words never shift inside
+ *  it): it gives its room back through its bottom margin and is cut at the
+ *  same edge. */
+interface MovingLine {
+  line: HTMLElement;
+  marginTop: number;
+  height: number;
+  /** marginTop + height + marginBottom: the room it takes open. */
+  room: number;
 }
 
-/** Where a moving box stands right now, so a reversed fold turns back from
- *  there instead of jumping to an end. */
-function nowOf(element: HTMLElement): Keyframe & { height: string } {
-  const style = getComputedStyle(element);
-  return {
-    height: `${element.getBoundingClientRect().height}px`,
-    paddingTop: style.paddingTop,
-    paddingBottom: style.paddingBottom,
-    marginTop: style.marginTop,
-    marginBottom: style.marginBottom,
-    opacity: Number(style.opacity),
-    transform: style.transform === "none" ? "translateY(0)" : style.transform,
-  };
+function atRest(line: HTMLElement): MovingLine {
+  const style = getComputedStyle(line);
+  const marginTop = parseFloat(style.marginTop) || 0;
+  const height = line.getBoundingClientRect().height;
+  const room = Math.max(0, marginTop + height + (parseFloat(style.marginBottom) || 0));
+  return { line, marginTop, height, room };
 }
 
-/** The words go before the box does: a box that folds is clear by half
- *  way, one that opens shows from 40%, so a line and the spine that trade
- *  places never show words over each other. */
-const CLEAR: Keyframe = { offset: 0.5, opacity: 0 };
-const UNCLEAR: Keyframe = { offset: 0.4, opacity: 0 };
+/** Folded (1) a line keeps none of its words; one half gone still reads. */
+function lineInk(shown: number): number {
+  return Math.sqrt(Math.max(0, Math.min(1, shown)));
+}
 
-const NONE: Keyframe = {
-  height: "0px",
-  paddingTop: "0px",
-  paddingBottom: "0px",
-  marginTop: "0px",
-  marginBottom: "0px",
-  opacity: 0,
-  transform: "translateY(6px)",
-};
+/** The spine's words come in over the second half of the fold (and go over
+ *  the first half of an opening), never beside a line cut halfway. */
+function spineInk(x: number): number {
+  return Math.max(0, Math.min(1, (x - 0.5) / 0.5));
+}
+
+/** The edge where a moving box is cut is soft: words fade out over this
+ *  much before it, instead of being sliced through the middle. */
+const FEATHER_PX = 16;
+
+/** A mask whose soft side fades over `feather` px, ending (bottom) or
+ *  starting (top) at `edge` px down the border box; null keeps it whole. */
+function edgeMask(kind: "bottom" | "top", edge: number, feather: number): string | null {
+  if (feather <= 0) return null;
+  return kind === "bottom"
+    ? `linear-gradient(to bottom, #000 ${Math.max(0, edge - feather)}px, transparent ${Math.max(0, edge)}px)`
+    : `linear-gradient(to bottom, transparent ${edge}px, #000 ${edge + feather}px)`;
+}
 
 export class PendingStackStore {
   private readonly records = new Map<string, Registration>();
@@ -200,9 +209,22 @@ export class PendingStackStore {
   private folded: boolean;
   private snapshot: PendingStackSnapshot;
   private notifyQueued = false;
-  private starting: Animation[] = [];
-  private startFrame = 0;
   private readonly motion: () => boolean;
+  /** The one motion every moving box follows: where the stack stands, from
+   *  open (0) to folded (1), and where it is headed. */
+  private x = 0;
+  private target: 0 | 1 = 0;
+  private from = 0;
+  private span = 0;
+  private startAt: number | null = null;
+  /** The last frame the motion drew: a turn back starts its clock there. */
+  private lastAt: number | null = null;
+  private frame = 0;
+  /** The lines in the motion, in stack order, measured at rest. */
+  private moving: MovingLine[] = [];
+  private spine: { row: HTMLElement; height: number; gone: () => void } | null = null;
+  /** Inline values a moving box had before the motion wrote its own. */
+  private readonly saved = new Map<HTMLElement, Map<string, [string, string]>>();
 
   constructor(options: { defaultFolded: boolean; motion?: () => boolean }) {
     this.folded = readPreference(options.defaultFolded);
@@ -253,15 +275,16 @@ export class PendingStackStore {
 
   /** Releases every line it changed (the chat surface is leaving). */
   dispose(): void {
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    for (const element of [...this.saved.keys()]) this.release(element);
+    this.moving = [];
+    this.spine = null;
     for (const line of this.applied) {
-      stopMotion(line);
       line.removeAttribute(FOLDED);
       this.unlight(line);
     }
     this.applied.clear();
-    if (this.startFrame) cancelAnimationFrame(this.startFrame);
-    this.startFrame = 0;
-    this.starting = [];
     this.setHost(null);
     this.listeners.clear();
   }
@@ -294,6 +317,11 @@ export class PendingStackStore {
       }
     }
     this.apply(lines, active, animate);
+    if (!foldHost && active && this.folding() && this.host?.isConnected) {
+      // The fold control slides away on its line: dropping it (and the room
+      // its line keeps for it) at the press would jump inside that line.
+      foldHost = this.host;
+    }
     // A line's box on the grid is its outermost shown anchor; a line whose
     // anchors are all hidden is its own box.
     this.foldable = foldable && !active ? lines.map((line) => {
@@ -351,15 +379,14 @@ export class PendingStackStore {
     // A line that no longer holds a token stands as it is.
     for (const line of this.applied) {
       if (current.has(line)) continue;
-      stopMotion(line);
+      this.leave(line);
       line.removeAttribute(FOLDED);
       this.unlight(line);
       this.applied.delete(line);
       this.intent.delete(line);
     }
-    const moving = animate && this.motion();
-    // Every line moves at once with the spine, on one clock and one curve:
-    // the stack's height then changes in one sweep, never in waves.
+    const moving = animate && this.motion() && typeof requestAnimationFrame === "function";
+    let changed = false;
     for (const line of lines) {
       this.applied.add(line);
       // What the line is headed for, not what it shows mid-fold: a fold the
@@ -367,8 +394,9 @@ export class PendingStackStore {
       const intended = this.intent.get(line) ?? line.hasAttribute(FOLDED);
       if (intended === active) continue;
       this.intent.set(line, active);
-      if (!moving || typeof line.animate !== "function") {
-        stopMotion(line);
+      changed = true;
+      if (!moving) {
+        this.leave(line);
         if (active) line.setAttribute(FOLDED, "true");
         else {
           line.removeAttribute(FOLDED);
@@ -376,17 +404,15 @@ export class PendingStackStore {
         }
         continue;
       }
-      this.move(line, !active, {
-        reveal: () => {
-          line.removeAttribute(FOLDED);
-          settleEntrances(line);
-        },
-        conceal: () => {
-          line.setAttribute(FOLDED, "true");
-          this.unlight(line);
-        },
-      });
+      if (!active && line.hasAttribute(FOLDED)) {
+        line.removeAttribute(FOLDED);
+        settleEntrances(line);
+      }
+      this.join(line);
     }
+    if (!changed) return;
+    if (moving) this.run(active ? 1 : 0);
+    else if (this.running()) this.finish(active ? 1 : 0);
   }
 
   /**
@@ -395,64 +421,179 @@ export class PendingStackStore {
    * runs once it has folded away (at once without motion).
    */
   moveSpine(row: HTMLElement, shown: boolean, gone: () => void): void {
-    // Folded away, it leaves the layout at once: the unmount `gone` asks for
-    // lands a frame later and must not show it whole for that frame.
-    const conceal = () => {
-      row.setAttribute(FOLDED, "true");
-      gone();
-    };
-    if (!this.motion() || typeof row.animate !== "function") {
-      stopMotion(row);
+    if (!this.motion() || !this.running()) {
+      // No fold under way (the stack stopped folding, motion is off): the
+      // spine stands or leaves at once. Folded away, it leaves the layout
+      // now: the unmount `gone` asks for lands a frame later.
+      if (this.spine?.row === row) this.spine = null;
+      this.release(row);
       if (shown) row.removeAttribute(FOLDED);
-      else conceal();
-      return;
-    }
-    this.move(row, shown, { reveal: () => row.removeAttribute(FOLDED), conceal });
-  }
-
-  /** Moves one box between shown and gone. A box already moving turns back
-   *  from where it stands, in the share of the time its way back takes. */
-  private move(element: HTMLElement, show: boolean, edges: { reveal: () => void; conceal: () => void }): void {
-    const from = motionOf(element) ? nowOf(element) : null;
-    stopMotion(element);
-    if (show) edges.reveal();
-    const rest = boxOf(element);
-    const full = parseFloat(String(rest.height)) || 0;
-    const at = from ? parseFloat(from.height) : show ? 0 : full;
-    const left = full > 0 ? Math.min(1, Math.max(0, show ? (full - at) / full : at / full)) : 1;
-    if (left < 0.02) {
-      if (!show) edges.conceal();
-      return;
-    }
-    const frames = show
-      ? (from ? [from, rest] : [NONE, UNCLEAR, rest])
-      : (from ? [from, NONE] : [rest, CLEAR, NONE]);
-    element.setAttribute(MOVING, "");
-    const motion = element.animate(frames, {
-      duration: Math.round(DURATION_MS * Math.max(left, 0.3)), easing: EASING, id: ANIMATION_ID,
-    });
-    this.together(motion);
-    motion.onfinish = () => {
-      if (!show) edges.conceal();
-      element.removeAttribute(MOVING);
-      motion.cancel();
-    };
-  }
-
-  /** Boxes that start moving in one turn of the event loop (the lines at the
-   *  press, the spine when React commits it) share one start time: the next
-   *  frame's. A composited opacity would otherwise start a frame or two
-   *  after a laid-out height, and the stack would breathe in two steps. */
-  private together(motion: Animation): void {
-    this.starting.push(motion);
-    if (this.startFrame || typeof requestAnimationFrame !== "function") return;
-    this.startFrame = requestAnimationFrame(() => {
-      this.startFrame = 0;
-      const start = document.timeline?.currentTime ?? null;
-      for (const animation of this.starting.splice(0)) {
-        if (start !== null && animation.playState === "running") animation.startTime = start;
+      else {
+        row.setAttribute(FOLDED, "true");
+        gone();
       }
-    });
+      return;
+    }
+    if (shown) row.removeAttribute(FOLDED);
+    if (this.spine?.row === row) this.spine.gone = gone;
+    else {
+      if (this.spine) this.release(this.spine.row);
+      this.spine = { row, height: row.getBoundingClientRect().height, gone };
+    }
+    // Before the frame it mounted in is painted: never a frame at full size.
+    this.paintAt(this.x);
+  }
+
+  /** A fold or an opening is under way (from the press to its last frame). */
+  private running(): boolean {
+    return this.frame !== 0 || this.moving.length > 0 || this.spine !== null;
+  }
+
+  private folding(): boolean {
+    return this.target === 1 && this.running();
+  }
+
+  /** A line joins the motion at rest; one already moving keeps its measure. */
+  private join(line: HTMLElement): void {
+    if (this.moving.some((item) => item.line === line)) return;
+    this.moving.push(atRest(line));
+    this.moving.sort((a, b) => a.line.compareDocumentPosition(b.line) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+    line.setAttribute(MOVING, "");
+  }
+
+  private leave(line: HTMLElement): void {
+    this.moving = this.moving.filter((item) => item.line !== line);
+    this.release(line);
+  }
+
+  /** Heads the whole stack for open (0) or folded (1) from where it stands
+   *  now: a fold reversed midway turns back from there. */
+  private run(target: 0 | 1): void {
+    if (!this.frame && this.startAt === null && !this.spine && this.moving.every((item) => !this.saved.has(item.line))) {
+      // From rest: the stack stands at the other end.
+      this.x = target === 1 ? 0 : 1;
+    }
+    this.target = target;
+    this.from = this.x;
+    // From rest the press's first frame shows the stack where it stands; a
+    // turn back starts from the frame already drawn, never holding one.
+    this.startAt = this.frame ? this.lastAt : null;
+    this.span = DURATION_MS * Math.max(0.35, Math.abs(target - this.x));
+    // The first frame shows where the stack stands, written now, before any
+    // paint: no engine's start-up delay can show a box at its rest size.
+    this.paintAt(this.x);
+    if (!this.frame) this.frame = requestAnimationFrame(this.tick);
+  }
+
+  private readonly tick = (now: number): void => {
+    this.frame = 0;
+    if (this.startAt === null) this.startAt = now;
+    this.lastAt = now;
+    const t = this.span > 0 ? Math.min(1, (now - this.startAt) / this.span) : 1;
+    this.x = this.from + (this.target - this.from) * EASE(t);
+    if (t >= 1) {
+      this.finish(this.target);
+      return;
+    }
+    this.paintAt(this.x);
+    this.frame = requestAnimationFrame(this.tick);
+  };
+
+  /**
+   * One frame of the stack at `x`. The lines slide as one sheet: their room
+   * shrinks from the bottom (the line nearest the card goes first, the top
+   * line last), each keeps its own layout and is cut where its room ends, so
+   * every word travels with the stack's top edge and none moves inside its
+   * line. The spine opens at its own place under them, its words pinned to
+   * its bottom, and inks in as the lines go by.
+   */
+  private paintAt(x: number): void {
+    const total = this.moving.reduce((sum, item) => sum + item.room, 0);
+    const open = total * (1 - x);
+    let top = 0;
+    for (const item of this.moving) {
+      const shown = Math.min(item.room, Math.max(0, open - top));
+      top += item.room;
+      const cut = Math.min(item.height, Math.max(0, item.marginTop + item.height - shown));
+      // The feather grows in as the cut starts, so the mask never pops in.
+      const mask = edgeMask("bottom", item.height - cut, Math.min(FEATHER_PX, cut)) ?? "none";
+      this.write(item.line, {
+        // A line's own transitions (a notice row fades its opacity) would
+        // trail every frame: a transition outranks even !important.
+        transition: "none",
+        "margin-bottom": `${shown - item.marginTop - item.height}px`,
+        "clip-path": cut > 0 ? `inset(-100vh -100vw ${cut}px -100vw)` : "none",
+        "mask-image": mask,
+        "-webkit-mask-image": mask,
+        opacity: String(item.room > 0 ? lineInk(shown / item.room) : 0),
+      });
+    }
+    if (this.spine) {
+      const height = this.spine.height * x;
+      const mask = edgeMask("top", 0, Math.min(FEATHER_PX, this.spine.height - height)) ?? "none";
+      this.write(this.spine.row, {
+        transition: "none",
+        height: `${height}px`,
+        overflow: "clip",
+        "mask-image": mask,
+        "-webkit-mask-image": mask,
+        opacity: String(spineInk(x)),
+      });
+    }
+  }
+
+  private finish(target: 0 | 1): void {
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.x = target;
+    this.startAt = null;
+    this.lastAt = null;
+    // Each box returns to its rest and leaves or stays in one go, before the
+    // next paint.
+    for (const { line } of this.moving.splice(0)) {
+      this.release(line);
+      if (target === 1 && this.intent.get(line)) {
+        line.setAttribute(FOLDED, "true");
+        this.unlight(line);
+      }
+    }
+    const spine = this.spine;
+    this.spine = null;
+    if (spine) {
+      this.release(spine.row);
+      if (target === 0) {
+        spine.row.setAttribute(FOLDED, "true");
+        spine.gone();
+      }
+    }
+    // The fold control leaves its line once that line has slid away.
+    this.recompute(false);
+  }
+
+  private write(element: HTMLElement, values: Record<string, string>): void {
+    let prior = this.saved.get(element);
+    if (!prior) {
+      prior = new Map();
+      this.saved.set(element, prior);
+    }
+    // Every prior value is read before any is written: aliases share one
+    // value (-webkit-mask-image is mask-image), and reading one after
+    // writing the other would keep the motion's mask on the line for good.
+    for (const name of Object.keys(values)) {
+      if (!prior.has(name)) prior.set(name, [element.style.getPropertyValue(name), element.style.getPropertyPriority(name)]);
+    }
+    for (const [name, value] of Object.entries(values)) element.style.setProperty(name, value, "important");
+  }
+
+  private release(element: HTMLElement): void {
+    element.removeAttribute(MOVING);
+    const prior = this.saved.get(element);
+    if (!prior) return;
+    this.saved.delete(element);
+    for (const [name, [value, priority]] of prior) {
+      if (value) element.style.setProperty(name, value, priority);
+      else element.style.removeProperty(name);
+    }
   }
 
   private notify(): void {

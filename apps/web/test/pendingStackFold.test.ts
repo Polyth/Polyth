@@ -293,47 +293,102 @@ test("the keyboard folds and opens the stack, and the focus follows", { skip: !C
   }
 });
 
-test("opening and folding move the whole stack in one sweep, the spine with the lines", { skip: !CHROME }, async () => {
+test("opening and folding slide the whole stack as one sheet, the spine with the lines", { skip: !CHROME }, async () => {
   const { page, context } = await open("?motion=1&phone=1", true);
   try {
     await page.waitForSelector(".queue-chip[role='listitem']", { state: "attached" });
     await page.waitForSelector(".pending-stack-spine");
-    // Per frame: how far the card stands below the dock's top (the stack's
-    // height), and the start times of the fold's moving boxes.
-    const sweep = (action: string) => page.evaluate(async (selector) => {
-      const dock = document.querySelector(".conversation-composer-dock")!;
-      const card = document.querySelector(".composer-card")!;
-      const heights: number[] = [];
-      const starts = new Set<number>();
-      document.querySelector<HTMLElement>(selector)!.click();
-      const t0 = Number(document.timeline.currentTime);
-      await new Promise<void>((resolve) => {
-        const tick = () => {
-          heights.push(card.getBoundingClientRect().top - dock.getBoundingClientRect().top);
-          for (const animation of document.getAnimations()) {
-            if (animation.id === "pending-stack-fold" && animation.startTime !== null) starts.add(Number(animation.startTime));
-          }
-          if (Number(document.timeline.currentTime) - t0 < 600) requestAnimationFrame(tick); else resolve();
-        };
-        requestAnimationFrame(tick);
-      });
-      return { heights, starts: [...starts] };
-    }, action);
-    const open = await sweep(".pending-stack-spine");
-    const end = open.heights.at(-1)!;
-    open.heights.forEach((height, index) => {
+    // Per frame: the stack's height (the card below the dock's top), the
+    // spine's box and ink, and where the queue line stands under the waits
+    // line while both still show.
+    const sweep = async (action: string) => {
+      const { frames, leftovers } = await page.evaluate(async (selector) => {
+        const dock = document.querySelector(".conversation-composer-dock")!;
+        const card = document.querySelector(".composer-card")!;
+        const frames: Array<{ t: number; height: number; spine: number; spineInk: number; gap: number | null }> = [];
+        document.querySelector<HTMLElement>(selector)!.click();
+        // Frame times on the store's own clock (the frame's timestamp): a
+        // loaded machine paints late, but the motion follows these.
+        let first: number | null = null;
+        await new Promise<void>((resolve) => {
+          const tick = (now: number) => {
+            first ??= now;
+            const row = document.querySelector<HTMLElement>(".pending-stack-spine-row");
+            const waits = document.querySelector<HTMLElement>(".session-waits");
+            const queue = document.querySelector<HTMLElement>(".queue-list");
+            const both = waits && queue && waits.getClientRects().length > 0 && queue.getClientRects().length > 0
+              && Number(getComputedStyle(queue).opacity) > 0.05;
+            frames.push({
+              t: now - first,
+              height: card.getBoundingClientRect().top - dock.getBoundingClientRect().top,
+              spine: row && row.getClientRects().length > 0 ? row.getBoundingClientRect().height : 0,
+              spineInk: row ? Number(getComputedStyle(row).opacity) : 0,
+              gap: both ? queue!.getBoundingClientRect().top - waits!.getBoundingClientRect().top : null,
+            });
+            if (now - first < 600) requestAnimationFrame(tick); else resolve();
+          };
+          requestAnimationFrame(tick);
+        });
+        // At rest no box keeps anything the motion wrote.
+        const leftovers = [...document.querySelectorAll<HTMLElement>(".composer-notice-row, .queue-list, .composer-suggestion, .pending-stack-spine-row")]
+          .filter((element) => element.getClientRects().length > 0)
+          .map((element) => {
+            const style = getComputedStyle(element);
+            return { name: element.className.split(" ")[0], mask: style.maskImage, clip: style.clipPath, opacity: style.opacity, height: element.style.height };
+          })
+          .filter((box) => box.mask !== "none" || box.clip !== "none" || box.opacity !== "1" || box.height !== "");
+        return { frames, leftovers };
+      }, action);
+      return Object.assign(frames, { leftovers });
+    };
+    const heights = (frames: Awaited<ReturnType<typeof sweep>>) => frames.map((frame) => `${frame.t.toFixed(0)}ms ${frame.height.toFixed(1)}`).join(", ");
+    // A soft start: 40ms in, the stack has gone a fifth of its way at most
+    // (a front-loaded curve had gone half, a jump at the press).
+    const gentle = (frames: Awaited<ReturnType<typeof sweep>>) => {
+      const travel = Math.abs(frames.at(-1)!.height - frames[0]!.height);
+      for (const frame of frames) {
+        if (frame.t - frames[0]!.t > 40) break;
+        if (Math.abs(frame.height - frames[0]!.height) > travel * 0.2) return false;
+      }
+      return true;
+    };
+
+    const folded = await sweep(".pending-stack-spine");
+    const start = folded[0]!;
+    const end = folded.at(-1)!;
+    assert.ok(start.spine > 20 && start.spineInk > 0.99, "the press's first frame still shows the folded spine, whole");
+    folded.forEach((frame, index) => {
       if (index === 0) return;
-      assert.ok(height >= open.heights[index - 1]! - 0.5, `the stack only grows while it opens (${open.heights.join(", ")})`);
-      assert.ok(height <= end + 0.5, `no frame shows more than the open stack (${open.heights.join(", ")})`);
+      assert.ok(frame.height >= folded[index - 1]!.height - 0.5, `the stack only grows while it opens (${heights(folded)})`);
+      assert.ok(frame.height <= end.height + 0.5, `no frame shows more than the open stack (${heights(folded)})`);
     });
-    assert.equal(open.starts.length, 1, `every box opens on one clock (${open.starts.join(", ")})`);
+    assert.ok(gentle(folded), `the opening starts gently, not in one jump (${heights(folded)})`);
+    assert.deepEqual(folded.leftovers, [], "the open lines stand at rest after the opening: no mask, cut or fade left on them");
+    const restGap = end.gap;
+    assert.ok(restGap !== null && restGap > 0);
+    for (const frame of folded) {
+      if (frame.gap === null) continue;
+      assert.ok(Math.abs(frame.gap - restGap) <= 0.5,
+        `the lines rise as one sheet: none moves inside the stack (${frame.gap} vs ${restGap})`);
+    }
+
     await page.waitForSelector(".pending-stack-fold");
     const fold = await sweep(".pending-stack-fold");
-    fold.heights.forEach((height, index) => {
+    assert.ok(fold[0]!.spine <= 1 && fold[0]!.spineInk <= 0.01,
+      `the press's first frame never shows the spine at its own size under the open lines (${fold[0]!.spine}px, ink ${fold[0]!.spineInk})`);
+    assert.ok(Math.abs(fold[0]!.height - end.height) <= 0.5, "nor moves the stack yet");
+    fold.forEach((frame, index) => {
       if (index === 0) return;
-      assert.ok(height <= fold.heights[index - 1]! + 0.5, `the stack only shrinks while it folds (${fold.heights.join(", ")})`);
+      assert.ok(frame.height <= fold[index - 1]!.height + 0.5, `the stack only shrinks while it folds (${heights(fold)})`);
     });
-    assert.equal(fold.starts.length, 1, `every box folds on one clock (${fold.starts.join(", ")})`);
+    assert.ok(gentle(fold), `the fold starts gently, not in one jump (${heights(fold)})`);
+    for (const frame of fold) {
+      if (frame.gap === null) continue;
+      assert.ok(Math.abs(frame.gap - restGap) <= 0.5,
+        `the lines slide down as one sheet: none shrinks or moves inside the stack (${frame.gap} vs ${restGap})`);
+    }
+    assert.ok(fold.at(-1)!.spine > 20 && fold.at(-1)!.spineInk > 0.99, "the spine stands whole at the end");
+    assert.deepEqual(fold.leftovers, [], "the spine stands at rest after the fold: no mask or cut left on it");
   } finally {
     await context.close();
   }

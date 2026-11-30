@@ -3593,7 +3593,10 @@ inherits the blank the previous turn held, so no row drops. Every
 lift starts from the pixels the reader last saw: the follow
 engine records the layout of each write, so content that changed above the
 visible rows before the next refresh (prepended history, late layout, a browser
-clamp) moves nothing by itself. Layout that moves the whole transcript from
+clamp) moves nothing by itself. It records the scrollport's height too: the
+part of a follow that only keeps pace with the scrollport shrinking (the
+composer dock growing, a pending stack opening frame by frame) is written in
+that frame, and only content that grew lifts. Layout that moves the whole transcript from
 above — a long session's suffix window (`timelineWindow.ts`) unmounting its
 oldest row as each new one arrives, history landing above, late layout far up —
 is measured by the reader anchor (the row at the top of the reading area, by
@@ -4055,17 +4058,30 @@ opening the stack. A line folds only if it says what it holds: a line registers
 a token through `usePendingStackToken` (`@polyth/web-sdk/pending-stack`, with a
 ref on the line's own box on the grid), and lines that register none (package
 rows, the cleared-draft and mention lines, a queued prompt being edited) stay
-in sight. Lines fold and open by their own height in `--motion-surface`, and
-not at all under reduced motion. Every line and the spine move as one sweep:
-all at once, on one curve and one start time (the store aligns them to the
-next frame, so a composited fade never trails a laid-out height), with the
-spine's own box moved by the store (`moveSpine`) instead of a CSS transition
-of its own, so the stack's height never dips or steps. Words go before the box
-does (clear by half the fold, shown from 40% of an opening), so the spine and
-the lines it trades places with never show words over each other. A fold
-reversed midway turns back from where each box stands. A line back from
-`display: none` ends the CSS entrances inside it at once (a subagent row's
-rise), so nothing plays a second motion after the stack's. The choice is
+in sight. The stack folds and opens in 300ms on one soft-start curve
+(`cubic-bezier(0.4, 0, 0.2, 1)`: no jump at the press), and not at all under
+reduced motion. The store drives every moving box from one clock in its own
+frame loop and writes the press's first frame before anything paints, so no
+engine's animation start-up can show a box at its rest size (WebKit did: the
+spine stood whole under the open lines for a frame). The lines move as one
+sheet: their room shrinks from the bottom (the line nearest the card goes
+first, the first line last) through each line's bottom margin while its own
+layout stays as it was, and each is cut where its room ends behind a 16px
+soft edge (`clip-path` plus a feathered mask that grows in with the cut), so
+every word slides with the stack's top edge and none shifts or squashes inside
+its line; a line also fades as it goes. The spine's box (`moveSpine`) opens
+under them with its words pinned to its bottom edge, and its words ink in over
+the second half of a fold and go over the first half of an opening, never
+beside a line cut halfway. A moving box drops its own CSS transitions for the
+motion (a transition outranks even `!important`, so a notice row's opacity
+fade trailed every frame), and the fold control stays on its line until that
+line has slid away. A fold reversed midway turns back from where the stack
+stands. A line back from `display: none` ends the CSS entrances inside it at
+once (a subagent row's rise), so nothing plays a second motion after the
+stack's. The transcript follows the dock in the same frame: `Timeline` lifts
+(glides) only content that grew, never the scrollport shrinking under a
+growing dock, or the rows would hang under an opening stack and catch up
+after it. The choice is
 a per-device preference (`polyth.composerStack.folded.v1`): a phone starts
 folded, a desktop open. `apps/web/test/pendingStackFold.test.ts` measures it in
 the real Composer.

@@ -2314,6 +2314,8 @@ export default function Timeline({
     offsets: WeakMap<Element, number>;
     shift: number;
     tail: Element | null;
+    /** The scrollport's height then: the composer dock moving above it. */
+    height: number;
   } | null>(null);
   const firstPaint = useRef(false);
   const firstPaintPending = useRef(false);
@@ -2529,7 +2531,7 @@ export default function Timeline({
     }
     // Always the layout of the latest write: a running lift's transform is
     // relative to it, so origins stay consistent across unpainted writes.
-    paintedLayout.current = { scroll: el.scrollTop, offsets, shift: 0, tail: timelineTailRow(el) };
+    paintedLayout.current = { scroll: el.scrollTop, offsets, shift: 0, tail: timelineTailRow(el), height: el.clientHeight };
     captureReaderAnchor(el);
     if (firstPaint.current || firstPaintPending.current) return;
     firstPaintPending.current = true;
@@ -2798,7 +2800,13 @@ export default function Timeline({
       const restScroll = el.scrollTop + timelineContentBottom(el) - timelineRestLine(el);
       target = Math.max(0, Math.min(maxScrollTop, target, Math.max(release.trailingBase, restScroll)));
     }
-    const distance = timelineLiftDistance(target - paintedScroll, { allowShrink: release?.allowShrink === true });
+    // The scrollport shrinking under it (the composer dock growing: a pending
+    // stack opening frame by frame) is followed in the same frame: the tail
+    // stays on the composer edge that carries the eye. Only content that grew
+    // glides; a fast dock frame lifted, and the rows hung under the stack.
+    const portShrink = Math.max(0, paintedLayout.current ? paintedLayout.current.height - el.clientHeight : 0);
+    const moved = target - paintedScroll;
+    const distance = timelineLiftDistance(moved > 0 ? Math.max(0, moved - portShrink) : moved, { allowShrink: release?.allowShrink === true });
     const captured = release?.rows ?? (distance > 0 && !rewindMotionActive.current
       && !timelineLiftMotionDisabled()
       ? captureTimelineLiftRows(el)

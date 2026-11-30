@@ -1,9 +1,16 @@
 /* Folding the pending stack above the composer (docs/dev/ui.md "Folding the
    pending stack"; state in @polyth/web-sdk/pending-stack). A folded line is
-   gone from the layout; one moving between open and folded clips to its
-   animated box and takes no pointer. */
+   gone from the layout; one moving between open and folded takes no pointer
+   (the store gives its room back and cuts it, frame by frame). */
 [data-stack-folded="true"] { display: none !important; }
-[data-stack-moving] { overflow: clip !important; pointer-events: none; }
+[data-stack-moving] { pointer-events: none; }
+/* The spine's words sit on its bottom edge, so while its box opens or folds
+   under the sliding lines they stand still and only its top edge moves. */
+.pending-stack-spine-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
 
 /* The open stack's first line carries the fold control on the trailing
    column, in the line's own box on the stack's grid (its outermost token
