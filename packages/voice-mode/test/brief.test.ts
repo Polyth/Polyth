@@ -217,5 +217,7 @@ test("describeStep and message text stay linear on hostile tool names, paths and
   describeStep(`mcp__a__${"a__a".repeat(20_000)}\n`, {});
   describeStep("Read", { file_path: `x${"/".repeat(50_000)}x` });
   buildBrief([ev(1, "user/message", { text: `<polyth-${"-".repeat(20_000)}` })], { now: NOW });
+  buildBrief([ev(1, "user/message", { text: `<polyth-->${"<polyth--,".repeat(20_000)}</polyth-->` })], { now: NOW });
+  buildBrief([ev(1, "user/message", { text: "<polyth-a>x".repeat(20_000) + "</polyth-b>" })], { now: NOW });
   assert.ok(performance.now() - started < 500);
 });

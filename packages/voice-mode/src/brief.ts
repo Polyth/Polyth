@@ -122,10 +122,41 @@ export function isPersonMessage(event: SessionEvent): boolean {
     && data.autoResume !== true && data.displayText !== "";
 }
 
+/** Each `<polyth-…>…</polyth-…>` block as one space. A scan, since any regex
+ *  for it (lazy body, back-reference) is quadratic on many unclosed tags. */
+const dropPolythBlocks = (text: string): string => {
+  const closes = new Map<string, number[]>();
+  for (const close of text.matchAll(/<\/(polyth-[\w-]+)>/g)) {
+    const list = closes.get(close[1]!) ?? [];
+    list.push(close.index);
+    closes.set(close[1]!, list);
+  }
+  if (closes.size === 0) return text;
+  const cursor = new Map<string, number>();
+  let out = "";
+  let at = 0;
+  let gt = -1;
+  for (const open of text.matchAll(/<(polyth-[\w-]+)/g)) {
+    const name = open[1]!;
+    const list = closes.get(name);
+    if (open.index < at || !list) continue;
+    const head = open.index + open[0].length;
+    if (gt < head) gt = text.indexOf(">", head);
+    if (gt < 0) break;
+    let i = cursor.get(name) ?? 0;
+    while (i < list.length && list[i]! <= gt) i++;
+    cursor.set(name, i);
+    if (i === list.length) continue;
+    out += `${text.slice(at, open.index)} `;
+    at = list[i]! + name.length + 3;
+  }
+  return out + text.slice(at);
+};
+
 const messageText = (event: SessionEvent): string => {
   const data = record(event.data);
   const shown = typeof data.displayText === "string" ? data.displayText : str(data.text);
-  return cutWords(shown.replace(/<(polyth-[\w-]+)(?:[^\w>-][^>]*)?>[\s\S]*?<\/\1>/g, " "), BRIEF_MESSAGE_CHARS);
+  return cutWords(dropPolythBlocks(shown), BRIEF_MESSAGE_CHARS);
 };
 
 /** Tools and commands that reach the Credential Vault. */
