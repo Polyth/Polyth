@@ -1219,6 +1219,36 @@ export function activateProject(id: string | null, newSessionIntent: NewSessionI
   setWorkspaceModeProject(nextId);
   setWorkbenchProject(nextId);
 }
+/** Atomic cross-project chat open (openSession's cached and fetch paths):
+ * switch the project and activate the target chat in ONE publish. Split in
+ * two steps (activateProject() then activateSession()), the intermediate
+ * activeSessionId=null reached split subscribers as a fresh chat and closed
+ * an open split view; keeping the old session instead would render a chat of
+ * the previous project under the new one for the composer-draft await. A
+ * same-project call is exactly activateSession(). */
+export function activateProjectSession(projectId: string, sessionId: string): void {
+  const nextId = normalizedProjectId(projectId);
+  if (nextId === normalizedProjectId(state.activeProjectId)) {
+    activateSession(sessionId);
+    return;
+  }
+  if (sessionId !== state.activeSessionId && (state.uiError !== null || state.uiErrorAction !== null)) {
+    clearUiError();
+  }
+  bindReliabilityForProject(nextId);
+  closePaneForChatChange(sessionId);
+  touchSessionCache(sessionId);
+  saveNavigationHint("polyth.activeSessionId", sessionId);
+  set({
+    activeProjectId: nextId, activeSessionId: sessionId, activePage: null, gitBranch: "",
+    newSessionIntent: null,
+    events: boundedInactiveHistories(state.events, sessionId),
+    ...projectPanePresentation(nextId),
+  });
+  persistClientNavigation(nextId, sessionId);
+  setWorkspaceModeProject(nextId);
+  setWorkbenchProject(nextId);
+}
 export function setActiveView(view: AppView | LegacyPaneViewId): void {
   // One-time legacy adapter: a stored/contributed "files"/"git"/"terminal"/
   // "preview" view id becomes Chat plus the corresponding workspace pane.

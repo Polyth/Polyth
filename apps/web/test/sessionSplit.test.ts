@@ -127,6 +127,47 @@ test("the store follows the active chat and remembers the tab's pair", () => {
   assert.equal(split.getSessionSplit(), null);
 });
 
+test("a cross-project open keeps both panes: one atomic project+session switch", () => {
+  // openSession()'s cached and fetch paths switch to the target session's
+  // project and activate the chat in ONE publish (activateProjectSession).
+  // Split in two steps, the intermediate activeSessionId=null reached the
+  // split follow as a fresh chat, emptied the focused place, and the focus
+  // move onto the companion then read its own pane as abandoned and closed
+  // the split (user report: clicking the new pane closed the split; same
+  // after reload).
+  store.activateSession("a");
+  assert.equal(split.openSessionInSplit("x"), true);
+  assert.deepEqual(split.getSessionSplit()?.panes, ["a", "x"]);
+
+  // The cross-project transition: activateProjectSession(other, x).
+  store.activateProjectSession("other-project", "x");
+  assert.equal(store.getState().activeSessionId, "x");
+  assert.equal(store.getState().activeProjectId, "other-project");
+  const after = split.getSessionSplit();
+  assert.deepEqual(after?.panes, ["a", "x"], "both panes survive the project switch");
+  assert.equal(after?.focused, 1, "the clicked pane took focus");
+  assert.equal(split.splitOtherSessionId(), "a");
+
+  // A same-project call is exactly activateSession(): focused place replaced.
+  store.activateProjectSession("other-project", "y");
+  assert.deepEqual(split.getSessionSplit()?.panes, ["a", "y"], "a same-project open replaces the focused place");
+});
+
+test("a plain project switch keeps its old split behavior: null is a fresh chat", () => {
+  // activateProject() (sidebar, palette, another tab) still publishes
+  // activeSessionId=null; the split follows it as a fresh chat. The focused
+  // place empties, the companion stays -- and focusing the emptied pair
+  // closes it. This is the pre-fix semantics for every non-openSession
+  // caller and must not regress.
+  store.activateSession("a");
+  assert.equal(split.openSessionInSplit("x"), true);
+  store.activateProject("third-project");
+  assert.equal(store.getState().activeSessionId, null);
+  assert.deepEqual(split.getSessionSplit()?.panes, [null, "x"], "plain switch empties the focused place");
+  store.activateSession("x");
+  assert.equal(split.getSessionSplit(), null, "focusing onto an emptied place closes the split");
+});
+
 test("a background chat stays cached while a split view shows it", () => {
   const event = (sessionId: string) => ({ sessionId, seq: 1, type: "user/message", ts: 1, data: { text: "hi" } });
   store.applyEvents([event("pinned")] as never, { notifySessionEvents: false });

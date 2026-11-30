@@ -5337,6 +5337,14 @@ live in `apps/web/src/sessionSplit.ts` (pure, tested by
   choosing the companion moves focus; choosing another chat shows it in the
   focused place; a fresh chat keeps the companion beside it. Chats are not
   pruned from the session list (a list page holds only recent chats).
+  Opening a chat of another project (a click in the pane, a deep link, the
+  boot URL restore) switches project and session in one publish
+  (`activateProjectSession` in `store.ts`, used by `openSession`), so the
+  pair survives the transition instead of closing on a transient
+  `activeSessionId` null; a plain project switch still follows null as a
+  fresh chat. The switch lands before the composer draft hydrates (the
+  cached path does not wait for that read), and a newer navigation made
+  during the read wins over the open.
 - **Entry points.** Navigator row menu *Open in split view* (hint
   *Alt+click*), Alt-click a row, drag a row onto the workspace (end half, or
   onto the companion to replace it; `SESSION_MIME` in `dnd.ts`), `Mod+\`

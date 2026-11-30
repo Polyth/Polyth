@@ -1826,7 +1826,9 @@ export async function openSession(
     // nothing to replace.
     const projectChanges = cachedSession.projectId !== before.activeProjectId;
     if (projectChanges || before.activeSessionId !== cachedSessionId) store.setOpeningSession(sessionId);
-    if (projectChanges) store.activateProject(cachedSession.projectId);
+    // One publish for the cross-project switch: no transient
+    // activeSessionId=null between the project and session activation.
+    if (projectChanges) store.activateProjectSession(cachedSession.projectId, cachedSessionId);
     const hydrationClaim = store.getState();
     await hydrateComposerDraft(cachedSessionId);
     if (generation !== openSessionGeneration) return;
@@ -1896,7 +1898,9 @@ export async function openSession(
     rememberSessionHint(hydratedSessions, resolvedSessionId);
     maybeSeedFromReplay(resolvedSessionId);
     if (!userNavigatedAway()) {
-      if (session.projectId !== store.getState().activeProjectId) store.activateProject(session.projectId);
+      // One publish for the cross-project switch: no transient
+      // activeSessionId=null between the project and session activation.
+      if (session.projectId !== store.getState().activeProjectId) store.activateProjectSession(session.projectId, resolvedSessionId);
       const hydrationClaim = store.getState();
       await hydrateComposerDraft(resolvedSessionId);
       if (generation !== openSessionGeneration) return;
