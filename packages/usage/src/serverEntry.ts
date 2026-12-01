@@ -19,6 +19,8 @@ import {
   createUsageLimitService,
   createFakeLimitProvider,
   createHttpQuotaProvider,
+  builtInQuotaProviderIds,
+  createLimitSourceRegistry,
   discoverQuotaProviders,
   isValidTimeZone,
   parseQuotaProviderSpecs,
@@ -27,6 +29,7 @@ import {
   type UsageBucket,
   type UsageRangePreset,
   type UsageStatsQuery,
+  type UsageLimitSourceRegistry,
 } from "./index.ts";
 import { createHarnessAccountLimits } from "./harnessAccounts.ts";
 import { createAlibabaCodingPlanSource, type AlibabaCodingPlanSource } from "./alibabaCodingPlan.ts";
@@ -336,9 +339,34 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   // survives the move unchanged.
   adoptLegacyPackageData(host, ["usage-instance-v1.json", "usage-limits-v1.json", "limits-providers.json"]);
   let accounts: { reconcile(): void } | undefined;
+  // A login that appears after boot (a person signs in to Cursor, Grok or a
+  // provider in OpenCode/Pi later) registers its source within a minute,
+  // without a restart. Discovery only reads files; a source never disappears
+  // here, a signed-out one reports so itself.
+  let discoveredAt = Number.NEGATIVE_INFINITY;
+  let discovering = false;
+  const discover = (force = false) => {
+    const now = Date.now();
+    if (discovering || (!force && now - discoveredAt < 60_000)) return;
+    discovering = true;
+    discoveredAt = now;
+    try {
+      const known = new Set(limits.providerIds());
+      for (const provider of discoverQuotaProviders()) {
+        if (!known.has(provider.id)) limits.register(provider);
+      }
+    } catch (error) {
+      console.error("[usage] limits discovery failed:", error instanceof Error ? error.message : error);
+    } finally {
+      discovering = false;
+    }
+  };
   const limits = createUsageLimitService({
     file: join(dataDir, "usage-limits-v1.json"),
-    reconcile: () => accounts?.reconcile(),
+    reconcile: () => {
+      discover();
+      accounts?.reconcile();
+    },
   });
   if (process.env.POLYTH_FAKE_LIMITS === "1") limits.register(createFakeLimitProvider());
   try {
@@ -351,13 +379,18 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       console.error("[usage] limits-providers.json ignored:", error instanceof Error ? error.message : error);
     }
   }
-  for (const provider of discoverQuotaProviders()) limits.register(provider);
+  // Declared sources keep their ids: discovery adds only ids not yet taken.
+  discover(true);
+  const bootSources = new Set(limits.providerIds());
+  const builtInSources = new Set([...builtInQuotaProviderIds(), "alibaba-coding-plan"]);
+  const limitSources = createLimitSourceRegistry({ limits, reserved: () => builtInSources });
   const harnessAccounts = createHarnessAccountLimits({
     limits,
     // Harness packages register and remove accounts at runtime; the registry is
     // resolved on every reconcile and is simply absent when no harness runs.
     harnesses: () => host.services.get(serverServiceKey<HarnessRegistry>("harnesses"))?.providers() ?? [],
-    reserved: new Set(limits.providerIds()),
+    // A package's source keeps its id even if an account by that name appears later.
+    reserved: { has: (id) => bootSources.has(id) || limitSources.contributed().some((source) => source.id === id) },
   });
 
   const analytics = createUsageAnalyticsService({
@@ -417,6 +450,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   });
   host.services.provide(serverServiceKey<UsageAnalyticsService>("usage-analytics"), analytics);
   host.services.provide(serverServiceKey<UsageLimitService>("usage-limits"), limits);
+  host.services.provide(serverServiceKey<UsageLimitSourceRegistry>("usage-limit-sources"), limitSources);
   host.services.provide(SERVER_MODEL_ROUTING, {
     async candidates(space, options = {}) {
       const now = Date.now();

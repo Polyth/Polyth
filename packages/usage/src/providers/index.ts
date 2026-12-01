@@ -5,6 +5,7 @@ import {
 } from "../opencodeAuth.ts";
 import { createStandardProviders, type DiscoverableProvider } from "./adapters.ts";
 import { createAntigravityProvider } from "./antigravity.ts";
+import { createBalanceSources } from "./balances.ts";
 import { createClaudeProvider } from "./claude.ts";
 import { createCommandCodeProvider } from "./commandcode.ts";
 import { createAlibabaTokenPlanProvider } from "./alibabaTokenPlan.ts";
@@ -23,8 +24,13 @@ const registry = (opts: QuotaDiscoveryOptions = {}): DiscoverableProvider[] => {
     ...createStandardProviders(runtime).filter((provider) => provider.id !== "command-code"),
     createVibeProvider(runtime),
     createXaiProvider(runtime),
+    ...createBalanceSources(runtime),
   ];
 };
+
+/** Every built-in adapter's source id, configured or not. */
+export const builtInQuotaProviderIds = (opts: QuotaDiscoveryOptions = {}): string[] =>
+  registry(opts).map((provider) => provider.id);
 
 export const listConfiguredQuotaProviders = (opts: QuotaDiscoveryOptions = {}): string[] => {
   const configured: string[] = [];

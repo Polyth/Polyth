@@ -224,7 +224,7 @@ export const readJson = (runtime: QuotaRuntime, path: string): Record<string, un
 
 export const readManagedCredential = (
   runtime: QuotaRuntime,
-  providerId: "cursor" | "ollama-cloud" | "mimo",
+  providerId: "cursor" | "ollama-cloud" | "mimo" | "zenmux",
 ): Record<string, unknown> | null =>
   readJson(runtime, join(runtime.paths.managedDataDir, "quota", `${providerId}.json`));
 

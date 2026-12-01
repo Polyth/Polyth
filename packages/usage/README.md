@@ -124,7 +124,7 @@ Untimed legacy output is excluded from the throughput numerator. TTFT is average
 
 ## Limits semantics
 
-Supported provider adapters are discovered from the harness/provider credentials already present on the host. A private deployment may additionally declare HTTP sources in `limits-providers.json`; secrets are referenced by environment-variable name and are never returned to the browser.
+Supported provider adapters are discovered from the harness/provider credentials already present on the host. Discovery runs at boot and again at most once a minute from the service's reconcile (`discover` in `src/serverEntry.ts`): a login that appears later (a person signs in to Cursor, Grok or a provider in OpenCode/Pi) gets its card without a restart. Discovery only reads files and only adds sources; a source whose login is removed reports so itself. Sources Usage has no adapter for are declared as data — see [Declared and package sources](#declared-and-package-sources).
 
 Built-in sources and their credentials:
 
@@ -133,10 +133,14 @@ Built-in sources and their credentials:
 - Kimi Code is regional: `kimi-for-coding` (CN) uses `api.kimi.com`, `kimi-code-plan-global` uses `api.kimi.ai`. Each key is sent only to its own host.
 - Chutes AI, Synthetic and Kilo Gateway accept their documented `CHUTES_API_KEY`, `SYNTHETIC_API_KEY` and `KILO_API_KEY` environment variables first, then the auth-store key. Kilo reports Kilo Pass credits when active and the gateway balance otherwise.
 - DeepSeek (`deepseek`) reports the account balance from `GET https://api.deepseek.com/user/balance` (free, no model turn): `total_balance` of the USD entry, else the CNY one, as a balance row. The key is a non-empty `DEEPSEEK_API_KEY` in the server environment first, then the OpenCode `deepseek` auth entry, then `DEEPSEEK_API_KEY` in `$DSH_HOME/.env` (`~/.dsh/.env`, written by the DeepSeek harness's sign-in; the last assignment wins, quotes and a trailing comment are stripped). dsh's own write-only `.credentials.yaml` (saved from `dsh web` → Models) is not read, and an extra DeepSeek harness account has no balance row of its own yet.
+- Balance and plan sources of API-key providers (`src/providers/balances.ts`) read every stored key of their login names from the OpenCode/Pi stores, try the next on 401/403, send each key only to its own host and never follow a redirect: ClinePass (`cline-pass`; `5h`, weekly and monthly percent windows), Charm Hyper (`hyper`; credits and their dollar value at $0.05 a credit), DeepInfra (`deepinfra`, `deep-infra`, `deep_infra`; a negative `stripe_balance` is money available, a positive one money owed; the unit is assumed to be USD), Moonshot platform balance (`moonshotai` → `moonshot`, `moonshotai-cn` → `moonshot-cn`; available, voucher and cash), the Mistral API budget (`mistral`; La Plateforme spend, never the Vibe budget, which belongs to `vibe`), SiliconFlow (`siliconflow`, `siliconflow-cn`; `totalBalance`, no currency named) and Vercel AI Gateway (`vercel`, `vercel-ai-gateway`). ZenMux (`zenmux`) answers only to a management key, `ZENMUX_MANAGEMENT_API_KEY` or `managementApiKey` in `quota/zenmux.json`. None of these was checked against a live account; ClinePass and the Mistral API budget follow no published API reference.
+- OpenRouter also reads the key's own cap (`GET /api/v1/key`): a key with `limit` and `limit_reset` (`daily`, `weekly` from Monday, `monthly`, all UTC) gets a `key_<period>` window beside the account credits; a failed read keeps the credits.
 - Xiaomi MiMo reads its dashboard cookie from `MIMO_USAGE_COOKIE` or `quota/mimo.json` in the managed data directory (a JSON object with a `cookie` field).
 - Mistral Vibe (`vibe`) reports the monthly Vibe Code budget from Mistral's billing API, the same `GET /v1/billing/budget` and `/v1/billing/subscription` routes Vibe's own account view reads (`src/providers/vibe.ts`). The key is the default login's: a non-empty `MISTRAL_API_KEY` in the server environment first (Vibe's own precedence), then `MISTRAL_API_KEY` in `$VIBE_HOME/.env` (`~/.vibe/.env`, written by `vibe --setup`). It is sent only to `api.mistral.ai`. `vibe_budget.usage_percentage` is on a 0–100 scale and is the window as-is (a percent window, like every other subscription limit); the amounts derived from it and `initial_budget` (left and spent, in the budget's currency) stay in the label. The window resets at `reset_at` and its period is the calendar month before it. The sibling `api_budget` meters La Plateforme API usage, which Vibe turns do not spend, so it is not shown. The plan (`Free`, `Pro`, `Student`, `Team`) is the account label; pay-as-you-go (usage past 100% billed instead of paused) is named in the window label. A 401 reads as **Key rejected**; a 403 on the budget is a member without the organization's usage permission and reads as an ordinary failure, not a sign-in. Not read: the system keyring, a browser (OIDC) sign-in (its `.env` holds the `vibe-cli-oidc` placeholder, which is not a key) and a tenant `api_base`.
 - Alibaba Personal Token Plan (`alibaba-token-plan`) runs only `bl usage token-plan --output json` from a trusted absolute PATH entry, from the home directory, with a timeout and no shell. It never installs or logs in to the CLI.
 - Alibaba Coding Plan (`alibaba-coding-plan`) is a per-Space local estimate from the Space's own canonical usage observations, not a global adapter: the limits routes append it only for the requesting Space, mark it `scope: "space"`, and every limits response carries `serverInstanceId`/`spaceId`. It counts one request per exact or token-estimated usage observation of a **completed** turn; failed, cancelled and still-running turns and derived legacy backfill are excluded, so it may under-count but never guesses. It is enabled by the auth entry or `ALIBABA_CODING_PLAN_API_KEY`/`ALIBABA_API_KEY`; the tier comes from the auth entry, and an unknown tier reads as Lite. An explicit refresh answers 404 when it is not configured and 500 `limits-unavailable` when the analytics read fails.
+- Cursor (`cursor`) reads `CURSOR_TOKEN`/`CURSOR_ACCESS_TOKEN`/`CURSOR_REFRESH_TOKEN`, then the files named by `CURSOR_TOKEN_FILE`/`CURSOR_REFRESH_TOKEN_FILE`, then the Cursor Agent CLI's own login `${XDG_CONFIG_HOME:-~/.config}/cursor/auth.json` (what the Cursor harness runs on, Linux), then Polyth's managed copy `quota/cursor.json`. An expired access token is renewed with the refresh token; the new token stays in memory for a login another client owns and is written back only to Polyth's managed copy, never into the CLI's file. Not read: the Cursor IDE's `state.vscdb` and the macOS keychain.
+- xAI (`xai`) reports the Grok Build / SuperGrok credit window. It reads OpenCode's `xai` OAuth entry (refreshed in OpenCode's store), then the Grok CLI's own sign-in, `$GROK_HOME/auth.json` (`~/.grok/auth.json`): the entries of issuer `https://auth.x.ai`, whose `key` is the access token; an API-key entry is not a billing credential and is skipped. The Grok CLI file is only read, because Grok rotates its tokens under its own locks: an expired token reads **Grok sign-in expired — it renews on Grok's next run** and sends no request. A refused login (401/403, gRPC 16/7) moves on to the next one.
 - Gemini CLI companion logins stored under `google`, `google-gemini-cli`, `gemini-cli` or `opencode-gemini-auth` are read by the existing Google source.
 - Polyth ships no Google OAuth client. An expired Google or Antigravity token is refreshed with the client that issued it, read from the user's own install (`src/providers/googleCliClients.ts`): Gemini CLI's `OAUTH_CLIENT_*` (found through the `gemini` launcher or a global npm prefix), `opencode-gemini-auth`'s `GEMINI_CLIENT_*` or `opencode-antigravity-auth`'s `ANTIGRAVITY_CLIENT_*` in OpenCode's plugin cache. An `agy` login is refreshed by `agy` itself: Usage runs the installed `agy models` (no model turn; `POLYTH_ANTIGRAVITY_BIN` overrides the binary) with `HOME` set to the login's home, then reads the rewritten token file. Without such an install the source reports an expired login instead of refreshing.
 
@@ -168,11 +172,46 @@ A harness can run several native logins, for example a second Claude Code accoun
 - a Codex account reads only `<configDir>/auth.json` (its `CODEX_HOME`), never `~/.codex`, the OpenCode auth file or an API key in the environment;
 - an Antigravity account's `agy` runs with `HOME` set to the account directory, so it reads only `<configDir>/.gemini/antigravity-cli/antigravity-oauth-token`, never the default `~/.gemini` login, `GEMINI_CLI_HOME`/`ANTIGRAVITY_CLI_HOME`, the OpenCode plugin's `antigravity-accounts.json` or the OpenCode auth file. The delegation shortlist's `google-*` / `third-party-*` split applies to account sources by family;
 - a Mistral Vibe account reads only `MISTRAL_API_KEY` in `<configDir>/.env` (its `VIBE_HOME`), never the server's `MISTRAL_API_KEY` (the harness strips it from an account's environment too) or `~/.vibe/.env`;
-- only families with an account reader are discovered. Today those are `claude`, `codex`, `antigravity` and `vibe`; other families are ignored until Usage can read one account's credentials for them.
+- a Cursor account reads only `<configDir>/cursor/auth.json`, where `configDir` is the account's `XDG_CONFIG_HOME` (`backend-cursor` sets `limitsAccount` itself), never the server's `CURSOR_*` variables, the default login or Polyth's managed copy;
+- a Grok Build account bills xAI (`limitsFamily: "xai"`) and reads only `<configDir>/auth.json` (its `GROK_HOME`), never OpenCode's `xai` entry or `~/.grok`;
+- only families with an account reader are discovered. Today those are `claude`, `codex`, `antigravity`, `vibe`, `cursor` and `xai`; other families are ignored until Usage can read one account's credentials for them.
 
 The source rules are also a public subpath, `@polyth/usage/limit-sources` (`canonicalSource`, `canonicalModelSource`, `sourceFamily`, `windowMetersModel`), so a package that acts on these windows answers the same question the same way. [Limit windows](../limit-windows/README.md) does, and reads the snapshots through the `usage-limits` service.
 
 The Limits page, settings and widget name an account source `<source> · <account>` (`Claude · Work`) and keep it next to its family's default source.
+
+### Declared and package sources
+
+A provider Usage has no adapter for is described as data, a **recipe** (`HttpQuotaProviderSpec`, `src/http.ts`): one HTTP request, where its credential comes from, and the fields of the answer. The server makes the request and builds the rows through `mapProviderUsage`, the same builder every built-in adapter uses, so a declared card looks and behaves like a built-in one (pace, alerts, status bar, delegation quotas). No declared code runs.
+
+```json
+{
+  "id": "acme",
+  "name": "Acme AI",
+  "url": "https://api.acme.example/v1/usage",
+  "credential": { "login": ["acme"], "header": "x-api-key" },
+  "accountLabelPath": "plan.name",
+  "windows": [
+    { "id": "5h", "usedPercent": "usage.five_hour.percent", "resetAt": "usage.five_hour.reset", "windowSeconds": 18000 },
+    { "id": "spend", "label": "Spend", "used": "spend.cents", "limit": "spend.cap_cents", "unit": "currency", "scale": 0.01 },
+    { "id": "quota", "each": "limits", "idPath": "type", "labelPath": "type", "remaining": "left", "limit": "total" }
+  ],
+  "balances": [{ "id": "credits", "label": "Credits", "amount": "wallet.balance", "currency": "USD" }]
+}
+```
+
+- Paths are dot paths; a numeric segment indexes an array. A window needs `usedPercent`, `remainingPercent`, or `limit` with `used` or `remaining`; `resetAt` takes epoch seconds/milliseconds or an ISO date; `windowSeconds` is a number or a path. `each` makes one window per array item (at most 32), its id suffixed with the item's `idPath` value. A balance is an amount that never resets.
+- `credential.login` names host harness login keys (OpenCode `auth.json`, then Pi's), tried in order; a 401/403 moves on to the next and the last reads **`<name>` key rejected**. `credential.env` names a server environment variable, read first. The secret goes in `Authorization: Bearer …` unless `header`/`prefix` say otherwise.
+- The secret is sent only to the declared URL: a request that carries one never follows a redirect, and a harness login is sent only over `https` (or to this machine). URLs with user info, header names with control characters and login keys that are not slugs are refused when the recipe is read.
+- An answer without any declared field is an error (the card keeps its last reading and says so), never an empty card. Answers over 1 MiB are refused.
+- The first version of this format (`windowsPath`/`bearerEnv`, an endpoint that already answers `QuotaWindow[]`) still works.
+
+Recipes come from two places, both owner-level because a recipe may name host logins:
+
+1. **`limits-providers.json`** in the Usage package data directory (`<POLYTH_DATA_DIR>/packages/usage/`), a list or `{ "providers": [...] }`, read at boot. A malformed entry is logged and the file is skipped. A declared id takes precedence over a built-in adapter with the same id.
+2. **Trusted server packages**, through the `usage-limit-sources` service (`UsageLimitSourceRegistry`, `src/limitSourceRegistry.ts`): `declare(packageId, recipe)` for a recipe, or `add(packageId, provider)` for a `QuotaProvider` whose reading needs code (a signed request, a token refresh). Each returns the function that removes the source; call it from the package's teardown. An id must be a lowercase slug and free: every built-in adapter's id is reserved whether or not it is configured, and a harness account that appears later never replaces a package's source. A source's `name` becomes its card name; built-in sources keep the client's own names.
+
+A sandboxed package cannot contribute a source: its code runs in a browser sandbox (nothing could poll it), and a recipe of a person who is not the instance owner must not be able to send a host login anywhere.
 
 ### Relay card
 

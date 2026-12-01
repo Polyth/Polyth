@@ -337,12 +337,13 @@ export function limitsSubject(
   return { resolvedHarnessId: harnessId, model: { providerID, modelID } };
 }
 
-type LimitSourceRef = Pick<UsageLimitSnapshotDto, "providerId" | "account">;
+type LimitSourceRef = Pick<UsageLimitSnapshotDto, "providerId" | "account" | "name">;
 
 /** A source's display name; one account of a multi-account harness reads `<source> · <account>`. */
 export function limitSourceName(source: LimitSourceRef): string {
   const family = source.account?.family ?? source.providerId;
-  const name = displayProvider(family) || family;
+  const own = source.account ? undefined : source.name?.trim();
+  const name = own || displayProvider(family) || family;
   return source.account ? `${name} · ${source.account.label}` : name;
 }
 

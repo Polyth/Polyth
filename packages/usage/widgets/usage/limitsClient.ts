@@ -13,6 +13,8 @@ export interface UsageLimitSnapshotDto extends QuotaSnapshot {
   account?: UsageLimitAccount;
   /** "space": computed from the requesting Space's history, not host-wide. */
   scope?: "space";
+  /** The card name a declared or package-contributed source gave itself. */
+  name?: string;
 }
 
 export interface UsageLimitsResponse {

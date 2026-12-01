@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 import type { QuotaSnapshot } from "@polyth/contracts";
 import type { QuotaProvider } from "../index.ts";
+import type { UsageLimitAccount } from "../limits.ts";
 import {
   getAuthEntry,
   numberValue,
@@ -126,12 +127,55 @@ const bearer = (secret: string): Record<string, string> => ({
   "Content-Type": "application/json",
 });
 
+/** The spending cap of one OpenRouter key, when it renews: OpenRouter counts
+ *  it per UTC day, Monday-based week or calendar month. */
+const openRouterKeyWindow = (
+  data: Record<string, unknown> | null,
+  now: number,
+): Record<string, ProviderUsageWindow> => {
+  const reset = data?.limit_reset;
+  if (reset !== "daily" && reset !== "weekly" && reset !== "monthly") return {};
+  const limit = numberValue(data?.limit);
+  const remaining = numberValue(data?.limit_remaining);
+  // `limit_remaining` already accounts for what counts against the cap.
+  const used = limit !== null && remaining !== null ? limit - remaining : numberValue(data?.[`usage_${reset}`]);
+  if (limit === null || limit <= 0 || used === null) return {};
+  const date = new Date(now);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const resetAt = reset === "daily" ? nextUtcMidnight(now)
+    : reset === "weekly" ? Date.UTC(year, month, date.getUTCDate() + (7 - (date.getUTCDay() + 6) % 7))
+      : Date.UTC(year, month + 1, 1);
+  const windowSeconds = reset === "daily" ? 86400
+    : reset === "weekly" ? 7 * 86400
+      : (resetAt - Date.UTC(year, month, 1)) / 1000;
+  return {
+    [`key_${reset}`]: usageWindow({
+      label: `Key ${reset} limit`,
+      used: Math.max(0, used),
+      limit,
+      unit: "currency",
+      windowSeconds,
+      resetAt,
+      valueLabel: `$${Math.max(0, limit - used).toFixed(2)} left · $${Math.max(0, used).toFixed(2)} spent`,
+    }),
+  };
+};
+
 const createOpenRouter = (runtime: QuotaRuntime): DiscoverableProvider => {
   const key = () => authSecret(runtime, ["openrouter"]);
   return createProvider(runtime, "openrouter", "OpenRouter", () => Boolean(key()), async (signal) => {
-    const payload = await safeJson(runtime, "OpenRouter", "https://openrouter.ai/api/v1/credits", {
+    const request = (path: string) => safeJson(runtime, "OpenRouter", `https://openrouter.ai/api/v1/${path}`, {
       method: "GET", headers: bearer(key()!), signal,
     });
+    const [payload, keyPayload] = await Promise.all([
+      request("credits"),
+      // The key's own cap is extra detail: failing to read it keeps the credits.
+      request("key").catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        return null;
+      }),
+    ]);
     const data = objectValue(payload.data);
     const limit = numberValue(data?.total_credits);
     const used = numberValue(data?.total_usage);
@@ -144,6 +188,7 @@ const createOpenRouter = (runtime: QuotaRuntime): DiscoverableProvider => {
         valueLabel: `$${Math.max(0, limit - used).toFixed(2)} left · $${used.toFixed(2)} spent`,
       });
     }
+    Object.assign(windows, openRouterKeyWindow(objectValue(keyPayload?.data), runtime.now()));
     return { usage: { windows } };
   });
 };
@@ -746,11 +791,32 @@ const createOpenCodeGo = (runtime: QuotaRuntime): DiscoverableProvider => {
   });
 };
 
-const readCursorAuth = (runtime: QuotaRuntime): {
+interface CursorLogin {
   accessToken: string | null;
   refreshToken: string | null;
-  source: "env" | "file" | "managed";
-} => {
+  source: "env" | "file" | "cli" | "managed";
+}
+
+/** Cursor Agent's own login: `<configRoot>/cursor/auth.json`, where the config
+ *  root is the `XDG_CONFIG_HOME` the CLI runs with. The file belongs to the CLI
+ *  and is only ever read. */
+const readCursorCliLogin = (runtime: QuotaRuntime, configRoot: string): CursorLogin | null => {
+  try {
+    const stored = objectValue(JSON.parse(runtime.readFile(join(configRoot, "cursor", "auth.json"))));
+    const accessToken = stringValue(stored?.accessToken);
+    const refreshToken = stringValue(stored?.refreshToken);
+    return accessToken || refreshToken ? { accessToken, refreshToken, source: "cli" } : null;
+  } catch {
+    return null;
+  }
+};
+
+const cursorConfigRoot = (runtime: QuotaRuntime): string => {
+  const configured = runtime.env.XDG_CONFIG_HOME?.trim();
+  return configured ? resolve(configured) : join(runtime.home, ".config");
+};
+
+const readCursorAuth = (runtime: QuotaRuntime): CursorLogin => {
   const envAccess = stringValue(runtime.env.CURSOR_TOKEN) ?? stringValue(runtime.env.CURSOR_ACCESS_TOKEN);
   const envRefresh = stringValue(runtime.env.CURSOR_REFRESH_TOKEN);
   if (envAccess || envRefresh) return { accessToken: envAccess, refreshToken: envRefresh, source: "env" };
@@ -761,6 +827,10 @@ const readCursorAuth = (runtime: QuotaRuntime): {
   const fileAccess = readTokenFile(runtime.env.CURSOR_TOKEN_FILE);
   const fileRefresh = readTokenFile(runtime.env.CURSOR_REFRESH_TOKEN_FILE);
   if (fileAccess || fileRefresh) return { accessToken: fileAccess, refreshToken: fileRefresh, source: "file" };
+  // The login the Cursor harness itself runs on, so a person signed in to
+  // Cursor Agent sees its plan without configuring anything else.
+  const cli = readCursorCliLogin(runtime, cursorConfigRoot(runtime));
+  if (cli) return cli;
   const managed = readManagedCredential(runtime, "cursor");
   return {
     accessToken: stringValue(managed?.accessToken),
@@ -778,25 +848,38 @@ const jwtExpiry = (token: string): number | null => {
   }
 };
 
-const createCursor = (runtime: QuotaRuntime): DiscoverableProvider => {
+/**
+ * Cursor's plan. Without `source` it is the default `cursor` source (server
+ * environment, token files, the Cursor Agent login, then Polyth's own copy);
+ * with one it is one extra Cursor account and reads only that account's
+ * `<configDir>/cursor/auth.json`.
+ */
+export const createCursorProvider = (
+  runtime: QuotaRuntime,
+  source?: { configDir: string; account(): UsageLimitAccount },
+): DiscoverableProvider => {
+  const read = (): CursorLogin => source
+    ? readCursorCliLogin(runtime, source.configDir) ?? { accessToken: null, refreshToken: null, source: "cli" }
+    : readCursorAuth(runtime);
   const configured = () => {
-    const auth = readCursorAuth(runtime);
+    const auth = read();
     return Boolean(auth.accessToken || auth.refreshToken);
   };
+  // An access token minted from a login another client owns stays in memory:
+  // writing it into that client's store would race the client's own writes.
+  let minted: { refreshToken: string; accessToken: string } | null = null;
+  const usable = (token: string, refreshable: boolean): boolean => {
+    const expiry = jwtExpiry(token);
+    return expiry !== null ? expiry * 1000 - runtime.now() > 5 * 60_000 : !refreshable;
+  };
   const access = async (signal: AbortSignal): Promise<string> => {
-    const auth = readCursorAuth(runtime);
-    const expiry = auth.accessToken ? jwtExpiry(auth.accessToken) : null;
-    if (
-      auth.accessToken
-      && (
-        (expiry !== null && expiry * 1000 - runtime.now() > 5 * 60_000)
-        || (expiry === null && !auth.refreshToken)
-      )
-    ) return auth.accessToken;
+    const auth = read();
+    if (auth.accessToken && usable(auth.accessToken, Boolean(auth.refreshToken))) return auth.accessToken;
     if (!auth.refreshToken) {
       if (auth.accessToken) return auth.accessToken;
       throw new Error("Cursor is not configured");
     }
+    if (minted?.refreshToken === auth.refreshToken && usable(minted.accessToken, true)) return minted.accessToken;
     const payload = await safeJson(runtime, "Cursor", "https://api2.cursor.sh/oauth/token", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -812,6 +895,8 @@ const createCursor = (runtime: QuotaRuntime): DiscoverableProvider => {
     if (!token) throw new Error("Cursor refresh response did not include an access token");
     if (auth.source === "managed") {
       runtime.writeManagedCredential("cursor", { accessToken: token, refreshToken: auth.refreshToken });
+    } else {
+      minted = { refreshToken: auth.refreshToken, accessToken: token };
     }
     return token;
   };
@@ -829,7 +914,7 @@ const createCursor = (runtime: QuotaRuntime): DiscoverableProvider => {
     body: "{}",
     signal,
   }, "Cursor session expired");
-  return createProvider(runtime, "cursor", "Cursor", configured, async (signal) => {
+  const provider = createProvider(runtime, source?.account().harnessId ?? "cursor", "Cursor", configured, async (signal) => {
     const token = await access(signal);
     const usageUrl = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
     const planUrl = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetPlanInfo";
@@ -894,6 +979,7 @@ const createCursor = (runtime: QuotaRuntime): DiscoverableProvider => {
     const planName = stringValue(objectValue(plan.planInfo)?.planName);
     return { usage: { windows }, ...(planName ? { accountLabel: `Cursor ${planName}` } : {}) };
   });
+  return source ? { ...provider, account: source.account } : provider;
 };
 
 const GOOGLE_PRIMARY = "https://cloudcode-pa.googleapis.com";
@@ -1323,7 +1409,7 @@ const createMimo = (runtime: QuotaRuntime): DiscoverableProvider => {
 export const createStandardProviders = (runtime: QuotaRuntime): DiscoverableProvider[] => [
   createCodex(runtime),
   createCommandCode(runtime),
-  createCursor(runtime),
+  createCursorProvider(runtime),
   createCrof(runtime),
   createChutes(runtime),
   createDeepSeek(runtime),

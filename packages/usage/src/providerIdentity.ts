@@ -130,6 +130,19 @@ export function displayProvider(providerId: string): string {
     "alibaba-coding-plan": "Alibaba Coding Plan",
     "alibaba-token-plan": "Alibaba Personal Token Plan",
     vibe: "Mistral Vibe",
+    "cline-pass": "ClinePass",
+    hyper: "Charm Hyper",
+    deepinfra: "DeepInfra",
+    zenmux: "ZenMux",
+    moonshot: "Moonshot (Global)",
+    moonshotai: "Moonshot (Global)",
+    "moonshot-cn": "Moonshot (CN)",
+    "moonshotai-cn": "Moonshot (CN)",
+    mistral: "Mistral API",
+    siliconflow: "SiliconFlow",
+    "siliconflow-cn": "SiliconFlow (CN)",
+    vercel: "Vercel AI Gateway",
+    "vercel-ai-gateway": "Vercel AI Gateway",
   };
   return known[normalized] ?? providerId
     .replace(/[-_]+/g, " ")

@@ -24,6 +24,11 @@ const SOURCE_ALIASES: Readonly<Record<string, string>> = {
   "xiaomi-token-plan-sgp": "xiaomi",
   "xiaomi-mimo": "xiaomi",
   alibaba: "alibaba-coding-plan",
+  moonshotai: "moonshot",
+  "moonshotai-cn": "moonshot-cn",
+  "deep-infra": "deepinfra",
+  deep_infra: "deepinfra",
+  "vercel-ai-gateway": "vercel",
   // Gemini CLI companion logins bill through the Google source.
   gemini: "google",
   "gemini-cli": "google",

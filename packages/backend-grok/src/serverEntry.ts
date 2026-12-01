@@ -165,6 +165,8 @@ export default function registerPackage(host: ServerPackageHost) {
         signInCommand: (account) => harnessCommandLine([knownGrokCommand ?? "grok", "login"], accountEnv(account)),
         // The CLI's own flow "for headless/remote environments".
         deviceSignInCommand: (account) => harnessCommandLine([knownGrokCommand ?? "grok", "login", "--device-auth"], accountEnv(account)),
+        // Grok Build bills xAI credits; Usage reads the account's `GROK_HOME/auth.json`.
+        limitsFamily: "xai",
     });
     return {
         remoteAccess: localOnlyRemoteAccess(["backend-grok"]),

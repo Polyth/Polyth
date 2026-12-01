@@ -155,10 +155,10 @@ test("OpenRouter uses auth.json bearer credentials and maps spent/remaining cred
   });
   assert.deepEqual(providers.map((value) => value.id), ["openrouter"]);
   const snapshot = await provider(providers, "openrouter").fetch(new AbortController().signal);
-  assert.deepEqual(calls, [{
-    url: "https://openrouter.ai/api/v1/credits",
-    authorization: "Bearer or-secret",
-  }]);
+  assert.deepEqual(calls, [
+    { url: "https://openrouter.ai/api/v1/credits", authorization: "Bearer or-secret" },
+    { url: "https://openrouter.ai/api/v1/key", authorization: "Bearer or-secret" },
+  ]);
   assert.equal(snapshot.accountLabel, "OpenRouter");
   assert.equal(snapshot.windows[0]?.id, "credits");
   assert.equal(snapshot.windows[0]?.used, 25);
