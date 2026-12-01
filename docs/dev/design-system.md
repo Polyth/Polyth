@@ -535,9 +535,20 @@ a tab cut at the border with nothing hinting at more. Strips that opt into
   (bar, fill, dim ink, `>` marks hidden) through the `quoteMirror` text layer
   under the textarea. That is presentation only: the draft string is
   unchanged. The textarea's own glyphs turn transparent only while the draft
-  holds a quote. Line boxes are fixed, so the band takes its vertical padding
+  holds a quote or a mention. Line boxes are fixed, so the band takes its vertical padding
   from a blank line beside it, which also reads as the gap before the reply,
   and a wrapped quote line continues at the field's text start.
+- The same layer draws a draft's linked chat mentions (`mentionSpans` on
+  `AdaptiveTextInput`, `.quote-mirror-mention`) as the transcript's chat pill:
+  accent ink on the accent wash. A mark in this layer may change ink and fill
+  only. Padding, a border, a different weight or an inline icon would move its
+  glyphs off the textarea's own, and the caret would stand beside the wrong
+  letter; the fill reaches a little past the text through a shadow of its own
+  colour, which takes no room. The host says which ranges are mentions (the
+  text alone does not) and calls `redraw()` when that answer changes under an
+  unchanged text. A word the browser's spelling check marks is otherwise
+  repainted in the field's own ink over the layer, so the mirrored field hides
+  it through `::spelling-error` / `::grammar-error` and keeps the wavy line.
 - Package/panel content adapts with container queries; viewport media queries
   are shell-only.
 - Narrow phones (320–375px) are first-class: check every surface at 320, 360

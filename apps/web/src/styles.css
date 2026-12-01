@@ -7569,6 +7569,14 @@ textarea[data-quote-mirror]::selection {
   -webkit-text-fill-color: transparent;
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
+/* A word the browser's spelling check marks is painted again in the field's
+   own ink, over the layer's: inside a quote or a mention it showed in the
+   wrong colour. The mark itself (the wavy line) stays. */
+textarea[data-quote-mirror]::spelling-error,
+textarea[data-quote-mirror]::grammar-error {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
 /* Bar and fill are pseudo-elements under the line's text (the line is its own
    stacking context), so a run's ends can reach into a blank line beside the
    quote: that line then reads as the band's padding plus the gap before the
@@ -7616,6 +7624,18 @@ textarea[data-quote-mirror]::selection {
 .quote-mirror-quote:is([data-edge="last"], [data-edge="only"])::before { border-end-start-radius: calc(1.5px * var(--corner-radius-scale)); }
 /* The `>` marks keep their width so every later glyph stays aligned. */
 .quote-mirror-mark { color: transparent; }
+/* A linked `@Title` in the draft reads as the transcript's chat pill
+   (`.chat-mention`). Ink and a fill only: padding, weight or an icon would
+   move the glyphs off the field's own. The fill reaches a hair past the text
+   through a shadow of its own colour, which takes no room in the line. */
+.quote-mirror-mention {
+  border-radius: calc(4px * var(--corner-radius-scale));
+  background: var(--accent-wash);
+  box-shadow: 0 0 0 .16em var(--accent-wash);
+  color: var(--accent-text);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
 .md-hr {
   border: 0;
   block-size: 1px;
@@ -23649,20 +23669,39 @@ body.desktop-app .lock-screen {
 }
 /* Keep the pill on hover (a generic button hover used to replace it) and
    underline the title, as any link does. */
-.chat-mention:not(.chat-mention-plain):hover {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--accent-text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+@media (hover: hover) {
+  .chat-mention:not(.chat-mention-plain):hover:where(:not(:disabled)) {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 }
 /* Inline in a sentence: the shared 3px ring offset reached into the
    neighbouring words, so the ring hugs the pill. */
 .chat-mention:focus-visible { outline-offset: 1px; }
+/* The chat is busy right now: a small light closes the pill, in the ink while
+   its agent works and amber while it waits for an answer. The tooltip says
+   which, so colour is never the only word for it. */
+.chat-mention-state {
+  display: inline-block;
+  inline-size: .42em;
+  block-size: .42em;
+  margin-inline-start: .38em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: .14em;
+}
+.chat-mention[data-state="waiting"] .chat-mention-state { background: var(--amber); }
 .chat-mention-plain { background: var(--surface-overlay, transparent); color: var(--muted); cursor: default; }
 /* The reader's own name carries the room's one emphasis. */
 .person-mention.is-self { background: var(--accent); color: var(--accent-ink); }
 /* On one's own accent bubble a mention is a lighter pill of the same ink. */
-.person-message.is-own .person-mention { background: color-mix(in srgb, var(--accent-ink) 18%, transparent); color: inherit; }
+.person-message.is-own .person-mention,
+.person-message.is-own .chat-mention { background: color-mix(in srgb, var(--accent-ink) 18%, transparent); color: inherit; }
+@media (hover: hover) {
+  .person-message.is-own .chat-mention:not(.chat-mention-plain):hover:where(:not(:disabled)) { background: color-mix(in srgb, var(--accent-ink) 28%, transparent); color: inherit; }
+}
 .person-message-carry {
   grid-area: note;
   display: inline-flex;

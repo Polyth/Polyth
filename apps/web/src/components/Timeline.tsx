@@ -3,6 +3,8 @@ import { createPortal, flushSync } from "react-dom";
 import { createTimelineDerivation } from "../timelineDerivation.ts";
 import type { HarnessSelection, RewindFilesOutcome, RewindFilesPreview, SessionEvent, SessionPerson } from "@polyth/contracts";
 import { renderMarkdown } from "../markdown.tsx";
+import { ChatRunChip } from "../markdown/render.tsx";
+import { chatRuns, type ChatRun } from "../sessionRefs.ts";
 import { ConversationRepliesContext, createConversationReplies, followingReplies } from "../markdown/conversationReplies.ts";
 import { chatDividerParts, emojiOnlyCount, fmtDuration } from "../format.ts";
 import { groupActivity, mergeThinking, promptIndex, loadDraft, activityGroup, type ActivityGroup, type ActivityItem } from "../utils.ts";
@@ -987,21 +989,24 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
   const identity = named && !own;
   const tone = identity ? personToneOf(tones, m.author?.userId) : null;
   const parts = useMemo(() => {
-    type Part = { text: string; mention?: SessionPerson; own?: boolean };
+    // A chat the message names (the composer's `@Title` token, a bare link or
+    // the chat's id standing alone) is drawn as the transcript draws it.
+    type Part = ChatRun & { mention?: SessionPerson; own?: boolean };
+    const withChats: (text: string) => Part[] = chatRuns;
     const byToken = new Map<string, SessionPerson>();
     for (const mention of m.mentions) {
       for (const token of mentionTokensOf(mention.name ?? mention.userId)) {
         if (token.length > 1 && !byToken.has(token)) byToken.set(token, mention);
       }
     }
-    if (byToken.size === 0) return [{ text: m.text }] as Part[];
+    if (byToken.size === 0) return withChats(m.text);
     const tokens = [...byToken.keys()].sort((a, b) => b.length - a.length);
     // A token ends at a word boundary, so "@Ann" never claims "@Anna".
     const pattern = new RegExp(`(${tokens.map((token) => escapeRegExp(token)).join("|")})(?![\\p{L}\\p{N}_])`, "gu");
-    return m.text.split(pattern).map((part): Part => {
+    return m.text.split(pattern).flatMap((part): Part[] => {
       const mention = byToken.get(part);
-      if (!mention) return { text: part };
-      return { text: part.replace(/_/g, " "), mention, own: mention.userId === self };
+      if (!mention) return withChats(part);
+      return [{ text: part.replace(/_/g, " "), mention, own: mention.userId === self }];
     });
   }, [m.text, m.mentions, self]);
   return (
@@ -1068,7 +1073,9 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
                   title={part.mention.name}
                 >{part.text}</span>
               )
-              : <Fragment key={index}>{part.text}</Fragment>)}
+              : part.chat
+                ? <ChatRunChip key={index} run={{ text: part.text, chat: part.chat }} />
+                : <Fragment key={index}>{part.text}</Fragment>)}
           </div>
           {m.attachments && m.attachments.length > 0 && (
             <AttachmentPills attachments={m.attachments} />

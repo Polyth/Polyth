@@ -50,7 +50,7 @@ import type {
 import {
   isSessionAccessLevel,
   normalizeSessionPerson,
-  sessionMentionIds,
+  sessionReferenceIds,
   readErrorDiagnostics,
   runtimeBatchAdmitsTurnContent,
   runtimeEventHasTurnContent,
@@ -9927,9 +9927,12 @@ export function createSessionService(deps: {
 
       // Package-owned blocks (e.g. running project actions). Same rule: recorded
       // once per operation, a retry resends the exact recorded text.
-      // Chats the message references with `[@Title](polyth://session/<id>)` join
-      // the same record: re-checked here, on the admitted message only.
-      const mentionIds = sessionMentionIds(typeof (message?.data as { text?: unknown } | undefined)?.text === "string"
+      // Chats the message names join the same record: by the mention token
+      // `[@Title](polyth://session/<id>)`, by a bare `polyth://session/<id>`
+      // link or by a bare id (a pasted chat id is a UUID). Each candidate is
+      // looked up and re-checked here, on the admitted message only; an id
+      // that is no chat the author and every reader can open leaves no trace.
+      const mentionIds = sessionReferenceIds(typeof (message?.data as { text?: unknown } | undefined)?.text === "string"
         ? (message!.data as { text: string }).text : "");
       if (deps.turnContext || mentionIds.length > 0) {
         const recordedContext = (await eventsOfTypeList(sessionId, ["context/turn-prepared"])).find((event) =>
@@ -9951,6 +9954,7 @@ export function createSessionService(deps: {
             ? await mentionedChatsBlock({
                 spaceId, current: proj, ids: mentionIds, authorId: turnAuthor?.userId,
                 lookup: (id) => store.projection(id),
+                projectName: async (id) => (await projects.get(id))?.name,
               }).catch(() => undefined)
             : undefined;
           const combined = [collected, mentioned].filter((part): part is string => Boolean(part)).join("\n\n");

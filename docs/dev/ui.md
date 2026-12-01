@@ -1028,12 +1028,66 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   device applying a server draft collapses it back to `@Title` plus refs
   (`adoptServerDraft`); local and server text are compared in the token form,
   so an unedited round trip is neither a conflict nor dirty. The send reads the
-  refs from the draft record. An older client shows the raw tokens. The timeline renders it as a chip
+  refs from the draft record (`draftChatLinks`). The record keeps refs only
+  beside a text, and the text is otherwise saved after a short delay, so a link
+  is remembered through `rememberChatLinks`: the text is saved first, and the
+  composer's own list covers a record that could not hold them yet. An older
+  client shows the raw tokens. The timeline renders it as a chip
   (`SessionChatChip`, `markdown/render.tsx`) with the LIVE title when the
   reader's own chat list contains the chat (click opens it; a chat glyph tells
-  it from a person's name and the tooltip says "Open <title>"); anyone else sees a
-  plain "a chat", no title, no link. Accepted trade-off: the label inside the
+  it from a person's name and the tooltip says "Open <title>"); a chat of
+  another project is not in that list, so the chip reads it once as the reader
+  (`useReferencedChat`, `sessionRefs.ts`: `GET /api/sessions/:id`, at most four
+  at a time, the answer kept for the page's life) and opens it in its own
+  project. Anyone who cannot open the chat sees a plain "a chat", no title, no
+  link. While the chat's agent works, or waits for an answer, a small light
+  closes the pill (ink while working, amber while waiting) and the tooltip adds
+  "Working" / "Waiting for you". Accepted trade-off: the label inside the
   token and the raw text still contain the title the author saw at send time.
+- **A chat's id is that chat**: "Copy session ID" gives a bare UUID, and people
+  and agents pass such ids around. One scanner finds every way a text names a
+  chat (`sessionReferences`, `@polyth/contracts`): the mention token, a bare
+  `polyth://session/<id>` link, and a UUID that is not glued into a longer
+  word; `standalone` says whether it is a word of its own or sits inside a
+  path, an address, a query or a file name. Three places act on it:
+  - **Pasting into the composer** (`composer/sessionPaste.ts`,
+    `linkPastedChatsRef` in `Composer.tsx`). A paste that is nothing but
+    references (ids, links, mention tokens, this app's chat addresses
+    `/p/<project>/s/<chat>` or `?session=<chat>`; up to 8, separated by spaces,
+    commas or line breaks) is written as `@Title` and remembered exactly like a
+    chat picked from the `@` list. A sentence, a log line or code that merely
+    contains an id is pasted as written, and so is an id pasted into a shell
+    command, a code fence, inline code, or right against the characters of a
+    path, a query or a quoted string (`pasteLandsInProse`): there it is an
+    argument. Which chats may be linked follows the picker's rule: in a chat
+    other people read, only what the server's own list for that chat offers
+    (same project, open to every reader); in the reader's own chat, anything in
+    their chat list, and a chat of another project after one read of it as the
+    reader. A new chat counts as the reader's own once `GET
+    /api/sharing/new-chat` says nobody else will be in it. What is already
+    known is linked inside the paste event, with no request; anything else is
+    pasted as written and swapped in place when the answer arrives, the caret
+    kept where it was (`confirmPastedChats`). The chat's own id, an id that is
+    no chat, and a chat the rule does not allow stay as pasted.
+  - **The draft shows the link.** The field draws each linked `@Title` as the
+    transcript's pill (accent ink on the accent wash) through the quote-mirror
+    text layer (`mentionSpans` on `AdaptiveTextInput`, `.quote-mirror-mention`):
+    ink and a fill only, because padding, weight or an icon would move the
+    layer's glyphs off the field's own. The spans drawn are the spans the send
+    rewrites (`chatMentionSpans`), so a label edited away loses the pill the
+    moment it loses its link. The expanded editor draws the same.
+  - **The timeline.** A chat id standing alone in a message's prose, or a code
+    span that holds nothing else, becomes that chat's chip (`ChatIdText`,
+    `chatRuns`) when the reader's own list holds the chat and it is not the
+    chat being read. It never asks the server (a UUID may be anything) and an
+    id that is no chat of the reader's stays as written, as does one inside a
+    path, an address, a file name, a longer code span or a code block. Person
+    messages draw the token and a bare id the same way; before, a chat mention
+    in a message to people showed its raw token.
+  The agent gets the same recognition on the server, whatever the composer
+  did: the `<polyth-mentioned-chats>` block
+  ([multi-harness](../architecture/multi-harness.md), "Package turn context")
+  names every chat a message refers to by token, link or bare id.
 - **A typed or pasted path is a path, not a command**: command names cannot
   hold a slash, so a `/` token with a second slash (`/Users/me/a.zip`), and a
   `~/…` token, is a `path` token anywhere in the draft (`parsePromptTokens`,

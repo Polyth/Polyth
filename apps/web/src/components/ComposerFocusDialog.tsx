@@ -10,11 +10,14 @@ export default function ComposerFocusDialog({
   onCommit,
   onClose,
   onSend,
+  mentionSpans,
 }: {
   initialText: string;
   onCommit: (text: string) => void;
   onClose: () => void;
   onSend: (text: string) => void;
+  /** The draft's linked mentions, drawn here as the inline editor draws them. */
+  mentionSpans?: (text: string) => ReadonlyArray<{ start: number; end: number }>;
 }) {
   const inputRef = useRef<TextInputHandle>(null);
 
@@ -43,6 +46,7 @@ export default function ComposerFocusDialog({
         rows={16}
         className="composer-focus-editor"
         quoteMirror
+        {...(mentionSpans ? { mentionSpans } : {})}
         ariaLabel={tr("composerfocusdialog.messageDraft")}
         onTextChange={onCommit}
         onKeyIntercept={(e, composing) => {

@@ -25,7 +25,7 @@ import {
   type EditorCommand,
   type TextSelection,
 } from "./editorCore.ts";
-import { createQuoteMirror, type QuoteMirror } from "./quoteMirror.ts";
+import { createQuoteMirror, type MirrorSpan, type QuoteMirror } from "./quoteMirror.ts";
 
 export interface TextInputHandle {
   /** Replace all text. Deferred while an IME composition is active.
@@ -47,6 +47,9 @@ export interface TextInputHandle {
    *  over that row until the next tap or keystroke. No-op on other engines,
    *  unfocused, or while composing. */
   refreshCaret(): void;
+  /** Draw the field's decorations again for the text it holds: the host's
+   *  `mentionSpans` answer changed without an edit. */
+  redraw(): void;
   element(): HTMLTextAreaElement | null;
 }
 
@@ -95,6 +98,11 @@ export interface AdaptiveTextInputProps {
    *  ink, no `>` marks) through a text layer under the field. Presentation
    *  only: the text is unchanged. */
   quoteMirror?: boolean;
+  /** Ranges of the text to draw as a mention (the pill a linked `@Title` is in
+   *  the transcript), through the same layer: needs `quoteMirror`. Asked on
+   *  every edit, so it must be cheap; call `redraw()` when its answer changes
+   *  under an unchanged text. Presentation only. */
+  mentionSpans?: (text: string) => readonly MirrorSpan[];
 }
 
 const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(function AdaptiveTextInput(
@@ -103,7 +111,7 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     "data-composer-input": dataComposerInput,
     role, ariaAutocomplete, ariaExpanded, ariaControls, ariaActiveDescendant,
     onTextChange, onComposingText, onKeyIntercept, onUnmovedArrow, onPaste, onFocusChange,
-    quoteMirror = false,
+    quoteMirror = false, mentionSpans,
   },
   ref,
 ) {
@@ -124,8 +132,8 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
   // A blur/focus round trip that only commits the IME is not a focus change.
   const refocusing = useRef(false);
   // The imperative handle is built once; it must still reach current callbacks.
-  const latest = useRef({ onTextChange, onComposingText });
-  latest.current = { onTextChange, onComposingText };
+  const latest = useRef({ onTextChange, onComposingText, mentionSpans });
+  latest.current = { onTextChange, onComposingText, mentionSpans };
 
   const applyCommand = (cmd: EditorCommand) => {
     const el = taRef.current;
@@ -230,6 +238,9 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
       el.setSelectionRange(start, end, direction);
       el.scrollTop = scrollTop;
     },
+    redraw() {
+      syncMirror();
+    },
     element() {
       return taRef.current;
     },
@@ -247,7 +258,8 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     const el = taRef.current;
     const layer = layerRef.current;
     if (!quoteMirror || !el || !layer) return;
-    const m = createQuoteMirror(el, layer);
+    // Read through the ref: a new callback identity never rebuilds the layer.
+    const m = createQuoteMirror(el, layer, (value) => latest.current.mentionSpans?.(value) ?? []);
     mirror.current = m;
     m.sync();
     return () => {

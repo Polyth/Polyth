@@ -2014,7 +2014,8 @@ export interface ChatMentionCandidateDto {
 /** A chat reference lives in the message text as `[@Title](polyth://session/<id>)`
  *  so it travels through the queue, steering and retries untouched. The label
  *  is presentation only: the server and the timeline use the live title and
- *  re-check access, never the label. */
+ *  re-check access, never the label. A message may also name a chat by a bare
+ *  `polyth://session/<id>` link or by its id alone (`sessionReferences`). */
 export const SESSION_MENTION_SCHEME = "polyth://session/" as const;
 /** Most chats one message may reference; the rest are ignored. */
 export const MAX_SESSION_MENTIONS = 5;
@@ -2035,6 +2036,116 @@ export function sessionMentionIds(text: string, limit: number = MAX_SESSION_MENT
     if (ids.includes(id)) continue;
     ids.push(id);
     if (ids.length >= limit) break;
+  }
+  return ids;
+}
+
+/** How a text names a chat: the `[@Title](polyth://session/<id>)` token, a bare
+ *  `polyth://session/<id>` link, or the chat's id alone. */
+export type SessionReferenceKind = "mention" | "link" | "id";
+
+/** One chat reference in a text; `[from, to)` is the whole reference. */
+export interface SessionReference {
+  id: string;
+  from: number;
+  to: number;
+  kind: SessionReferenceKind;
+  /** It is a word of its own: only space, the text's edge or the punctuation
+   *  of prose touches it (`(id)`, `"id".`). False for an id inside a path, a
+   *  URL, a query (`?session=id`) or a file name (`id.jsonl`): a surface that
+   *  redraws references leaves those as written. */
+  standalone: boolean;
+}
+
+/** Most distinct ids of one text that are looked up as chats. A pasted log can
+ *  hold many UUIDs that are no chats; the lookup stays bounded. */
+export const MAX_SESSION_REFERENCE_CANDIDATES = 16;
+/** Most references one scan returns, so a huge text costs a bounded list. */
+const MAX_SESSION_REFERENCES_SCANNED = 256;
+
+// Polyth mints chat ids with `randomUUID`. Every quantifier is exact, so both
+// scans are linear.
+const SESSION_UUID = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
+const SESSION_UUID_ONLY = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const SESSION_BARE_LINK = /polyth:\/\/session\/([A-Za-z0-9_-]{1,80})/g;
+
+/** Part of a longer word or id: `a1b2…` glued to letters, digits, `_` or `-`. */
+const idChar = (char: string | undefined): boolean => char !== undefined && /[0-9A-Za-z_-]/.test(char);
+
+const PROSE_OPENERS = "([\"'\u00ab\u201c\u2018*>";
+const PROSE_CLOSERS = ")]\"'\u00bb\u201d\u2019*.,;:!?";
+const blank = (char: string | undefined): boolean => char === undefined || /\s/.test(char);
+
+/** Only the punctuation of prose lies between `[from, to)` and the nearest
+ *  space or edge of the text, on both sides. */
+function standsAlone(text: string, from: number, to: number): boolean {
+  let before = from - 1;
+  for (let steps = 0; steps < 4 && before >= 0 && PROSE_OPENERS.includes(text[before]!); steps += 1) before -= 1;
+  if (!blank(text[before])) return false;
+  let after = to;
+  for (let steps = 0; steps < 6 && after < text.length && PROSE_CLOSERS.includes(text[after]!); steps += 1) after += 1;
+  return blank(text[after]);
+}
+
+/** Whether a string has the shape of a chat id Polyth mints (a UUID). */
+export function isSessionUuid(value: string): boolean {
+  return SESSION_UUID_ONLY.test(value);
+}
+
+/** Every chat reference in a text, in reading order and without overlaps: the
+ *  mention token, a bare `polyth://session/<id>` link, and a bare UUID that
+ *  stands alone (not glued into a longer word). A bare UUID only MAY be a chat:
+ *  the caller looks it up and leaves it as text when it is none. UUIDs come
+ *  back lowercase, as they are stored. Linear in the text. */
+export function sessionReferences(text: string, limit: number = MAX_SESSION_REFERENCES_SCANNED): SessionReference[] {
+  const found: SessionReference[] = [];
+  if (!text || limit < 1) return found;
+  const max = Math.min(limit, MAX_SESSION_REFERENCES_SCANNED);
+  const covered = (from: number, to: number) => found.some((ref) => from < ref.to && to > ref.from);
+  // Cheapest test first: every form holds a hyphenated UUID or the scheme.
+  const hasScheme = text.includes(SESSION_MENTION_SCHEME);
+  if (hasScheme) {
+    for (const match of text.matchAll(SESSION_MENTION_TOKEN)) {
+      found.push({ id: match[1]!, from: match.index, to: match.index + match[0].length, kind: "mention", standalone: true });
+      if (found.length >= max) break;
+    }
+    if (found.length < max) {
+      for (const match of text.matchAll(SESSION_BARE_LINK)) {
+        const from = match.index;
+        const to = from + match[0].length;
+        // An id that runs on past 80 characters is no id of ours.
+        if (idChar(text[to]) || covered(from, to)) continue;
+        const id = match[1]!;
+        found.push({ id: isSessionUuid(id) ? id.toLowerCase() : id, from, to, kind: "link", standalone: standsAlone(text, from, to) });
+        if (found.length >= max) break;
+      }
+    }
+  }
+  if (found.length < max && text.includes("-")) {
+    for (const match of text.matchAll(SESSION_UUID)) {
+      const from = match.index;
+      const to = from + match[0].length;
+      if (idChar(text[from - 1]) || idChar(text[to]) || covered(from, to)) continue;
+      found.push({ id: match[0].toLowerCase(), from, to, kind: "id", standalone: standsAlone(text, from, to) });
+      if (found.length >= max) break;
+    }
+  }
+  return found.sort((a, b) => a.from - b.from);
+}
+
+/** Ids a text may name as chats, without duplicates, at most `limit`: first the
+ *  explicit ones (mention tokens and bare links) in reading order, then bare
+ *  UUIDs, so a pasted log full of ids never crowds out a deliberate mention.
+ *  The caller checks each one; only `MAX_SESSION_MENTIONS` chats are listed. */
+export function sessionReferenceIds(text: string, limit: number = MAX_SESSION_REFERENCE_CANDIDATES): string[] {
+  const refs = sessionReferences(text);
+  const ids: string[] = [];
+  for (const explicit of [true, false]) {
+    for (const ref of refs) {
+      if ((ref.kind !== "id") !== explicit || ids.includes(ref.id)) continue;
+      if (ids.length >= limit) return ids;
+      ids.push(ref.id);
+    }
   }
   return ids;
 }

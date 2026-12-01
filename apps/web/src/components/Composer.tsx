@@ -287,7 +287,8 @@ import { activeLanePurpose } from "../workbench/profileNavigation.ts";
 import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
-import { collapseChatMentions, expandChatMentions, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { chatMentionSpans, collapseChatMentions, expandChatMentions, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
   beginConversationSelection, endConversationSelection, openConversationStart, useConversationSelection,
@@ -1486,11 +1487,20 @@ function ComposerBody({
   // send write their link tokens, and survives a reload with the draft.
   const chatMentionsRef = useRef<ChatMentionRef[]>([]);
   const chatMentionScope = session?.id ?? null;
-  useEffect(() => { chatMentionsRef.current = loadChatMentions(chatMentionScope); }, [chatMentionScope, activeProjectId]);
+  // The field draws each linked `@Title` as a mention (AdaptiveTextInput
+  // `mentionSpans`); a list that changes under an unchanged text redraws it.
+  useEffect(() => {
+    chatMentionsRef.current = loadChatMentions(chatMentionScope);
+    inputRef.current?.redraw();
+  }, [chatMentionScope, activeProjectId]);
   const setDraftChatMentions = useCallback((refs: ChatMentionRef[]) => {
     chatMentionsRef.current = refs;
     saveChatMentions(sessionIdRef.current ?? null, refs);
+    inputRef.current?.redraw();
   }, []);
+  const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current), []);
+  // A pasted chat id is linked by code that reads the `@` list declared below.
+  const linkPastedChatsRef = useRef<(pasted: string) => boolean>(() => false);
   // A recalled prompt (history or palette) arrives with tokens: show `@Title`
   // and remember the links, so sending it again writes the same tokens.
   const applyHistoryDraft = useCallback((draft: { text: string }) => {
@@ -1673,6 +1683,22 @@ function ComposerBody({
     if (!localOnly && flushServerNow) flushDraftToServer(id);
   }, []);
   const flushComposerDraft = useCallback(() => persistComposerDraft(true), [persistComposerDraft]);
+  // Remember the chats just written into the field as `@Title` (picked from
+  // the list, or pasted as an id). The draft record keeps links only beside a
+  // text, and the text is otherwise saved after a short delay: a link made in
+  // an empty field would be dropped before its text arrived. So the text is
+  // saved first.
+  const rememberChatLinks = useCallback((refs: readonly ChatMentionRef[]) => {
+    persistComposerDraft(false);
+    setDraftChatMentions(mergeChatMentions(chatMentionsRef.current, refs));
+  }, [persistComposerDraft, setDraftChatMentions]);
+  // The links the send writes. The record is the authority (it survives a
+  // reload and a composer that is replaced mid-send); the list in memory
+  // covers a record that could not hold them yet.
+  const draftChatLinks = useCallback((): ChatMentionRef[] => {
+    const saved = loadChatMentions(sessionIdRef.current ?? null);
+    return saved.length > 0 ? saved : chatMentionsRef.current;
+  }, []);
 
   useLayoutEffect(() => registerComposerDraftFlusher((targetSessionId) => {
     if (sessionIdRef.current !== targetSessionId) return;
@@ -2311,6 +2337,11 @@ function ComposerBody({
       });
       return;
     }
+    // A pasted chat id, link or address becomes a chat mention (`@Title`).
+    if (linkPastedChatsRef.current(pasted)) {
+      e.preventDefault();
+      return;
+    }
     const pasteHandler = listComposerPasteHandlers().find((handler) => {
       try { return handler.match(pasted); } catch { return false; }
     });
@@ -2425,6 +2456,90 @@ function ComposerBody({
         .catch(() => { /* without it the picker offers files alone */ });
     }
   }, [startedMention, sessionIdForPeople, activeProjectId, refreshMentionPeople]);
+
+  // ---- a pasted chat id becomes a mention ------------------------------------
+  // "Copy session ID" gives a bare UUID. Pasted here it is written as `@Title`
+  // and remembered like a chat picked from the `@` list, so the send carries
+  // the link token (composer/sessionPaste.ts). The server's list for this chat
+  // decides in a chat other people read; in the reader's own chat anything
+  // they can open may be named. What cannot be confirmed at once is pasted as
+  // written and swapped when the answer arrives.
+  const chatCandidatesRef = useRef(chatMentions);
+  chatCandidatesRef.current = chatMentions;
+  // `true`: only the reader opens this chat. `undefined`: a new chat whose
+  // audience has not been read yet.
+  const ownChatRef = useRef<boolean | undefined>(undefined);
+  ownChatRef.current = session
+    ? session.sharing ? !session.sharing.shared : false
+    : mentionOutsiders && "inside" in mentionOutsiders && Array.isArray(mentionOutsiders.inside) ? mentionOutsiders.inside.length === 0 : undefined;
+  const pastedChatLookup = useCallback((
+    own: boolean,
+    confirmed?: ReadonlyMap<string, PasteChat>,
+  ) => (id: string): PasteChat | undefined => {
+    if (id === sessionIdRef.current) return undefined;
+    const offered = chatCandidatesRef.current.find((chat) => chat.sessionId === id) ?? confirmed?.get(id);
+    if (offered) return { sessionId: id, title: offered.title };
+    if (!own) return undefined;
+    const row = getState().sessions.find((candidate) => candidate.id === id);
+    return row && row.status !== "archived" ? { sessionId: row.id, title: row.title } : undefined;
+  }, []);
+  const confirmPastedChats = useCallback((ids: readonly string[]) => {
+    const forSession = sessionIdRef.current;
+    const projectId = getState().activeProjectId;
+    const scopeKey = scopedDraftCacheKey(forSession);
+    const sameDraft = () => sessionIdRef.current === forSession && scopedDraftCacheKey(forSession) === scopeKey;
+    void (async () => {
+      let own = ownChatRef.current;
+      const confirmed = new Map<string, PasteChat>();
+      if (forSession) {
+        const items = await loadChatMentionCandidates(forSession).catch(() => null);
+        for (const item of items ?? []) confirmed.set(item.sessionId, item);
+        if (items && sameDraft()) setChatMentions(items);
+      } else if (own === undefined && projectId) {
+        const people = await loadNewChatPeople(projectId).catch(() => null);
+        // Nobody but the reader will be in the chat it becomes.
+        own = Array.isArray(people?.inside) && people.inside.length === 0;
+        if (people && sameDraft()) setMentionOutsiders(people);
+      }
+      if (own) {
+        // A chat of another project is not in the navigator's list: the
+        // reader's own read says whether they can open it.
+        const sessions = getState().sessions;
+        const unknown = ids.filter((id) => !confirmed.has(id) && !sessions.some((row) => row.id === id)).slice(0, 8);
+        await Promise.all(unknown.map(async (id) => {
+          const row = await api.getSession(id).catch(() => null);
+          if (row?.id === id && row.status !== "archived") confirmed.set(id, { sessionId: id, title: row.title });
+        }));
+      }
+      const input = inputRef.current;
+      if (!input || !sameDraft()) return;
+      const draft = input.getText();
+      const linked = linkChatReferences(draft, swappableChatReferences(draft, new Set(ids)), pastedChatLookup(own === true, confirmed));
+      if (linked.refs.length === 0) return;
+      const selection = input.getSelection();
+      input.replaceText(linked.text, { anchor: linked.caret(selection.start), head: linked.caret(selection.end) });
+      rememberChatLinks(linked.refs);
+    })();
+  }, [pastedChatLookup, rememberChatLinks]);
+  linkPastedChatsRef.current = (pasted: string): boolean => {
+    const input = inputRef.current;
+    if (!input || activeModeRef.current) return false;
+    const refs = pastedChatReferences(pasted);
+    if (!refs) return false;
+    const draft = input.getText();
+    const selection = input.getSelection();
+    if (!pasteLandsInProse(draft, selection.start, selection.end)) return false;
+    const linked = linkChatReferences(pasted, refs, pastedChatLookup(ownChatRef.current === true));
+    if (linked.unresolved.length > 0) confirmPastedChats(linked.unresolved);
+    // Nothing known yet: the browser pastes it as written (and can undo it).
+    if (linked.refs.length === 0) return false;
+    // Like a chat picked from the list, a mention at the end leaves the caret
+    // ready for the next word.
+    const next = draft[selection.end];
+    input.insertText(`${linked.text.trim()}${next === undefined || next === "\n" ? " " : ""}`);
+    rememberChatLinks(linked.refs);
+    return true;
+  };
   const fileSearchSeq = useRef(0);
   const [fileSearch, setFileSearch] = useState<{ query: string; phase: "pending" | "done"; hits: Array<{ path: string; kind: "file" | "dir" }> }>(
     { query: "", phase: "done", hits: [] },
@@ -2814,7 +2929,7 @@ function ComposerBody({
     // People mode never queues behind or steers the agent turn: it records a
     // person message and stops there, even while the agent is working.
     if (peopleModeRef.current && !queueEdit && sessionIdRef.current) {
-      sendPeopleMessage(expandChatMentions((override ?? inputRef.current?.getText() ?? "").trim(), loadChatMentions(sessionIdRef.current ?? null)));
+      sendPeopleMessage(expandChatMentions((override ?? inputRef.current?.getText() ?? "").trim(), draftChatLinks()));
       return;
     }
     // The latch is the synchronous witness, not this render's values: a
@@ -2828,7 +2943,7 @@ function ComposerBody({
     if (firstPeopleMessage && (peopleSendingRef.current || peopleSendAwaitsAnswer())) return;
     const noTurn = parkAsDraft || firstPeopleMessage;
     // `@Title` chat mentions leave as their link tokens (chatMentionDraft.ts).
-    const t = expandChatMentions((override ?? inputRef.current?.getText() ?? text).trim(), loadChatMentions(sessionIdRef.current ?? null));
+    const t = expandChatMentions((override ?? inputRef.current?.getText() ?? text).trim(), draftChatLinks());
     const target = sessionIdRef.current;
     // Sending ends any offer to restore a cleared draft; never restore after a send.
     if (!parkAsDraft && clearedDraftRef.current) setClearedDraft(null);
@@ -3742,13 +3857,14 @@ function ComposerBody({
     const cur = h.getText();
     const r = completeToken(cur, token, item.value);
     if (item.person) addPersonMention(item.person);
-    if (item.chat) setDraftChatMentions(mergeChatMentions(chatMentionsRef.current, [{ label: item.value.trim().slice(1), sessionId: item.chat.sessionId }]));
     selectedCommandRef.current = token.kind === "command" ? item.command : undefined;
     // replaceText fires onTextChange, which re-derives the token/popup state.
     h.replaceText(r.text, { anchor: r.caret });
+    // After the text is in the field: the link is saved beside it.
+    if (item.chat) rememberChatLinks([{ label: item.value.trim().slice(1), sessionId: item.chat.sessionId }]);
     h.focus();
     return true;
-  }, [addPersonMention, setDraftChatMentions]);
+  }, [addPersonMention, rememberChatLinks]);
 
   // ---- derived popup view (honest four-state projection) ----------------------
   const acView: AutocompleteViewState | null = (() => {
@@ -5218,6 +5334,7 @@ function ComposerBody({
           rows={3}
           className="composer-editor"
           quoteMirror
+          mentionSpans={draftMentionSpans}
           ariaLabel={tr("composer.message")}
           placeholder={activeMode
             ? modeText(activeMode.placeholder) || activeModeLabel
@@ -5356,6 +5473,7 @@ function ComposerBody({
       )}
       {focusMode && (
         <ComposerFocusDialog
+          mentionSpans={draftMentionSpans}
           initialText={inputRef.current?.getText() ?? text}
           onCommit={(t) => {
             setText(t);
