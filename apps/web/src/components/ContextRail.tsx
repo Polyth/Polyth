@@ -217,7 +217,7 @@ export function useRailSurfaceModel(): RailSurfaceModel {
   // Project placement ordering: panels whose capability resolves primary come
   // first, then the resolved rank; nothing is removed.
   const positionOf = new Map(resolved.map((c, i) => [c.descriptor.id, i]));
-  const surfaces = visibleSurfaces([...listSurfaces(), ...slotSurfaces(ctx)], ctx)
+  const surfaces = visibleSurfaces([...listSurfaces(), ...slotSurfaces()], ctx)
     .slice()
     .sort((a, b) =>
       (positionOf.get(a.capabilityId ?? a.id) ?? 999) - (positionOf.get(b.capabilityId ?? b.id) ?? 999)
@@ -400,7 +400,7 @@ export default function ContextRail() {
   // A registered surface that became invisible (content gone) closes the
   // panel; an id that is merely not registered *yet* (a plugin still loading)
   // is left alone so it opens once the surface arrives.
-  const known = rail !== null && [...listSurfaces(), ...slotSurfaces(ctx)].some((s) => s.id === rail);
+  const known = rail !== null && [...listSurfaces(), ...slotSurfaces()].some((s) => s.id === rail);
   useEffect(() => {
     if (rail !== null && known && open === null) setRailPlugin(null);
   }, [rail, known, open]);
@@ -1529,6 +1529,7 @@ export default function ContextRail() {
                         active={shown}
                         projectId={projectId}
                         sessionId={sessionId}
+                        railContext={ctx}
                         {...(paneResource?.surfaceId === s.id ? { resource: paneResource.resource, resourceSeq: paneResource.seq } : {})}
                       />
                     </ViewErrorBoundary>

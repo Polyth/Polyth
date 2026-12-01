@@ -71,7 +71,7 @@ test("workspace.right.tabs slot items become surfaces without registry edits", (
   });
   const off2 = registerSlot("workspace.right.tabs", "bare", () => null, 1);
   try {
-    const bridged = slotSurfaces(ctx());
+    const bridged = slotSurfaces();
     assert.deepEqual(bridged.map((s) => s.id), ["slot:bare", "slot:my-plugin"]);
     assert.equal(bridged[1]!.title, "My plugin");
     assert.equal(bridged[1]!.capabilityId, "my-capability");
@@ -84,7 +84,7 @@ test("workspace.right.tabs slot items become surfaces without registry edits", (
     off();
     off2();
   }
-  assert.equal(slotSurfaces(ctx()).length, 0);
+  assert.equal(slotSurfaces().length, 0);
 });
 
 // EXT-SEAMS-V2 regression: the bridge must hand every bridged renderer the
@@ -95,13 +95,34 @@ test("slotSurfaces threads the shared RailSurfaceContext to bridged renderers", 
   const off = registerSlot("workspace.right.tabs", "ctx-probe", (props) => { seen = props; return null; });
   try {
     const shared = ctx({ changeCount: 3, eventCount: 41, totalTokens: 1234, hasSession: true });
-    slotSurfaces(shared)[0]!.component();
+    slotSurfaces()[0]!.component({ railContext: shared });
     assert.deepEqual(seen, { changeCount: 3, eventCount: 41, totalTokens: 1234, hasSession: true });
 
     // The context is re-derived per render: a later invocation with fresh
     // counts must reach the renderer, not a stale captured snapshot.
-    slotSurfaces(ctx({ changeCount: 0, eventCount: 42, totalTokens: 1300, hasSession: true }))[0]!.component();
+    slotSurfaces()[0]!.component({ railContext: ctx({ changeCount: 0, eventCount: 42, totalTokens: 1300, hasSession: true }) });
     assert.deepEqual(seen, { changeCount: 0, eventCount: 42, totalTokens: 1300, hasSession: true });
+  } finally {
+    off();
+  }
+});
+
+// The component is the React element type ContextRail renders. A new function
+// per render remounted the panel on every host re-render — each streamed event
+// moves eventCount/totalTokens — so a sandboxed package lost its iframe and
+// state and sat on "Waiting for package UI" while a turn ran.
+test("a bridged panel keeps one component across renders until it re-registers", () => {
+  const off = registerSlot("workspace.right.tabs", "stable-probe", () => null);
+  try {
+    const first = slotSurfaces()[0]!.component;
+    assert.equal(slotSurfaces()[0]!.component, first);
+    // A re-registration (package updated) is a new panel and may remount.
+    const offAgain = registerSlot("workspace.right.tabs", "stable-probe", () => null);
+    try {
+      assert.notEqual(slotSurfaces()[0]!.component, first);
+    } finally {
+      offAgain();
+    }
   } finally {
     off();
   }

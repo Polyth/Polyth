@@ -5259,6 +5259,11 @@ host.surfaces.register({
   registered capability: a panel without one is still drawn in the right rail,
   but the rail editor never lists it, so it cannot be removed or moved (the
   host Notifications panel uses the built-in `notification-centre` capability).
+  Each registration gets one stable panel component, and the rail context reaches
+  the renderer through the `railContext` prop. That way a host re-render (every
+  streamed event moves the counts) never remounts the panel. Only a
+  re-registration, such as an updated package, starts it again. That matters
+  for a sandboxed package, whose iframe and in-memory state a remount discards.
 - In-repo marks: rail launchers and widget pickers resolve by id through
   `RAIL_ICONS` (`railIcons.ts`; unmatched ids get the neutral package glyph),
   and Settings/package tiles resolve the manifest's semantic `descriptor.icon`

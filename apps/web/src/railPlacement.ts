@@ -186,8 +186,7 @@ export function railDestinationIds(): Set<string> {
     if (isCommandCapability(capability)) ids.add(capability.id);
     else if (capability.ownerPackageId && pageOwners.has(capability.ownerPackageId)) ids.add(capability.id);
   }
-  const ctx = { changeCount: 0, eventCount: 0, totalTokens: 0, hasSession: false };
-  for (const surface of [...listSurfaces(), ...slotSurfaces(ctx)]) ids.add(surface.capabilityId ?? surface.id);
+  for (const surface of [...listSurfaces(), ...slotSurfaces()]) ids.add(surface.capabilityId ?? surface.id);
   return ids;
 }
 
@@ -196,9 +195,8 @@ export function railDestinationIds(): Set<string> {
  * placement under their id. */
 export function railPanelSurfaces(resolved: readonly ResolvedCapability[]): RailSurface[] {
   const capabilityIds = new Set(resolved.map((capability) => capability.descriptor.id));
-  const ctx = { changeCount: 0, eventCount: 0, totalTokens: 0, hasSession: false };
   const seen = new Set<string>();
-  return [...listSurfaces(), ...slotSurfaces(ctx)].filter((surface) => {
+  return [...listSurfaces(), ...slotSurfaces()].filter((surface) => {
     const id = surface.capabilityId ?? surface.id;
     if (capabilityIds.has(id) || seen.has(id)) return false;
     seen.add(id);

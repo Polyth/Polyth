@@ -109,7 +109,7 @@ test("install contributes a layout-managed bell and a slot-backed panel", () => 
 
   // The existing slot bridge turns the registration into the rail surface the
   // bell toggles — ContextRail renders it without enumerating anything new.
-  const surfaces = slotSurfaces({ changeCount: 0, eventCount: 0, totalTokens: 0, hasSession: false });
+  const surfaces = slotSurfaces();
   const bridged = surfaces.find((s) => s.id === NOTIFICATION_SURFACE_ID);
   assert.ok(bridged, "slot bridge derived the notification surface");
   assert.equal(bridged!.title, "Notifications");
@@ -121,7 +121,7 @@ test("the panel's rail launcher is a placeable capability the rail editor lists 
   const { isCapabilityActive } = await import("../src/builtinCapabilities.ts");
   const { placeableCapabilities, railDestinationIds, rightRailCapabilities } = await import("../src/railPlacement.ts");
 
-  const surfaces = slotSurfaces({ changeCount: 0, eventCount: 0, totalTokens: 0, hasSession: false });
+  const surfaces = slotSurfaces();
   assert.equal(surfaces.find((s) => s.id === NOTIFICATION_SURFACE_ID)?.capabilityId, "notification-centre");
 
   const resolved = currentResolvedCapabilities();
