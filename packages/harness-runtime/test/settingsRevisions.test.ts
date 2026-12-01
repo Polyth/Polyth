@@ -1,10 +1,10 @@
 // Revisions of the Harnesses page's autosaved records: the list (enabled and
 // order) and each harness's generic control values.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import type { HarnessControlDescriptor, HarnessProvider, JsonValue, SpaceContext, SpaceStorage } from "@polyth/contracts";
 import { bindPackageServices, createServerServiceRegistry, serverServiceKey, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
 import { createHarnessRegistry } from "../src/index.ts";
@@ -13,8 +13,12 @@ import { harnessRoutes } from "../src/serverEntry.ts";
 type RouteRequest = Parameters<NonNullable<ServerPackage["routes"]>>[0];
 type Actor = { instanceOwner?: boolean };
 
+const tempDirs: string[] = [];
+after(async () => { await Promise.all(tempDirs.map((dir) => rm(dir, { recursive: true, force: true }))); });
+
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "polyth-harness-revisions-"));
+  tempDirs.push(root);
   const space = { spaceId: "space-a", spaceSlug: "space-a", userId: "user-a", role: "owner", storageDir: root } as SpaceContext;
   const storage: SpaceStorage = {
     root,
