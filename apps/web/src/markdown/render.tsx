@@ -119,7 +119,7 @@ function textWithChatIds(text: string, key: string, asCode: boolean): ReactNode[
 function textWithRefs(text: string, keyBase: string, asCode: boolean, linkify: boolean): ReactNode[] {
   if (!linkify) return [asCode ? <code key={`${keyBase}-t0`}>{text}</code> : text];
   const segs = findFileRefs(text);
-  return segs.flatMap((s, i) => {
+  return segs.flatMap((s, i): ReactNode[] => {
     if (s.kind === "ref") {
       return [
         <FileRefLink
