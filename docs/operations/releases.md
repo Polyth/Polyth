@@ -240,8 +240,10 @@ Required secrets:
 
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
+
+and the repository **variable** `ANDROID_KEY_ALIAS` (the upload key alias is not
+a secret; as a secret GitHub would mask every occurrence of the word in logs).
 
 `play_track` controls optional Google Play publication:
 
@@ -340,9 +342,9 @@ is absent. Without the secret the build succeeds without push. The external
 builder does not pass it, so its APKs have no push. A local build reads
 `apps/mobile/android/app/google-services.json`.
 
-When all four upload-key secrets are present (`ANDROID_KEYSTORE_BASE64`,
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; a
-partial set fails the build), the job also builds `:app:bundleRelease`, signed
+When all four upload-key values are present (secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD` and the variable
+`ANDROID_KEY_ALIAS`; a partial set fails the build), the job also builds `:app:bundleRelease`, signed
 with the **upload key**. The keystore is written to a 0600 temp directory and
 removed after Gradle returns, and the secrets are removed from the environment
 before npm, cargo or the debug build run. Google re-signs the bundle with the app
