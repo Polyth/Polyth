@@ -7580,7 +7580,8 @@ textarea[data-quote-mirror]::grammar-error {
 /* Bar and fill are pseudo-elements under the line's text (the line is its own
    stacking context), so a run's ends can reach into a blank line beside the
    quote: that line then reads as the band's padding plus the gap before the
-   reply, the way `.md-quote` sits in the transcript. */
+   reply, the way `.md-quote` sits in the transcript. A blank line holding the
+   caret gets no `data-reach`, so the band never covers the caret. */
 .quote-mirror-quote {
   --md-quote-bar: color-mix(in srgb, var(--accent) 78%, transparent);
   --md-quote-fill: color-mix(in srgb, var(--text) 5%, transparent);

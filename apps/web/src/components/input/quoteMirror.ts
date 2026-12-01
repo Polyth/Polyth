@@ -14,7 +14,8 @@
 // The field's line boxes are fixed, so the band cannot get the transcript's
 // vertical padding from extra space. Instead it reaches into a blank line next
 // to the quote (a quote reply is followed by one): that line reads as the
-// band's padding plus the gap before the reply.
+// band's padding plus the gap before the reply. Not while the caret stands on
+// that line: it is where the next words go, and the band would cover the caret.
 
 import { quoteLineMask } from "../../markdown/parse.ts";
 
@@ -47,11 +48,32 @@ export function hasQuote(text: string): boolean {
   return HAS_QUOTE_RE.test(text) && quoteLineMask(text).includes(true);
 }
 
+const QUOTE_START_RE = /^[ \t]*>/;
+
+/** The line a caret at `caret` stands on when that line is blank and a line
+ *  beside it opens with `>`, which is the only case where a band could reach
+ *  into it; -1 otherwise. Cheap enough for every caret move: it reads the
+ *  caret's line and its two neighbours, and counts lines only on a match. */
+export function caretReachLine(text: string, caret: number): number {
+  if (caret < 0 || caret > text.length) return -1;
+  const from = caret === 0 ? 0 : text.lastIndexOf("\n", caret - 1) + 1;
+  const end = text.indexOf("\n", caret);
+  const to = end < 0 ? text.length : end;
+  if (text.slice(from, to).trim()) return -1;
+  const above = from > 0 && QUOTE_START_RE.test(text.slice(from === 1 ? 0 : text.lastIndexOf("\n", from - 2) + 1, from - 1));
+  const below = end >= 0 && QUOTE_START_RE.test(text.slice(end + 1));
+  if (!above && !below) return -1;
+  let line = 0;
+  for (let i = text.indexOf("\n"); i >= 0 && i < from; i = text.indexOf("\n", i + 1)) line += 1;
+  return line;
+}
+
 /** Split a draft into mirror lines. Quote lines are exactly the ones the
  *  transcript renders as a quote (`quoteLineMask`): a `>` inside a code fence
  *  or a math block stays plain text. `spans` (sorted, never across a line
- *  break) come back as each line's `marks`. */
-export function mirrorLines(text: string, spans: readonly MirrorSpan[] = []): MirrorLine[] {
+ *  break) come back as each line's `marks`. `caretLine` is the blank line the
+ *  caret stands on (`caretReachLine`): no band reaches into it. */
+export function mirrorLines(text: string, spans: readonly MirrorSpan[] = [], caretLine = -1): MirrorLine[] {
   const raw = text.split("\n");
   const mask = quoteLineMask(text);
   let offset = 0;
@@ -72,7 +94,8 @@ export function mirrorLines(text: string, spans: readonly MirrorSpan[] = []): Mi
     offset = lineEnd + 1;
     return out;
   });
-  const blank = (i: number) => i < 0 || i >= lines.length || (!lines[i]!.marker && !lines[i]!.text.trim());
+  const blank = (i: number) => i < 0 || i >= lines.length
+    || (i !== caretLine && !lines[i]!.marker && !lines[i]!.text.trim());
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (!line.marker) continue;
@@ -136,9 +159,17 @@ export function createQuoteMirror(
     layer.scrollLeft = field.scrollLeft;
   };
 
-  const draw = (value: string, spans: readonly MirrorSpan[]) => {
+  /** The blank line beside a quote that a drawn caret stands on, or -1. A
+   *  selection draws no caret, nor does a field without focus. */
+  const caretLine = (focused: boolean) => {
+    const { selectionStart: start, selectionEnd: end } = field;
+    return focused && start === end ? caretReachLine(field.value, start) : -1;
+  };
+  let shownCaret = -1;
+
+  const draw = (value: string, spans: readonly MirrorSpan[], caret: number) => {
     const frag = doc.createDocumentFragment();
-    for (const line of mirrorLines(value, spans)) {
+    for (const line of mirrorLines(value, spans, caret)) {
       const row = doc.createElement("div");
       row.className = line.marker ? "quote-mirror-line quote-mirror-quote" : "quote-mirror-line";
       if (line.edge) row.dataset.edge = line.edge;
@@ -174,10 +205,11 @@ export function createQuoteMirror(
       field.removeAttribute(QUOTE_MIRROR_ATTR);
       layer.replaceChildren();
       shownValue = null;
+      shownCaret = -1;
     }
   };
 
-  const sync = () => {
+  const sync = (focused = doc.activeElement === field) => {
     const value = field.value;
     const spans = spansOf?.(value) ?? [];
     if (spans.length === 0 && !hasQuote(value)) {
@@ -186,11 +218,14 @@ export function createQuoteMirror(
     }
     show(true);
     // The same text can gain or lose a mention (a link confirmed a moment
-    // after the paste), so what is drawn is the text and its spans.
-    const shown = spans.length === 0 ? value : `${spans.map((span) => `${span.start}-${span.end}`).join(",")}\n${value}`;
+    // after the paste), and the caret can step onto a blank line beside a
+    // quote, so what is drawn is the text, its spans and that line.
+    const caret = caretLine(focused);
+    const shown = `${caret}:${spans.map((span) => `${span.start}-${span.end}`).join(",")}\n${value}`;
     if (shown !== shownValue) {
       shownValue = shown;
-      draw(value, spans);
+      shownCaret = caret;
+      draw(value, spans, caret);
     }
     placeLayer();
   };
@@ -204,15 +239,24 @@ export function createQuoteMirror(
   if (field.parentElement) resize?.observe(field.parentElement);
   const onScroll = () => { if (active) followScroll(); };
   field.addEventListener("scroll", onScroll, { passive: true });
-  const onFocus = () => { if (active) placeLayer(); };
+  // The caret moves without an edit (arrows, a click, focus, blur). Browsers
+  // report a field's caret moves to the document (fired there, or bubbling up
+  // from the field), as `AdaptiveTextInput` relies on too.
+  const onFocus = () => { if (active) sync(true); };
+  const onBlur = () => { if (active && shownCaret !== -1) sync(false); };
+  const onCaret = () => { if (active && caretLine(doc.activeElement === field) !== shownCaret) sync(); };
   field.addEventListener("focus", onFocus);
+  field.addEventListener("blur", onBlur);
+  doc.addEventListener("selectionchange", onCaret);
 
   return {
-    sync,
+    sync: () => sync(),
     destroy() {
       resize?.disconnect();
       field.removeEventListener("scroll", onScroll);
       field.removeEventListener("focus", onFocus);
+      field.removeEventListener("blur", onBlur);
+      doc.removeEventListener("selectionchange", onCaret);
       show(false);
     },
   };

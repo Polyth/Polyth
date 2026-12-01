@@ -27,7 +27,7 @@ const { act, createElement, createRef } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const AdaptiveTextInput = (await import("../src/components/input/AdaptiveTextInput.tsx")).default;
 type TextInputHandle = import("../src/components/input/AdaptiveTextInput.tsx").TextInputHandle;
-const { hasQuote, mirrorLines, QUOTE_MIRROR_ATTR } = await import("../src/components/input/quoteMirror.ts");
+const { caretReachLine, hasQuote, mirrorLines, QUOTE_MIRROR_ATTR } = await import("../src/components/input/quoteMirror.ts");
 const { COMPOSER_QUOTE, drainInserts, joinComposerInsert, requestComposerQuote } = await import("../src/composerInsert.ts");
 const { quoteForReply } = await import("../src/selectionActions.ts");
 const { parseMarkdown, quoteLineMask } = await import("../src/markdown/parse.ts");
@@ -71,6 +71,25 @@ test("mirror lines mark quote runs and keep the > marks as aligned text", () => 
   // A blank line beside a quote is where the band takes its padding and gap.
   assert.deepEqual(mirrorLines("note\n\n> q\n\nreply").map((l) => l.reach ?? ""), ["", "", "both", "", ""]);
   assert.deepEqual(mirrorLines(">> nested").map((l) => l.marker), [">> "]);
+});
+
+test("a blank line holding the caret keeps its whole line box: no band reaches into it", () => {
+  // The caret on the line under a quote (Backspace after "Quote in reply", or
+  // Enter after a typed quote) and between two quotes.
+  const under = "> one\n\n> two\n";
+  assert.equal(caretReachLine(under, under.length), 3);
+  assert.deepEqual(mirrorLines(under, [], 3).map((l) => l.reach ?? ""), ["both", "", "start", ""]);
+  assert.deepEqual(mirrorLines(under).map((l) => l.reach ?? ""), ["both", "", "both", ""], "without the caret there, it still pads the band");
+  const between = "> one\n\n> two\n\n";
+  assert.equal(caretReachLine(between, "> one\n".length), 1);
+  assert.deepEqual(mirrorLines(between, [], 1).map((l) => l.reach ?? ""), ["start", "", "end", "", ""]);
+  assert.equal(caretReachLine("\n> q", 0), 0, "a blank first line above a quote");
+  // A caret that cannot be under a band changes nothing.
+  assert.equal(caretReachLine(between, between.length), -1, "the reply line under the blank one");
+  assert.equal(caretReachLine("> q\nreply", 9), -1, "a line with text");
+  assert.equal(caretReachLine("> q", 2), -1, "the quote line itself");
+  assert.equal(caretReachLine("plain\n\ntext", 6), -1, "no quote beside it");
+  assert.equal(caretReachLine("> q\n", 99), -1);
 });
 
 type Spans = (text: string) => ReadonlyArray<{ start: number; end: number }>;
@@ -121,6 +140,38 @@ test("the field draws its quotes through the layer only while it holds one", asy
     assert.equal(layer()!.hidden, true);
     assert.equal(layer()!.childElementCount, 0);
   } finally {
+    await unmount();
+  }
+});
+
+test("the band steps out of the caret's blank line as the caret moves, without an edit", async () => {
+  const { handle, ta, layer, unmount } = await mount(true);
+  const reach = () => [...layer()!.querySelectorAll<HTMLElement>(".quote-mirror-line")].map((row) => row.dataset.reach ?? "").join(",");
+  const caretMoved = () => document.dispatchEvent(new EventCtor("selectionchange"));
+  try {
+    // The caret lands on the empty line right under the quote.
+    await act(async () => { handle.current!.replaceText("> quoted\n"); });
+    assert.equal(ta.selectionStart, ta.value.length);
+    assert.equal(reach(), "both,", "no caret is drawn without focus");
+    ta.focus();
+    assert.equal(reach(), "start,", "focus draws the caret there, so the band stays out");
+    ta.blur();
+    assert.equal(reach(), "both,");
+    ta.focus();
+
+    // Arrowing up onto the quote line gives the blank line back to the band.
+    ta.setSelectionRange(2, 2);
+    caretMoved();
+    assert.equal(reach(), "both,");
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    caretMoved();
+    assert.equal(reach(), "start,");
+    // A selection draws no caret.
+    ta.setSelectionRange(0, ta.value.length);
+    caretMoved();
+    assert.equal(reach(), "both,");
+  } finally {
+    ta.blur();
     await unmount();
   }
 });

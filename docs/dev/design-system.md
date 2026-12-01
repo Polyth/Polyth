@@ -537,7 +537,8 @@ a tab cut at the border with nothing hinting at more. Strips that opt into
   unchanged. The textarea's own glyphs turn transparent only while the draft
   holds a quote or a mention. Line boxes are fixed, so the band takes its vertical padding
   from a blank line beside it, which also reads as the gap before the reply,
-  and a wrapped quote line continues at the field's text start.
+  except while the caret stands on that blank line (the band would cover the
+  caret there), and a wrapped quote line continues at the field's text start.
 - The same layer draws a draft's linked chat mentions (`mentionSpans` on
   `AdaptiveTextInput`, `.quote-mirror-mention`) as the transcript's chat pill:
   accent ink on the accent wash. A mark in this layer may change ink and fill
