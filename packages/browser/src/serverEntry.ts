@@ -555,6 +555,16 @@ export function browserRoutes(deps: {
         return true;
       }
 
+      match = path.match(/^\/api\/browser\/sessions\/([^/]+)\/snapshot$/);
+      if (match && method === "POST") {
+        const blocked = rejectChatTab(match[1]!);
+        if (blocked) { json(403, blocked); return true; }
+        const input = await body();
+        const snapshot = await browser.captureSnapshot(match[1]!, { id: input.id as string }, artifacts);
+        json(200, { snapshot });
+        return true;
+      }
+
       match = path.match(/^\/api\/browser\/sessions\/([^/]+)\/pause-agent$/);
       if (match && method === "POST") {
         const input = await body();
@@ -616,6 +626,7 @@ export const BROWSER_REMOTE_ACCESS: RemoteAccessPolicy = {
     { methods: ["POST"], path: "/api/browser/sessions/:id/actions", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["POST"], path: "/api/browser/sessions/:id/observe", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["POST"], path: "/api/browser/sessions/:id/context", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
+    { methods: ["POST"], path: "/api/browser/sessions/:id/snapshot", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["POST"], path: "/api/browser/sessions/:id/pause-agent", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["GET"], path: "/api/browser/sessions/:id/console", capability: REMOTE_CAPABILITY.browserUse, mutation: false },
     { methods: ["GET"], path: "/api/browser/sessions/:id/frame", capability: REMOTE_CAPABILITY.browserUse, mutation: false },

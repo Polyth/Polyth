@@ -7,6 +7,7 @@ import { constants } from "node:fs";
 import type { BrowserTarget, JsonObject } from "@polyth/contracts";
 import type { BrowserDriver, DriverFrame, DriverNav, DriverPage, DriverPageEvent } from "./driver.ts";
 import { isInternalBrowserUrl } from "./policy.ts";
+import { describeHit } from "./pageProbe.ts";
 import { redactUrl } from "./redact.ts";
 
 export const CHROMIUM_CANDIDATE_PATHS = [
@@ -63,139 +64,6 @@ async function locateChromiumExecutable(env: NodeJS.ProcessEnv): Promise<string 
     // playwright-core absent or no local browser install
   }
   return null;
-}
-
-/** Page-side hit-test / focus inspect. Must stay self-contained for evaluate(). */
-function describeHit(args: { x?: number; y?: number; preferFocus?: boolean; focusedOnly?: boolean; region?: { x: number; y: number; width: number; height: number } }): Record<string, unknown> {
-  const quote = (value: string) =>
-    typeof CSS !== "undefined" && typeof CSS.escape === "function"
-      ? CSS.escape(value)
-      : value.replace(/[^a-zA-Z0-9_-]/g, (char) => `\\${char}`);
-  const unique = (selector: string) => {
-    try { return document.querySelectorAll(selector).length === 1; } catch { return false; }
-  };
-  const selectorFor = (node: Element): string => {
-    const testId = node.getAttribute("data-testid");
-    if (testId) {
-      const candidate = `[data-testid="${testId.replace(/["\\]/g, "\\$&")}"]`;
-      if (unique(candidate)) return candidate;
-    }
-    if (node.id) {
-      const candidate = `#${quote(node.id)}`;
-      if (unique(candidate)) return candidate;
-    }
-    const parts: string[] = [];
-    let current: Element | null = node;
-    while (current && current !== document.documentElement) {
-      let part = current.tagName.toLowerCase();
-      const parent: Element | null = current.parentElement;
-      if (parent) {
-        const siblings = [...parent.children].filter((child) => child.tagName === current!.tagName);
-        if (siblings.length > 1) part += `:nth-of-type(${siblings.indexOf(current) + 1})`;
-      }
-      parts.unshift(part);
-      const candidate = parts.join(" > ");
-      if (unique(candidate)) return candidate;
-      current = parent;
-    }
-    return parts.join(" > ") || node.tagName.toLowerCase();
-  };
-  const isEditable = (node: Element): boolean => {
-    if (!(node instanceof HTMLElement)) return false;
-    if (node.isContentEditable) return true;
-    const tag = node.tagName.toLowerCase();
-    if (tag === "textarea" || tag === "select") return true;
-    if (tag === "input") {
-      const type = (node.getAttribute("type") ?? "text").toLowerCase();
-      return !["button", "submit", "reset", "checkbox", "radio", "file", "image", "hidden", "range", "color"].includes(type);
-    }
-    return false;
-  };
-  const describe = (element: Element | null): Record<string, unknown> => {
-    if (!(element instanceof Element) || element === document.body || element === document.documentElement) {
-      return {};
-    }
-    const tag = element.tagName.toLowerCase();
-    const implicitRole: Record<string, string> = {
-      a: "link", button: "button", select: "combobox", textarea: "textbox",
-      img: "img", nav: "navigation", main: "main", form: "form",
-    };
-    const role = element.getAttribute("role")
-      ?? (tag === "input"
-        ? ((element.getAttribute("type") ?? "text") === "checkbox" ? "checkbox" : "textbox")
-        : implicitRole[tag]);
-    const labelledBy = (element.getAttribute("aria-labelledby") ?? "").split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
-    const name = element.getAttribute("aria-label")
-      ?? (labelledBy || (element as HTMLInputElement).labels?.[0]?.textContent?.trim())
-      ?? element.getAttribute("alt")
-      ?? element.getAttribute("title")
-      ?? (element.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 160);
-    const rect = element.getBoundingClientRect();
-    const attributes: Record<string, string> = Object.fromEntries(
-      ["id", "class", "data-testid", "name", "type", "aria-label", "title", "contenteditable", "href", "src"]
-        .map((key) => [key, element.getAttribute(key)] as const)
-        .filter((entry): entry is readonly [string, string] => entry[1] !== null)
-        .map(([key, value]) => [key, value.slice(0, 300)]),
-    );
-    const editable = isEditable(element);
-    if (editable && !attributes.contenteditable && element instanceof HTMLElement && element.isContentEditable) {
-      attributes.contenteditable = "true";
-    }
-    return {
-      selector: selectorFor(element),
-      tag,
-      ...(role ? { role } : {}),
-      ...(name ? { name } : {}),
-      text: (element.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 500),
-      editable,
-      rect: {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height),
-      },
-      documentBounds: {
-        x: Math.round(rect.x + window.scrollX), y: Math.round(rect.y + window.scrollY),
-        width: Math.round(rect.width), height: Math.round(rect.height),
-      },
-      attributes,
-    };
-  };
-  if (args.region) {
-    const box = args.region;
-    const hits: Array<{ node: Element; area: number }> = [];
-    for (const node of Array.from(document.querySelectorAll("body *")).slice(0, 10_000)) {
-      if (["script", "style", "meta", "link", "noscript"].includes(node.tagName.toLowerCase())) continue;
-      const rect = node.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1 || rect.right <= box.x || rect.left >= box.x + box.width
-        || rect.bottom <= box.y || rect.top >= box.y + box.height) continue;
-      const style = getComputedStyle(node);
-      if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0") continue;
-      hits.push({ node, area: rect.width * rect.height });
-    }
-    // Prefer actual blocks inside the selection over their page-sized ancestors.
-    const elements = hits.sort((a, b) => a.area - b.area).slice(0, 12).map(({ node }) => describe(node));
-    const text = [...new Set(elements.map((el) => String(el.text || el.name || "")).filter(Boolean))].join("\n").slice(0, 4_000);
-    return { elements, text };
-  }
-  const active = document.activeElement instanceof Element ? document.activeElement : null;
-  const hit = typeof args.x === "number" && typeof args.y === "number"
-    ? document.elementFromPoint(args.x, args.y)
-    : null;
-  const focusedEditable = Boolean(
-    active
-    && active !== document.body
-    && active !== document.documentElement
-    && isEditable(active),
-  );
-  // Post-click/press typing state must not fall back to elementFromPoint on a
-  // new document after navigation — a coincidental input at the old coordinates
-  // is not the focused field.
-  const element = args.focusedOnly
-    ? (focusedEditable ? active : null)
-    : (args.preferFocus && focusedEditable ? active : (hit ?? active));
-  return describe(element);
 }
 
 export function createChromiumDriver(executablePath: string): BrowserDriver {
@@ -684,8 +552,10 @@ export function createChromiumDriver(executablePath: string): BrowserDriver {
             height: Math.round(box.height),
           };
         },
-        async screenshot() {
-          const data = await page.screenshot({ type: "jpeg", quality: 60 });
+        async screenshot(options) {
+          const wished = options?.quality;
+          const quality = typeof wished === "number" && Number.isFinite(wished) ? Math.min(100, Math.max(1, Math.round(wished))) : 60;
+          const data = await page.screenshot({ type: "jpeg", quality });
           return { data: new Uint8Array(data), mime: "image/jpeg" };
         },
         async startScreencast(options) {
@@ -747,6 +617,12 @@ export function createChromiumDriver(executablePath: string): BrowserDriver {
           };
           const data = await page.screenshot({ type: "jpeg", quality: 70, clip: safe });
           return { data: new Uint8Array(data), mime: "image/jpeg" };
+        },
+        async elements(max) {
+          return await page.evaluate(describeHit, { snapshot: { max } }) as unknown as {
+            scroll: { x: number; y: number };
+            elements: JsonObject[];
+          };
         },
         async queryRegion(region) {
           return await page.evaluate(describeHit, { region }) as unknown as {

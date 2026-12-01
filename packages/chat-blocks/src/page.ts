@@ -17,6 +17,10 @@ export const PAGE_MAX_TITLE = 120;
 /** `polyth.storage`: a small string map a page keeps. Enforced again by
  *  whoever persists it; in a chat nothing does, and the map lasts one load. */
 export const PAGE_STORAGE_MAX_KEYS = 200;
+/** Limits of the element lookup a host layer asks the bridge for. */
+export const PAGE_MAX_ELEMENTS = 64;
+export const PAGE_MAX_ELEMENT_PATH = 400;
+export const PAGE_MAX_ELEMENT_TEXT = 80;
 export const PAGE_STORAGE_MAX_KEY = 128;
 export const PAGE_STORAGE_MAX_VALUE_BYTES = 64 * 1024;
 export const PAGE_STORAGE_MAX_BYTES = 256 * 1024;
@@ -110,8 +114,28 @@ function pageBridge(options: PageBridgeOptions): string {
     + `removeItem:function(k){k=String(k);if(k in S){delete S[k];post({kind:"storage",op:"remove",key:k})}},`
     + `clear:function(){S=Object.create(null);post({kind:"storage",op:"clear"})},`
     + `keys:function(){return Object.keys(S)}}};`
-    + `addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.channel!==C||d.kind!=="theme"||typeof d.css!=="string")return;`
-    + `var s=document.getElementById("polyth-theme");if(s)s.textContent=d.css});`
+    // Element lookup for a host layer (a comment mode). The host cannot touch
+    // this document, so it asks: what is under a point, and where are these
+    // elements now. Input values are never read; a path is anchored at body
+    // or at a unique id, so it finds the same element again.
+    + `var W=0,Q=0;function num(i){return typeof i==="number"&&i>=0&&i<=9007199254740991&&Math.floor(i)===i}`
+    + `function txt(e){var t=e.getAttribute("aria-label")||e.getAttribute("alt")||e.getAttribute("title")||e.getAttribute("placeholder")||e.innerText||"";`
+    + `return String(t).replace(/\\s+/g," ").trim().slice(0,${PAGE_MAX_ELEMENT_TEXT})}`
+    + `function pth(e){var p=[],n=e,top=document.body;while(n&&n.nodeType===1&&n!==top&&n!==document.documentElement){var id=n.id;`
+    + `if(typeof id==="string"&&/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id)&&document.querySelectorAll("#"+id).length===1){p.unshift("#"+id);return fin(p)}`
+    + `var t=n.localName,i=1,s=n;while((s=s.previousElementSibling))if(s.localName===t)i++;p.unshift(t+":nth-of-type("+i+")");n=n.parentElement}`
+    + `if(n!==top)return"";p.unshift("body");return fin(p)}`
+    + `function fin(p){var r=p.join(" > ");return r.length<=${PAGE_MAX_ELEMENT_PATH}?r:""}`
+    + `function des(e){if(!e||e.nodeType!==1||e===document.body||e===document.documentElement)return null;var p=pth(e);if(!p)return null;`
+    + `var r=e.getBoundingClientRect(),o={path:p,tag:String(e.localName).toLowerCase(),rect:[r.left,r.top,r.width,r.height]},q=e.getAttribute("role"),t=txt(e);`
+    + `if(q)o.role=String(q).slice(0,40);if(t)o.text=t;return o}`
+    + `function lay(){if(Q)return;Q=1;requestAnimationFrame(function(){Q=0;post({kind:"layout"})})}`
+    + `function watch(){if(W)return;W=1;addEventListener("scroll",lay,true);addEventListener("resize",lay)}`
+    + `addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.channel!==C)return;`
+    + `if(d.kind==="theme"){if(typeof d.css!=="string")return;var s=document.getElementById("polyth-theme");if(s)s.textContent=d.css;return}`
+    + `try{if(d.kind==="inspect"&&num(d.id)&&typeof d.x==="number"&&typeof d.y==="number"){watch();post({kind:"inspected",id:d.id,el:des(document.elementFromPoint(d.x,d.y))})}`
+    + `else if(d.kind==="locate"&&num(d.id)&&Array.isArray(d.paths)&&d.paths.length<=${PAGE_MAX_ELEMENTS}){watch();post({kind:"located",id:d.id,els:d.paths.map(function(p){`
+    + `var n=null;if(typeof p==="string"&&p.length<=${PAGE_MAX_ELEMENT_PATH}){try{n=document.querySelector(p)}catch(x){}}return des(n)})})}}catch(x){}});`
     + `post({kind:"ready"});if(window.ResizeObserver)new ResizeObserver(h).observe(document.documentElement);addEventListener("load",h);h()})()`;
 }
 
@@ -180,10 +204,24 @@ export function parsePageFence(text: string, info?: string): PageFence {
   return { title, body, ...(from ? { from } : {}), ...(badFrom !== undefined ? { badFrom } : {}) };
 }
 
+/** An element of the page as its bridge describes it to a host layer.
+ *  Every field is page-written data: validated here, rendered as text only. */
+export interface PageElement {
+  path: string;
+  tag: string;
+  role?: string;
+  text?: string;
+  /** x, y, width, height in the frame's CSS pixels. */
+  rect: [number, number, number, number];
+}
+
 export type PageMessage =
   | { kind: "ready" }
   | { kind: "height"; value: number }
   | { kind: "send"; text: string }
+  | { kind: "layout" }
+  | { kind: "inspected"; id: number; el: PageElement | null }
+  | { kind: "located"; id: number; els: (PageElement | null)[] }
   | { kind: "storage"; op: "set"; key: string; value: string }
   | { kind: "storage"; op: "remove"; key: string }
   | { kind: "storage"; op: "clear" };
@@ -201,6 +239,12 @@ export function parsePageMessage(data: unknown): PageMessage | null {
   if (m.kind === "height") {
     return typeof m.value === "number" && Number.isFinite(m.value) ? { kind: "height", value: clampPageHeight(m.value) } : null;
   }
+  if (m.kind === "layout") return { kind: "layout" };
+  if (m.kind === "inspected") return pageRequestId(m.id) ? { kind: "inspected", id: m.id, el: parsePageElement(m.el) } : null;
+  if (m.kind === "located") {
+    if (!pageRequestId(m.id) || !Array.isArray(m.els) || m.els.length > PAGE_MAX_ELEMENTS) return null;
+    return { kind: "located", id: m.id, els: m.els.map(parsePageElement) };
+  }
   if (m.kind === "send") {
     if (typeof m.text !== "string") return null;
     const text = m.text.trim();
@@ -213,6 +257,34 @@ export function parsePageMessage(data: unknown): PageMessage | null {
     if (m.op === "set" && pageStorageValue(m.value)) return { kind: "storage", op: "set", key: m.key, value: m.value };
   }
   return null;
+}
+
+const pageRequestId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+const PAGE_TAG_RE = /^[a-z][a-z0-9-]{0,39}$/;
+const PAGE_RECT_LIMIT = 100_000;
+
+const PAGE_CONTROL_RE = /[\u0000-\u001f\u007f\u2028\u2029]/;
+const pageOneLine = (value: string): string => value.replace(/[\s\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim();
+
+/** One element descriptor from the page; null for anything malformed, so a
+ *  page can make its own marks disappear but never reach past the layer. */
+export function parsePageElement(raw: unknown): PageElement | null {
+  if (!raw || typeof raw !== "object") return null;
+  const el = raw as Record<string, unknown>;
+  if (typeof el.path !== "string" || el.path === "" || el.path.length > PAGE_MAX_ELEMENT_PATH || PAGE_CONTROL_RE.test(el.path)) return null;
+  if (typeof el.tag !== "string" || !PAGE_TAG_RE.test(el.tag)) return null;
+  if (!Array.isArray(el.rect) || el.rect.length !== 4 || !el.rect.every((part) => typeof part === "number" && Number.isFinite(part))) return null;
+  const [x, y, width, height] = el.rect as [number, number, number, number];
+  const clamp = (value: number) => Math.min(PAGE_RECT_LIMIT, Math.max(-PAGE_RECT_LIMIT, value));
+  const element: PageElement = { path: el.path, tag: el.tag, rect: [clamp(x), clamp(y), Math.min(PAGE_RECT_LIMIT, Math.max(0, width)), Math.min(PAGE_RECT_LIMIT, Math.max(0, height))] };
+  // One line each: a layer shows these and a package may write them into a
+  // file an agent reads, where a line break could pass for structure.
+  const role = typeof el.role === "string" ? pageOneLine(el.role).slice(0, 40) : "";
+  const text = typeof el.text === "string" ? pageOneLine(el.text).slice(0, PAGE_MAX_ELEMENT_TEXT * 2) : "";
+  if (role) element.role = role;
+  if (text) element.text = text;
+  return element;
 }
 
 export const pageStorageKey = (value: unknown): value is string =>

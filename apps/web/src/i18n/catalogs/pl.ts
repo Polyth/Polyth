@@ -46,6 +46,7 @@ import { pl as p_terminal } from "@polyth/terminal/i18n/pl";
 import { pl as p_terraform } from "@polyth/terraform/i18n/pl";
 import { pl as p_tunnel } from "@polyth/tunnel/i18n/pl";
 import { pl as p_usage } from "@polyth/usage/i18n/pl";
+import { pl as p_visual_review } from "@polyth/visual-review/i18n/pl";
 import { pl as p_walkthrough } from "@polyth/walkthrough/i18n/pl";
 import { pl as p_workflow } from "@polyth/workflow/i18n/pl";
 
@@ -93,6 +94,7 @@ const parts: Array<Record<string, string>> = [app,
   p_terraform,
   p_tunnel,
   p_usage,
+  p_visual_review,
   p_walkthrough,
   p_workflow,
 ];

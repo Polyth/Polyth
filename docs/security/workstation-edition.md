@@ -160,6 +160,7 @@ is always present.
 - terminal
 - todos
 - usage
+- visual-review
 <!-- workstation-packages:end -->
 
 ## Local security

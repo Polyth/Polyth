@@ -89,6 +89,7 @@ const emitActions = () => {
 export function registerMarkdownFenceAction(action: MarkdownFenceAction): Unregister {
   if (!ACTION_ID_RE.test(action.id)) throw invalid(`invalid fence action id "${action.id}"`);
   if (actions.has(action.id)) throw invalid(`fence action "${action.id}" is already registered`);
+  if (typeof action.run !== "function" && !action.Layer) throw invalid(`fence action "${action.id}" needs run or Layer`);
   const languages = [...new Set(action.languages.map((lang) => lang.trim().toLowerCase()))];
   if (languages.length === 0) throw invalid("a fence action needs at least one language");
   for (const lang of languages) if (!LANGUAGE_RE.test(lang)) throw invalid(`invalid fence language "${lang}"`);

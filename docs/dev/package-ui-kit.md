@@ -334,6 +334,34 @@ one it is `aria-hidden` decoration. Do not size icons with raw pixels.
 - `gesturesDisabled` suspends zoom/paging/pull while the person draws; the
   buttons, keys and strip keep working. Arrow keys page, `Escape` closes.
 
+#### Viewer modes
+
+`host.media.registerViewerMode({ id, label, icon, order?, shortcut?,
+isAvailable?, startsOn?, Overlay, Actions? })` adds a mode to the viewers the
+host opens for its own surfaces: chat images, message and draft attachments,
+images in tool rows. A package viewer that passes its own `renderOverlay`
+offers none.
+
+- The host draws one labelled button per mode in the bar (icon only on a
+  phone), keeps one mode on at a time, and while it is on mounts `Overlay`
+  over the image box and each top-level element of `Actions` as a glass
+  island under the stage, with the viewer's gestures suspended and its zoom
+  buttons disabled (a mode works on the picture at the size it is shown).
+  Paging keeps the mode on where it is available.
+- `Overlay` and `Actions` get `{ item, context, exit, closeViewer }`.
+  `context` is `{ projectId, sessionId }` of the chat the viewer was opened
+  in (the active chat when the surface has none of its own).
+- `shortcut` is one lowercase letter that toggles the mode while no field is
+  being typed in. `Escape` leaves the mode first and closes the viewer second;
+  a field inside the mode that wants `Escape` for itself stops the event from
+  a native listener of its own (the dialog and the viewer listen above it).
+- `startsOn(item, context)` opens the viewer with the mode already on, asked
+  once per item; `isAvailable` hides the mode for an item.
+- An image that offers modes is always shown in the measured frame, so
+  turning a mode on neither remounts the picture nor loses its zoom. A mode
+  or callback that throws is dropped for that item and logged; the viewer
+  stays. The Visual review package's comment mode is the reference.
+
 ### MarkdownDoc
 
 `text` (required), `keyBase`, `streaming` (withhold an undecided trailing block),

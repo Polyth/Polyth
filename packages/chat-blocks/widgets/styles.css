@@ -1255,6 +1255,26 @@ html[data-reduce-animations="true"] :is(.chat-block-enter, .chat-block-pending) 
   color-scheme: normal;
   transition: block-size var(--motion-fast) var(--motion-ease);
 }
+/* The frame and the layers other packages put over it (a comment mode). A
+   layer covers the page's content box, so it sits inside the frame's border;
+   it takes no pointer itself and its own parts opt in. */
+.chat-block-page-stage { position: relative; }
+.chat-block-page-layer {
+  position: absolute;
+  inset: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.chat-block-page-mode[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-wash); }
+/* Narrow: the label goes and the button is the icon alone, centred. */
+@container (max-width: 420px) {
+  .chat-block-page-mode { gap: 0; padding-inline: 0; aspect-ratio: 1; }
+  .chat-block-page-mode .ui-btn-label { display: none; }
+}
+@media (max-width: 420px) {
+  .chat-block-page-mode { gap: 0; padding-inline: 0; aspect-ratio: 1; }
+  .chat-block-page-mode .ui-btn-label { display: none; }
+}
 .chat-block-page-drawing {
   display: flex;
   align-items: center;
@@ -1307,6 +1327,14 @@ html[data-reduce-animations="true"] :is(.chat-block-enter, .chat-block-pending) 
   overflow-wrap: anywhere;
 }
 .chat-block-page-dialog .ui-dialog-body { display: flex; padding: 0; }
+.chat-block-page-dialog .chat-block-page-stage,
+.chat-block--page:fullscreen .chat-block-page-stage {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+}
+.chat-block-page-dialog .chat-block-page-layer,
+.chat-block--page:fullscreen .chat-block-page-layer { inset: 0; }
 .chat-block-page-dialog .chat-block-page-frame {
   flex: 1;
   max-block-size: none;

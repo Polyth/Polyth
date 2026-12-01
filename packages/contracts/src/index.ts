@@ -7138,6 +7138,10 @@ export const UI_SLOTS = [
   // admin's shared ones, and provider facts about the active project.
   "settings.pages", "settings.footer", "settings.integrations", "settings.integrations.space", "settings.integrations.project", "commandPalette.commands",
   "git.repository.identity", "git.repository.identity.provider", "git.change-request.create", "project.repository.options",
+  // Actions on the page a browser surface shows, drawn in its toolbar.
+  // Context: projectId, sessionId (null for an unsaved chat), `page` (a
+  // `WebPageHandle` from @polyth/web-sdk) and `compact` (icons only).
+  "browser.page.actions",
   // Widget definitions enter through the catalog/settings seams. The six
   // workspace slots are first-class placement targets alongside panel and
   // toolbar slots, rather than a canvas-only parallel vocabulary.
@@ -8360,6 +8364,50 @@ export interface BrowserContextArtifactRef {
   size: number;
   /** Resolved absolute path filled server-side at verify time; never client-trusted. */
   localPath?: string;
+}
+
+/** The most elements one page snapshot lists. */
+export const BROWSER_SNAPSHOT_MAX_ELEMENTS = 400;
+
+/** One element of a page snapshot: where it is and how to name it. Every
+ *  string is read from the page: bounded, redacted, and data, never
+ *  instructions. The text a person typed into a field is never included. */
+export interface BrowserSnapshotElement {
+  selector?: string;
+  tag: string;
+  role?: string;
+  name?: string;
+  text?: string;
+  /** CSS pixels in the viewport of the snapshot. */
+  bounds: BrowserContextBounds;
+}
+
+/**
+ * A frozen picture of what a browser tab showed at one moment, with the
+ * elements on it, taken together so a mark made on the picture can name the
+ * element under it without asking the live page again. It is a draft artifact
+ * for a person's own work (a review); nothing here is model-visible until
+ * that person sends something made from it.
+ */
+export interface BrowserPageSnapshot {
+  id: string;
+  browserSessionId: string;
+  projectId: string;
+  sessionId?: string;
+  frameRevision: number;
+  /** Redacted like `BrowserContext.url`: no credentials, query or hash. */
+  url: string;
+  title: string;
+  viewport: { width: number; height: number };
+  /** Scroll offset of the top document, CSS pixels. */
+  scroll: { x: number; y: number };
+  capturedAt: string;
+  /** Absent when the tab may not be captured as pixels (a saved credential
+   *  was used on it). */
+  screenshot?: BrowserContextArtifactRef;
+  /** Visible elements, in document order, at most
+   *  `BROWSER_SNAPSHOT_MAX_ELEMENTS`. */
+  elements: BrowserSnapshotElement[];
 }
 
 /**

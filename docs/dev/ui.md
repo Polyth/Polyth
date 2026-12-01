@@ -6720,6 +6720,32 @@ its revealed chats.
   queued for a later composer; a refusal surfaces in that composer. Voice mode
   is the consumer: an automatic send is reserved for an explicit hands-free
   mode the user started.
+- `host.conversation.attachFile?(target, file, { name? })` stores a file in
+  the project's `_inbox/` and adds it to a message draft as an ordinary
+  attachment, through the composer's own store (`attachUpload`): it shows in
+  the tray, the person can remove it, the per-message limit applies, and it
+  leaves with their next Send. It never sends. `target` is `{ projectId,
+  sessionId }`, with `sessionId: null` for the unsent new chat.
+  `detachAttachment?(target, id)` takes one out again (the stored copy
+  stays), and `draftAttachments?(target)` with
+  `subscribeDraftAttachments?(target, listener)` is a `useSyncExternalStore`
+  pair over `{ id, name, mime, size, path?, url? }`: an attachment that is
+  gone was sent or removed (`apps/web/src/packages/draftAttachments.ts`).
+  A package that prepares files for the agent uses this and then
+  `submitDraft` or `revealComposer`, never a send of its own.
+- `host.media?.registerViewerMode(mode)` adds a way to work on the image a
+  host viewer shows (`apps/web/src/mediaViewerModes.ts`). See
+  `docs/dev/package-ui-kit.md`, "Viewer modes".
+- Slot `browser.page.actions`: actions on the page a browser surface shows,
+  drawn in its toolbar. The context is a `WebPageActionsContext`
+  (`{ projectId, sessionId, page, compact }`); `page.snapshot()` freezes the
+  tab into a `WebPageSnapshot` (one picture and the elements on it). A
+  contribution works on that frozen picture, never on the live page: nothing
+  drifts when the page moves on, and everything in the element list is text
+  read from the page, to be shown as text only. Owner and limits:
+  `docs/dev/browser.md`, "Page snapshots and page actions". The Visual review
+  package's page action is the reference: it opens the snapshot in the host
+  media viewer with its comment mode on.
 - `host.execution?.describe(tool, input)` reads a tool call the way the
   timeline cards do (`describeToolActivity`, `apps/web/src/execution.ts`):
   `{ kind, target? }`, where `kind` is the card's classification (`plan` for a
@@ -7011,6 +7037,19 @@ code waits for a click everywhere else (files, issue/PR bodies, prompts).
   block shows (`title`, `content`, `from`, `context`), not the raw fence
   text. A renderer may show no actions, so an action is never the only way
   to a feature.
+- **Layers on blocks.** An action may carry a `Layer` component instead of
+  (or beside) `run`; one with neither is refused. It is then a mode: the
+  renderer keeps its button pressed and mounts the layer over the block's
+  content, and keeps it mounted while the mode is off so what it drew stays
+  visible. The layer gets `{ input, active, exit, inspector }`. `inspector`
+  is how a layer looks into content it cannot touch: on a `page` (a
+  sandboxed frame with an opaque origin) the block asks its own bridge, so
+  `elementAt(x, y)` and `locate(paths)` answer `{ path, tag, role?, text?,
+  rect }` in CSS pixels from the layer's corner and `subscribe` reports
+  scroll, resize and reload. Everything in an answer comes from content an
+  agent wrote: the block validates and clamps it, reduces `role` and `text`
+  to one line each and refuses a `path` with control characters, and a layer
+  renders it as text only. The Visual review package's element comments are the reference.
 
 ### 4.12 Markdown rendering (`MarkdownDoc`)
 

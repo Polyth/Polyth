@@ -45,6 +45,7 @@ import type { TerminalMessageKey } from "@polyth/terminal/i18n";
 import type { TerraformMessageKey } from "@polyth/terraform/i18n";
 import type { TunnelMessageKey } from "@polyth/tunnel/i18n";
 import type { UsageMessageKey } from "@polyth/usage/i18n";
+import type { VisualReviewMessageKey } from "@polyth/visual-review/i18n";
 import type { WalkthroughMessageKey } from "@polyth/walkthrough/i18n";
 import type { WorkflowMessageKey } from "@polyth/workflow/i18n";
 
@@ -91,6 +92,7 @@ import { en as p_terminal } from "@polyth/terminal/i18n/en";
 import { en as p_terraform } from "@polyth/terraform/i18n/en";
 import { en as p_tunnel } from "@polyth/tunnel/i18n/en";
 import { en as p_usage } from "@polyth/usage/i18n/en";
+import { en as p_visual_review } from "@polyth/visual-review/i18n/en";
 import { en as p_walkthrough } from "@polyth/walkthrough/i18n/en";
 import { en as p_workflow } from "@polyth/workflow/i18n/en";
 
@@ -138,6 +140,7 @@ export type PackageMessageKey =
   | TerraformMessageKey
   | TunnelMessageKey
   | UsageMessageKey
+  | VisualReviewMessageKey
   | WalkthroughMessageKey
   | WorkflowMessageKey;
 
@@ -185,6 +188,7 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_terraform,
   p_tunnel,
   p_usage,
+  p_visual_review,
   p_walkthrough,
   p_workflow,
 ];

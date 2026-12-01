@@ -188,6 +188,14 @@ export function usePendingAttachments(sessionId: string | null | undefined): Att
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
+/** The same subscription outside React (a package watching its own files in a
+ *  draft). The listener runs after every change to that draft's pills. */
+export function subscribePendingAttachments(sessionId: string | null | undefined, listener: () => void): () => void {
+  const e = entry(keyOf(sessionId), sessionId);
+  e.listeners.add(listener);
+  return () => { e.listeners.delete(listener); trimEntries(); };
+}
+
 // ---------------------------------------------------------------- builders
 
 const basename = (p: string): string => p.split("/").pop() || p;

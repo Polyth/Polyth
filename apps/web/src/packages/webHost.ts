@@ -24,6 +24,8 @@ import { highlight, langOf } from "../highlight.ts";
 import { MarkdownDoc } from "../markdown.tsx";
 import { markdownFenceActions, registerMarkdownFence, registerMarkdownFenceAction, subscribeMarkdownFenceActions } from "../markdown/fenceRenderers.ts";
 import { requestComposerDictation, requestComposerInsert, requestComposerSubmit } from "../composerInsert.ts";
+import { mediaViewerModes, registerMediaViewerMode, subscribeMediaViewerModes } from "../mediaViewerModes.ts";
+import { attachFileToDraft, detachDraftAttachment, draftAttachments, subscribeDraftAttachments } from "./draftAttachments.ts";
 import { openSession } from "../init.ts";
 import { requestConversationReveal } from "../conversationReveal.ts";
 import { scopedDraftCacheKey } from "../draftRecord.ts";
@@ -318,6 +320,15 @@ export const webPackageHost: WebPackageHost = {
     send: sendToConversation,
     dictate: requestComposerDictation,
     submitDraft: requestComposerSubmit,
+    attachFile: attachFileToDraft,
+    detachAttachment: detachDraftAttachment,
+    draftAttachments,
+    subscribeDraftAttachments,
+  },
+  media: {
+    registerViewerMode: registerMediaViewerMode,
+    viewerModes: mediaViewerModes,
+    subscribeViewerModes: subscribeMediaViewerModes,
   },
   navigation: {
     setActiveView: (view) => setActiveView(view as never),

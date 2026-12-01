@@ -3,13 +3,25 @@
 // modals) under a strict policy built by src/page.ts. The page can resize
 // itself and offer a reply with polyth.send(text); the host shows that reply
 // as a pending row and only the user's click sends it.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
-import type { MarkdownFenceAction, MarkdownFenceContext, MarkdownFenceRendererProps, WebPackageHost } from "@polyth/web-sdk";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import type {
+  MarkdownFenceAction,
+  MarkdownFenceActionInput,
+  MarkdownFenceContext,
+  MarkdownFenceElement,
+  MarkdownFenceInspector,
+  MarkdownFenceRendererProps,
+  WebPackageHost,
+} from "@polyth/web-sdk";
 import { Button, CheckIcon, CodeIcon, Dialog, DownloadIcon, ExpandIcon, IconButton, Notice } from "../../../apps/web/src/components/ui/index.ts";
 import {
+  PAGE_CHANNEL,
+  PAGE_MAX_ELEMENTS,
   PAGE_MAX_FILE_BYTES,
   PAGE_MAX_INLINE_BYTES,
   PAGE_MIN_HEIGHT,
+  type PageElement,
+  type PageMessage,
   buildPageDocument,
   pageByteLength,
   pageFileName,
@@ -30,6 +42,119 @@ export interface PageBlockProps extends MarkdownFenceRendererProps {
 }
 
 const NO_ACTIONS: readonly MarkdownFenceAction[] = [];
+/** How long a layer waits for the page to answer before it reads "nothing". */
+const INSPECT_TIMEOUT_MS = 500;
+
+const toFenceElement = (el: PageElement): MarkdownFenceElement => ({
+  path: el.path,
+  tag: el.tag,
+  ...(el.role ? { role: el.role } : {}),
+  ...(el.text ? { text: el.text } : {}),
+  rect: { x: el.rect[0], y: el.rect[1], width: el.rect[2], height: el.rect[3] },
+});
+
+/** A layer's view into one frame. The frame has an opaque origin, so every
+ *  question goes through the page's own bridge and comes back validated by
+ *  `parsePageMessage`; a page that does not answer reads as "nothing there". */
+function createPageInspector(frameOf: () => HTMLIFrameElement | null) {
+  let sequence = 0;
+  const waiting = new Map<number, (message: PageMessage) => void>();
+  const listeners = new Set<() => void>();
+  const notify = () => { for (const listener of [...listeners]) listener(); };
+  const ask = <T,>(build: (id: number) => Record<string, unknown>, read: (message: PageMessage) => T | undefined, fallback: T): Promise<T> =>
+    new Promise((resolve) => {
+      const target = frameOf()?.contentWindow;
+      if (!target) { resolve(fallback); return; }
+      const id = ++sequence;
+      const timer = setTimeout(() => { waiting.delete(id); resolve(fallback); }, INSPECT_TIMEOUT_MS);
+      waiting.set(id, (message) => {
+        clearTimeout(timer);
+        waiting.delete(id);
+        resolve(read(message) ?? fallback);
+      });
+      // The frame's origin is opaque, so "*" is the only origin that reaches it.
+      target.postMessage({ channel: PAGE_CHANNEL, ...build(id) }, "*");
+    });
+  const inspector: MarkdownFenceInspector = {
+    elementAt: (x, y) => (Number.isFinite(x) && Number.isFinite(y)
+      ? ask<MarkdownFenceElement | null>((id) => ({ kind: "inspect", id, x, y }), (message) => (message.kind === "inspected" && message.el ? toFenceElement(message.el) : undefined), null)
+      : Promise.resolve(null)),
+    locate: (paths) => {
+      const none: (MarkdownFenceElement | null)[] = paths.map(() => null);
+      const asked = paths.slice(0, PAGE_MAX_ELEMENTS).map(String);
+      if (asked.length === 0) return Promise.resolve(none);
+      return ask<readonly (MarkdownFenceElement | null)[]>(
+        (id) => ({ kind: "locate", id, paths: asked }),
+        (message) => (message.kind === "located" ? paths.map((_, index) => { const el = message.els[index]; return el ? toFenceElement(el) : null; }) : undefined),
+        none,
+      );
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+  return {
+    inspector,
+    notify,
+    receive(message: PageMessage) {
+      if (message.kind === "inspected" || message.kind === "located") waiting.get(message.id)?.(message);
+      else if (message.kind === "layout" || message.kind === "height" || message.kind === "ready") notify();
+    },
+  };
+}
+
+/** Another package's layer that throws is dropped; the page stays. */
+class PageLayerBoundary extends Component<{ id: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(cause: unknown) { console.error("[polyth] page layer failed", this.props.id, cause); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+/** The frame with the layers other packages put over it (`MarkdownFenceAction.Layer`).
+ *  A layer stays mounted while its mode is off, so what it drew stays visible. */
+function PageStage({ children, layers, activeId, input, onExit }: {
+  children: ReactNode;
+  layers: readonly MarkdownFenceAction[];
+  activeId: string | null;
+  input: MarkdownFenceActionInput;
+  onExit(): void;
+}) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const control = useMemo(() => createPageInspector(() => stageRef.current?.querySelector("iframe") ?? null), []);
+  useEffect(() => {
+    const frame = stageRef.current?.querySelector("iframe") ?? null;
+    const onMessage = (event: MessageEvent) => {
+      if (!frame || frame.contentWindow === null || event.source !== frame.contentWindow) return;
+      const message = parsePageMessage(event.data);
+      if (message) control.receive(message);
+    };
+    window.addEventListener("message", onMessage);
+    const observer = frame && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => control.notify()) : null;
+    if (frame) observer?.observe(frame);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      observer?.disconnect();
+    };
+  }, [control]);
+  return (
+    <div ref={stageRef} className="chat-block-page-stage">
+      {children}
+      {layers.map((action) => {
+        const Layer = action.Layer!;
+        const active = action.id === activeId;
+        return (
+          <div key={action.id} className="chat-block-page-layer" data-action={action.id} data-active={active ? "" : undefined}>
+            <PageLayerBoundary id={action.id}>
+              <Layer input={input} active={active} exit={onExit} inspector={control.inspector} />
+            </PageLayerBoundary>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 const neverChanges = () => () => {};
 
 /** Buttons other packages add to a page (`host.markdown.registerFenceAction`),
@@ -141,7 +266,10 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
   const [generation, setGeneration] = useState(0);
   const [wasReset, setWasReset] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
+  const [layerId, setLayerId] = useState<string | null>(null);
   const actions = usePageActions(host);
+  const layers = useMemo(() => actions.filter((action) => action.Layer), [actions]);
+  const leaveLayer = useCallback(() => setLayerId(null), []);
   const sectionRef = useRef<HTMLElement | null>(null);
   const frames = useRef(new Set<HTMLIFrameElement>());
   const lastAccepted = useRef(0);
@@ -241,11 +369,23 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
 
   // An action is another package's code handling this page: it runs from the
   // click only, one at a time, and its failure is its own to report.
+  const actionInput = useMemo<MarkdownFenceActionInput>(
+    () => ({ lang: "page", title, content: html, ...(from ? { from } : {}), context }),
+    [title, html, from, context],
+  );
+  // A layer action is a mode: one on at a time, and it needs the page itself
+  // on screen, so turning it on starts the page and leaves the source view.
+  const toggleLayer = (action: MarkdownFenceAction) => {
+    if (layerId === action.id) { setLayerId(null); return; }
+    setArmed(true);
+    setAsSource(false);
+    setLayerId(action.id);
+  };
   const runAction = async (action: MarkdownFenceAction) => {
-    if (running !== null) return;
+    if (running !== null || !action.run) return;
     setRunning(action.id);
     try {
-      await action.run({ lang: "page", title, content: html, ...(from ? { from } : {}), context });
+      await action.run(actionInput);
     } catch (cause) {
       console.error("[polyth] page action failed", action.id, cause);
     } finally {
@@ -282,6 +422,7 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
     setDialogFull(true);
   };
 
+  const activeLayerId = layers.some((action) => action.id === layerId) ? layerId : null;
   const pendingRow = pending !== null && (
     <div className="chat-block-page-pending" role="status">
       <span className="chat-block-page-pending-text" title={t.pageSendHint}>{fill(t.pageSendPrompt, { text: pending })}</span>
@@ -295,7 +436,23 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
       <header className="chat-block-head">
         <span className="chat-block-title">{title}</span>
         <div className="chat-block-tools">
-          {actions.map((action) => (
+          {actions.map((action) => (action.Layer ? (
+            // A mode, so it carries its name: the label is what tells a
+            // person the page can be worked on, not only looked at.
+            <Button
+              key={action.id}
+              size="sm"
+              variant="ghost"
+              className="chat-block-page-mode"
+              iconStart={action.icon as unknown as ComponentProps<typeof Button>["iconStart"]}
+              aria-pressed={activeLayerId === action.id}
+              aria-label={action.label()}
+              title={action.label()}
+              onClick={() => toggleLayer(action)}
+            >
+              {action.label()}
+            </Button>
+          ) : (
             <IconButton
               key={action.id}
               icon={action.icon as unknown as ComponentProps<typeof IconButton>["icon"]}
@@ -305,10 +462,10 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
               disabled={running !== null}
               onClick={() => { void runAction(action); }}
             />
-          ))}
+          )))}
           <IconButton icon={ExpandIcon} label={expanded || dialogFull ? t.pageClose : t.pageFullScreen} size="sm" pressed={expanded} onClick={toggleFullscreen} />
           <IconButton icon={DownloadIcon} label={t.pageDownload} size="sm" onClick={download} />
-          <IconButton icon={CodeIcon} label={asSource ? t.pageRender : t.pageSource} size="sm" pressed={asSource} onClick={() => setAsSource(!asSource)} />
+          <IconButton icon={CodeIcon} label={asSource ? t.pageRender : t.pageSource} size="sm" pressed={asSource} onClick={() => { setAsSource(!asSource); setLayerId(null); }} />
         </div>
       </header>
       {asSource ? (
@@ -319,7 +476,9 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
           <Button size="sm" variant="primary" onClick={() => setArmed(true)}>{t.pageRun}</Button>
         </div>
       ) : near && generation < MAX_RESETS ? (
-        <PageIframe key={generation} srcDoc={srcDoc} title={title} register={register} onNavigated={navigated} full={expanded} style={{ blockSize: expanded ? "100%" : `${Math.max(PAGE_MIN_HEIGHT, height)}px` }} />
+        <PageStage key={generation} layers={layers} activeId={activeLayerId} input={actionInput} onExit={leaveLayer}>
+          <PageIframe srcDoc={srcDoc} title={title} register={register} onNavigated={navigated} full={expanded} style={{ blockSize: expanded ? "100%" : `${Math.max(PAGE_MIN_HEIGHT, height)}px` }} />
+        </PageStage>
       ) : (
         <div className="chat-block-pending chat-block-page-drawing" style={{ blockSize: `${height}px` }} />
       )}
@@ -339,7 +498,9 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
           resolveRestoreFocus={() => fullButton.current}
           footer={pendingRow || undefined}
         >
-          <PageIframe key={generation} srcDoc={srcDoc} title={title} register={register} onNavigated={navigated} full style={{ blockSize: "100%" }} />
+          <PageStage key={generation} layers={layers} activeId={activeLayerId} input={actionInput} onExit={leaveLayer}>
+            <PageIframe srcDoc={srcDoc} title={title} register={register} onNavigated={navigated} full style={{ blockSize: "100%" }} />
+          </PageStage>
         </Dialog>
       )}
     </section>

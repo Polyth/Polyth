@@ -1428,6 +1428,134 @@ export interface WebMediaViewerProps {
   className?: string;
 }
 
+/** Where a media viewer was opened from: the chat whose message or draft
+ *  holds the item, or the active chat when the surface has none of its own. */
+export interface MediaViewerContext {
+  projectId: string | null;
+  sessionId: string | null;
+}
+
+export interface MediaViewerModeProps {
+  /** The image on screen. */
+  item: WebMediaItem;
+  context: MediaViewerContext;
+  /** Leave the mode and stay in the viewer. */
+  exit(): void;
+  /** Close the whole viewer. */
+  closeViewer(): void;
+}
+
+/**
+ * A way to work on the image a host media viewer shows, added by a package:
+ * the viewer draws one button per mode in its bar and, while a mode is on,
+ * mounts the mode's `Overlay` over the image box and its `Actions` under the
+ * stage, and suspends its own zoom, paging and pull-to-dismiss gestures. The
+ * host owns the button, the pressed state and the keys; one mode is on at a
+ * time and paging to another item keeps it on where it is available.
+ * Offered for images only, in every viewer the host opens for its own
+ * surfaces (chat images, message and draft attachments); a package viewer
+ * that draws its own overlay (`MediaViewer renderOverlay`) offers none.
+ */
+export interface MediaViewerMode {
+  /** Unique among modes; a second registration of the id is refused. */
+  id: string;
+  /** Button label, read at render time so it follows the language. */
+  label(): string;
+  icon: WebIconComponent;
+  order?: number;
+  /** One letter that toggles the mode while the viewer has the keyboard and
+   *  no field is being typed in, e.g. `"c"`. */
+  shortcut?: string;
+  /** False hides the mode for this item. */
+  isAvailable?(item: WebMediaItem, context: MediaViewerContext): boolean;
+  /** True opens the viewer with the mode already on for this item, e.g. an
+   *  image the person has unfinished work on. */
+  startsOn?(item: WebMediaItem, context: MediaViewerContext): boolean;
+  /** Drawn over the image, inside the zoomed frame and sized to the rendered
+   *  image box, so percentage coordinates land on image pixels. */
+  Overlay: ComponentType<MediaViewerModeProps>;
+  /** Controls in the row under the stage while the mode is on. */
+  Actions?: ComponentType<MediaViewerModeProps>;
+  ownerPackageId?: string;
+}
+
+/** The message draft a package adds files to: a chat's, or the unsent new
+ *  chat's (`sessionId: null`). */
+export interface ConversationDraftTarget {
+  projectId: string;
+  sessionId: string | null;
+}
+
+/** One file waiting in a message draft. */
+export interface ConversationDraftAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** Project-relative path of the stored copy, which is what the agent reads. */
+  path?: string;
+  url?: string;
+}
+
+export type ConversationAttachResult =
+  | { ok: true; attachment: ConversationDraftAttachment }
+  | { ok: false; reason: string };
+
+/** One element of a page snapshot. Every string comes from the page: treat it
+ *  as data and render it as text only. */
+export interface WebPageElement {
+  selector?: string;
+  /** Lowercase tag name. */
+  tag: string;
+  role?: string;
+  /** Accessible name, shortened. */
+  name?: string;
+  /** Visible text, shortened; never what a person typed into a field. */
+  text?: string;
+  /** The element's box in CSS pixels of the snapshot's viewport. */
+  rect: { x: number; y: number; width: number; height: number };
+}
+
+/** A frozen picture of what a page showed at one moment, with the elements
+ *  on it. Marks made on the picture name elements from this list, so nothing
+ *  drifts when the live page moves on. */
+export interface WebPageSnapshot {
+  id: string;
+  /** Null when the page may not be captured as pixels; `elements` is then
+   *  all there is. `url` is fetched with the person's own session. */
+  image: { url: string; width: number; height: number } | null;
+  title: string;
+  /** Without credentials, query or hash. */
+  url: string;
+  viewport: { width: number; height: number };
+  scroll: { x: number; y: number };
+  capturedAt: string;
+  /** In document order. */
+  elements: readonly WebPageElement[];
+  /** The tab, as the agent's browser tool names it. */
+  tabId: string;
+}
+
+/** The page a browser surface shows, as the `browser.page.actions` slot hands
+ *  it to a contribution. */
+export interface WebPageHandle {
+  /** The tab; stable while it lives. */
+  id: string;
+  /** Freeze what the tab shows now. Rejects with a message for the person
+   *  when there is no page or it cannot be read. */
+  snapshot(): Promise<WebPageSnapshot>;
+}
+
+/** Context of the `browser.page.actions` slot. */
+export interface WebPageActionsContext {
+  projectId: string;
+  /** Null for a chat that has not been saved yet. */
+  sessionId: string | null;
+  page: WebPageHandle;
+  /** The toolbar has room for icons only. */
+  compact: boolean;
+}
+
 export interface ConversationSeed {
   title?: string;
   draft?: string;
@@ -1596,8 +1724,55 @@ export interface MarkdownFenceAction {
   label(): string;
   icon: WebIconComponent;
   order?: number;
-  run(input: MarkdownFenceActionInput): void | Promise<void>;
+  /** A one-shot action. An action has `run`, `Layer`, or both; one with
+   *  neither is refused. */
+  run?(input: MarkdownFenceActionInput): void | Promise<void>;
+  /** A mode instead of a one-shot: the renderer keeps the button pressed
+   *  while the mode is on and mounts `Layer` over the block's content. The
+   *  layer stays mounted while the mode is off, so what it drew stays visible;
+   *  `run`, when also given, is not called for the toggle. A renderer that
+   *  cannot mount layers shows no button for a layer-only action. */
+  Layer?: ComponentType<MarkdownFenceLayerProps>;
   ownerPackageId?: string;
+}
+
+/** An element of a block's content, as the renderer reports it to a layer.
+ *  Text comes from content an agent wrote: treat it as data. */
+export interface MarkdownFenceElement {
+  /** Locator inside the block's document, good for `locate` while the
+   *  content does not change. */
+  path: string;
+  /** Lowercase tag name. */
+  tag: string;
+  role?: string;
+  /** Visible text or accessible name, shortened. */
+  text?: string;
+  /** The element's box in CSS pixels from the layer's top-left corner. */
+  rect: { x: number; y: number; width: number; height: number };
+}
+
+/** How a layer looks into content it cannot touch (a sandboxed frame). */
+export interface MarkdownFenceInspector {
+  /** The element under a point given in CSS pixels from the layer's top-left
+   *  corner; null when there is none or the content does not answer. */
+  elementAt(x: number, y: number): Promise<MarkdownFenceElement | null>;
+  /** Where elements found earlier are now, in the order asked; null for one
+   *  that is gone. */
+  locate(paths: readonly string[]): Promise<readonly (MarkdownFenceElement | null)[]>;
+  /** The content moved or changed size (scroll, resize, reload): boxes a
+   *  layer holds may be stale. */
+  subscribe(listener: () => void): Unregister;
+}
+
+export interface MarkdownFenceLayerProps {
+  input: MarkdownFenceActionInput;
+  /** True while the person has the mode on. */
+  active: boolean;
+  /** Turn the mode off. */
+  exit(): void;
+  /** Null when the renderer cannot look into the content right now (the
+   *  block shows its source, or has not started). */
+  inspector: MarkdownFenceInspector | null;
 }
 
 /** A package's way to group the session lists. Pure functions of a session
@@ -1765,6 +1940,28 @@ export interface WebPackageHost {
      * later composer. `delivery` chooses the follow-up mode while a turn runs
      * (the user's setting otherwise). Optional for older hosts. */
     submitDraft?(options?: { delivery?: "queue" | "steer" | "interrupt" }): boolean;
+    /** Store a file in the project's inbox and add it to a message draft as
+     * an ordinary attachment: it shows in the composer's tray, the person can
+     * remove it, and it leaves with their next Send. Never sends. Refused
+     * past the per-message limit. Optional for older hosts. */
+    attachFile?(target: ConversationDraftTarget, file: File, options?: { name?: string }): Promise<ConversationAttachResult>;
+    /** Take one attachment out of a draft (the stored copy stays). A no-op
+     * for an id that is not there. Optional for older hosts. */
+    detachAttachment?(target: ConversationDraftTarget, id: string): void;
+    /** The files waiting in a draft. The same array until the draft changes,
+     * so it can be a `useSyncExternalStore` snapshot; pair it with
+     * `subscribeDraftAttachments`. An attachment that is gone was sent or
+     * removed. Optional for older hosts. */
+    draftAttachments?(target: ConversationDraftTarget): readonly ConversationDraftAttachment[];
+    subscribeDraftAttachments?(target: ConversationDraftTarget, listener: () => void): Unregister;
+  };
+  /** Host media viewer extension seams. Optional for older hosts. */
+  media?: {
+    /** Add a mode to the host's image viewers. */
+    registerViewerMode(mode: MediaViewerMode): Unregister;
+    /** The registered modes, ordered. The same array until the list changes. */
+    viewerModes(): readonly MediaViewerMode[];
+    subscribeViewerModes(listener: () => void): Unregister;
   };
   navigation: {
     setActiveView(view: string): void;

@@ -8,6 +8,7 @@ import type {
   BrowserColorScheme,
   BrowserContext,
   BrowserContextCaptureInput,
+  BrowserPageSnapshot,
   BrowserObservation,
   BrowserSessionDto,
   BrowserTarget,
@@ -17,6 +18,7 @@ import type {
 } from "@polyth/contracts";
 import type { BrowserArtifactStore } from "./artifacts.ts";
 import { captureBrowserContext } from "./context.ts";
+import { captureBrowserSnapshot } from "./snapshot.ts";
 import type { BrowserDriver, DriverFrame, DriverPage, DriverPageEvent } from "./driver.ts";
 import { checkUrl, originOf, type UrlPolicyOptions } from "./policy.ts";
 import { redactObservationText, redactUrl } from "./redact.ts";
@@ -50,6 +52,7 @@ export { createChromiumDriver, findChromiumExecutable, CHROMIUM_CANDIDATE_PATHS 
 export { createNativeDriver } from "./nativeDriver.ts";
 export { createBrowserArtifactStore, type BrowserArtifactStore, BROWSER_ARTIFACT_TTL_MS, BROWSER_ARTIFACT_MAX_FILES } from "./artifacts.ts";
 export { captureBrowserContext } from "./context.ts";
+export { captureBrowserSnapshot } from "./snapshot.ts";
 export type {
   ProfileContext,
   ProfileDriver,
@@ -198,6 +201,9 @@ export interface BrowserService {
   protectSecret(id: string, value: string): void;
   observe(id: string, opts?: BrowserObserveOptions): Promise<ObservationWithShot>;
   captureContext(id: string, input: BrowserContextCaptureInput, artifacts: BrowserArtifactStore): Promise<BrowserContext>;
+  /** A frozen screenshot and element list of the tab. Not model-visible: no
+   *  session event. */
+  captureSnapshot(id: string, input: { id: string }, artifacts: BrowserArtifactStore): Promise<BrowserPageSnapshot>;
   close(id: string): Promise<void>;
   closeAll(): Promise<void>;
   pauseAgent(id: string, paused: boolean): void;
@@ -1006,6 +1012,21 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
           artifacts,
           secrets: opts.secrets ?? [],
           strictSecrets: strictSecretsOf(s),
+        }));
+    },
+
+    async captureSnapshot(id, input, artifacts) {
+      const s = stateOf(id);
+      return enqueue(s, async () =>
+        captureBrowserSnapshot({
+          id: input.id,
+          session: s.dto,
+          page: s.page,
+          artifacts,
+          secrets: opts.secrets ?? [],
+          strictSecrets: strictSecretsOf(s),
+          // The same rule as captureContext: after a Vault fill, no pixels.
+          allowScreenshot: s.secrets.size === 0,
         }));
     },
 
