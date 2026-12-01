@@ -806,6 +806,39 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   font-size: var(--font-body);
 }
 
+/* Chats found by their messages, in the full search's rows set on the
+   navigator's columns: the state dot in the lead column, the title where a
+   chat title starts, and the excerpts hanging from the dot like a thread. */
+.mobile-nav-search-hits {
+  display: flex;
+  flex-direction: column;
+  padding-block-end: var(--space-2);
+}
+.mobile-nav-search-hits .session-search-row {
+  min-block-size: var(--nav-row-session);
+  padding-inline: var(--nav-row-inset);
+  border-radius: var(--radius-control);
+}
+.mobile-nav-search-hits .session-search-row--session {
+  gap: var(--nav-lead-gap);
+  margin-block-start: var(--space-1);
+}
+.mobile-nav-search-hits .session-search-row--session > .dot {
+  margin-inline: calc((var(--nav-lead-col) - 7px) / 2);
+}
+.mobile-nav-search-hits .session-search-title {
+  font-size: var(--nav-session-size);
+  font-weight: 500;
+  line-height: var(--nav-session-lh);
+}
+.mobile-nav-search-hits .session-search-row--message {
+  inline-size: auto;
+  margin-inline-start: calc(var(--nav-row-inset) + var(--nav-lead-col) / 2);
+  padding-inline-start: calc(var(--nav-lead-col) / 2 + var(--nav-lead-gap));
+}
+.mobile-nav-search-hits .session-search-snippet { font-size: var(--font-label); line-height: 1.35; }
+.mobile-nav-search-hits > .mobile-nav-messages-row { margin-block-start: var(--space-1); }
+
 .mobile-nav-empty {
   padding: var(--space-6) var(--space-4);
   color: var(--muted);

@@ -783,10 +783,17 @@ entry points differ only in what they open with:
   files keep their own palette sources.
 - **The sidebar and phone navigator field** stays a filter of the list it
   shows (title, branch, worktree; project name/path). The same query asks the
-  chat search in the background: projects holding a server title/branch hit
-  stay visible, and a *Found in messages: N* row
-  (`ChatSearchMessagesRow`) opens the full search for chats that match only in
-  their messages.
+  chat search in the background (`useChatSearchHits`): projects holding a
+  server title/branch hit stay visible, and chats that match only in their
+  messages are offered too. The sidebar offers them as one *Found in
+  messages: N* row (`ChatSearchMessagesRow`) into the full search. The phone
+  navigator lists them in place under the filtered list
+  (`ChatSearchMessageHits`): a *Found in messages: N* divider, each chat with
+  up to three excerpts in the full search's own rows
+  (`SessionSearchRows.tsx`; a chat row opens it, an excerpt opens it at that
+  message), and *All chats and messages for “…”* into the full search for
+  facets and scope. While the next keystroke is answered the last hits stay,
+  and *No matching sessions* waits for that answer.
 - **The archive view** filters one project's archived chats with the same
   engine (summaries `query` + transcript hits) because it is a management view
   with restore/delete selection.

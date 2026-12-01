@@ -41,8 +41,9 @@ import { ServerZonesTree } from "../sidebar/ServerZones.tsx";
 import { soloPersonalProject } from "../../personalProject.ts";
 import { chatReadByOthers, offersPrivateRoom, privateRoomOf, rootProjectId, rootProjects, startPrivateChat } from "../../privateRoom.ts";
 import { searchTerms } from "@polyth/session/search-text";
-import { projectMatchesSearch, sessionMatchesSearch, useChatSearchHits } from "../../chatSearchHits.ts";
-import { ChatSearchMessagesRow } from "../ChatSearchMessagesRow.tsx";
+import { messageOnlyHits, projectMatchesSearch, sessionMatchesSearch, useChatSearchHits } from "../../chatSearchHits.ts";
+import { ChatSearchMessageHits, type OpenChatSearchHit } from "../ChatSearchMessageHits.tsx";
+import { openSearchHit } from "../SessionSearchRows.tsx";
 import PrivateRoomGroup, { useRoomChatsListed } from "../PrivateRoomGroup.tsx";
 import ProjectAppearanceDialog from "../ProjectAppearanceDialog.tsx";
 import ConversationCreateDialog from "../ConversationCreateDialog.tsx";
@@ -1431,8 +1432,16 @@ export default function MobileNavigator() {
 
   const searchTermList = useMemo(() => searchTerms(query), [query]);
   // The same query asks the one chat search for chats that match only in
-  // their messages; the list offers them as one row into that search.
+  // their messages; the list shows them under the matching chats, each with
+  // its excerpts, the way the full search does.
   const chatHits = useChatSearchHits(query);
+  const searchingMessages = searchMode && (chatHits.pending || messageOnlyHits(chatHits.results).length > 0);
+  const openFoundChat: OpenChatSearchHit = (sessionId, seq) => {
+    setSidebarOpen(false);
+    void openSearchHit(sessionId, seq).catch((error) => {
+      setUiError(friendlyError(tr("common.error"), error));
+    });
+  };
   const visibleProjects = useMemo(() => {
     return orderedProjects.filter((project) => {
       const room = privateRoomOf(registry.projects, project.id);
@@ -1830,10 +1839,9 @@ export default function MobileNavigator() {
               />
             </div>
           )}
-          {visibleProjects.length === 0 && (
+          {visibleProjects.length === 0 && !searchingMessages && (
             <div className="mobile-nav-empty">{tr("sidebar.noMatchingSessions")}</div>
           )}
-          {searchMode && query.trim() !== "" && <ChatSearchMessagesRow hits={chatHits} className="mobile-nav-messages-row" />}
           {shownProjects.map((project) => {
             const roomSessions = projectSessions.get(privateRoomOf(registry.projects, project.id)?.id ?? "") ?? [];
             // A search reaches the private chats; otherwise they keep to their row.
@@ -2239,6 +2247,15 @@ export default function MobileNavigator() {
             );
           })}
           {showRemotePages && pages.hasMore && <button className="mobile-nav-more-sessions" disabled={pages.busy} onClick={() => void pages.more()}>{tr("mobile.island.loadMore")}</button>}
+          {searchMode && (
+            <ChatSearchMessageHits
+              hits={chatHits}
+              onOpen={openFoundChat}
+              className="mobile-nav-search-hits"
+              headingClassName="mobile-nav-date-divider"
+              linkClassName="mobile-nav-messages-row"
+            />
+          )}
           {/* Adding a project is rare next to the tools above, so it closes
               the list instead: a quiet row in the project grid. */}
           {!searchMode && !selectMode && registry.status === "ready"

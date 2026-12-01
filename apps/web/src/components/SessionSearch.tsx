@@ -4,13 +4,11 @@
 // Session rows open the chat; message rows open the chat and reveal the
 // matching message through the conversation reveal seam.
 import { draftTitleSource } from "../sessionDraft.ts";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { getState, useStore, setOverlay } from "../store.ts";
 import { api, type SessionSearchMatch, type SessionSearchResult } from "@polyth/session/web-api";
 import type { SessionProjection } from "@polyth/contracts";
-import { openSession } from "../init.ts";
-import { requestConversationReveal } from "../conversationReveal.ts";
-import { ago, deriveSessionTitle } from "../format.ts";
+import { deriveSessionTitle } from "../format.ts";
 import { firstUserText } from "../utils.ts";
 import { tr } from "../i18n/index.ts";
 import { Button, Icon, IconButton, ResponsiveOverlay, Spinner } from "./ui/index.ts";
@@ -18,19 +16,25 @@ import { CloseIcon, SearchIcon } from "./ui/icons.ts";
 import { useShellMode } from "../responsiveShell.ts";
 import {
   SESSION_SEARCH_FACETS,
-  highlightRanges,
   matchesSearchTerms,
   matchesSessionSearchFacets,
   searchTerms,
   parseSessionSearchQuery,
-  segmentHighlights,
   toggleSessionSearchFacet,
 } from "../sessionSearchQuery.ts";
+import {
+  SessionSearchChatRow,
+  SessionSearchMessageRow,
+  VISIBLE_MESSAGE_HITS,
+  messageMatches,
+  openSearchHit,
+  searchHitSession,
+  type SessionSearchMessageMatch,
+} from "./SessionSearchRows.tsx";
 
 const DEBOUNCE_MS = 110;
 const RECENT_LIMIT = 24;
 const SERVER_LIMIT = 40;
-const VISIBLE_MESSAGE_HITS = 3;
 
 interface SessionEntry {
   kind: "session";
@@ -43,7 +47,7 @@ interface MessageEntry {
   kind: "message";
   key: string;
   session: SessionProjection;
-  match: SessionSearchMatch & { seq: number };
+  match: SessionSearchMessageMatch;
 }
 type Entry = SessionEntry | MessageEntry;
 
@@ -54,12 +58,6 @@ const FACET_LABEL: Record<(typeof SESSION_SEARCH_FACETS)[number], () => string> 
   "from:me": () => tr("sessionsearch.facetFromMe"),
   "from:agent": () => tr("sessionsearch.facetFromAgent"),
 };
-
-function Highlighted({ text, ranges }: { text: string; ranges: ReadonlyArray<readonly [number, number]> }): ReactNode {
-  if (ranges.length === 0) return text;
-  return segmentHighlights(text, ranges).map((seg, i) =>
-    seg.hit ? <mark key={i} className="session-search-mark">{seg.text}</mark> : <span key={i}>{seg.text}</span>);
-}
 
 export default function SessionSearch() {
   const sessions = useStore((s) => s.sessions);
@@ -158,14 +156,7 @@ export default function SessionSearch() {
         if (localIds.has(r.sessionId)) continue;
         // A hit on a chat this client has not paged in yet still shows,
         // from the server's own row: search must find what the list hides.
-        const session = byId.get(r.sessionId) ?? {
-          id: r.sessionId,
-          projectId: r.projectId,
-          title: r.title,
-          status: r.status as SessionProjection["status"],
-          createdAt: r.updatedAt,
-          updatedAt: r.updatedAt,
-        };
+        const session = searchHitSession(r, byId.get(r.sessionId));
         if (!inScope(session)) continue;
         sessionRows.push({ session, matches: r.matches, messageHits: r.messageHits });
       }
@@ -176,8 +167,7 @@ export default function SessionSearch() {
     for (const row of sessionRows) {
       out.push({ kind: "session", key: `s:${row.session.id}`, session: row.session, matches: row.matches, messageHits: row.messageHits });
       messages += row.messageHits;
-      const hits = row.matches.filter((m): m is SessionSearchMatch & { seq: number } => m.field === "message" && typeof m.seq === "number");
-      for (const match of hits.slice(0, VISIBLE_MESSAGE_HITS)) {
+      for (const match of messageMatches(row.matches).slice(0, VISIBLE_MESSAGE_HITS)) {
         out.push({ kind: "message", key: `m:${row.session.id}:${match.seq}`, session: row.session, match });
       }
     }
@@ -193,11 +183,7 @@ export default function SessionSearch() {
   const close = () => setOverlay(null);
   const activate = (entry: Entry) => {
     close();
-    if (entry.kind === "session") { void openSession(entry.session.id); return; }
-    const id = entry.session.id;
-    void openSession(id).then(() => requestConversationReveal(id, entry.match.seq, {
-      current: () => getState().activeSessionId === id,
-    }));
+    void openSearchHit(entry.session.id, entry.kind === "message" ? entry.match.seq : undefined);
   };
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -355,67 +341,24 @@ export default function SessionSearch() {
           </div>
         )}
         {entries.map((entry, n) => {
-          const selected = n === cursor;
+          const option = { id: `session-search-opt-${n}`, selected: n === cursor, onHover: () => setCursor(n) };
           if (entry.kind === "session") {
             const { session: s } = entry;
-            const title = deriveSessionTitle(s.title, firstUserText(events[s.id]) ?? draftTitleSource(s));
-            const metaMatches = entry.matches.filter((m) => m.field === "branch" || m.field === "label");
-            const hidden = Math.max(0, entry.messageHits - Math.min(VISIBLE_MESSAGE_HITS, entry.matches.filter((m) => m.field === "message").length));
             return (
-              <button
+              <SessionSearchChatRow
                 key={entry.key}
-                type="button"
-                id={`session-search-opt-${n}`}
-                className={`session-search-row session-search-row--session${selected ? " active" : ""}`}
-                role="option"
-                aria-selected={selected}
-                onClick={() => activate(entry)}
-                onMouseMove={() => { if (cursor !== n) setCursor(n); }}
-              >
-                <span className={`dot ${s.status}`} aria-hidden="true" />
-                <span className="session-search-row-main">
-                  <span className="session-search-title"><Highlighted text={title} ranges={highlightRanges(title, terms)} /></span>
-                  <span className="session-search-sub">
-                    {allProjects && projectName.get(s.projectId) && <span className="session-search-project">{projectName.get(s.projectId)}</span>}
-                    {s.branch && <span className="session-search-branch"><Highlighted text={s.branch} ranges={highlightRanges(s.branch, terms)} /></span>}
-                    {metaMatches.filter((m) => m.field === "label").map((m, k) => (
-                      <span key={k} className="session-search-label"><Highlighted text={m.snippet} ranges={highlightRanges(m.snippet, terms)} /></span>
-                    ))}
-                    {s.status === "archived" && <span className="session-search-archived">{tr("sessionsearch.facetArchived")}</span>}
-                  </span>
-                </span>
-                <span className="session-search-row-meta">
-                  {hidden > 0 && <span className="session-search-more">{tr("sessionsearch.moreMatches", { count: hidden })}</span>}
-                  <time className="session-search-time">{ago(s.lastTurnAt ?? s.updatedAt ?? s.createdAt)}</time>
-                </span>
-              </button>
+                session={s}
+                title={deriveSessionTitle(s.title, firstUserText(events[s.id]) ?? draftTitleSource(s))}
+                terms={terms}
+                matches={entry.matches}
+                messageHits={entry.messageHits}
+                projectName={allProjects ? projectName.get(s.projectId) : undefined}
+                option={option}
+                onActivate={() => activate(entry)}
+              />
             );
           }
-          const { match } = entry;
-          return (
-            <button
-              key={entry.key}
-              type="button"
-              id={`session-search-opt-${n}`}
-              className={`session-search-row session-search-row--message${selected ? " active" : ""}`}
-              role="option"
-              aria-selected={selected}
-              title={tr("sessionsearch.openMessage")}
-              onClick={() => activate(entry)}
-              onMouseMove={() => { if (cursor !== n) setCursor(n); }}
-            >
-              {/* The speaker leads the excerpt inline, so the text starts right
-                  after it instead of after a fixed column. */}
-              <span className="session-search-snippet">
-                <span className={`session-search-role session-search-role--${match.role ?? "assistant"}`}>
-                  {match.role === "user" ? tr("sessionsearch.you") : tr("sessionsearch.agent")}
-                  <span className="sr-only">: </span>
-                </span>
-                <Highlighted text={match.snippet} ranges={match.ranges ?? []} />
-              </span>
-              {typeof match.time === "number" && <time className="session-search-time">{ago(match.time)}</time>}
-            </button>
-          );
+          return <SessionSearchMessageRow key={entry.key} match={entry.match} option={option} onActivate={() => activate(entry)} />;
         })}
       </div>
     </ResponsiveOverlay>

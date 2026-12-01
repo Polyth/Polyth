@@ -26,27 +26,31 @@ export interface ChatSearchHits {
   query: string;
   results: SessionSearchResult[];
   failed: boolean;
+  /** The typed query has not been answered yet (debounce or request in flight). */
+  pending: boolean;
 }
 
 /** Debounced, abortable chat-search lookup behind a list filter. */
 export function useChatSearchHits(query: string): ChatSearchHits {
   const text = query.trim();
-  const [hits, setHits] = useState<ChatSearchHits>({ query: "", results: [], failed: false });
+  const [hits, setHits] = useState<ChatSearchHits>({ query: "", results: [], failed: false, pending: false });
   useEffect(() => {
     if (searchTerms(text).length === 0) {
-      setHits({ query: "", results: [], failed: false });
+      setHits({ query: "", results: [], failed: false, pending: false });
       return;
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void api.searchSessions(text, { limit: CHAT_SEARCH_HIT_LIMIT }, controller.signal).then(
-        (results) => { if (!controller.signal.aborted) setHits({ query: text, results, failed: false }); },
-        () => { if (!controller.signal.aborted) setHits({ query: text, results: [], failed: true }); },
+        (results) => { if (!controller.signal.aborted) setHits({ query: text, results, failed: false, pending: false }); },
+        () => { if (!controller.signal.aborted) setHits({ query: text, results: [], failed: true, pending: false }); },
       );
     }, DEBOUNCE_MS);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [text]);
-  return hits.query === text ? hits : { query: text, results: [], failed: false };
+  if (hits.query === text) return hits;
+  // A query with no searchable words never asks, so it is never pending.
+  return { query: text, results: [], failed: false, pending: searchTerms(text).length > 0 };
 }
 
 /** Chats found only through their messages — the ones a list filter hides. */
