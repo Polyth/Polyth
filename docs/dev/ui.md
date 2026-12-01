@@ -4408,7 +4408,11 @@ target in the preview. Expanded, `ToolCallDetail.tsx` shows the carried text
 progress, result lists, a session card that opens the session, plain fields
 or clamped text — then remaining request fields in words. Transport fields
 (`ServerName`, raw ids, bookkeeping such as digests and revisions) never
-render; the raw call stays behind "View raw result". Native todo tools and
+render; the raw call stays behind "View raw result". A result that reports
+more rows than it carries (`total`) heads its list with "shown of total"; where
+a page sits in its list (`older`, `newer`) is bookkeeping and does not render.
+The row of a list call (`session.list`, `agent.list`, `project.list`) counts the
+rows the agent was given, not that total. Native todo tools and
 `polyth_todo` share the `@polyth/todos` normalizer and the same checklist.
 
 **Code Mode rows:** OpenCode's Code Mode runs one JavaScript script

@@ -28,6 +28,7 @@ import { delegationRunning, publicDelegation } from "./delegationMerge.ts";
 
 const SESSION_TITLE_MAX = 120;
 const SESSION_MESSAGE_LIMIT = 100;
+const SESSION_QUERY_MAX = 200;
 const SESSION_DEBUG_EVENT_LIMIT = 50;
 const ACTIONS = [
   "project.list",
@@ -79,6 +80,7 @@ const DESCRIPTION =
   + "session.isolate moves an existing chat at rest (never your own running session) into its own git worktree branched from the last commit of the checkout it works in; its uncommitted files stay behind, and its work returns there through agent.merge (for your own child) or the chat's isolation card. "
   + "Use session.watch for event-driven cross-session completion signals instead of polling; session.watches/session.unwatch inspect or remove them. "
   + "session.send messages another chat; parameters.delivery picks how it lands while that chat is busy: queue (default) waits for its current turn, interrupt stops that turn and runs your message next, steer adds it to the running turn. An idle chat starts at once in every mode. "
+  + "session.messages reads a chat's user and assistant messages, one per line: the newest parameters.limit (default 20), narrowed by parameters.query (text contains) or paged with parameters.beforeSeq and parameters.afterSeq; the result counts the matching messages older and newer than the page. session.list takes parameters.limit for only the most recently updated chats. "
   + "Use session.debug for the bounded, redacted troubleshooting surface. "
   + "When the user delegates a subagent's permission request to you, you are woken with its details; decide with permission.reply (reply once or reject). Without that delegation, approving stays the user's decision.";
 
@@ -173,7 +175,27 @@ const inputSchema: JsonObject = {
           },
         },
         atSeq: { type: "integer", minimum: 1 },
-        limit: { type: "integer", minimum: 1, maximum: SESSION_MESSAGE_LIMIT },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: SESSION_MESSAGE_LIMIT,
+          description: "session.messages: how many messages to return (default 20). session.list: only the N most recently updated chats (default: all of them). agent.models: rows (default 12).",
+        },
+        beforeSeq: {
+          type: "integer",
+          minimum: 1,
+          description: "session.messages: only messages before this seq; the page is the newest of them. Pass the first seq of a page to read further back.",
+        },
+        afterSeq: {
+          type: "integer",
+          minimum: 0,
+          description: "session.messages: only messages after this seq, oldest first (0 starts at the beginning of the chat). Pass the last seq of a page to read on.",
+        },
+        query: {
+          type: "string",
+          maxLength: SESSION_QUERY_MAX,
+          description: "session.messages: only messages whose text contains this, ignoring case.",
+        },
         windowDays: { type: "integer", minimum: 1, maximum: 365, description: "agent.models usage window; default 30." },
         worktreePath: {
           type: "string",
@@ -311,6 +333,58 @@ const boundedLimit = (value: unknown, fallback: number, max: number): number => 
   return Number.isSafeInteger(requested) && requested >= 1 && requested <= max ? requested : fallback;
 };
 
+/** A seq bound of a page. Unlike `limit`, a bound that cannot be used is an
+ *  error: ignoring it would answer with a different page than the one asked for. */
+const seqBound = (value: unknown, name: string, min: 0 | 1): number | undefined => {
+  if (value === undefined || value === null) return undefined;
+  const seq = Number(value);
+  if (!Number.isSafeInteger(seq) || seq < min) {
+    return invalid(`${name} must be ${min === 0 ? "zero or a positive integer" : "a positive integer"}`);
+  }
+  return seq;
+};
+
+/** A plain object, which `JSON.stringify` writes field by field. */
+const isRecord = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return (prototype === Object.prototype || prototype === null)
+    && typeof (value as { toJSON?: unknown }).toJSON !== "function";
+};
+
+/** A list of records: the rows a long result is paged through. */
+const isRowList = (value: unknown): value is Record<string, unknown>[] => {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    if (!isRecord(value[index])) return false;
+  }
+  return true;
+};
+
+/**
+ * One JSON document with every list of records on lines of its own, one record
+ * to a line: the document's own lists and those of its object fields
+ * (`debug.queue`). It parses to what `JSON.stringify` gives, and an oversized
+ * result can be paged row by row: the agent-tool bridge pages by line, and one
+ * unbroken line of JSON has no row to ask for. `JSON.stringify` never emits a
+ * line break, so a row cannot span two. Fields that hold rows are written after
+ * the others: the facts of a result lead it, where the preview of an oversized
+ * one still shows them.
+ */
+const rowsJson = (document: Record<string, unknown>, nested = 1): string => {
+  const facts: string[] = [];
+  const lists: string[] = [];
+  for (const [key, value] of Object.entries(document)) {
+    const written: string | undefined = isRowList(value)
+      ? `[\n${value.map((row) => JSON.stringify(row)).join(",\n")}\n]`
+      : nested > 0 && isRecord(value) ? rowsJson(value, nested - 1) : JSON.stringify(value);
+    // Like JSON.stringify, leave out a field that has nothing to write.
+    if (written === undefined) continue;
+    (written.includes("\n") ? lists : facts).push(`${JSON.stringify(key)}:${written}`);
+  }
+  return `{${[...facts, ...lists].join(",")}}`;
+};
+
 const contextKey = (spaceId: string, projectId: string): string => `${spaceId}\u0000${projectId}`;
 
 const publicProject = (project: Project): JsonObject => ({
@@ -379,7 +453,7 @@ export function registerPolythSessionControl(
     kind: "tool" as const,
     owner: "harness-runtime",
     scope: "project" as const,
-    revision: "11",
+    revision: "12",
     name: "polyth",
     description: DESCRIPTION,
     inputSchema,
@@ -490,7 +564,7 @@ export function registerPolythSessionControl(
         const projects = (await scoped.projects.list())
           .filter((project) => !hidesPrivate || !privateProject(project))
           .map(publicProject);
-        return { output: JSON.stringify({ currentProjectId: ctx.projectId, projects }), metadata: { action } };
+        return { output: rowsJson({ currentProjectId: ctx.projectId, projects }), metadata: { action } };
       }
 
       if ((action === "agent.spawn" || action === "agent.list") && !ctx.sessionId) {
@@ -524,8 +598,16 @@ export function registerPolythSessionControl(
           .filter((session) => !hidesPrivate || !privateChat(session))
           .sort((a, b) => b.updatedAt - a.updatedAt);
         if (action === "session.list") {
+          // Newest first, so a limit keeps the chats most likely meant. Without
+          // one the whole project is listed, as callers that take stock expect.
+          const listed = rows.slice(0, boundedLimit(parameters.limit, rows.length, SESSION_MESSAGE_LIMIT));
           return {
-            output: JSON.stringify({ project: publicProject(targetProject), sessions: rows.map(publicSession) }),
+            output: rowsJson({
+              project: publicProject(targetProject),
+              total: rows.length,
+              returned: listed.length,
+              sessions: listed.map(publicSession),
+            }),
             metadata: { action, projectId: targetProjectId },
           };
         }
@@ -538,11 +620,11 @@ export function registerPolythSessionControl(
           return { ...publicSession(session), workspace: child ? publicDelegation(child) : { mode: "shared" } };
         });
         return {
-          output: JSON.stringify({
+          output: rowsJson({
             project: publicProject(targetProject),
             parentSessionId: ctx.sessionId ?? null,
-            agents,
             unmergedIsolatedAgents: delegated.size,
+            agents,
           }),
           metadata: { action, projectId: targetProjectId },
         };
@@ -761,7 +843,7 @@ export function registerPolythSessionControl(
           targetSessionId: target.id,
         });
         return {
-          output: JSON.stringify({
+          output: rowsJson({
             sourceSessionId: source?.id ?? null,
             targetSessionId: target.id,
             watches,
@@ -911,21 +993,42 @@ export function registerPolythSessionControl(
       }
       if (action === "session.messages") {
         const limit = boundedLimit(parameters.limit, 20, SESSION_MESSAGE_LIMIT);
-        const messages = (await scoped.sessions.events(session.id))
+        const beforeSeq = seqBound(parameters.beforeSeq, "beforeSeq", 1);
+        const afterSeq = seqBound(parameters.afterSeq, "afterSeq", 0);
+        if (parameters.query !== undefined && typeof parameters.query !== "string") return invalid("query must be a string");
+        const query = text(parameters.query)?.toLowerCase();
+        if (query && query.length > SESSION_QUERY_MAX) return invalid(`query must be ${SESSION_QUERY_MAX} characters or fewer`);
+        const matching = (await scoped.sessions.events(session.id))
           .filter((event) => event.type === "user/message" || event.type === "assistant/message")
           .flatMap((event) => {
             const messageText = object(event.data).text;
             if (typeof messageText !== "string" || !messageText) return [];
+            if (query && !messageText.toLowerCase().includes(query)) return [];
             return [{
               seq: event.seq,
               time: event.time,
               role: event.type === "user/message" ? "user" : "assistant",
               text: messageText,
             }];
-          })
-          .slice(-limit);
+          });
+        // The seq bounds cut a span out of the matching messages; the page is its
+        // oldest end when reading on from afterSeq, its newest end otherwise.
+        const from = afterSeq === undefined ? 0 : matching.findLastIndex((message) => message.seq <= afterSeq) + 1;
+        const found = beforeSeq === undefined ? -1 : matching.findIndex((message) => message.seq >= beforeSeq);
+        const to = Math.max(from, found < 0 ? matching.length : found);
+        const start = afterSeq === undefined ? Math.max(from, to - limit) : from;
+        const messages = matching.slice(start, Math.min(to, start + limit));
         return {
-          output: JSON.stringify({ session: publicSession(session), messages }),
+          output: rowsJson({
+            session: publicSession(session),
+            // Messages that match `query` in the whole chat, and how many of
+            // them lie before and after this page: what there is to page to.
+            total: matching.length,
+            returned: messages.length,
+            older: start,
+            newer: matching.length - start - messages.length,
+            messages,
+          }),
           metadata: { action, projectId: targetProjectId },
         };
       }
@@ -943,7 +1046,9 @@ export function registerPolythSessionControl(
           .slice(-limit)
           .map((event) => ({ seq: event.seq, time: event.time, type: event.type }));
         return {
-          output: JSON.stringify({
+          // The queue, the recent errors and the events each take a line a row;
+          // a queued prompt can be longer than everything else here together.
+          output: rowsJson({
             session: publicSession(session),
             debug,
             recentDiagnosticEvents,

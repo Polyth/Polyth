@@ -141,6 +141,136 @@ test("Polyth control and peer calls name the session, not its id", () => {
   assert.equal(observe.mcp?.message?.label, "To Lead reviewer");
 });
 
+test("a page of a chat or of the chat list says how much there is, without the paging bookkeeping", () => {
+  const chat = { id: "s-2", title: "Release notes", status: "idle", resolvedHarnessId: "opencode", model: { modelID: "exo-free" }, projectId: "p" };
+  // The control tool writes one row per line; it is still one JSON document.
+  const rows = (head: JsonObject, key: string, list: JsonObject[]): string =>
+    `${JSON.stringify(head).slice(0, -1)},${JSON.stringify(key)}:[\n${list.map((row) => JSON.stringify(row)).join(",\n")}\n]}`;
+  const read = executionPresentation(tool({
+    tool: "polyth",
+    input: { action: "session.messages", parameters: { sessionId: "s-2", query: "migration", beforeSeq: 40, limit: 2 } },
+    output: rows({ session: chat, total: 62, returned: 2, older: 57, newer: 3 }, "messages", [
+      { seq: 30, time: 1, role: "user", text: "Add the migration step.\nAnd shorten the rest." },
+      { seq: 36, time: 2, role: "assistant", text: "Done: it names the migration command." },
+    ]),
+  }));
+  assert.equal(read.label, "Read a chat");
+  assert.equal(read.preview, "Release notes");
+  assert.deepEqual(read.mcp?.request, [
+    { label: "Query", value: "migration" },
+    { label: "Before seq", value: "40" },
+    { label: "Limit", value: "2" },
+  ]);
+  // Two of sixty-two: the list says so. Where the page sits is the agent's business.
+  assert.deepEqual(read.mcp?.result, [
+    { kind: "session", title: "Release notes", status: "Idle", detail: "OpenCode · exo-free", sessionId: "s-2" },
+    {
+      kind: "list",
+      label: "Messages",
+      total: 62,
+      items: [{ title: "Add the migration step.", meta: "User" }, { title: "Done: it names the migration command.", meta: "Assistant" }],
+    },
+  ]);
+
+  const project = { id: "p", name: "Demo", path: "/projects/demo", remote: false };
+  const list = executionPresentation(tool({
+    tool: "polyth",
+    input: { action: "session.list", parameters: { limit: 2 } },
+    output: rows({ project, total: 3_500, returned: 2 }, "sessions", [chat, { ...chat, id: "s-3", title: "Flaky test" }]),
+  }));
+  assert.equal(list.label, "Listed chats");
+  // The row counts what the agent was given, not every chat of the project.
+  assert.equal(list.preview, "2 sessions");
+  assert.deepEqual(list.mcp?.result, [{
+    kind: "list",
+    label: "Sessions",
+    total: 3_500,
+    items: [{ title: "Release notes", meta: "Idle" }, { title: "Flaky test", meta: "Idle" }],
+  }]);
+  // An unlimited list, and one from before the counts existed, read as before.
+  const whole = executionPresentation(tool({
+    tool: "polyth",
+    input: { action: "session.list" },
+    output: JSON.stringify({ project, sessions: [chat, { ...chat, id: "s-3", title: "Flaky test" }] }),
+  }));
+  assert.equal(whole.preview, "2 sessions");
+  assert.deepEqual(whole.mcp?.result, list.mcp?.result?.map((body) => ({ ...body, total: 2 })));
+});
+
+test("a control result with a row on every line reads as the same card as one line of JSON", () => {
+  const chat = { id: "s-2", title: "Release notes", status: "idle", parentId: "s-1", resolvedHarnessId: "opencode", model: { modelID: "exo-free" }, projectId: "p" };
+  const project = { id: "p", name: "Demo", path: "/projects/demo", remote: false };
+  const lines = (rows: JsonObject[]): string => `[\n${rows.map((row) => JSON.stringify(row)).join(",\n")}\n]`;
+  const agents: JsonObject[] = [
+    { ...chat, workspace: { mode: "shared" } },
+    { ...chat, id: "s-3", title: "Flaky test", workspace: { mode: "isolated", state: "merge-ready", hasChanges: true, next: "unmerged changes: review them, then agent.merge" } },
+  ];
+  const projects = [project, { ...project, id: "q", name: "Other" }];
+  const watches = [{ id: "w1", sourceSessionId: "s-2", targetSessionId: "s-1", events: ["completed", "error"], delivery: "wake", once: true, createdAt: 1 }];
+  const facts = { status: "idle", eventCount: 9, latestSeq: 9, runtime: { attached: true, activeTurn: false, admissionPending: false } };
+  const pending = { permissions: [], questions: [], secrets: [] };
+  const queue = [{ id: "q1", sessionId: "s-2", position: 0, text: "Queued prompt\nwith two lines", delivery: "queue", createdAt: 5 }];
+  const recentErrors = [{ seq: 4, time: 4, type: "turn/failed", message: "the provider refused the request" }];
+  const recentDiagnosticEvents = [{ seq: 4, time: 4, type: "turn/failed" }, { seq: 7, time: 7, type: "tool/error" }];
+  // Each result as the control tool writes it now, and as the one line it was:
+  // the same document, with the fields that hold rows moved behind the others.
+  const results: Array<{ input: JsonObject; lined: string; oneLine: JsonObject; label: string; preview: string; result: unknown[] }> = [
+    {
+      input: { action: "agent.list" },
+      lined: `{"project":${JSON.stringify(project)},"parentSessionId":"s-1","unmergedIsolatedAgents":1,"agents":${lines(agents)}}`,
+      oneLine: { project, parentSessionId: "s-1", agents, unmergedIsolatedAgents: 1 },
+      label: "Listed subagents",
+      preview: "2 subagents",
+      result: [
+        { kind: "list", label: "Agents", total: 2, items: [{ title: "Release notes", meta: "Idle" }, { title: "Flaky test", meta: "Idle" }] },
+        { kind: "fields", fields: [{ label: "Unmerged isolated agents", value: "1" }] },
+      ],
+    },
+    {
+      input: { action: "project.list" },
+      lined: `{"currentProjectId":"p","projects":${lines(projects)}}`,
+      oneLine: { currentProjectId: "p", projects },
+      label: "Listed projects",
+      preview: "2 projects",
+      result: [
+        { kind: "list", label: "Projects", total: 2, items: [{ title: "Demo" }, { title: "Other" }] },
+        { kind: "fields", fields: [{ label: "Current project id", value: "p" }] },
+      ],
+    },
+    {
+      input: { action: "session.watches" },
+      lined: `{"sourceSessionId":null,"targetSessionId":"s-1","watches":${lines(watches)}}`,
+      oneLine: { sourceSessionId: null, targetSessionId: "s-1", watches },
+      label: "Checked watched chats",
+      preview: "",
+      result: [
+        { kind: "list", label: "Watches", total: 1, items: [{ title: "w1" }] },
+        { kind: "fields", fields: [{ label: "Target session id", value: "s-1" }] },
+      ],
+    },
+    {
+      input: { action: "session.debug", parameters: { sessionId: "s-2" } },
+      lined: `{"session":${JSON.stringify(chat)},"debug":{${JSON.stringify({ ...facts, pending }).slice(1, -1)},"queue":${lines(queue)},"recentErrors":${lines(recentErrors)}},"recentDiagnosticEvents":${lines(recentDiagnosticEvents)}}`,
+      oneLine: { session: chat, debug: { ...facts, queue, pending, recentErrors }, recentDiagnosticEvents },
+      label: "Inspected a chat",
+      preview: "Release notes",
+      result: [
+        { kind: "session", title: "Release notes", status: "Idle", detail: "OpenCode · exo-free", sessionId: "s-2" },
+        { kind: "list", label: "Recent diagnostic events", total: 2, items: [{ title: "4", meta: "turn/failed" }, { title: "7", meta: "tool/error" }] },
+      ],
+    },
+  ];
+  for (const { input, lined, oneLine, label, preview, result } of results) {
+    const action = String(input.action);
+    assert.ok(lined.includes("\n"), action);
+    assert.deepEqual(JSON.parse(lined), oneLine, action);
+    const card = executionPresentation(tool({ tool: "polyth", input, output: lined }));
+    assert.deepEqual([card.label, card.preview, card.mcp?.result], [label, preview, result], action);
+    const before = executionPresentation(tool({ tool: "polyth", input, output: JSON.stringify(oneLine) }));
+    assert.deepEqual([card.label, card.preview, card.mcp?.request, card.mcp?.result], [before.label, before.preview, before.mcp?.request, before.mcp?.result], action);
+  }
+});
+
 test("search tools render their results as a readable list", () => {
   const web = executionPresentation(tool({
     tool: "mcp__polyth-agent-tools__web_search",

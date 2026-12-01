@@ -5,6 +5,7 @@ import type {
   DelegatedIsolationDto,
   HarnessContext,
   HarnessSelection,
+  JsonObject,
   Project,
   ProjectService,
   SessionProjection,
@@ -25,6 +26,7 @@ import {
   type ServerSessionIsolationService,
   type ServerSessionWatchDto,
 } from "@polyth/plugins";
+import { SessionOutputCache } from "@polyth/session/output-cache";
 import { createCapabilityContributionRegistry } from "../src/contextualCapabilities.ts";
 import { registerPolythSessionControl } from "../src/sessionControlTool.ts";
 
@@ -1267,5 +1269,431 @@ test("agent.spawn refuses a model or thinking level the pinned harness does not 
   catalog = [];
   await spawn({ providerID: "opencode-go", modelID: "flash", variant: "high" });
   assert.equal(started.length, 2);
+  await registration.dispose();
+});
+
+/** A host that only reads: its projects (one unless given), the given chats and
+ *  one event log, plus the debug facts, watches and isolated children to report. */
+const readingHost = (
+  rows: SessionProjection[],
+  events: Array<{ seq: number; time: number; type: string; data: unknown }>,
+  extras: { projects?: Project[]; debug?: object; watches?: ServerSessionWatchDto[]; isolated?: DelegatedIsolationDto[] } = {},
+) => {
+  const project: Project = { id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 };
+  const projects = extras.projects ?? [project];
+  const registry = createCapabilityContributionRegistry();
+  const services = createServerServiceRegistry();
+  services.provide(serverServiceKey("harness.capabilities"), registry);
+  services.provide(SERVER_SESSION_WATCHES, {
+    async create() { throw new Error("this host only reads"); },
+    async list() { return extras.watches ?? []; },
+    async remove() { return false; },
+  });
+  services.provide(SERVER_SESSION_ISOLATION, {
+    async delegatedChildren() { return extras.isolated ?? []; },
+  } as unknown as ServerSessionIsolationService);
+  const host = {
+    services,
+    forSpace: () => ({
+      projects: {
+        async list() { return projects; },
+        async get(id: string) { return projects.find((candidate) => candidate.id === id); },
+      } as unknown as ProjectService,
+      sessions: {
+        async list() { return rows; },
+        async snapshot(id: string) {
+          const row = rows.find((candidate) => candidate.id === id);
+          if (!row) throw Object.assign(new Error("not found"), { code: "not-found" });
+          return row;
+        },
+        async events() { return events; },
+        ...(extras.debug ? { async debug() { return extras.debug; } } : {}),
+      } as unknown as SessionService,
+    }),
+  } as unknown as ServerPackageHost;
+  const registration = registerPolythSessionControl(host);
+  registry.resolve(context);
+  return { execute: registry.executor("harness-runtime.polyth-control")!, registration };
+};
+
+type MessagesOutput = {
+  session: { id: string };
+  total: number;
+  returned: number;
+  older: number;
+  newer: number;
+  messages: Array<{ seq: number; time: number; role: string; text: string }>;
+};
+
+test("session.messages pages and searches a long chat, one message per line", async () => {
+  // Sixty messages with sparse seqs, as in a real log where tool events sit between them.
+  const seqOf = (index: number): number => 10 + index * 5;
+  const events: Array<{ seq: number; time: number; type: string; data: JsonObject }> = Array.from({ length: 60 }, (_, index) => ({
+    seq: seqOf(index),
+    time: 1_000 + index,
+    type: index % 2 ? "assistant/message" : "user/message",
+    data: { text: index === 37 ? "Draft for the team:\nThe Rollout has three steps." : `message ${index + 1}\nits second line` },
+  }));
+  events.push(
+    { seq: 12, time: 1, type: "tool/call", data: { tool: "bash" } },
+    { seq: 13, time: 1, type: "assistant/message", data: { reasoning: "no visible text" } },
+  );
+  events.sort((a, b) => a.seq - b.seq);
+  const { execute, registration } = readingHost([projection("chat")], events);
+  const read = async (parameters: JsonObject = {}) => {
+    const result = await execute({ action: "session.messages", parameters: { sessionId: "chat", ...parameters } }, toolContext);
+    return { output: result.output, ...(JSON.parse(result.output) as MessagesOutput) };
+  };
+  const seqs = (page: MessagesOutput): number[] => page.messages.map((message) => message.seq);
+  const range = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, index) => seqOf(from + index));
+
+  // The default page is unchanged: the newest twenty, oldest first.
+  const latest = await read();
+  assert.equal(latest.session.id, "chat");
+  assert.deepEqual(seqs(latest), range(40, 60));
+  assert.deepEqual([latest.total, latest.returned, latest.older, latest.newer], [60, 20, 40, 0]);
+  assert.deepEqual(latest.messages[0], { seq: seqOf(40), time: 1_040, role: "user", text: "message 41\nits second line" });
+
+  // One message per line, whatever line breaks its text holds: an oversized
+  // result is then paged message by message instead of as one unbroken line.
+  const outputLines = latest.output.split("\n");
+  assert.equal(outputLines.length, 22);
+  assert.match(outputLines[0]!, /^\{"session":\{.*"total":60,"returned":20,"older":40,"newer":0,"messages":\[$/);
+  assert.equal(outputLines.at(-1), "]}");
+  assert.deepEqual(
+    outputLines.slice(1, -1).map((line) => (JSON.parse(line.replace(/,$/, "")) as { seq: number }).seq),
+    range(40, 60),
+  );
+
+  // beforeSeq reads further back from the first message of a page, to the start.
+  const collected: number[] = [...seqs(latest)];
+  let page: MessagesOutput = latest;
+  while (page.older > 0) {
+    page = await read({ beforeSeq: page.messages[0]!.seq });
+    collected.unshift(...seqs(page));
+  }
+  assert.deepEqual(collected, range(0, 60));
+  assert.deepEqual([page.older, page.newer, page.returned], [0, 40, 20]);
+
+  // afterSeq reads on, oldest first; 0 starts at the beginning of the chat.
+  const first = await read({ afterSeq: 0, limit: 5 });
+  assert.deepEqual(seqs(first), range(0, 5));
+  assert.deepEqual([first.older, first.newer], [0, 55]);
+  const next = await read({ afterSeq: first.messages.at(-1)!.seq, limit: 5 });
+  assert.deepEqual(seqs(next), range(5, 10));
+  assert.deepEqual([next.older, next.newer], [5, 50]);
+  // A seq between two messages is a valid bound; so is one message by its seq.
+  assert.deepEqual(seqs(await read({ afterSeq: seqOf(7) + 1, limit: 2 })), range(8, 10));
+  assert.deepEqual(seqs(await read({ afterSeq: seqOf(37) - 1, limit: 1 })), [seqOf(37)]);
+
+  // Both bounds cut a span; reading on from afterSeq it is served oldest first.
+  const span = await read({ afterSeq: seqOf(9), beforeSeq: seqOf(13) });
+  assert.deepEqual(seqs(span), range(10, 13));
+  assert.deepEqual([span.older, span.newer], [10, 47]);
+  const empty = await read({ afterSeq: seqOf(20), beforeSeq: seqOf(20) });
+  assert.deepEqual([empty.messages, empty.returned, empty.total], [[], 0, 60]);
+  assert.equal(empty.older + empty.newer, 60);
+
+  // A keyword finds the one message without reading the chat, in any letter case.
+  const found = await read({ query: "  ROLLOUT " });
+  assert.deepEqual(seqs(found), [seqOf(37)]);
+  assert.match(found.messages[0]!.text, /^Draft for the team:\nThe Rollout/);
+  assert.deepEqual([found.total, found.returned, found.older, found.newer], [1, 1, 0, 0]);
+  // With a query the counts and the paging are over the matching messages only.
+  const second = await read({ query: "second line", limit: 10, beforeSeq: seqOf(30) });
+  assert.deepEqual(seqs(second), range(20, 30));
+  assert.deepEqual([second.total, second.older, second.newer], [59, 20, 29]);
+  const none = await read({ query: "no such text" });
+  assert.deepEqual([none.messages, none.total, none.older, none.newer], [[], 0, 0, 0]);
+
+  // A bound that cannot be used is refused: ignoring it would answer another page.
+  for (const [parameters, message] of [
+    [{ beforeSeq: 0 }, /beforeSeq must be a positive integer/],
+    [{ beforeSeq: 1.5 }, /beforeSeq must be a positive integer/],
+    [{ afterSeq: -1 }, /afterSeq must be zero or a positive integer/],
+    [{ afterSeq: "soon" }, /afterSeq must be zero or a positive integer/],
+    [{ query: 7 }, /query must be a string/],
+    [{ query: "x".repeat(201) }, /query must be 200 characters or fewer/],
+  ] as const) {
+    await assert.rejects(
+      () => read(parameters),
+      (error: Error & { code?: string }) => error.code === "invalid-input" && message.test(error.message),
+      JSON.stringify(parameters),
+    );
+  }
+  await registration.dispose();
+});
+
+test("an oversized session.messages result is paged message by message", async () => {
+  // Twenty long messages: far past what the agent-tool bridge delivers whole,
+  // and past what one read of a single line can return.
+  const events = Array.from({ length: 20 }, (_, index) => ({
+    seq: index + 1,
+    time: index,
+    type: index % 2 ? "assistant/message" : "user/message",
+    data: { text: `${index === 15 ? "THE-MESSAGE-TO-FIND\n" : ""}${"a line of the message\n".repeat(230)}` },
+  }));
+  const { execute, registration } = readingHost([projection("chat")], events);
+  const { output } = await execute({ action: "session.messages", parameters: { sessionId: "chat" } }, toolContext);
+  assert.ok(output.length > 100_000, `fixture was only ${output.length} chars`);
+  const cache = new SessionOutputCache();
+  const paged = cache.page("caller", output, { tool: "polyth" });
+  assert.equal(paged.paged, true);
+  if (!paged.paged) return;
+  assert.equal(paged.output.includes("THE-MESSAGE-TO-FIND"), false);
+  // Header line, twenty messages, closing line: the note offers line ranges.
+  assert.equal(paged.totalLines, 22);
+  assert.match(paged.output, /with start_line and end_line/);
+  // Message sixteen is line seventeen, whole and on its own.
+  const line = cache.read("caller", paged.uri, { startLine: 17, endLine: 17 })!.lines[0]!;
+  const message = JSON.parse(line.replace(/,$/, "")) as { seq: number; text: string };
+  assert.equal(message.seq, 16);
+  assert.ok(message.text.startsWith("THE-MESSAGE-TO-FIND\n"));
+  await registration.dispose();
+});
+
+test("session.list keeps to a limit and lists one chat per line", async () => {
+  const rows = Array.from({ length: 7 }, (_, index) => ({ ...projection(`chat-${index}`), updatedAt: 100 + index }));
+  rows.push({ ...projection("archived"), status: "archived", updatedAt: 50 }, projection("elsewhere", "p2"));
+  const { execute, registration } = readingHost(rows, []);
+  type ListOutput = { project: { id: string }; total: number; returned: number; sessions: Array<{ id: string }> };
+  const list = async (parameters?: JsonObject) => {
+    const result = await execute({ action: "session.list", ...(parameters ? { parameters } : {}) }, toolContext);
+    return { output: result.output, ...(JSON.parse(result.output) as ListOutput) };
+  };
+
+  // Without a limit the whole project is listed, most recently updated first.
+  const all = await list();
+  assert.deepEqual(
+    all.sessions.map((row) => row.id),
+    ["chat-6", "chat-5", "chat-4", "chat-3", "chat-2", "chat-1", "chat-0", "archived"],
+  );
+  assert.deepEqual([all.project.id, all.total, all.returned], ["p1", 8, 8]);
+  const outputLines = all.output.split("\n");
+  assert.equal(outputLines.length, 10);
+  assert.match(outputLines[0]!, /^\{"project":\{.*"total":8,"returned":8,"sessions":\[$/);
+  assert.equal((JSON.parse(outputLines[3]!.replace(/,$/, "")) as { id: string }).id, "chat-4");
+
+  // A limit keeps the most recently updated chats and still says how many there are.
+  const recent = await list({ limit: 3 });
+  assert.deepEqual(recent.sessions.map((row) => row.id), ["chat-6", "chat-5", "chat-4"]);
+  assert.deepEqual([recent.total, recent.returned], [8, 3]);
+  // A limit outside the schema's range falls back to the default, as it does elsewhere.
+  assert.equal((await list({ limit: 0 })).returned, 8);
+  assert.equal((await list({ limit: 5_000 })).returned, 8);
+
+  // An empty project is still one valid document.
+  const none = readingHost([], []);
+  const emptyList = JSON.parse((await none.execute({ action: "session.list" }, toolContext)).output) as ListOutput;
+  assert.deepEqual([emptyList.sessions, emptyList.total, emptyList.returned], [[], 0, 0]);
+  await none.registration.dispose();
+  await registration.dispose();
+});
+
+/** One row of a list result: its line without the comma that ends it. */
+const rowOf = (line: string): JsonObject => JSON.parse(line.replace(/,$/, "")) as JsonObject;
+
+const isolatedChild = (sessionId: string): DelegatedIsolationDto => ({
+  sessionId,
+  title: sessionId,
+  status: "idle",
+  state: "merge-ready",
+  hasChanges: true,
+  revision: `${sessionId}-rev`,
+  worktreePath: `/projects/p1-polyth-isolate/${sessionId}`,
+  worktreeBranch: `polyth/isolate/${sessionId}`,
+  targetBranch: "devel",
+});
+
+test("project.list, agent.list, session.watches and session.debug put each row on a line of its own", async () => {
+  const projects: Project[] = ["p1", "p2", "p3"].map((id) => ({
+    id, name: `Project ${id}`, path: `/projects/${id}`, spaceId: space.spaceId, createdAt: 1,
+  }));
+  const rows: SessionProjection[] = [
+    projection("caller"),
+    { ...projection("shared-child"), parentId: "caller", updatedAt: 3 },
+    { ...projection("isolated-child"), parentId: "caller", updatedAt: 2 },
+    projection("not-a-child"),
+  ];
+  const watches: ServerSessionWatchDto[] = [
+    { id: "watch-1", sourceSessionId: "shared-child", targetSessionId: "caller", events: ["completed", "error", "aborted"], delivery: "wake", once: true, createdAt: 1 },
+    { id: "watch-2", sourceSessionId: "isolated-child", targetSessionId: "caller", events: ["completed"], delivery: "observe", once: false, createdAt: 2 },
+  ];
+  // As the session service reports it: the queue sits between the facts.
+  const debug = {
+    status: "idle",
+    eventCount: 6,
+    latestSeq: 6,
+    runtime: { attached: true, activeTurn: false, admissionPending: false },
+    queue: [
+      { id: "q1", sessionId: "shared-child", position: 0, text: "Run the migration.\nThen report.", delivery: "queue", createdAt: 7 },
+      { id: "q2", sessionId: "shared-child", position: 1, text: "And the tests.", delivery: "queue", createdAt: 8 },
+    ],
+    pending: { permissions: ["perm-1"], questions: [], secrets: [] },
+    recentErrors: [
+      { seq: 3, time: 3, type: "turn/failed", message: "the provider refused the request" },
+      { seq: 5, time: 5, type: "tool/error", message: "exit 1", tool: "bash" },
+    ],
+    counts: { fencedOperations: 0, unknownOperations: 0, heldForReview: 0 },
+  };
+  const events = [
+    { seq: 3, time: 3, type: "turn/failed", data: { error: "the provider refused the request" } },
+    { seq: 4, time: 4, type: "assistant/message", data: { text: "not a diagnostic event" } },
+    { seq: 5, time: 5, type: "tool/error", data: { error: "exit 1" } },
+    { seq: 6, time: 6, type: "queue/enqueued", data: { queueId: "q2" } },
+  ];
+  const { execute, registration } = readingHost(rows, events, { projects, watches, debug, isolated: [isolatedChild("isolated-child")] });
+  const run = async (action: string, parameters?: JsonObject) => {
+    const { output } = await execute({ action, ...(parameters ? { parameters } : {}) }, toolContext);
+    return { lines: output.split("\n"), value: JSON.parse(output) as JsonObject };
+  };
+
+  // Each result is the document it was, now with a row on every line between
+  // the line that opens its list and the one that closes it.
+  const projectList = await run("project.list");
+  assert.deepEqual(projectList.value, {
+    currentProjectId: "p1",
+    projects: projects.map(({ id, name, path }) => ({ id, name, path, remote: false })),
+  });
+  assert.equal(projectList.lines.length, 5);
+  assert.equal(projectList.lines[0], '{"currentProjectId":"p1","projects":[');
+  assert.deepEqual(projectList.lines.slice(1, -1).map(rowOf), projectList.value.projects);
+  assert.equal(projectList.lines.at(-1), "]}");
+
+  const agents = await run("agent.list");
+  assert.deepEqual(
+    (agents.value.agents as Array<{ id: string; parentId: string; workspace: { mode: string } }>)
+      .map((agent) => [agent.id, agent.parentId, agent.workspace.mode]),
+    [["shared-child", "caller", "shared"], ["isolated-child", "caller", "isolated"]],
+  );
+  assert.deepEqual(
+    [agents.value.parentSessionId, agents.value.unmergedIsolatedAgents, (agents.value.project as { id: string }).id],
+    ["caller", 1, "p1"],
+  );
+  assert.equal(agents.lines.length, 4);
+  // The merge duty is on the opening line, ahead of the list it used to follow.
+  assert.match(agents.lines[0]!, /^\{"project":\{[^\n]*\},"parentSessionId":"caller","unmergedIsolatedAgents":1,"agents":\[$/);
+  assert.deepEqual(agents.lines.slice(1, -1).map(rowOf), agents.value.agents);
+  assert.equal(agents.lines.at(-1), "]}");
+
+  const watching = await run("session.watches");
+  assert.deepEqual(watching.value, { sourceSessionId: null, targetSessionId: "caller", watches });
+  assert.equal(watching.lines.length, 4);
+  assert.equal(watching.lines[0], '{"sourceSessionId":null,"targetSessionId":"caller","watches":[');
+  // A list inside a row stays in its row: only lists of records are broken up.
+  assert.equal(watching.lines[1], `${JSON.stringify(watches[0])},`);
+  assert.equal(watching.lines[2], JSON.stringify(watches[1]));
+
+  const inspected = await run("session.debug", { sessionId: "shared-child" });
+  const diagnosticEvents = [
+    { seq: 3, time: 3, type: "turn/failed" },
+    { seq: 5, time: 5, type: "tool/error" },
+    { seq: 6, time: 6, type: "queue/enqueued" },
+  ];
+  assert.deepEqual(inspected.value.debug, debug);
+  assert.deepEqual(inspected.value.recentDiagnosticEvents, diagnosticEvents);
+  assert.equal((inspected.value.session as { id: string }).id, "shared-child");
+  assert.deepEqual(Object.keys(inspected.value), ["session", "debug", "recentDiagnosticEvents"]);
+  // The facts lead on one line, also those the service lists after the queue;
+  // then the queue, the recent errors and the events, a row a line.
+  assert.equal(inspected.lines.length, 11);
+  assert.match(inspected.lines[0]!, /^\{"session":\{[^\n]*\},"debug":\{"status":"idle",[^\n]*"queue":\[$/);
+  assert.ok(inspected.lines[0]!.includes('"pending":{"permissions":["perm-1"],"questions":[],"secrets":[]}'));
+  assert.ok(inspected.lines[0]!.includes('"counts":{"fencedOperations":0,"unknownOperations":0,"heldForReview":0}'));
+  assert.deepEqual(inspected.lines.slice(1, 3).map(rowOf), debug.queue);
+  // A queued prompt keeps its own line breaks inside its row.
+  assert.ok(inspected.lines[1]!.includes(String.raw`Run the migration.\nThen report.`));
+  assert.equal(inspected.lines[3], '],"recentErrors":[');
+  assert.deepEqual(inspected.lines.slice(4, 6).map(rowOf), debug.recentErrors);
+  assert.equal(inspected.lines[6], ']},"recentDiagnosticEvents":[');
+  assert.deepEqual(inspected.lines.slice(7, 10).map(rowOf), diagnosticEvents);
+  assert.equal(inspected.lines[10], "]}");
+  await registration.dispose();
+
+  // With no rows to list, a result is the single line it always was; a field
+  // without a value is left out of it, as JSON leaves it out.
+  const bare = readingHost([projection("caller"), projection("quiet")], [], {
+    debug: { ...debug, queue: [], recentErrors: [], lastEvent: undefined },
+  });
+  for (const [action, parameters] of [
+    ["agent.list", undefined],
+    ["session.watches", undefined],
+    ["session.debug", { sessionId: "quiet" }],
+  ] as const) {
+    const { output } = await bare.execute({ action, ...(parameters ? { parameters } : {}) }, toolContext);
+    assert.equal(output.includes("\n"), false, action);
+    assert.equal(output, JSON.stringify(JSON.parse(output)), action);
+    assert.equal(output.includes("lastEvent"), false, action);
+  }
+  await bare.registration.dispose();
+});
+
+test("oversized agent.list and session.debug results are paged row by row", async () => {
+  // Sixty subagents, and a chat with six long prompts queued: each result is
+  // past what the agent-tool bridge delivers whole.
+  const children: SessionProjection[] = Array.from({ length: 60 }, (_, index) => ({
+    ...projection(`child-${index}`, "p1", `Worker ${index}: ${"one part of a long title ".repeat(4).trim()}`),
+    parentId: "caller",
+    updatedAt: 1_000 - index,
+  }));
+  const debug = {
+    status: "idle",
+    eventCount: 2,
+    latestSeq: 2,
+    runtime: { attached: true, activeTurn: false, admissionPending: false },
+    queue: Array.from({ length: 6 }, (_, index) => ({
+      id: `q${index}`,
+      sessionId: "child-0",
+      position: index,
+      text: `${index === 4 ? "THE-QUEUED-PROMPT-TO-FIND\n" : ""}${"a line of the prompt\n".repeat(200)}`,
+      delivery: "queue",
+      createdAt: index,
+    })),
+    pending: { permissions: ["perm-1"], questions: [], secrets: [] },
+    recentErrors: [{ seq: 2, time: 2, type: "turn/failed", message: "the provider refused the request" }],
+    counts: { fencedOperations: 0, unknownOperations: 0, heldForReview: 0 },
+  };
+  const { execute, registration } = readingHost(
+    [projection("caller"), ...children],
+    [{ seq: 2, time: 2, type: "turn/failed", data: { error: "the provider refused the request" } }],
+    { debug, isolated: [isolatedChild("child-7"), isolatedChild("child-40")] },
+  );
+  const cache = new SessionOutputCache();
+  const page = async (action: string, parameters?: JsonObject) => {
+    const { output } = await execute({ action, ...(parameters ? { parameters } : {}) }, toolContext);
+    assert.ok(output.length > cache.maxChars, `${action} fixture was only ${output.length} chars`);
+    const paged = cache.page("caller", output, { tool: "polyth" });
+    assert.equal(paged.paged, true);
+    if (!paged.paged) throw new Error("unreachable");
+    // Rows shorter than the paging budget: line ranges are all it takes.
+    assert.match(paged.output, /with start_line and end_line\.$/);
+    return paged;
+  };
+  const lineOf = (uri: string, line: number): string => cache.read("caller", uri, { startLine: line, endLine: line })!.lines[0]!;
+
+  // The opening line, sixty subagents, the closing line.
+  const agents = await page("agent.list");
+  assert.equal(agents.totalLines, 62);
+  // What is left to merge leads the result, so the preview still says it.
+  assert.ok(agents.output.slice(0, cache.headChars).includes('"unmergedIsolatedAgents":2,"agents":['));
+  assert.equal(agents.output.includes('"id":"child-40"'), false);
+  // The forty-first subagent is line forty-two, whole and on its own.
+  const child = rowOf(lineOf(agents.uri, 42)) as { id: string; workspace: { mode: string; branch: string } };
+  assert.deepEqual([child.id, child.workspace.mode, child.workspace.branch], ["child-40", "isolated", "polyth/isolate/child-40"]);
+
+  // The facts, six queued prompts, one error and one event, each list with a
+  // line that opens it; the last line closes the result.
+  const inspected = await page("session.debug", { sessionId: "child-0" });
+  assert.equal(inspected.totalLines, 12);
+  const preview = inspected.output.slice(0, cache.headChars);
+  assert.ok(preview.includes('"pending":{"permissions":["perm-1"],"questions":[],"secrets":[]}'));
+  assert.ok(preview.includes('"counts":{"fencedOperations":0,"unknownOperations":0,"heldForReview":0}'));
+  assert.equal(inspected.output.includes("THE-QUEUED-PROMPT-TO-FIND"), false);
+  // The fifth queued prompt is line six.
+  const queued = rowOf(lineOf(inspected.uri, 6)) as { id: string; text: string };
+  assert.equal(queued.id, "q4");
+  assert.ok(queued.text.startsWith("THE-QUEUED-PROMPT-TO-FIND\n"));
+  assert.equal(lineOf(inspected.uri, 8), '],"recentErrors":[');
+  assert.deepEqual(rowOf(lineOf(inspected.uri, 9)), debug.recentErrors[0]);
   await registration.dispose();
 });

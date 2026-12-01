@@ -29,8 +29,29 @@ test("a 50k-char tool output reaches the model as a bounded preview with a URI",
   assert.equal((result.metadata as { outputTotalLines?: number }).outputTotalLines, 1500);
   assert.equal((result.metadata as { outputTotalChars?: number }).outputTotalChars, raw.length);
   // The instruction names the tool and its parameters, so the model can act.
-  assert.match(result.output, /read_file with start_line and end_line/);
-  assert.match(result.output, new RegExp(`Full output \\(1500 lines\\) cached at ${OUTPUT_CACHE_SCHEME}`));
+  assert.match(result.output, /read_file tool \(its harness may prefix the name\) with start_line and end_line/);
+  assert.match(result.output, new RegExp(`Full output \\(1500 lines, ${raw.length} characters\\) cached at ${OUTPUT_CACHE_SCHEME}`));
+});
+
+test("a tool that answers with one line of JSON is paged by character, and all of it stays readable", () => {
+  const cache = new SessionOutputCache();
+  // What a control tool returns for a long list: `JSON.stringify`, no line breaks.
+  const raw = JSON.stringify({
+    sessions: Array.from({ length: 1_500 }, (_, index) => ({ id: `session-${index}`, title: `Chat number ${index} about the release` })),
+  });
+  assert.ok(raw.length > 64_000 && !raw.includes("\n"), `fixture was ${raw.length} chars`);
+  const result = pageToolOutput(cache, "s1", tool("polyth"), { output: raw, metadata: { action: "session.list" } });
+  assert.ok(result.output.length < 4_000, `payload was ${result.output.length}`);
+  assert.equal((result.metadata as { outputTotalLines?: number }).outputTotalLines, 1);
+  // The note must not offer a line range: there is one line, and it is the whole result.
+  assert.match(result.output, new RegExp(`Full output \\(1 line, ${raw.length} characters\\) cached at ${OUTPUT_CACHE_SCHEME}`));
+  assert.match(result.output, /read_file tool \(its harness may prefix the name\) with char_offset and max_chars/);
+  assert.doesNotMatch(result.output, /start_line/);
+  const uri = String((result.metadata as { outputCacheUri?: string }).outputCacheUri);
+  // The last session, far past one line read, is reachable.
+  const tail = cache.readChars("s1", uri, { offset: raw.length - 200, maxChars: 200 });
+  assert.equal(tail?.text, raw.slice(-200));
+  assert.match(tail!.text, /session-1499/);
 });
 
 test("the truncated payload keeps the head and the tail", () => {

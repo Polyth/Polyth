@@ -356,8 +356,9 @@ const COLLECTION_KEYS = [
   "events", "files", "issues", "pulls", "repositories", "tasks", "tools", "projects", "entries", "rows", "records",
 ] as const;
 const TOTAL_KEYS = ["total", "count", "totalCount", "total_count", "returned"] as const;
-/** Bookkeeping fields that say nothing to a person. */
-const NOISE_KEY = /^(?:operationId|generation|digest|revision|etag|cursor|nextCursor|nextAfterSeq|latestSeq|createdAt|updatedAt|generatedAt|truncated|provider|projectId|parentId|parentSessionId|spaceId|requestId|traceId)$/i;
+/** Bookkeeping fields that say nothing to a person. `older`/`newer` place a
+ *  page inside its list; the list's "shown of total" already says there is more. */
+const NOISE_KEY = /^(?:operationId|generation|digest|revision|etag|cursor|nextCursor|nextAfterSeq|latestSeq|older|newer|createdAt|updatedAt|generatedAt|truncated|provider|projectId|parentId|parentSessionId|spaceId|requestId|traceId)$/i;
 
 const pickString = (row: JsonObject, keys: readonly string[]): string | undefined => {
   for (const key of keys) {
@@ -498,14 +499,20 @@ export function mcpResultBodies(value: JsonValue | undefined, emptyText = tr("to
   return bodies;
 }
 
-const resultTotal = (value: JsonValue | undefined): number | undefined => {
+/** How many rows of its main collection a result carries. */
+const listedCount = (value: JsonValue | undefined): number | undefined => {
   if (Array.isArray(value)) return value.length;
   const row = record(value);
-  if (!row) return undefined;
-  const total = TOTAL_KEYS.map((key) => row[key]).find((candidate): candidate is number => typeof candidate === "number");
-  if (total !== undefined) return total;
-  const key = COLLECTION_KEYS.find((candidate) => Array.isArray(row[candidate]));
-  return key ? (row[key] as JsonValue[]).length : undefined;
+  const key = row ? COLLECTION_KEYS.find((candidate) => Array.isArray(row[candidate])) : undefined;
+  return row && key ? (row[key] as JsonValue[]).length : undefined;
+};
+
+const resultTotal = (value: JsonValue | undefined): number | undefined => {
+  const row = record(value);
+  const total = row
+    ? TOTAL_KEYS.map((key) => row[key]).find((candidate): candidate is number => typeof candidate === "number")
+    : undefined;
+  return total ?? listedCount(value);
 };
 
 // ---- todo ----------------------------------------------------------------------
@@ -651,7 +658,9 @@ function describeControl(call: McpCall, value: JsonValue | undefined, context: M
   if (action === "api.request") {
     preview = [str(parameters.method)?.toUpperCase(), str(parameters.path)].filter(Boolean).join(" ");
   } else if (action === "session.list" || action === "agent.list" || action === "project.list") {
-    const total = resultTotal(value);
+    // What the agent was given: a list held to a limit also reports how many
+    // there are in all, and the expanded list shows that as "shown of total".
+    const total = listedCount(value) ?? resultTotal(value);
     preview = total === undefined ? "" : count(total, action === "project.list" ? "project" : action === "agent.list" ? "subagent" : "session");
   } else if (!preview && text) {
     preview = firstLine(text, 80);

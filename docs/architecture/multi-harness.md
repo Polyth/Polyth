@@ -696,14 +696,43 @@ made there. `SessionOutputCache` (`packages/session/src/outputCache.ts`,
 exported as `@polyth/session/output-cache`) keeps the full text in process
 memory under a random `polyth://cache/tool_<id>` URI, and the model receives the
 first 2,000 characters, the last 1,000, an omitted-character count, the line
-count and the URI. Results at or below the threshold are delivered
-byte-identical with no added metadata.
+and character counts and the URI. Results at or below the threshold are
+delivered byte-identical with no added metadata.
 
 `read_file` (`packages/files/src/readFileTool.ts`, capability `files.read_file`)
-is how the model pages. It accepts only a `polyth://cache/` URI plus 1-based
-inclusive `start_line`/`end_line` (default window 500 lines, at most 5,000 lines
-and 64,000 characters per read) and never reads the filesystem; harnesses keep
-their own permission-governed file tools. Its own output is exempt from paging.
+is how the model pages. It accepts only a `polyth://cache/` URI and never reads
+the filesystem; harnesses keep their own permission-governed file tools. Its own
+output is exempt from paging. It reads in one of two ways:
+
+- **By line:** 1-based inclusive `start_line`/`end_line` (default window 500
+  lines, at most 5,000 lines and 64,000 characters per read).
+- **By character:** `char_offset` (0-based) and `max_chars` (default 16,000, at
+  most 64,000). This is the only way through text a line range cannot narrow: a
+  tool that answers with `JSON.stringify(...)` returns one line, and a line read
+  of it returns the same line from its start every time. A window never splits
+  a surrogate pair, and each result names the offset to continue from.
+
+The two cannot be combined in one call. A line read that hits the character
+ceiling says where to continue with `char_offset`, so a clipped range is never a
+dead end. The preview's note names the way that works for the text it replaced:
+line ranges for a log, character windows for a single line, both when a
+multi-line result holds a line longer than the paging threshold. It calls the
+tool "Polyth's `read_file` tool (its harness may prefix the name)", because a
+harness exposes it under its own prefix and some have a native `read_file`.
+
+A Polyth tool that returns a list should put one row on each line, so that an
+oversized result is paged row by row. The `polyth` tool does this for every
+action that returns a list of records: `session.messages`, `session.list`,
+`agent.list`, `project.list`, `session.watches` and `session.debug` (`rowsJson`
+in `packages/harness-runtime/src/sessionControlTool.ts`). The result is still one
+JSON document that parses to what `JSON.stringify` gives. Each record of a list,
+including a list one level down (`debug.queue`, `debug.recentErrors`), sits on a
+line of its own, and fields that hold rows come after the others so the preview
+of an oversized result still shows its facts. `agent.models` already returns
+text with a line per candidate. `session.messages`
+also narrows what it returns (`query`, `beforeSeq`, `afterSeq`, `limit`) and
+counts the matching messages older and newer than the page; `session.list` takes
+`limit` for the most recently updated chats and reports the total.
 
 The cache is process memory only and never a persistence boundary. Entries are
 keyed by the bridge-resolved Polyth session, so a URI resolves only for that
