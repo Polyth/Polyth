@@ -143,7 +143,7 @@ export const api = {
   ),
   taskTrackerSettings: () =>
     transport.get<TaskTrackerManagementDto>("/api/task-trackers/settings"),
-  taskTrackerUpdateSettings: (patch: TaskTrackerPreferencesPatch) =>
+  taskTrackerUpdateSettings: (patch: TaskTrackerPreferencesPatch & { expectedRevision?: number }) =>
     transport.patch<TaskTrackerManagementDto>("/api/task-trackers/settings", patch),
   taskTrackerConnectJira: (input: JiraConnectInput, scope: TaskTrackerConnectionScope = "space") =>
     transport.post<TaskTrackerManagementDto>(scoped("/api/task-trackers/connections/jira", scope), input),
@@ -158,13 +158,16 @@ export const api = {
     transport.post<TaskTrackerManagementDto>(scoped(`/api/task-trackers/connections/${provider}/verify`, scope, connectionId), {}),
   taskTrackerDisconnect: (provider: TaskTrackerProvider, scope: TaskTrackerConnectionScope = "space", connectionId?: string) =>
     transport.delete<TaskTrackerManagementDto>(scoped(`/api/task-trackers/connections/${provider}`, scope, connectionId)),
-  taskTrackerSetPersonalEnabled: (connectionId: string, enabled: boolean) =>
+  taskTrackerSetPersonalEnabled: (connectionId: string, enabled: boolean, expectedRevision?: number) =>
     transport.put<TaskTrackerManagementDto>(
       `/api/task-trackers/personal-connections/${encodeURIComponent(connectionId)}/enabled`,
-      { enabled },
+      { enabled, expectedRevision },
     ),
-  taskTrackerSetServicePolicy: (agentsMayUseService: boolean) =>
-    transport.put<TaskTrackerManagementDto>("/api/task-trackers/service-policy", { agentsMayUseService }),
+  /** Space admins only. */
+  taskTrackerServicePolicy: () =>
+    transport.get<{ agentsMayUseService: boolean; revision?: number }>("/api/task-trackers/service-policy"),
+  taskTrackerSetServicePolicy: (agentsMayUseService: boolean, expectedRevision?: number) =>
+    transport.put<TaskTrackerManagementDto>("/api/task-trackers/service-policy", { agentsMayUseService, expectedRevision }),
   taskTrackerCreate: (provider: TaskTrackerProvider, input: TaskTrackerCreateTaskInput) =>
     transport.post<TaskTrackerTaskDto>(`/api/task-trackers/${provider}/tasks`, input),
   taskTrackerUpdateTask: (

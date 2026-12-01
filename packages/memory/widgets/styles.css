@@ -262,7 +262,7 @@
 /* The open record: head, a title that wraps, then the fields. */
 .memory-editor { display: grid; gap: var(--space-4); min-width: 0; align-content: start; outline: 0; }
 .memory-editor-head-end { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: var(--space-1); }
-.memory-editor-head-end > :not(.memory-unsaved) { flex: none; }
+.memory-editor-head-end > * { flex: none; }
 .memory-editor-title { display: grid; gap: var(--space-1); min-width: 0; }
 /* The title reads as the page's heading and still is a field: it keeps the
    field's well, with heading type (never under the input size, so focusing
@@ -275,22 +275,9 @@
 }
 .pkg-memory .memory-body-input { line-height: 1.5; resize: none; }
 .memory-editor-facts { margin-block-start: var(--space-1); }
-.memory-unsaved {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  white-space: nowrap;
-}
-.memory-unsaved > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.memory-unsaved::before { flex: none; content: ""; inline-size: .5em; block-size: .5em; border-radius: var(--radius-round); background: var(--accent); }
 .memory-editor-head-end { min-width: 0; }
 .memory-editor-head { flex-wrap: nowrap; }
 .memory-editor-head > :first-child { flex: none; }
-.memory-editor-head .memory-unsaved { flex: 0 1 auto; margin-inline-end: var(--space-1); }
 .memory-editor-more { display: grid; gap: var(--space-3); min-width: 0; }
 .memory-editor-more > summary {
   display: inline-flex;

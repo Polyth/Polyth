@@ -109,9 +109,10 @@ export interface VoiceSettings {
 export type VoiceKeySlot = string;
 
 export interface VoiceSettingsService {
-  get(): VoiceSettings;
-  /** Saves settings. `keys` maps a slot to a new key, or to null/"" to forget it. */
-  put(next: unknown): VoiceSettings;
+  get(): VoiceSettings & { revision: number };
+  /** Saves settings. `keys` maps a slot to a new key, or to null/"" to forget
+   *  it. An `expectedRevision` that is no longer current is a conflict. */
+  put(next: unknown): VoiceSettings & { revision: number };
   /** Slots holding a typed key — names only, never values. */
   storedKeys(): VoiceKeySlot[];
   resolveKey(section: "stt" | "tts" | "dictation"): string | undefined;
@@ -399,23 +400,42 @@ export function createVoiceSettings(opts: {
       return {};
     }
   };
+  const writeKeys = (next: Record<VoiceKeySlot, string>): void =>
+    atomicWriteSync(secretsFile, `${JSON.stringify(next, null, 2)}\n`, 0o600);
   // Keys first: a crash between the two writes must never leave a key that
-  // was moved out of the settings file stored nowhere.
-  const persist = (nextKeys: Record<VoiceKeySlot, string> | null): void => {
-    if (nextKeys) atomicWriteSync(secretsFile, `${JSON.stringify(nextKeys, null, 2)}\n`, 0o600);
-    atomicWriteSync(opts.file, JSON.stringify(settings, null, 2));
+  // was moved out of the settings file stored nowhere. A settings write that
+  // fails puts the previous keys back.
+  const persist = (nextKeys: Record<VoiceKeySlot, string> | null, next: VoiceSettings, nextRevision: number): void => {
+    if (nextKeys) writeKeys(nextKeys);
+    try {
+      atomicWriteSync(opts.file, JSON.stringify({ ...next, revision: nextRevision }, null, 2));
+    } catch (error) {
+      if (nextKeys) {
+        try { writeKeys(keys); } catch { /* the write failure is the error to report */ }
+      }
+      throw error;
+    }
   };
 
   let keys = readKeys();
   let settings: VoiceSettings;
+  let revision = 0;
+  /** A key migration that is in memory but not yet on disk. */
+  let keysUnsaved = false;
   try {
-    const loaded = shape(JSON.parse(readFileSync(opts.file, "utf8")));
+    const raw = JSON.parse(readFileSync(opts.file, "utf8")) as { revision?: unknown } | null;
+    const loaded = shape(raw);
     const nextKeys = { ...keys };
     const migrated = adoptPastedKeys(loaded, nextKeys);
     settings = validate(loaded);
+    if (Number.isSafeInteger(raw?.revision) && Number(raw?.revision) > 0) revision = Number(raw?.revision);
     if (migrated) {
+      try {
+        persist(nextKeys, settings, revision);
+      } catch {
+        keysUnsaved = true; // retried by the next write
+      }
       keys = nextKeys;
-      persist(keys);
     }
   } catch {
     settings = defaults();
@@ -425,9 +445,16 @@ export function createVoiceSettings(opts: {
   const fromEnv = (ref: string): string | undefined => (ref ? env[ref] : undefined) || undefined;
 
   return {
-    get: () => structuredClone(settings),
+    get: () => ({ ...structuredClone(settings), revision }),
     put(next) {
       const incoming = next && typeof next === "object" ? next as Record<string, unknown> : {};
+      const expected = incoming.expectedRevision;
+      if (expected !== undefined) {
+        if (!Number.isSafeInteger(expected) || Number(expected) < 0) {
+          throw err("invalid-input", "expectedRevision must be a non-negative integer");
+        }
+        if (expected !== revision) throw err("conflict", "voice settings changed; refresh and retry");
+      }
       // A writer that does not know the region keeps it; "" forgets it.
       const dictation = incoming.dictation as Record<string, unknown> | undefined | null;
       const shaped = shape({
@@ -450,10 +477,12 @@ export function createVoiceSettings(opts: {
         }
       }
       const validated = validate(shaped);
+      persist(keysChanged || keysUnsaved ? nextKeys : null, validated, revision + 1);
       settings = validated;
-      if (keysChanged) keys = nextKeys;
-      persist(keysChanged ? keys : null);
-      return structuredClone(settings);
+      keys = nextKeys;
+      keysUnsaved = false;
+      revision += 1;
+      return { ...structuredClone(settings), revision };
     },
     storedKeys: () => Object.keys(keys).sort(),
     resolveKey(section) {

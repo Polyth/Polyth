@@ -9,7 +9,6 @@ export const ptBR: MemoryMessages = {
   "memory.retry": "Tentar novamente",
   "memory.export": "Exportar",
   "memory.new": "Nova memória",
-  "memory.save": "Salvar",
 
   "memory.action.reload": "Recarregar o registro atual",
   "memory.action.stageImport": "Importar…",
@@ -37,8 +36,6 @@ export const ptBR: MemoryMessages = {
   "memory.field.sources": "Fontes",
   "memory.field.pathsOrContexts": "caminhos ou contextos",
   "memory.editor.help": "Salvamentos manuais ficam bloqueados pelo usuário. A entrega futura pode ser desativada ou esquecida; o contexto nativo já entregue não pode ser removido.",
-  "memory.editor.unsaved": "Alterações não salvas",
-  "memory.editor.discard": "Descartar",
   "memory.editor.more": "Mais detalhes",
   "memory.editor.remove": "Remover “{value}”",
   "memory.editor.size": "{used} de {max} KB",
@@ -73,7 +70,6 @@ export const ptBR: MemoryMessages = {
   "memory.help.corrupt": "O servidor rejeitou estes dados de memória como inválidos. Exporte os registros atuais, corrija o arquivo e tente novamente.",
 
   "memory.notice.saved": "Memória salva e bloqueada para este projeto.",
-  "memory.notice.policyUpdated": "Política de memória atualizada.",
   "memory.notice.reviewed": "Marcado como revisado.",
   "memory.notice.pinned": "Fixado.",
   "memory.notice.unpinned": "Desafixado.",
@@ -99,7 +95,6 @@ export const ptBR: MemoryMessages = {
   "memory.error.corruptShort": "O servidor rejeitou estes dados de memória como inválidos.",
   "memory.error.unavailableShort": "O serviço de memória está indisponível neste servidor.",
 
-  "memory.confirm.discardDraft": "Descartar este rascunho de memória não salvo?",
   "memory.confirm.bulkArchive": "Arquivar os registros selecionados que correspondem aos filtros atuais em {project}? Registros: {count}. Ações em massa são limitadas a {max} registros e não podem ser desfeitas automaticamente.",
   "memory.confirm.bulkForget": "Esquecer os registros selecionados que correspondem aos filtros atuais em {project}? Registros: {count}. Ações em massa são limitadas a {max} registros e não podem ser desfeitas automaticamente.",
   "memory.confirm.forgetOne": "Esquecer “{title}” de {project}? Isso interrompe a entrega futura, não apaga o contexto nativo já entregue e não será ressuscitado automaticamente.",

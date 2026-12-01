@@ -81,6 +81,8 @@ type StoredConnection = TaskTrackerConnectionDto & { connectedBy?: string };
 
 interface StoredState {
   preferences: TaskTrackerPreferences;
+  /** Advances with every change of `preferences`; 0 before the first. */
+  preferencesRevision: number;
   /** The Space's service accounts. */
   connections: StoredConnection[];
   /** Legacy per-(Space, person) accounts not yet moved to their owner (§14.4). */
@@ -179,6 +181,17 @@ const connectionList = <T extends TaskTrackerConnectionDto>(value: unknown, pars
     .filter((item): item is T => item !== undefined);
 };
 
+const revisionNumber = (value: unknown): number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
+
+/** A write made against `expected` is refused once the record has moved on.
+ *  Older clients send no revision and keep writing. */
+const requireRevision = (expected: number | undefined, current: number): void => {
+  if (expected !== undefined && expected !== current) {
+    fail("These task tracker settings changed elsewhere; refresh and retry", "conflict");
+  }
+};
+
 function load(storage: SpaceStorage): StoredState {
   try {
     const raw = JSON.parse(readFileSync(stateFile(storage), "utf8")) as Record<string, unknown>;
@@ -191,13 +204,14 @@ function load(storage: SpaceStorage): StoredState {
     }
     return {
       preferences: normalizePreferences(raw.preferences),
+      preferencesRevision: revisionNumber(raw.preferencesRevision),
       connections: connectionList(raw.connections, serviceConnectionOf),
       personal,
       ...(typeof raw.personalMigratedAt === "number" ? { personalMigratedAt: raw.personalMigratedAt } : {}),
     };
   } catch {
     // Missing or unreadable state falls back to defaults; secrets stay in the vault.
-    return { preferences: normalizePreferences(undefined), connections: [], personal: {} };
+    return { preferences: normalizePreferences(undefined), preferencesRevision: 0, connections: [], personal: {} };
   }
 }
 
@@ -304,6 +318,31 @@ function savePerson(people: PeopleHost, userId: string, connections: readonly Pe
   }
 }
 
+/** Space id → connection id → revision of that account's use there. Kept with
+ *  the person and never removed, so a revision only moves forward. */
+type EnablementRevisions = Record<string, Record<string, number> | undefined>;
+
+const revisionsFile = (people: PeopleHost, userId: string): string =>
+  people.storage(userId, PACKAGE_ID).path("enablement-revisions.json");
+
+function loadEnablementRevisions(people: PeopleHost, userId: string): EnablementRevisions {
+  const file = revisionsFile(people, userId);
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as EnablementRevisions : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveEnablementRevisions(people: PeopleHost, userId: string, revisions: EnablementRevisions): void {
+  try {
+    atomicWriteSync(revisionsFile(people, userId), JSON.stringify(revisions), 0o600);
+  } catch {
+    fail("Your account could not be saved", "unavailable");
+  }
+}
+
 type StoredSecret =
   | { provider: "jira"; baseUrl: string; email: string; apiToken: string }
   | { provider: "trello"; apiKey: string; apiToken: string }
@@ -375,7 +414,8 @@ export interface TaskTrackerManagement {
   agentTrackers(space: SpaceContext, actor: TrackerActor, provider: TaskTrackerProvider): TaskTrackerService;
   preferences(space: SpaceContext): TaskTrackerPreferences;
   state(space: SpaceContext, access?: TrackerAccess): TaskTrackerManagementDto;
-  updatePreferences(space: SpaceContext, patch: TaskTrackerPreferencesPatch, access?: TrackerAccess): TaskTrackerManagementDto;
+  /** An `expectedRevision` that is no longer current is a `conflict`. */
+  updatePreferences(space: SpaceContext, patch: TaskTrackerPreferencesPatch, access?: TrackerAccess, expectedRevision?: number): TaskTrackerManagementDto;
   connectJira(space: SpaceContext, input: JiraConnectInput, scope?: TaskTrackerConnectionScope, access?: TrackerAccess): Promise<TaskTrackerManagementDto>;
   connectTrello(space: SpaceContext, input: TrelloConnectInput, scope?: TaskTrackerConnectionScope, access?: TrackerAccess): Promise<TaskTrackerManagementDto>;
   connectLinear(space: SpaceContext, input: LinearConnectInput, scope?: TaskTrackerConnectionScope, access?: TrackerAccess): Promise<TaskTrackerManagementDto>;
@@ -383,11 +423,11 @@ export interface TaskTrackerManagement {
   /** Personal scope deletes the person's account everywhere, not only here. */
   disconnect(space: SpaceContext, provider: TaskTrackerProvider, scope?: TaskTrackerConnectionScope, options?: TrackerCallOptions): TaskTrackerManagementDto;
   /** Turn one of the caller's own accounts on or off in this Space (one per provider is on). */
-  setPersonalEnabled(space: SpaceContext, connectionId: string, enabled: boolean, access?: TrackerAccess): TaskTrackerManagementDto;
+  setPersonalEnabled(space: SpaceContext, connectionId: string, enabled: boolean, access?: TrackerAccess, expectedRevision?: number): TaskTrackerManagementDto;
   /** Space admins only. */
-  servicePolicy(space: SpaceContext): PackageServicePolicy;
+  servicePolicy(space: SpaceContext): PackageServicePolicy & { revision: number };
   /** Space admins only. */
-  setServicePolicy(space: SpaceContext, policy: PackageServicePolicy, access?: TrackerAccess): TaskTrackerManagementDto;
+  setServicePolicy(space: SpaceContext, policy: PackageServicePolicy, access?: TrackerAccess, expectedRevision?: number): TaskTrackerManagementDto;
   /** Sessions each task was linked or dispatched to, newest first. */
   links(space: SpaceContext): TaskTrackerTaskLinkDto[];
   recordLink(space: SpaceContext, link: Omit<TaskTrackerTaskLinkDto, "linkedAt">): void;
@@ -457,6 +497,21 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
       : { agentsMayUseService: false };
   };
 
+  const policyRevisionOf = (spaceId: string): number =>
+    quietly(() => peopleHost()?.servicePolicyRevision?.(spaceId, PACKAGE_ID) ?? 0, 0);
+
+  /** Every change of an account's use in a Space, whatever caused it. The
+   *  revision is written first, so a failed write never leaves a new value
+   *  under an old revision. */
+  const setPersonOn = (people: PeopleHost, userId: string, spaceId: string, connectionId: string, on: boolean): void => {
+    const all = loadEnablementRevisions(people, userId);
+    saveEnablementRevisions(people, userId, {
+      ...all,
+      [spaceId]: { ...all[spaceId], [connectionId]: revisionNumber(all[spaceId]?.[connectionId]) + 1 },
+    });
+    people.setEnabled(userId, spaceId, PACKAGE_ID, connectionId, on);
+  };
+
   /** On in this Space, and every other account of the same provider off here. */
   const enableOnly = (
     people: PeopleHost,
@@ -465,10 +520,10 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
     list: readonly PersonConnection[],
     connection: PersonConnection,
   ): void => {
-    people.setEnabled(userId, spaceId, PACKAGE_ID, connection.id, true);
+    setPersonOn(people, userId, spaceId, connection.id, true);
     for (const id of enabledIds(people, userId, spaceId)) {
       if (id !== connection.id && list.some((item) => item.id === id && item.provider === connection.provider)) {
-        people.setEnabled(userId, spaceId, PACKAGE_ID, id, false);
+        setPersonOn(people, userId, spaceId, id, false);
       }
     }
   };
@@ -516,7 +571,7 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
       const clash = on.some((id) => id !== target.id
         && list.some((item) => item.id === id && item.provider === connection.provider));
       if (!on.includes(target.id) && !clash && people.isMember(userId, spaceId)) {
-        people.setEnabled(userId, spaceId, PACKAGE_ID, target.id, true);
+        setPersonOn(people, userId, spaceId, target.id, true);
       }
     } catch {
       // The account moved; the person can still turn it on in Tasks settings.
@@ -676,11 +731,18 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
     let personalConnections: TaskTrackerPersonalConnectionDto[] = [];
     if (people && space.userId) {
       const on = enabledIds(people, space.userId, space.spaceId);
+      const revisions = quietly(() => loadEnablementRevisions(people, space.userId), {} as EnablementRevisions);
       personalConnections = quietly(() => loadPerson(people, space.userId), [])
-        .map((item) => ({ ...strip(item), id: item.id, enabled: on.includes(item.id) }));
+        .map((item) => ({
+          ...strip(item),
+          id: item.id,
+          enabled: on.includes(item.id),
+          enabledRevision: revisionNumber(revisions[space.spaceId]?.[item.id]),
+        }));
     }
     return {
       preferences: state.preferences,
+      revision: state.preferencesRevision,
       connections: state.connections.map(strip),
       personalConnections,
       providers: trackersFor(space, state, access).providers(),
@@ -688,7 +750,10 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
       personalAvailable: people !== undefined,
       canManage,
       canConnect: roleAtLeast(space.role, "member") && Boolean(space.userId),
-      ...(canManage ? { agentsMayUseService: policyOf(space.spaceId).agentsMayUseService } : {}),
+      ...(canManage ? {
+        agentsMayUseService: policyOf(space.spaceId).agentsMayUseService,
+        policyRevision: policyRevisionOf(space.spaceId),
+      } : {}),
     };
   };
 
@@ -721,7 +786,10 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
     try {
       state.connections = [...state.connections.filter((item) => item.provider !== provider), next];
       // An admin connecting a service implies they want it on.
-      state.preferences = mergePreferences(state.preferences, { providers: { [provider]: true } });
+      if (!state.preferences.providers[provider]) {
+        state.preferences = mergePreferences(state.preferences, { providers: { [provider]: true } });
+        state.preferencesRevision += 1;
+      }
       save(storage, state);
     } catch (cause) {
       try { prior === null ? vault.deleteOpaque(key) : vault.putOpaque(key, prior); } catch { /* original error wins */ }
@@ -822,10 +890,12 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
     preferences: (space) => load(options.storage(space)).preferences,
     state: (space, access) => snapshot(space, loadState(space), access),
 
-    updatePreferences(space, patch, access) {
+    updatePreferences(space, patch, access, expectedRevision) {
       requireManager(space);
       const storage = options.storage(space);
       const state = loadState(space, storage);
+      requireRevision(expectedRevision, state.preferencesRevision);
+      state.preferencesRevision += 1;
       state.preferences = mergePreferences(state.preferences, patch);
       save(storage, state);
       return snapshot(space, state, access);
@@ -906,10 +976,16 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
       const secret = parseSecret(options.vault()?.getOpaque(serviceVaultKey(space.spaceId, provider)), provider)
         ?? missing();
       const identity = await check(secret);
-      connection.account = identity;
-      connection.verifiedAt = Date.now();
-      save(storage, state);
-      return snapshot(space, state, callOptions);
+      // Re-read: settings or the account may have changed while the tracker answered.
+      const latest = loadState(space, storage);
+      const current = latest.connections.find((item) => item.provider === provider
+        && item.revision === connection.revision);
+      if (current) {
+        current.account = identity;
+        current.verifiedAt = Date.now();
+        save(storage, latest);
+      }
+      return snapshot(space, latest, callOptions);
     },
 
     disconnect(space, provider, scope = "space", callOptions = {}) {
@@ -920,7 +996,7 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
         people.vault(space.userId, PACKAGE_ID).deleteOpaque(personVaultKey(connection.id));
         savePerson(people, space.userId, list.filter((item) => item.id !== connection.id));
         // Other Spaces' enablement of a deleted id is inert: the id never returns.
-        quietly(() => people.setEnabled(space.userId, space.spaceId, PACKAGE_ID, connection.id, false), undefined);
+        quietly(() => setPersonOn(people, space.userId, space.spaceId, connection.id, false), undefined);
         return snapshot(space, loadState(space), callOptions);
       }
       const storage = options.storage(space);
@@ -931,26 +1007,32 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
       return snapshot(space, state, callOptions);
     },
 
-    setPersonalEnabled(space, connectionId, enabled, access = {}) {
+    setPersonalEnabled(space, connectionId, enabled, access = {}, expectedRevision) {
       const people = requirePersonal(space);
       const list = loadPerson(people, space.userId);
       const connection = list.find((item) => item.id === connectionId)
         ?? fail("That account is not one of yours", "not-found");
+      requireRevision(expectedRevision, revisionNumber(
+        loadEnablementRevisions(people, space.userId)[space.spaceId]?.[connection.id],
+      ));
       if (enabled) enableOnly(people, space.userId, space.spaceId, list, connection);
-      else people.setEnabled(space.userId, space.spaceId, PACKAGE_ID, connection.id, false);
+      else setPersonOn(people, space.userId, space.spaceId, connection.id, false);
       return snapshot(space, loadState(space), access);
     },
 
     servicePolicy(space) {
       requireManager(space);
-      return policyOf(space.spaceId);
+      return { ...policyOf(space.spaceId), revision: policyRevisionOf(space.spaceId) };
     },
 
-    setServicePolicy(space, policy, access = {}) {
+    setServicePolicy(space, policy, access = {}, expectedRevision) {
       requireManager(space);
       if (typeof policy?.agentsMayUseService !== "boolean") fail("agentsMayUseService must be true or false", "invalid-input");
       const people = peopleHost() ?? fail("This server can't store the Space account policy", "unavailable");
-      people.setServicePolicy(space.spaceId, PACKAGE_ID, { agentsMayUseService: policy.agentsMayUseService });
+      requireRevision(expectedRevision, policyRevisionOf(space.spaceId));
+      people.setServicePolicy(
+        space.spaceId, PACKAGE_ID, { agentsMayUseService: policy.agentsMayUseService }, expectedRevision,
+      );
       return snapshot(space, loadState(space), access);
     },
 

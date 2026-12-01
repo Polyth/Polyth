@@ -369,6 +369,11 @@ test("Projects settings keeps one focused project with compact selection and inl
     const inlineAppearance = container.querySelector<HTMLElement>(".project-appearance-inline");
     assert.ok(inlineAppearance);
     assert.ok(inlineAppearance.querySelector(".project-icon-options"));
+    // Settings saves appearance as it changes: no Save/Discard bar.
+    assert.equal(inlineAppearance.querySelector(".settings-save-bar"), null);
+    // A row's save mark is drawn from an attribute, never an extra child: a
+    // lone switch stays :only-child, which keeps it beside its label on a phone.
+    assert.ok(container.querySelector(".set-row-control > .switch:only-child"), "a switch row keeps its switch as the only child");
     assert.equal(container.querySelector(".project-appearance-dialog"), null);
     assert.equal(
       inlineAppearance.querySelector<HTMLInputElement>('[aria-label="Project title"]')?.value,

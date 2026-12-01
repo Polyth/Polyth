@@ -155,12 +155,14 @@ test("the private-sessions route saves the preference and routing updates keep i
     assert.deepEqual(await f.stored(), {
         claude: { enabled: true, priority: 0, title: "Work", privateSessions: true },
         local: { enabled: true, priority: 10 },
+        $list: { listRevision: 1 },
     });
 
     await f.invoke("/api/harnesses/claude/private-sessions", { enabled: false });
     assert.deepEqual(await f.stored(), {
         claude: { enabled: true, priority: 0, title: "Work" },
         local: { enabled: true, priority: 10 },
+        $list: { listRevision: 1 },
     });
 });
 

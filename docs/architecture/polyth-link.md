@@ -503,10 +503,18 @@ often carries a person's name to someone else's server.
 
 Phones show a server by the name its owner gives it. The tunnel package keeps
 it in `tunnel.db` (`tunnel_setting` key `server-name`; empty means the short OS
-host name). `GET /api/tunnel/server-name` returns `{ name, fallback, editable }`
-to a local tunnel admin; `PUT` with `{ name }` is the server owner's only
-(`usr_owner`), because every member's phones see it, and emits
-`tunnel/server-name-changed`. Names are one printable line of at most 80
+host name). `GET /api/tunnel/server-name` returns `{ name, fallback, editable,
+revision }` to a local tunnel admin; `PUT` with `{ name, expectedRevision? }`
+is the server owner's only, because every member's phones see it, and emits
+`tunnel/server-name-changed` when the name changed (key `server-name-revision`
+counts changes; a stale `expectedRevision` is refused with 409, the name it
+already has is a no-op).
+
+A phone's access (`PUT /api/tunnel/devices/:id/grants` `{ grants,
+expectedRevision? }`) saves against its `grantRevision`. The grants a device
+already has are not a conflict: nothing is written and they are pushed to the
+Link host again, so the Settings retry after a `503 partial` (stored, host not
+updated) completes the host update instead of reading as saved. Names are one printable line of at most 80
 characters (`cleanServerName` in `src/serverName.ts`, `clean_label` in
 `polyth-link-core`).
 

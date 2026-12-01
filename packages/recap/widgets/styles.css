@@ -101,7 +101,8 @@
   width: 100%;
 }
 
-/* A choice names its option in full ("Polyth first"). */
+/* A choice names its option in full ("Polyth first"); a number field keeps
+   its own width, so its unit ends flush with the row like a choice does. */
 .recap-setting-choice {
   flex: none;
   width: auto;

@@ -72,6 +72,7 @@ export const bg: PermissionsMessages = {
   "permissionbanner.settingsTitle": "Разрешения",
   "permissionbanner.settingsBlurb": "Как агентите питат, преди да действат.",
   "permissionbanner.fullAccessAlwaysWarning1Title": "Да се включи ли Пълен достъп за всеки чат?",
+  "permissionbanner.fullAccessNotConfirmed": "Не е запазено: пълният достъп изисква вашето потвърждение.",
   "permissionbanner.fullAccessAlwaysWarning1": "Агентите ще изпълняват всяко действие без питане, включително рисковите — например изтриване на файлове извън работното пространство, force-push, публикуване, харчене на пари или четене на тайни. Важат само изричните забранителни правила.",
   "permissionbanner.fullAccessAlwaysWarning1Label": "Разбирам, продължете",
   "permissionbanner.fullAccessAlwaysWarning2Title": "Последно предупреждение: нищо вече няма да пита",

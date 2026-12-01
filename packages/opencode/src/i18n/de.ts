@@ -41,8 +41,6 @@ export const de: OpencodeMessages = {
   "opencode.runtime.runsOn": "Läuft auf",
   "opencode.runtime.remoteHost": "Dem Remote-Host des Projekts",
   "opencode.runtime.thisMachine": "Diesem Rechner",
-  "opencode.warm.loadError": "Einstellungen für warme Arbeitsbereiche konnten nicht geladen werden",
-  "opencode.warm.saveError": "Einstellungen für warme Arbeitsbereiche konnten nicht gespeichert werden",
   "opencode.warm.hintDefault": "Ungenutzte Arbeitsbereiche bleiben 10 Minuten bereit.",
   "opencode.warm.hintKeepWarm": "Ungenutzte Arbeitsbereiche bleiben bereit, bis die Leerlaufzeit oder das Limit unten erreicht ist.",
   "opencode.warm.hintOff": "Ungenutzte Arbeitsbereiche werden geschlossen, sobald es sicher ist.",

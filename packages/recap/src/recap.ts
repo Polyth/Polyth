@@ -39,16 +39,23 @@ export const RECAP_MAX_WORDS = RECAP_LENGTH_WORDS.medium;
 
 export interface RecapSettingsService {
   get(): RecapSettings;
-  put(patch: Record<string, unknown>): RecapSettings;
+  /** Advances with every accepted write; 0 until the first one. */
+  revision(): number;
+  /** Merge `patch` over the stored settings. With `expectedRevision`, only
+   *  while that is still the stored revision (else a `conflict` error and
+   *  nothing written). */
+  put(patch: Record<string, unknown>, expectedRevision?: number): RecapSettings;
 }
 
 /** Persist the former global assist quiet-time setting for a migration-safe
  * package extraction. Package enablement is now the only on/off switch. */
 export function createRecapSettings(opts: { file: string }): RecapSettingsService {
   let current: RecapSettings = { ...DEFAULT_RECAP_SETTINGS };
+  let revision = 0;
   try {
     const raw = JSON.parse(readFileSync(opts.file, "utf8")) as Record<string, unknown>;
     current = sanitize(raw, current);
+    if (Number.isSafeInteger(raw.revision) && Number(raw.revision) > 0) revision = Number(raw.revision);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT" && existsSync(opts.file)) {
       console.warn("[polyth] assist.json is unreadable; starting recap with defaults (file left untouched)");
@@ -99,10 +106,18 @@ export function createRecapSettings(opts: { file: string }): RecapSettingsServic
 
   return {
     get: () => ({ ...current }),
-    put: (patch) => {
-      current = sanitize(patch, current);
+    revision: () => revision,
+    // Synchronous on purpose: check and write are one step, so two writes
+    // cannot both pass the same revision. The disk has it before any reader.
+    put: (patch, expectedRevision) => {
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw Object.assign(new Error("Session Assist settings were changed elsewhere; refresh and retry"), { code: "conflict" });
+      }
+      const next = sanitize(patch, current);
       mkdirSync(dirname(opts.file), { recursive: true });
-      atomicWriteSync(opts.file, JSON.stringify(current, null, 2));
+      atomicWriteSync(opts.file, JSON.stringify({ ...next, revision: revision + 1 }, null, 2));
+      current = next;
+      revision += 1;
       return { ...current };
     },
   };

@@ -41,8 +41,6 @@ export const ar: OpencodeMessages = {
   "opencode.runtime.runsOn": "يعمل على",
   "opencode.runtime.remoteHost": "المضيف البعيد للمشروع",
   "opencode.runtime.thisMachine": "هذا الجهاز",
-  "opencode.warm.loadError": "تعذّر تحميل إعدادات مساحات العمل الجاهزة",
-  "opencode.warm.saveError": "تعذّر حفظ إعدادات مساحات العمل الجاهزة",
   "opencode.warm.hintDefault": "تبقى مساحات العمل غير المستخدمة جاهزة لمدة 10 دقائق.",
   "opencode.warm.hintKeepWarm": "تبقى مساحات العمل غير المستخدمة جاهزة حتى انتهاء مدة الخمول أو بلوغ الحد أدناه.",
   "opencode.warm.hintOff": "تُغلق مساحات العمل غير المستخدمة بمجرد أن يصبح ذلك آمنًا.",

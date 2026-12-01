@@ -18,6 +18,8 @@ globalThis.fetch = (input, init) => handleFetch(String(input), init);
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: JudgesSettings } = await import("../widgets/JudgesSettings.tsx");
+const { withoutMeta } = await import("../widgets/JudgeEditor.tsx");
+const { resetSettingsAutosaveForTest, settingsDocument } = await import("../../../apps/web/src/settings/autosave.ts");
 const { default: AssessmentMarker } = await import("../widgets/AssessmentMarker.tsx");
 const { default: RequestVerdicts } = await import("../widgets/RequestVerdict.tsx");
 const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
@@ -37,6 +39,12 @@ const field = (root: ParentNode, label: string) => {
   const element = [...root.querySelectorAll("label")].find((entry) => entry.querySelector(".settings-field-label")?.firstChild?.textContent === label);
   return root.querySelector(`[id="${element?.getAttribute("for")}"]`) as HTMLInputElement | HTMLTextAreaElement;
 };
+/** No page-level save controls: every change saves itself. */
+const saveControl = (root: ParentNode) => [...root.querySelectorAll("button")].find((entry) => /^(save( judge)?|apply|update|discard|revert)$/i.test(entry.textContent?.trim() ?? ""));
+/** Past the autosave engine's short coalescing wait. */
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); await pause(); });
+const focus = (element: HTMLElement) => act(async () => { element.focus(); await pause(); });
+const blur = async (element: HTMLElement) => { await act(async () => { element.blur(); await pause(); }); await settle(); };
 /** Opens a closed "More settings" row by its name. */
 const disclose = async (root: ParentNode, label: string) => {
   const head = [...root.querySelectorAll(".settings-disclosure-head")].find((entry) => entry.querySelector(".settings-disclosure-label")?.textContent === label) as HTMLButtonElement;
@@ -54,6 +62,8 @@ function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
 }
 
 async function mount(element: ReturnType<typeof createElement>) {
+  resetSettingsAutosaveForTest();
+  localStorage.clear();
   const container = document.createElement("div"); document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => { root.render(element); await pause(); });
@@ -89,6 +99,7 @@ test("the Judges page lists, toggles, edits and backtests through package routes
     const toggle = view.container.querySelector('.judges-row [role="switch"]') as HTMLButtonElement;
     assert.equal(toggle.getAttribute("aria-label"), "Turn Scope creep on or off");
     await act(async () => { toggle.click(); await pause(); });
+    await settle();
     assert.deepEqual({ path: calls.at(-1)!.path, revision: calls.at(-1)!.body.revision, enabled: calls.at(-1)!.body.judge.enabled },
       { path: `/api/judges/${saved.id}?projectId=p1`, revision: 3, enabled: false });
     assert.equal(calls.at(-1)!.body.judge.id, undefined, "server-owned fields are not sent back");
@@ -100,11 +111,29 @@ test("the Judges page lists, toggles, edits and backtests through package routes
     assert.match(view.container.querySelector(".judges-glance")?.textContent ?? "", /After each turn.*“Did it touch unrelated files\?”.*Yes.*marks the chat/);
     const name = view.container.querySelector(".judges-editor input") as HTMLInputElement;
     assert.equal(name.value, "Scope creep");
+    await settle();
+    assert.equal(saveControl(view.container), undefined, "no Save or Discard button");
+    const puts = () => calls.filter((call) => call.method === "PUT");
+    const before = puts().length;
+    await focus(name);
     await act(async () => { type(name, "Unrelated edits"); await pause(); });
-    await act(async () => { button(view.container, "Save judge")!.click(); await pause(); });
-    assert.equal(calls.at(-1)!.method, "PUT"); assert.equal(calls.at(-1)!.body.revision, 4);
-    assert.equal(calls.at(-1)!.body.judge.name, "Unrelated edits");
-    assert.equal(view.container.querySelector(".judges-editor"), null, "the editor closes after saving");
+    await settle();
+    assert.equal(puts().length, before, "typing waits until the field is left");
+    await blur(name);
+    assert.equal(puts().length, before + 1);
+    assert.equal(puts().at(-1)!.path, `/api/judges/${saved.id}?projectId=p1`); assert.equal(puts().at(-1)!.body.revision, 4);
+    assert.deepEqual(puts().at(-1)!.body.judge, { ...withoutMeta({ ...saved, enabled: false }), name: "Unrelated edits" }, "the whole judge is sent");
+    assert.ok(view.container.querySelector(".judges-editor"), "the editor stays open");
+    // An invalid draft stays on this device and says why.
+    await focus(name);
+    await act(async () => { type(name, ""); await pause(); });
+    await blur(name);
+    assert.equal(puts().length, before + 1);
+    assert.match(view.container.querySelector(".judges-editor [role=alert]")?.textContent ?? "", /Name/);
+    await focus(name);
+    await act(async () => { type(name, "Unrelated edits"); await pause(); });
+    await blur(name);
+    await act(async () => { button(view.container, "All judges")!.click(); await pause(); });
 
     // Backtests live in the judge's own view.
     await act(async () => { opener(view.container, "Edit Unrelated edits")!.click(); await pause(); });
@@ -159,18 +188,23 @@ test("a new judge is validated before sending; delete asks first", async () => {
       await act(async () => { type(input, index ? "No decision needed." : "A decision is needed."); await pause(); });
     }
     await act(async () => { button(view.container, "Add judge")!.click(); await pause(); });
-    const sent = calls.at(-1)!;
+    const sent = calls.filter((call) => call.method === "POST").at(-1)!;
     assert.equal(sent.method, "POST"); assert.equal(sent.body.revision, 3);
     assert.equal(sent.body.judge.question.type, "choice"); assert.equal(sent.body.judge.fire.label, "yes");
     assert.deepEqual(sent.body.judge.effects, [{ kind: "timeline-marker" }]);
 
-    await act(async () => { opener(view.container, "Edit Waiting on me")!.click(); await pause(); });
+    // The judge exists now: the editor stays on it and further changes save themselves.
+    assert.ok(view.container.querySelector(".judges-editor"));
+    assert.equal(button(view.container, "Add judge"), undefined);
+    assert.equal(saveControl(view.container), undefined);
+    await settle();
+    assert.equal(calls.filter((call) => call.method === "PUT").length, 0, "opening a judge saves nothing");
     await act(async () => { button(view.container, "Delete judge")!.click(); await pause(); });
     // Opening the editor reads the model list; declining sends nothing else.
-    assert.equal(confirms.length, 1); assert.equal(calls.filter((call) => !call.path.startsWith("/api/judges/routes")).at(-1)!.method, "POST", "declining keeps the judge");
+    assert.equal(confirms.length, 1); assert.equal(calls.filter((call) => call.method === "DELETE").length, 0, "declining keeps the judge");
     answer = true;
     await act(async () => { button(view.container, "Delete judge")!.click(); await pause(); });
-    assert.equal(calls.at(-1)!.method, "DELETE"); assert.equal(calls.at(-1)!.path, `/api/judges/${saved.id}?projectId=p1&revision=4`);
+    assert.equal(calls.filter((call) => call.method === "DELETE").at(-1)?.path, `/api/judges/${saved.id}?projectId=p1&revision=4`);
   } finally { await view.unmount(); }
 });
 
@@ -247,7 +281,7 @@ test("a choice judge ties actions to its answers, with message presets and a rou
     // Renaming an answer carries its actions.
     await act(async () => { type(names[1]!, "finished"); await pause(); });
     await act(async () => { button(view.container, "Add judge")!.click(); await pause(); });
-    const sent = calls.at(-1)!;
+    const sent = calls.filter((call) => call.method === "POST").at(-1)!;
     assert.equal(sent.method, "POST", sent.body ? "" : "the judge is sent");
     assert.deepEqual(sent.body.judge.effects.filter((effect: { kind: string }) => effect.kind !== "timeline-marker"), [
       { kind: "send-message", text: "You have not finished the work yet. Continue from where you stopped and carry it through to the end.", when: "unfinished" },
@@ -279,7 +313,7 @@ test("a limit judge allows models from the person's shortlist", async () => {
     assert.match(routes.textContent ?? "", /Limit reached until/);
     await act(async () => { (routes.querySelector("input") as HTMLInputElement).click(); await pause(); });
     await act(async () => { button(view.container, "Add judge")!.click(); await pause(); });
-    const sent = calls.at(-1)!;
+    const sent = calls.filter((call) => call.method === "POST").at(-1)!;
     assert.equal(sent.method, "POST");
     assert.equal(sent.body.judge.trigger, "limit-reached");
     assert.deepEqual(sent.body.judge.routes, ["codex::openai/gpt-x"]);
@@ -486,10 +520,12 @@ test("a permission judge denies on its own answer, never on one that lets the re
     await act(async () => { checkbox(answers()[1]!, "Change Auto-Approve")!.click(); await pause(); });
     assert.deepEqual([...answers()[1]!.querySelectorAll(".seg button")].map((entry) => entry.textContent), ["Auto-Approve", "Off"]);
     await act(async () => { button(view.container, "Add judge")!.click(); await pause(); });
-    const sent = calls.at(-1)!;
+    const sent = calls.filter((call) => call.method === "POST").at(-1)!;
     assert.equal(sent.method, "POST", "the judge is sent");
     assert.deepEqual(sent.body.judge.effects, [{ kind: "approve-request", when: "safe" }, { kind: "deny-request", when: "unsure" },
       { kind: "set-approval", level: "on", when: "unsure" }]);
+    assert.equal(button(view.container, "Add judge"), undefined, "an added judge saves itself from now on");
+    await act(async () => { button(view.container, "All judges")!.click(); await pause(); });
     assert.match(view.container.textContent ?? "", /approves and denies and changes Auto-Approve/, "the list names what the judge does");
   } finally { await view.unmount(); }
 });
@@ -531,12 +567,14 @@ test("a Space that never saved a judge gets the starters, off, under a note that
       fire: { threshold: 0.9, margin: 0.4 }, effects: [{ kind: "approve-request", when: "routine" }], starter: "approve-routine" }),
     starter({ id: "j00000000000b", name: "Stay on task", starter: "stay-on-task" }),
   ];
+  let stored: JudgesSnapshot | undefined;
   handleFetch = async (path, init) => {
     const body = init?.body ? JSON.parse(init.body as string) : undefined;
     calls.push({ path, method: init?.method ?? "GET", body });
     if (path.startsWith("/api/judges/routes")) return json({ routes: [] });
-    if (path.startsWith("/api/judges/starters")) return json({ ...snapshot(seeded, 1), usage: {}, viewer: "user-a", builtins: [{ id: "judges.needs-you", enabled: false }] });
-    return json({ ...snapshot([], 0), usage: {}, fresh: true, viewer: "user-a" });
+    if (path.startsWith("/api/judges/starters")) return json(stored = { ...snapshot(seeded, 1), usage: {}, viewer: "user-a", builtins: [{ id: "judges.needs-you", enabled: false }] });
+    if (init?.method === "PUT") stored = { ...stored!, revision: stored!.revision + 1, judges: stored!.judges.map((entry) => path.startsWith(`/api/judges/${entry.id}?`) ? { ...entry, ...body.judge } : entry) };
+    return json(stored ?? { ...snapshot([], 0), usage: {}, fresh: true, viewer: "user-a" });
   };
   localStorage.removeItem("polyth.judges.guide.v1");
   const view = await mount(createElement(JudgesSettings, { projectId: "p1", openJudgment() {} }));
@@ -560,7 +598,10 @@ test("a Space that never saved a judge gets the starters, off, under a note that
     // A starter's own view repeats that it is a starting point.
     await act(async () => { opener(view.container, "Edit Approve routine steps")!.click(); await pause(); });
     assert.match(view.container.querySelector(".judges-editor .judges-starter-notice")?.textContent ?? "", /not a recommendation/);
-    assert.equal(button(view.container, "Save judge")!.disabled, true, "nothing to save until something changes");
+    await settle();
+    assert.equal(saveControl(view.container), undefined);
+    const puts = () => calls.filter((call) => call.method === "PUT");
+    assert.equal(puts().length, 0, "opening a judge saves nothing");
     // "Very sure" is the starter's setting; picking another step sets the chance and the lead together.
     assert.equal(view.container.querySelector('[aria-label="Acts when"] [aria-pressed="true"]')?.textContent, "Very sure");
     await act(async () => { button(view.container, "Sure")!.click(); await pause(); });
@@ -568,7 +609,9 @@ test("a Space that never saved a judge gets the starters, off, under a note that
     assert.equal(view.container.querySelector('[aria-label^="Threshold"]'), null, "the numbers stay folded away");
     await act(async () => { button(view.container, "Custom")!.click(); await pause(); });
     assert.ok(view.container.querySelector('[aria-label^="Threshold"]') && view.container.querySelector('[aria-label^="Minimum lead"]'));
-    assert.equal(button(view.container, "Save judge")!.disabled, false);
+    await settle();
+    assert.equal(puts().at(-1)?.body.revision, 1);
+    assert.deepEqual(puts().at(-1)?.body.judge.fire, { threshold: 0.8, margin: 0.3 });
   } finally { await view.unmount(); }
 });
 
@@ -598,7 +641,7 @@ test("Add judge offers a blank judge and every template; a template only fills t
     assert.match(view.container.querySelector(".judges-glance")?.textContent ?? "", /big→thensends a message/);
     assert.match(view.container.querySelector(".judges-editor .judges-starter-notice")?.textContent ?? "", /not a recommendation/);
     await act(async () => { button(view.container, "Add judge")!.click(); await pause(); });
-    const sent = calls.at(-1)!;
+    const sent = calls.filter((call) => call.method === "POST").at(-1)!;
     assert.equal(sent.method, "POST");
     assert.equal(sent.body.judge.name, "Audit big changes");
     assert.equal(sent.body.judge.enabled, true, "a judge you add yourself is on");
@@ -625,10 +668,13 @@ test("turning on a judge that acts asks first, unless it already acts as you", a
     const flip = async (name: string) => {
       const row = opener(view.container, `Edit ${name}`)!.closest(".judges-row")!;
       await act(async () => { (row.querySelector('[role="switch"]') as HTMLButtonElement).click(); await pause(); });
+      await settle();
     };
     await flip("Approve routine steps");
     assert.match(asked[0] ?? "", /Approve routine steps acts with your access once it is on/);
     assert.equal(calls.filter((call) => call.method === "PUT").length, 0, "declining leaves it off");
+    assert.equal(asked.length, 1, "one prompt, asked as the change is sent");
+    assert.equal(opener(view.container, "Edit Approve routine steps")!.closest(".judges-row")!.querySelector('[role="switch"]')!.getAttribute("aria-checked"), "false");
     answer = true;
     await flip("Approve routine steps");
     assert.equal(calls.filter((call) => call.method === "PUT").at(-1)?.body.judge.enabled, true);
@@ -637,5 +683,71 @@ test("turning on a judge that acts asks first, unless it already acts as you", a
     await flip("Scope creep");
     assert.equal(asked.length, 2);
     assert.equal(calls.filter((call) => call.method === "PUT").length, 3);
+  } finally { await view.unmount(); }
+});
+
+test("changing a judge that is on and acts for someone else asks before it acts as you", async () => {
+  const foreign: JudgeDefinition = { ...saved, id: "j00000000000d", name: "Their judge", ownerUserId: "user-b",
+    question: { type: "noul", text: "Keep going?" }, effects: [{ kind: "send-message", text: "Continue." }], maxRounds: 2 };
+  const calls: Array<{ path: string; method: string; body?: any }> = [];
+  let state: JudgesSnapshot = { ...snapshot([foreign]), viewer: "user-a" };
+  handleFetch = async (path, init) => {
+    const body = init?.body ? JSON.parse(init.body as string) : undefined;
+    calls.push({ path, method: init?.method ?? "GET", body });
+    if (path.startsWith("/api/judges/routes")) return json({ routes: [] });
+    if (init?.method === "PUT") state = { ...state, revision: state.revision + 1, judges: [{ ...foreign, ...body.judge, ownerUserId: "user-a" }] };
+    return json(state);
+  };
+  const asked: string[] = [];
+  let answer = false;
+  const view = await mount(createElement(JudgesSettings, { projectId: "p1", openJudgment() {}, confirmAct: async (text: string) => { asked.push(text); return answer; } }));
+  try {
+    await act(async () => { opener(view.container, "Edit Their judge")!.click(); await pause(); });
+    const name = view.container.querySelector(".judges-editor input") as HTMLInputElement;
+    const rename = async (value: string) => { await focus(name); await act(async () => { type(name, value); await pause(); }); await blur(name); };
+    await rename("Mine now");
+    assert.equal(asked.length, 1);
+    assert.equal(calls.filter((call) => call.method === "PUT").length, 0, "declined: nothing is sent");
+    assert.equal(name.value, "Their judge", "and the field goes back");
+    answer = true;
+    await rename("Mine now");
+    await rename("Mine for good");
+    assert.equal(asked.length, 2, "asked once more, then it already acts as you");
+    assert.deepEqual(calls.filter((call) => call.method === "PUT").map((call) => [call.body.revision, call.body.judge.name]), [[3, "Mine now"], [4, "Mine for good"]]);
+  } finally { await view.unmount(); }
+});
+
+test("a list switch and the judge's editor are one document: no extra read, one queue, a 409 re-reads and merges", async () => {
+  const calls: Array<{ path: string; method: string; body?: any }> = [];
+  let state = snapshot([saved, { ...saved, id: "j00000000000e", name: "Other judge" }]);
+  handleFetch = async (path, init) => {
+    const body = init?.body ? JSON.parse(init.body as string) : undefined;
+    calls.push({ path, method: init?.method ?? "GET", body });
+    if (path.startsWith("/api/judges/routes")) return json({ routes: [] });
+    if (init?.method !== "PUT") return json(state);
+    if (body.revision !== state.revision) {
+      return new Response(JSON.stringify({ code: "conflict", message: "changed" }), { status: 409, headers: { "content-type": "application/json" } });
+    }
+    state = { ...state, revision: state.revision + 1, judges: state.judges.map((judge) => path.includes(judge.id) ? { ...judge, ...body.judge } : judge) };
+    return json(state);
+  };
+  const view = await mount(createElement(JudgesSettings, { projectId: "p1", openJudgment() {} }));
+  const ids: string[] = [];
+  try {
+    await settle();
+    assert.equal(calls.length, 1, "a row never reads on its own");
+    const listed = settingsDocument({ id: `judgment-judges.judge.${saved.id}`, load: async () => { throw new Error("already open"); }, save: async () => { throw new Error("unused"); } });
+    assert.equal(listed.snapshot().phase, "ready", "the row opened the editor's document id");
+    // Another device renames this judge before the switch is used.
+    state = { ...state, revision: 8, judges: state.judges.map((judge) => judge.id === saved.id ? { ...judge, name: "Renamed elsewhere" } : judge) };
+    await act(async () => { (view.container.querySelector(`[data-judge="${saved.id}"] [role="switch"]`) as HTMLButtonElement).click(); await pause(); });
+    await settle();
+    const puts = calls.filter((call) => call.method === "PUT");
+    assert.deepEqual(puts.map((call) => [call.body.revision, call.body.judge.enabled]), [[3, false], [8, false]]);
+    assert.equal(puts.at(-1)!.body.judge.name, "Renamed elsewhere", "untouched fields take the server's value");
+    await act(async () => { opener(view.container, "Edit Renamed elsewhere")!.click(); await pause(); });
+    assert.equal((view.container.querySelector(".judges-editor input") as HTMLInputElement).value, "Renamed elsewhere");
+    ids.push(...calls.filter((call) => call.method === "GET" && call.path.startsWith("/api/judges?")).map((call) => call.path));
+    assert.equal(ids.length, 2, "the page's read and the conflict's re-read only");
   } finally { await view.unmount(); }
 });

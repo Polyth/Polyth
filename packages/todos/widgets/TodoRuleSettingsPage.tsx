@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
-import { EmptyState, ErrorState, PageHead, Row, SaveBar, Section, Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
+import { useEffect } from "react";
+import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
+import {
+  defineSettingsDocument,
+  EmptyState,
+  ErrorState,
+  PageHead,
+  Row,
+  Section,
+  SettingsConflictNote,
+  Toggle,
+  useSettingsDocument,
+} from "../../../apps/web/src/components/settings/parts.tsx";
 import { todoStrings } from "./strings.ts";
 import {
   DEFAULT_TODO_RULE,
@@ -16,80 +26,60 @@ interface SettingsSnapshot {
   active: boolean;
 }
 
+/** The rule plus the read-only fact whether this server sends it to agents. */
+type TodoRuleRecord = TodoRuleSettings & { active: boolean };
+
 const api = createApiTransport();
 const PATH = "/api/todos/rule";
 
+const record = (answer: SettingsSnapshot) => ({
+  value: { ...parseTodoRuleSettings(answer.settings), active: answer.active },
+  revision: answer.revision,
+});
+
+let currentLocale: () => string = () => "en";
+
+// Agents read the rule, so typed text is sent when the person leaves the field.
+export const todoRuleSpec = defineSettingsDocument<TodoRuleRecord>({
+  id: "todos.rule",
+  load: async () => record(await api.get<SettingsSnapshot>(PATH)),
+  save: async ({ enabled, text }, expectedRevision) => record(await api.put<SettingsSnapshot>(PATH, {
+    settings: { enabled, text },
+    expectedRevision,
+  })),
+  validate: ({ text }) => text.length > TODO_RULE_MAX_CHARS
+    ? todoStrings(currentLocale()).ruleTooLong.replace("{max}", String(TODO_RULE_MAX_CHARS))
+    : null,
+  longText: ["text"],
+  textCommit: "blur",
+  labels: () => {
+    const t = todoStrings(currentLocale());
+    return { enabled: t.requireLabel, text: t.ruleTextLabel };
+  },
+});
+
 export default function TodoRuleSettingsPage({ host }: { host: WebPackageHost }) {
   const t = todoStrings(host.ui.locale.get());
-  const mounted = useRef(true);
-  const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null);
-  const [draft, setDraft] = useState<TodoRuleSettings | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  currentLocale = () => host.ui.locale.get();
+  const doc = useSettingsDocument(todoRuleSpec);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    setLoadError(null);
-    void api.get<SettingsSnapshot>(PATH)
-      .then((value) => {
-        if (!mounted.current) return;
-        const settings = parseTodoRuleSettings(value.settings);
-        setSnapshot({ revision: value.revision, settings, active: value.active });
-        setDraft(settings);
-      })
-      .catch((cause) => {
-        if (mounted.current) setLoadError(cause ?? new Error(t.settingsUnavailable));
-      })
-      .finally(() => {
-        if (mounted.current) setLoading(false);
-      });
+  // A revisit keeps the loaded record: re-read it for changes made elsewhere.
+  useEffect(() => {
+    if (doc.phase !== "ready") return;
+    void api.get<SettingsSnapshot>(PATH).then((answer) => doc.applyRemote(record(answer))).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    mounted.current = true;
-    load();
-    return () => { mounted.current = false; };
-  }, [load]);
-
-  const update = (patch: Partial<TodoRuleSettings>) => {
-    setSaved(false);
-    setDraft((current) => current ? { ...current, ...patch } : current);
-  };
-
-  const save = async () => {
-    if (!draft || !snapshot || busy) return;
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    try {
-      const result = await api.put<SettingsSnapshot>(PATH, {
-        settings: parseTodoRuleSettings(draft),
-        expectedRevision: snapshot.revision,
-      });
-      if (!mounted.current) return;
-      const settings = parseTodoRuleSettings(result.settings);
-      setSnapshot({ revision: result.revision, settings, active: result.active });
-      setDraft(settings);
-      setSaved(true);
-    } catch (cause) {
-      if (!mounted.current) return;
-      if (cause instanceof ApiError && cause.status === 409) {
-        setError(t.settingsConflict);
-      } else if (cause instanceof ApiError && cause.status === 403) {
-        setError(t.settingsOwnerOnly);
-      } else {
-        setError(host.errors.friendly(t.settingsSaveFailed, cause));
-      }
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
-  };
-
   const { Button, Textarea } = host.ui.components;
-  if (loading && !snapshot) {
+  const draft = doc.value;
+  if (doc.phase === "error") {
+    return (
+      <section className="todos-settings">
+        <PageHead blurb={t.settingsPageBlurb} />
+        <ErrorState title={t.settingsUnavailable} error={doc.loadFailure} onRetry={doc.reload} />
+      </section>
+    );
+  }
+  if (!draft) {
     return (
       <section className="todos-settings">
         <PageHead blurb={t.settingsPageBlurb} />
@@ -97,20 +87,7 @@ export default function TodoRuleSettingsPage({ host }: { host: WebPackageHost })
       </section>
     );
   }
-  if (!draft || !snapshot) {
-    return (
-      <section className="todos-settings">
-        <PageHead blurb={t.settingsPageBlurb} />
-        <ErrorState
-          title={t.settingsUnavailable}
-          error={loadError ?? new Error(t.settingsUnavailableBody)}
-          onRetry={load}
-        />
-      </section>
-    );
-  }
 
-  const dirty = draft.enabled !== snapshot.settings.enabled || draft.text.trim() !== snapshot.settings.text;
   const tooLong = draft.text.length > TODO_RULE_MAX_CHARS;
   const preview = todoRuleSection({ enabled: true, text: draft.text });
 
@@ -124,7 +101,7 @@ export default function TodoRuleSettingsPage({ host }: { host: WebPackageHost })
           hint={t.requireHint}
           itemId="todos.rule-enabled"
         >
-          <Toggle on={draft.enabled} disabled={busy} onChange={(enabled) => update({ enabled })} label={t.requireLabel} />
+          <Toggle on={draft.enabled} onChange={(enabled) => doc.set({ enabled })} label={t.requireLabel} />
         </Row>
 
         <Row
@@ -135,19 +112,17 @@ export default function TodoRuleSettingsPage({ host }: { host: WebPackageHost })
         >
           <div className="todos-settings__rule">
             <Textarea
-              value={draft.text}
-              disabled={busy}
+              {...doc.text("text")}
               rows={5}
               placeholder={DEFAULT_TODO_RULE}
               aria-label={t.ruleTextLabel}
-              onChange={(event: { target: { value: string } }) => update({ text: event.target.value })}
             />
             <div className="todos-settings__rule-meta">
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={busy || draft.text.trim() === DEFAULT_TODO_RULE}
-                onClick={() => update({ text: DEFAULT_TODO_RULE })}
+                disabled={draft.text.trim() === DEFAULT_TODO_RULE}
+                onClick={() => doc.set({ text: DEFAULT_TODO_RULE })}
               >
                 {t.restoreDefault}
               </Button>
@@ -155,6 +130,8 @@ export default function TodoRuleSettingsPage({ host }: { host: WebPackageHost })
                 {draft.text.length} / {TODO_RULE_MAX_CHARS}
               </small>
             </div>
+            {doc.invalid ? <div className="todos-settings__hint" role="alert">{doc.invalid}</div> : null}
+            <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
             <details className="todos-settings__preview">
               <summary>{t.previewSummary}</summary>
               <pre>{preview}</pre>
@@ -162,18 +139,9 @@ export default function TodoRuleSettingsPage({ host }: { host: WebPackageHost })
           </div>
         </Row>
 
-        {!snapshot.active && snapshot.settings.enabled ? (
+        {doc.saved && !doc.saved.active && doc.saved.enabled ? (
           <div className="todos-settings__hint" role="status">{t.savedNotActive}</div>
         ) : null}
-
-        <SaveBar
-          dirty={dirty && !tooLong}
-          saving={busy}
-          status={error ? "error" : saved ? "saved" : "idle"}
-          {...(error ? { error } : {})}
-          onSave={() => void save()}
-          onDiscard={() => { setDraft(snapshot.settings); setError(null); }}
-        />
       </Section>
     </section>
   );

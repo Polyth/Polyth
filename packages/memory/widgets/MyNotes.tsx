@@ -3,12 +3,15 @@
 // Everything here reads and writes the signed-in person's notes; no request can
 // name anyone else's (Spaces §14.6).
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ErrorState, SettingsConflictNote, useSettingsDocument } from "../../../apps/web/src/components/settings/parts.tsx";
+import { tr } from "../../../apps/web/src/i18n/index.ts";
 import type { Project } from "@polyth/contracts";
 import type { MemoryReceiptDto } from "../src/contracts.ts";
 import type { WebNotificationInput } from "@polyth/web-sdk";
 import { memoryError, personalMemoryApi, type MemoryDto, type PersonalMemoryPage } from "../src/client.ts";
 import type { Translate } from "./i18n.ts";
 import { ActionMenu, Btn, TextArea, TextField, useConfirm } from "./ui.tsx";
+import { noteSnapshot, noteSpec } from "./documents.ts";
 
 export type Notify = (input: WebNotificationInput) => unknown;
 
@@ -50,35 +53,61 @@ type NoteItem = PersonalMemoryPage["here"][number];
 
 /** A note's title and body, typed in place: under the section head for a new
  *  note, where the note was for an edit. */
-function NoteEditor({ title, body, setTitle, setBody, busy, onSave, onCancel, translate, autoFocus }: {
+function NoteFields({ title, body, setTitle, setBody, disabled, field, onCommit, translate, autoFocus, notices, actions }: {
   title: string;
   body: string;
   setTitle(value: string): void;
   setBody(value: string): void;
-  busy: boolean;
-  onSave(): void;
-  onCancel(): void;
+  disabled?: boolean;
+  field?(key: "title" | "body"): { onFocus(): void; onBlur(): void };
+  /** Ctrl/⌘+Enter. */
+  onCommit(): void;
   translate: Translate;
   autoFocus?: boolean;
+  notices?: ReactNode;
+  actions: ReactNode;
 }) {
   const id = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (autoFocus) titleRef.current?.focus(); }, []);
-  const ready = !busy && !!title.trim() && !!body.trim();
   return (
     <div
       className="memory-mine-editor"
       onKeyDown={(event) => {
-        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (ready) onSave(); }
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onCommit(); }
       }}
     >
-      <label className="memory-field"><span className="memory-field-label">{translate("memory.field.title")}</span><TextField id={`${id}-title`} inputRef={titleRef} value={title} onChange={setTitle} /></label>
-      <label className="memory-field"><span className="memory-field-label">{translate("memory.field.body")}</span><TextArea value={body} autoGrow minRows={3} maxRows={10} onChange={setBody} /></label>
-      <div className="memory-actions">
-        <Btn variant="primary" disabled={!busy && !ready} busy={busy} onClick={onSave}>{translate("memory.save")}</Btn>
-        <Btn variant="ghost" disabled={busy} onClick={onCancel}>{translate("memory.cancel")}</Btn>
-      </div>
+      {notices}
+      <label className="memory-field"><span className="memory-field-label">{translate("memory.field.title")}</span><TextField id={`${id}-title`} inputRef={titleRef} value={title} onChange={setTitle} {...field?.("title")} {...(disabled ? { disabled } : {})} /></label>
+      <label className="memory-field"><span className="memory-field-label">{translate("memory.field.body")}</span><TextArea value={body} autoGrow minRows={3} maxRows={10} onChange={setBody} {...field?.("body")} {...(disabled ? { disabled } : {})} /></label>
+      <div className="memory-actions">{actions}</div>
     </div>
+  );
+}
+
+/** A note that exists saves itself, once the person leaves a field. */
+function SavedNoteEditor({ projectId, note, onStored, onDone, translate }: { projectId: string; note: NoteItem; onStored(): void; onDone(): void; translate: Translate }) {
+  const doc = useSettingsDocument(noteSpec({ projectId, id: note.id, onStored, t: translate }));
+  // A note opened again may have moved on: the agent writes here too.
+  const reopened = useRef(doc.phase === "ready");
+  useEffect(() => {
+    // A failed re-read changes nothing: the next save meets the newer revision.
+    if (reopened.current) void personalMemoryApi.get(projectId, note.id).then((full) => doc.applyRemote(noteSnapshot(full)), () => undefined);
+    return () => { doc.release("title"); doc.release("body"); };
+  }, []);
+  const problem = doc.invalid ?? doc.rejected;
+  return (
+    <NoteFields
+      title={doc.value?.title ?? note.title} body={doc.value?.body ?? note.snippet} disabled={doc.phase !== "ready"} translate={translate}
+      setTitle={(title) => doc.set({ title }, { typing: true })} setBody={(body) => doc.set({ body }, { typing: true })}
+      field={(key) => ({ onFocus: () => doc.hold(key), onBlur: () => doc.release(key) })} onCommit={doc.flush}
+      notices={<>
+        {doc.phase === "error" && <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />}
+        {problem && <p className="memory-help" role="alert">{problem}</p>}
+        <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+      </>}
+      actions={<Btn variant="ghost" onClick={onDone}>{translate("memory.action.done")}</Btn>}
+    />
   );
 }
 
@@ -134,7 +163,7 @@ export default function MyNotes({ projectId, project, translate, notify, hidden 
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState<"here" | "about-me" | null>(null);
-  const [editing, setEditing] = useState<{ id: string; revision: number } | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [sharing, setSharing] = useState<MemoryDto | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -158,16 +187,13 @@ export default function MyNotes({ projectId, project, translate, notify, hidden 
   if (!withOthers && !hasNotes) return null;
   const closeEditor = () => { setAdding(null); setEditing(null); setSharing(null); setTitle(""); setBody(""); };
   const startAdding = (where: "here" | "about-me") => { closeEditor(); setAdding(where); };
-  // What's typed stays on screen when a save fails, so it can be tried again.
-  const save = () => {
-    const work = editing
-      ? () => personalMemoryApi.update(projectId, editing.id, editing.revision, { title: title.trim(), body })
-      : adding
-        ? () => personalMemoryApi.create(projectId, adding, title.trim(), body)
-        : undefined;
-    if (work) void run(work).then((saved) => { if (saved) closeEditor(); });
+  const ready = !busy && !!title.trim() && !!body.trim();
+  // What's typed stays on screen when adding fails, so it can be tried again.
+  const create = () => {
+    if (adding && ready) void run(() => personalMemoryApi.create(projectId, adding, title.trim(), body)).then((added) => { if (added) closeEditor(); });
   };
-  // The list carries a snippet; editing and sharing need the whole note.
+  const startEditing = (id: string) => { closeEditor(); setEditing(id); };
+  // The list carries a snippet; sharing needs the whole note.
   const withWholeNote = (id: string, use: (note: MemoryDto) => void) => {
     setBusy(true);
     void personalMemoryApi.get(projectId, id)
@@ -175,7 +201,6 @@ export default function MyNotes({ projectId, project, translate, notify, hidden 
       .catch(() => setFailed(translate("memory.mine.failed")))
       .finally(() => setBusy(false));
   };
-  const startEditing = (id: string) => withWholeNote(id, (note) => { setEditing({ id: note.id, revision: note.revision }); setTitle(note.title); setBody(note.body); });
   const share = (note: MemoryDto) => {
     setBusy(true);
     void shareNote(projectId, note, translate, notify, () => void load()).then((shared) => { setBusy(false); if (shared) closeEditor(); });
@@ -183,14 +208,11 @@ export default function MyNotes({ projectId, project, translate, notify, hidden 
   // A note is gone for good once deleted, so the one act asks first.
   const remove = async (note: NoteItem) => {
     if (!await confirm(translate("memory.mine.deleteConfirm", { title: note.title }), { confirmLabel: translate("memory.mine.delete"), destructive: true })) return;
-    if (editing?.id === note.id || sharing?.id === note.id) closeEditor();
+    if (editing === note.id || sharing?.id === note.id) closeEditor();
     void run(() => personalMemoryApi.remove(projectId, note.id, note.revision));
   };
-  const editor = (autoFocus: boolean) => (
-    <NoteEditor title={title} body={body} setTitle={setTitle} setBody={setBody} busy={busy} onSave={save} onCancel={closeEditor} translate={translate} autoFocus={autoFocus} />
-  );
-  const openId = editing?.id ?? sharing?.id ?? null;
-  const renderOpen = (note: NoteItem) => editing?.id === note.id ? editor(false) : sharing && (
+  const openId = editing ?? sharing?.id ?? null;
+  const renderOpen = (note: NoteItem) => editing === note.id ? <SavedNoteEditor key={note.id} projectId={projectId} note={note} onStored={() => void load()} onDone={closeEditor} translate={translate} /> : sharing && (
     <div className="memory-mine-sharing">
       <strong>{note.title}</strong>
       <ShareText note={sharing} translate={translate} />
@@ -213,7 +235,13 @@ export default function MyNotes({ projectId, project, translate, notify, hidden 
         </div>
       </div>
       {failed && <p className="memory-help" role="alert">{failed}</p>}
-      {adding && !editing && editor(true)}
+      {adding && !editing && (
+        <NoteFields title={title} body={body} setTitle={setTitle} setBody={setBody} onCommit={create} translate={translate} autoFocus
+          actions={<>
+            <Btn variant="primary" disabled={!busy && !ready} busy={busy} onClick={create}>{tr("common.create")}</Btn>
+            <Btn variant="ghost" disabled={busy} onClick={closeEditor}>{translate("memory.cancel")}</Btn>
+          </>} />
+      )}
       {page && withOthers && page.review.length > 0 && (
         <div className="memory-mine-group">
           <h4>{translate("memory.mine.review")}</h4>

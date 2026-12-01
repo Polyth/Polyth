@@ -261,7 +261,8 @@ test("Engines finds each new service's steps and asks Azure's recognition region
       assert.equal(Boolean(page.container.querySelector('[data-settings-item="voice.dictation-region"]')), provider === "azure");
       if (provider === "azure") {
         await page.choose("Region", /^northeurope$/);
-        await page.click(page.button(/^Save$/));
+        assert.equal(page.button(/^Save$/), undefined, "settings autosave");
+        await page.settle(250);
         const saved = page.sent.find((entry) => entry.path === "/api/settings/voice");
         assert.equal((saved?.body as { dictation: { region?: string } }).dictation.region, "northeurope");
       }

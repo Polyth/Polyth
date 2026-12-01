@@ -69,7 +69,6 @@ export const zhCN: DictationMessages = {
   "settings.voicepage.apiKeyPlaceholder": "粘贴密钥",
   "settings.voicepage.apiKeySavedPlaceholder": "已保存 · 粘贴新密钥以替换",
   "settings.voicepage.apiKeyRemove": "移除",
-  "settings.voicepage.apiKeyRemovePending": "保存后移除",
   "settings.voicepage.secretKey": "私密密钥",
   "settings.voicepage.backupApiKey": "备用 API 密钥",
   "settings.voicepage.ttsKeyMissing": "已保存，但 {provider} 还没有 API 密钥。请在下方添加；在此之前使用浏览器语音。",

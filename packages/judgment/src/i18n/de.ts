@@ -97,7 +97,6 @@ export const de: JudgmentMessages = {
   "judgment.uses.title": "Einsatzbereiche",
   "judgment.uses.hint": "Funktionen, die Judgment anfragen können. Judgment berät nur; jede Funktion entscheidet, was mit der Antwort geschieht.",
   "judgment.uses.offNote": "Judgment ist aus, daher verwenden diese Funktionen ihre sicheren Standardwerte. Aktivieren Sie oben „Judgment verwenden“, um dies zu ändern.",
-  "judgment.uses.saveFailed": "Diese Änderung konnte nicht gespeichert werden",
   "judgment.uses.emptyTitle": "Noch keine Funktionen verwenden Judgment",
   "judgment.uses.emptyBody": "Funktionen, die Judgment verwenden können, erscheinen hier, sobald ihre Pakete aktiviert sind.",
   "judgment.uses.fitsLocalModel": "Für lokales Modell geeignet",

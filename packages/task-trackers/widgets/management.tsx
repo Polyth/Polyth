@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import { AutosaveStatus, ErrorState, SettingsConflictNote, useSettingsDocument, useSettingsSurface } from "../../../apps/web/src/components/settings/parts.tsx";
 import type { TaskTrackerProvider, TaskTrackerProviderDto } from "@polyth/contracts";
 import { api } from "./api.ts";
 import {
@@ -14,12 +15,14 @@ import {
 } from "./brand.tsx";
 import { tt } from "./i18n.ts";
 import { ConnectWizard } from "./connect.tsx";
-import { applyManagement, friendly, hostUi, loadManagement, updatePreferences, useManagement } from "./store.ts";
+import { connectionRecord, connectionSpec, policySpec, preferencesRecord, settingsSpec, useListedDocument } from "./documents.ts";
+import { applyManagement, friendly, hostUi, loadManagement, useManagement } from "./store.ts";
 import {
   TASK_TRACKER_AGENT_STOPS,
   TASK_TRACKER_PROVIDERS,
   type TaskTrackerConnectionDto,
   type TaskTrackerConnectionScope,
+  type TaskTrackerManagementDto,
   type TaskTrackerPersonalConnectionDto,
   type TaskTrackerPreferences,
   type TaskTrackerPreferencesPatch,
@@ -99,22 +102,22 @@ export function SettingRow({
 function AutomationSettings({
   preferences,
   disabled,
+  invalid,
   onPatch,
+  onColumn,
+  onColumnFocus,
+  onColumnBlur,
 }: {
   preferences: TaskTrackerPreferences;
   disabled: boolean;
+  invalid: string | undefined;
   onPatch: (patch: TaskTrackerPreferencesPatch) => void;
+  onColumn: (column: string) => void;
+  onColumnFocus: () => void;
+  onColumnBlur: () => void;
 }) {
   const automation = preferences.automation;
   const columnId = useId();
-  const [column, setColumn] = useState(automation.column);
-  // The stored value wins whenever it changes elsewhere (another tab, another
-  // admin), so the field never shows a stale name.
-  const [seenColumn, setSeenColumn] = useState(automation.column);
-  if (automation.column !== seenColumn) {
-    setSeenColumn(automation.column);
-    setColumn(automation.column);
-  }
   const label = (kind: (typeof TASK_TRACKER_AGENT_STOPS)[number]): string => tt(
     kind === "finished"
       ? "tasktrackers.automation.finished"
@@ -141,27 +144,26 @@ function AutomationSettings({
         />
         {automation.enabled && (
           <div className="tt-automation">
-            <label className="tt-automation-column" htmlFor={columnId}>
+            <label className="tt-automation-column" htmlFor={columnId} data-autosave-row="">
               <span>{tt("tasktrackers.automation.column")}</span>
               <TextInput
                 id={columnId}
                 uiSize="sm"
-                value={column}
+                value={automation.column}
                 maxLength={80}
                 disabled={disabled}
-                onChange={(event) => setColumn(event.target.value)}
-                onBlur={() => {
-                  const next = column.trim();
-                  if (next && next !== automation.column) onPatch({ automation: { column: next } });
-                  else if (!next) setColumn(automation.column);
-                }}
+                aria-invalid={invalid ? true : undefined}
+                onChange={(event) => onColumn(event.target.value)}
+                onFocus={onColumnFocus}
+                onBlur={onColumnBlur}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") event.currentTarget.blur();
                 }}
               />
             </label>
             <small className="tt-automation-hint">{tt("tasktrackers.automation.columnHint")}</small>
-            <div className="tt-automation-kinds" role="group" aria-label={tt("tasktrackers.automation.title")}>
+            {invalid && <p className="tt-inline-message error" role="alert">{invalid}</p>}
+            <div className="tt-automation-kinds" role="group" aria-label={tt("tasktrackers.automation.title")} data-autosave-row="">
               {TASK_TRACKER_AGENT_STOPS.map((kind) => (
                 <Checkbox
                   key={kind}
@@ -180,6 +182,53 @@ function AutomationSettings({
 
 /** Older servers send neither field: their personal account was always on here. */
 const isOn = (item: TaskTrackerPersonalConnectionDto): boolean => item.enabled !== false;
+
+/** One own account, and whether it acts in this Space. */
+function PersonalAccountRow({ connection }: { connection: TaskTrackerPersonalConnectionDto }) {
+  return connection.id && connection.enabled !== undefined
+    ? <ToggledAccountRow connection={connection} id={connection.id} />
+    : <AccountSummary connection={connection} on={isOn(connection)} />;
+}
+
+function ToggledAccountRow({ connection, id }: { connection: TaskTrackerPersonalConnectionDto; id: string }) {
+  const name = connection.account.name;
+  const doc = useListedDocument(connectionSpec(id, name), connectionRecord(connection));
+  const on = doc.value?.enabled ?? isOn(connection);
+  return (
+    <>
+      <AccountSummary connection={connection} on={on}>
+        <Switch
+          className="tt-account-switch"
+          checked={on}
+          disabled={doc.phase === "error"}
+          label={tt("tasktrackers.manage.useInSpace", { name })}
+          onChange={(enabled) => doc.set({ enabled })}
+        />
+      </AccountSummary>
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+      {doc.phase === "error" && <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />}
+    </>
+  );
+}
+
+function AccountSummary({ connection, on, children }: {
+  connection: TaskTrackerPersonalConnectionDto;
+  on: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={`tt-account-row${on ? "" : " off"}`} data-autosave-row="">
+      <AccountAvatar account={connection.account} />
+      <span>
+        <strong>{connection.account.name}</strong>
+        <small>{on
+          ? tt("tasktrackers.manage.changesAsYou")
+          : tt("tasktrackers.manage.offInSpace", { site: connection.account.site ? ` · ${connection.account.site}` : "" })}</small>
+      </span>
+      {children}
+    </div>
+  );
+}
 
 /**
  * The caller's own accounts for one service. They belong to the person, not
@@ -201,7 +250,7 @@ function PersonalAccount({
   available: boolean;
   onConnect: (provider: TaskTrackerProvider, scope: TaskTrackerConnectionScope) => void;
 }) {
-  const [busy, setBusy] = useState<"verify" | "disconnect" | "toggle" | null>(null);
+  const [busy, setBusy] = useState<"verify" | "disconnect" | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const active = connections.find(isOn);
   const primary = active ?? connections[0];
@@ -219,40 +268,11 @@ function PersonalAccount({
       setBusy(null);
     }
   };
-  const toggle = async (connection: TaskTrackerPersonalConnectionDto, enabled: boolean) => {
-    if (!connection.id) return;
-    setBusy("toggle");
-    setMessage(null);
-    try {
-      applyManagement(await api.taskTrackerSetPersonalEnabled(connection.id, enabled));
-    } catch (cause) {
-      setMessage({ tone: "error", text: friendly(tt("tasktrackers.manage.couldNotChangeUse"), cause) });
-    } finally {
-      setBusy(null);
-    }
-  };
   return (
     <div className="tt-personal">
       <span className="tt-personal-label">{tt("tasktrackers.manage.yourAccount")}</span>
       {connections.length > 0 ? connections.map((connection) => (
-        <div className={`tt-account-row${isOn(connection) ? "" : " off"}`} key={connection.id ?? connection.provider}>
-          <AccountAvatar account={connection.account} />
-          <span>
-            <strong>{connection.account.name}</strong>
-            <small>{isOn(connection)
-              ? tt("tasktrackers.manage.changesAsYou")
-              : tt("tasktrackers.manage.offInSpace", { site: connection.account.site ? ` · ${connection.account.site}` : "" })}</small>
-          </span>
-          {connection.id && connection.enabled !== undefined && (
-            <Switch
-              className="tt-account-switch"
-              checked={connection.enabled}
-              disabled={busy !== null}
-              label={tt("tasktrackers.manage.useInSpace", { name: connection.account.name })}
-              onChange={(value) => void toggle(connection, value)}
-            />
-          )}
-        </div>
+        <PersonalAccountRow connection={connection} key={connection.id ?? connection.provider} />
       )) : (
         <p className="tt-service-hint">{tt("tasktrackers.manage.connectOwnHint")}</p>
       )}
@@ -290,6 +310,7 @@ function ServiceCard({
   canConnect,
   vaultAvailable,
   personalAvailable,
+  onEnabled,
   onConnect,
 }: {
   provider: TaskTrackerProvider;
@@ -301,6 +322,7 @@ function ServiceCard({
   canConnect: boolean;
   vaultAvailable: boolean;
   personalAvailable: boolean;
+  onEnabled: (enabled: boolean) => void;
   onConnect: (provider: TaskTrackerProvider, scope: TaskTrackerConnectionScope) => void;
 }) {
   const titleId = useId();
@@ -333,7 +355,7 @@ function ServiceCard({
 
   return (
     <article className={`tt-service-card ${provider}${enabled ? "" : " off"}`} data-state={state} data-settings-item={`task-trackers-${provider}`} aria-labelledby={titleId}>
-      <header className="tt-service-head">
+      <header className="tt-service-head" data-autosave-row="">
         <ProviderMark provider={provider} size="lg" />
         <span className="tt-service-title">
           <strong id={titleId}>{PROVIDER_LABELS[provider]}</strong>
@@ -343,7 +365,7 @@ function ServiceCard({
           checked={enabled}
           disabled={!canManage}
           label={tt("tasktrackers.manage.useProvider", { name: PROVIDER_LABELS[provider] })}
-          onChange={(value) => void updatePreferences({ providers: { [provider]: value } })}
+          onChange={onEnabled}
         />
       </header>
       {!enabled && <p className="tt-service-off-hint">{tt("tasktrackers.manage.turnedOff")}</p>}
@@ -424,9 +446,7 @@ function ServiceCard({
 
 /** The package's management surface: services, behavior, and widgets. */
 export function TaskTrackerManagement({ intro = true }: { intro?: boolean }) {
-  const { data, error, loading, preferences } = useManagement();
-  const [connecting, setConnecting] = useState<{ provider: TaskTrackerProvider; scope: TaskTrackerConnectionScope } | null>(null);
-  const [policyError, setPolicyError] = useState("");
+  const { data, error, loading } = useManagement();
 
   if (!data) {
     return (
@@ -444,7 +464,49 @@ export function TaskTrackerManagement({ intro = true }: { intro?: boolean }) {
     );
   }
 
+  return <ManagementSettings data={data} error={error} intro={intro} />;
+}
+
+/** May agents use the Space's shared accounts? Admins only. */
+function AgentPolicy({ listed, disabled }: { listed: boolean; disabled: boolean }) {
+  const doc = useSettingsDocument(policySpec);
+  return (
+    <>
+      <SettingRow
+        title={tt("tasktrackers.manage.agentsMayUse")}
+        body={tt("tasktrackers.manage.agentsMayUseBody")}
+        checked={doc.value?.agentsMayUseService ?? listed}
+        disabled={disabled || doc.phase !== "ready"}
+        onChange={(agentsMayUseService) => doc.set({ agentsMayUseService })}
+      />
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+      {doc.phase === "error" && <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />}
+    </>
+  );
+}
+
+function ManagementSettings({ data, error, intro }: { data: TaskTrackerManagementDto; error: string; intro: boolean }) {
+  const [connecting, setConnecting] = useState<{ provider: TaskTrackerProvider; scope: TaskTrackerConnectionScope } | null>(null);
+  const settings = useListedDocument(settingsSpec, preferencesRecord(data));
+  const preferences = settings.value ?? data.preferences;
+  // Outside the Settings window (the package's own page) it marks rows itself.
+  useSettingsSurface(".tt-manage", !intro);
+  const patch = (change: TaskTrackerPreferencesPatch) => settings.set((current) => {
+    const automation = { ...current.automation, ...change.automation };
+    // Turned off with the name erased: keep the stored one, not the default.
+    if (!automation.enabled && !automation.column.trim() && settings.saved) {
+      automation.column = settings.saved.automation.column;
+    }
+    return {
+      ...current,
+      ...change,
+      providers: { ...current.providers, ...change.providers },
+      automation,
+      widgets: { ...current.widgets, ...change.widgets },
+    };
+  });
   const canManage = data.canManage;
+  const readOnly = !canManage || settings.phase === "error";
   const canConnect = data.canConnect ?? canManage;
   const liveCount = data.providers.filter((item) => {
     const state = providerState({ ...item, enabled: preferences.providers[item.provider] });
@@ -456,13 +518,6 @@ export function TaskTrackerManagement({ intro = true }: { intro?: boolean }) {
   const personalFor = (provider: TaskTrackerProvider) => (data.personalConnections ?? [])
     .filter((item) => item.provider === provider)
     .sort((a, b) => Number(isOn(b)) - Number(isOn(a)));
-  const setAgentPolicy = async (value: boolean) => {
-    try {
-      applyManagement(await api.taskTrackerSetServicePolicy(value));
-    } catch (cause) {
-      setPolicyError(friendly(tt("tasktrackers.manage.couldNotSave"), cause));
-    }
-  };
 
   return (
     <div className="tt-manage">
@@ -487,6 +542,11 @@ export function TaskTrackerManagement({ intro = true }: { intro?: boolean }) {
         </Notice>
       )}
       {error && <Notice tone="error">{error}</Notice>}
+      {/* The Settings window shows save state itself; the package page keeps
+          a line for it, so the first save never pushes the page down. */}
+      {!intro && <div className="tt-manage-save"><AutosaveStatus /></div>}
+      <SettingsConflictNote conflicts={settings.conflicts} onResolve={settings.resolve} />
+      {settings.phase === "error" && <ErrorState compact error={settings.loadFailure} onRetry={settings.reload} />}
 
       <Section title={tt("tasktrackers.manage.services")}>
         <div className="tt-service-grid">
@@ -502,6 +562,7 @@ export function TaskTrackerManagement({ intro = true }: { intro?: boolean }) {
               canConnect={canConnect}
               vaultAvailable={data.vaultAvailable}
               personalAvailable={personalAvailable}
+              onEnabled={(value) => patch({ providers: { [provider]: value } })}
               onConnect={(next, scope) => setConnecting({ provider: next, scope })}
             />
           ))}
@@ -515,26 +576,26 @@ export function TaskTrackerManagement({ intro = true }: { intro?: boolean }) {
               title={tt(feature.title)}
               body={tt(feature.body)}
               checked={preferences[feature.key]}
-              disabled={!canManage}
-              onChange={(value) => void updatePreferences({ [feature.key]: value })}
+              disabled={readOnly}
+              onChange={(value) => patch({ [feature.key]: value })}
             />
           ))}
           {canManage && data.agentsMayUseService !== undefined && (
-            <SettingRow
-              title={tt("tasktrackers.manage.agentsMayUse")}
-              body={tt("tasktrackers.manage.agentsMayUseBody")}
-              checked={data.agentsMayUseService}
-              disabled={!personalAvailable}
-              onChange={(value) => { setPolicyError(""); void setAgentPolicy(value); }}
-            />
+            <AgentPolicy listed={data.agentsMayUseService} disabled={!personalAvailable} />
           )}
-        {policyError && <p className="tt-inline-message error" role="alert">{policyError}</p>}
       </Section>
 
       <AutomationSettings
         preferences={preferences}
-        disabled={!canManage}
-        onPatch={(patch) => void updatePreferences(patch)}
+        disabled={readOnly}
+        invalid={settings.invalid}
+        onPatch={patch}
+        onColumn={(column) => settings.set(
+          (current) => ({ ...current, automation: { ...current.automation, column } }),
+          { typing: true },
+        )}
+        onColumnFocus={() => settings.hold("automation")}
+        onColumnBlur={() => settings.release("automation")}
       />
 
       <Section title={tt("tasktrackers.manage.widgets")} itemId="task-trackers-widgets">
@@ -544,8 +605,8 @@ export function TaskTrackerManagement({ intro = true }: { intro?: boolean }) {
               title={widgetCopy(id).title}
               body={widgetCopy(id).body}
               checked={preferences.widgets[id]}
-              disabled={!canManage}
-              onChange={(value) => void updatePreferences({ widgets: { [id]: value } })}
+              disabled={readOnly}
+              onChange={(value) => patch({ widgets: { [id]: value } })}
             />
           ))}
       </Section>

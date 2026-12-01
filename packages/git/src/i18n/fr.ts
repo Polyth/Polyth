@@ -734,8 +734,6 @@ export const fr: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "Rédiger les nouveaux messages comme les derniers de la branche.",
   "gitsettings.loadSettingsError": "Impossible de charger les réglages des messages de commit.",
   "gitsettings.loadModelsError": "Impossible de charger la liste des modèles.",
-  "gitsettings.saveError": "Impossible d’enregistrer. Votre texte est toujours là, vous pouvez réessayer.",
-  "gitsettings.saveConflict": "Quelqu’un d’autre a modifié ces réglages. Rechargez pour voir sa version. Votre texte non enregistré sera remplacé.",
   "gitsettings.notSet": "Non défini",
   "gitsettings.systemGit": "Git du système",
   "gitsettings.isDefault": "Par défaut",

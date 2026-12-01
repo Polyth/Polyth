@@ -9,7 +9,6 @@ export const bg: MemoryMessages = {
   "memory.retry": "Опитайте отново",
   "memory.export": "Експортиране",
   "memory.new": "Нов спомен",
-  "memory.save": "Запазване",
 
   "memory.action.reload": "Презареждане на текущия запис",
   "memory.action.stageImport": "Импортиране…",
@@ -37,8 +36,6 @@ export const bg: MemoryMessages = {
   "memory.field.sources": "Източници",
   "memory.field.pathsOrContexts": "пътища или контексти",
   "memory.editor.help": "Ръчно запазените спомени се заключват за вас. Бъдещото доставяне може да се изключи или забрави; вече доставеният нативен контекст не може да бъде премахнат.",
-  "memory.editor.unsaved": "Незапазени промени",
-  "memory.editor.discard": "Отхвърляне",
   "memory.editor.more": "Още подробности",
   "memory.editor.remove": "Премахване на „{value}“",
   "memory.editor.size": "{used} от {max} КБ",
@@ -73,7 +70,6 @@ export const bg: MemoryMessages = {
   "memory.help.corrupt": "Сървърът отхвърли тези данни за памет като невалидни. Експортирайте текущите записи, коригирайте файла и опитайте отново.",
 
   "memory.notice.saved": "Споменът е запазен и заключен за този проект.",
-  "memory.notice.policyUpdated": "Политиката за памет е обновена.",
   "memory.notice.reviewed": "Отбелязано като прегледано.",
   "memory.notice.pinned": "Закачено.",
   "memory.notice.unpinned": "Откачено.",
@@ -99,7 +95,6 @@ export const bg: MemoryMessages = {
   "memory.error.corruptShort": "Сървърът отхвърли тези данни за памет като невалидни.",
   "memory.error.unavailableShort": "Услугата за памет не е достъпна на този сървър.",
 
-  "memory.confirm.discardDraft": "Отхвърляне на тази незапазена чернова на спомен?",
   "memory.confirm.bulkArchive": "Архивиране на избраните записи, отговарящи на текущите филтри, в {project}? Записи: {count}. Груповите действия са ограничени до {max} записа и не могат да бъдат отменени автоматично.",
   "memory.confirm.bulkForget": "Забравяне на избраните записи, отговарящи на текущите филтри, в {project}? Записи: {count}. Груповите действия са ограничени до {max} записа и не могат да бъдат отменени автоматично.",
   "memory.confirm.forgetOne": "Забравяне на „{title}“ от {project}? Това спира бъдещото доставяне, не може да изтрие вече доставения нативен контекст и няма да бъде възстановено автоматично.",

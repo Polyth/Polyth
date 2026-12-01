@@ -886,7 +886,6 @@ export const en = {
   "harnessruntime.settings.outcome.exitCode": "The updater exited with code {code}.",
   "harnessruntime.settings.outcome.output": "Updater output",
   "harnessruntime.settings.outcome.restartCount": "Runtimes that could not be restarted: {count}.",
-  "harnessruntime.settings.savePreferences": "Save harness preferences",
   "harnessruntime.settings.target.remote": "Remote execution target",
   "harnessruntime.settings.target.local": "This machine",
   "harnessruntime.settings.statusAria": "Harness status",

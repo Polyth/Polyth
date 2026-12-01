@@ -120,6 +120,7 @@ export async function mountVoice(script: Script, props: Record<string, unknown> 
   const { createRoot } = await import("react-dom/client");
   const { default: VoicePage } = await import("../widgets/VoicePage.tsx");
   const { replaceVoicePrefs } = await import("../widgets/voice.tsx");
+  const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
   replaceVoicePrefs(prefs);
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
@@ -163,6 +164,8 @@ export async function mountVoice(script: Script, props: Record<string, unknown> 
     },
     async close() {
       await act(async () => { root.unmount(); });
+      // The settings document outlives the page; each mount reads its own server.
+      resetSettingsAutosaveForTest();
       globalThis.fetch = originalFetch;
       await dom.happyDOM.close();
     },

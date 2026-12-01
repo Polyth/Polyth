@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   GrantProfileId,
   PairingOfferDto,
@@ -10,7 +10,11 @@ import { GRANT_PROFILE_PRESETS } from "@polyth/contracts";
 import { ApiError, createApiTransport, type SettingsNavigationTarget, type WebPackageHost } from "@polyth/web-sdk";
 import type { TunnelMessageKey } from "../src/i18n/en.ts";
 import { SERVER_NAME_MAX_CHARS, type TunnelServerNameDto } from "../src/serverName.ts";
-import { CheckGroup, EmptyState, ErrorState, PageHead, ReadonlyRow, Row, SaveStatus, Section, Seg, Toggle, type SaveStatusState } from "../../../apps/web/src/components/settings/parts.tsx";
+import {
+  CheckGroup, defineSettingsDocument, EmptyState, ErrorState, PageHead, ReadonlyRow, Row, Section, Seg, SettingsConflictNote, Toggle,
+  useSettingsDocument, type SettingsDocumentSpec, type SettingsSnapshot,
+} from "../../../apps/web/src/components/settings/parts.tsx";
+import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { Badge, Button, ChevronDownIcon, Dialog, Icon, IconButton, QrCodeIcon, RefreshIcon, Spinner, Select, TextInput, type BadgeTone } from "../../../apps/web/src/components/ui/index.ts";
 import CopyButton from "../../../apps/web/src/components/CopyButton.tsx";
 import { copyText } from "../../../apps/web/src/utils.ts";
@@ -133,77 +137,162 @@ function QrMatrix({ modules, expired, t }: { modules: boolean[][]; expired: bool
   );
 }
 
-/** The name paired phones show for this server: commits on blur or Enter,
- *  Escape goes back. Empty means the host name (the placeholder). */
-function ServerNameFact({ value, onSave, t }: {
-  value: TunnelServerNameDto;
-  onSave: (name: string) => Promise<void>;
-  t: Translate;
-}) {
-  const id = useId();
-  const [draft, setDraft] = useState(value.name);
-  const [state, setState] = useState<SaveStatusState>("idle");
-  const [failure, setFailure] = useState("");
-  useEffect(() => { setDraft(value.name); }, [value.name]);
-  const commit = async () => {
-    if (draft.trim() === value.name) {
-      setDraft(value.name);
-      return;
-    }
-    setState("saving");
-    try {
-      await onSave(draft);
-      setState("saved");
-    } catch (cause) {
-      setFailure(errorText(cause));
-      setState("error");
-    }
+// ---- autosaved records (docs/dev/ui.md §4.5) ---------------------------------
+
+const SERVER_NAME_PATH = "/api/tunnel/server-name";
+
+/** What the name row needs besides the name: facts of the last record the
+ *  server returned (null while unknown or on a server without the setting). */
+interface ServerNameFacts {
+  fallback: string;
+  editable: boolean;
+}
+let serverNameFacts: ServerNameFacts | null = null;
+const serverNameListeners = new Set<() => void>();
+const subscribeServerNameFacts = (listener: () => void) => {
+  serverNameListeners.add(listener);
+  return () => { serverNameListeners.delete(listener); };
+};
+const readServerNameFacts = () => serverNameFacts;
+
+const serverNameRecord = (dto: TunnelServerNameDto): SettingsSnapshot<{ name: string }> => {
+  // A server without the setting shows no row.
+  if (typeof dto?.name !== "string" || typeof dto.fallback !== "string") {
+    throw Object.assign(new Error("server name unavailable"), { status: 404 });
+  }
+  if (serverNameFacts?.fallback !== dto.fallback || serverNameFacts.editable !== dto.editable) {
+    serverNameFacts = { fallback: dto.fallback, editable: dto.editable };
+    for (const listener of serverNameListeners) listener();
+  }
+  return { value: { name: dto.name }, revision: typeof dto.revision === "number" ? dto.revision : null };
+};
+
+/** One name for the whole server, saved when the owner leaves the field. */
+const serverNameDocument = defineSettingsDocument<{ name: string }>({
+  id: "tunnel.server-name",
+  load: async () => serverNameRecord(await api.get<TunnelServerNameDto>(SERVER_NAME_PATH)),
+  save: async (value, expectedRevision) => serverNameRecord(await api.put<TunnelServerNameDto>(SERVER_NAME_PATH, {
+    name: value.name,
+    ...(typeof expectedRevision === "number" ? { expectedRevision } : {}),
+  })),
+  // A half-typed name must not reach every paired phone.
+  textCommit: "blur",
+  // Who may rename it is part of the record: re-read on each visit.
+  rereadOnOpen: true,
+  labels: () => ({ name: tr("tunnel.hero.serverName") }),
+});
+
+/** What one phone may do: its own record, saved whole against its grant
+ *  revision. Opened only while its permissions are shown. */
+function deviceGrantsSpec(deviceId: string): SettingsDocumentSpec<{ grants: string[] }> {
+  const record = (device: TunnelDeviceDto | undefined): SettingsSnapshot<{ grants: string[] }> => {
+    // A forgotten or revoked phone has no access left to edit.
+    if (!device || device.revokedAt) throw Object.assign(new Error(tr("settings.autosave.gone")), { status: 404 });
+    return { value: { grants: [...device.grants] }, revision: device.grantRevision };
   };
+  return {
+    id: `tunnel.device-grants.${deviceId}`,
+    load: async () => record((await api.get<TunnelDeviceDto[]>("/api/tunnel/devices")).find((device) => device.id === deviceId)),
+    save: async (value, expectedRevision) => record(await api.put<TunnelDeviceDto>(`/api/tunnel/devices/${encodeURIComponent(deviceId)}/grants`, {
+      grants: value.grants,
+      ...(typeof expectedRevision === "number" ? { expectedRevision } : {}),
+    })),
+    // Who may do what on this server: never shown stale.
+    rereadOnOpen: true,
+    labels: () => ({ grants: tr("tunnel.permissions.open") }),
+  };
+}
+
+/** The name paired phones show for this server: sent when the owner leaves
+ *  the field or presses Enter; Escape goes back to the saved name. Empty
+ *  means the host name (the placeholder). */
+function ServerNameFact({ t }: { t: Translate }) {
+  const id = useId();
+  const doc = useSettingsDocument(serverNameDocument);
+  const facts = useSyncExternalStore(subscribeServerNameFacts, readServerNameFacts, readServerNameFacts);
+  const changes = useSyncExternalStore(subscribeServerNameChanges, readServerNameChanges, readServerNameChanges);
+  const { refresh } = doc;
+  useEffect(() => {
+    if (changes > 0) void refresh();
+    // Once per change event.
+  }, [changes]);
+  if (!facts || !doc.value) return null;
+  const binding = doc.text("name");
   return (
-    <div className="pkg-tunnel-fact" data-settings-item="tunnel.serverName">
-      <dt>{value.editable ? <label htmlFor={id}>{t("tunnel.hero.serverName")}</label> : t("tunnel.hero.serverName")}</dt>
+    <div className="pkg-tunnel-fact" data-settings-item="tunnel.serverName" data-autosave-row="">
+      <dt>{facts.editable ? <label htmlFor={id}>{t("tunnel.hero.serverName")}</label> : t("tunnel.hero.serverName")}</dt>
       <dd>
-        {state !== "idle" && <SaveStatus state={state} {...(failure ? { error: failure } : {})} />}
-        {value.editable ? (
+        {facts.editable ? (
           <TextInput
             id={id}
             name="server-name"
             uiSize="sm"
             className="pkg-tunnel-name"
-            value={draft}
-            placeholder={value.fallback}
+            placeholder={facts.fallback}
             maxLength={SERVER_NAME_MAX_CHARS}
             autoComplete="off"
             spellCheck={false}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setState("idle");
-            }}
-            onBlur={() => { void commit(); }}
+            {...binding}
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();
-              if (event.key === "Escape") setDraft(value.name);
+              if (event.key === "Escape") doc.set({ name: doc.saved?.name ?? "" }, { typing: true });
             }}
           />
         ) : (
-          <span className="pkg-tunnel-name-value">{value.name || value.fallback}</span>
+          <span className="pkg-tunnel-name-value">{doc.value.name || facts.fallback}</span>
         )}
+        <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
       </dd>
     </div>
   );
 }
 
-function DevicePermissions({ device, onChange, t }: {
+/** Another device changed the name: the row re-reads its document. */
+let serverNameChanges = 0;
+const serverNameChangeListeners = new Set<() => void>();
+const subscribeServerNameChanges = (listener: () => void) => {
+  serverNameChangeListeners.add(listener);
+  return () => { serverNameChangeListeners.delete(listener); };
+};
+const readServerNameChanges = () => serverNameChanges;
+const refreshServerNameDocument = () => {
+  serverNameChanges += 1;
+  for (const listener of serverNameChangeListeners) listener();
+};
+
+function DevicePermissions({ device, onConfirmed, t }: {
   device: TunnelDeviceDto;
-  onChange: (grants: string[]) => void;
+  /** The grants the server confirmed, for the row's summary badge. */
+  onConfirmed: (grants: string[]) => void;
   t: Translate;
 }) {
-  const full = hasFullAccess(device.grants);
-  const preset = matchingPreset(device.grants);
+  const spec = useMemo(() => deviceGrantsSpec(device.id), [device.id]);
+  const doc = useSettingsDocument(spec);
+  // The list re-read after a change elsewhere: a newer grant revision lands.
+  const { applyRemote } = doc;
+  useEffect(() => {
+    if (!device.revokedAt) applyRemote({ value: { grants: [...device.grants] }, revision: device.grantRevision });
+    // Only when the list brings a new revision.
+  }, [device.grantRevision]);
+  // A confirmed save updates the row's badge at once, without waiting for
+  // the Link event (late, or lost while the socket reconnects).
+  const confirmed = doc.saved?.grants;
+  useEffect(() => {
+    if (confirmed) onConfirmed(confirmed);
+  }, [confirmed]);
+  if (!doc.value) {
+    return doc.phase === "error"
+      ? <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
+      : <EmptyState compact busy title={tr("common.loading")} />;
+  }
+  const grants = doc.value.grants;
+  const onChange = (next: string[]) => doc.set({ grants: next });
+  const full = hasFullAccess(grants);
+  const preset = matchingPreset(grants);
   return (
     <div className="pkg-tunnel-perms">
       <Row label={t("tunnel.permissions.fullAccess")} hint={t("tunnel.permissions.fullAccessHint")}>
-        <Toggle label={t("tunnel.permissions.fullAccess")} on={full} onChange={(on) => onChange(withFullAccess(device.grants, on))} />
+        <Toggle label={t("tunnel.permissions.fullAccess")} on={full} onChange={(on) => onChange(withFullAccess(grants, on))} />
       </Row>
       {!full && (
         <>
@@ -221,11 +310,11 @@ function DevicePermissions({ device, onChange, t }: {
                 <h4>{t(group.title)}</h4>
                 <CheckGroup
                   label={t(group.title)}
-                  value={device.grants.filter((grant) => group.items.some(([id]) => id === grant))}
+                  value={grants.filter((grant) => group.items.some(([id]) => id === grant))}
                   options={group.items.map(([id, key]) => ({ id, label: t(key) }))}
                   onChange={(next) => {
                     const own = new Set(group.items.map(([id]) => id));
-                    onChange([...device.grants.filter((grant) => !own.has(grant)), ...next]);
+                    onChange([...grants.filter((grant) => !own.has(grant)), ...next]);
                   }}
                 />
               </div>
@@ -233,20 +322,20 @@ function DevicePermissions({ device, onChange, t }: {
           </div>
         </>
       )}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </div>
   );
 }
 
-function DeviceRow({ device, onGrants, onRevoke, onForget, t, locale }: {
+function DeviceRow({ device, onGrantsConfirmed, onRevoke, onForget, t, locale }: {
   device: TunnelDeviceDto;
-  onGrants: (grants: string[]) => Promise<void>;
+  onGrantsConfirmed: (grants: string[]) => void;
   onRevoke: () => void;
   onForget: () => void;
   t: Translate;
   locale: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState("");
   const panelId = useId();
   const revoked = Boolean(device.revokedAt);
   const full = hasFullAccess(device.grants);
@@ -279,15 +368,7 @@ function DeviceRow({ device, onGrants, onRevoke, onForget, t, locale }: {
       </div>
       {open && !revoked && (
         <div id={panelId} className="pkg-tunnel-device-body">
-          <DevicePermissions
-            device={device}
-            t={t}
-            onChange={(grants) => {
-              setError("");
-              void onGrants(grants).catch((cause) => setError(errorText(cause)));
-            }}
-          />
-          {error && <ErrorState compact error={error} />}
+          <DevicePermissions device={device} onConfirmed={onGrantsConfirmed} t={t} />
           <div className="pkg-tunnel-device-foot">
             <Button size="sm" variant="danger" onClick={onRevoke}>{t("tunnel.permissions.revokeAccess")}</Button>
           </div>
@@ -372,7 +453,6 @@ export default function LinkPage({ host, settingsTarget }: {
   const [pairing, setPairing] = useState<PairingStateDto | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [signInRequired, setSignInRequired] = useState<boolean | null>(null);
-  const [serverName, setServerName] = useState<TunnelServerNameDto | null>(null);
   const [issued, setIssued] = useState<IssuedDevice[]>([]);
   // The instance owner's unopened invitations; empty for everyone else.
   const [invitations, setInvitations] = useState<PendingInvitation[]>([]);
@@ -429,15 +509,7 @@ export default function LinkPage({ host, settingsTarget }: {
   }, []);
   // Without the list the page still pairs the person's own devices.
   useEffect(() => { void refreshTeammates().catch(() => {}); }, [refreshTeammates]);
-  const refreshServerName = useCallback(async () => {
-    try {
-      const next = await api.get<TunnelServerNameDto>("/api/tunnel/server-name");
-      if (typeof next.name === "string" && typeof next.fallback === "string") setServerName(next);
-    } catch {
-      // A server without the setting shows no row.
-    }
-  }, []);
-  useEffect(() => { void refreshServerName(); }, [refreshServerName]);
+
   useEffect(() => {
     let live = true;
     void api.get<{ required?: unknown }>("/api/auth/status").then(
@@ -496,14 +568,14 @@ export default function LinkPage({ host, settingsTarget }: {
       if (type.startsWith("tunnel/device") || type.startsWith("tunnel/grants") || type.startsWith("tunnel/invitation") || type === "tunnel/identity-rotated") {
         void reload();
       }
-      if (type === "tunnel/server-name-changed") void refreshServerName();
+      if (type === "tunnel/server-name-changed") refreshServerNameDocument();
     };
     socket.addEventListener("message", onMessage);
     return () => {
       socket.removeEventListener("message", onMessage);
       socket.close();
     };
-  }, [reload, refreshStatus, refreshServerName, t]);
+  }, [reload, refreshStatus, t]);
 
   useEffect(() => {
     if (!offer?.pairing.id) return;
@@ -597,18 +669,6 @@ export default function LinkPage({ host, settingsTarget }: {
     setOffer(null);
     setPairing(null);
     setError("");
-  };
-
-  const setGrants = async (device: TunnelDeviceDto, grants: string[]) => {
-    const previous = devices;
-    setDevices((list) => list.map((entry) => entry.id === device.id ? { ...entry, grants } : entry));
-    try {
-      const saved = await api.put<TunnelDeviceDto>(`/api/tunnel/devices/${device.id}/grants`, { grants });
-      setDevices((list) => list.map((entry) => entry.id === saved.id ? { ...entry, ...saved } : entry));
-    } catch (cause) {
-      setDevices(previous);
-      throw cause;
-    }
   };
 
   const revoke = async (device: TunnelDeviceDto) => {
@@ -716,15 +776,7 @@ export default function LinkPage({ host, settingsTarget }: {
           <Badge tone={hostInfo.tone} dot>{hostInfo.label}</Badge>
         </div>
         <dl className="pkg-tunnel-facts">
-          {serverName && (
-            <ServerNameFact
-              value={serverName}
-              t={t}
-              onSave={async (name) => {
-                setServerName(await api.put<TunnelServerNameDto>("/api/tunnel/server-name", { name }));
-              }}
-            />
-          )}
+          <ServerNameFact t={t} />
           {address && (
             <div className="pkg-tunnel-fact">
               <dt>{t("tunnel.hero.address")}</dt>
@@ -758,7 +810,10 @@ export default function LinkPage({ host, settingsTarget }: {
               <DeviceRow
                 key={device.id}
                 device={device}
-                onGrants={(grants) => setGrants(device, grants)}
+                onGrantsConfirmed={(grants) => setDevices((list) => list.map((entry) => entry.id === device.id
+                  && (entry.grants.length !== grants.length || entry.grants.some((grant) => !grants.includes(grant)))
+                  ? { ...entry, grants: [...grants] }
+                  : entry))}
                 onRevoke={() => void revoke(device)}
                 onForget={() => void forget(device)}
                 t={t}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AgentCapabilityContribution, Project, RouteRequest, SpaceContext, SpaceStorage, ToolExecutionContext } from "@polyth/contracts";
 import { createServerServiceRegistry, discoverServerPackages, serverServiceKey, SESSION_PURPOSES, type ServerPackageHost } from "@polyth/plugins";
@@ -524,4 +524,18 @@ test("the sampler reads the server once a minute for each Space with a local pro
   const quiet = createHistorySampler({ projects: { list: async () => [projects[3]!] } } as never, () => assert.fail("nothing to record"), async () => assert.fail("nothing to read"));
   await quiet.tick();
   t.after(() => { sampler.stop(); quiet.stop(); });
+});
+
+test("a failed policy write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, (t) => {
+  const root = directory(t); const store = policyStore(storage(root));
+  const first = store.put("project", defaultPolicy(), 0);
+  const folder = join(root, "packages/monitoring");
+  chmodSync(folder, 0o500);
+  try {
+    assert.throws(() => store.put("project", { ...first, diskWarningPercent: 50 }, 1));
+    assert.deepEqual(store.get("project"), first);
+  } finally {
+    chmodSync(folder, 0o700);
+  }
+  assert.equal(store.put("project", { ...first, diskWarningPercent: 50 }, 1).revision, 2);
 });

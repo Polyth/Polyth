@@ -11,6 +11,8 @@ const dom = new Window({ url: "http://localhost:3000/" });
 Object.assign(globalThis, {
   window: dom,
   document: dom.document,
+  localStorage: dom.localStorage,
+  sessionStorage: dom.sessionStorage,
   HTMLElement: dom.HTMLElement,
   HTMLInputElement: dom.HTMLInputElement,
   HTMLTextAreaElement: dom.HTMLTextAreaElement,
@@ -114,6 +116,7 @@ const { createRoot } = await import("react-dom/client");
 const { beginProjectListRequest, publishProjectList, failProjectList, activateProject, getState } = await import("../../../apps/web/src/store.ts");
 const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
 const { default: McpPage } = await import("../widgets/McpPage.tsx");
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
 
 const flush = async (rounds = 8) => {
   for (let index = 0; index < rounds; index++) await act(async () => { await Promise.resolve(); });
@@ -153,6 +156,8 @@ const server = (over: Partial<McpInstallationDto> = {}): McpInstallationDto => (
 });
 
 const mount = async (host?: import("../widgets/McpPage.tsx").McpCatalogHost) => {
+  resetSettingsAutosaveForTest();
+  localStorage.clear();
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -200,6 +205,8 @@ const toggleRow = async (root: ParentNode, id: string) => {
   const control = rowSwitch(root, id);
   assert.equal(control.disabled, false, `${id} switch is disabled`);
   await act(async () => { control.click(); });
+  // Past the autosave engine's coalescing pause, with its answer applied.
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)); });
   await flush();
 };
 const deferredResponse = (status = 200) => {
@@ -898,6 +905,41 @@ test("the Yours tab lists and installs personal servers on the personal routes, 
   } finally {
     access = undefined;
     personalServers = [];
+    await view.unmount();
+  }
+});
+
+test("a server's switch saves only itself against its revision, and a conflict re-reads and resends", async () => {
+  requests.length = 0;
+  seedProjects();
+  servers = [server({ revision: 3 }), server({ id: "second", name: "second" })];
+  const view = await mount();
+  const lists = () => requests.filter((request) => request.method === "GET" && request.path === "/api/mcp/servers?projectId=p1").length;
+  respond = (request) => {
+    if (request.method !== "PATCH") return undefined;
+    const body = request.body as { enabled: boolean; expectedRevision: number };
+    const row = servers.find((candidate) => request.path.includes(candidate.id))!;
+    if (body.expectedRevision !== row.revision) return Promise.resolve(new Response(JSON.stringify({ error: "conflict" }), { status: 409 }));
+    const stored = { ...row, enabled: body.enabled, revision: row.revision + 1 };
+    servers = servers.map((candidate) => candidate.id === row.id ? stored : candidate);
+    return Promise.resolve(new Response(JSON.stringify(stored)));
+  };
+  try {
+    assert.equal(lists(), 1, "binding the rows reads nothing of its own");
+    // Something else moved this record on: the switch value itself is unchanged there.
+    servers = servers.map((row) => row.id === "srv-1" ? { ...row, revision: 7 } : row);
+    await toggleRow(view.container, "srv-1");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)); });
+    await flush();
+    const writes = requests.filter((request) => request.method === "PATCH");
+    assert.deepEqual(writes.map((request) => [request.path, request.body]), [
+      ["/api/mcp/servers/srv-1?projectId=p1", { enabled: false, expectedRevision: 3 }],
+      ["/api/mcp/servers/srv-1?projectId=p1", { enabled: false, expectedRevision: 7 }],
+    ]);
+    assert.equal(rowSwitch(view.container, "srv-1").getAttribute("aria-checked"), "false");
+    assert.equal(rowSwitch(view.container, "second").getAttribute("aria-checked"), "true");
+  } finally {
+    respond = undefined;
     await view.unmount();
   }
 });

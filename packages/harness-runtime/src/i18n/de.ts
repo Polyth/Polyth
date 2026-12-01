@@ -887,7 +887,6 @@ export const de: HarnessRuntimeMessages = {
   "harnessruntime.settings.outcome.exitCode": "Der Updater wurde mit Code {code} beendet.",
   "harnessruntime.settings.outcome.output": "Ausgabe des Updaters",
   "harnessruntime.settings.outcome.restartCount": "Nicht neu gestartete Laufzeiten: {count}.",
-  "harnessruntime.settings.savePreferences": "Harness-Einstellungen speichern",
   "harnessruntime.settings.target.remote": "Remote-Ausführungsziel",
   "harnessruntime.settings.target.local": "Dieser Rechner",
   "harnessruntime.settings.statusAria": "Harness-Status",

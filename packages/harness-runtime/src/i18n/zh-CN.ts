@@ -887,7 +887,6 @@ export const zhCN: HarnessRuntimeMessages = {
   "harnessruntime.settings.outcome.exitCode": "更新程序以代码 {code} 退出。",
   "harnessruntime.settings.outcome.output": "更新程序输出",
   "harnessruntime.settings.outcome.restartCount": "无法重启的运行时：{count}。",
-  "harnessruntime.settings.savePreferences": "保存运行框架偏好设置",
   "harnessruntime.settings.target.remote": "远程执行目标",
   "harnessruntime.settings.target.local": "此电脑",
   "harnessruntime.settings.statusAria": "运行框架状态",

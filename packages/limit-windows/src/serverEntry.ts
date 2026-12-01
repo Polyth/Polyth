@@ -26,7 +26,7 @@ import { decide, type Decision } from "./decide.ts";
 import type { CatalogModel } from "./models.ts";
 import { defaultPlan, parsePlan, projectWindows, type WindowPlan } from "./plan.ts";
 import { isValidTimeZone } from "./schedule.ts";
-import { createPlanStore, type PlanStore } from "./store.ts";
+import { createPlanStore, type PlanStore, type StoredPlan } from "./store.ts";
 import type { LimitWindowsState, MeterView, ModelOption, SourceView } from "./types.ts";
 import { metersOf, phaseOf, type LimitSource } from "./windows.ts";
 
@@ -216,8 +216,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     });
   };
 
-  const sourceView = (source: LimitSource, access: Access, models: readonly CatalogModel[], timeZone: string): SourceView => {
-    const stored = store.plan(source.providerId);
+  // A save passes the record it stored, so its answer never shows a later
+  // writer's plan under this caller's request.
+  const sourceView = (
+    source: LimitSource,
+    access: Access,
+    models: readonly CatalogModel[],
+    timeZone: string,
+    stored: StoredPlan | undefined = store.plan(source.providerId),
+  ): SourceView => {
     const plan = stored?.plan ?? defaultPlan(timeZone);
     const route = routeOf(source, models);
     return {
@@ -228,6 +235,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       access: access.access === "edit" ? "edit" : "view",
       plan,
       saved: Boolean(stored),
+      revision: stored?.revision ?? 0,
       fetchedAt: source.fetchedAt,
       stale: source.stale,
       ...(source.error ? { error: source.error.code } : {}),
@@ -285,23 +293,37 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
     if (!match[2] && method === "PUT") {
       let plan: WindowPlan;
+      let expected: number | undefined;
       try {
-        plan = parsePlan(await body());
+        const input = await body();
+        const named = input.expectedRevision;
+        if (named !== undefined && (!Number.isSafeInteger(named) || Number(named) < 0)) {
+          throw new Error("expectedRevision must be a non-negative integer");
+        }
+        expected = named as number | undefined;
+        plan = parsePlan(input);
       } catch (error) {
         json(400, { error: "invalid-input", message: error instanceof Error ? error.message : "invalid plan", ...NOT_STARTED });
         return true;
       }
       const owner = access.provider?.descriptor.accountOwnerUserId;
-      store.savePlan(sourceId, {
-        plan,
-        spaceId: request.space.spaceId,
-        updatedBy: request.space.userId,
-        updatedAt: Date.now(),
-        ...(owner ? { ownerUserId: owner } : {}),
-      });
+      let stored: StoredPlan;
+      try {
+        stored = store.savePlan(sourceId, {
+          plan,
+          spaceId: request.space.spaceId,
+          updatedBy: request.space.userId,
+          updatedAt: Date.now(),
+          ...(owner ? { ownerUserId: owner } : {}),
+        }, expected);
+      } catch (error) {
+        if ((error as { code?: unknown }).code !== "conflict") throw error;
+        json(409, { error: "conflict", message: (error as Error).message, ...NOT_STARTED });
+        return true;
+      }
       controller.touch(sourceId);
       const models = await catalog().catch(() => [] as readonly CatalogModel[]);
-      json(200, sourceView(source, access, models, plan.timeZone));
+      json(200, sourceView(source, access, models, plan.timeZone, stored));
       return true;
     }
 

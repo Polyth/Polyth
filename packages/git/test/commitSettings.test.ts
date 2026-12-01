@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SpaceContext } from "@polyth/contracts";
@@ -37,4 +37,23 @@ test("a commit style is trimmed, bounded, and collapses to the built-in style wh
   const custom = parseCommitSettings({ mode: "custom", model: { harnessId: "codex", providerID: "openai", modelID: "m" }, style: { titleRule: "Lowercase." } });
   assert.equal(custom.style?.titleRule, "Lowercase.");
   assert.equal(custom.model?.modelID, "m");
+});
+
+test("a failed commit settings write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, () => {
+  const root = mkdtempSync(join(tmpdir(), "commit-settings-"));
+  try {
+    const directory = join(root, "packages", "git");
+    mkdirSync(directory, { recursive: true });
+    const store = createCommitSettingsStore(() => ({ root, path: (path) => join(root, path), packageDir: () => directory }));
+    const space = { spaceId: "a" } as SpaceContext;
+    const first = store.save(space, { mode: "small" }, 0);
+    chmodSync(directory, 0o500);
+    try {
+      assert.throws(() => store.save(space, { mode: "session" }, 1));
+      assert.deepEqual(store.read(space), first);
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+    assert.equal(store.save(space, { mode: "session" }, 1).revision, 2);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

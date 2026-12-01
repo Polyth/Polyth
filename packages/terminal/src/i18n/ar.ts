@@ -105,5 +105,4 @@ export const ar: TerminalMessages = {
   "terminalsettings.missingShell": "{shell} (غير مثبتة)",
   "terminalsettings.staleShell": "واجهة الأوامر المحفوظة {shell} لم تعد مثبتة، لذا تستخدم الطرفيات الجديدة الخيار التلقائي.",
   "terminalsettings.loadFailed": "تعذر تحميل إعدادات الطرفية",
-  "terminalsettings.saveShell": "حفظ واجهة الأوامر",
 };

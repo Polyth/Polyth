@@ -734,8 +734,6 @@ export const ar: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "كتابة الرسائل الجديدة مثل آخر رسائل الفرع.",
   "gitsettings.loadSettingsError": "تعذّر تحميل إعدادات رسائل الإيداع.",
   "gitsettings.loadModelsError": "تعذّر تحميل قائمة النماذج.",
-  "gitsettings.saveError": "تعذّر الحفظ. نصك ما زال هنا، يمكنك المحاولة مجددًا.",
-  "gitsettings.saveConflict": "غيّر شخص آخر هذه الإعدادات. أعد التحميل لرؤية نسخته. سيُستبدل نصك غير المحفوظ.",
   "gitsettings.notSet": "غير محدد",
   "gitsettings.systemGit": "Git الخاص بالنظام",
   "gitsettings.isDefault": "افتراضي",

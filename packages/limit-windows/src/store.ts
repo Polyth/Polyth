@@ -15,6 +15,8 @@ export interface StoredPlan {
   /** The private login this plan was made for. A plan never follows an account id
    *  to another person. */
   ownerUserId?: string;
+  /** Advances with every save of this plan; a plan stored without one is 0. */
+  revision: number;
 }
 
 /** Per meter; enough to read back a week of one-a-window starts. */
@@ -37,7 +39,10 @@ const write = (file: string, value: unknown): void => {
 
 export interface PlanStore {
   plan(sourceId: string): StoredPlan | undefined;
-  savePlan(sourceId: string, stored: StoredPlan): void;
+  /** Replace one account's plan. With `expectedRevision`, only while that is
+   *  still its revision (0: never saved), else a `conflict` error and nothing
+   *  written. */
+  savePlan(sourceId: string, stored: Omit<StoredPlan, "revision">, expectedRevision?: number): StoredPlan;
   records(sourceId: string, meterId: string): readonly PingRecord[];
   /** Adds a record, or replaces the one with its id; persisted before returning. */
   putRecord(sourceId: string, meterId: string, record: PingRecord): void;
@@ -59,6 +64,7 @@ export function createPlanStore(dir: string): PlanStore {
         updatedBy: stored.updatedBy,
         updatedAt: Number.isFinite(stored.updatedAt) ? stored.updatedAt : 0,
         ...(typeof stored.ownerUserId === "string" ? { ownerUserId: stored.ownerUserId } : {}),
+        revision: Number.isSafeInteger(stored.revision) && stored.revision > 0 ? stored.revision : 0,
       });
     } catch {
       // A plan this version cannot read stays unset rather than running wrong.
@@ -71,9 +77,17 @@ export function createPlanStore(dir: string): PlanStore {
 
   return {
     plan: (sourceId) => plans.get(sourceId),
-    savePlan(sourceId, stored) {
-      plans.set(sourceId, stored);
-      write(plansFile, { version: 1, plans: Object.fromEntries(plans) });
+    // Synchronous on purpose: check and write are one step, so two saves cannot
+    // both pass the same revision. The disk has the plan before any reader.
+    savePlan(sourceId, stored, expectedRevision) {
+      const revision = plans.get(sourceId)?.revision ?? 0;
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw Object.assign(new Error("this account's windows were changed elsewhere; refresh and retry"), { code: "conflict" });
+      }
+      const next: StoredPlan = { ...stored, revision: revision + 1 };
+      write(plansFile, { version: 1, plans: Object.fromEntries(new Map(plans).set(sourceId, next)) });
+      plans.set(sourceId, next);
+      return next;
     },
     records: (sourceId, meterId) => history.get(meterKey(sourceId, meterId)) ?? [],
     putRecord(sourceId, meterId, record) {

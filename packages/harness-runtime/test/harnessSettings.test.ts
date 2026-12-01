@@ -15,6 +15,7 @@ const dom = new Window({ url: "http://localhost:3000/" });
 Object.assign(globalThis, {
   window: dom,
   document: dom.document,
+  localStorage: dom.localStorage,
   sessionStorage: dom.sessionStorage,
   requestAnimationFrame: (callback: FrameRequestCallback) => { callback(0); return 1; },
   cancelAnimationFrame: () => {},
@@ -26,6 +27,10 @@ type RequestRecord = { method: string; path: string; body?: unknown };
 let snapshots: HarnessSnapshot[] = [];
 let failure: { path: string; message: string; when?: (url: URL) => boolean } | undefined;
 const requests: RequestRecord[] = [];
+type StoredList = Record<string, { enabled: boolean; priority: number }>;
+let storedList: StoredList = {};
+let listRevision = 0;
+const controlRecords = new Map<string, { values: Record<string, unknown>; revision: number }>();
 
 globalThis.fetch = (async (input, init) => {
   const url = new URL(String(input), "http://localhost:3000");
@@ -41,7 +46,29 @@ globalThis.fetch = (async (input, init) => {
       policy: row.policy,
     }))));
   }
-  if (url.pathname === "/api/harnesses/preferences") return new Response(JSON.stringify({}));
+  if (url.pathname === "/api/harnesses/preferences") {
+    if (method === "PUT") {
+      const input = body as { preferences: StoredList; expectedRevision: number };
+      if (input.expectedRevision !== listRevision) return new Response(JSON.stringify({ error: "conflict" }), { status: 409 });
+      storedList = { ...storedList, ...input.preferences };
+      listRevision += 1;
+    }
+    return new Response(JSON.stringify({
+      revision: listRevision,
+      harnesses: { ...Object.fromEntries(snapshots.map((row) => [row.identity.id, { enabled: row.policy.enabled, priority: row.policy.priority }])), ...storedList },
+    }));
+  }
+  const controlRoute = url.pathname.match(/^\/api\/harnesses\/([a-z-]+)\/controls$/);
+  if (controlRoute) {
+    const record = controlRecords.get(url.searchParams.get("scope")!)!;
+    if (method === "PUT") {
+      const input = body as { values: Record<string, unknown>; expectedRevision: number };
+      if (input.expectedRevision !== record.revision) return new Response(JSON.stringify({ error: "conflict" }), { status: 409 });
+      record.values = input.values;
+      record.revision += 1;
+    }
+    return new Response(JSON.stringify(record));
+  }
   if (url.pathname.endsWith("/appearance")) return new Response(JSON.stringify({}));
   if (url.pathname.endsWith("/private-sessions")) return new Response(JSON.stringify(body));
   if (url.pathname === "/api/harnesses/snapshots") {
@@ -54,6 +81,7 @@ globalThis.fetch = (async (input, init) => {
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { HarnessSettings } = await import("../widgets/runtime.tsx");
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
 const { configurationSections, projectionFacts } = await import("../widgets/presentation.ts");
 
 const flush = async (rounds = 5) => {
@@ -102,7 +130,17 @@ const richCodex = (projectId: string): HarnessSnapshot => row("codex", 10, {
   capabilities: { streaming: true, permissions: false, questions: false, compaction: true, subagents: true, resume: true, fork: false, contextOccupancy: undefined },
 });
 
+/** Past the autosave engine's coalescing pause, with its answer applied. */
+const saved = async () => {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)); });
+  await flush();
+};
+
 async function mountSettings(testSnapshots: HarnessSnapshot[], projectId: string, sections: Array<{ id: string; order: number; meta?: Record<string, unknown> }> = [], settingsTarget?: { itemId?: string; sectionId?: string }) {
+  resetSettingsAutosaveForTest();
+  localStorage.clear();
+  storedList = {};
+  listRevision = 0;
   snapshots = testSnapshots;
   failure = undefined;
   requests.length = 0;
@@ -165,7 +203,7 @@ test("contributed arbitrary settings appear, open their detail section, and row 
     const switchControl = view.container.querySelector<HTMLButtonElement>('[role="switch"]');
     assert.ok(switchControl);
     await act(async () => { switchControl!.click(); });
-    await flush();
+    await saved();
     assert.equal(view.container.querySelector(".pkg-harnesses-detail"), null, "switching policy must not open detail");
     const preference = requests.find((request) => request.method === "PUT");
     assert.deepEqual((preference?.body as { preferences: Record<string, unknown> } | undefined)?.preferences.codex, { enabled: false, priority: 0 });
@@ -193,9 +231,9 @@ test("keyboard reorder sends ordered harness preferences", async () => {
     const down = view.container.querySelector<HTMLButtonElement>('[aria-label="Move Codex down"]');
     assert.ok(down);
     await act(async () => { down!.click(); });
-    await flush();
+    await saved();
     const preference = requests.find((request) => request.method === "PUT");
-    assert.deepEqual(preference?.body, { preferences: { cursor: { enabled: true, priority: 0 }, codex: { enabled: true, priority: 10 } } });
+    assert.deepEqual(preference?.body, { preferences: { cursor: { enabled: true, priority: 0 }, codex: { enabled: true, priority: 10 } }, expectedRevision: 0 });
   } finally {
     await view.unmount();
   }
@@ -224,9 +262,9 @@ test("drag reorder sends the same ordered harness preferences as keyboard contro
       target!.dispatchEvent(dragOver as unknown as Event);
       target!.dispatchEvent(drop as unknown as Event);
     });
-    await flush();
+    await saved();
     const preference = requests.find((request) => request.method === "PUT");
-    assert.deepEqual(preference?.body, { preferences: { cursor: { enabled: true, priority: 0 }, codex: { enabled: true, priority: 10 } } });
+    assert.deepEqual(preference?.body, { preferences: { cursor: { enabled: true, priority: 0 }, codex: { enabled: true, priority: 10 } }, expectedRevision: 0 });
   } finally {
     await view.unmount();
   }
@@ -499,5 +537,54 @@ test("a Relay settings detail states the family's vendor policy on overview and 
     assert.match(notice?.textContent ?? "", /Claude Code does not forbid several accounts/);
   } finally {
     await claudeView.unmount();
+  }
+});
+
+test("a list change made elsewhere is merged with this one and both are kept", async () => {
+  const view = await mountSettings([row("codex", 10), row("cursor", 20)], "settings-conflict");
+  try {
+    // Another device turned Cursor off; this page still holds revision 0.
+    storedList = { cursor: { enabled: false, priority: 20 } };
+    listRevision = 1;
+    await act(async () => { view.container.querySelector<HTMLButtonElement>('[aria-label="Move Codex down"]')!.click(); });
+    await saved();
+    await saved();
+    const writes = requests.filter((request) => request.method === "PUT").map((request) => request.body);
+    assert.equal(writes.length, 2, "the stale write, then the merged one");
+    assert.deepEqual(writes[1], { preferences: { cursor: { enabled: false, priority: 0 }, codex: { enabled: true, priority: 10 } }, expectedRevision: 1 });
+    assert.equal(view.container.querySelector('button[role="switch"][aria-label="Allow Cursor for new conversations"]')?.getAttribute("aria-checked"), "false");
+    assert.deepEqual([...view.container.querySelectorAll(".pkg-harnesses-row strong")].map((node) => node.textContent), ["Cursor", "Codex"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("harness controls autosave per scope with their revision, and an action stays a request", async () => {
+  const control = (id: string, over: Record<string, unknown>) => ({
+    id, label: id, kind: "toggle", scope: "harness", placement: "harness-settings", applySemantics: "live", available: true, value: false, ...over,
+  });
+  controlRecords.set("harness", { values: { suggest: false }, revision: 4 });
+  controlRecords.set("project", { values: { mode: "a" }, revision: 0 });
+  const codex = richCodex("settings-controls");
+  codex.configuration = {
+    controls: [
+      control("suggest", {}),
+      control("mode", { kind: "text", scope: "project", value: "a" }),
+      control("rebuild", { kind: "action", value: undefined }),
+    ],
+  } as HarnessSnapshot["configuration"];
+  const view = await mountSettings([codex], "settings-controls", [], { itemId: "codex" });
+  try {
+    await saved();
+    await act(async () => { view.container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="suggest"]')!.click(); });
+    await saved();
+    const write = requests.find((request) => request.method === "PUT" && request.path.includes("/controls?"));
+    assert.equal(write?.path, "/api/harnesses/codex/controls?scope=harness&projectId=settings-controls");
+    assert.deepEqual(write?.body, { values: { suggest: true }, expectedRevision: 4 });
+    assert.ok(requests.some((request) => request.path === "/api/harnesses/codex/controls?scope=project&projectId=settings-controls"), "project controls have their own record");
+    assert.equal(requests.some((request) => request.method === "POST" && request.path.includes("/controls/")), false);
+    assert.ok([...view.container.querySelectorAll("button")].some((button) => button.textContent === "rebuild"));
+  } finally {
+    await view.unmount();
   }
 });

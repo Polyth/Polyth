@@ -887,7 +887,6 @@ export const bg: HarnessRuntimeMessages = {
   "harnessruntime.settings.outcome.exitCode": "Актуализаторът приключи с код {code}.",
   "harnessruntime.settings.outcome.output": "Изход на актуализатора",
   "harnessruntime.settings.outcome.restartCount": "Среди, които не можаха да се рестартират: {count}.",
-  "harnessruntime.settings.savePreferences": "Запазване на предпочитанията за харнесите",
   "harnessruntime.settings.target.remote": "Отдалечена цел за изпълнение",
   "harnessruntime.settings.target.local": "Този компютър",
   "harnessruntime.settings.statusAria": "Състояние на харнесите",

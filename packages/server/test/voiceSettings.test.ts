@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createVoiceSettings } from "../src/voice.ts";
@@ -165,4 +165,54 @@ test("Azure regions come from a fixed list; other voices keep the AWS-style rule
     assert.throws(() => settings.put({ tts: { provider: "polly", region: "swedencentral" } }), /text-to-speech region is invalid/);
     assert.equal(settings.put({ tts: { provider: "polly", region: "eu-central-1" } }).tts.region, "eu-central-1");
   });
+});
+
+test("a failed voice settings write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, () => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-voice-settings-"));
+  const file = join(root, "voice.json");
+  try {
+    const settings = createVoiceSettings({ file, env: {} });
+    const first = settings.put({ tts: { voice: "alloy" }, expectedRevision: 0 });
+    assert.equal(first.revision, 1);
+
+    chmodSync(root, 0o500);
+    try {
+      assert.throws(() => settings.put({ tts: { voice: "echo" }, keys: { stt: "sk-test-key" }, expectedRevision: 1 }));
+      assert.deepEqual(settings.get(), first);
+      assert.deepEqual(settings.storedKeys(), []);
+    } finally {
+      chmodSync(root, 0o700);
+    }
+
+    assert.equal(settings.put({ tts: { voice: "echo" }, expectedRevision: 1 }).revision, 2);
+    assert.throws(() => settings.put({ tts: { voice: "nova" }, expectedRevision: 1 }), { code: "conflict" });
+    const reopened = createVoiceSettings({ file, env: {} }).get();
+    assert.equal(reopened.revision, 2);
+    assert.equal(reopened.tts.voice, "echo");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a key migration that cannot be written keeps the settings and is saved by the next write", { skip: process.getuid?.() === 0 }, () => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-voice-settings-"));
+  const file = join(root, "voice.json");
+  const pasted = `sk-${"a1B2".repeat(12)}`;
+  try {
+    writeFileSync(file, JSON.stringify({ stt: { baseUrl: "https://stt.example/v1", apiKeyEnv: pasted } }));
+    chmodSync(root, 0o500);
+    let settings: ReturnType<typeof createVoiceSettings>;
+    try {
+      settings = createVoiceSettings({ file, env: {} });
+    } finally {
+      chmodSync(root, 0o700);
+    }
+    assert.equal(settings.get().stt.baseUrl, "https://stt.example/v1");
+    assert.equal(settings.resolveKey("stt"), pasted);
+    settings.put(settings.get());
+    assert.equal(readFileSync(file, "utf8").includes(pasted), false);
+    assert.equal(createVoiceSettings({ file, env: {} }).resolveKey("stt"), pasted);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

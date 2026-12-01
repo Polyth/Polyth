@@ -41,8 +41,6 @@ export const zhCN: OpencodeMessages = {
   "opencode.runtime.runsOn": "运行于",
   "opencode.runtime.remoteHost": "项目的远程主机",
   "opencode.runtime.thisMachine": "此电脑",
-  "opencode.warm.loadError": "无法加载预热运行时设置",
-  "opencode.warm.saveError": "无法保存预热运行时设置",
   "opencode.warm.hintDefault": "未使用的工作区会保持就绪 10 分钟。",
   "opencode.warm.hintKeepWarm": "未使用的工作区会保持就绪，直到达到下方的空闲时间或上限。",
   "opencode.warm.hintOff": "未使用的工作区会在安全时立即关闭。",

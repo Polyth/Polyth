@@ -71,7 +71,6 @@ export const en = {
   "settings.voicepage.apiKeyPlaceholder": "Paste the key",
   "settings.voicepage.apiKeySavedPlaceholder": "Saved · paste a new key to replace it",
   "settings.voicepage.apiKeyRemove": "Remove",
-  "settings.voicepage.apiKeyRemovePending": "Removed when you save",
   "settings.voicepage.secretKey": "Secret key",
   "settings.voicepage.backupApiKey": "Backup API key",
   "settings.voicepage.ttsKeyMissing": "Saved, but {provider} has no API key yet. Add it below; until then the browser voice is used.",

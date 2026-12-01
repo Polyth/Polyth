@@ -97,7 +97,6 @@ export const ar: JudgmentMessages = {
   "judgment.uses.title": "الاستخدامات",
   "judgment.uses.hint": "الميزات التي يمكنها سؤال Judgment. يقدّم Judgment المشورة فقط، وكل ميزة تقرر ما تفعله بالإجابة.",
   "judgment.uses.offNote": "Judgment متوقف، لذا تستخدم هذه الميزات قيمها الافتراضية الآمنة. فعّل «استخدام Judgment» أعلاه لتغييرها.",
-  "judgment.uses.saveFailed": "تعذّر حفظ هذا التغيير",
   "judgment.uses.emptyTitle": "لا توجد ميزات تستخدم Judgment بعد",
   "judgment.uses.emptyBody": "تظهر الميزات التي يمكنها استخدام Judgment هنا عند تفعيل حزمها.",
   "judgment.uses.fitsLocalModel": "مناسب للنموذج المحلي",

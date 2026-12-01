@@ -1,8 +1,9 @@
 // Settings → Permissions, Project settings → Approvals and the approval
-// switch, mounted: the default level autosaves and only Full access asks
-// (twice), projects pick their own level, members only read, new chats
-// follow their project's default, and a chat with its own level can hand
-// itself back to its default.
+// switch, mounted: the default level autosaves (the whole record against its
+// revision) and only Full access asks (twice, and again for a replayed
+// change), projects pick their own level, another device's change merges,
+// members only read, new chats follow their project's default, and a chat
+// with its own level can hand itself back to its default.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -38,6 +39,9 @@ type Defaults = { level: Level; projects: Record<string, { level: Level }>; canE
 type AutoAccept = { setting: string; effective: boolean; level: Level; inherited: Level };
 
 let defaults: Defaults = { level: "off", projects: {}, canEdit: true };
+let revision = 1;
+/** A new server record: a newer revision, so an open document adopts it. */
+const serve = (next: Defaults) => { defaults = next; revision += 1; };
 let autoAccept: Record<string, AutoAccept> = {};
 const writes: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
 
@@ -51,9 +55,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.pathname === "/api/permissions/defaults") {
     if (method === "PUT") {
       writes.push({ method, path: url.pathname, body });
-      defaults = { ...defaults, level: body.level as Level };
+      if (body.expectedRevision !== revision) return json({ error: "changed elsewhere", code: "conflict" }, 409);
+      const projects = Object.fromEntries(Object.entries(body.projects as Record<string, Level>).map(([id, level]) => [id, { level }]));
+      defaults = { ...defaults, level: body.level as Level, projects };
+      revision += 1;
     }
-    return json(defaults);
+    return json({ ...defaults, revision });
   }
   const project = url.pathname.match(/^\/api\/permissions\/defaults\/projects\/([^/]+)$/);
   if (project && method === "PUT") {
@@ -78,7 +85,8 @@ const { createRoot } = await import("react-dom/client");
 const { default: PermissionsSettingsPage } = await import("../widgets/PermissionsSettingsPage.tsx");
 const { default: ProjectApprovals } = await import("../widgets/ProjectApprovals.tsx");
 const { AutoApproveAction } = await import("../widgets/index.tsx");
-const { loadApprovalDefaults } = await import("../widgets/approvalDefaults.ts");
+const { loadApprovalDefaults, resetApprovalConsentForTest } = await import("../widgets/approvalDefaults.ts");
+const { currentSettingsScope, resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
 const { resolveAlert, useAlert } = await import("../../../apps/web/src/alerts.ts");
 const { beginProjectListRequest, publishProjectList, setSessions } = await import("../../../apps/web/src/store.ts");
 
@@ -123,21 +131,28 @@ const click = async (target: HTMLElement) => {
   await act(async () => { target.click(); });
   await flush();
 };
+/** Past the autosave coalescing window, so a change is on the server. */
+const settle = async () => {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+  await flush();
+};
+const lastWrite = () => writes.at(-1)?.body;
 
 test("the default level autosaves; only Full access asks, and twice", async () => {
-  defaults = { level: "off", projects: {}, canEdit: true };
+  serve({ level: "off", projects: {}, canEdit: true });
   writes.length = 0;
   const view = await mount(createElement(PermissionsSettingsPage));
   try {
     assert.equal(view.container.querySelectorAll(".approval-choice").length, 3);
     assert.equal(view.checked(), "off");
 
-    // Auto-approve: no warning, saved at once.
+    // Auto-approve: no warning, saved at once as the whole record.
     await click(view.radio("routine"));
     assert.equal(view.alert(), "");
-    assert.deepEqual(writes, [{ method: "PUT", path: "/api/permissions/defaults", body: { level: "routine" } }]);
+    await settle();
+    assert.deepEqual(writes, [{ method: "PUT", path: "/api/permissions/defaults", body: { level: "routine", projects: {}, expectedRevision: revision - 1 } }]);
     assert.equal(view.checked(), "routine");
-    assert.match(view.container.textContent ?? "", /Saved/);
+    assert.equal(defaults.level, "routine");
 
     // Full access: declining either warning changes nothing.
     await click(view.radio("all"));
@@ -153,13 +168,17 @@ test("the default level autosaves; only Full access asks, and twice", async () =
     await click(view.radio("all"));
     await answer(true);
     await answer(true);
-    assert.deepEqual(writes.at(-1)?.body, { level: "all" });
+    // Agreed on the click: the send does not ask a second time.
+    await settle();
+    assert.equal(view.alert(), "");
+    assert.equal(lastWrite()?.level, "all");
     assert.match(view.container.textContent ?? "", /Full access is the default/);
 
     // Going back to asking needs no confirmation.
     await click(view.radio("off"));
     assert.equal(view.alert(), "");
-    assert.deepEqual(writes.at(-1)?.body, { level: "off" });
+    await settle();
+    assert.equal(lastWrite()?.level, "off");
     assert.doesNotMatch(view.container.textContent ?? "", /Full access is the default/);
   } finally {
     await view.unmount();
@@ -167,7 +186,7 @@ test("the default level autosaves; only Full access asks, and twice", async () =
 });
 
 test("arrow keys move between levels without choosing one", async () => {
-  defaults = { level: "off", projects: {}, canEdit: true };
+  serve({ level: "off", projects: {}, canEdit: true });
   writes.length = 0;
   const view = await mount(createElement(PermissionsSettingsPage));
   try {
@@ -189,7 +208,7 @@ test("arrow keys move between levels without choosing one", async () => {
 });
 
 test("still-asks lists what Auto-approve leaves for a person", async () => {
-  defaults = { level: "routine", projects: {}, canEdit: true };
+  serve({ level: "routine", projects: {}, canEdit: true });
   const view = await mount(createElement(PermissionsSettingsPage));
   try {
     const details = view.container.querySelector(".approval-still-asks")!;
@@ -204,7 +223,7 @@ test("still-asks lists what Auto-approve leaves for a person", async () => {
 });
 
 test("each project shows the level its chats start from and can choose its own", async () => {
-  defaults = { level: "routine", projects: { p2: { level: "off" } }, canEdit: true };
+  serve({ level: "routine", projects: { p2: { level: "off" } }, canEdit: true });
   writes.length = 0;
   const view = await mount(createElement(PermissionsSettingsPage));
   const chip = (projectId: string) =>
@@ -227,12 +246,16 @@ test("each project shows the level its chats start from and can choose its own",
     await answer(true);
     assert.match(view.alert(), /nothing in Alpha will ask again/);
     await answer(true);
-    assert.deepEqual(writes.at(-1), { method: "PUT", path: "/api/permissions/defaults/projects/p1", body: { level: "all" } });
+    await settle();
+    assert.equal(view.alert(), "");
+    assert.deepEqual(lastWrite()?.projects, { p1: "all", p2: "off" });
+    assert.equal(lastWrite()?.level, "routine");
 
     // Back to the Space's level: no warning when it is not Full access.
     await pick("p2", "Space default");
     assert.equal(view.alert(), "");
-    assert.deepEqual(writes.at(-1), { method: "PUT", path: "/api/permissions/defaults/projects/p2", body: { level: "inherit" } });
+    await settle();
+    assert.deepEqual(lastWrite()?.projects, { p1: "all" });
     assert.match(chip("p2").textContent ?? "", /Space default \(Auto-approve\)/);
   } finally {
     await view.unmount();
@@ -240,7 +263,7 @@ test("each project shows the level its chats start from and can choose its own",
 });
 
 test("a member reads the defaults but cannot change them", async () => {
-  defaults = { level: "routine", projects: { p1: { level: "all" } }, canEdit: false };
+  serve({ level: "routine", projects: { p1: { level: "all" } }, canEdit: false });
   const view = await mount(createElement(PermissionsSettingsPage));
   try {
     assert.equal(view.container.querySelectorAll('[role="radio"]').length, 0);
@@ -259,7 +282,7 @@ test("a member reads the defaults but cannot change them", async () => {
 });
 
 test("Project settings → Approvals follows the Space or picks a level", async () => {
-  defaults = { level: "off", projects: {}, canEdit: true };
+  serve({ level: "off", projects: {}, canEdit: true });
   writes.length = 0;
   let back = 0;
   const view = await mount(createElement(ProjectApprovals, { project: PROJECTS[1] as never, onBack: () => { back += 1; } }));
@@ -269,13 +292,56 @@ test("Project settings → Approvals follows the Space or picks a level", async 
     assert.equal(choices[0]!.getAttribute("aria-checked"), "true", "a project without a level follows the Space");
     assert.match(choices[0]!.textContent ?? "", /Use the Space default.*Currently Ask for each action/);
     await click(choices[2]!);
-    assert.deepEqual(writes.at(-1), { method: "PUT", path: "/api/permissions/defaults/projects/p2", body: { level: "routine" } });
+    await settle();
+    assert.deepEqual(lastWrite()?.projects, { p2: "routine" });
     assert.equal(choices[2]!.getAttribute("aria-checked"), "true");
     await click(choices[0]!);
-    assert.deepEqual(writes.at(-1)?.body, { level: "inherit" });
+    await settle();
+    assert.deepEqual(lastWrite()?.projects, {});
     const backButton = [...view.container.querySelectorAll("button")].find((item) => item.textContent?.includes("Back"))!;
     await click(backButton);
     assert.equal(back, 1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("another device's change merges: its project level stays, mine goes on top", async () => {
+  serve({ level: "off", projects: {}, canEdit: true });
+  writes.length = 0;
+  const view = await mount(createElement(PermissionsSettingsPage));
+  try {
+    // Changed elsewhere after this page read the record.
+    serve({ level: "off", projects: { p1: { level: "routine" } }, canEdit: true });
+    await click(view.radio("routine"));
+    await settle();
+    await settle();
+    assert.equal(writes.length, 2, "the stale write met a conflict and went again");
+    assert.deepEqual(writes[1]?.body, { level: "routine", projects: { p1: "routine" }, expectedRevision: revision - 1 });
+    assert.deepEqual(defaults.projects, { p1: { level: "routine" } });
+    assert.equal(defaults.level, "routine");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("Full access replayed after a reload asks again; declined, nothing is sent", async () => {
+  serve({ level: "off", projects: {}, canEdit: true });
+  writes.length = 0;
+  resetSettingsAutosaveForTest();
+  resetApprovalConsentForTest();
+  localStorage.setItem(`polyth.settings-outbox.v1|${currentSettingsScope()}|permissions.approval-defaults`, JSON.stringify({
+    v: 1, base: { level: "off", projects: {} }, revision, draft: { level: "all", projects: {} }, changedAt: Date.now(),
+  }));
+  const view = await mount(createElement(PermissionsSettingsPage));
+  try {
+    await settle();
+    assert.match(view.alert(), /Turn on Full access for every chat\?/);
+    await answer(false);
+    await settle();
+    assert.equal(writes.length, 0, "a declined Full access never leaves the device");
+    assert.equal(view.checked(), "off");
+    assert.equal(defaults.level, "off");
   } finally {
     await view.unmount();
   }

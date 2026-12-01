@@ -1,9 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ApiError,
-  createApiTransport,
-  type WebPackageHost,
-} from "@polyth/web-sdk";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import {
   parseWebSearchSettingsSnapshot,
   type WebSearchSettingsSnapshot,
@@ -13,7 +9,18 @@ import {
   type WebSearchSafeSearch,
   type WebSearchSettings,
 } from "@polyth/web-search/settings";
-import { EmptyState, ErrorState, PageHead, Row, SaveBar, Section, Seg, Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
+import {
+  defineSettingsDocument,
+  EmptyState,
+  ErrorState,
+  PageHead,
+  Row,
+  Section,
+  Seg,
+  SettingsConflictNote,
+  Toggle,
+  useSettingsDocument,
+} from "../../../apps/web/src/components/settings/parts.tsx";
 import { Badge, Notice } from "../../../apps/web/src/components/ui/index.ts";
 import { webSearchCopy, type WebSearchCopy } from "./copy.ts";
 
@@ -39,101 +46,104 @@ const safeOptions = (copy: WebSearchCopy): Array<[WebSearchSafeSearch, string]> 
   ["off", copy.safeOff],
 ];
 
+const ROUTE = "/api/web-search/settings";
+const api = createApiTransport();
+
+// The settings record autosaves; the rest of the answer (service status, Vault
+// handles) is read-only and follows the newest answer the server gave.
+let latest: WebSearchSettingsSnapshot | null = null;
+const latestListeners = new Set<() => void>();
+const subscribeLatest = (listener: () => void) => {
+  latestListeners.add(listener);
+  return () => { latestListeners.delete(listener); };
+};
+const readLatest = () => latest;
+
+function adopt(raw: unknown): WebSearchSettingsSnapshot {
+  const result = parseWebSearchSettingsSnapshot(raw);
+  if (!latest || result.revision >= latest.revision) {
+    latest = result;
+    for (const listener of [...latestListeners]) listener();
+  }
+  return result;
+}
+
+let currentLocale: () => string = () => "en";
+const currentCopy = () => webSearchCopy(currentLocale());
+
+export const webSearchSettingsSpec = defineSettingsDocument<WebSearchSettings>({
+  id: "web-search.settings",
+  load: async () => {
+    const result = adopt(await api.get<unknown>(ROUTE));
+    return { value: result.settings, revision: result.revision };
+  },
+  save: async (settings, expectedRevision) => {
+    const result = adopt(await api.put<unknown>(ROUTE, { settings, expectedRevision }));
+    return { value: result.settings, revision: result.revision };
+  },
+  // The Tavily service and its key are only valid together.
+  validate: (value) => value.provider === "tavily" && !value.tavilyCredentialHandle ? currentCopy().tavilyNeedsKey : null,
+  labels: () => {
+    const copy = currentCopy();
+    return {
+      enabled: copy.enabled,
+      provider: copy.provider,
+      region: copy.region,
+      safeSearch: copy.safeSearch,
+      maxResults: copy.resultLimit,
+      tavilyCredentialHandle: copy.credential,
+    };
+  },
+});
+
+/** Whether the viewer may change the Space's search settings. Unknown (null)
+ *  while asking; a failed question leaves the server to refuse. */
+function useCanManage(): boolean | null {
+  const [canManage, setCanManage] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void api.get<{ activeSpaceId?: string; spaces?: Array<{ id: string; role: string }> }>("/api/spaces").then((body) => {
+      const role = body.spaces?.find((space) => space.id === body.activeSpaceId)?.role;
+      if (live) setCanManage(role === undefined || role === "owner" || role === "admin");
+    }, () => { if (live) setCanManage(true); });
+    return () => { live = false; };
+  }, []);
+  return canManage;
+}
+
 export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }) {
   const locale = host.ui.locale.get();
   const copy = webSearchCopy(locale);
-  const api = useMemo(() => createApiTransport(), []);
-  const generation = useRef(0);
-  const mounted = useRef(true);
-  const [snapshot, setSnapshot] = useState<WebSearchSettingsSnapshot | null>(null);
-  const [draft, setDraft] = useState<WebSearchSettings | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  currentLocale = () => host.ui.locale.get();
+  const doc = useSettingsDocument(webSearchSettingsSpec);
+  const snapshot = useSyncExternalStore(subscribeLatest, readLatest, readLatest);
+  const canManage = useCanManage();
 
-  const load = async (): Promise<WebSearchSettingsSnapshot | null> => {
-    const current = ++generation.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const result = parseWebSearchSettingsSnapshot(await api.get<unknown>("/api/web-search/settings"));
-      if (!mounted.current || generation.current !== current) return null;
-      setSnapshot(result);
-      setDraft(result.settings);
-      return result;
-    } catch (cause) {
-      if (mounted.current && generation.current === current) {
-        setSnapshot(null);
-        setDraft(null);
-        setError(host.errors.friendly(copy.title, cause));
-      }
-      return null;
-    } finally {
-      if (mounted.current && generation.current === current) setLoading(false);
-    }
-  };
-
+  // A revisit keeps the loaded record, so re-read it: the Vault may hold a new
+  // key and another admin may have changed a value.
   useEffect(() => {
-    mounted.current = true;
-    void load();
-    return () => {
-      mounted.current = false;
-      generation.current += 1;
-    };
+    if (doc.phase !== "ready") return;
+    void api.get<unknown>(ROUTE).then((raw) => {
+      const result = adopt(raw);
+      doc.applyRemote({ value: result.settings, revision: result.revision });
+    }).catch(() => {});
   }, []);
 
-  const update = <K extends keyof WebSearchSettings>(key: K, value: WebSearchSettings[K]) => {
-    generation.current += 1;
-    setStatus(null);
-    setDraft((current) => current ? { ...current, [key]: value } : current);
-  };
-
-  const save = async () => {
-    if (!draft || !snapshot || busy) return;
-    if (draft.provider === "tavily" && !draft.tavilyCredentialHandle) {
-      setError(copy.tavilyNeedsKey);
-      return;
-    }
-    const requestGeneration = generation.current;
-    setBusy(true);
-    setError(null);
-    setStatus(null);
-    try {
-      const result = parseWebSearchSettingsSnapshot(await api.put<unknown>("/api/web-search/settings", {
-        settings: draft,
-        expectedRevision: snapshot.revision,
-      }));
-      if (!mounted.current || generation.current !== requestGeneration) return;
-      setSnapshot(result);
-      setDraft(result.settings);
-      setStatus(copy.saved);
-    } catch (cause) {
-      if (!mounted.current || generation.current !== requestGeneration) return;
-      if (cause instanceof ApiError && cause.status === 409) {
-        setError(copy.conflict);
-        await load();
-      } else {
-        setError(host.errors.friendly(copy.title, cause));
-      }
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
-  };
+  const draft = doc.value;
 
   const { Button, Select } = host.ui.components;
   const handleOptions = draft?.tavilyCredentialHandle && !snapshot?.credentialHandles.some((item) => item.handle === draft.tavilyCredentialHandle)
     ? [{ handle: draft.tavilyCredentialHandle, label: `${draft.tavilyCredentialHandle} · ${copy.unavailable}` }, ...(snapshot?.credentialHandles ?? [])]
     : snapshot?.credentialHandles ?? [];
 
-  if (loading && !snapshot) {
-    return <EmptyState busy title={copy.loading} />;
+  if (doc.phase === "error") {
+    return <ErrorState title={copy.loadFailed} error={doc.loadFailure} onRetry={doc.reload} />;
   }
   if (!snapshot || !draft) {
-    return <ErrorState title={copy.loadFailed} error={error ?? copy.loadFailed} onRetry={() => void load()} />;
+    return <EmptyState busy title={copy.loading} />;
   }
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(snapshot.settings);
+  const locked = canManage !== true;
   const missingTavilyKey = draft.provider === "tavily" && !draft.tavilyCredentialHandle;
   const providerHint = draft.provider === "keyless"
     ? copy.providerFreeHint
@@ -142,18 +152,19 @@ export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }
   return (
     <div className="pkg-web-search-settings">
       <PageHead title={copy.title} blurb={copy.description} />
+      {canManage === false ? <Notice tone="info">{copy.adminOnly}</Notice> : null}
 
       <Section title={copy.searchSection}>
         <Row label={copy.enabled} hint={copy.enabledDescription} itemId="web-search.enabled">
-          <Toggle on={draft.enabled} label={copy.enabled} disabled={busy} onChange={(checked) => update("enabled", checked)} />
+          <Toggle on={draft.enabled} label={copy.enabled} disabled={locked} onChange={(checked) => doc.set({ enabled: checked })} />
         </Row>
         <Row label={copy.provider} hint={providerHint} itemId="web-search.provider" disabled={!draft.enabled}>
           <Seg
             value={draft.provider}
             label={copy.provider}
-            disabled={busy}
+            disabled={locked}
             options={[["auto", copy.providerAuto], ["keyless", copy.providerFree], ["tavily", "Tavily"]]}
-            onChange={(value) => update("provider", value)}
+            onChange={(value) => doc.set({ provider: value })}
           />
         </Row>
         <Row label={copy.region} hint={copy.regionDescription} itemId="web-search.region" disabled={!draft.enabled}>
@@ -161,30 +172,32 @@ export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }
             label={copy.region}
             ariaLabel={copy.region}
             value={draft.region}
-            disabled={busy}
+            disabled={locked}
             options={WEB_SEARCH_REGIONS.map((region) => ({ value: region, label: regionLabel(region, locale, copy.regionWorldwide) }))}
-            onChange={(value: unknown) => update("region", String(value) as WebSearchSettings["region"])}
+            onChange={(value: unknown) => doc.set({ region: String(value) as WebSearchSettings["region"] })}
           />
         </Row>
         <Row label={copy.safeSearch} hint={copy.safeSearchDescription} itemId="web-search.safe-search" disabled={!draft.enabled}>
           <Seg
             value={draft.safeSearch}
             label={copy.safeSearch}
-            disabled={busy}
+            disabled={locked}
             options={safeOptions(copy)}
-            onChange={(value) => update("safeSearch", value)}
+            onChange={(value) => doc.set({ safeSearch: value })}
           />
         </Row>
         <Row label={copy.resultLimit} hint={copy.resultLimitDescription} itemId="web-search.result-limit" disabled={!draft.enabled}>
           <Seg
             value={draft.maxResults}
             label={copy.resultLimit}
-            disabled={busy}
+            disabled={locked}
             options={[5, 8, 10].map((value): [number, string] => [value, String(value)])}
-            onChange={(value) => update("maxResults", value)}
+            onChange={(value) => doc.set({ maxResults: value })}
           />
         </Row>
       </Section>
+
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
 
       <Section title={copy.credentialSection} hint={copy.credentialDescription}>
         <Row
@@ -200,11 +213,11 @@ export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }
             label={copy.credential}
             ariaLabel={copy.credential}
             value={draft.tavilyCredentialHandle ?? ""}
-            disabled={busy || !snapshot.vaultAvailable}
+            disabled={locked || !snapshot.vaultAvailable}
             options={[{ value: "", label: copy.noCredential }, ...handleOptions.map((item) => ({ value: item.handle, label: item.label && item.label !== item.handle ? `${item.label} · ${item.handle}` : item.handle }))]}
             onChange={(value: unknown) => {
               const handle = String(value);
-              update("tavilyCredentialHandle", handle || undefined);
+              doc.set({ tavilyCredentialHandle: handle || undefined });
             }}
           />
         </Row>
@@ -230,16 +243,6 @@ export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }
       <Notice tone="info" className="pkg-web-search-settings__privacy">
         <strong>{copy.privacyTitle}</strong> {copy.privacyDescription}
       </Notice>
-
-      {error ? <Notice tone="error" role="alert">{error}</Notice> : null}
-      <SaveBar
-        dirty={dirty}
-        saving={busy}
-        status={status ? "saved" : "idle"}
-        saveLabel={copy.save}
-        onSave={() => void save()}
-        onDiscard={() => { generation.current += 1; setStatus(null); setError(null); setDraft(snapshot.settings); }}
-      />
     </div>
   );
 }

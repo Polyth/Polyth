@@ -111,6 +111,27 @@ test("the store persists the owner's policy and falls back to defaults", async (
   }
 });
 
+test("a save carries a revision: a stale one writes nothing", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "polyth-external-rev-"));
+  try {
+    const store = createExternalReadStore(dir);
+    assert.equal(store.revision(), 0);
+    store.set({ folders: ["/srv/a"], extensions: ["png"] }, 0);
+    assert.equal(store.revision(), 1);
+    assert.throws(() => store.set({ folders: ["/srv/b"], extensions: ["png"] }, 0), (err: { code?: string }) => err.code === "conflict");
+    // Another process (or a restart) reads what reached the disk, revision included.
+    const reread = createExternalReadStore(dir);
+    assert.deepEqual(reread.get(), { folders: ["/srv/a"], extensions: ["png"] });
+    assert.equal(reread.revision(), 1);
+    // An invalid policy is refused before anything moves.
+    assert.throws(() => store.set({ folders: ["relative"], extensions: ["png"] }, 1));
+    assert.equal(store.revision(), 1);
+    assert.deepEqual(store.get(), { folders: ["/srv/a"], extensions: ["png"] });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("only the instance owner may change the policy", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "polyth-external-route-"));
   try {
@@ -126,7 +147,7 @@ test("only the instance owner may change the policy", async () => {
         body: async () => body,
         json: (code: number, value: unknown) => { status = code; payload = value; },
       } as unknown as Parameters<typeof route>[0]);
-      return { handled, status, payload: payload as { editable?: boolean; folders?: string[] } };
+      return { handled, status, payload: payload as { editable?: boolean; folders?: string[]; revision?: number } };
     };
     const member = await call("GET", false);
     assert.equal(member.status, 200);
@@ -137,6 +158,15 @@ test("only the instance owner may change the policy", async () => {
     const owner = await call("PUT", true, { folders: ["/srv/shots"], extensions: ["png"] });
     assert.deepEqual(owner.payload.folders, ["/srv/shots"]);
     assert.equal(owner.payload.editable, true);
+    assert.equal(owner.payload.revision, 1);
+    // A save made against an older revision is refused, not merged over.
+    await assert.rejects(call("PUT", true, { folders: ["/srv/other"], extensions: ["png"], expectedRevision: 0 }),
+      (err: { code?: string }) => err.code === "conflict");
+    await assert.rejects(call("PUT", true, { folders: ["/srv/other"], extensions: ["png"], expectedRevision: "1" }),
+      (err: { code?: string }) => err.code === "invalid-input");
+    const next = await call("PUT", true, { folders: ["/srv/other"], extensions: ["png"], expectedRevision: 1 });
+    assert.equal(next.payload.revision, 2);
+    assert.equal((await call("GET", false)).payload.revision, 2);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

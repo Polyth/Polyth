@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { chmodSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRuntime, ProjectService, RouteRequest, SessionService, SpaceContext } from "@polyth/contracts";
@@ -219,4 +219,26 @@ test("a reply that writes out a tool call is refused instead of shown as the ans
   assert.equal(markup.status, 200);
   reply = "A checklist for the first look at the hosts.";
   assert.deepEqual(await invoke("explain", "# Recon"), { status: 200, body: { text: reply } });
+});
+
+test("a failed or stale settings write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "files-inline-ai-"));
+  const storage = createSpaceStorage(root);
+  const first = await saveInlineAiSettings(storage, { explainPrompt: "One" }, 0);
+  assert.equal(first.revision, 1);
+  const folder = join(root, "files");
+  chmodSync(folder, 0o500);
+  try {
+    await assert.rejects(saveInlineAiSettings(storage, { explainPrompt: "Two" }, 1));
+    assert.deepEqual(await loadInlineAiSettings(storage), first);
+  } finally {
+    chmodSync(folder, 0o700);
+  }
+  const [two, three] = await Promise.allSettled([
+    saveInlineAiSettings(storage, { explainPrompt: "Two" }, 1),
+    saveInlineAiSettings(storage, { explainPrompt: "Three" }, 1),
+  ]);
+  assert.equal(two.status, "fulfilled");
+  assert.equal(three.status === "rejected" && (three.reason as { code?: string }).code, "conflict");
+  assert.equal((await loadInlineAiSettings(storage)).revision, 2);
 });

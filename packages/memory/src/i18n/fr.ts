@@ -9,7 +9,6 @@ export const fr: MemoryMessages = {
   "memory.retry": "Réessayer",
   "memory.export": "Exporter",
   "memory.new": "Nouveau souvenir",
-  "memory.save": "Enregistrer",
 
   "memory.action.reload": "Recharger l’enregistrement actuel",
   "memory.action.stageImport": "Importer…",
@@ -37,8 +36,6 @@ export const fr: MemoryMessages = {
   "memory.field.sources": "Sources",
   "memory.field.pathsOrContexts": "chemins ou contextes",
   "memory.editor.help": "Les enregistrements manuels sont verrouillés pour vous. La livraison future peut être désactivée ou oubliée ; le contexte natif déjà livré ne peut pas être retiré.",
-  "memory.editor.unsaved": "Modifications non enregistrées",
-  "memory.editor.discard": "Abandonner",
   "memory.editor.more": "Plus de détails",
   "memory.editor.remove": "Retirer « {value} »",
   "memory.editor.size": "{used} sur {max} Ko",
@@ -73,7 +70,6 @@ export const fr: MemoryMessages = {
   "memory.help.corrupt": "Le serveur a rejeté ces données de mémoire comme invalides. Exportez les enregistrements actuels, corrigez le fichier, puis réessayez.",
 
   "memory.notice.saved": "Souvenir enregistré et verrouillé pour ce projet.",
-  "memory.notice.policyUpdated": "Politique de mémoire mise à jour.",
   "memory.notice.reviewed": "Marqué comme examiné.",
   "memory.notice.pinned": "Épinglé.",
   "memory.notice.unpinned": "Désépinglé.",
@@ -99,7 +95,6 @@ export const fr: MemoryMessages = {
   "memory.error.corruptShort": "Le serveur a rejeté ces données de mémoire comme invalides.",
   "memory.error.unavailableShort": "Le service de mémoire est indisponible sur ce serveur.",
 
-  "memory.confirm.discardDraft": "Abandonner ce brouillon de souvenir non enregistré ?",
   "memory.confirm.bulkArchive": "Archiver les enregistrements sélectionnés correspondant aux filtres actuels dans {project} ? Enregistrements : {count}. Les actions groupées sont limitées à {max} enregistrements et ne peuvent pas être annulées automatiquement.",
   "memory.confirm.bulkForget": "Oublier les enregistrements sélectionnés correspondant aux filtres actuels dans {project} ? Enregistrements : {count}. Les actions groupées sont limitées à {max} enregistrements et ne peuvent pas être annulées automatiquement.",
   "memory.confirm.forgetOne": "Oublier « {title} » de {project} ? Cela arrête la livraison future, ne peut pas effacer le contexte natif déjà livré et ne sera pas ressuscité automatiquement.",

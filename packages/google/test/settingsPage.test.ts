@@ -25,6 +25,8 @@ const { createRoot } = await import("react-dom/client");
 const { default: GoogleSettingsPage, clientFromGoogleFile } = await import("../widgets/GoogleSettingsPage.tsx");
 const { translateEnglish } = await import("../widgets/i18n.ts");
 const { googleLocales } = await import("../src/i18n/index.ts");
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
+test.beforeEach(() => { resetSettingsAutosaveForTest(); localStorage.clear(); });
 
 const BUILTIN = ["calendar.read", "calendar.write", "gmail.send", "drive.file"];
 const snapshot = {
@@ -193,4 +195,52 @@ test("the page follows the interface language", async (t) => {
   const view = await mount(t, (path) => path === "/api/google" ? json({ ...snapshot, accounts: [] }) : undefined, { ui: { locale: { get: () => "uk", translate: (key: string, values?: Record<string, string | number>) => fillUk(key, values) } } } as unknown as WebPackageHost);
   assert.ok(view.button("Увійти через Google"));
   assert.match(view.container.textContent ?? "", /Ваш обліковий запис Google/);
+});
+
+const conflict = () => new Response(JSON.stringify({ ok: false, error: "conflict", message: "changed" }), { status: 409, headers: { "content-type": "application/json" } });
+/** Past the autosave engine's coalescing wait. */
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)); });
+
+test("the account switch and the agent policy save themselves with a revision; a 409 re-reads", async (t) => {
+  const sent: Array<{ path: string; body: Record<string, unknown> }> = [];
+  let reads = 0;
+  const state = {
+    ...snapshot,
+    accounts: [{ ...snapshot.accounts[0]!, revision: 2 }],
+    policy: { agentsMayUseService: false, revision: 4 },
+  };
+  const view = await mount(t, (path, init) => {
+    if (path === "/api/google" && !init?.method?.startsWith("P")) { reads++; return json(structuredClone(state)); }
+    if (init?.method !== "PUT") return undefined;
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    sent.push({ path, body });
+    if (path === "/api/google/policy") {
+      if (body.expectedRevision !== state.policy.revision) return conflict();
+      state.policy = { agentsMayUseService: body.agentsMayUseService as boolean, revision: state.policy.revision + 1 };
+      return json(state.policy);
+    }
+    const account = state.accounts[0]!;
+    if (body.expectedRevision !== account.revision) return conflict();
+    state.accounts = [{ ...account, enabled: body.enabled as boolean, revision: account.revision + 1 }];
+    return json(state.accounts[0]);
+  });
+  await view.click("Show");
+  assert.equal(reads, 1, "a row never reads on its own");
+  const toggle = (label: RegExp) => [...view.container.querySelectorAll('[role="switch"]')]
+    .find((item) => label.test(item.getAttribute("aria-label") ?? "")) as HTMLButtonElement;
+  // Another device changed the account since this page read it.
+  state.accounts = [{ ...state.accounts[0]!, revision: 7 }];
+  await act(async () => { toggle(/ada@example\.com/).click(); });
+  await settle();
+  assert.deepEqual(sent.map((call) => [call.path, call.body]), [
+    ["/api/google/accounts/1001", { enabled: false, expectedRevision: 2 }],
+    ["/api/google/accounts/1001", { enabled: false, expectedRevision: 7 }],
+  ]);
+  assert.equal(reads, 2);
+  assert.equal(toggle(/ada@example\.com/).getAttribute("aria-checked"), "false");
+  sent.length = 0;
+  await act(async () => { toggle(/Space accounts|service|Agents/i).click(); });
+  await settle();
+  assert.deepEqual(sent, [{ path: "/api/google/policy", body: { agentsMayUseService: true, expectedRevision: 4 } }]);
+  assert.equal(toggle(/Space accounts|service|Agents/i).getAttribute("aria-checked"), "true");
 });

@@ -734,8 +734,6 @@ export const es: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "Escribir los mensajes nuevos como los últimos de la rama.",
   "gitsettings.loadSettingsError": "No se pudieron cargar los ajustes de mensajes de commit.",
   "gitsettings.loadModelsError": "No se pudo cargar la lista de modelos.",
-  "gitsettings.saveError": "No se pudo guardar. El texto sigue aquí, así que puedes intentarlo de nuevo.",
-  "gitsettings.saveConflict": "Otra persona cambió estos ajustes. Recarga para ver su versión. El texto sin guardar se reemplazará.",
   "gitsettings.notSet": "Sin definir",
   "gitsettings.systemGit": "Git del sistema",
   "gitsettings.isDefault": "Predeterminada",

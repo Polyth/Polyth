@@ -97,7 +97,6 @@ export const uk: JudgmentMessages = {
   "judgment.uses.title": "Використання",
   "judgment.uses.hint": "Функції, які можуть запитувати Judgment. Judgment лише радить; кожна функція вирішує, що робити з відповіддю.",
   "judgment.uses.offNote": "Judgment вимкнено, тому ці функції використовують безпечні значення за замовчуванням. Увімкніть «Використовувати Judgment» вище, щоб це змінити.",
-  "judgment.uses.saveFailed": "Не вдалося зберегти цю зміну",
   "judgment.uses.emptyTitle": "Жодна функція ще не використовує Judgment",
   "judgment.uses.emptyBody": "Функції, які можуть використовувати Judgment, з’являться тут, щойно їхні пакети буде ввімкнено.",
   "judgment.uses.fitsLocalModel": "Підходить для локальної моделі",

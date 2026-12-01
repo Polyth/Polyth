@@ -170,10 +170,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
   overflow-wrap: anywhere;
 }
 
-.git-commit-save-error {
-  margin-top: var(--space-3);
-}
-
 @media (prefers-reduced-motion: reduce) {
   details.source-control-auth-guide > summary.source-control-auth-summary::before {
     transition: none;

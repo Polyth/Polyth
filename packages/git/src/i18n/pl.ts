@@ -734,8 +734,6 @@ export const pl: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "Pisz nowe opisy tak jak ostatnie w gałęzi.",
   "gitsettings.loadSettingsError": "Nie udało się wczytać ustawień opisów commitów.",
   "gitsettings.loadModelsError": "Nie udało się wczytać listy modeli.",
-  "gitsettings.saveError": "Nie udało się zapisać. Tekst nadal tu jest, możesz spróbować ponownie.",
-  "gitsettings.saveConflict": "Ktoś inny zmienił te ustawienia. Wczytaj ponownie, aby zobaczyć jego wersję. Niezapisany tekst zostanie zastąpiony.",
   "gitsettings.notSet": "Nie ustawiono",
   "gitsettings.systemGit": "Systemowy Git",
   "gitsettings.isDefault": "Domyślna",

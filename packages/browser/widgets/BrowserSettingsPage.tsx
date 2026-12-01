@@ -1,10 +1,41 @@
 import { useEffect, useState } from "react";
-import { api, type BrowserVaultFillApprovalDto } from "@polyth/session/web-api";
+import { api, sessionFetch, type BrowserVaultFillApprovalDto } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { confirmAlert } from "../../../apps/web/src/alerts.ts";
-import { EmptyState, PageHead, Row, Section, Seg, Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
+import {
+  defineSettingsDocument, EmptyState, PageHead, Row, Section, Seg, SettingsConflictNote, Toggle, useSettingsDocument,
+  type SettingsSnapshot,
+} from "../../../apps/web/src/components/settings/parts.tsx";
+import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useStore } from "../../../apps/web/src/store.ts";
 import { getBrowserVisibility, setBrowserVisibility, subscribeBrowserVisibility, type BrowserVisibilityMode } from "./browserVisibility.ts";
+
+const AUTO_APPROVE_PATH = "/api/browser/agent-auto-approve";
+
+interface AutoApprove {
+  enabled: boolean;
+}
+
+const autoApproveRecord = (raw: { enabled?: unknown; revision?: unknown }): SettingsSnapshot<AutoApprove> => ({
+  // Like the server: anything but an explicit off reads as on.
+  value: { enabled: raw.enabled !== false },
+  revision: Number.isSafeInteger(raw.revision) ? Number(raw.revision) : null,
+});
+
+/** Whether agents use the browser without asking: the Space's record, saved
+ *  whole against its revision. */
+const autoApproveDocument = defineSettingsDocument<AutoApprove>({
+  id: "browser.agent-auto-approve",
+  load: async () => autoApproveRecord(await sessionFetch<{ enabled?: unknown; revision?: unknown }>(AUTO_APPROVE_PATH)),
+  save: async (value, expectedRevision) => autoApproveRecord(await sessionFetch<{ enabled?: unknown; revision?: unknown }>(AUTO_APPROVE_PATH, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled: value.enabled, ...(typeof expectedRevision === "number" ? { expectedRevision } : {}) }),
+  })),
+  // Who may act without asking: never shown stale.
+  rereadOnOpen: true,
+  labels: () => ({ enabled: tr("browser.settings.agentAutoApprove") }),
+});
 
 function approvalHost(origin: string): string {
   try {
@@ -19,28 +50,12 @@ export default function BrowserSettingsPage({ host }: { host: WebPackageHost }) 
   const translate = host.ui.locale.translate;
   const projectRegistry = useStore((state) => state.projectRegistry);
   const [mode, setMode] = useState<BrowserVisibilityMode>(getBrowserVisibility);
-  const [autoApprove, setAutoApprove] = useState(true);
-  const [autoApproveBusy, setAutoApproveBusy] = useState(false);
-  const [autoApproveError, setAutoApproveError] = useState<string | null>(null);
+  const autoApprove = useSettingsDocument(autoApproveDocument);
   const [vaultApprovals, setVaultApprovals] = useState<BrowserVaultFillApprovalDto[]>([]);
   const [vaultApprovalsBusy, setVaultApprovalsBusy] = useState(false);
   const [vaultApprovalsError, setVaultApprovalsError] = useState<string | null>(null);
 
   useEffect(() => subscribeBrowserVisibility(() => setMode(getBrowserVisibility())), []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void api.browserAgentAutoApproveGet()
-      .then((result) => {
-        if (!cancelled) setAutoApprove(result.enabled);
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setAutoApproveError(host.errors.friendly(translate("browser.settings.agentAutoApprove"), error));
-        }
-      });
-    return () => { cancelled = true; };
-  }, [host.errors, translate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,20 +75,6 @@ export default function BrowserSettingsPage({ host }: { host: WebPackageHost }) 
   const projectName = (projectId: string) => (projectRegistry.status === "ready"
     ? projectRegistry.projects.find((project) => project.id === projectId)?.name
     : undefined) ?? translate("browser.settings.unknownProject");
-
-  const setAgentAutoApprove = (checked: boolean) => {
-    const previous = autoApprove;
-    setAutoApprove(checked);
-    setAutoApproveBusy(true);
-    setAutoApproveError(null);
-    void api.browserAgentAutoApproveSet(checked)
-      .then((result) => setAutoApprove(result.enabled))
-      .catch((error: unknown) => {
-        setAutoApprove(previous);
-        setAutoApproveError(host.errors.friendly(translate("browser.settings.agentAutoApprove"), error));
-      })
-      .finally(() => setAutoApproveBusy(false));
-  };
 
   const clearApprovals = async () => {
     const confirmed = await confirmAlert(translate("browser.settings.clearVaultFillApprovalsConfirm"), {
@@ -99,13 +100,16 @@ export default function BrowserSettingsPage({ host }: { host: WebPackageHost }) 
           itemId="browser.agent-auto-approve"
         >
           <Toggle
-            on={autoApprove}
-            disabled={autoApproveBusy}
+            on={autoApprove.value?.enabled ?? true}
+            disabled={!autoApprove.value}
             label={translate("browser.settings.agentAutoApprove")}
-            onChange={setAgentAutoApprove}
+            onChange={(enabled) => autoApprove.set({ enabled })}
           />
         </Row>
-        {autoApproveError ? <p className="browser-settings-error" role="alert">{autoApproveError}</p> : null}
+        {autoApprove.phase === "error"
+          ? <p className="browser-settings-error" role="alert">{host.errors.friendly(translate("browser.settings.agentAutoApprove"), autoApprove.loadFailure)}</p>
+          : null}
+        <SettingsConflictNote conflicts={autoApprove.conflicts} onResolve={autoApprove.resolve} />
         <Row
           label={translate("previewview.browserVisibility")}
           hint={translate(mode === "auto-show" ? "browser.settings.visibilityAutoShowHint" : "browser.settings.visibilityBackgroundHint")}

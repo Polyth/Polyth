@@ -69,7 +69,6 @@ export const ar: DictationMessages = {
   "settings.voicepage.apiKeyPlaceholder": "الصق المفتاح",
   "settings.voicepage.apiKeySavedPlaceholder": "محفوظ · الصق مفتاحًا جديدًا لاستبداله",
   "settings.voicepage.apiKeyRemove": "إزالة",
-  "settings.voicepage.apiKeyRemovePending": "ستتم الإزالة عند الحفظ",
   "settings.voicepage.secretKey": "المفتاح السري",
   "settings.voicepage.backupApiKey": "مفتاح API الاحتياطي",
   "settings.voicepage.ttsKeyMissing": "تم الحفظ، لكن {provider} ليس له مفتاح API بعد. أضفه أدناه؛ وحتى ذلك الحين يُستخدم صوت المتصفح.",

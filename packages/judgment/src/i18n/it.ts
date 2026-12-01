@@ -97,7 +97,6 @@ export const it: JudgmentMessages = {
   "judgment.uses.title": "Utilizzi",
   "judgment.uses.hint": "Funzionalità che possono interrogare Judgment. Judgment si limita a consigliare; ogni funzionalità decide cosa fare con la risposta.",
   "judgment.uses.offNote": "Judgment è disattivato, quindi queste funzionalità usano i valori predefiniti sicuri. Attiva «Usa Judgment» qui sopra per modificarli.",
-  "judgment.uses.saveFailed": "Impossibile salvare questa modifica",
   "judgment.uses.emptyTitle": "Nessuna funzionalità usa ancora Judgment",
   "judgment.uses.emptyBody": "Le funzionalità che possono usare Judgment compaiono qui quando i loro pacchetti sono attivati.",
   "judgment.uses.fitsLocalModel": "Adatto al modello locale",

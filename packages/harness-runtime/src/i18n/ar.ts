@@ -887,7 +887,6 @@ export const ar: HarnessRuntimeMessages = {
   "harnessruntime.settings.outcome.exitCode": "انتهت أداة التحديث بالرمز {code}.",
   "harnessruntime.settings.outcome.output": "مخرجات أداة التحديث",
   "harnessruntime.settings.outcome.restartCount": "بيئات التشغيل التي تعذّرت إعادة تشغيلها: {count}.",
-  "harnessruntime.settings.savePreferences": "حفظ تفضيلات بيئات التشغيل",
   "harnessruntime.settings.target.remote": "هدف تنفيذ بعيد",
   "harnessruntime.settings.target.local": "هذا الجهاز",
   "harnessruntime.settings.statusAria": "حالة بيئات التشغيل",

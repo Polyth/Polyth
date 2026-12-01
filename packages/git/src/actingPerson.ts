@@ -4,7 +4,7 @@
 // system work. The host's own Git configuration, credential helpers, `gh`
 // logins and `~/.ssh` keys are an installation account: only the instance
 // owner on a local-trusted install may fall back to them.
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { AuthPrincipal, SpaceContext } from "@polyth/contracts";
 import type { SourceControlCommitIdentity } from "@polyth/contracts/source-control";
 import type { ConnectionOrigin, PeopleHost } from "@polyth/plugins/people";
@@ -89,7 +89,10 @@ export function normalizeGitIdentity(input: unknown): SourceControlCommitIdentit
 
 export interface PersonGitProfiles {
   read(userId: string | undefined): PersonGitProfile | null;
-  save(userId: string, input: unknown): PersonGitProfile;
+  /** Advances with every save and clear; 0 when nothing was ever saved. */
+  revision(userId: string): number;
+  /** An `expectedRevision` that is no longer current is a conflict. */
+  save(userId: string, input: unknown, expectedRevision?: unknown): PersonGitProfile;
   clear(userId: string): void;
 }
 
@@ -100,7 +103,19 @@ export function createPersonGitProfiles(people: PeopleHost | undefined, packageI
     if (!people || !isPersonId(userId)) return null;
     return people.storage(userId, packageId).path("profile.json");
   };
+  const revisionAt = (path: string): number => {
+    try {
+      const { revision } = JSON.parse(readFileSync(path, "utf8")) as { revision?: unknown };
+      return Number.isSafeInteger(revision) && Number(revision) > 0 ? Number(revision) : 0;
+    } catch {
+      return 0;
+    }
+  };
   return {
+    revision(userId) {
+      const path = file(userId);
+      return path ? revisionAt(path) : 0;
+    },
     read(userId) {
       if (!isPersonId(userId)) return null;
       const path = file(userId);
@@ -113,16 +128,26 @@ export function createPersonGitProfiles(people: PeopleHost | undefined, packageI
         return null;
       }
     },
-    save(userId, input) {
+    save(userId, input, expectedRevision) {
       const path = file(userId);
       if (!path) throw Object.assign(new Error("Git profiles are unavailable for this account."), { code: "unavailable", mutationOutcome: "not-started" });
       const profile = { ...normalizeGitIdentity(input), updatedAt: Date.now() };
-      atomicWriteSync(path, JSON.stringify(profile), 0o600);
+      const revision = revisionAt(path);
+      if (expectedRevision !== undefined) {
+        if (!Number.isSafeInteger(expectedRevision) || Number(expectedRevision) < 0) throw invalid("expectedRevision must be a non-negative integer", "expectedRevision");
+        if (expectedRevision !== revision) {
+          throw Object.assign(new Error("Git profile changed; refresh and retry"), { code: "conflict", mutationOutcome: "not-started" });
+        }
+      }
+      atomicWriteSync(path, JSON.stringify({ ...profile, revision: revision + 1 }), 0o600);
       return profile;
     },
     clear(userId) {
       const path = file(userId);
-      if (path) rmSync(path, { force: true });
+      if (!path || !existsSync(path)) return;
+      // The identity goes; only the revision stays, so a save that predates
+      // the clear cannot bring it back.
+      atomicWriteSync(path, JSON.stringify({ revision: revisionAt(path) + 1 }), 0o600);
     },
   };
 }

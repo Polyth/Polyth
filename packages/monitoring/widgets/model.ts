@@ -125,3 +125,22 @@ export function logLinesOf(content: string, hostname = ""): LogLine[] {
 
 export const fill = (template: string, values: Readonly<Record<string, string | number>>): string =>
   template.replace(/\{(\w+)\}/g, (whole, name: string) => Object.hasOwn(values, name) ? String(values[name]) : whole);
+
+// The policy lists as the server accepts them (src/policy.ts, which is
+// Node-only): a half-typed entry stays on this device. test/view.test.ts keeps
+// the two in step.
+const SERVICE_UNIT = /^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,119}\.service$/;
+export const SERVICE_UNIT_LIMIT = 12;
+export const LOG_SOURCES_LIMIT = 24;
+export const isServiceUnit = (value: string): boolean => SERVICE_UNIT.test(value);
+export function isLogSource(value: string): boolean {
+  if (value === "journal" || value === "kernel") return true;
+  if (value.startsWith("journal:")) return isServiceUnit(value.slice("journal:".length));
+  if (value.length > 240) return false;
+  const parts = value.split("/");
+  if (value.startsWith("/")) {
+    return /^\/[A-Za-z0-9._@+\/-]+$/.test(value) && parts.slice(1).every((part) => !!part && part !== "." && part !== "..")
+      && !/^\/(proc|sys|dev|run)\//.test(value) && (value.startsWith("/var/log/") || value.endsWith(".log"));
+  }
+  return !/[\\\x00-\x1f\x7f]/.test(value) && parts.every((part) => !!part && !part.startsWith(".")) && value.endsWith(".log");
+}

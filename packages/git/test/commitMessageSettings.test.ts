@@ -49,8 +49,9 @@ Object.defineProperty(globalThis, "fetch", {
 register("./tsxHooks.mjs", import.meta.url);
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { default: CommitMessageSettings, matchCommitStyle } = await import("../widgets/CommitMessageSettings.tsx");
+const { default: CommitMessageSettings, commitSettingsSpec, matchCommitStyle } = await import("../widgets/CommitMessageSettings.tsx");
 const { tr } = await import("../../../apps/web/src/i18n/index.ts");
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
 
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 2)); }); };
 
@@ -79,14 +80,20 @@ async function mount() {
     assert.ok(option, `style option ${label}`);
     await click(option as HTMLElement);
   };
+  const focus = async (selector: string) => { await act(async () => { q<HTMLTextAreaElement>(selector)!.focus(); }); await flush(); };
+  const blur = async (selector: string) => { await act(async () => { q<HTMLTextAreaElement>(selector)!.blur(); }); await settle(); };
+  /** Past the engine's short coalescing wait (or a typing pause). */
+  const settle = async (ms = 220) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await flush(); };
   const unmount = async () => { await act(async () => { root.unmount(); }); container.remove(); };
-  return { container, q, type, button, click, pickStyle, unmount };
+  return { container, q, type, button, click, pickStyle, focus, blur, settle, unmount };
 }
 
 const reset = (settings: Settings = { mode: "session" }, canEdit = true) => {
   stored = { revision: 1, settings, canEdit };
   putFails = null;
   puts.length = 0;
+  resetSettingsAutosaveForTest();
+  localStorage.clear();
 };
 
 test("ready-made styles are recognised from their text, anything else is the person's own", () => {
@@ -96,28 +103,37 @@ test("ready-made styles are recognised from their text, anything else is the per
   assert.equal(matchCommitStyle({ titleRule: "Lowercase titles.", detailsRule: "" }), null);
 });
 
-test("an admin edits the rules as a draft and saves them once, in full", async () => {
+const save = () => [...document.querySelectorAll("button")]
+  .find((b) => /^(save|apply|update|discard|revert)$/i.test(b.textContent?.trim() ?? ""));
+
+test("an admin's rules save themselves once the field is left, whole and with the revision", async () => {
   reset();
   const view = await mount();
   try {
     assert.equal(view.q("#git-commit-title-rule"), null, "Standard keeps the rule fields folded");
     assert.equal(view.q("#git-commit-details-rule"), null);
-    assert.equal(view.button(tr("settings.parts.save"))?.disabled, true, "nothing to save yet");
+    assert.equal(save(), undefined, "no Save or Discard button");
     assert.match(view.container.textContent ?? "", new RegExp(tr("gitsettings.commitStyleStandard")));
     await view.pickStyle(tr("gitsettings.commitStyleOwn"));
     assert.ok(view.q("#git-commit-title-rule"), "own rules open the title field");
     assert.ok(view.q("#git-commit-details-rule"), "and the details field");
+    await view.focus("#git-commit-title-rule");
     await view.type("#git-commit-title-rule", "Start with [Fix] or [Feature].");
-    assert.equal(puts.length, 0, "typing never saves");
-    assert.match(view.container.textContent ?? "", new RegExp(tr("gitsettings.commitStyleOwn")));
+    await view.settle(1100);
+    assert.equal(puts.length, 0, "typing never saves, not even after a pause");
     assert.match(view.container.textContent ?? "", new RegExp(tr("gitsettings.commitExampleOwn").slice(0, 20)));
-    await view.click(view.button(tr("settings.parts.save"))!);
+    await view.blur("#git-commit-title-rule");
     assert.equal(puts.length, 1);
     assert.deepEqual(puts[0], {
       expectedRevision: 1,
       settings: { mode: "session", style: { titleRule: "Start with [Fix] or [Feature].", detailsRule: "", details: "auto", matchHistory: false } },
     });
-    assert.equal(view.button(tr("settings.parts.save"))?.disabled, true, "saved draft is clean");
+    await view.click(view.q<HTMLButtonElement>("[role=switch]")!);
+    await view.settle();
+    assert.equal(puts.length, 2);
+    assert.equal(puts[1]!.expectedRevision, 2, "the next change builds on the confirmed revision");
+    assert.equal(puts[1]!.settings.style?.matchHistory, true);
+    assert.equal(puts[1]!.settings.style?.titleRule, "Start with [Fix] or [Feature].");
   } finally { await view.unmount(); }
 });
 
@@ -138,53 +154,68 @@ test("a member sees the Space's rules read-only, without controls", async () => 
   const view = await mount();
   try {
     assert.equal(view.q("textarea"), null);
-    assert.equal(view.button(tr("settings.parts.save")), undefined);
+    assert.equal(save(), undefined);
     assert.equal(view.q(".settings-reset-link"), null, "no Reset for a member");
     const text = view.container.textContent ?? "";
     assert.match(text, /Lowercase titles\./);
     assert.match(text, new RegExp(tr("gitsettings.commitMessagesReadonly")));
     assert.match(text, new RegExp(tr("gitsettings.commitDetailsNever")));
     assert.doesNotMatch(text, new RegExp(tr("gitsettings.commitDetailsRule")), "no details rule row when details are off");
+    assert.equal(puts.length, 0);
   } finally { await view.unmount(); }
 });
 
-test("choosing a ready-made style fills both rules", async () => {
+test("choosing a ready-made style fills both rules and saves them", async () => {
   reset();
   const view = await mount();
   try {
     await view.pickStyle(tr("gitsettings.commitStyleBrackets"));
+    await view.settle();
     assert.equal(view.q<HTMLTextAreaElement>("#git-commit-title-rule")?.value, tr("gitsettings.commitTemplateBracketsTitle"));
     assert.equal(view.q<HTMLTextAreaElement>("#git-commit-details-rule")?.value, tr("gitsettings.commitTemplateBracketsDetails"));
     assert.match(view.container.querySelector(".git-commit-example pre")?.textContent ?? "", /^\[Fix\] Sign-in on slow connections/);
-    await view.click(view.button(tr("settings.parts.discard"))!);
-    assert.equal(view.q("#git-commit-title-rule"), null, "Discard folds back to Standard");
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0]!.settings.style?.titleRule, tr("gitsettings.commitTemplateBracketsTitle"));
   } finally { await view.unmount(); }
 });
 
-test("a refused save says only admins can change it", async () => {
+test("Custom without a model stays on the device and says what is missing", () => {
+  const spec = commitSettingsSpec;
+  assert.equal(spec.textCommit, "blur");
+  assert.deepEqual(spec.longText, ["titleRule", "detailsRule"]);
+  const base = { canEdit: true, mode: "custom" as const, titleRule: "", detailsRule: "", details: "auto" as const, matchHistory: false };
+  assert.equal(spec.validate?.(base), tr("gitsettings.customModelNeeded"));
+  assert.equal(spec.validate?.({ ...base, model: [{ harnessId: "h", providerID: "p", modelID: "m" }] }), null);
+});
+
+test("a refused save puts the confirmed rule back", async () => {
   reset({ mode: "session", style: { titleRule: "Old.", detailsRule: "", details: "auto", matchHistory: false } });
   const view = await mount();
   try {
     putFails = "forbidden";
+    await view.focus("#git-commit-title-rule");
     await view.type("#git-commit-title-rule", "New.");
-    await view.click(view.button(tr("settings.parts.save"))!);
-    assert.match(view.container.textContent ?? "", new RegExp(tr("gitsettings.commitMessagesReadonly")));
-    assert.equal(view.q<HTMLTextAreaElement>("#git-commit-title-rule")?.value, "New.");
+    await view.blur("#git-commit-title-rule");
+    assert.equal(puts.length, 1);
+    assert.equal(view.q<HTMLTextAreaElement>("#git-commit-title-rule")?.value, "Old.");
   } finally { await view.unmount(); }
 });
 
-test("a conflicting save keeps the draft and offers to reload", async () => {
+test("a rule changed elsewhere too asks which one to keep", async () => {
   reset({ mode: "session", style: { titleRule: "Old.", detailsRule: "", details: "auto", matchHistory: false } });
   const view = await mount();
   try {
-    putFails = "conflict";
+    await view.focus("#git-commit-title-rule");
     await view.type("#git-commit-title-rule", "Mine.");
-    await view.click(view.button(tr("settings.parts.save"))!);
-    assert.equal(view.q<HTMLTextAreaElement>("#git-commit-title-rule")?.value, "Mine.", "the draft survives a failed save");
-    assert.match(view.container.textContent ?? "", new RegExp(tr("gitsettings.saveConflict").slice(0, 25)));
-    putFails = null;
+    putFails = "conflict";
     stored = { revision: 5, settings: { mode: "session", style: { titleRule: "Theirs.", detailsRule: "", details: "auto", matchHistory: false } }, canEdit: true };
-    await view.click(view.button(tr("gitsettings.commitReload"))!);
+    await view.blur("#git-commit-title-rule");
+    assert.equal(view.q<HTMLTextAreaElement>("#git-commit-title-rule")?.value, "Mine.", "my text stays on screen");
+    assert.ok(view.q(".settings-conflict"), "the person is asked");
+    putFails = null;
+    await view.click(view.button(tr("settings.autosave.takeTheirs"))!);
+    await view.settle();
     assert.equal(view.q<HTMLTextAreaElement>("#git-commit-title-rule")?.value, "Theirs.");
+    assert.equal(view.q(".settings-conflict"), null);
   } finally { await view.unmount(); }
 });

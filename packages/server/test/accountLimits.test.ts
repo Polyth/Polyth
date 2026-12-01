@@ -37,7 +37,9 @@ const normalizeLimits = (raw: unknown) => {
 async function fixture(t: test.TestContext, clock = { now: Date.UTC(2026, 9, 4, 12) }) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-limits-"));
   const control = openControlPlane({ directory: dir });
-  const identity = createIdentityService(control, { passwords, normalizeLimits, now: () => clock.now });
+  const identity = createIdentityService(control, {
+    passwords, normalizeLimits, normalizePermissions: raw => raw as string[], now: () => clock.now,
+  });
   t.after(() => { identity.close(); control.close(); rmSync(dir, { recursive: true, force: true }); });
   const claim = identity.setup.issueClaim();
   const binding = "a".repeat(64);
@@ -86,6 +88,30 @@ test("only the instance owner sets limits, with revisions, never on an owner", a
   assert.equal(f.identity.limits.forUser(f.member.id).limits, null);
   const audit = f.control.all<{ action: string }>("SELECT action FROM audit_events WHERE resource_id=? ORDER BY seq", f.member.id).map(row => row.action);
   assert.ok(audit.includes("identity.limits-updated") && audit.includes("identity.limits-removed"));
+});
+
+test("a limits or permissions write that fails to commit is not served from memory", async t => {
+  const f = await fixture(t);
+  f.identity.limits.set(f.owner.token, f.member.id, LIMITS, 0);
+  const limits = f.identity.limits.forUser(f.member.id);
+  const permissions = f.identity.permissions.forUser(f.member.id);
+
+  const transaction = f.control.transaction;
+  f.control.transaction = <T>(work: () => T): T => transaction.call(f.control, () => {
+    work();
+    throw new Error("disk full");
+  }) as T;
+  try {
+    assert.throws(() => f.identity.limits.set(f.owner.token, f.member.id, null, 1), /disk full/);
+    assert.throws(() => f.identity.permissions.set(f.owner.token, f.member.id, [], 0), /disk full/);
+  } finally {
+    f.control.transaction = transaction;
+  }
+
+  assert.deepEqual(f.identity.limits.forUser(f.member.id), limits);
+  assert.deepEqual(f.identity.permissions.forUser(f.member.id), permissions);
+  assert.equal(f.identity.limits.set(f.owner.token, f.member.id, null, 1).revision, 2);
+  assert.equal(f.identity.permissions.set(f.owner.token, f.member.id, [], 0).revision, 1);
 });
 
 test("a corrupt stored policy fails closed", async t => {

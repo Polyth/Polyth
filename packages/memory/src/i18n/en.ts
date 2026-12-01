@@ -11,7 +11,6 @@ export const en = {
   "memory.retry": "Retry",
   "memory.export": "Export",
   "memory.new": "New memory",
-  "memory.save": "Save",
 
   "memory.action.reload": "Reload current record",
   "memory.action.stageImport": "Import…",
@@ -39,8 +38,6 @@ export const en = {
   "memory.field.sources": "Sources",
   "memory.field.pathsOrContexts": "paths or contexts",
   "memory.editor.help": "Manual saves are user locked. Future delivery can be turned off or forgotten; already delivered native context cannot be removed.",
-  "memory.editor.unsaved": "Unsaved changes",
-  "memory.editor.discard": "Discard",
   "memory.editor.more": "More details",
   "memory.editor.remove": "Remove {value}",
   "memory.editor.size": "{used} of {max} KB",
@@ -75,7 +72,6 @@ export const en = {
   "memory.help.corrupt": "The server rejected this memory payload as invalid. Export current records, correct the file, and retry.",
 
   "memory.notice.saved": "Memory saved and locked for this project.",
-  "memory.notice.policyUpdated": "Memory policy updated.",
   "memory.notice.reviewed": "Marked reviewed.",
   "memory.notice.pinned": "Pinned.",
   "memory.notice.unpinned": "Unpinned.",
@@ -101,7 +97,6 @@ export const en = {
   "memory.error.corruptShort": "The server rejected this memory payload as invalid.",
   "memory.error.unavailableShort": "Memory service is unavailable in this server.",
 
-  "memory.confirm.discardDraft": "Discard this unsaved memory draft?",
   "memory.confirm.bulkArchive": "Archive the selected records matching the current filters in {project}? Records: {count}. Bulk actions are capped at {max} records and cannot be automatically undone.",
   "memory.confirm.bulkForget": "Forget the selected records matching the current filters in {project}? Records: {count}. Bulk actions are capped at {max} records and cannot be automatically undone.",
   "memory.confirm.forgetOne": "Forget “{title}” from {project}? This stops future delivery, cannot erase already delivered native context, and will not be automatically resurrected.",

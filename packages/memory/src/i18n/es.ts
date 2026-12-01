@@ -9,7 +9,6 @@ export const es: MemoryMessages = {
   "memory.retry": "Reintentar",
   "memory.export": "Exportar",
   "memory.new": "Nueva memoria",
-  "memory.save": "Guardar",
 
   "memory.action.reload": "Recargar el registro actual",
   "memory.action.stageImport": "Importar…",
@@ -37,8 +36,6 @@ export const es: MemoryMessages = {
   "memory.field.sources": "Fuentes",
   "memory.field.pathsOrContexts": "rutas o contextos",
   "memory.editor.help": "Los guardados manuales quedan bloqueados por el usuario. La entrega futura se puede desactivar u olvidar; el contexto nativo ya entregado no se puede eliminar.",
-  "memory.editor.unsaved": "Cambios sin guardar",
-  "memory.editor.discard": "Descartar",
   "memory.editor.more": "Más detalles",
   "memory.editor.remove": "Quitar «{value}»",
   "memory.editor.size": "{used} de {max} KB",
@@ -73,7 +70,6 @@ export const es: MemoryMessages = {
   "memory.help.corrupt": "El servidor rechazó estos datos de memoria por no ser válidos. Exporta los registros actuales, corrige el archivo y reintenta.",
 
   "memory.notice.saved": "Memoria guardada y bloqueada para este proyecto.",
-  "memory.notice.policyUpdated": "Política de memoria actualizada.",
   "memory.notice.reviewed": "Marcado como revisado.",
   "memory.notice.pinned": "Fijado.",
   "memory.notice.unpinned": "Desfijado.",
@@ -99,7 +95,6 @@ export const es: MemoryMessages = {
   "memory.error.corruptShort": "El servidor rechazó estos datos de memoria por no ser válidos.",
   "memory.error.unavailableShort": "El servicio de memoria no está disponible en este servidor.",
 
-  "memory.confirm.discardDraft": "¿Descartar este borrador de memoria sin guardar?",
   "memory.confirm.bulkArchive": "¿Archivar los registros seleccionados que coinciden con los filtros actuales en {project}? Registros: {count}. Las acciones masivas están limitadas a {max} registros y no se pueden deshacer automáticamente.",
   "memory.confirm.bulkForget": "¿Olvidar los registros seleccionados que coinciden con los filtros actuales en {project}? Registros: {count}. Las acciones masivas están limitadas a {max} registros y no se pueden deshacer automáticamente.",
   "memory.confirm.forgetOne": "¿Olvidar «{title}» de {project}? Esto detiene la entrega futura, no puede borrar el contexto nativo ya entregado y no se resucitará automáticamente.",

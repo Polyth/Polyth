@@ -543,15 +543,37 @@ export class TunnelStore {
     return typeof row?.value === "string" ? row.value : "";
   }
 
-  /** Stores a cleaned name; an empty one goes back to the host name. */
-  setServerName(value: unknown): string {
+  /** Bumped by every change of the name; 0 until one is first set. */
+  serverNameRevision(): number {
+    const row = this.db.prepare("SELECT value FROM tunnel_setting WHERE key = 'server-name-revision'").get() as { value?: unknown } | undefined;
+    const revision = Number(row?.value);
+    return Number.isSafeInteger(revision) && revision > 0 ? revision : 0;
+  }
+
+  /** Stores a cleaned name; an empty one goes back to the host name. With
+   *  `expectedRevision`, a change is refused (`conflict`) once the revision
+   *  moved; storing the name it already has is a no-op either way. */
+  setServerName(value: unknown, expectedRevision?: number): { name: string; changed: boolean } {
     const name = cleanServerName(value);
-    if (name) {
-      this.db.prepare("INSERT INTO tunnel_setting(key, value) VALUES ('server-name', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(name);
-    } else {
-      this.db.prepare("DELETE FROM tunnel_setting WHERE key = 'server-name'").run();
+    if (name === this.serverName()) return { name, changed: false };
+    if (expectedRevision !== undefined && expectedRevision !== this.serverNameRevision()) {
+      throw Object.assign(new Error("The server name was changed elsewhere; reload it and try again"), { code: "conflict" });
     }
-    return name;
+    this.db.exec("BEGIN");
+    try {
+      if (name) {
+        this.db.prepare("INSERT INTO tunnel_setting(key, value) VALUES ('server-name', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(name);
+      } else {
+        this.db.prepare("DELETE FROM tunnel_setting WHERE key = 'server-name'").run();
+      }
+      this.db.prepare("INSERT INTO tunnel_setting(key, value) VALUES ('server-name-revision', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(String(this.serverNameRevision() + 1));
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    return { name, changed: true };
   }
 
   rename(id: string, label: string): TunnelDeviceRecord | undefined {

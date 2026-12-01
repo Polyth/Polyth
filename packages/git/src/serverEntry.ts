@@ -343,7 +343,8 @@ export function gitRoutes(deps: {
   /** The Space policy for agent/system use of the service account. */
   servicePolicy?: {
     read(spaceId: string): PackageServicePolicy;
-    write(spaceId: string, policy: PackageServicePolicy): void;
+    revision?(spaceId: string): number;
+    write(spaceId: string, policy: PackageServicePolicy, expectedRevision?: number): void;
   };
 }): RouteHandler {
   const { git } = deps;
@@ -773,13 +774,15 @@ export function gitRoutes(deps: {
       if (!isPersonId(rc.space.userId)) throw Object.assign(new Error("Git profiles belong to a signed-in person."), { code: "forbidden" });
       if (method === "PUT") {
         if (!deps.personProfiles) throw Object.assign(new Error("Git profiles are unavailable on this server."), { code: "unavailable" });
-        deps.personProfiles.save(rc.space.userId, await body());
+        const input = await body();
+        deps.personProfiles.save(rc.space.userId, input, input.expectedRevision);
       } else if (method === "DELETE") {
         deps.personProfiles?.clear(rc.space.userId);
       } else if (method !== "GET") return false;
       const profile = deps.personProfiles?.read(rc.space.userId) ?? null;
       json(200, {
         profile: profile ? { name: profile.name, email: profile.email, updatedAt: profile.updatedAt } : null,
+        revision: deps.personProfiles?.revision(rc.space.userId) ?? 0,
         usesInstallationFallback: gitActor().ambient,
       } satisfies PersonGitProfileDto);
       return true;
@@ -793,9 +796,16 @@ export function gitRoutes(deps: {
         if (typeof input.agentsMayUseService !== "boolean") {
           throw Object.assign(new Error("agentsMayUseService must be true or false"), { code: "invalid-input" });
         }
-        deps.servicePolicy.write(rc.space.spaceId, { agentsMayUseService: input.agentsMayUseService });
+        const expected = input.expectedRevision;
+        if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 0)) {
+          throw Object.assign(new Error("expectedRevision must be a non-negative integer"), { code: "invalid-input" });
+        }
+        deps.servicePolicy.write(rc.space.spaceId, { agentsMayUseService: input.agentsMayUseService }, expected as number | undefined);
       }
-      json(200, deps.servicePolicy.read(rc.space.spaceId));
+      json(200, {
+        ...deps.servicePolicy.read(rc.space.spaceId),
+        revision: deps.servicePolicy.revision?.(rc.space.spaceId) ?? 0,
+      });
       return true;
     }
 
@@ -1700,9 +1710,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       try { return people?.servicePolicy(spaceId, "git") ?? { agentsMayUseService: false }; }
       catch { return { agentsMayUseService: false }; }
     },
-    write: (spaceId: string, policy: PackageServicePolicy): void => {
+    revision: (spaceId: string): number => {
+      try { return people?.servicePolicyRevision?.(spaceId, "git") ?? 0; }
+      catch { return 0; }
+    },
+    write: (spaceId: string, policy: PackageServicePolicy, expectedRevision?: number): void => {
       if (!people) throw Object.assign(new Error("Space account policy is unavailable on this server."), { code: "unavailable" });
-      people.setServicePolicy(spaceId, "git", policy);
+      people.setServicePolicy(spaceId, "git", policy, expectedRevision);
     },
   };
   const accounts = createSourceControlAccountService({

@@ -24,15 +24,14 @@ test("memory service exposes staged import, recovery export, and lock reversal r
   assert.match(source, /unlock/);
 });
 
-test("memory settings guards stale project responses and dirty drafts", async () => {
+test("memory settings guards stale project responses and has no discard step", async () => {
   // The open record is its own component; the page and it are one surface.
   const source = `${await read("../widgets/MemorySettings.tsx")}\n${await read("../widgets/MemoryEditor.tsx")}`;
   // The copy moved into the package catalog; the source now references keys.
   const messages = await read("../src/i18n/en.ts");
   assert.match(source, /AbortController/);
   assert.match(source, /generation\.current/);
-  assert.match(source, /memory\.confirm\.discardDraft/);
-  assert.match(messages, /Discard this unsaved memory draft/);
+  assert.doesNotMatch(source, /memory\.confirm\.discardDraft|t\("memory\.save"\)/);
   assert.match(source, /memory\.editor\.help/);
   assert.match(messages, /Manual saves are user locked/);
   assert.match(messages, /already delivered native context/);

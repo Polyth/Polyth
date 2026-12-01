@@ -887,7 +887,6 @@ export const uk: HarnessRuntimeMessages = {
   "harnessruntime.settings.outcome.exitCode": "Засіб оновлення завершився з кодом {code}.",
   "harnessruntime.settings.outcome.output": "Вивід засобу оновлення",
   "harnessruntime.settings.outcome.restartCount": "Не вдалося перезапустити середовищ виконання: {count}.",
-  "harnessruntime.settings.savePreferences": "Збереження налаштувань харнесів",
   "harnessruntime.settings.target.remote": "Віддалена ціль виконання",
   "harnessruntime.settings.target.local": "Цей комп’ютер",
   "harnessruntime.settings.statusAria": "Стан харнесів",

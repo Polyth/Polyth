@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   GUARDRAIL_DEFAULT_GRANTS,
   GUARDRAIL_GRANTABLE,
@@ -13,7 +13,7 @@ import {
   type Project,
   type SpaceRole,
 } from "@polyth/contracts";
-import { api } from "@polyth/session/web-api";
+import { api, errorCodeOf, httpStatusOf } from "@polyth/session/web-api";
 import ModelPicker from "@polyth/models/model-picker";
 import {
   ACCOUNT_LOGIN_MAX,
@@ -57,17 +57,16 @@ import {
   NumberField,
   ReadonlyRow,
   Row,
-  SaveBar,
   Section,
   Seg,
+  SettingsConflictNote,
   SettingsTabs,
   Toggle,
-  type SaveStatusState,
+  useSettingsDocument,
 } from "./parts.tsx";
 import {
   addModel,
   buildGuardrails,
-  draftChanged,
   draftFrom,
   extraGrantChoices,
   grantLabel,
@@ -85,7 +84,6 @@ import {
   DEFAULT_MESSAGES_PER_DAY,
   generatePassphrase,
   initials,
-  limitsChanged,
   limitsDraftFrom,
   limitsProblem,
   makeFirst,
@@ -135,10 +133,6 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
   const [limitsDto, setLimitsDto] = useState<AccountLimitsDto | null>(null);
   const [guardDto, setGuardDto] = useState<AccountGuardrailsDto | null>(null);
   const [permissionsDto, setPermissionsDto] = useState<AccountPermissionsDto | null>(null);
-  const [limitsInitial, setLimitsInitial] = useState<LimitsDraft | null>(null);
-  const [limitsDraft, setLimitsDraft] = useState<LimitsDraft | null>(null);
-  const [guardInitial, setGuardInitial] = useState<GuardrailDraft | null>(null);
-  const [guardDraft, setGuardDraft] = useState<GuardrailDraft | null>(null);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [harnesses, setHarnesses] = useState<HarnessChoice[] | null>(null);
   const [catalog, setCatalog] = useState<ModelDescriptor[] | null>(null);
@@ -153,21 +147,56 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(
     welcome ? { tone: "success", text: welcome } : null,
   );
-  const [saveStatus, setSaveStatus] = useState<SaveStatusState>("idle");
-  const [saveError, setSaveError] = useState<string | undefined>(undefined);
   const [nameDraft, setNameDraft] = useState(name);
   const [loginDraft, setLoginDraft] = useState(account.login ?? "");
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [tab, setTab] = useState<DetailTab>("access");
 
   useEffect(() => { setNameDraft(name); }, [name]);
-  // "Saved" is a moment, not a state: the bar folds away once it has been read.
-  useEffect(() => {
-    if (saveStatus !== "saved") return;
-    const timer = setTimeout(() => setSaveStatus("idle"), 2400);
-    return () => clearTimeout(timer);
-  }, [saveStatus]);
   useEffect(() => { setLoginDraft(account.login ?? ""); }, [account.login]);
+
+  // Restrictions autosave (docs/dev/ui.md §4.5): limits and guardrails are
+  // two revisioned records, each with its own queue. A required re-auth that
+  // the owner cancels puts the change back and says so.
+  const reauthSave = async <T,>(action: () => Promise<T>): Promise<T> => {
+    try {
+      return await withReauth(action);
+    } catch (cause) {
+      if (isReauthCancelled(cause)) throw Object.assign(new Error(tr("settings.autosave.reauthCancelled")), { status: 400 });
+      throw Object.assign(new Error(accountErrorText(cause)), { status: httpStatusOf(cause), code: errorCodeOf(cause) });
+    }
+  };
+  const limitsDoc = useSettingsDocument<LimitsDraft>({
+    id: `core.account-limits.${account.id}`,
+    load: async () => {
+      const dto = await accountLimits(account.id);
+      return { value: limitsDraftFrom(dto.limits), revision: dto.revision };
+    },
+    save: async (draft, revision) => {
+      const saved = await reauthSave(() => setAccountLimits(account.id, buildLimits(draft), Number(revision)));
+      setLimitsDto(saved);
+      void onChanged();
+      return { value: limitsDraftFrom(saved.limits), revision: saved.revision };
+    },
+    validate: (draft) => limitsProblem(draft),
+  });
+  const guardDoc = useSettingsDocument<GuardrailDraft>({
+    id: `core.account-guardrails.${account.id}`,
+    load: async () => {
+      const dto = await accountGuardrails(account.id);
+      return { value: draftFrom(dto.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS), revision: dto.revision };
+    },
+    save: async (draft, revision) => {
+      const saved = await reauthSave(() => setAccountGuardrails(account.id, buildGuardrails(draft, GUARDRAIL_DEFAULT_GRANTS), Number(revision)));
+      setGuardDto(saved);
+      void onChanged();
+      return { value: draftFrom(saved.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS), revision: saved.revision };
+    },
+  });
+  const limitsDraft = limitsDoc.value ?? null;
+  const guardDraft = guardDoc.value ?? null;
+  const docsRef = useRef({ limitsDoc, guardDoc });
+  docsRef.current = { limitsDoc, guardDoc };
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -181,12 +210,10 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       setLimitsDto(limits);
       setGuardDto(guard);
       setPermissionsDto(permissions);
-      const nextLimits = limitsDraftFrom(limits.limits);
-      setLimitsInitial(nextLimits);
-      setLimitsDraft(nextLimits);
-      const nextGuard = draftFrom(guard.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS);
-      setGuardInitial(nextGuard);
-      setGuardDraft(nextGuard);
+      // A fresh read also refreshes a record kept from an earlier visit;
+      // unconfirmed edits stay on top of it.
+      docsRef.current.limitsDoc.applyRemote({ value: limitsDraftFrom(limits.limits), revision: limits.revision });
+      docsRef.current.guardDoc.applyRemote({ value: draftFrom(guard.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS), revision: guard.revision });
     } catch (cause) {
       setLoadError(cause);
     }
@@ -345,64 +372,8 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
 
   // ------------------------------------------------------------- restrictions
 
-  const dirtyLimits = !!limitsDraft && !!limitsInitial && limitsChanged(limitsDraft, limitsInitial);
-  const dirtyGuard = !!guardDraft && !!guardInitial && draftChanged(guardDraft, guardInitial);
-  const dirty = dirtyLimits || dirtyGuard;
-  const problem = limitsDraft ? limitsProblem(limitsDraft) : null;
-
-  const saveRestrictions = async () => {
-    if (!limitsDraft || !guardDraft || !limitsDto || !guardDto || !dirty) return;
-    if (problem) { setSaveStatus("error"); setSaveError(problem); return; }
-    setBusy(true);
-    setSaveStatus("saving");
-    setSaveError(undefined);
-    setNotice(null);
-    try {
-      // Each write is its own revisioned request; a later failure keeps the
-      // earlier one saved and only the rest stays dirty.
-      if (dirtyLimits) {
-        const saved = await withReauth(() => setAccountLimits(account.id, buildLimits(limitsDraft), limitsDto.revision));
-        setLimitsDto(saved);
-        const next = limitsDraftFrom(saved.limits);
-        setLimitsInitial(next);
-        setLimitsDraft(next);
-      }
-      if (dirtyGuard) {
-        const saved = await withReauth(() => setAccountGuardrails(
-          account.id, buildGuardrails(guardDraft, GUARDRAIL_DEFAULT_GRANTS), guardDto.revision,
-        ));
-        setGuardDto(saved);
-        const next = draftFrom(saved.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS);
-        setGuardInitial(next);
-        setGuardDraft(next);
-      }
-      setSaveStatus("saved");
-      await onChanged();
-    } catch (cause) {
-      if (isReauthCancelled(cause)) setSaveStatus("idle");
-      else { setSaveStatus("error"); setSaveError(accountErrorText(cause)); }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const discard = () => {
-    setLimitsDraft(limitsInitial);
-    setGuardDraft(guardInitial);
-    setSaveStatus("idle");
-    setSaveError(undefined);
-  };
-
-  const updateLimits = (patch: Partial<LimitsDraft>) => {
-    if (!limitsDraft) return;
-    setLimitsDraft({ ...limitsDraft, ...patch });
-    setSaveStatus("idle");
-  };
-  const updateGuard = (patch: Partial<GuardrailDraft>) => {
-    if (!guardDraft) return;
-    setGuardDraft({ ...guardDraft, ...patch });
-    setSaveStatus("idle");
-  };
+  const updateLimits = (patch: Partial<LimitsDraft>) => limitsDoc.set(patch);
+  const updateGuard = (patch: Partial<GuardrailDraft>) => guardDoc.set(patch);
 
   // Saved ids that are not projects of this Space (another Space, or removed).
   const otherProjectIds = useMemo(() => {
@@ -863,20 +834,13 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
         )}
       </SettingsTabs>
 
-      {/* Drafts span the Access and Limits tabs; their save follows you to any
-          tab and shows only while there is something to save or report. */}
-      {limitsDraft && guardDraft && (dirty || saveStatus !== "idle") && (
-        <div className="user-detail-savebar">
-          {problem && dirty && <Notice tone="warning">{problem}</Notice>}
-          <SaveBar
-            dirty={dirty}
-            saving={saveStatus === "saving"}
-            status={saveStatus}
-            {...(saveError ? { error: saveError } : {})}
-            saveLabel={tr("settings.pages.saveChanges")}
-            onSave={() => void saveRestrictions()}
-            onDiscard={discard}
-          />
+      {/* Restrictions span the Access and Limits tabs and save as they
+          change; what still needs the owner shows here on any tab. */}
+      {(limitsDoc.invalid || limitsDoc.conflicts.length > 0 || guardDoc.conflicts.length > 0) && (
+        <div className="user-detail-pending">
+          {limitsDoc.invalid && <Notice tone="warning">{tr("settings.autosave.invalid", { reason: limitsDoc.invalid })}</Notice>}
+          <SettingsConflictNote conflicts={limitsDoc.conflicts} onResolve={limitsDoc.resolve} />
+          <SettingsConflictNote conflicts={guardDoc.conflicts} onResolve={guardDoc.resolve} />
         </div>
       )}
 

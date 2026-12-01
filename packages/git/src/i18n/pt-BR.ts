@@ -734,8 +734,6 @@ export const ptBR: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "Escrever as novas mensagens como as últimas do branch.",
   "gitsettings.loadSettingsError": "Não foi possível carregar as configurações das mensagens de commit.",
   "gitsettings.loadModelsError": "Não foi possível carregar a lista de modelos.",
-  "gitsettings.saveError": "Não foi possível salvar. Seu texto continua aqui, então você pode tentar de novo.",
-  "gitsettings.saveConflict": "Outra pessoa alterou estas configurações. Recarregue para ver a versão dela. Seu texto não salvo será substituído.",
   "gitsettings.notSet": "Não definido",
   "gitsettings.systemGit": "Git do sistema",
   "gitsettings.isDefault": "Padrão",

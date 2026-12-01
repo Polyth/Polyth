@@ -9,7 +9,6 @@ export const uk: MemoryMessages = {
   "memory.retry": "Повторити",
   "memory.export": "Експортувати",
   "memory.new": "Новий спогад",
-  "memory.save": "Зберегти",
 
   "memory.action.reload": "Перезавантажити поточний запис",
   "memory.action.stageImport": "Імпорт…",
@@ -37,8 +36,6 @@ export const uk: MemoryMessages = {
   "memory.field.sources": "Джерела",
   "memory.field.pathsOrContexts": "шляхи або контексти",
   "memory.editor.help": "Ручні збереження блокуються від імені користувача. Подальшу доставку можна вимкнути або забути спогад; уже доставлений нативний контекст видалити не можна.",
-  "memory.editor.unsaved": "Незбережені зміни",
-  "memory.editor.discard": "Відкинути",
   "memory.editor.more": "Додатково",
   "memory.editor.remove": "Прибрати «{value}»",
   "memory.editor.size": "{used} з {max} КБ",
@@ -73,7 +70,6 @@ export const uk: MemoryMessages = {
   "memory.help.corrupt": "Сервер відхилив ці дані пам’яті як недійсні. Експортуйте поточні записи, виправте файл і повторіть.",
 
   "memory.notice.saved": "Спогад збережено й заблоковано для цього проєкту.",
-  "memory.notice.policyUpdated": "Політику пам’яті оновлено.",
   "memory.notice.reviewed": "Позначено переглянутим.",
   "memory.notice.pinned": "Закріплено.",
   "memory.notice.unpinned": "Відкріплено.",
@@ -99,7 +95,6 @@ export const uk: MemoryMessages = {
   "memory.error.corruptShort": "Сервер відхилив ці дані пам’яті як недійсні.",
   "memory.error.unavailableShort": "Служба пам’яті недоступна на цьому сервері.",
 
-  "memory.confirm.discardDraft": "Відкинути цю незбережену чернетку спогаду?",
   "memory.confirm.bulkArchive": "Архівувати вибрані записи, що відповідають поточним фільтрам, у {project}? Записів: {count}. Масові дії охоплюють не більше {max} записів, і їх не можна автоматично скасувати.",
   "memory.confirm.bulkForget": "Забути вибрані записи, що відповідають поточним фільтрам, у {project}? Записів: {count}. Масові дії охоплюють не більше {max} записів, і їх не можна автоматично скасувати.",
   "memory.confirm.forgetOne": "Забути «{title}» у {project}? Подальшу доставку буде припинено; уже доставлений нативний контекст стерти не можна, і спогад не відновиться автоматично.",

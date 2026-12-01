@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
@@ -56,6 +56,26 @@ test("settings are revisioned, atomic, and isolated by Space", () => {
     const path = join(root, "space-a", "packages", "web-search", "settings.json");
     assert.equal(JSON.parse(readFileSync(path, "utf8")).settings.region, "ua-uk");
     if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o777, 0o600);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a failed settings write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, () => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-web-search-settings-"));
+  try {
+    const store = createWebSearchSettingsStore(() => storage(root));
+    const space = context("space-a", root);
+    const first = store.save(space, { ...DEFAULT_WEB_SEARCH_SETTINGS, maxResults: 5 }, 0);
+    const directory = join(root, "packages/web-search");
+    chmodSync(directory, 0o500);
+    try {
+      assert.throws(() => store.save(space, { ...first.settings, maxResults: 6 }, 1), { code: "storage-unavailable" });
+      assert.deepEqual(store.read(space), first);
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+    assert.equal(store.save(space, { ...first.settings, maxResults: 6 }, 1).revision, 2);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

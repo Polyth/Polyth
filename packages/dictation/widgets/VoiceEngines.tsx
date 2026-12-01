@@ -2,10 +2,14 @@
 // routing and stored keys, for the device that may change it. Provider/model
 // names are capability data; every other user-facing string goes through the
 // package's i18n catalog.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type ChangeEvent, type KeyboardEvent, type ReactNode,
+} from "react";
 import {
   AZURE_SPEECH_REGIONS,
   DEFAULT_LOCAL_MODEL_ID,
+  isAzureSpeechRegion,
   providerCapabilities,
   providerCatalog,
   rankVoices,
@@ -29,11 +33,11 @@ import { BackLink, ViewHeading } from "./voiceParts.tsx";
 import { HowTo } from "./voiceService.tsx";
 import type { EngineTabId } from "./voiceRoute.ts";
 import {
-  EmptyState, ErrorState, FormField, Row, SaveBar, SettingsTabs, Toggle,
-  type SaveStatusState,
+  defineSettingsDocument, EmptyState, ErrorState, FormField, Row, SettingsConflictNote, SettingsTabs, Toggle,
+  useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { Button, Select, StopIcon, TextInput } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, Select, StopIcon, TextInput, type TextInputProps } from "../../../apps/web/src/components/ui/index.ts";
 
 const LANGS = ["auto", "uk-UA", "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-BR", "ja-JP", "ko-KR", "zh-CN"];
 
@@ -228,8 +232,9 @@ const engineStatus = (
 const percent = (done: number, total: number | undefined): number =>
   total ? Math.min(100, Math.round((done / total) * 100)) : 0;
 
-/** Inline two-step delete so a download is never removed by a stray click. */
-function DeleteButton({ busy, onConfirm, label = tr("settings.voicepage.delete") }: { busy: boolean; onConfirm: () => void; label?: string }) {
+/** Inline two-step delete so a download or a stored key is never removed by a
+ *  stray click. */
+function DeleteButton({ busy = false, onConfirm, label = tr("settings.voicepage.delete") }: { busy?: boolean; onConfirm: () => void; label?: string }) {
   const [armed, setArmed] = useState(false);
   if (!armed) return <Button size="sm" variant="ghost" busy={busy} onClick={() => setArmed(true)}>{label}</Button>;
   return (
@@ -240,21 +245,9 @@ function DeleteButton({ busy, onConfirm, label = tr("settings.voicepage.delete")
   );
 }
 
-function useSaveState() {
-  const [status, setStatus] = useState<SaveStatusState>("idle");
-  const [error, setError] = useState("");
-  return {
-    status,
-    error,
-    start: () => { setStatus("saving"); setError(""); },
-    done: () => setStatus("saved"),
-    fail: (cause: unknown) => { setStatus("error"); setError(errorMessage(cause)); },
-  };
-}
-
 // Known OpenAI-compatible endpoints. Groq's speech recognition has a free
 // tier (an API key is still required); Kokoro-FastAPI runs free and local on
-// its default port. Both only fill the form — nothing is saved until Save.
+// its default port.
 const STT_PRESETS = {
   groq: { baseUrl: "https://api.groq.com/openai/v1", model: "whisper-large-v3-turbo", apiKeyEnv: "GROQ_API_KEY" },
   openai: { baseUrl: "https://api.openai.com/v1", model: "whisper-1", apiKeyEnv: "OPENAI_API_KEY" },
@@ -276,23 +269,62 @@ function PresetBar({ label, presets }: { label: string; presets: Array<{ id: str
   );
 }
 
+/** A field where a half-typed value would act (URL, variable name, model id,
+ *  key): the typed text stays in the field until blur, Enter or leaving the
+ *  page. */
+function useCommitField(onCommit: (text: string) => void) {
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const live = useRef<string | undefined>(undefined);
+  const latest = useRef(onCommit);
+  latest.current = onCommit;
+  const commit = useCallback(() => {
+    const text = live.current;
+    if (text === undefined) return;
+    live.current = undefined;
+    setTyped(undefined);
+    latest.current(text.trim());
+  }, []);
+  useEffect(() => commit, [commit]);
+  return {
+    typed,
+    props: {
+      onChange: (event: ChangeEvent<HTMLInputElement>) => {
+        live.current = event.target.value;
+        setTyped(event.target.value);
+      },
+      onBlur: commit,
+      onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) commit();
+      },
+    },
+  };
+}
+
+function CommitInput({ value, onCommit, ...props }: Omit<TextInputProps, "value" | "onChange" | "onBlur" | "onKeyDown"> & {
+  value: string;
+  onCommit: (next: string) => void;
+}) {
+  const field = useCommitField(onCommit);
+  return <TextInput {...props} {...field.props} value={field.typed ?? value} />;
+}
+
 /** A key typed here goes to the server and never comes back; the field only
- *  knows whether one is saved. `undefined` keeps it, `null` removes it. */
-type KeyDraft = string | null | undefined;
-
-const keyChanges = (drafts: Array<[slot: string, draft: KeyDraft]>): Record<string, string | null> | undefined => {
-  const keys = Object.fromEntries(drafts.filter(([, draft]) => draft !== undefined)) as Record<string, string | null>;
-  return Object.keys(keys).length ? keys : undefined;
-};
-
-function KeyInput({ field, label, stored, draft, onDraft }: {
+ *  knows whether one is saved. `pending` is a change the server has not
+ *  confirmed: a new key, or `null` to forget the stored one. */
+function KeyInput({ field, label, stored, pending, error, onKey }: {
   field?: { id: string; "aria-describedby"?: string };
   label: string;
   stored: boolean;
-  draft: KeyDraft;
-  onDraft: (next: KeyDraft) => void;
+  pending: string | null | undefined;
+  error?: string;
+  /** `undefined` drops a change that has not been confirmed. */
+  onKey: (next: string | null | undefined) => void;
 }) {
-  const removing = draft === null;
+  const input = useCommitField((key) => {
+    if (key) onKey(key);
+    else if (typeof pending === "string") onKey(undefined);
+  });
+  const saved = stored && pending !== null;
   return (
     <span className="voice-key">
       <TextInput
@@ -301,17 +333,13 @@ function KeyInput({ field, label, stored, draft, onDraft }: {
         autoComplete="off"
         spellCheck={false}
         className="voice-mono"
-        value={typeof draft === "string" ? draft : ""}
-        placeholder={tr(removing ? "settings.voicepage.apiKeyRemovePending"
-          : stored ? "settings.voicepage.apiKeySavedPlaceholder" : "settings.voicepage.apiKeyPlaceholder")}
+        invalid={Boolean(error)}
+        value={input.typed ?? (typeof pending === "string" ? pending : "")}
+        placeholder={tr(saved ? "settings.voicepage.apiKeySavedPlaceholder" : "settings.voicepage.apiKeyPlaceholder")}
         aria-label={label}
-        onChange={(event) => onDraft(event.target.value || undefined)}
+        {...input.props}
       />
-      {stored && (
-        <Button size="sm" variant="ghost" onClick={() => onDraft(removing ? undefined : null)}>
-          {tr(removing ? "settings.voicepage.cancel" : "settings.voicepage.apiKeyRemove")}
-        </Button>
-      )}
+      {saved && <DeleteButton label={tr("settings.voicepage.apiKeyRemove")} onConfirm={() => onKey(null)} />}
     </span>
   );
 }
@@ -330,36 +358,170 @@ const ttsSource = (tts: ServerVoiceSettings["tts"]): string => {
   try { return new URL(settings.baseUrl).host; } catch { return settings.baseUrl; }
 };
 
+/** The whole server voice record. A save sends every section: the server
+ *  resets an omitted one to its defaults. */
+interface VoiceRecord {
+  stt: ServerVoiceSettings["stt"];
+  tts: TtsSettings;
+  dictation: ServerDictationSettings;
+  /** Typed keys on their way to the server, by slot; `null` forgets a stored
+   *  one. A secret: never stored on the device, never read back. */
+  keys: Record<string, string | null>;
+}
+
+type EditVoice = (change: (record: VoiceRecord) => VoiceRecord) => void;
+
+/** What arrives with the record but is not a setting. */
+interface VoiceFacts {
+  /** Key slots holding a key; names only. */
+  storedKeys: readonly string[];
+  ttsConfigured: boolean;
+}
+
+let voiceFacts: VoiceFacts = { storedKeys: [], ttsConfigured: false };
+const factListeners = new Set<() => void>();
+const subscribeFacts = (listener: () => void) => {
+  factListeners.add(listener);
+  return () => { factListeners.delete(listener); };
+};
+const readFacts = () => voiceFacts;
+const useVoiceFacts = () => useSyncExternalStore(subscribeFacts, readFacts, readFacts);
+
+let confirmedDictation = "";
+let confirmedRegion = "";
+/** Set by Engines so the guide reads the server again; kept after it closes,
+ *  because a save may still be on its way then. */
+let reloadGuide = () => {};
+/** A save that changed dictation is not mirrored into this device's prefs yet. */
+let mirrorPending = false;
+
+/** Adopt a server answer: its facts, and — after our own dictation change —
+ *  the voice prefs the composer reads. */
+const confirmVoice = (dto: VoiceSettingsDto) => {
+  const saved = dto as ServerVoiceSettings & { revision?: number };
+  const facts: VoiceFacts = { storedKeys: saved.storedKeys ?? [], ttsConfigured: saved.ttsConfigured };
+  if (JSON.stringify(facts) !== JSON.stringify(voiceFacts)) {
+    voiceFacts = facts;
+    for (const listener of [...factListeners]) listener();
+  }
+  const dictation = JSON.stringify(saved.dictation);
+  const mirror = mirrorPending && dictation !== confirmedDictation;
+  confirmedDictation = dictation;
+  confirmedRegion = saved.dictation.region ?? "";
+  if (mirror) {
+    mirrorPending = false;
+    mirrorDictationPrefs(saved.dictation);
+  }
+  const value: VoiceRecord = { stt: saved.stt, tts: ttsSettings(saved.tts), dictation: saved.dictation, keys: {} };
+  return { value, revision: saved.revision ?? null };
+};
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const AWS_REGION = /^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/;
+const PLAIN_VOICE = /^[A-Za-z0-9._-]+$/;
+const BAD_KEY = /[\s\u0000-\u001f\u007f]/;
+
+const isHttpUrl = (url: string): boolean => {
+  try { return /^https?:$/.test(new URL(url).protocol); } catch { return false; }
+};
+
+/** The server's own heuristic for a key pasted into a "variable name" field. */
+const looksLikePastedKey = (ref: string): boolean =>
+  ref.length >= 20 && (/[^A-Za-z0-9_]/.test(ref) || (/[a-z]/.test(ref) && /[0-9]/.test(ref)));
+
+const azureRegionError = (region: string): string | undefined =>
+  isAzureSpeechRegion(region) ? undefined : `${tr("settings.voicepage.region")} (eastus)`;
+
+/** The server's rules, per field, so an invalid value never leaves the device. */
+const voiceErrors = ({ stt, tts, dictation, keys }: VoiceRecord) => {
+  const url = (value: string) => value && !isHttpUrl(value) ? `${tr("settings.voicepage.serverUrl")} (https://…)` : undefined;
+  const env = (value: string, label: string) => value && !ENV_NAME.test(value) ? `${label} (A–Z, 0–9, _)` : undefined;
+  const badKey = Object.values(keys).some((key) => typeof key === "string" && (key.length > 4096 || BAD_KEY.test(key)));
+  return {
+    sttUrl: url(stt.baseUrl),
+    sttEnv: env(stt.apiKeyEnv, tr("settings.voicepage.apiKeyVariable")),
+    ttsUrl: url(tts.baseUrl),
+    ttsEnv: env(tts.apiKeyEnv, tr("settings.voicepage.apiKeyVariable")),
+    ttsSecretEnv: env(tts.secretKeyEnv, tr("settings.voicepage.secretKeyVariable")),
+    // Azure regions become the host that receives the key: list members only.
+    ttsRegion: !tts.region ? undefined
+      : tts.provider === "azure" ? azureRegionError(tts.region)
+        : AWS_REGION.test(tts.region) ? undefined : `${tr("settings.voicepage.region")} (us-east-1)`,
+    dictationRegion: dictation.region ? azureRegionError(dictation.region) : undefined,
+    ttsVoice: tts.provider !== "openai-compatible" && tts.voice && !PLAIN_VOICE.test(tts.voice)
+      ? `${tr("settings.voicepage.voiceName")} (A–Z, 0–9, . _ -)` : undefined,
+    dictationEnv: env(dictation.apiKeyEnv, tr("settings.voicepage.apiKeyVariable")),
+    fallbackEnv: env(dictation.fallbackApiKeyEnv, tr("settings.voicepage.backupApiKeyVariable")),
+    key: badKey ? tr("settings.voicepage.apiKey") : undefined,
+  };
+};
+
+const voiceDocument = defineSettingsDocument<VoiceRecord>({
+  id: "dictation.voice",
+  load: async () => confirmVoice(await api.voiceSettings()),
+  save: async ({ stt, tts, dictation, keys }, expectedRevision) => {
+    if (JSON.stringify(dictation) !== confirmedDictation) mirrorPending = true;
+    const next = {
+      stt,
+      tts,
+      // The server keeps a region a writer omits; "" forgets it (Undo of the first choice).
+      dictation: confirmedRegion && dictation.region === undefined ? { ...dictation, region: "" } : dictation,
+      expectedRevision,
+      ...(Object.keys(keys).length ? { keys } : {}),
+    };
+    const stored = confirmVoice(await api.voiceSettingsSave(next));
+    // A new key or service address changes no preference, so say so too.
+    announceEngineChange();
+    reloadGuide();
+    return stored;
+  },
+  validate: (value) => Object.values(voiceErrors(value)).find(Boolean) ?? null,
+  secretKeys: ["keys"],
+  // The guide and other devices write this record too.
+  rereadOnOpen: true,
+  labels: () => ({
+    stt: tr("settings.voicepage.serverUrl"),
+    tts: tr("voicepage.role.voice"),
+    dictation: tr("voicepage.role.listening"),
+  }),
+});
+
+const withKey = (record: VoiceRecord, slot: string, key: string | null | undefined): VoiceRecord => {
+  const keys = { ...record.keys };
+  if (key === undefined) delete keys[slot];
+  else keys[slot] = key;
+  return { ...record, keys };
+};
+
+const withDictation = (record: VoiceRecord, change: Partial<ServerDictationSettings>): VoiceRecord => {
+  const dictation = { ...record.dictation, ...change };
+  dictation.cloudFallback = Boolean(dictation.fallbackProvider)
+    && (dictation.processingPolicy === "prefer-local" || dictation.processingPolicy === "auto-fallback");
+  return { ...record, dictation };
+};
+
 /** The voice service Read aloud uses when Server is picked. */
-function TtsServerForm({ server, onSaved, catalog }: { server: ServerVoiceSettings; onSaved: (s: ServerVoiceSettings) => void; catalog?: VoiceCatalog | undefined }) {
-  const [tts, setTts] = useState(() => ttsSettings(server.tts));
-  const [keyDraft, setKeyDraft] = useState<KeyDraft>(undefined);
-  const [secretDraft, setSecretDraft] = useState<KeyDraft>(undefined);
-  const save = useSaveState();
+function TtsServerForm({ record, edit, catalog }: { record: VoiceRecord; edit: EditVoice; catalog?: VoiceCatalog | undefined }) {
+  const { tts, keys } = record;
+  const { storedKeys } = useVoiceFacts();
+  const errors = voiceErrors(record);
   const info = ttsProviderInfo(tts.provider);
   const keySlot = `tts:${tts.provider}`;
   const ttsVendor = engineVendor(catalog, "speak", tts.provider);
   const secretSlot = `tts-secret:${tts.provider}`;
-  const storedKeys = server.storedKeys ?? [];
-
-  const reset = () => {
-    setTts(ttsSettings(server.tts));
-    setKeyDraft(undefined);
-    setSecretDraft(undefined);
+  const patch = (change: Partial<TtsSettings>) => edit((current) => ({ ...current, tts: { ...current.tts, ...change } }));
+  const setKey = (slot: string, key: string | null | undefined) => edit((current) => withKey(current, slot, key));
+  // A key pasted as a variable name is used as a key, never kept as a name.
+  const setEnv = (field: "apiKeyEnv" | "secretKeyEnv", slot: string, name: string) => {
+    if (looksLikePastedKey(name)) setKey(slot, name);
+    else patch({ [field]: name });
   };
-  useEffect(reset, [server]);
 
-  const dirty = JSON.stringify(tts) !== JSON.stringify(ttsSettings(server.tts))
-    || keyDraft !== undefined || secretDraft !== undefined;
-
-  // A new service starts from its own defaults; nothing is saved until Save.
+  // A new service starts from its own defaults.
   const chooseProvider = (provider: TtsProviderId) => {
     if (provider === tts.provider) return;
     const next = ttsProviderInfo(provider);
-    // Keys are stored per service; one typed for the old service is dropped.
-    setKeyDraft(undefined);
-    setSecretDraft(undefined);
-    setTts({
+    patch({
       provider,
       baseUrl: next.needsBaseUrl ? tts.baseUrl : "",
       model: next.defaultModel,
@@ -368,22 +530,6 @@ function TtsServerForm({ server, onSaved, catalog }: { server: ServerVoiceSettin
       secretKeyEnv: next.defaultSecretKeyEnv,
       region: next.defaultRegion,
     });
-  };
-
-  const submit = async () => {
-    save.start();
-    try {
-      const keys = keyChanges([[keySlot, keyDraft], ...(info.needsSecret ? [[secretSlot, secretDraft] as [string, KeyDraft]] : [])]);
-      const next = { stt: server.stt, tts, dictation: server.dictation, ...(keys ? { keys } : {}) };
-      const saved = await api.voiceSettingsSave(next) as ServerVoiceSettings;
-      onSaved(saved);
-      setTts(ttsSettings(saved.tts));
-      setKeyDraft(undefined);
-      setSecretDraft(undefined);
-      save.done();
-    } catch (cause) {
-      save.fail(cause);
-    }
   };
 
   return (
@@ -398,75 +544,67 @@ function TtsServerForm({ server, onSaved, catalog }: { server: ServerVoiceSettin
         />
       </Row>
       {ttsVendor && <div className="vp-engine-howto" data-voice-howto={tts.provider}><HowTo vendor={ttsVendor.vendor} url={ttsVendor.url} /></div>}
-      <div className="voice-server-group">
+      <div className="voice-server-group" key={tts.provider}>
         {info.needsBaseUrl && (
           <PresetBar label={tr("settings.voicepage.quickSetup")} presets={[
-            { id: "kokoro", label: tr("settings.voicepage.presetKokoro"), apply: () => setTts({ ...tts, ...TTS_PRESETS.kokoro }) },
-            { id: "openai", label: tr("settings.voicepage.presetOpenAI"), apply: () => setTts({ ...tts, ...TTS_PRESETS.openai }) },
+            { id: "kokoro", label: tr("settings.voicepage.presetKokoro"), apply: () => patch(TTS_PRESETS.kokoro) },
+            { id: "openai", label: tr("settings.voicepage.presetOpenAI"), apply: () => patch(TTS_PRESETS.openai) },
           ]} />
         )}
         <div className="voice-server-grid">
           {info.needsBaseUrl && (
-            <FormField label={tr("settings.voicepage.serverUrl")} hint={tr("settings.voicepage.serverUrlTtsHint")}>
-              {(field) => <TextInput {...field} value={tts.baseUrl} placeholder="https://host/v1" onChange={(e) => setTts({ ...tts, baseUrl: e.target.value })} />}
+            <FormField label={tr("settings.voicepage.serverUrl")} hint={tr("settings.voicepage.serverUrlTtsHint")} error={errors.ttsUrl}>
+              {(field) => <CommitInput {...field} value={tts.baseUrl} placeholder="https://host/v1" onCommit={(baseUrl) => patch({ baseUrl })} />}
             </FormField>
           )}
           <FormField label={tr("settings.voicepage.model")} optional>
-            {(field) => <TextInput {...field} value={tts.model} placeholder={info.defaultModel || tr("settings.voicepage.default")} onChange={(e) => setTts({ ...tts, model: e.target.value })} />}
+            {(field) => <CommitInput {...field} value={tts.model} placeholder={info.defaultModel || tr("settings.voicepage.default")} onCommit={(model) => patch({ model })} />}
           </FormField>
-          <FormField label={tr("settings.voicepage.voiceName")} optional>
-            {(field) => <TextInput {...field} value={tts.voice} placeholder={info.defaultVoice} onChange={(e) => setTts({ ...tts, voice: e.target.value })} />}
+          <FormField label={tr("settings.voicepage.voiceName")} optional error={errors.ttsVoice}>
+            {(field) => <CommitInput {...field} value={tts.voice} placeholder={info.defaultVoice} onCommit={(voice) => patch({ voice })} />}
           </FormField>
           {info.needsRegion && tts.provider === "azure" && (
-            <FormField label={tr("settings.voicepage.region")} hint={tr("voicepage.region.hint")}>
+            <FormField label={tr("settings.voicepage.region")} hint={tr("voicepage.region.hint")} error={errors.ttsRegion}>
               {() => (
                 <Select value={tts.region || info.defaultRegion} label={tts.region || info.defaultRegion} ariaLabel={tr("settings.voicepage.region")}
-                  options={regionOptions(tts.region)} onChange={(region) => setTts({ ...tts, region })} />
+                  options={regionOptions(tts.region)} onChange={(region) => patch({ region })} />
               )}
             </FormField>
           )}
           {info.needsRegion && tts.provider !== "azure" && (
-            <FormField label={tr("settings.voicepage.region")} optional>
-              {(field) => <TextInput {...field} className="voice-mono" value={tts.region} placeholder={info.defaultRegion} onChange={(e) => setTts({ ...tts, region: e.target.value })} />}
+            <FormField label={tr("settings.voicepage.region")} optional error={errors.ttsRegion}>
+              {(field) => <CommitInput {...field} className="voice-mono" value={tts.region} placeholder={info.defaultRegion} onCommit={(region) => patch({ region: region.toLowerCase() })} />}
             </FormField>
           )}
-          <FormField label={tr("settings.voicepage.apiKey")} hint={tr("settings.voicepage.apiKeyHint")} optional={info.needsBaseUrl}>
-            {(field) => <KeyInput field={field} label={tr("settings.voicepage.apiKey")} stored={storedKeys.includes(keySlot)} draft={keyDraft} onDraft={setKeyDraft} />}
+          <FormField label={tr("settings.voicepage.apiKey")} hint={tr("settings.voicepage.apiKeyHint")} optional={info.needsBaseUrl} error={errors.key}>
+            {(field) => <KeyInput field={field} label={tr("settings.voicepage.apiKey")} stored={storedKeys.includes(keySlot)} pending={keys[keySlot]} error={errors.key} onKey={(key) => setKey(keySlot, key)} />}
           </FormField>
           {info.needsSecret && (
             <FormField label={tr("settings.voicepage.secretKey")} hint={tr("settings.voicepage.apiKeyHint")}>
-              {(field) => <KeyInput field={field} label={tr("settings.voicepage.secretKey")} stored={storedKeys.includes(secretSlot)} draft={secretDraft} onDraft={setSecretDraft} />}
+              {(field) => <KeyInput field={field} label={tr("settings.voicepage.secretKey")} stored={storedKeys.includes(secretSlot)} pending={keys[secretSlot]} onKey={(key) => setKey(secretSlot, key)} />}
             </FormField>
           )}
-          <FormField label={tr("settings.voicepage.apiKeyVariable")} hint={tr("settings.voicepage.apiKeyVariableHint")} optional>
-            {(field) => <TextInput {...field} className="voice-mono" value={tts.apiKeyEnv} placeholder={info.defaultApiKeyEnv || "OPENAI_API_KEY"} onChange={(e) => setTts({ ...tts, apiKeyEnv: e.target.value })} />}
+          <FormField label={tr("settings.voicepage.apiKeyVariable")} hint={tr("settings.voicepage.apiKeyVariableHint")} optional error={errors.ttsEnv}>
+            {(field) => <CommitInput {...field} className="voice-mono" value={tts.apiKeyEnv} placeholder={info.defaultApiKeyEnv || "OPENAI_API_KEY"} onCommit={(name) => setEnv("apiKeyEnv", keySlot, name)} />}
           </FormField>
           {info.needsSecret && (
-            <FormField label={tr("settings.voicepage.secretKeyVariable")} hint={tr("settings.voicepage.apiKeyVariableHint")} optional>
-              {(field) => <TextInput {...field} className="voice-mono" value={tts.secretKeyEnv} placeholder={info.defaultSecretKeyEnv} onChange={(e) => setTts({ ...tts, secretKeyEnv: e.target.value })} />}
+            <FormField label={tr("settings.voicepage.secretKeyVariable")} hint={tr("settings.voicepage.apiKeyVariableHint")} optional error={errors.ttsSecretEnv}>
+              {(field) => <CommitInput {...field} className="voice-mono" value={tts.secretKeyEnv} placeholder={info.defaultSecretKeyEnv} onCommit={(name) => setEnv("secretKeyEnv", secretSlot, name)} />}
             </FormField>
           )}
         </div>
       </div>
       <p className="voice-note">{tr(info.needsBaseUrl ? "settings.voicepage.ttsPresetHint" : "settings.voicepage.ttsHostedHint", { provider: info.label })}</p>
-      <SaveBar
-        dirty={dirty}
-        saving={save.status === "saving"}
-        status={save.status}
-        {...(save.error ? { error: save.error } : {})}
-        onSave={() => void submit()}
-        onDiscard={reset}
-      />
     </>
   );
 }
 
 function DictationProviderForm({
-  server,
+  record,
+  edit,
   providers,
   models,
   runtime,
-  onSaved,
   onRefreshProviders,
   onRefreshModels,
   tab,
@@ -474,34 +612,30 @@ function DictationProviderForm({
 }: {
   catalog?: VoiceCatalog | undefined;
   /** The engine's own settings, or the routing between engines: two views of
-   *  one draft with one Save. */
+   *  one record. */
   tab: EngineTabId;
-  server: ServerVoiceSettings;
+  record: VoiceRecord;
+  edit: EditVoice;
   providers: ProviderView[];
   models: LocalModelView[];
   runtime: LocalRuntimeView | null;
-  onSaved: (settings: ServerVoiceSettings) => void;
   onRefreshProviders: () => Promise<void>;
   onRefreshModels: () => Promise<void>;
 }) {
-  const [value, setValue] = useState<ServerDictationSettings>(server.dictation);
-  // The OpenAI-compatible engine's server URL; saved with the engine.
-  const [sttUrl, setSttUrl] = useState(server.stt.baseUrl);
-  const [keyDraft, setKeyDraft] = useState<KeyDraft>(undefined);
-  const [fallbackKeyDraft, setFallbackKeyDraft] = useState<KeyDraft>(undefined);
+  const value = record.dictation;
+  const { keys } = record;
   const [modelBusy, setModelBusy] = useState(false);
   const [runtimeBusy, setRuntimeBusy] = useState(false);
   const [actionError, setActionError] = useState("");
-  const save = useSaveState();
-
-  const reset = () => {
-    setValue(server.dictation);
-    setSttUrl(server.stt.baseUrl);
-    setKeyDraft(undefined);
-    setFallbackKeyDraft(undefined);
+  const { storedKeys } = useVoiceFacts();
+  const errors = voiceErrors(record);
+  const patch = (change: Partial<ServerDictationSettings>) => edit((current) => withDictation(current, change));
+  const setKey = (slot: string, key: string | null | undefined) => edit((current) => withKey(current, slot, key));
+  // A key pasted as a variable name is used as a key, never kept as a name.
+  const setEnv = (field: "apiKeyEnv" | "fallbackApiKeyEnv", provider: DictationProviderId, name: string) => {
+    if (looksLikePastedKey(name)) setKey(`dictation:${provider}`, name);
+    else patch({ [field]: name });
   };
-  useEffect(reset, [server]);
-  const storedKeys = server.storedKeys ?? [];
 
   const capability = providerCapabilities(value.provider);
   const isLocal = Boolean(capability?.local);
@@ -526,8 +660,6 @@ function DictationProviderForm({
     : null;
   const isCustomServer = value.provider === "openai-compatible";
   const listenVendor = engineVendor(catalog, "listen", value.provider);
-  const dirty = JSON.stringify(value) !== JSON.stringify(server.dictation) || sttUrl !== server.stt.baseUrl
-    || keyDraft !== undefined || fallbackKeyDraft !== undefined;
 
   const changeProvider = (provider: DictationProviderId) => {
     const nextCapability = providerCapabilities(provider);
@@ -536,69 +668,33 @@ function DictationProviderForm({
     const processingPolicy: DictationProcessingPolicy = provider === "web-speech"
       ? "browser-fallback"
       : nextCapability?.local ? "local-only" : "prefer-cloud";
-    // Keys are stored per engine; one typed for the old engine is dropped.
-    setKeyDraft(undefined);
-    setFallbackKeyDraft(undefined);
-    setValue((current) => ({
-      ...current,
+    patch({
       provider,
       transport: nextCapability?.transports.includes(preferredTransport) ? preferredTransport : nextCapability?.transports[0] ?? "auto",
       model: nextCapability?.defaultModel ?? "",
-      localModel: isLocalEngine(provider) ? localModelChoice(models, provider, current.localModel) : current.localModel,
+      localModel: isLocalEngine(provider) ? localModelChoice(models, provider, value.localModel) : value.localModel,
       apiKeyEnv: providerEnv(provider),
       processingPolicy,
       fallbackProvider: undefined,
       fallbackApiKeyEnv: "",
-      cloudFallback: false,
-    }));
+    });
   };
 
   const changePolicy = (processingPolicy: DictationProcessingPolicy) => {
     const keepFallback = isLocal
       && (processingPolicy === "prefer-local" || processingPolicy === "auto-fallback");
-    setValue((current) => ({
-      ...current,
+    patch({
       processingPolicy,
       ...(keepFallback ? {} : { fallbackProvider: undefined, fallbackApiKeyEnv: "" }),
-      cloudFallback: keepFallback && Boolean(current.fallbackProvider),
-    }));
+    });
   };
 
   const changeFallback = (fallbackProvider: string) => {
     const provider = fallbackProvider ? fallbackProvider as DictationProviderId : undefined;
-    setFallbackKeyDraft(undefined);
-    setValue((current) => ({
-      ...current,
-      ...(provider ? { fallbackProvider: provider } : { fallbackProvider: undefined }),
+    patch({
+      fallbackProvider: provider,
       fallbackApiKeyEnv: provider ? providerEnv(provider) : "",
-      cloudFallback: Boolean(provider)
-        && (current.processingPolicy === "prefer-local" || current.processingPolicy === "auto-fallback"),
-    }));
-  };
-
-  const submit = async () => {
-    save.start();
-    try {
-      const cloudFallback = Boolean(value.fallbackProvider)
-        && (value.processingPolicy === "prefer-local" || value.processingPolicy === "auto-fallback");
-      const dictation = { ...value, cloudFallback };
-      const keys = keyChanges([
-        [`dictation:${value.provider}`, keyDraft],
-        ...(value.fallbackProvider ? [[`dictation:${value.fallbackProvider}`, fallbackKeyDraft] as [string, KeyDraft]] : []),
-      ]);
-      const next = { stt: { ...server.stt, baseUrl: sttUrl.trim() }, tts: server.tts, dictation, ...(keys ? { keys } : {}) };
-      const saved = await api.voiceSettingsSave(next) as ServerVoiceSettings;
-      onSaved(saved);
-      setValue(saved.dictation);
-      setKeyDraft(undefined);
-      setFallbackKeyDraft(undefined);
-      mirrorDictationPrefs(saved.dictation);
-      announceEngineChange();
-      await Promise.all([onRefreshProviders(), onRefreshModels()]);
-      save.done();
-    } catch (cause) {
-      save.fail(cause);
-    }
+    });
   };
 
   const modelAction = async (action: "download" | "delete") => {
@@ -668,18 +764,22 @@ function DictationProviderForm({
                 label: tr(`settings.voicepage.${label}`),
                 apply: () => {
                   const preset = STT_PRESETS[id];
-                  setSttUrl(preset.baseUrl);
-                  setValue((current) => ({ ...current, model: preset.model, apiKeyEnv: preset.apiKeyEnv }));
+                  edit((current) => withDictation(
+                    { ...current, stt: { ...current.stt, baseUrl: preset.baseUrl } },
+                    { model: preset.model, apiKeyEnv: preset.apiKeyEnv },
+                  ));
                 },
               }))} />
+              {errors.sttUrl && <span className="settings-field-error" role="alert">{errors.sttUrl}</span>}
             </>
           )}
           itemId="voice.server"
         >
-          <TextInput
-            value={sttUrl}
+          <CommitInput
+            value={record.stt.baseUrl}
             placeholder="https://host/v1"
-            onChange={(event) => setSttUrl(event.target.value)}
+            invalid={Boolean(errors.sttUrl)}
+            onCommit={(baseUrl) => edit((current) => ({ ...current, stt: { ...current.stt, baseUrl } }))}
             aria-label={tr("settings.voicepage.serverUrl")}
           />
         </Row>
@@ -688,38 +788,59 @@ function DictationProviderForm({
         <div className="vp-engine-howto" data-voice-howto={value.provider}><HowTo vendor={listenVendor.vendor} url={listenVendor.url} /></div>
       )}
       {value.provider === "azure" && (
-        <Row label={tr("settings.voicepage.region")} hint={tr("voicepage.region.hint")} itemId="voice.dictation-region">
+        <Row
+          label={tr("settings.voicepage.region")}
+          hint={errors.dictationRegion ? <span className="settings-field-error" role="alert">{errors.dictationRegion}</span> : tr("voicepage.region.hint")}
+          itemId="voice.dictation-region"
+        >
           <Select
             value={value.region ?? ""}
             label={value.region || tr("voicepage.region.choose")}
             ariaLabel={tr("settings.voicepage.region")}
             options={regionOptions(value.region)}
-            onChange={(region) => setValue({ ...value, region })}
+            onChange={(region) => patch({ region })}
           />
         </Row>
       )}
       {!isLocal && !isBrowser && (
-        <Row label={tr("settings.voicepage.apiKey")} hint={tr("settings.voicepage.apiKeyHint")} itemId="voice.dictation-key">
-          <KeyInput label={tr("settings.voicepage.apiKey")} stored={storedKeys.includes(`dictation:${value.provider}`)} draft={keyDraft} onDraft={setKeyDraft} />
+        <Row
+          label={tr("settings.voicepage.apiKey")}
+          hint={errors.key ? <span className="settings-field-error" role="alert">{errors.key}</span> : tr("settings.voicepage.apiKeyHint")}
+          itemId="voice.dictation-key"
+        >
+          <KeyInput
+            key={value.provider}
+            label={tr("settings.voicepage.apiKey")}
+            stored={storedKeys.includes(`dictation:${value.provider}`)}
+            pending={keys[`dictation:${value.provider}`]}
+            error={errors.key}
+            onKey={(key) => setKey(`dictation:${value.provider}`, key)}
+          />
         </Row>
       )}
       {!isLocal && !isBrowser && (
-        <Row label={tr("settings.voicepage.apiKeyVariable")} hint={tr("settings.voicepage.apiKeyVariableHint")}>
-          <TextInput
+        <Row
+          label={tr("settings.voicepage.apiKeyVariable")}
+          hint={errors.dictationEnv ? <span className="settings-field-error" role="alert">{errors.dictationEnv}</span> : tr("settings.voicepage.apiKeyVariableHint")}
+        >
+          <CommitInput
+            key={value.provider}
             className="voice-mono"
             value={value.apiKeyEnv}
             placeholder={providerEnv(value.provider)}
-            onChange={(event) => setValue({ ...value, apiKeyEnv: event.target.value })}
+            invalid={Boolean(errors.dictationEnv)}
+            onCommit={(name) => setEnv("apiKeyEnv", value.provider, name)}
             aria-label={tr("settings.voicepage.apiKeyVariable")}
           />
         </Row>
       )}
       {!isLocal && !isBrowser && (
         <Row label={tr("settings.voicepage.model")} hint={tr("settings.voicepage.modelHint")}>
-          <TextInput
+          <CommitInput
+            key={value.provider}
             value={value.model}
             placeholder={capability?.defaultModel ?? ""}
-            onChange={(event) => setValue({ ...value, model: event.target.value })}
+            onCommit={(model) => patch({ model })}
             aria-label={tr("settings.voicepage.model")}
           />
         </Row>
@@ -759,7 +880,7 @@ function DictationProviderForm({
                   label={localModel.label}
                   ariaLabel={tr("settings.voicepage.localModel")}
                   options={familyModels.map((model) => ({ value: model.id, label: model.label }))}
-                  onChange={(localModelId) => setValue({ ...value, localModel: localModelId })}
+                  onChange={(localModelId) => patch({ localModel: localModelId })}
                 />
                 <span className="voice-inline">
                   {downloadState(localModel.state, localModel.downloadedBytes, localModel.totalBytes)}
@@ -785,7 +906,7 @@ function DictationProviderForm({
           label={languageLabel(value.language)}
           ariaLabel={tr("settings.voicepage.spokenLanguage")}
           options={languageOptions(value.language)}
-          onChange={(language) => setValue({ ...value, language })}
+          onChange={(language) => patch({ language })}
         />
       </Row>
       <Row label={tr("settings.voicepage.priority")} hint={tr("settings.voicepage.priorityHint")}>
@@ -799,7 +920,7 @@ function DictationProviderForm({
             { value: "balanced", label: tr("settings.voicepage.priorityBalanced") },
             { value: "quality", label: tr("settings.voicepage.priorityAccurate") },
           ]}
-          onChange={(latencyPreference) => setValue({ ...value, latencyPreference: latencyPreference as DictationLatencyPreference })}
+          onChange={(latencyPreference) => patch({ latencyPreference: latencyPreference as DictationLatencyPreference })}
         />
       </Row>
       </div>
@@ -811,12 +932,12 @@ function DictationProviderForm({
             label={transportLabel(value.transport)}
             ariaLabel={tr("settings.voicepage.connection")}
             options={transportOptions.map((transport) => ({ value: transport, label: transportLabel(transport) }))}
-            onChange={(transport) => setValue({ ...value, transport: transport as DictationTransport })}
+            onChange={(transport) => patch({ transport: transport as DictationTransport })}
           />
         </Row>
       )}
       <Row label={tr("settings.voicepage.useChatContext")} hint={tr("settings.voicepage.useChatContextHint")}>
-        <Toggle on={value.contextInjection} onChange={(contextInjection) => setValue({ ...value, contextInjection })} label={tr("settings.voicepage.useChatContext")} />
+        <Toggle on={value.contextInjection} onChange={(contextInjection) => patch({ contextInjection })} label={tr("settings.voicepage.useChatContext")} />
       </Row>
       {policies.length > 1 && (
         <Row label={tr("settings.voicepage.ifItFails")} hint={processingDescription(value, providers)}>
@@ -848,16 +969,27 @@ function DictationProviderForm({
       )}
       {needsFallbackProvider && value.fallbackProvider && (
         <Row label={tr("settings.voicepage.backupApiKey")} hint={tr("settings.voicepage.apiKeyHint")}>
-          <KeyInput label={tr("settings.voicepage.backupApiKey")} stored={storedKeys.includes(`dictation:${value.fallbackProvider}`)} draft={fallbackKeyDraft} onDraft={setFallbackKeyDraft} />
+          <KeyInput
+            key={value.fallbackProvider}
+            label={tr("settings.voicepage.backupApiKey")}
+            stored={storedKeys.includes(`dictation:${value.fallbackProvider}`)}
+            pending={keys[`dictation:${value.fallbackProvider}`]}
+            onKey={(key) => setKey(`dictation:${value.fallbackProvider}`, key)}
+          />
         </Row>
       )}
       {needsFallbackProvider && value.fallbackProvider && (
-        <Row label={tr("settings.voicepage.backupApiKeyVariable")} hint={tr("settings.voicepage.apiKeyVariableHint")}>
-          <TextInput
+        <Row
+          label={tr("settings.voicepage.backupApiKeyVariable")}
+          hint={errors.fallbackEnv ? <span className="settings-field-error" role="alert">{errors.fallbackEnv}</span> : tr("settings.voicepage.apiKeyVariableHint")}
+        >
+          <CommitInput
+            key={value.fallbackProvider}
             className="voice-mono"
             value={value.fallbackApiKeyEnv}
             placeholder={providerEnv(value.fallbackProvider)}
-            onChange={(event) => setValue({ ...value, fallbackApiKeyEnv: event.target.value })}
+            invalid={Boolean(errors.fallbackEnv)}
+            onCommit={(name) => setEnv("fallbackApiKeyEnv", value.fallbackProvider!, name)}
             aria-label={tr("settings.voicepage.backupApiKeyVariable")}
           />
         </Row>
@@ -865,14 +997,6 @@ function DictationProviderForm({
 
       </div>
       {actionError && <p className="settings-field-error" role="alert">{actionError}</p>}
-      <SaveBar
-        dirty={dirty}
-        saving={save.status === "saving"}
-        status={save.status}
-        {...(save.error ? { error: save.error } : {})}
-        onSave={() => void submit()}
-        onDiscard={reset}
-      />
     </div>
   );
 }
@@ -880,9 +1004,9 @@ function DictationProviderForm({
 /** The voice that reads replies, and the browser's or a built-in one's own
  *  choices. These are the person's; the server voice form below them is the
  *  computer's, and shown only where it may be changed. */
-export function ReadAloudChoices({ server, onSaved, catalog }: {
-  server: ServerVoiceSettings | null;
-  onSaved: (settings: ServerVoiceSettings) => void;
+export function ReadAloudChoices({ server, catalog }: {
+  /** The server's record and how to change it; absent on a device that may not. */
+  server?: { record: VoiceRecord; saved: VoiceRecord; edit: EditVoice } | undefined;
   /** The guide's list, for each service's steps to get a key. */
   catalog?: VoiceCatalog | undefined;
 }) {
@@ -890,6 +1014,9 @@ export function ReadAloudChoices({ server, onSaved, catalog }: {
   const playback = useSpeechPlayback();
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [ttsTest, setTtsTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const facts = useVoiceFacts();
+  const saved = server?.saved;
+  const serverVoiceReady = Boolean(saved) && facts.ttsConfigured;
   const hasSynthesis = typeof window !== "undefined" && "speechSynthesis" in window;
 
   useEffect(() => {
@@ -910,7 +1037,7 @@ export function ReadAloudChoices({ server, onSaved, catalog }: {
     }
   };
 
-  const ttsHost = server?.ttsConfigured ? ttsSource(server.tts) : "";
+  const ttsHost = saved && facts.ttsConfigured ? ttsSource(saved.tts) : "";
   // Voices that can speak the read-aloud language, best first; the automatic
   // choice names the voice it resolves to so "Best available" is not a guess.
   const speechLang = !prefs.lang || prefs.lang === "auto" ? (typeof navigator !== "undefined" ? navigator.language : "en-US") : prefs.lang;
@@ -942,11 +1069,11 @@ export function ReadAloudChoices({ server, onSaved, catalog }: {
         hint={prefs.ttsEngine === "local"
           ? tr("settings.voicepage.ttsLocalHint")
           : prefs.ttsEngine === "server"
-            ? server?.ttsConfigured
+            ? serverVoiceReady
               ? tr("settings.voicepage.serverVoiceFrom", { value: ttsHost })
-              : server && !ttsProviderInfo(ttsSettings(server.tts).provider).needsBaseUrl
-                // Saved, but the hosted service has no key yet — not "unsaved".
-                ? tr("settings.voicepage.ttsKeyMissing", { provider: ttsProviderInfo(ttsSettings(server.tts).provider).label })
+              : saved && !ttsProviderInfo(saved.tts.provider).needsBaseUrl
+                // Saved, but the hosted service has no key yet.
+                ? tr("settings.voicepage.ttsKeyMissing", { provider: ttsProviderInfo(saved.tts.provider).label })
                 : tr("settings.voicepage.ttsServerSetup")
             : tr("settings.voicepage.ttsBrowserHint")}
         itemId="voice.ttsEngine"
@@ -971,7 +1098,7 @@ export function ReadAloudChoices({ server, onSaved, catalog }: {
       </Row>
       {/* Each engine shows only its own choices, right under it. */}
       {prefs.ttsEngine === "local" && <LocalVoicePicker lang={speechLang} />}
-      {prefs.ttsEngine === "server" && server && <TtsServerForm server={server} onSaved={onSaved} catalog={catalog} />}
+      {prefs.ttsEngine === "server" && server && <TtsServerForm record={server.record} edit={server.edit} catalog={catalog} />}
       {prefs.ttsEngine === "browser" && voices.length > 0 && (
         <Row label={tr("settings.voicepage.browserVoice")} hint={tr("settings.voicepage.browserVoiceHint")}>
           <Select
@@ -996,7 +1123,7 @@ export function ReadAloudChoices({ server, onSaved, catalog }: {
               ? <span className={ttsTest.ok ? "voice-ok" : "settings-field-error"}>{ttsTest.text}</span>
               : tr("settings.voicepage.tryItHint")}
         >
-          {prefs.ttsEngine === "server" && server?.ttsConfigured && <Button size="sm" variant="ghost" onClick={() => void testServerTts()}>{tr("settings.voicepage.testServerTts")}</Button>}
+          {prefs.ttsEngine === "server" && serverVoiceReady && <Button size="sm" variant="ghost" onClick={() => void testServerTts()}>{tr("settings.voicepage.testServerTts")}</Button>}
           {speaking
             ? <Button size="sm" iconStart={StopIcon} onClick={stopSpeaking}>{tr("common.stop")}</Button>
             : <Button size="sm" onClick={() => speak(tr("settings.voicepage.voiceCheckSample"))}>{tr("settings.voicepage.speakSample")}</Button>}
@@ -1024,40 +1151,25 @@ const slotLabel = (slot: string): string => {
 };
 
 /** The keys kept on this computer, by name only. Values are never read. */
-function StoredKeys({ server, onSaved }: { server: ServerVoiceSettings; onSaved: (settings: ServerVoiceSettings) => void }) {
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-  const stored = server.storedKeys ?? [];
-  const remove = async (slot: string) => {
-    setBusy(slot);
-    setError("");
-    try {
-      const next = { stt: server.stt, tts: server.tts, dictation: server.dictation, keys: { [slot]: null } };
-      onSaved(await api.voiceSettingsSave(next) as ServerVoiceSettings);
-      announceEngineChange();
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setBusy("");
-    }
-  };
+function StoredKeys({ record, edit }: { record: VoiceRecord; edit: EditVoice }) {
+  const { storedKeys } = useVoiceFacts();
   return (
     <>
       <p className="vp-meta">{tr("voicepage.keys.intro")}</p>
-      {stored.length === 0 && <p className="vp-text">{tr("voicepage.keys.none")}</p>}
-      {stored.map((slot) => (
+      {storedKeys.length === 0 && <p className="vp-text">{tr("voicepage.keys.none")}</p>}
+      {storedKeys.map((slot) => (
         <Row key={slot} label={slotLabel(slot)} hint={tr("voicepage.key.saved")} itemId={`voice.key.${slot}`}>
-          <DeleteButton busy={busy === slot} label={tr("settings.voicepage.apiKeyRemove")} onConfirm={() => void remove(slot)} />
+          <DeleteButton busy={record.keys[slot] === null} label={tr("settings.voicepage.apiKeyRemove")}
+            onConfirm={() => edit((current) => withKey(current, slot, null))} />
         </Row>
       ))}
-      {error && <p className="settings-field-error" role="alert">{error}</p>}
     </>
   );
 }
 
-/** Reads the server's voice configuration and what it can run. */
+/** Reads what the server can run; its configuration is `voiceDocument`. */
 function useEngines() {
-  const [server, setServer] = useState<ServerVoiceSettings | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [providers, setProviders] = useState<ProviderView[]>([]);
   const [models, setModels] = useState<LocalModelView[]>([]);
   const [runtime, setRuntime] = useState<LocalRuntimeView | null>(null);
@@ -1075,10 +1187,10 @@ function useEngines() {
   const reload = async () => {
     setError(null);
     try {
-      const [settings] = await Promise.all([api.voiceSettings(), refreshProviders(), refreshModels()]);
-      setServer(settings as ServerVoiceSettings);
+      await Promise.all([refreshProviders(), refreshModels()]);
+      setLoaded(true);
     } catch (cause) {
-      setServer(null);
+      setLoaded(false);
       setProviders([]);
       setModels([]);
       setRuntime(null);
@@ -1097,7 +1209,7 @@ function useEngines() {
     return () => window.clearInterval(timer);
   }, [downloading]);
 
-  return { server, setServer, providers, models, runtime, error, reload, refreshProviders, refreshModels };
+  return { loaded, providers, models, runtime, error, reload, refreshProviders, refreshModels };
 }
 
 export const ENGINE_TABS: readonly EngineTabId[] = ["listening", "voice", "routing", "keys"];
@@ -1113,8 +1225,20 @@ export default function VoiceEngines({ tab, onTab, onBack, onChanged, focus, cat
   focus: boolean;
 }) {
   const engines = useEngines();
-  const { server } = engines;
-  const saved = (next: ServerVoiceSettings) => { engines.setServer(next); onChanged(); };
+  const doc = useSettingsDocument(voiceDocument);
+  useEffect(() => { reloadGuide = onChanged; }, [onChanged]);
+  // A confirmed change moves what the engines can do.
+  const confirmed = useRef(doc.saved);
+  useEffect(() => {
+    const previous = confirmed.current;
+    confirmed.current = doc.saved;
+    if (!previous || previous === doc.saved) return;
+    void Promise.all([engines.refreshProviders(), engines.refreshModels()]).catch(() => {});
+  }, [doc.saved]);
+  const failure = engines.error ?? (doc.phase === "error" ? doc.loadFailure ?? new Error(tr("settings.voicepage.unavailable")) : null);
+  const ready = !failure && engines.loaded && doc.value && doc.saved
+    ? { record: doc.value, saved: doc.saved, edit: doc.set }
+    : undefined;
   const labels: Record<EngineTabId, string> = {
     listening: tr("voicepage.role.listening"),
     voice: tr("voicepage.role.voice"),
@@ -1131,25 +1255,27 @@ export default function VoiceEngines({ tab, onTab, onBack, onChanged, focus, cat
         onChange={(id) => onTab(id as EngineTabId)}
         label={tr("voicepage.engines.title")}
       >
-        {engines.error ? (
-          <ErrorState compact title={tr("settings.voicepage.recognitionUnavailable")} error={engines.error} onRetry={() => void engines.reload()} />
-        ) : server ? (
+        {failure ? (
+          <ErrorState compact title={tr("settings.voicepage.recognitionUnavailable")} error={failure}
+            onRetry={() => { doc.reload(); void engines.reload(); }} />
+        ) : ready ? (
           <>
+            <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
             <DictationProviderForm
               tab={tab}
-              server={server}
+              record={ready.record}
+              edit={ready.edit}
               providers={engines.providers}
               models={engines.models}
               runtime={engines.runtime}
-              onSaved={saved}
               onRefreshProviders={engines.refreshProviders}
               onRefreshModels={engines.refreshModels}
               catalog={catalog}
             />
             <div className="vp-engine-panel" hidden={tab !== "voice"}>
-              <ReadAloudChoices server={server} onSaved={saved} catalog={catalog} />
+              <ReadAloudChoices server={ready} catalog={catalog} />
             </div>
-            {tab === "keys" && <StoredKeys server={server} onSaved={saved} />}
+            {tab === "keys" && <StoredKeys record={ready.record} edit={ready.edit} />}
           </>
         ) : (
           <EmptyState compact busy title={tr("settings.voicepage.loading")} />

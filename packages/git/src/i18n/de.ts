@@ -734,8 +734,6 @@ export const de: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "Neue Commit-Nachrichten wie die letzten im Branch schreiben.",
   "gitsettings.loadSettingsError": "Einstellungen für Commit-Nachrichten konnten nicht geladen werden.",
   "gitsettings.loadModelsError": "Modellliste konnte nicht geladen werden.",
-  "gitsettings.saveError": "Speichern fehlgeschlagen. Der Text ist noch da, ein neuer Versuch ist möglich.",
-  "gitsettings.saveConflict": "Jemand anderes hat diese Einstellungen geändert. Neu laden, um die andere Version zu sehen. Nicht gespeicherter Text wird ersetzt.",
   "gitsettings.notSet": "Nicht festgelegt",
   "gitsettings.systemGit": "System-Git",
   "gitsettings.isDefault": "Standard",

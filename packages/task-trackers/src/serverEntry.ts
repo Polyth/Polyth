@@ -202,6 +202,16 @@ interface TaskTrackerRouteDeps {
   images?(): TaskImageStager | undefined;
 }
 
+/** The revision a settings write was made against; older clients send none. */
+const expectedRevisionOf = (input: Record<string, unknown>): number | undefined => {
+  const value = input.expectedRevision;
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw invalid("expectedRevision must be a non-negative integer", "expectedRevision");
+  }
+  return value;
+};
+
 const patchOf = (input: Record<string, unknown>): TaskTrackerPreferencesPatch => {
   const patch: TaskTrackerPreferencesPatch = {};
   const flags = (value: unknown): Record<string, boolean> | undefined => {
@@ -288,7 +298,8 @@ export function taskTrackerRoutes(deps: TaskTrackerRouteDeps): RouteHandler {
         return true;
       }
       if (method === "PATCH") {
-        json(200, deps.management.updatePreferences(request.space, patchOf(await body()), access));
+        const input = await body();
+        json(200, deps.management.updatePreferences(request.space, patchOf(input), access, expectedRevisionOf(input)));
         return true;
       }
     }
@@ -304,7 +315,9 @@ export function taskTrackerRoutes(deps: TaskTrackerRouteDeps): RouteHandler {
         if (typeof input.agentsMayUseService !== "boolean") {
           throw invalid("agentsMayUseService must be true or false", "agentsMayUseService");
         }
-        json(200, deps.management.setServicePolicy(request.space, { agentsMayUseService: input.agentsMayUseService }, access));
+        json(200, deps.management.setServicePolicy(
+          request.space, { agentsMayUseService: input.agentsMayUseService }, access, expectedRevisionOf(input),
+        ));
         return true;
       }
     }
@@ -315,7 +328,9 @@ export function taskTrackerRoutes(deps: TaskTrackerRouteDeps): RouteHandler {
       const connectionId = pathPart(personal[1], "connectionId");
       const input = await body();
       if (typeof input.enabled !== "boolean") throw invalid("enabled must be true or false", "enabled");
-      json(200, deps.management.setPersonalEnabled(request.space, connectionId, input.enabled, access));
+      json(200, deps.management.setPersonalEnabled(
+        request.space, connectionId, input.enabled, access, expectedRevisionOf(input),
+      ));
       return true;
     }
 

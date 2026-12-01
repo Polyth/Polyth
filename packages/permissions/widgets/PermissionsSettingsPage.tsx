@@ -4,17 +4,17 @@ import { PERMISSION_RISK_REASONS } from "../src/risk.ts";
 import ProjectGlyph from "../../../apps/web/src/components/ProjectGlyph.tsx";
 import { Notice, Select } from "../../../apps/web/src/components/ui/index.ts";
 import {
-  EmptyState, ErrorState, ItemList, ItemRow, PageHead, SaveStatus, Section,
+  EmptyState, ErrorState, ItemList, ItemRow, PageHead, Section, SettingsConflictNote,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useStore } from "../../../apps/web/src/store.ts";
 import {
-  confirmFullAccessDefault,
-  saveProjectApprovalLevel,
-  saveSpaceApprovalLevel,
-  useApprovalSave,
-  useFreshApprovalDefaults,
-  type ApprovalDefaultsState,
+  agreeToFullAccess,
+  chooseProjectLevel,
+  useApprovalDefaults,
+  useApprovalDefaultsDocument,
+  type ApprovalDefaultsDraft,
+  type ApprovalDocument,
   type ApprovalLevel,
 } from "./approvalDefaults.ts";
 import { APPROVAL_LEVEL_OPTIONS, ApprovalLevelChoices, ApprovalLevelSummary, approvalLevelTitle as levelTitle } from "./levels.tsx";
@@ -23,31 +23,31 @@ import { APPROVAL_LEVEL_OPTIONS, ApprovalLevelChoices, ApprovalLevelSummary, app
  *  Judgment code is not an assessment result, so it is not listed. */
 const STILL_ASKS = PERMISSION_RISK_REASONS.filter((reason) => reason !== "outside-task");
 
-type Save = ReturnType<typeof useApprovalSave>["save"];
-
 /** Space-wide and per-project approval defaults. Each choice autosaves;
  *  making Full access a default takes two separate warnings first. */
 export default function PermissionsSettingsPage() {
-  const { state, loadError, reload } = useFreshApprovalDefaults();
-  const { status, error, busy, save } = useApprovalSave();
+  const doc = useApprovalDefaultsDocument();
+  const facts = useApprovalDefaults(false);
+  const draft = doc.value;
 
-  if (!state) {
+  if (!draft) {
     return (
       <>
         <PageHead blurb={tr("permissionbanner.settingsBlurb")} />
         <Section title={tr("permissionbanner.defaultLevelTitle")} hint={tr("permissionbanner.defaultLevelHint")} itemId="permissions.defaultLevel">
-          {loadError !== null
-            ? <ErrorState compact error={loadError} onRetry={reload} />
+          {doc.phase === "error"
+            ? <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
             : <EmptyState compact busy title={tr("common.loading")} />}
         </Section>
       </>
     );
   }
 
+  const canEdit = facts?.canEdit === true;
   const chooseSpace = async (level: ApprovalLevel) => {
-    if (busy || level === state.level) return;
-    if (level === "all" && !(await confirmFullAccessDefault())) return;
-    await save(() => saveSpaceApprovalLevel(level));
+    if (level === draft.level) return;
+    if (level === "all" && !(await agreeToFullAccess())) return;
+    doc.set({ level });
   };
 
   return (
@@ -55,15 +55,13 @@ export default function PermissionsSettingsPage() {
       <PageHead blurb={tr("permissionbanner.settingsBlurb")} />
       <Section
         title={tr("permissionbanner.defaultLevelTitle")}
-        hint={state.canEdit ? tr("permissionbanner.defaultLevelHint") : tr("permissionbanner.defaultLevelReadOnly")}
-        {...(state.canEdit ? { action: <SaveStatus state={status} {...(error ? { error } : {})} /> } : {})}
+        hint={canEdit ? tr("permissionbanner.defaultLevelHint") : tr("permissionbanner.defaultLevelReadOnly")}
         itemId="permissions.defaultLevel"
       >
-        {state.canEdit ? (
+        {canEdit ? (
           <ApprovalLevelChoices
             label={tr("permissionbanner.defaultLevelTitle")}
-            value={state.level}
-            busy={busy}
+            value={draft.level}
             onChange={(level) => void chooseSpace(level)}
             choices={APPROVAL_LEVEL_OPTIONS.map((option) => ({
               value: option.level,
@@ -74,9 +72,9 @@ export default function PermissionsSettingsPage() {
             }))}
           />
         ) : (
-          <ApprovalLevelSummary level={state.level} />
+          <ApprovalLevelSummary level={draft.level} />
         )}
-        {state.level === "all" && (
+        {draft.level === "all" && (
           <div className="approval-notice">
             <Notice tone="warning" heading={tr("permissionbanner.defaultFullAccessOnHeading")}>
               {tr("permissionbanner.defaultFullAccessOn")}
@@ -91,24 +89,17 @@ export default function PermissionsSettingsPage() {
           </ul>
         </details>
       </Section>
-      <ProjectLevels state={state} busy={busy} save={save} />
+      <ProjectLevels doc={doc} draft={draft} canEdit={canEdit} />
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </>
   );
 }
 
 /** Every project of the Space with the level its chats start from. */
-function ProjectLevels({ state, busy, save }: { state: ApprovalDefaultsState; busy: boolean; save: Save }) {
+function ProjectLevels({ doc, draft, canEdit }: { doc: ApprovalDocument; draft: ApprovalDefaultsDraft; canEdit: boolean }) {
   const registry = useStore((store) => store.projectRegistry);
   const projects = registry.status === "ready" ? rootProjects(registry.projects) : [];
-  const spaceDefault = tr("permissionbanner.useSpaceDefault", { level: levelTitle(state.level) });
-  const choose = async (project: Project, value: string) => {
-    const next = value === "inherit" ? "inherit" : value as ApprovalLevel;
-    const own = state.projects[project.id]?.level;
-    if (busy || next === (own ?? "inherit")) return;
-    const after = next === "inherit" ? state.level : next;
-    if (after === "all" && (own ?? state.level) !== "all" && !(await confirmFullAccessDefault(project.name))) return;
-    await save(() => saveProjectApprovalLevel(project.id, next));
-  };
+  const spaceDefault = tr("permissionbanner.useSpaceDefault", { level: levelTitle(draft.level) });
   return (
     <Section title={tr("permissionbanner.projectsTitle")} hint={tr("permissionbanner.projectsHint")} itemId="permissions.projects">
       {projects.length === 0 ? (
@@ -116,7 +107,7 @@ function ProjectLevels({ state, busy, save }: { state: ApprovalDefaultsState; bu
       ) : (
         <ItemList label={tr("permissionbanner.projectsTitle")} className="approval-projects">
           {projects.map((project) => {
-            const own = state.projects[project.id]?.level;
+            const own = draft.projects[project.id];
             const label = tr("permissionbanner.projectLevelFor", { project: project.name });
             return (
               <ItemRow
@@ -125,20 +116,20 @@ function ProjectLevels({ state, busy, save }: { state: ApprovalDefaultsState; bu
                 title={project.name}
                 description={project.path}
                 data-approval-project={project.id}
-                data-level={own ?? state.level}
-                trailing={state.canEdit ? (
+                data-level={own ?? draft.level}
+                data-autosave-row=""
+                trailing={canEdit ? (
                   <Select
                     className="approval-project-level"
                     label={label}
                     ariaLabel={label}
                     searchable={false}
-                    disabled={busy}
                     value={own ?? "inherit"}
                     options={[
                       { value: "inherit", label: spaceDefault },
                       ...APPROVAL_LEVEL_OPTIONS.map((option) => ({ value: option.level, label: tr(option.title) })),
                     ]}
-                    onChange={(value) => void choose(project, value)}
+                    onChange={(value) => void chooseProjectLevel(doc, project, value === "inherit" ? "inherit" : value as ApprovalLevel)}
                   />
                 ) : (
                   <span className="approval-project-value">{own ? levelTitle(own) : spaceDefault}</span>

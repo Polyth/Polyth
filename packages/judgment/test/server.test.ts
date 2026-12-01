@@ -55,7 +55,11 @@ test("settings isolate Spaces, validate known-valid foreign projects and enforce
   assert.deepEqual(other.global, { enabled: true }); assert.equal(other.revision, 0);
   await assert.rejects(f.request(f.a, "/api/judgment/settings", "GET", {}, f.context(f.b).projectId), /Project not found/);
   await assert.rejects(f.service.createRun({ space: f.a, projectId: f.context(f.b).projectId }), /Project not found/);
-  await assert.rejects(f.request(f.a, "/api/judgment/settings", "PUT", { revision: 0, level: "global", config: { enabled: true } }), /settings changed/);
+  const written = readFileSync(join(f.root, f.a.spaceId, "judgment", "settings.json"), "utf8");
+  await assert.rejects(f.request(f.a, "/api/judgment/settings", "PUT", { revision: 0, level: "global", config: { enabled: true } }),
+    { code: "conflict", message: /settings changed/ });
+  assert.equal(readFileSync(join(f.root, f.a.spaceId, "judgment", "settings.json"), "utf8"), written, "a stale write stores nothing");
+  assert.equal((await f.request(f.a, "/api/judgment/settings")).revision, 1);
   await assert.rejects(f.request(f.a, "/api/judgment/settings", "PUT", { revision: 1, level: "global", config: { enabled: true, apiKey: "must not persist" } }), /Invalid Judgment/);
   const disk = readFileSync(join(f.root, f.a.spaceId, "judgment", "settings.json"), "utf8");
   assert.doesNotMatch(disk, /apiKey|must not persist/);

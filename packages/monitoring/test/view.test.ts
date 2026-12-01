@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { createElement, Fragment, type ReactNode } from "react";
 import { Window } from "happy-dom";
+import { validLogSource, validUnit } from "../src/policy.ts";
+import { isLogSource, isServiceUnit } from "../widgets/model.ts";
 
 register("../../../apps/web/test/tsxHooks.mjs", import.meta.url);
 
@@ -15,7 +17,7 @@ const metrics = { hostname: "watcher", platform: "linux", cpuCount: 4, load: [6.
   disks: [{ mount: "/", size: 45 * GiB, used: 41 * GiB, available: 4.3 * GiB }], pressure: { cpu: 59.33, io: 0.99, memory: 0.04 } };
 const snapshot = (warnings: string[]) => ({ host: local, sampledAt: Date.now(), warnings, services: [], servicesAvailable: true, metrics });
 
-interface Answers { policy?: unknown; snapshot?: unknown; incident?: unknown; hosts?: unknown[]; asks?: string[]; logs?: string }
+interface Answers { policy?: unknown; snapshot?: unknown; incident?: unknown; hosts?: unknown[]; asks?: string[]; logs?: string; puts?: unknown[] }
 
 // The view's transport keeps the fetch it finds when it loads, so one stub
 // answers from whichever test is running.
@@ -24,6 +26,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const answers = current;
   const url = new URL(String(input), "http://monitoring.test");
   const path = url.pathname;
+  if (path.endsWith("/policy") && init?.method === "PUT") {
+    const body = JSON.parse(String(init.body)) as { expectedRevision: number; policy: object };
+    answers.puts?.push(body);
+    return Response.json({ ...body.policy, revision: body.expectedRevision + 1 });
+  }
   if (path.endsWith("/ask")) { answers.asks?.push(String(init?.method)); return Response.json({ sessionId: "chat-1", openedAt: 1 }); }
   if (path.endsWith("/snapshot") && answers.snapshot === "fail") return Response.json({ error: "unavailable", message: "Host probe failed" }, { status: 503 });
   const body = path.endsWith("/hosts") ? { items: answers.hosts ?? [local] }
@@ -37,9 +44,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json(body);
 }) as typeof fetch;
 
-async function mount(t: test.TestContext, answers: Answers, locale = "en") {
+async function mount(t: test.TestContext, answers: Answers, locale = "en", presentation: "surface" | "settings" = "surface") {
   const window = new Window({ url: "http://monitoring.test" });
-  const keys = ["window", "document", "navigator", "HTMLElement", "Node", "MutationObserver", "getComputedStyle"] as const;
+  const keys = ["window", "document", "navigator", "HTMLElement", "Node", "MutationObserver", "getComputedStyle", "localStorage"] as const;
   const previous = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
   keys.forEach((key) => Object.defineProperty(globalThis, key, { value: key === "window" ? window : (window as never)[key], configurable: true }));
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { value: true, configurable: true, writable: true });
@@ -66,10 +73,12 @@ async function mount(t: test.TestContext, answers: Answers, locale = "en") {
   const container = window.document.createElement("div"); window.document.body.append(container);
   const root = createRoot(container as unknown as HTMLElement);
   const settle = async () => { for (let i = 0; i < 8; i += 1) await act(async () => { await new Promise((done) => setImmediate(done)); }); };
-  await act(async () => { root.render(createElement(MonitoringView as never, { host, active: true } as never)); });
+  await act(async () => { root.render(createElement(MonitoringView as never, { host, active: true, presentation } as never)); });
   await settle();
+  const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
   t.after(async () => {
     await act(async () => { root.unmount(); });
+    resetSettingsAutosaveForTest();
     await window.happyDOM.close();
     keys.forEach((key, index) => { if (previous[index]) Object.defineProperty(globalThis, key, previous[index]!); else Reflect.deleteProperty(globalThis, key); });
   });
@@ -143,4 +152,22 @@ test("Ukrainian reads from the inline text, including the new phrases", async (t
   const view = await mount(t, { snapshot: snapshot(["disk"]) }, "uk");
   assert.match(view.text(), /Диск майже заповнений/);
   assert.match(view.text(), /Огляд/);
+});
+
+test("a permission change autosaves the whole policy with its revision, with no Save button", async (t) => {
+  const puts: Array<{ expectedRevision: number; policy: ReturnType<typeof policy> }> = [];
+  const view = await mount(t, { puts }, "en", "settings");
+  assert.ok(!view.buttons().some((item) => /save|discard/i.test(item.textContent ?? "")));
+  const toggle = view.container.querySelector('[role="switch"]') as unknown as HTMLElement;
+  const { act } = await import("react");
+  await act(async () => { toggle.click(); await new Promise((done) => setTimeout(done, 300)); });
+  await view.settle();
+  assert.deepEqual(puts, [{ expectedRevision: 1, policy: policy(false) }]);
+});
+
+test("the editor refuses exactly what the server would refuse", () => {
+  const values = ["journal", "kernel", "journal:nginx.service", "journal:nginx", "/var/log/syslog", "/etc/app.log", "/etc/passwd",
+    "/proc/x.log", "/var/log/../x", "logs/app.log", ".env/app.log", "logs/app.txt", "a\\b.log", "", "x".repeat(241) + ".log", "nginx.service", "-x.service", "a b.service"];
+  assert.deepEqual(values.map(isLogSource), values.map(validLogSource));
+  assert.deepEqual(values.map(isServiceUnit), values.map(validUnit));
 });

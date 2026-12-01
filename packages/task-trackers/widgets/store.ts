@@ -4,10 +4,8 @@ import { tt } from "./i18n.ts";
 import { api } from "./api.ts";
 import {
   DEFAULT_TASK_TRACKER_PREFERENCES,
-  mergePreferences,
   type TaskTrackerManagementDto,
   type TaskTrackerPreferences,
-  type TaskTrackerPreferencesPatch,
 } from "../src/types.ts";
 import { clearTaskTrackerCache } from "./cache.ts";
 
@@ -86,18 +84,13 @@ export function loadManagement(force = false): Promise<TaskTrackerManagementDto 
   return request;
 }
 
-/** Optimistic preference change with rollback; the server stays authoritative. */
-export async function updatePreferences(patch: TaskTrackerPreferencesPatch): Promise<boolean> {
-  const previous = state.data;
-  if (previous) {
-    emit({ data: { ...previous, preferences: mergePreferences(previous.preferences, patch) }, error: "" });
-  }
+/** The board's "try the sample" button: an action with its own request.
+ *  Settings values save through the documents in documents.ts. */
+export async function enableDemo(): Promise<void> {
   try {
-    applyManagement(await api.taskTrackerUpdateSettings(patch));
-    return true;
+    applyManagement(await api.taskTrackerUpdateSettings({ demo: true }));
   } catch (cause) {
-    emit({ data: previous, error: friendly(tt("tasktrackers.manage.couldNotSave"), cause) });
-    return false;
+    emit({ error: friendly(tt("tasktrackers.manage.couldNotSave"), cause) });
   }
 }
 

@@ -84,14 +84,22 @@ widgets/          Settings → Google
 
 | Route | Who | Does |
 |---|---|---|
-| `GET /api/google` | member | client, own `accounts` (with `enabled` here), `service` (full for admins, labels otherwise), `policy`, `canManage` |
+| `GET /api/google` | member | client, own `accounts` (with `enabled` here and its `revision`), `service` (full for admins, labels otherwise), `policy` (with `revision`), `canManage` |
 | `PUT`/`DELETE /api/google/client` | admin | Set or remove the Space OAuth client |
-| `PUT /api/google/policy` `{agentsMayUseService}` | admin | Let agents use service accounts |
+| `PUT /api/google/policy` `{agentsMayUseService, expectedRevision?}` | admin | Let agents use service accounts |
 | `POST /api/google/connect` `{capabilities, accountId?, owner?: "person"\|"space"}` | member (`space`: admin) | Start a sign-in for the caller or the Space |
 | `GET`/`DELETE /api/google/connect/:state`, `POST …/complete` | the starter | Follow, cancel or finish (pasted URL) that sign-in |
-| `PUT /api/google/accounts/:id` `{enabled}` | the owner | Turn their account on or off in this Space |
+| `PUT /api/google/accounts/:id` `{enabled, expectedRevision?}` | the owner | Turn their account on or off in this Space |
 | `DELETE /api/google/accounts/:id` | the owner | Disconnect their account (revokes at Google) |
 | `DELETE /api/google/service-accounts/:id` | admin | Disconnect a service account |
+
+Both switches autosave (Settings has no Save button for them): each write
+carries the `revision` the page read, a stale one is `409 conflict` and stores
+nothing, and a write without it behaves as before. An account's revision is per
+Space (`enablement-revisions.json` in the person's package storage, also
+advanced when a sign-in or disconnect changes the switch); the policy's is the
+host's (`host.people.servicePolicyRevision`). The OAuth client (ID, secret,
+Google's file) is credential entry and stays a form with its own button.
 
 | Tool | Capability | Mutating | Auto-Approve |
 |---|---|---|---|

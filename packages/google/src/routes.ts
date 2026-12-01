@@ -13,6 +13,14 @@ const capabilitiesFrom = (value: unknown): GoogleCapability[] => {
   return [...new Set(value)];
 };
 
+const expectedRevisionFrom = (value: unknown): number | undefined => {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+    return googleError("invalid-request", "expectedRevision must be a non-negative whole number.");
+  }
+  return value as number;
+};
+
 /**
  * Settings → Google. Every member manages their OWN accounts (connect, turn
  * on in this Space, disconnect); the OAuth client, Space service accounts and
@@ -28,6 +36,7 @@ export function googleRoutes(deps: { connector: GoogleConnector; flows: OAuthFlo
     const admin = roleAtLeast(rc.space.role, "admin");
     const self: GoogleAccountOwner = { kind: "person", userId };
     const ok = (data: unknown) => { rc.json(200, { ok: true, data }); return true; };
+    const policy = () => ({ ...connector.policy(spaceId), revision: connector.policyRevision(spaceId) });
     const requireAdmin = (): void => {
       if (!admin) googleError("permission-denied", "Only Space admins can manage the Space's Google setup and service accounts.");
     };
@@ -37,7 +46,7 @@ export function googleRoutes(deps: { connector: GoogleConnector; flows: OAuthFlo
         client: connector.clientConfig(spaceId),
         accounts: connector.listAccounts(spaceId, self),
         service: admin ? connector.listAccounts(spaceId, { kind: "space" }) : connector.serviceLabels(spaceId),
-        policy: connector.policy(spaceId),
+        policy: policy(),
         canManage: admin,
       });
     }
@@ -58,7 +67,8 @@ export function googleRoutes(deps: { connector: GoogleConnector; flows: OAuthFlo
     if (rc.path === "/api/google/policy" && rc.method === "PUT") {
       requireAdmin();
       const input = await rc.body();
-      return ok(connector.setPolicy(spaceId, { agentsMayUseService: input.agentsMayUseService as boolean }));
+      connector.setPolicy(spaceId, { agentsMayUseService: input.agentsMayUseService as boolean }, expectedRevisionFrom(input.expectedRevision));
+      return ok(policy());
     }
 
     if (rc.path === "/api/google/connect" && rc.method === "POST") {
@@ -115,7 +125,7 @@ export function googleRoutes(deps: { connector: GoogleConnector; flows: OAuthFlo
     if (accountPath && rc.method === "PUT") {
       const input = await rc.body();
       if (typeof input.enabled !== "boolean") return googleError("invalid-request", "enabled must be true or false.");
-      return ok(connector.setEnabled(spaceId, userId, accountPath[1]!, input.enabled));
+      return ok(connector.setEnabled(spaceId, userId, accountPath[1]!, input.enabled, expectedRevisionFrom(input.expectedRevision)));
     }
     if (accountPath && rc.method === "DELETE") {
       const result = await connector.disconnect(spaceId, self, accountPath[1]!);

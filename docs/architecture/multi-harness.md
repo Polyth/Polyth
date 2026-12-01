@@ -1333,7 +1333,17 @@ title (one line, ≤ 48 characters) and `#rrggbb` color for a harness
 (`widgets/HarnessAppearance.tsx`). `PUT /api/harnesses/<id>/appearance` stores
 them as `title`/`color` beside `enabled`/`priority`/`systemPrompt` in the
 Space's `harnesses/preferences.json`; an empty value clears it, and a routing
-`PUT /api/harnesses/preferences` keeps them. The registry lays them over every
+`PUT /api/harnesses/preferences` keeps them (it changes only the `enabled` and
+`priority` of the harnesses it names and keeps every other entry and field as
+stored). Settings autosaves that list as one record: `GET` and `PUT
+/api/harnesses/preferences` answer its `revision`, kept under the reserved
+`$list` entry of the same file (readers look harnesses up by id, so it is never
+taken for one); a `PUT` with a stale `expectedRevision` is refused with 409.
+A system prompt keeps its own `systemPromptRevision`, so the two never conflict.
+A harness's generic value controls save the same way through `GET`/`PUT
+/api/harnesses/<id>/controls?scope=harness|project` (revisions in
+`harnesses/control-revisions.json`; the older per-control `POST` also checks
+and bumps them; manager authority for every write). The registry lays them over every
 roster row and snapshot on read (`harnessAppearance` in `src/index.ts`), so a
 cached snapshot takes a change without a re-probe: `identity.name` becomes the
 title, `identity.defaultName` keeps the descriptor's name and `identity.color`

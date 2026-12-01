@@ -178,17 +178,24 @@ export const listedHarnesses = (rows: HarnessSnapshot[]) => {
   const ids = new Set(rows.map((row) => row.identity.id));
   return orderedHarnesses(rows).filter((row) => row.policy.enabled || !extraAccount(row) || !ids.has(row.identity.accounts!.family));
 };
-/** The body of a Harnesses list save: the listed rows in their new order, and
- *  each row the list leaves out exactly as it was, because the server resets
- *  a harness the save does not name (a hidden account would come back on). */
-export function listPreferences(next: readonly HarnessSnapshot[], rows: readonly HarnessSnapshot[]): { preferences: Record<string, { enabled: boolean; priority: number }> } {
-  const listed = new Set(next.map((row) => row.identity.id));
-  return {
-    preferences: Object.fromEntries([
-      ...next.map((row, index) => [row.identity.id, { enabled: row.policy.enabled, priority: index * 10 }] as const),
-      ...rows.filter((row) => !listed.has(row.identity.id)).map((row) => [row.identity.id, { enabled: row.policy.enabled, priority: row.policy.priority }] as const),
-    ]),
-  };
+/** `order` with the listed rows rearranged as `listed`; a row the list leaves
+ *  out (an extra account that is off) keeps its own place. */
+export function reorderListed(order: readonly string[], listed: readonly string[]): string[] {
+  const moved = new Set(listed);
+  const queue = [...listed];
+  const next = order.map((id) => moved.has(id) ? queue.shift()! : id);
+  return [...next, ...queue];
+}
+/** Rows as the list being edited has them: which may run, and their order. */
+export function withHarnessList(rows: HarnessSnapshot[], list: { enabled: Record<string, boolean>; order: readonly string[] } | undefined): HarnessSnapshot[] {
+  if (!list) return rows;
+  const place = new Map(list.order.map((id, index) => [id, index * 10]));
+  return rows.map((row) => {
+    const enabled = list.enabled[row.identity.id] ?? row.policy.enabled;
+    const priority = place.get(row.identity.id) ?? row.policy.priority;
+    return enabled === row.policy.enabled && priority === row.policy.priority
+      ? row : { ...row, policy: { ...row.policy, enabled, priority } };
+  });
 }
 export const autoCandidates = (rows: HarnessSnapshot[]) => orderedHarnesses(rows).filter((row) => row.policy.enabled && row.policy.autoSelect);
 // Match the prospective Auto route; cheap probes cannot promise successful native discovery.

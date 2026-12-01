@@ -51,6 +51,8 @@ import type { SettingsNavigationTarget } from "@polyth/web-sdk";
 import { guardedSettingsPageVisible, useGuardrails } from "../guardrails.ts";
 import { joinedSpaceSettingsPageVisible } from "../joinedSpaceSettings.ts";
 import { activeJoinedSpace, useSpaces } from "../spaces.ts";
+import { AutosaveStatus, noteSettingsClosed, noteSettingsOpened } from "./settings/autosaveUi.tsx";
+import { noteSettingsInteraction } from "../settings/saveTracker.ts";
 
 type DeclaredGroup = "Workspace" | "Engineering" | "Customize" | "System";
 type NavGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Customize" | "System";
@@ -279,6 +281,20 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   const [filter, setFilter] = useState("");
   const [cursor, setCursor] = useState(0);
   const paneRef = useRef<HTMLDivElement>(null);
+  // Autosave: attribute each change to the row the person touched (capture
+  // phase runs before the page's own handler), start every visit quiet, and
+  // keep anything still unconfirmed visible after the window closes.
+  useEffect(() => {
+    const pane = paneRef.current;
+    noteSettingsOpened();
+    const onInteraction = (event: Event) => noteSettingsInteraction(event.target);
+    const kinds = ["pointerdown", "keydown", "input", "change", "click", "focusout"] as const;
+    for (const kind of kinds) pane?.addEventListener(kind, onInteraction, true);
+    return () => {
+      for (const kind of kinds) pane?.removeEventListener(kind, onInteraction, true);
+      noteSettingsClosed();
+    };
+  }, []);
   const modalRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   // Closing unmounts Settings at once; its last frame still leaves toward the
@@ -924,6 +940,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
         <div className="modal-main settings-pane">
           <div className="modal-head settings-pane-head">
             {mobile ? (
+              <>
               <div className="settings-pane-head-bar">
                 <Button
                   type="button"
@@ -942,6 +959,8 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                   <IconButton icon={CloseIcon} label={tr("common.close")} onClick={closeSettings} />
                 </div>
               </div>
+              <div className="settings-mobile-save-status"><AutosaveStatus /></div>
+              </>
             ) : (
               <>
                 <div className="settings-pane-head-copy">
@@ -950,6 +969,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                   </h1>
                 </div>
                 <div className="settings-pane-head-actions">
+                  <AutosaveStatus />
                   <span className="dialog-hint" id="settings-close-hint"><kbd>{tr("settingsview.esc")}</kbd> {tr("settingsview.close")}</span>
                   {/* Fixed-width slot: the close button never shifts between
                       pages with and without a package tour. */}

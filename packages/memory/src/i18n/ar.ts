@@ -9,7 +9,6 @@ export const ar: MemoryMessages = {
   "memory.retry": "إعادة المحاولة",
   "memory.export": "تصدير",
   "memory.new": "ذكرى جديدة",
-  "memory.save": "حفظ",
 
   "memory.action.reload": "إعادة تحميل السجل الحالي",
   "memory.action.stageImport": "استيراد…",
@@ -37,8 +36,6 @@ export const ar: MemoryMessages = {
   "memory.field.sources": "المصادر",
   "memory.field.pathsOrContexts": "مسارات أو سياقات",
   "memory.editor.help": "الحفظ اليدوي مقفل من المستخدم. يمكن إيقاف التسليم المستقبلي أو نسيانه؛ أما السياق الأصلي الذي سُلّم بالفعل فلا يمكن إزالته.",
-  "memory.editor.unsaved": "تغييرات غير محفوظة",
-  "memory.editor.discard": "تجاهل",
   "memory.editor.more": "تفاصيل إضافية",
   "memory.editor.remove": "إزالة «{value}»",
   "memory.editor.size": "{used} من {max} ك.ب",
@@ -73,7 +70,6 @@ export const ar: MemoryMessages = {
   "memory.help.corrupt": "رفض الخادم بيانات الذاكرة هذه باعتبارها غير صالحة. صدّر السجلات الحالية، وصحّح الملف، ثم أعد المحاولة.",
 
   "memory.notice.saved": "حُفظت الذكرى وقُفلت لهذا المشروع.",
-  "memory.notice.policyUpdated": "حُدِّثت سياسة الذاكرة.",
   "memory.notice.reviewed": "وُسم كمراجَع.",
   "memory.notice.pinned": "تم التثبيت.",
   "memory.notice.unpinned": "أُلغي التثبيت.",
@@ -99,7 +95,6 @@ export const ar: MemoryMessages = {
   "memory.error.corruptShort": "رفض الخادم بيانات الذاكرة هذه باعتبارها غير صالحة.",
   "memory.error.unavailableShort": "خدمة الذاكرة غير متاحة على هذا الخادم.",
 
-  "memory.confirm.discardDraft": "هل تريد تجاهل هذه المسودة غير المحفوظة من الذكرى؟",
   "memory.confirm.bulkArchive": "هل تريد أرشفة السجلات المحددة المطابقة للمرشّحات الحالية في {project}؟ السجلات: {count}. الإجراءات الجماعية محدودة بـ {max} سجل ولا يمكن التراجع عنها تلقائيًا.",
   "memory.confirm.bulkForget": "هل تريد نسيان السجلات المحددة المطابقة للمرشّحات الحالية في {project}؟ السجلات: {count}. الإجراءات الجماعية محدودة بـ {max} سجل ولا يمكن التراجع عنها تلقائيًا.",
   "memory.confirm.forgetOne": "هل تريد نسيان «{title}» من {project}؟ هذا يوقف التسليم المستقبلي، ولا يمكنه محو السياق الأصلي الذي سُلّم بالفعل، ولن يُستعاد تلقائيًا.",

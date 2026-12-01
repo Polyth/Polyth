@@ -37,7 +37,7 @@ import {
   TerminalIcon,
   UploadIcon,
 } from "../../../apps/web/src/components/ui/icons.ts";
-import { EmptyState, PageHead, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
+import { EmptyState, PageHead, Section, Seg, SettingsConflictNote, useSettingsDocument, type SettingsDocumentSpec } from "../../../apps/web/src/components/settings/parts.tsx";
 import { getLocaleSnapshot, subscribeLocale } from "../../../apps/web/src/i18n/index.ts";
 import { harnessDisplayName } from "./presentation.ts";
 import {
@@ -111,7 +111,7 @@ const LEGACY_ACCESS: McpAccessDto = { canManageSpace: true, canManagePersonal: f
 type SelectionRef = { current: string };
 type InstallMode = "http" | "stdio" | "import";
 type SecretRow = { key: string; value: string };
-type RowBusy = "probe" | "toggle" | "remove" | "override" | "tools";
+type RowBusy = "probe" | "remove" | "override" | "tools";
 
 function useFormActivity(selectionRef: SelectionRef, selectionKey: string) {
   const mounted = useRef(false);
@@ -716,6 +716,59 @@ function McpToolDetails({ tool }: { tool: McpToolDto }) {
   </li>;
 }
 
+/** One server's on/off switch, autosaved against that record's revision. The
+ *  record is seeded from the list the page holds, so a row costs no read of its
+ *  own; only a conflict reads the server again. */
+function McpEnabledSwitch({ server, personal, projectId, disabled, onStored }: {
+  server: McpInstallationDto;
+  personal: boolean;
+  projectId?: string;
+  disabled: boolean;
+  onStored: (stored: McpInstallationDto) => void;
+}) {
+  const record = (row: McpInstallationDto) => ({ value: { enabled: row.enabled }, revision: row.revision });
+  const opened = useRef(false);
+  const spec: SettingsDocumentSpec<{ enabled: boolean }> = {
+    id: `harness-runtime.mcp.${personal ? "personal" : projectId ?? "space"}.${server.id}`,
+    load: async () => {
+      if (!opened.current) return record(server);
+      const rows = await api.get<McpInstallationDto[]>(serversPath(personal, projectId));
+      const row = rows.find((candidate) => candidate.id === server.id);
+      if (!row) throw Object.assign(new Error("MCP server not found"), { status: 404, code: "not-found" });
+      return record(row);
+    },
+    save: async ({ enabled }, expectedRevision) => {
+      const stored = await api.patch<McpInstallationDto>(
+        serversPath(personal, projectId, `/${encodeURIComponent(server.id)}`),
+        { enabled, expectedRevision },
+      );
+      onStored(stored);
+      return record(stored);
+    },
+  };
+  const doc = useSettingsDocument(spec);
+  // Once open, a read means a conflict: it must come from the server.
+  opened.current = doc.phase === "ready";
+  // A newer list (an edit, another device) moves the switch too.
+  useEffect(() => {
+    if (doc.phase === "ready") doc.applyRemote(record(server));
+  }, [spec.id, doc.phase, server.revision]);
+  const enabled = doc.value?.enabled ?? server.enabled;
+  return <>
+    <Switch
+      className="pkg-mcp-server-switch"
+      checked={enabled}
+      disabled={disabled || doc.phase !== "ready"}
+      label={mcpText(enabled ? "server.disable" : "server.enable", { name: server.name })}
+      onChange={(next) => doc.set({ enabled: next })}
+    />
+    {doc.rejected && <div className="form-error pkg-mcp-server-problem" role="alert">{doc.rejected}</div>}
+    {doc.conflicts.length > 0 && <div className="pkg-mcp-server-problem">
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    </div>}
+  </>;
+}
+
 export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
   useLocaleRefresh();
   const activeProjectId = useStore((state) => state.activeProjectId);
@@ -964,23 +1017,6 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
     }
   };
 
-  const toggle = async (server: McpInstallationDto) => {
-    if (!ownsSelectedScope(server) || !markBusy(server.id, "toggle")) return;
-    const operationKey = selectionKey;
-    setError("");
-    try {
-      await api.patch<McpInstallationDto>(
-        serversPath(personal, projectId, `/${encodeURIComponent(server.id)}`),
-        { enabled: !server.enabled, expectedRevision: server.revision },
-      );
-      if (stillCurrent(operationKey)) await refresh();
-    } catch (cause) {
-      if (stillCurrent(operationKey)) setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (stillCurrent(operationKey)) clearBusy(server.id);
-    }
-  };
-
   const override = async (server: McpInstallationDto, enabled: boolean, edit = false) => {
     if (scope !== "project" || !projectId || !markBusy(server.id, "override")) return;
     const operationKey = selectionKey;
@@ -1099,6 +1135,7 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
       key={server.id}
       className="pkg-mcp-server"
       data-mcp-server={server.id}
+      data-autosave-row=""
       data-enabled={server.enabled ? "true" : "false"}
       data-expanded={expanded ? "true" : undefined}
     >
@@ -1127,14 +1164,25 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
             {mcpText(server.transport.kind === "stdio" ? "secrets.envList" : "secrets.headerList", { keys: keys.join(", ") })}
           </div>}
         </div>
-        {(editable || (inherited && canWrite)) && <Switch
+        {editable && <McpEnabledSwitch
+          key={`${selectionKey}:${server.id}`}
+          server={server}
+          personal={personal}
+          projectId={projectId}
+          disabled={!!rowBusy}
+          onStored={(stored) => {
+            if (!stillCurrent(selectionKey)) return;
+            setServers((rows) => rows.map((row) => row.id === stored.id ? { ...row, ...stored } : row));
+            void refresh();
+          }}
+        />}
+        {/* Turning an inherited server off or on here creates the project's own entry. */}
+        {inherited && canWrite && <Switch
           className="pkg-mcp-server-switch"
           checked={server.enabled}
           disabled={!!rowBusy}
-          label={inherited
-            ? mcpText(server.enabled ? "server.turnOffForProject" : "server.turnOnForProject", { name: server.name })
-            : mcpText(server.enabled ? "server.disable" : "server.enable", { name: server.name })}
-          onChange={(next) => void (inherited ? override(server, next) : toggle(server))}
+          label={mcpText(server.enabled ? "server.turnOffForProject" : "server.turnOnForProject", { name: server.name })}
+          onChange={(next) => void override(server, next)}
         />}
       </div>
       <div className="pkg-mcp-server-actions">

@@ -46,6 +46,7 @@ export {
   isApprovalLevel,
   parseApprovalDefaults,
   type ApprovalDefault,
+  type ApprovalDefaultsInput,
   type ApprovalDefaultsService,
   type ApprovalDefaultsState,
   type ApprovalLevel,

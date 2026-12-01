@@ -187,6 +187,17 @@ test("tool calls act only for the person who sent the turn and stop after they d
   await assert.rejects(execute({ action: "get", fileId: "abc" }, { ...ctx, spaceId: "spc_b" }), refusedWithout(/^permission-denied:/));
   await assert.rejects(execute({ action: "get", fileId: "abc", account: "eve@example.com" }, ctx), /^Error: not-connected: None of the Google accounts you can use here matches/);
 
+  const listed = async () => ((await call("/api/google", "GET", {}, "member", "usr_1")).payload.data!.accounts as Array<{ enabled: boolean; revision: number }>)[0]!;
+  const connected = await listed();
+  assert.deepEqual([connected.enabled, connected.revision], [true, 1], "turning it on at sign-in is a change too");
+  const stale = await call("/api/google/accounts/1001", "PUT", { enabled: false, expectedRevision: 0 }, "member", "usr_1");
+  assert.deepEqual([stale.status, stale.payload.error], [409, "conflict"]);
+  assert.deepEqual([(await listed()).enabled, (await listed()).revision], [true, 1], "a stale write stores nothing");
+  assert.equal((await call("/api/google/accounts/1001", "PUT", { enabled: false, expectedRevision: -1 }, "member", "usr_1")).payload.error, "invalid-request");
+  assert.equal((await call("/api/google/accounts/1001", "PUT", { enabled: false, expectedRevision: 1 }, "owner", "usr_admin")).status, 404, "a revision gives nobody another person's account");
+  const current = await call("/api/google/accounts/1001", "PUT", { enabled: true, expectedRevision: 1 }, "member", "usr_1");
+  assert.deepEqual([current.payload.data!.enabled, current.payload.data!.revision], [true, 2]);
+
   // Turned off in this Space: the agent is refused until the person turns it back on.
   assert.equal(((await call("/api/google/accounts/1001", "PUT", { enabled: false }, "member", "usr_1")).payload.data as { enabled: boolean }).enabled, false);
   await assert.rejects(execute({ action: "get", fileId: "abc" }, ctx), /^Error: not-connected: Connect your Google account/);
@@ -221,7 +232,7 @@ test("Space service accounts are admin-managed, shown to members only as a label
   const adminView = (await call("/api/google", "GET", {}, "admin", "usr_admin")).payload.data!;
   assert.equal((adminView.service as Array<{ email: string }>)[0]!.email, "team@example.com");
   assert.deepEqual(adminView.accounts, [], "a service account is nobody's personal account");
-  assert.deepEqual(adminView.policy, { agentsMayUseService: false });
+  assert.deepEqual(adminView.policy, { agentsMayUseService: false, revision: 0 });
   const memberView = (await call("/api/google", "GET", {}, "member", "usr_2")).payload.data!;
   assert.deepEqual(memberView.service, [{ label: "Team", status: "connected", capabilities: ["drive.read"] }]);
   assert.doesNotMatch(JSON.stringify(memberView), /team@example\.com|3003/);
@@ -233,7 +244,17 @@ test("Space service accounts are admin-managed, shown to members only as a label
 
   assert.equal((await call("/api/google/policy", "PUT", { agentsMayUseService: true }, "member", "usr_2")).status, 403);
   assert.equal((await call("/api/google/policy", "PUT", { agentsMayUseService: "yes" }, "admin", "usr_admin")).payload.error, "invalid-request");
-  assert.deepEqual((await call("/api/google/policy", "PUT", { agentsMayUseService: true }, "admin", "usr_admin")).payload.data, { agentsMayUseService: true });
+  // A write without a revision (an older client) still works and advances it.
+  assert.deepEqual((await call("/api/google/policy", "PUT", { agentsMayUseService: true }, "admin", "usr_admin")).payload.data, { agentsMayUseService: true, revision: 1 });
+  const stale = await call("/api/google/policy", "PUT", { agentsMayUseService: false, expectedRevision: 0 }, "admin", "usr_admin");
+  assert.deepEqual([stale.status, stale.payload.error], [409, "conflict"]);
+  assert.deepEqual((await call("/api/google", "GET", {}, "admin", "usr_admin")).payload.data!.policy, { agentsMayUseService: true, revision: 1 }, "a stale write stores nothing");
+  for (const expectedRevision of [-1, 1.5, "1", null]) {
+    const invalid = await call("/api/google/policy", "PUT", { agentsMayUseService: false, expectedRevision }, "admin", "usr_admin");
+    assert.deepEqual([invalid.status, invalid.payload.error], [400, "invalid-request"]);
+  }
+  assert.equal((await call("/api/google/policy", "PUT", { agentsMayUseService: false, expectedRevision: 1 }, "member", "usr_2")).status, 403, "a current revision grants a member nothing");
+  assert.deepEqual((await call("/api/google/policy", "PUT", { agentsMayUseService: true, expectedRevision: 1 }, "admin", "usr_admin")).payload.data, { agentsMayUseService: true, revision: 2 });
   assert.equal((JSON.parse((await execute({ action: "get", fileId: "abc" }, ctx)).output) as { account: string }).account, "team@example.com");
   assert.equal((JSON.parse((await execute({ action: "get", fileId: "abc" }, { ...ctx, actorUserId: undefined })).output) as { account: string }).account, "team@example.com");
 

@@ -16,7 +16,13 @@ globalThis.fetch = (input, init) => handleFetch(String(input), init);
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: JudgmentSettings } = await import("../widgets/JudgmentSettings.tsx");
-const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
+const { getSaveSummary } = await import("../../../apps/web/src/settings/saveTracker.ts");
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = () => wait(10);
+/** Past the autosave engine's coalescing window. */
+const settle = () => wait(250);
+test.beforeEach(() => { resetSettingsAutosaveForTest(); localStorage.clear(); });
 const snapshot = (enabled = true): JudgmentSettingsSnapshot => ({
   revision: 1, global: { enabled }, engineId: "dedicated", engines: [{ id: "dedicated", name: "Dedicated Judgment engine", recommended: true }],
   defaultTarget: { engineId: "dedicated", providerId: "test-provider", modelId: "test-model" },
@@ -51,7 +57,7 @@ test("settings discard a stale project load and save canonical config without a 
     assert.equal(toggle.getAttribute("aria-checked"), "false");
     assert.equal(container.textContent?.includes("Dedicated Judgment engine"), true);
     assert.equal(container.querySelectorAll('[aria-label="Judgment engine"]').length, 0, "the only engine is informational");
-    await act(async () => { toggle.click(); await pause(); });
+    await act(async () => { toggle.click(); await settle(); });
     assert.equal(toggle.getAttribute("aria-checked"), "true");
     assert.equal(calls.filter((call) => call.body).length, 1);
     assert.ok(calls.every((call) => call.path.startsWith("/api/judgment/")));
@@ -119,7 +125,7 @@ test("choosing a route clears the model override and Check reports the answering
     const free = [...container.querySelectorAll(".judgment-route")].find((row) => row.textContent?.includes("Free Route"))!;
     assert.match(free.textContent ?? "", /Free/);
     assert.equal(free.querySelector('[aria-expanded]'), null, "a keyless route offers no credential control");
-    await act(async () => { (free.querySelector('input[type="radio"]') as HTMLInputElement).click(); await pause(); });
+    await act(async () => { (free.querySelector('input[type="radio"]') as HTMLInputElement).click(); await settle(); });
     assert.deepEqual(calls.at(-1)!.body, { level: "global", revision: 1, config: { enabled: true, providerId: "free" } });
     assert.match(container.textContent ?? "", /without an account/);
     assert.match(container.querySelector(".judgment-status")?.textContent ?? "", /Free Route.*Free Model · free\.example/);
@@ -148,7 +154,7 @@ test("automatic model clears only the explicit Judgment model override", async (
     await act(async () => { await pause(); });
     const automatic = [...container.querySelectorAll("button")].find((button) => button.textContent === "Use automatic model")!;
     assert.ok(automatic);
-    await act(async () => { automatic.click(); await pause(); });
+    await act(async () => { automatic.click(); await settle(); });
     assert.equal(state.revision, 2);
     assert.match(container.textContent ?? "", /Automatic · Test Model/);
   } finally { await act(async () => root.unmount()); container.remove(); }
@@ -198,7 +204,7 @@ test("uses render from the snapshot and the switch saves the full config", async
     assert.equal(first.querySelector('[role="switch"]')!.getAttribute("aria-checked"), "false", "defaultEnabled is the fallback");
     assert.equal(second.querySelector('[role="switch"]')!.getAttribute("aria-checked"), "true");
     assert.equal(first.querySelector("[aria-expanded]"), null, "options only exist for a use that is on");
-    await act(async () => { (first.querySelector('[role="switch"]') as HTMLButtonElement).click(); await pause(); });
+    await act(async () => { (first.querySelector('[role="switch"]') as HTMLButtonElement).click(); await settle(); });
     assert.deepEqual(puts(calls).at(-1)!.body, { level: "global", revision: 1, config: { enabled: true, uses: { "demo.check": { enabled: true } } } });
     const toggle = card(container, "Completion check").querySelector("[aria-expanded]") as HTMLButtonElement;
     assert.equal(toggle.getAttribute("aria-expanded"), "false");
@@ -223,7 +229,7 @@ test("a long-evidence use warns only when the route it would use runs locally", 
   } finally { await unmount(); }
 });
 
-test("parameter edits are debounced, saved with their kind's value and server errors are shown", async () => {
+test("typed text waits for blur, other kinds save at once, and a refused value is put back", async () => {
   const calls: Array<{ path: string; body?: any }> = [];
   let reject = false;
   const { container, unmount } = await mount(() => ({ ...snapshot(), global: { enabled: true, uses: { "demo.check": { enabled: true } } }, uses: uses() }), calls,
@@ -233,19 +239,22 @@ test("parameter edits are debounced, saved with their kind's value and server er
     const note = container.querySelector('input[aria-label="Completion check: Note"]') as HTMLInputElement;
     assert.equal(note.maxLength, 20);
     const setValue = (value: string) => { const setter = Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!; setter.call(note, value); note.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event); };
-    await act(async () => { setValue("h"); setValue("he"); setValue("hey"); await pause(); });
-    assert.equal(puts(calls).length, 0, "typing does not save until it settles");
+    await act(async () => { setValue("h"); setValue("he"); setValue("hey"); await wait(1_000); });
+    assert.equal(puts(calls).length, 0, "a half-typed instruction never leaves the field");
     assert.equal((container.querySelector('input[aria-label="Completion check: Note"]') as HTMLInputElement), note, "the field keeps its identity");
-    await act(async () => { note.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true }) as unknown as Event); await pause(); });
+    await act(async () => { note.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true }) as unknown as Event); await settle(); });
     assert.equal(puts(calls).length, 1, "blur flushes one save");
     assert.deepEqual(puts(calls)[0]!.body.config.uses["demo.check"], { enabled: true, params: { note: "hey" } });
     const strict = container.querySelector('[role="switch"][aria-label="Completion check: Strict"]') as HTMLButtonElement;
-    await act(async () => { strict.click(); await new Promise((resolve) => setTimeout(resolve, 60)); });
+    await act(async () => { strict.click(); await settle(); });
     assert.deepEqual(puts(calls).at(-1)!.body.config.uses["demo.check"].params, { note: "hey", strict: true });
     reject = true;
     const beta = [...container.querySelectorAll('[aria-label="Completion check: Mode"] button')].find((button) => button.textContent === "Beta") as HTMLButtonElement;
-    await act(async () => { beta.click(); await new Promise((resolve) => setTimeout(resolve, 60)); });
-    assert.match(container.querySelector(".judgment-uses-error")?.textContent ?? "", /Invalid value for Completion check: Note/);
+    await act(async () => { beta.click(); await settle(); });
+    assert.match(getSaveSummary().message ?? "", /Invalid value for Completion check: Note/);
+    assert.equal([...container.querySelectorAll('[aria-label="Completion check: Mode"] button')]
+      .find((button) => button.textContent === "Beta")!.getAttribute("aria-pressed"), "false", "the refused value is put back");
+    assert.equal(strict.getAttribute("aria-checked"), "true", "confirmed values stay");
   } finally { await unmount(); }
 });
 
@@ -261,7 +270,7 @@ test("project level shows inherited versus overridden uses and resets the overri
     assert.match(overridden.textContent ?? "", /Set for this project/);
     assert.equal(overridden.querySelector('[role="switch"]')!.getAttribute("aria-checked"), "false");
     const reset = [...overridden.querySelectorAll("button")].find((button) => /all projects/.test(button.textContent ?? "")) as HTMLButtonElement;
-    await act(async () => { reset.click(); await pause(); });
+    await act(async () => { reset.click(); await settle(); });
     assert.deepEqual(puts(calls).at(-1)!.body, { level: "project", revision: 1, config: {} });
     assert.match(card(container, "Review verdict").textContent ?? "", /Same as all projects/);
     assert.equal(card(container, "Review verdict").querySelector('[role="switch"]')!.getAttribute("aria-checked"), "true");
@@ -281,4 +290,67 @@ test("uses are disabled while Judgment is off and an empty registry says so", as
   try {
     assert.match(empty.container.textContent ?? "", /Features that can use Judgment appear here when their packages are enabled/);
   } finally { await empty.unmount(); }
+});
+
+test("a change sends the whole level with its revision; a 409 re-reads and keeps the other device's fields", async () => {
+  const calls: Array<{ path: string; body?: any }> = [];
+  let state: JudgmentSettingsSnapshot = { ...snapshot(), global: { enabled: true, uses: { "demo.check": { enabled: false } } }, uses: uses() };
+  handleFetch = async (path, init) => {
+    const body = init?.body ? JSON.parse(init.body as string) : undefined;
+    calls.push({ path, body });
+    if (init?.method !== "PUT") return json(state);
+    if (body.revision !== state.revision) {
+      return new Response(JSON.stringify({ code: "conflict", message: "changed" }), { status: 409, headers: { "content-type": "application/json" } });
+    }
+    state = { ...state, revision: state.revision + 1, global: body.config };
+    return json(state);
+  };
+  const container = document.createElement("div"); document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(JudgmentSettings, { projectId: "a", openVault() {} })); await pause(); });
+    assert.equal(calls.length, 1, "the page and both documents share one read");
+    // Another device adds an instruction to a second feature and pins a model.
+    state = { ...state, revision: 5, global: { enabled: true, modelId: "test-model", uses: { "demo.check": { enabled: false }, "demo.review": { enabled: false } } } };
+    await act(async () => { (card(container, "Completion check").querySelector('[role="switch"]') as HTMLButtonElement).click(); await settle(); });
+    assert.deepEqual(puts(calls).map((call) => call.body.revision), [1, 5]);
+    assert.deepEqual(puts(calls).at(-1)!.body, { level: "global", revision: 5, config: { enabled: true, modelId: "test-model",
+      uses: { "demo.check": { enabled: true }, "demo.review": { enabled: false } } } });
+    assert.equal(card(container, "Review verdict").querySelector('[role="switch"]')!.getAttribute("aria-checked"), "false");
+  } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
+test("a conflict inside a dotted feature id resolves to the other device's value", async () => {
+  const calls: Array<{ path: string; body?: any }> = [];
+  const config = (note: string) => ({ enabled: true, uses: { "demo.check": { enabled: true, params: { note } } } });
+  let state: JudgmentSettingsSnapshot = { ...snapshot(), global: config("old"), uses: uses() };
+  handleFetch = async (_path, init) => {
+    const body = init?.body ? JSON.parse(init.body as string) : undefined;
+    calls.push({ path: _path, body });
+    if (init?.method !== "PUT") return json(state);
+    if (body.revision !== state.revision) {
+      return new Response(JSON.stringify({ code: "conflict", message: "changed" }), { status: 409, headers: { "content-type": "application/json" } });
+    }
+    state = { ...state, revision: state.revision + 1, global: body.config };
+    return json(state);
+  };
+  const container = document.createElement("div"); document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(JudgmentSettings, { projectId: "a", openVault() {} })); await pause(); });
+    await act(async () => { (card(container, "Completion check").querySelector("[aria-expanded]") as HTMLButtonElement).click(); });
+    const note = container.querySelector('input[aria-label="Completion check: Note"]') as HTMLInputElement;
+    state = { ...state, revision: 2, global: config("theirs") };
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(note, "mine");
+      note.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    await act(async () => { note.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true }) as unknown as Event); await settle(); });
+    const take = container.querySelector(".settings-conflict button") as HTMLButtonElement;
+    assert.ok(take, "the same instruction changed twice is asked about");
+    await act(async () => { take.click(); await settle(); });
+    assert.equal(container.querySelector(".settings-conflict"), null);
+    assert.equal(note.value, "theirs");
+    assert.deepEqual(state.global, config("theirs"));
+  } finally { await act(async () => root.unmount()); container.remove(); }
 });

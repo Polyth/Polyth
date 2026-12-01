@@ -71,6 +71,7 @@ const { default: SharedChatDialog } = await import("../src/components/SharedChat
 const { default: SessionList } = await import("../src/components/sidebar/SessionList.tsx");
 const { default: Composer } = await import("../src/components/Composer.tsx");
 const { default: SharingPolicySection } = await import("../src/components/settings/SharingPolicySection.tsx");
+const { resetSettingsAutosaveForTest } = await import("../src/settings/autosave.ts");
 const { handleSessionRemoved } = await import("../src/init.ts");
 const { isSyncInbound } = await import("../src/sync.ts");
 
@@ -457,7 +458,11 @@ const policy = (over: Partial<SpaceSharingPolicyDto> = {}): SpaceSharingPolicyDt
   ...over,
 });
 
-test("Space admins edit the sharing policy; each change carries the revision", async () => {
+/** Past the autosave coalescing window, so a change is on the server. */
+const afterAutosave = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+
+test("Space admins edit the sharing policy; each change carries the whole policy and its revision", async () => {
+  resetSettingsAutosaveForTest();
   calls.length = 0;
   route("GET", "/api/sharing/policy", () => ({ status: 200, body: policy() }));
   route("PUT", "/api/sharing/policy", () => ({ status: 200, body: policy({ membersMayShare: false, revision: 3 }) }));
@@ -467,14 +472,53 @@ test("Space admins edit the sharing policy; each change carries the revision", a
       .find((item) => item.getAttribute("aria-label") === "Members may share");
     assert.equal(toggle?.getAttribute("aria-checked"), "true");
     await click(toggle);
-    assert.deepEqual(calls.find((call) => call.method === "PUT")?.body, { membersMayShare: false, expectedRevision: 2 });
     assert.equal(toggle?.getAttribute("aria-checked"), "false");
+    await afterAutosave();
+    await settle();
+    assert.deepEqual(calls.find((call) => call.method === "PUT")?.body, {
+      defaultVisibility: "private", allowSpaceVisibility: true, membersMayShare: false, maxMemberAccess: "manage", expectedRevision: 2,
+    });
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("another admin's change to the policy merges by field instead of being overwritten", async () => {
+  resetSettingsAutosaveForTest();
+  calls.length = 0;
+  let server = policy();
+  route("GET", "/api/sharing/policy", () => ({ status: 200, body: server }));
+  route("PUT", "/api/sharing/policy", () => {
+    // The fake fetch records the request before it answers.
+    const input = calls.at(-1)?.body as Record<string, unknown>;
+    if (input.expectedRevision !== server.revision) return { status: 409, body: { error: "conflict", message: "The sharing policy changed" } };
+    const { expectedRevision: _revision, ...rest } = input;
+    server = { ...server, ...rest, revision: server.revision + 1 };
+    return { status: 200, body: server };
+  });
+  const view = await mount(createElement(SharingPolicySection));
+  try {
+    // Saved elsewhere after this page read the policy.
+    server = policy({ maxMemberAccess: "view", revision: 3 });
+    const toggle = [...view.container.querySelectorAll<HTMLElement>('[role="switch"]')]
+      .find((item) => item.getAttribute("aria-label") === "Sharing with the whole Space");
+    await click(toggle);
+    await afterAutosave();
+    await settle();
+    await afterAutosave();
+    await settle();
+    const puts = calls.filter((call) => call.method === "PUT");
+    assert.equal(puts.length, 2, "the stale save met a conflict and went again");
+    assert.equal(server.maxMemberAccess, "view", "the other admin's change stays");
+    assert.equal(server.allowSpaceVisibility, false, "mine goes on top");
+    assert.equal(server.revision, 4);
   } finally {
     await view.unmount();
   }
 });
 
 test("members see the sharing policy read-only, and installs without it see nothing", async () => {
+  resetSettingsAutosaveForTest();
   route("GET", "/api/sharing/policy", () => ({ status: 200, body: policy({ canEdit: false, defaultVisibility: "space" }) }));
   let view = await mount(createElement(SharingPolicySection));
   try {
@@ -487,6 +531,7 @@ test("members see the sharing policy read-only, and installs without it see noth
     await view.unmount();
   }
 
+  resetSettingsAutosaveForTest();
   route("GET", "/api/sharing/policy", () => ({ status: 404, body: { error: "not-found", message: "no policy" } }));
   view = await mount(createElement(SharingPolicySection));
   try {

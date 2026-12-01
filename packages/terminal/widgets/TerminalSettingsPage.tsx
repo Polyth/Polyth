@@ -1,20 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
-import { ErrorState, PageHead, Row, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import {
+  defineSettingsDocument,
+  ErrorState,
+  PageHead,
+  Row,
+  Section,
+  SettingsConflictNote,
+  useSettingsDocument,
+} from "../../../apps/web/src/components/settings/parts.tsx";
+import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 const AUTO_SHELL = "auto";
+const SHELL_PATH = "/api/terminals/shell";
 
 interface ShellSnapshot {
   shell: string;
+  revision?: number;
   autoShell: string;
   effectiveShell: string;
   available: Array<{ path: string; name: string }>;
 }
 
+type ShellFacts = Omit<ShellSnapshot, "shell" | "revision">;
+
 const parseSnapshot = (value: unknown): ShellSnapshot => {
   const raw = (value ?? {}) as Partial<ShellSnapshot>;
   return {
     shell: typeof raw.shell === "string" ? raw.shell : AUTO_SHELL,
+    revision: typeof raw.revision === "number" ? raw.revision : 0,
     autoShell: typeof raw.autoShell === "string" ? raw.autoShell : "",
     effectiveShell: typeof raw.effectiveShell === "string" ? raw.effectiveShell : "",
     available: Array.isArray(raw.available)
@@ -24,64 +38,65 @@ const parseSnapshot = (value: unknown): ShellSnapshot => {
   };
 };
 
+// What the host has installed comes with every answer; only the choice itself
+// is the autosaved document.
+let shellFacts: ShellFacts | null = null;
+const factListeners = new Set<() => void>();
+const subscribeFacts = (listener: () => void) => {
+  factListeners.add(listener);
+  return () => { factListeners.delete(listener); };
+};
+const readFacts = () => shellFacts;
+
+function shellRecord(response: unknown) {
+  const { shell, revision, ...facts } = parseSnapshot(response);
+  shellFacts = facts;
+  for (const listener of [...factListeners]) listener();
+  return { value: { shell }, revision: revision ?? 0 };
+}
+
+const api = createApiTransport();
+
+const shellDocument = defineSettingsDocument<{ shell: string }>({
+  id: "terminal.shell",
+  load: async () => shellRecord(await api.get<unknown>(SHELL_PATH)),
+  save: async ({ shell }, expectedRevision) => shellRecord(await api.put<unknown>(SHELL_PATH, {
+    shell,
+    ...(typeof expectedRevision === "number" ? { expectedRevision } : {}),
+  })),
+  labels: () => ({ shell: tr("terminalsettings.shell") }),
+});
+
 export default function TerminalSettingsPage({ host }: { host: WebPackageHost }) {
   const { Select } = host.ui.components;
   const t = host.ui.locale.translate;
-  const api = useMemo(() => createApiTransport(), []);
-  const mounted = useRef(true);
-  const [snapshot, setSnapshot] = useState<ShellSnapshot | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const doc = useSettingsDocument(shellDocument);
+  const facts = useSyncExternalStore(subscribeFacts, readFacts, readFacts);
 
-  const load = () => {
-    setError(null);
-    void api.get<unknown>("/api/terminals/shell")
-      .then((result) => { if (mounted.current) setSnapshot(parseSnapshot(result)); })
-      .catch((cause: unknown) => { if (mounted.current) setError(cause); });
-  };
-
+  // The document loads once per Space; reopening the page re-reads the
+  // installed shells and a choice made elsewhere.
   useEffect(() => {
-    mounted.current = true;
-    load();
-    return () => { mounted.current = false; };
+    if (doc.phase === "ready") void shellDocument.load().then(doc.applyRemote, () => {});
   }, []);
 
-  const choose = (shell: string) => {
-    if (!snapshot || busy || shell === snapshot.shell) return;
-    const previous = snapshot;
-    setSnapshot({ ...snapshot, shell });
-    setBusy(true);
-    setSaveError(null);
-    void api.put<unknown>("/api/terminals/shell", { shell })
-      .then((result) => { if (mounted.current) setSnapshot(parseSnapshot(result)); })
-      .catch((cause: unknown) => {
-        if (!mounted.current) return;
-        setSnapshot(previous);
-        setSaveError(host.errors.friendly(t("terminalsettings.saveShell"), cause));
-      })
-      .finally(() => { if (mounted.current) setBusy(false); });
-  };
-
-  if (error) {
+  if (doc.phase === "error") {
     return (
       <section className="terminal-settings">
         <PageHead blurb={t("terminalsettings.blurb")} />
-        <ErrorState title={t("terminalsettings.loadFailed")} error={error} onRetry={load} />
+        <ErrorState title={t("terminalsettings.loadFailed")} error={doc.loadFailure} onRetry={doc.reload} />
       </section>
     );
   }
 
-  const stale = snapshot !== null && snapshot.shell !== AUTO_SHELL
-    && !snapshot.available.some((option) => option.path === snapshot.shell);
-  const autoName = snapshot?.autoShell.split(/[\\/]/).pop() ?? "";
-  const options = snapshot
-    ? [
-      { value: AUTO_SHELL, label: autoName ? t("terminalsettings.autoWithShell", { shell: autoName }) : t("terminalsettings.auto") },
-      ...snapshot.available.map((option) => ({ value: option.path, label: `${option.name} — ${option.path}` })),
-      ...(stale ? [{ value: snapshot.shell, label: t("terminalsettings.missingShell", { shell: snapshot.shell }) }] : []),
-    ]
-    : [{ value: AUTO_SHELL, label: t("terminalsettings.auto") }];
+  const shell = doc.value?.shell;
+  const staleShell = shell !== undefined && shell !== AUTO_SHELL && facts !== null
+    && !facts.available.some((option) => option.path === shell) ? shell : null;
+  const autoName = facts?.autoShell.split(/[\\/]/).pop() ?? "";
+  const options = [
+    { value: AUTO_SHELL, label: autoName ? t("terminalsettings.autoWithShell", { shell: autoName }) : t("terminalsettings.auto") },
+    ...(facts?.available ?? []).map((option) => ({ value: option.path, label: `${option.name} — ${option.path}` })),
+    ...(staleShell ? [{ value: staleShell, label: t("terminalsettings.missingShell", { shell: staleShell }) }] : []),
+  ];
 
   return (
     <section className="terminal-settings">
@@ -91,14 +106,14 @@ export default function TerminalSettingsPage({ host }: { host: WebPackageHost })
           <Select
             label={t("terminalsettings.shell")}
             ariaLabel={t("terminalsettings.shell")}
-            value={snapshot?.shell ?? AUTO_SHELL}
-            disabled={!snapshot || busy}
+            value={shell ?? AUTO_SHELL}
+            disabled={shell === undefined}
             options={options}
-            onChange={(value: unknown) => choose(String(value))}
+            onChange={(value: unknown) => doc.set({ shell: String(value) })}
           />
         </Row>
-        {stale && <p className="set-row-hint" role="status">{t("terminalsettings.staleShell", { shell: snapshot.shell })}</p>}
-        {saveError && <p className="set-row-hint" role="alert">{saveError}</p>}
+        {staleShell && <p className="set-row-hint" role="status">{t("terminalsettings.staleShell", { shell: staleShell })}</p>}
+        <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
       </Section>
     </section>
   );

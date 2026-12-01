@@ -887,7 +887,6 @@ export const pt: HarnessRuntimeMessages = {
   "harnessruntime.settings.outcome.exitCode": "O atualizador terminou com o código {code}.",
   "harnessruntime.settings.outcome.output": "Saída do atualizador",
   "harnessruntime.settings.outcome.restartCount": "Runtimes que não puderam ser reiniciados: {count}.",
-  "harnessruntime.settings.savePreferences": "Guardar as preferências dos harnesses",
   "harnessruntime.settings.target.remote": "Destino de execução remoto",
   "harnessruntime.settings.target.local": "Este computador",
   "harnessruntime.settings.statusAria": "Estado dos harnesses",

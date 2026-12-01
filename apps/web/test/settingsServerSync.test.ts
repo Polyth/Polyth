@@ -108,7 +108,7 @@ test("client settings round-trip through the server and apply on inbound frames"
 
   // Echo-safe: a push only fires when the serialized blob actually changed,
   // and inbound snapshots are applied under a suppression guard.
-  assert.match(settingsSync, /if \(json === lastSyncedJson\) return;/);
+  assert.match(settingsSync, /if \(json === lastSyncedJson\) \{\s*trackSettled\(CLIENT_SETTINGS_CHANNEL\);\s*return;/);
   assert.match(settingsSync, /if \(dto\.revision <= localRevision\) return;/);
   assert.match(settingsSync, /updateSettings\(normalizeSettings\(mergedProduct\)\)/);
   assert.match(settingsSync, /setUiSettings\(parseUiSettings\(JSON\.stringify\(mergedUi\)\)\)/);
@@ -184,6 +184,11 @@ test("registered UI preferences share the account blob and apply inbound values"
 });
 
 test("legacy remote mobile navigation never replaces this device's last package", async () => {
+  // A push this snapshot triggers must be confirmed by a newer revision, or
+  // the sync keeps retrying it (and the test process never ends).
+  const { api } = await import("@polyth/session/web-api");
+  let revision = 100;
+  api.clientSettingsSave = async (settings) => ({ revision: ++revision, updatedAt: revision, settings });
   const sync = await import("../src/settingsSync.ts");
   const { getMobileWorkspaceNavigationSnapshot, hideMobileWorkspaceHome, setMobileWorkspaceLastPackage } = await import("../src/mobileWorkspaceNavigation.ts");
   hideMobileWorkspaceHome();

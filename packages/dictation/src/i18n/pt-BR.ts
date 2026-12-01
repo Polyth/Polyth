@@ -69,7 +69,6 @@ export const ptBR: DictationMessages = {
   "settings.voicepage.apiKeyPlaceholder": "Cole a chave",
   "settings.voicepage.apiKeySavedPlaceholder": "Salva · cole uma nova chave para substituí-la",
   "settings.voicepage.apiKeyRemove": "Remover",
-  "settings.voicepage.apiKeyRemovePending": "Será removida ao salvar",
   "settings.voicepage.secretKey": "Chave secreta",
   "settings.voicepage.backupApiKey": "Chave de API reserva",
   "settings.voicepage.ttsKeyMissing": "Salvo, mas {provider} ainda não tem chave de API. Adicione-a abaixo; até lá, a voz do navegador é usada.",

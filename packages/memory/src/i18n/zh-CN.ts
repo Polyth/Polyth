@@ -9,7 +9,6 @@ export const zhCN: MemoryMessages = {
   "memory.retry": "重试",
   "memory.export": "导出",
   "memory.new": "新建记忆",
-  "memory.save": "保存",
 
   "memory.action.reload": "重新加载当前记录",
   "memory.action.stageImport": "导入…",
@@ -37,8 +36,6 @@ export const zhCN: MemoryMessages = {
   "memory.field.sources": "来源",
   "memory.field.pathsOrContexts": "路径或上下文",
   "memory.editor.help": "手动保存的记录由用户锁定。未来的投递可以关闭或遗忘；已经投递的原生上下文无法移除。",
-  "memory.editor.unsaved": "有未保存的更改",
-  "memory.editor.discard": "放弃",
   "memory.editor.more": "更多信息",
   "memory.editor.remove": "移除“{value}”",
   "memory.editor.size": "{used} / {max} KB",
@@ -73,7 +70,6 @@ export const zhCN: MemoryMessages = {
   "memory.help.corrupt": "服务器认为这份记忆数据无效而拒绝。请导出当前记录，修正文件后重试。",
 
   "memory.notice.saved": "记忆已保存并为此项目锁定。",
-  "memory.notice.policyUpdated": "记忆策略已更新。",
   "memory.notice.reviewed": "已标记为已查看。",
   "memory.notice.pinned": "已固定。",
   "memory.notice.unpinned": "已取消固定。",
@@ -99,7 +95,6 @@ export const zhCN: MemoryMessages = {
   "memory.error.corruptShort": "服务器认为这些记忆数据无效而拒绝。",
   "memory.error.unavailableShort": "此服务器上的记忆服务不可用。",
 
-  "memory.confirm.discardDraft": "放弃这份未保存的记忆草稿？",
   "memory.confirm.bulkArchive": "在 {project} 归档符合当前筛选条件的所选记录？记录数：{count}。批量操作上限为 {max} 条记录，且无法自动撤销。",
   "memory.confirm.bulkForget": "在 {project} 遗忘符合当前筛选条件的所选记录？记录数：{count}。批量操作上限为 {max} 条记录，且无法自动撤销。",
   "memory.confirm.forgetOne": "要从 {project} 遗忘“{title}”吗？这会停止未来的投递，但无法抹除已经投递的原生上下文，也不会自动恢复。",

@@ -9,7 +9,6 @@ export const de: MemoryMessages = {
   "memory.retry": "Wiederholen",
   "memory.export": "Exportieren",
   "memory.new": "Neuer Eintrag",
-  "memory.save": "Speichern",
 
   "memory.action.reload": "Aktuellen Eintrag neu laden",
   "memory.action.stageImport": "Importieren…",
@@ -37,8 +36,6 @@ export const de: MemoryMessages = {
   "memory.field.sources": "Quellen",
   "memory.field.pathsOrContexts": "Pfade oder Kontexte",
   "memory.editor.help": "Manuell gespeicherte Einträge werden für Sie gesperrt. Die künftige Bereitstellung lässt sich abschalten oder vergessen; bereits bereitgestellter nativer Kontext kann nicht entfernt werden.",
-  "memory.editor.unsaved": "Ungespeicherte Änderungen",
-  "memory.editor.discard": "Verwerfen",
   "memory.editor.more": "Weitere Angaben",
   "memory.editor.remove": "„{value}“ entfernen",
   "memory.editor.size": "{used} von {max} KB",
@@ -73,7 +70,6 @@ export const de: MemoryMessages = {
   "memory.help.corrupt": "Der Server hat diese Gedächtnisdaten als ungültig abgelehnt. Exportieren Sie die aktuellen Einträge, korrigieren Sie die Datei und versuchen Sie es erneut.",
 
   "memory.notice.saved": "Eintrag gespeichert und für dieses Projekt gesperrt.",
-  "memory.notice.policyUpdated": "Gedächtnisrichtlinie aktualisiert.",
   "memory.notice.reviewed": "Als geprüft markiert.",
   "memory.notice.pinned": "Angepinnt.",
   "memory.notice.unpinned": "Gelöst.",
@@ -99,7 +95,6 @@ export const de: MemoryMessages = {
   "memory.error.corruptShort": "Der Server hat diese Gedächtnisdaten als ungültig abgelehnt.",
   "memory.error.unavailableShort": "Der Gedächtnisdienst ist auf diesem Server nicht verfügbar.",
 
-  "memory.confirm.discardDraft": "Diesen ungespeicherten Entwurf verwerfen?",
   "memory.confirm.bulkArchive": "Die ausgewählten Einträge, die den aktuellen Filtern entsprechen, in {project} archivieren? Einträge: {count}. Massenaktionen sind auf {max} Einträge begrenzt und lassen sich nicht automatisch rückgängig machen.",
   "memory.confirm.bulkForget": "Die ausgewählten Einträge, die den aktuellen Filtern entsprechen, in {project} vergessen? Einträge: {count}. Massenaktionen sind auf {max} Einträge begrenzt und lassen sich nicht automatisch rückgängig machen.",
   "memory.confirm.forgetOne": "„{title}“ aus {project} vergessen? Das stoppt die künftige Bereitstellung, kann bereits bereitgestellten nativen Kontext nicht löschen und wird nicht automatisch wiederhergestellt.",

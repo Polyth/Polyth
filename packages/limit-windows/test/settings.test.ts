@@ -37,6 +37,7 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: LimitWindowsSettings, nextSentence } = await import("../widgets/LimitWindowsSettings.tsx");
 const { createCopy } = await import("../widgets/copy.ts");
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
 type State = import("../src/types.ts").LimitWindowsState;
 type Source = import("../src/types.ts").SourceView;
 type Meter = import("../src/types.ts").MeterView;
@@ -64,6 +65,7 @@ const account = (patch: Partial<Source> = {}): Source => ({
   access: "edit",
   plan: { mode: "off", times: ["09:00"], days: [], lead: 1, rolling: false, timeZone: "UTC" },
   saved: false,
+  revision: 0,
   fetchedAt: NOW,
   stale: false,
   meters: [meter()],
@@ -72,7 +74,8 @@ const account = (patch: Partial<Source> = {}): Source => ({
 
 interface Call { method: string; path: string; body?: unknown }
 
-function serve(state: State, answers: { start?: { status: number; body: unknown } } = {}) {
+/** Saves behave like the server: a stale revision is a 409, a good one stores. */
+function serve(state: State, answers: { start?: { status: number; body: unknown }; refuse?: () => boolean } = {}) {
   const calls: Call[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const path = String(input);
@@ -81,7 +84,15 @@ function serve(state: State, answers: { start?: { status: number; body: unknown 
     calls.push({ method, path, ...(body !== undefined ? { body } : {}) });
     const reply = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
     if (method === "GET") return reply(200, state);
-    if (method === "PUT") return reply(200, { ...state.sources[0], plan: body });
+    if (method === "PUT") {
+      if (answers.refuse?.()) return reply(403, { error: "forbidden", message: "no" });
+      const index = state.sources.findIndex((row) => path === `/api/limit-windows/plans/${row.id}`);
+      const source = state.sources[index]!;
+      const { expectedRevision, ...plan } = body as Source["plan"] & { expectedRevision?: number };
+      if (expectedRevision !== undefined && expectedRevision !== source.revision) return reply(409, { error: "conflict", message: "changed elsewhere" });
+      state.sources[index] = { ...source, plan, saved: true, revision: source.revision + 1 };
+      return reply(200, state.sources[index]);
+    }
     return answers.start ? reply(answers.start.status, answers.start.body) : reply(200, { record: {} });
   }) as typeof fetch;
   return calls;
@@ -96,6 +107,8 @@ async function mount(t: test.TestContext) {
   t.after(async () => {
     await act(async () => { root.unmount(); });
     container.remove();
+    resetSettingsAutosaveForTest();
+    localStorage.clear();
   });
   return container;
 }
@@ -109,6 +122,19 @@ const click = async (button: HTMLButtonElement | undefined) => {
 };
 const settle = async (ms = 0) => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); }); };
 const has = (container: Element, text: string): boolean => (container.textContent ?? "").includes(text);
+/** Opens the first account and lets its plan document load. */
+const openAccount = async (container: Element) => {
+  await click(buttons(container).find((button) => button.classList.contains("settings-disclosure-head")));
+  await settle(20);
+};
+const timeInput = (container: Element) => container.querySelector('input[type="time"]') as HTMLInputElement;
+const typeTime = async (input: HTMLInputElement, value: string) => {
+  await act(async () => {
+    input.focus();
+    Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
 
 const copy = createCopy("en");
 
@@ -165,10 +191,10 @@ test("opening an account shows what happens next and draws it", async (t) => {
   assert.equal(container.querySelectorAll(".limit-windows-strip-hour").length, 1);
 });
 
-test("a control saves the whole plan, in this device's time zone", async (t) => {
-  const calls = serve({ available: true, now: NOW, sources: [account()] });
+test("a control saves the whole plan with its revision, in this device's time zone", async (t) => {
+  const calls = serve({ available: true, now: NOW, sources: [account({ revision: 4 })] });
   const container = await mount(t);
-  await click(buttons(container).find((button) => button.classList.contains("settings-disclosure-head")));
+  await openAccount(container);
   await click(buttonNamed(container, copy.modeHour));
   // The controls of the mode appear at once, before the save has landed.
   assert.equal(has(container, copy.hours), true);
@@ -181,7 +207,58 @@ test("a control saves the whole plan, in this device's time zone", async (t) => 
   assert.equal(body.mode, "hour");
   assert.deepEqual(body.times, ["09:00"]);
   assert.deepEqual(body.days, [1]);
+  assert.equal(body.lead, 1);
+  assert.equal(body.expectedRevision, 4);
   assert.equal(typeof body.timeZone, "string");
+  assert.equal(buttonNamed(container, copy.modeHour)?.disabled, false);
+});
+
+const hourPlan: Source["plan"] = { mode: "hour", times: ["09:00"], days: [], lead: 1, rolling: false, timeZone: "UTC" };
+
+test("a typed time leaves only with its field", async (t) => {
+  const calls = serve({ available: true, now: NOW, sources: [account({ plan: hourPlan, revision: 1 })] });
+  const container = await mount(t);
+  await openAccount(container);
+  const puts = () => calls.filter((call) => call.method === "PUT").map((call) => call.body as { times: string[]; expectedRevision: number });
+  await typeTime(timeInput(container), "01:00");
+  await typeTime(timeInput(container), "14:30");
+  await settle(1_000);
+  assert.equal(puts().length, 0, "nothing is sent while the field has focus");
+  assert.equal(timeInput(container).value, "14:30");
+  await act(async () => { timeInput(container).blur(); });
+  await settle(50);
+  assert.deepEqual(puts().map((body) => [body.times, body.expectedRevision]), [[["14:30"], 1]]);
+});
+
+test("a save based on an old revision re-reads and keeps the other device's fields", async (t) => {
+  const state: State = { available: true, now: NOW, sources: [account({ plan: hourPlan, revision: 1 })] };
+  const calls = serve(state);
+  const container = await mount(t);
+  await openAccount(container);
+  state.sources[0] = { ...state.sources[0]!, plan: { ...hourPlan, times: ["07:00"], lead: 3 }, revision: 2 };
+  await click(buttonNamed(container, copy.dayNames[1]!));
+  await settle(600);
+  const puts = calls.filter((call) => call.method === "PUT").map((call) => call.body as Record<string, unknown>);
+  assert.equal(puts.length, 2);
+  assert.equal(puts[0]!.expectedRevision, 1);
+  assert.deepEqual(
+    [puts[1]!.expectedRevision, puts[1]!.times, puts[1]!.lead, puts[1]!.days],
+    [2, ["07:00"], 3, [1]],
+  );
+  assert.equal(state.sources[0]!.revision, 3);
+  assert.equal(timeInput(container).value, "07:00");
+  assert.ok(container.querySelector(".settings-disclosure-head")?.textContent?.includes("At 07:00"));
+});
+
+test("a refused save is put back", async (t) => {
+  const calls = serve({ available: true, now: NOW, sources: [account()] }, { refuse: () => true });
+  const container = await mount(t);
+  await openAccount(container);
+  await click(buttonNamed(container, copy.modeReset));
+  await settle(600);
+  assert.equal(calls.filter((call) => call.method === "PUT").length, 1);
+  assert.equal(buttonNamed(container, copy.modeOff)?.getAttribute("aria-pressed") ?? buttonNamed(container, copy.modeOff)?.getAttribute("aria-checked"), "true");
+  assert.equal(has(container, copy.activeHours), false);
 });
 
 test("Start now is offered only on a window that can start", async (t) => {
@@ -240,7 +317,7 @@ test("an account with two model groups shows both and can leave one out", async 
     })],
   });
   const container = await mount(t);
-  await click(buttons(container).find((button) => button.classList.contains("settings-disclosure-head")));
+  await openAccount(container);
   assert.equal(container.querySelectorAll(".limit-windows-strip").length, 2);
   assert.equal(has(container, "Third-party models"), true);
   const sentences = [...container.querySelectorAll(".limit-windows-next")].map((node) => node.getAttribute("data-attention"));

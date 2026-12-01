@@ -69,7 +69,6 @@ export const uk: DictationMessages = {
   "settings.voicepage.apiKeyPlaceholder": "Вставте ключ",
   "settings.voicepage.apiKeySavedPlaceholder": "Збережено · вставте новий ключ, щоб замінити",
   "settings.voicepage.apiKeyRemove": "Видалити",
-  "settings.voicepage.apiKeyRemovePending": "Буде видалено після збереження",
   "settings.voicepage.secretKey": "Секретний ключ",
   "settings.voicepage.backupApiKey": "Резервний ключ API",
   "settings.voicepage.ttsKeyMissing": "Збережено, але для {provider} ще немає ключа API. Додайте його нижче; доти використовується голос браузера.",

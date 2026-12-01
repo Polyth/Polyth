@@ -24,7 +24,7 @@ import {
 import { api } from "@polyth/session/web-api";
 import { desktopBridge, onServerHostSurface } from "../../desktopBridge.ts";
 import { confirmAlert } from "../../alerts.ts";
-import { CheckGroup, EmptyState, ErrorState, PageHead, ResetLink, Row, SaveBar, Section, Seg, SizeStepper, Toggle } from "./parts.tsx";
+import { CheckGroup, defineSettingsDocument, EmptyState, ErrorState, PageHead, ResetLink, Row, Section, Seg, SettingsConflictNote, SizeStepper, Toggle, useSettingsDocument } from "./parts.tsx";
 import CompactShortcutsEditor, { CompactShortcutsReset } from "./CompactShortcutsEditor.tsx";
 import { VoiceCuesSection } from "./VoiceCuesSection.tsx";
 import AccentColorPicker from "./AccentColorPicker.tsx";
@@ -1522,77 +1522,56 @@ function PushRow() {
   );
 }
 
+interface BehaviorInstructionsRecord {
+  text: string;
+  /** Read-only: where the server keeps the file (shown in the hint). */
+  pathLabel: string;
+}
+
+// Instance-wide instructions file, revisioned by the server: saved when the
+// person leaves the field (or the page/window) — never mid-sentence, since
+// every save re-provisions running harnesses. Changed on another device
+// meanwhile → the person chooses which text to keep (never merged silently).
+const behaviorInstructionsSpec = defineSettingsDocument<BehaviorInstructionsRecord>({
+  id: "core.behavior-instructions",
+  load: async () => {
+    const r = await api.behaviorGet();
+    return { value: { text: r.text, pathLabel: r.pathLabel }, revision: r.revision };
+  },
+  save: async (value, expectedRevision) => {
+    const r = await api.behaviorPut(value.text, String(expectedRevision ?? ""));
+    return { value: { text: r.text, pathLabel: r.pathLabel }, revision: r.revision };
+  },
+  longText: ["text"],
+  labels: () => ({ text: tr("settings.pages.globalInstructions") }),
+  textCommit: "blur",
+});
+
 function BehaviorInstructionsEditor() {
-  const [text, setText] = useState("");
-  const [revision, setRevision] = useState("");
-  const [pathLabel, setPathLabel] = useState("");
-  const [dirty, setDirty] = useState(false);
-  const [state, setState] = useState<"loading" | "ready" | "saving" | "saved" | "conflict" | "error">("loading");
-  const [error, setError] = useState<unknown>(null);
-
-  const load = async () => {
-    try {
-      const r = await api.behaviorGet();
-      setText(r.text);
-      setRevision(r.revision);
-      setPathLabel(r.pathLabel);
-      setDirty(false);
-      setState("ready");
-      setError(null);
-    } catch (e) {
-      setState("error");
-      setError(e);
-    }
-  };
-  useEffect(() => { void load(); }, []);
-
-  const save = async () => {
-    setState("saving");
-    try {
-      const r = await api.behaviorPut(text, revision);
-      setRevision(r.revision);
-      setDirty(false);
-      setState("saved");
-      setError(null);
-    } catch (e) {
-      const status = (e as { status?: number }).status;
-      setState(status === 409 ? "conflict" : "error");
-      setError(e);
-    }
-  };
-
+  const doc = useSettingsDocument(behaviorInstructionsSpec);
+  if (doc.phase === "error") {
+    return (
+      <div className="behavior-editor" data-settings-item="behavior.instructions">
+        <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
+      </div>
+    );
+  }
   return (
     <div className="behavior-editor" data-settings-item="behavior.instructions">
       <Row
         layout="stacked"
         label={tr("settings.pages.globalInstructions")}
-        hint={tr("settings.pages.instructionsHint", { path: pathLabel || "…" })}
+        hint={tr("settings.pages.instructionsHint", { path: doc.value?.pathLabel || "…" })}
       >
         <Textarea
           rows={7}
-          value={text}
+          {...doc.text("text")}
           placeholder={tr("settings.pages.instructionsAppliedToEveryAgentTurnE")}
-          onChange={(e) => { setText(e.target.value); setDirty(true); if (state === "saved") setState("ready"); }}
-          disabled={state === "loading" || state === "saving"}
+          disabled={doc.phase !== "ready"}
           aria-label={tr("settings.pages.globalBehaviorInstructions")}
         />
       </Row>
-      {state === "conflict" && (
-        <div className="revision-conflict" role="alert">
-          <span>{tr("settings.pages.changedElsewhereSinceYouLoadedIt")}</span>
-          <Button size="sm" onClick={() => void load()}>{tr("settings.pages.reloadLatest")}</Button>
-        </div>
-      )}
-      {state === "error" && error !== null && (
-        <ErrorState compact error={error} onRetry={dirty ? () => void save() : () => void load()} />
-      )}
-      <SaveBar
-        dirty={dirty}
-        saving={state === "saving"}
-        status={state === "saved" ? "saved" : "idle"}
-        onSave={() => void save()}
-        saveLabel={tr("settings.pages.saveApply")}
-      />
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </div>
   );
 }

@@ -112,12 +112,18 @@ export interface TaskTrackerConnectionDto {
 export interface TaskTrackerPersonalConnectionDto extends TaskTrackerConnectionDto {
   /** Stable id of this connection in the person's account list. */
   id?: string;
+  /** Advances with every change of `enabled` in that Space. */
+  enabledRevision?: number;
   /** Turned on in the Space this snapshot was read in. Absent on older servers (on). */
   enabled?: boolean;
 }
 
 export interface TaskTrackerManagementDto {
   preferences: TaskTrackerPreferences;
+  /** Revision of `preferences`; absent on older servers. */
+  revision?: number;
+  /** Revision of the service-account policy; sent with `agentsMayUseService`. */
+  policyRevision?: number;
   /** The Space's shared service accounts. */
   connections: TaskTrackerConnectionDto[];
   /** All of the caller's own accounts, each with its enablement here. Absent on older servers. */

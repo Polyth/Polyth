@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { HarnessSnapshot } from "@polyth/contracts";
-import { availabilityLabel, configurationSections, displayVersion, HARNESS_COLORS, harnessDisplayName, harnessProfileName, harnessSummary, harnessTint, listedHarnesses, listPreferences, needsReadinessCheck, signInEndsSoon, signInExpiryNote, statusTone } from "../widgets/presentation.ts";
+import { availabilityLabel, configurationSections, displayVersion, HARNESS_COLORS, harnessDisplayName, harnessProfileName, harnessSummary, harnessTint, listedHarnesses, reorderListed, withHarnessList, needsReadinessCheck, signInEndsSoon, signInExpiryNote, statusTone } from "../widgets/presentation.ts";
 
 test("harness display names keep known brands readable and format unknown ids", () => {
   assert.equal(harnessDisplayName("claude"), "Claude");
@@ -108,15 +108,14 @@ test("the Harnesses list leaves out an extra account that is off, and a save kee
   // The default login, a Relay and an ordinary harness stay listed when off.
   assert.deepEqual(listed.map((row) => row.identity.id), ["claude", "claude-home", "claude-relay", "codex"]);
   assert.deepEqual(harnessSummary(listed).off, 2);
-  assert.deepEqual(listPreferences(listed.toReversed(), rows), {
-    preferences: {
-      codex: { enabled: false, priority: 0 },
-      "claude-relay": { enabled: false, priority: 10 },
-      "claude-home": { enabled: true, priority: 20 },
-      claude: { enabled: true, priority: 30 },
-      "claude-work": { enabled: false, priority: 20 },
-    },
-  });
+  // A reorder of the listed rows leaves a row the list omits in its place,
+  // and rows show the edited list before the harnesses answer.
+  const order = ["claude", "claude-work", "claude-home", "claude-relay", "codex"];
+  const reordered = reorderListed(order, listed.map((row) => row.identity.id).toReversed());
+  assert.deepEqual(reordered, ["codex", "claude-work", "claude-relay", "claude-home", "claude"]);
+  const shown = withHarnessList(rows, { enabled: { codex: true }, order: reordered });
+  assert.deepEqual(listedHarnesses(shown).map((row) => row.identity.id), ["codex", "claude-relay", "claude-home", "claude"]);
+  assert.equal(shown.find((row) => row.identity.id === "codex")!.policy.enabled, true);
   // A Space without the family's default harness has no Accounts page to
   // turn it back on from, so the off account keeps its row.
   assert.deepEqual(listedHarnesses(rows.slice(1)).map((row) => row.identity.id), ["claude-work", "claude-home", "claude-relay", "codex"]);

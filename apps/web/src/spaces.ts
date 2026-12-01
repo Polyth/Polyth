@@ -52,6 +52,11 @@ const apply = (dto: SpacesStateDto): void => set({
 
 export const getSpacesState = (): SpacesState => state;
 
+export function subscribeSpaces(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 export function useSpaces(): SpacesState {
   return useSyncExternalStore(
     (cb) => { listeners.add(cb); return () => listeners.delete(cb); },

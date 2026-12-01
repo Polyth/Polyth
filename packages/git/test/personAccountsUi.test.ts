@@ -30,8 +30,10 @@ register("./tsxHooks.mjs", import.meta.url);
 type Rec = { method: string; path: string; body?: unknown };
 const requests: Rec[] = [];
 let profile: { name: string; email: string; updatedAt: number } | null = null;
+let profileRevision = 0;
 let fallback = false;
 let policy = { agentsMayUseService: false };
+let policyRevision = 0;
 let role = "admin";
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
@@ -43,14 +45,22 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.pathname === "/api/git/profile") {
     if (method === "PUT") {
       if (!String(body?.email ?? "").includes("@")) return json({ error: "invalid-input", field: "email", message: "Enter a valid email address." }, 400);
+      if (body?.expectedRevision !== profileRevision) return json({ error: "conflict", code: "conflict", message: "Git profile changed; refresh and retry" }, 409);
       profile = { name: String(body!.name), email: String(body!.email), updatedAt: 1 };
+      profileRevision += 1;
     }
-    if (method === "DELETE") profile = null;
-    return json({ profile, usesInstallationFallback: fallback });
+    if (method === "DELETE") { profile = null; profileRevision += 1; }
+    return json({ profile, revision: profileRevision, usesInstallationFallback: fallback });
   }
   if (url.pathname === "/api/git/service-policy") {
-    if (method === "PUT") policy = { agentsMayUseService: body!.agentsMayUseService === true };
-    return json(policy);
+    if (method === "PUT") {
+      if (body!.expectedRevision !== undefined && body!.expectedRevision !== policyRevision) {
+        return new Response(JSON.stringify({ error: "conflict", code: "conflict" }), { status: 409, headers: { "content-type": "application/json" } });
+      }
+      policy = { agentsMayUseService: body!.agentsMayUseService === true };
+      policyRevision += 1;
+    }
+    return json({ ...policy, revision: policyRevision });
   }
   if (url.pathname === "/api/spaces") return json({ spaces: [{ id: "sp1", name: "Home", role }], activeSpaceId: "sp1" });
   if (url.pathname === "/api/git/remotes") return json({ remotes: [{ remoteName: "origin", direction: "fetch", url: "https://github.com/acme/repo.git" }], rejected: [] });
@@ -68,6 +78,9 @@ const { default: PersonGitProfileSection } = await import("../widgets/PersonGitP
 const { default: GitSettings, gitSettingsTabFor } = await import("../widgets/GitSettings.tsx");
 const { default: SourceControlIdentity } = await import("../widgets/SourceControlIdentity.tsx");
 const { resetPersonGitProfile, loadPersonGitProfile, mayWriteCheckoutIdentity } = await import("../widgets/personGitProfile.ts");
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
+const { personIdentityProblem } = await import("../widgets/PersonGitProfileSection.tsx");
+const { normalizeGitIdentity } = await import("../src/actingPerson.ts");
 const { gitRefusalOf, reportGitError } = await import("../widgets/gitRefusal.ts");
 const { reconcileSourceControlIdentity } = await import("../widgets/sourceControlRuntime.ts");
 const { saveSourceControlProfile, setRepositorySourceControlProfile } = await import("../widgets/sourceControlProfiles.ts");
@@ -96,9 +109,12 @@ const button = (root: ParentNode, label: RegExp) =>
 const reset = () => {
   requests.length = 0;
   profile = null;
+  profileRevision = 0;
   fallback = false;
   policy = { agentsMayUseService: false };
   role = "admin";
+  resetSettingsAutosaveForTest();
+  dom.localStorage.clear();
   resetPersonGitProfile();
 };
 const opened: Array<{ pageId: string; target?: unknown }> = [];
@@ -107,30 +123,48 @@ const host = {
   navigation: { openSettingsPage: (pageId: string, target?: unknown) => { opened.push({ pageId, target }); } },
 } as unknown as WebPackageHost;
 
-test("your commit identity saves trimmed values and maps a field refusal onto its field", async () => {
+test("your commit identity saves itself, trimmed and with the revision, only once both fields are valid", async () => {
   reset();
   const view = await mounted(createElement(PersonGitProfileSection));
+  const puts = () => requests.filter((row) => row.method === "PUT" && row.path === "/api/git/profile");
+  const enter = async () => {
+    await act(async () => { submit(view.container.querySelector("form")!); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+    await flush();
+  };
   try {
     const text = view.container.textContent ?? "";
     assert.match(text, /Your commit identity/);
     assert.match(text, /refused until you add your name and email/, "a member without a profile is told why commits fail");
+    assert.equal(button(view.container, /^(Save|Discard)$/), undefined, "no Save or Discard button");
     const [name, email] = [...view.container.querySelectorAll<HTMLInputElement>("input")];
     assert.ok(name && email);
     await act(async () => { setValue(name, "  Ada Lovelace "); setValue(email, "not-an-email"); });
-    await act(async () => { submit(view.container.querySelector("form")!); });
-    await flush();
+    await enter();
+    assert.equal(puts().length, 0, "an invalid address never leaves the device");
     assert.equal(email.getAttribute("aria-invalid"), "true");
     assert.match(view.container.querySelector(".settings-field-error")?.textContent ?? "", /valid email/);
+    assert.equal(email.value, "not-an-email", "what was typed stays");
 
     await act(async () => { setValue(email, " ada@example.com "); });
-    await act(async () => { submit(view.container.querySelector("form")!); });
-    await flush();
-    const put = requests.filter((row) => row.method === "PUT" && row.path === "/api/git/profile").at(-1);
-    assert.deepEqual(put?.body, { name: "Ada Lovelace", email: "ada@example.com" });
+    await enter();
+    assert.deepEqual(puts().map((row) => row.body), [{ name: "Ada Lovelace", email: "ada@example.com", expectedRevision: 0 }]);
     assert.match(view.container.textContent ?? "", /Every commit Polyth makes for you carries this name and email/);
     assert.ok(button(view.container, /^Remove$/), "a saved profile can be removed");
+
+    await act(async () => { setValue(name, "Ada King"); });
+    await enter();
+    assert.deepEqual(puts().at(-1)?.body, { name: "Ada King", email: "ada@example.com", expectedRevision: 1 });
   } finally {
     await view.unmount();
+  }
+});
+
+test("the device-side identity check agrees with the server's", () => {
+  for (const [name, email] of [["Ada", "ada@example.com"], ["", "ada@example.com"], ["A<b>", "a@b"], ["Ada", "ada"], ["Ada", "a @b"], [" Ada ", " a@b "], ["x".repeat(257), "a@b"]] as const) {
+    let server: string | null = null;
+    try { normalizeGitIdentity({ name, email }); } catch (error) { server = (error as Error).message; }
+    assert.equal(personIdentityProblem({ name, email })?.message ?? null, server, `${name} / ${email}`);
   }
 });
 
@@ -155,7 +189,10 @@ test("the settings page shows Space service accounts to admins and checkout iden
     assert.ok(toggle, "the policy is a switch");
     await act(async () => { toggle.click(); });
     await flush();
-    assert.deepEqual(requests.find((row) => row.method === "PUT" && row.path === "/api/git/service-policy")?.body, { agentsMayUseService: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+    await flush();
+    assert.deepEqual(requests.find((row) => row.method === "PUT" && row.path === "/api/git/service-policy")?.body, { agentsMayUseService: true, expectedRevision: 0 },
+      "the whole policy, against the revision it was read at");
   } finally {
     await view.unmount();
   }

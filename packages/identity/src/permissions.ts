@@ -68,26 +68,32 @@ export function createPermissions(
         throw controlError('invalid-input', 'Expected revision is required');
       }
       const permissions = normalize(raw);
-      return control.transaction(() => {
-        const actor = sessions.require(token, true);
-        if (!isInstanceOwner(actor.userId)) throw controlError('forbidden', 'Instance owner access required');
-        requireUser(userId);
-        // The instance owner already holds every permission.
-        if (isInstanceOwner(userId)) throw controlError('invalid-input', 'Instance owners already have every permission');
+      // A read inside the transaction caches uncommitted state, so the entry
+      // is dropped whether the commit lands or not.
+      try {
+        return control.transaction(() => {
+          const actor = sessions.require(token, true);
+          if (!isInstanceOwner(actor.userId)) throw controlError('forbidden', 'Instance owner access required');
+          requireUser(userId);
+          // The instance owner already holds every permission.
+          if (isInstanceOwner(userId)) throw controlError('invalid-input', 'Instance owners already have every permission');
+          cache.delete(userId);
+          const current = forUser(userId);
+          if (current.revision !== expectedRevision) throw controlError('conflict', 'Permissions changed; refresh before saving');
+          control.run(
+            `INSERT INTO account_permissions(user_id,permissions_json,revision,updated_by,updated_at_ms) VALUES(?,?,1,?,?)
+             ON CONFLICT(user_id) DO UPDATE SET permissions_json=excluded.permissions_json,
+               revision=account_permissions.revision+1,updated_by=excluded.updated_by,updated_at_ms=excluded.updated_at_ms`,
+            userId, JSON.stringify(permissions), actor.userId, now(),
+          );
+          cache.delete(userId);
+          control.bumpEpoch();
+          control.audit(actor.userId, 'identity.permissions-updated', userId);
+          return forUser(userId);
+        });
+      } finally {
         cache.delete(userId);
-        const current = forUser(userId);
-        if (current.revision !== expectedRevision) throw controlError('conflict', 'Permissions changed; refresh before saving');
-        control.run(
-          `INSERT INTO account_permissions(user_id,permissions_json,revision,updated_by,updated_at_ms) VALUES(?,?,1,?,?)
-           ON CONFLICT(user_id) DO UPDATE SET permissions_json=excluded.permissions_json,
-             revision=account_permissions.revision+1,updated_by=excluded.updated_by,updated_at_ms=excluded.updated_at_ms`,
-          userId, JSON.stringify(permissions), actor.userId, now(),
-        );
-        cache.delete(userId);
-        control.bumpEpoch();
-        control.audit(actor.userId, 'identity.permissions-updated', userId);
-        return forUser(userId);
-      });
+      }
     },
   };
 }

@@ -175,20 +175,26 @@ function makeFilesFor(deps: {
 
 export const EXTERNAL_READS_PATH = "/api/files/external-reads";
 
-/** GET: the policy, its defaults and whether the caller may change it.
- *  PUT: the instance owner replaces it (Space owners and admins may not:
- *  the folders are on the server's disk, shared by every Space). */
+/** GET: the policy, its revision, its defaults and whether the caller may
+ *  change it. PUT: the instance owner replaces it (Space owners and admins
+ *  may not: the folders are on the server's disk, shared by every Space);
+ *  `expectedRevision`, when sent, must still be the stored one (409). */
 export function externalReadsRoute(store: ExternalReadStore): RouteHandler {
   return async (request) => {
     if (request.path !== EXTERNAL_READS_PATH) return false;
     if (request.method === "GET") {
-      request.json(200, { ...store.get(), defaults: DEFAULT_EXTERNAL_READ_POLICY, editable: hasInstanceOwnerAuthority(request) });
+      request.json(200, { ...store.get(), revision: store.revision(), defaults: DEFAULT_EXTERNAL_READ_POLICY, editable: hasInstanceOwnerAuthority(request) });
       return true;
     }
     if (request.method === "PUT") {
       requireInstanceOwnerAuthority(request, "only the server owner can change which outside files are readable");
-      const next = store.set(await request.body());
-      request.json(200, { ...next, defaults: DEFAULT_EXTERNAL_READ_POLICY, editable: true });
+      const body = await request.body() as { folders?: unknown; extensions?: unknown; expectedRevision?: unknown };
+      const expected = body.expectedRevision;
+      if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 0)) {
+        throw Object.assign(new Error("expectedRevision must be a non-negative integer"), { code: "invalid-input" });
+      }
+      const next = store.set({ folders: body.folders, extensions: body.extensions }, expected as number | undefined);
+      request.json(200, { ...next, revision: store.revision(), defaults: DEFAULT_EXTERNAL_READ_POLICY, editable: true });
       return true;
     }
     return false;

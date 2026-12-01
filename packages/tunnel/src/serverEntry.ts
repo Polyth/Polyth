@@ -12,6 +12,7 @@ import type {
 } from "@polyth/contracts";
 import {
   REMOTE_CAPABILITY,
+  normalizeDeviceGrants,
   requireLocalTunnelAdmin,
 } from "@polyth/contracts";
 import { hasInstanceOwnerAuthority, requireInstanceOwnerAuthority } from "@polyth/contracts/instance-authority";
@@ -233,6 +234,12 @@ export async function revokeAccountDevices(userId: string, deps: {
   return revoked.map((device) => device.id);
 }
 
+/** The same capabilities, in any order. */
+const sameGrantSet = (a: readonly string[], b: readonly string[]): boolean => {
+  const left = new Set(a);
+  return left.size === new Set(b).size && b.every((grant) => left.has(grant));
+};
+
 export function tunnelRoutes(deps: {
   store: TunnelStore;
   events: TunnelEventBus;
@@ -255,7 +262,17 @@ export function tunnelRoutes(deps: {
     name: deps.store.serverName(),
     fallback: fallbackName,
     editable: owner,
+    revision: deps.store.serverNameRevision(),
   });
+  /** An optional `expectedRevision` (Settings autosave): a non-negative integer. */
+  const expectedRevisionOf = (body: Record<string, unknown>): number | undefined => {
+    const value = body.expectedRevision;
+    if (value === undefined) return undefined;
+    if (!Number.isSafeInteger(value) || Number(value) < 0) {
+      throw Object.assign(new Error("expectedRevision must be a non-negative integer"), { code: "invalid-input" });
+    }
+    return Number(value);
+  };
   const connectionCount = (deviceId: string): number => {
     let count = 0;
     for (const principal of deps.connections.values()) {
@@ -545,11 +562,13 @@ export function tunnelRoutes(deps: {
           throw Object.assign(new Error("not allowed"), { code: "forbidden" });
         }
         const body = await request.body();
-        const name = deps.store.setServerName(body.name);
-        try {
-          await deps.publishServerName?.(name || fallbackName);
-        } catch { /* the host picks it up when it next starts */ }
-        deps.events.emit("tunnel/server-name-changed", { name });
+        const { name, changed } = deps.store.setServerName(body.name, expectedRevisionOf(body));
+        if (changed) {
+          try {
+            await deps.publishServerName?.(name || fallbackName);
+          } catch { /* the host picks it up when it next starts */ }
+          deps.events.emit("tunnel/server-name-changed", { name });
+        }
       }
       json(200, serverNameDto(hasInstanceOwnerAuthority(request)));
       return true;
@@ -689,10 +708,18 @@ export function tunnelRoutes(deps: {
       }
       if (method === "PUT" && action === "grants") {
         request.requireCapability(REMOTE_CAPABILITY.tunnelGrantsManage);
-        ownedDevice(id, request.space.userId);
+        const current = ownedDevice(id, request.space.userId);
         const body = await request.body();
         const grants = Array.isArray(body.grants) ? body.grants.map(String) : [];
-        const device = deps.store.setGrants(id, grants);
+        const expectedRevision = expectedRevisionOf(body);
+        // The grants it already has: nothing to write, but they still go to
+        // the Link host below, so a retry after a failed host update (503
+        // "partial") finishes the job instead of reading as saved.
+        const unchanged = sameGrantSet(current.grants, normalizeDeviceGrants(grants));
+        if (!unchanged && expectedRevision !== undefined && expectedRevision !== current.grantRevision) {
+          throw Object.assign(new Error("This phone's access was changed elsewhere; reload it and try again"), { code: "conflict" });
+        }
+        const device = unchanged ? current : deps.store.setGrants(id, grants);
         if (!device) throw notFound("unknown device");
         for (const [connectionId, live] of deps.connections) {
           if (live.kind === "paired-device" && live.deviceId === id) {

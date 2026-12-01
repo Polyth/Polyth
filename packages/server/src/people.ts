@@ -41,6 +41,8 @@ interface EnablementFile {
 interface PolicyFile {
   version: 1;
   packages: Record<string, PackageServicePolicy>;
+  /** packageId → policy revision. */
+  revisions?: Record<string, number>;
 }
 
 function readJson<T>(file: string, fallback: T): T {
@@ -161,7 +163,18 @@ export function createPeopleStore(opts: PeopleStoreOptions): PeopleStore {
     return { agentsMayUseService: stored?.agentsMayUseService === true };
   };
 
-  const setServicePolicy = (spaceId: string, packageId: string, policy: PackageServicePolicy): void => {
+  const revisionOf = (stored: Partial<PolicyFile>, packageId: string): number => {
+    const revision = stored.revisions?.[packageId];
+    return Number.isSafeInteger(revision) && revision! > 0 ? revision! : 0;
+  };
+
+  const servicePolicyRevision = (spaceId: string, packageId: string): number => {
+    valid(PACKAGE_ID, packageId, "packageId");
+    const file = policyFile(spaceId);
+    return file ? revisionOf(readJson<Partial<PolicyFile>>(file, {}), packageId) : 0;
+  };
+
+  const setServicePolicy = (spaceId: string, packageId: string, policy: PackageServicePolicy, expectedRevision?: number): void => {
     valid(PACKAGE_ID, packageId, "packageId");
     if (typeof policy?.agentsMayUseService !== "boolean") {
       throw error("invalid-input", "agentsMayUseService must be a boolean");
@@ -170,8 +183,13 @@ export function createPeopleStore(opts: PeopleStoreOptions): PeopleStore {
     if (!file) throw error("not-found", "Space not found");
     const stored = readJson<Partial<PolicyFile>>(file, {});
     const packages = stored.packages && typeof stored.packages === "object" ? { ...stored.packages } : {};
+    const revision = revisionOf(stored, packageId);
+    if (expectedRevision !== undefined && expectedRevision !== revision) {
+      throw error("conflict", "service account policy changed; refresh and retry");
+    }
     packages[packageId] = { agentsMayUseService: policy.agentsMayUseService };
-    atomicWriteSync(file, JSON.stringify({ version: 1, packages } satisfies PolicyFile, null, 2));
+    const revisions = { ...stored.revisions, [packageId]: revision + 1 };
+    atomicWriteSync(file, JSON.stringify({ version: 1, packages, revisions } satisfies PolicyFile, null, 2));
   };
 
   const isMember = (userId: string, spaceId: string): boolean => {
@@ -207,7 +225,8 @@ export function createPeopleStore(opts: PeopleStoreOptions): PeopleStore {
         setEnabled: (userId, spaceId, id, connectionId, on) =>
           setEnabled(userId, spaceId, own(id), connectionId, on),
         servicePolicy: (spaceId, id) => servicePolicy(spaceId, own(id)),
-        setServicePolicy: (spaceId, id, policy) => setServicePolicy(spaceId, own(id), policy),
+        servicePolicyRevision: (spaceId, id) => servicePolicyRevision(spaceId, own(id)),
+        setServicePolicy: (spaceId, id, policy, expectedRevision) => setServicePolicy(spaceId, own(id), policy, expectedRevision),
         isMember,
       };
     },

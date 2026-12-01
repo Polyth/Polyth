@@ -314,3 +314,17 @@ test("the page list matches every typed word in any order and any case, Cyrillic
   assert.match(store.list(scope, { q: "zebra" }).items.find((item) => item.id === long.memoryId)!.snippet, /zebra/);
   db.close();
 });
+
+test("a failed policy write changes nothing and the old revision still saves", () => {
+  const db = new DatabaseSync(":memory:");
+  const store = createMemoryStore(db, scope.spaceId);
+  const first = store.getPolicy(scope);
+  const save = () => store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: first.settingsRevision, patch: { mode: "off" } });
+  db.exec("PRAGMA query_only = ON");
+  assert.throws(save, /readonly|read-only|write/i);
+  db.exec("PRAGMA query_only = OFF");
+  assert.deepEqual(store.getPolicy(scope), first);
+  assert.notEqual(save().settingsRevision, first.settingsRevision);
+  assert.throws(save, { code: "conflict" });
+  db.close();
+});

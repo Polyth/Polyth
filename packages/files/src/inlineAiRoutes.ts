@@ -65,11 +65,15 @@ export function inlineAiRoutes(
       }
       if (method === "PUT") {
         const input = await request.body();
+        const expected = input.expectedRevision;
+        if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 0)) {
+          badRequest("expectedRevision must be a non-negative integer");
+        }
         request.json(200, await saveInlineAiSettings(storage, {
           ...(typeof input.explainPrompt === "string" ? { explainPrompt: input.explainPrompt } : {}),
           ...(typeof input.fixPrompt === "string" ? { fixPrompt: input.fixPrompt } : {}),
           ...(typeof input.modelOverride === "string" ? { modelOverride: input.modelOverride } : {}),
-        }));
+        }, expected as number | undefined));
         return true;
       }
       return false;

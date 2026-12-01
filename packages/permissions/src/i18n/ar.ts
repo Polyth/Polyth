@@ -72,6 +72,7 @@ export const ar: PermissionsMessages = {
   "permissionbanner.settingsTitle": "الأذونات",
   "permissionbanner.settingsBlurb": "كيف يسأل الوكلاء قبل أن يتصرفوا.",
   "permissionbanner.fullAccessAlwaysWarning1Title": "تشغيل الوصول الكامل لكل محادثة؟",
+  "permissionbanner.fullAccessNotConfirmed": "لم يُحفظ: يحتاج الوصول الكامل إلى تأكيدك.",
   "permissionbanner.fullAccessAlwaysWarning1": "سينفّذ الوكلاء كل إجراء دون سؤال، بما في ذلك الإجراءات الخطرة مثل حذف ملفات خارج مساحة العمل أو الدفع القسري أو النشر أو إنفاق المال أو قراءة الأسرار. تظل قواعد المنع الصريحة وحدها سارية.",
   "permissionbanner.fullAccessAlwaysWarning1Label": "أفهم، متابعة",
   "permissionbanner.fullAccessAlwaysWarning2Title": "تحذير أخير: لن يسأل أي شيء مجددًا",

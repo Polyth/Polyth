@@ -123,6 +123,15 @@ export function createBehaviorService(opts: {
     }
   };
 
+  // Every write reads, checks and replaces one file. One at a time, so two
+  // saves cannot both pass the same revision check or drop each other's toggle.
+  let writes: Promise<unknown> = Promise.resolve();
+  const exclusive = <T>(work: () => Promise<T>): Promise<T> => {
+    const result = writes.then(work, work);
+    writes = result.catch(() => {});
+    return result;
+  };
+
   return {
     async get(): Promise<BehaviorState> {
       const text = await readText();
@@ -136,12 +145,12 @@ export function createBehaviorService(opts: {
       if (Buffer.byteLength(text, "utf8") > MAX_BYTES) {
         throw Object.assign(new Error("behavior text exceeds 256 KiB"), { code: "invalid-input" });
       }
-      const before = await readText();
-      const currentRev = behaviorRevision(before);
-      if (expectedRevision !== currentRev) {
-        throw Object.assign(new Error("behavior text changed since you loaded it"), { code: "conflict" });
-      }
-      await atomicWrite(opts.file, text);
+      await exclusive(async () => {
+        if (expectedRevision !== behaviorRevision(await readText())) {
+          throw Object.assign(new Error("behavior text changed since you loaded it"), { code: "conflict" });
+        }
+        await atomicWrite(opts.file, text);
+      });
       await apply();
       return { text, revision: behaviorRevision(text), pathLabel };
     },
@@ -149,9 +158,10 @@ export function createBehaviorService(opts: {
     subagentPolicy: async () => ({ enabled: (await readPolicy()).enabled }),
 
     async putSubagentPolicy(enabled: boolean): Promise<{ enabled: boolean }> {
-      const current = await readPolicy();
-      const next = { enabled, workspaceInstructionsEnabled: current.workspaceInstructionsEnabled };
-      await writePolicy(next);
+      await exclusive(async () => {
+        const current = await readPolicy();
+        await writePolicy({ enabled, workspaceInstructionsEnabled: current.workspaceInstructionsEnabled });
+      });
       await apply();
       return { enabled };
     },
@@ -161,9 +171,10 @@ export function createBehaviorService(opts: {
     }),
 
     async putWorkspaceInstructionsPolicy(enabled: boolean): Promise<WorkspaceInstructionsPolicy> {
-      const current = await readPolicy();
-      const next = { enabled: current.enabled, workspaceInstructionsEnabled: enabled };
-      await writePolicy(next);
+      await exclusive(async () => {
+        const current = await readPolicy();
+        await writePolicy({ enabled: current.enabled, workspaceInstructionsEnabled: enabled });
+      });
       // This setting is consumed at session admission; changing it does not
       // require reprovisioning any already-running harness.
       return { enabled };

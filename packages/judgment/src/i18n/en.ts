@@ -99,7 +99,6 @@ export const en = {
   "judgment.uses.title": "Uses",
   "judgment.uses.hint": "Features that can ask Judgment. Judgment only advises; each feature decides what to do with the answer.",
   "judgment.uses.offNote": "Judgment is off, so these features use their safe defaults. Turn on Use Judgment above to change them.",
-  "judgment.uses.saveFailed": "Could not save that change",
   "judgment.uses.emptyTitle": "No features use Judgment yet",
   "judgment.uses.emptyBody": "Features that can use Judgment appear here when their packages are enabled.",
   "judgment.uses.fitsLocalModel": "Fits local model",

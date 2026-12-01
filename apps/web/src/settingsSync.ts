@@ -97,6 +97,9 @@ import {
   subscribeProjectIconPrefs,
 } from "./projectIconPrefs.ts";
 import { PROJECT_INTERFACE_PREFERENCE_ID, projectInterfacePreference } from "./projectInterfaceScope.ts";
+import { tr } from "./i18n/index.ts";
+import { classifySaveFailure, rejectionMessage, retryDelay, waitingMessage } from "./settings/saveFailure.ts";
+import { trackChanged, trackConfirmed, trackFailed, trackSent, trackSettled, trackWaiting } from "./settings/saveTracker.ts";
 import {
   markSharedProjectPresentationSettled,
   SHARED_PROJECT_INTERFACE_PREFERENCE_ID,
@@ -114,6 +117,8 @@ import {
 } from "./shellIntro.ts";
 
 const PUSH_DEBOUNCE_MS = 500;
+/** Save-status channel of the account blob in the Settings window. */
+const CLIENT_SETTINGS_CHANNEL = "client-settings";
 // First-run decisions (the interface tour) wait for the account snapshot so a
 // second device does not replay what the account already saw. A server that
 // never answers must not hold the shell hostage.
@@ -752,11 +757,25 @@ function reconcileRemote(dto: ClientSettingsDto): void {
 
 function push(opts?: { keepalive?: boolean }): void {
   timer = undefined;
-  if (applying || pushInFlight !== null || localRevision < 0) return;
+  if (applying || pushInFlight !== null) return;
+  if (localRevision < 0) {
+    // No server snapshot yet (offline at launch): the change stands locally
+    // and goes out when initSettingsSync() reaches the server.
+    trackWaiting(CLIENT_SETTINGS_CHANNEL, waitingMessage());
+    return;
+  }
   const blob = currentBlob();
   const json = JSON.stringify(blob);
-  if (json === lastSyncedJson) return;
+  if (json === lastSyncedJson) {
+    trackSettled(CLIENT_SETTINGS_CHANNEL);
+    return;
+  }
+  const previousJson = lastSyncedJson;
   let mayContinue = false;
+  let confirmed = false;
+  let outcome: "ok" | "transient" | "permanent" = "ok";
+  let failure: unknown;
+  trackSent(CLIENT_SETTINGS_CHANNEL);
   pushInFlight = api.clientSettingsSave(blob as unknown as Record<string, unknown>, {
     ...opts,
     expectedRevision: localRevision,
@@ -764,6 +783,7 @@ function push(opts?: { keepalive?: boolean }): void {
     .then((dto) => {
       if (dto.revision > localRevision) {
         mayContinue = true;
+        confirmed = true;
         lastSyncedJson = json;
         lastServerSettings = blob as unknown as Record<string, unknown>;
         localRevision = dto.revision;
@@ -771,24 +791,109 @@ function push(opts?: { keepalive?: boolean }): void {
       } else if (dto.revision === localRevision && lastSyncedJson === json) {
         // Our WS echo can arrive before the PUT response.
         mayContinue = true;
+        confirmed = true;
+      } else {
+        // An answer that confirms nothing newer: keep the blob as unsent.
+        outcome = "transient";
       }
     })
     .catch(async (error) => {
-      if (errorCodeOf(error) === "conflict") {
+      const kind = classifySaveFailure(error);
+      if (kind === "conflict") {
         try {
           reconcileRemote(await api.clientSettings());
           mayContinue = true;
-        } catch { /* retry on reconnect */ }
+        } catch {
+          outcome = "transient";
+        }
+        return;
       }
-      // Offline or server rejected the write — the local record still stands.
-      // initSettingsSync() compares it again on reconnect and retries.
+      // Offline or server trouble: the local record still stands and is
+      // retried with backoff, at once when the network returns, and on
+      // reconnect (initSettingsSync). A refusal is shown, not retried.
+      outcome = kind === "permanent" ? "permanent" : "transient";
+      failure = error;
     }).finally(() => {
       pushInFlight = null;
-      if (mayContinue && JSON.stringify(currentBlob()) !== lastSyncedJson) schedulePush();
+      const clean = JSON.stringify(currentBlob()) === lastSyncedJson;
+      if (outcome === "transient") {
+        trackWaiting(CLIENT_SETTINGS_CHANNEL, waitingMessage());
+        scheduleRetry();
+        return;
+      }
+      if (outcome === "permanent") {
+        trackFailed(CLIENT_SETTINGS_CHANNEL, `${tr("settings.autosave.notSaved")}: ${rejectionMessage(failure)}`);
+        return;
+      }
+      retryAttempt = 0;
+      if (clean) {
+        const undo = confirmed ? undoFor(previousJson, json) : undefined;
+        trackConfirmed(CLIENT_SETTINGS_CHANNEL, undo ? { undo } : {});
+        return;
+      }
+      if (confirmed) trackConfirmed(CLIENT_SETTINGS_CHANNEL, { more: true });
+      if (mayContinue) schedulePush();
     });
 }
 
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let retryAttempt = 0;
+
+function scheduleRetry(): void {
+  if (retryTimer !== undefined) return;
+  const delay = retryDelay(retryAttempt);
+  retryAttempt += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    push();
+  }, delay);
+}
+
+/** Network back / page visible again: send a waiting blob now. */
+export function retryClientSettingsNow(): void {
+  if (retryTimer === undefined) return;
+  clearTimeout(retryTimer);
+  retryTimer = undefined;
+  push();
+}
+
+/** Undo of one confirmed push: every field that push changed goes back to
+ *  its previous confirmed value; fields changed since then keep theirs. */
+function undoFor(previousJson: string, sentJson: string): (() => void) | undefined {
+  if (!previousJson) return undefined;
+  return () => {
+    let previous: SettingsBlob;
+    let sent: SettingsBlob;
+    try {
+      previous = JSON.parse(previousJson) as SettingsBlob;
+      sent = JSON.parse(sentJson) as SettingsBlob;
+    } catch {
+      return;
+    }
+    const now = localSnapshot();
+    const back = (key: keyof SettingsBlob): unknown => mergeLocal(sent[key], previous[key], now[key]);
+    const product = back("product");
+    if (isObject(product) && !sameJson(product, now.product)) updateSettings(normalizeSettings(product));
+    const ui = back("ui");
+    if (isObject(ui) && !sameJson(ui, now.ui)) setUiSettings(parseUiSettings(JSON.stringify(ui)));
+    const defaults = back("sessionDefaults");
+    if (isObject(defaults) && !sameJson(defaults, now.sessionDefaults)) setSessionDefaults(parseSessionDefaults(JSON.stringify(defaults)));
+    const models = back("modelPrefs");
+    if (isObject(models) && !sameJson(models, now.modelPrefs)) replaceModelPrefs(parseModelPrefs(JSON.stringify(models)));
+    const preferences = back("preferences");
+    if (isObject(preferences)) {
+      for (const [id, adapter] of preferenceAdapters) {
+        if (!(id in preferences) || sameJson(preferences[id], now.preferences[id])) continue;
+        const value = preferences[id];
+        if (!isJsonValue(value)) continue;
+        try { adapter.write(value); } catch { /* package preference is unavailable */ }
+      }
+    }
+  };
+}
+
 function schedulePush(): void {
+  if (!applying) trackChanged(CLIENT_SETTINGS_CHANNEL);
   if (applying || timer !== undefined) return;
   timer = setTimeout(push, PUSH_DEBOUNCE_MS);
 }
@@ -951,6 +1056,9 @@ export function resetSettingsSyncForTest(): void {
   lastServerSettings = null;
   initialBaseline = null;
   pushInFlight = null;
+  if (retryTimer !== undefined) clearTimeout(retryTimer);
+  retryTimer = undefined;
+  retryAttempt = 0;
   applying = false;
   started = false;
   settled = false;
@@ -978,7 +1086,10 @@ export function initSettingsSync(): void {
     subscribeUiSettings(schedulePush);
     subscribeSessionDefaults(schedulePush);
     subscribeModelPrefs(schedulePush);
-    if (typeof window !== "undefined") window.addEventListener("pagehide", flushSettingsSync);
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", flushSettingsSync);
+      window.addEventListener("online", retryClientSettingsNow);
+    }
     const fallback = setTimeout(markSettled, SETTLE_FALLBACK_MS) as unknown as { unref?: () => void };
     fallback.unref?.();
   }

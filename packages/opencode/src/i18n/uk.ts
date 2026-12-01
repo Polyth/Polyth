@@ -41,8 +41,6 @@ export const uk: OpencodeMessages = {
   "opencode.runtime.runsOn": "Працює на",
   "opencode.runtime.remoteHost": "Віддалений хост проєкту",
   "opencode.runtime.thisMachine": "Цей комп’ютер",
-  "opencode.warm.loadError": "Не вдалося завантажити налаштування готового середовища",
-  "opencode.warm.saveError": "Не вдалося зберегти налаштування готового середовища",
   "opencode.warm.hintDefault": "Невикористані робочі простори залишаються готовими 10 хвилин.",
   "opencode.warm.hintKeepWarm": "Невикористані робочі простори залишаються готовими, доки не спливе час неактивності або не буде досягнуто ліміту нижче.",
   "opencode.warm.hintOff": "Невикористані робочі простори закриваються, щойно це стає безпечним.",

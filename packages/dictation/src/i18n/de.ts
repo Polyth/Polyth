@@ -69,7 +69,6 @@ export const de: DictationMessages = {
   "settings.voicepage.apiKeyPlaceholder": "Schlüssel einfügen",
   "settings.voicepage.apiKeySavedPlaceholder": "Gespeichert · neuen Schlüssel einfügen, um ihn zu ersetzen",
   "settings.voicepage.apiKeyRemove": "Entfernen",
-  "settings.voicepage.apiKeyRemovePending": "Wird beim Speichern entfernt",
   "settings.voicepage.secretKey": "Geheimer Schlüssel",
   "settings.voicepage.backupApiKey": "Backup-API-Schlüssel",
   "settings.voicepage.ttsKeyMissing": "Gespeichert, aber für {provider} fehlt noch ein API-Schlüssel. Fügen Sie ihn unten hinzu; bis dahin wird die Browserstimme verwendet.",

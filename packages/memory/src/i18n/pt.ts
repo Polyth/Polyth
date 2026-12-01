@@ -9,7 +9,6 @@ export const pt: MemoryMessages = {
   "memory.retry": "Tentar novamente",
   "memory.export": "Exportar",
   "memory.new": "Nova memória",
-  "memory.save": "Guardar",
 
   "memory.action.reload": "Recarregar o registo atual",
   "memory.action.stageImport": "Importar…",
@@ -37,8 +36,6 @@ export const pt: MemoryMessages = {
   "memory.field.sources": "Fontes",
   "memory.field.pathsOrContexts": "caminhos ou contextos",
   "memory.editor.help": "As gravações manuais ficam bloqueadas para si. A entrega futura pode ser desativada ou esquecida; o contexto nativo já entregue não pode ser removido.",
-  "memory.editor.unsaved": "Alterações por guardar",
-  "memory.editor.discard": "Descartar",
   "memory.editor.more": "Mais pormenores",
   "memory.editor.remove": "Remover «{value}»",
   "memory.editor.size": "{used} de {max} KB",
@@ -73,7 +70,6 @@ export const pt: MemoryMessages = {
   "memory.help.corrupt": "O servidor rejeitou estes dados de memória por serem inválidos. Exporte os registos atuais, corrija o ficheiro e tente novamente.",
 
   "memory.notice.saved": "Memória guardada e bloqueada para este projeto.",
-  "memory.notice.policyUpdated": "Política de memória atualizada.",
   "memory.notice.reviewed": "Marcado como revisto.",
   "memory.notice.pinned": "Afixado.",
   "memory.notice.unpinned": "Desafixado.",
@@ -99,7 +95,6 @@ export const pt: MemoryMessages = {
   "memory.error.corruptShort": "O servidor rejeitou estes dados de memória por serem inválidos.",
   "memory.error.unavailableShort": "O serviço de memória está indisponível neste servidor.",
 
-  "memory.confirm.discardDraft": "Descartar este rascunho de memória não guardado?",
   "memory.confirm.bulkArchive": "Arquivar os registos selecionados correspondentes aos filtros atuais em {project}? Registos: {count}. As ações em massa têm o limite de {max} registos e não podem ser anuladas automaticamente.",
   "memory.confirm.bulkForget": "Esquecer os registos selecionados correspondentes aos filtros atuais em {project}? Registos: {count}. As ações em massa têm o limite de {max} registos e não podem ser anuladas automaticamente.",
   "memory.confirm.forgetOne": "Esquecer «{title}» de {project}? Isto interrompe a entrega futura, não consegue apagar o contexto nativo já entregue e não será reativado automaticamente.",

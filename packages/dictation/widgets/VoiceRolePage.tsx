@@ -477,7 +477,7 @@ export default function VoiceRolePage({ role, itemId, ...props }: VoiceViewProps
         <>
           <VoiceSettings openMore={itemId === "voice.pitch" || itemId === "voice.volume"} />
           {/* A device that cannot open Engines keeps the person's own voice choices here. */}
-          {guide.configurable === false && <div className="vp-section"><ReadAloudChoices server={null} onSaved={() => {}} /></div>}
+          {guide.configurable === false && <div className="vp-section"><ReadAloudChoices /></div>}
         </>
       )}
       <div className="vp-foot">

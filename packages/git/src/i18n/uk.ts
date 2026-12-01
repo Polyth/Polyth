@@ -734,8 +734,6 @@ export const uk: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "Писати нові повідомлення так само, як останні в гілці.",
   "gitsettings.loadSettingsError": "Не вдалося завантажити налаштування повідомлень комітів.",
   "gitsettings.loadModelsError": "Не вдалося завантажити список моделей.",
-  "gitsettings.saveError": "Не вдалося зберегти. Ваш текст на місці, спробуйте ще раз.",
-  "gitsettings.saveConflict": "Хтось інший змінив ці налаштування. Перезавантажте, щоб побачити їхню версію. Ваш незбережений текст буде замінено.",
   "gitsettings.notSet": "Не задано",
   "gitsettings.systemGit": "Системний Git",
   "gitsettings.isDefault": "Типово",

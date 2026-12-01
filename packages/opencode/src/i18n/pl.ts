@@ -41,8 +41,6 @@ export const pl: OpencodeMessages = {
   "opencode.runtime.runsOn": "Działa na",
   "opencode.runtime.remoteHost": "Zdalny host projektu",
   "opencode.runtime.thisMachine": "Ten komputer",
-  "opencode.warm.loadError": "Nie udało się wczytać ustawień ciepłych obszarów roboczych",
-  "opencode.warm.saveError": "Nie udało się zapisać ustawień ciepłych obszarów roboczych",
   "opencode.warm.hintDefault": "Nieużywane obszary robocze pozostają gotowe przez 10 minut.",
   "opencode.warm.hintKeepWarm": "Nieużywane obszary robocze pozostają gotowe, dopóki nie upłynie czas bezczynności lub nie zostanie osiągnięty limit poniżej.",
   "opencode.warm.hintOff": "Nieużywane obszary robocze zamykają się, gdy tylko jest to bezpieczne.",

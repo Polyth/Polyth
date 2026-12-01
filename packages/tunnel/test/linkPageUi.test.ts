@@ -126,6 +126,12 @@ globalThis.fetch = async (input, init) => {
 
 register("../../../apps/web/test/tsxHooks.mjs", import.meta.url);
 
+/** Past the autosave coalescing window, so a change is on the server. */
+const afterAutosave = async () => {
+  const { act } = await import("react");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+};
+
 test("Link page pairs with Full access by default and edits permissions on demand", async () => {
   const { act, createElement } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -162,9 +168,14 @@ test("Link page pairs with Full access by default and edits permissions on deman
   assert.equal(toggle.getAttribute("aria-checked"), "true");
   await act(async () => { toggle.click(); });
   await flush();
+  await afterAutosave();
+  await flush();
   const put = requests.find((entry) => entry.method === "PUT");
   assert.equal(put?.path, "/api/tunnel/devices/dev-1/grants");
   assert.equal((put?.body as { grants: string[] }).grants.includes(REMOTE_CAPABILITY.deviceFullAccess), false);
+  assert.equal((put?.body as { expectedRevision?: number }).expectedRevision, 1, "saved against the grant revision it read");
+  // No Link event arrives in this test: the confirmed save alone updates the badge.
+  assert.doesNotMatch(host.querySelector(".pkg-tunnel-device-head")?.textContent ?? "", /Full access/, "the badge follows the confirmed grants");
   assert.equal(host.querySelector(".pkg-tunnel-groups") !== null, true, "individual toggles appear once full access is off");
 
   await act(async () => { root.unmount(); });
@@ -199,9 +210,10 @@ test("the owner names this server for phones on the Link page", async () => {
   assert.equal(requests.some((entry) => entry.method === "PUT"), false, "typing alone saves nothing");
   await act(async () => { field.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true }) as never); });
   await flush();
+  await afterAutosave();
+  await flush();
   const puts = requests.filter((entry) => entry.method === "PUT" && entry.path === "/api/tunnel/server-name");
   assert.deepEqual(puts.map((entry) => entry.body), [{ name: "Home studio" }]);
-  assert.match(host.textContent ?? "", /Saved/);
 
   await type(field, "Something else");
   await act(async () => { field.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as never); });

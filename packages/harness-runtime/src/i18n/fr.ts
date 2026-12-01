@@ -887,7 +887,6 @@ export const fr: HarnessRuntimeMessages = {
   "harnessruntime.settings.outcome.exitCode": "La mise à jour s’est terminée avec le code {code}.",
   "harnessruntime.settings.outcome.output": "Sortie de la mise à jour",
   "harnessruntime.settings.outcome.restartCount": "Runtimes non redémarrés : {count}.",
-  "harnessruntime.settings.savePreferences": "Enregistrer les préférences des harnesses",
   "harnessruntime.settings.target.remote": "Cible d’exécution distante",
   "harnessruntime.settings.target.local": "Cet ordinateur",
   "harnessruntime.settings.statusAria": "État des harnesses",

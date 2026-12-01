@@ -4,8 +4,9 @@ import { SyncClient, type SyncFreshness, type SyncStatus } from "./sync.ts";
 import { installDevicePresence } from "./devicePresence.ts";
 import { adoptPreconnectedSync, adoptedSocketOpenBefore, syncSocketUrl } from "./syncPreconnect.ts";
 import { sessionIdsToRefresh } from "./sessionStatus.ts";
-import { applyRemoteClientSettings, initSettingsSync } from "./settingsSync.ts";
-import { loadSpaces } from "./spaces.ts";
+import { applyRemoteClientSettings, initSettingsSync, retryClientSettingsNow } from "./settingsSync.ts";
+import { initSettingsAutosave, retryWaitingSettingsDocuments } from "./settings/autosave.ts";
+import { loadSpaces, subscribeSpaces } from "./spaces.ts";
 import { displaySessionTitle, isPlaceholderTitle, modelToMarkdown } from "./format.ts";
 import { friendlyError } from "./settings.ts";
 import { formatAppUrl, PACKAGES_LINK_PARAMS, packagesLinkFromSearch, parseAppUrl, settingsPageFromSearch } from "./router.ts";
@@ -945,6 +946,7 @@ export function init(): Promise<void> {
   // Shared client preferences: pull the server copy, then mirror local edits
   // and apply changes made on other devices.
   initSettingsSync();
+  initSettingsAutosave(subscribeSpaces);
   // Browser/native local notifications are the fallback path when remote Web
   // Push is unavailable. Hidden pages defer to a confirmed Web Push delivery
   // to avoid duplicate OS notifications.
@@ -1446,6 +1448,10 @@ function startSync(): void {
     });
     // Re-pull shared settings: a broadcast may have been missed while the
     // socket was down. Immediate — it can change how the screen looks.
+    // Settings changes that waited out the outage go now, not at the next
+    // backoff tick.
+    retryClientSettingsNow();
+    retryWaitingSettingsDocuments();
     if (!coveredByBoot) {
       initSettingsSync();
       initProjectPresentationSync(store.subscribeStore, () => store.workspaceProjectId(store.getState()));

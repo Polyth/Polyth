@@ -20,6 +20,7 @@ const api = createApiTransport();
 const listeners = new Set<() => void>();
 let current: AssistSettings | null = null;
 let loading: Promise<AssistSettings> | null = null;
+let seenRevision = 0;
 
 export function assistSettings(): AssistSettings | null {
   return current;
@@ -30,8 +31,11 @@ export function subscribeAssistSettings(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-export function rememberAssistSettings(next: Partial<AssistSettings> & { idleSeconds: number }): void {
-  current = {
+/** An answer of `/api/settings/assist`, or a part of it. */
+export type AssistSettingsAnswer = Partial<AssistSettings> & { idleSeconds: number; revision?: number };
+
+export function normalizeAssistSettings(next: AssistSettingsAnswer): AssistSettings {
+  return {
     idleSeconds: next.idleSeconds,
     suggestNextPrompt: next.suggestNextPrompt !== false,
     suggestionPriority: next.suggestionPriority === "assist" ? "assist" : "harness",
@@ -39,6 +43,16 @@ export function rememberAssistSettings(next: Partial<AssistSettings> & { idleSec
     showRecap: next.showRecap !== false,
     recapLength: next.recapLength === "short" || next.recapLength === "detailed" ? next.recapLength : "medium",
   };
+}
+
+/** Only server-confirmed settings belong here. A read that was overtaken by a
+ *  newer save (an older revision) is ignored. */
+export function rememberAssistSettings(next: AssistSettingsAnswer): void {
+  if (next.revision !== undefined) {
+    if (next.revision < seenRevision) return;
+    seenRevision = next.revision;
+  }
+  current = normalizeAssistSettings(next);
   for (const listener of [...listeners]) listener();
 }
 
@@ -46,6 +60,7 @@ export function rememberAssistSettings(next: Partial<AssistSettings> & { idleSec
 export function forgetAssistSettings(): void {
   current = null;
   loading = null;
+  seenRevision = 0;
   for (const listener of [...listeners]) listener();
 }
 

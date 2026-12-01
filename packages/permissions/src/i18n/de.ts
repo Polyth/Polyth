@@ -72,6 +72,7 @@ export const de: PermissionsMessages = {
   "permissionbanner.settingsTitle": "Berechtigungen",
   "permissionbanner.settingsBlurb": "Wie Agenten nachfragen, bevor sie handeln.",
   "permissionbanner.fullAccessAlwaysWarning1Title": "Vollzugriff für jeden Chat einschalten?",
+  "permissionbanner.fullAccessNotConfirmed": "Nicht gespeichert: Vollzugriff muss bestätigt werden.",
   "permissionbanner.fullAccessAlwaysWarning1": "Agenten führen jede Aktion ohne Nachfrage aus, auch riskante wie das Löschen von Dateien außerhalb des Arbeitsbereichs, Force-Push, Veröffentlichen, Geldausgaben oder das Lesen von Geheimnissen. Nur explizite Verbotsregeln gelten weiterhin.",
   "permissionbanner.fullAccessAlwaysWarning1Label": "Verstanden, weiter",
   "permissionbanner.fullAccessAlwaysWarning2Title": "Letzte Warnung: Nichts fragt mehr nach",

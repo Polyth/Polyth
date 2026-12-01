@@ -69,7 +69,6 @@ export const fr: DictationMessages = {
   "settings.voicepage.apiKeyPlaceholder": "Collez la clé",
   "settings.voicepage.apiKeySavedPlaceholder": "Enregistrée · collez une nouvelle clé pour la remplacer",
   "settings.voicepage.apiKeyRemove": "Supprimer",
-  "settings.voicepage.apiKeyRemovePending": "Supprimée à l'enregistrement",
   "settings.voicepage.secretKey": "Clé secrète",
   "settings.voicepage.backupApiKey": "Clé API de secours",
   "settings.voicepage.ttsKeyMissing": "Enregistré, mais {provider} n’a pas encore de clé API. Ajoutez-la ci-dessous ; d’ici là, la voix du navigateur est utilisée.",

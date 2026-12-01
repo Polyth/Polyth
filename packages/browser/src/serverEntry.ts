@@ -46,7 +46,7 @@ import {
   createBrowserVaultFillBroker,
   type BrowserVaultFillBroker,
 } from "./vaultFill.ts";
-import { readBrowserAgentAutoApprove, writeBrowserAgentAutoApprove } from "./agentToolSettings.ts";
+import { readBrowserAgentAutoApproveState, writeBrowserAgentAutoApprove } from "./agentToolSettings.ts";
 import { createNativeDriver } from "./nativeDriver.ts";
 import { originOf } from "./policy.ts";
 import { isBrowserArtifactId } from "./artifacts.ts";
@@ -280,7 +280,7 @@ export function browserRoutes(deps: {
           json(503, { error: "unavailable" });
           return true;
         }
-        json(200, { enabled: await readBrowserAgentAutoApprove(deps.storage) });
+        json(200, await readBrowserAgentAutoApproveState(deps.storage));
         return true;
       }
       if (path === "/api/browser/agent-auto-approve" && (method === "PATCH" || method === "POST")) {
@@ -293,8 +293,17 @@ export function browserRoutes(deps: {
           json(400, { error: "invalid-input", message: "enabled boolean required" });
           return true;
         }
-        const saved = await writeBrowserAgentAutoApprove(deps.storage, input.enabled);
-        json(200, saved);
+        const expected = input.expectedRevision;
+        if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 0)) {
+          json(400, { error: "invalid-input", message: "expectedRevision must be a non-negative integer" });
+          return true;
+        }
+        try {
+          json(200, await writeBrowserAgentAutoApprove(deps.storage, input.enabled, expected as number | undefined));
+        } catch (error) {
+          if ((error as { code?: unknown }).code !== "conflict") throw error;
+          json(409, { error: "conflict", message: (error as Error).message });
+        }
         return true;
       }
       if (path === "/api/browser/artifacts" && method === "GET") {

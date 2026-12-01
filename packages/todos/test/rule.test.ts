@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { RouteRequest, SpaceContext } from "@polyth/contracts";
@@ -59,6 +59,21 @@ test("the global store is revisioned, conflict-checked and survives reload", (t)
   assert.deepEqual(createTodoRuleSettingsStore(dir).read(), saved);
   writeFileSync(file, JSON.stringify({ version: 99, revision: 1, settings: {} }));
   assert.throws(() => createTodoRuleSettingsStore(dir).read(), { code: "storage-unavailable" });
+});
+
+test("a failed rule write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, (t) => {
+  const dir = scratchDir(t);
+  const store = createTodoRuleSettingsStore(dir);
+  const first = store.save({ enabled: true, text: "Rule" }, 0);
+  const directory = join(dir, "packages/todos");
+  chmodSync(directory, 0o500);
+  try {
+    assert.throws(() => store.save({ enabled: true, text: "Next" }, 1));
+    assert.deepEqual(store.read(), first);
+  } finally {
+    chmodSync(directory, 0o700);
+  }
+  assert.equal(store.save({ enabled: true, text: "Next" }, 1).revision, 2);
 });
 
 function harness(t: TestContext, options: { withSections?: boolean } = {}) {

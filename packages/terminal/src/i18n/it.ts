@@ -105,5 +105,4 @@ export const it: TerminalMessages = {
   "terminalsettings.missingShell": "{shell} (non installata)",
   "terminalsettings.staleShell": "La shell salvata {shell} non è più installata, quindi i nuovi terminali usano Automatico.",
   "terminalsettings.loadFailed": "Impossibile caricare le impostazioni del terminale",
-  "terminalsettings.saveShell": "Salva shell",
 };

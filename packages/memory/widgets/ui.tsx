@@ -194,6 +194,8 @@ type FieldProps = {
   "aria-label"?: string;
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
+  onFocus?(): void;
+  onBlur?(): void;
 };
 
 export function TextField({ onChange, type, inputMode, onBlur, onKeyDown, inputRef, enterKeyHint, autoComplete, ...rest }: FieldProps & {

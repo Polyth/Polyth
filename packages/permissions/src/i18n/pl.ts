@@ -72,6 +72,7 @@ export const pl: PermissionsMessages = {
   "permissionbanner.settingsTitle": "Uprawnienia",
   "permissionbanner.settingsBlurb": "Jak agenci pytają, zanim zadziałają.",
   "permissionbanner.fullAccessAlwaysWarning1Title": "Włączyć pełny dostęp dla każdego czatu?",
+  "permissionbanner.fullAccessNotConfirmed": "Nie zapisano: pełny dostęp wymaga potwierdzenia.",
   "permissionbanner.fullAccessAlwaysWarning1": "Agenci będą wykonywać każde działanie bez pytania, także ryzykowne, jak usuwanie plików poza obszarem roboczym, force-push, publikowanie, wydawanie pieniędzy czy odczyt sekretów. Obowiązują tylko jawne reguły zakazu.",
   "permissionbanner.fullAccessAlwaysWarning1Label": "Rozumiem, dalej",
   "permissionbanner.fullAccessAlwaysWarning2Title": "Ostatnie ostrzeżenie: nic już nie zapyta",

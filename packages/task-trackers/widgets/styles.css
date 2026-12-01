@@ -1644,6 +1644,15 @@
   container: task-tracker-manage / inline-size;
 }
 
+/* The package page's save status line: its height is kept while it is
+   silent, so the first save does not move the controls under the pointer. */
+.tt-manage-save {
+  display: flex;
+  justify-content: flex-end;
+  /* The status's own height: its line of text, or its small icon. */
+  min-height: max(var(--icon-sm), calc(var(--font-meta) * 1.3));
+}
+
 .tt-manage-intro {
   display: flex;
   flex-wrap: wrap;

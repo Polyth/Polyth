@@ -183,20 +183,47 @@ function routeHarness(opts: {
   return { call };
 }
 
+test("settings writes advance a persisted revision and refuse a stale one", async () => {
+  const file = join(tmp(), "assist.json");
+  writeFileSync(file, JSON.stringify({ idleSeconds: 45 }));
+  const store = createRecapSettings({ file });
+  const handle = recapRoutes({ settings: store, projection: async () => undefined, latestConversationSeq: async () => 0 });
+  const call = async (method: string, body: Record<string, unknown> = {}) => {
+    let payload: Record<string, unknown> = {};
+    await handle({ path: "/api/settings/assist", method, body: async () => body, json: (_code: number, value: Record<string, unknown>) => { payload = value; } } as never);
+    return payload;
+  };
+  assert.equal((await call("GET")).revision, 0, "a file without a revision reads as 0");
+  const saved = await call("PUT", { idleSeconds: 60, expectedRevision: 0 });
+  assert.deepEqual([saved.idleSeconds, saved.revision], [60, 1]);
+  const before = readFileSync(file, "utf8");
+  await assert.rejects(() => call("PUT", { idleSeconds: 90, expectedRevision: 0 }), { code: "conflict" });
+  assert.equal(readFileSync(file, "utf8"), before, "a stale write changes nothing");
+  assert.equal(store.get().idleSeconds, 60);
+  for (const expectedRevision of [-1, 1.5, "1", null]) {
+    await assert.rejects(() => call("PUT", { idleSeconds: 90, expectedRevision }), { code: "invalid-input" });
+  }
+  await assert.rejects(() => call("PUT", { showRecap: "no", expectedRevision: 1 }), { code: "invalid-input" });
+  assert.equal(store.revision(), 1, "a refused value keeps the revision");
+  assert.equal((await call("PUT", { showRecap: false })).revision, 2, "a write without a revision still works");
+  const reopened = createRecapSettings({ file });
+  assert.deepEqual([reopened.revision(), reopened.get().idleSeconds, reopened.get().showRecap], [2, 60, false]);
+});
+
 test("recap package owns quiet-time settings and freshness-checked reads", async () => {
   const settings = routeHarness({});
-  assert.deepEqual((await settings.call("GET", "/api/settings/assist")).payload, { idleSeconds: 120, suggestNextPrompt: true, suggestionPriority: "harness", showCallouts: false, showRecap: true, recapLength: "medium" });
+  assert.deepEqual((await settings.call("GET", "/api/settings/assist")).payload, { idleSeconds: 120, suggestNextPrompt: true, suggestionPriority: "harness", showCallouts: false, showRecap: true, recapLength: "medium", revision: 0 });
   assert.deepEqual(
     (await settings.call("PUT", "/api/settings/assist", { idleSeconds: 60, enabled: true })).payload,
-    { idleSeconds: 60, suggestNextPrompt: true, suggestionPriority: "harness", showCallouts: false, showRecap: true, recapLength: "medium" },
+    { idleSeconds: 60, suggestNextPrompt: true, suggestionPriority: "harness", showCallouts: false, showRecap: true, recapLength: "medium", revision: 1 },
   );
   assert.deepEqual(
     (await settings.call("PUT", "/api/settings/assist", { suggestNextPrompt: false })).payload,
-    { idleSeconds: 60, suggestNextPrompt: false, suggestionPriority: "harness", showCallouts: false, showRecap: true, recapLength: "medium" },
+    { idleSeconds: 60, suggestNextPrompt: false, suggestionPriority: "harness", showCallouts: false, showRecap: true, recapLength: "medium", revision: 2 },
   );
   assert.deepEqual(
     (await settings.call("PUT", "/api/settings/assist", { suggestionPriority: "assist" })).payload,
-    { idleSeconds: 60, suggestNextPrompt: false, suggestionPriority: "assist", showCallouts: false, showRecap: true, recapLength: "medium" },
+    { idleSeconds: 60, suggestNextPrompt: false, suggestionPriority: "assist", showCallouts: false, showRecap: true, recapLength: "medium", revision: 3 },
   );
 
   const fresh: SessionAssist = { recap: "r", suggestion: "s", atSeq: 7, generatedAt: 1 };

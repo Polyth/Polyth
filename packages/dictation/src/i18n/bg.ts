@@ -69,7 +69,6 @@ export const bg: DictationMessages = {
   "settings.voicepage.apiKeyPlaceholder": "Поставете ключа",
   "settings.voicepage.apiKeySavedPlaceholder": "Запазен · поставете нов ключ, за да го замените",
   "settings.voicepage.apiKeyRemove": "Премахване",
-  "settings.voicepage.apiKeyRemovePending": "Ще бъде премахнат при запазване",
   "settings.voicepage.secretKey": "Таен ключ",
   "settings.voicepage.backupApiKey": "Резервен API ключ",
   "settings.voicepage.ttsKeyMissing": "Запазено, но {provider} все още няма API ключ. Добавете го по-долу; дотогава се използва гласът на браузъра.",

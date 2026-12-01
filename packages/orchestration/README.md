@@ -67,14 +67,19 @@ the shell's header "?" opens the package tour from `widgets/tour.ts`):
   the agent sees" is the verbatim `agent.models` text, copyable.
 - **Roles**: one disclosure per role with its priority chain (move, remove, an
   advisory "at once" limit, live status from a debounced `POST /preview` of the
-  unsaved draft), "Add model" (picker: starred, used, then each harness; facts
+  unconfirmed draft), "Add model" (picker: starred, used, then each harness; facts
   only, never the name-based tier), custom roles (name + "when", read by agents
-  verbatim) and "Fill from my models" (`POST /recommend`, never saves by itself).
+  verbatim) and "Fill from my models" (`POST /recommend`; its picks then
+  autosave like any other edit).
 - **Safeguards**: the never-delegate list first (models and harnesses set to
   Never; it applies in both modes), then, under an Auto-mode note, the
   roles-only quota threshold, earlier over-pace threshold, what to do when
   nothing fits and subagents at once; reset.
-- One SaveBar; a 409 shows a reload notice instead of overwriting.
+- No Save button: the policy is one autosaved settings document
+  (`orchestration.routing-policy`, `docs/dev/ui.md` §4.5). Choices save at
+  once; role names and "when" text save when the field is left, since agents
+  read them. A custom role missing either is held back (shown as not saved),
+  and a 409 merges by field, asking only when both sides changed the roles.
 
 Copy lives in `src/i18n` (12 locales). Visual acceptance: 1280×800, 1440×900 and
 390×844, light and dark, with zero horizontal overflow at 390.

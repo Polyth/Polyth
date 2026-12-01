@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -73,4 +73,19 @@ test("reset deletes the file; a corrupt file reads as default and flags it", asy
   assert.equal(corrupt.corrupt, true);
   assert.equal(corrupt.policy.revision, "default");
   assert.match(readFileSync(file, "utf8"), /nope/);
+});
+
+test("a failed policy write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, async (t) => {
+  const root = dir(t);
+  const file = personFile(root, "alice");
+  const first = await savePolicy(file, draft, "default", 1);
+  chmodSync(join(root, "people"), 0o500);
+  try {
+    await assert.rejects(savePolicy(file, { ...draft, maxChildren: 4 }, first.revision, 2));
+    await assert.rejects(resetPolicy(file));
+    assert.deepEqual(readPolicyFile(file).policy, first);
+  } finally {
+    chmodSync(join(root, "people"), 0o700);
+  }
+  assert.equal((await savePolicy(file, { ...draft, maxChildren: 4 }, first.revision, 3)).maxChildren, 4);
 });

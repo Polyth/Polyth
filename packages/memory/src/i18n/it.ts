@@ -9,7 +9,6 @@ export const it: MemoryMessages = {
   "memory.retry": "Riprova",
   "memory.export": "Esporta",
   "memory.new": "Nuova memoria",
-  "memory.save": "Salva",
 
   "memory.action.reload": "Ricarica il record corrente",
   "memory.action.stageImport": "Importa…",
@@ -37,8 +36,6 @@ export const it: MemoryMessages = {
   "memory.field.sources": "Fonti",
   "memory.field.pathsOrContexts": "percorsi o contesti",
   "memory.editor.help": "I salvataggi manuali restano bloccati dall’utente. La consegna futura può essere disattivata o dimenticata; il contesto nativo già consegnato non può essere rimosso.",
-  "memory.editor.unsaved": "Modifiche non salvate",
-  "memory.editor.discard": "Scarta",
   "memory.editor.more": "Altri dettagli",
   "memory.editor.remove": "Rimuovi «{value}»",
   "memory.editor.size": "{used} di {max} KB",
@@ -73,7 +70,6 @@ export const it: MemoryMessages = {
   "memory.help.corrupt": "Il server ha rifiutato questi dati di memoria come non validi. Esporta i record correnti, correggi il file e riprova.",
 
   "memory.notice.saved": "Memoria salvata e bloccata per questo progetto.",
-  "memory.notice.policyUpdated": "Politica della memoria aggiornata.",
   "memory.notice.reviewed": "Segnato come esaminato.",
   "memory.notice.pinned": "Fissato.",
   "memory.notice.unpinned": "Fissaggio rimosso.",
@@ -99,7 +95,6 @@ export const it: MemoryMessages = {
   "memory.error.corruptShort": "Il server ha rifiutato questi dati di memoria come non validi.",
   "memory.error.unavailableShort": "Il servizio di memoria non è disponibile su questo server.",
 
-  "memory.confirm.discardDraft": "Scartare questa bozza di memoria non salvata?",
   "memory.confirm.bulkArchive": "Archiviare i record selezionati che corrispondono ai filtri correnti in {project}? Record: {count}. Le azioni in blocco sono limitate a {max} record e non possono essere annullate automaticamente.",
   "memory.confirm.bulkForget": "Dimenticare i record selezionati che corrispondono ai filtri correnti in {project}? Record: {count}. Le azioni in blocco sono limitate a {max} record e non possono essere annullate automaticamente.",
   "memory.confirm.forgetOne": "Dimenticare «{title}» da {project}? Questo interrompe la consegna futura, non può cancellare il contesto nativo già consegnato e non verrà ripristinato automaticamente.",

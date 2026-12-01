@@ -736,8 +736,6 @@ export const en = {
   "gitsettings.searchCommitHistoryHint": "Write new commit messages like the latest ones on the branch.",
   "gitsettings.loadSettingsError": "Couldn’t load commit message settings.",
   "gitsettings.loadModelsError": "Couldn’t load the model list.",
-  "gitsettings.saveError": "Couldn’t save. Your text is still here, so you can try again.",
-  "gitsettings.saveConflict": "Someone else changed these settings. Reload to see their version. Your unsaved text will be replaced.",
   "gitsettings.notSet": "Not set",
   "gitsettings.systemGit": "System Git",
   "gitsettings.isDefault": "Default",

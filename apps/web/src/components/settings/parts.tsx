@@ -18,6 +18,25 @@ import Tabs, { TabPanel, type TabItem } from "../ui/Tabs.tsx";
 import TextInput from "../ui/TextInput.tsx";
 import { ChevronDownIcon, ChevronRightIcon, MinusIcon, PlusIcon } from "../ui/icons.ts";
 import { PackageGlyph } from "./packageIcons.tsx";
+import { useRowSaveMark } from "./autosaveUi.tsx";
+
+// Autosave (docs/dev/ui.md §4.5): pages bind store-backed records with
+// useSettingsDocument; the Settings window shows the status and row marks.
+export {
+  AutosaveStatus,
+  SettingsConflictNote,
+  useSettingsDocument,
+  useSettingsSurface,
+  type SettingsDocumentBinding,
+  type SettingsTextBinding,
+} from "./autosaveUi.tsx";
+export {
+  defineSettingsDocument,
+  type SettingsConflict,
+  type SettingsDocumentSpec,
+  type SettingsRevision,
+  type SettingsSnapshot,
+} from "../../settings/autosave.ts";
 import { highlightParts } from "./textMatch.ts";
 import { tr } from "../../i18n/index.ts";
 import { isImeComposing } from "../input/editorCore.ts";
@@ -48,13 +67,20 @@ export function Row({ label, hint, itemId, children, layout = "inline", top = fa
     top ? "top" : "",
     disabled ? "is-disabled" : "",
   ].filter(Boolean).join(" ");
+  const ref = useRef<HTMLDivElement>(null);
+  const mark = useRowSaveMark(ref);
+  const stacked = layout === "stacked";
+  // The save mark is an attribute the row's CSS draws, never a child: a lone
+  // switch must stay :only-child for the phone layout.
+  const markAttr = mark ? { "data-save-mark": mark.state } : {};
   return (
-    <div className={className} {...(itemId ? { "data-settings-item": itemId } : {})}>
+    <div ref={ref} className={className} {...(itemId ? { "data-settings-item": itemId } : {})}>
       <div className="set-row-text">
-        {label !== undefined && <div className="set-row-label">{label}</div>}
+        {label !== undefined && <div className="set-row-label" {...(stacked ? markAttr : {})}>{label}</div>}
         {hint && <div className="set-row-hint">{hint}</div>}
+        {mark?.state === "error" && mark.message && <div className="settings-row-note">{mark.message}</div>}
       </div>
-      <div className="set-row-control">{children}</div>
+      <div className="set-row-control" {...(stacked ? {} : markAttr)}>{children}</div>
     </div>
   );
 }
@@ -745,50 +771,6 @@ export function ErrorState({ title, error, onRetry, compact = false }: {
           {tr("settings.parts.tryAgain")}
         </Button>
       )}
-    </div>
-  );
-}
-
-export type SaveStatusState = "idle" | "saving" | "saved" | "error";
-
-/** Subtle autosave confirmation next to a control or section action. Polite
- *  live region; renders nothing while idle. */
-export function SaveStatus({ state, error }: { state: SaveStatusState; error?: string }) {
-  return (
-    <span className={`settings-save-status is-${state}`} role="status" aria-live="polite">
-      {state === "saving" && tr("settings.parts.saving")}
-      {state === "saved" && tr("settings.parts.saved")}
-      {state === "error" && (error ?? tr("settings.parts.saveFailed"))}
-    </span>
-  );
-}
-
-/** Explicit save bar for draft-style settings (multi-field forms, prompts).
- *  Hidden-but-reserved until dirty so the layout never jumps; Save is the one
- *  primary button of its section. */
-export function SaveBar({ dirty, canSave = true, saving = false, status = "idle", error, onSave, onDiscard, saveLabel }: {
-  dirty: boolean;
-  /** False while the draft is dirty but incomplete: Save stays off, Discard
-   *  still reverts. */
-  canSave?: boolean;
-  saving?: boolean;
-  status?: SaveStatusState;
-  error?: string;
-  onSave: () => void;
-  onDiscard?: () => void;
-  saveLabel?: string;
-}) {
-  return (
-    <div className={`settings-save-bar${dirty ? " is-dirty" : ""}`}>
-      <span className="settings-save-bar-note">
-        {dirty ? tr("settings.parts.unsavedChanges") : <SaveStatus state={status} {...(error ? { error } : {})} />}
-      </span>
-      {onDiscard && (
-        <Button variant="ghost" size="sm" disabled={!dirty || saving} onClick={onDiscard}>{tr("settings.parts.discard")}</Button>
-      )}
-      <Button variant="primary" size="sm" disabled={!dirty || !canSave} busy={saving} onClick={onSave}>
-        {saveLabel ?? tr("settings.parts.save")}
-      </Button>
     </div>
   );
 }

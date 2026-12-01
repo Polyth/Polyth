@@ -2100,9 +2100,9 @@ feature CSS in `settings/UsersPage.css`, list and detail rules in
   status) above three tabs: *Access* (role in the current Space, Protected
   mode), *Limits* (projects, assistants and their permissions, daily limits)
   and *Account* (name, login, sign-in pause, password, private data, disable).
-  Limits and Protected mode are one draft across two tabs: their save bar sits
-  outside the tabs and appears only while there is something to save or a
-  result to report ("Saved" folds away after ~2.4s). On a phone the tabs share
+  Limits and Protected mode are two settings records (`useSettingsDocument`)
+  that autosave like every other page and report through the page's status
+  line and row marks. On a phone the tabs share
   the strip evenly and a stacked Select reads as a field (soft edge under the
   borderless appearance).
 - **List rows** keep one name line: a long name ellipsizes beside its status
@@ -2318,8 +2318,9 @@ Accounts tab label carries an amber dot while the person has no commit identity
 and no installation fallback.
 
 - **Accounts** — **Your commit identity** (`PersonGitProfileSection`,
-  `GET/PUT/DELETE /api/git/profile`, any member): a draft form with `SaveBar`
-  and Remove in the section header. Then the `settings.integrations` slot
+  `GET/PUT/DELETE /api/git/profile`, any member): an autosaved form (the
+  identity is sent once name and email are both valid; §4.5) and Remove in the
+  section header. Then the `settings.integrations` slot
   (context `{ projectId?, spaceAdmin }`), where each hosting provider renders
   the person's own accounts as one `Section` through the shared
   `HostingAccounts` (`@polyth/code-hosting/accounts`): an `ItemList` row per
@@ -2344,8 +2345,9 @@ and no installation fallback.
   select of ready-made rules, each with an example title, plus "Your own
   rules"; the Title rule and Details rule fields stay folded while the style is
   Standard; Details When needed/Always/Never; Follow recent commits; a static
-  example for a ready-made style; one `SaveBar` for the whole section because
-  the rules shape every member's next commit; members without Space-admin
+  example for a ready-made style; the section autosaves as one record whose
+  rule texts are `longText`, so an edit made elsewhere is never overwritten
+  silently (§4.5); members without Space-admin
   rights get the same content as `ReadonlyRow`s, decided by the server's
   `canEdit`), Branch names (the template with a live example) and Merge
   conflicts (where the agent resolves them and the prefilled request), each
@@ -5789,11 +5791,99 @@ empty or error markup.
   only for an unavailable action and reads as disabled — the neutral gray
   chip of every variant, with no hover or press — distinct from `quiet` (see
   "Buttons" in [the design system](design-system.md#buttons)).
-- **Save semantics.** Simple values autosave on change; show `SaveStatus`
-  ("Saved") only where the write is remote or slow. Draft-style edits (several
-  fields applied together, long prompts) use `SaveBar` — Save enabled only when
-  dirty (and `canSave`, false while the draft is incomplete), Discard reverts. Never mix autosave and an explicit Save inside one
-  section without saying so.
+- **Save semantics: everything autosaves.** No settings page has a Save,
+  Apply or Discard button; a change is sent as it is made and the Settings
+  window confirms it. Actions (create a new item, delete, revoke, restart,
+  connect) stay buttons, destructive ones with a confirmation; once an item
+  exists its edits autosave; a value that takes effect only after a restart saves at
+  once and says so beside it. The rules, owned by
+  `apps/web/src/settings/autosave.ts` and `settingsSync.ts`:
+  - **Saved means confirmed.** "Saved" appears only when the server answered
+    with the record it stored (and the server writes disk before memory or
+    broadcast). Until then the change is "saving".
+  - **One serial queue per record.** At most one request on the wire; edits
+    made meanwhile go out in the next one, so an older request never lands
+    after a newer one. Discrete controls (toggle, choice, colour, a committed
+    `NumberField`) go out at once, rapid changes coalesce; free text goes out
+    after a typing pause and on blur, Enter, page change and window close.
+    Fields where a half-typed value would act (URL, path, cron, port, key)
+    commit only on blur/Enter, and only when valid. Text an agent consumes
+    (instructions, system prompts, commit rules, judge prompts) uses
+    `textCommit: "blur"`: sent when the person leaves the field, the page or
+    the window — never mid-sentence, and never one harness re-provisioning
+    per typing pause. Secrets (`secretKeys`) are never written to the local
+    outbox.
+  - **Absolute values plus the base revision.** The page sends the whole value
+    with `expectedRevision`, never "toggle". A retry is always safe: if the
+    lost request had been applied, the retry meets a conflict, re-reads and
+    finds its own value.
+  - **Conflicts merge by field.** Three-way (last confirmed / mine / server):
+    untouched fields take the server's value, mine stay. The same short value
+    changed on two devices keeps the newest edit (mine); the same long text
+    (`longText` keys) — and any value both sides changed when an old change is
+    replayed after a reload — is never resolved silently:
+    `SettingsConflictNote` asks which one to keep.
+  - **Nothing is lost.** An unconfirmed change lives in a local outbox keyed
+    by Space + account and record id; a reload, closed window or crash replays
+    it through the same merge. It is only ever sent in the Space/account it was
+    made in. Closing Settings with a change still unconfirmed leaves a notice
+    until it is.
+  - **Failures.** Transient (no answer, 5xx, 429, timeout, signed out): kept and
+    retried with backoff (1 s → 30 s) and at once when the network or socket
+    returns — shown as waiting, not as an error. Permanent (403, 400, 404, 413,
+    422): the rejected fields go back to the confirmed value and the reason shows
+    beside the row. A draft `validate` rejects never leaves the device; the page
+    says what to fix.
+  - **What the person sees (Variant C).** The page header carries one quiet
+    status line (`AutosaveStatus`: Saving… / ✓ Saved · Undo / No connection ·
+    will save… / Not saved) — silent until the first change of a visit — and
+    `Row` shows a mark left of the control that was just changed (✓ fades after
+    1.6 s; a refusal stays with its reason). The mark is a `data-save-mark`
+    attribute the row's CSS draws, never a child element: phone rules key on
+    a lone `.switch:only-child`. Undo restores exactly the fields of
+    the last save for a few seconds; it replaces Discard. A settings page shown
+    outside the Settings window (the project settings dialog's package pages,
+    a package's own page) puts the same `AutosaveStatus` in a place that keeps
+    its height while silent (a footer, or a reserved line), so the first save
+    never moves controls, and calls `useSettingsSurface(selector, active)`
+    from `settings/parts`: the visit starts quiet, closing keeps an unconfirmed
+    change in view, and the row touched inside `selector` gets its mark.
+  - **How a page binds.** Settings in the synced account blob (UiSettings,
+    product settings, `host.preferences`) need nothing: settingsSync reports
+    into the same status. A store-backed record uses
+    `useSettingsDocument(spec)` from `settings/parts` (`defineSettingsDocument`
+    at module level so a reload replays its outbox at boot): `load()` and
+    `save(value, expectedRevision)` against a route that returns a revision and
+    answers a stale one with a `conflict` code / 409; optional `validate`,
+    `longText`, `labels`, `typingDelayMs`, `textCommit`, `secretKeys`,
+    `rereadOnOpen`. Bind text with `doc.text(key)` (or
+    `hold`/`release` for custom inputs) so a remote change never moves text
+    under the cursor. `SaveBar` and `SaveStatus` no longer exist;
+    do not build page-local drafts, busy flags or optimistic reverts.
+  - **One record per item.** A list whose items each own a record (a phone's
+    access, a judge, a Google account, an MCP server's switch, a limit-window
+    plan) builds its spec in a function keyed by the item id
+    (`<package>.<record>.<id>`). Open it only where its controls render, or
+    seed it with `applyRemote` from the list already loaded: never one GET
+    per row. Such an outbox replays when its page opens, not at boot.
+  - **Records that must not show stale.** `rereadOnOpen: true` reads the record
+    again each time an editor opens it (a newer revision merges like a remote
+    change). Use it for who may act or see: approval defaults, the sharing
+    policy, Browser auto-approve, a phone's access, "agents may use the
+    service" policies. A page that learns of a change by event calls
+    `doc.refresh()`.
+  - **Authority is agreed at send time.** A change that hands out more
+    authority and has a confirmation (making Full access a default, a judge
+    that acts as the person) asks inside `save()`, once per page load: the
+    click may ask first and pass the agreement on, but a change replayed after
+    a reload finds none and asks again. Declined, `save` throws a 400 with the
+    reason, so it never leaves the device.
+  - **A write with an effect beyond its record is idempotent.** When the
+    server stores the record and then applies it elsewhere (Polyth Link pushes
+    a phone's grants to the Link host), the same value sent again is not a
+    conflict: nothing is written and the effect is applied again. Otherwise
+    the autosave retry after a partial failure meets a conflict, re-reads its
+    own value and reads as saved while the effect never happened.
 - **Empty / error / loading.** `EmptyState({ title, body?, icon?, action?,
   compact? })` — `compact` inside a Section, the panel only when the page has
   nothing else; put the primary "Add …" action in it. `busy` for loading.

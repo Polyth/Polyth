@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { type SurfaceComponentProps, type WebPackageHost } from "@polyth/web-sdk";
 import type { LogCandidate, LogTail, MonitoringHost, MonitoringPolicy, MonitoringSnapshot } from "../src/contracts.ts";
-import { fill, logLinesOf, machinesOf } from "./model.ts";
+import { fill, isLogSource, isServiceUnit, LOG_SOURCES_LIMIT, logLinesOf, machinesOf, SERVICE_UNIT_LIMIT } from "./model.ts";
 import { agoText, api, endpoint, uptimeText } from "./format.ts";
 import { LogLines } from "./LogLines.tsx";
 import { OverviewPanel } from "./OverviewPanel.tsx";
 import { monitoringWords, type Words } from "./strings.ts";
 import { usePolling } from "./usePolling.ts";
 import {
-  EmptyState as SettingsEmpty, ErrorState, NumberField, PageHead, Row, SaveBar, Section, Toggle,
+  EmptyState as SettingsEmpty, ErrorState, NumberField, PageHead, Row, Section, SettingsConflictNote, Toggle, useSettingsDocument,
+  type SettingsDocumentBinding, type SettingsDocumentSpec,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 
 const split = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-const SOURCE_LIMIT = 24;
 const isJournal = (value: string) => value === "journal" || value === "kernel" || value.startsWith("journal:");
 const isProjectFile = (value: string) => !value.startsWith("/") && !isJournal(value);
 const sourceLabel = (value: string, t: Words) => value === "journal" ? t("System journal · all services", "Системний журнал · усі служби")
@@ -53,86 +53,122 @@ function useLogCandidates(projectId: string, enabled: boolean): LogCandidate[] {
   return enabled && state?.projectId === projectId ? state.items : [];
 }
 
-function PolicyEditor({ host, project, policy, candidates, saved, t }: { host: WebPackageHost; project: MonitoringHost; policy: MonitoringPolicy; candidates: LogCandidate[]; saved: (policy: MonitoringPolicy) => void; t: Words }) {
+const record = (policy: MonitoringPolicy) => ({ value: policy, revision: policy.revision });
+const getPolicy = async (projectId: string, signal?: AbortSignal) => record(await api.get<MonitoringPolicy>(endpoint("policy", projectId),
+  { signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]) }));
+
+/** One project's access policy: every change autosaves the whole policy. */
+export const monitoringPolicySpec = (projectId: string, t: Words): SettingsDocumentSpec<MonitoringPolicy> => ({
+  id: `monitoring.policy.${projectId}`,
+  load: () => getPolicy(projectId),
+  save: async (policy, expectedRevision) => record(await api.put<MonitoringPolicy>(endpoint("policy", projectId),
+    { expectedRevision, policy }, { signal: AbortSignal.timeout(15_000) })),
+  validate: (policy) => policy.serviceUnits.length > SERVICE_UNIT_LIMIT || !policy.serviceUnits.every(isServiceUnit)
+    ? t("Services: use up to 12 names such as nginx.service.", "Служби: щонайбільше 12 назв на кшталт nginx.service.")
+    : policy.logPaths.length > LOG_SOURCES_LIMIT || !policy.logPaths.every(isLogSource)
+      ? t("Log sources: use up to 24 entries such as journal, /var/log/syslog or logs/app.log.", "Джерела логів: щонайбільше 24 записи на кшталт journal, /var/log/syslog або logs/app.log.")
+      : null,
+  // Lists of what agents may read: a change made elsewhere is never overwritten without asking.
+  longText: ["serviceUnits", "logPaths"],
+  labels: () => ({
+    agentAccess: t("What agents can read", "Що можуть читати агенти"),
+    serviceUnits: t("Services", "Служби"),
+    logPaths: t("Log sources", "Джерела логів"),
+    memoryWarningPercent: t("Memory in use", "Використання пам’яті"),
+    loadWarningRatio: t("Load per CPU core", "Навантаження на ядро CPU"),
+    diskWarningPercent: t("Disk in use", "Використання диска"),
+  }),
+});
+
+/** Holds the hook's place while no project's policy can be read. */
+const NO_POLICY: SettingsDocumentSpec<MonitoringPolicy> = {
+  id: "monitoring.policy-idle",
+  load: () => new Promise(() => {}),
+  save: () => new Promise(() => {}),
+};
+
+type ListKey = "serviceUnits" | "logPaths";
+
+function PolicyEditor({ host, project, doc, policy, candidates, t }: { host: WebPackageHost; project: MonitoringHost; doc: SettingsDocumentBinding<MonitoringPolicy>; policy: MonitoringPolicy; candidates: LogCandidate[]; t: Words }) {
   const { Textarea } = host.ui.components;
-  const [draft, setDraft] = useState(policy);
-  const [units, setUnits] = useState(policy.serviceUnits.join("\n"));
-  const [paths, setPaths] = useState(policy.logPaths.join("\n"));
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<"idle" | "saved" | "error">("idle");
-  const [error, setError] = useState("");
-  const pending = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => pending.current?.abort(), []);
-  const reset = () => { setDraft(policy); setUnits(policy.serviceUnits.join("\n")); setPaths(policy.logPaths.join("\n")); };
-  useEffect(reset, [policy]);
-  const save = async () => {
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusy(true); setError(""); setStatus("idle");
-    try {
-      const next = await api.put<MonitoringPolicy>(endpoint("policy", project.projectId), {
-        expectedRevision: policy.revision, policy: { ...draft, serviceUnits: split(units), logPaths: split(paths) },
-      }, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
-      if (!controller.signal.aborted) { saved(next); setStatus("saved"); }
-    } catch (cause) { if (!controller.signal.aborted) { setStatus("error"); setError(host.errors.friendly(t("Could not save", "Не вдалося зберегти"), cause)); } }
-    finally { if (!controller.signal.aborted) setBusy(false); }
+  const savedUnits = policy.serviceUnits.join("\n");
+  const savedPaths = policy.logPaths.join("\n");
+  const [units, setUnits] = useState(savedUnits);
+  const [paths, setPaths] = useState(savedPaths);
+  useEffect(() => setUnits(savedUnits), [savedUnits]);
+  useEffect(() => setPaths(savedPaths), [savedPaths]);
+  // Typed lines are sent when the field (or the page) is left, never half-typed.
+  const typed = useRef<Partial<Record<ListKey, string>>>({});
+  const binding = useRef(doc);
+  binding.current = doc;
+  const commit = (key: ListKey) => {
+    const text = typed.current[key];
+    delete typed.current[key];
+    if (text !== undefined) binding.current.set({ [key]: split(text) });
   };
-  const dirty = JSON.stringify(draft.agentAccess) !== JSON.stringify(policy.agentAccess)
-    || draft.memoryWarningPercent !== policy.memoryWarningPercent || draft.loadWarningRatio !== policy.loadWarningRatio
-    || draft.diskWarningPercent !== policy.diskWarningPercent
-    || units !== policy.serviceUnits.join("\n") || paths !== policy.logPaths.join("\n");
-  const locked = !project.canEditPolicy || busy;
+  useEffect(() => () => { commit("serviceUnits"); commit("logPaths"); }, []);
+  const listProps = (key: ListKey, show: (text: string) => void) => ({
+    onFocus: () => doc.hold(key),
+    onBlur: () => { commit(key); doc.release(key); },
+    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => { typed.current[key] = event.target.value; show(event.target.value); },
+  });
+  const locked = !project.canEditPolicy;
   const listed = split(paths);
   const suggestions = candidates.filter((item) => !listed.includes(item.path));
-  const addPaths = (values: string[]) => setPaths([...listed, ...values.filter((value) => !listed.includes(value))].slice(0, SOURCE_LIMIT).join("\n"));
+  const addPaths = (values: string[]) => {
+    const next = [...listed, ...values.filter((value) => !listed.includes(value))].slice(0, LOG_SOURCES_LIMIT);
+    delete typed.current.logPaths;
+    setPaths(next.join("\n"));
+    doc.set({ logPaths: next });
+  };
   const permissions = [
     { id: "metrics", label: t("Host metrics", "Показники хоста"), description: t("Memory, disk, load and uptime of the machine this project runs on, with their recent history.", "Пам’ять, диск, навантаження й час роботи комп’ютера, на якому працює цей проєкт, разом із нещодавньою історією.") },
     { id: "processes", label: t("Process names", "Назви процесів"), description: t("Names, CPU and memory of running processes, never their command lines. On this server, only the instance owner can turn this on.", "Назви, CPU і пам’ять запущених процесів, але не їхні командні рядки. На цьому сервері ввімкнути це може лише власник екземпляра.") },
     { id: "services", label: t("Service status", "Стан служб"), description: t("Whether the services listed below are running.", "Чи працюють служби, перелічені нижче.") },
     { id: "logs", label: t("Logs", "Логи"), description: t("The last lines of the log sources listed below. Add sources there; this switch alone shows nothing.", "Останні рядки джерел логів, перелічених нижче. Додайте джерела там — сам перемикач нічого не показує.") },
   ] as const;
-  return <div className="pkg-monitoring-policy" data-settings-focus="monitoring.access" aria-busy={busy}>
+  return <div className="pkg-monitoring-policy" data-settings-focus="monitoring.access">
     <Section title={t("What agents can read", "Що можуть читати агенти")} itemId="monitoring.access"
       hint={project.canEditPolicy ? t("Everything is off until you turn it on. Agents can only read, never change anything.", "Усе вимкнено, доки ви це не ввімкнете. Агенти можуть лише читати, нічого не змінюючи.")
         : t("Only Space administrators can change these permissions.", "Змінювати ці дозволи можуть лише адміністратори простору.")}>
       {permissions.map(({ id, label, description }) => {
         // A Space admin can keep or remove this grant on the server, not add it.
-        const off = locked || (id === "processes" && project.kind === "local" && !project.processesAvailable && !policy.agentAccess.processes);
+        const off = locked || (id === "processes" && project.kind === "local" && !project.processesAvailable && !doc.saved?.agentAccess.processes);
         return <Row key={id} label={label} hint={description} disabled={off}>
-          <Toggle label={label} on={draft.agentAccess[id] === true} disabled={off}
-            onChange={(on) => setDraft({ ...draft, agentAccess: { ...draft.agentAccess, [id]: on } })} />
+          <Toggle label={label} on={policy.agentAccess[id] === true} disabled={off}
+            onChange={(on) => doc.set((current) => ({ ...current, agentAccess: { ...current.agentAccess, [id]: on } }))} />
         </Row>;
       })}
     </Section>
     <Section title={t("Services and logs", "Служби й логи")} hint={
-      (draft.agentAccess.logs || draft.agentAccess.services) && !listed.length && !split(units).length
+      (policy.agentAccess.logs || policy.agentAccess.services) && !listed.length && !split(units).length
         ? t("Permissions only allow reading. Nothing can be read until you list services or log sources here.", "Дозволи лише відкривають читання. Нічого не буде прочитано, доки ви не вкажете тут служби або джерела логів.")
         : t("One per line: up to 12 services and 24 log sources. These also decide what the Logs tab shows you.", "Один на рядок: до 12 служб і 24 джерел логів. Вони ж визначають, що показує вкладка «Логи».")}>
       <Row layout="stacked" label={t("Services", "Служби")} hint={t("systemd service names, such as nginx.service. Their status and journals become readable.", "Назви служб systemd, наприклад nginx.service. Їхній стан і журнали стають доступними.")} disabled={locked}>
         <Textarea value={units} rows={3} placeholder="nginx.service" disabled={locked} aria-label={t("Services", "Служби")}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setUnits(event.target.value)} />
+          {...listProps("serviceUnits", setUnits)} />
       </Row>
       <Row layout="stacked" label={t("Log sources", "Джерела логів")} hint={t("journal (whole host), kernel, journal:nginx.service, host files such as /var/log/syslog, or project files such as logs/app.log.", "journal (увесь хост), kernel, journal:nginx.service, файли хоста на кшталт /var/log/syslog або файли проєкту на кшталт logs/app.log.")} disabled={locked}>
         <Textarea value={paths} rows={4} placeholder={"journal\n/var/log/syslog\nlogs/app.log"} disabled={locked} aria-label={t("Log sources", "Джерела логів")}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setPaths(event.target.value)} />
-        {project.canEditPolicy && suggestions.length > 0 && <FoundSources host={host} candidates={suggestions} disabled={locked || listed.length >= SOURCE_LIMIT} onAdd={addPaths} t={t} />}
+          {...listProps("logPaths", setPaths)} />
+        {project.canEditPolicy && suggestions.length > 0 && <FoundSources host={host} candidates={suggestions} disabled={locked || listed.length >= LOG_SOURCES_LIMIT} onAdd={addPaths} t={t} />}
       </Row>
+      {doc.invalid && <p className="pkg-monitoring-error" role="alert">{doc.invalid}</p>}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </Section>
     <Section title={t("Warnings", "Попередження")} hint={t("The host is flagged when a reading goes above these limits.", "Хост позначається, коли показник перевищує ці межі.")}>
       <Row label={t("Memory in use", "Використання пам’яті")} hint={t("Share of total memory.", "Частка від усієї пам’яті.")} disabled={locked}>
         <NumberField label={t("Memory in use", "Використання пам’яті")} unit="%" min={1} max={100} disabled={locked}
-          value={draft.memoryWarningPercent} onCommit={(value) => setDraft({ ...draft, memoryWarningPercent: value })} />
+          value={policy.memoryWarningPercent} onCommit={(value) => doc.set({ memoryWarningPercent: value })} />
       </Row>
       <Row label={t("Load per CPU core", "Навантаження на ядро CPU")} hint={t("Averaged over 5 minutes. 1 means every core is busy.", "У середньому за 5 хвилин. 1 означає, що всі ядра зайняті.")} disabled={locked}>
         <NumberField label={t("Load per CPU core", "Навантаження на ядро CPU")} unit="×" min={0.1} max={10} step={0.1} disabled={locked}
-          value={draft.loadWarningRatio} onCommit={(value) => setDraft({ ...draft, loadWarningRatio: value })} />
+          value={policy.loadWarningRatio} onCommit={(value) => doc.set({ loadWarningRatio: value })} />
       </Row>
       <Row label={t("Disk in use", "Використання диска")} hint={t("Share of the fullest disk.", "Частка найзаповненішого диска.")} disabled={locked}>
         <NumberField label={t("Disk in use", "Використання диска")} unit="%" min={1} max={100} disabled={locked}
-          value={draft.diskWarningPercent} onCommit={(value) => setDraft({ ...draft, diskWarningPercent: value })} />
+          value={policy.diskWarningPercent} onCommit={(value) => doc.set({ diskWarningPercent: value })} />
       </Row>
-      {project.canEditPolicy && <SaveBar dirty={dirty} saving={busy} status={status} {...(error ? { error } : {})}
-        onDiscard={reset} onSave={() => void save()} />}
     </Section>
     <details className="pkg-monitoring-rules">
       <summary>{t("What agents are told", "Що повідомляють агентам")}</summary>
@@ -160,10 +196,7 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
   const [source, setSource] = useState("");
   const [logFilter, setLogFilter] = useState<"all" | "problems">("all");
   const [following, setFollowing] = useState(true);
-  const [policyState, setPolicy] = useState<{ projectId: string; policy: MonitoringPolicy }>();
-  const [policyError, setPolicyError] = useState("");
   const selected = hosts.find((item) => item.projectId === projectId);
-  const policy = policyState?.projectId === projectId ? policyState.policy : undefined;
   useEffect(() => {
     const next = scopeProjectId ?? store.activeProjectId;
     if (next) { setProjectId(next); setSource(""); }
@@ -178,15 +211,17 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
       .finally(() => { if (!controller.signal.aborted) setHostsLoading(false); });
     return () => controller.abort();
   }, [active, host, store.activeProjectId]);
-  const loadPolicy = useCallback((signal: AbortSignal) => api.get<MonitoringPolicy>(endpoint("policy", projectId), { signal }), [projectId]);
-  const policies = usePolling(`policy:${projectId}`, loadPolicy, active && !!selected?.supported, false);
+  const policyEnabled = active && !!selected?.supported;
+  const policyDoc = useSettingsDocument(policyEnabled ? monitoringPolicySpec(projectId, t) : NO_POLICY);
+  // What the server confirmed: the readings and log sources follow it.
+  const policy = policyDoc.saved;
+  // A project opened again keeps its loaded policy: re-read for changes made elsewhere.
   useEffect(() => {
-    if (policies.value) {
-      const next = policies.value;
-      setPolicy((previous) => previous?.projectId === projectId && previous.policy.revision > next.revision ? previous : { projectId, policy: next });
-    }
-    setPolicyError(policies.error ?? "");
-  }, [projectId, policies.value, policies.error]);
+    if (!policyEnabled || policyDoc.phase !== "ready") return;
+    const controller = new AbortController();
+    void getPolicy(projectId, controller.signal).then((next) => { if (!controller.signal.aborted) policyDoc.applyRemote(next); }).catch(() => {});
+    return () => controller.abort();
+  }, [projectId, policyEnabled]);
   // A monitoring screen is live whenever it is on screen; polling stops when it is
   // hidden. An SSH host is asked less often, since each reading is a remote command.
   const interval = selected?.kind === "ssh" ? 15_000 : 5_000;
@@ -199,24 +234,16 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
   const candidates = useLogCandidates(projectId, active && !!selected?.supported && (!!selected.fileTailsAvailable || !!selected.hostLogsAvailable)
     && (presentation === "settings" || tab !== "overview"));
   const unapproved = candidates.filter((item) => !sources.includes(item.path));
-  const [approving, setApproving] = useState(false);
-  const [approveError, setApproveError] = useState("");
-  // One click from Logs: append to the approved list and save it.
-  const approve = async (values: string[]) => {
+  // One click from Logs: append to the approved list.
+  const approve = (values: string[]) => {
     if (!policy || !selected?.canEditPolicy) return;
-    setApproving(true); setApproveError("");
-    try {
-      const next = await api.put<MonitoringPolicy>(endpoint("policy", projectId), { expectedRevision: policy.revision,
-        policy: { ...policy, logPaths: [...policy.logPaths, ...values.filter((value) => !policy.logPaths.includes(value))].slice(0, SOURCE_LIMIT) } },
-      { signal: AbortSignal.timeout(15_000) });
-      setPolicy({ projectId, policy: next }); setSource(values[0] ?? "");
-    } catch (cause) { setApproveError(host.errors.friendly(t("Could not add the log source", "Не вдалося додати джерело логів"), cause)); policies.refresh(); }
-    finally { setApproving(false); }
+    policyDoc.set((current) => ({ ...current, logPaths: [...current.logPaths, ...values.filter((value) => !current.logPaths.includes(value))].slice(0, LOG_SOURCES_LIMIT) }));
+    setSource(values[0] ?? "");
   };
   const found = selected?.canEditPolicy && unapproved.length > 0 && <div className="pkg-monitoring-add-sources">
     <p className="pkg-monitoring-note">{t("Found on this host. Click one to show it here; agents read it only when Logs access is on.", "Знайдено на цьому хості. Натисніть, щоб показати тут; агенти читатимуть його, лише коли ввімкнено доступ до логів.")}</p>
-    <FoundSources host={host} candidates={unapproved} disabled={approving || (policy?.logPaths.length ?? 0) >= SOURCE_LIMIT} onAdd={(values) => void approve(values)} t={t} />
-    {approveError && <p className="pkg-monitoring-error" role="alert">{approveError}</p>}
+    <FoundSources host={host} candidates={unapproved} disabled={policyDoc.unsaved || (policy?.logPaths.length ?? 0) >= LOG_SOURCES_LIMIT} onAdd={approve} t={t} />
+    {policyDoc.rejected && <p className="pkg-monitoring-error" role="alert">{t("Could not add the log source", "Не вдалося додати джерело логів")}. {policyDoc.rejected}</p>}
   </div>;
   const loadLog = useCallback((signal: AbortSignal) => api.get<LogTail>(endpoint("logs", projectId, { source: chosenSource }),
     { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) }), [projectId, chosenSource]);
@@ -226,12 +253,10 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
   const logLines = useMemo(() => logLinesOf(logs.value?.content ?? "", hostname), [logs.value?.content, hostname]);
   const problemCount = logLines.filter((line) => line.problem).length;
   const openRules = () => host.navigation.openSettingsPage("monitoring", { itemId: "monitoring.access" });
-  const accessPanel = <>
-    {policyError && <ErrorState title={t("Could not load permissions", "Не вдалося завантажити дозволи")} error={policyError} onRetry={policies.refresh} />}
-    {!policy && !policyError && <SettingsEmpty busy title={t("Loading permissions…", "Завантаження дозволів…")} compact />}
-    {policy && selected && <PolicyEditor key={projectId} host={host} project={selected} policy={policy} candidates={candidates} t={t}
-      saved={(next) => { setPolicy({ projectId, policy: next }); }} />}
-  </>;
+  const accessPanel = policyDoc.phase === "error"
+    ? <ErrorState title={t("Could not load permissions", "Не вдалося завантажити дозволи")} error={policyDoc.loadFailure} onRetry={policyDoc.reload} />
+    : !policyDoc.value || !selected ? <SettingsEmpty busy title={t("Loading permissions…", "Завантаження дозволів…")} compact />
+      : <PolicyEditor key={projectId} host={host} project={selected} doc={policyDoc} policy={policyDoc.value} candidates={candidates} t={t} />;
   // Settings shows only the access policy: live metrics and logs belong to the
   // Monitoring workspace surface, not to a preferences page.
   if (presentation === "settings") return <div className="pkg-monitoring pkg-monitoring-settings">
@@ -297,6 +322,8 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
         <OverviewPanel host={host} project={selected} name={hostTitle} policy={policy} snapshot={snapshot} active={active} onOpenRules={openRules} />
       </div>}
       {tab === "logs" && <div role="tabpanel" id="pkg-monitoring-panel-logs" aria-labelledby="pkg-monitoring-tab-logs" aria-busy={logs.busy}>
+        {/* A source added here can meet a change made elsewhere: ask here too. */}
+        <SettingsConflictNote conflicts={policyDoc.conflicts} onResolve={policyDoc.resolve} />
         {!sources.length ? <>
           <EmptyState title={t("No log sources yet", "Ще немає джерел логів")}
             description={!selected.hostLogsAvailable && !selected.fileTailsAvailable ? t("Log tails on this machine need Linux.", "Перегляд логів на цьому комп’ютері потребує Linux.")

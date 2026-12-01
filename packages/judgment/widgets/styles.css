@@ -89,6 +89,7 @@
 .judgment-use-options > .set-row:last-child { border-bottom: 0; }
 .judgment-use-control { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-2); min-width: 0; max-width: 100%; }
 .judgment-use-control .ui-input, .judgment-use-control textarea { width: min(100%, 28rem); }
+.judgment-use-stepper { display: contents; }
 .judgment-use-options .is-stacked .judgment-use-control { justify-content: stretch; width: 100%; }
 .judgment-use-options .is-stacked .judgment-use-control > * { flex: 1 1 auto; }
 .judgment-settings .judgment-uses-note { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }

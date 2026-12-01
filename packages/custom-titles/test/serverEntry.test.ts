@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
@@ -617,4 +617,25 @@ test("regeneration names a session after the person's request, not a hidden wake
     event("workflow/run-started", { input: "A later workflow" }),
   ]), ["First request", "Second request", "A later workflow"]);
   assert.deepEqual(namingConversation([]), []);
+});
+
+test("a failed settings write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, (t) => {
+  const scratch = resolve(import.meta.dirname, "../../../.scratch/custom-titles-tests");
+  mkdirSync(scratch, { recursive: true });
+  const root = mkdtempSync(join(scratch, "store-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const space = { spaceId: "space", storageDir: root } as SpaceContext;
+  const store = createCustomTitleSettingsStore(
+    () => ({ path: (relative: string) => join(root, relative) }) as ReturnType<ServerPackageHost["spaceStorage"]>,
+  );
+  const first = store.save(space, { ...DEFAULT_CUSTOM_TITLE_SETTINGS, mode: "always" }, 0);
+  const directory = join(root, "packages/custom-titles");
+  chmodSync(directory, 0o500);
+  try {
+    assert.throws(() => store.save(space, DEFAULT_CUSTOM_TITLE_SETTINGS, 1));
+    assert.deepEqual(store.read(space), first);
+  } finally {
+    chmodSync(directory, 0o700);
+  }
+  assert.equal(store.save(space, DEFAULT_CUSTOM_TITLE_SETTINGS, 1).revision, 2);
 });

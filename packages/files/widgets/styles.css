@@ -296,10 +296,6 @@ color: var(--muted); font-size: var(--font-meta); white-space: nowrap;
   display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
   padding-top: var(--space-2); border-top: 1px solid var(--hair);
 }
-.files-settings-status {
-  flex: 1; min-width: 0; text-align: end;
-  color: var(--muted); font-size: var(--font-meta);
-}
 .files-settings-external { max-width: 680px; }
 .files-settings-external > .files-settings-page { padding-top: var(--space-3); }
 /* The lists grow with their content where supported; rows= is the floor. */

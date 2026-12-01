@@ -105,5 +105,4 @@ export const bg: TerminalMessages = {
   "terminalsettings.missingShell": "{shell} (не е инсталиран)",
   "terminalsettings.staleShell": "Запазеният шел {shell} вече не е инсталиран, затова новите терминали използват Автоматично.",
   "terminalsettings.loadFailed": "Настройките на терминала не можаха да се заредят",
-  "terminalsettings.saveShell": "Запазване на шела",
 };

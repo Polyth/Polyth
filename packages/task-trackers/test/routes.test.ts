@@ -556,7 +556,7 @@ test("personal enablement and the Space account policy have their own routes", a
   assert.equal((await call("GET", "/api/task-trackers/service-policy")).error?.code, "forbidden", "members can't read the policy");
   assert.equal((await call("PUT", "/api/task-trackers/service-policy", { agentsMayUseService: true })).error?.code, "forbidden");
   const admin = { userId: "u-admin", role: "admin" as SpaceRole };
-  assert.deepEqual((await call("GET", "/api/task-trackers/service-policy", {}, admin)).payload, { agentsMayUseService: false });
+  assert.deepEqual((await call("GET", "/api/task-trackers/service-policy", {}, admin)).payload, { agentsMayUseService: false, revision: 0 });
   assert.equal((await call("PUT", "/api/task-trackers/service-policy", { agentsMayUseService: 1 }, admin)).error?.code, "invalid-input");
   const saved = await call("PUT", "/api/task-trackers/service-policy", { agentsMayUseService: true }, admin);
   assert.equal(saved.payload?.agentsMayUseService, true);

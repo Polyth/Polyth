@@ -105,5 +105,4 @@ export const ptBR: TerminalMessages = {
   "terminalsettings.missingShell": "{shell} (não instalado)",
   "terminalsettings.staleShell": "O shell salvo {shell} não está mais instalado, então novos terminais usam Automático.",
   "terminalsettings.loadFailed": "Não foi possível carregar as configurações do terminal",
-  "terminalsettings.saveShell": "Salvar shell",
 };

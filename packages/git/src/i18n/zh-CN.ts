@@ -734,8 +734,6 @@ export const zhCN: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "新的提交信息与分支上最近的保持一致。",
   "gitsettings.loadSettingsError": "无法加载提交信息设置。",
   "gitsettings.loadModelsError": "无法加载模型列表。",
-  "gitsettings.saveError": "无法保存。你的文字仍在，可以重试。",
-  "gitsettings.saveConflict": "其他人更改了这些设置。请重新加载以查看对方的版本。你未保存的文字将被替换。",
   "gitsettings.notSet": "未设置",
   "gitsettings.systemGit": "系统 Git",
   "gitsettings.isDefault": "默认",

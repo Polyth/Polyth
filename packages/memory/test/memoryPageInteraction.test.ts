@@ -1,5 +1,5 @@
-// The Memory page as a person uses it: open a record from the list, edit and
-// save it, step back with Escape, search, filter, load more, and the chips
+// The Memory page as a person uses it: open a record from the list, edit it
+// (it saves itself), step back with Escape, search, filter, load more, and the chips
 // list field. Mounted without a host, so every control is its plain element.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +21,7 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: MemorySettings } = await import("../widgets/MemorySettings.tsx");
 const { default: MyNotes } = await import("../widgets/MyNotes.tsx");
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
 
 const policy = {
   mode: "auto", generation: "g1", settingsRevision: "1", updatedAt: 0,
@@ -53,8 +54,16 @@ memoryApi.list = async (_project, params) => {
   return { items: matched.slice(params.offset, params.offset + params.limit).map(itemOf), total: matched.length, policy };
 };
 memoryApi.policy = async () => policy;
-memoryApi.get = async (_project, id) => { if (holdGet) await holdGet; return all.find((item) => item.id === id)!; };
-memoryApi.update = async (_project, id, revision, patch) => { updates.push({ id, revision, patch }); return { memoryId: id, revision: revision + 1 } as never; };
+/** What updates stored, over the records the list serves. */
+const stored = new Map<string, MemoryDto>();
+const current = (id: string) => stored.get(id) ?? all.find((item) => item.id === id)!;
+memoryApi.get = async (_project, id) => { if (holdGet) await holdGet; return current(id); };
+memoryApi.update = async (_project, id, revision, patch) => {
+  assert.equal(revision, current(id).revision, "a stale revision would be refused");
+  updates.push({ id, revision, patch });
+  stored.set(id, { ...current(id), ...patch, revision: revision + 1 });
+  return { memoryId: id, revision: revision + 1 } as never;
+};
 personalMemoryApi.page = async () => ({ here: [], aboutMe: [], proposals: [], review: [], mode: "auto" });
 
 const settle = (ms = 0) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
@@ -65,6 +74,8 @@ Object.defineProperty(dom, "confirm", { configurable: true, writable: true, valu
 
 /** The page inside an element that, like the host dialog, closes on Escape. */
 async function mount() {
+  resetSettingsAutosaveForTest();
+  stored.clear();
   const dialog = dom.document.createElement("div");
   let dialogEscapes = 0;
   dialog.addEventListener("keydown", (event) => { if ((event as unknown as { key: string }).key === "Escape") dialogEscapes++; });
@@ -97,7 +108,12 @@ const click = async (element: Element | null | undefined) => {
   await act(async () => { (element as HTMLElement).click(); });
 };
 
-test("a row opens at once, fills in the whole record, and a save keeps what it did not change", async () => {
+const buttons = (page: Awaited<ReturnType<typeof mount>>) => page.$$("[data-memory-editor] button").map((button) => button.textContent?.trim());
+const field = async (element: Element, type: "focusin" | "focusout") => {
+  await act(async () => { element.dispatchEvent(new dom.FocusEvent(type, { bubbles: true }) as unknown as Event); });
+};
+
+test("a row opens at once, fills in the whole record, and an edit saves itself keeping what it did not change", async () => {
   calls.length = 0; updates.length = 0;
   const page = await mount();
   assert.equal(page.$$(".memory-row").length, 20, "a first page of twenty rows");
@@ -118,58 +134,92 @@ test("a row opens at once, fills in the whole record, and a save keeps what it d
   await settle(10);
   assert.equal(body.value, harvested.body, "the whole body replaces the snippet");
   assert.equal(body.disabled, false);
-  const save = page.byText("button", "Save")!;
-  assert.ok((save as HTMLButtonElement).disabled, "nothing to save yet");
+  assert.ok(!buttons(page).some((text) => /^(Save|Create|Discard)$/.test(text ?? "")), "there is no Save button");
 
+  await field(body, "focusin");
   await setValue(body, `${harvested.body} Checked.`);
-  assert.equal((save as HTMLButtonElement).disabled, false);
-  assert.ok(page.$(".memory-unsaved") !== null, "an unsaved draft says so");
-  await click(save);
-  await settle(10);
+  await settle(250);
+  assert.equal(updates.length, 0, "a half-typed memory never reaches an agent");
+  await field(body, "focusout");
+  await settle(20);
   assert.equal(updates.length, 1);
   const patch = updates[0]!.patch;
   assert.equal(updates[0]!.revision, 3, "the save names the revision it edited");
+  assert.equal(patch.title, "Record 1", "the whole record is sent");
   assert.equal(patch.body, `${harvested.body} Checked.`);
   assert.deepEqual(patch.sources, [{ kind: "session", sessionId: "s-1", startSeq: 4, endSeq: 9 }], "a session source stays a session source");
   assert.deepEqual(patch.applicability, { paths: ["src/a.ts"], modules: ["web"] }, "a module stays a module");
   assert.equal(patch.userLocked, true);
-  assert.equal(page.$("[data-memory-editor]") === null, true, "back on the list");
-  assert.equal(calls.at(-1)?.limit, 20, "the refresh keeps every row that was on screen");
+  assert.ok(page.$("[data-memory-editor]") !== null, "the record stays open");
+
+  // A discrete control goes out at once, on the revision the last save made.
+  await click(page.byText('[data-memory-editor] [role="radio"]', "Gotcha"));
+  await settle(250);
+  assert.deepEqual([updates[1]?.revision, updates[1]?.patch.category, updates[1]?.patch.body], [4, "gotcha", `${harvested.body} Checked.`]);
+  await click(page.byText("button", "Back"));
+  await settle(10);
+  assert.match(page.$(".memory-row")?.textContent ?? "", /Gotcha/, "the row shows what was saved");
   await page.unmount();
 });
 
-test("Escape steps back to the list instead of closing the dialog, and asks before dropping a draft", async () => {
+test("Escape steps back to the list without asking, and what was typed is sent", async () => {
+  updates.length = 0;
   const page = await mount();
   await click(page.$(".memory-row-main"));
   await settle(10);
   await key(page.$(".memory-title-input")!, "Escape");
-  assert.equal(page.$("[data-memory-editor]") === null, true, "a clean record just closes");
+  assert.equal(page.$("[data-memory-editor]") === null, true);
   assert.equal(page.escapes(), 0, "the dialog never saw the key");
-  assert.equal(confirms.length, 0);
 
   await click(page.$(".memory-row-main"));
   await settle(10);
-  await setValue(page.$<HTMLTextAreaElement>(".memory-title-input")!, "Renamed");
-  confirmAnswer = false;
-  await key(page.$(".memory-body-input")!, "Escape");
-  await settle();
-  assert.equal(confirms.length, 1, "a draft is guarded");
-  assert.ok(page.$("[data-memory-editor]") !== null, "declined: the draft stays");
-  confirmAnswer = true;
-  await click(page.byText("button", "Back"));
-  await settle();
+  const title = page.$<HTMLTextAreaElement>(".memory-title-input")!;
+  await field(title, "focusin");
+  await setValue(title, "Renamed");
+  await key(title, "Escape");
+  await settle(20);
   assert.equal(page.$("[data-memory-editor]") === null, true);
-  assert.equal(page.escapes(), 0);
-  confirms.length = 0;
+  assert.equal(confirms.length, 0, "nothing is dropped, so nothing asks");
+  assert.equal(updates.at(-1)?.patch.title, "Renamed");
 
-  // Ctrl+Enter saves from any field.
-  updates.length = 0;
+  // Ctrl+Enter sends from any field.
   await click(page.$(".memory-row-main"));
   await settle(10);
   await setValue(page.$<HTMLTextAreaElement>(".memory-title-input")!, "Renamed by keyboard");
   await key(page.$(".memory-body-input")!, "Enter", { ctrlKey: true });
+  await settle(20);
+  assert.equal(updates.at(-1)?.patch.title, "Renamed by keyboard");
+
+  // A half-empty record stays on this device and says why.
+  const sent = updates.length;
+  await setValue(page.$<HTMLTextAreaElement>(".memory-title-input")!, "");
+  await key(page.$(".memory-body-input")!, "Enter", { ctrlKey: true });
+  await settle(20);
+  assert.equal(updates.length, sent);
+  assert.match(page.$("[data-memory-editor] [role=alert]")?.textContent ?? "", /^Title: /);
+  await page.unmount();
+});
+
+test("a new memory is created by one button, and a draft left behind comes back", async () => {
+  const created: unknown[] = [];
+  memoryApi.create = async (input) => { created.push(input); return {} as never; };
+  const page = await mount();
+  await click(page.byText(".memory-list-view .memory-page-head button", "New memory"));
+  await setValue(page.$<HTMLTextAreaElement>(".memory-title-input")!, "Draft title");
+  await click(page.byText("button", "Back"));
   await settle(10);
-  assert.equal(updates[0]?.patch.title, "Renamed by keyboard");
+  await click(page.byText(".memory-list-view .memory-page-head button", "New memory"));
+  assert.equal(page.$<HTMLTextAreaElement>(".memory-title-input")!.value, "Draft title");
+  assert.ok((page.byText("button", "Create") as HTMLButtonElement).disabled, "a body is needed");
+  await setValue(page.$<HTMLTextAreaElement>(".memory-body-input")!, "Body");
+  await settle(250);
+  assert.equal(created.length, 0, "typing creates nothing");
+  await click(page.byText("button", "Create"));
+  await settle(10);
+  assert.equal(created.length, 1);
+  assert.equal(page.$("[data-memory-editor]") === null, true, "back on the list");
+  await click(page.byText(".memory-list-view .memory-page-head button", "New memory"));
+  assert.equal(page.$<HTMLTextAreaElement>(".memory-title-input")!.value, "", "the next one starts empty");
   await page.unmount();
 });
 
@@ -252,6 +302,32 @@ test("deleting one of My notes asks first", async () => {
   assert.deepEqual(removed, [note.id]);
   await act(async () => root.unmount());
   host.remove();
+});
+
+test("one of My notes saves itself when a field is left; there is no Save button", async () => {
+  resetSettingsAutosaveForTest();
+  let note = record(91, { title: "My hours", body: "From ten.", revision: 2 });
+  const sent: Array<{ revision: number; patch: { title: string; body: string } }> = [];
+  const original = { page: personalMemoryApi.page, get: personalMemoryApi.get, update: personalMemoryApi.update };
+  personalMemoryApi.page = async () => ({ here: [{ ...itemOf(note), layer: "person" } as MemoryListItem], aboutMe: [], proposals: [], review: [], mode: "auto" });
+  personalMemoryApi.get = async () => note;
+  personalMemoryApi.update = async (_project, _id, revision, patch) => { sent.push({ revision, patch }); note = { ...note, ...patch, revision: revision + 1 }; return {} as never; };
+  const page = await mount();
+  await click(page.$(".memory-mine-note-main"));
+  await settle(10);
+  const body = page.$<HTMLTextAreaElement>(".memory-mine-editor textarea")!;
+  await field(body, "focusin");
+  await setValue(body, "From eleven.");
+  await settle(250);
+  assert.equal(sent.length, 0, "a half-typed note never reaches an agent");
+  await field(body, "focusout");
+  await settle(20);
+  assert.deepEqual(sent, [{ revision: 2, patch: { title: "My hours", body: "From eleven." } }]);
+  assert.ok(!page.$$(".memory-mine button").some((button) => button.textContent === "Save"));
+  await click(page.byText(".memory-mine-editor button", "Done"));
+  assert.equal(page.$(".memory-mine-editor") === null, true);
+  await page.unmount();
+  Object.assign(personalMemoryApi, original);
 });
 
 test("a search hides My notes, which it does not cover, and keeps a draft", async () => {

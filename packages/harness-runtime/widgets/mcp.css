@@ -237,6 +237,10 @@
   align-items: start;
   gap: var(--space-3);
 }
+/* A refused or conflicting on/off change sits under the whole row. */
+.pkg-mcp-server-problem {
+  grid-column: 1 / -1;
+}
 .pkg-mcp-server-icon {
   display: grid;
   place-items: center;

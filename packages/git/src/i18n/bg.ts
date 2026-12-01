@@ -734,8 +734,6 @@ export const bg: GitMessages = {
   "gitsettings.searchCommitHistoryHint": "Нови съобщения като последните в клона.",
   "gitsettings.loadSettingsError": "Настройките за съобщения на комитите не можаха да се заредят.",
   "gitsettings.loadModelsError": "Списъкът с модели не можа да се зареди.",
-  "gitsettings.saveError": "Не можа да се запази. Текстът ви още е тук, опитайте отново.",
-  "gitsettings.saveConflict": "Някой друг промени тези настройки. Презаредете, за да видите неговата версия. Незапазеният ви текст ще бъде заменен.",
   "gitsettings.notSet": "Не е зададено",
   "gitsettings.systemGit": "Системен Git",
   "gitsettings.isDefault": "По подразбиране",

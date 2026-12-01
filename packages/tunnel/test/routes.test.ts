@@ -341,6 +341,56 @@ test("trust changes during initialization wait and reach the ready host", async 
   store.close();
 });
 
+test("device grants save against their revision, and a retry after a failed host update reaches the host", async () => {
+  const store = createTunnelStore(join(tmp(), "tunnel.db"));
+  const device = store.commitDevice({ endpointId: "dd".repeat(32), ownerUserId: SPACE.userId, label: "Phone", grants: [], pairedVia: "test" });
+  let hostDown = true;
+  const pushed: unknown[] = [];
+  const routes = tunnelRoutes({
+    store, events: new TunnelEventBus(), host: () => null,
+    ensureHost: async () => ({
+      available: true,
+      request: async (method: string, params: Record<string, unknown>) => {
+        if (hostDown) throw new Error("host unreachable");
+        pushed.push({ method, grants: params.grants });
+        return {};
+      },
+    }) as never,
+    connections: new Map(), status: async () => ({}), diagnostics: async () => ({}), closeDeviceSockets() {},
+  });
+  const local: AuthPrincipal = { kind: "local-user", trustedLoopback: true };
+  const put = (body: Record<string, unknown>) =>
+    request({ path: `/api/tunnel/devices/${device.id}/grants`, method: "PUT", principal: local, body });
+  const base = device.grantRevision;
+
+  // The store takes it, the host does not: 503 "partial".
+  const first = put({ grants: ["core.sessions.read"], expectedRevision: base });
+  await routes(first.rc);
+  assert.deepEqual(first.codes, [503]);
+  assert.equal(store.device(device.id)?.grantRevision, base + 1);
+
+  // The autosave retry still carries the old revision. The same grants are
+  // not a conflict: nothing is written, and they go to the host again.
+  hostDown = false;
+  const retry = put({ grants: ["core.sessions.read"], expectedRevision: base });
+  await routes(retry.rc);
+  assert.deepEqual(retry.codes, [200]);
+  assert.equal(store.device(device.id)?.grantRevision, base + 1);
+  assert.deepEqual(pushed, [{ method: "trust.update_grants", grants: ["core.sessions.read"] }]);
+
+  // Different grants against a stale revision: refused, nothing written.
+  await assert.rejects(
+    () => routes(put({ grants: [], expectedRevision: base }).rc),
+    (error: Error & { code?: string }) => error.code === "conflict",
+  );
+  assert.deepEqual(store.device(device.id)?.grants, ["core.sessions.read"]);
+  const current = put({ grants: [], expectedRevision: base + 1 });
+  await routes(current.rc);
+  assert.deepEqual(current.codes, [200]);
+  assert.deepEqual(store.device(device.id)?.grants, []);
+  store.close();
+});
+
 test("the owner names the server for new pairings and connected phones; members only read it", async () => {
   const store = createTunnelStore(join(tmp(), "tunnel.db"));
   const events = new TunnelEventBus();
@@ -367,13 +417,13 @@ test("the owner names the server for new pairings and connected phones; members 
 
   const initial = request({ path: "/api/tunnel/server-name", principal: local, space: owner });
   assert.equal(await routes(initial.rc), true);
-  assert.deepEqual(initial.bodies, [{ name: "", fallback: "studio", editable: true }]);
+  assert.deepEqual(initial.bodies, [{ name: "", fallback: "studio", editable: true, revision: 0 }]);
   await routes(request({ path: "/api/tunnel/pairing", method: "POST", principal: local, space: owner }).rc);
   assert.equal(created[0]?.label, "studio");
 
   const renamed = request({ path: "/api/tunnel/server-name", method: "PUT", principal: local, space: owner, body: { name: "  Home\nstudio " } });
   assert.equal(await routes(renamed.rc), true);
-  assert.deepEqual(renamed.bodies, [{ name: "Home studio", fallback: "studio", editable: true }]);
+  assert.deepEqual(renamed.bodies, [{ name: "Home studio", fallback: "studio", editable: true, revision: 1 }]);
   assert.deepEqual(published, ["Home studio"]);
   assert.equal(events.snapshot(0, "usr_test").events.at(-1)?.type, "tunnel/server-name-changed");
   await routes(request({ path: "/api/tunnel/pairing", method: "POST", principal: local, space: owner }).rc);
@@ -381,7 +431,7 @@ test("the owner names the server for new pairings and connected phones; members 
 
   const member = request({ path: "/api/tunnel/server-name", principal: local, space: memberSpace });
   assert.equal(await routes(member.rc), true);
-  assert.deepEqual(member.bodies, [{ name: "Home studio", fallback: "studio", editable: false }]);
+  assert.deepEqual(member.bodies, [{ name: "Home studio", fallback: "studio", editable: false, revision: 1 }]);
   await assert.rejects(
     () => routes(request({ path: "/api/tunnel/server-name", method: "PUT", principal: local, space: memberSpace, body: { name: "Mine" } }).rc),
     (error: Error & { code?: string }) => error.code === "forbidden",
@@ -395,9 +445,26 @@ test("the owner names the server for new pairings and connected phones; members 
     (error: Error & { code?: string }) => error.code === "forbidden",
   );
 
-  const cleared = request({ path: "/api/tunnel/server-name", method: "PUT", principal: local, space: owner, body: { name: " " } });
+  // Settings autosave: a stale revision changes nothing; the name it already
+  // has is not a change (nothing published, no event, no new revision).
+  await assert.rejects(
+    () => routes(request({ path: "/api/tunnel/server-name", method: "PUT", principal: local, space: owner, body: { name: "Other", expectedRevision: 0 } }).rc),
+    (error: Error & { code?: string }) => error.code === "conflict",
+  );
+  assert.equal(store.serverName(), "Home studio");
+  const eventsBefore = events.snapshot(0, "usr_test").events.length;
+  const same = request({ path: "/api/tunnel/server-name", method: "PUT", principal: local, space: owner, body: { name: "Home studio", expectedRevision: 0 } });
+  await routes(same.rc);
+  assert.deepEqual(same.bodies, [{ name: "Home studio", fallback: "studio", editable: true, revision: 1 }]);
+  assert.equal(events.snapshot(0, "usr_test").events.length, eventsBefore);
+  await assert.rejects(
+    () => routes(request({ path: "/api/tunnel/server-name", method: "PUT", principal: local, space: owner, body: { name: "x", expectedRevision: -1 } }).rc),
+    (error: Error & { code?: string }) => error.code === "invalid-input",
+  );
+
+  const cleared = request({ path: "/api/tunnel/server-name", method: "PUT", principal: local, space: owner, body: { name: " ", expectedRevision: 1 } });
   await routes(cleared.rc);
-  assert.deepEqual(cleared.bodies, [{ name: "", fallback: "studio", editable: true }]);
+  assert.deepEqual(cleared.bodies, [{ name: "", fallback: "studio", editable: true, revision: 2 }]);
   assert.deepEqual(published, ["Home studio", "studio"]);
   assert.equal(store.serverName(), "");
   store.close();

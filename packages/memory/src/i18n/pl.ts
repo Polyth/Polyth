@@ -9,7 +9,6 @@ export const pl: MemoryMessages = {
   "memory.retry": "Ponów",
   "memory.export": "Eksportuj",
   "memory.new": "Nowy wpis",
-  "memory.save": "Zapisz",
 
   "memory.action.reload": "Wczytaj ponownie bieżący wpis",
   "memory.action.stageImport": "Importuj…",
@@ -37,8 +36,6 @@ export const pl: MemoryMessages = {
   "memory.field.sources": "Źródła",
   "memory.field.pathsOrContexts": "ścieżki lub konteksty",
   "memory.editor.help": "Ręczne zapisy są blokowane przez użytkownika. Przyszłe dostarczanie można wyłączyć, a wpis zapomnieć; już dostarczonego natywnego kontekstu nie da się usunąć.",
-  "memory.editor.unsaved": "Niezapisane zmiany",
-  "memory.editor.discard": "Odrzuć",
   "memory.editor.more": "Więcej szczegółów",
   "memory.editor.remove": "Usuń „{value}”",
   "memory.editor.size": "{used} z {max} KB",
@@ -73,7 +70,6 @@ export const pl: MemoryMessages = {
   "memory.help.corrupt": "Serwer odrzucił te dane pamięci jako nieprawidłowe. Wyeksportuj bieżące wpisy, popraw plik i ponów.",
 
   "memory.notice.saved": "Wpis zapisany i zablokowany dla tego projektu.",
-  "memory.notice.policyUpdated": "Polityka pamięci zaktualizowana.",
   "memory.notice.reviewed": "Oznaczono jako przejrzane.",
   "memory.notice.pinned": "Przypięto.",
   "memory.notice.unpinned": "Odpięto.",
@@ -99,7 +95,6 @@ export const pl: MemoryMessages = {
   "memory.error.corruptShort": "Serwer odrzucił te dane pamięci jako nieprawidłowe.",
   "memory.error.unavailableShort": "Usługa pamięci jest niedostępna na tym serwerze.",
 
-  "memory.confirm.discardDraft": "Odrzucić ten niezapisany szkic wpisu?",
   "memory.confirm.bulkArchive": "Zarchiwizować wybrane wpisy pasujące do bieżących filtrów w projekcie {project}? Wpisy: {count}. Działania zbiorcze są ograniczone do {max} wpisów i nie da się ich automatycznie cofnąć.",
   "memory.confirm.bulkForget": "Zapomnieć wybrane wpisy pasujące do bieżących filtrów w projekcie {project}? Wpisy: {count}. Działania zbiorcze są ograniczone do {max} wpisów i nie da się ich automatycznie cofnąć.",
   "memory.confirm.forgetOne": "Zapomnieć wpis „{title}” w projekcie {project}? Zatrzyma to przyszłe dostarczanie, nie usunie już dostarczonego natywnego kontekstu i nie zostanie automatycznie przywrócony.",

@@ -1,6 +1,7 @@
 import type { SpaceStorage } from "@polyth/contracts";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { atomicWrite } from "@polyth/plugins";
 import {
   DEFAULT_EXPLAIN_PROMPT,
   DEFAULT_FIX_PROMPT,
@@ -37,17 +38,42 @@ export async function loadInlineAiSettings(storage: SpaceStorage): Promise<Inlin
         ? parsed.fixPrompt
         : DEFAULT_FIX_PROMPT,
       ...(typeof parsed.modelOverride === "string" ? { modelOverride: parsed.modelOverride } : {}),
+      revision: Number.isSafeInteger(parsed.revision) && parsed.revision! > 0 ? parsed.revision! : 0,
     };
   } catch {
-    return defaultInlineAiSettings();
+    return { ...defaultInlineAiSettings(), revision: 0 };
   }
 }
 
-export async function saveInlineAiSettings(
+const writes = new Map<string, Promise<unknown>>();
+
+/** One save of a settings file at a time, so two cannot pass the same revision
+ *  check or drop each other's field. A stale `expectedRevision` writes nothing. */
+export function saveInlineAiSettings(
   storage: SpaceStorage,
   input: Partial<InlineAiSettings>,
+  expectedRevision?: number,
+): Promise<InlineAiSettings> {
+  const path = settingsPath(storage);
+  const run = () => writeInlineAiSettings(storage, path, input, expectedRevision);
+  const result = (writes.get(path) ?? Promise.resolve()).then(run, run);
+  const tail = result.catch(() => undefined);
+  writes.set(path, tail);
+  void tail.then(() => { if (writes.get(path) === tail) writes.delete(path); });
+  return result;
+}
+
+async function writeInlineAiSettings(
+  storage: SpaceStorage,
+  path: string,
+  input: Partial<InlineAiSettings>,
+  expectedRevision: number | undefined,
 ): Promise<InlineAiSettings> {
   const current = await loadInlineAiSettings(storage);
+  const revision = current.revision ?? 0;
+  if (expectedRevision !== undefined && expectedRevision !== revision) {
+    throw Object.assign(new Error("inline AI settings changed; refresh and retry"), { code: "conflict" });
+  }
   const next: InlineAiSettings = {
     explainPrompt: typeof input.explainPrompt === "string" && input.explainPrompt.trim()
       ? input.explainPrompt
@@ -62,9 +88,9 @@ export async function saveInlineAiSettings(
         : current.modelOverride !== undefined
           ? { modelOverride: current.modelOverride }
           : {}),
+    revision: revision + 1,
   };
-  const path = settingsPath(storage);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(next, null, 2), "utf8");
+  await atomicWrite(path, JSON.stringify(next, null, 2));
   return next;
 }
