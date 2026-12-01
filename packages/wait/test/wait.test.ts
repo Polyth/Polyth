@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -18,7 +18,7 @@ interface Rig {
   events: Array<{ type: string; data: Record<string, unknown> }>;
   holds: string[];
   releases: string[];
-  state: { status: string; failSends: number; projectId: string; remote: boolean; notified: number };
+  state: { status: string; failSends: number; projectId: string; remote: boolean; notified: number; nativeTasks?: Array<{ id: string; description?: string }> };
   ctx(over?: Partial<ToolExecutionContext>): ToolExecutionContext;
   cleanup(): void;
 }
@@ -55,7 +55,10 @@ function rig(): Rig {
       releaseRuntimeHold: (sessionId: string, holdId: string) => { r.releases.push(`${sessionId}:${holdId}`); },
     },
     store: {
-      projection: async (sessionId: string) => sessionId === "gone" ? null : { projectId: r.state.projectId, spaceId: "s1", status: r.state.status },
+      projection: async (sessionId: string) => sessionId === "gone" ? null : {
+        projectId: r.state.projectId, spaceId: "s1", status: r.state.status,
+        ...(r.state.nativeTasks ? { nativeBackgroundTasks: { tasks: r.state.nativeTasks } } : {}),
+      },
     },
     events: { append: async (_id: string, type: string, data: Record<string, unknown>) => { r.events.push({ type, data }); } },
     services: { get: () => ({ notify: () => { r.state.notified += 1; } }), provide: () => undefined },
@@ -146,6 +149,69 @@ test("seconds elapses and a deadline times out", async () => {
     assert.deepEqual(manager.records("s1").map((row) => row.outcome), ["elapsed", "timed-out"]);
     assert.equal(r.releases.length, 1);
   } finally { manager.dispose(); r.cleanup(); }
+});
+
+test("a wake that fires mid-turn says when it happened; an idle chat and a timeout get no such note", async () => {
+  const r = rig();
+  let t = Date.UTC(2026, 11, 1, 4, 21, 14);
+  const manager = createWaitManager({ host: r.host, now: () => t, tickMs: 3_600_000 });
+  try {
+    await manager.runTool({ seconds: 30, note: "run phase 2" }, r.ctx());
+    await manager.runTool({ seconds: 60 }, r.ctx());
+    await manager.runTool({ file: "never.txt", timeoutMinutes: 5 }, r.ctx());
+    r.state.status = "working";
+    t += 31_000;
+    await manager.tick();
+    assert.equal(r.sent.length, 1);
+    assert.match(r.sent[0]!.text, /^The timer elapsed \(30 seconds\)\.\nThis happened at 04:21:45 UTC, while you were busy with another turn, so this message waited for that turn to end\. If you already dealt with it there, there is nothing more to do\.\nYour note: run phase 2\nContinue your task\.$/);
+    r.state.status = "idle";
+    t += 30_000;
+    await manager.tick();
+    assert.doesNotMatch(r.sent[1]!.text, /while you were busy/);
+    r.state.status = "working";
+    t += 5 * 60_000;
+    await manager.tick();
+    assert.match(r.sent[2]!.text, /still not done after 5 minutes/);
+    assert.doesNotMatch(r.sent[2]!.text, /while you were busy/);
+  } finally { manager.dispose(); r.cleanup(); }
+});
+
+test("a pid wait on the harness's own background task is not registered", { skip: process.platform !== "linux" }, async () => {
+  const r = rig();
+  const manager = createWaitManager({ host: r.host, tickMs: 3_600_000 });
+  // How Claude Code runs a run_in_background command: a shell whose output
+  // goes to a file named after the task, running the command as its child.
+  const tasks = join(r.dir, "tasks");
+  mkdirSync(tasks);
+  const out = openSync(join(tasks, "bq1task.output"), "w");
+  const shell = spawn("sh", ["-c", "sleep 30 > /dev/null; true"], { stdio: ["ignore", out, out], cwd: r.project });
+  closeSync(out);
+  let inner = 0;
+  try {
+    await until(() => {
+      try { inner = Number(readFileSync(`/proc/${shell.pid}/task/${shell.pid}/children`, "utf8").trim().split(/\s+/)[0]); } catch { /* not yet */ }
+      return inner > 1;
+    });
+    r.state.nativeTasks = [{ id: "bq1task", description: "Run the build" }];
+    for (const pid of [shell.pid!, inner]) {
+      const answer = await manager.runTool({ pid, note: "read the log" }, r.ctx());
+      assert.match(answer, new RegExp(`^No wait was registered: process ${pid} belongs to your background task bq1task \\(Run the build\\), and your harness wakes this chat itself`));
+    }
+    assert.equal(manager.records("s1").length, 0);
+    assert.deepEqual(r.holds, []);
+    assert.deepEqual(r.events, []);
+    // Another task's output, or none reported, leaves the wait as it was.
+    r.state.nativeTasks = [{ id: "bq1tas" }, { id: "other" }];
+    assert.match(await manager.runTool({ pid: shell.pid! }, r.ctx()), /^Waiting for process/);
+    r.state.nativeTasks = undefined;
+    assert.match(await manager.runTool({ pid: inner }, r.ctx()), /^Waiting for process/);
+    assert.equal(manager.records("s1").length, 2);
+  } finally {
+    if (inner > 1) try { process.kill(inner, "SIGKILL"); } catch { /* already gone */ }
+    shell.kill("SIGKILL");
+    manager.dispose();
+    r.cleanup();
+  }
 });
 
 test("cancel and list act on this chat only, and the limits hold", async () => {

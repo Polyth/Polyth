@@ -1,9 +1,9 @@
 // Local conditions: process liveness (with a start fingerprint against PID
 // reuse), file appearance (confined to the workspace roots) and the clock.
 import { execFile } from "node:child_process";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 export const fail = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 
@@ -17,15 +17,17 @@ export interface ProcessIdentity {
 const errnoOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | undefined)?.code;
 
 /** Field 22 (starttime) of /proc/<pid>/stat, parsed after the last ")" because
- *  the command name may hold spaces and parentheses. Also reports the state. */
-export function parseProcStat(stat: string): { state: string; starttime: string } | undefined {
+ *  the command name may hold spaces and parentheses. Also reports the state
+ *  and the parent pid. */
+export function parseProcStat(stat: string): { state: string; starttime: string; ppid?: number } | undefined {
   const close = stat.lastIndexOf(")");
   if (close < 0) return undefined;
   const fields = stat.slice(close + 1).trim().split(/\s+/);
-  // fields[0] is field 3 (state); field 22 is fields[19].
+  // fields[0] is field 3 (state), fields[1] field 4 (ppid); field 22 is fields[19].
   const state = fields[0];
+  const ppid = Number(fields[1]);
   const starttime = fields[19];
-  return state && starttime ? { state, starttime } : undefined;
+  return state && starttime ? { state, starttime, ...(Number.isSafeInteger(ppid) && ppid > 0 ? { ppid } : {}) } : undefined;
 }
 
 function psStart(pid: number): Promise<string | undefined> {
@@ -91,6 +93,39 @@ export async function identifyProcess(pid: unknown, platform: NodeJS.Platform = 
   }
   const label = confined ? readLabel(pid, platform) : undefined;
   return { pid, ...(fingerprint ? { fingerprint } : {}), ...(label ? { label } : {}) };
+}
+
+/** How many parents above the given pid are checked for a background task. */
+const NATIVE_TASK_ANCESTORS = 4;
+
+/** Linux: which of the chat's own harness background tasks (`taskIds`) the
+ *  process runs in, if any. A harness that runs a command as a background task
+ *  sends its output to a file named after the task (Claude Code:
+ *  `…/tasks/<id>.output`), and the shell running the command keeps that file
+ *  as stdout or stderr. The pid itself and a few of its parents are checked,
+ *  so the inner command's pid matches too even when it redirects its own
+ *  output. Processes that cannot be read are skipped; only the match is used,
+ *  never the path. */
+export function nativeBackgroundTaskOf(pid: number, taskIds: readonly string[], platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform !== "linux" || !taskIds.length) return undefined;
+  const named = (file: string): string | undefined => {
+    const name = basename(file.replace(/ \(deleted\)$/, ""));
+    return taskIds.find((id) => name === id || name.startsWith(`${id}.`));
+  };
+  let current = pid;
+  for (let depth = 0; depth <= NATIVE_TASK_ANCESTORS && current > 1; depth += 1) {
+    for (const fd of [1, 2]) {
+      try {
+        const found = named(readlinkSync(`/proc/${current}/fd/${fd}`));
+        if (found) return found;
+      } catch { /* not ours to read, or no such descriptor */ }
+    }
+    let parent: number | undefined;
+    try { parent = parseProcStat(readFileSync(`/proc/${current}/stat`, "utf8"))?.ppid; } catch { return undefined; }
+    if (!parent || parent === current) return undefined;
+    current = parent;
+  }
+  return undefined;
 }
 
 /** True when the identified process is gone: no such pid, a zombie, or another

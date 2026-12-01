@@ -215,7 +215,16 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
     hold is applied after the session is admitted to its own Space, holds and
     releases keep their call order, and a refused session gets no hold.
   - An always-on instruction tells every agent never to end a turn promising
-    to wait without one.
+    to wait without one. The exception is a harness's own background task
+    (Claude Code `run_in_background`), which wakes the chat by itself.
+  - A wait must not duplicate that wake. On Linux, a `pid` wait whose
+    process, or one of up to 4 of its parents, writes stdout/stderr to a file
+    named after a live task in the chat's `nativeBackgroundTasks` is not
+    registered. The tool answers that the harness will wake the chat.
+  - A wake that fires while the chat is mid-turn reaches it only after that
+    turn ends. Its text then gives the UTC time of the event and says that,
+    if the turn already dealt with it, there is nothing more to do. Timeouts
+    get no such note.
   - The chat shows what it waits for: a started wait is recorded through
     `SessionService.recordWait` (`session/wait-armed`, its end
     `session/wait-ended`) into `SessionProjection.waits`, the same list wake
