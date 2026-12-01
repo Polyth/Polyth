@@ -469,9 +469,10 @@ The files are Latin-only subsets. Inter, Golos Text, JetBrains Mono and Cascadia
 
 Meaningful metadata uses `--font-meta`; 10–11px literals are only for
 tertiary decorative labels, never instructions or state. Navigator session
-titles use `--ui-font-size`; worktree names follow that size at exactly
-`1px` larger and keep the semibold (600) label weight, independently of
-`--subheader-font-size`.
+titles use `--ui-font-size`; worktree names share that size
+(`--nav-branch-size`) at weight 500, one step over a chat title and below the
+project's, independently of `--subheader-font-size`. A worktree groups chats;
+it is not a heading over the project.
 
 #### Type surfaces
 
@@ -776,8 +777,12 @@ Role rules use `:is()` where the shared block owns the element; the button
 rules use `:where()` so a look that draws its own button (Line's hairline,
 Editorial's underline) stays in charge. A field draws its ring and underline
 as inset shadows, so it keeps its box; focus adds the `--look-focus-ring`
-ring, and an invalid field keeps a red edge. A floating full-height column takes `--look-column-radius`; a flush one
-rounds its inner corners with `--look-rail-radius` (`shellLayout.css`).
+ring, and an invalid field keeps a red edge. A floating full-height column takes `--look-column-radius`. A flush one
+(`body[data-shell-floating="false"]` under the Columns and No bar layouts) is a
+region of the window, not a card: it keeps one inner hairline and draws no
+line along the window's top or bottom, no rounded corner and no drop
+(`shellLayout.css`). The full contour and the rounding belong to floating
+islands only.
 Package content (a package's own panes and cards inside its window) is the
 package's: it follows the theme tokens, not the look. In the Workspace panel
 that means a look styles the widget's frame and head, never the widget body.

@@ -462,9 +462,11 @@ html[data-theme-style="fluent"] .composer-card {
   background-clip: padding-box;
   box-shadow: var(--shadow-md);
 }
+/* Fluent's field underline stays, in neutral ink: the composer's focus is
+   the caret, and accent is left for Send. */
 html[data-theme-style="fluent"] .composer-card:focus-within {
-  border-color: var(--contour) var(--contour) var(--accent);
-  box-shadow: var(--shadow-md), inset 0 -1px 0 var(--accent);
+  border-color: var(--contour) var(--contour) var(--hair-strong);
+  box-shadow: var(--shadow-md), inset 0 -1px 0 var(--hair-strong);
 }
 /* Fluent floats the phone composer on its shadow too; the top islands are the
    same floating glass, so they take the composer's contour and shadow. */
@@ -525,7 +527,7 @@ html[data-theme-style="fluent"] body[data-hide-borders="true"] .switch:is([aria-
   border-color: var(--accent) !important;
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .composer-card:focus-within {
-  border-color: var(--contour) var(--contour) var(--accent) !important;
+  border-color: var(--contour) var(--contour) var(--hair-strong) !important;
 }
 
 /* Disabled controls keep the shared neutral look (styles.css, !important). */

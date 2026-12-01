@@ -598,7 +598,7 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   /* Sidebar type scales from the user-selected interface size so the nav
      tracks the accessibility setting; roles map onto label/body/meta tiers. */
    --nav-project-size: var(--subheader-font-size, 16px);
-   --nav-branch-size: calc(var(--nav-session-size) + 1px);
+   --nav-branch-size: var(--nav-session-size);
    --nav-session-size: var(--ui-font-size, 15px);
    --nav-meta-size: var(--font-meta);
   /* Projects and worktrees retain their visual nesting. A session row starts
@@ -1445,12 +1445,12 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   outline-offset: -2px;
   box-shadow: none;
 }
+/* New chat is the navigator's first row, not a plate: full ink over the dim
+   rows under it and the same neutral hover. Accent is kept for the one thing
+   on screen that needs the person. */
 .sidebar-nav-new {
   height: 36px;
-  background: var(--accent-wash);
-  /* --accent is tuned as a fill; as text on its own wash it can drop to
-     about 2.5:1 (a deep blue on a dark sidebar). */
-  color: var(--accent-on-wash);
+  color: var(--text);
 }
 .sidebar-nav-hint {
   flex: none;
@@ -1463,6 +1463,13 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   font-variant-numeric: tabular-nums;
   letter-spacing: .02em;
   opacity: .62;
+}
+/* With a pointer the shortcut waits for the row to be reached; a touch
+   screen has no hover, so it stays printed there. */
+@media (hover: hover) {
+  .sidebar-nav-hint { opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
+  .sidebar-nav-new:hover:where(:not(:disabled)) .sidebar-nav-hint,
+  .sidebar-nav-new:focus-visible .sidebar-nav-hint { opacity: .62; }
 }
 .sidebar-nav-actions {
   position: relative;
@@ -1545,7 +1552,7 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   .sidebar-nav-disclosure svg { transition: none; }
 }
 @media (hover: hover) {
-  .sidebar-nav-new:hover:where(:not(:disabled)) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .sidebar-nav-new:hover:where(:not(:disabled)) { background: var(--elevated); }
   .sidebar-nav-action:hover:where(:not(:disabled)),
   .sidebar-nav-action[aria-expanded="true"] { background: var(--elevated); color: var(--text); }
   .sidebar-nav-actions-edit:hover:where(:not(:disabled)),
@@ -2094,7 +2101,7 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   background: transparent;
   color: var(--text-dim);
   font-size: var(--nav-branch-size);
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
 }
 /* Same extents as the project row and the chat pills under it: --nav-pill-air
@@ -2109,7 +2116,7 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   .session-worktree-toggle:hover:where(:not(:disabled)) { color: var(--text); background: transparent; }
   .session-worktree-head:hover:where(:not([data-session-drop-over="true"]))::before { background: var(--elevated); opacity: 1; }
 }
-.session-worktree-toggle > svg { width: 14px; height: 14px; flex: none; color: var(--session-blue, var(--accent-text)); }
+.session-worktree-toggle > svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
 .session-worktree-toggle-sign {
   width: 14px;
   flex: none;
@@ -2405,7 +2412,7 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   place-items: center;
   width: 100%;
   height: 100%;
-  color: color-mix(in oklab, var(--accent-text) 65%, var(--muted));
+  color: var(--faint);
 }
 .session-lead-pin svg { width: calc(var(--icon-sm) - 3px); height: calc(var(--icon-sm) - 3px); }
 .session-lead-dot {
@@ -2664,17 +2671,16 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 1px 5px;
+  /* A branch name is a remark on the row, not a chip: faint text on the
+     meta line, without the pill that made every pinned chat carry a box. */
+  padding: 0;
   overflow: visible;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-round);
-  color: var(--muted);
+  color: var(--faint);
   font-size: var(--font-meta);
-  font-weight: 500;
+  font-weight: 450;
   line-height: 1.2;
   white-space: nowrap;
 }
-.session-worktree-label-compact { padding-inline: 5px; }
 /* Draft mark: an unsent message parked by holding Send. The canonical accent
    Badge, sized to the meta line so the row keeps its height. Shared by the
    desktop and phone navigators and the new chat's recent list. */
@@ -3696,9 +3702,10 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
   box-shadow: var(--material-glass-highlight), var(--shadow-md);
   transition: border-color var(--motion-normal) var(--motion-ease), box-shadow var(--motion-normal) var(--motion-ease);
 }
+/* The caret says where typing goes; the card only firms its contour. An
+   accent ring here was a second accent beside Send on every screen. */
 .composer-card:focus-within {
-  border-color: var(--accent-line);
-  box-shadow: var(--material-glass-highlight), var(--shadow-md), 0 0 0 3px var(--focus-wash);
+  border-color: var(--hair-strong);
 }
 /* File drop. While files are dragged anywhere over the window the composer
    firms its contour (ready); over the card an accent sheet with the dashed
@@ -8825,27 +8832,21 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
   align-items: center;
   gap: var(--space-1);
   padding: calc(var(--space-2) * var(--density-scale)) var(--space-2) 1px;
-  color: var(--faint);
+  /* A caption, not a ruled divider: it starts on the titles' axis and names
+     the group under it. Rules on both sides and an accent made a label the
+     loudest thing in the list. */
+  padding-inline-start: var(--session-title-start, 22px);
+  color: var(--muted);
   font-size: max(10px, calc(var(--font-meta) * .85));
   font-weight: 450;
   line-height: 1;
   white-space: nowrap;
-}
-.session-date-divider::before,
-.session-date-divider::after {
-  content: "";
-  height: 1px;
-  flex: 1 1 auto;
-  background: var(--hair);
 }
 .session-date-divider > span {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
-.session-pinned-divider { color: var(--accent-text); }
-.session-pinned-divider::before,
-.session-pinned-divider::after { background: var(--accent-line); }
 .session-pinned-divider svg { width: var(--icon-sm); height: var(--icon-sm); }
 /* The Pinned group above the projects (PinnedSessions.tsx) is a section of
    the navigator, so its head is a dim caption on the navigator's axes, as a
@@ -12259,9 +12260,11 @@ min-height: var(--tap);
   inset: calc((var(--composer-action-size) - max(var(--composer-action-size), var(--hit-min))) / 2);
   border-radius: inherit;
 }
-/* An empty composer's Send is a quiet disc on every look and pointer. */
+/* An empty composer's Send is a quiet glyph with no plate under it; the
+   accent disc arrives with something to send. The phone keeps its disc
+   (.composer-mobile below): a finger needs to see the target. */
 .composer-simple .composer-rail .send:disabled {
-  background: var(--control-disabled-bg);
+  background: transparent;
   color: var(--control-disabled-ink);
   box-shadow: none;
 }
@@ -13467,10 +13470,11 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   text-align: center;
   text-wrap: balance;
 }
-/* §2: the project name stays branded, but delicately — it must not be the
-   loudest thing on the screen. */
+/* §2: on the new-chat screen the project name is plain ink. This screen's job
+   is the composer, and a gradient word was the loudest thing on it. */
 .hero-body .polyth-gradient {
-  background-image: linear-gradient(96deg, var(--accent), color-mix(in srgb, var(--purple) 65%, var(--accent)));
+  background: none;
+  color: inherit;
 }
 .stage-new .hero-sub {
   margin: 0;
@@ -13696,20 +13700,23 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-round);
-  background: var(--elevated);
+  /* Starters are quiet text actions under the greeting, not plates: three
+     filled pills competed with the composer for the first look. The hover
+     wash is the only surface they ever get. */
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
   color: var(--text-dim);
   font-size: var(--font-label);
-  font-weight: 560;
+  font-weight: 450;
   line-height: 1;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+  transition: background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 @media (hover: hover) {
-  .starter-chip:hover:where(:not(:disabled)) { color: var(--text); border-color: var(--border); }
+  .starter-chip:hover:where(:not(:disabled)) { color: var(--text); background: var(--elevated); }
 }
 .starter-chip:active:where(:not(:disabled)) { transform: scale(.98); background: var(--raised); }
 .starter-chip-icon { flex: none; display: inline-flex; color: var(--muted); }
@@ -21571,6 +21578,15 @@ body:not([data-glass="off"]) :is(
      color-mix(in srgb, var(--material-glass) var(--material-glass-readable-control-fill), transparent),
      color-mix(in srgb, var(--material-glass) var(--material-glass-readable-control-edge), transparent));
   box-shadow: var(--material-glass-highlight), var(--shadow-sm);
+}
+/* In the tools column the view switcher is three more launchers, not a boxed
+   control: no capsule, so the column reads as one quiet group. Stated after
+   the glass material above and at its weight, so it holds with glass on. */
+body .app-shell > .railbar .view-switcher-pill {
+  border-width: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
 }
 /* The navigator's field keeps its glass material and adds the accent ring
    while it holds focus. The material above out-specifies the well's base

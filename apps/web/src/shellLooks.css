@@ -278,11 +278,6 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.session-pi
   color: var(--look-ink-quiet);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .session-pinned-divider::before,
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .session-pinned-divider::after {
-  background: var(--look-line);
-}
-
 body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.view-icon.active, .rail-icon.active, .sidebar-filter .ui-icon-btn.active, .sidebar-list-options.active, .ui-menu-item--checked, .settings-nav-item.active, .model-picker-row.current) {
   background: var(--look-select) !important;
   box-shadow: var(--look-select-edge) !important;
@@ -402,7 +397,7 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .composer-send-
 /* Option chips: attachments, the New-session shortcuts, their zone bar
    (Add widget, Customize) and the add menu's tiles are one quiet chip, not
    the base's elevated or glass pill. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.attachment-pill, .starter-chip, .hero-zone-bar, .add-menu-tile) {
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.attachment-pill, .hero-zone-bar, .add-menu-tile) {
   background: var(--look-option) !important;
   backdrop-filter: none !important;
   border: 1px solid var(--look-option-edge) !important;

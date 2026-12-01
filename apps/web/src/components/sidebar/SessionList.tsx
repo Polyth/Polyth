@@ -713,7 +713,7 @@ export function SessionRow({
           <span className="session-status-zone">
             {pinnedWorktreeLabel && !conversation && rowStatus.kind === "regular" && (
               <span
-                className={`session-worktree-label${pinnedWorktreeLabel.length > 12 ? " session-worktree-label-compact" : ""}`}
+                className="session-worktree-label"
                 title={pinnedWorktreeLabel}
                 aria-label={pinnedWorktreeLabel}
               >
@@ -1355,7 +1355,7 @@ export default function SessionList({
         {pinnedResults.length > 0 && (
           <div className="session-pinned" aria-label={tr("sidebar.sessionlist.pinnedChats")}>
             <div className="session-date-divider session-pinned-divider" role="separator">
-              <span><Icon.pin />{tr("sidebar.sessionlist.pinnedChats")}</span>
+              <span>{tr("sidebar.sessionlist.pinnedChats")}</span>
             </div>
             {pinnedResults.map(searchRow)}
           </div>
@@ -1386,7 +1386,7 @@ export default function SessionList({
       {pinned.length > 0 && !pinnedAbove && (
         <div className="session-pinned" aria-label={tr("sidebar.sessionlist.pinnedChats")}>
           <div className="session-date-divider session-pinned-divider" role="separator">
-            <span><Icon.pin />{tr("sidebar.sessionlist.pinnedChats")}</span>
+            <span>{tr("sidebar.sessionlist.pinnedChats")}</span>
           </div>
           {pinned.map((session) => renderNode(
             session,
