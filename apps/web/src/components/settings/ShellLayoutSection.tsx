@@ -17,7 +17,6 @@ import {
   type ShellDockSide,
   type ShellLayout,
   type ShellTitlePlacement,
-  type TopRailSurface,
   type UiSettings,
 } from "../../uiPrefs.ts";
 import { BellIcon, CheckIcon, FolderIcon, GlobeIcon, HeadingIcon, InfoIcon, SearchIcon, TerminalIcon } from "../ui/icons.ts";
@@ -132,7 +131,7 @@ function PlaceLabel({ icons, children }: { icons: ReactNode; children: ReactNode
 
 /** Every settings item this section renders, for a group that hides it. */
 export const SHELL_LAYOUT_ITEMS = [
-  "appearance.windowLayout", "appearance.shellBarStyle", "appearance.topRailSurface",
+  "appearance.windowLayout", "appearance.shellBarStyle",
   "appearance.shellToolsDock", "appearance.shellActionsDock", "appearance.shellTitle",
   "appearance.floatingColumns", "appearance.mirrorLayout",
 ] as const;
@@ -167,7 +166,6 @@ export function ShellLayoutSection() {
   const caret = SHELL_LAYOUTS.indexOf(prefs.shellLayout);
   // The island and the bare title draw no slab, so only a spread bar has a
   // surface to choose (Header.tsx forces "floating" for the other two).
-  const barSlab = prefs.shellLayout === "classic" || (prefs.shellLayout === "columns" && prefs.shellBarStyle === "spread");
   const floatingRow = (
     <Row
       label={tr("settings.shellLayout.floatingColumns")}
@@ -223,24 +221,6 @@ export function ShellLayoutSection() {
                   ["island", tr("settings.shellLayout.barIsland")],
                 ]}
                 onChange={(shellBarStyle) => setUiSettings({ shellBarStyle })}
-              />
-            </Row>
-          )}
-          {barSlab && (
-            <Row
-              label={tr("settings.pages.topRailSurface")}
-              hint={tr("settings.pages.topRailSurfaceHint")}
-              itemId="appearance.topRailSurface"
-            >
-              <Seg<TopRailSurface>
-                value={prefs.topRailSurface}
-                label={tr("settings.pages.topRailSurface")}
-                options={[
-                  ["shadow", tr("settings.pages.topRailShadow")],
-                  ["flat", tr("settings.pages.topRailFlat")],
-                  ["floating", tr("settings.pages.topRailFloating")],
-                ]}
-                onChange={(topRailSurface) => setUiSettings({ topRailSurface })}
               />
             </Row>
           )}

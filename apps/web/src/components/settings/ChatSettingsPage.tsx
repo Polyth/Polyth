@@ -33,7 +33,7 @@ import SendHoldField from "./SendHoldField.tsx";
 import SendDiagnosticsButton from "./SendDiagnosticsButton.tsx";
 import { blocksOnDevice, onDevice, OtherDevicesSection, useSettingsDevice, type DeviceBlock, type SettingsDevice } from "./OtherDevicesSection.tsx";
 import { DisclosureRow, ItemList, NumberField, ResetLink, Row, Section, Seg, SizeStepper, Toggle } from "./parts.tsx";
-import "./ShellLookPicker.css";
+import "./AppearanceThemePicker.css";
 import "./ChatSettingsPage.css";
 
 const LEVEL_COPY: Record<ChatDetailLevel, readonly [TranslationKey, TranslationKey]> = {

@@ -1,8 +1,8 @@
-/* Interface style picker (Settings > Appearance). Each tile carries a
-   schematic of the shell drawn in that look's planes; it reads the active
-   theme's canonical tokens, so light and dark preview themselves. Edges are
-   inset box-shadows so they survive borderless mode. Scoped under
-   .shell-look-* / .slp-*. */
+/* Theme picker (Settings > Appearance), and the activity style cards on the
+   Chat page that share its tile. Each tile carries a schematic of the shell
+   drawn in that theme's planes; it reads the active scheme's canonical
+   tokens, so light and dark preview themselves. Edges are inset box-shadows
+   so they survive borderless mode. Scoped under .shell-look-* / .slp-*. */
 
 .shell-look-grid {
   display: grid;
@@ -136,6 +136,20 @@
   --slp-msg-radius: 6px;
   --slp-radius: 8px;
 }
+/* Polyth: the standard shell without glass. Flush columns on the scheme's
+   own colour, set apart by a hairline, and a composer with one contour. */
+.shell-look-preview[data-look="polyth"] {
+  --slp-nav: color-mix(in srgb, var(--text) 4%, transparent);
+  --slp-nav-edge: none;
+  --slp-composer: color-mix(in srgb, var(--text) 5%, transparent);
+  --slp-composer-radius: 6px;
+  --slp-radius: 0px;
+  gap: 0;
+  padding: 0;
+}
+.shell-look-preview[data-look="polyth"] .slp-nav { box-shadow: inset -1px 0 0 0 var(--slp-line); }
+.shell-look-preview[data-look="polyth"] .slp-rail { box-shadow: inset 1px 0 0 0 var(--slp-line); }
+.shell-look-preview[data-look="polyth"] .slp-main { padding: 9% 10%; }
 /* Paper: one sheet; the composer is a rule, the prompt a quoted line. */
 .shell-look-preview[data-look="paper"] {
   --slp-composer-edge: inset 0 1px 0 0 var(--slp-line);
@@ -237,3 +251,15 @@ html:not(.light) .shell-look-preview[data-look="editorial"] {
   --slp-canvas: color-mix(in srgb, color-mix(in srgb, var(--bg) 93%, var(--amber)) 80%, black);
 }
 .shell-look-preview[data-look="editorial"] .slp-nav i:nth-child(1) { height: 9%; border-radius: 1px; }
+
+/* The line under the cards names the parts that no longer match the theme. */
+.appearance-theme-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}

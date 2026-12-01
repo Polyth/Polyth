@@ -26,7 +26,7 @@ test("interface styles load after every other shell stylesheet", async () => {
 });
 
 test("interface styles use theme tokens, logical margins and a low-specificity token base", async () => {
-  for (const file of ["../src/shellLooks.css", "../src/components/settings/ShellLookPicker.css"]) {
+  for (const file of ["../src/shellLooks.css", "../src/components/settings/AppearanceThemePicker.css"]) {
     const css = stripComments(await read(file));
     assert.equal(/#[0-9a-f]{3,8}\b/i.test(css), false, `${file} hard-codes a hex colour`);
     // A mirrored shell flips inline sides, so desktop spacing must be logical.
@@ -180,27 +180,14 @@ test("the pending stack's lines hover as a tint without a ring", async () => {
   for (const rule of own) assert.match(rule.body, /^\s*(background|box-shadow): none;\s*$/, `${rule.sel} paints no plate`);
 });
 
-test("every interface style is offered in Settings with translated copy", async () => {
-  const [picker, en, uk] = await Promise.all([
-    read("../src/components/settings/ShellLookPicker.tsx"),
-    read("../src/i18n/locales/en.ts"),
-    read("../src/i18n/locales/uk.ts"),
-  ]);
-  for (const look of SHELL_LOOKS) assert.match(picker, new RegExp(`^\\s+"?${look}"?: \\["settings\\.pages\\.shellLook`, "m"), look);
-  for (const key of [...picker.matchAll(/"(settings\.pages\.shellLook[A-Za-z]*)"/g)].map((match) => match[1]!)) {
-    assert.ok(en.includes(`"${key}":`), `en lacks ${key}`);
-    assert.ok(uk.includes(`"${key}":`), `uk lacks ${key}`);
-  }
-});
-
-test("Appearance leads with the look, then color, platform style, the background with its surfaces and the window layout", async () => {
+test("Appearance leads with the theme, then color, the background with its surfaces and the window layout", async () => {
   const [pages, layout] = await Promise.all([
     read("../src/components/settings/pages.tsx"),
     read("../src/components/settings/ShellLayoutSection.tsx"),
   ]);
   const page = pages.slice(pages.indexOf("export function AppearancePage"));
   const order = [
-    ...["settings.pages.shellLook", "settings.pages.colorGroup", "settings.pages.themeStyle", "settings.pages.backgroundSurfaces"]
+    ...["settings.pages.appearanceTheme", "settings.pages.colorGroup", "settings.pages.backgroundSurfaces"]
       .map((key) => page.indexOf(`title={tr("${key}")}`)),
     // The window layout is a desktop-only block: in place on a desktop, in the
     // other-devices group elsewhere (settingsOtherDevices.test.ts).
@@ -211,24 +198,15 @@ test("Appearance leads with the look, then color, platform style, the background
   for (const [index, at] of order.entries()) assert.ok(at > 0, `section ${index} is missing`);
   assert.deepEqual([...order].sort((a, b) => a - b), order, "Appearance sections are out of order");
   // Transparency and borders belong to the background they sit over.
-  const background = page.slice(order[3], order[4]);
+  const background = page.slice(order[2], order[3]);
   assert.match(background, /itemId="appearance\.glass"/);
   assert.match(background, /itemId="appearance\.hideBorders"/);
-  // The bar's surface and the mirror are part of the window's shape.
-  assert.match(layout, /itemId="appearance\.topRailSurface"/);
+  // The mirror is part of the window's shape.
   assert.match(layout, /itemId="appearance\.mirrorLayout"/);
-  assert.equal(page.includes("appearance.topRailSurface") || page.includes("appearance.mirrorLayout"), false);
-  // The colour section no longer carries the platform style cards.
-  const theme = pages.slice(pages.indexOf("function ThemeSection"), pages.indexOf("function RailSizeRange"));
-  assert.equal(theme.includes("theme-style-cards"), false);
-});
-
-test("picking a look keeps the background the person chose", async () => {
-  const picker = await read("../src/components/settings/ShellLookPicker.tsx");
-  const pick = picker.slice(picker.indexOf("export function pickShellLook"), picker.indexOf("\n}\n", picker.indexOf("export function pickShellLook")));
-  assert.match(pick, /setUiSettings\(\{ shellLook: look \}\);/);
-  // Neither the pick nor the tiles reach for a look's own background.
-  assert.equal(/setBackground|LOOK_BACKGROUNDS|backgroundPresetArt/.test(picker), false, "a look still carries a background");
+  assert.equal(page.includes("appearance.mirrorLayout"), false);
+  // Controls are a part of the theme: the page has no platform style section.
+  assert.equal(page.includes("settings.pages.themeStyle"), false);
+  assert.equal(pages.includes("PlatformStyleCards"), false);
 });
 
 test("the launcher column keeps its idle frame under a window, and a docked window sits inside it", async () => {

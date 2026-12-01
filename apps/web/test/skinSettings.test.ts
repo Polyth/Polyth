@@ -22,6 +22,8 @@ const { AppearancePage, ansiSlotName } = await import("../src/components/setting
 const { PRESET_THEMES, accentRoles, applyThemeSetting, replaceCustomThemes, resolveTheme } = await import("../src/theme.ts");
 const { getState, updateSettings } = await import("../src/store.ts");
 const { DEFAULT_SETTINGS } = await import("../src/settings.ts");
+const { UI_DEFAULTS, setUiSettings } = await import("../src/uiPrefs.ts");
+const { DEFAULT_BACKGROUND_ID, setBackground } = await import("../src/backgrounds.ts");
 const { tr } = await import("../src/i18n/index.ts");
 
 const base = PRESET_THEMES[0]!;
@@ -197,12 +199,13 @@ test("style, colour scheme and accent are separate choices in Appearance", async
   // A record from before the split: the Polyth palette in its own style.
   updateSettings({ theme: "fluent", themeStyle: "auto", accentColor: "", appearanceMode: "light" });
   const page = await mount();
-  const card = (style: string) => page.host.querySelector(`.theme-style-card[data-style="${style}"]`) as unknown as HTMLButtonElement;
+  const card = (theme: string) => page.host.querySelector(`[data-appearance-theme-option="${theme}"]`) as unknown as HTMLButtonElement;
   const swatch = (label: string) => [...page.host.querySelectorAll("button.theme-accent-swatch")]
     .find((button) => button.getAttribute("aria-label") === label) as unknown as HTMLButtonElement;
   try {
     assert.equal(html.dataset.themeStyle, "fluent");
-    assert.equal(card("fluent").getAttribute("aria-pressed"), "true");
+    // The standard shell with its own controls is the Polyth theme.
+    assert.equal(card("polyth").getAttribute("aria-pressed"), "true");
     // Picking a scheme pins the style it shows: colours never bring a style.
     await page.click(page.host.querySelector(".theme-picker-current") as unknown as HTMLButtonElement);
     const midnight = [...dom.document.querySelectorAll('.theme-picker-list [role="option"]')]
@@ -212,22 +215,22 @@ test("style, colour scheme and accent are separate choices in Appearance", async
     assert.equal(html.dataset.theme, "midnight");
     assert.equal(html.dataset.themeStyle, "fluent");
     assert.equal(getState().settings.themeStyle, "fluent");
-    // A style card restyles and keeps the scheme.
-    await page.click(card("macos"));
-    assert.equal(html.dataset.themeStyle, "macos");
+    // A theme brings its controls and keeps the scheme.
+    await page.click(card("glass"));
+    assert.equal(html.dataset.themeStyle, "liquid-glass");
     assert.equal(html.dataset.theme, "midnight");
-    assert.equal(card("macos").getAttribute("aria-pressed"), "true");
-    assert.equal(card("fluent").getAttribute("aria-pressed"), "false");
-    // The macOS styles offer Apple's accents; one recolours the accent only.
+    assert.equal(card("glass").getAttribute("aria-pressed"), "true");
+    assert.equal(card("polyth").getAttribute("aria-pressed"), "false");
+    // Glass draws the macOS controls, which offer Apple's accents; one recolours the accent only.
     const panel = html.style.getPropertyValue("--panel");
     const purple = swatch(tr("settings.pages.accentPurple"));
     assert.ok(present(purple));
     await page.click(purple);
     assert.equal(purple.getAttribute("aria-pressed"), "true");
-    assert.equal(html.style.getPropertyValue("--accent"), accentRoles("#a550a7", "light", "macos").accent);
+    assert.equal(html.style.getPropertyValue("--accent"), accentRoles("#a550a7", "light", "liquid-glass").accent);
     assert.equal(html.style.getPropertyValue("--panel"), panel);
-    // Classic draws the scheme without a recipe; the scheme accent returns.
-    await page.click(card("classic"));
+    // Paper draws the scheme without a controls recipe; the scheme accent returns.
+    await page.click(card("paper"));
     assert.equal(html.dataset.themeStyle, undefined);
     await page.click(page.host.querySelector("button.theme-accent-swatch.is-scheme") as unknown as HTMLButtonElement);
     assert.equal(getState().settings.accentColor, "");
@@ -240,6 +243,9 @@ test("style, colour scheme and accent are separate choices in Appearance", async
   } finally {
     await page.unmount();
     updateSettings({ theme: DEFAULT_SETTINGS.theme, themeStyle: DEFAULT_SETTINGS.themeStyle, accentColor: "" });
+    // A theme writes its parts too: put the window and the backdrop back.
+    setUiSettings({ shellLook: UI_DEFAULTS.shellLook, floatingColumns: UI_DEFAULTS.floatingColumns, glassEffect: UI_DEFAULTS.glassEffect, hideBorders: UI_DEFAULTS.hideBorders, topRailSurface: UI_DEFAULTS.topRailSurface });
+    setBackground(DEFAULT_BACKGROUND_ID);
   }
 });
 
