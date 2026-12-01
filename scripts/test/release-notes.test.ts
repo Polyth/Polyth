@@ -70,6 +70,7 @@ test("commits group by conventional type, leading verb and touched paths", () =>
     ["Iryna — designer: the Top bar island across shell looks", ["apps/web/src/a.tsx"], "improvements", "The Top bar island across shell looks"],
     ["Settle — not a role: keep the dash", ["apps/web/src/a.tsx"], "improvements", "Settle — not a role: keep the dash"],
     ["Pin the native bridge", ["packages/link/Cargo.lock"], "maintenance", "Pin the native bridge"],
+    ["Run the whole web test list in scripts/run-tests.mjs", ["scripts/run-tests.mjs", "scripts/test-slots.mjs"], "maintenance", "Run the whole web test list in scripts/run-tests.mjs"],
   ];
   for (const [subject, files, section, title] of cases) {
     assert.deepEqual(classifyCommit({ subject, files }), { section, title }, subject);
