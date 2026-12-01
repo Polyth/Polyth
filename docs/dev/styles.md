@@ -621,10 +621,11 @@ to it during the Phase 1 cleanup.
 
 #### Top rail surface
 
-Settings → Appearance → Window layout → **Top bar style** chooses how the top
-rail meets the workspace below it. The row shows only for the layouts that
-draw a bar slab (Classic, and Columns with a spread bar); the island and the
-bare title force `floating`. The value is a UI preference (`topRailSurface` in
+How the top rail meets the workspace below it comes with the theme (see
+"Themes" below): Settings has no row for it, and picking a theme writes the
+value. It matters only for the layouts that draw a bar slab (Classic, and
+Columns with a spread bar); the island and the bare title force `floating`.
+The value is still a UI preference (`topRailSurface` in
 `uiPrefs.ts`), published on `<body>` by `applyUiSettings` and rendered by
 `Header` onto the rail element as `data-top-rail-surface`. The rail element
 carries it so the shared glass material rules can skip the rail entirely.
@@ -647,16 +648,49 @@ occupies the same box. The rail's own controls (`.workspace-mode-switch`,
 `.view-switcher-pill`) keep their surfaces in every mode — they are the elements
 that read as floating.
 
+#### Themes
+
+Settings → Appearance → **Theme** is the whole window chosen at once. A theme
+is a preset, not a mode: `APPEARANCE_THEMES` in `apps/web/src/appearanceThemes.ts`
+names, for each of the four, the interface style (`shellLook`), the controls
+drawn with it (`themeStyle`) and the parts that give it its character
+(floating or flush columns, panel transparency, lines between panels, the
+backdrop, and how a top bar meets the workspace).
+
+| Theme | Interface style | Controls | Columns | Transparency | Backdrop |
+| --- | --- | --- | --- | --- | --- |
+| **Polyth** | `standard` | `fluent` | flush | off | none |
+| **Glass** | `standard` | `liquid-glass` | floating | matte | Signal Bloom |
+| **Paper** | `paper` | `classic` | flush | off | none |
+| **Monolith** | `monolith` | `classic` | flush | off | none |
+
+Picking a card (`pickAppearanceTheme` in
+`components/settings/AppearanceThemePicker.tsx`) writes those parts; each of
+them stays an ordinary setting further down the page. The colour scheme, the
+accent, the window layout and text are not parts of a theme and are never
+touched by a pick. An image the person added themselves is theirs: a theme
+does not replace it.
+
+Nothing new is stored. The theme a profile is on is read back from its
+interface style and controls (`appearanceThemeOf`), which is total: a
+combination no theme owns (an interface style outside the four, or other
+controls on the standard shell) reads as the nearest theme and keeps drawing
+exactly what it drew. `customizedThemeParts` names the parts that differ, and
+the picker prints them under the cards with **Reset to theme**. So a profile
+saved before themes existed, or by an older client, is never restyled by
+opening Settings; it changes only when the person picks a card.
+
+There is no separate choice of controls and no row for the top bar's
+surface: both belong to the theme (`appearanceThemes.test.ts`).
+
 #### Interface styles
 
-Settings → Appearance → **Look** picks a whole-shell look (`shellLook` in
-`uiPrefs.ts`, default `standard`, shown as **Standard**). `applyUiSettings`
-publishes it as `body[data-shell-look]`, so a change restyles the open shell
-at once. The looks live in `apps/web/src/shellLooks.css`, which `main.tsx`
-imports last. The picker in `components/settings/ShellLookPicker.tsx` draws
-each look as a token schematic in the active theme, standing like a window on
-the background in use. A look restyles the shell only: picking one
-(`pickShellLook`) never changes the workspace background the person chose.
+An interface style is the layer a theme draws its window with (`shellLook` in
+`uiPrefs.ts`, default `standard`). `applyUiSettings` publishes it as
+`body[data-shell-look]`, so a change restyles the open shell at once. The
+styles live in `apps/web/src/shellLooks.css`, which `main.tsx` imports last.
+Each theme card draws its style as a token schematic in the active scheme,
+standing like a window on the backdrop the theme brings.
 
 A look's strip geometry (the margins and rim Air and Obsidian give `.railbar`) belongs
 to the wide shell. A compact shell shows a package window as a full-screen layer and
@@ -664,12 +698,11 @@ floats no strip, so `shellLooks.css` resets those margins and borders there. An 
 rail host with no strip is `display: none` even while closed windows stay mounted in
 it, so it never takes room from the chat. `chatFrameGeometry.test.ts` measures both.
 
-The Appearance page runs from the whole to the parts: **Look**, **Color**
-(mode, the one searchable scheme picker, accent, skin import), **Controls**
-(`themeStyle`, see "Theme layers"), **Background and surfaces** (the
-workspace background, its **Panel transparency** and **Hide interface
-borders**), **Window layout** (the layout cards with each layout's own
-options, the top bar style and **Mirror layout**), **Text**, **Layout**
+The Appearance page runs from the whole to the parts: **Theme**, **Color**
+(mode, the one searchable scheme picker, accent, skin import), **Background
+and surfaces** (the workspace background, its **Panel transparency** and
+**Hide interface borders**), **Window layout** (the layout cards with each
+layout's own options and **Mirror layout**), **Text**, **Layout**
 (density, rounding, rail size and spacing, status bar) and the **Tablet
 toolbar**. `shellLooks.test.ts` pins the section order and which section owns
 each of those rows. Settings for another kind of screen leave that order and
@@ -1221,9 +1254,10 @@ the purpose column.
 
 ## Theme layers
 
-Settings → Appearance splits the theme into four independent choices: the
-**Color** section (colour scheme, accent, colour mode) and **Controls**
-(the `themeStyle` layer, formerly "Platform style"). `resolveTheme` in
+What is drawn is built from four layers: the colour scheme, the accent and
+the colour mode, chosen in Settings → Appearance → **Color**, and the
+controls (`themeStyle`), which come with the theme the person picked (see
+"Themes" above; there is no separate choice of controls). `resolveTheme` in
 `theme.ts` combines them into one concrete theme; nothing else reads them.
 
 | Layer | Setting | What it decides |

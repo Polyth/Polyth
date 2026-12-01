@@ -40,7 +40,7 @@ import ProjectCleanupSections from "./ProjectCleanupSections.tsx";
 import ProjectFolderDialog from "../ProjectFolderDialog.tsx";
 import { parseMcpServersJson, type McpImportResult } from "../../mcpImport.ts";
 import {
-  ACCENT_SWATCHES, PRESET_THEMES, THEME_STYLE_CHOICES, accentRoles, addCustomTheme, applyTheme, effectiveThemeStyle, exportThemeJson,
+  ACCENT_SWATCHES, PRESET_THEMES, accentRoles, addCustomTheme, applyTheme, effectiveThemeStyle, exportThemeJson,
   findPalette, loadCustomThemes, parseThemeJson, termAnsiPalette, themeContrastIssues, reapplyTheme, removeCustomTheme, resolveTheme,
   type AccentSwatchId, type AppearanceMode, type ThemeLook, type ThemeSpec, type ThemeStyleChoice,
 } from "../../theme.ts";
@@ -67,9 +67,9 @@ import {
 } from "../../sessionDefaults.ts";
 import { Badge, Button, IconButton, Popover, ProjectPicker, Select, TextInput, Textarea } from "../ui/index.ts";
 import { useShellMode } from "../../responsiveShell.ts";
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, DeleteIcon, EditIcon, PlusIcon, SearchIcon } from "../ui/icons.ts";
+import { ChevronDownIcon, ChevronUpIcon, DeleteIcon, EditIcon, PlusIcon, SearchIcon } from "../ui/icons.ts";
 import { BackgroundPicker } from "../BackgroundPicker.tsx";
-import { ShellLookPicker } from "./ShellLookPicker.tsx";
+import { AppearanceThemePicker } from "./AppearanceThemePicker.tsx";
 import ProjectAppearanceDialogCore from "../ProjectAppearanceDialogCore.tsx";
 import ProjectAppearanceDialog from "../ProjectAppearanceDialog.tsx";
 import { listProjectSettings, subscribeProjectSettings } from "../../projectSettings.ts";
@@ -283,12 +283,6 @@ function themeStyleName(style: ThemeStyleId): string {
 function nativeStyleNote(theme: ThemeSpec): string {
   return theme.style ? ` · ${tr("settings.pages.nativeToStyle", { style: themeStyleName(theme.style) })}` : "";
 }
-const THEME_STYLE_NOTES = {
-  "liquid-glass": "settings.pages.styleLiquidGlassNote",
-  fluent: "settings.pages.styleFluentNote",
-  macos: "settings.pages.styleMacosNote",
-  classic: "settings.pages.styleClassicNote",
-} as const satisfies Record<ThemeStyleId, string>;
 const ACCENT_NAMES = {
   blue: "settings.pages.accentBlue",
   purple: "settings.pages.accentPurple",
@@ -300,60 +294,6 @@ const ACCENT_NAMES = {
   graphite: "settings.pages.accentGraphite",
   teal: "settings.pages.accentTeal",
 } as const satisfies Record<AccentSwatchId, string>;
-
-/** A miniature window in one style's geometry, painted with the current
- *  colours: a sidebar with a selected row, two lines of text, and a segmented
- *  control, switch and default button drawn the way that style draws them. */
-function ThemeStyleSpecimen() {
-  return (
-    <span className="theme-style-specimen" aria-hidden="true">
-      <span className="theme-style-specimen-side"><i /><i /><i /></span>
-      <span className="theme-style-specimen-main">
-        <i className="theme-style-specimen-line" />
-        <i className="theme-style-specimen-line is-short" />
-        <span className="theme-style-specimen-controls">
-          <i className="theme-style-specimen-seg"><b /></i>
-          <i className="theme-style-specimen-switch" />
-          <i className="theme-style-specimen-button" />
-        </span>
-      </span>
-    </span>
-  );
-}
-
-/** Platform style (themeStyle): how controls, materials and motion are drawn.
- *  It is independent of the colour scheme and of the look (shellLook), so it
- *  sits under Appearance → Customize. A style applies on click only: its
- *  geometry would move the cards under the pointer. */
-function PlatformStyleCards() {
-  const settings = useStore((s) => s.settings);
-  // Imported skins live in this browser; reread them when the scheme changes
-  // so a just-imported scheme resolves to its own style.
-  const customs = useMemo(() => loadCustomThemes(), [settings.theme]);
-  const currentStyle = effectiveThemeStyle(findPalette(settings.theme, customs), settings.themeStyle);
-  const pickStyle = (themeStyle: ThemeStyleId) => updateSettings({ themeStyle });
-  return (
-    <div className="theme-style-cards" role="group" aria-label={tr("settings.pages.themeStyle")}>
-      {THEME_STYLE_CHOICES.map((style) => (
-        <button
-          key={style}
-          type="button"
-          className="theme-style-card"
-          data-style={style}
-          aria-pressed={currentStyle === style}
-          onClick={() => pickStyle(style)}
-        >
-          <ThemeStyleSpecimen />
-          <span className="theme-style-copy">
-            <strong>{themeStyleName(style)}</strong>
-            <small>{tr(THEME_STYLE_NOTES[style])}</small>
-          </span>
-          {currentStyle === style && <span className="theme-style-check"><CheckIcon aria-hidden="true" /></span>}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 // Style, colour mode, colour scheme and accent are independent choices: any
 // scheme can be drawn in any style, and the accent recolours whichever scheme
@@ -1019,21 +959,14 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
         </Section>
       )}
       <Section
-        title={tr("settings.pages.shellLook")}
-        hint={tr("settings.pages.shellLookHint")}
+        title={tr("settings.pages.appearanceTheme")}
+        hint={tr("settings.pages.appearanceThemeHint")}
         itemId="appearance.shellLook"
       >
-        <ShellLookPicker />
+        <AppearanceThemePicker />
       </Section>
       <Section title={tr("settings.pages.colorGroup")}>
         <ThemeSection />
-      </Section>
-      <Section
-        title={tr("settings.pages.themeStyle")}
-        hint={tr("settings.pages.themeStyleHint")}
-        itemId="appearance.style"
-      >
-        <PlatformStyleCards />
       </Section>
       <Section
         title={tr("settings.pages.backgroundSurfaces")}
