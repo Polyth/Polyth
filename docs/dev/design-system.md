@@ -23,6 +23,15 @@ The concrete contract for building Polyth UI. Use it with `docs/dev/styles.md` f
    disables them globally (core already enforces this with a wildcard rule).
 6. **One implementation per pattern.** A second bespoke button/menu/dialog is
    a bug. Compose the primitives; if they can't express a need, extend them.
+7. **Quiet chrome.** The shell's own chrome is monochrome ink: navigator rows,
+   section captions, launcher glyphs, the greeting and the composer's frame
+   take `--text` / `--text-dim` / `--muted` / `--faint`, never accent. Colour
+   in chrome means a state that needs the person (failed, waiting for an
+   answer, unread) or the one primary action on screen (Send, once there is
+   something to send). A row is a row, not a plate: New chat, starters and
+   branch names are text with a neutral hover wash. A section caption is dim
+   text on the titles' axis, without rules or an icon. A place is not a state:
+   a pin or a branch name never takes accent.
 
 ## 2. Token roles (quick map)
 

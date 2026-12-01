@@ -66,12 +66,12 @@ test("sidebar geometry links worktree and session type while density controls ro
   ]) assert.ok(css.includes(variable), `${variable} is part of the sidebar geometry contract`);
 
   assert.match(css, /--nav-project-size:\s*var\(--subheader-font-size,\s*16px\)/);
-  assert.match(css, /--nav-branch-size:\s*calc\(var\(--nav-session-size\) \+ 1px\)/,
-    "worktree names are exactly 1px larger than session names");
+  assert.match(css, /--nav-branch-size:\s*var\(--nav-session-size\);/,
+    "worktree names share the session size: a worktree groups chats, it is not a heading over the project");
   assert.match(css, /--nav-session-size:\s*var\(--ui-font-size,\s*15px\)/,
     "session titles respect the selected general text size");
-  assert.match(css, /\.session-worktree-toggle\s*\{[\s\S]*?font-size:\s*var\(--nav-branch-size\);[\s\S]*?font-weight:\s*600;/,
-    "worktree names retain semibold emphasis");
+  assert.match(css, /\.session-worktree-toggle\s*\{[\s\S]*?font-size:\s*var\(--nav-branch-size\);[\s\S]*?font-weight:\s*500;/,
+    "worktree names take one weight step over a chat title, below the project's");
   assert.match(css, /--nav-meta-size:\s*var\(--font-meta\)/);
   assert.match(css, /\.session-status-zone\s*\{[\s\S]*?font-size:\s*calc\(var\(--nav-session-size\) \* \.86\)/,
     "session counters scale proportionally with the title size");
@@ -222,8 +222,9 @@ test("the highlight pill hugs the title when the state column is empty, and a re
   for (const css of [fluent, macos, liquid, looks]) {
     assert.doesNotMatch(css, /\.session-btn::before\s*\{[^}]*inset/, "a theme never moves the pill start");
   }
-  // The pin is a state-column mark, quiet accent; looks keep it in quiet ink.
-  assert.match(styles, /\.session-lead-pin\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*color:\s*color-mix\(in oklab, var\(--accent-text\) 65%, var\(--muted\)\);/);
+  // The pin is a state-column mark in faint ink (pinning is a place, not a
+  // state, so it never takes accent); looks keep it in their quiet ink.
+  assert.match(styles, /\.session-lead-pin\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*color:\s*var\(--faint\);/);
   // Sized like the old trailing pin, centred in the column: quieter than a live mark.
   assert.match(styles, /\.session-lead-pin svg\s*\{\s*width:\s*calc\(var\(--icon-sm\) - 3px\);\s*height:\s*calc\(var\(--icon-sm\) - 3px\);\s*\}/);
   assert.match(looks, /:is\(\.session-pinned-divider, \.session-lead-pin, \.mobile-nav-lead-pin\)\s*\{\s*color:\s*var\(--look-ink-quiet\);/);
