@@ -17,7 +17,10 @@ test("a fresh window is bare with floating columns; saved profiles keep theirs; 
   assert.equal(fresh.shellLayout, "bare");
   assert.equal(UI_DEFAULTS.shellLayout, "bare");
   assert.equal(fresh.shellBarStyle, "spread");
-  assert.equal(fresh.floatingColumns, true);
+  // Flush columns: a fresh install is the Polyth theme. A record saved while
+  // islands were the default keeps them.
+  assert.equal(fresh.floatingColumns, false);
+  assert.equal(parseUiSettings(JSON.stringify({ shellLayout: "bare" })).floatingColumns, true);
   assert.equal(fresh.shellToolsDock, "end");
   assert.equal(fresh.shellActionsDock, "start");
   // No top bar and no title line over the chat either: the active chat is
@@ -49,7 +52,9 @@ test("a fresh window is bare with floating columns; saved profiles keep theirs; 
 });
 
 test("the resolver gives every top-bar group one home per layout", () => {
-  const prefs = { ...UI_DEFAULTS, shellLayout: "classic" as const };
+  // Islands are a choice now (a fresh install has flush columns), so the
+  // resolver is exercised with them on.
+  const prefs = { ...UI_DEFAULTS, floatingColumns: true, shellLayout: "classic" as const };
   // Tablets and phones always keep their own headers.
   for (const mode of ["compact", "phone"] as const) {
     assert.equal(resolveShellLayout({ ...prefs, shellLayout: "bare" }, mode).layout, "classic");

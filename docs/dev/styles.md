@@ -97,7 +97,7 @@ gauge described in [ui](ui.md)). Never draw an intentional line from
 without a plate (activity blocks, the agent status and edited files above the
 composer) reads its quiet inks straight off it. `--muted`, `--faint` and the
 diff hues are tuned against `--panel`, so a wallpaper that fights the
-appearance (the dark default *Signal Bloom* under a light theme, *Paper Prism*
+appearance (the dark *Signal Bloom* under a light theme, *Paper Prism*
 under a dark one) pulled them to 2.8–4.2:1 and Solar's `--text-dim` to 3:1.
 The wash rules in `styles.css` move those inks toward `--chat-wash-anchor` by
 per-ink shares: a little under any wallpaper, more under one that fights the
@@ -683,6 +683,14 @@ opening Settings; it changes only when the person picks a card.
 There is no separate choice of controls and no row for the top bar's
 surface: both belong to the theme (`appearanceThemes.test.ts`).
 
+A fresh install is the Polyth theme as designed: `DEFAULT_SETTINGS` (the
+Polyth scheme and controls), `UI_DEFAULTS` (flush columns, no glass, a flat
+top bar) and `DEFAULT_BACKGROUND_ID` (`none`) state the same parts, and the
+test above holds them together. A saved record that lacks one of those fields
+keeps what it drew through the `LEGACY_*` fallbacks in `settings.ts` and
+`uiPrefs.ts`; a background that was never chosen is not a saved field, so it
+follows the default.
+
 #### Interface styles
 
 An interface style is the layer a theme draws its window with (`shellLook` in
@@ -1039,7 +1047,7 @@ headers:
 
 | Attribute | Values | Meaning |
 | --- | --- | --- |
-| `data-shell-layout` | `classic` · `columns` · `bare` | `classic` is the composition in `styles.css`; nothing in the layout layer applies to it. A fresh install is `bare` with floating columns; a saved record without the field stays `classic`. |
+| `data-shell-layout` | `classic` · `columns` · `bare` | `classic` is the composition in `styles.css`; nothing in the layout layer applies to it. A fresh install is `bare` with flush columns (the Polyth theme); a saved record without the field stays `classic`. |
 | `data-shell-bar` | `spread` · `island` | `columns`/`bare` only. The bar between the columns as a full-width slab or one centred capsule. |
 | `data-shell-floating` | `true` · `false` | `columns`/`bare` only. Columns inset from the window edges by `--shell-edge` with surface radii. |
 
@@ -1262,7 +1270,7 @@ controls (`themeStyle`), which come with the theme the person picked (see
 
 | Layer | Setting | What it decides |
 | --- | --- | --- |
-| Controls (platform style) | `themeStyle`: `liquid-glass` (**macOS 27**, the default), `fluent` (**Polyth**, Windows 11), `macos` (**Big Sur**), `classic` (Quiet Glass, no recipe) | Geometry, materials, control shapes, elevation, focus and motion: a recipe stylesheet keyed on `html[data-theme-style]` plus that style's derived roles (`--hair`, overlays, shadows, scrim). |
+| Controls (platform style) | `themeStyle`: `liquid-glass` (**macOS 27**), `fluent` (**Polyth**, Windows 11; the default of a fresh install), `macos` (**Big Sur**), `classic` (Quiet Glass, no recipe) | Geometry, materials, control shapes, elevation, focus and motion: a recipe stylesheet keyed on `html[data-theme-style]` plus that style's derived roles (`--hair`, overlays, shadows, scrim). |
 | Colour scheme | `theme`: any bundled palette or custom skin | The token roles of both appearances. Every palette draws in every style; the palettes authored for the current style (`ThemeSpec.style`, none for Classic) are listed first as "Made for …". |
 | Accent | `accentColor`: "" (the scheme's own) or a source `#rrggbb` | `accentRoles` derives `accent` / `accentHi` / `accentInk` for the style and appearance: light appearances put white ink on the source, deepened only until it holds 4.5:1; dark ones lift it under near-black ink (Fluent, Classic), while the macOS styles keep white ink as long as the colour moves less than 0.12 in lightness. `withAccent` applies it to both appearances, so an exported skin carries it. Each style offers its platform's swatches (`ACCENT_SWATCHES`: Apple's accent colours for both macOS styles, the Windows accent palette for Fluent) plus any colour. |
 | Colour mode | `appearanceMode` | Light, dark, or the operating system's (`system`, the fresh-install default). |
@@ -1294,8 +1302,8 @@ names `.execution-stop.ui-btn.ui-btn--danger` and sets `--execution-stop-line`
 
 ## Liquid Glass theme style
 
-`liquid-glass` (style **macOS 27** — the base style and the default of a fresh
-install, with the bundled **macOS 27** colour scheme, id `liquid-glass` — or any
+`liquid-glass` (style **macOS 27**, the controls of the Glass theme, with the
+bundled **macOS 27** colour scheme, id `liquid-glass` — or any
 skin with `"style": "liquid-glass"`) is the macOS 27 recipe: `theme.ts`
 publishes `html[data-theme-style="liquid-glass"]` plus the macOS 27 derived
 roles, and `apps/web/src/liquidGlassTheme.css` (imported last by `main.tsx`)

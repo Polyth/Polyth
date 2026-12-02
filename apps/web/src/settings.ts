@@ -136,10 +136,12 @@ export const TEXT_SIZE_MAX = 32;
 export const TEXT_SCALE_BASE = 15;
 
 export const DEFAULT_SETTINGS: PolythSettings = {
-  theme: "liquid-glass",
+  // A fresh install is the Polyth theme (appearanceThemes.ts): the Polyth
+  // scheme drawn with its own controls.
+  theme: "fluent",
   // Light or dark follows the operating system until the person picks one.
   appearanceMode: "system",
-  themeStyle: "liquid-glass",
+  themeStyle: "fluent",
   accentColor: "",
   density: "compact",
   fontSize: 14,

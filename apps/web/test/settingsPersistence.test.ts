@@ -45,8 +45,8 @@ test("new installations start from the curated appearance; saved records keep th
       density: product.DEFAULT_SETTINGS.density,
       fontFamily: product.DEFAULT_SETTINGS.fontFamily,
     },
-    // macOS 27 colours, light or dark as the operating system says.
-    { theme: "liquid-glass", appearanceMode: "system", density: "compact", fontFamily: "theme" },
+    // The Polyth scheme, light or dark as the operating system says.
+    { theme: "fluent", appearanceMode: "system", density: "compact", fontFamily: "theme" },
   );
   assert.deepEqual(product.parseSettings(null), product.DEFAULT_SETTINGS);
   // A saved record without these fields predates the new defaults and keeps
@@ -60,7 +60,7 @@ test("new installations start from the curated appearance; saved records keep th
 });
 
 test("style and accent are their own settings; a saved record keeps its palette's own style", () => {
-  assert.equal(product.DEFAULT_SETTINGS.themeStyle, "liquid-glass");
+  assert.equal(product.DEFAULT_SETTINGS.themeStyle, "fluent");
   assert.equal(product.DEFAULT_SETTINGS.accentColor, "");
   // A record saved before style and colours split draws each palette in the
   // style it was authored for until the user picks one.
@@ -317,8 +317,10 @@ test("phone session title modes default safely and survive preference storage", 
   }
 });
 
-test("glass effect defaults to matte, validates modes, and applies globally", () => {
-  assert.equal(ui.parseUiSettings(null).glassEffect, "matte");
+test("glass is off on a fresh install, a saved record keeps its matte, modes validate and apply globally", () => {
+  assert.equal(ui.parseUiSettings(null).glassEffect, "off");
+  // A record saved while matte was the default did not need to store it.
+  assert.equal(ui.parseUiSettings("{}").glassEffect, "matte");
   assert.equal(ui.parseUiSettings(null).hideBorders, true);
   assert.equal(ui.parseUiSettings(JSON.stringify({ hideBorders: false })).hideBorders, false);
   assert.equal(ui.parseUiSettings(JSON.stringify({ hideBorders: "false" })).hideBorders, true);
@@ -407,9 +409,9 @@ test("rail sizes default safely, migrate legacy values, and publish token geomet
   );
 });
 
-test("the top rail surface floats on fresh installs, keeps existing profiles' rail and publishes the choice", () => {
-  assert.equal(ui.parseUiSettings(null).topRailSurface, "floating");
-  assert.equal(ui.UI_DEFAULTS.topRailSurface, "floating");
+test("the top rail surface is flat on fresh installs, keeps existing profiles' rail and publishes the choice", () => {
+  assert.equal(ui.parseUiSettings(null).topRailSurface, "flat");
+  assert.equal(ui.UI_DEFAULTS.topRailSurface, "flat");
   // An existing profile has no topRailSurface field, so it must keep the
   // bottom edge it was built with rather than silently flattening.
   assert.equal(ui.parseUiSettings("{}").topRailSurface, "shadow");

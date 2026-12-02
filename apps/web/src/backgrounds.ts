@@ -223,7 +223,9 @@ export interface BackgroundState {
 }
 
 export const BACKGROUND_KEY = "polyth.background.v1";
-export const DEFAULT_BACKGROUND_ID: BackgroundPresetId = "signal-bloom";
+/** A window whose background was never chosen stands on the scheme's own
+ *  colour, as the Polyth theme does (appearanceThemes.ts). */
+export const DEFAULT_BACKGROUND_ID: BackgroundPresetId = "none";
 export const MAX_CUSTOM_BACKGROUND_BYTES = 2 * 1024 * 1024;
 const MAX_DATA_URL_LENGTH = Math.ceil(MAX_CUSTOM_BACKGROUND_BYTES * 4 / 3) + 128;
 const CUSTOM_IMAGE_RE = /^data:image\/(?:png|jpeg|webp|avif);base64,/i;
