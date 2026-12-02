@@ -96,7 +96,7 @@ function ResultNotice({ runId }: { runId: string }) {
     };
     const runAgain = () => {
       if (!action) return;
-      void startAction(action, { projectId: run.projectId, sessionId: host?.store.getSnapshot().activeSessionId ?? null }, { card: true })
+      void startAction(action, { projectId: run.projectId, sessionId: host?.store.getSnapshot().workspaceSessionId ?? null }, { card: true })
         .catch((cause) => setError(host?.errors.friendly(tr("customaction.error.start", { name: action.name }), cause) ?? String(cause)));
     };
 

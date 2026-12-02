@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { resolveWorkspaceContext, type WorkspaceRepository } from "@polyth/contracts/workspace";
 import { api, type FileContentSearchHit } from "@polyth/session/web-api";
 import type { SurfaceComponentProps, WebResourceLinkProps, WebUiComponent } from "@polyth/web-sdk";
-import { openEditorFile, useStore, workspaceProjectId } from "../../../apps/web/src/store.ts";
+import { openEditorFile, useStore, workspaceProjectId, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import EmptyState, { ProjectRequiredEmpty } from "../../../apps/web/src/components/EmptyState.tsx";
 import { RepositoryScopePicker, Spinner, TextInput, WorkspaceSurfaceHeader } from "../../../apps/web/src/components/ui/index.ts";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
@@ -63,7 +63,7 @@ export default function WorkspaceSearch({
   resourceLink: ResourceLink,
 }: SurfaceComponentProps & { resourceLink?: WebUiComponent<WebResourceLinkProps> }) {
   const storeProjectId = useStore(workspaceProjectId);
-  const storeSessionId = useStore((state) => state.activeSessionId);
+  const storeSessionId = useStore(workspaceSessionId);
   const projectId = scopedProjectId === undefined ? storeProjectId : scopedProjectId;
   const sessionId = scopedSessionId === undefined ? storeSessionId : scopedSessionId;
   const project = useStore((state) => state.projectRegistry.projects.find((candidate) => candidate.id === projectId));

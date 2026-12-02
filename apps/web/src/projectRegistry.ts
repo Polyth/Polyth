@@ -225,9 +225,11 @@ export function replacementActiveId(
   projects: readonly Project[],
   currentActiveId: string | null,
 ): string | null {
-  if (currentActiveId && projects.some((p) => p.id === currentActiveId)) return currentActiveId;
-  // Never a private room: its project is what a person lands on.
-  return projects.find((p) => p.parentProjectId === undefined)?.id ?? projects[0]?.id ?? null;
+  // The people room is never where a person stands: a link that names it lands
+  // on a project, and the chat it points to still opens.
+  if (currentActiveId && projects.some((p) => p.id === currentActiveId && !p.people)) return currentActiveId;
+  // Never a private room or the people room: a project is what a person lands on.
+  return projects.find((p) => p.parentProjectId === undefined && !p.people)?.id ?? projects[0]?.id ?? null;
 }
 
 /** True only when the id names a project in a ready registry. */

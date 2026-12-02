@@ -86,7 +86,7 @@ const VIEW_GLYPHS = { scenes: FilmGlyph, sound: WaveGlyph, export: ExportGlyph, 
 export default function StudioView({ host, projectId: scopedProjectId, sessionId: scopedSessionId, active }: Props) {
   const snapshot = useSyncExternalStore(host.store.subscribe, host.store.getSnapshot, host.store.getSnapshot);
   const projectId = scopedProjectId === undefined ? snapshot.activeProjectId : scopedProjectId;
-  const sessionId = scopedSessionId === undefined ? snapshot.activeSessionId : scopedSessionId;
+  const sessionId = scopedSessionId === undefined ? snapshot.workspaceSessionId : scopedSessionId;
   // Re-render on this session's status/attention/usage only: a primitive
   // snapshot, so an unstable projection object cannot loop the store.
   useSyncExternalStore(host.sessions.subscribe, () => {

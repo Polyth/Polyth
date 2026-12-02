@@ -708,20 +708,23 @@ export function harnessRoutes(
             request.json(200, { ...entries, ...listState(preferences, hidden) });
             return true;
         }
-        const contextForRequest = async () => {
+        // Only a harness catalog read passes `catalog`: it answers for the
+        // people room as for no project. Everything else refuses to name it.
+        const contextForRequest = async (catalog = false) => {
             const projectId = request.url.searchParams.get("projectId");
-            const project = projectId ? await scoped.projects.get(projectId) : (await scoped.projects.list())[0];
-            if (projectId && !project)
+            const named = projectId ? await scoped.projects.get(projectId) : (await scoped.projects.list())[0];
+            if (projectId && (!named || (named.people && !catalog)))
                 throw harnessError("not-found", "project not found");
+            const project = named?.people ? undefined : named;
             return { space: request.space, spaceId: request.space.spaceId, projectId: project?.id ?? "__default__", cwd: project?.path ?? process.cwd(), remote: Boolean(project?.remote) };
         };
         if (request.path === "/api/harnesses/roster" && request.method === "GET") {
-            const roster = await registry.roster(await contextForRequest());
+            const roster = await registry.roster(await contextForRequest(true));
             request.json(200, await listed(roster.filter((row) => visibleId(row.identity.id)), (row) => row.identity.id));
             return true;
         }
         if (request.path === "/api/harnesses/snapshots" && request.method === "GET") {
-            const context = await contextForRequest();
+            const context = await contextForRequest(true);
             const requested = request.url.searchParams.get("harnessId") ?? undefined;
             let harnessId = requested;
             if (harnessId && !providers().some((provider) => provider.descriptor.id === harnessId))
@@ -751,7 +754,7 @@ export function harnessRoutes(
             return true;
         }
         if (request.path === "/api/harnesses" && request.method === "GET") {
-            const context = await contextForRequest();
+            const context = await contextForRequest(true);
             const [probes, preferences] = await Promise.all([registry.probe(context), readPreferences(preferenceFile)]);
             request.json(200, (await listed(providers(), (provider) => provider.descriptor.id)).map((provider) => ({ ...provider.descriptor, enabled: preferences[provider.descriptor.id]?.enabled ?? true, priority: preferences[provider.descriptor.id]?.priority ?? provider.descriptor.priority, ...probes.find((p) => p.harnessId === provider.descriptor.id) })));
             return true;

@@ -5,10 +5,10 @@
 import { useRef, useState, type RefObject } from "react";
 import type { SessionProjection } from "@polyth/contracts";
 import { tr } from "../../i18n/index.ts";
-import { confirmAlert, promptAlert } from "../../alerts.ts";
+import { promptAlert } from "../../alerts.ts";
 import { deleteSession, forkSession } from "../../init.ts";
 import { chatReadByOthers, continuePrivately } from "../../privateRoom.ts";
-import { archiveSessionWithPolicy, renameSessionTitle, toggleSessionPin } from "../../sessionActions.ts";
+import { archiveSessionWithPolicy, confirmSessionDelete, renameSessionTitle, sessionVerbs, toggleSessionPin } from "../../sessionActions.ts";
 import { canManageSession } from "../../sessionSharing.ts";
 import { setSessionMuted } from "../../sessionPeople.ts";
 import { getState, openSessionMove, openSessionSharing, setUiError } from "../../store.ts";
@@ -19,6 +19,7 @@ import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
 import type { SessionRowStatus } from "../../sessionStatus.ts";
 import { announce } from "../a11y/live.tsx";
 import SlotHost from "../slots/SlotHost.ts";
+import SessionHeaderStatus from "../SessionHeaderStatus.tsx";
 import {
   ArchiveIcon,
   BellIcon,
@@ -113,32 +114,26 @@ export default function MobileSessionMenu({
   };
 
   const remove = async () => {
-    const label = session.title || tr("sidebar.sessionlist.session");
-    const activity = session.isolation
-      ? ` ${tr("sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted")}`
-      : "";
-    if (!await confirmAlert(
-      tr("sidebar.sessionlist.deleteValueValueThisPermanentlyRemovesThe", { label, activity }),
-      { title: tr("sidebar.sessionlist.deleteSession"), confirmLabel: tr("common.delete") },
-    )) return;
+    if (!await confirmSessionDelete(session)) return;
     await run(() => deleteSession(session.id));
   };
 
   // Rename, archive, delete and sharing changes need manage access.
   const manage = canManageSession(session);
+  const verbs = sessionVerbs(session, manage);
   const entries: MenuEntry[] = [
     ...(onOpenTools ? [
       { id: "tools", label: tr("mobile.island.openTools"), icon: LayersIcon, onSelect: onOpenTools } satisfies MenuEntry,
       "separator" as const,
     ] : []),
-    ...(manage ? [{ id: "rename", label: tr("common.rename"), icon: EditIcon, onSelect: () => void rename() } satisfies MenuEntry] : []),
+    ...(verbs.rename ? [{ id: "rename", label: tr("common.rename"), icon: EditIcon, onSelect: () => void rename() } satisfies MenuEntry] : []),
     {
       id: "pin",
       label: session.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),
       icon: PinIcon,
       onSelect: () => void run(() => toggleSessionPin(session, pinnedSessions)),
     },
-    ...(session.sharing ? [{
+    ...(session.sharing && verbs.share ? [{
       id: "share",
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       icon: SharedIcon,
@@ -171,7 +166,9 @@ export default function MobileSessionMenu({
     { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), icon: CopyIcon, onSelect: () => void copySessionId() },
     ...(manage ? [
       "separator",
-      { id: "archive", label: tr("common.archive"), icon: ArchiveIcon, onSelect: () => void archive() },
+      ...(verbs.archive
+        ? [{ id: "archive", label: tr("common.archive"), icon: ArchiveIcon, onSelect: () => void archive() } satisfies MenuEntry]
+        : []),
       { id: "delete", label: tr("common.delete"), icon: DeleteIcon, danger: true, onSelect: () => void remove() },
     ] satisfies MenuEntry[] : []),
   ];
@@ -181,6 +178,11 @@ export default function MobileSessionMenu({
   const headCopy = (
     <span className="mobile-session-menu-head-copy">
       <span className="mobile-session-menu-title" dir="auto">{title}</span>
+      {/* What the chat is: its package marks and words. The title in the bar is
+          often hidden, so this head is where they are always found. */}
+      <span className="mobile-session-menu-marks">
+        <SessionHeaderStatus context={{ projectId: session.projectId, sessionId: session.id, workspaceMode: "chat" }} />
+      </span>
       {meta && (
         <span className="mobile-session-menu-meta">
           <span className={`mobile-session-menu-status ${status.kind}`} aria-hidden="true">

@@ -53,7 +53,7 @@ import {
 } from "../../projectPresentationSync.ts";
 import { railIconFor, widgetIconFor } from "../../railIcons.ts";
 import { tr } from "../../i18n/index.ts";
-import { getState, useStore, workspaceProjectId } from "../../store.ts";
+import { getState, useStore, workspaceProjectId, workspaceSessionId } from "../../store.ts";
 import { getWidget, useWidgetCatalog, type WidgetDef } from "../../widgets/catalog.ts";
 import {
   setWidgetConfig,
@@ -334,7 +334,7 @@ export interface WorkspacePanelProps {
 
 export default function WorkspacePanel({ onClose, closing = false, stackPhase, peeking = false, restoreFocusRef }: WorkspacePanelProps) {
   const projectId = useStore(workspaceProjectId);
-  const sessionId = useStore((state) => state.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const capabilities = useResolvedCapabilities();
   const widgets = useWidgetCatalog();
   const widgetLayout = useWidgetLayout();

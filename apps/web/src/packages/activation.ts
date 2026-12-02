@@ -278,6 +278,15 @@ export function createPackageActivation(
         },
       } : {}),
     },
+    ...(host.conversation?.registerSelectionAction ? {
+      conversation: {
+        ...host.conversation,
+        registerSelectionAction: (action) => {
+          if (disposed) return reject("conversation.registerSelectionAction");
+          return track(host.conversation.registerSelectionAction!(action));
+        },
+      },
+    } : {}),
     workbench: {
       ...host.workbench,
       profiles: {

@@ -242,8 +242,14 @@ export function setPrivateRoomParentLookup(lookup: (projectId: string) => string
   parentOfRoom = lookup;
 }
 export const privateRoomParent = (projectId: string): string | undefined => parentOfRoom(projectId);
+/** The people room is no project an owner could put on a list, and it holds
+ *  only chats the account takes part in: a project list never closes it. */
+let isPeopleRoom: (projectId: string) => boolean = () => false;
+export function setPeopleRoomLookup(lookup: (projectId: string) => boolean): void {
+  isPeopleRoom = lookup;
+}
 export const accountMayUseProject = (limits: AccountLimits | null, projectId: string): boolean =>
-  accountLimitAllowsProject(limits, parentOfRoom(projectId) ?? projectId);
+  isPeopleRoom(projectId) || accountLimitAllowsProject(limits, parentOfRoom(projectId) ?? projectId);
 
 export function limitedProjectsForActor(
   ctx: SpaceContext,

@@ -28,6 +28,7 @@ import { SessionSharingLine } from "./ShareSessionDialog.tsx";
 import { candidateName, useSessionPeople } from "../sessionPeople.ts";
 import { assignPersonTones } from "../personIdentity.ts";
 import { activeBrowserAccountId } from "../accountStorage.ts";
+import { directPartner, teamSelfId } from "../team.ts";
 import { Popover } from "./ui/index.ts";
 import {
   contextGaugeForTelemetry,
@@ -227,6 +228,21 @@ export default function DesktopSessionStatus({
   // list that would only describe work this session cannot do.
   if (session.purpose === "conversation") {
     if (!showTrigger) return null;
+    // A direct chat is named after the other person; "With …" would repeat it.
+    const partnerId = directPartner(session, teamSelfId() || activeBrowserAccountId());
+    const partner = partnerId ? conversationPeople.find((person) => person.userId === partnerId) : undefined;
+    if (partner) {
+      return <div className="desktop-session-status desktop-session-status--conversation">
+        <div className="desktop-session-status-row">
+          {leading}
+          <div className="desktop-session-status-trigger">
+            <span className="desktop-session-status-mask">
+              <span className="desktop-session-status-copy"><span data-private="">{candidateName(partner)}</span></span>
+            </span>
+          </div>
+        </div>
+      </div>;
+    }
     return <div className="desktop-session-status desktop-session-status--conversation">
       <div className="desktop-session-status-row">
         {leading}

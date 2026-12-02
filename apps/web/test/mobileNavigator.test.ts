@@ -269,7 +269,10 @@ test("session actions stay a nested menu and can copy the session id", async () 
   assert.match(source, /id:\s*"delete"[\s\S]*?onSelect:\s*\(context\) => void remove\(context\?\.origin\)/);
   assert.doesNotMatch(source, /if \(session\.isolation\) return;/,
     "explicit hard-delete stays available while isolation recovery is pending");
-  assert.match(source, /session\.isolation[\s\S]*?theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted/,
+  // Delete asks through the confirmation every chat menu shares.
+  assert.match(source, /confirmSessionDelete\(session, \{ origin \}\)/);
+  const actions = await read("../src/sessionActions.ts");
+  assert.match(actions, /session\.isolation[\s\S]*?theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted/,
     "mobile confirmation names the isolation workspace that will be removed");
   assert.match(source, /<Menu[\s\S]*?phonePresentation="popover"[\s\S]*?open=\{menuOpen\}/);
 });

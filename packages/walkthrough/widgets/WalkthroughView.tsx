@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { WalkthroughStepDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
-import { setUiError, useStore } from "../../../apps/web/src/store.ts";
+import { setUiError, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { parseDiffLines } from "../../../apps/web/src/utils.ts";
 import GeneratedWalkthrough from "./GeneratedWalkthrough.tsx";
@@ -12,8 +12,11 @@ import { Button, TabPanel, Tabs, tabId, tabPanelId } from "../../../apps/web/src
 
 export default function WalkthroughView({ host }: { host?: ReplayHost }) {
   const tabsId = `walkthrough-mode-${useId()}`;
-  const sessionId = useStore((s) => s.activeSessionId);
-  const events = useStore((s) => (s.activeSessionId ? s.events[s.activeSessionId] : undefined));
+  const sessionId = useStore(workspaceSessionId);
+  const events = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return id ? s.events[id] : undefined;
+  });
   const [steps, setSteps] = useState<WalkthroughStepDto[]>([]);
   const [index, setIndex] = useState(0);
   /** Decisions sent but not yet in the session's history, by step index. */

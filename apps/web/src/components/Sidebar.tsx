@@ -16,6 +16,8 @@ import { useElementWidth } from "../useElementWidth.ts";
 import { Icon } from "../icons.tsx";
 import SessionList from "./sidebar/SessionList.tsx";
 import PinnedSessions from "./sidebar/PinnedSessions.tsx";
+import TeamSection from "./team/TeamSection.tsx";
+import { homeProjectFor, watchTeam } from "../team.ts";
 import { filterRepositoriesOf, newChatOptions } from "../repositoryFilter.ts";
 import SessionDateFilterControls from "./sidebar/SessionDateFilterControls.tsx";
 import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
@@ -483,7 +485,10 @@ export default function Sidebar() {
   // On screen, a private room is its project; only its chats differ.
   const workspaceId = useStore(workspaceProjectId);
   const activeRoom = registry.projects.find((candidate) => candidate.id === workspaceId && candidate.parentProjectId !== undefined);
-  const activeProjectId = activeRoom?.parentProjectId ?? workspaceId;
+  // A chat with people belongs to no project: the navigator stays where the
+  // person was, so New chat and the project marks keep their meaning.
+  const activeProjectId = activeRoom?.parentProjectId ?? homeProjectFor(registry.projects, workspaceId);
+  useEffect(watchTeam, []);
   useRoomChatsListed();
   const activeSessionId = useStore((s) => s.activeSessionId);
   const sessionsRaw = useStore((s) => s.sessions);
@@ -2006,6 +2011,29 @@ export default function Sidebar() {
                 ];
               })}
             </div>
+          )}
+          {query.trim() === "" && registry.status === "ready" && project && (
+            <TeamSection
+              onOpenChat={(id) => { void openSession(id); closeDrawer(); }}
+              onStartChat={() => {
+                if (getState().activeSessionId === null) return;
+                startFreshSession(project.id, newChatOptions(project));
+                closeDrawer();
+              }}
+              renderChats={(roomId, hidden) => (
+                <SessionList
+                  projectId={roomId}
+                  hidden={hidden}
+                  quietWhenEmpty
+                  attentionOnly={attentionOnly}
+                  pinnedAbove={pinnedAbove}
+                  dateFilter={dateFilter}
+                  selectMode={selectMode}
+                  selectedSessionIds={selectedSessionIds}
+                  onToggleSelected={toggleSelectedSession}
+                />
+              )}
+            />
           )}
           {query.trim() === "" && pinnedAbove && registry.status === "ready" && (
             <PinnedSessions

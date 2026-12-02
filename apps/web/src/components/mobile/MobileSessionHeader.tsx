@@ -54,8 +54,8 @@ import SlotHost from "../slots/SlotHost.ts";
 import SessionHeaderStatus from "../SessionHeaderStatus.tsx";
 import Sheet, { SheetRow, SheetSection } from "./Sheet.tsx";
 import { isImeComposing } from "../input/editorCore.ts";
-import { archiveSessionWithPolicy, renameSessionTitle, toggleSessionPin } from "../../sessionActions.ts";
-import { confirmAlert } from "../../alerts.ts";
+import { archiveSessionWithPolicy, confirmSessionDelete, renameSessionTitle, sessionVerbs, toggleSessionPin } from "../../sessionActions.ts";
+import { directPartner, sessionDisplayTitle, teamSelfId, useTeamPerson } from "../../team.ts";
 import { friendlyError } from "../../settings.ts";
 import { useSessionSummaryPages } from "../../useSessionSummaryPages.ts";
 import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
@@ -297,14 +297,7 @@ function RecentSessionRow({
   };
 
   const remove = async () => {
-    const label = item.title || tr("sidebar.sessionlist.session");
-    const activity = item.isolation
-      ? ` ${tr("sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted")}`
-      : "";
-    if (!await confirmAlert(
-      tr("sidebar.sessionlist.deleteValueValueThisPermanentlyRemovesThe", { label, activity }),
-      { title: tr("sidebar.sessionlist.deleteSession"), confirmLabel: tr("common.delete") },
-    )) return;
+    if (!await confirmSessionDelete(item)) return;
     try {
       await deleteSession(item.id);
       successFeedback();
@@ -336,8 +329,9 @@ function RecentSessionRow({
   };
 
   const manage = canManageSession(item);
+  const verbs = sessionVerbs(item, manage);
   const entries: MenuEntry[] = [
-    ...(manage ? [{
+    ...(verbs.rename ? [{
       id: "rename",
       label: tr("common.rename"),
       onSelect: () => { setTitle(item.title); setRenaming(true); },
@@ -352,18 +346,18 @@ function RecentSessionRow({
       label: item.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),
       onSelect: () => void togglePin(),
     },
-    ...(item.sharing ? [{
+    ...(item.sharing && verbs.share ? [{
       id: "share",
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       onSelect: () => openSessionSharing(item.id),
     } satisfies MenuEntry] : []),
     ...(manage ? [
       "separator",
-      {
+      ...(verbs.archive ? [{
         id: "archive",
         label: tr("common.archive"),
         onSelect: () => void archive(),
-      },
+      } satisfies MenuEntry] : []),
       {
         id: "delete",
         label: tr("common.delete"),
@@ -396,7 +390,7 @@ function RecentSessionRow({
   const time = recentSessionTimestamp(item);
   return (
     <Menu
-      label={tr("sidebar.sessionlist.actionsForValue", { value: item.title || tr("sidebar.sessionlist.session") })}
+      label={tr("sidebar.sessionlist.actionsForValue", { value: sessionDisplayTitle(item) || tr("sidebar.sessionlist.session") })}
       entries={entries}
       align="end"
       phonePresentation="popover"
@@ -692,8 +686,10 @@ export default function MobileSessionHeader() {
   const actionsIslandRef = useRef<HTMLDivElement | null>(null);
   const pages = useSessionSummaryPages({ projectId: projectId ?? undefined, archived: false }, surface === "island" && projectId !== null);
   const [recentVisibleLimit, setRecentVisibleLimit] = useState(ISLAND_RECENT_LIMIT);
+  // Re-reads the title once the other person of a direct chat is known.
+  useTeamPerson(session?.directPeople ? directPartner(session, teamSelfId()) : undefined);
   const title = session
-    ? displaySessionTitle(session.title, session.id, firstUserTextCached(events[session.id]) ?? draftTitleSource(session))
+    ? displaySessionTitle(sessionDisplayTitle(session), session.id, firstUserTextCached(events[session.id]) ?? draftTitleSource(session))
     : tr("mobile.island.newChat");
 
   const active = useMemo(
@@ -902,15 +898,21 @@ export default function MobileSessionHeader() {
                   never the part an ellipsis cuts off. */}
               <span className="mobile-island-title-text">
                 {!attentionCue && (
-                  <SessionHeaderStatus context={{ projectId: projectId ?? null, sessionId: session?.id ?? null, workspaceMode: "chat" }} />
+                  <SessionHeaderStatus form="marks" context={{ projectId: projectId ?? null, sessionId: session?.id ?? null, workspaceMode: "chat" }} />
                 )}
                 {activeTitleText}
               </span>
-              {/* Whose chat it is: words, so they get a quiet line of their own. */}
-              {!attentionCue && !conversation && session?.sharing?.owner && (
-                <span className="mobile-island-owner" title={tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) })}>
-                  <span className="sr-only">{tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) })}</span>
-                  <span aria-hidden="true">{ownerName(session.sharing.owner)}</span>
+              {/* What the chat is and whose: words, so they share one quiet line
+                  under the title and never take room from the name. */}
+              {!attentionCue && (
+                <span className="mobile-island-context">
+                  <SessionHeaderStatus form="words" context={{ projectId: projectId ?? null, sessionId: session?.id ?? null, workspaceMode: "chat" }} />
+                  {!conversation && session?.sharing?.owner && (
+                    <span className="mobile-island-owner" title={tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) })}>
+                      <span className="sr-only">{tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) })}</span>
+                      <span aria-hidden="true">{ownerName(session.sharing.owner)}</span>
+                    </span>
+                  )}
                 </span>
               )}
             </span>

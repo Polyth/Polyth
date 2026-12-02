@@ -705,7 +705,7 @@ function fetchBranch(projectId: string, sessionId: string | null): void {
     const current = store.getState();
     return branchFetchedFor === key
       && current.activeProjectId === projectId
-      && branchKey(projectId, branchScope(current.activeSessionId)) === key;
+      && branchKey(projectId, branchScope(store.workspaceSessionId(current))) === key;
   };
   // The branch label is part of the first screen: a launch keeps its veil
   // until it is known (bounded by launchReveal's grace) — unless the last
@@ -962,19 +962,19 @@ export function init(): Promise<void> {
       if (s.activeProjectId) {
         if (runtimeCatalogPolicy === "project") hydrateRuntimeCatalog();
         void refreshSessions(s.activeProjectId);
-        fetchBranch(s.activeProjectId, s.activeSessionId);
+        fetchBranch(s.activeProjectId, store.workspaceSessionId(s));
       } else {
         branchFetchedFor = null;
         store.setGitBranch("");
       }
     } else if (
       s.activeProjectId
-      && branchFetchedFor !== branchKey(s.activeProjectId, branchScope(s.activeSessionId))
+      && branchFetchedFor !== branchKey(s.activeProjectId, branchScope(store.workspaceSessionId(s)))
     ) {
       // Worktree scope changed (or an earlier fetch failed) — refetch once per
       // (project, worktree) pair. Switches between
       // sessions of the same checkout reuse the label without a request.
-      fetchBranch(s.activeProjectId, s.activeSessionId);
+      fetchBranch(s.activeProjectId, store.workspaceSessionId(s));
     }
   });
   return initialHydration;

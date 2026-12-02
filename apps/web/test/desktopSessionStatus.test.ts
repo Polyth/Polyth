@@ -155,7 +155,8 @@ test("desktop and phone session titles use centered size roles", async () => {
   assert.match(styles, /\.mobile-session-selector\s*\{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, 1fr\);[^}]*font-size: var\(--font-session-title-compact\)/s);
   assert.match(styles, /\.mobile-session-title-row\s*\{[^}]*display: flex;[^}]*align-items: center;/s);
   assert.match(styles, /\.mobile-island-text\s*\{[^}]*text-align: center;/s);
-  assert.match(mobile, /<SessionHeaderStatus context=/);
+  assert.match(mobile, /<SessionHeaderStatus form="marks" context=/);
+  assert.match(mobile, /<SessionHeaderStatus form="words" context=/);
   // Tablet tools never scroll sideways: whole shortcuts fit, the rest is in More.
   assert.match(styles, /\.mobile-shortcut-track\s*\{[^}]*display: flex;/s);
   assert.doesNotMatch(styles, /\.mobile-shortcut-rail\s*\{[^}]*overflow-x: auto/s);

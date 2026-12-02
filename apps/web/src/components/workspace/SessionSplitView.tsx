@@ -52,6 +52,7 @@ import { useShellMode } from "../../responsiveShell.ts";
 import { useElementWidth } from "../../useElementWidth.ts";
 import { resolveSessionStatus, type SessionStatusKind } from "../../sessionStatus.ts";
 import { displaySessionTitle } from "../../format.ts";
+import { sessionDisplayTitle } from "../../team.ts";
 import { tr } from "../../i18n/index.ts";
 import { motionIsReduced } from "../../motionPresence.ts";
 import { useExitGhost } from "../../exitGhost.ts";
@@ -92,7 +93,7 @@ function statusTone(kind: SessionStatusKind): "working" | "attention" | "failed"
 
 function sessionTitleOf(session: SessionProjection | undefined, sessionId: string | null): string {
   if (!sessionId) return tr("split.newChat");
-  return displaySessionTitle(session?.title ?? "", sessionId);
+  return displaySessionTitle(session ? sessionDisplayTitle(session) : "", sessionId);
 }
 
 /** Focus a chat shown in split view: it becomes the active chat in place. */

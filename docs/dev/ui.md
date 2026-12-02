@@ -1262,6 +1262,132 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   default unless picked) and a one-time editable copy of the participants;
   with nobody left the new chat stays private.
 
+### Team in the navigator
+
+Contract and server rules: [Spaces §14.9](../architecture/spaces-and-tenancy.md).
+Owner: `apps/web/src/team.ts`, `components/team/`.
+
+- **Where**: one section above the pinned chats and the projects, in the
+  desktop navigator (`Sidebar.tsx`, inside `.side-scroll`) and at the top of
+  the phone list (`MobileNavigator.tsx`). It is host shell, not a package
+  contribution. It renders only while the open Space has other people
+  (`useTeam().people`); someone alone in a Space never sees it, the same rule
+  as every other people surface.
+- **Rows**: the other people of the Space by name, each a monogram in their
+  colour (`.person-mark[data-person-tone]`, tones assigned once for the whole
+  Space so a person looks the same in every row). The rows reuse the
+  navigator's project-card and session-row rules, so interface styles,
+  density and hidden borders apply without their own CSS. The trailing zone
+  shows, in this order: a check while the person is addressed, the unread
+  count of the direct chat, or the title of a chat of theirs that is working
+  now and that the reader can already open. Nothing says who is online.
+- **Pressing a person** opens the reader's direct chat with them. Without one
+  it shows the unsent chat addressed to them. While an unsent chat is being
+  addressed, a row adds or removes that person instead; Ctrl/Cmd-click always
+  does. The section folds from its header (`polyth.sidebar.teamFolded`); a
+  folded header carries the sum of unread direct messages.
+- **Chats under the people**: conversations that belong to no project (the
+  people room, `Project.people`) other than direct chats, which their person
+  row stands for. Desktop draws them with `SessionList` (`hidden`,
+  `quietWhenEmpty`), the phone with its own rows. The room is never a project
+  in a list, a picker, a move target or the fallback active project
+  (`rootProjects`, `replacementActiveId`).
+- **The workspace stays put**: a chat in the people room has no project, so
+  opening one does not switch the active project (`activateProjectSession`).
+  New chat, the project marks and every pane stay on the project the person
+  was in; `homeProjectFor` covers a boot that lands on the room itself. Panes
+  and project-scoped widgets read the open chat through one host seam,
+  `workspaceSessionId()` (`store.ts`, `@polyth/web-sdk`, `webHost.ts`), which
+  is null while the open chat lives in the people room: they behave as on the
+  new-chat screen of that project. A package that pairs the workspace project
+  with `activeSessionId` directly sends a chat the server refuses for that
+  project.
+- **"To" on a chat not yet started** (`NewChatPeopleRow` on the composer
+  card): the addressed people, each removable, and an Add people menu. With
+  recipients the composer is the people-only conversation composer (no model,
+  no agent controls, no project or worktree chips), the screen names who the
+  chat is with and says who can open it, and Send creates the conversation in
+  no project (`sendToPeople`; one person is `direct: true`) and opens it. The
+  navigator's New chat row clears recipients; so does opening any chat. Typing
+  `@Name` in an ordinary new chat keeps its meaning (a mention in a chat with
+  the agent) and never fills "To".
+- **A direct chat** is titled with the other person's name in its header and
+  wherever it is listed or named (`sessionDisplayTitle`: rows, phone header
+  and island, the delete confirmation); its header has no "With …" line. Its
+  audience cannot change and it cannot be archived, so its menus offer no
+  Archive, Share or Rename (`sessionVerbs`) and mentions offer no sharing.
+- **A person row with a direct chat** has the chat row's trailing menu
+  (`PersonChatMenu`): Mute or Unmute notifications, and Delete chat for whoever
+  may delete it. A person without a direct chat has no menu.
+- **Start session from a project-less conversation** asks for the project the
+  agent will work in (`ConversationStartDialog`, default: the home project);
+  the conversation itself stays in no project.
+- **The Start dialog's Model field** is the composer's picker with the same
+  inputs: the models of the agent the project routes to, the agent tabs in its
+  header (`modelPicker.header`) and, while searching, the models of every other
+  agent that can run there (`useOtherHarnessModels`). Nothing picked starts on
+  the project's route ("Project default"); an agent alone starts on that
+  agent's default model and the field says so ("Pi default"); a model starts
+  on its own agent. Changing the project clears both.
+
+Known limits: the phone layout is source-changed and screenshot-checked in a
+phone-sized browser, not device-verified. People have no presence. A person
+row cannot be reordered, pinned or hidden.
+
+### Team tasks in a chat
+
+Owned by `packages/team-tasks`; the host names none of it. Rules:
+[Spaces and tenancy §14.10](../architecture/spaces-and-tenancy.md). Source-inspected
+and unit-tested; not live-verified.
+
+- **Entry:** while choosing messages of a conversation, **Make task** sits in the
+  selection bar before Continue (disabled with nothing or more than 50 chosen).
+  Person messages have no action bar, so there is no per-message action. The
+  bar wraps on a narrow screen.
+- **New task dialog** (dialog; sheet on phones): Title (first chosen message,
+  one line, ≤80), Brief (the chosen messages, one per line), Builds (the
+  conversation's people and You; default: the first message's author), Reviews
+  (Nobody yet or anyone but the builder; default: You when not the builder),
+  Project only for a conversation of no project (default: the workspace
+  project). One primary button, **Create task**.
+- **Block** (`team-task/created`, folding later updates): the activity-block
+  family, no plate, outline or shadow. Mark in the mark column, "Task · by
+  <name>", title, brief clamped to three lines with Show more, "Builds — …" and
+  "Reviews — …", then `Brief · Plan · Build · Review · Release` (passed stages
+  dim with a check, current in ink, later faint; Done checks all). Actions: the
+  builder's **Start** (the one filled button) while no chat builds it; **Open
+  task chat** for a reader who can open that chat; **Move to…** for the three
+  task people. A reader is named "You"; an unknown person "Someone".
+- **One mention of the title.** Creating a task posts the title as a person
+  message that mentions builder and reviewer (the ordinary mention, unread and
+  notification chain; also what search, the row preview and a client without
+  the package show) and records its seq on the task (`noticeSeq`). The block
+  stands for that message and, once started, for the host's "started a session"
+  link to the task's chat (`meta.covers`, below), so the conversation shows the
+  title once; a jump to the message lands on the block. Without the package
+  both rows are drawn again.
+- **Start** opens the host's start-session dialog over the conversation with the
+  task's messages, title, brief as the instruction and project, and an empty
+  people list: the new chat is private (the dialog adds nobody; share it
+  afterwards). The person still picks the model and confirms. The new chat is
+  then attached to the task. Every Start of one task uses the same operation id,
+  so pressing it again answers the same chat and attaches it.
+- **The task's chat:** `Task · <Stage>` (`session.header.status`, registered
+  as words): beside the title on the desktop, on the quiet line under the title
+  on the phone and in the head of the phone's session menu, which is where it is
+  found while the phone's title is hidden (the default). The stage word, dim,
+  is on its navigator row (`session.list.badges`), desktop and phone. Rows show
+  it for tasks the reader is on or has already loaded.
+- **Host seams** (generic, `@polyth/web-sdk`): `host.conversation.registerSelectionAction`
+  (`ConversationSelectionAction`: the host draws a quiet button and passes
+  `sessionId`, `seqs` and `done`) and `host.conversation.openConversationStart`
+  (`ConversationStartRequest`: `sessionId`, `sourceSeqs`, `title`, `prompt`,
+  `projectId`, `participants` `"conversation"` (default) or `"none"`,
+  `clientOperationId` sent to the start route in place of the dialog's own,
+  `onStarted(sessionId)`; false when the reader may not start from that
+  conversation).
+
+
 ### Long tool calls and incomplete answers in the timeline
 
 Host-owned (`apps/web`), not a package seam.
@@ -2444,7 +2570,15 @@ host.slots.register({
   event types into the timeline and routes each event only to contributions
   that list its type (`acceptsContextEvent` in `SlotHost.ts`); renderers
   should still return `null` for a malformed payload rather than draw
-  placeholder values. A projected activity group is one timeline row spanning
+  placeholder values. Such a contribution may also register `meta.covers`
+  (`TimelineEventCovers`, `@polyth/web-sdk`): the seqs of host rows its block
+  already says. `Timeline.tsx` leaves those rows undrawn (`coveredTimelineSeqs`,
+  `withoutCoveredRows` in `timelineEvents.ts`), and only a person's message or
+  the host's started-session link can be covered, never agent output, an
+  approval or a question; a person's run of messages keeps its name and time
+  divider around the gap. The events stay in history, so unread counts,
+  mentions and notifications are untouched, and the rows return when the
+  contribution is gone. A projected activity group is one timeline row spanning
   its members' seq range, so a fact landing inside that range (compaction,
   harness switch) splits the group around itself (`splitRowsAtEvents` in
   `timelineEvents.ts`, `splitActivityGroup` in `utils.ts`) instead of sorting
@@ -2480,7 +2614,13 @@ host.slots.register({
   `SessionHeaderStatus.tsx` inside the shared session status control's button
   (on the desktop before its chevron; on the phone inline before the title text, like a
   browser address pill's lock, in the same centred line and baseline; marks
-  take a muted ink and a glyph sized from the title, and the title has no
+  take a muted ink and a glyph sized from the title. A contribution is a glyph
+  unless it registers `meta: { form: "words" }`, a short phrase about the chat:
+  the desktop still shows it beside the title, the phone gives words the quiet
+  line under the title, shared with the owner's name (`.mobile-island-context`),
+  so they never take room from the name. `MobileSessionMenu.tsx` mounts the
+  same area, every form, as a quiet line under the title in the menu's head,
+  where it is found while the phone's title is hidden. The title has no
   dropdown arrow and always keeps to one line, cut with an ellipsis at the end, so it sits at
   the same height for every chat). A click on a mark's own control, or in the
   dialog or sheet it portals, stops there and never also opens the session
@@ -2528,7 +2668,11 @@ host.slots.register({
   Every model row displays and restores its last account-synced thinking effort,
   keyed by harness, provider and model. The shared reactive cache belongs to
   `@polyth/models/web-prefs`; changes from another picker, browser tab or server
-  snapshot refresh open lists and the composer. An explicit current choice or
+  snapshot refresh open lists and the composer. While searching, the composer
+  and the Start dialog also list the models of every other agent that can run
+  there, from the catalogs this page holds (`useOtherHarnessModels`); a
+  catalog the boot preload warms after the picker mounted reaches it at once,
+  without a tab switch. An explicit current choice or
   `ModelRef.variant` takes precedence over the saved effort for the selected
   row. Explicit Auto is saved as an empty string, distinct from an untouched
   preference; unsupported saved efforts fall back to the advertised default
@@ -2569,7 +2713,10 @@ The command palette
   time (deterministic across reloads).
 - **Session-list badges:** desktop `SessionList.tsx` and phone
   `MobileNavigator.tsx` mount `session.list.badges` with `sessionId`,
-  `questions`, and `permissions`. Git owns the isolation lock in this slot,
+  `questions`, and `permissions`. A badge is a glyph: the phone navigator
+  gives each one an icon-sized box so they line up down the list. A badge that
+  is a word (a task's stage) sets `data-mark="word"` on its root and keeps its
+  own width. Git owns the isolation lock in this slot,
   including summary-only sessions and legacy `polyth/isolate/` branches.
   A session whose isolated branch was merged shows a green branch icon
   instead, from the durable `isolationMerge` receipt (a navigator summary

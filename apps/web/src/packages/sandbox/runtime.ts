@@ -32,7 +32,7 @@ import { promptAlert } from "../../alerts.ts";
 import { tr } from "../../i18n/index.ts";
 import { requestComposerInsert, requestComposerReplace } from "../../composerInsert.ts";
 import { saveDraft } from "../../utils.ts";
-import { getState, openWorkspacePane, setRailPlugin } from "../../store.ts";
+import { getState, openWorkspacePane, setRailPlugin, workspaceSessionId } from "../../store.ts";
 import { loadSettings } from "../../settings.ts";
 import { registerComposerActionDeliverer, takePendingComposerAction, clearPackageComposerActions } from "./composerAction.ts";
 
@@ -583,7 +583,7 @@ async function handlePort(
     } else {
       const state = getState();
       const response = await api.pluginsRpc(plugin.id, envelope.method, payload, {
-        sessionId: state.activeSessionId ?? undefined,
+        sessionId: workspaceSessionId(state) ?? undefined,
         projectId: state.activeProjectId ?? undefined,
       });
       if (!response.ok) {

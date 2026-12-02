@@ -41,6 +41,7 @@ import type { SecureSafeMessageKey } from "@polyth/credential-vault/i18n";
 import type { SessionMarkersMessageKey } from "@polyth/session-markers/i18n";
 import type { SshMessageKey } from "@polyth/ssh/i18n";
 import type { TaskTrackersMessageKey } from "@polyth/task-trackers/i18n";
+import type { TeamTasksMessageKey } from "@polyth/team-tasks/i18n";
 import type { TerminalMessageKey } from "@polyth/terminal/i18n";
 import type { TerraformMessageKey } from "@polyth/terraform/i18n";
 import type { TunnelMessageKey } from "@polyth/tunnel/i18n";
@@ -88,6 +89,7 @@ import { en as p_secure_safe } from "@polyth/credential-vault/i18n/en";
 import { en as p_session_markers } from "@polyth/session-markers/i18n/en";
 import { en as p_ssh } from "@polyth/ssh/i18n/en";
 import { en as p_task_trackers } from "@polyth/task-trackers/i18n/en";
+import { en as p_team_tasks } from "@polyth/team-tasks/i18n/en";
 import { en as p_terminal } from "@polyth/terminal/i18n/en";
 import { en as p_terraform } from "@polyth/terraform/i18n/en";
 import { en as p_tunnel } from "@polyth/tunnel/i18n/en";
@@ -136,6 +138,7 @@ export type PackageMessageKey =
   | SessionMarkersMessageKey
   | SshMessageKey
   | TaskTrackersMessageKey
+  | TeamTasksMessageKey
   | TerminalMessageKey
   | TerraformMessageKey
   | TunnelMessageKey
@@ -184,6 +187,7 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_session_markers,
   p_ssh,
   p_task_trackers,
+  p_team_tasks,
   p_terminal,
   p_terraform,
   p_tunnel,

@@ -50,11 +50,15 @@ import ConversationCreateDialog from "../ConversationCreateDialog.tsx";
 import SharedChatDialog from "../SharedChatDialog.tsx";
 import { getLocale, tr } from "../../i18n/index.ts";
 import { friendlyError } from "../../settings.ts";
+import TeamSection from "../team/TeamSection.tsx";
+import { directPartner, homeProjectFor, sessionDisplayTitle, teamSelfId, useTeamPerson, watchTeam } from "../../team.ts";
 import { useSessionSummaryPages } from "../../useSessionSummaryPages.ts";
 import { useHasArchivedSessions } from "../../useHasArchivedSessions.ts";
 import { confirmAlert, type AlertOrigin } from "../../alerts.ts";
 import {
   archiveSessionWithPolicy,
+  confirmSessionDelete,
+  sessionVerbs,
   renameSessionTitle,
   toggleSessionPin,
 } from "../../sessionActions.ts";
@@ -378,9 +382,11 @@ function SessionRow({
   const conversation = session.purpose === "conversation";
   const unreadMessages = conversationUnread(session);
   const draftLine = draftTitleSource(session);
-  const displayTitle = draftLine
+  // A direct chat reads as the other person wherever it is listed.
+  const directPerson = useTeamPerson(session.directPeople ? directPartner(session, teamSelfId()) : undefined);
+  const displayTitle = directPerson?.name ?? (draftLine
     ? fullSessionTitle(session.title, draftLine)
-    : session.title || tr("sidebar.sessionlist.newSession");
+    : session.title || tr("sidebar.sessionlist.newSession"));
   const draftMark = sessionDraftMark(session, active);
   const draftLabel = tr("sidebar.sessionlist.draft");
   const opening = useStore((state) => state.openingSessionId === session.id);
@@ -532,14 +538,7 @@ function SessionRow({
 
   // `origin`: the Delete control's rect, so the confirmation opens there.
   const remove = async (origin?: AlertOrigin) => {
-    const label = session.title || tr("sidebar.sessionlist.session");
-    const activity = session.isolation
-      ? ` ${tr("sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted")}`
-      : "";
-    if (!await confirmAlert(
-      tr("sidebar.sessionlist.deleteValueValueThisPermanentlyRemovesThe", { label, activity }),
-      { title: tr("sidebar.sessionlist.deleteSession"), confirmLabel: tr("common.delete"), ...(origin ? { origin } : {}) },
-    )) return;
+    if (!await confirmSessionDelete(session, { origin })) return;
     try {
       await deleteSession(session.id);
       onChanged();
@@ -580,16 +579,18 @@ function SessionRow({
 
   // Rename, archive and delete need manage access to a shared chat.
   const manage = canManageSession(session);
+  const verbs = sessionVerbs(session, manage);
+  const direct = session.directPeople !== undefined;
   // Quick actions the row can offer on each swipe side, per the user's setting.
-  const leadingActions = availableRowSwipeActions(quickActions.rowSwipeLeading, { conversation, manage });
-  const trailingActions = availableRowSwipeActions(quickActions.rowSwipeTrailing, { conversation, manage });
+  const leadingActions = availableRowSwipeActions(quickActions.rowSwipeLeading, { conversation, manage, direct });
+  const trailingActions = availableRowSwipeActions(quickActions.rowSwipeTrailing, { conversation, manage, direct });
   const leadTray = trayWidth(leadingActions.length);
   const trailTray = trayWidth(trailingActions.length);
   const leadCommit = fullSwipeAction(leadingActions, quickActions.rowSwipeFull);
   const trailCommit = fullSwipeAction(trailingActions, quickActions.rowSwipeFull);
   const sharedLabel = conversation || !chatReadByOthers(session) ? undefined : sharingMarkerLabel(session.sharing);
   const entries: MenuEntry[] = [
-    ...(manage ? [{
+    ...(verbs.rename ? [{
       id: "rename",
       label: tr("common.rename"),
       onSelect: () => {
@@ -607,7 +608,7 @@ function SessionRow({
       label: session.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),
       onSelect: () => void togglePin(),
     },
-    ...(session.sharing ? [{
+    ...(session.sharing && verbs.share ? [{
       id: "share",
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       onSelect: () => openSessionSharing(session.id),
@@ -624,11 +625,11 @@ function SessionRow({
     } satisfies MenuEntry] : []),
     ...(manage ? [
       "separator",
-      {
+      ...(verbs.archive ? [{
         id: "archive",
         label: tr("common.archive"),
         onSelect: (context) => void archive(0, context ? { origin: context.origin } : {}),
-      },
+      } satisfies MenuEntry] : []),
       {
         id: "delete",
         label: tr("common.delete"),
@@ -941,7 +942,7 @@ function SessionRow({
           </>
         )}
         <Menu
-          label={tr("sidebar.sessionlist.actionsForValue", { value: session.title || tr("sidebar.sessionlist.session") })}
+          label={tr("sidebar.sessionlist.actionsForValue", { value: sessionDisplayTitle(session) || tr("sidebar.sessionlist.session") })}
           entries={entries}
           align="end"
           phonePresentation="popover"
@@ -1132,7 +1133,9 @@ export default function MobileNavigator() {
   const workspaceId = useStore((state) => state.activeProjectId);
   // On screen, a private room is its project; only its chats differ.
   const activeRoom = registry.projects.find((candidate) => candidate.id === workspaceId && candidate.parentProjectId !== undefined);
-  const activeProjectId = activeRoom?.parentProjectId ?? workspaceId;
+  // A chat with people belongs to no project: the list stays where the person was.
+  const activeProjectId = activeRoom?.parentProjectId ?? homeProjectFor(registry.projects, workspaceId);
+  useEffect(watchTeam, []);
   useRoomChatsListed();
   const storeSessionId = useStore((state) => state.activeSessionId);
   // While a package page (an agent) owns the canvas, no chat row is current.
@@ -1838,6 +1841,37 @@ export default function MobileNavigator() {
                 onContextMenu={(event) => event.preventDefault()}
               />
             </div>
+          )}
+          {!searchMode && registry.status === "ready" && (
+            <TeamSection
+              layout="phone"
+              onOpenChat={(id) => {
+                setSidebarOpen(false);
+                void openSession(id).catch((error) => setUiError(friendlyError(tr("common.error"), error)));
+              }}
+              onStartChat={() => {
+                const home = projects.find((candidate) => candidate.id === activeProjectId) ?? projects[0];
+                if (!home) return;
+                if (getState().activeSessionId !== null) startFreshSession(home.id, newChatOptions(home));
+                setSidebarOpen(false);
+              }}
+              renderChats={(roomId, hidden) => {
+                const roomChats = projectSessions.get(roomId) ?? [];
+                const pinnedSessions = roomChats.filter((session) => !!session.pinned);
+                return roomChats
+                  .filter((session) => session.status !== "archived" && !hidden(session))
+                  .map((session) => (
+                    <SessionRow
+                      key={session.id}
+                      session={session}
+                      active={session.id === activeSessionId}
+                      now={now}
+                      pinnedSessions={pinnedSessions}
+                      onChanged={() => refreshProject(session.projectId)}
+                    />
+                  ));
+              }}
+            />
           )}
           {visibleProjects.length === 0 && !searchingMessages && (
             <div className="mobile-nav-empty">{tr("sidebar.noMatchingSessions")}</div>

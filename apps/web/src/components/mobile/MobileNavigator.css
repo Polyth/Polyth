@@ -1918,6 +1918,16 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
   opacity: var(--nav-quiet-mark);
 }
 
+/* A mark that is a word (a task's stage) declares `data-mark="word"` and keeps
+   its own width, so it ends on the marks' column instead of spilling out of
+   an icon box into the ⋯ control. */
+.mobile-navigator .mobile-nav-session-flags > [data-mark="word"] {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+}
+
 /* Someone else can open this chat: a quiet mark. */
 .mobile-nav-shared-icon {
   display: inline-grid;

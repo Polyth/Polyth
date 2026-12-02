@@ -225,3 +225,37 @@ test("MCP scope writes enforce Space roles", async () => {
   await mcp.create(make("admin"), { name: "project-ok", transport: http("https://project.example") }, "project-a");
   assert.deepEqual(mcp.list(make("member"), "project-a").map((row) => row.name), ["project-ok"]);
 });
+
+test("no MCP process is checked or called for the people room", async () => {
+  const dataDir = root();
+  const a = space(dataDir, "space-a", "user-a");
+  const processes: string[] = [];
+  const mcp = createMcpConfigService({
+    dataDir,
+    deployment: "server-trusted",
+    assertProject() {},
+    projectForProbe: async (_ctx, projectId) => projectId === "room"
+      ? { path: join(dataDir, "people"), people: true }
+      : { path: join(dataDir, "work") },
+    inspect: async (input) => {
+      processes.push(`inspect ${input.cwd}`);
+      return { ok: true, checkedAt: 1, tools: [], message: "ok" };
+    },
+    invoke: async (input) => {
+      processes.push(`call ${input.cwd}`);
+      return { content: [] } as never;
+    },
+  });
+  const [server] = [await mcp.create(a, { name: "shared", transport: http("https://space.example"), secrets: { TOKEN: "secret" } })];
+  const call = (projectId: string) => mcp.call(a, server.id, projectId, {
+    toolName: "read", arguments: {}, sessionId: "session", cwd: join(dataDir, projectId === "room" ? "people" : "work"),
+  });
+
+  await assert.rejects(mcp.test(a, server.id, "room"), (error) => code(error) === "not-found");
+  await assert.rejects(call("room"), (error) => code(error) === "not-found");
+  assert.deepEqual(processes, []);
+
+  await mcp.test(a, server.id, "project-a");
+  await call("project-a");
+  assert.deepEqual(processes, [`inspect ${join(dataDir, "work")}`, `call ${join(dataDir, "work")}`]);
+});

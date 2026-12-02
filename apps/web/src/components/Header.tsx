@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { formatCombo } from "@polyth/hotkeys";
 import {
-  getState, useOpenPage, useStore, workspaceProjectId,
+  getState, useOpenPage, useStore, workspaceProjectId, workspaceSessionId,
   openSettingsPage, setOverlay, setRailPlugin, setSidebarOpen,
   toggleWorkspacePane,
 } from "../store.ts";
@@ -508,6 +508,7 @@ export default function Header() {
   const pageOpen = useOpenPage() !== null;
   const activeSession = useStore((s) => s.sessions.find((x) => x.id === s.activeSessionId) ?? null);
   const session = pageOpen ? null : activeSession;
+  const scopedSessionId = useStore(workspaceSessionId);
   const project = useStore((s) => s.projectRegistry.projects.find((p) => p.id === workspaceProjectId(s)) ?? null);
   // A lone Personal project is not shown as a project (personalProject.ts).
   const soloPersonal = useStore((s) => soloPersonalProject(s.projectRegistry.projects) !== null);
@@ -604,7 +605,7 @@ export default function Header() {
       <span className="header-spacer" />
       {shell.layout !== "bare" && <div ref={occupancy.trailingRef} className="header-trailing-cluster">
         {(!compact || !chatSurface) && shell.actions === "bar" && (
-          <HeaderActionsRail projectId={project?.id ?? null} sessionId={session?.id ?? null} workspaceMode={workspaceMode} />
+          <HeaderActionsRail projectId={project?.id ?? null} sessionId={pageOpen ? null : scopedSessionId} workspaceMode={workspaceMode} />
         )}
         {compact && <MobileNavigationRail />}
         {(!compact || !chatSurface) && shell.account === "bar" && <UserMenu account={account} editing={workspaceMode === "edit"} />}

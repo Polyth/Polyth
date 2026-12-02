@@ -427,6 +427,9 @@ export interface Store extends SessionPersistence {
    *  id. Globally unique by construction, so a retry can find it before it
    *  knows a canonical session id. */
   conversationByClientOperation(clientOperationId: string): Promise<string | undefined>;
+  /** The live direct conversation whose `session/created` carried this
+   *  `directKey`; a deleted one no longer counts, so the pair can start again. */
+  directConversation(directKey: string): Promise<string | undefined>;
   /** A muted conversation notifies this person only of mentions. */
   setPersonMute(sessionId: string, personId: string, muted: boolean): Promise<void>;
   // -- durable cross-session terminal watches --
@@ -4961,6 +4964,19 @@ export function createStore(dbPath: string): Store {
     return Promise.resolve(row?.session_id);
   }
 
+  /** A pair's direct chat. As rare as the retry lookup above: a client that
+   *  already lists the chat posts to it directly and never asks. */
+  function directConversation(directKey: string): Promise<string | undefined> {
+    if (!directKey) return Promise.resolve(undefined);
+    const row = sqlitePrepare(
+      `SELECT e.session_id FROM events e
+        JOIN projections pr ON pr.session_id = e.session_id
+        WHERE e.type = 'session/created' AND json_extract(e.data, '$.directKey') = ?
+        ORDER BY e.seq DESC LIMIT 1`,
+    ).get(directKey) as { session_id: string } | undefined;
+    return Promise.resolve(row?.session_id);
+  }
+
   /** Bounded idempotency lookup: one indexed (session_id, type) range scan. */
   function personMessageByOperation(sessionId: string, clientOperationId: string): Promise<SessionEvent | undefined> {
     if (!clientOperationId) return Promise.resolve(undefined);
@@ -5361,6 +5377,7 @@ export function createStore(dbPath: string): Store {
     setPersonMute,
     personMessageByOperation,
     conversationByClientOperation,
+    directConversation,
     searchEventText,
     searchMessages,
     listPromptHistory,

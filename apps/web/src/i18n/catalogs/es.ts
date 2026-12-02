@@ -42,6 +42,7 @@ import { es as p_secure_safe } from "@polyth/credential-vault/i18n/es";
 import { es as p_session_markers } from "@polyth/session-markers/i18n/es";
 import { es as p_ssh } from "@polyth/ssh/i18n/es";
 import { es as p_task_trackers } from "@polyth/task-trackers/i18n/es";
+import { es as p_team_tasks } from "@polyth/team-tasks/i18n/es";
 import { es as p_terminal } from "@polyth/terminal/i18n/es";
 import { es as p_terraform } from "@polyth/terraform/i18n/es";
 import { es as p_tunnel } from "@polyth/tunnel/i18n/es";
@@ -90,6 +91,7 @@ const parts: Array<Record<string, string>> = [app,
   p_session_markers,
   p_ssh,
   p_task_trackers,
+  p_team_tasks,
   p_terminal,
   p_terraform,
   p_tunnel,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import { getState, setPaneFullscreen, useStore } from "../../../apps/web/src/store.ts";
+import { getState, setPaneFullscreen, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { parseDiffLines } from "../../../apps/web/src/utils.ts";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
@@ -49,15 +49,18 @@ function StatePane({ title, state, unknown }: { title: string; state: ReplayFile
 }
 
 export default function ReplayTheater({ host, panel }: { host?: ReplayHost; panel?: ReplayPanelProps }) {
-  const sessionId = useStore((s) => s.activeSessionId);
-  const events = useStore((s) => (s.activeSessionId ? s.events[s.activeSessionId] : undefined));
+  const sessionId = useStore(workspaceSessionId);
+  const events = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return id ? s.events[id] : undefined;
+  });
   const shellMode = useShellMode();
   const rootRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   const [notice, setNotice] = useState<string | null>(null);
   // Workspace roots make paths relative: the session checkout, then the project and its repositories.
   const rootKey = useStore((s) => {
-    const session = s.sessions.find((candidate) => candidate.id === s.activeSessionId);
+    const session = s.sessions.find((candidate) => candidate.id === workspaceSessionId(s));
     const project = s.projectRegistry.projects.find((candidate) => candidate.id === (session?.projectId ?? s.activeProjectId));
     return [session?.worktreePath, project?.path, ...(project?.repositories ?? []).map((repository) => repository.path)]
       .filter((root): root is string => !!root).join("\u0000");

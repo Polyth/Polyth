@@ -9,7 +9,7 @@ import {
   type PointerEvent,
 } from "react";
 import type { JsonObject, JsonValue, UiSlot } from "@polyth/contracts";
-import { useStore, workspaceProjectId } from "../store.ts";
+import { useStore, workspaceProjectId, workspaceSessionId } from "../store.ts";
 import SlotHost from "../components/slots/SlotHost.ts";
 import ViewErrorBoundary from "../components/ViewErrorBoundary.ts";
 import { useEscape } from "../useEscape.ts";
@@ -493,7 +493,7 @@ export default function WidgetCanvas({
   );
   const layout = useWidgetLayout();
   const projectId = useStore(workspaceProjectId);
-  const sessionId = useStore((state) => state.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const [menuOpen, setMenuOpen] = useState(false);
   useEscape(menuOpen, () => setMenuOpen(false));
   useEffect(() => {

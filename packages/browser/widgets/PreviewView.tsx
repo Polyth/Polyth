@@ -40,7 +40,7 @@ import { NATIVE_PAGE_UNDER, useNativePage } from "./nativePage.ts";
 import { createPageHandle } from "./pageHandle.ts";
 import { pinTabColorScheme, tabColorSchemePinned, useAppAppearance } from "./appAppearance.ts";
 import { BROWSER_RESYNC_INTERVAL_MS, changesBrowserTabs, subscribeBrowserSessionEvents, subscribeBrowserTabUpdates } from "./browserSignals.ts";
-import { useStore, workspacePresentationKey, workspaceProjectId } from "../../../apps/web/src/store.ts";
+import { useStore, workspacePresentationKey, workspaceProjectId, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { usePaneVisible } from "../../../apps/web/src/workspace/paneVisibility.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
@@ -121,7 +121,7 @@ function isEditableElement(element: BrowserPointedElement): boolean {
 
 export default function PreviewView({ projectId: scopedProjectId, sessionId: scopedSessionId, host }: SurfaceComponentProps & { host?: WebPackageHost }) {
   const storeProjectId = useStore(workspaceProjectId);
-  const storeSessionId = useStore((s) => s.activeSessionId);
+  const storeSessionId = useStore(workspaceSessionId);
   const projectId = scopedProjectId === undefined ? storeProjectId : scopedProjectId;
   const activeSessionId = scopedSessionId === undefined ? storeSessionId : scopedSessionId;
   const presentationKey = useStore(() => workspacePresentationKey("browser.tab", projectId ?? "", activeSessionId ?? null));

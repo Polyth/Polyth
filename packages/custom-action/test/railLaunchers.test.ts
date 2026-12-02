@@ -83,7 +83,7 @@ const capabilities = new Map<string, CapabilityDefinition>();
 let notified = 0;
 const focused: string[] = [];
 const notices: string[] = [];
-let state = { activeProjectId: "p1" as string | null, activeSessionId: "s1" as string | null };
+let state = { activeProjectId: "p1" as string | null, activeSessionId: "s1" as string | null, workspaceSessionId: "s1" as string | null };
 const storeListeners = new Set<() => void>();
 const host = {
   capabilities: {

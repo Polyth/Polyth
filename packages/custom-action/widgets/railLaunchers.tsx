@@ -74,7 +74,7 @@ export function pressFromRail(host: WebPackageHost, actionId: string): void {
     return;
   }
   if (view.state === "starting") return;
-  void startAction(action, { projectId, sessionId: state.activeSessionId }, { card: true }).catch((cause) => {
+  void startAction(action, { projectId, sessionId: state.workspaceSessionId }, { card: true }).catch((cause) => {
     host.errors.show?.(host.errors.friendly(tr("customaction.error.start", { name: action.name }), cause));
   });
 }

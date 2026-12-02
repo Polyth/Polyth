@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import type { TrackDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { ago } from "../../../apps/web/src/format.ts";
-import { useStore } from "../../../apps/web/src/store.ts";
+import { useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { parseTrackSteps } from "../../../apps/web/src/trackForm.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { Button, EmptyState, Textarea, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 
 export default function TracksPanel() {
   const projectId = useStore((state) => state.activeProjectId);
-  const sessionId = useStore((state) => state.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const [tracks, setTracks] = useState<TrackDto[]>([]);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");

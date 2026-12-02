@@ -16076,12 +16076,37 @@ color: var(--muted);
   .mobile-island-title-text > .session-header-status > * { color: inherit; }
   .mobile-island-title-text > .session-header-status > :has(> svg:only-child) { width: auto; height: auto; }
   .mobile-island-title-text > .session-header-status svg { width: .85em; height: .85em; stroke-width: 2.4; }
-  /* Someone else's chat: the owner's name, a quiet line under the title. */
-  .mobile-island-text > .mobile-island-owner {
+  /* What the chat is (a package's words: "Task · Review") and whose it is
+     (the owner's name): one quiet line under the title. It holds no line box
+     of its own, so with nothing to say it takes no height. */
+  .mobile-island-text > .mobile-island-context {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: .4em;
+    min-width: 0;
     color: var(--muted);
     font-size: var(--font-meta);
     font-weight: 400;
     line-height: var(--font-meta-lh);
+  }
+  .mobile-island-context > .session-header-words {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: .4em;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .mobile-island-context > .session-header-words > * {
+    min-width: 0;
+    overflow: hidden;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+  }
+  .mobile-island-context > .session-header-words:not(:empty) + .mobile-island-owner::before {
+    content: "·";
+    margin-inline-end: .4em;
   }
   .mobile-session-selector > .mobile-island-dot { grid-column: 1; justify-self: center; }
   .mobile-island-dot {
@@ -23746,7 +23771,9 @@ body.desktop-app .lock-screen {
    dock, so the composer frame never jumps. */
 .composer-selection {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
   min-block-size: calc(var(--control-h-lg) + var(--space-3));
   padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3);

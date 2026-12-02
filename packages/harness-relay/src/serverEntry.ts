@@ -123,8 +123,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         const contextFor = async (): Promise<HarnessContext> => {
             const scoped = host.forSpace(request.space);
             const projectId = request.url.searchParams.get("projectId");
-            const project = projectId ? await scoped.projects.get(projectId) : (await scoped.projects.list())[0];
-            if (projectId && !project) throw coded("project not found", "not-found");
+            const named = projectId ? await scoped.projects.get(projectId) : (await scoped.projects.list())[0];
+            // Reading the relay catalog answers for the people room as for no project.
+            if (projectId && (!named || (named.people && request.method !== "GET"))) throw coded("project not found", "not-found");
+            const project = named?.people ? undefined : named;
             return { space: request.space, spaceId: request.space.spaceId, projectId: project?.id ?? "__default__", cwd: project?.path ?? process.cwd(), remote: Boolean(project?.remote) };
         };
         const familyView = async (entry: LiveFamily): Promise<RelayFamilyView> => ({

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { GoalAttachForm } from "./GoalStrip.tsx";
 import { api, type GoalState } from "@polyth/session/web-api";
-import { useActiveModel, useStore } from "../../../apps/web/src/store.ts";
+import { useActiveModel, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
 import { formatNumber, getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { Button } from "../../../apps/web/src/components/ui/index.ts";
@@ -20,8 +20,11 @@ function fmtK(n: number): string {
 const NO_EVENTS: never[] = [];
 
 export default function GoalsView() {
-  const sessionId = useStore((s) => s.activeSessionId);
-  const events = useStore((s) => (s.activeSessionId ? s.events[s.activeSessionId] : undefined) ?? NO_EVENTS);
+  const sessionId = useStore(workspaceSessionId);
+  const events = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return (id ? s.events[id] : undefined) ?? NO_EVENTS;
+  });
   const model = useActiveModel();
   const [form, setForm] = useState(false);
   const [busy, setBusy] = useState(false);

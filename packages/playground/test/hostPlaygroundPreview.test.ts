@@ -21,7 +21,7 @@ test("preview ignores a late A response after A→B→A and resets network conse
   api.filesStatOptional = async () => ({ revision: "current" }) as never;
   api.filesRawUrl = (_project, _path, session) => `http://localhost/${session}`;
   globalThis.fetch = () => new Promise<Response>((resolve) => pending.push(resolve));
-  const snapshot = { activeProjectId: "p", activeSessionId: A };
+  const snapshot = { activeProjectId: "p", activeSessionId: A, workspaceSessionId: A };
   const host = {
     store: { getSnapshot: () => snapshot, subscribe: () => () => {} },
     sessions: { get: () => ({ status: "idle" }) },

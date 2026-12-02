@@ -50,6 +50,37 @@ button.mobile-session-menu-head:focus-visible {
   -webkit-line-clamp: 2;
 }
 
+/* What the chat is: package marks and words, as quiet as the status line
+   under them. With none the line holds no box and takes no height. */
+.mobile-session-menu-marks {
+  display: flex;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 400;
+  line-height: var(--font-meta-lh);
+}
+
+.mobile-session-menu-marks > .session-header-status {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.mobile-session-menu-marks > .session-header-status > * {
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.mobile-session-menu-marks > .session-header-status > :has(> svg:only-child) { flex: none; width: auto; height: auto; }
+.mobile-session-menu-marks > .session-header-status svg { width: 1em; height: 1em; }
+
 .mobile-session-menu-meta {
   display: flex;
   align-items: center;

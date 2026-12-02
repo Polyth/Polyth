@@ -12,7 +12,7 @@ const mem = new Map<string, string>();
 };
 
 const {
-  addAttachment, attachBrowserContext, attachNativeStagedUpload, attachText, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, newAttachmentId, pendingAttachments,
+  addAttachment, attachBrowserContext, attachNativeStagedUpload, attachText, clearAttachments, setChatFolderProjects, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, newAttachmentId, pendingAttachments,
   removeAttachment, seedAttachments, takeAttachments, uploadInboxFile,
 } = await import("../src/attachments.ts");
 const { UPLOAD_PART_BYTES } = await import("@polyth/session/web-api");
@@ -205,6 +205,47 @@ test("server/account switch during upload retains the staged file only in its or
     assert.equal(nativeStagedAttachments("session-switch")[0]?.id, source.id);
     removeNativeStagedAttachment("session-switch", source.id);
   } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("an upload for a chat with no project goes into that chat's own folder", async () => {
+  setClientReliabilityContext({ connectionScope: "connection-room", spaceId: "default" });
+  setClientReliabilityProject("project-room");
+  const previousFetch = globalThis.fetch;
+  const stored: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname === "/api/files/upload") {
+      stored.push((JSON.parse(String(init?.body)) as { path: string }).path);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    const path = url.searchParams.get("path") ?? "";
+    // As the server answers: only what is stored exists.
+    return stored.includes(path)
+      ? new Response(JSON.stringify({ path, kind: "file", size: 1, mime: "text/plain" }), { status: 200 })
+      : new Response(JSON.stringify({ error: "not-found", message: "missing" }), { status: 404 });
+  }) as typeof fetch;
+  setChatFolderProjects((projectId) => projectId === "project-room");
+  try {
+    const file = () => new File(["x"], "note.txt", { type: "text/plain" });
+    const picked = await uploadInboxFile("project-room", "chat-1", file());
+    assert.ok(picked.ok);
+    assert.match(picked.ref.path!, /^_inbox\/chat-1\/[^/]+-note\.txt$/);
+    const id = "b2719d26-743e-4f7f-8cb0-55c3e5ad5d7b";
+    const native = await attachNativeStagedUpload("project-room", "chat-1", {
+      id, stagingPath: `polyth-staging/${id}-note.txt`, name: "note.txt",
+      mimeType: "text/plain", size: 1, lastModified: 1,
+    }, { read: async () => file(), remove: async () => {} });
+    assert.ok(native.ok);
+    assert.equal(native.ref.path, `_inbox/chat-1/${id}-note.txt`);
+    const ordinary = await uploadInboxFile("project-files", "chat-1", file());
+    assert.ok(ordinary.ok);
+    assert.match(ordinary.ref.path!, /^_inbox\/[^/]+-note\.txt$/);
+    assert.deepEqual(stored, [picked.ref.path, native.ref.path, ordinary.ref.path]);
+  } finally {
+    setChatFolderProjects(() => false);
+    clearAttachments("chat-1");
     globalThis.fetch = previousFetch;
   }
 });

@@ -451,8 +451,10 @@ test("shared menu, destructive, transient-error, and header-action contracts sta
   assert.ok(menuPrimitive.includes("useDismissibleMenu"), "the menu primitive consumes the shared menu contract");
   assert.ok(actions.includes('setOverlay("palette")'), "Search opens the command/action palette");
   assert.ok(actions.includes('setOverlay("search")'), "History opens session history search");
+  const sessionActions = await read("../src/sessionActions.ts");
   assert.ok(
-    sessions.includes("confirmAlert("),
+    sessions.includes("confirmSessionDelete(")
+      && /export function confirmSessionDelete\([\s\S]*?return confirmAlert\(/.test(sessionActions),
     "every permanent session deletion is guarded by the themed alert contract",
   );
   assert.match(pluginsInstall, /const ready = mode === "file" \? file !== null : sourceValid;/, "Install needs a chosen archive or a supported link");

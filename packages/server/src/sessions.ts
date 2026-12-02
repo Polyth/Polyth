@@ -6,8 +6,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createSessionJobs } from "./sessionJobs.ts";
 import { existsSync } from "node:fs";
-import { resolve, sep as pathSep } from "node:path";
-import { realpath } from "node:fs/promises";
+import { basename, resolve, sep as pathSep } from "node:path";
+import { realpath, rm } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { selectAgentToolSessionOwner } from "./agentToolSession.ts";
 import { ownsLegacySessionState, personAccessRequestOf, personMessageShares } from "./sessionPeople.ts";
@@ -79,6 +79,7 @@ import { chatMentionCandidates, mentionedChatsBlock, sessionMentionCandidates, s
 import { canonicalSecurity } from "./runtimeSecurity.ts";
 import { guardrailsForUser } from "./accountGuardrails.ts";
 import type { ProjectService } from "@polyth/contracts";
+import { directConversationKey, directPeoplePair } from "./directConversation.ts";
 import { compactionDue, compactionDueForNextModel, effectiveCompactionPreference, parseCompactionPreference, type CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { extractSecureSafeEnvRefs, runWithSecureSafeSpace, secureSafeEnvRef, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
 import { redactSecrets } from "@polyth/plugins";
@@ -150,7 +151,10 @@ import {
   restartRecoveredOperationIds as restartRecoveredOperationIdsOf,
 } from "./operationAdmission.ts";
 import { buildPermissionPreview, PERMISSION_ALLOWED_SCOPES } from "./permissionPreview.ts";
-import { MAX_TURN_ATTACHMENTS, mergeAttachmentInputs, sanitizeAttachments } from "./attachments.ts";
+import {
+  foreignRoomAttachment, isChatInboxPath, MAX_TURN_ATTACHMENTS, mergeAttachmentInputs, roomChatDirectory,
+  sanitizeAttachments,
+} from "./attachments.ts";
 import { settleAllOrThrow } from "./settle.ts";
 import { createSpawnTelemetry, type SpawnTelemetry } from "./spawnTelemetry.ts";
 import {
@@ -546,6 +550,9 @@ export interface RuntimeEpochSessionService extends RestartSafetySessionService 
    *  operation id, used to make conversation creation retry-safe across the
    *  resource-authority wrapper that has to allocate the id first. */
   conversationForClientOperation(clientOperationId: string): Promise<string | undefined>;
+  /** Server-internal: the live direct conversation stored under this pair
+   *  key (`directConversationKey`). The caller checks access. */
+  directConversationForKey(directKey: string): Promise<string | undefined>;
   /** Server-internal idempotency lookup for a conversation start card. */
   conversationSessionStart(
     conversationId: string,
@@ -921,6 +928,10 @@ export function createSessionService(deps: {
   /** Package schemas can omit write-only inputs from canonical native tool events. */
   redactToolInput?: (toolName: string, input: JsonObject) => JsonObject;
   projects: ProjectService;
+  /** The real folder of a Space's people room (`ProjectRegistry.peopleRoomFolder`),
+   *  where its chats keep their files; the room's `Project.path` is no folder.
+   *  Absent: a room chat has no attachments. */
+  peopleRoomFolder?: (spaceId: string) => string | undefined;
   permissions: PermissionService;
   /** True for a Space with a guarded member: Auto-Approve never answers there. */
   guardedSpace?: (spaceId: string | undefined) => boolean;
@@ -1072,6 +1083,8 @@ export function createSessionService(deps: {
       projectRoot: string;
       execRoot: string;
       rel: string;
+      /** The copy's path under `execRoot` when it is not `rel`. */
+      toRel?: string;
     }): Promise<{ kind: "file"; size: number }>;
     /** Guarded read of a prepared attachment, for emulated text delivery. */
     read?(root: string, rel: string, projectId?: string): Promise<Uint8Array>;
@@ -1236,6 +1249,7 @@ export function createSessionService(deps: {
     setPersonMute?(sessionId: string, personId: string, muted: boolean): Promise<void>;
     personMessageByOperation?(sessionId: string, clientOperationId: string): Promise<SessionEvent | undefined>;
     conversationByClientOperation?(clientOperationId: string): Promise<string | undefined>;
+    directConversation?(directKey: string): Promise<string | undefined>;
   };
   const requiredDurableMethods: Array<keyof RuntimeDurability> = [
     "prepareOperation",
@@ -8819,12 +8833,22 @@ export function createSessionService(deps: {
     );
   };
 
+  /** One people-room chat's own folder, the only part of the room it reads. */
+  const roomChatFolder = (project: Project, sessionId: string): string | undefined =>
+    project.spaceId ? roomChatDirectory(deps.peopleRoomFolder?.(project.spaceId), sessionId) : undefined;
+
   /** The IO half of preparation for refs that are already shape-checked
    *  (the prompt's own plus carried person-message refs). */
   const prepareShapedAttachments = async (
     proj: SessionProjection, refs: AttachmentRef[], sessionId: string,
   ): Promise<AttachmentRef[] | undefined> => {
     if (refs.length === 0) return undefined;
+    const project = await projects.get(proj.projectId);
+    // Another chat's file is refused like a file that is not there.
+    const foreign = foreignRoomAttachment(project, refs, sessionId);
+    if (foreign) {
+      throw Object.assign(new Error(`attachment could not be prepared: ${foreign.name}`), { code: "invalid-input" });
+    }
     const committedIds: string[] = [];
     for (const ref of refs) {
       if (ref.kind !== "browser-context") continue;
@@ -8861,9 +8885,24 @@ export function createSessionService(deps: {
       // the file is named by path (stored-only delivery).
       return refs;
     }
-    const project = await projects.get(proj.projectId);
     if (!project) {
       throw Object.assign(new Error("project not found"), { code: "not-found" });
+    }
+    if (project.people) {
+      // `foreignRoomAttachment` proved every path is a file directly in this
+      // chat's folder, so its name inside that folder is all there is to check.
+      const folder = roomChatFolder(project, sessionId);
+      for (const ref of refs) {
+        if (!ref.path) continue;
+        const stat = folder
+          ? await deps.attachments.stat(folder, basename(ref.path), proj.projectId).catch(() => undefined)
+          : undefined;
+        if (stat?.kind !== "file") {
+          throw Object.assign(new Error(`attachment could not be prepared: ${ref.name}`), { code: "invalid-input" });
+        }
+        ref.size = stat.size;
+      }
+      return refs;
     }
     const context = resolveWorkspaceContext(project, proj);
     const registered = new Map(projectRepositories(project).map((repository) => [repository.id, repository]));
@@ -12573,6 +12612,9 @@ export function createSessionService(deps: {
     if (source.parentProjectId || target.parentProjectId) {
       return { reason: "private", message: "A chat in Only me stays there. Share a note from My notes instead." };
     }
+    if (source.people || target.people) {
+      return { reason: "private", message: "A chat with people that belongs to no project stays that way" };
+    }
     if (root.status === "archived") return { reason: "archived", message: "Restore this chat before moving it" };
     if (root.parentId && !root.forkOf && await store.projection(root.parentId) && !await sessionEventExists(root.id, "session/forked")) {
       return { reason: "delegated", message: "Move the chat that started this subagent instead" };
@@ -12670,6 +12712,59 @@ export function createSessionService(deps: {
     if (harnessId && persisted) {
       await deps.onHarnessTargetReleased?.({ sessionId, projectId: projection.projectId, cwd: persisted.location.directory, harnessId });
     }
+  };
+
+  /** The files of a conversation whose session works in another project (a
+   *  chat with no project): copy them there before anything is created. Only
+   *  Polyth's own uploads follow, and out of the people room only that
+   *  conversation's own. Any other path was written about the conversation's
+   *  folder and would pick a file of the chosen project. */
+  const carryUploads = async (
+    input: unknown, conversation: SessionProjection, toProjectId: string,
+  ): Promise<AttachmentRef[]> => {
+    const refs = sanitizeAttachments(input, { projectId: toProjectId });
+    const files = refs.filter((ref) => ref.kind !== "browser-context" && ref.path);
+    if (files.length === 0) return refs;
+    const from = await projects.get(conversation.projectId);
+    const to = await projects.get(toProjectId);
+    const materialize = deps.attachments?.materialize;
+    const refused = (ref: AttachmentRef): Error =>
+      Object.assign(new Error(`attachment could not be prepared: ${ref.name}`), { code: "invalid-input" });
+    // Out of the people room, the source is that conversation's own folder.
+    const ownFolder = from?.people ? roomChatFolder(from, conversation.id) : undefined;
+    // Every path is proven before anything is copied.
+    const outside = files.find((ref) => !from || !to || !materialize
+      || !(from.people
+        ? ownFolder !== undefined && isChatInboxPath(ref.path!, conversation.id)
+        : ref.path!.startsWith("_inbox/")));
+    if (outside) throw refused(outside);
+    const copies = new Map<string, string>();
+    for (const ref of files) {
+      const rel = ref.path!;
+      let copy = copies.get(rel);
+      if (copy === undefined) {
+        // Out of a chat's own folder the copy is an ordinary upload of the
+        // chosen project, under a new name so nothing there is overwritten.
+        copy = from!.people
+          ? `_inbox/${randomUUID()}-${rel.slice(rel.lastIndexOf("/") + 1).replace(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-/i, "")}`
+          : rel;
+        try {
+          await materialize!({
+            projectId: to!.id, execRoot: to!.path,
+            ...(ownFolder !== undefined
+              ? { projectRoot: ownFolder, rel: basename(rel), toRel: copy }
+              : { projectRoot: from!.path, rel }),
+          });
+        } catch {
+          throw refused(ref);
+        }
+        copies.set(rel, copy);
+      }
+      ref.path = copy;
+      // A repository id names a checkout of the conversation's folder.
+      delete ref.repositoryId;
+    }
+    return refs;
   };
 
   /** Keep what a moved chat's history shows. `_inbox` is Polyth's own staging
@@ -16456,6 +16551,13 @@ export function createSessionService(deps: {
         factsCache.delete(sessionId);
         turnToolsCache.delete(sessionId);
         publishDelegatedChildRemoved(proj);
+        // A chat with no project keeps its files in a folder of its own, which
+        // goes with it. A leftover is unreadable: no chat names it any more.
+        const chatDirectory = project?.people ? roomChatFolder(project, sessionId) : undefined;
+        if (chatDirectory) {
+          await rm(chatDirectory, { recursive: true, force: true })
+            .catch((error: unknown) => console.warn(`[polyth] attachments of deleted chat ${sessionId} were not removed`, error));
+        }
         await claimOperation(deletion.operation);
         let outcome: MutationOutcome<Record<string, never>>;
         if (
@@ -17171,6 +17273,11 @@ export function createSessionService(deps: {
       return id ? personStateStore.conversationByClientOperation?.(id) : undefined;
     },
 
+    async directConversationForKey(directKey: string): Promise<string | undefined> {
+      const key = typeof directKey === "string" ? directKey.trim() : "";
+      return key ? personStateStore.directConversation?.(key) : undefined;
+    },
+
     conversationSessionStart(conversationId, clientOperationId) {
       return conversationStartFor(conversationId, clientOperationId);
     },
@@ -17216,12 +17323,26 @@ export function createSessionService(deps: {
       if (members && participants.some((id) => !members.has(id))) {
         throw Object.assign(new Error("participants must be members of this Space"), { code: "invalid-input" });
       }
+      // A direct chat is the pair's one chat: two people, no project, and a
+      // key that finds it again whoever of the two asks.
+      const direct = input.direct === true;
+      if (direct && participants.length !== 1) {
+        throw Object.assign(new Error("a direct chat is between two people"), { code: "invalid-input" });
+      }
+      if (direct && !project.people) {
+        throw Object.assign(new Error("a direct chat belongs to no project"), { code: "invalid-input" });
+      }
+      const directPeople = direct ? directPeoplePair(author.userId, participants[0]!) : undefined;
+      const directKey = directPeople ? directConversationKey(project.spaceId, directPeople[0], directPeople[1]) : undefined;
       const requestedTitle = typeof input.title === "string" ? input.title.trim() : "";
       if (requestedTitle.length > 200) {
         throw Object.assign(new Error("title must be at most 200 characters"), { code: "invalid-input" });
       }
-      const title = requestedTitle
-        || participants.map((id) => personName(id) ?? id).join(", ").slice(0, 200);
+      // Both names: each reader shows the other person, and anything that only
+      // has the stored title (search, an older client) still reads sensibly.
+      const title = direct
+        ? [author.userId, participants[0]!].map((id) => personName(id) ?? id).join(", ").slice(0, 200)
+        : requestedTitle || participants.map((id) => personName(id) ?? id).join(", ").slice(0, 200);
       const clientOperationId = typeof input.clientOperationId === "string" && input.clientOperationId.trim()
         ? input.clientOperationId.trim()
         : undefined;
@@ -17229,6 +17350,18 @@ export function createSessionService(deps: {
         if (clientOperationId) {
           const prior = await personStateStore.conversationByClientOperation?.(clientOperationId);
           if (prior) return { id: prior };
+        }
+        if (directKey) {
+          const existing = await personStateStore.directConversation?.(directKey);
+          if (existing) {
+            if (!options.deferOpeningMessage) {
+              await service.postPersonMessage!(existing, {
+                text,
+                ...(clientOperationId ? { clientOperationId } : {}),
+              }, admission);
+            }
+            return { id: existing };
+          }
         }
         const sessionId = options.id?.trim() || randomUUID();
         if (await store.projection(sessionId)) {
@@ -17243,6 +17376,7 @@ export function createSessionService(deps: {
           harness: { mode: "auto" },
           ...(project.spaceId ? { spaceId: project.spaceId } : {}),
           purpose: SESSION_PURPOSE_CONVERSATION,
+          ...(directPeople ? { directPeople } : {}),
           title,
           titleSource: "manual",
           createdAt: now,
@@ -17260,6 +17394,7 @@ export function createSessionService(deps: {
               purpose: SESSION_PURPOSE_CONVERSATION,
               workspace: workspace as unknown as JsonObject,
               ...(clientOperationId ? { clientOperationId } : {}),
+              ...(directPeople && directKey ? { directPeople, directKey } : {}),
             },
             ignorable: true,
           },
@@ -17282,14 +17417,19 @@ export function createSessionService(deps: {
         }
         return { id: sessionId };
       };
-      return clientOperationId ? withClientAdmissionLock(clientOperationId, run) : run();
+      // The pair key comes first: two first messages from either side must
+      // not open two chats.
+      const lock = directKey ?? clientOperationId;
+      return lock ? withClientAdmissionLock(lock, run) : run();
     },
 
     async startSessionFromConversation(
       conversationId: string,
       input: StartSessionFromConversationInput,
       admission?: TurnAdmission,
-      options: { id?: string } = {},
+      // `projectId`: where the session works when the conversation has no
+      // project of its own; the resource authority checked the caller may.
+      options: { id?: string; projectId?: string } = {},
     ): Promise<StartSessionFromConversationResult> {
       const author = normalizeSessionPerson(admission?.author);
       if (!author?.userId) {
@@ -17378,8 +17518,12 @@ export function createSessionService(deps: {
         throw Object.assign(new Error("title must be at most 200 characters"), { code: "invalid-input" });
       }
       const title = requestedTitle || conversation.title;
+      const projectId = options.projectId ?? conversation.projectId;
+      const attachments = projectId === conversation.projectId
+        ? selectedAttachmentInput as AttachmentRef[] | undefined
+        : await carryUploads(selectedAttachmentInput, conversation, projectId);
       const created = await service.create({
-        projectId: conversation.projectId,
+        projectId,
         title,
         ...(options.id ? { id: options.id } : {}),
         ...(input.harness ? { harness: input.harness } : {}),
@@ -17390,9 +17534,7 @@ export function createSessionService(deps: {
         + (prompt ? `\n\n${prompt}` : "");
       await service.send(created.id, {
         text: contextPrompt,
-        ...(Array.isArray(selectedAttachmentInput) && selectedAttachmentInput.length > 0
-          ? { attachments: selectedAttachmentInput as AttachmentRef[] }
-          : {}),
+        ...(Array.isArray(attachments) && attachments.length > 0 ? { attachments } : {}),
       }, { author });
       const data: JsonObject = {
         sessionId: created.id,

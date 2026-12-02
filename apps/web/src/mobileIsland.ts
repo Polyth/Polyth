@@ -18,6 +18,7 @@ import type {
 } from "./reduce.ts";
 import { resolveSessionStatus, type SessionRowStatus } from "./sessionStatus.ts";
 import { firstUserTextCached } from "./utils.ts";
+import { sessionDisplayTitle } from "./team.ts";
 
 export const ISLAND_RECENT_LIMIT = 8;
 export const ISLAND_PEER_LIMIT = 2;
@@ -220,7 +221,7 @@ export function sessionTitleOf(
   session: SessionProjection,
   events: Record<string, readonly SessionEvent[] | undefined>,
 ): string {
-  return displaySessionTitle(session.title, session.id, firstUserTextCached(events[session.id]) ?? draftTitleSource(session));
+  return displaySessionTitle(sessionDisplayTitle(session), session.id, firstUserTextCached(events[session.id]) ?? draftTitleSource(session));
 }
 
 export function notablePeers(

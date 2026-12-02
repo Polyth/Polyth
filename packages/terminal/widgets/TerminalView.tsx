@@ -8,7 +8,7 @@ import type { TerminalInfo } from "@polyth/contracts";
 import { resolveWorkspaceContext, workspaceExecutionPath } from "@polyth/contracts/workspace";
 import type { SurfaceComponentProps } from "@polyth/web-sdk";
 import { api } from "@polyth/session/web-api";
-import { useStore, workspacePresentationKey, workspaceProjectId } from "../../../apps/web/src/store.ts";
+import { useStore, workspacePresentationKey, workspaceProjectId, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import {
   markProjectPresentationChanged,
   PROJECT_PRESENTATION_HYDRATED_EVENT,
@@ -103,7 +103,7 @@ export default function TerminalView({
   sessionId: scopedSessionId,
 }: SurfaceComponentProps) {
   const storeProjectId = useStore(workspaceProjectId);
-  const storeSessionId = useStore((s) => s.activeSessionId);
+  const storeSessionId = useStore(workspaceSessionId);
   const projectId = scopedProjectId === undefined ? storeProjectId : scopedProjectId;
   const sessionId = scopedSessionId === undefined ? storeSessionId : scopedSessionId;
   const project = useStore((s) => s.projectRegistry.projects.find((candidate) => candidate.id === projectId) ?? null);

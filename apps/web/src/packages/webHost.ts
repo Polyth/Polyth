@@ -28,6 +28,8 @@ import { mediaViewerModes, registerMediaViewerMode, subscribeMediaViewerModes } 
 import { attachFileToDraft, detachDraftAttachment, draftAttachments, subscribeDraftAttachments } from "./draftAttachments.ts";
 import { openSession } from "../init.ts";
 import { requestConversationReveal } from "../conversationReveal.ts";
+import { registerConversationSelectionAction, requestConversationStart } from "../conversationSelection.ts";
+import { canCollaborateSession } from "../sessionSharing.ts";
 import { scopedDraftCacheKey } from "../draftRecord.ts";
 import {
   Button,
@@ -67,6 +69,7 @@ import {
   subscribeStore,
   upsertSession,
   workspaceProjectId,
+  workspaceSessionId,
 } from "../store.ts";
 import { openPaneWindow, setWindowContentTitle, windowResource } from "../secondWindow.ts";
 import { listSlots, registerSlot } from "../slots.ts";
@@ -159,6 +162,7 @@ const snapshot = (): WebStoreSnapshot => {
   const next: WebStoreSnapshot = {
     activeProjectId: workspaceProjectId(state),
     activeSessionId: state.activeSessionId,
+    workspaceSessionId: workspaceSessionId(state),
     activeView: state.activeView,
     overlay: state.overlay,
     railPlugin: state.railPlugin,
@@ -310,6 +314,13 @@ export const webPackageHost: WebPackageHost = {
       startNewSession(projectId, seed);
     },
     openSession,
+    registerSelectionAction: registerConversationSelectionAction,
+    openConversationStart: (request) => {
+      const session = getState().sessions.find((row) => row.id === request.sessionId);
+      return session?.purpose === "conversation" && canCollaborateSession(session)
+        ? requestConversationStart(request)
+        : false;
+    },
     revealEvent: async (sessionId, eventSeq, options) => {
       const scope = scopedDraftCacheKey(sessionId);
       if (options?.signal?.aborted) return false;
@@ -339,7 +350,7 @@ export const webPackageHost: WebPackageHost = {
     closeWorkspacePane,
     openPaneWindow: (surfaceId, resource) => {
       const state = getState();
-      return openPaneWindow(workspaceProjectId(state), state.activeSessionId, surfaceId, resource);
+      return openPaneWindow(workspaceProjectId(state), workspaceSessionId(state), surfaceId, resource);
     },
     setPaneWindowTitle: setWindowContentTitle,
     paneWindowResource: windowResource,

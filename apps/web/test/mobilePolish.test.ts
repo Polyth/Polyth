@@ -146,7 +146,7 @@ test("fresh mobile chat exposes project targets and attachments use the platform
   );
   assert.match(css, /\.composer-mobile\.composer-collapsed \.composer-workflow\s*\{\s*display:\s*inline-flex;/);
   assert.match(css, /\.composer-mobile\.composer-has-draft \.composer-workflow\s*\{\s*display:\s*inline-flex;/);
-  assert.match(mobileHeader, /displaySessionTitle\(session\.title, session\.id, firstUserTextCached\(events\[session\.id\]\)(?: \?\? draftTitleSource\(session\))?\)/);
+  assert.match(mobileHeader, /displaySessionTitle\(sessionDisplayTitle\(session\), session\.id, firstUserTextCached\(events\[session\.id\]\)(?: \?\? draftTitleSource\(session\))?\)/);
   assert.match(mobileHeader, /buildIslandItems\(/);
   assert.match(mobileHeader, /useTaskProgressTitle\(session\?\.id, overviewTasks\)/);
   assert.match(mobileHeader, /tr\("timeline\.valueCompleteOfValue"/);

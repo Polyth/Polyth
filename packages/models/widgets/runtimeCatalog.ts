@@ -281,6 +281,13 @@ export function useVisibleHarnessIds(projectId: string | undefined, spaceId?: st
   return useMemo(() => rows ? new Set(rows.map((row) => row.identity.id)) : undefined, [rows]);
 }
 const NO_HARNESS_COLORS: ReadonlyMap<string, string> = new Map();
+/** A harness's display name from this project's roster (the names its tabs
+ *  show); undefined until the roster is known or when it lists no such harness. */
+export function useHarnessName(projectId: string | undefined, spaceId: string | undefined, harnessId: string | undefined): string | undefined {
+  const rows = useHarnessRoster(projectId, spaceId);
+  return harnessId ? rows?.find((row) => row.identity.id === harnessId)?.identity.name : undefined;
+}
+
 /** Each harness profile's color by harness id (`harnessColor`), so a logo
  *  outside the picker tabs shows the same tint. Empty until the roster is
  *  known; a harness without a color is absent. */
@@ -467,8 +474,9 @@ const catalogContentOf = (catalog: Catalog): string => {
  *  awaits or overwrites one: an alias can be another scope's read still in
  *  flight (the composer carries Space + cwd, the project preload neither),
  *  and that read aliases this key back. Awaiting it deadlocked both reads and
- *  left the picker on "Loading…" for good. A newer direct answer replaces
- *  every alias and reports whether the pickers were holding something else. */
+ *  left the picker on "Loading…" for good. It reports `added` when it seeded
+ *  an alias nobody held. A newer direct answer replaces every alias and
+ *  reports whether the pickers were holding something else. */
 const storePreviewCatalog = (
   snapshot: HarnessSnapshot,
   harnessId: string,
@@ -494,7 +502,10 @@ const storePreviewCatalog = (
       if (options.replace) {
         compare(held);
         catalogCache.write(alias, catalog);
-      } else if (held === undefined) catalogCache.write(alias, catalog);
+      } else if (held === undefined) {
+        catalogCache.write(alias, catalog);
+        if (outcome === "unchanged") outcome = "added";
+      }
     }
     for (const alias of [
       previewPresentationKey(projectId, route, spaceId, cwd),
@@ -658,7 +669,11 @@ const readPreviewCatalog = (projectId?: string, harnessId?: string, spaceId?: st
       });
     }
     if (snapshot && resolvedHarnessId && revision === requestRevision) {
-      storePreviewCatalog(snapshot, resolvedHarnessId, catalog, { auto: !harnessId, replace: false, requestKey });
+      const outcome = storePreviewCatalog(snapshot, resolvedHarnessId, catalog, { auto: !harnessId, replace: false, requestKey });
+      // A list already on screen reads these copies only when it renders: the
+      // composer's search across agents is built before the boot preload has
+      // warmed the other harnesses, and missed them until a tab was clicked.
+      if (outcome === "added" && catalog.models.length > 0) notifyCatalogContent();
     }
     return catalog;
   });
@@ -839,7 +854,11 @@ export function useRuntimeCatalog(
     attempts: 0,
     bypass: false,
   });
+  // A conversation is between people: it has no agent runtime, and the server
+  // refuses to resolve one for it, so it is never asked about.
+  const conversation = session?.purpose === "conversation";
   useEffect(() => {
+    if (conversation) return;
     // During a switch, the live session route is still the source harness.
     // A preview for the explicit transition target is safe to load and keeps
     // the model picker aligned with the target shown by the harness tabs.
@@ -959,7 +978,7 @@ export function useRuntimeCatalog(
   // opens, and by itself only after a much longer while, so a catalog changed
   // outside this page reaches the list without navigation starting probes.
   useEffect(() => {
-    if (!key) return;
+    if (!key || conversation) return;
     if (session?.harnessTransition && !previewRoute) return;
     const liveRoute = Boolean(session?.id && !previewRoute);
     const doc = (globalThis as { document?: Document }).document;

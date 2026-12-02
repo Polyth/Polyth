@@ -1,8 +1,10 @@
 import { api } from "@polyth/session/web-api";
+import type { SessionProjection } from "@polyth/contracts";
 import { archiveSession, withOptimisticSessionChange } from "./init.ts";
 import { confirmAlert, type AlertOrigin } from "./alerts.ts";
 import { getUiSettings } from "./uiPrefs.ts";
 import { tr } from "./i18n/index.ts";
+import { sessionDisplayTitle } from "./team.ts";
 
 export interface SessionActionTarget {
   id: string;
@@ -19,6 +21,45 @@ export function needsDestructiveConfirm(session: SessionActionTarget): boolean {
     || session.status === "epoch-pending"
     || (session.attention?.questions ?? 0) > 0
     || (session.attention?.permissions ?? 0) > 0;
+}
+
+/** Which management verbs one chat offers a reader. A direct chat between two
+ *  people is named after the other one, its audience is fixed and it is never
+ *  archived, so Rename, Share and Archive do not exist for it. `share` only
+ *  says the verb applies; the caller still needs the chat's sharing state. */
+export function sessionVerbs(
+  session: Pick<SessionProjection, "directPeople">,
+  manage: boolean,
+): { rename: boolean; share: boolean; archive: boolean; delete: boolean } {
+  const direct = session.directPeople !== undefined;
+  return { rename: manage && !direct, share: !direct, archive: manage && !direct, delete: manage };
+}
+
+/** What the Delete confirmation says, the same from every menu. `warnRunning`
+ *  adds the live-work warning where the caller has always shown it. */
+export function sessionDeleteConfirmation(
+  session: SessionActionTarget & Pick<SessionProjection, "directPeople" | "isolation">,
+  { warnRunning = false }: { warnRunning?: boolean } = {},
+): { message: string; title: string; confirmLabel: string } {
+  const label = sessionDisplayTitle(session) || tr("sidebar.sessionlist.session");
+  const activity = [
+    session.isolation ? tr("sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted") : "",
+    warnRunning && needsDestructiveConfirm(session) ? tr("sidebar.sessionlist.theAgentIsStillRunningOr") : "",
+  ].filter(Boolean).join(" ");
+  return {
+    message: tr("sidebar.sessionlist.deleteValueValueThisPermanentlyRemovesThe", { label, activity: activity ? ` ${activity}` : "" }),
+    title: tr("sidebar.sessionlist.deleteSession"),
+    confirmLabel: tr("common.delete"),
+  };
+}
+
+/** Ask before deleting a chat; true when the person confirmed. */
+export function confirmSessionDelete(
+  session: Parameters<typeof sessionDeleteConfirmation>[0],
+  { warnRunning, origin }: { warnRunning?: boolean; origin?: AlertOrigin } = {},
+): Promise<boolean> {
+  const { message, ...options } = sessionDeleteConfirmation(session, { warnRunning });
+  return confirmAlert(message, { ...options, ...(origin ? { origin } : {}) });
 }
 
 export interface ArchiveSessionOptions {

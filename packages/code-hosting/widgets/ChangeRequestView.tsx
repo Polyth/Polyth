@@ -146,7 +146,7 @@ function ChangeRequestDetailView({ number, onClose }: { number: number; onClose:
   const friendlyError = host.errors.friendly;
   const snapshot = useCodeHostingStore();
   const projectId = snapshot.activeProjectId;
-  const sessionId = snapshot.activeSessionId;
+  const sessionId = snapshot.workspaceSessionId;
   const settings = snapshot.settings;
   const [tab, setTab] = useState<Tab>("overview");
   const [detail, setDetail] = useState<ChangeRequestDetail | null>(null);

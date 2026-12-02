@@ -64,6 +64,8 @@ import {
 } from "../../starters.ts";
 import { tr } from "../../i18n/index.ts";
 import { projectGreetingParts } from "../../projectGreeting.ts";
+import { firstNameOf, useNewChatRecipients } from "../../team.ts";
+import "../team/team.css";
 import { isPersonalProject } from "../../personalProject.ts";
 import { AgentStatusDock, BellIcon, BotIcon, Button, ClockIcon, HeartbeatIcon, Icon as UiIcon, PeopleIcon, ShieldAlertIcon, ZapIcon, type LucideIcon } from "../ui/index.ts";
 import { resolveSessionStatus } from "../../sessionStatus.ts";
@@ -107,6 +109,26 @@ function SessionHeroBody({ starterContext }: { starterContext: StarterContext })
   };
 
   const editGesture = useHeroEditGesture(projectId);
+  // Addressed to people: the screen says who, and offers nothing about the
+  // project the chat will not belong to.
+  const recipients = useNewChatRecipients();
+  if (recipients.length > 0) {
+    const names = recipients.map((person) => firstNameOf(person.name));
+    let line: string;
+    try {
+      line = new Intl.ListFormat(document.documentElement.lang || undefined, { style: "long", type: "conjunction" }).format(names);
+    } catch {
+      line = names.join(", ");
+    }
+    return (
+      <div className="hero-body">
+        <div className="hero-stage">
+          <h2>{tr("team.draft.title", { names: line })}</h2>
+          <p className="team-hero-note">{tr(recipients.length === 1 ? "team.draft.noteDirect" : "team.draft.noteGroup")}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="hero-body customize-zone" {...editGesture}>

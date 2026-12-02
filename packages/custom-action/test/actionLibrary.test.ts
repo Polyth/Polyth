@@ -104,7 +104,7 @@ const host = {
   navigation: { openWorkspacePane: (id: string) => { opened.push(id); return true; } },
   conversation: { openSession: async () => {}, startNewSession: () => {} },
   errors: { friendly: (action: string, cause: unknown) => `${action}: ${String(cause)}`, show: (message: string) => { notices.push(message); } },
-  store: { getSnapshot: () => ({ activeProjectId: store.getState().activeProjectId, activeSessionId: store.getState().activeSessionId }) },
+  store: { getSnapshot: () => ({ activeProjectId: store.getState().activeProjectId, activeSessionId: store.getState().activeSessionId, workspaceSessionId: store.getState().activeSessionId }) },
   ui: { Slot: () => null },
 } as unknown as WebPackageHost;
 setActionHost(host);

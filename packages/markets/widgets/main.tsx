@@ -67,7 +67,7 @@ function useMarketHandoffOptions(host: WebPackageHost): MarketHandoffOption[] {
           label: target.label,
           send: (text) => target.send({
             projectId: snapshot.activeProjectId!,
-            sessionId: snapshot.activeSessionId,
+            sessionId: snapshot.workspaceSessionId,
             text,
           }),
         }))

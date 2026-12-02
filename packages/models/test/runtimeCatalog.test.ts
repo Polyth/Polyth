@@ -1176,3 +1176,33 @@ test("other harnesses' stored catalogs are asked again when the picker opens aft
     await unmount();
   }
 });
+
+test("a picker already on screen lists another harness as soon as the boot preload warms it", async () => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  cheapSnapshots = [];
+  const scope = { projectId: "late", spaceId: "space-a", cwd: "/late" };
+  await readHarnessRoster(scope);
+  let groups: ReturnType<typeof useOtherHarnessModels> = [];
+  const unmount = await mountCatalog(() => {
+    groups = useOtherHarnessModels({ ...scope, excludeHarnessId: "codex" });
+  });
+  try {
+    assert.equal(groups.length, 0, "nothing is warmed yet");
+    const warming = preloadRuntimeCatalogs({ projectId: scope.projectId, spaceId: scope.spaceId });
+    for (let attempt = 0; attempt < 20 && (!pending.has("codex") || !pending.has("cursor")); attempt++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    await act(async () => {
+      pending.get("codex")!(snapshot("codex", "codex-a", "late", "space-a", "/late"));
+      pending.get("cursor")!(snapshot("cursor", "cursor-a", "late", "space-a", "/late"));
+      await warming;
+    });
+    // The composer's search across agents is built before the preload lands;
+    // it used to miss the other harnesses until a tab click re-rendered it.
+    assert.deepEqual(groups.map((group) => [group.harnessId, group.models[0]?.modelID]), [["cursor", "cursor-a"]]);
+  } finally {
+    await unmount();
+  }
+});

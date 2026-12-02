@@ -27,7 +27,7 @@ const VIEWPORTS = [
 export default function PlaygroundView({ host, projectId: scopedProjectId, sessionId: scopedSessionId, active }: PlaygroundViewProps) {
   const snapshot = useSyncExternalStore(host.store.subscribe, host.store.getSnapshot, host.store.getSnapshot);
   const projectId = scopedProjectId === undefined ? snapshot.activeProjectId : scopedProjectId;
-  const sessionId = scopedSessionId === undefined ? snapshot.activeSessionId : scopedSessionId;
+  const sessionId = scopedSessionId === undefined ? snapshot.workspaceSessionId : scopedSessionId;
   const session = sessionId ? host.sessions.get(sessionId) : undefined;
   const working = session?.status === "working" || session?.status === "waiting";
   const isPlaygroundMode = host.workbench.getSnapshot().activeProfile === "playground";

@@ -8,6 +8,7 @@ import {
   usePendingSends,
   useStore,
   workspaceProjectId,
+  workspaceSessionId,
 } from "../../../apps/web/src/store.ts";
 import { resolveSessionActivity } from "../../../apps/web/src/sessionActivity.ts";
 import { reportGitError } from "./gitRefusal.ts";
@@ -105,7 +106,7 @@ function DiffTotals({ stats }: { stats: DiffLineStats }) {
 export default function PendingChangesBar() {
   const model = useActiveModel();
   const sessionRecord = useStore((state) =>
-    state.sessions.find((candidate) => candidate.id === state.activeSessionId) ?? null);
+    state.sessions.find((candidate) => candidate.id === workspaceSessionId(state)) ?? null);
   const pendingSends = usePendingSends(sessionRecord?.id ?? null);
   const spawning = useStore(isActiveSessionSpawning);
   const activity = resolveSessionActivity(sessionRecord, model.turn, pendingSends);
@@ -119,7 +120,7 @@ export default function PendingChangesBar() {
   // scope status/diff reads to the project entry so spawning or switching such
   // sessions never triggers an extra git fetch (worktree sessions stay scoped).
   const sessionId = useStore((state) => {
-    const session = state.sessions.find((candidate) => candidate.id === state.activeSessionId);
+    const session = state.sessions.find((candidate) => candidate.id === workspaceSessionId(state));
     return session?.worktreePath ? session.id : null;
   });
   const working = activity.working;

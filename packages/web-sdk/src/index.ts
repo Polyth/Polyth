@@ -53,6 +53,14 @@ export interface ComposerDraftContext extends ComposerDraftSnapshot {
   harnessSuggests?: boolean;
 }
 
+/** `meta.covers` of a `session.timeline.event` contribution that also names
+ *  its `meta.eventTypes`: the seqs of host rows the block for `event` already
+ *  says (the person message that announced it, the link to a chat it
+ *  started). The host leaves those rows undrawn while the contribution is
+ *  registered; it only ever hides a person's message or its own
+ *  started-session link, never agent output, an approval or a question. */
+export type TimelineEventCovers = (event: SessionEvent, events: readonly SessionEvent[]) => readonly number[] | undefined;
+
 export interface SlotRegistration {
   slot: UiSlot;
   id: string;
@@ -956,6 +964,10 @@ export interface SettingsPageDefinition {
 export interface WebStoreSnapshot {
   activeProjectId: string | null;
   activeSessionId: string | null;
+  /** The chat project-scoped work runs in. Null on a new chat, and while the
+   * open chat belongs to no project (a chat between people): send this, never
+   * `activeSessionId`, together with `activeProjectId`. */
+  workspaceSessionId: string | null;
   activeView: string;
   overlay: string | null;
   railPlugin: string | null;
@@ -1598,6 +1610,47 @@ export interface ConversationSeed {
   isolate?: boolean;
 }
 
+/** An extra action beside Continue while a person chooses messages of a
+ *  conversation between people. The host draws the button. */
+export interface ConversationSelectionAction {
+  /** Unique within the shell; prefix it with the package id. */
+  id: string;
+  label(): string;
+  order?: number;
+  /** Whether the current choice suits it. The host already disables it while
+   *  nothing is chosen. */
+  enabled?(seqs: readonly number[]): boolean;
+  run(selection: {
+    sessionId: string;
+    /** Chosen `person/message` seqs in conversation order. */
+    seqs: readonly number[];
+    /** Leaves the selection mode, once the action no longer needs it. */
+    done(): void;
+  }): void;
+}
+
+/** The host's "start a session from this conversation" dialog, prefilled. The
+ *  person still reviews it, picks the model and confirms. */
+export interface ConversationStartRequest {
+  /** The conversation. */
+  sessionId: string;
+  sourceSeqs: readonly number[];
+  title?: string;
+  /** Prefills the instruction. */
+  prompt?: string;
+  /** Preselects the project of a conversation that belongs to none. */
+  projectId?: string;
+  /** Whom the new chat starts shared with: the conversation's people (the
+   *  default, as the person's own Start session) or nobody, a private chat. */
+  participants?: "conversation" | "none";
+  /** The start's idempotency key. A repeat with the same key in the same
+   *  conversation answers the session already started instead of making
+   *  another. Absent: the dialog makes one per request intent. */
+  clientOperationId?: string;
+  /** The new session exists. */
+  onStarted?(sessionId: string): void;
+}
+
 export interface WebErrorAction {
   label: string;
   run(): void | Promise<void>;
@@ -1949,6 +2002,13 @@ export interface WebPackageHost {
     revealComposer?(): void;
     startNewSession(projectId: string, seed?: ConversationSeed): void;
     openSession(sessionId: string): Promise<void>;
+    /** Add an action to the conversation message selection bar. Optional for
+     * older hosts. */
+    registerSelectionAction?(action: ConversationSelectionAction): Unregister;
+    /** Open the start-session dialog over the conversation on screen. False
+     * when it cannot be opened (not a conversation the reader may work in, or
+     * no messages). Optional for older hosts. */
+    openConversationStart?(request: ConversationStartRequest): boolean;
     /** Reveal a visible canonical message, paging older history if needed.
      * False means the target could not be displayed. Optional for older hosts. */
     revealEvent?(sessionId: string, eventSeq: number, options?: {

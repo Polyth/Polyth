@@ -47,7 +47,7 @@ export function sessionMoveTargets(session: Pick<SessionProjection, "projectId">
 export function canMoveSession(session: MovableSession, projects: readonly Project[]): boolean {
   if (!canMoveSessionAnywhere(session, projects)) return false;
   // Per navigator row, per render: no list built just to ask whether it's empty.
-  return projects.some((project) => !project.parentProjectId && !project.remote && project.id !== session.projectId);
+  return projects.some((project) => !project.parentProjectId && !project.people && !project.remote && project.id !== session.projectId);
 }
 
 /** The chat-level half of {@link canMoveSession}: whether this chat may leave

@@ -84,7 +84,7 @@ function Onboarding({
 export function TaskTrackersPage({ host }: { host: WebPackageHost }) {
   const sessionId = useSyncExternalStore(
     host.store.subscribe,
-    () => host.store.getSnapshot().activeSessionId,
+    () => host.store.getSnapshot().workspaceSessionId,
     () => null,
   );
   const { data, preferences } = useManagement();

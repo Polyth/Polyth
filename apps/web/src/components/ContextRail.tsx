@@ -25,7 +25,7 @@ import { isImeComposing } from "./input/editorCore.ts";
 import {
   closeAllModules, closePaneFromOutside, closeWorkspacePane, handlePaneEscape, setPaneFullscreen,
   togglePaneFullscreen, togglePanePin,
-  getState, setRailPlugin, setSidebarOpen, setUiError, toggleRailPlugin, useActiveModel, useStore, workspaceProjectId,
+  getState, setRailPlugin, setSidebarOpen, setUiError, toggleRailPlugin, useActiveModel, useStore, workspaceProjectId, workspaceSessionId,
 } from "../store.ts";
 import { openPaneWindow, windowRole } from "../secondWindow.ts";
 import { useGitStatus } from "../../../../packages/git/widgets/gitStatusStore.ts";
@@ -115,7 +115,7 @@ const BOTTOM_DOCK_CHAT_FLOOR = 240;
  *  the main window's width (secondWindow.ts). */
 function popOutPane(surfaceId: string): void {
   const state = getState();
-  if (!openPaneWindow(workspaceProjectId(state), state.activeSessionId, surfaceId)) {
+  if (!openPaneWindow(workspaceProjectId(state), workspaceSessionId(state), surfaceId)) {
     setUiError(tr("window.blocked"));
     return;
   }
@@ -193,9 +193,15 @@ interface RailButton {
 export function useRailSurfaceModel(): RailSurfaceModel {
   const rail = useStore((s) => s.railPlugin);
   const projectId = useStore(workspaceProjectId);
-  const session = useStore((s) => s.sessions.find((x) => x.id === s.activeSessionId) ?? null);
+  const session = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return s.sessions.find((x) => x.id === id) ?? null;
+  });
   const model = useActiveModel();
-  const events = useStore((s) => (s.activeSessionId ? s.events[s.activeSessionId] : undefined) ?? NO_EVENTS);
+  const events = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return (id ? s.events[id] : undefined) ?? NO_EVENTS;
+  });
   const resolved = useResolvedCapabilities();
 
   // Sessions without a worktree resolve to the project's primary checkout, so
@@ -209,7 +215,7 @@ export function useRailSurfaceModel(): RailSurfaceModel {
   const ctx: RailSurfaceContext = {
     changeCount: gitStatus ? gitChangedFiles(gitStatus).length : 0,
     eventCount: events.length,
-    totalTokens: model.totals.input + model.totals.output,
+    totalTokens: session ? model.totals.input + model.totals.output : 0,
     hasSession: session !== null,
   };
 
@@ -274,7 +280,7 @@ export default function ContextRail() {
   useSyncExternalStore(subscribePages, pagesVersion);
   useStore((s) => s.activePage);
   const projectId = useStore(workspaceProjectId);
-  const sessionId = useStore((s) => s.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const paneResource = useStore((s) => s.paneResource);
   const paneMode = useStore((s) => s.paneMode);
   const panePreviousMode = useStore((s) => s.panePreviousMode);

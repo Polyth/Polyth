@@ -53,6 +53,8 @@ import { canCollaborateSession } from "../sessionSharing.ts";
 import {
   beginConversationSelection, closeConversationStart, conversationSelection, endConversationSelection,
   toggleConversationMessage, useConversationSelection,
+  clearConversationStartRequest,
+  useConversationStartRequest,
 } from "../conversationSelection.ts";
 import ConversationStartDialog from "./ConversationStartDialog.tsx";
 import "./ConversationStart.css";
@@ -122,7 +124,7 @@ import IsolationNotice from "./IsolationNotice.tsx";
 import SelectionMenu from "./SelectionMenu.tsx";
 import SlotHost, { useSlotVersion } from "./slots/SlotHost.ts";
 import { listSlots } from "../slots.ts";
-import { mergeTimelineEntries, splitRowsAtEvents, type SpanningRow } from "../timelineEvents.ts";
+import { coveredTimelineSeqs, mergeTimelineEntries, splitRowsAtEvents, withoutCoveredRows, type SpanningRow } from "../timelineEvents.ts";
 import type {
   AssistantMsg,
   ConversationStartedMsg,
@@ -2135,10 +2137,15 @@ export default function Timeline({
   const selectionState = useConversationSelection(canStartConversationSession ? sessionId : null);
   const selectionMode = selectionState.sessionId !== null;
   const selectedSeqs = selectionState.seqs;
+  // A package's prefilled start, over this conversation.
+  const startRequest = useConversationStartRequest(canStartConversationSession ? sessionId : null);
   // Leaving the conversation (or losing the right to start) ends the choice.
   useEffect(() => {
     if (companion) return;
-    return () => endConversationSelection();
+    return () => {
+      endConversationSelection();
+      clearConversationStartRequest();
+    };
   }, [companion, sessionId, canStartConversationSession]);
   useEffect(() => {
     if (!selectionMode) return;
@@ -2209,7 +2216,7 @@ export default function Timeline({
   const observedPendingSend = useRef<string | null>(null);
   const newestPendingSendId = pendingSends[pendingSends.length - 1]?.id ?? null;
   const newestPendingDelivery = pendingSends[pendingSends.length - 1]?.delivery;
-  useSlotVersion();
+  const slotVersion = useSlotVersion();
   // Timeline windowing: only the last `limit` rows render (see timelineWindow.ts).
   const initialLimit = initialTimelineWindow(
     typeof document !== "undefined" && document.body.dataset.desktopLowResource === "true",
@@ -3763,9 +3770,19 @@ export default function Timeline({
     () => leavingAtSeq !== null ? [...visibleMessages, ...rewoundMessages] : visibleMessages,
     [leavingAtSeq, rewoundMessages, visibleMessages],
   );
+  // A package block may stand for the person message that announced it and
+  // the link to the chat it started (`meta.covers`); those rows are not drawn
+  // a second time. The set keeps its identity while its content does.
+  const coveredSeqsRef = useRef<ReadonlySet<number>>(new Set());
+  const coveredSeqs = useMemo(() => {
+    const next = coveredTimelineSeqs(listSlots("session.timeline.event"), sessionEvents);
+    const last = coveredSeqsRef.current;
+    if (next.size !== last.size || [...next].some((seq) => !last.has(seq))) coveredSeqsRef.current = next;
+    return coveredSeqsRef.current;
+  }, [sessionEvents, slotVersion]);
   const rows = useMemo(
-    () => leavingAtSeq !== null ? [...visibleRows, ...rewoundRows] : visibleRows,
-    [leavingAtSeq, rewoundRows, visibleRows],
+    () => withoutCoveredRows(leavingAtSeq !== null ? [...visibleRows, ...rewoundRows] : visibleRows, coveredSeqs),
+    [coveredSeqs, leavingAtSeq, rewoundRows, visibleRows],
   );
   const hiddenRanges = useMemo(() => rewoundRanges(model.messages), [derived.epoch]);
   // Package timeline facts of the leaving cut leave with its rows.
@@ -4941,6 +4958,23 @@ export default function Timeline({
             : [])}
           onClose={closeConversationStart}
           onStarted={endConversationSelection}
+        />
+      )}
+      {startRequest && (
+        <ConversationStartDialog
+          open
+          sessionId={startRequest.sessionId}
+          sourceSeqs={startRequest.sourceSeqs}
+          defaultTitle={startRequest.title ?? session?.title ?? ""}
+          defaultPrompt={startRequest.prompt}
+          defaultProjectId={startRequest.projectId}
+          startingParticipants={startRequest.participants}
+          clientOperationId={startRequest.clientOperationId}
+          sources={model.messages.flatMap((message) => message.kind === "person-message" && startRequest.sourceSeqs.includes(message.eventSeq)
+            ? [{ seq: message.eventSeq, author: message.author?.name?.trim() || tr("timeline.anotherPerson"), text: message.text }]
+            : [])}
+          onClose={clearConversationStartRequest}
+          onStarted={startRequest.onStarted}
         />
       )}
     </div>

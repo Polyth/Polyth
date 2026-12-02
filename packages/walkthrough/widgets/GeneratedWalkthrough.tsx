@@ -7,7 +7,7 @@ import {
   api, type GeneratedWalkthroughDto, type ReviewResultDto,
   type ReviewFlowStateDto, type WalkthroughSourceDto,
 } from "@polyth/session/web-api";
-import { setUiError, useStore } from "../../../apps/web/src/store.ts";
+import { setUiError, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { parseDiffLines } from "../../../apps/web/src/utils.ts";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
@@ -95,7 +95,7 @@ function AutoReviewBanner({ sessionId }: { sessionId: string }) {
 
 export default function GeneratedWalkthrough() {
   const projectId = useStore((s) => s.activeProjectId);
-  const sessionId = useStore((s) => s.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
 
   const [kind, setKind] = useState<SourceKind>("working-tree");
   const [base, setBase] = useState("");

@@ -3,7 +3,7 @@
 // rail's tools, the header actions rail and the account menu — rendered once,
 // wherever the layout puts them, so their order, drag targets and
 // customisation stay the same in every layout.
-import { useOpenPage, useStore, workspaceProjectId } from "../store.ts";
+import { useOpenPage, useStore, workspaceProjectId, workspaceSessionId } from "../store.ts";
 import { useProfileAccount } from "../profileAccount.ts";
 import { shellColumnGroups, useShellLayout, type ShellColumn } from "../shellLayout.ts";
 import { useWorkspaceMode } from "../widgets/workspaceMode.ts";
@@ -26,7 +26,7 @@ export function ShellDock({ column, group, orientation = "vertical" }: {
   const workspaceMode = useWorkspaceMode();
   const pageOpen = useOpenPage() !== null;
   const projectId = useStore((s) => workspaceProjectId(s));
-  const sessionId = useStore((s) => (pageOpen ? null : s.activeSessionId));
+  const sessionId = useStore((s) => (pageOpen ? null : workspaceSessionId(s)));
   if (!hosts[group]) return null;
   return (
     <div className={`shell-dock shell-dock--${group}`} data-shell-column={column} data-orientation={orientation}>

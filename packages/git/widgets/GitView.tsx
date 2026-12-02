@@ -27,7 +27,7 @@ import {
   type DiffHunk, type ReviewComment,
 } from "../../../apps/web/src/review/anchors.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
-import { closeAllModules, openWorktreeSessionDialog, setGitBranch, setGitDiffPath, setUiError, startNewSession, useStore, getState, workspaceProjectId, workspacePresentationKey } from "../../../apps/web/src/store.ts";
+import { closeAllModules, openWorktreeSessionDialog, setGitBranch, setGitDiffPath, setUiError, startNewSession, useStore, getState, workspaceProjectId, workspaceSessionId, workspacePresentationKey } from "../../../apps/web/src/store.ts";
 import { diffStat } from "../../../apps/web/src/utils.ts";
 import { setPaneLastResource } from "../../../apps/web/src/workspace/panePrefs.ts";
 import {
@@ -604,7 +604,7 @@ export default function GitView({
     paneWasVisible.current = paneVisible;
   }, [paneVisible]);
   const storeProjectId = useStore(workspaceProjectId);
-  const storeSessionId = useStore((state) => state.activeSessionId);
+  const storeSessionId = useStore(workspaceSessionId);
   const projectId = scopedProjectId === undefined ? storeProjectId : scopedProjectId;
   // The open chat. Its repositories come first; the project's others stay
   // reachable and are worked on in the project's own checkout (`sessionId`

@@ -44,13 +44,16 @@ export function parseRowSwipeFull(value: unknown): boolean {
 export interface RowSwipeContext {
   conversation: boolean;
   manage: boolean;
+  /** A direct chat between two people, which is never archived. */
+  direct?: boolean;
 }
 
 /** What a row can offer: mute only on conversations, archive and delete only with manage access. */
 export function availableRowSwipeActions(ids: readonly RowSwipeActionId[], ctx: RowSwipeContext): RowSwipeActionId[] {
   return ids.filter((id) => {
     if (id === "mute") return ctx.conversation;
-    if (id === "archive" || id === "delete") return ctx.manage;
+    if (id === "archive") return ctx.manage && !ctx.direct;
+    if (id === "delete") return ctx.manage;
     return true;
   });
 }

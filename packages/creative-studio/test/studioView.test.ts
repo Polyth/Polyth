@@ -137,7 +137,7 @@ async function mount(options: MountOptions = {}) {
     [SESSION]: { id: SESSION, purpose: "creative-studio", status: options.status ?? "idle", createdAt: 1, tokenTotals: { input: 12000, output: 3000 }, costTotal: 0.42, ...(options.attention ? { attention: options.attention } : {}) },
   };
   const listeners = new Set<() => void>();
-  const snapshot = { activeProjectId: "p1", activeSessionId: sessionId, workbenchProfile: options.profile ?? "creative-studio", railPlugin: options.railPlugin === undefined ? "creative-studio" : options.railPlugin };
+  const snapshot = { activeProjectId: "p1", activeSessionId: sessionId, workspaceSessionId: sessionId, workbenchProfile: options.profile ?? "creative-studio", railPlugin: options.railPlugin === undefined ? "creative-studio" : options.railPlugin };
   const host = {
     store: { subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); }, getSnapshot: () => snapshot },
     sessions: {
@@ -184,6 +184,7 @@ async function mount(options: MountOptions = {}) {
     if (id && session) sessions[id] = session;
     sessionId = id;
     snapshot.activeSessionId = id;
+    snapshot.workspaceSessionId = id;
     await act(async () => { render(); });
     await settle(10);
   };

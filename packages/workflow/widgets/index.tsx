@@ -160,7 +160,7 @@ export default defineWebPackage((host) => () => {
             const snapshot = host.store.getSnapshot();
             requestWorkflowLauncher({
               projectId: snapshot.activeProjectId ?? undefined,
-              sessionId: snapshot.activeSessionId ?? undefined,
+              sessionId: snapshot.workspaceSessionId ?? undefined,
             });
           },
         }],

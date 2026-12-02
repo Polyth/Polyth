@@ -289,6 +289,18 @@ async function withUploadSlot<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Whether a project keeps each chat's uploads in a folder of that chat: the
+ *  one holding chats that belong to no project. The store answers. */
+let keepsChatFolders: (projectId: string) => boolean = () => false;
+export function setChatFolderProjects(lookup: (projectId: string) => boolean): void {
+  keepsChatFolders = lookup;
+}
+
+/** Where an upload stored as `file` goes. */
+function inboxPath(projectId: string, sessionId: string | null | undefined, file: string): string {
+  return sessionId && keepsChatFolders(projectId) ? `_inbox/${sessionId}/${file}` : `_inbox/${file}`;
+}
+
 /** Store a desktop/pasted file under `_inbox/` and describe the stored copy,
  *  without adding it to any draft (a composer that keeps its own pills, such
  *  as an agent's page, takes the result). Any format is accepted. */
@@ -309,7 +321,7 @@ async function storeInboxFile(
 ): Promise<AttachResult> {
   const safeName = (file.name || "pasted").replace(/[^\w.-]+/g, "_").replace(/^\.+/, "").slice(0, 80) || "pasted";
   const id = newAttachmentId();
-  const rel = `_inbox/${id}-${safeName}`;
+  const rel = inboxPath(projectId, sessionId, `${id}-${safeName}`);
   const describe = () => describeProjectFile(projectId, sessionId, rel, undefined, id, displayName ?? safeName);
   // The desktop app showing its own server: a big file is attached where it
   // sits instead of being sent. Any refusal (not the owner, not this
@@ -394,10 +406,11 @@ export async function attachNativeStagedUpload(
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
+  const destination = inboxPath(projectId, sessionId, staged.destination.slice("_inbox/".length));
   const stillCurrent = () => scopedDraftCacheKey(sessionId) === scopeKey;
   const finish = async (): Promise<AttachResult> => {
     if (!stillCurrent()) return { ok: false, reason: "Attachment context changed; the staged copy was retained." };
-    const attached = await attachProjectFile(projectId, sessionId, staged.destination, undefined, staged.id, scopeKey, staged.name);
+    const attached = await attachProjectFile(projectId, sessionId, destination, undefined, staged.id, scopeKey, staged.name);
     if (!attached.ok) return attached;
     removeNativeStagedAttachment(sessionId, staged.id);
     // Persist the attachment pill + staged-metadata removal before deleting
@@ -408,7 +421,7 @@ export async function attachNativeStagedUpload(
   };
 
   try {
-    const existing = await api.filesStat(projectId, staged.destination, sessionId ?? undefined);
+    const existing = await api.filesStat(projectId, destination, sessionId ?? undefined);
     if (existing.kind !== "file" || existing.size !== staged.size) {
       return { ok: false, reason: `${staged.name} has a conflicting server copy; the staged file was retained.` };
     }
@@ -427,12 +440,12 @@ export async function attachNativeStagedUpload(
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
   try {
-    await api.filesUpload(projectId, staged.destination, file, sessionId ?? undefined);
+    await api.filesUpload(projectId, destination, file, sessionId ?? undefined);
   } catch (uploadError) {
     // Response loss is resolved only by authoritative stat. If absent or the
     // server is unreachable, retain the same metadata/path for restart retry.
     try {
-      const existing = await api.filesStat(projectId, staged.destination, sessionId ?? undefined);
+      const existing = await api.filesStat(projectId, destination, sessionId ?? undefined);
       if (existing.kind === "file" && existing.size === staged.size) return await finish();
       return { ok: false, reason: `${staged.name} has a conflicting server copy; the staged file was retained.` };
     } catch {

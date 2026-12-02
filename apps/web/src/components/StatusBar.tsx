@@ -11,7 +11,7 @@ import {
   widgetDefinitionId,
   type WidgetLayout,
 } from "../widgets/widgetLayout.ts";
-import { useStore } from "../store.ts";
+import { useStore, workspaceSessionId } from "../store.ts";
 import { useWidgetCatalog, widgetIsAvailable, type WidgetDef } from "../widgets/catalog.ts";
 import { StatusbarModelContext } from "../statusbar/model.ts";
 import { useSegmentFit } from "../statusbar/fitSegments.ts";
@@ -99,7 +99,7 @@ function statusbarStripNodes(
 /** The minimal strip: no Git scan, no cluster chrome. */
 function StatusbarStrip() {
   const projectId = useStore((state) => state.activeProjectId);
-  const sessionId = useStore((state) => state.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const widgets = useWidgetCatalog();
   const layout = useWidgetLayout();
   const nodes = statusbarStripNodes(widgets, layout, projectId, sessionId);

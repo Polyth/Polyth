@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import path from "node:path";
+import { lstat, mkdir } from "node:fs/promises";
+import path, { join as joinPath } from "node:path";
 import type {
   AgentCapabilityContributionRegistry,
   Disposable,
@@ -9,6 +10,7 @@ import type {
   RouteHandler,
   SessionEvent,
   SessionService,
+  SpaceContext,
 } from "@polyth/contracts";
 import { REMOTE_CAPABILITY } from "@polyth/contracts";
 import { hasInstanceOwnerAuthority, requireInstanceOwnerAuthority } from "@polyth/contracts/instance-authority";
@@ -20,7 +22,7 @@ import {
   type ServerPackage,
   type ServerPackageHost,
 } from "@polyth/plugins";
-import { createFileService, MAX_RAW_BYTES, type FileService } from "./index.ts";
+import { createFileService, MAX_RAW_BYTES, notFound, uploadStagingPath, type FileService } from "./index.ts";
 import { planArchive, writeArchive } from "./archive.ts";
 import {
   createExternalReadStore,
@@ -92,6 +94,9 @@ export interface AttachmentSourceService {
     projectRoot: string;
     execRoot: string;
     rel: string;
+    /** Where the copy goes under `execRoot` when it is not `rel`. The caller
+     *  chooses a name nothing there holds. */
+    toRel?: string;
   }): Promise<{ kind: "file"; size: number }>;
   /** Read an already-prepared attachment through the same guarded store, for
    *  harnesses whose file delivery is emulated as prompt text. */
@@ -227,9 +232,9 @@ export function createAttachmentSourceService(
       const st = await fs.stat(root, rel);
       return { kind: st.kind, size: st.size };
     },
-    materialize: async ({ projectId, projectRoot, execRoot, rel }) => {
+    materialize: async ({ projectId, projectRoot, execRoot, rel, toRel = rel }) => {
       const fs = await filesFor(projectId);
-      if (path.resolve(execRoot) === path.resolve(projectRoot)) {
+      if (toRel === rel && path.resolve(execRoot) === path.resolve(projectRoot)) {
         // Main workspace: the staged file already sits at the execution root.
         const st = await fs.stat(projectRoot, rel);
         if (st.kind !== "file") {
@@ -246,8 +251,8 @@ export function createAttachmentSourceService(
       if (source.kind !== "file") {
         throw Object.assign(new Error("staged attachment is not a file"), { code: "invalid-input" });
       }
-      await fs.copy(projectRoot, rel, execRoot, rel);
-      const st = await fs.stat(execRoot, rel);
+      await fs.copy(projectRoot, rel, execRoot, toRel);
+      const st = await fs.stat(execRoot, toRel);
       return { kind: "file", size: st.size };
     },
     read: async (root, rel, projectId) => {
@@ -324,12 +329,43 @@ export function createSessionMediaService(
   };
 }
 
+/** One plain, visible path segment: never hidden, never a way elsewhere. */
+const ONE_SEGMENT = /^(?!\.)[^/\\\0]+$/;
+
+/** The name inside its folder of one of a people-room chat's own files, which
+ *  the chat names `_inbox/<sessionId>/<name>`. */
+const chatAttachmentName = (sessionId: string, rel: string): string | undefined => {
+  const folder = `${INBOX_PREFIX}${sessionId}/`;
+  const name = rel.startsWith(folder) ? rel.slice(folder.length) : "";
+  return ONE_SEGMENT.test(name) ? name : undefined;
+};
+
+/** The name an upload for a room chat is stored under, whether the sender named
+ *  the chat's folder or only the file in `_inbox/`. */
+const chatUploadName = (sessionId: string, rel: string): string | undefined => {
+  const own = chatAttachmentName(sessionId, rel);
+  if (own) return own;
+  const name = rel.startsWith(INBOX_PREFIX) ? rel.slice(INBOX_PREFIX.length) : "";
+  return ONE_SEGMENT.test(name) ? name : undefined;
+};
+
+/** The host's `people-room.files` service: the folder of ONE chat of the Space's
+ *  people room that the caller can open, `undefined` for everything else. The
+ *  room's `Project.path` is no folder, so this is all this package has of it. */
+export interface PeopleRoomFiles {
+  chatFolder(space: SpaceContext, sessionId: string): Promise<string | undefined>;
+}
+
+const unknownProject = (): Error => Object.assign(new Error("unknown project"), { code: "not-found" });
+
 export function workspaceRoutes(deps: {
   projects: ProjectService;
   files: FileService;
   sessions: SessionService;
   ssh?: SshTransportService;
   externalReads?: () => ExternalReadPolicy;
+  /** Resolved per request; without it the people room has no attachments. */
+  peopleRoomFiles?: () => PeopleRoomFiles | undefined;
 }): RouteHandler {
   const filesFor = makeFilesFor(deps);
 
@@ -399,6 +435,33 @@ export function workspaceRoutes(deps: {
     return repositoryId === primaryId ? project.path : selectedRoot;
   };
 
+  /** The people room's one use of files: a chat there shows and adds its own
+   *  attachments. Every use names a chat the caller can open, and works only
+   *  inside that chat's folder. `undefined` for every other project. */
+  const peopleRoomChat = async (
+    space: () => SpaceContext,
+    projectId: string,
+    sessionId: string,
+    repositoryId: string,
+  ): Promise<{ root: string; sessionId: string } | undefined> => {
+    const project = projectId ? await deps.projects.get(projectId) : undefined;
+    if (!project?.people) return undefined;
+    const root = sessionId && !repositoryId
+      ? await deps.peopleRoomFiles?.()?.chatFolder(space(), sessionId)
+      : undefined;
+    // A chat the caller can't open answers like a missing project.
+    if (!root) throw unknownProject();
+    return { root, sessionId };
+  };
+  /** An upload into the people room only ever adds a file. */
+  const refuseReplacing = async (fs: FileService, root: string, rel: string): Promise<void> => {
+    const found = await fs.stat(root, rel).then(() => true, (cause: unknown) => {
+      if ((cause as { code?: unknown } | null)?.code === "not-found") return false;
+      throw cause;
+    });
+    if (found) throw Object.assign(new Error("this attachment already exists"), { code: "conflict" });
+  };
+
   return async (request) => {
     const { path, method, url, body, json, req, res } = request;
     if (!path.startsWith("/api/files")) return false;
@@ -418,6 +481,35 @@ export function workspaceRoutes(deps: {
       );
     const rootForQuery = () =>
       rootFor(query("projectId"), query("sessionId"), query("path") ?? "", query("repositoryId"));
+    const roomChatOfBody = (input: Record<string, unknown>) => peopleRoomChat(
+      () => request.space, String(input.projectId ?? ""), String(input.sessionId ?? ""), String(input.repositoryId ?? ""),
+    );
+    /** Where `raw` and `stat` read, and the path inside that root. In the
+     *  people room only the named chat's own files exist: `missing` is the
+     *  answer for any other path, exactly the one a file that is not there
+     *  gets. */
+    const readTargetOfQuery = async (): Promise<{ root: string; rel: string } | { missing: Error }> => {
+      const rel = query("path") ?? "";
+      const chat = await peopleRoomChat(
+        () => request.space, query("projectId") ?? "", query("sessionId") ?? "", query("repositoryId") ?? "",
+      );
+      if (!chat) return { root: await rootForQuery(), rel };
+      const name = chatAttachmentName(chat.sessionId, rel);
+      // A chat with no upload yet has no folder at all.
+      const stored = name !== undefined
+        && await lstat(joinPath(chat.root, name)).then(() => true, () => false);
+      return stored ? { root: chat.root, rel: name } : { missing: notFound(rel) };
+    };
+    /** The chat's folder and the file's name in it for an upload into the
+     *  people room; its first upload makes the folder. */
+    const roomUpload = async (
+      chat: { root: string; sessionId: string }, input: Record<string, unknown>,
+    ): Promise<{ name: string; path: string }> => {
+      const name = chatUploadName(chat.sessionId, String(input.path ?? ""));
+      if (!name) throw unknownProject();
+      await mkdir(chat.root, { recursive: true });
+      return { name, path: `${INBOX_PREFIX}${chat.sessionId}/${name}` };
+    };
     const rootForBody = (input: Record<string, unknown>) =>
       rootFor(
         String(input.projectId ?? ""),
@@ -427,9 +519,11 @@ export function workspaceRoutes(deps: {
       );
     if (path === "/api/files/stat" && method === "GET") {
       const fs = await filesFor(query("projectId"));
-      const root = await rootForQuery();
+      const target = await readTargetOfQuery();
       try {
-        json(200, await fs.stat(root, query("path") ?? ""));
+        if ("missing" in target) throw target.missing;
+        // The answer names the path as asked, wherever it was read.
+        json(200, { ...await fs.stat(target.root, target.rel), path: query("path") ?? "" });
       } catch (cause) {
         // Polling clients can ask for absence as data instead of producing an
         // expected 404 in the browser console. Keep the default stat contract
@@ -450,7 +544,9 @@ export function workspaceRoutes(deps: {
     }
     if (path === "/api/files/raw" && method === "GET") {
       const fs = await filesFor(query("projectId"));
-      const raw = await fs.readRaw(await rootForQuery(), query("path") ?? "");
+      const target = await readTargetOfQuery();
+      if ("missing" in target) throw target.missing;
+      const raw = await fs.readRaw(target.root, target.rel);
       // `download=1` is an explicit save request (Files' Download action):
       // the browser must not render the bytes in place, whatever the type.
       const inline = query("download") !== "1" && (raw.mime.startsWith("image/")
@@ -581,12 +677,19 @@ export function workspaceRoutes(deps: {
     if (path === "/api/files/upload" && method === "POST") {
       const input = await body();
       const fs = await filesFor(String(input.projectId ?? ""));
-      await fs.writeBytes(
-        await rootForBody(input),
-        String(input.path ?? ""),
-        Buffer.from(String(input.base64 ?? ""), "base64"),
-      );
-      json(200, { ok: true });
+      const chat = await roomChatOfBody(input);
+      const data = Buffer.from(String(input.base64 ?? ""), "base64");
+      if (!chat) {
+        await fs.writeBytes(await rootForBody(input), String(input.path ?? ""), data);
+        json(200, { ok: true });
+        return true;
+      }
+      const target = await roomUpload(chat, input);
+      await oneUploadAtATime(`${chat.root}\0${target.name}`, async () => {
+        await refuseReplacing(fs, chat.root, target.name);
+        await fs.writeBytes(chat.root, target.name, data);
+      });
+      json(200, { ok: true, path: target.path });
       return true;
     }
     if (path === "/api/files/upload-part" && method === "POST") {
@@ -603,9 +706,20 @@ export function workspaceRoutes(deps: {
         throw Object.assign(new Error("upload piece does not fit the declared size"), { code: "invalid-input" });
       }
       const fs = await filesFor(String(input.projectId ?? ""));
-      const root = await rootForBody(input);
-      const rel = String(input.path ?? "");
-      json(200, { ok: true, ...await oneUploadAtATime(`${root}\0${rel}`, () => fs.writeBytesPart(root, rel, { offset, total, data })) });
+      const chat = await roomChatOfBody(input);
+      const target = chat ? await roomUpload(chat, input) : undefined;
+      const rel = target?.name ?? String(input.path ?? "");
+      const root = chat?.root ?? await rootForBody(input);
+      const stored = await oneUploadAtATime(`${root}\0${rel}`, async () => {
+        // In the room a first piece, or one whose staged copy would move over a
+        // file, is refused. A repeat of the piece that completed the file has
+        // no staged copy left and writes nothing.
+        if (chat && (offset === 0 || await fs.stat(root, uploadStagingPath(rel)).then(() => true, () => false))) {
+          await refuseReplacing(fs, root, rel);
+        }
+        return fs.writeBytesPart(root, rel, { offset, total, data });
+      });
+      json(200, { ok: true, ...stored, ...(target ? { path: target.path } : {}) });
       return true;
     }
     if (path === "/api/files/upload-local" && method === "POST") {
@@ -771,6 +885,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         sessions: host.sessions,
         files,
         externalReads: externalReads.get,
+        peopleRoomFiles: () => host.services.get(serverServiceKey<PeopleRoomFiles>("people-room.files")) ?? undefined,
         ...(host.services.get(serverServiceKey<SshTransportService>("ssh"))
           ? { ssh: host.services.get(serverServiceKey<SshTransportService>("ssh"))! }
           : {}),

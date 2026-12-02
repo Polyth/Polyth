@@ -923,6 +923,15 @@ export function createSessionSharingService(deps: SessionSharingDeps): SessionSh
 
   const update = async (ctx: SpaceContext, sessionId: string, input: SessionSharingUpdate): Promise<SessionSharingDto> => {
     const security = authority();
+    // A direct chat is found again by its two people, so its audience is
+    // fixed. Asked before what this person may share, so both of them get the
+    // same answer; after `readable`, so nobody else learns the chat exists.
+    if (input?.visibility !== undefined || input?.grants !== undefined) {
+      readable(ctx, sessionId);
+      if ((await deps.projection(sessionId))?.directPeople) {
+        throw Object.assign(conflict("A direct chat is always the two of you. Start a group chat to include someone else."), { reason: "direct-chat" });
+      }
+    }
     const access = readable(ctx, sessionId);
     const rules = limits(ctx, access);
     if (rules.inherited) throw conflict("This chat follows the sharing of the chat it was delegated from; share that chat instead");
@@ -1072,7 +1081,10 @@ export function createSessionSharingService(deps: SessionSharingDeps): SessionSh
     // mention carries no such confirmation, so it never opens one — however
     // wide the chat already is.
     const projection = await deps.projection(root.id);
-    return projection?.personalContext ? { people: answer.people, action: "none", levels: [] } : answer;
+    // A direct chat never opens to a third person, so a mention offers nothing.
+    return projection?.personalContext || projection?.directPeople
+      ? { people: answer.people, action: "none", levels: [] }
+      : answer;
   };
 
   const newChatPeople = (ctx: SpaceContext, projectId: string): NewChatPeopleDto => {

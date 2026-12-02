@@ -9,7 +9,7 @@ const api = createApiTransport();
 
 export function useProjectToolScope(host: WebPackageHost, props: SurfaceComponentProps) {
   const project = useSyncExternalStore(host.store.subscribe, () => host.store.getSnapshot().activeProjectId);
-  const session = useSyncExternalStore(host.store.subscribe, () => host.store.getSnapshot().activeSessionId);
+  const session = useSyncExternalStore(host.store.subscribe, () => host.store.getSnapshot().workspaceSessionId);
   return {
     projectId: props.projectId === undefined ? project : props.projectId,
     sessionId: props.sessionId === undefined ? session : props.sessionId,

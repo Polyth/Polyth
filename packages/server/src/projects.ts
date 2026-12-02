@@ -4,11 +4,11 @@
 // file untouched until a deliberate user write succeeds.
 import { execFile } from "node:child_process";
 import { scrubInheritedEnv } from "@polyth/kernel/inherited-env";
-import { readFileSync, mkdirSync, existsSync, renameSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, mkdirSync, existsSync, renameSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins/atomic-write";
 import { GIT_BINARY_ENV, resolveExecutable } from "@polyth/kernel/executable";
 import { createHash, randomUUID } from "node:crypto";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { PROJECT_PRESENTATION_SETTING_KEYS } from "@polyth/contracts";
 import { parseProjectComposition } from "@polyth/contracts/project-composition";
 import type { ProjectRepository } from "@polyth/contracts/workspace";
@@ -36,6 +36,8 @@ type StoredProject = Project & {
   roomOwner?: string;
   /** Retry key of the request that created this project in the Polyth folder. */
   managedOperation?: string;
+  /** The Space's people room (`Project.people`); one per Space. */
+  peopleRoom?: true;
   presentation?: StoredProjectPresentationSettings;
   repositoryIdentities?: Record<string, string[]>;
 };
@@ -60,6 +62,8 @@ export interface ProjectProvisionInput {
   composition?: ProjectComposition;
   /** A project in the Polyth folder; see `managedOperationKey`. */
   managedOperation?: string;
+  /** Provision the Space's people room (local, directory created). */
+  people?: true;
 }
 
 /** Project registry with tenancy. `ProjectService` methods on this object are
@@ -83,6 +87,15 @@ export interface ProjectRegistry extends ProjectService {
   privateRoom(spaceId: string, parentId: string, ownerId: string): Project | undefined;
   /** The project a room belongs to; undefined for anything else. */
   parentOfRoom(id: string): string | undefined;
+  /** A Space's people room, if it was provisioned. */
+  peopleProject(spaceId: string): Project | undefined;
+  /** Whether this id is some Space's people room. Cheap: read per chat. */
+  isPeopleRoom(id: string): boolean;
+  /** The real folder of a Space's people room: the ONLY way to it, since
+   *  every `Project` of the room carries a file as its `path`
+   *  (`PEOPLE_ROOM_NO_WORKSPACE`). For the core code that keeps a room chat's
+   *  own files; never hand the result to a package or a request. */
+  peopleRoomFolder(spaceId: string): string | undefined;
   /** Every room and personal project one person owns, in any Space. Used when
    *  their account goes. */
   privateProjectsOwnedBy(ownerId: string): Project[];
@@ -444,6 +457,26 @@ const packageWorkspaceId = (spaceId: string, packageId: string): string =>
 const isPackageWorkspace = (project: StoredProject): project is StoredProject & { internal: PackageWorkspaceMarker } =>
   project.internal?.kind === "package-workspace" && typeof project.internal.packageId === "string";
 
+/** What every reader gets as the people room's `path`: an empty regular file
+ *  in a directory of its own beside the room's folder, never the folder, so not
+ *  even its parent leads to people's files. The room is no workspace, and a
+ *  project whose path is a file is one nothing can list, write under, open a
+ *  shell in or run a harness from: each attempt fails as it does for a project
+ *  whose folder is gone, without its package having to know about the room.
+ *  The one way to the real folder is `ProjectRegistry.peopleRoomFolder`. */
+export const PEOPLE_ROOM_NO_WORKSPACE = join(".people-room", "no-workspace");
+const peopleRoomPath = (folder: string): string => join(dirname(folder), PEOPLE_ROOM_NO_WORKSPACE);
+/** `wx` keeps a retry from touching a file that is already there. */
+const ensureNoWorkspaceFile = (folder: string): void => {
+  const file = peopleRoomPath(folder);
+  mkdirSync(dirname(file), { recursive: true });
+  // Read-only, so that no package that ignores the room can write into it.
+  try { writeFileSync(file, "", { flag: "wx", mode: 0o400 }); }
+  catch (cause) {
+    if ((cause as { code?: unknown } | null)?.code !== "EEXIST") throw cause;
+  }
+};
+
 const publicProject = (project: StoredProject): Project => {
   const {
     internal: _internal,
@@ -452,9 +485,12 @@ const publicProject = (project: StoredProject): Project => {
     personalOwner: _personalOwner,
     roomOwner: _roomOwner,
     managedOperation: _managedOperation,
+    peopleRoom,
     ...visible
   } = project;
-  return structuredClone(visible);
+  return structuredClone(peopleRoom
+    ? { ...visible, path: peopleRoomPath(visible.path), people: true as const }
+    : visible);
 };
 
 export function createProjectService(
@@ -497,6 +533,8 @@ export function createProjectService(
     };
   };
   const isRoom = (project: StoredProject): boolean => project.parentProjectId !== undefined;
+  const managedByPolyth = (): Error =>
+    Object.assign(new Error("the people room belongs to the Space and cannot be changed"), { code: "conflict" });
   // An unreadable registry means the in-memory list is empty because we could
   // not read it, not because there are no projects. The first write would
   // otherwise replace the user's entire project registry with `[]`.
@@ -512,6 +550,12 @@ export function createProjectService(
       unreadable = true;
       console.warn("[polyth] projects.json is unreadable; starting with an empty registry (file left untouched)");
     }
+  }
+  // A room whose file went missing would let `mkdir -p` make a folder of it.
+  for (const project of items) {
+    if (!project?.peopleRoom || !existsSync(project.path)) continue;
+    try { ensureNoWorkspaceFile(project.path); }
+    catch (cause) { console.warn("[polyth] the people room's marker file could not be restored", cause); }
   }
 
   // The text this process last wrote. An identical persist (a no-op PATCH or a
@@ -555,6 +599,7 @@ export function createProjectService(
     personalOwner?: string,
     room?: { owner: string; parentId: string },
     managedOperation?: string,
+    people?: true,
   ): Promise<Project> => {
     const parsedComposition = composition === undefined ? undefined : parseProjectComposition(composition);
     const abs = resolve(path);
@@ -568,6 +613,9 @@ export function createProjectService(
       ? items.find((p) => p.managedOperation === managedOperation && p.spaceId === spaceId)
       : undefined;
     if (retried) return publicProject(retried);
+    // Two first conversations can race here too: the Space keeps one room.
+    const room0 = people ? items.find((p) => p.peopleRoom && p.spaceId === spaceId) : undefined;
+    if (room0) return publicProject(room0);
     const existing = items.find((p) => !isPackageWorkspace(p) && p.path === abs && p.spaceId === spaceId);
     if (existing) return publicProject(existing);
     if (!CANONICAL_PROJECT_ID.test(id) || items.some((project) => project.id === id)) {
@@ -583,6 +631,7 @@ export function createProjectService(
       ...(personalOwner ? { personal: true as const, personalOwner, icon: PERSONAL_PROJECT_ICON } : {}),
       ...(room ? { roomOwner: room.owner, parentProjectId: room.parentId } : {}),
       ...(managedOperation ? { managedOperation } : {}),
+      ...(people ? { peopleRoom: true as const } : {}),
     };
     persist([...items, project]);
     return presented(project);
@@ -639,7 +688,7 @@ export function createProjectService(
       // Package workspaces and private rooms resolve by id for sessions and
       // runtimes but are never a project on anyone's list.
       list: async () => items
-        .filter((project) => visible(project) && !isPackageWorkspace(project) && !isRoom(project))
+        .filter((project) => visible(project) && !isPackageWorkspace(project) && !isRoom(project) && !project.peopleRoom)
         .map(publicProject),
       get: async (id) => {
         const project = find(id);
@@ -662,6 +711,7 @@ export function createProjectService(
         // succeed either — it removes nothing and says not-found. Internal
         // package workspaces cannot be removed through ProjectService.
         const stored = requireUserProject(id);
+        if (stored.peopleRoom) throw managedByPolyth();
         const project = publicProject(stored);
         // A person's room outlives the project: it holds their private chats,
         // and deleting a shared project is not a decision about those. It
@@ -690,6 +740,7 @@ export function createProjectService(
         if (isRoom(existing)) {
           throw Object.assign(new Error("a private room follows its project; change the project instead"), { code: "conflict" });
         }
+        if (existing.peopleRoom) throw managedByPolyth();
         if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
           throw Object.assign(new Error("project patch must be an object"), { code: "invalid-input" });
         }
@@ -911,7 +962,7 @@ export function createProjectService(
         throw Object.assign(new Error("canonical project id and Space are required"), { code: "invalid-input" });
       }
       if (input.remote) {
-        if (input.personalOwner || input.room) throw Object.assign(new Error("a personal project is local"), { code: "invalid-input" });
+        if (input.personalOwner || input.room || input.people) throw Object.assign(new Error("a personal project is local"), { code: "invalid-input" });
         if (input.createDirectory) throw Object.assign(new Error("remote provisioning cannot create a local directory"), { code: "invalid-input" });
         return addRemote(input.path, input.remote, input.name, input.spaceId, input.id);
       }
@@ -932,8 +983,15 @@ export function createProjectService(
         const existing = items.find((p) => p.roomOwner === room.owner && p.parentProjectId === room.parentId && p.spaceId === input.spaceId);
         if (existing) return presented(existing);
       }
-      if (input.createDirectory || input.personalOwner || input.room) mkdirSync(path, { recursive: true });
-      return add(path, input.name, input.spaceId, input.composition, input.id, input.personalOwner, input.room, input.managedOperation);
+      if (input.people) {
+        if (input.personalOwner || input.room) throw Object.assign(new Error("the people room belongs to the Space"), { code: "invalid-input" });
+        const existing = items.find((p) => p.peopleRoom && p.spaceId === input.spaceId);
+        if (existing) return publicProject(existing);
+      }
+      if (input.createDirectory || input.personalOwner || input.room || input.people) mkdirSync(path, { recursive: true });
+      // The file every reader is shown instead of the folder.
+      if (input.people) ensureNoWorkspaceFile(path);
+      return add(path, input.name, input.spaceId, input.composition, input.id, input.personalOwner, input.room, input.managedOperation, input.people);
     },
     spaceOfProject: (id) => items.find((p) => p.id === id)?.spaceId,
     holdsServerData: (path) => {
@@ -959,6 +1017,12 @@ export function createProjectService(
       return project ? presented(project) : undefined;
     },
     parentOfRoom: (id) => items.find((p) => p.id === id)?.parentProjectId,
+    isPeopleRoom: (id) => items.some((p) => p.id === id && p.peopleRoom === true),
+    peopleRoomFolder: (spaceId) => items.find((p) => p.peopleRoom && p.spaceId === spaceId)?.path,
+    peopleProject(spaceId) {
+      const project = items.find((p) => p.peopleRoom && p.spaceId === spaceId);
+      return project ? publicProject(project) : undefined;
+    },
     projectById: (id) => {
       const project = items.find((p) => p.id === id);
       return project ? presented(project) : undefined;

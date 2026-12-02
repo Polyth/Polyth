@@ -93,6 +93,7 @@ import {
   type ServerPackageHost,
 } from "@polyth/plugins";
 import { createProjectService } from "./projects.ts";
+import { createPeopleRoomFiles, PEOPLE_ROOM_FILES_SERVICE } from "./peopleRoomFiles.ts";
 import { bindGitDiscoveryToDataDir } from "./gitDiscoveryBoundary.ts";
 import { createPermissionWaitingBus } from "./permissionWaiting.ts";
 import { createToolQuietBus } from "./toolQuiet.ts";
@@ -181,7 +182,7 @@ import { promptHistoryRoutes } from "./routes/promptHistory.ts";
 import { sharingRoutes } from "./routes/sharing.ts";
 import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
-import { projectVisibleToUser, setPrivateRoomParentLookup } from "./accountLimits.ts";
+import { projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
 import { createPersonalMcpReprovisioner, type PersonalMcpReprovisioner } from "./personalMcpReprovision.ts";
 import { assertRemoteOpenCodeUsable, type RemoteOpenCodeAccessDeps } from "./remoteOpenCodeAccess.ts";
 import { canonicalSecurity, isSourceEntrypoint } from "./runtimeSecurity.ts";
@@ -848,6 +849,7 @@ export async function boot(opts: BootOptions = {}) {
   });
   root.provide(CAP.projects, projects);
   setPrivateRoomParentLookup((projectId) => projects.parentOfRoom(projectId));
+  setPeopleRoomLookup((projectId) => projects.isPeopleRoom(projectId));
 
   // --- tenancy boundary. Built as early as possible so that package hosts,
   // route wiring, and the WS gateway can only ever be handed SCOPED services.
@@ -923,7 +925,8 @@ export async function boot(opts: BootOptions = {}) {
     canonicalOrigin: opts.canonicalOrigin ?? null,
   }));
   if (opts.nativeWebViews) services.provide(SERVER_NATIVE_WEB_VIEWS, opts.nativeWebViews);
-  const harnesses = createHarnessRegistry();
+  // The people room is no workspace: no harness probes, discovers or runs there.
+  const harnesses = createHarnessRegistry({ refusesProject: (projectId) => projects.isPeopleRoom(projectId) });
   services.provide(serverServiceKey("harnesses"), harnesses);
   const capabilityContributions = createCapabilityContributionRegistry();
   services.provide(serverServiceKey("harness.capabilities"), capabilityContributions);
@@ -931,6 +934,7 @@ export async function boot(opts: BootOptions = {}) {
     services.provide(serverServiceKey<T>(name), service);
   const svc = <T,>(name: string): T | undefined => services.get(serverServiceKey<T>(name));
   const requireSvc = <T,>(name: string): T => services.require(serverServiceKey<T>(name));
+  provideService(PEOPLE_ROOM_FILES_SERVICE, createPeopleRoomFiles({ registry: projects, forSpace: spaceServices }));
   // The bootstrap owner exists even when local password auth is disabled.
   // Secondary account existence is wired to the auth store later in boot;
   // until then notification delivery for them fails closed.
@@ -1778,6 +1782,8 @@ export async function boot(opts: BootOptions = {}) {
     runtime: AgentRuntime;
     info: RuntimeAcquisitionInfo;
   }> => {
+    // The `opencode.runtime` service reaches this without the harness registry.
+    if (projects.isPeopleRoom(projectId)) throw Object.assign(new Error("project not found"), { code: "not-found" });
     const dir = await cwdFor(projectId, cwd);
     const project = await projects.get(projectId);
     const spaceId = spaceGateway.resolveInternal(project?.spaceId).spaceId;
@@ -3062,6 +3068,7 @@ export async function boot(opts: BootOptions = {}) {
       return descriptor?.kind === "tool" ? redactToolInput(input, descriptor.inputSchema) : input;
     },
     projects, runtimes, broadcast, queue: store, org: store, profiles: store, behavior, secureSafe,
+    peopleRoomFolder: (spaceId) => projects.peopleRoomFolder(spaceId),
     // The agent Vault run: the session's own Space, entered as its acting
     // person (membership checked) or as system work with Space entries only.
     vaultSpace: ({ spaceId, actorUserId }) => {

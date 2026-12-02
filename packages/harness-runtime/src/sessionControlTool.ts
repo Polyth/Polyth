@@ -578,7 +578,7 @@ export function registerPolythSessionControl(
         ? ctx.projectId
         : text(parameters.projectId) ?? ctx.projectId;
       const targetProject = await scoped.projects.get(targetProjectId);
-      if (!targetProject || (hidesPrivate && privateProject(targetProject))) return notFound("project not found in the current Space");
+      if (!targetProject || targetProject.people || (hidesPrivate && privateProject(targetProject))) return notFound("project not found in the current Space");
 
       const targetSession = async (): Promise<SessionProjection> => {
         const sessionId = text(parameters.sessionId);

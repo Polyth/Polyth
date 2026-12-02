@@ -2186,7 +2186,14 @@ export interface NewChatPeopleDto extends SessionMentionOutsidersDto {
 export const SESSION_PURPOSE_CONVERSATION = "conversation" as const;
 
 export interface CreateConversationInput {
-  projectId: string;
+  /** The project the conversation belongs to. Absent: it belongs to no project
+   *  and lives in the Space's people room (`Project.people`), which the server
+   *  creates on first use. */
+  projectId?: string;
+  /** The one chat two people share. Needs exactly one participant and no
+   *  `projectId`. If the pair already has one, `text` is posted there and its
+   *  id is returned instead of a second chat. Its audience never changes. */
+  direct?: boolean;
   title?: string;
   /** People invited at start (user ids, the creator excluded). At least one.
    *  Each gets `collaborate` access to the conversation. */
@@ -2208,6 +2215,10 @@ export interface ConversationSessionStartedData {
 }
 
 export interface StartSessionFromConversationInput {
+  /** The project the session works in. Required when the conversation
+   *  belongs to no project (it lives in the people room); otherwise absent
+   *  or the conversation's own project. */
+  projectId?: string;
   /** `person/message` seqs to carry; at least one. */
   sourceSeqs: number[];
   /** Optional instruction appended after the carried messages. */
@@ -3187,6 +3198,10 @@ export interface SessionProjection {
    * and receives that package's per-turn context; forks inherit it. Absent
    * means an ordinary chat. */
   purpose?: string;
+  /** The two people of a direct conversation (`CreateConversationInput.direct`),
+   *  ids sorted. Set once at creation; its audience stays these two. A reader
+   *  finds the other person by dropping their own id. */
+  directPeople?: [string, string];
   /** The automation that started this session without a person. Set once at
    * creation by trusted server code, never accepted over HTTP and never
    * inherited by forks or delegated children. Absent on ordinary chats. */
@@ -3865,7 +3880,7 @@ export interface SessionReplayPage {
  * the correct icon before it is opened: without `resume`, `runtimeControl`
  * and `harnessTransition` a summary row misreads a provider-limit pause as a
  * failure and a dormant owned epoch as an unexpected runtime change. */
-export const SESSION_SUMMARY_FIELDS = ["id", "spaceId", "projectId", "parentId", "forkOf", "purpose", "origin", "title", "titleSource", "status", "createdAt", "updatedAt", "lastTurnAt", "model", "agent", "resolvedHarnessId", "folderId", "labelIds", "pinned", "branch", "worktreeId", "worktreePath", "autoAcceptSetting", "autoAccept", "autoAcceptAll", "attention", "resume", "paused", "waits", "runtimeControl", "harnessTransition", "historyImport", "backgroundWork", "goal", "isolationSummary", "isolationMerge", "sharing", "draftPreview", "repositoryScope"] as const satisfies readonly (keyof SessionProjection)[];
+export const SESSION_SUMMARY_FIELDS = ["id", "spaceId", "projectId", "parentId", "forkOf", "purpose", "directPeople", "origin", "title", "titleSource", "status", "createdAt", "updatedAt", "lastTurnAt", "model", "agent", "resolvedHarnessId", "folderId", "labelIds", "pinned", "branch", "worktreeId", "worktreePath", "autoAcceptSetting", "autoAccept", "autoAcceptAll", "attention", "resume", "paused", "waits", "runtimeControl", "harnessTransition", "historyImport", "backgroundWork", "goal", "isolationSummary", "isolationMerge", "sharing", "draftPreview", "repositoryScope"] as const satisfies readonly (keyof SessionProjection)[];
 
 /** Unread top-level chats per project the rail query returns; enough to show "9+". */
 export const RAIL_STATUS_UNREAD_PER_PROJECT = 10;
@@ -6364,6 +6379,12 @@ export interface Project {
    *  run (`POST /api/projects/personal`). Only its owner can see it. While it
    *  is a person's only project the shell shows no project chrome at all. */
   personal?: true;
+  /** The Space's people room: where conversations that belong to no project
+   *  live (`CreateConversationInput.projectId` absent). Every member can open
+   *  it, each chat in it is open only to its participants. It is created on
+   *  first use, nobody can rename, move or delete it, and `list()` never
+   *  returns it: the shell shows its chats under Team, not as a project. */
+  people?: true;
   /** A person's private room ("Only me") inside this project: owner-only, with
    *  its own folder and chats, shown under the project rather than beside it.
    *  Appearance and composition follow the parent. `list()` never returns it. */
@@ -6381,14 +6402,15 @@ export interface Project {
 }
 
 const rootProjectLists = new WeakMap<readonly object[], readonly object[]>();
-/** The projects a person picks from: never the private rooms the shell's
- *  registry also holds so a chat in one can find its project. The same input
- *  array yields the same output array, so this is safe in a store selector. */
-export function rootProjects<T extends { parentProjectId?: string }>(projects: readonly T[]): readonly T[] {
+/** The projects a person picks from: never the private rooms or the people
+ *  room the shell's registry also holds so a chat in one can find its project.
+ *  The same input array yields the same output array, so this is safe in a
+ *  store selector. */
+export function rootProjects<T extends { parentProjectId?: string; people?: true }>(projects: readonly T[]): readonly T[] {
   const known = rootProjectLists.get(projects);
   if (known) return known as readonly T[];
-  const roots = projects.some((project) => project.parentProjectId !== undefined)
-    ? projects.filter((project) => project.parentProjectId === undefined)
+  const roots = projects.some((project) => project.parentProjectId !== undefined || project.people === true)
+    ? projects.filter((project) => project.parentProjectId === undefined && project.people !== true)
     : projects;
   rootProjectLists.set(projects, roots);
   return roots;
@@ -6531,6 +6553,9 @@ export interface ProjectService {
   /** The caller's private room in a project they can open, created on first
    *  use. Only a person has one; a room or a personal project has none. */
   ensurePrivateRoom?(parentProjectId: string): Promise<Project>;
+  /** The Space's people room (`Project.people`), created on first use. Only a
+   *  person may ask for it. Optional so old fakes remain valid. */
+  ensurePeople?(): Promise<Project>;
   /** Rooms of one project this caller may open: their own, or every room for
    *  trusted server work. Optional so old fakes remain valid. */
   privateRooms?(parentProjectId: string): Promise<Project[]>;

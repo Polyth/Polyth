@@ -236,6 +236,8 @@ import type {
   StartSessionResult,
 } from "@polyth/contracts";
 import { friendlyError, isMutationOutcomeUnknown, matchesSendShortcut, modKeyLabel, parseModelRef } from "../settings.ts";
+import NewChatPeopleRow from "./team/NewChatPeopleRow.tsx";
+import { clearNewChatPeople, firstNameOf, openPeopleChat, sendToPeople, useNewChatRecipients } from "../team.ts";
 import { Icon } from "../icons.tsx";
 import ModelPicker from "@polyth/models/model-picker";
 import { modelSupportsThinking, thinkingVariantLabel } from "@polyth/models/model-presentation";
@@ -292,6 +294,7 @@ import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableC
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
   beginConversationSelection, endConversationSelection, openConversationStart, useConversationSelection,
+  useConversationSelectionActions,
 } from "../conversationSelection.ts";
 import {
   cachedMentionOutsiders, forgetPersonMessageOperation, loadChatMentionCandidates, loadMentionCandidates, loadMentionOutsiders, loadNewChatPeople, personInitials, personMessageOperationId,
@@ -962,14 +965,52 @@ export default function Composer(props: { variant?: "docked" | "widget" }) {
     const session = s.sessions.find((x) => x.id === s.activeSessionId);
     return session?.purpose === "conversation";
   });
-  return <ComposerBody {...props} peopleOnly={peopleOnly} conversation={conversation} />;
+  // An unsent chat addressed to people (picked in Team) is a conversation
+  // from its first word: no agent, no model, nothing to choose but the words.
+  const noSession = useStore((s) => s.activeSessionId === null);
+  const recipients = useNewChatRecipients();
+  const peopleDraft = noSession && props.variant !== "widget" && recipients.length > 0;
+  return (
+    <ComposerBody
+      {...props}
+      peopleOnly={peopleOnly || peopleDraft}
+      conversation={conversation || peopleDraft}
+      peopleDraft={peopleDraft ? recipients : NO_RECIPIENTS}
+    />
+  );
 }
+
+const NO_RECIPIENTS: readonly { userId: string; name: string }[] = [];
+
+/** Where a file dropped on the composer is kept. A chat with people that
+ *  belongs to no project keeps its files with the chat (the people room), not
+ *  in the project the workspace happens to show: the server would refuse that
+ *  pairing, and it would put a private chat's file in a project folder. */
+const attachmentProjectOf = (sessionId: string | null): string | null => {
+  const current = getState();
+  const own = sessionId ? current.sessions.find((row) => row.id === sessionId)?.projectId : undefined;
+  return own && current.projectRegistry.projects.some((project) => project.id === own && project.people === true)
+    ? own
+    : current.activeProjectId;
+};
+
+/** "Olena", "Olena and Marko", "Olena, Marko and Dana" in the page's language. */
+const namesLine = (names: readonly string[]): string => {
+  try {
+    return new Intl.ListFormat(document.documentElement.lang || undefined, { style: "long", type: "conjunction" }).format(names);
+  } catch {
+    return names.join(", ");
+  }
+};
 
 function ComposerBody({
   variant = "docked",
   peopleOnly = false,
   conversation = false,
+  peopleDraft = NO_RECIPIENTS,
 }: {
+  /** The people an unsent chat is addressed to; empty for any other composer. */
+  peopleDraft?: readonly { userId: string; name: string }[];
   variant?: "docked" | "widget";
   /** A view-only reader: people messages only, never an agent turn. */
   peopleOnly?: boolean;
@@ -2064,6 +2105,7 @@ function ComposerBody({
   }, [text]);
 
   const selection = useConversationSelection(conversation ? session?.id ?? null : null);
+  const selectionActions = useConversationSelectionActions();
   const selectingConversation = selection.sessionId !== null;
   const viewOnlyComposer = peopleOnly;
   const peopleMode = peopleModeActive({
@@ -2112,6 +2154,35 @@ function ComposerBody({
     if (primaryPointerIsFine()) mentionAccessPrimaryRef.current?.focus();
     return true;
   }, []);
+
+  const peopleDraftRef = useRef(peopleDraft);
+  peopleDraftRef.current = peopleDraft;
+  /** The first words of a chat with the people picked in Team. The chat is
+   *  made with them, in no project; one person is the pair's direct chat. */
+  const sendPeopleDraft = useCallback((override?: string) => {
+    const people = peopleDraftRef.current.map((person) => person.userId);
+    inputRef.current?.finishComposition();
+    const raw = (override ?? inputRef.current?.getText() ?? text).trim();
+    if (people.length === 0 || raw === "" || peopleSendingRef.current) return;
+    const projectAtSend = getState().activeProjectId;
+    peopleSendingRef.current = true;
+    setPeopleSending(true);
+    void sendToPeople(people, raw).then(async (id) => {
+      // Only the words that travelled go: what was typed meanwhile stays.
+      if ((inputRef.current?.getText() ?? "").trim() === raw) {
+        setText("");
+        inputRef.current?.replaceText("");
+        if (projectAtSend) clearNewSessionDraft(projectAtSend);
+      }
+      clearNewChatPeople();
+      await openPeopleChat(id);
+    }).catch((error) => {
+      setUiError(friendlyError(tr("composer.people.sendFailed"), error));
+    }).finally(() => {
+      peopleSendingRef.current = false;
+      setPeopleSending(false);
+    });
+  }, [text]);
 
   const sendPeopleMessage = useCallback((override?: string) => {
     const target = sessionIdRef.current;
@@ -2234,7 +2305,7 @@ function ComposerBody({
     })));
   }, [offerImages]);
   const attachFiles = useCallback((files: File[]) => {
-    const projectId = getState().activeProjectId;
+    const projectId = attachmentProjectOf(sessionIdRef.current);
     if (projectId && files.length > 0) attachFilesTo(projectId, sessionIdRef.current, files);
   }, [attachFilesTo]);
   const attachPastedText = useCallback((pasted: string, projectId: string, sessionId: string | null) => {
@@ -2269,7 +2340,7 @@ function ComposerBody({
       (source === "photos" ? photoInputRef : fileInputRef).current?.click();
       return;
     }
-    const projectId = getState().activeProjectId;
+    const projectId = attachmentProjectOf(sessionIdRef.current);
     if (!projectId) return;
     const target = sessionIdRef.current;
     const pickerScope = scopedDraftCacheKey(target);
@@ -2311,7 +2382,7 @@ function ComposerBody({
   }, [attachFilesTo]);
 
   const onPaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const projectId = getState().activeProjectId;
+    const projectId = attachmentProjectOf(sessionIdRef.current);
     if (!projectId) return;
     promoteHistoryDraft();
     const files = Array.from(e.clipboardData?.files ?? []);
@@ -2930,6 +3001,11 @@ function ComposerBody({
     // person message and stops there, even while the agent is working.
     if (peopleModeRef.current && !queueEdit && sessionIdRef.current) {
       sendPeopleMessage(expandChatMentions((override ?? inputRef.current?.getText() ?? "").trim(), draftChatLinks()));
+      return;
+    }
+    // Addressed to people before any chat exists: the chat is made with them.
+    if (peopleDraftRef.current.length > 0 && !sessionIdRef.current && !queueEdit) {
+      if (!parkAsDraft) sendPeopleDraft(override);
       return;
     }
     // The latch is the synchronous witness, not this render's values: a
@@ -3734,7 +3810,7 @@ function ComposerBody({
     newSessionAutoApprove, newSessionGoal, newSessionIntent, commandCatalog, compactPending,
     catalogHarnessId, routeCatalog.harnessName, runtimeFeatures?.capabilities.steering,
     draftExecution, draftRoute, profiles, activeProject?.defaults?.harness, newChatPersonHarness,
-    sendPeopleMessage, peopleSendAwaitsAnswer, refreshMentionPeople, submitMode,
+    sendPeopleMessage, sendPeopleDraft, peopleSendAwaitsAnswer, refreshMentionPeople, submitMode,
     imageChoice.waiting, imageChoice.choose,
   ]);
   useEffect(() => { sendRef.current = send; }, [send]);
@@ -4751,7 +4827,10 @@ function ComposerBody({
     reportComposerDraft(answerLaterSessionId, hasDraft);
   }, [answerLaterSessionId, hasDraft]);
   useEffect(() => () => reportComposerDraft(answerLaterSessionId, false), [answerLaterSessionId]);
-  const peopleSendDisabled = peopleSending || (liveText.trim() === "" && attachments.length === 0);
+  // A chat is made from its first words; attachments follow once it exists.
+  const peopleSendDisabled = peopleSending || (peopleDraft.length > 0
+    ? liveText.trim() === ""
+    : liveText.trim() === "" && attachments.length === 0);
   const runningHasSend = !sendDisabled;
   const runningPrimaryLabel = queueEdit
     ? tr("composer.saveQueuedMessageInIts")
@@ -4852,7 +4931,7 @@ function ComposerBody({
     {startSessionEntry}
     <button
       className="send composer-people-send"
-      onClick={() => (sessionIdRef.current ? sendPeopleMessage() : send())}
+      onClick={() => (sessionIdRef.current ? sendPeopleMessage() : peopleDraftRef.current.length > 0 ? sendPeopleDraft() : send())}
       aria-label={peopleLabel}
       title={peopleLabel}
       disabled={peopleSendDisabled}
@@ -5116,6 +5195,7 @@ function ComposerBody({
       // ridden keyboard has landed.
       style={phoneLayout && bandHeight > 0 ? { "--composer-band": `${bandHeight}px` } as CSSProperties : undefined}
       className={`composer ${widgetMode ? "composer-widget" : "composer-chat"} composer-simple${widgetMode ? "" : " composer-focus-light"}${stateClass}`}
+      {...(peopleDraft.length > 0 ? { "data-people-draft": "" } : {})}
       aria-busy={creatingSession || undefined}
       // Its stack lines (queue, suggestion) fold with the dock's.
       {...{ [PENDING_STACK_CONTAINER]: "" }}
@@ -5192,9 +5272,10 @@ function ComposerBody({
         onDrop={(e) => {
           const k = dragKind(e.dataTransfer);
           setDropHint(null);
-          if (!k || !activeProjectId) return;
+          const dropProjectId = attachmentProjectOf(sessionIdRef.current);
+          if (!k || !dropProjectId) return;
           e.preventDefault();
-          void dropIntoSession(e.dataTransfer, activeProjectId, sessionIdRef.current,
+          void dropIntoSession(e.dataTransfer, dropProjectId, sessionIdRef.current,
             (reason) => setUiError(tr("composer.couldNotAttach", { reason })), attachFiles);
         }}
       >
@@ -5241,6 +5322,7 @@ function ComposerBody({
           and the pie immediately beside it), then the editor, then the rail.
           `composer.config` sits on that same line, so a package can speak about
           the selected route beside the chip that names it. */}
+      {peopleDraft.length > 0 && <NewChatPeopleRow />}
       {!peopleOnly && !peopleMode && (modelControl || effortControl || contextPie || phoneLayout) && (
         <div className="composer-config composer-config-row">
           {modelControl}
@@ -5263,6 +5345,17 @@ function ComposerBody({
               : tr("conversation.selectedCount", { count: selection.seqs.length })}
           </span>
           <Button size="sm" variant="quiet" onClick={endConversationSelection}>{tr("common.cancel")}</Button>
+          {session && selectionActions.map((action) => (
+            <Button
+              key={action.id}
+              size="sm"
+              variant="quiet"
+              disabled={selection.seqs.length === 0 || action.enabled?.(selection.seqs) === false}
+              onClick={() => action.run({ sessionId: session.id, seqs: selection.seqs, done: endConversationSelection })}
+            >
+              {action.label()}
+            </Button>
+          ))}
           <Button size="sm" variant="primary" disabled={selection.seqs.length === 0} onClick={openConversationStart}>
             {tr("common.continue")}
           </Button>
@@ -5340,6 +5433,8 @@ function ComposerBody({
             ? modeText(activeMode.placeholder) || activeModeLabel
             : shellMode
             ? tr("composer.enterAWorkspaceShellCommand")
+            : peopleDraft.length > 0
+              ? tr("team.draft.placeholder", { names: namesLine(peopleDraft.map((person) => firstNameOf(person.name))) })
             : peopleOnly
               ? tr(shellLayout === "phone" ? "composer.people.placeholderShort" : "composer.people.placeholder")
               : shellLayout === "phone"

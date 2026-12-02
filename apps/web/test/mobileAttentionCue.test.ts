@@ -164,11 +164,11 @@ test("mobile header title has no arrow, keeps its context on a quiet line, and k
   assert.doesNotMatch(styles, /mobile-session-selector-arrow/);
   assert.doesNotMatch(mobileHeaderCss, /mobile-session-selector-arrow/);
 
-  // Package status marks lead the name inside its own text (one centred group
-  // on the title's baseline, inked and sized from the title); the owner's name
-  // alone takes a quiet line under it.
-  assert.match(mobileHeaderTsx, /<span className="mobile-island-title-text">\s*\{!attentionCue && \(\s*<SessionHeaderStatus context=\{[^}]*\}\} \/>\s*\)\}\s*\{activeTitleText\}\s*<\/span>/);
-  assert.match(mobileHeaderTsx, /\{activeTitleText\}\s*<\/span>[\s\S]*?\{!attentionCue && !conversation && session\?\.sharing\?\.owner && \(\s*<span className="mobile-island-owner"/);
+  // Package glyph marks lead the name inside its own text (one centred group
+  // on the title's baseline, inked and sized from the title); a package's
+  // words and the owner's name share one quiet line under it.
+  assert.match(mobileHeaderTsx, /<span className="mobile-island-title-text">\s*\{!attentionCue && \(\s*<SessionHeaderStatus form="marks" context=\{[^}]*\}\} \/>\s*\)\}\s*\{activeTitleText\}\s*<\/span>/);
+  assert.match(mobileHeaderTsx, /\{activeTitleText\}\s*<\/span>[\s\S]*?\{!attentionCue && \(\s*<span className="mobile-island-context">\s*<SessionHeaderStatus form="words" context=\{[^}]*\}\} \/>\s*\{!conversation && session\?\.sharing\?\.owner && \(\s*<span className="mobile-island-owner"/);
   assert.doesNotMatch(mobileHeaderTsx, /mobile-island-meta/);
   assert.match(styles, /\.mobile-island-text \{[^}]*flex-direction: column;/);
   assert.match(styles, /\.mobile-island-title-text > \.session-header-status \{[^}]*display: inline-flex;[^}]*color: var\(--muted\);/);
@@ -177,7 +177,8 @@ test("mobile header title has no arrow, keeps its context on a quiet line, and k
   // One line, always, cut at the end: every chat's title sits at the same height.
   assert.match(styles, /\.mobile-island-title-text \{[^}]*display: block;[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
   assert.doesNotMatch(styles, /\.mobile-island-title-text \{[^}]*line-clamp/);
-  assert.match(styles, /\.mobile-island-text > \.mobile-island-owner \{[^}]*color: var\(--muted\);[^}]*font-size: var\(--font-meta\);/);
+  assert.match(styles, /\.mobile-island-text > \.mobile-island-context \{[^}]*display: flex;[^}]*color: var\(--muted\);[^}]*font-size: var\(--font-meta\);/);
+  assert.match(styles, /\.mobile-island-context > \.session-header-words:not\(:empty\) \+ \.mobile-island-owner::before \{/);
 
   // Title reserves a leading column only for an attention dot.
   assert.match(styles, /\.mobile-session-selector\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/);

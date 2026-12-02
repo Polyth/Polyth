@@ -76,6 +76,9 @@ function closeRemovesChats(
   return {
     ...projects,
     async remove(id) {
+      // Refused, and refused first: the people room is never deleted, so its
+      // chats must not be gone by the time the registry says so.
+      if ((await projects.get(id))?.people) return remove(id);
       for (const session of await sessions.list(id)) {
         if (session.spaceId && session.spaceId !== ctx.spaceId) continue;
         await dropUnlessGone(session.id);
@@ -426,8 +429,12 @@ function scopeSessions(
     // The conversation creator and every participant are resolved from the
     // authenticated Space context, never from the body.
     scoped.createConversation = (input, admission) => guarded(async () => {
-      const project = await projects.get(input.projectId);
-      if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
+      // No project named is a chat in the people room, which the authority
+      // below resolves for this Space; a named one must be the caller's to open.
+      if (input.projectId !== undefined) {
+        const project = await projects.get(input.projectId);
+        if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
+      }
       const author = admittedAuthor(ctx, admission?.author, people?.directory);
       return createConversation(input, author ? { author } : {});
     });

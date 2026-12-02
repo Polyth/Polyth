@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { rootProjects, type Project, type SessionSharingView } from "@polyth/contracts";
+import { replacementActiveId } from "../src/projectRegistry.ts";
 import { offersPrivateRoom, othersRead, privateRoomOf, rootProjectId, roomChatCount, roomWaiting } from "../src/privateRoom.ts";
 
 const project = (id: string, extra: Partial<Project> = {}): Project => ({ id, name: id, path: `/${id}`, createdAt: 0, ...extra });
@@ -18,6 +19,15 @@ test("pickers list projects, never rooms, and a stable input gives a stable list
   assert.equal(rootProjects(all), rootProjects(all), "safe in a store selector");
   const noRooms = [wellness, solo];
   assert.equal(rootProjects(noRooms), noRooms);
+});
+
+test("the people room is never a project to pick or to land on", () => {
+  const people = project("people", { people: true });
+  const withRoom = [people, wellness, solo];
+  assert.deepEqual(rootProjects(withRoom).map((row) => row.id), ["wellness", "solo"]);
+  assert.equal(rootProjects(withRoom), rootProjects(withRoom), "safe in a store selector");
+  assert.equal(replacementActiveId([people, room, wellness], "gone"), "wellness");
+  assert.equal(replacementActiveId([people, wellness], null), "wellness");
 });
 
 test("a private chat is offered only once someone else really works in the project", () => {

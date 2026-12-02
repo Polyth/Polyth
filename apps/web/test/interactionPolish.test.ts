@@ -38,7 +38,7 @@ test("terminal rename has a touch path on the active tab only; other double-clic
   // Touch renames from one pencil on the active tab, never on every tab.
   assert.match(terminal, /t\.id === tab\?\.id && renaming !== t\.id && \(\s*<IconButton[\s\S]*?className="term-tab-rename-btn"/);
   // Double-click renames only for people who may manage the chat.
-  assert.match(sessions, /onDoubleClick=\{\(\) => \{ if \(manage && !selectMode\) \{ setTitle/);
+  assert.match(sessions, /onDoubleClick=\{\(\) => \{ if \(verbs\.rename && !selectMode\) \{ setTitle/);
   // The rename shortcut's touch alternative is the row menu (long-press,
   // context menu, or the ellipsis on the active/open row). Rename is the
   // first entry of the row's ui/Menu.

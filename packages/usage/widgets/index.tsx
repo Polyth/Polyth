@@ -46,11 +46,11 @@ const PREFETCH_DELAY_MS = 1_500;
  * on the first visit of a fresh tab. Hidden documents never pay for this.
  */
 function scheduleUsagePrefetch(
-  snapshot: () => { activeSessionId: string | null; activeProjectId: string | null },
+  snapshot: () => { workspaceSessionId: string | null; activeProjectId: string | null },
 ): () => void {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return () => undefined;
   const timer = setTimeout(() => {
-    const { activeSessionId, activeProjectId } = snapshot();
+    const { workspaceSessionId: activeSessionId, activeProjectId } = snapshot();
     const prefs = getUsageDashboardPrefs();
     const view = effectiveUsageView(prefs.view, activeSessionId);
     const query = queryFor(view, activeSessionId, activeProjectId, prefs.range, viewerTimezone());

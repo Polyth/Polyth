@@ -12,6 +12,7 @@ import {
 } from "../../store.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
+import { directPartner, isPeopleRoom, sessionDisplayTitle, teamSelfId, useTeamPerson } from "../../team.ts";
 import { useHasArchivedSessions } from "../../useHasArchivedSessions.ts";
 import { chatReadByOthers, continuePrivately } from "../../privateRoom.ts";
 import { openSession, prefetchSessionTail, deleteSession, restoreSession, forkSession, ensureSessionsListed, refreshSessions, withOptimisticSessionChange } from "../../init.ts";
@@ -24,9 +25,10 @@ import { sessionLeadMark, sessionLeadState, type SessionLeadMark } from "../../s
 import { fmtSessionElapsed, fullSessionTitle } from "../../format.ts";
 import { draftTitleSource, sessionDraftMark } from "../../sessionDraft.ts";
 import { friendlyError } from "../../settings.ts";
-import { confirmAlert } from "../../alerts.ts";
 import {
   archiveSessionWithPolicy,
+  confirmSessionDelete,
+  sessionVerbs,
   needsDestructiveConfirm,
   renameSessionTitle,
   toggleSessionPin,
@@ -367,7 +369,7 @@ export function SessionRow({
   };
 
   const performDelete = () => {
-    const label = s.title || tr("sidebar.sessionlist.session");
+    const label = sessionDisplayTitle(s) || tr("sidebar.sessionlist.session");
     void deleteSession(s.id)
       .then(() => {
         successFeedback();
@@ -382,12 +384,7 @@ export function SessionRow({
   };
 
   const quickDelete = async () => {
-    const label = s.title || tr("sidebar.sessionlist.session");
-    const activity = [
-      s.isolation ? tr("sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted") : "",
-      needsDestructiveConfirm(s) ? tr("sidebar.sessionlist.theAgentIsStillRunningOr") : "",
-    ].filter(Boolean).join(" ");
-    if (!await confirmAlert(tr("sidebar.sessionlist.deleteValueValueThisPermanentlyRemovesThe", { label: label, activity: activity ? ` ${activity}` : "" }), { title: tr("sidebar.sessionlist.deleteSession"), confirmLabel: tr("common.delete") })) return;
+    if (!await confirmSessionDelete(s, { warnRunning: true })) return;
     performDelete();
   };
 
@@ -395,12 +392,7 @@ export function SessionRow({
   // confirmation unless the session is still active or owns a workspace.
   const shiftQuickDelete = async () => {
     if (s.isolation || needsDestructiveConfirm(s)) {
-      const label = s.title || tr("sidebar.sessionlist.session");
-      const activity = [
-        s.isolation ? tr("sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted") : "",
-        needsDestructiveConfirm(s) ? tr("sidebar.sessionlist.theAgentIsStillRunningOr") : "",
-      ].filter(Boolean).join(" ");
-      if (!await confirmAlert(tr("sidebar.sessionlist.deleteValueValueThisPermanentlyRemovesThe", { label: label, activity: ` ${activity}` }), { title: tr("sidebar.sessionlist.deleteSession"), confirmLabel: tr("common.delete") })) return;
+      if (!await confirmSessionDelete(s, { warnRunning: true })) return;
     }
     performDelete();
   };
@@ -455,14 +447,16 @@ export function SessionRow({
       setUiError(friendlyError(tr("common.error"), e));
     }
   };
-  const displayTitle = fullSessionTitle(s.title, eventsTitle ?? draftTitleSource(s));
+  // A direct chat reads as the other person wherever it is listed.
+  const directPerson = useTeamPerson(s.directPeople ? directPartner(s, teamSelfId()) : undefined);
+  const displayTitle = directPerson?.name ?? fullSessionTitle(s.title, eventsTitle ?? draftTitleSource(s));
   const draftMark = sessionDraftMark(s, s.id === activeSessionId);
   const draftLabel = tr("sidebar.sessionlist.draft");
   const leadDescription = conversation ? undefined : statusDescription(rowStatus, opening);
   // One decision for the state column's mark and the row's data-lead flag.
   const leadMark = sessionLeadMark({ status: rowStatus, opening, conversation, pinned: s.pinned !== undefined });
   const pinnedLabel = tr("sidebar.sessionlist.pinnedChats");
-  const actionsLabel = tr("sidebar.sessionlist.actionsForValue", { value: s.title || tr("sidebar.sessionlist.session") });
+  const actionsLabel = tr("sidebar.sessionlist.actionsForValue", { value: sessionDisplayTitle(s) || tr("sidebar.sessionlist.session") });
   const checkedLabels = s.labelIds ?? [];
   const normalizedLabelQuery = labelQuery.trim().toLocaleLowerCase(getLocale());
   const visibleLabels = normalizedLabelQuery === ""
@@ -488,6 +482,7 @@ export function SessionRow({
   // Rename, archive, delete and sharing changes need manage access; a chat
   // shared with less offers only what the reader may do.
   const manage = canManageSession(s);
+  const verbs = sessionVerbs(s, manage);
   const projects = getState().projectRegistry.projects;
   // To another project, or to another checkout of this one.
   const movable = canMoveSession(s, projects) || (otherCheckouts && canMoveSessionAnywhere(s, projects));
@@ -496,7 +491,7 @@ export function SessionRow({
   // A conversation is shared by nature; its lead mark already says so.
   const sharedLabel = conversation || !chatReadByOthers(s) ? undefined : sharingMarkerLabel(s.sharing);
   const menuEntries: MenuEntry[] = [
-    ...(manage ? [{ id: "rename", label: tr("common.rename"), onSelect: () => { setTitle(s.title); setRenaming(true); } } satisfies MenuEntry] : []),
+    ...(verbs.rename ? [{ id: "rename", label: tr("common.rename"), onSelect: () => { setTitle(s.title); setRenaming(true); } } satisfies MenuEntry] : []),
     ...(!s.isolation ? [{
       id: "fork",
       label: tr("sidebar.sessionlist.fork"),
@@ -531,7 +526,7 @@ export function SessionRow({
       label: s.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),
       onSelect: () => onTogglePin(s),
     },
-    ...(s.sharing ? [{
+    ...(s.sharing && verbs.share ? [{
       id: "share",
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       onSelect: () => openSessionSharing(s.id),
@@ -543,13 +538,15 @@ export function SessionRow({
     } satisfies MenuEntry] : []),
     ...(manage ? [
       "separator",
-      s.status === "archived"
-        ? {
+      ...(s.status === "archived"
+        ? [{
             id: "restore",
             label: tr("common.restore"),
             onSelect: () => void restoreSession(s.id).then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
-          }
-        : { id: "archive", label: tr("common.archive"), onSelect: () => void quickArchive() },
+          }]
+        : verbs.archive
+          ? [{ id: "archive", label: tr("common.archive"), onSelect: () => void quickArchive() }]
+          : []),
       { id: "delete", label: tr("common.delete"), danger: true, onSelect: () => void quickDelete() },
     ] satisfies MenuEntry[] : []),
     ...(labels.length > 0 ? [{ heading: tr("sidebar.sessionlist.labels") }] : []),
@@ -580,7 +577,7 @@ export function SessionRow({
           type="checkbox"
           className="session-check"
           checked={selected}
-          aria-label={tr("sidebar.sessionlist.selectValue", { value: s.title || tr("sidebar.sessionlist.session") })}
+          aria-label={tr("sidebar.sessionlist.selectValue", { value: sessionDisplayTitle(s) || tr("sidebar.sessionlist.session") })}
           onChange={() => onToggleSelect(s.id)}
         />
       )}
@@ -610,7 +607,7 @@ export function SessionRow({
             aria-expanded={swipeRevealed}
             aria-busy={opening || undefined}
             aria-label={selectMode
-              ? tr("sidebar.sessionlist.selectValue", { value: s.title || tr("sidebar.sessionlist.session") })
+              ? tr("sidebar.sessionlist.selectValue", { value: sessionDisplayTitle(s) || tr("sidebar.sessionlist.session") })
               : tr("sidebar.sessionlist.openValue", { displayTitle: draftMark ? `${displayTitle}, ${draftLabel}` : displayTitle })}
             aria-pressed={selectMode ? selected : undefined}
             onPointerEnter={() => prefetchSessionTail(s.id)}
@@ -651,7 +648,7 @@ export function SessionRow({
               markSessionPerformance("session_click", s.id);
               onOpen(s.id);
             }}
-            onDoubleClick={() => { if (manage && !selectMode) { setTitle(s.title); setRenaming(true); } }}
+            onDoubleClick={() => { if (verbs.rename && !selectMode) { setTitle(s.title); setRenaming(true); } }}
             // A row dragged onto the workspace opens beside the open chat.
             // Dragged onto a project row, it moves there.
             draggable={splitDraggable || moveDraggable ? true : undefined}
@@ -858,11 +855,11 @@ export function SessionRow({
       </ResponsiveOverlay>
       {!renaming && manage && (swipeX !== null || swipeRevealed || shiftQuick) && (
         <span className="session-quick">
-          {s.status !== "archived" && (
+          {s.status !== "archived" && verbs.archive && (
             <button
               className="session-quick-btn"
-              title={tr("sidebar.sessionlist.archiveValue2", { value: s.title || tr("sidebar.sessionlist.session") })}
-              aria-label={tr("sidebar.sessionlist.archiveValue2", { value: s.title || tr("sidebar.sessionlist.session") })}
+              title={tr("sidebar.sessionlist.archiveValue2", { value: sessionDisplayTitle(s) || tr("sidebar.sessionlist.session") })}
+              aria-label={tr("sidebar.sessionlist.archiveValue2", { value: sessionDisplayTitle(s) || tr("sidebar.sessionlist.session") })}
               onClick={shiftQuick && swipeX === null && !swipeRevealed
                 ? () => void quickArchive({ deliberate: true })
                 : () => void quickArchive()}
@@ -870,8 +867,8 @@ export function SessionRow({
           )}
           <button
             className="session-quick-btn danger"
-            title={tr("sidebar.sessionlist.deleteValue", { value: s.title || tr("sidebar.sessionlist.session") })}
-            aria-label={tr("sidebar.sessionlist.deleteValue", { value: s.title || tr("sidebar.sessionlist.session") })}
+            title={tr("sidebar.sessionlist.deleteValue", { value: sessionDisplayTitle(s) || tr("sidebar.sessionlist.session") })}
+            aria-label={tr("sidebar.sessionlist.deleteValue", { value: sessionDisplayTitle(s) || tr("sidebar.sessionlist.session") })}
             onClick={shiftQuick && swipeX === null && !swipeRevealed ? shiftQuickDelete : quickDelete}
           >✕</button>
         </span>
@@ -892,6 +889,8 @@ export default function SessionList({
   dateFilter = EMPTY_SESSION_DATE_FILTER,
   leadingExclude,
   pinnedAbove = false,
+  hidden,
+  quietWhenEmpty = false,
 }: {
   projectId: string;
   query?: string;
@@ -910,6 +909,11 @@ export default function SessionList({
    *  count as listed, so their subagents stay with them instead of turning
    *  into rows of this list. Search results keep theirs. */
   pinnedAbove?: boolean;
+  /** Chats of this project another part of the navigator already shows (a
+   *  direct chat is its person's row in Team). */
+  hidden?: (session: SessionProjection) => boolean;
+  /** Say nothing when there is no chat to list, instead of "No chats yet". */
+  quietWhenEmpty?: boolean;
 }) {
   const sessionsRaw = useStore((st) => st.sessions);
   const pendingSends = useStore((st) => st.pendingSends);
@@ -994,12 +998,15 @@ export default function SessionList({
   // UI, by an agent, by a shell. The server bumps this project's topology
   // revision when that happens, so the list re-reads without a reload.
   const worktreeTopology = useStore((st) => st.worktreeTopology[projectId] ?? 0);
+  // The people room holds chats between people: no folder, so no worktrees.
+  const peopleRoom = useStore((st) =>
+    isPeopleRoom(st.projectRegistry.projects.find((candidate) => candidate.id === projectId)));
   const reloadOrg = () => {
     void api.listLabels().then(setLabels);
-    void api.listWorktrees(projectId).then(setWorktrees);
+    if (!peopleRoom) void api.listWorktrees(projectId).then(setWorktrees);
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(reloadOrg, [projectId, worktreeTopology]);
+  useEffect(reloadOrg, [projectId, worktreeTopology, peopleRoom]);
 
   const onChanged = () => {
     void refreshSessions(projectId);
@@ -1009,9 +1016,9 @@ export default function SessionList({
   const laneSessions = useLaneSessions(sessions);
   const projectSessions = useMemo(
     () => laneSessions
-      .filter((s) => s.projectId === projectId)
+      .filter((s) => s.projectId === projectId && !hidden?.(s))
       .sort(compareSessionNavigation),
-    [laneSessions, projectId],
+    [laneSessions, projectId, hidden],
   );
   const projectSessionsById = useMemo(
     () => new Map(projectSessions.map((session) => [session.id, session])),
@@ -1467,7 +1474,7 @@ export default function SessionList({
       {pinnedAbove && pinned.length > 0 && unpinnedRoots.length === 0 && !pages.hasMore && (
         <div className="empty session-list-empty">{tr("sidebar.sessionlist.allPinnedAbove")}</div>
       )}
-      {matchingActive.length === 0 && (
+      {matchingActive.length === 0 && !quietWhenEmpty && (
         <div className="empty session-list-empty">
           {/* A first chat is not a filter miss. */}
           {projectSessions.some((session) => session.status !== "archived")
