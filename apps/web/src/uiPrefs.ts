@@ -93,6 +93,9 @@ const LEGACY_MOBILE_SHORTCUTS = ["files", "git", "terminal", "browser", "notific
  *  the account and actions in the navigator's column became the default. */
 const LEGACY_SHELL_LAYOUT: ShellLayout = "classic";
 const LEGACY_SHELL_ACTIONS_DOCK: ShellDockSide = "end";
+/** A record saved while floating columns were the default did not need to
+ *  store them: it keeps the islands it was drawing. */
+const LEGACY_FLOATING_COLUMNS = true;
 /** Records saved before the title moved off the bare bar keep their line. */
 const LEGACY_SHELL_TITLE: ShellTitlePlacement = "chat";
 export type ActionGrouping = "grouped" | "ungrouped";
@@ -298,7 +301,10 @@ export const UI_DEFAULTS: UiSettings = {
   // The theme styles divide the scale by 1.8 (9 / 5) so this default draws
   // their native radii; change both together.
   rounding: 9,
-  glassEffect: "matte",
+  // A fresh install is the Polyth theme (appearanceThemes.ts): flush columns
+  // on the scheme's own colour, no glass and no backdrop. A saved record
+  // that lacks one of these keeps what it drew (the LEGACY_* values below).
+  glassEffect: "off",
   hideBorders: true,
   shellLook: "standard",
   mirrorLayout: false,
@@ -332,13 +338,13 @@ export const UI_DEFAULTS: UiSettings = {
   assistantMessageActions: ASSISTANT_MESSAGE_ACTIONS_DEFAULT,
   showAnswerQuickActions: true,
   topRailAlignment: "center",
-  topRailSurface: "floating",
-  // A fresh window is the chat between two floating columns and no top bar:
+  topRailSurface: "flat",
+  // A fresh window is the chat between two flush columns and no top bar:
   // the tools go to the launcher strip; search, notifications, Settings and
   // the account close the navigator's column, so it shows one Settings gear.
   shellLayout: "bare",
   shellBarStyle: "spread",
-  floatingColumns: true,
+  floatingColumns: false,
   shellToolsDock: "end",
   shellActionsDock: "start",
   // A fresh window draws no top bar at all: the active chat is named by its
@@ -462,6 +468,8 @@ export function parseUiSettings(raw: string | null): UiSettings {
       terminalFontSize: parseFontSize(data.terminalFontSize, editorFontSize),
       editorFontSize,
       rounding: parseRounding(data.rounding),
+      // A saved record without the field keeps the matte glass it drew; only
+      // a fresh install starts from UI_DEFAULTS.
       glassEffect: data.glassEffect === "off" || data.glassEffect === "clear" ? data.glassEffect : "matte",
       hideBorders: typeof data.hideBorders === "boolean" ? data.hideBorders : UI_DEFAULTS.hideBorders,
       shellLook: SHELL_LOOKS.includes(data.shellLook as ShellLook) ? data.shellLook as ShellLook : UI_DEFAULTS.shellLook,
@@ -516,7 +524,7 @@ export function parseUiSettings(raw: string | null): UiSettings {
       // A saved profile without these keeps the window it was built with.
       shellLayout: oneOf(data.shellLayout, SHELL_LAYOUTS, LEGACY_SHELL_LAYOUT),
       shellBarStyle: oneOf(data.shellBarStyle, SHELL_BAR_STYLES, UI_DEFAULTS.shellBarStyle),
-      floatingColumns: typeof data.floatingColumns === "boolean" ? data.floatingColumns : UI_DEFAULTS.floatingColumns,
+      floatingColumns: typeof data.floatingColumns === "boolean" ? data.floatingColumns : LEGACY_FLOATING_COLUMNS,
       shellToolsDock: oneOf(data.shellToolsDock, SHELL_DOCK_SIDES, UI_DEFAULTS.shellToolsDock),
       shellActionsDock: oneOf(data.shellActionsDock, SHELL_DOCK_SIDES, LEGACY_SHELL_ACTIONS_DOCK),
       shellTitle: oneOf(data.shellTitle, SHELL_TITLE_PLACEMENTS, LEGACY_SHELL_TITLE),

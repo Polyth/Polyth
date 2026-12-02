@@ -10,9 +10,10 @@ import {
   type AppearanceThemeId,
   type AppearanceThemeStyle,
 } from "../src/appearanceThemes.ts";
-import { BACKGROUND_PRESETS } from "../src/backgrounds.ts";
-import { THEME_STYLE_CHOICES } from "../src/theme.ts";
-import { SHELL_LOOKS } from "../src/uiPrefs.ts";
+import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND_ID } from "../src/backgrounds.ts";
+import { DEFAULT_SETTINGS } from "../src/settings.ts";
+import { THEME_STYLE_CHOICES, effectiveThemeStyle, findPalette } from "../src/theme.ts";
+import { SHELL_LOOKS, parseUiSettings } from "../src/uiPrefs.ts";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 
@@ -111,4 +112,22 @@ test("the top bar's surface belongs to the theme: Settings has no row for it", a
   assert.equal(registry.includes("appearance.topRailSurface"), false);
   // Controls are part of a theme too: no separate section or search entry.
   assert.equal(registry.includes('id: "appearance.style"'), false);
+});
+
+test("a fresh install is the Polyth theme as designed", () => {
+  const ui = parseUiSettings(null);
+  const style = effectiveThemeStyle(findPalette(DEFAULT_SETTINGS.theme), DEFAULT_SETTINGS.themeStyle);
+  assert.equal(appearanceThemeOf(ui.shellLook, style), "polyth");
+  assert.deepEqual(customizedThemeParts("polyth", {
+    look: ui.shellLook,
+    style,
+    floatingColumns: ui.floatingColumns,
+    columnsApply: ui.shellLayout !== "classic",
+    glassEffect: ui.glassEffect,
+    hideBorders: ui.hideBorders,
+    background: DEFAULT_BACKGROUND_ID,
+  }), []);
+  assert.equal(ui.topRailSurface, APPEARANCE_THEMES.polyth.topRailSurface);
+  // The Polyth scheme is the one made for the theme's controls.
+  assert.equal(findPalette(DEFAULT_SETTINGS.theme).style, APPEARANCE_THEMES.polyth.style);
 });
