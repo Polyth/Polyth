@@ -186,7 +186,6 @@ html[data-theme-style="fluent"] .ui-menu-item-detail { color: var(--text-dim); }
 /* Menu separators group commands, so they stay even when interface borders
    are hidden: a divider stroke as wide as the rows, 4px clear of each. */
 html[data-theme-style="fluent"] .ui-menu .ui-separator--horizontal { margin: 2px 0; background: var(--fluent-stroke-divider); }
-html[data-theme-style="fluent"] .menu-sep { margin: 4px 0; background: var(--fluent-stroke-divider); }
 html[data-theme-style="fluent"] .menu-popup button {
   min-height: 32px; padding: 0 11px; gap: 12px;
   border-radius: var(--radius-control); color: var(--text); font-size: var(--font-label);
@@ -194,12 +193,6 @@ html[data-theme-style="fluent"] .menu-popup button {
 @media (hover: hover) {
   html[data-theme-style="fluent"] .menu-popup button:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
 }
-/* Keyboard accelerators are plain secondary text in Windows, not keycaps. */
-html[data-theme-style="fluent"] .menu-kbd {
-  padding: 0; border: 0; background: none;
-  color: var(--text-dim); font: 400 var(--font-meta)/1 var(--ui-font-family);
-}
-
 
 html[data-theme-style="fluent"] .dialog-panel {
   border-color: var(--fluent-stroke-surface);

@@ -1756,6 +1756,24 @@ restyle across the document.
   observers: compare before writing an inline style or attribute on a
   per-keystroke or per-token path (see `apps/web/src/composerAutoGrow.ts`).
 
+## Style budget
+
+`apps/web/test/styleBudget.test.ts` records three counts for the host's own
+stylesheets (`apps/web/src/**/*.css`), and each only goes down:
+
+- `!important` per file. The count must equal the recorded one: lower the
+  record in the change that removes an override, and give the reason in the
+  change that needs one more. A file not in the record has none.
+- Selectors that name the interface style (`[data-shell-look…]`) outside the
+  look layer. A rule that depends on the interface style belongs to
+  `shellLooks.css`.
+- The look layer's length in lines, as a ceiling.
+
+A rule whose class no component, package or test writes is dead: delete it
+with the markup it styled. A class is alive when it appears as a whole word
+in a `.ts`, `.tsx` or `.html` source, or when a source builds it from a
+written prefix (`` `ui-btn--${variant}` ``).
+
 ## Package additions checklist
 
 Packages may:

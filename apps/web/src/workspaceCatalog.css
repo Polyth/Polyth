@@ -573,19 +573,6 @@
   width: 100%;
 }
 
-.widget-menu-single .widget-menu-item {
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid transparent;
-  background: transparent;
-}
-
-.widget-menu-single .widget-menu-item.is-active {
-  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
-  box-shadow: none;
-}
-
 .widget-menu-single .catalog-picker-item {
   min-height: max(62px, var(--hit-min));
 }

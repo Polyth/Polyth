@@ -192,7 +192,6 @@ html[data-theme-style="macos"] .ui-menu-item:has(> .ui-menu-item-switch):active:
 /* Menu separators group commands, so they stay even when interface borders
    are hidden: a 10% line inset to the text column, 5px clear of each row. */
 html[data-theme-style="macos"] .ui-menu .ui-separator--horizontal { margin: 5px; background: var(--macos-stroke-separator); }
-html[data-theme-style="macos"] .menu-sep { margin: 5px; background: var(--macos-stroke-separator); }
 html[data-theme-style="macos"] .menu-popup button {
   min-height: max(24px, var(--hit-min)); padding: 0 10px; gap: 8px;
   border-radius: calc(var(--macos-radius-menu) - 2px); color: var(--text);
@@ -200,11 +199,6 @@ html[data-theme-style="macos"] .menu-popup button {
 @media (hover: hover) {
   html[data-theme-style="macos"] .menu-popup button:hover:where(:not(:disabled)) { background: var(--accent); color: var(--accent-ink); }
   html[data-theme-style="macos"] .menu-popup button:hover:where(:not(:disabled)) .menu-kbd { color: currentColor; }
-}
-/* Key equivalents are plain glyphs at the trailing edge, not keycaps. */
-html[data-theme-style="macos"] .menu-kbd {
-  padding: 0; border: 0; background: none;
-  color: var(--text-dim); font: 400 var(--font-meta)/1 var(--ui-font-family);
 }
 
 /* Help tag: a small light plate on the surface stroke. */
