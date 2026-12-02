@@ -43,7 +43,6 @@ import "./mobileViewport.css";
 import "./sessionLoad.css";
 // Theme style recipes come next: they re-bind the primitives above.
 import "./fluentTheme.css";
-import "./macosTheme.css";
 import "./liquidGlassTheme.css";
 // Window layout geometry (shellLayout.ts) composes with every theme style.
 import "./shellLayout.css";

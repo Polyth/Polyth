@@ -21,7 +21,6 @@ const css = read("styles.css");
 const tokens = read("tokens.css");
 const recipes = {
   "liquid-glass": read("liquidGlassTheme.css"),
-  macos: read("macosTheme.css"),
   fluent: read("fluentTheme.css"),
 };
 

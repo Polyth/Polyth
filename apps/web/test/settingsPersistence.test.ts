@@ -67,10 +67,12 @@ test("style and accent are their own settings; a saved record keeps its palette'
   const old = product.normalizeSettings({ theme: "fluent", appearanceMode: "dark" });
   assert.equal(old.themeStyle, "auto");
   assert.equal(old.accentColor, "");
-  const chosen = product.normalizeSettings({ theme: "midnight", themeStyle: "macos", accentColor: "#A550A7" });
-  assert.equal(chosen.themeStyle, "macos");
+  // The Big Sur style retired into macOS 27's (liquid-glass).
+  assert.equal(product.normalizeSettings({ theme: "midnight", themeStyle: "macos" }).themeStyle, "liquid-glass");
+  const chosen = product.normalizeSettings({ theme: "midnight", themeStyle: "fluent", accentColor: "#A550A7" });
+  assert.equal(chosen.themeStyle, "fluent");
   assert.equal(chosen.accentColor, "#a550a7");
-  for (const themeStyle of ["liquid-glass", "fluent", "macos", "classic", "auto"]) {
+  for (const themeStyle of ["liquid-glass", "fluent", "classic", "auto"]) {
     assert.equal(product.normalizeSettings({ themeStyle }).themeStyle, themeStyle);
   }
   const garbage = product.normalizeSettings({ themeStyle: "aqua", accentColor: "red" });
@@ -455,7 +457,7 @@ test("the interface style defaults to the standard shell, round-trips every look
   assert.equal(ui.parseUiSettings("{}").shellLook, "standard");
   assert.deepEqual(
     [...ui.SHELL_LOOKS],
-    ["standard", "paper", "line", "air", "monolith", "monolith-reverse", "obsidian", "editorial"],
+    ["standard", "paper", "monolith"],
   );
   for (const look of ui.SHELL_LOOKS) {
     assert.equal(ui.parseUiSettings(JSON.stringify({ shellLook: look })).shellLook, look);
@@ -475,8 +477,13 @@ test("the interface style defaults to the standard shell, round-trips every look
     body: { dataset, style: { setProperty: () => {} } },
   } as unknown as Document;
   try {
-    ui.applyUiSettings(ui.parseUiSettings(JSON.stringify({ shellLook: "monolith-reverse" })));
-    assert.equal(dataset.shellLook, "monolith-reverse");
+    // Retired styles migrate to the nearest kept one, on parse and on apply.
+    const migrated = { air: "standard", obsidian: "standard", line: "paper", editorial: "paper", "monolith-reverse": "monolith" };
+    for (const [retired, kept] of Object.entries(migrated)) {
+      assert.equal(ui.parseUiSettings(JSON.stringify({ shellLook: retired })).shellLook, kept, `${retired} migrates to ${kept}`);
+      ui.applyUiSettings(ui.parseUiSettings(JSON.stringify({ shellLook: retired })));
+      assert.equal(dataset.shellLook, kept, `${retired} is applied as ${kept}`);
+    }
     ui.applyUiSettings(ui.parseUiSettings("{}"));
     assert.equal(dataset.shellLook, "standard", "switching back must clear the previous look");
   } finally {

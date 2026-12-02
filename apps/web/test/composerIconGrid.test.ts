@@ -26,7 +26,7 @@ if (!CHROME && process.env.POLYTH_REQUIRE_CHROMIUM === "1") {
 }
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 const ORIGIN = "http://composer-icon-grid.test";
-const LOOKS = ["standard", "paper", "line", "air", "monolith", "monolith-reverse", "obsidian", "editorial"];
+const LOOKS = ["standard", "paper", "monolith"];
 const MARK = 26;
 const END = 18;
 const MID = 28;
@@ -235,13 +235,6 @@ function assertGrid(grid: Grid, where: string, { engaged = true } = {}): void {
   near(grid.logo.y, MID, `${where}: the model line centres below the card's top edge`);
 }
 
-/** «Лінія» draws a rule under the model line, so the line centres in that band. */
-function assertRuledLine(grid: Grid, where: string): void {
-  assert.ok(grid.band, `${where}: the model line shows its band`);
-  assert.ok(grid.band.rule > 0, `${where}: a rule closes the model line`);
-  near(grid.band.below, grid.band.above, `${where}: the model line centres between the row's top edge and its rule`);
-}
-
 /** The model line steps from the caret to each glyph by the rail's own space. */
 function assertLine(grid: Grid, step: number, where: string): void {
   assert.deepEqual(grid.line.map((glyph) => glyph.name), ["caret", "pie", "route"], `${where}: the model line shows its caret, the context pie and the route glyph`);
@@ -268,7 +261,6 @@ test("desktop: one grid for the model line and the rail in every look", { skip: 
       await settle(page, look);
       const grid = await measure(page);
       assertGrid(grid, `desktop/${look}`);
-      if (look === "line") assertRuledLine(grid, `desktop/${look}`);
       const { runs, toDisc } = spacing(grid);
       assert.deepEqual(grid.glyphs.map((glyph) => glyph.name), ["add", "mic", "voice"], `desktop/${look}: Add and Dictate lead, Voice stands beside Stop`);
       assert.equal(runs.length, 1, `desktop/${look}: Add and Dictate are neighbours`);
@@ -303,7 +295,6 @@ test("phone: the engaged card keeps the grid with the launchers beside Stop, in 
       await settle(page, look);
       const grid = await measure(page);
       assertGrid(grid, `phone/${look}`);
-      if (look === "line") assertRuledLine(grid, `phone/${look}`);
       assert.deepEqual(grid.glyphs.map((glyph) => glyph.name), ["add", "voice", "mic"], `phone/${look}: Voice and Dictate stand beside Stop`);
       const { runs, toDisc } = spacing(grid);
       assert.equal(runs.length, 1, `phone/${look}: Voice and Dictate are neighbours`);

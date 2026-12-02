@@ -236,10 +236,9 @@ test("the project rail is a transparent cutout of sidebar glass, not a second pa
 });
 
 test("the collapsed project-session peek opens as its own panel in the selected material", async () => {
-  const [styles, liquidGlass, macos, fluent] = await Promise.all([
+  const [styles, liquidGlass, fluent] = await Promise.all([
     readFile(new URL("../src/styles.css", import.meta.url), "utf8"),
     readFile(new URL("../src/liquidGlassTheme.css", import.meta.url), "utf8"),
-    readFile(new URL("../src/macosTheme.css", import.meta.url), "utf8"),
     readFile(new URL("../src/fluentTheme.css", import.meta.url), "utf8"),
   ]);
   const peek = styles.match(/\.sidebar-sessions-peek\s*\{([^}]*)\}/)?.[1] ?? "";
@@ -273,7 +272,7 @@ test("the collapsed project-session peek opens as its own panel in the selected 
   );
   // The recipes' overlay rules round every corner; the peek takes the contour
   // from the shared rules instead, so its bottom stays square in every style.
-  for (const [name, recipe] of [["liquid-glass", liquidGlass], ["macos", macos], ["fluent", fluent]] as const) {
+  for (const [name, recipe] of [["liquid-glass", liquidGlass], ["fluent", fluent]] as const) {
     assert.doesNotMatch(recipe, /\.sidebar-sessions-peek/, `${name} leaves the peek to the shared contour rules`);
   }
   assert.match(

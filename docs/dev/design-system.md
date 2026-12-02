@@ -54,7 +54,7 @@ Full catalog in `docs/dev/styles.md`. The roles new UI reaches for:
 | Layers | `--z-shell/overlay/toast/popover/tooltip` |
 
 A theme style (`liquid-glass`, macOS 27 — the base style; `fluent`, Windows 11
-— the Polyth style; `macos`, macOS Big Sur; `classic`, no recipe) re-binds these
+— the Polyth style; `classic`, no recipe) re-binds these
 same roles and the `.ui-*` primitives; it adds no vocabulary for new UI, so
 code written against the roles above renders correctly in every style. The
 style, the colour scheme and the accent are chosen independently, so a style

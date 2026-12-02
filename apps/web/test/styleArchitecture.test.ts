@@ -153,10 +153,9 @@ test("Corner rounding notches are even steps: square at 0, native at 9, one more
 });
 
 test("Corner rounding reaches every pill and scales every platform style's radii with no last-notch floor", async () => {
-  const [tokens, fluent, macos, glass, styles, composer] = await Promise.all([
+  const [tokens, fluent, glass, styles, composer] = await Promise.all([
     read("../src/tokens.css"),
     read("../src/fluentTheme.css"),
-    read("../src/macosTheme.css"),
     read("../src/liquidGlassTheme.css"),
     read("../src/styles.css"),
     read("../src/composerAdaptive.css"),
@@ -169,10 +168,10 @@ test("Corner rounding reaches every pill and scales every platform style's radii
   assert.match(tokens, /--radius-switch:\s*calc\(6\.25px \* var\(--corner-radius-scale\)\);/);
   // The last notch once swapped native radii for 22–32px floors and 999px
   // pills, doubling cards and menus in one step. It is the curve's next step now.
-  for (const css of [tokens, fluent, macos, glass]) assert.doesNotMatch(css, /--radius-max-|--corner-max/);
+  for (const css of [tokens, fluent, glass]) assert.doesNotMatch(css, /--radius-max-|--corner-max/);
   assert.match(glass, /html\[data-theme-style="liquid-glass"\] \.switch \{\s*width:\s*40px;\s*\}/,
     "the liquid-glass switch button shares its 40px track box, so the focus ring follows the capsule");
-  for (const [css, round] of [[fluent, "--fluent-round"], [macos, "--macos-round"], [glass, "--lg-round"]] as const) {
+  for (const [css, round] of [[fluent, "--fluent-round"], [glass, "--lg-round"]] as const) {
     for (const role of ["control", "card", "surface", "sheet", "island", "dock", "composer", "round"]) {
       assert.match(css, new RegExp(`--radius-${role}:\\s*calc\\(\\d+px \\* var\\(${round}\\)\\);`), `${round} ${role}`);
     }

@@ -1162,7 +1162,7 @@ and user aborts remain recoverable.
   (`exportThemeJson`). Four settings are independent and meet only in
   `resolveTheme`: the **style** (`themeStyle`: `liquid-glass`, the macOS 27
   recipe in `liquidGlassTheme.css`; `fluent`, the Windows 11 recipe named
-  Polyth in `fluentTheme.css`; `macos`, the Big Sur recipe in `macosTheme.css`;
+  Polyth in `fluentTheme.css`;
   `classic`, Quiet Glass with no recipe; published as `html[data-theme-style]`),
   the **colour scheme** (`theme`, any palette, drawn in any style), the
   **accent** (`accentColor`, a source colour `accentRoles` turns into
