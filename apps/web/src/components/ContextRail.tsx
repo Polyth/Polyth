@@ -85,6 +85,7 @@ import { PackageWindowContext, pathBelongsToPackageWindow } from "./ui/PackageWi
 import ViewErrorBoundary from "./ViewErrorBoundary.ts";
 import { useActiveWorkbenchHomeSurface } from "../workbench/profileNavigation.ts";
 import { forgetMobileWorkspacePackage } from "../mobileWorkspaceNavigation.ts";
+import { sprungBackHoldMs } from "../edgeSwipeBack.ts";
 
 const NO_EVENTS: never[] = [];
 /** Fallback separator chrome before the real element is measured. */
@@ -1281,14 +1282,20 @@ export default function ContextRail() {
       paneMotionRef.current = null;
       setPaneMotionRevision((revision) => revision + 1);
     };
+    // A Back swipe that let go springs the window out itself and switches its
+    // CSS exit off for as long as the spring runs (edgeSwipeBack.ts). That is
+    // not reduced motion: the window stays rendered (inert) until the parked
+    // exit that follows the spring ends. Hidden at once, it vanished mid-swipe
+    // and was hidden still carrying the spring and its park.
+    const sprungHoldMs = sprungBackHoldMs(paneRef.current);
     const reducedMotion = document.documentElement.dataset.reduceAnimations === "true"
       || document.body?.dataset.desktopLowResource === "true"
-      || window.getComputedStyle(paneRef.current ?? document.documentElement).animationName === "none";
+      || (sprungHoldMs === 0 && window.getComputedStyle(paneRef.current ?? document.documentElement).animationName === "none");
     if (reducedMotion) {
       finish();
       return;
     }
-    const timer = window.setTimeout(finish, PANE_EXIT_FALLBACK_MS);
+    const timer = window.setTimeout(finish, PANE_EXIT_FALLBACK_MS + sprungHoldMs);
     return () => window.clearTimeout(timer);
   }, [exitPaneMotion, open]);
 

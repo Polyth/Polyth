@@ -4922,7 +4922,19 @@ host.surfaces.register({
     (`exitGhost.ts`): the spring is started again on the ghost with the same
     `startTime` (not `currentTime`, which is a frame old and, after the
     unmount, many frames behind). Dismissing phone Settings by swipe does the
-    same with its own ghost.
+    same with its own ghost. A layer its owner keeps (the ContextRail package
+    window is one keep-alive element for every open) is never hidden under
+    the spring: the switched-off CSS animation is not reduced motion, so the
+    owner holds the layer rendered and inert for `sprungBackHoldMs(layer)`
+    (the spring, then the parked exit of the same length). Hidden at once,
+    it vanished mid-swipe and stayed hidden still carrying the spring, its
+    park and its marks. When such a layer is shown again, `ModuleView` puts
+    it at rest before paint (`restEdgeSwipeLayer`: cancels any settle still
+    held on it, found by the animation id `polyth-swipe-settle`, and drops
+    the park and the marks), so a reopened window never keeps the place a
+    Back swipe sent it to, off-screen with the inert Chat showing instead.
+    The spring's own late clean-up then leaves that layer, and a new drag of
+    it, alone; it still releases the layer beneath from its peek.
   - *CSS hand-off (the tablet drawer; every Back where the Web Animations
     API is missing):* a session without `settle()` commits in the release's
     task and hands its position to a CSS animation of its own: where the
@@ -7331,6 +7343,8 @@ the tile truncated is readable once the picture is open.
   `stackNavigation.test.ts` (real
   Chromium geometry: layer order, RTL, no exposed Chat, tap swallowing),
   `edgeSwipeBack.test.ts` and `mobileGestures.test.ts` (interactive Back),
+  `packageWindowExitMounted.test.ts` (a window a Back swipe springs out stays
+  rendered through the spring),
   `swipeSurface.test.ts` (claiming, yielding, release, hand-off lifetimes),
   `shellSwipe.test.ts` (gates, setting), `phoneShellSwipes.test.ts` (mounted
   Navigator/Workspace peek, open, cancel, close, setting and top-layer gates),
