@@ -10593,29 +10593,6 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
 /* The right rail is a shell launcher, not a chat decoration: Canvas and its
    edit mode keep the same rail host every other workspace mode shows. */
 
-/* Provider limit notice (Timeline RateLimitNotice): the same Quiet Glass card
-   as the isolation card it stacks with. `.ui-glass-dock` owns the material
-   (border, fill, blur, glass-off and low-resource fallbacks) and the looks
-   dress both in shellLooks.css; this only matches the card's measure, radius,
-   padding and type. The two-class selectors outrank `.ui-glass-dock`, which
-   comes later. Like the card's warn state, the tone tints the edge only. */
-.turn-rate-limit.ui-glass-dock {
-  width: min(calc(100% - (2 * var(--conversation-chrome-inset))), var(--chat-measure));
-  margin-inline: auto;
-  /* The glyph sits on the title's first line, as on the card. */
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
-  border-radius: var(--radius-card);
-  border-color: color-mix(in srgb, var(--amber) 38%, var(--material-glass-border));
-  color: var(--text-dim);
-}
-.turn-rate-limit .ui-notice-icon {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  /* Centre the glyph on the title's first line box. */
-  margin-top: calc((var(--font-label) * 1.35 - var(--icon-sm)) / 2);
-}
 /* A chat a person paused (Timeline PausedNotice): one quiet status line in the
    chat column — the paused mark and the state, then Continue and Stop as solid
    media glyphs (like the composer's Stop). It rises in as the pause lands. */
@@ -10657,185 +10634,30 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
 .paused-mark { display: block; width: 100%; height: 100%; overflow: visible; }
 .paused-mark-ring { fill: none; stroke: currentColor; stroke-width: 1.5; opacity: .45; }
 .paused-mark-bar { fill: currentColor; }
-/* Type ladder: label-size semibold title, then the provider's error and the
-   countdown both at meta size — the error a step brighter than the status. */
-.turn-rate-limit .ui-notice-heading {
-  margin-bottom: 2px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.005em;
-  text-wrap: balance;
-}
-.turn-rate-limit .ui-notice-body { font-variant-numeric: tabular-nums; }
-/* The provider's own words: their own line under the title, meta size. */
-.turn-rate-limit .turn-rate-limit-error {
-  display: block;
-  margin-top: 2px;
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  font-weight: 500;
-  line-height: var(--font-meta-lh);
-}
-.turn-rate-limit .ui-notice-body { color: var(--text-dim); }
-/* The action column: an optional "Compact before proceeding" switch pinned to
-   the notice's top-end corner, the recovery buttons under it. Without the
-   switch the buttons stay vertically centered against the copy. */
-.turn-rate-limit .ui-notice-actions {
-  flex-direction: column; align-items: flex-end; justify-content: center;
-  gap: var(--space-2);
-}
-.turn-rate-limit .ui-notice-actions:has(> .ui-tooltip-host > .turn-rate-limit-compact) {
-  align-self: stretch; justify-content: space-between;
-}
-.turn-rate-limit .turn-rate-limit-buttons {
-  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
-  gap: var(--space-2); row-gap: var(--space-1);
-}
-/* The notice has one action group. Resume now / Cancel wait are plain quiet
-   Buttons, so the glass dock dresses them exactly like the isolation card's
-   (`.ui-glass-dock .ui-btn--quiet`). The Picker trigger is a config chip, not
-   a Button: it copies the same quiet-control contract here. */
-.turn-rate-limit .turn-rate-limit-model .picker-chip {
-  min-height: max(var(--control-h-sm), var(--hit-min));
-  height: auto;
-  padding: 0 var(--control-pad-x-sm);
-  border: 1px solid var(--material-glass-border);
-  border-radius: var(--radius-control);
-  background: var(--material-glass);
-  box-shadow: var(--material-glass-highlight), var(--shadow-sm);
-  color: var(--text);
-  font-size: var(--font-meta);
-  font-weight: 600;
-  transform: none;
-  transition: background var(--motion-fast) var(--motion-ease),
-    border-color var(--motion-fast) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease);
-}
-@media (hover: hover) {
-  .turn-rate-limit .turn-rate-limit-action:hover:not(:disabled),
-  .turn-rate-limit .turn-rate-limit-model .picker-chip:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--material-glass) 72%, var(--accent-wash));
-    border-color: var(--accent-line);
-    color: var(--text);
-    transform: none;
-  }
-}
-.turn-rate-limit .turn-rate-limit-model .chip-k {
-  color: var(--muted);
-  font-size: inherit;
-  font-weight: inherit;
-  letter-spacing: normal;
-  text-transform: none;
-}
-/* The cut-glass control fill the dock gives its quiet Buttons (no second blur
-   over the dock's own). The hover rule above still outranks it. */
-body:not([data-glass="off"]) .turn-rate-limit .turn-rate-limit-model .picker-chip {
-  background: linear-gradient(145deg,
-    color-mix(in srgb, var(--material-glass) var(--material-glass-readable-control-fill), transparent),
-    color-mix(in srgb, var(--material-glass) var(--material-glass-readable-control-edge), transparent));
-}
-/* "Compact before proceeding": a quiet mode pill, lighter than the recovery
-   buttons below it. It only takes glass on hover; the label brightens and the
-   compact switch fills with accent when it is on. */
-.turn-rate-limit .turn-rate-limit-compact {
-  display: inline-flex; align-items: center; gap: var(--space-2);
-  min-height: max(26px, var(--hit-min)); height: auto;
-  padding: 0 3px 0 var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-round);
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transform: none;
-  transition: background var(--motion-fast) var(--motion-ease),
-    border-color var(--motion-fast) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease);
-}
-.turn-rate-limit .turn-rate-limit-compact[aria-checked="true"] { color: var(--text); }
-.turn-rate-limit .turn-rate-limit-compact:disabled { opacity: .55; cursor: default; }
-@media (hover: hover) {
-  .turn-rate-limit .turn-rate-limit-compact:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--material-glass) 72%, transparent);
-    border-color: var(--material-glass-border);
-    color: var(--text);
-    transform: none;
-  }
-}
-.turn-rate-limit .turn-rate-limit-compact > .switch { width: 28px; height: 16px; pointer-events: none; }
-.turn-rate-limit .turn-rate-limit-compact > .switch::after { content: none; }
-.turn-rate-limit .turn-rate-limit-compact .switch-track { width: 28px; height: 16px; padding: 1px; }
-.turn-rate-limit .turn-rate-limit-compact .switch i { width: 12px; height: 12px; }
-.turn-rate-limit .turn-rate-limit-compact .switch[data-checked="true"] i { transform: translateX(12px); }
-.turn-rate-limit .turn-rate-limit-compact .switch:dir(rtl)[data-checked="true"] i { transform: translateX(-12px); }
-/* Bounded auto-retry of a refused request: the same quiet-glass recovery
-   surface, with a rail that shows how much of the retry budget is spent. A
-   full rail means the next failure settles as a failure instead of resending. */
-.turn-rate-limit--retry.ui-glass-dock {
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--material-glass-border));
-}
-.turn-rate-limit--retry .turn-rate-limit-progress {
+/* Provider limit notice (Timeline RateLimitNotice) is a dock card
+   (components/ui/DockCard.css). Its own parts: the provider's words as the
+   first meta line, a step brighter than the countdown, and on a bounded
+   auto-retry a rail that shows how much of the retry budget is spent. A full
+   rail means the next failure settles as a failure instead of resending. */
+.turn-rate-limit-error { color: var(--text); font-weight: 500; }
+.turn-rate-limit-progress {
   display: block;
   inline-size: 100%;
   block-size: 2px;
-  margin-top: var(--space-2, 6px);
+  margin-block-start: var(--space-1);
   border-radius: var(--radius-round);
   background: color-mix(in srgb, var(--border) 55%, transparent);
   overflow: clip;
 }
-.turn-rate-limit--retry .turn-rate-limit-progress-fill {
+.turn-rate-limit-progress-fill {
   display: block;
   block-size: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg,
-    color-mix(in srgb, var(--accent) 45%, transparent) 0%,
-    var(--accent) 100%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, transparent) 0%, var(--accent) 100%);
   transition: inline-size var(--motion-normal) var(--motion-ease);
 }
 @media (prefers-reduced-motion: reduce) {
-  .turn-rate-limit--retry .turn-rate-limit-progress-fill { transition: none; }
-}
-@media (max-width: 640px) {
-  /* The tone glyph moves to the top-end corner, on the heading's first line,
-     so the copy starts on the same edge as the switch row and buttons. */
-  .turn-rate-limit { flex-wrap: wrap; align-items: flex-start; }
-  .turn-rate-limit .ui-notice-copy { order: 0; }
-  .turn-rate-limit .ui-notice-icon { order: 1; margin-top: 2px; }
-  .turn-rate-limit .ui-notice-actions { order: 2; }
-  /* The rail runs under the glyph's column to the same end edge as the controls. */
-  .turn-rate-limit--retry .turn-rate-limit-progress { inline-size: calc(100% + var(--icon-md) + var(--space-2)); }
-  /* The controls own the wrapped row edge-to-edge. "Compact before
-     proceeding" reads as a settings row (label at the start, switch at the
-     end) above a two-column action grid: the model picker takes a full row,
-     Resume now / Cancel wait share the other one evenly. */
-  .turn-rate-limit .ui-notice-actions {
-    margin-left: 0; width: 100%; align-items: stretch;
-    gap: var(--space-2);
-  }
-  .turn-rate-limit .ui-notice-actions > .ui-tooltip-host { display: flex; }
-  .turn-rate-limit .turn-rate-limit-compact {
-    flex: 1 1 auto; justify-content: space-between;
-    padding: 0 var(--space-1) 0 0;
-  }
-  .turn-rate-limit .turn-rate-limit-compact > .switch,
-  .turn-rate-limit .turn-rate-limit-compact .switch-track { width: 38px; height: 22px; }
-  .turn-rate-limit .turn-rate-limit-compact .switch-track { padding: 2px; }
-  .turn-rate-limit .turn-rate-limit-compact .switch i { width: 16px; height: 16px; }
-  .turn-rate-limit .turn-rate-limit-compact .switch[data-checked="true"] i { transform: translateX(16px); }
-  .turn-rate-limit .turn-rate-limit-compact .switch:dir(rtl)[data-checked="true"] i { transform: translateX(-16px); }
-  .turn-rate-limit .turn-rate-limit-buttons {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense;
-    gap: var(--space-2);
-  }
-  .turn-rate-limit .turn-rate-limit-buttons > .turn-rate-limit-action { min-width: 0; }
-  .turn-rate-limit .turn-rate-limit-model { grid-column: 1 / -1; min-width: 0; }
-  .turn-rate-limit .turn-rate-limit-model .picker { display: flex; width: 100%; min-width: 0; }
-  .turn-rate-limit .turn-rate-limit-model .picker-chip {
-    width: 100%; max-width: 100%; justify-content: center;
-  }
+  .turn-rate-limit-progress-fill { transition: none; }
 }
 .composer-send-failure {
   width: min(var(--chat-measure), calc(100% - (2 * var(--gutter))));
@@ -10843,40 +10665,11 @@ body:not([data-glass="off"]) .turn-rate-limit .turn-rate-limit-model .picker-chi
   border-inline-start-width: 3px;
 }
 .composer-send-failure .ui-btn { flex: none; }
+/* A changed runtime (RuntimeEpochBanner) is a dock card above the composer:
+   it lines up with the composer card, and its technical details hang under
+   the title like the card's notes. */
 .runtime-recovery {
-  container: runtime-recovery / inline-size;
-  width: min(var(--chat-measure), calc(100% - (2 * var(--gutter))));
-  margin-inline: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
-  border-radius: var(--radius-control);
-  background: var(--amber-wash);
-  color: var(--text-dim);
-}
-.runtime-recovery-title,
-.runtime-recovery-body {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: var(--font-label);
-}
-.runtime-recovery-detail,
-.runtime-recovery-note {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.runtime-recovery-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-@container runtime-recovery (max-width: 420px) {
-  .runtime-recovery-actions { flex-direction: column; align-items: stretch; }
+  --dock-card-width: min(var(--chat-measure), calc(100% - (2 * var(--gutter))));
 }
 .runtime-recovery-caption {
   margin-top: var(--space-2);
@@ -10885,7 +10678,7 @@ body:not([data-glass="off"]) .turn-rate-limit .turn-rate-limit-model .picker-chi
   line-height: var(--font-meta-lh);
 }
 .runtime-recovery-details {
-  width: 100%;
+  padding-inline-start: var(--dock-card-indent);
   color: var(--muted);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);

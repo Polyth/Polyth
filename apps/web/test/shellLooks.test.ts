@@ -578,7 +578,7 @@ test("Obsidian's conversation stays in the flow: the deep drop belongs to the ch
   const rules = [...css.matchAll(new RegExp(`${look} ([^{}]*)\\{([^{}]*)\\}`, "g"))].map((match) => ({ selector: match[1]!, body: match[2]! }));
   const role = rules.find((rule) => rule.selector.includes(".md-code-block") && rule.body.includes("--look-glass-inline-shadow")) ?? { selector: "", body: "" };
   assert.match(role.body, /box-shadow: var\(--look-glass-inline-shadow\) !important;/);
-  for (const member of [".md-code-block", ".msg.user .bubble", ".question-card", ".isolation-card", ".turn-rate-limit"]) {
+  for (const member of [".md-code-block", ".msg.user .bubble", ".question-card", ".ui-dock-card"]) {
     assert.ok(role.selector.includes(member), `${member} is not an in-flow glass surface`);
   }
   for (const floating of [".sidebar", ".railbar", ".ui-popover"]) {

@@ -13,6 +13,9 @@ import {
 } from "../promptPrefixDiagnostics.ts";
 import Button from "./ui/Button.tsx";
 import ComposerNoticeRow from "./ui/ComposerNoticeRow.tsx";
+import DockCard from "./ui/DockCard.tsx";
+import Icon from "./ui/Icon.tsx";
+import { SuccessIcon, WarningIcon } from "./ui/icons.ts";
 
 const EMPTY_EVENTS: never[] = [];
 
@@ -118,10 +121,15 @@ export function RuntimeEpochBanner({ sessionId, transitionActive = false }: {
     if (completedFor === sessionId) {
       return (
         <ComposerNoticeRow open>
-          <div className="runtime-recovery" role="status">
-            <p className="runtime-recovery-note">{tr("runtimeRecovery.completed")}</p>
+          <DockCard
+            tone="success"
+            className="runtime-recovery"
+            role="status"
+            glyph={<Icon icon={SuccessIcon} size="sm" />}
+            title={tr("runtimeRecovery.completed")}
+          >
             <RuntimeRecoveryDetails sessionId={sessionId} session={session} events={events} />
-          </div>
+          </DockCard>
         </ComposerNoticeRow>
       );
     }
@@ -139,10 +147,15 @@ export function RuntimeEpochBanner({ sessionId, transitionActive = false }: {
     if (!shouldShowUnownedEpochNotice(session, transitionActive)) return <ComposerNoticeRow open={false} />;
     return (
       <ComposerNoticeRow open>
-        <div className="runtime-recovery" role="status">
-          <p className="runtime-recovery-title">{tr("sessionStatus.runtimeChanged")}</p>
+        <DockCard
+          tone="warning"
+          className="runtime-recovery"
+          role="status"
+          glyph={<Icon icon={WarningIcon} size="sm" />}
+          title={tr("sessionStatus.runtimeChanged")}
+        >
           <RuntimeRecoveryDetails sessionId={sessionId} session={session} events={events} />
-        </div>
+        </DockCard>
       </ComposerNoticeRow>
     );
   }
@@ -163,27 +176,31 @@ export function RuntimeEpochBanner({ sessionId, transitionActive = false }: {
 
   return (
     <ComposerNoticeRow open>
-      <div className="runtime-recovery" role="status">
-        <p className="runtime-recovery-title">{tr("runtimeRecovery.borrowedTitle")}</p>
-        <p className="runtime-recovery-detail">{tr("runtimeRecovery.borrowedDetail")}</p>
-        {turnActive && <p className="runtime-recovery-note">{tr("runtimeRecovery.busy")}</p>}
-        {hasUncertainTurn && (
-          <p className="runtime-recovery-note">{tr("runtimeRecovery.uncertainTurn")}</p>
-        )}
-        <p className="runtime-recovery-note">{tr("runtimeRecovery.leaveBlocked")}</p>
-        <div className="runtime-recovery-actions">
+      <DockCard
+        tone="warning"
+        className="runtime-recovery"
+        role="status"
+        glyph={<Icon icon={WarningIcon} size="sm" />}
+        title={tr("runtimeRecovery.borrowedTitle")}
+        meta={tr("runtimeRecovery.borrowedDetail")}
+        actions={
           <Button
             variant="primary"
             size="sm"
+            className="ui-dock-card-lead"
             busy={busy}
             disabled={turnActive}
             onClick={() => void confirm()}
           >
             {tr("runtimeRecovery.confirm")}
           </Button>
-        </div>
+        }
+      >
+        {turnActive && <p className="ui-dock-card-note">{tr("runtimeRecovery.busy")}</p>}
+        {hasUncertainTurn && <p className="ui-dock-card-note">{tr("runtimeRecovery.uncertainTurn")}</p>}
+        <p className="ui-dock-card-note">{tr("runtimeRecovery.leaveBlocked")}</p>
         <RuntimeRecoveryDetails sessionId={sessionId} session={session} events={events} />
-      </div>
+      </DockCard>
     </ComposerNoticeRow>
   );
 }

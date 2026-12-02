@@ -47,6 +47,7 @@ import { useShellMode } from "@polyth/web/responsive-shell";
 import { dismissKeyboard, getViewportMetrics } from "@polyth/web/mobile-viewport";
 import { tapFeedback } from "@polyth/web/haptics";
 import {
+  buttonClassName,
   FavoriteIcon,
   IconButton,
   Menu,
@@ -286,6 +287,9 @@ interface ModelPickerProps {
   /** Harness profile colors by harness id (`useHarnessColors`): the trigger
    *  tints its logo like the harness tab, so the chip names the profile too. */
   harnessColors?: ReadonlyMap<string, string>;
+  /** `chip` (default): the quiet config chip of the composer. `button`: a
+   *  small quiet Button, for an action row beside other Buttons. */
+  triggerStyle?: "chip" | "button";
   className?: string;
 }
 
@@ -307,6 +311,7 @@ export default function ModelPicker({
   maxSelection,
   otherHarnesses,
   harnessColors,
+  triggerStyle = "chip",
   className,
 }: ModelPickerProps) {
   const multi = selection !== undefined && onToggle !== undefined;
@@ -1101,7 +1106,9 @@ export default function ModelPicker({
     <button
       ref={triggerRef}
       type="button"
-      className={`config-chip model-picker-trigger${className ? ` ${className}` : ""}`}
+      className={triggerStyle === "button"
+        ? buttonClassName({ variant: "quiet", size: "sm", className: `model-picker-trigger${className ? ` ${className}` : ""}` })
+        : `config-chip model-picker-trigger${className ? ` ${className}` : ""}`}
       data-pending={chip.pending ? "true" : undefined}
       title={tr("modelpicker.selectModelCurrentValue", { label })}
       aria-label={tr("modelpicker.selectModelCurrentValue", { label })}

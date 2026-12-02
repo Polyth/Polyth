@@ -45,7 +45,7 @@ const projection = (id: string, isolation: SessionIsolation | undefined, extra: 
   ...(isolation ? { isolation } : {}), ...extra,
 });
 const never = () => new Promise<IsolationStatusDto>(() => {});
-const title = (container: ParentNode) => container.querySelector(".isolation-card .isolation-card-title")?.textContent ?? null;
+const title = (container: ParentNode) => container.querySelector(".isolation-card .ui-dock-card-title")?.textContent ?? null;
 const hasButton = (container: ParentNode, label: string) =>
   [...container.querySelectorAll("button")].some((button) => button.textContent?.includes(label) && !button.disabled);
 

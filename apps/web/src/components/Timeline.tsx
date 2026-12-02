@@ -149,7 +149,7 @@ import TurnIncompleteNotice, { continueIncompleteTurn } from "./TurnIncompleteNo
 import ExecutionRow, { ComposerShellRow, ExecutionIcon, useCollapsePresence, useExecutionStop, useExecutionSummary, type ExecutionSummary } from "./ExecutionRow.tsx";
 import ActivityTicker, { useTickerKey } from "./ActivityTicker.tsx";
 import { useSettledFlag } from "../activityTicker.ts";
-import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, Icon as UiIcon, IconButton, Notice, RunSummary, StopIcon, Tooltip, type RunSummaryState } from "./ui/index.ts";
+import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
 import { PlayIcon } from "./ui/icons.ts";
 import PausedMark from "./PausedMark.tsx";
 import type { TurnLimitState } from "../reduce.ts";
@@ -1844,25 +1844,26 @@ function RateLimitNotice({ sessionId, limit, turnError }: { sessionId: string; l
         ? tr("timeline.rateLimit.scopeOverloaded")
         : tr("timeline.rateLimit.scopeRate");
   // A refused request names what the provider said in place of "retrying" —
-  // the countdown below already says a retry is coming. The error takes its
-  // own line under the title, so the template splits around it and the
-  // title drops the separator that would otherwise dangle at its end.
+  // the countdown below already says a retry is coming. The error takes the
+  // first meta line under the title, so the template splits around it and
+  // the title drops the separator that would otherwise dangle at its end.
   const refusalDetail = refusedRequest && turnError ? shortMessage(turnError) : "";
-  const refusalHeading = (): ReactNode => {
+  const refusal = (() => {
+    if (!refusalDetail) return null;
     const slot = "\u0000";
     const [before = "", after = ""] = tr(
       providerLabel ? "timeline.rateLimit.headingRequestErrorProvider" : "timeline.rateLimit.headingRequestError",
       { provider: providerLabel, error: slot },
     ).split(slot);
-    return <>{before.replace(/[\s:：—–-]+$/u, "")}{" "}<span className="turn-rate-limit-error">{refusalDetail}{after}</span></>;
-  };
-  const heading: ReactNode = unavailable
+    return { title: before.replace(/[\s:：—–-]+$/u, ""), error: `${refusalDetail}${after}` };
+  })();
+  const heading: string = unavailable
     ? tr("timeline.modelUnavailable.heading", {
         model: session?.model?.modelID ?? tr("timeline.modelUnavailable.thisModel"),
       })
     : refusedRequest
-      ? refusalDetail
-        ? refusalHeading()
+      ? refusal
+        ? refusal.title
         : providerLabel
           ? tr("timeline.rateLimit.headingRequestProvider", { provider: providerLabel })
           : tr("timeline.rateLimit.headingRequest")
@@ -1898,108 +1899,112 @@ function RateLimitNotice({ sessionId, limit, turnError }: { sessionId: string; l
       .finally(() => setBusy(null));
   };
 
+  const status = (unavailable
+    ? tr("timeline.modelUnavailable.body")
+    : quotaExhausted
+      ? (turnError ? shortMessage(turnError) : tr("timeline.rateLimit.scopeQuota"))
+      : remaining > 0
+        ? tr("timeline.rateLimit.resumesIn", { time: formatWait(remaining) })
+        : tr("timeline.rateLimit.resuming"))
+    + (hasAutoResume && limit.maxAttempts !== undefined
+      ? ` · ${tr("timeline.rateLimit.attemptOf", { n: String(limit.attempt), m: String(limit.maxAttempts) })}`
+      : hasAutoResume && limit.attempt > 1
+        ? ` · ${tr("timeline.rateLimit.attempt", { n: String(limit.attempt) })}`
+        : "");
+
+  // A dock card like the isolation card it stacks with: one anatomy, so every
+  // theme, look and glass setting dresses both alike.
   return (
-    <Notice
+    <DockCard
       tone="warning"
-      // The same glass dock as the isolation card it stacks with, so every
-      // theme, look and glass setting dresses both alike.
-      className={refusedRequest ? "turn-rate-limit turn-rate-limit--retry ui-glass-dock" : "turn-rate-limit ui-glass-dock"}
+      className={refusedRequest ? "turn-rate-limit turn-rate-limit--retry" : "turn-rate-limit"}
       role="status"
       aria-live="polite"
-      heading={heading}
+      glyph={<UiIcon icon={WarningIcon} size="sm" />}
+      title={heading}
+      titleKey={heading}
+      meta={
+        <>
+          {refusal && <span className="turn-rate-limit-error">{refusal.error}</span>}
+          <span>{status}</span>
+          {progress > 0 && (
+            <span className="turn-rate-limit-progress" aria-hidden="true">
+              <span className="turn-rate-limit-progress-fill" style={{ inlineSize: `${progress}%` }} />
+            </span>
+          )}
+        </>
+      }
       actions={
         <>
-          {hasAutoResume && canCompact && (
-            // A mode for the coming resume, not a command: it sits above the
-            // recovery buttons in the notice's top corner, and the whole pill
-            // is the switch target. The hint stays reachable as its description.
-            <Tooltip content={tr("timeline.rateLimit.compactFirstHint")} side="up">
-              <button
-                type="button"
-                className="turn-rate-limit-compact"
-                role="switch"
-                aria-checked={compactFirst}
-                aria-describedby={compactHintId}
-                disabled={busy !== null}
-                onClick={() => toggleCompactFirst(!compactFirst)}
-              >
-                <span className="turn-rate-limit-compact-label">{tr("timeline.rateLimit.compactFirst")}</span>
-                <span className="switch" data-checked={compactFirst} aria-hidden="true">
-                  <span className="switch-track"><i /></span>
-                </span>
-                <span id={compactHintId} className="sr-only">{tr("timeline.rateLimit.compactFirstHint")}</span>
-              </button>
-            </Tooltip>
+          {hasAutoResume && (
+            <Button
+              size="sm"
+              busy={busy === "cancel"}
+              disabled={busy !== null}
+              onClick={() => run("cancel", cancelResume(sessionId))}
+            >{tr("timeline.rateLimit.cancelWait")}</Button>
           )}
-          <span className="turn-rate-limit-buttons">
-            {hasAutoResume && (
-              <Button
-                size="sm"
-                variant="quiet"
-                className="turn-rate-limit-action"
-                busy={busy === "resume"}
-                disabled={busy !== null}
-                onClick={() => run("resume", resumeNow(sessionId))}
-              >{tr("timeline.rateLimit.resumeNow")}</Button>
-            )}
-            <span className="turn-rate-limit-model">
-              <ModelPicker
-                models={routeCatalog.models}
-                harnessId={catalogHarnessId}
-                value={selectedModel}
-                recommended={recommendedModel}
-                header={
-                  <SlotHost
-                    slot="modelPicker.header"
-                    context={{
-                      spaceId,
-                      sessionId,
-                      projectId: session?.projectId,
-                      sessionStatus: session?.status,
-                      harnessSelection,
-                      resolvedHarnessId: selectedHarnessId,
-                      pendingHarnessSelection: harnessSelection,
-                      onSelectHarness: setHarnessSelection,
-                    }}
-                  />
-                }
-                direction="up"
-                onPick={pickModel}
-                className="picker-chip"
+          <ModelPicker
+            models={routeCatalog.models}
+            harnessId={catalogHarnessId}
+            value={selectedModel}
+            recommended={recommendedModel}
+            header={
+              <SlotHost
+                slot="modelPicker.header"
+                context={{
+                  spaceId,
+                  sessionId,
+                  projectId: session?.projectId,
+                  sessionStatus: session?.status,
+                  harnessSelection,
+                  resolvedHarnessId: selectedHarnessId,
+                  pendingHarnessSelection: harnessSelection,
+                  onSelectHarness: setHarnessSelection,
+                }}
               />
-            </span>
-            {hasAutoResume && (
-              <Button
-                size="sm"
-                variant="quiet"
-                className="turn-rate-limit-action"
-                busy={busy === "cancel"}
-                disabled={busy !== null}
-                onClick={() => run("cancel", cancelResume(sessionId))}
-              >{tr("timeline.rateLimit.cancelWait")}</Button>
-            )}
-          </span>
+            }
+            direction="up"
+            onPick={pickModel}
+            triggerStyle="button"
+          />
+          {hasAutoResume && (
+            <Button
+              size="sm"
+              className="ui-dock-card-lead"
+              busy={busy === "resume"}
+              disabled={busy !== null}
+              onClick={() => run("resume", resumeNow(sessionId))}
+            >{tr("timeline.rateLimit.resumeNow")}</Button>
+          )}
         </>
       }
     >
-      {unavailable
-        ? tr("timeline.modelUnavailable.body")
-        : quotaExhausted
-          ? (turnError ? shortMessage(turnError) : tr("timeline.rateLimit.scopeQuota"))
-          : remaining > 0
-            ? tr("timeline.rateLimit.resumesIn", { time: formatWait(remaining) })
-            : tr("timeline.rateLimit.resuming")}
-      {hasAutoResume && limit.maxAttempts !== undefined
-        ? ` · ${tr("timeline.rateLimit.attemptOf", { n: String(limit.attempt), m: String(limit.maxAttempts) })}`
-        : hasAutoResume && limit.attempt > 1
-          ? ` · ${tr("timeline.rateLimit.attempt", { n: String(limit.attempt) })}`
-          : ""}
-      {progress > 0 && (
-        <span className="turn-rate-limit-progress" aria-hidden="true">
-          <span className="turn-rate-limit-progress-fill" style={{ inlineSize: `${progress}%` }} />
-        </span>
+      {hasAutoResume && canCompact && (
+        // A mode for the coming resume, not a command: a row of the card,
+        // and the whole row is the switch target. The hint stays reachable
+        // as its description.
+        <Tooltip content={tr("timeline.rateLimit.compactFirstHint")} side="up">
+          <button
+            type="button"
+            className="ui-dock-card-row ui-dock-card-well"
+            role="switch"
+            aria-checked={compactFirst}
+            aria-describedby={compactHintId}
+            disabled={busy !== null}
+            onClick={() => toggleCompactFirst(!compactFirst)}
+          >
+            <span className="ui-dock-card-row-label">{tr("timeline.rateLimit.compactFirst")}</span>
+            <span className="ui-dock-card-row-end">
+              <span className="switch" data-checked={compactFirst} aria-hidden="true">
+                <span className="switch-track"><i /></span>
+              </span>
+            </span>
+            <span id={compactHintId} className="sr-only">{tr("timeline.rateLimit.compactFirstHint")}</span>
+          </button>
+        </Tooltip>
       )}
-    </Notice>
+    </DockCard>
   );
 }
 

@@ -349,104 +349,23 @@
 }
 
 /* Isolation card — the one place a session says what will happen to its work.
-   It reads as a quiet stack: identity glyph + title, then optional detail,
-   then the actions. The glass dock owns the surface (border, background,
-   shadow), so nothing here re-declares those. The radius is the card radius,
-   like the pending-changes bar it stacks with: the dock's floating-island
-   radius reads as a pill on a block this tall. */
+   It is a dock card (DockCard.tsx / DockCard.css owns the shell, head, notes,
+   wells, rows, actions, tone and the narrow layout); this file keeps only
+   what is the card's own: the progress steps, the drawn check, the conflict
+   and delegated-agent lists, the worktree path, the destination list and the
+   card's motion. */
 .isolation-card {
-  container: isolation-card / inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  width: min(calc(100% - (2 * var(--conversation-chrome-inset))), var(--chat-measure));
-  margin: var(--space-2) auto 0;
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
-  border-radius: var(--radius-card);
-  color: var(--text);
-  /* Body rows hang under the title, not under the glyph. */
-  --isolation-card-indent: calc(var(--icon-sm) + var(--space-2));
   /* The card's own motion curve (isolationCardMotion.ts uses the same). */
   --isolation-ease: cubic-bezier(0.32, 0.72, 0, 1);
-  /* Anchors the progress sheen; the glass dock owns the surface. */
-  position: relative;
 }
-/* Warn states tint the edge only: the glyph already carries the meaning, so
-   the glass stays intact and nothing depends on color alone. */
-.isolation-card--warn {
-  border-color: color-mix(in srgb, var(--amber) 38%, var(--material-glass-border));
-}
-.isolation-card--warn .isolation-card-glyph {
-  color: var(--amber);
-}
-.isolation-card--warn {
-  transition: border-color 420ms ease;
-}
-.isolation-card-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.isolation-card-glyph {
-  flex: none;
-  display: grid;
-  place-items: center;
-  align-self: flex-start;
-  /* Matches the title's first-line box so the glyph optically centres on it. */
-  width: var(--icon-sm);
-  min-height: calc(var(--font-label) * 1.35);
-  color: var(--accent-text);
-  transition: color var(--motion-surface) ease;
-}
-/* One glyph at a time; a new one mounts fresh (keyed) and crossfades in. */
 .isolation-card-glyph-swap {
+  /* One glyph at a time; a new one mounts fresh (keyed) and crossfades in. */
   display: grid;
   place-items: center;
-}
-.isolation-card-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.isolation-card-title {
-  font-size: var(--font-label);
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.005em;
-  text-wrap: balance;
-}
-/* The branch name is the one part worth truncating: the label before it is
-   short and fixed, the branch can be arbitrarily long. */
-.isolation-card-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.isolation-card-meta > :not(svg) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.isolation-card-note {
-  margin: 0;
-  padding-inline-start: var(--isolation-card-indent);
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  line-height: 1.5;
-  text-wrap: pretty;
 }
 .isolation-card-path {
   margin: 0;
-  margin-inline-start: var(--isolation-card-indent);
+  margin-inline-start: var(--dock-card-indent);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--text) 5%, transparent);
@@ -458,7 +377,7 @@
 /* Recovery steps: a fixed mark column so labels line up whatever the mark. */
 .isolation-card-progress {
   margin: 0;
-  padding: 0 0 0 var(--isolation-card-indent);
+  padding: 0 0 0 var(--dock-card-indent);
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -506,11 +425,11 @@
   border: 1.5px solid color-mix(in srgb, var(--accent) 24%, transparent);
   border-top-color: var(--accent);
 }
-.isolation-card--warn .isolation-card-progress-mark[data-state="current"] {
+.isolation-card[data-tone="warning"] .isolation-card-progress-mark[data-state="current"] {
   background: var(--amber);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 18%, transparent);
 }
-.isolation-card--warn[data-moving] .isolation-card-progress-mark[data-state="current"] {
+.isolation-card[data-tone="warning"][data-moving] .isolation-card-progress-mark[data-state="current"] {
   background: none;
   box-shadow: none;
   border-color: color-mix(in srgb, var(--amber) 24%, transparent);
@@ -550,21 +469,12 @@
 .isolation-card-done-mark .isolation-card-check-disc {
   fill: color-mix(in srgb, var(--success) 20%, transparent);
 }
-/* Merged: the work is back home. The edge warms to success for the beat
-   before the card hands over to the transcript notice. */
-.isolation-card--done {
-  border-color: color-mix(in srgb, var(--success) 30%, var(--material-glass-border));
-  transition: border-color 420ms ease;
-}
-.isolation-card--done .isolation-card-glyph {
-  color: var(--success);
-}
 /* Inline conflict file list — clickable paths that open the diff directly.
    Capped at 8 visible; the rest are shown as a "+N more" note. */
 .isolation-card-conflict-files {
   margin: 0;
   /* Rows carry their own hover inset; cancel it so text aligns with the title. */
-  padding: 0 0 0 calc(var(--isolation-card-indent) - var(--space-2));
+  padding: 0 0 0 calc(var(--dock-card-indent) - var(--space-2));
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -608,75 +518,10 @@
   font-family: inherit;
   direction: ltr;
 }
-/* Actions sit at the end of the stack and align right, so the primary verb
-   lands nearest the thumb on desktop and reads as the resolution of the card. */
-.isolation-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  flex: none;
-  margin-block-start: var(--space-1);
-}
-.isolation-card-actions:empty {
-  display: none;
-}
-.isolation-card-overflow {
-  flex: none;
-}
-/* Destination picker: where the work goes. A quiet inset well hanging under
+/* Destination picker: where the work goes. A dock-card well hanging under
    the title; collapsed it is one row ("Destination  main  Change ⌄"), open it
    grows the same well with the list, so nothing floats over the transcript.
    The card's own morph (isolationCardMotion.ts) animates the height. */
-.isolation-target {
-  --isolation-target-pad: var(--space-3);
-  margin-inline-start: var(--isolation-card-indent);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
-  min-width: 0;
-}
-.isolation-target-toggle {
-  appearance: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: max(var(--control-h-sm), var(--hit-min));
-  margin: 0;
-  padding: 0 var(--space-2) 0 var(--isolation-target-pad);
-  border: 0;
-  border-radius: inherit;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-meta);
-  text-align: start;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.isolation-target-toggle:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-.isolation-target-toggle:focus-visible,
-.isolation-target-row:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-.isolation-target-label {
-  flex: none;
-  color: var(--text-dim);
-}
-.isolation-target-value {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-}
 .isolation-target-branch {
   min-width: 0;
   overflow: hidden;
@@ -699,12 +544,6 @@
   white-space: nowrap;
 }
 .isolation-target-change {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px var(--space-1) 2px var(--space-2);
-  border-radius: var(--radius-sm);
   color: var(--accent-text);
   font-weight: 500;
 }
@@ -715,15 +554,13 @@
   transform: rotate(180deg);
 }
 @media (hover: hover) {
-  .isolation-target-toggle:hover:where(:not(:disabled)) .isolation-target-change {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
   .isolation-target-row:hover:where(:not(:disabled)) {
     background: var(--surface-overlay-hover);
   }
 }
-.isolation-target-toggle:active:where(:not(:disabled)) .isolation-target-change {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+.isolation-target-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 .isolation-target-panel {
   display: flex;
@@ -881,14 +718,14 @@
 }
 /* A narrow card keeps the branch whole instead of a clipped hint; the open
    list's "Other branches" heading says a checkout opens first. */
-@container isolation-card (max-width: 460px) {
+@container dock-card (max-width: 460px) {
   .isolation-target-value .isolation-target-hint:not(:only-child) {
     display: none;
   }
 }
 /* A wide card has room for the checkout path on the branch's own line, so
    each choice is one line and more of them fit before the list scrolls. */
-@container isolation-card (min-width: 560px) {
+@container dock-card (min-width: 560px) {
   .isolation-target-text {
     flex-direction: row;
     align-items: baseline;
@@ -940,41 +777,22 @@
   gap: var(--space-1);
   margin-block-end: var(--space-3);
 }
-/* Narrow: the primary verb takes its own full-width row at the bottom of the
-   card (it is last in DOM order), and the secondary verbs share the row above
-   it. Both stay at the tap floor, so this is the phone layout too. */
-@container isolation-card (max-width: 420px) {
-  .isolation-card-actions {
-    width: 100%;
-    justify-content: stretch;
-  }
-  .isolation-card-actions > :not(.isolation-card-primary) {
-    flex: 1 1 auto;
-  }
-  .isolation-card-primary {
-    flex: 1 0 100%;
-    justify-content: center;
-  }
-}
-
 /* Isolation card motion. The box itself (grow in, morph between states,
    collapse out) is driven by isolationCardMotion.ts so the transcript glides
    with it; these rules only animate what mounts inside the box. New content
    arrives slightly after the box starts to make room for it, so nothing
    squeezes into view, and swapped copy crossfades instead of popping. */
 @media (prefers-reduced-motion: no-preference) {
-  .isolation-card-meta,
-  .isolation-card-note,
+  .isolation-card :is(.ui-dock-card-meta, .ui-dock-card-note, .ui-dock-card-actions),
   .isolation-card-path,
   .isolation-card-conflict-files,
-  .isolation-card-actions,
   .isolation-card-progress li {
     animation: isolation-card-reveal 380ms var(--isolation-ease) 70ms both;
   }
   .isolation-card-progress li {
     animation-delay: calc(70ms + var(--isolation-step, 0) * 55ms);
   }
-  .isolation-card-title,
+  .isolation-card .ui-dock-card-title,
   .isolation-card-progress-label {
     animation: isolation-card-text-in 320ms var(--isolation-ease) both;
   }
@@ -1008,7 +826,7 @@
     background-size: 42% 100%;
     animation: isolation-card-sheen 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
   }
-  .isolation-card--warn[data-moving]::after {
+  .isolation-card[data-tone="warning"][data-moving]::after {
     background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--amber) 80%, transparent), transparent);
   }
 }

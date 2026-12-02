@@ -21,7 +21,7 @@ Before editing anything, answer four questions:
 3. **Locate existing reusable primitives.** Before building, check
    `apps/web/src/components/ui/` (Button, IconButton, Checkbox, Switch,
    Select, TextInput, Textarea, Tabs, Badge, Spinner, Skeleton, Popover,
-   Menu, Tooltip, Dialog, ResponsiveOverlay, Notice, Separator, Progress,
+   Menu, Tooltip, Dialog, ResponsiveOverlay, Notice, DockCard, Separator, Progress,
    VisuallyHidden, …), `components/a11y/` (Dialog, Menu, roving, live
    regions), `components/EmptyState.tsx`, `CopyButton.tsx`. Also search the
    package's own `widgets/` tree — the component you need may already exist.

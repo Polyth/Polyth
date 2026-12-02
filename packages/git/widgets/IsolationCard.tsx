@@ -26,6 +26,7 @@ import {
   CombineIcon,
   DeleteIcon,
   Dialog,
+  DockCard,
   HideIcon,
   Icon,
   IconButton,
@@ -344,18 +345,18 @@ function DestinationPicker({
   };
 
   return (
-    <div className="isolation-target" data-open={open ? "" : undefined}>
+    <div className="isolation-target ui-dock-card-well" data-open={open ? "" : undefined}>
       <button
         ref={toggleRef}
         type="button"
-        className="isolation-target-toggle"
+        className="ui-dock-card-row isolation-target-toggle"
         aria-expanded={open}
         aria-controls={panelId}
         disabled={disabled}
         onClick={() => onOpenChange(!open)}
       >
-        <span className="isolation-target-label">{tr("isolation.destination")}</span>
-        <span className="isolation-target-value">
+        <span className="ui-dock-card-row-label">{tr("isolation.destination")}</span>
+        <span className="ui-dock-card-row-value isolation-target-value">
           {selected ? (
             <>
               <span className="isolation-target-branch">{targetLabel(selected.branch)}</span>
@@ -363,7 +364,7 @@ function DestinationPicker({
             </>
           ) : <span className="isolation-target-hint">{tr("isolation.chooseDestination")}</span>}
         </span>
-        <span className="isolation-target-change">
+        <span className="ui-dock-card-row-end isolation-target-change">
           {tr("isolation.changeDestination")}
           <Icon icon={ChevronDownIcon} size="sm" className="isolation-target-chevron" />
         </span>
@@ -447,18 +448,21 @@ const FRESH_MERGE_MS = 120_000;
 function mergedCard(cardRef: RefObject<HTMLElement | null>, targetBranch: string): CardElement {
   const title = tr("isolation.mergedIntoBranch", { branch: targetBranch });
   return (
-    <section ref={cardRef} className="isolation-card ui-glass-dock isolation-card--done" role="status" aria-label={title}>
-      <div className="isolation-card-head">
-        <span className="isolation-card-glyph" aria-hidden="true">
-          <span key="done" className="isolation-card-glyph-swap"><DrawnCheck className="isolation-card-done-mark" /></span>
-        </span>
-        <div className="isolation-card-copy">
-          <strong key={title} className="isolation-card-title">{title}</strong>
-        </div>
-      </div>
-      {/* The live card's child slots (note, conflict files, steps, path,
-          actions), so React keeps the steps that were already done and only
-          the last one draws its check. */}
+    <DockCard
+      ref={cardRef}
+      tone="success"
+      className="isolation-card"
+      role="status"
+      aria-label={title}
+      glyph={<span key="done" className="isolation-card-glyph-swap"><DrawnCheck className="isolation-card-done-mark" /></span>}
+      title={title}
+      titleKey={title}
+      actions={null}
+    >
+      {/* The live card's body slots (note, conflict files, delegated agents,
+          steps, path, destination), so React keeps the steps that were
+          already done and only the last one draws its check. */}
+      {null}
       {null}
       {null}
       <ProgressSteps
@@ -469,8 +473,8 @@ function mergedCard(cardRef: RefObject<HTMLElement | null>, targetBranch: string
         ]}
       />
       {null}
-      <div className="isolation-card-actions" />
-    </section>
+      {null}
+    </DockCard>
   );
 }
 
@@ -867,8 +871,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
     }
   };
   if (repositoryRows.length > 1) {
-    return { sessionId, done: null, overlays: null, integrating: false, mergedAt: null, card: <section ref={cardRef} className="isolation-card" aria-label={tr("isolation.repoActionsAria")}>
-      <div className="isolation-card-head"><WorktreeIcon size="sm" /><strong>{tr("isolation.repoWorkspaces")}</strong></div>
+    return { sessionId, done: null, overlays: null, integrating: false, mergedAt: null, card: <DockCard ref={cardRef} className="isolation-card" aria-label={tr("isolation.repoActionsAria")} glyph={<WorktreeIcon size="sm" />} title={tr("isolation.repoWorkspaces")}>
       {repositoryRows.map((row) => {
         const rowIsolation = row.isolation!;
         const recoveringRow = ["merging", "publishing", "rebind-pending", "cleanup-pending"].includes(rowIsolation.state);
@@ -881,7 +884,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
           </div>
         </div>;
       })}
-    </section> };
+    </DockCard> };
   }
   const fallbackActions = status ? isolationActions(status, session.status) : null;
   const actions = status?.actions ?? (fallbackActions ? {
@@ -1136,45 +1139,133 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
     });
   }
 
+  const actionButtons = (
+    <>
+      {(stranded || dirtyBlocked) && (
+        <Button size="sm" disabled={busy !== null} onClick={() => void refresh()}>
+          {tr("gitview.checkAgain")}
+        </Button>
+      )}
+      {actions?.canReview === true && !recovering && !unavailable && !dirtyBlocked ? (
+        <Button size="sm" disabled={busy !== null} onClick={conflict ? () => reviewConflicts() : () => { handoffReviewScope(workspacePresentationKey("git-review-handoff", session.projectId, sessionId), "branch"); openChanges(); }}>
+          {conflict ? tr("isolation.reviewConflicts") : tr("isolation.reviewChanges")}
+        </Button>
+      ) : null}
+      {status !== null && !recovering && !unavailable && !working && (
+        <Button
+          size="sm"
+          iconStart={PushIcon}
+          disabled={busy !== null || working}
+          busy={busy === "push"}
+          onClick={openPushDialog}
+        >
+          {tr("isolation.commitAndPush")}
+        </Button>
+      )}
+      {unavailable && canDelete && (
+        <Button
+          size="sm"
+          variant="danger"
+          className="ui-dock-card-lead"
+          disabled={busy !== null || working}
+          busy={busy === "delete"}
+          onClick={() => setConfirmingDelete(true)}
+        >
+          {tr("sidebar.sessionlist.deleteSession")}
+        </Button>
+      )}
+      {recoveryNeeded && actions?.canRecover === true && (
+        <Button
+          size="sm"
+          variant="primary"
+          className="ui-dock-card-lead"
+          onClick={() => void run("recover", async () => {
+            applySession(await api.isolationRecover(sessionId));
+          })}
+        >
+          {tr("isolation.retryRecovery")}
+        </Button>
+      )}
+      {conflict && actions?.canResolve === true && !chosenElsewhere && (
+        <Button
+          size="sm"
+          variant="primary"
+          className="ui-dock-card-lead"
+          disabled={busy !== null || working}
+          onClick={() => void run("resolve", async () => {
+            await api.isolationResolve(sessionId);
+            setPendingAutoMergeOf({ sessionId, started: false });
+          })}
+        >
+          {tr("isolation.resolveAndProceed")}
+        </Button>
+      )}
+      {chosenElsewhere && selectedDestination && (
+        <Button
+          size="sm"
+          variant="primary"
+          className="ui-dock-card-lead"
+          iconStart={CombineIcon}
+          disabled={busy !== null || working}
+          busy={busy === "merge"}
+          onClick={() => integrateInto(selectedDestination)}
+        >
+          {tr("isolation.integrateInto", { branch: targetLabel(selectedDestination.branch) })}
+        </Button>
+      )}
+      {!conflict && !unavailable && !dirtyBlocked && ready && !chosenElsewhere && (
+        <Button
+          size="sm"
+          variant="primary"
+          className="ui-dock-card-lead"
+          iconStart={CombineIcon}
+          disabled={busy !== null || working}
+          busy={busy === "merge"}
+          onClick={() => void run("merge", async () => {
+            applySession((await api.isolationMerge(sessionId)).session);
+          })}
+        >
+          {tr("isolation.integrateInto", { branch: targetBranch })}
+        </Button>
+      )}
+    </>
+  );
+
   const card = (
-      <section
+      <DockCard
         ref={cardRef}
-        className={`isolation-card ui-glass-dock${warn ? " isolation-card--warn" : ""}`}
+        tone={warn ? "warning" : "info"}
+        className="isolation-card"
         role="status"
         aria-label={title}
         aria-busy={busy !== null}
         data-moving={recovering && moving ? "" : undefined}
-      >
-        <div className="isolation-card-head">
-          {/* Keyed swaps: a new glyph or title mounts fresh and crossfades in. */}
-          <span className="isolation-card-glyph" aria-hidden="true">
-            <span key={glyphKey} className="isolation-card-glyph-swap">{glyph}</span>
+        // Keyed swaps: a new glyph or title mounts fresh and crossfades in.
+        glyph={<span key={glyphKey} className="isolation-card-glyph-swap">{glyph}</span>}
+        title={title}
+        titleKey={title}
+        meta={(ready || originSwitched) && (
+          <span className="ui-dock-card-meta-line">
+            <Icon icon={BranchIcon} size="sm" />
+            <span>{tr("isolation.basedOn", { branch: targetBranch })}</span>
           </span>
-          <div className="isolation-card-copy">
-            <strong key={title} className="isolation-card-title">{title}</strong>
-            {(ready || originSwitched) && (
-              <span className="isolation-card-meta">
-                <Icon icon={BranchIcon} size="sm" />
-                {tr("isolation.basedOn", { branch: targetBranch })}
-              </span>
+        )}
+        trailing={overflow.length > 0 && (
+          <Menu label={tr("common.more")} align="end" entries={overflow}>
+            {(trigger) => (
+              <IconButton
+                {...trigger}
+                icon={MoreIcon}
+                size="sm"
+                disabled={busy !== null || working}
+                label={tr("common.more")}
+              />
             )}
-          </div>
-          {overflow.length > 0 && (
-            <Menu label={tr("common.more")} align="end" entries={overflow}>
-              {(trigger) => (
-                <IconButton
-                  {...trigger}
-                  icon={MoreIcon}
-                  size="sm"
-                  className="isolation-card-overflow"
-                  disabled={busy !== null || working}
-                  label={tr("common.more")}
-                />
-              )}
-            </Menu>
-          )}
-        </div>
-        {detail && <p className="isolation-card-note">{detail}</p>}
+          </Menu>
+        )}
+        actions={actionButtons}
+      >
+        {detail && <p className="ui-dock-card-note">{detail}</p>}
         {conflictFiles.length > 0 && (
           <ul className="isolation-card-conflict-files">
             {conflictFiles.slice(0, 8).map((file) => (
@@ -1215,7 +1306,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
             )}
           </ul>
         )}
-        {steps && <ProgressSteps steps={steps} />}
+        {steps ? <ProgressSteps steps={steps} /> : null}
         {showPath && <p className="isolation-card-path mono">{live.worktreePath}</p>}
         {canPickDestination && (
           <DestinationPicker
@@ -1228,96 +1319,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
             onSelect={(destination) => setDestinationFor({ sessionId, key: destination.key })}
           />
         )}
-        <div className="isolation-card-actions">
-          {(stranded || dirtyBlocked) && (
-            <Button size="sm" disabled={busy !== null} onClick={() => void refresh()}>
-              {tr("gitview.checkAgain")}
-            </Button>
-          )}
-          {actions?.canReview === true && !recovering && !unavailable && !dirtyBlocked ? (
-            <Button size="sm" disabled={busy !== null} onClick={conflict ? () => reviewConflicts() : () => { handoffReviewScope(workspacePresentationKey("git-review-handoff", session.projectId, sessionId), "branch"); openChanges(); }}>
-              {conflict ? tr("isolation.reviewConflicts") : tr("isolation.reviewChanges")}
-            </Button>
-          ) : null}
-          {status !== null && !recovering && !unavailable && !working && (
-            <Button
-              size="sm"
-              iconStart={PushIcon}
-              disabled={busy !== null || working}
-              busy={busy === "push"}
-              onClick={openPushDialog}
-            >
-              {tr("isolation.commitAndPush")}
-            </Button>
-          )}
-          {unavailable && canDelete && (
-            <Button
-              size="sm"
-              variant="danger"
-              className="isolation-card-primary"
-              disabled={busy !== null || working}
-              busy={busy === "delete"}
-              onClick={() => setConfirmingDelete(true)}
-            >
-              {tr("sidebar.sessionlist.deleteSession")}
-            </Button>
-          )}
-          {recoveryNeeded && actions?.canRecover === true && (
-            <Button
-              size="sm"
-              variant="primary"
-              className="isolation-card-primary"
-              onClick={() => void run("recover", async () => {
-                applySession(await api.isolationRecover(sessionId));
-              })}
-            >
-              {tr("isolation.retryRecovery")}
-            </Button>
-          )}
-          {conflict && actions?.canResolve === true && !chosenElsewhere && (
-            <Button
-              size="sm"
-              variant="primary"
-              className="isolation-card-primary"
-              disabled={busy !== null || working}
-              onClick={() => void run("resolve", async () => {
-                await api.isolationResolve(sessionId);
-                setPendingAutoMergeOf({ sessionId, started: false });
-              })}
-            >
-              {tr("isolation.resolveAndProceed")}
-            </Button>
-          )}
-          {chosenElsewhere && selectedDestination && (
-            <Button
-              size="sm"
-              variant="primary"
-              className="isolation-card-primary"
-              iconStart={CombineIcon}
-              disabled={busy !== null || working}
-              busy={busy === "merge"}
-              onClick={() => integrateInto(selectedDestination)}
-            >
-              {tr("isolation.integrateInto", { branch: targetLabel(selectedDestination.branch) })}
-            </Button>
-          )}
-          {!conflict && !unavailable && !dirtyBlocked && ready && !chosenElsewhere && (
-            <Button
-              size="sm"
-              variant="primary"
-              className="isolation-card-primary"
-              iconStart={CombineIcon}
-              disabled={busy !== null || working}
-              busy={busy === "merge"}
-              onClick={() => void run("merge", async () => {
-                applySession((await api.isolationMerge(sessionId)).session);
-              })}
-            >
-              {tr("isolation.integrateInto", { branch: targetBranch })}
-            </Button>
-          )}
-        </div>
-      </section>
+      </DockCard>
   );
 
   const overlays = (

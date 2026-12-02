@@ -1,0 +1,212 @@
+/* Dock card (DockCard.tsx): the one card for a decision in the chat column
+   (provider limit, Changes ready, a changed runtime). `.ui-glass-dock` owns
+   the material (border, fill, blur, glass-off and low-resource fallbacks) and
+   the interface looks dress it in shellLooks.css; nothing here re-declares
+   them. The doubled class outranks `.ui-glass-dock`, which may load later.
+   Guide: docs/dev/design-system.md, "Dock cards". */
+.ui-dock-card {
+  /* Body rows hang under the title, not under the glyph. */
+  --dock-card-indent: 0px;
+  container: dock-card / inline-size;
+  /* Anchors a card's own overlays (the isolation card's progress sheen). */
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  /* The chat column's measure; a host with another frame sets the variable. */
+  width: var(--dock-card-width, min(calc(100% - (2 * var(--conversation-chrome-inset))), var(--chat-measure)));
+  margin-inline: auto;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  color: var(--text);
+}
+.ui-dock-card[data-glyph] { --dock-card-indent: calc(var(--icon-sm) + var(--space-2)); }
+/* A block this tall reads as a pill at the dock's floating-island radius. */
+.ui-dock-card.ui-glass-dock {
+  border-radius: var(--radius-card);
+  transition: border-color 420ms ease;
+}
+/* Tone tints the edge and the glyph only: the glyph and the words carry the
+   meaning, so the glass stays intact and nothing depends on color alone. */
+.ui-dock-card.ui-glass-dock[data-tone="warning"] { border-color: color-mix(in srgb, var(--amber) 38%, var(--material-glass-border)); }
+.ui-dock-card.ui-glass-dock[data-tone="success"] { border-color: color-mix(in srgb, var(--success) 30%, var(--material-glass-border)); }
+.ui-dock-card.ui-glass-dock[data-tone="danger"] { border-color: color-mix(in srgb, var(--red) 38%, var(--material-glass-border)); }
+
+/* ---- head: glyph, title + meta, trailing --------------------------------- */
+.ui-dock-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ui-dock-card-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--icon-sm);
+  /* The title's first line box, so the glyph centres on that line. */
+  min-height: calc(var(--font-label) * 1.35);
+  color: var(--accent-text);
+  transition: color var(--motion-surface) ease;
+}
+.ui-dock-card[data-tone="warning"] .ui-dock-card-glyph { color: var(--amber); }
+.ui-dock-card[data-tone="success"] .ui-dock-card-glyph { color: var(--success); }
+.ui-dock-card[data-tone="danger"] .ui-dock-card-glyph { color: var(--red); }
+.ui-dock-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ui-dock-card-title {
+  color: var(--text);
+  font-size: var(--font-label);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ui-dock-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  font-variant-numeric: tabular-nums;
+}
+/* A meta line led by an icon truncates its words, never the icon. */
+.ui-dock-card-meta-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.ui-dock-card-meta-line > :not(svg) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* An overflow menu sits centred on the title's first line box; a control
+   taller than that line overhangs it evenly instead of growing the head. */
+.ui-dock-card-trailing {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: calc(var(--font-label) * 1.35);
+  margin-inline-end: calc(-1 * var(--space-1));
+}
+
+/* ---- body: notes, wells and rows ----------------------------------------- */
+.ui-dock-card-note {
+  margin: 0;
+  padding-inline-start: var(--dock-card-indent);
+  color: var(--text-dim);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  text-wrap: pretty;
+}
+/* A row: what the card asks about at the start (Destination, Compact before
+   proceeding), its value or control at the end. As a button the whole row is
+   the target. */
+.ui-dock-card-row {
+  appearance: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: max(var(--control-h-sm), var(--hit-min));
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-meta);
+  text-align: start;
+  -webkit-tap-highlight-color: transparent;
+}
+button.ui-dock-card-row { cursor: pointer; transform: none; }
+button.ui-dock-card-row:disabled { cursor: default; opacity: 0.6; }
+button.ui-dock-card-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ui-dock-card-row-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text-dim);
+}
+.ui-dock-card-row[aria-checked="true"] .ui-dock-card-row-label { color: var(--text); }
+.ui-dock-card-row-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.ui-dock-card-row-end {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+/* A row wrapped in a Tooltip stays a full-width row of the card. */
+.ui-dock-card > .ui-tooltip-host { display: flex; flex-direction: column; min-width: 0; }
+/* The canonical switch, drawn inside the row that is its target. */
+.ui-dock-card-row > .switch { pointer-events: none; }
+.ui-dock-card-row > .switch::after { content: none; }
+/* A well: one quiet inset around a row (and whatever it opens). It hangs
+   under the title on a wide card and spans the card on a narrow one, where it
+   lines up with the actions. Declared after the row, so a row that is its own
+   well keeps the well's fill. */
+.ui-dock-card-well {
+  min-width: 0;
+  margin-inline-start: var(--dock-card-indent);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.ui-dock-card-well > .ui-dock-card-row { width: 100%; border-radius: inherit; }
+@media (hover: hover) {
+  button.ui-dock-card-row:hover:where(:not(:disabled)) {
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+  }
+}
+button.ui-dock-card-row:active:where(:not(:disabled)) {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+/* ---- actions ------------------------------------------------------------- */
+/* One action row at the end of the card, aligned to the end so the forward
+   verb (last in DOM order) lands nearest the thumb on desktop. */
+.ui-dock-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+}
+.ui-dock-card-actions:empty { display: none; }
+.ui-dock-card-actions > .ui-btn { justify-content: center; }
+/* A picker in the row (the model picker) fills its slot like a button. */
+.ui-dock-card-actions > .picker { display: flex; min-width: 0; }
+.ui-dock-card-actions > .picker > .ui-btn { flex: 1 1 auto; min-width: 0; justify-content: center; }
+
+/* Narrow card (a phone, a split column): wells span the card, the other
+   actions share rows two by two at equal widths, and the forward action
+   (`.ui-dock-card-lead`) takes the full last row. */
+@container dock-card (max-width: 420px) {
+  .ui-dock-card-well { margin-inline-start: 0; }
+  .ui-dock-card-actions { justify-content: stretch; }
+  .ui-dock-card-actions > * { flex: 1 1 calc((100% - var(--space-2)) / 2); min-width: 0; }
+  .ui-dock-card-actions > .ui-dock-card-lead { flex-basis: 100%; }
+}

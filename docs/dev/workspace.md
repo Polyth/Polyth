@@ -474,9 +474,11 @@ push outcome as a notification because the landing leaves with the isolation.
 With no default target the primary is **Choose a branch**; a recorded
 conflict makes it **Review conflicts**.
 
-The isolation card keeps its two-plus-one shape (Review / Commit and push over
-one full-width primary). Where the work goes is a quiet **Destination {branch} ·
-Change** row under the title, collapsed by default. Expanding it lists
+The isolation card is a dock card ([design-system.md, Dock
+cards](design-system.md#dock-cards)) and keeps its two-plus-one shape (Review /
+Commit and push over one full-width primary on a narrow card). Where the work
+goes is a **Destination {branch} · Change** row in the card's quiet well under
+the title, collapsed by default. Expanding it lists
 "Checked out" branches first (the recorded target, the origin checkout marked
 "Started here", each with its path), then "Other branches" from
 `status.branches` ("A checkout opens first"); a filter appears above eight

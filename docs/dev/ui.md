@@ -3584,9 +3584,9 @@ and stops after `REQUEST_RETRY_MAX_ATTEMPTS` auto-resends: the durable
 `SessionProjection.autoRetry` budget is keyed to the prompt the chain replays,
 so it counts real resends across the hidden auto-resume messages that
 `turn/started` otherwise clears. Its row reads "Auto-retrying", and the
-timeline's inline recovery notice (same quiet-glass surface as a limit stop)
+timeline's inline recovery card (the same dock card as a limit stop)
 names the refusal with the provider's own error text in the heading
-(`{provider} refused this request`, the error on its own meta-size line under
+(`{provider} refused this request`, the error as the first meta line under
 it, the template's separator dropped;
 "retrying" only when the stop carried no error), shows `attempt n of m` and a
 slim progress rail instead of a countdown only. Once the budget is spent the stop settles as an ordinary
@@ -3595,13 +3595,15 @@ persistent rejection can never loop resends. Provider capacity stops keep
 their unbounded wait policy.
 
 When the runtime reports the `compaction` capability, an auto-resumable notice
-also offers **Compact before proceeding**: a quiet whole-pill switch in the
-notice's top-end corner above the recovery buttons, with its explanation in a
-tooltip and as the switch's accessible description. On phones (≤640px) it is a
-full-width settings row (label at the start, switch at the end) above a
-two-column grid: Resume now / Cancel wait share one row, the model picker takes
-the next. There the warning glyph moves to the top-end corner beside the
-heading, so the copy, switch row and buttons share one start edge. The choice is stored on the server
+also offers **Compact before proceeding**: a row of the card in a quiet well
+(label at the start, the canonical switch at the end, the whole row the switch
+target), with its explanation in a tooltip and as the switch's accessible
+description. The notice is a dock card ([design-system.md, Dock
+cards](design-system.md#dock-cards)) like Changes ready under it: warning glyph
+before the title, the countdown as meta, then Cancel wait, the model picker (a
+quiet Button trigger) and **Resume now** as the forward action. On a narrow
+card the first two share a row and Resume now takes the full row under them,
+the same two-plus-one shape as the isolation card. The choice is stored on the server
 plan (`SessionResumeState.compactFirst`, set via `setResumeCompact` /
 `POST /api/sessions/:id/resume/compact`), so the timer honours it with no
 client open. Before the resend (timer or **Resume now**), the server runs the

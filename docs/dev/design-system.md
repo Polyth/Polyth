@@ -375,7 +375,42 @@ All from `apps/web/src/components/ui` (see `index.ts`):
 - `Spinner` (`label` → status role), `Progress` (`value` 0..1, `label`),
   `Skeleton` (`shape: text | block | circle`).
 - `EmptyState` — `variant: page(default) | panel | compact`; one per surface.
+- `DockCard` — the one card for a decision in the chat column; see
+  [Dock cards](#dock-cards).
 - `Separator`, `VisuallyHidden`, `Icon`.
+
+### Dock cards
+
+`DockCard` (`components/ui/DockCard.tsx`, styles in `DockCard.css`) is the
+card a session puts in the chat column when it needs the person: the provider
+limit (`RateLimitNotice` in `Timeline.tsx`), Changes ready
+(`packages/git/widgets/IsolationCard.tsx`) and a changed runtime
+(`RuntimeEpochBanner.tsx`). A compact status line with at most one action stays
+a `Notice`; a line of the pending stack stays plateless (`AgentStatusDock`).
+
+- **Props**: `tone` (`info` default, `warning`, `success`, `danger`) tints the
+  glyph and the edge only; `glyph`, `title` (`titleKey` re-keys it so a new
+  title cross-fades in), `meta` (quiet lines under the title; an icon-led line
+  is a `.ui-dock-card-meta-line`), `trailing` (an overflow `Menu`), children
+  (the body), `actions`. Role classes (`isolation-card`, `turn-rate-limit`)
+  carry only what is the card's own (progress steps, a retry rail).
+- **Material**: it always wears `.ui-glass-dock`, so glass-off, low-resource
+  and every interface look (`shellLooks.css` targets `.ui-dock-card`) dress
+  all of them alike. Its corner is `--radius-card`.
+- **Measure**: the chat column's (`--conversation-chrome-inset`, then
+  `--chat-measure`); a host frame sets `--dock-card-width` instead (the
+  composer dock lines up with the composer card).
+- **Body**: `.ui-dock-card-note` for copy; a choice is a
+  `.ui-dock-card-row` (label at the start, `-row-value`, `-row-end` for the
+  control) in a `.ui-dock-card-well` — a button row is its own target (the
+  Compact before proceeding switch, the Destination picker). Notes and wells
+  hang under the title (`--dock-card-indent`).
+- **Actions**: Buttons and a picker with a Button trigger
+  (`ModelPicker triggerStyle="button"`), the forward verb last and marked
+  `.ui-dock-card-lead`. Wide, they sit at the end. Narrow (the card's own
+  container ≤420px), wells span the card, the other actions share rows two by
+  two at equal widths and the lead takes the full last row.
+- Guarded by `apps/web/test/dockCard.test.ts`.
 - Hooks: `useAnchoredPosition`, `useModalSurface`, `useModalScrollLock`,
   `useDismissibleMenu`.
 
