@@ -180,29 +180,40 @@ test("the pending stack's lines hover as a tint without a ring", async () => {
   for (const rule of own) assert.match(rule.body, /^\s*(background|box-shadow): none;\s*$/, `${rule.sel} paints no plate`);
 });
 
-test("Appearance leads with the theme, then color, the background with its surfaces and the window layout", async () => {
+test("Appearance reads Theme, Color, Window, Background and surfaces, Text, Density and rails, This device", async () => {
   const [pages, layout] = await Promise.all([
     read("../src/components/settings/pages.tsx"),
-    read("../src/components/settings/ShellLayoutSection.tsx"),
+    read("../src/components/settings/WindowLayoutRows.tsx"),
   ]);
   const page = pages.slice(pages.indexOf("export function AppearancePage"));
+  const body = page.slice(page.indexOf("<PageHead"));
   const order = [
-    ...["settings.pages.appearanceTheme", "settings.pages.colorGroup", "settings.pages.backgroundSurfaces"]
-      .map((key) => page.indexOf(`title={tr("${key}")}`)),
-    // The window layout is a desktop-only block: in place on a desktop, in the
-    // other-devices group elsewhere (settingsOtherDevices.test.ts).
-    page.indexOf("blocksOnDevice([windowLayoutBlock]"),
-    page.indexOf(`title={tr("settings.pages.textGroup")}`),
+    body.indexOf('title={tr("settings.pages.appearanceTheme")}'),
+    body.indexOf('title={tr("settings.pages.colorGroup")}'),
+    // The window's rows are device blocks: in place on a desktop (the status
+    // bar on a tablet too), in the other-devices group elsewhere
+    // (settingsOtherDevices.test.ts).
+    body.indexOf("blocksOnDevice([windowLayoutBlock, statusBarBlock]"),
+    body.indexOf('title={tr("settings.pages.backgroundSurfaces")}'),
+    body.indexOf('title={tr("settings.pages.textGroup")}'),
+    body.indexOf('"settings.pages.densityRailsGroup"'),
+    body.indexOf('title={tr("settings.account.thisDevice")}'),
+    body.indexOf("<OtherDevicesSection"),
   ];
-  assert.match(page, /const windowLayoutBlock: DeviceBlock = \{[\s\S]*?render: \(\) => <ShellLayoutSection \/>/);
+  assert.match(page, /const windowLayoutBlock: DeviceBlock = \{[\s\S]*?render: \(\) => <WindowLayoutRows \/>/);
   for (const [index, at] of order.entries()) assert.ok(at > 0, `section ${index} is missing`);
   assert.deepEqual([...order].sort((a, b) => a - b), order, "Appearance sections are out of order");
-  // Transparency and borders belong to the background they sit over.
-  const background = page.slice(order[2], order[3]);
+  // Transparency, lines and corners belong to the surfaces they shape.
+  const background = body.slice(order[3], order[4]);
   assert.match(background, /itemId="appearance\.glass"/);
   assert.match(background, /itemId="appearance\.hideBorders"/);
-  // The mirror is part of the window's shape.
-  assert.match(layout, /itemId="appearance\.mirrorLayout"/);
+  assert.match(background, /itemId="appearance\.rounding"/);
+  // The row asks whether lines are drawn; the stored preference hides them.
+  assert.match(background, /on=\{!ui\.hideBorders\}[\s\S]*?setUiSettings\(\{ hideBorders: !lines \}\)/);
+  // The window is rows, never cards: columns, the top bar, and the mirror.
+  for (const id of ["floatingColumns", "windowLayout", "mirrorLayout"]) assert.match(layout, new RegExp(`itemId="appearance\\.${id}"`));
+  assert.equal(layout.includes("<Section"), false, "the rows sit in the page's Window section");
+  assert.equal(layout.includes("shell-spec"), false);
   assert.equal(page.includes("appearance.mirrorLayout"), false);
   // Controls are a part of the theme: the page has no platform style section.
   assert.equal(page.includes("settings.pages.themeStyle"), false);
@@ -307,7 +318,7 @@ test("every look owns the chrome a platform style paints, each piece in its role
   role("status bar rule", /border-block-start: 1px solid var\(--look-rule\) !important/, [".statusbar"]);
   role("option chips", /background: var\(--look-option\) !important;[\s\S]*border: 1px solid var\(--look-option-edge\) !important/, [".hero-zone-bar", ".add-menu-tile"]);
   // Every text field and select is the look's field, and focus stays visible.
-  role("fields", /background: var\(--look-field\) !important;[\s\S]*border-radius: var\(--look-field-radius\) !important/, [".sidebar-search", ".picker-search", ".ui-field-well", ".ui-input", ".ui-textarea", ".sel select", ".theme-picker-current"]);
+  role("fields", /background: var\(--look-field\) !important;[\s\S]*border-radius: var\(--look-field-radius\) !important/, [".sidebar-search", ".picker-search", ".ui-field-well", ".ui-input", ".ui-textarea", ".sel select"]);
   role("field focus", /0 0 0 2px var\(--look-focus-ring\) !important/, [".ui-input:focus", ".sidebar-search:focus-within", ".picker-search:focus-within", ".ui-field-well:focus-within"]);
   // A field well is the field, so the input inside it is never painted again;
   // a field frame (a package composer card) draws its own, so neither is its.

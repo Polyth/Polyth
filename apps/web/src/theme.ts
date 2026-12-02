@@ -502,6 +502,16 @@ export const PRESET_THEMES: ThemeSpec[] = [
 
 export const DEFAULT_THEME: ThemeSpec = PRESET_THEMES.find((theme) => theme.id === "liquid-glass")!;
 
+/** The schemes Settings offers as a row (Appearance → Color → Scheme); every
+ *  other bundled scheme stays one press away under "All schemes". A scheme
+ *  earns its place by holding its contrast in every theme's controls, light
+ *  and dark (featuredSchemes.test.ts), and by reading well in each theme's
+ *  interface style. Order: the two neutrals a theme ships with, two dark
+ *  classics, then the four authored on one hue in both appearances. */
+export const FEATURED_SCHEME_IDS: readonly string[] = [
+  "fluent", "liquid-glass", "graphite", "nord", "garnet", "reef", "linen", "mint",
+];
+
 // ---- validation ---------------------------------------------------------------
 
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;

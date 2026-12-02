@@ -409,7 +409,7 @@ there instead of copying values. What matters when writing package CSS:
 
 ### `hideBorders` removes every border
 
-Appearance → *Hide interface borders* is a stored preference that defaults to on. The
+Appearance → **Lines between panels** is stored as `hideBorders`, which defaults to on (lines hidden). The
 host sets `data-hide-borders="true"` on `<body>`, turns the border tokens
 (`--border`, `--border-soft`, `--border-subtle`, `--hair*`, `--control-border`,
 `--surface-divider`, `--material-glass-border`, `--overlay-border`,
@@ -576,5 +576,5 @@ which a hand-built overlay does not.
 - Dialog/Menu/Tabs state is controlled from package state; no second focus trap
   or Escape handler.
 - `grep` for `border:` in package CSS and confirm the surface still reads with
-  *Hide interface borders* on; no hardcoded px font sizes, radii or durations.
+  `hideBorders` on; no hardcoded px font sizes, radii or durations.
 - Package CSS is scoped under its root and redefines no canonical token.

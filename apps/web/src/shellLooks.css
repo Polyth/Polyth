@@ -793,7 +793,7 @@ body:is([data-shell-look="monolith"], [data-shell-look="monolith-reverse"]):not(
    card, and its input stays bare. Text areas, and a well around one, keep
    --look-area-radius. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.sidebar-search, .picker-search, .ui-field-well, .ui-input, .ui-textarea, .sel select, .theme-picker-current):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.sidebar-search, .picker-search, .ui-field-well, .ui-input, .ui-textarea, .sel select):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
   background: var(--look-field) !important;
   border-color: transparent !important;
   box-shadow: inset 0 -1px 0 var(--look-field-rule), var(--look-field-edge) !important;
@@ -804,7 +804,7 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(textarea.ui
   border-radius: var(--look-area-radius) !important;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.sidebar-search:focus-within, .picker-search:focus-within, .ui-field-well:focus-within, .ui-input:focus, .ui-textarea:focus, .sel select:focus, .theme-picker-current:focus-visible):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.sidebar-search:focus-within, .picker-search:focus-within, .ui-field-well:focus-within, .ui-input:focus, .ui-textarea:focus, .sel select:focus):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
   box-shadow: inset 0 -1px 0 var(--look-field-rule), var(--look-field-edge), 0 0 0 2px var(--look-focus-ring) !important;
 }
 

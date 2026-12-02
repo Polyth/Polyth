@@ -6378,26 +6378,15 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
   color: var(--text);
 }
 .size-stepper-value i { font-style: normal; color: var(--faint); }
-/* Custom theme JSON import + list */
-.theme-custom-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
-.theme-custom-row {
-  display: flex; align-items: center; gap: 8px; font-size: 12px;
-  border: 1px solid var(--border-soft); border-radius: var(--radius-control); background: var(--panel); padding: 6px 10px;
-}
-/* A3: theme JSON lives behind a closed-by-default disclosure. */
-.theme-import-disclosure { margin-top: var(--space-3); }
-.theme-import-disclosure > summary {
-  width: fit-content; cursor: pointer; color: var(--text-dim); font-size: var(--font-meta);
-  border-radius: var(--radius-control); padding: 2px 0;
-}
-.theme-import-disclosure > summary:hover { color: var(--text); }
-.theme-import-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Appearance → Color → Your own scheme: the saved schemes as plain lines,
+   then the JSON import, behind the row's own fold. */
+.theme-custom-list { display: flex; flex-direction: column; max-width: 560px; }
+.theme-custom-row { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-1); font-size: var(--font-label); }
 .theme-import { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); max-width: 560px; min-width: 0; }
 .theme-import-input { font-family: var(--mono); font-size: var(--font-meta); resize: vertical; border-color: var(--border-strong, var(--border)); }
 /* Long localised labels (uk/de) wrap instead of overflowing the 560px column. */
 .theme-import-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .theme-export-actions { padding-top: var(--space-2); border-top: 1px solid var(--border-soft); }
-.theme-import-disclosure > summary { padding-block: max(2px, calc((var(--hit-min) - 1.4em) / 2)); }
 /* Skin terminal palette: 16 native colour inputs, normal row then bright row. */
 .theme-ansi { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--radius-control); }
 .theme-ansi legend { padding: 0 var(--space-1); color: var(--text); font-size: var(--font-label); font-weight: 600; }
@@ -6785,6 +6774,10 @@ html[data-density="compact"] .set-row { padding: 6px 0; }
 .settings-disclosure-toggle.ui-btn--ghost { color: var(--text-dim); padding-inline: var(--space-2); }
 .settings-size-details > .settings-disclosure-toggle { margin-inline-start: calc(-1 * var(--space-2)); }
 .settings-size-details-body > .set-row:last-child { border-bottom: 0; }
+/* Rows that exist under one value of the row above them (Appearance → Window
+   → Top bar): indented under it, and gone with it. */
+.settings-dependent-rows { padding-bottom: 0; }
+.settings-dependent-rows > .set-row:last-of-type { border-bottom: 0; }
 
 /* Users settings (Settings → Users): your own account card on top, then the
    people list on one grouped surface; each opens its own detail view. Rows
@@ -10049,20 +10042,41 @@ color: var(--text-dim);
 }
 .settings-nav-item { flex: none; }
 
-/* searchable theme picker */
-.theme-picker { position: relative; max-width: 620px; margin-top: 9px; }
-.theme-picker-current {
-  width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px;
-  padding: 7px 10px; border-color: var(--border); background: var(--elevated); text-align: left;
+/* Appearance → Color → Scheme: a row of the schemes checked in every theme,
+   each tile drawn in its own colours, and the whole list one press away. A
+   tile is a quiet step of the page until it is chosen; the ring is the one
+   the theme cards use. */
+.scheme-picker { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; margin-top: var(--space-2); }
+.scheme-row { align-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--space-2); }
+.scheme-tile {
+  min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1);
+  border: 0; border-radius: var(--radius-card); background: transparent; color: var(--text-dim); text-align: start; cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
-.theme-picker-current > span:nth-child(2), .theme-picker-list button > span:nth-child(2) {
-  min-width: 0; flex: 1; display: flex; flex-direction: column;
+@media (hover: hover) {
+  .scheme-tile:hover { background: var(--surface-overlay); color: var(--text); }
 }
-.theme-picker-current strong, .theme-picker-list strong { font-size: 12.5px; }
-.theme-picker-current small, .theme-picker-list small { color: var(--muted); font-size: var(--font-meta); }
-.theme-picker-current > b { color: var(--muted); font-size: 16px; }
+.scheme-tile[aria-pressed="true"] { background: var(--surface-overlay); box-shadow: inset 0 0 0 2px var(--accent); color: var(--text); }
+.scheme-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.scheme-tile-name {
+  overflow: hidden; padding-inline: 2px; font-size: var(--font-meta); line-height: var(--font-meta-lh);
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.scheme-tile[aria-pressed="true"] .scheme-tile-name { font-weight: 550; }
+.scheme-chip {
+  display: flex; aspect-ratio: 16 / 9; overflow: hidden; border-radius: calc(var(--radius-card) - 2px);
+  background: var(--scheme-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+}
+.scheme-chip-panel { flex: 0 0 30%; border-inline-end: 1px solid var(--scheme-border); background: var(--scheme-panel); }
+.scheme-chip-page { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding-inline: 14%; }
+.scheme-chip-page i { height: 3px; border-radius: 2px; background: var(--scheme-text); }
+.scheme-chip-page i + i { width: 62%; background: var(--scheme-muted); }
+.scheme-chip-page b { width: 36%; height: 6px; border-radius: 3px; background: var(--scheme-accent); }
+/* The list behind "All schemes": one line a scheme. */
+.theme-picker-list button > span:nth-child(2) { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.theme-picker-list strong { font-size: var(--font-label); font-weight: 400; }
 .theme-swatches { flex: none; display: flex; overflow: hidden; border: 1px solid var(--hair-strong); border-radius: calc(var(--radius-control) - 1px); }
-.theme-swatches i { width: 16px; height: 26px; }
+.theme-swatches i { width: 14px; height: 22px; }
 .ui-popover.theme-picker-pop {
   width: min(360px, calc(100vw - 2 * var(--screen-gutter) - var(--safe-left) - var(--safe-right)));
   padding: var(--space-1);
@@ -10071,7 +10085,7 @@ color: var(--text-dim);
 .theme-picker-list { max-height: min(420px, 50vh); overflow-y: auto; margin-top: 5px; }
 .theme-picker-group {
   position: sticky; top: 0; z-index: 1; padding: 8px 8px 4px;
-  background: var(--material-glass); color: var(--faint); font-size: var(--font-meta); font-weight: 750; letter-spacing: .08em; text-transform: uppercase;
+  background: var(--material-glass); color: var(--muted); font-size: var(--font-meta); font-weight: 600;
 }
 .theme-picker-list section > button {
   width: 100%; display: flex; align-items: center; gap: 9px; padding: 6px 8px;
@@ -10082,7 +10096,8 @@ color: var(--text-dim);
   .theme-picker-list section > button:hover:where(:not(:disabled)) { background: var(--elevated); }
 }
 .theme-picker-list section > button.active { background: var(--accent-wash); }
-.theme-picker-list section > button > b { width: 16px; color: var(--accent-text); }
+.theme-picker-list section > button > b { width: var(--icon-sm); height: var(--icon-sm); display: grid; place-items: center; color: var(--accent-text); }
+.theme-picker-list section > button > b svg { width: var(--icon-sm); height: var(--icon-sm); }
 .theme-picker-empty { padding: 18px; color: var(--muted); text-align: center; font-size: 12px; }
 /* Style cards: a miniature window per style. A style recipe restyles only the
    active style, so each specimen carries its own style's geometry through
@@ -11165,10 +11180,6 @@ html[dir="rtl"] input[type="number"] {
 .widget-context-options legend small { margin-left: 5px; color: var(--faint); }
 .widget-context-options label { display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--muted); font-size: 8.5px; }
 .widget-context-options input { accent-color: var(--accent); }
-.theme-picker { max-width: 760px; }
-.theme-picker-current { min-height: 64px; padding: 10px 13px; border-radius: var(--radius-surface); }
-.theme-picker-current strong { font-size: 14px; }
-.theme-swatches i { width: 23px; height: 36px; }
 .theme-picker-pop { border-radius: var(--radius-surface); }
 @media (max-width: 1180px) {
   .workspace-customize-panel { flex-basis: 300px; }
