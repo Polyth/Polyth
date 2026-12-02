@@ -8,6 +8,7 @@ import type {
   MemoryContribution,
   MemoryCreateInput,
   MemoryCrossProjectRecall,
+  MemoryCrossProjectScope,
   MemoryEvidence,
   MemoryExport,
   MemoryFreshness,
@@ -31,7 +32,7 @@ import type {
   MemoryUpkeepReport,
   MemoryUpkeepSettings,
 } from "./contracts.ts";
-import { MEMORY_UPKEEP_DEFAULTS, MEMORY_UPKEEP_MAX_MODEL_CALLS } from "./contracts.ts";
+import { MEMORY_CROSS_PROJECT_IDS_MAX, MEMORY_UPKEEP_DEFAULTS, MEMORY_UPKEEP_MAX_MODEL_CALLS } from "./contracts.ts";
 
 export type { MemoryApplicability, MemoryApproval, MemoryAuthor, MemoryCategory, MemoryContribution, MemoryCreateInput,
   MemoryCrossProjectRecall, MemoryEvidence, MemoryExport, MemoryFreshness, MemoryHarvestJobDto, MemoryImportMode, MemoryImportPreview, MemoryLayer, MemoryLayerGrant, MemoryLifecycle,
@@ -268,6 +269,8 @@ interface PolicyRow {
   review_policy: string;
   exclusions: string;
   cross_project: string;
+  cross_project_scope: string;
+  cross_project_ids: string;
   updated_at: number;
 }
 
@@ -299,6 +302,7 @@ const lifecycles = new Set<MemoryLifecycle>(["candidate", "active", "archived", 
 const evidence = new Set<MemoryEvidence>(["user-stated", "source-observed", "test-observed", "inferred"]);
 const freshness = new Set<MemoryFreshness>(["current", "needs-review", "unknown"]);
 const crossProjectValues = new Set<MemoryCrossProjectRecall>(["off", "ask", "allow"]);
+const crossProjectScopes = new Set<MemoryCrossProjectScope>(["all", "selected"]);
 const MAX_SEARCH_PROJECTS = 200;
 const RANKED_ROWS = 64;
 const SUBSTRING_SCAN = 5_000;
@@ -335,6 +339,11 @@ const boundedStrings = (value: unknown, field: string, max: number = MAX.array, 
   }
   if (out.length > max) fail(`${field} exceeds ${max} items`);
   return out;
+};
+/** A stored JSON string list; anything else reads as empty. */
+const storedStrings = (value: string | null | undefined): string[] => {
+  const list = parse<unknown>(value ?? "[]", []);
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
 };
 
 const applicabilityOf = (value: unknown): MemoryApplicability => {
@@ -522,6 +531,9 @@ const policyFrom = (row: PolicyRow): MemoryPolicyDto => ({
   blockWithoutMemory: row.block_without_memory === 1, reviewPolicy: row.review_policy as MemoryPolicyDto["reviewPolicy"],
   exclusions: parse<MemoryPolicyDto["exclusions"]>(row.exclusions, { sessions: [], sources: [], paths: [] }),
   crossProjectRecall: crossProjectValues.has(row.cross_project as MemoryCrossProjectRecall) ? row.cross_project as MemoryCrossProjectRecall : "ask",
+  // An unreadable scope narrows to the listed projects rather than widening.
+  crossProjectScope: row.cross_project_scope === "all" ? "all" : "selected",
+  crossProjectIds: storedStrings(row.cross_project_ids),
   updatedAt: Number(row.updated_at),
 });
 
@@ -698,6 +710,8 @@ export const MEMORY_SCHEMA = `
     review_policy TEXT NOT NULL DEFAULT 'manual',
     exclusions TEXT NOT NULL DEFAULT '{"sessions":[],"sources":[],"paths":[]}',
     cross_project TEXT NOT NULL DEFAULT 'ask',
+    cross_project_scope TEXT NOT NULL DEFAULT 'all',
+    cross_project_ids TEXT NOT NULL DEFAULT '[]',
     updated_at INTEGER NOT NULL,
     PRIMARY KEY(space_id, project_id)
   );
@@ -856,6 +870,22 @@ export const indexRecord = (db: DatabaseSync, n: number, item: Pick<MemoryRecord
   db.prepare("INSERT INTO memory_fts(rowid, title, body, tags) VALUES(?,?,?,?)").run(n, searchText(item.title), searchText(item.body), searchText([...item.tags, ...item.aliases].join(" ")));
 };
 
+/** Policy columns added after `memory.db` first shipped, with their DDL.
+ * `CREATE TABLE IF NOT EXISTS` leaves an older table as it was. */
+const LATER_POLICY_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["cross_project_scope", "TEXT NOT NULL DEFAULT 'all'"],
+  ["cross_project_ids", "TEXT NOT NULL DEFAULT '[]'"],
+];
+
+/** Memory is on by default. Policy rows were once created `off`; a row still
+ * `off` at its first settings revision is that old default, never a choice
+ * somebody made (every change bumps the revision), so it takes the new
+ * default. A project someone turned off stays off. Safe to run on every open
+ * and after the legacy import, which copies old rows in as they were. */
+export function adoptMemoryOnByDefault(db: DatabaseSync, now = nowDefault): number {
+  return Number(db.prepare("UPDATE memory_policy SET mode='auto', settings_revision=settings_revision+1, updated_at=? WHERE mode='off' AND settings_revision=1").run(now()).changes);
+}
+
 export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, now = nowDefault): MemoryStore {
   db.exec(`
     PRAGMA busy_timeout = 5000;
@@ -863,6 +893,11 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     PRAGMA synchronous = FULL;
     ${MEMORY_SCHEMA}
   `);
+  const policyColumns = new Set((db.prepare("PRAGMA table_info(memory_policy)").all() as Array<{ name: string }>).map((column) => column.name));
+  for (const [name, ddl] of LATER_POLICY_COLUMNS) {
+    if (!policyColumns.has(name)) db.exec(`ALTER TABLE memory_policy ADD COLUMN ${name} ${ddl}`);
+  }
+  adoptMemoryOnByDefault(db, now);
   db.function("memory_fold", { deterministic: true }, (value: unknown) => typeof value === "string" ? foldText(value) : "");
   // A settled harvest job is only a record of work already done: the session
   // cursor has moved past it, or its policy generation is gone.
@@ -885,7 +920,10 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     let row = db.prepare("SELECT * FROM memory_policy WHERE space_id = ? AND project_id = ?").get(scope.spaceId, scope.projectId) as unknown as PolicyRow | undefined;
     if (!row) {
       const t = now();
-      db.prepare(`INSERT INTO memory_policy(space_id, project_id, mode, generation, review_policy, updated_at) VALUES(?, ?, 'off', ?, 'low-risk-auto-active', ?)`).run(scope.spaceId, scope.projectId, randomUUID(), t);
+      // On by default: recall and agent-saved notes work in every project
+      // until someone turns memory off in the project's Memory settings.
+      // Automatic harvesting still waits for an explicitly allowed model.
+      db.prepare(`INSERT INTO memory_policy(space_id, project_id, mode, generation, review_policy, updated_at) VALUES(?, ?, 'auto', ?, 'low-risk-auto-active', ?)`).run(scope.spaceId, scope.projectId, randomUUID(), t);
       row = db.prepare("SELECT * FROM memory_policy WHERE space_id = ? AND project_id = ?").get(scope.spaceId, scope.projectId) as unknown as PolicyRow;
     }
     return row;
@@ -1109,6 +1147,11 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       if (patch.reviewPolicy !== undefined && !["manual", "low-risk-auto-active"].includes(patch.reviewPolicy)) fail("review policy is invalid");
       if (patch.utilityStatus !== undefined && !["disabled", "ready", "unavailable", "blocked"].includes(patch.utilityStatus)) fail("utility status is invalid");
       if (patch.crossProjectRecall !== undefined && !crossProjectValues.has(patch.crossProjectRecall)) fail("cross-project recall is invalid");
+      if (patch.crossProjectScope !== undefined && !crossProjectScopes.has(patch.crossProjectScope)) fail("cross-project scope is invalid");
+      // Ids are only ever intersected with the projects the person can open
+      // when an agent searches, so a stale or foreign id grants nothing.
+      const crossProjectIds = patch.crossProjectIds === undefined ? undefined
+        : boundedStrings(patch.crossProjectIds, "crossProjectIds", MEMORY_CROSS_PROJECT_IDS_MAX, 128).filter((id) => id !== scope.projectId);
       if (patch.utilityAllowlist !== undefined) {
         if (!Array.isArray(patch.utilityAllowlist) || patch.utilityAllowlist.length > MAX.array) fail("utility allowlist is invalid");
         for (const entry of patch.utilityAllowlist) {
@@ -1148,7 +1191,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       return tx(db, () => {
         const result = db.prepare(`UPDATE memory_policy SET mode=?, generation=?, settings_revision=settings_revision+1,
           max_records=?, max_bytes=?, max_tokens=?, utility_model=?, utility_allowlist=?, utility_status=?, utility_max_calls=?, utility_model_allowed=?, consent_required=?, block_without_memory=?,
-          review_policy=?, exclusions=?, cross_project=?, updated_at=? WHERE space_id=? AND project_id=? AND settings_revision=?`).run(
+          review_policy=?, exclusions=?, cross_project=?, cross_project_scope=?, cross_project_ids=?, updated_at=? WHERE space_id=? AND project_id=? AND settings_revision=?`).run(
           patch.mode ?? current.mode, generation, budget.maxRecords, budget.maxBytes, budget.maxTokens ?? null,
           patch.utilityModel === undefined ? current.utility_model : (patch.utilityModel ? json(patch.utilityModel) : null),
           patch.utilityAllowlist === undefined ? current.utility_allowlist : json(patch.utilityAllowlist),
@@ -1160,6 +1203,8 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
           patch.reviewPolicy ?? current.review_policy,
           patch.exclusions ? json({ sessions: boundedStrings(patch.exclusions.sessions, "exclusions.sessions", 100, MAX.path), sources: boundedStrings(patch.exclusions.sources, "exclusions.sources", 100, MAX.path), paths: boundedStrings(patch.exclusions.paths, "exclusions.paths", 100, MAX.path) }) : current.exclusions,
           patch.crossProjectRecall ?? current.cross_project,
+          patch.crossProjectScope ?? current.cross_project_scope,
+          crossProjectIds === undefined ? current.cross_project_ids : json(crossProjectIds),
           t, scope.spaceId, scope.projectId, Number(input.expectedSettingsRevision),
         );
         if (Number(result.changes) !== 1) fail("memory policy changed since it was loaded", "conflict");
@@ -1211,20 +1256,23 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const limit = Math.max(1, Math.min(Math.trunc(query.limit ?? 8) || 8, MAX_RECALL_RECORDS));
       const requested = [...new Set(query.projectIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))];
       if (!requested.length) return { items: [], total: 0, searchedProjectIds: [] };
-      // Read policies without creating rows: a project that never enabled
-      // memory has no policy row and is off.
-      const policies = new Map<string, MemoryPolicyDto>();
+      // Read policies without creating rows. Memory is on by default, so a
+      // project without a row is searched (it has no exclusions); only a
+      // project whose memory was turned off is left out.
+      const off = new Set<string>();
+      const exclusions = new Map<string, MemoryPolicyDto["exclusions"]>();
       for (const row of db.prepare(`SELECT * FROM memory_policy WHERE space_id=? AND project_id IN (${requested.map(() => "?").join(",")})`).all(scope.spaceId, ...requested) as unknown as PolicyRow[]) {
         const policy = policyFrom(row);
-        if (policy.mode !== "off") policies.set(row.project_id, policy);
+        if (policy.mode === "off") off.add(row.project_id);
+        else exclusions.set(row.project_id, policy.exclusions);
       }
-      const searched = requested.filter((id) => policies.has(id));
+      const searched = requested.filter((id) => !off.has(id));
       if (!searched.length) return { items: [], total: 0, searchedProjectIds: [] };
       const where = { sql: `(m.layer='project' AND m.project_id IN (${searched.map(() => "?").join(",")}))`, params: searched };
       const q = query.q.trim();
       const matches = rankedRows(scope.spaceId, where, q, limit).rows
         .map(itemFrom)
-        .filter((item) => !excludedByPolicy(item, policies.get(item.projectId)!.exclusions));
+        .filter((item) => { const excluded = exclusions.get(item.projectId); return !excluded || !excludedByPolicy(item, excluded); });
       const items = matches.slice(0, limit).map((item) => listItem(item, q));
       noteUse(items.map((item) => item.id));
       return { items, total: matches.length, searchedProjectIds: searched };

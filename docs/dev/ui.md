@@ -1719,6 +1719,16 @@ keep those attributes when restyling the rail. The card's buttons use the
 normal control size (no `size="sm"`): the footer wraps a long locale's
 buttons onto their own row rather than shrinking them.
 
+Packages add steps for features a new person should meet early with
+`host.onboarding.registerShellIntroStep` (`ShellIntroStepContribution` in
+`@polyth/web-sdk`): an `after` host step, title and body keys from the
+package's own catalog, optional anchors, `prefer` and a `phone` variant or
+`skip`. A package step ranks just past the step it names, so it keeps its place
+when that step is hidden, and leaves with its package; the host never names it.
+Memory adds **Polyth remembers** after the start step: what memory is for and
+that it lives in each project's menu → Project settings… → Memory, pointing at
+the Navigator.
+
 Admission (`decideShellIntroAdmission`, run by `App.tsx`) waits for the first
 account settings snapshot (`isClientSettingsSettled`, 5 s fallback) and a
 non-loading project registry, and never stacks over another overlay; while

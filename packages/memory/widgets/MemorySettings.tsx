@@ -12,6 +12,7 @@ import {
 } from "../src/client.ts";
 import MyNotes, { type Notify } from "./MyNotes.tsx";
 import ReflectPanel from "./ReflectPanel.tsx";
+import OtherProjects from "./OtherProjects.tsx";
 import { reflectStrings } from "./reflectStrings.ts";
 import { englishTranslate, enumLabel, type Translate } from "./i18n.ts";
 import { MemoryEditor, type EditorDraft } from "./MemoryEditor.tsx";
@@ -788,6 +789,14 @@ export default function MemorySettings({ projectId, project, locale, translate, 
                 <Setting label={t("memory.policy.otherProjects")} hint={t("memory.policy.crossHelp", { project: project.name })}>
                   <Choice label={t("memory.policy.otherProjects")} value={settings.crossProjectRecall ?? "ask"} disabled={policyLocked} align="end" onChange={(value) => updatePolicy({ crossProjectRecall: value as NonNullable<MemoryPolicy["crossProjectRecall"]> })} options={[{ value: "ask", label: t("memory.policy.crossAsk") }, { value: "allow", label: t("memory.policy.crossAllow") }, { value: "off", label: t("memory.policy.crossOff") }]} />
                 </Setting>
+                {settings.crossProjectRecall !== "off" && (
+                  <Setting label={t("memory.policy.crossWhich")}>
+                    <Choice label={t("memory.policy.crossWhich")} value={settings.crossProjectScope ?? "all"} disabled={policyLocked} align="end" onChange={(value) => updatePolicy({ crossProjectScope: value as NonNullable<MemoryPolicy["crossProjectScope"]> })} options={[{ value: "all", label: t("memory.policy.crossAll") }, { value: "selected", label: t("memory.policy.crossSelected") }]} />
+                  </Setting>
+                )}
+                {settings.crossProjectRecall !== "off" && settings.crossProjectScope === "selected" && (
+                  <OtherProjects projectId={projectId} chosen={settings.crossProjectIds ?? []} disabled={policyLocked} translate={t} onChange={(crossProjectIds) => updatePolicy({ crossProjectIds })} />
+                )}
                 <ToggleSetting label={t("memory.policy.blockWithoutMemory")} checked={settings.blockWithoutMemory} disabled={policyLocked} onChange={(blockWithoutMemory) => updatePolicy({ blockWithoutMemory })} />
               </div>
             ) : policyDoc.phase === "error"

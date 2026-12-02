@@ -345,6 +345,38 @@ export type {
   PackageOnboardingTour,
 } from "@polyth/contracts";
 
+/** The interface tour's own steps a package step can follow. */
+export type ShellIntroHostStep =
+  | "welcome"
+  | "start"
+  | "projects"
+  | "add-project"
+  | "top-rail"
+  | "right-rail"
+  | "drag"
+  | "customize"
+  | "appearance";
+
+/** A step a package adds to the first-open interface tour, for a feature a
+ *  new person should know about from the start. The step leaves with the
+ *  package. Copy is translation keys from the package's own catalog. */
+export interface ShellIntroStepContribution {
+  /** Unique and package-qualified, e.g. `memory.where`. */
+  id: string;
+  /** The tour step this one comes after. When that step is not shown, the
+   *  step keeps its place among the ones that are. */
+  after: ShellIntroHostStep;
+  title: string;
+  body: string;
+  /** CSS selectors tried in order; the first visible element gets the arrow.
+   *  None (or none visible) centres the card. */
+  anchors?: readonly string[];
+  /** Side of the target the card prefers. Defaults to `bottom`. */
+  prefer?: "right" | "left" | "bottom" | "top";
+  /** The phone shell's copy and targets, or `skip` to leave the step out there. */
+  phone?: "skip" | { title?: string; body?: string; anchors?: readonly string[] };
+}
+
 export interface WidgetDefinition {
   id: string;
   /**
@@ -1855,6 +1887,9 @@ export interface WebPackageHost {
    *  for older hosts; package entries should feature-detect it. */
   onboarding?: {
     registerTour(tour: PackageOnboardingTour): Unregister;
+    /** Adds a step to the first-open interface tour. Optional for older
+     *  hosts; feature-detect it. */
+    registerShellIntroStep?(step: ShellIntroStepContribution): Unregister;
   };
   projectSettings: {
     register(contribution: ProjectSettingsContribution): Unregister;

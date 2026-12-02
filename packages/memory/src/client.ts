@@ -7,6 +7,7 @@ import type {
   MemoryMode,
   MemoryExport,
   MemoryImportPreview,
+  MemoryOtherProjectDto,
   MemoryPatchInput,
   MemoryPolicyDto,
   MemoryRecordDto,
@@ -110,6 +111,10 @@ export const memoryApi = {
   },
   policy(projectId: string, signal?: AbortSignal) {
     return api.get<MemoryPolicy>(`/api/memory/policy?projectId=${projectPath(projectId)}`, signal ? { signal } : undefined);
+  },
+  /** The person's other projects, for the cross-project memory choice. */
+  otherProjects(projectId: string, signal?: AbortSignal) {
+    return api.get<{ projects: MemoryOtherProjectDto[] }>(`/api/memory/other-projects?projectId=${projectPath(projectId)}`, signal ? { signal } : undefined);
   },
   updatePolicy(projectId: string, policy: MemoryPolicyUpdate & { expectedSettingsRevision: string }) {
     const { expectedSettingsRevision, ...patch } = policy;

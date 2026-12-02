@@ -126,6 +126,9 @@ test("off and clear rotate generation and stale harvest jobs", () => {
   assert.equal(cleared.status, "committed");
   assert.notEqual(cleared.generation, original.generation);
   assert.equal(store.claimHarvest(scope, "worker-b"), undefined);
+  const after = store.getPolicy(scope);
+  const off = store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: after.settingsRevision, patch: { mode: "off" } });
+  assert.notEqual(off.generation, after.generation);
   assert.equal(store.recall(scope, { projectId: scope.projectId, intent: "anything" }).status, "blocked");
   db.close();
 });
@@ -248,13 +251,14 @@ test("cross-project search ranks the listed projects together and respects each 
   add(off, "Router off", "Router note in a project whose memory is off.");
   const offPolicy = store.getPolicy(off);
   store.updatePolicy(off, { projectId: off.projectId, expectedSettingsRevision: offPolicy.settingsRevision, patch: { mode: "off" } });
-  // A project that never enabled memory has no policy row; reading it creates none.
+  // A project whose memory nobody configured has no policy row. Memory is on
+  // by default, so it is searched; reading it creates no row.
   db.prepare("INSERT INTO memory_records(id,space_id,project_id,title,body,category,tags,aliases,applicability,sources,lifecycle,evidence,freshness,pinned,user_locked,revision,created_at,updated_at) VALUES('raw','space-a','project-never','Router raw','Router raw','observation','[]','[]','{}','[]','active','inferred','unknown',0,0,1,1,1)").run();
   const otherPolicy = store.getPolicy(other);
   store.updatePolicy(other, { projectId: other.projectId, expectedSettingsRevision: otherPolicy.settingsRevision, patch: { exclusions: { sessions: ["s-hidden"], sources: [], paths: [] } } });
   const result = store.searchProjects(scope, { q: "router", projectIds: [scope.projectId, other.projectId, off.projectId, never.projectId] });
-  assert.deepEqual(new Set(result.items.map((item) => item.id)), new Set([own, shared]));
-  assert.deepEqual(result.searchedProjectIds, [scope.projectId, other.projectId]);
+  assert.deepEqual(new Set(result.items.map((item) => item.id)), new Set([own, shared, "raw"]));
+  assert.deepEqual(result.searchedProjectIds, [scope.projectId, other.projectId, never.projectId]);
   assert.ok(!result.items.some((item) => item.id === hidden));
   assert.equal(db.prepare("SELECT count(*) AS count FROM memory_policy WHERE project_id='project-never'").get()!.count, 0);
   // Only the listed projects, and never another Space's.
@@ -326,5 +330,49 @@ test("a failed policy write changes nothing and the old revision still saves", (
   assert.deepEqual(store.getPolicy(scope), first);
   assert.notEqual(save().settingsRevision, first.settingsRevision);
   assert.throws(save, { code: "conflict" });
+  db.close();
+});
+
+test("memory is on in a new project, and an untouched old off default turns on at open", () => {
+  const db = new DatabaseSync(":memory:");
+  let store = createMemoryStore(db, scope.spaceId);
+  assert.equal(store.getPolicy(scope).mode, "auto");
+  const untouched = { ...scope, projectId: "project-untouched" };
+  const chosenOff = { ...scope, projectId: "project-chosen-off" };
+  store.getPolicy(untouched);
+  const before = store.getPolicy(chosenOff);
+  store.updatePolicy(chosenOff, { projectId: chosenOff.projectId, expectedSettingsRevision: before.settingsRevision, patch: { mode: "off" } });
+  // What an older server left behind: the `off` default at the first revision.
+  db.prepare("UPDATE memory_policy SET mode='off', settings_revision=1 WHERE project_id=?").run(untouched.projectId);
+  store = createMemoryStore(db, scope.spaceId);
+  assert.equal(store.getPolicy(untouched).mode, "auto");
+  assert.equal(store.getPolicy(untouched).settingsRevision, "2", "the change is a new revision, so stale prepared recall is fenced");
+  assert.equal(store.getPolicy(chosenOff).mode, "off", "a project someone turned off stays off");
+  db.close();
+});
+
+test("an older memory.db gains the cross-project columns and reads all projects", () => {
+  const db = new DatabaseSync(":memory:");
+  createMemoryStore(db, scope.spaceId).getPolicy(scope);
+  db.exec("ALTER TABLE memory_policy DROP COLUMN cross_project_scope; ALTER TABLE memory_policy DROP COLUMN cross_project_ids;");
+  const store = createMemoryStore(db, scope.spaceId);
+  const policy = store.getPolicy(scope);
+  assert.equal(policy.crossProjectScope, "all");
+  assert.deepEqual(policy.crossProjectIds, []);
+  db.close();
+});
+
+test("cross-project scope is all or selected, with a bounded list of other projects", () => {
+  const { db, store } = autoStore();
+  let policy = store.getPolicy(scope);
+  policy = store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { crossProjectScope: "selected", crossProjectIds: ["project-b", " project-b ", "project-c", scope.projectId] } });
+  assert.equal(policy.crossProjectScope, "selected");
+  assert.deepEqual(policy.crossProjectIds, ["project-b", "project-c"]);
+  // Switching back to all keeps the list for later.
+  policy = store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { crossProjectScope: "all" } });
+  assert.deepEqual(policy.crossProjectIds, ["project-b", "project-c"]);
+  assert.throws(() => store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { crossProjectScope: "some" as never } }), /cross-project scope is invalid/);
+  assert.throws(() => store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { crossProjectIds: Array.from({ length: 201 }, (_, i) => `p-${i}`) } }), /exceeds 200/);
+  assert.throws(() => store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { crossProjectIds: "project-b" as never } }), /array of strings/);
   db.close();
 });

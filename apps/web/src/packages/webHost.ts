@@ -47,6 +47,7 @@ import SlotHost from "../components/slots/SlotHost.ts";
 import { friendlyError } from "../settings.ts";
 import { registerUiPreference } from "../settingsSync.ts";
 import { registerPackageOnboarding } from "./onboarding/registry.ts";
+import { registerShellIntroStep } from "../shellIntro.ts";
 import {
   closePackageWindow,
   closePage,
@@ -244,6 +245,7 @@ export const webPackageHost: WebPackageHost = {
   },
   onboarding: {
     registerTour: (tour) => registerPackageOnboarding(tour),
+    registerShellIntroStep,
   },
   markdown: {
     registerFence: registerMarkdownFence,

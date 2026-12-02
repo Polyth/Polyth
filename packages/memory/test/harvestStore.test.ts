@@ -68,6 +68,8 @@ test("clear fences pending harvest jobs and off recall blocks without inference"
   const cleared = store.clear(scope, policy.generation);
   assert.notEqual(cleared.generation, policy.generation);
   assert.equal(store.claimHarvest(scope, "worker-a"), undefined);
+  const after = store.getPolicy(scope);
+  store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: after.settingsRevision, patch: { mode: "off" } });
   assert.equal(store.recall(scope, { projectId: scope.projectId, intent: "durable decision" }).status, "blocked");
   db.close();
 });

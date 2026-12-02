@@ -2,6 +2,7 @@ import type {
   ComposerMode,
   ComposerSessionCreatedHook,
   ComposerSessionStartExtension,
+  ShellIntroStepContribution,
   Unregister,
   WebNotificationHandle,
   WebNotificationInput,
@@ -226,6 +227,14 @@ export function createPackageActivation(
               if (disposed) return reject("onboarding.registerTour");
               return track(host.onboarding!.registerTour(tour));
             },
+            ...(host.onboarding.registerShellIntroStep
+              ? {
+                  registerShellIntroStep: (step: ShellIntroStepContribution) => {
+                    if (disposed) return reject("onboarding.registerShellIntroStep");
+                    return track(host.onboarding!.registerShellIntroStep!(step));
+                  },
+                }
+              : {}),
           },
         }
       : {}),

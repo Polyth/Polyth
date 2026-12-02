@@ -85,6 +85,15 @@ model only observes admitted bounded session evidence. A failed, unavailable,
 blocked, or exhausted utility call is shown as a health state and is not
 reported as a successful harvest. Manual saves are user locked.
 
+**Memory is on by default.** A project's policy row is created in Automatic
+mode the first time anything reads it, so recall and agent-saved notes work in
+every project until someone turns memory off in its Memory settings.
+Automatic harvesting by a utility model still needs the explicit consent above.
+Older servers created rows `off`; a row still `off` at settings revision 1 is
+that old default (every change bumps the revision), so the store switches it to
+Automatic when it opens, and again after the legacy import
+(`adoptMemoryOnByDefault`). A project someone turned off stays off.
+
 In Automatic mode, scoped agent search, get, and remember tools are authorized
 without repeated prompts; explicit permission denies still take precedence.
 Read-only mode permits agent reads and blocks agent writes; Off blocks the
@@ -129,7 +138,8 @@ record: a person's own words change only through the management page.
 **Other projects.** `memory_search_projects` searches the project layer of every
 project the person the turn acts for can open in this Space (the host's
 `personSpaceContext`; a single-person install uses its one person) whose memory
-is not off, ranked together, with each project's exclusions applied. Results
+is not off (a project with no policy row is on), ranked together, with each
+project's exclusions applied. Results
 name their project; `memory_get_project` reads one full active record of such a
 project. Both refuse a session with no person, a person who is no longer a
 member and an unopenable project (reported as not found). The source project's
@@ -137,6 +147,14 @@ member and an unopenable project (reported as not found). The source project's
 (default) leaves the call to the ordinary permission prompt, `allow`
 auto-approves it, `off` refuses it. Explicit permission denies still win, and a
 chat on Auto-approve answers the prompt as it does for other read-only tools.
+**Which projects** (`crossProjectScope`) narrows the reach: `all` (default) or
+`selected`, which allows only the ids in `crossProjectIds` (at most 200, never
+the project itself). The list is only intersected with the projects the person
+can open, so a stale or foreign id grants nothing, and it is kept while the
+scope is `all`. A `selected` scope with nothing openable left refuses both tools.
+The settings page lists the choices from `GET /api/memory/other-projects`, read
+through the asking person's own Space context, and keeps chosen ids it cannot
+show (another member's private project).
 
 The memory package also projects one deployment instruction, *Polyth long-term
 memory*, into every harness: Polyth memory is where durable project knowledge

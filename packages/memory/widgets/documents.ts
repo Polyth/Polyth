@@ -16,7 +16,7 @@ const explained = <T,>(t: Translate, request: Promise<T>): Promise<T> => request
 // ---- the project's policy -----------------------------------------------------
 
 /** What a person sets. Readiness and used calls are the server's to say. */
-export type PolicyValue = Pick<MemoryPolicy, "mode" | "contextBudget" | "crossProjectRecall" | "blockWithoutMemory" | "reviewPolicy" | "utilityModel" | "utilityAllowlist" | "utilityModelAllowed" | "consentRequired">
+export type PolicyValue = Pick<MemoryPolicy, "mode" | "contextBudget" | "crossProjectRecall" | "crossProjectScope" | "crossProjectIds" | "blockWithoutMemory" | "reviewPolicy" | "utilityModel" | "utilityAllowlist" | "utilityModelAllowed" | "consentRequired">
   & { utilityBudget: { maxCalls: number } };
 
 export const policySnapshot = (policy: MemoryPolicy): SettingsSnapshot<PolicyValue> => ({
@@ -24,6 +24,8 @@ export const policySnapshot = (policy: MemoryPolicy): SettingsSnapshot<PolicyVal
     mode: policy.mode,
     contextBudget: policy.contextBudget,
     ...(policy.crossProjectRecall ? { crossProjectRecall: policy.crossProjectRecall } : {}),
+    ...(policy.crossProjectScope ? { crossProjectScope: policy.crossProjectScope } : {}),
+    ...(policy.crossProjectIds ? { crossProjectIds: policy.crossProjectIds } : {}),
     blockWithoutMemory: policy.blockWithoutMemory,
     reviewPolicy: policy.reviewPolicy,
     utilityAllowlist: policy.utilityAllowlist,
@@ -45,6 +47,7 @@ export function policySpec(projectId: string, onPolicy: (policy: MemoryPolicy) =
     save: async (value, revision) => record(await explained(t, memoryApi.updatePolicy(projectId, { ...value, expectedSettingsRevision: String(revision) }))),
     labels: () => ({
       mode: t("memory.policy.mode"), contextBudget: t("memory.policy.maxRecords"), crossProjectRecall: t("memory.policy.otherProjects"),
+      crossProjectScope: t("memory.policy.crossWhich"), crossProjectIds: t("memory.policy.crossChosen"),
       blockWithoutMemory: t("memory.policy.blockWithoutMemory"), reviewPolicy: t("memory.policy.harvestReview"), utilityModel: t("memory.policy.utilityModel"),
       utilityModelAllowed: t("memory.policy.utilityConsent"), utilityBudget: t("memory.policy.utilityBudget"),
     }),

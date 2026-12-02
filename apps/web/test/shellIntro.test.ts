@@ -464,6 +464,45 @@ test("a resume lands by step id, and replaying the tour drops a pending resume",
   intro.resetShellIntroForTest();
 });
 
+test("a package step joins the tour after the step it names and leaves with its package", () => {
+  const step = {
+    id: "demo.where",
+    after: "start" as const,
+    title: "demo.intro.title",
+    body: "demo.intro.body",
+    anchors: [".demo-target"],
+    prefer: "right" as const,
+    phone: { body: "demo.intro.phoneBody", anchors: [".demo-phone"] },
+  };
+  const dispose = intro.registerShellIntroStep(step);
+  try {
+    const contributed = intro.getShellIntroContributions();
+    const desktop = intro.shellIntroSteps({ canAddProject: true, contributed });
+    const ids = desktop.map((entry) => entry.id);
+    assert.deepEqual(ids.slice(0, 4), ["welcome", "start", "demo.where", "projects"]);
+    assert.deepEqual(desktop[2]?.anchors, [".demo-target"]);
+    const phone = intro.shellIntroSteps({ canAddProject: true, phone: true, contributed });
+    const onPhone = phone.find((entry) => entry.id === "demo.where");
+    assert.equal(onPhone?.body, "demo.intro.phoneBody");
+    assert.deepEqual(onPhone?.anchors, [".demo-phone"]);
+    assert.equal(onPhone?.title, "demo.intro.title");
+    // Without a project there is no composer step; the package step keeps its place.
+    const noProject = intro.shellIntroSteps({ canAddProject: true, hasProject: false, contributed });
+    assert.deepEqual(noProject.slice(0, 3).map((entry) => entry.id), ["welcome", "demo.where", "projects"]);
+    // A resume after add-project never lands back on an earlier package step.
+    const resumed = intro.shellIntroSteps({ canAddProject: true, projectAdded: true, contributed });
+    assert.equal(resumed[intro.shellIntroResumeIndex(resumed, "add-project")]?.id, "project-ready");
+    // Skipped on the phone when the package says so.
+    const skipDispose = intro.registerShellIntroStep({ ...step, id: "demo.skip", phone: "skip" });
+    assert.equal(intro.shellIntroSteps({ canAddProject: true, phone: true, contributed: intro.getShellIntroContributions() }).some((entry) => entry.id === "demo.skip"), false);
+    skipDispose();
+  } finally {
+    dispose();
+  }
+  assert.equal(intro.getShellIntroContributions().length, 0);
+  assert.equal(intro.shellIntroSteps({ canAddProject: true, contributed: intro.getShellIntroContributions() }).some((entry) => entry.id === "demo.where"), false);
+});
+
 test("another overlay taking over ends the tour instead of stacking", async () => {
   const mounted = await mountTour();
   try {

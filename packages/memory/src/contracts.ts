@@ -14,6 +14,19 @@ export type MemoryHarvestStatus = "active" | "paused" | "unavailable" | "blocked
  * projects: never, after an approval prompt, or without one. */
 export type MemoryCrossProjectRecall = "off" | "ask" | "allow";
 export const MEMORY_CROSS_PROJECT_RECALL: readonly MemoryCrossProjectRecall[] = ["off", "ask", "allow"];
+/** Which of the person's other projects cross-project recall may read: every
+ * one they can open, or only the ones listed in `crossProjectIds`. */
+export type MemoryCrossProjectScope = "all" | "selected";
+export const MEMORY_CROSS_PROJECT_SCOPES: readonly MemoryCrossProjectScope[] = ["all", "selected"];
+/** Most projects one project's settings may list for cross-project recall. */
+export const MEMORY_CROSS_PROJECT_IDS_MAX = 200;
+
+/** A project this project's memory settings can offer for cross-project
+ * recall: one the person can open in this Space, other than this one. */
+export interface MemoryOtherProjectDto {
+  id: string;
+  name: string;
+}
 /** Whose memory a record is. Only `project` records are bound to a project;
  * `space`, `agent` and `person` records are Space-wide and are reached only
  * through a server-minted layer grant (see MemoryLayerGrant). */
@@ -75,6 +88,11 @@ export interface MemoryPolicyDto {
   exclusions: { sessions: string[]; sources: string[]; paths: string[] };
   /** Absent on servers that predate cross-project recall (treat as `ask`). */
   crossProjectRecall?: MemoryCrossProjectRecall;
+  /** Absent on servers that predate the project choice (treat as `all`). */
+  crossProjectScope?: MemoryCrossProjectScope;
+  /** The projects a `selected` scope allows. Kept while the scope is `all`,
+   * so switching back restores the earlier choice. */
+  crossProjectIds?: string[];
   updatedAt: number;
 }
 
@@ -153,7 +171,7 @@ export interface MemoryPatchInput {
 export interface MemoryPolicyPatchInput {
   projectId: string;
   expectedSettingsRevision: string;
-  patch: Partial<Pick<MemoryPolicyDto, "mode" | "contextBudget" | "utilityModel" | "utilityAllowlist" | "utilityStatus" | "utilityModelAllowed" | "consentRequired" | "blockWithoutMemory" | "reviewPolicy" | "exclusions" | "crossProjectRecall">> & { utilityBudget?: { maxCalls: number } };
+  patch: Partial<Pick<MemoryPolicyDto, "mode" | "contextBudget" | "utilityModel" | "utilityAllowlist" | "utilityStatus" | "utilityModelAllowed" | "consentRequired" | "blockWithoutMemory" | "reviewPolicy" | "exclusions" | "crossProjectRecall" | "crossProjectScope" | "crossProjectIds">> & { utilityBudget?: { maxCalls: number } };
 }
 
 export interface MemoryRecallInput {

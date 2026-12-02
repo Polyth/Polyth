@@ -15,6 +15,11 @@
 // command palette ("Interface tour"). The add-project step's button suspends
 // the tour instead: once the project dialog closes it picks up again, on a
 // "your project is ready" step when a project was added, else on the next step.
+//
+// Packages add steps for features a new person should meet early
+// (`host.onboarding.registerShellIntroStep`); each one sits after a named host
+// step and leaves with its package. The host never names them.
+import type { ShellIntroHostStep, ShellIntroStepContribution } from "@polyth/web-sdk";
 import type { TranslationKey } from "./i18n/types.ts";
 
 export const SHELL_INTRO_PREFS_KEY = "polyth.shellIntro.v1";
@@ -39,7 +44,8 @@ export type ShellIntroStepId =
   | "appearance";
 
 export interface ShellIntroStep {
-  id: ShellIntroStepId;
+  /** A host step id, or a package step's own id. */
+  id: ShellIntroStepId | (string & {});
   title: TranslationKey;
   body: TranslationKey;
   /** CSS selectors tried in order; the first visible element is the target.
@@ -58,6 +64,9 @@ export interface ShellIntroStep {
    *  one launcher strip holds every tool, so the two rail steps become one.
    *  "skip" drops a step that has nothing to point at there. */
   barless?: "skip" | { title?: TranslationKey; body?: TranslationKey; anchors?: readonly string[] };
+  /** Place in tour order: a host step's index, a package step a fraction
+   *  past the step it follows. Set by shellIntroSteps. */
+  rank?: number;
 }
 
 // Anchors name real shell controls. Desktop selectors come first; tablet
@@ -200,6 +209,8 @@ export const SHELL_INTRO_STEPS: readonly ShellIntroStep[] = [
  *  its tools are docked into a column) swap in their own targets and copy. */
 export function shellIntroSteps(options: {
   canAddProject: boolean;
+  /** Package steps, in registration order. */
+  contributed?: readonly ShellIntroStepContribution[];
   phone?: boolean;
   barless?: boolean;
   /** False while the registry holds no project (no Personal project could be
@@ -209,7 +220,11 @@ export function shellIntroSteps(options: {
   projectAdded?: boolean;
 }): readonly ShellIntroStep[] {
   const steps: ShellIntroStep[] = [];
-  for (const step of SHELL_INTRO_STEPS) {
+  const candidates = [
+    ...SHELL_INTRO_STEPS.map((step, index) => ({ ...step, rank: index })),
+    ...(options.contributed ?? []).map((step, index) => contributedStep(step, index)),
+  ].sort((a, b) => a.rank - b.rank);
+  for (const step of candidates) {
     if (!options.canAddProject && step.id === "add-project") continue;
     if (step.onlyAfterProjectAdded && !options.projectAdded) continue;
     if (options.hasProject === false && step.id === "start") continue;
@@ -233,11 +248,69 @@ export function shellIntroSteps(options: {
  *  order. Indexing by id, not by the old position, keeps it right when the
  *  step list changed meanwhile (a project now exists, the layout moved). */
 export function shellIntroResumeIndex(steps: readonly ShellIntroStep[], afterId: ShellIntroStepId): number {
-  const order = (id: ShellIntroStepId): number => SHELL_INTRO_STEPS.findIndex((step) => step.id === id);
-  const after = order(afterId);
-  const index = steps.findIndex((step) => order(step.id) > after);
+  const order = (step: ShellIntroStep): number => step.rank ?? hostRank(step.id);
+  const after = hostRank(afterId);
+  const index = steps.findIndex((step) => order(step) > after);
   return index >= 0 ? index : Math.max(0, steps.length - 1);
 }
+
+const hostRank = (id: string): number => SHELL_INTRO_STEPS.findIndex((step) => step.id === id);
+
+/** A package step in host shape. It ranks just past the step it follows (in
+ *  registration order among its neighbours), so it keeps its place when that
+ *  step is not shown; an unknown `after` puts it before the last step. Its
+ *  copy is the package's own translation keys, resolved by the same catalog. */
+function contributedStep(step: ShellIntroStepContribution, index: number): ShellIntroStep & { rank: number } {
+  const after = hostRank(step.after);
+  const base = after >= 0 ? after : SHELL_INTRO_STEPS.length - 2;
+  const phone = step.phone === "skip" ? "skip" as const
+    : step.phone ? {
+        ...(step.phone.title ? { title: step.phone.title as TranslationKey } : {}),
+        ...(step.phone.body ? { body: step.phone.body as TranslationKey } : {}),
+        ...(step.phone.anchors ? { anchors: step.phone.anchors } : {}),
+      }
+      : undefined;
+  return {
+    id: step.id,
+    title: step.title as TranslationKey,
+    body: step.body as TranslationKey,
+    anchors: step.anchors ?? [],
+    prefer: step.prefer ?? "bottom",
+    ...(phone ? { phone } : {}),
+    rank: base + 0.5 + Math.min(index, 99) / 1000,
+  };
+}
+
+// ---- package steps ----------------------------------------------------------------
+
+let contributions: readonly ShellIntroStepContribution[] = [];
+const contributionListeners = new Set<() => void>();
+
+/** `host.onboarding.registerShellIntroStep`. A second step with the same id
+ *  replaces the first; unregistering removes only the step it registered. */
+export function registerShellIntroStep(step: ShellIntroStepContribution): () => void {
+  if (!step.id || !step.title || !step.body) return () => {};
+  contributions = [...contributions.filter((entry) => entry.id !== step.id), step];
+  for (const listener of [...contributionListeners]) listener();
+  return () => {
+    if (!contributions.includes(step)) return;
+    contributions = contributions.filter((entry) => entry !== step);
+    for (const listener of [...contributionListeners]) listener();
+  };
+}
+
+export function getShellIntroContributions(): readonly ShellIntroStepContribution[] {
+  return contributions;
+}
+
+export function subscribeShellIntroContributions(listener: () => void): () => void {
+  contributionListeners.add(listener);
+  return () => { contributionListeners.delete(listener); };
+}
+
+/** Compile-time check: every step a package may follow is a host step. */
+const _hostStepsCovered: readonly ShellIntroStepId[] = [] as ShellIntroHostStep[];
+void _hostStepsCovered;
 
 // ---- account-synced record ------------------------------------------------------
 
