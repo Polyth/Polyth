@@ -1168,7 +1168,23 @@ export function createTerminalEmulator(opts: EmulatorOptions = {}): TerminalEmul
     touch(line);
   };
 
-  const reflowWider = (oldRows: number) => {
+  /** Cells holding content: trailing default blanks are padding, not text. */
+  const usedCells = (line: TermLine): number => {
+    let used = line.chars.length;
+    while (used > 0 && line.chars[used - 1] === " "
+      && line.bg[used - 1] === COLOR_DEFAULT && line.attrs[used - 1] === 0
+      && !line.links?.[used - 1]) used--;
+    return used;
+  };
+
+  /**
+   * Re-wrap the primary buffer (scrollback included) to the new width, in
+   * either direction. Narrowing used to cut every screen row at the new
+   * margin, so a URL printed wide (or replayed at a desktop grid and then
+   * shown on a phone) lost its middle and its soft-wrapped run joined into a
+   * different, broken address.
+   */
+  const reflow = (oldRows: number) => {
     const lines = [...scrollback, ...primary];
     const screenStart = scrollback.length;
     const cursorRow = screenStart + y;
@@ -1179,7 +1195,8 @@ export function createTerminalEmulator(opts: EmulatorOptions = {}): TerminalEmul
       while (end < lines.length && lines[end - 1]!.wrapped) end++;
       // Readline redraws the logical line containing the cursor itself. Keep
       // that group in place so its CR/CUU sequence still addresses those rows.
-      if (end - start === 1 || end > cursorRow) {
+      // A lone row that already fits needs nothing.
+      if (end > cursorRow || (end - start === 1 && usedCells(lines[start]!) <= cols)) {
         for (let row = start; row < end; row++) {
           mapped[row] = next.length;
           next.push(lines[row]!);
@@ -1189,12 +1206,7 @@ export function createTerminalEmulator(opts: EmulatorOptions = {}): TerminalEmul
         let col = 0;
         for (let row = start; row < end; row++) {
           const source = lines[row]!;
-          let used = source.chars.length;
-          if (row === end - 1) {
-            while (used > 0 && source.chars[used - 1] === " "
-              && source.bg[used - 1] === COLOR_DEFAULT && source.attrs[used - 1] === 0
-              && !source.links?.[used - 1]) used--;
-          }
+          const used = row === end - 1 ? usedCells(source) : source.chars.length;
           mapped[row] = next.length;
           for (let cell = 0; cell < used; cell++) {
             const char = source.chars[cell]!;
@@ -1225,15 +1237,31 @@ export function createTerminalEmulator(opts: EmulatorOptions = {}): TerminalEmul
       }
       start = end;
     }
-    const nextStart = mapped[screenStart]!;
-    y = mapped[cursorRow]! - nextStart;
+    let nextStart = mapped[screenStart]!;
+    let screenRows = next.slice(nextStart);
+    let cursorY = mapped[cursorRow]! - nextStart;
+    // Narrowing makes rows: drop blank rows below the cursor first, then
+    // scroll the top into scrollback. Rows below the cursor are kept as they
+    // were, so the cursor always stays on screen.
+    while (screenRows.length > oldRows) {
+      const tail = screenRows.length - 1;
+      if (tail > cursorY && usedCells(screenRows[tail]!) === 0) {
+        screenRows.pop();
+      } else {
+        screenRows = screenRows.slice(1);
+        nextStart++;
+        cursorY--;
+      }
+    }
+    y = Math.max(0, cursorY);
     if (savedPrimary) {
       const savedRow = Math.min(lines.length - 1, screenStart + savedPrimary.y);
-      savedPrimary.y = Math.max(0, mapped[savedRow]! - nextStart);
+      savedPrimary.y = Math.max(0, Math.min(oldRows - 1, mapped[savedRow]! - nextStart));
     }
     scrollback = next.slice(0, nextStart);
-    primary = next.slice(nextStart);
+    primary = screenRows;
     while (primary.length < oldRows) primary.push(blankLine(COLOR_DEFAULT));
+    trimScrollback();
   };
 
   const resize = (nextCols: number, nextRows: number) => {
@@ -1246,7 +1274,7 @@ export function createTerminalEmulator(opts: EmulatorOptions = {}): TerminalEmul
     cols = c;
     rows = r;
 
-    if (cols > oldCols && !altActive) reflowWider(oldRows);
+    if (cols !== oldCols && !altActive) reflow(oldRows);
     for (const line of primary) resizeLine(line, cols);
     for (const line of alternate) resizeLine(line, cols);
 

@@ -2,6 +2,7 @@
 // `extra-keys` syntax) and the URL picker (Termux "Select URL").
 import { useMemo, useState } from "react";
 import { parseExtraKeys, TERMUX_DEFAULT_EXTRA_KEYS } from "./terminal/extraKeys.ts";
+import { openTerminalUrl } from "./terminal/openLink.ts";
 import { copyText } from "../../../apps/web/src/utils.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
@@ -98,7 +99,7 @@ export function UrlSheet({ urls, onClose }: UrlSheetProps) {
                 size="sm"
                 variant="ghost"
                 label={tr("terminalview.openValue", { value: url })}
-                onClick={() => { window.open(url, "_blank", "noopener,noreferrer"); onClose(); }}
+                onClick={() => { openTerminalUrl(url); onClose(); }}
               />
             </li>
           ))}

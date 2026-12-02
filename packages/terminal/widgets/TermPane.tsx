@@ -23,6 +23,7 @@ import {
 import { cellColorCss } from "./terminal/palette.ts";
 import { encodeMouseEvent, encodePaste, keyEventToBytes } from "./terminal/keymap.ts";
 import { collectUrls, detectLinks, detectWrappedLinks, type LinkRange } from "./terminal/linkify.ts";
+import { openableUrl, openTerminalUrl } from "./terminal/openLink.ts";
 import { searchBuffer, type TermMatch } from "./terminal/search.ts";
 import { measureTerminalGrid } from "./terminal/measurement.ts";
 import {
@@ -1167,11 +1168,11 @@ export default function TermPane(props: TermPaneProps) {
     if (!linkEl) return false;
     const osc = linkEl.dataset.oscLink;
     const url = osc ? emu.linkUrl(Number(osc)) : linkEl.dataset.url;
-    if (!url || !/^(https?|file|ftp|mailto):/i.test(url)) return false;
+    if (!openableUrl(url)) return false;
     const now = Date.now();
     if (openedLinkRef.current.url === url && now - openedLinkRef.current.at < 700) return true;
     openedLinkRef.current = { url, at: now };
-    window.open(url, "_blank", "noopener,noreferrer");
+    openTerminalUrl(url);
     return true;
   };
 
@@ -1692,7 +1693,7 @@ export default function TermPane(props: TermPaneProps) {
             size="sm"
             variant="primary"
             iconStart={ExternalLinkIcon}
-            onClick={() => window.open(linkUrl, "_blank", "noopener,noreferrer")}
+            onClick={() => openTerminalUrl(linkUrl)}
           >{tr("terminalview.openLink")}</Button>
           <Button
             size="sm"
@@ -1723,6 +1724,8 @@ export default function TermPane(props: TermPaneProps) {
           if (!touchInputRef.current) return;
           // As on any selectable text, a tap first dismisses the selection.
           if (selection) { setSelection(null); return; }
+          // A phone has no Ctrl+click: a tap on an underlined link opens it.
+          if (openLinkAt(e.target)) return;
           // A completed tap opens the keyboard, and still reaches a
           // mouse-tracking application as a click.
           if (running) {

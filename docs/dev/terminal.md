@@ -15,6 +15,7 @@ server, the WebSocket frames and the emulator are unchanged by it.
 | `widgets/terminal/touchSelection.ts` | Long-press selection geometry: word extension, handle moves (pure) |
 | `widgets/ExtraKeysBar.tsx` | Key rows: tap, swipe-up popup, hold-to-repeat, modifier lock, bar swipe |
 | `widgets/TouchTerminalDialogs.tsx` | Extra-keys editor and the Select URL list |
+| `widgets/terminal/openLink.ts` | Opens a terminal URL through an anchor click (phone shell routes it to the system browser) |
 | `widgets/TermPane.tsx` | Wiring: hidden input, gestures, menu, wake lock, bell vibration |
 
 ## Extra keys
@@ -79,7 +80,12 @@ field unmounts, so the keyboard is never left without an input.
 
 Printed URLs and OSC 8 hyperlinks render as dotted-underlined link cells.
 Ctrl+click (Cmd+click on macOS) opens one in a new tab; a plain click stays a
-selection or a mouse-tracking click. A platform that treats Ctrl+click as a
+selection or a mouse-tracking click. On touch, where there is no Ctrl+click, a
+tap on a link cell opens it instead of the keyboard (a long press still
+selects). Every open goes through `openTerminalUrl`
+(`widgets/terminal/openLink.ts`): a temporary `<a target="_blank">` click,
+not `window.open`, because the native phone shell routes anchor clicks to the
+system browser and does not route `window.open` from its web view. A platform that treats Ctrl+click as a
 secondary click (macOS) may report it as button 2 and raise `contextmenu`
 instead of a plain mousedown, so both paths resolve the same link and only the
 first opens it — the terminal menu does not appear. Right-click keeps the
@@ -89,6 +95,16 @@ open.
 A printed URL broken by the right margin is detected on its whole soft-wrapped
 run (`detectWrappedLinks`, at most 64 rows), so every row of it is a link to
 the full URL rather than the first row opening a truncated one.
+
+A width change re-wraps the primary buffer and its scrollback in both
+directions (`reflow` in the emulator); narrowing never cuts rows at the new
+margin. Cutting used to drop the middle of a URL printed wider than the pane —
+typically a reconnect replayed at a desktop grid and then shown on a phone —
+and the remaining pieces joined into a different, broken address. The logical
+line holding the cursor (and everything after it) stays in place for readline
+to redraw; when narrowing makes more rows than the screen holds, blank rows
+below the cursor go first, then the top scrolls into scrollback. The alternate
+screen is not re-wrapped: full-screen programs redraw on resize.
 
 A harness install/sign-in terminal (`purpose: "harness-setup"`) shows a link
 bar above the output while its program runs: the newest printed `http(s)` URL
