@@ -47,11 +47,9 @@ export const APPEARANCE_THEMES: Readonly<Record<AppearanceThemeId, AppearanceThe
  *  interface style or a controls style that no theme owns reads as the
  *  nearest one, with the difference reported by `customizedThemeParts`. */
 export function appearanceThemeOf(look: ShellLook, style: AppearanceThemeStyle): AppearanceThemeId {
-  if (look === "paper" || look === "line" || look === "editorial") return "paper";
-  if (look === "monolith" || look === "monolith-reverse") return "monolith";
-  // Standard, Air and Obsidian are glass shells; Polyth is the standard shell
-  // drawn with its own (Fluent) controls.
-  return look === "standard" && style === "fluent" ? "polyth" : "glass";
+  if (look === "paper" || look === "monolith") return look;
+  // Polyth is the standard shell drawn with its own (Fluent) controls.
+  return style === "fluent" ? "polyth" : "glass";
 }
 
 /** A part of a theme the person can change on its own. */

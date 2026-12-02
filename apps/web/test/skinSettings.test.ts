@@ -153,10 +153,11 @@ test("a styled theme publishes its style on <html>; a plain palette clears it", 
   assert.equal(html.dataset.appearance, "dark");
   assert.equal(html.style.getPropertyValue("--panel"), "#202020");
   assert.equal(html.style.getPropertyValue("--scrim"), "rgba(0, 0, 0, 0.3)");
+  // Big Sur keeps its colours and is drawn in macOS 27's recipe.
   applyThemeSetting("big-sur", "dark");
-  assert.equal(html.dataset.themeStyle, "macos");
+  assert.equal(html.dataset.themeStyle, "liquid-glass");
   assert.equal(html.style.getPropertyValue("--panel"), "#2b2b2b");
-  assert.equal(html.style.getPropertyValue("--hair"), "rgba(255, 255, 255, 0.1)");
+  assert.equal(html.style.getPropertyValue("--hair"), "rgba(255, 255, 255, 0.08)");
   applyThemeSetting("liquid-glass", "dark");
   assert.equal(html.dataset.themeStyle, "liquid-glass");
   assert.equal(html.style.getPropertyValue("--panel"), "#2a2a2a");
@@ -258,7 +259,7 @@ test("style, colour scheme and accent are separate choices in Appearance", async
 
 test("a custom accent previews while edited and is saved by the picker's Select button", async () => {
   const html = dom.document.documentElement;
-  updateSettings({ theme: "midnight", themeStyle: "macos", accentColor: "", appearanceMode: "light" });
+  updateSettings({ theme: "midnight", themeStyle: "liquid-glass", accentColor: "", appearanceMode: "light" });
   const page = await mount();
   const custom = () => page.host.querySelector("button.theme-accent-swatch.is-custom") as unknown as HTMLButtonElement;
   const picker = () => dom.document.querySelector(".accent-picker");
@@ -284,7 +285,7 @@ test("a custom accent previews while edited and is saved by the picker's Select 
     await typeChannel("settings.pages.accentGreen", "135");
     await typeChannel("settings.pages.accentBlue", "26");
     await settle();
-    const drawn = accentRoles(ochre, "light", "macos");
+    const drawn = accentRoles(ochre, "light", "liquid-glass");
     assert.equal(html.style.getPropertyValue("--accent"), drawn.accent, "the edit previews live");
     assert.equal(getState().settings.accentColor, "", "an edit alone saves nothing");
     // Select sits below the RGB fields and wears the accent it will apply.

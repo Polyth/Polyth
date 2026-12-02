@@ -13,7 +13,7 @@ import {
 import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND_ID } from "../src/backgrounds.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
 import { THEME_STYLE_CHOICES, effectiveThemeStyle, findPalette } from "../src/theme.ts";
-import { SHELL_LOOKS, parseUiSettings } from "../src/uiPrefs.ts";
+import { SHELL_LOOKS, parseShellLook, parseUiSettings } from "../src/uiPrefs.ts";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 
@@ -55,17 +55,23 @@ test("every stored combination of interface style and controls lands on a theme"
   // Polyth is the standard shell drawn with its own controls; any other
   // controls on the standard shell are a glass shell.
   assert.equal(nearest("standard", "fluent"), "polyth");
-  for (const style of ["liquid-glass", "macos", "classic"]) assert.equal(nearest("standard", style), "glass", style);
-  // The interface styles no theme owns read as the nearest one, whatever the controls.
+  for (const style of ["liquid-glass", "classic"]) assert.equal(nearest("standard", style), "glass", style);
+  // Paper and Monolith are themes of their own whatever the controls.
   for (const style of THEME_STYLE_CHOICES) {
-    for (const look of ["air", "obsidian"]) assert.equal(nearest(look, style), "glass", `${look}/${style}`);
-    for (const look of ["paper", "line", "editorial"]) assert.equal(nearest(look, style), "paper", `${look}/${style}`);
-    for (const look of ["monolith", "monolith-reverse"]) assert.equal(nearest(look, style), "monolith", `${look}/${style}`);
+    assert.equal(nearest("paper", style), "paper", style);
+    assert.equal(nearest("monolith", style), "monolith", style);
   }
 });
 
+test("a retired interface style is read as its nearest theme's", () => {
+  const nearest = { air: "standard", obsidian: "standard", line: "paper", editorial: "paper", "monolith-reverse": "monolith" } as const;
+  for (const [retired, look] of Object.entries(nearest)) assert.equal(parseShellLook(retired), look, retired);
+  for (const look of SHELL_LOOKS) assert.equal(parseShellLook(look), look);
+  for (const bogus of [undefined, "", "glass", "Paper", "constructor", "__proto__", 3]) assert.equal(parseShellLook(bogus), "standard", String(bogus));
+});
+
 test("a changed part is named, and nothing else is", () => {
-  assert.deepEqual(customizedThemeParts("glass", stateOf("glass", { look: "obsidian" })), ["look"]);
+  assert.deepEqual(customizedThemeParts("glass", stateOf("glass", { look: "paper" })), ["look"]);
   assert.deepEqual(customizedThemeParts("glass", stateOf("glass", { style: "classic" })), ["controls"]);
   assert.deepEqual(customizedThemeParts("polyth", stateOf("polyth", { floatingColumns: true })), ["columns"]);
   assert.deepEqual(customizedThemeParts("polyth", stateOf("polyth", { background: "drafting-grid", glassEffect: "matte" })), ["background", "transparency"]);

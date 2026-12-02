@@ -351,14 +351,9 @@ test("assistant identity panel renders once per turn, after the turn completes",
   assert.match(css, /--activity-row-trim: max\(0px, calc\(\(var\(--hit-min\) - 36px\) \/ 2\)\);/);
   assert.match(css, /\.timeline > \.msg\.activity-group \{ margin-block-end: calc\(-1 \* var\(--activity-row-trim\)\); \}/);
   assert.match(css, /\.timeline > \.msg\.activity-group \+ \.msg\.activity-group \{\s*margin-block-start: calc\(max\(var\(--space-1\), 2 \* var\(--activity-row-trim\)\) - var\(--timeline-gap\) - var\(--activity-row-trim\)\);/);
-  // The trim only reaches into a row's empty padding. A look that draws the
-  // summary's box (chip outline, Air's pill and open island, Line's rule) has
-  // none: trimmed, a prompt under the pill sat 8px from it on phones.
-  const looks = read("../src/shellLooks.css");
+  // The trim only reaches into a row's empty padding. The chip outline draws
+  // the summary's box and has none: trimmed, a prompt under it sat 8px away on phones.
   assert.match(css, /body\[data-activity-style="chip"\] \.activity-group \{[^}]*--activity-row-trim: 0px;/);
-  for (const look of ["air", "line"]) {
-    assert.match(looks, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\.activity-group \\{ --activity-row-trim: 0px; \\}`), look);
-  }
   const progress = read("../src/components/ConversationProgress.css");
   // A progress update only quiets its ink: new type metrics would reflow the
   // lines right above the block that just arrived under it.

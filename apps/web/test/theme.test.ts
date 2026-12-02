@@ -426,12 +426,12 @@ test("Polyth derived roles use Windows strokes, smoke and elevation", () => {
   assert.equal(themeCssVars(PRESET_THEMES[0]!)["--scrim"], "rgba(9, 8, 7, 0.62)");
 });
 
-test("Big Sur ships both appearances hand-authored, with the macOS style", () => {
+test("Big Sur ships both appearances hand-authored, drawn in the macOS 27 style", () => {
   const bigSur = PRESET_THEMES.find((theme) => theme.id === "big-sur");
   assert.ok(bigSur?.counterpart);
   assert.equal(bigSur.name, "Big Sur");
-  assert.equal(bigSur.style, "macos");
-  assert.ok(THEME_STYLES.includes("macos"));
+  assert.equal(bigSur.style, "liquid-glass");
+  assert.ok(!(THEME_STYLES as readonly string[]).includes("macos"), "the Big Sur recipe is retired");
   assert.equal(bigSur.appearance, "light");
   // Text background, sidebar, label ink and the selection blue of the kit.
   assert.equal(bigSur.tokens.bg, "#ffffff");
@@ -440,7 +440,7 @@ test("Big Sur ships both appearances hand-authored, with the macOS style", () =>
   assert.equal(bigSur.tokens.accent, "#0063e1");
   const dark = resolveTheme("big-sur", "dark");
   assert.equal(dark.appearance, "dark");
-  assert.equal(dark.style, "macos");
+  assert.equal(dark.style, "liquid-glass");
   assert.deepEqual(dark.tokens, bigSur.counterpart.tokens);
   assert.equal(dark.tokens.bg, "#1e1e1e");
   assert.equal(dark.tokens.text, "#dddddd");
@@ -452,24 +452,6 @@ test("Big Sur ships both appearances hand-authored, with the macOS style", () =>
     // Links take `blue` (linkColor) and must read on the conversation.
     assert.ok(contrast(theme.tokens.blue, theme.tokens.bg) >= 4.5, `${theme.appearance} blue/bg`);
   }
-});
-
-test("Big Sur derived roles use AppKit separators, selection fill and kit shadows", () => {
-  const light = themeCssVars(resolveTheme("big-sur", "light"));
-  const dark = themeCssVars(resolveTheme("big-sur", "dark"));
-  assert.equal(light["--hair"], "rgba(0, 0, 0, 0.1)");
-  assert.equal(dark["--hair"], "rgba(255, 255, 255, 0.1)");
-  // The unemphasized selection of a source list.
-  assert.equal(light["--surface-overlay-strong"], "rgba(0, 0, 0, 0.1)");
-  assert.equal(dark["--surface-overlay-strong"], "rgba(255, 255, 255, 0.13)");
-  assert.equal(light["--shadow-sm"], "0 1px 2px rgba(0, 0, 0, 0.15)");
-  assert.equal(light["--shadow-md"], "0 6px 8px rgba(0, 0, 0, 0.15)");
-  assert.equal(dark["--shadow-lg"], "0 20px 18px rgba(0, 0, 0, 0.24)");
-  assert.equal(light["--inset-hi"], "inset 0 0 0 0 transparent");
-  assert.match(dark["--inset-hi"]!, /rgba\(255, 255, 255, 0\.12\)/);
-  assert.match(light["--hair-solid"]!, HEX);
-  // Fluent keeps its own derivation.
-  assert.equal(themeCssVars(resolveTheme("fluent", "light"))["--hair"], "rgba(0, 0, 0, 0.0578)");
 });
 
 test("macOS 27, the base theme, ships both appearances of the Liquid Glass style", () => {
@@ -522,8 +504,10 @@ test("Liquid Glass derived roles use the kit separators, selection fill and floa
   }
   assert.match(light["--inset-hi"]!, /rgba\(255, 255, 255, 0\.9\)/);
   assert.match(light["--hair-solid"]!, HEX);
-  // Big Sur keeps its own derivation.
-  assert.equal(themeCssVars(resolveTheme("big-sur", "light"))["--hair"], "rgba(0, 0, 0, 0.1)");
+  // Big Sur's colours are drawn with this derivation since its own recipe retired.
+  assert.equal(themeCssVars(resolveTheme("big-sur", "light"))["--hair"], "rgba(0, 0, 0, 0.08)");
+  // Fluent keeps its own derivation.
+  assert.equal(themeCssVars(resolveTheme("fluent", "light"))["--hair"], "rgba(0, 0, 0, 0.0578)");
 });
 
 test("skin style and counterpart validate, round-trip, and degrade safely", () => {
@@ -535,8 +519,9 @@ test("skin style and counterpart validate, round-trip, and degrade safely", () =
   const again = parseThemeJson(exportThemeJson(res.theme));
   assert.ok(again.ok && again.theme.style === "fluent" && again.theme.counterpart !== undefined);
   assert.deepEqual(adaptThemeAppearance(res.theme, "light").tokens, counterpart.tokens);
+  // A palette exported with the retired Big Sur style is drawn in macOS 27's.
   const macos = validateTheme({ ...validTheme(), style: "macos" });
-  assert.ok(macos.ok && macos.theme.style === "macos");
+  assert.ok(macos.ok && macos.theme.style === "liquid-glass");
   // A style this build does not know keeps the palette without a style.
   const liquid = validateTheme({ ...validTheme(), style: "liquid-glass" });
   assert.ok(liquid.ok && liquid.theme.style === "liquid-glass");
@@ -561,14 +546,11 @@ test("style and colours are independent: any palette draws in any style", () => 
   assert.equal(glassMidnight.id, "midnight");
   assert.deepEqual(glassMidnight.tokens, midnight.tokens);
   assert.equal(themeCssVars(glassMidnight)["--hair"], "rgba(255, 255, 255, 0.08)");
-  const bigSurPolyth = resolveTheme("fluent", "dark", { style: "macos" });
-  assert.equal(bigSurPolyth.style, "macos");
-  assert.equal(bigSurPolyth.tokens.panel, "#202020", "Polyth's own dark counterpart, drawn as Big Sur");
   // Classic drops the recipe from a styled palette.
   const classic = resolveTheme("liquid-glass", "light", { style: "classic" });
   assert.equal(classic.style, undefined);
   assert.deepEqual(classic.tokens, DEFAULT_THEME.tokens);
-  assert.deepEqual([...THEME_STYLE_CHOICES], ["liquid-glass", "fluent", "macos", "classic"]);
+  assert.deepEqual([...THEME_STYLE_CHOICES], ["liquid-glass", "fluent", "classic"]);
 });
 
 test("an accent holds the primary-action contract for every swatch, style, appearance and custom colour", () => {
@@ -589,10 +571,10 @@ test("an accent holds the primary-action contract for every swatch, style, appea
       }
     }
   }
-  // The macOS styles keep white ink in dark while the colour survives (blue,
+  // macOS 27 keeps white ink in dark while the colour survives (blue,
   // purple, graphite) and lift a light colour (yellow) under dark ink instead
   // of turning it brown; Fluent always lifts under black, as Windows does.
-  for (const style of ["liquid-glass", "macos"] as const) {
+  for (const style of ["liquid-glass"] as const) {
     assert.equal(accentRoles("#007aff", "dark", style).accentInk, "#ffffff");
     assert.equal(accentRoles("#a550a7", "dark", style).accentInk, "#ffffff");
     assert.equal(accentRoles("#8c8c8c", "dark", style).accentInk, "#ffffff");

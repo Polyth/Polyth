@@ -7,14 +7,13 @@ import { readFile, readdir } from "node:fs/promises";
  *  in the change that removes an override, and give the reason in the change
  *  that needs one more. */
 const IMPORTANT: Readonly<Record<string, number>> = {
-  "shellLooks.css": 496,
+  "shellLooks.css": 279,
   "styles.css": 127,
   "shellLayout.css": 35,
   "surfaceMotion.css": 32,
   "fluentTheme.css": 9,
   "components/mobile/MobileNavigator.css": 5,
   "liquidGlassTheme.css": 5,
-  "macosTheme.css": 4,
   "stackNavigation.css": 4,
   "components/SessionActivityDetails.css": 3,
   "notify/notify.css": 3,
@@ -31,12 +30,12 @@ const IMPORTANT: Readonly<Record<string, number>> = {
 /** A rule that depends on the interface style belongs to the look layer
  *  (shellLooks.css). These are the selectors that name it anywhere else. */
 const LOOK_SELECTORS_OUTSIDE_THE_LOOK_LAYER: Readonly<Record<string, number>> = {
-  "styles.css": 10,
+  "styles.css": 8,
   "shellLayout.css": 2,
 };
 
 /** The look layer in lines: a ceiling, not a target. */
-const LOOK_LAYER_LINES = 3329;
+const LOOK_LAYER_LINES = 1701;
 
 const SRC = new URL("../src/", import.meta.url);
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");

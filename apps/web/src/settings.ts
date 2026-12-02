@@ -1,7 +1,7 @@
 // Product-level preferences have their own versioned storage record. Older
 // builds shared `polyth.settings` with UI preferences, so load performs a
 // one-time copy without ever writing the legacy key again.
-import { THEME_STYLE_CHOICES, applyThemeSetting, type AppearanceMode, type ThemeStyleChoice } from "./theme.ts";
+import { RETIRED_THEME_STYLE, THEME_STYLE_CHOICES, applyThemeSetting, type AppearanceMode, type ThemeStyleChoice } from "./theme.ts";
 import { readErrorDiagnostics } from "@polyth/contracts";
 import { COMPACTION_AUTO, parseCompactionPreference, type CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { isRequestAbort, isTransportFailure, shortMessage } from "./errorPresentation.ts";
@@ -208,8 +208,10 @@ export function normalizeSettings(raw: unknown): PolythSettings {
     theme: legacySystemTheme ? "midnight" : oldTheme,
     appearanceMode,
     // A record from before style and colours split keeps drawing its palette
-    // in the palette's own style until the user picks a style.
-    themeStyle: r.themeStyle === "auto" || THEME_STYLE_CHOICES.includes(r.themeStyle as Exclude<ThemeStyleChoice, "auto">)
+    // in the palette's own style until the user picks a style. The retired
+    // Big Sur style reads as macOS 27's, the Glass theme's controls.
+    themeStyle: r.themeStyle === RETIRED_THEME_STYLE ? "liquid-glass"
+      : r.themeStyle === "auto" || THEME_STYLE_CHOICES.includes(r.themeStyle as Exclude<ThemeStyleChoice, "auto">)
       ? r.themeStyle as ThemeStyleChoice
       : d.themeStyle,
     accentColor: typeof r.accentColor === "string" && ACCENT_COLOR_RE.test(r.accentColor) ? r.accentColor.toLowerCase() : "",

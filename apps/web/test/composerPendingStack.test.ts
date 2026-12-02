@@ -17,7 +17,7 @@ if (!CHROME && process.env.POLYTH_REQUIRE_CHROMIUM === "1") {
 }
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 const ORIGIN = "http://composer-pending-stack.test";
-const LOOKS = ["standard", "paper", "line", "air", "monolith", "monolith-reverse", "obsidian", "editorial"];
+const LOOKS = ["standard", "paper", "monolith"];
 const SCHEMES = ["light", "dark"] as const;
 
 let browser: Browser | null = null;

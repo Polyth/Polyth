@@ -19633,15 +19633,15 @@ html:not(.light)[data-background]:not([data-background="none"]):not([data-backgr
 /* Every block's chevron ends on the same edge, so Stop stands before it and
    nothing on the line moves when Stop arrives. The chevron stays part of the
    line's button; the block is its containing box because a folded summary is
-   not positioned. Where the summary is a pill that hugs its words (chip, Air),
+   not positioned. Where the summary is a pill that hugs its words (chip),
    the chevron stays in the pill and Stop follows it. */
-:where(body:not([data-activity-style="chip"], [data-shell-look="air"])) .activity-group.has-live-stop > .ui-run-summary > .ui-run-summary-chevron {
+:where(body:not([data-activity-style="chip"])) .activity-group.has-live-stop > .ui-run-summary > .ui-run-summary-chevron {
   position: absolute;
   inset-block: 0;
   inset-inline-end: var(--activity-bleed);
   margin-block: auto;
 }
-:where(body:not([data-activity-style="chip"], [data-shell-look="air"])) .activity-group.has-live-stop > .activity-live-stop {
+:where(body:not([data-activity-style="chip"])) .activity-group.has-live-stop > .activity-live-stop {
   margin-inline-end: calc(var(--activity-bleed) + var(--icon-sm) + var(--conversation-row-gap));
 }
 

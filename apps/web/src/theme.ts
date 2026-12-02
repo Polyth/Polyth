@@ -24,19 +24,22 @@ export interface ThemeSyntax { kw?: string; str?: string; cmt?: string; num?: st
 
 /** Host-owned geometry and material recipe a palette is drawn with. Absent
  *  means Polyth's own Quiet Glass; `fluent` is the Windows 11 recipe in
- *  fluentTheme.css, `macos` the macOS Big Sur recipe in macosTheme.css and
- *  `liquid-glass` the macOS 27 recipe in liquidGlassTheme.css (published as
- *  html[data-theme-style]). On a palette it names the style the palette was
- *  authored for; the user's style setting decides what is drawn. */
-export type ThemeStyle = "fluent" | "macos" | "liquid-glass";
-export const THEME_STYLES: ReadonlyArray<ThemeStyle> = ["fluent", "macos", "liquid-glass"];
+ *  fluentTheme.css and `liquid-glass` the macOS 27 recipe in
+ *  liquidGlassTheme.css (published as html[data-theme-style]). On a palette
+ *  it names the style the palette was authored for; the user's style setting
+ *  decides what is drawn. */
+export type ThemeStyle = "fluent" | "liquid-glass";
+export const THEME_STYLES: ReadonlyArray<ThemeStyle> = ["fluent", "liquid-glass"];
+/** The macOS Big Sur recipe retired into macOS 27's (2026-12): a stored
+ *  style setting or an imported palette that still names it draws Glass. */
+export const RETIRED_THEME_STYLE = "macos";
 
 /** The style setting, independent of the colour scheme: a recipe, `classic`
  *  (Quiet Glass, no recipe) or `auto`, which draws each palette in the style
  *  it was authored for (records saved before style and colours split). */
 export type ThemeStyleChoice = "auto" | "classic" | ThemeStyle;
-/** Settings order: macOS 27 (the base), Polyth, Big Sur, Classic. */
-export const THEME_STYLE_CHOICES: ReadonlyArray<Exclude<ThemeStyleChoice, "auto">> = ["liquid-glass", "fluent", "macos", "classic"];
+/** Settings order: macOS 27 (the base), Polyth, Classic. */
+export const THEME_STYLE_CHOICES: ReadonlyArray<Exclude<ThemeStyleChoice, "auto">> = ["liquid-glass", "fluent", "classic"];
 
 /** The concrete style a palette is drawn in under a style setting. */
 export function effectiveThemeStyle(palette: Pick<ThemeSpec, "style">, choice: ThemeStyleChoice = "auto"): Exclude<ThemeStyleChoice, "auto"> {
@@ -47,7 +50,7 @@ export type AccentSwatchId = "blue" | "purple" | "pink" | "red" | "orange" | "ye
 export interface AccentSwatch { id: AccentSwatchId; source: string }
 
 /** Accent colours each style offers, as the platform names them: Apple's
- *  accent colours for both macOS styles, the Windows accent palette for
+ *  accent colours for macOS 27, the Windows accent palette for
  *  Fluent, and an even-hue set for Classic. A swatch is a source colour;
  *  `accentRoles` derives what is drawn. */
 export const ACCENT_SWATCHES: Readonly<Record<Exclude<ThemeStyleChoice, "auto">, ReadonlyArray<AccentSwatch>>> = (() => {
@@ -58,7 +61,6 @@ export const ACCENT_SWATCHES: Readonly<Record<Exclude<ThemeStyleChoice, "auto">,
   ];
   return {
     "liquid-glass": apple,
-    macos: apple,
     fluent: [
       { id: "blue", source: "#0078d4" }, { id: "purple", source: "#8764b8" }, { id: "pink", source: "#e3008c" },
       { id: "red", source: "#e81123" }, { id: "orange", source: "#f7630c" }, { id: "yellow", source: "#ffb900" },
@@ -449,8 +451,8 @@ export const PRESET_THEMES: ThemeSpec[] = [
     // white text on (selectedContentBackgroundColor light, the Apple blue
     // that still holds 4.5:1 under white dark); links take linkColor through
     // `blue`. Signals are the Increased Contrast system colours, so they read
-    // as text. Geometry and materials: macosTheme.css.
-    id: "big-sur", name: "Big Sur", appearance: "light", style: "macos",
+    // as text. Drawn with the macOS 27 recipe since Big Sur's own retired.
+    id: "big-sur", name: "Big Sur", appearance: "light", style: "liquid-glass",
     tokens: {
       bg: "#ffffff", panel: "#f4f5f5", elevated: "#ffffff", raised: "#f2f2f2", sunken: "#ececec", inputBg: "#ffffff",
       border: "#dcdcdc", borderSoft: "#e6e6e6",
@@ -541,7 +543,9 @@ export function validateTheme(raw: unknown, opts: { allowPresetIds?: boolean } =
   if (!native.ok) return native;
   const extra = raw as { style?: unknown; counterpart?: unknown };
   // An unknown style is a newer skin read by an older build: keep the palette.
-  const style = THEME_STYLES.find((candidate) => candidate === extra.style);
+  const style = extra.style === RETIRED_THEME_STYLE
+    ? "liquid-glass"
+    : THEME_STYLES.find((candidate) => candidate === extra.style);
   let counterpart: ThemeVariant | undefined;
   if (extra.counterpart !== undefined) {
     if (typeof extra.counterpart !== "object" || extra.counterpart === null) {
@@ -868,7 +872,7 @@ const clampLightness = (value: number): number => Math.min(0.97, Math.max(0.03, 
  *  accentHi). A light appearance puts white ink on the source, deepened only
  *  as far as that needs, so the accent also reads as text on light surfaces.
  *  A dark one lifts the accent under near-black ink (Windows' Light2 accent,
- *  Classic's dark palettes); the macOS styles keep white ink as macOS does
+ *  Classic's dark palettes); macOS 27 keeps white ink as macOS does
  *  while the source survives nearly intact, and otherwise lift it too. */
 export function accentRoles(
   source: string,
@@ -883,7 +887,7 @@ export function accentRoles(
     return { accent, accentInk: WHITE_INK, accentHi };
   };
   if (appearance === "light") return whiteInk();
-  if (style === "macos" || style === "liquid-glass") {
+  if (style === "liquid-glass") {
     const white = whiteInk();
     if (sourceLightness - rgbToHsl(white.accent)[2] <= WHITE_INK_DARK_SHIFT) return white;
   }
@@ -1120,7 +1124,6 @@ export function themeCssVars(spec: ThemeSpec): Record<string, string> {
     "--syntax-punc": syntaxInk(spec.syntax?.punc) ?? t.muted,
     ...termVars,
     ...(spec.style === "fluent" ? fluentCssVars(spec) : {}),
-    ...(spec.style === "macos" ? macosCssVars(spec) : {}),
     ...(spec.style === "liquid-glass" ? liquidGlassCssVars(spec) : {}),
   };
 }
@@ -1150,30 +1153,6 @@ function fluentCssVars(spec: ThemeSpec): Record<string, string> {
       : "0 32px 64px rgba(0, 0, 0, 0.19), 0 2px 21px rgba(0, 0, 0, 0.15)",
     // Fluent has no inset sheen; the 1px elevation stroke carries the edge.
     "--inset-hi": "inset 0 0 0 0 transparent",
-  };
-}
-
-/** macOS Big Sur values for the derived roles, from the UI kit styleguide.
- *  Separators are 10% label ink, a subtle fill steps up to the unemphasized
- *  selection (10% / 13%), and elevation is one soft drop shadow per level
- *  (extra small for controls, the menu shadow for popovers, the alert shadow
- *  for dialogs) in both appearances. Dark surfaces carry a light top edge. */
-function macosCssVars(spec: ThemeSpec): Record<string, string> {
-  const t = spec.tokens;
-  const dark = spec.appearance === "dark";
-  const ink = dark ? "#ffffff" : "#000000";
-  return {
-    "--hair": rgba(ink, 0.1),
-    "--hair-strong": rgba(ink, dark ? 0.16 : 0.15),
-    "--hair-solid": blend(ink, blend(t.elevated, t.panel, 0.88), 0.1),
-    "--surface-overlay": rgba(ink, dark ? 0.04 : 0.03),
-    "--surface-overlay-hover": rgba(ink, dark ? 0.07 : 0.05),
-    "--surface-overlay-strong": rgba(ink, dark ? 0.13 : 0.1),
-    "--scrim": dark ? "rgba(0, 0, 0, 0.4)" : "rgba(0, 0, 0, 0.2)",
-    "--shadow-sm": "0 1px 2px rgba(0, 0, 0, 0.15)",
-    "--shadow-md": "0 6px 8px rgba(0, 0, 0, 0.15)",
-    "--shadow-lg": "0 20px 18px rgba(0, 0, 0, 0.24)",
-    "--inset-hi": dark ? "inset 0 0.5px 0 rgba(255, 255, 255, 0.12)" : "inset 0 0 0 0 transparent",
   };
 }
 

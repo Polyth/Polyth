@@ -181,10 +181,9 @@ test("search results are flat and retain project and worktree context", async ()
 });
 
 test("the highlight pill hugs the title when the state column is empty, and a resting pin fills that column", async () => {
-  const [styles, fluent, macos, liquid, looks, sessions, lead] = await Promise.all([
+  const [styles, fluent, liquid, looks, sessions, lead] = await Promise.all([
     source("../src/styles.css"),
     source("../src/fluentTheme.css"),
-    source("../src/macosTheme.css"),
     source("../src/liquidGlassTheme.css"),
     source("../src/shellLooks.css"),
     source("../src/components/sidebar/SessionList.tsx"),
@@ -219,7 +218,7 @@ test("the highlight pill hugs the title when the state column is empty, and a re
   // OS styles and looks restyle the pill's paint, never its start; Fluent's
   // accent bar follows the same start.
   assert.match(fluent, /\.session-row\.active \.session-btn::after\s*\{[^}]*inset-inline-start:\s*var\(--session-pill-start\);/);
-  for (const css of [fluent, macos, liquid, looks]) {
+  for (const css of [fluent, liquid, looks]) {
     assert.doesNotMatch(css, /\.session-btn::before\s*\{[^}]*inset/, "a theme never moves the pill start");
   }
   // The pin is a state-column mark in faint ink (pinning is a place, not a

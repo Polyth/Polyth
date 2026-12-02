@@ -43,8 +43,24 @@ export const TOP_RAIL_SURFACES: readonly TopRailSurface[] = ["shadow", "flat", "
 /** Whole-shell interface style (`shellLooks.css`). `standard` is the default
  *  glass shell; the others restyle chrome, conversation, cards and overlays
  *  and follow the Wallpaper and Transparency settings. */
-export type ShellLook = "standard" | "paper" | "line" | "air" | "monolith" | "monolith-reverse" | "obsidian" | "editorial";
-export const SHELL_LOOKS: readonly ShellLook[] = ["standard", "paper", "line", "air", "monolith", "monolith-reverse", "obsidian", "editorial"];
+export type ShellLook = "standard" | "paper" | "monolith";
+export const SHELL_LOOKS: readonly ShellLook[] = ["standard", "paper", "monolith"];
+/** Interface styles retired into the nearest theme's (2026-12). A saved
+ *  record that still names one reads as that style, so the window draws the
+ *  theme Settings already showed for it from the first paint. */
+const RETIRED_SHELL_LOOKS: Readonly<Record<string, ShellLook>> = {
+  air: "standard",
+  obsidian: "standard",
+  line: "paper",
+  editorial: "paper",
+  "monolith-reverse": "monolith",
+};
+
+export function parseShellLook(value: unknown): ShellLook {
+  if (SHELL_LOOKS.includes(value as ShellLook)) return value as ShellLook;
+  return (typeof value === "string" && Object.hasOwn(RETIRED_SHELL_LOOKS, value) && RETIRED_SHELL_LOOKS[value])
+    || UI_DEFAULTS.shellLook;
+}
 /** How a wide window shares its height (shellLayout.ts): `classic` keeps the
  *  full-width top bar above the side columns; `columns` runs the side columns
  *  the full height with the bar between them; `bare` drops the bar and moves
@@ -472,7 +488,7 @@ export function parseUiSettings(raw: string | null): UiSettings {
       // a fresh install starts from UI_DEFAULTS.
       glassEffect: data.glassEffect === "off" || data.glassEffect === "clear" ? data.glassEffect : "matte",
       hideBorders: typeof data.hideBorders === "boolean" ? data.hideBorders : UI_DEFAULTS.hideBorders,
-      shellLook: SHELL_LOOKS.includes(data.shellLook as ShellLook) ? data.shellLook as ShellLook : UI_DEFAULTS.shellLook,
+      shellLook: parseShellLook(data.shellLook),
       mirrorLayout: typeof data.mirrorLayout === "boolean" ? data.mirrorLayout : UI_DEFAULTS.mirrorLayout,
       chatWidth: oneOf(data.chatWidth, CHAT_WIDTHS, UI_DEFAULTS.chatWidth),
       notifyOnComplete: data.notifyOnComplete === true,

@@ -653,8 +653,7 @@ header's name folds or opens the project in place: the driver first rests it
 on its dock line. Pinning is off during a search, while a project is being
 moved, and for the lone personal project. A look styles the cards through
 `--nav-pin-surface`, `--nav-pin-radius`, `--nav-pin-step` (narrower per card
-behind), `--nav-pin-fade` and `--nav-pin-islands`. Air draws them as islands
-(`shellLooks.css`).
+behind), `--nav-pin-fade` and `--nav-pin-islands`.
 
 A browser keeps them in localStorage. The mobile app cannot: it serves the shell
 from a Link loopback port that changes on every launch, so localStorage starts
@@ -2806,7 +2805,7 @@ The command palette
   the status mark (or the title when the slot is empty) and after the ⋯
   glyph, reaching `--nav-fill-outset` past the row box (at most 2px short of
   the list edge, so 9px on phones up to 360px wide, and not at all where the
-  grid already gives that air, as in Air's islands); the swipe clip
+  grid already gives that air); the swipe clip
   (`.mobile-nav-session-swipe`) reaches out with it and pads back. Trailing
   marks end on `--nav-trailing-inset` (4px inside the row box), shared with
   the agent rows; the never-scrolling header block (`.sidebar-nav-block`)
@@ -4145,9 +4144,7 @@ before the name instead of the two columns splitting the shortage
 widths.
 Every look keeps this geometry: the mark starts and the chevron ends on the prose
 edges, the thread hangs from the mark's centre (`--activity-thread-x`), and steps
-start on the title column. A look that draws a rule or a pill on the summary (Line,
-Air) sets `--activity-bleed: 0px` so its edge stands on the frame instead of resetting
-the summary's padding. `chatFrameGeometry.test.ts` measures this in every look.
+start on the title column. `chatFrameGeometry.test.ts` measures this in every look.
 
 **One line, one truncation point.** Every one-line row in the transcript —
 the block summary (title and counts), a step (name and target), the live line,
@@ -4171,7 +4168,7 @@ while `scroll-state(stuck: top)` holds. Elsewhere it stays in flow rather than
 sitting bare on the steps. The inline command Stop is a red outline with no
 fill. Beside a live line it stands before the chevron, which keeps the column
 every block's chevron uses, so nothing on the line moves when Stop arrives; where
-the summary is a pill that hugs its words (chip, Air) the chevron stays in the pill
+the summary is a pill that hugs its words (chip) the chevron stays in the pill
 and Stop follows it.
 
 **The live line:** a block is one row, live or not. While it is the tail of a
@@ -4199,7 +4196,7 @@ the moment it arrives. Everything that describes the line follows the words on
 screen, not the newest event: the block's accessible name always contains the
 visible line, and a command the line names gets its Stop beside the line
 (outside its button; drawn per style as in [styles](styles.md#theme-layers),
-the pill's twin beside a Chip or Air pill) only once it has run for 700 ms, so short steps never
+the pill's twin beside a Chip pill) only once it has run for 700 ms, so short steps never
 flash it; an open block shows the step's own Stop instead, a delegated agent is
 stopped from its session, and a Stop that leaves while focused hands focus to
 the line. Lines are never a touch target. Reduced motion, the low-resource
@@ -4335,10 +4332,7 @@ width, pointer, look and state (composerAdaptive.css "Composer icon grid"):
 the model logo and Add centre on `--composer-stack-mark`, the Stop/Send disc ends
 on `--composer-stack-end`, the model line centres `--composer-row-mid` (half the
 resting row) below the card's top edge and the rail the same distance above its
-bottom edge. The Line look (`line`) rules the model line off from the editor, so
-there the row keeps the same air below its controls as above and the model chip
-stands in the middle of that band (at compact density the card is 12px taller on
-desktop and 5px on a phone). Every quiet rail control centres one 20px glyph in one square box,
+bottom edge. Every quiet rail control centres one 20px glyph in one square box,
 so neighbouring glyphs are evenly spaced, and the disc stands off by the same
 visible space. The card names that space `--composer-glyph-gap` (24px on a
 phone, 28px on another touch screen, 12px with a mouse) and the model line keeps
@@ -4756,9 +4750,8 @@ gap (`--conversation-group-gap` = `--timeline-gap`, 12px); touch block rows
 keep a 44px hit box but lay out as 36px (`--activity-row-trim` pulls the
 block into the gaps around it), and consecutive blocks' hit boxes meet
 (`--space-1` apart with a mouse). The trim only reaches into a row's empty
-padding, so a look that draws the summary's box (the Chip outline, Air's pill
-and open island, Line's rule) sets it (and `--activity-row-band`, on the
-timeline) to 0 and keeps the full gap; trimmed, a prompt under Air's pill sat 8px from it. A thought row keeps prose's ink gap (group
+padding, so a look that draws the summary's box (the Chip outline) sets it (and `--activity-row-band`, on the
+timeline) to 0 and keeps the full gap. A thought row keeps prose's ink gap (group
 gap less its header pad). A progress update (an
 interim answer followed by a block) only quiets its ink; new type metrics would
 reflow the lines right above the block that just arrived. The overflowing think
@@ -6535,13 +6528,11 @@ The tree marks the active project the way the rail lights its icon: while no
 chat row inside it is lit (its New chat page, or its list closed), the
 project's row wears the current chat row's selection, the base plate
 (`--surface-overlay-strong`, `styles.css`), Fluent's plate and accent pill, a
-look's `--look-select` plate, Paper's start bar, Editorial's accent underline.
+look's `--look-select` plate, Paper's start bar.
 Once one of its chats is current, that chat row is the only mark, since two
 identical plates would leave the current chat ambiguous. The selectors are
 scoped to `.project-tree-node`, so the rail's focused-project header (the same
-card) stays unlit. Editorial gives its underlined names room below their
-clipped line box (a padding returned by an equal negative margin), without
-which the rule under a current chat or project was cut off.
+card) stays unlit.
 Phone project headers are one vertically centred line: the name truncates and
 the status pills keep their own width beside it, expanded or collapsed, so the
 name never moves. Pills run most urgent first (running, waiting, failed,
@@ -6557,8 +6548,7 @@ fades it on release; the button opts out of the system tap highlight and the
 shared button press (the .98 settle and inset washes), which painted only
 the button's own box, a patch between the mark and New chat. The plate's
 material, edge, corner and reach are `--nav-press*`; an interface style sets
-them from its `--look-row-press*` (Air lights the whole island of a closed
-project and the head of an open one, square where its chats begin). The
+them from its `--look-row-press*`. The
 keyboard ring is the same plate.
 The phone Navigator is one grid whose two ends mirror (`MobileNavigator.css`,
 pinned by `mobileNavigatorLayout.test.ts` at 320–430px, every density and
@@ -6576,9 +6566,7 @@ edge columns. The thumb aims at the glyph and a phone's rounded edge and
 case lip make the last few points hard to press, so the axis sits clear of
 the screen's rounded edge while every target still runs out to the edge.
 The toolbar's `--nav-bar-axis` is `--nav-axis` unless an interface style
-floats the rows in from the edge. Air does: its islands stand 8px from the
-screen and both edge columns 21px inside an island (29px from the screen,
-titles from 46px), and the toolbar, Add project and the place title follow.
+floats the rows in from the edge.
 A chat row's ⋯ draws a 28px press circle centred on the axis
 (`--nav-dots-wash`), whatever the axis; a project's New chat and ⋯ use the
 toolbar tools' 32px circle. A row's trailing marks (isolation, merge,

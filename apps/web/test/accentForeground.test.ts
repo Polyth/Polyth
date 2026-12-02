@@ -37,11 +37,10 @@ test("no stylesheet draws raw --accent as text, an icon, a stroke or an outline"
   assert.deepEqual(offenders, [], "use var(--accent-text) (or var(--focus-ring) for a focus outline)");
 });
 
-test("the focus ring is the text-safe accent; the macOS and interface-look halos keep it opaque enough for 3:1", () => {
+test("the focus ring is the text-safe accent; the macOS 27 and interface-look halos keep it opaque enough for 3:1", () => {
   const tokens = readFileSync(join(root, "apps/web/src/tokens.css"), "utf8");
   assert.match(tokens, /--focus-ring:\s*var\(--accent-text\);/);
   for (const [file, name] of [
-    ["apps/web/src/macosTheme.css", "--macos-focus-ring"],
     ["apps/web/src/liquidGlassTheme.css", "--lg-focus-ring"],
     ["apps/web/src/shellLooks.css", "--look-focus-ring"],
   ] as const) {

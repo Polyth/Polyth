@@ -78,15 +78,6 @@ test("over a wallpaper the veils stay readable unless the image's tone matches t
     // A phone navigator covers the conversation, not only the wallpaper.
     assert.ok(percent(thin, "--look-overlay-a") >= 92, `${glass || "matte"} overlay over text`);
   }
-  // Air and Obsidian write the conversation straight on their canvas, so over
-  // a wallpaper that canvas veils as densely as a sheet (never the soft veil).
-  for (const rule of [
-    css.match(/body\[data-shell-look="air"\]:not\(#\\#\) \.app \{[^}]*\}/)?.[0] ?? "",
-    css.match(/html:not\(\[data-background="none"\]\) body\[data-shell-look="obsidian"\]:not\(#\\#\) \.app \{[^}]*\}/)?.[0] ?? "",
-    css.match(/html\.light:not\(\[data-background="none"\]\) body\[data-shell-look="obsidian"\]:not\(#\\#\) \.app \{[^}]*\}/)?.[0] ?? "",
-  ]) {
-    assert.match(rule, /var\(--look-veil\)/, `conversation canvas veil: ${rule.slice(0, 60)}`);
-  }
 });
 
 test("interface styles keep quiet text readable and speak one selection language", async () => {
@@ -135,9 +126,6 @@ test("the current project on the left rail is the look's plate alone, unless tha
   // A project tile hovers in the rail's own hover, the look's hover unless a look deepens it…
   assert.match(css, /--look-rail-select-edge: none;\s*--look-rail-hover: var\(--look-hover\);/);
   assert.match(rules.find((r) => r.sel === `${shared} .sidebar-project-rail-item`)?.body ?? "", /^\s*--look-hover: var\(--look-rail-hover\);\s*$/);
-  // …as Monolith Reverse light does: its 5% wash was lost round the icon on the near-white plane.
-  const reverseLight = rules.filter((r) => r.sel === 'html.light body[data-shell-look="monolith-reverse"]:not(#\\#)').map((r) => r.body).join("");
-  assert.match(reverseLight, /--look-rail-hover: var\(--look-well\);/);
 });
 
 test("the suggested prompt stays a line in every look, in its quiet ink", async () => {
@@ -248,17 +236,8 @@ test("the launcher column keeps its idle frame under a window, and a docked wind
   // fill, so it paints its own column material (--look-rail) on the pane.
   assert.match(css, new RegExp(`${dock} > \\.rail \\{[^}]*background: transparent !important;[^}]*backdrop-filter: var\\(--look-shell-blur, none\\) !important;[^}]*border: 0 !important;`));
   assert.equal(css.includes("--look-dock"), false, "the docked window has a material of its own again");
-  assert.match(css, /body:is\(\[data-shell-look="line"\], \[data-shell-look="editorial"\], \[data-shell-look="paper"\]\):not\(#\\#\):not\(#\\#\) \.railbar:[^{]*> \.rail:[^{]*\{\s*background: var\(--look-rail\) !important;/);
-  // An island's end padding sits on the strip, so the strip fills the frame.
-  for (const look of ["air", "obsidian"]) {
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\{[^}]*--look-strip-pad: \\d+px;[^}]*--look-strip-card: `), look);
-    assert.equal(new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\.railbar \\{[^}]*padding-block:`).test(css), false, look);
-  }
-  // Hairline looks keep their floating card's frame with a window in it.
-  for (const look of ["line", "editorial"]) {
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]\\[data-shell-floating="true"\\]:not\\(#\\\\#\\) :is\\(\\.sidebar, \\.railbar\\) \\{`), look);
-  }
-  for (const look of ["monolith", "monolith-reverse"]) {
+  assert.match(css, /body\[data-shell-look="paper"\]:not\(#\\#\):not\(#\\#\) \.railbar:[^{]*> \.rail:[^{]*\{\s*background: var\(--look-rail\) !important;/);
+  for (const look of ["monolith"]) {
     // One :has() (CSS forbids nesting it): the host and its docked pane.
     const docked = String.raw`\.app-shell:has\(> \.railbar:is\(\[data-rail-motion="open"\], \[data-rail-motion="exiting"\]\) > \.rail:not\(\.rail-dynamic\):not\(\.rail-fullscreen\):not\(\.rail-dock-bottom\):not\(\.rail-pinned-narrow\)\) > \.workspace`;
     assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) ${docked} \\{\\s*margin-inline-end: 0;`), look);
@@ -272,8 +251,6 @@ test("the phone Settings page paints an opaque material, so the list never reads
   assert.match(css, /:where\(\.settings-shell \.settings-pane, \.settings-shell \.settings-pane-head, \.settings-shell \.settings-nav, \.question-actions\) \{\s*background: transparent !important;/);
   assert.match(css, /@media \(max-width: 700px\) \{\s*body\[data-shell-look\]:not\(\[data-shell-look="standard"\]\):not\(#\\#\) \.scrim\.settings-scrim > \.settings-shell > \.settings-pane \{\s*background: linear-gradient\(var\(--look-overlay-solid\), var\(--look-overlay-solid\)\), var\(--bg\) !important;/);
   assert.match(css, /:where\(body\[data-shell-look\]:not\(\[data-shell-look="standard"\]\)\) \{[^}]*--look-overlay-solid: var\(--look-float\);/);
-  // Obsidian paints its overlays in the panel glass, not in --look-float.
-  assert.match(css, /body\[data-shell-look="obsidian"\]:not\(#\\#\) \{[^}]*--look-overlay-solid: var\(--panel\);/);
 });
 
 test("phone Settings is a phone layer in every look: full-screen material, the look's cards, no window chrome", async () => {
@@ -293,7 +270,6 @@ test("phone Settings is a phone layer in every look: full-screen material, the l
   // A current row stays visible where the navigator's plate is the card's own material.
   assert.match(block, /\.settings-nav-group-list > \.settings-nav-item\.active \{[^}]*background: var\(--look-list-select\) !important;/);
   assert.match(css, /body\[data-shell-look="monolith"\]:not\(#\\#\) \{[^}]*--look-list-select: var\(--look-select\);/);
-  assert.match(css, /body\[data-shell-look="monolith-reverse"\]:not\(#\\#\) \{[^}]*--look-list-select: var\(--look-plane-solid\);/);
   // 11px mono made iOS zoom the page on focus and read as a data readout.
   assert.doesNotMatch(css, /:is\([^)]*\.settings-nav-search[^)]*\) \{\s*font-family: var\(--mono\)/);
 });
@@ -309,10 +285,10 @@ test("every look owns the chrome a platform style paints, each piece in its role
   };
   role("flatten", /background: transparent !important;\s*backdrop-filter: none !important;/, [".statusbar", '.app > .header:not([data-top-rail-surface="floating"])', ".ui-icon-btn--quiet", ".md-code-block-header", ".ui-dialog-foot"]);
   // The default button is the look's option and a destructive one its wash; in
-  // :where() so a look that draws its own button (Line, Editorial) wins.
+  // :where() so a look that draws its own button wins.
   role("dividers", /border-block-end-color: var\(--look-rule\) !important/, ['.app > .header:not([data-top-rail-surface="floating"])', ".rail-head", ".md-code-block-header", ".ui-dialog-head"]);
   // Islands and sheets part regions without lines: only the ruled looks draw them.
-  for (const look of ["paper", "line", "editorial"]) {
+  for (const look of ["paper"]) {
     assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\{[^}]*--look-rule: var\\(--look-line\\)`), `${look} rules its regions`);
   }
   role("status bar rule", /border-block-start: 1px solid var\(--look-rule\) !important/, [".statusbar"]);
@@ -351,7 +327,7 @@ test("every look owns the chrome a platform style paints, each piece in its role
   // A package's own tabs (inside its window or page) keep the package's grammar.
   role("host segments only", /background: var\(--look-segment\) !important/, [".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected"]);
   // Mirrored, the Monoliths' strip lane moves to the workspace's inline start.
-  for (const look of ["monolith", "monolith-reverse"]) {
+  for (const look of ["monolith"]) {
     assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\.app\\[data-shell-mirror="true"\\] \\.app-shell > \\.workspace \\{\\s*margin-inline: calc\\(`), look);
   }
   // Every chrome change lives in a role section; no catch-all block of one-off rules.
@@ -362,12 +338,12 @@ test("every look names its floating column corner and the Monoliths keep the str
   const css = stripComments(await read("../src/shellLooks.css"));
   // The full-height layouts round a floating column from --look-column-radius;
   // without it these looks fall back to the platform style's radius.
-  for (const look of ["paper", "monolith", "monolith-reverse", "editorial"]) {
+  for (const look of ["paper", "monolith"]) {
     assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\{[^}]*--look-column-radius:`), look);
   }
   // With Floating columns the launcher strip moves in by --shell-edge, so the
   // sheet's inline-end margin grows by the same inset.
-  for (const look of ["monolith", "monolith-reverse"]) {
+  for (const look of ["monolith"]) {
     assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\.workspace \\{[^}]*margin-inline: 0 calc\\([^;]*\\+ var\\(--shell-edge, 0px\\)\\);`), look);
     // The launcher column and the window it opens end on the sheet's foot line,
     // the window's free foot corner rounded like the sheet (classic only: the
@@ -386,7 +362,7 @@ test("over a wallpaper the Monoliths' work plane is a window in the chrome, and 
   // a few percent of the image. On the desktop the chrome is the work plane's
   // outer spread, the navigator and top rail step above it, and .app is bare.
   const desktop = css.match(/@media \(min-width: 961px\) \{((?:[^{}]*\{[^}]*\})+)\s*\}/g)?.find((media) => media.includes("--look-chrome")) ?? "";
-  assert.match(desktop, /body:is\(\[data-shell-look="monolith"\], \[data-shell-look="monolith-reverse"\]\):not\(#\\#\):not\(#\\#\) \.app \{\s*background: transparent !important;/);
+  assert.match(desktop, /body\[data-shell-look="monolith"\]:not\(#\\#\):not\(#\\#\) \.app \{\s*background: transparent !important;/);
   assert.match(desktop, /\.app-shell > \.workspace \{\s*box-shadow: var\(--look-work-shadow\), 0 0 0 100vmax var\(--look-chrome\) !important;/);
   assert.match(desktop, /:is\(\.app > \.header, \.app-shell > \.sidebar:not\(\.sidebar--rail-collapsed\)\) \{\s*z-index: 1;/);
   // .app-shell clips the spread, and Classic stacks the top rail above the
@@ -399,31 +375,6 @@ test("over a wallpaper the Monoliths' work plane is a window in the chrome, and 
   assert.match(mono, /--look-sheet: color-mix\(in srgb, var\(--look-sheet-solid\) var\(--look-veil\), transparent\);/);
   assert.match(block(/html\.light body\[data-shell-look="monolith"\]:not\(#\\#\)/, "--look-chrome"), /--look-chrome: color-mix\(in srgb, var\(--look-backdrop\) var\(--look-veil\), transparent\);/);
   assert.match(css, /body\[data-shell-look="monolith"\]:not\(#\\#\) \.app \{\s*background: var\(--look-chrome\) !important;/);
-  // Reverse: the lit plane and its raised pieces are one glass on the
-  // backdrop's rung, and nothing on it is an opaque slot.
-  const rev = block(/body\[data-shell-look="monolith-reverse"\]:not\(#\\#\)/, "--look-plane-solid:");
-  assert.match(rev, /--look-plane: color-mix\(in srgb, var\(--look-plane-solid\) var\(--look-veil-soft\), transparent\);/);
-  assert.match(rev, /--look-chrome: var\(--look-plane\);/);
-  assert.match(rev, /--look-well: color-mix\(in srgb, var\(--look-well-solid\) var\(--look-veil\), transparent\);/);
-  assert.match(rev, /--look-cut: color-mix\(in srgb, var\(--look-cut-solid\) var\(--look-veil\), transparent\);/);
-  assert.match(rev, /--look-select: var\(--look-well\);/);
-  assert.match(rev, /--look-segment: var\(--look-plane\);/);
-  assert.match(css, /body\[data-shell-look="monolith-reverse"\]:not\(#\\#\) \.app \{\s*background: var\(--look-chrome\) !important;/);
-});
-
-test("Reverse monolith's dark plane is a quiet step above its content, and its fields are not cut to the well", async () => {
-  const css = stripComments(await read("../src/shellLooks.css"));
-  const block = (selector: RegExp) => [...css.matchAll(new RegExp(`(?:^|\\})\\s*${selector.source} \\{([^}]*)\\}`, "g"))]
-    .map((match) => match[1]!).find((body) => body.includes("--look-plane-solid")) ?? "";
-  const base = block(/body\[data-shell-look="monolith-reverse"\]:not\(#\\#\)/);
-  // A sixth of white made the macOS palettes' plane #424242: a flat gray slab
-  // with quiet ink under 4.5:1 and gray blocks for the composer and prompt.
-  assert.match(base, /--look-plane-solid: color-mix\(in srgb, var\(--bg\) 90%, white\);/);
-  assert.match(base, /--look-field: var\(--look-cut\);/);
-  assert.match(base, /--look-control: var\(--look-cut\);/);
-  assert.match(base, /--look-cut-solid: color-mix\(in srgb, var\(--look-well-solid\) 55%, var\(--look-plane-solid\)\);/);
-  const light = block(/html\.light body\[data-shell-look="monolith-reverse"\]:not\(#\\#\)/);
-  assert.match(light, /--look-cut-solid: var\(--look-well-solid\);/);
 });
 
 test("every look radius follows Corner rounding: no literal corner but pills and square", async () => {
@@ -456,8 +407,8 @@ test("the window layout's top bar island is a piece of each look's shell, never 
   assert.ok(at >= 0, "the shared island rule");
   const rule = css.slice(at, css.indexOf("}", at));
   // One rule paints every look's bar from its --look-bar* tokens: the float
-  // material's wide drop and the 25px pill made Paper, Line, Editorial and the
-  // Monoliths all wear the same heavy capsule.
+  // material's wide drop and the 25px pill made Paper and the
+  // Monolith all wear the same heavy capsule.
   for (const declaration of [
     "background: var(--look-bar) !important",
     "backdrop-filter: var(--look-bar-blur) !important",
@@ -481,23 +432,14 @@ test("the window layout's top bar island is a piece of each look's shell, never 
     .map((match) => match[1]!).find((body) => body.includes("--look-bar:")) ?? "";
   // The ruled and flat looks draw the bar on their sheet: no card, no frost,
   // no drop; only their own lines.
-  for (const look of ["paper", "line", "editorial", "monolith", "monolith-reverse"]) {
+  for (const look of ["paper", "monolith"]) {
     const block = tokens(look);
     assert.match(block, /--look-bar: transparent;/, look);
     assert.match(block, /--look-bar-blur: none;/, look);
     assert.doesNotMatch(block, /--look-bar-shadow:/, `${look} keeps the default no-drop`);
   }
   assert.match(tokens("paper"), /--look-bar-edge: transparent;[^}]*--look-bar-foot: var\(--look-rule\);[^}]*--look-bar-radius: 0px;/);
-  // Line's header row ends on the grid's own hairline: the bar stands on it
-  // as a tab instead of drawing a second foot a pixel above it.
-  assert.match(css, /body\[data-shell-look="line"\]:not\(#\\#\) \.header \{\s*border-bottom: 1px solid var\(--look-line\) !important;/);
-  assert.match(tokens("line"), /--look-bar-edge: var\(--look-line\);\s*--look-bar-foot: transparent;\s*--look-bar-radius: var\(--look-r\) var\(--look-r\) 0 0;/);
-  assert.match(tokens("editorial"), /--look-bar-head: var\(--look-rule\);\s*--look-bar-foot: var\(--look-rule\);\s*--look-bar-radius: 0px;/);
   assert.match(tokens("monolith"), /--look-bar-edge: transparent;\s*--look-bar-seg: transparent;/);
-  assert.equal(tokens("monolith"), tokens("monolith-reverse"), "both Monoliths share one chrome bar");
-  // The island looks keep an island in their own material and corner.
-  assert.match(tokens("air"), /--look-bar: var\(--look-island\);[^}]*--look-bar-shadow: var\(--look-shadow\);\s*--look-bar-radius: var\(--look-pill-radius\);\s*--look-bar-seg: transparent;/);
-  assert.match(tokens("obsidian"), /--look-bar: linear-gradient\(var\(--look-fill\), var\(--look-fill\)\) padding-box, var\(--look-rim\) border-box;[^}]*--look-bar-shadow: var\(--look-glass-inline-shadow\);\s*--look-bar-radius: var\(--look-strip-radius\);/);
 });
 
 test("Monolith column corners do not reference the rail radius Floating columns derive from them", async () => {
@@ -514,77 +456,24 @@ test("the lines above the composer are text in every look", async () => {
   for (const line of [".pending-changes-bar", ".agent-status-dock", ".subagent-island", ".queue-chip", ".composer-suggestion"]) {
     assert.doesNotMatch(cards, new RegExp(line.replace(".", "\\.")), `${line} has no plate in any look`);
   }
-  assert.doesNotMatch(css, /body\[data-shell-look="obsidian"\][^{]*\.pending-changes-bar/);
   // The status styles left the looks with their material and rules.
   assert.doesNotMatch(css, /data-composer-status-style|--composer-tray-|--composer-header-rule/);
   // No look re-pads the lines: their mark and time keep the stack's columns.
   assert.doesNotMatch(css, /\.(?:agent-status-dock|subagent-island|pending-changes-bar)[^,{]*\{[^}]*padding-inline/);
 });
 
-test("Obsidian's phone Settings lists its categories without a frame", async () => {
+test("no look gives up the Settings group cards", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  const phone = css.match(/@media \(max-width: 700px\) \{\s*body\[data-shell-look="obsidian"\]:not\(#\\#\) :is\(\.settings-nav-group-list, \.settings-results\) \{[^}]*\}[\s\S]*?\n\}/)?.[0] ?? "";
-  assert.ok(phone, "the frame comes off at the phone breakpoint only");
-  assert.match(phone, /:is\(\.settings-nav-group-list, \.settings-results\) \{[^}]*border: 0;[^}]*background: none;[^}]*box-shadow: none;/);
-  // The list loses its clip, but long search results still have to scroll.
-  assert.match(phone, /\.settings-nav-group-list \{\s*overflow: visible;/);
-  assert.doesNotMatch(phone, /\.settings-results[^{]*\{[^}]*overflow/);
-  // Headings and rows keep one column, and a bare result row keeps a corner.
-  assert.match(phone, /:is\(\.settings-nav-group, \.settings-nav-item, \.settings-result-pagehead\) \{\s*padding-inline:/);
-  // A setting found inside a page keeps its own indent under that page's row.
-  assert.doesNotMatch(phone, /\.settings-result(?:-item)?[,)][^{]*\{[^}]*padding-inline/);
-  assert.match(phone, /\.settings-result \{\s*border-radius: var\(--look-select-radius\);/);
-  // No other look gives up its group cards.
-  for (const look of SHELL_LOOKS.filter((candidate) => candidate !== "obsidian")) {
+  for (const look of SHELL_LOOKS) {
     assert.doesNotMatch(css, new RegExp(`body\\[data-shell-look="${look}"\\][^{]*\\.settings-nav-group-list`), look);
   }
 });
 
-test("Obsidian's project marks are glass in the project's own colour, never the accent", async () => {
-  const css = stripComments(await read("../src/shellLooks.css"));
-  const look = 'body\\[data-shell-look="obsidian"\\]:not\\(#\\\\#\\)';
-  const tile = css.match(new RegExp(`${look} :is\\(\\.mobile-navigator, \\.context-selector-project \\.picker-trigger-icon\\) \\.project-glyph:not\\(:has\\(> img\\)\\) \\{[^}]*\\}`))?.[0] ?? "";
-  assert.ok(tile, "the phone navigator and the composer's project chip share one tile");
-  assert.match(tile, /background: radial-gradient\([^;]*currentColor[^;]*;/);
-  assert.doesNotMatch(tile, /--accent/);
-  // A colourless mark is neutral on every surface, but only through the default
-  // token: a `color` at this strength would beat the appearance dialog's preview.
-  assert.match(css, new RegExp(`${look} \\.project-glyph \\{\\s*--session-blue: var\\(--text-dim\\);\\s*\\}`));
-  assert.doesNotMatch(css, new RegExp(`${look} [^{]*\\.project-glyph[^{]*\\{[^}]*\\scolor:`));
-});
-
-test("Obsidian's conversation stays in the flow: the deep drop belongs to the chrome and to floating windows", async () => {
-  const css = stripComments(await read("../src/shellLooks.css"));
-  const look = 'body\\[data-shell-look="obsidian"\\]:not\\(#\\\\#\\)';
-  const tokens = css.match(new RegExp(`${look} \\{[^}]*\\}`))?.[0] ?? "";
-  const inline = tokens.match(/--look-glass-inline-shadow:\s*([^;]+);/)?.[1] ?? "";
-  // A short drop, not the chrome's wide one and not none at all.
-  assert.match(inline, /^var\(--look-glass-highlight\), 0 10px 24px -20px /);
-  assert.equal(inline.includes("--look-glass-drop"), false, "the conversation took the chrome's drop");
-  // The rimmed-glass role list still gives every surface the same edge, but a
-  // surface inside the conversation takes the theme's own card step: a code
-  // block and a prompt are written on the canvas, not lifted off it.
-  const rules = [...css.matchAll(new RegExp(`${look} ([^{}]*)\\{([^{}]*)\\}`, "g"))].map((match) => ({ selector: match[1]!, body: match[2]! }));
-  const role = rules.find((rule) => rule.selector.includes(".md-code-block") && rule.body.includes("--look-glass-inline-shadow")) ?? { selector: "", body: "" };
-  assert.match(role.body, /box-shadow: var\(--look-glass-inline-shadow\) !important;/);
-  for (const member of [".md-code-block", ".msg.user .bubble", ".question-card", ".ui-dock-card"]) {
-    assert.ok(role.selector.includes(member), `${member} is not an in-flow glass surface`);
-  }
-  for (const floating of [".sidebar", ".railbar", ".ui-popover"]) {
-    assert.equal(role.selector.includes(floating), false, `${floating} hovers; it keeps the drop`);
-  }
-  // The chrome and the floating surfaces keep the deep drop.
-  const chrome = rules.find((rule) => rule.selector.includes(".desktop-session-status-trigger"));
-  assert.ok(chrome, "the chrome lost its glass role");
-  assert.match(chrome.body, /box-shadow: var\(--look-glass-shadow\) !important;/);
-});
-
 test("Send and Stop share each look's corner, with no glow or ring", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  for (const look of ["paper", "editorial"]) {
+  for (const look of ["paper"]) {
     assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) :is\\(\\.send, \\.stop\\) \\{[^}]*--look-control-radius`), `${look}: one silhouette`);
   }
-  assert.match(css, /body\[data-shell-look="line"\]:not\(#\\#\) :is\(\.send, \.stop\) \{[^}]*--look-r/);
   assert.doesNotMatch(css, /\.send:not\(:disabled\) \{[^}]*box-shadow:\s*0 /, "no Send glows");
   assert.doesNotMatch(css, /transform:\s*scale\(0\.82\)/, "Send keeps its size");
 });
@@ -606,12 +495,4 @@ test("the tree lights the active project's row in every style until one of its c
   assert.match(rule(fluent, `${row}:has(> .project-card.active)::after`), /background: var\(--accent\)/, "Fluent pill");
   assert.match(rule(looks, plate), /background: var\(--look-select\) !important;/, "a look's plate");
   assert.match(rule(looks, `${row} > .project-card.active::before`), /background: var\(--text\)/, "Paper's bar");
-  const editorial = rule(looks, `${row} > .project-card.active .project-name`);
-  assert.match(editorial, /text-decoration: underline;/, "Editorial's underline");
-  // The underline sits below the clipped one-line box: it needs room inside the
-  // clip, given back to the row by an equal negative margin.
-  for (const name of [`${row} > .project-card.active .project-name`, ".session-row.active .session-title-text"]) {
-    const room = rule(looks, name);
-    assert.match(room, /padding-block-end: (\d+)px;\s*margin-block-end: -\1px;/, `Editorial clips the rule under ${name}`);
-  }
 });

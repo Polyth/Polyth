@@ -26,7 +26,7 @@ before(async () => {
   const css = (await Promise.all([
     "../src/tokens.css", "../src/styles.css",
     "../src/components/mobile/MobileNavigator.css",
-    "../src/fluentTheme.css", "../src/macosTheme.css", "../src/liquidGlassTheme.css",
+    "../src/fluentTheme.css", "../src/liquidGlassTheme.css",
     "../src/shellLooks.css",
   ].map(read))).join("\n");
   await page.setContent(`<html class="light" data-appearance="light"><head><style>${css}</style></head><body>
@@ -51,10 +51,10 @@ const paint = (selector: string) => page!.locator(selector).evaluate((element) =
 });
 
 test("platform styles and Looks paint a field well, never the input inside it", { skip: !CHROME }, async () => {
-  for (const themeStyle of ["classic", "liquid-glass", "fluent", "macos"] as const) {
+  for (const themeStyle of ["classic", "liquid-glass", "fluent"] as const) {
     // Theme colours, a style's own included, are runtime variables (theme.ts).
     const vars = themeCssVars(withThemeStyle(adaptThemeAppearance(DEFAULT_THEME, "light"), themeStyle));
-    for (const look of ["standard", "obsidian", "air"]) {
+    for (const look of ["standard"]) {
       const label = `${themeStyle} × ${look}`;
       await page!.evaluate(({ style, shellLook, vars }) => {
         const root = document.documentElement;
@@ -134,7 +134,7 @@ test("the phone navigator's search pill shows focus itself, never its input", { 
   // so focus has to ring the pill in the Look's focus ink; the bare input
   // inside keeps no ring either way.
   for (const themeStyle of ["classic", "liquid-glass", "fluent"] as const) {
-    for (const look of ["standard", "air", "obsidian", "paper"] as const) {
+    for (const look of ["standard", "paper"] as const) {
       const label = `${themeStyle} × ${look}`;
       const vars = themeCssVars(withThemeStyle(adaptThemeAppearance(DEFAULT_THEME, "light"), themeStyle));
       await page!.evaluate(({ style, look, vars }) => {
