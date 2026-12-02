@@ -1,7 +1,8 @@
 // Appearance leads each family of sizes with one control and opens the
 // per-part rows on demand (or for a search hit on one of them); the tablet bar
 // waits in the other-devices group outside tablet width; composer buttons and swipe
-// navigation live on the pages that own them; schemes have one picker.
+// navigation live on the pages that own them; the scheme row offers the
+// checked schemes with the whole list behind it; the window is rows.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -26,6 +27,7 @@ const { getState, updateSettings } = await import("../src/store.ts");
 const { TEXT_SIZE_MIN } = await import("../src/settings.ts");
 const { UI_DEFAULTS, getUiSettings, setUiSettings } = await import("../src/uiPrefs.ts");
 const { searchSettingsItems } = await import("../src/settings/registry.ts");
+const { FEATURED_SCHEME_IDS, PRESET_THEMES } = await import("../src/theme.ts");
 const { tr } = await import("../src/i18n/index.ts");
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
@@ -175,20 +177,96 @@ test("outside tablet width the tablet bar waits in the other-devices group; a li
   }
 });
 
-test("schemes have one picker, and a style's own scheme names its style", async () => {
+test("the scheme row offers the checked schemes, and All schemes lists every one", async () => {
   updateSettings({ theme: "liquid-glass", themeStyle: "liquid-glass", accentColor: "", appearanceMode: "light" });
   const page = await mount();
+  const tiles = () => [...page.host.querySelectorAll(".scheme-row .scheme-tile")].map((tile) => tile.getAttribute("data-scheme"));
+  const pressed = () => [...page.host.querySelectorAll('.scheme-row .scheme-tile[aria-pressed="true"]')].map((tile) => tile.getAttribute("data-scheme"));
   try {
-    assert.equal(present(page.host.querySelector(".theme-swatch-strip")), false);
-    await page.click(page.host.querySelector(".theme-picker-current") as unknown as HTMLButtonElement);
-    const option = (name: string) => [...dom.document.querySelectorAll('.theme-picker-list [role="option"]')]
-      .find((row) => row.querySelector("strong")?.textContent === name);
-    const polyth = option("Polyth");
-    assert.ok(present(polyth));
-    assert.ok(polyth!.querySelector("small")?.textContent?.includes(tr("settings.pages.nativeToStyle", { style: "Polyth" })));
-    assert.equal(option("Midnight")?.querySelector("small")?.textContent?.includes(" · "), false, "a plain palette has no note");
+    assert.deepEqual(tiles(), [...FEATURED_SCHEME_IDS]);
+    assert.deepEqual(pressed(), ["liquid-glass"]);
+    // A tile is the whole choice: one press, and the controls stay the theme's.
+    await page.click(page.host.querySelector('.scheme-tile[data-scheme="nord"]') as unknown as HTMLButtonElement);
+    assert.equal(getState().settings.theme, "nord");
+    assert.equal(getState().settings.themeStyle, "liquid-glass");
+    assert.deepEqual(pressed(), ["nord"]);
+    // The whole list is one press away, the row's schemes first.
+    await page.click(page.host.querySelector(".scheme-all") as unknown as HTMLButtonElement);
+    const options = () => [...dom.document.querySelectorAll('.theme-picker-list [role="option"]')];
+    const names = options().map((row) => row.querySelector("strong")?.textContent);
+    assert.equal(names.length, PRESET_THEMES.length);
+    assert.deepEqual(names.slice(0, FEATURED_SCHEME_IDS.length), FEATURED_SCHEME_IDS.map((id) => PRESET_THEMES.find((theme) => theme.id === id)!.name));
+    assert.equal(options().some((row) => present(row.querySelector("small"))), false, "a scheme is one line: its colours and its name");
+    // A scheme outside the row still shows as the one in use: it takes the
+    // last place, so the row keeps its length and no other tile moves.
+    await page.click(options().find((row) => row.querySelector("strong")?.textContent === "Midnight") as unknown as HTMLButtonElement);
+    assert.equal(getState().settings.theme, "midnight");
+    assert.deepEqual(tiles(), [...FEATURED_SCHEME_IDS.slice(0, -1), "midnight"]);
+    assert.deepEqual(pressed(), ["midnight"]);
   } finally {
     await page.unmount();
+    updateSettings({ theme: "liquid-glass", themeStyle: "liquid-glass" });
+  }
+});
+
+test("the window is rows: columns, the top bar and what only one bar has", async () => {
+  setUiSettings({ shellLayout: "bare", floatingColumns: false, shellToolsDock: "end", shellActionsDock: "start", shellTitle: "chat" });
+  const page = await mount();
+  const seg = (item: string) => [...(page.item(item)?.querySelectorAll(".seg button") ?? [])] as unknown as HTMLButtonElement[];
+  const on = (item: string) => seg(item).find((button) => button.getAttribute("aria-pressed") === "true")?.textContent?.trim();
+  const press = (item: string, label: string) => page.click(seg(item).find((button) => button.textContent?.trim() === label));
+  try {
+    assert.equal(present(page.host.querySelector(".shell-layout-card")), false, "no layout cards");
+    assert.equal(on("appearance.floatingColumns"), tr("settings.shellLayout.columnsFlush"));
+    assert.equal(on("appearance.windowLayout"), tr("settings.shellLayout.topBarNone"));
+    // Without a bar its buttons are placed; nothing is hidden, so no note.
+    for (const id of ["appearance.shellToolsDock", "appearance.shellActionsDock", "appearance.shellTitle"]) assert.ok(present(page.item(id)), id);
+    assert.equal(present(page.item("appearance.shellBarStyle")), false);
+    assert.equal(present(page.host.querySelector(".shell-layout-note")), false);
+    await press("appearance.shellToolsDock", tr("settings.shellLayout.hide"));
+    assert.ok(present(page.host.querySelector(".shell-layout-note")), "a hidden button is said to stay in the palette");
+    await press("appearance.floatingColumns", tr("settings.shellLayout.columnsFloating"));
+    assert.equal(getUiSettings().floatingColumns, true);
+    // A bar between the columns has a shape and no placing.
+    await press("appearance.windowLayout", tr("settings.shellLayout.topBarBetween"));
+    assert.equal(getUiSettings().shellLayout, "columns");
+    assert.ok(present(page.item("appearance.shellBarStyle")));
+    assert.equal(present(page.item("appearance.shellToolsDock")), false);
+    // A bar across the window keeps the columns flush: the row shows that and waits.
+    await press("appearance.windowLayout", tr("settings.shellLayout.topBarAcross"));
+    assert.equal(getUiSettings().shellLayout, "classic");
+    assert.equal(on("appearance.floatingColumns"), tr("settings.shellLayout.columnsFlush"));
+    assert.ok(seg("appearance.floatingColumns").every((button) => button.disabled));
+    assert.equal(getUiSettings().floatingColumns, true, "the choice is kept for the next bar");
+    assert.equal(present(page.item("appearance.shellBarStyle")), false);
+  } finally {
+    await page.unmount();
+    setUiSettings({ ...UI_DEFAULTS });
+  }
+});
+
+test("lines between panels is the plain question, and the Window reset returns the theme's columns", async () => {
+  updateSettings({ theme: "fluent", themeStyle: "fluent" });
+  setUiSettings({ ...UI_DEFAULTS, shellLook: "standard", hideBorders: true, floatingColumns: true, mirrorLayout: true, statusBar: "always" });
+  const page = await mount();
+  const toggle = () => page.item("appearance.hideBorders")?.querySelector('[role="switch"]') as unknown as HTMLButtonElement;
+  try {
+    assert.equal(toggle().getAttribute("aria-checked"), "false", "hidden borders read as no lines");
+    await page.click(toggle());
+    assert.equal(getUiSettings().hideBorders, false);
+    assert.equal(toggle().getAttribute("aria-checked"), "true");
+    // Corner rounding sits with the surfaces it rounds; the status bar with the window.
+    const section = (id: string) => page.item(id)?.closest(".settings-section")?.querySelector(".settings-section-title")?.textContent;
+    assert.equal(section("appearance.rounding"), tr("settings.pages.backgroundSurfaces"));
+    assert.equal(section("appearance.statusBar"), tr("settings.pages.windowGroup"));
+    assert.equal(section("appearance.density"), tr("settings.pages.densityRailsGroup"));
+    // Polyth draws flush columns, so Reset returns them with the rest of the window.
+    await page.click(page.button(tr("settings.parts.reset"), ".settings-section-action"));
+    const ui = getUiSettings();
+    assert.deepEqual([ui.floatingColumns, ui.mirrorLayout, ui.statusBar, ui.shellLayout], [false, false, UI_DEFAULTS.statusBar, UI_DEFAULTS.shellLayout]);
+  } finally {
+    await page.unmount();
+    setUiSettings({ ...UI_DEFAULTS });
   }
 });
 

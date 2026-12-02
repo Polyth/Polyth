@@ -1139,11 +1139,11 @@ and user aborts remain recoverable.
 
 - Theming (F15): `theme.ts` — JSON token schema (surface/line/ink/brand/signal/
   syntax roles) resolved to CSS custom properties at one apply point
-  (`applyTheme`); 34 bundled palettes. New installations start from the
-  curated appearance in `DEFAULT_SETTINGS`/`UI_DEFAULTS` (the Glass look, the
-  macOS 27 theme — id `liquid-glass`, the Liquid Glass style — following the
-  system's light/dark mode, compact density, Inter 14px menus / 15px chat,
-  rounding 9, the bare window layout with floating columns); a
+  (`applyTheme`); 38 bundled palettes. New installations start from the
+  Polyth theme in `DEFAULT_SETTINGS`/`UI_DEFAULTS` (the Polyth scheme — id
+  `fluent` — drawn with its own controls, following the system's light/dark
+  mode, compact density, Inter 14px menus / 15px chat, rounding 9, the bare
+  window layout with flush columns, no glass and no backdrop); a
   saved record that lacks one of those fields keeps its earlier value
   (`midnight`/`Midnight`, `appearanceMode: "system"` following
   `prefers-color-scheme` live, …), so changing a default never restyles an

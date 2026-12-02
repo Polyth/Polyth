@@ -45,8 +45,8 @@ list — other docs link here instead of restating it.
 | `--app-background-image` | Decorative workspace backdrop selected by the user; preset choice is mirrored by account settings, while an uploaded image stays on its device. |
 | `--border` | Structural boundary. |
 | `--border-soft` | Decorative separator that does not identify a control. |
-| `--contour` | The theme's one contour: the edge every glass surface and shell control draws (both rails, the top rail card, header capsules and glyph buttons, the session title, the composer, menus, popovers, help tags, dialogs, sheets and the sessions peek). Resolved on the root, so *Hide interface borders* cannot thin it; each style recipe sets it to its own stroke, and `--material-glass-border` is this token. |
-| `--borderless-edge` | Subtle 12% ink line for intentional lines inside content that survive *Hide interface borders*: the chat activity thread, the outlines of the activity looks, the lock screen's fields and a file drop target. Not a surface contour; use `--contour` for those. |
+| `--contour` | The theme's one contour: the edge every glass surface and shell control draws (both rails, the top rail card, header capsules and glyph buttons, the session title, the composer, menus, popovers, help tags, dialogs, sheets and the sessions peek). Resolved on the root, so `hideBorders` cannot thin it; each style recipe sets it to its own stroke, and `--material-glass-border` is this token. |
+| `--borderless-edge` | Subtle 12% ink line for intentional lines inside content that survive `hideBorders`: the chat activity thread, the outlines of the activity looks, the lock screen's fields and a file drop target. Not a surface contour; use `--contour` for those. |
 | `--control-border` | Recognizable input, button, and interactive-card boundary; stronger on light themes. |
 | `--surface-divider` | Divider between adjacent surfaces. |
 | `--hair` | Lowest-emphasis hairline. |
@@ -63,9 +63,10 @@ list — other docs link here instead of restating it.
 | `--control-disabled-border` | Edge of a disabled button chip. |
 | `--control-disabled-ink` | Label and glyph of a disabled button: visibly unavailable, still identifiable (about 3:1). See "Buttons" in [the design system](design-system.md#buttons). |
 
-The Appearance page's **Hide interface borders** preference clears component
-border colors throughout the shell and active packages: separators and the
-lines inside a surface go. Contours are not borders: every glass surface and
+The Appearance page's **Lines between panels** switch is stored inverted, as
+`hideBorders`: the switch is off by default, which is `hideBorders: true`.
+With the lines hidden, component border colors clear throughout the shell and
+active packages: separators and the lines inside a surface go. Contours are not borders: every glass surface and
 shell control keeps the theme's `--contour` (the list is in the token table
 above). Both rails keep their block frame and their workspace-facing seam on
 it, and the composer keeps its outline; a style recipe may firm a focused
@@ -667,7 +668,7 @@ backdrop, and how a top bar meets the workspace).
 Picking a card (`pickAppearanceTheme` in
 `components/settings/AppearanceThemePicker.tsx`) writes those parts; each of
 them stays an ordinary setting further down the page. The colour scheme, the
-accent, the window layout and text are not parts of a theme and are never
+accent, the window's top bar and text are not parts of a theme and are never
 touched by a pick. An image the person added themselves is theirs: a theme
 does not replace it.
 
@@ -707,16 +708,29 @@ rail host with no strip is `display: none` even while closed windows stay mounte
 it, so it never takes room from the chat. `chatFrameGeometry.test.ts` measures both.
 
 The Appearance page runs from the whole to the parts: **Theme**, **Color**
-(mode, the one searchable scheme picker, accent, skin import), **Background
-and surfaces** (the workspace background, its **Panel transparency** and
-**Hide interface borders**), **Window layout** (the layout cards with each
-layout's own options and **Mirror layout**), **Text**, **Layout**
-(density, rounding, rail size and spacing, status bar) and the **Tablet
-toolbar**. `shellLooks.test.ts` pins the section order and which section owns
+(**Mode**, **Scheme**, **Accent**, **Your own scheme**), **Window**
+(**Columns**: flush or floating islands; **Top bar**: none, between the
+columns or across the window, with the bar's shape or the places of its
+buttons as dependent rows under it; **Mirror layout**; **Status bar**),
+**Background and surfaces** (the workspace background, **Panel
+transparency**, **Lines between panels**, **Corner rounding**), **Text**,
+**Density and rails**, the **Tablet toolbar** and, on a client of another
+Polyth, **This device** (appearance sync). Every choice is a row
+(`WindowLayoutRows.tsx` for the window): the page has cards for the theme
+only. `shellLooks.test.ts` pins the section order and which section owns
 each of those rows. Settings for another kind of screen leave that order and
-wait closed at the page end (ui.md §4.5 "Settings for other devices"): a
-phone hides Window layout, the rail and status bar rows and the Tablet
-toolbar; a tablet hides Window layout; a desktop hides the Tablet toolbar.
+wait closed at the page end as loose rows (ui.md §4.5 "Settings for other
+devices"): a phone hides the Window section, the rail rows and the Tablet
+toolbar; a tablet keeps a Window section with the status bar alone and
+hides the columns, top bar and mirror rows; a desktop hides the Tablet
+toolbar.
+
+**Scheme** is a row of tiles, each drawn in its own colours, and the whole
+list behind **All schemes**. The row holds `FEATURED_SCHEME_IDS`
+(`theme.ts`): schemes that keep their contrast in every theme's controls,
+light and dark (`featuredSchemes.test.ts`). A scheme in use that is not in
+the row takes its last place, so the row always shows the choice, keeps its
+length (one line on a desktop) and no other tile moves.
 
 Each family of sizes leads with one control and keeps its per-part rows one
 click under it (`SizeDetails` in `pages.tsx`): **Text size** moves all six
@@ -1037,8 +1051,8 @@ at ≥ 6.6:1.
 
 #### Window layout
 
-Settings → Appearance → Window layout (`ShellLayoutSection`) chooses whether the
-side columns run the full window height. The account preferences live in
+Settings → Appearance → Window (`WindowLayoutRows`: the **Columns** and **Top
+bar** rows) chooses whether the side columns run the full window height. The account preferences live in
 `uiPrefs.ts` (`shellLayout`, `shellBarStyle`, `floatingColumns`,
 `shellToolsDock`, `shellActionsDock`, `shellTitle`); `shellLayout.ts` resolves
 them to the layout in effect, and `App` publishes it on `<body>` **for the wide
@@ -1158,7 +1172,7 @@ and the absence of colour literals.
   | `obsidian` | Rimmed glass like its launcher strip (the strip's pill), with the short inline drop, not the hovering window's. |
 
   The controls inside drop the look's control plates; the ruled looks' lines
-  are the look's own, so they stay under Hide interface borders. On any style
+  are the look's own, so they stay under `hideBorders`. On any style
   the controls inside the capsule also drop borderless mode's restored
   contour, so the capsule is the only surface. The capsule stays one element
   (`Header.tsx` is unchanged): what made it heavy was its material, not the
@@ -1320,7 +1334,7 @@ Polyth's contrast rules it is adjusted and the source is named:
 | Palette | Both appearances hand-authored (`counterpart`): window / content `--bg` (#ffffff / #1e1e1e), sidebar `--panel` (#f2f2f2 / #2a2a2a), grouped-form card `--raised` (#f7f7f7 / #252525), form row separator `--border-soft`, label ink at 85% (#262626 / #dfdfdf). Secondary ink is darker (lighter) than secondaryLabelColor so it holds 4.5:1 on every surface. `--accent` is the kit's menu and selection highlight #0069f9 in both appearances (the brighter system blue #0088ff holds only 3.5:1 under white), `--accent-hi` its emphasized list selection #0065e2. The signals are the kit's system colours (green #34c759, orange #ff8d28, red #ff383c, blue #0088ff, purple #cb30e0 and their dark values) with the lightness moved just enough to hold 4.5:1 as text on every surface (the dark red a step further, #ff7476, so it also reads over a wallpaper wash); `blue` is the link colour. |
 | Radius | 8px controls, fields and rows; 12px cards and menus; 16px popovers, panels and Settings; 22px alerts, sheets, docks and the composer; 18px chat bubbles; 6px help tags. Push buttons, segmented controls and tabs, search fields and toolbar items are capsules (`--lg-radius-capsule`, 22px, a capsule for every control up to 44px). Menu highlights are concentric (menu radius − 5px inset). *Rounding* scales them by `--lg-round` (scale ÷ 1.8): the default 9 draws these radii, 0 squares everything, the last notch is 1.25×. The switch is a full pill from the default up and squares with the rest as Rounding drops. |
 | Proportions | Push buttons 28px (`--control-h-sm`, the kit's large size), fields and medium controls 32px, large 36px, with capsule side padding (10 / 14px); menu rows 26px with no gap, 5px menu inset, 10px text inset. Check box 16px; switch 40×22 with a 22×18 pill knob. |
-| Strokes | No control outlines: controls are flat fills. Fields keep a 0.5px ring (12% ink). The contour (`--contour`) is the glass stroke, 7% black / 10% white: every glass surface and shell control draws it (both rails, header capsules and glyph buttons, the session title, menus, popovers, help tags, alerts, the composer and the sessions peek), with a specular rim (`--lg-rim`, a bright top edge and a faint inner ring); a focused composer firms it to the strong stroke. Separators are 8% label ink (`--hair`). *Hide interface borders* keeps the contour and the rims. |
+| Strokes | No control outlines: controls are flat fills. Fields keep a 0.5px ring (12% ink). The contour (`--contour`) is the glass stroke, 7% black / 10% white: every glass surface and shell control draws it (both rails, header capsules and glyph buttons, the session title, menus, popovers, help tags, alerts, the composer and the sessions peek), with a specular rim (`--lg-rim`, a bright top edge and a faint inner ring); a focused composer firms it to the strong stroke. Separators are 8% label ink (`--hair`). `hideBorders` keeps the contour and the rims. |
 | Materials | Liquid Glass on transient surfaces: the elevated tint at 82% (Clear 66%) over a 28px blur at 190% saturation, no grain. Chrome (sidebar, header, rail host, status bar): 88% of `--panel` over a 44px blur. Toolbar items (session title, view switcher, header view tabs, header glyphs, sidebar search) are glass capsules and circles with the rim and a small shadow; segments inside a toolbar capsule are capsules too, and the selected view tab is a neutral plate rather than the accent segment. The sidebar's sessions peek is a panel on the contour, the glass highlight and shadow. *Glass: Off* is the solid fallback, as macOS with Reduce transparency. Settings is a window on the sidebar colour. |
 | Elevation | A tight contact shadow under a wide ambient one: `--shadow-sm` (controls), `--shadow-md` (menus, popovers, composer), `--shadow-lg` (alerts and sheets); stronger in dark. Smoke behind modals is 18% / 42% black. |
 | Controls | Push button: a capsule of 7.8% (10%) ink fill, denser on hover and press, no outline; default button: a flat accent capsule, `--accent-hi` on hover, darker when pressed; destructive: a tinted red capsule (red at 14% / 22%) with a red label; toolbar (ghost) button: borderless with a fill under the pointer. Text fields: the content surface on a fine ring; focus adds a 3.5px accent halo (45% / 60%). Check box: accent when checked. Switch: 9% (14%) track, white pill knob on a soft shadow, accent track when on. Segmented control and tabs: a 6% (8%) capsule well whose selected segment is an accent capsule with white ink. |
@@ -1358,7 +1372,7 @@ variables, so each customization layers on without a second recipe.
 - **Interface font** `theme` (the default) draws SF Pro here, Segoe on Fluent
   and Inter on Classic; any other choice, Open Sans and Inter included, is
   that exact face on every style.
-- **Glass** (Off / Matte / Clear), **Hide interface borders**, **density**,
+- **Glass** (Off / Matte / Clear), **Lines between panels**, **density**,
   **fonts** and **reduced motion** act through their shared variables; the
   recipe only sets the macOS 27 values they start from.
 
@@ -1394,7 +1408,7 @@ guidance (geometry, materials, acrylic):
 | Type | Segoe UI Variable (Text; Display for 20px+ headings) is put in front of the default face where Windows has it; an explicitly chosen font is kept. Buttons, segments and navigation use regular weight; titles semibold. |
 | Motion | `cubic-bezier(0, 0, 0, 1)`; 83ms control state changes, 167ms normal, 250ms surfaces. |
 
-*Hide interface borders* still clears structural borders and decorative
+`hideBorders` still clears structural borders and decorative
 separators. The Fluent material edges are not decoration — a control's
 elevation edge, a text field's underline, a flyout's or dialog's surface stroke
 and the dividers inside a menu identify the thing itself, as the composer
@@ -1419,7 +1433,7 @@ fails Polyth's contrast rules it is adjusted and the AppKit source is named:
 | Palette | Both appearances hand-authored (`counterpart`): text background `--bg` (#ffffff / #1e1e1e), sidebar `--panel` (#f4f5f5 / #2b2b2b), alert surface `--elevated`, window background `--sunken` (#ececec; dark grid #181818), label ink at 85% (#262626 / #dddddd). Secondary ink is darker (lighter) than secondaryLabelColor so it holds 4.5:1 on every surface. `--accent` is the fill macOS sets white text on: selectedContentBackgroundColor #0063e1 light, the Apple blue #0071e3 dark (the lightest blue under which white still holds 4.5:1). `blue` is linkColor (#0068da / #419cff); the other signals are the Increased Contrast system colours, so they read as text. |
 | Radius | 6px controls, rows, tabs; 6px menus with 4px item highlights; 10px cards, popovers, dialogs and Settings (the window radius); 12px composer, islands and docks; 5px help tags. *Rounding* scales them by `--macos-round` (scale ÷ 1.8): native at the default 9, square at 0, 1.25× at 10. |
 | Proportions | Push buttons 28px (`--control-h-sm`, the kit's large push button), fields and medium controls 32px, large 36px; menu rows 24px with no gap, 5px menu inset, 10px text inset. Check box 16px; switch 38×22 with a 20px knob. |
-| Strokes | Control and field rings are 0.5px shadows, not borders, so *Hide interface borders* leaves them: control 10% black (dark: 25% black under a 15% white top edge), field 15% black / 12% white. The surface stroke, 10% black / 50% black, is the contour (`--contour`) of every glass surface and shell control (both rails, header controls, the session title, menus, popovers, help tags, dialogs, the composer and the sessions peek) and survives *Hide interface borders*; a focused composer firms it to the strong stroke. Separators 10% label ink (`--hair`). |
+| Strokes | Control and field rings are 0.5px shadows, not borders, so `hideBorders` leaves them: control 10% black (dark: 25% black under a 15% white top edge), field 15% black / 12% white. The surface stroke, 10% black / 50% black, is the contour (`--contour`) of every glass surface and shell control (both rails, header controls, the session title, menus, popovers, help tags, dialogs, the composer and the sessions peek) and survives `hideBorders`; a focused composer firms it to the strong stroke. Separators 10% label ink (`--hair`). |
 | Materials | Vibrancy on transient surfaces: the sidebar tint at 84% (Clear 68%), 30px blur, 180% saturation, no grain. Sidebar vibrancy on chrome (sidebar, header, rail host, status bar): 86% of `--panel` over a 50px blur at 190%. *Glass: Off* is the solid fallback, as macOS with Reduce transparency. Settings sits on the sidebar colour; alerts and the composer stay on the content surface. Dark surfaces carry a 0.5px light top edge (`--inset-hi`). |
 | Elevation | One soft drop shadow per level, measured from the kit: `0 1px 2px` 15% (controls, `--shadow-sm`), `0 6px 8px` 15% (menus and popovers, `--shadow-md`), `0 20px 18px` 24% (alerts and sheets, `--shadow-lg`), the same in both appearances. Smoke behind modals is 20% / 40% black. |
 | Controls | Push button: a white (25% white) plate on its hairline and 1px drop, no hover, darker (lighter) when pressed; default button: the accent plate under a soft top bevel, darkened when pressed; toolbar (ghost) button: borderless with a hover bezel. Text fields: the content surface on a hairline; focus adds the ring instead of recolouring the edge. Check box: white (25% white) box, accent with a bevel when checked. Switch: 9% (14%) track, white knob on a drop, accent track when on. Segmented control and tabs: a 6% (10%) well whose selected segment is a push-button plate; every label in label ink. |
@@ -1549,7 +1563,7 @@ default, the specular rim in Liquid Glass, the shadow in Fluent). A theme that
 changes the phone composer's edge changes the islands' in the same rule. The
 attention-state title island keeps the lifted chrome glass.
 `hostGlassAppearance.test.ts` compares the rendered materials across styles,
-glass modes and Hide interface borders.
+glass modes and `hideBorders`.
 The phone session-title control defaults to an unboxed transparent touch region,
 including attention states. Its smaller centered title balances and clamps at
 two lines; the control grows with the menu text scale. Chat settings can hide
@@ -1576,7 +1590,7 @@ peek is its own panel instead: it opens `--space-1` clear of the rail, runs
 along the rail's block edges into the window's bottom edge like the sidebar
 (so only its top corners round, with `--radius-surface`), reuses the selected
 readable material, and draws the theme's `--contour` with the glass highlight
-and shadow (kept under Hide interface borders, as every contour is). While it
+and shadow (kept under `hideBorders`, as every contour is). While it
 can open, the sidebar
 (`.sidebar--rail-collapsed`) paints its glass on a `::before` layer under its
 content and carries no backdrop filter itself: an element with a backdrop
@@ -1663,7 +1677,7 @@ bare `TextInput` and trailing controls (clear, submit). Mark that container
   bare in the base.
 - Platform styles (`liquidGlassTheme.css`, `fluentTheme.css`,
   `macosTheme.css`) paint the well with their own field rule (fill, ring,
-  radius, `:focus-within` focus), so its ring survives Hide interface borders,
+  radius, `:focus-within` focus), so its ring survives `hideBorders`,
   and exclude `:where(.ui-field-well) *` with zero added specificity, so they
   never draw a second field inside it.
 - Looks paint the well as their field (section 1f) and leave its input bare.

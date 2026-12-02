@@ -105,10 +105,10 @@ test("every theme and every part is offered in Settings with translated copy", a
 
 test("the top bar's surface belongs to the theme: Settings has no row for it", async () => {
   const [layout, registry] = await Promise.all([
-    read("../src/components/settings/ShellLayoutSection.tsx"),
+    read("../src/components/settings/WindowLayoutRows.tsx"),
     read("../src/settings/registry.ts"),
   ]);
-  assert.equal(layout.includes("appearance.topRailSurface"), false);
+  assert.equal(layout.includes("topRailSurface"), false);
   assert.equal(registry.includes("appearance.topRailSurface"), false);
   // Controls are part of a theme too: no separate section or search entry.
   assert.equal(registry.includes('id: "appearance.style"'), false);

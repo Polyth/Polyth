@@ -6,6 +6,7 @@ import {
   customizedThemeParts,
   type AppearanceThemeId,
   type AppearanceThemePart,
+  type AppearanceThemeStyle,
 } from "../../appearanceThemes.ts";
 import {
   backgroundCssImage,
@@ -81,15 +82,27 @@ function ThemePreview({ id }: { id: AppearanceThemeId }) {
   );
 }
 
-export function AppearanceThemePicker() {
-  const ui = useUiSettings();
+/** The controls style in use: the stored one, or the scheme's own for a
+ *  profile saved before style and colours split. */
+function useControlsStyle(): AppearanceThemeStyle {
   const settings = useStore((s) => s.settings);
-  const background = useSyncExternalStore(subscribeBackground, getBackground, getBackground);
-  const appearance = useSyncExternalStore(subscribeAppearance, documentAppearance, documentAppearance);
   // Imported schemes live in this browser; reread them when the scheme
   // changes so a scheme with its own controls resolves to them.
   const customs = useMemo(() => loadCustomThemes(), [settings.theme]);
-  const style = effectiveThemeStyle(findPalette(settings.theme, customs), settings.themeStyle);
+  return effectiveThemeStyle(findPalette(settings.theme, customs), settings.themeStyle);
+}
+
+/** The theme this profile is on, read back from its interface style and
+ *  controls (appearanceThemes.ts). */
+export function useAppearanceThemeId(): AppearanceThemeId {
+  return appearanceThemeOf(useUiSettings().shellLook, useControlsStyle());
+}
+
+export function AppearanceThemePicker() {
+  const ui = useUiSettings();
+  const background = useSyncExternalStore(subscribeBackground, getBackground, getBackground);
+  const appearance = useSyncExternalStore(subscribeAppearance, documentAppearance, documentAppearance);
+  const style = useControlsStyle();
   const current = appearanceThemeOf(ui.shellLook, style);
   const customized = customizedThemeParts(current, {
     look: ui.shellLook,

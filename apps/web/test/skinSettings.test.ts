@@ -42,6 +42,13 @@ async function mount() {
   await act(async () => root.render(createElement(AppearancePage)));
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
   await flush();
+  // Import and export wait behind the "Your own scheme" row until it is opened.
+  const fold = () => host.querySelector('[data-settings-item="appearance.ownTheme"] button') as unknown as HTMLButtonElement;
+  assert.equal(present(host.querySelector(".theme-import")), false, "the import form starts closed");
+  assert.equal(fold().getAttribute("aria-expanded"), "false");
+  await act(async () => fold().click());
+  await flush();
+  assert.equal(fold().getAttribute("aria-expanded"), "true");
   const button = (key: Parameters<typeof tr>[0]) => {
     const found = [...host.querySelectorAll(".theme-import button")].find((item) => item.textContent?.trim() === tr(key));
     assert.ok(found, key);
@@ -207,7 +214,7 @@ test("style, colour scheme and accent are separate choices in Appearance", async
     // The standard shell with its own controls is the Polyth theme.
     assert.equal(card("polyth").getAttribute("aria-pressed"), "true");
     // Picking a scheme pins the style it shows: colours never bring a style.
-    await page.click(page.host.querySelector(".theme-picker-current") as unknown as HTMLButtonElement);
+    await page.click(page.host.querySelector(".scheme-all") as unknown as HTMLButtonElement);
     const midnight = [...dom.document.querySelectorAll('.theme-picker-list [role="option"]')]
       .find((option) => option.querySelector("strong")?.textContent === "Midnight");
     assert.ok(present(midnight));

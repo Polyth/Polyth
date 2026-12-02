@@ -3398,7 +3398,7 @@ disc centred in the 44px tap box, and the split's divider is centred in the
 visible gap between that disc and the chevron instead of sitting flush with
 the disc, so the fill, the gauge and the space around them stay balanced;
 desktop keeps the split's open edge. The contour is a state gauge, so
-*Hide interface borders* keeps it while surface outlines clear ([styles](styles.md)).
+`hideBorders` keeps it while surface outlines clear ([styles](styles.md)).
 `contextLiquid.test.ts` measures glyph alignment and tones through the real
 cascade.
 
@@ -4452,7 +4452,7 @@ its last upcoming task is paused; folded, it leaves once nothing is upcoming.
 Escape folds the list and returns focus to the line. Line and list enter and
 leave through `ComposerNoticeRow`. Folded, the line is plateless text. Open,
 list and line are one faint tray that fades with the fold: the line closes it
-under an inset-shadow hairline (so *Hide interface borders* keeps the seam)
+under an inset-shadow hairline (so `hideBorders` keeps the seam)
 as the list's own handle, and the rows and closing note start on the line's
 mark column (`--planner-chat-inset`). Inks come from
 the chat frame (wallpaper wash). As an `inline-size` container the line drops
@@ -6844,7 +6844,7 @@ panel glyphs turn with their frame (`.sidebar:dir(rtl)`, `.rail:dir(rtl)`),
 toasts take the strip's corner and the header title stays centred over Chat
 (the header itself never mirrors, so the view tabs never jump). The mirror is
 profile-level: closing the work surface keeps the sidebar where it is. The
-account preference Appearance → Window layout → **Mirror layout**
+account preference Appearance → Window → **Mirror layout**
 (`ui.mirrorLayout`, default off) mirrors every profile the same way; IDE mode
 is mirrored either way.
 Rules for frame CSS: write it logically (`inset-inline-*`, `border-inline-*`,
@@ -6861,7 +6861,7 @@ an implicit row grew to the tallest region's content, so a long session list
 pushed Chat's composer below the window.
 
 **Window layout** (`apps/web/src/shellLayout.ts`, Settings → Appearance →
-Window layout). In the wide shell the account can run the side columns the
+Window: the Columns and Top bar rows). In the wide shell the account can run the side columns the
 full window height: `columns` keeps the top bar between them (spread or as an
 island capsule), `bare` removes it. `resolveShellLayout()` gives every
 top-bar group exactly one home — the bar, the navigator column (`start`) or
@@ -7240,7 +7240,7 @@ phone shell never mounts it. Off renders nothing and starts no Git scan.
 - Styling is `components/StatusBar.css` and follows the preferences: density
   (`--density-scale`), corner rounding, font size, glass (the `.statusbar` entry
   in the shared glass lists), touch hit size (`--hit-min`) and the bottom safe
-  area. No border is drawn, because "Hide interface borders" is on by default;
+  area. No border is drawn, because `hideBorders` is on by default;
   the workflow package's spinner is a masked arc for the same reason.
 
 ### 4.11 Markdown fence renderers (`host.markdown.registerFence`)
@@ -7514,7 +7514,7 @@ the tile truncated is readable once the picture is open.
   focused split's rail side, reduced motion), `packageWindowExitMounted.test.ts`
   (kept-alive panes stay mounted through an exit), `packageWindow.test.ts`
   (the CSS and `ContextRail` contract), `railLauncherStability.test.ts`
-  (Chromium, every interface style × window layout × Floating columns, plus
+  (Chromium, every interface style × window layout × floating columns, plus
   borders, a mirrored shell and the desktop caption band: no launcher moves
   when a window opens, pins, fills the workspace or leaves; a floating
   window's top and bottom edges are the column's own; the host keeps its
