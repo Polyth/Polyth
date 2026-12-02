@@ -229,7 +229,6 @@ html[data-theme-style="liquid-glass"] .ui-menu-item:has(> .ui-menu-item-switch):
 /* Menu separators group commands, so they stay even when interface borders
    are hidden: an 8% line inset to the text column, 5px clear of each row. */
 html[data-theme-style="liquid-glass"] .ui-menu .ui-separator--horizontal { margin: 5px 10px; background: var(--lg-separator); }
-html[data-theme-style="liquid-glass"] .menu-sep { margin: 5px 10px; background: var(--lg-separator); }
 html[data-theme-style="liquid-glass"] .menu-popup button {
   min-height: max(26px, var(--hit-min)); padding: 0 10px; gap: 8px;
   border-radius: max(0px, calc(var(--lg-radius-menu) - 5px)); color: var(--text);
@@ -237,11 +236,6 @@ html[data-theme-style="liquid-glass"] .menu-popup button {
 @media (hover: hover) {
   html[data-theme-style="liquid-glass"] .menu-popup button:hover:where(:not(:disabled)) { background: var(--accent); color: var(--accent-ink); }
   html[data-theme-style="liquid-glass"] .menu-popup button:hover:where(:not(:disabled)) .menu-kbd { color: currentColor; }
-}
-/* Key equivalents are plain glyphs at the trailing edge, not keycaps. */
-html[data-theme-style="liquid-glass"] .menu-kbd {
-  padding: 0; border: 0; background: none;
-  color: var(--faint); font: 400 var(--font-meta)/1 var(--ui-font-family);
 }
 
 /* Help tag: a small plate on the glass stroke. */

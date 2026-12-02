@@ -2078,7 +2078,7 @@ body[data-shell-look="air"]:not(#\#) .mobile-nav-pin {
 body[data-shell-look="air"]:not(#\#) .mobile-nav-pin[data-pin-role="current"] {
   box-shadow:
     var(--look-shadow),
-    0 12px 18px -16px color-mix(in srgb, #000 calc(var(--pin-open, 0) * 70%), transparent);
+    0 12px 18px -16px color-mix(in srgb, black calc(var(--pin-open, 0) * 70%), transparent);
 }
 
 /* Rows on the field after the islands (Add project, the next remote page)
