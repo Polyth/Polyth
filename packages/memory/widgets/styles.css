@@ -250,6 +250,19 @@
 .memory-setting-control--narrow { flex: 0 0 6.5rem; width: 6.5rem; }
 .memory-setting-check { min-height: 0; }
 .memory-settings > .memory-help { padding-block-start: var(--space-2); }
+/* A group inside one settings list (Upkeep's model passes): a divider and a
+   label, then the line that says which model it uses. */
+.memory-settings > .memory-subheading {
+  padding-block: var(--space-4) 0;
+  border-block-start: 1px solid var(--surface-divider);
+  color: var(--text);
+  font-size: var(--font-label);
+  font-weight: 600;
+}
+.memory-settings > .memory-subheading + .memory-help { padding-block: var(--space-1) var(--space-2); max-width: 68ch; }
+/* Upkeep: what the last run did, then Run now / Undo. */
+.memory-upkeep-status { display: grid; gap: var(--space-2); min-width: 0; padding-block-start: var(--space-1); }
+.memory-upkeep-status > .memory-help { max-width: 68ch; }
 .memory-model-picker { border: 0; margin: 0; padding: 0; min-width: 0; }
 
 /* ---- Forms: the record editor and the inline editors */

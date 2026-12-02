@@ -28,6 +28,7 @@ import type {
 import { excludedByPolicy as excludedRecord, type MemoryHarvestRecordInput, type MemoryStore } from "./store.ts";
 import { harvestSegments, parseHarvestExtraction, sanitizeHarvestText, type HarvestCandidate } from "./extraction.ts";
 import { createReflectController, personOf, reflectRoutes, type ReflectController } from "./reflectService.ts";
+import { createUpkeepController, upkeepRoutes, type MemoryUpkeepController } from "./upkeepService.ts";
 
 export interface ScopedMemorySource {
   prepareProject(space: SpaceContext, projectId: string): Promise<{ memory: MemoryStore }>;
@@ -71,6 +72,8 @@ export interface MemoryService {
   harvest: MemoryHarvestController;
   /** Correction/preference proposals awaiting explicit user review. */
   reflect: ReflectController;
+  /** Daily tidying of each project's memory (see upkeepService.ts). */
+  upkeep: MemoryUpkeepController;
 }
 
 export interface MemoryHarvestController {
@@ -571,9 +574,11 @@ export function createMemoryService(host: ServerPackageHost, source: ScopedMemor
     },
     harvest: undefined as unknown as MemoryHarvestController,
     reflect: undefined as unknown as ReflectController,
+    upkeep: undefined as unknown as MemoryUpkeepController,
   };
   service.harvest = new HarvestController(host, service);
   service.reflect = createReflectController(host, service);
+  service.upkeep = createUpkeepController(host, service);
   return service;
 }
 
@@ -649,11 +654,13 @@ export function memoryRoutes(host: ServerPackageHost, service: MemoryService): R
   };
   const write = (space: SpaceContext): void => { if (!manageAllowed(space)) throw error("forbidden", "memory management requires Space member access"); };
   const reflect = reflectRoutes(service.reflect);
+  const upkeep = upkeepRoutes(service.upkeep);
   const personal = personalMemoryRoutes(host, service, write);
   return async (rc) => {
     if (!rc.path.startsWith("/api/memory")) return false;
     // Before the generic `/api/memory/:id` matcher, which would read "reflect" as an id.
     if (rc.path === "/api/memory/reflect" || rc.path.startsWith("/api/memory/reflect/")) return reflect(rc);
+    if (rc.path === "/api/memory/upkeep" || rc.path.startsWith("/api/memory/upkeep/")) return upkeep(rc);
     if (await personal(rc)) return true;
     const idMatch = rc.path.match(/^\/api\/memory\/([^/]+)(?:\/(review|pin|lock|unlock|archive))?$/);
     if (rc.path === "/api/memory" && rc.method === "GET") {
@@ -949,8 +956,8 @@ export const memoryInstruction = {
 // What a memory tool hands back is read by a model on every call, so it is the
 // note and a handle to it, in plain lines, without the record's management
 // fields. The host gets ids and counts in `metadata`.
-const noteLabel = (item: { layer?: string; about?: string }): string =>
-  `${item.layer === "person" ? " · personal" : ""}${item.about ? ` · about ${item.about}` : ""}`;
+const noteLabel = (item: { layer?: string; about?: string; freshness?: string }): string =>
+  `${item.layer === "person" ? " · personal" : ""}${item.about ? ` · about ${item.about}` : ""}${item.freshness === "needs-review" ? " · may be outdated" : ""}`;
 const hitLines = (handle: string, item: MemoryListItemDto, where = ""): string =>
   `[${handle}${where}${noteLabel(item)}] ${item.title}\n${item.snippet}${item.bodyBytes > Buffer.byteLength(item.snippet, "utf8") ? "…" : ""}`;
 const moreLine = (shown: number, total: number): string[] => total > shown ? [`(${total - shown} more match; narrow the query to see them)`] : [];
@@ -1040,6 +1047,7 @@ export function registerMemoryTool(host: ServerPackageHost, service: MemoryServi
         // must never reach an agent again.
         if (!item || item.lifecycle === "forgotten") throw error("not-found", "memory record not found");
         await markExposed(ctx.sessionId, [item.layer]);
+        store.noteUse([item.id]);
         return { output: noteText(store.shortId(scope, item.id), item), metadata: { memoryId: item.id, revision: item.revision, lifecycle: item.lifecycle, status: "selected" } };
       },
     },
@@ -1135,6 +1143,7 @@ export function registerMemoryTool(host: ServerPackageHost, service: MemoryServi
         const targetPolicy = target.store.getPolicy(target.scope);
         const item = targetPolicy.mode === "off" ? undefined : target.store.get(target.scope, memoryId);
         if (!item || item.lifecycle !== "active" || excludedRecord(item, targetPolicy.exclusions)) throw error("not-found", "memory record not found");
+        target.store.noteUse([item.id]);
         return { output: noteText(target.store.shortId(target.scope, item.id), item, ` · ${projects.get(projectId) ?? projectId}`), metadata: { memoryId: item.id, status: "selected" } };
       },
     },

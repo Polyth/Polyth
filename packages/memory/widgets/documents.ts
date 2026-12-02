@@ -2,7 +2,7 @@
 // and one of the person's own notes. None has a Save button: each change is sent whole with the
 // revision it was made on, and the host rebases a stale one.
 import type { SettingsDocumentSpec, SettingsSnapshot } from "../../../apps/web/src/components/settings/parts.tsx";
-import { memoryApi, memoryError, personalMemoryApi, type MemoryDto, type MemoryPolicy } from "../src/client.ts";
+import { memoryApi, memoryError, personalMemoryApi, upkeepApi, type MemoryDto, type MemoryPolicy, type MemoryUpkeepSettings, type MemoryUpkeepView } from "../src/client.ts";
 import type { MemorySourceRef } from "../src/contracts.ts";
 import type { Translate } from "./i18n.ts";
 import { byteLength, LIMITS, type EditorDraft } from "./MemoryEditor.tsx";
@@ -47,6 +47,26 @@ export function policySpec(projectId: string, onPolicy: (policy: MemoryPolicy) =
       mode: t("memory.policy.mode"), contextBudget: t("memory.policy.maxRecords"), crossProjectRecall: t("memory.policy.otherProjects"),
       blockWithoutMemory: t("memory.policy.blockWithoutMemory"), reviewPolicy: t("memory.policy.harvestReview"), utilityModel: t("memory.policy.utilityModel"),
       utilityModelAllowed: t("memory.policy.utilityConsent"), utilityBudget: t("memory.policy.utilityBudget"),
+    }),
+  };
+}
+
+// ---- upkeep -------------------------------------------------------------------
+
+export const upkeepSnapshot = (view: MemoryUpkeepView): SettingsSnapshot<MemoryUpkeepSettings> => ({ value: { ...view.settings }, revision: Number(view.revision) });
+
+/** The project's upkeep settings. The report and readiness come with every
+ * read and write and go to `onView`. */
+export function upkeepSpec(projectId: string, onView: (view: MemoryUpkeepView) => void, t: Translate): SettingsDocumentSpec<MemoryUpkeepSettings> {
+  const record = (view: MemoryUpkeepView) => { onView(view); return upkeepSnapshot(view); };
+  return {
+    id: `memory.upkeep.${projectId}`,
+    load: async () => record(await explained(t, upkeepApi.view(projectId))),
+    save: async (value, revision) => record(await explained(t, upkeepApi.update(projectId, String(revision), value))),
+    labels: () => ({
+      enabled: t("memory.upkeep.enabled"), mergeDuplicates: t("memory.upkeep.merge"), archiveUnusedDays: t("memory.upkeep.archiveUnused"),
+      expireCandidatesDays: t("memory.upkeep.expireCandidates"), archiveLogsDays: t("memory.upkeep.archiveLogs"), checkFileReferences: t("memory.upkeep.checkFiles"),
+      modelConsolidation: t("memory.upkeep.model"), modelReview: t("memory.upkeep.review"), modelCallsPerRun: t("memory.upkeep.modelCalls"),
     }),
   };
 }

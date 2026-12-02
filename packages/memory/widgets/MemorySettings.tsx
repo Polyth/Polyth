@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type { ModelDescriptor, ModelRef, Project } from "@polyth/contracts";
 import ModelPicker from "@polyth/models/model-picker";
 import { readHarnessSnapshots } from "@polyth/models/runtime-catalog";
@@ -18,7 +18,9 @@ import { MemoryEditor, type EditorDraft } from "./MemoryEditor.tsx";
 import { SavedMemoryEditor } from "./SavedMemoryEditor.tsx";
 import { patchOf, policySnapshot, policySpec, type PolicyValue } from "./documents.ts";
 import { ageOf, Highlight, searchWords } from "./fields.tsx";
-import { ActionMenu, Btn, BusyMark, Check, Chips, Choice, Glyph, IconBtn, TabPane, TabStrip, TextField, Toggle, useConfirm, type MenuItem } from "./ui.tsx";
+import { ActionMenu, Btn, BusyMark, Check, Chips, Choice, Glyph, IconBtn, TabPane, TabStrip, TextField, useConfirm, type MenuItem } from "./ui.tsx";
+import { NumberSetting, Setting, ToggleSetting } from "./settingRows.tsx";
+import UpkeepSection from "./UpkeepSection.tsx";
 
 type Context = {
   projectId: string;
@@ -83,48 +85,6 @@ function parseImport(value: string, translate: Translate): unknown[] {
 function WithProject({ template, name }: { template: string; name: string }) {
   const parts = template.split("{project}");
   return <>{parts.map((part, index) => index === 0 ? part : <Fragment key={index}><strong>{name}</strong>{part}</Fragment>)}</>;
-}
-
-/** One settings line: what it is on the left, its control on the right; the
- *  control drops under the text in a narrow container. */
-function Setting({ label, hint, children, plain, narrow, labelId }: { label: string; hint?: string; children: ReactNode; plain?: boolean; narrow?: boolean; labelId?: string }) {
-  const Tag = plain ? "div" : "label";
-  return (
-    <Tag className={hint ? "memory-setting memory-setting--hinted" : "memory-setting"}>
-      <span className="memory-setting-copy">
-        <span className="memory-setting-label" {...(labelId ? { id: labelId } : {})}>{label}</span>
-        {hint && <span className="memory-setting-hint">{hint}</span>}
-      </span>
-      <span className={narrow ? "memory-setting-control memory-setting-control--narrow" : "memory-setting-control"}>{children}</span>
-    </Tag>
-  );
-}
-
-/** A number that is saved once: on Enter or when the field is left, not on
- *  every digit typed. */
-function NumberSetting({ label, value, min, max, disabled, onCommit }: { label: string; value: number; min: number; max: number; disabled?: boolean; onCommit(value: number): void }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  const commit = () => {
-    const next = Math.max(min, Math.min(max, Math.round(Number(draft)) || min));
-    setDraft(String(next));
-    if (next !== value) onCommit(next);
-  };
-  return (
-    <Setting label={label} narrow>
-      <TextField type="number" inputMode="numeric" className="memory-number" value={draft} onChange={setDraft} onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") commit(); }} {...(disabled ? { disabled } : {})} />
-    </Setting>
-  );
-}
-
-/** An immediate on/off setting: the row names it, the switch carries it. */
-function ToggleSetting({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange(next: boolean): void }) {
-  const id = useId();
-  return (
-    <Setting plain label={label} labelId={id} {...(hint ? { hint } : {})}>
-      <Toggle checked={checked} onChange={onChange} label={label} labelledBy={id} {...(disabled ? { disabled } : {})} />
-    </Setting>
-  );
 }
 
 type Tab = "records" | "rules" | "settings";
@@ -851,6 +811,8 @@ export default function MemorySettings({ projectId, project, locale, translate, 
               </div>
             </section>
           )}
+
+          <UpkeepSection projectId={projectId} t={t} {...(locale ? { locale } : {})} readOnly={writesBlocked} memoryOff={policy?.mode === "off"} announce={announce} onRecordsChanged={() => void refresh()} />
 
           <section className="memory-section" aria-labelledby="memory-maintenance-heading">
             <div className="memory-section-head"><div>

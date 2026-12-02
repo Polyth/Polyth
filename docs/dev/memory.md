@@ -8,8 +8,8 @@ and clear.
 
 The page has three tabs: **Records** (search, lifecycle filter, the list and
 My notes), **Rules** (rules learned from corrections; the tab carries the count
-waiting for a decision) and **Settings** (delivery policy, harvesting, export,
-import and clear). Tabs stay mounted, so a draft in one survives a look at
+waiting for a decision) and **Settings** (delivery policy, harvesting,
+[upkeep](#upkeep), export, import and clear). Tabs stay mounted, so a draft in one survives a look at
 another. A record is one row: tapping it opens the editor, and its ⋯ menu holds
 mark reviewed, pin, lock, archive and forget. A row names only what sets the
 record apart (category, a lifecycle other than active, pinned, locked, a
@@ -224,6 +224,141 @@ oversized files and remote projects. Assistant/tool output, imported history,
 delegated child sessions and pasted code never count. See
 [`packages/memory/README.md`](../../packages/memory/README.md).
 
+## Upkeep
+
+**Settings → Upkeep** keeps a project's memory tidy: a free pass that spends no
+tokens, and opt-in model passes that spend a capped few. The server runs it once a day per project (first run an hour
+after the project's upkeep state is created, then every 24 hours plus up to 30
+minutes of jitter; a 10-minute tick checks what is due) and on **Run now**. It
+never runs while project memory is `off`, and touches only the project layer:
+personal, Space and agent notes are left alone.
+
+The **free pass** (`src/upkeep.ts`, no model, no network) plans over the newest
+3,000 live (active and candidate) project notes, and the store applies each
+change against the revision it was planned on. It runs on the event loop: on
+the largest real project measured (373 notes) a run took about 0.2 s, and 3,000
+dense near-copies about 1.4 s (word reading stops at 2,000 characters of a
+body, and at most 60,000 candidate pairs are compared a run):
+
+- **Merge duplicates.** Two notes are duplicates when their words match after
+  folding (case, punctuation, apostrophes) or nearly all of their stemmed words
+  do (Jaccard ≥ 0.85, or one note's eight-plus words are all in the other with
+  a similar title), *and* they carry the same numbers and the same polarity
+  words (`not`, `never`, `always`, `only`, `не`, `ніколи`, `завжди`…). "Port
+  3000" and "port 4000", or "always X" and "never X", are therefore never merged
+  here, and neither is a pair with a body longer than the 2,000 characters read
+  unless the whole folded texts match. The note a group keeps is one a person stands behind, then an active
+  one, the most used, the longer, the newer; the rest become `superseded`.
+- **Archive unused notes** after 30/90 (default)/180/365 days or never. Use is
+  counted when a note is recalled at admission, returned by `memory_search` or
+  `memory_search_projects`, or read with `memory_get`/`memory_get_project`
+  (`memory_usage`, buffered and written a few seconds later, never a new
+  revision). A note's clock is the latest of its last update, its last use and
+  the day usage counting started for the project, so turning upkeep on never
+  archives anything before a full window has passed.
+- **Archive dated work logs** after 7/14/30 (default)/90 days or never: notes
+  whose title starts with a date (`2026-11-02 19:29Z load alert: …`,
+  `2026-09-05: FIX:… | ROOT:…`), dated by the earlier of that title date and
+  when they were saved. A series (the first two words after the date, such as
+  `load alert` or `bug triage`) with more than one entry keeps its newest three
+  whatever their age, so a monitoring agent can still compare a new alert with
+  the last ones (action `aged`).
+- **Expire harvest candidates** nobody reviewed after 7/30 (default)/90 days or
+  never (lifecycle `archived`).
+- **Mark notes whose files are gone.** Project-relative paths in a note's body,
+  title and applicability are checked inside the project folder (local projects
+  only; `..`, absolute and home paths, URLs and globs are ignored). A path counts
+  only when its first folder exists at the project root, so `src/x.ts` written
+  about one package proves nothing. A file missing from the folder counts as
+  gone only when the project's git history on its current branch once had it
+  (`git log -1 -- <path>`, at most 200 paths a run): a path git never tracked
+  (build output, runtime data, another repository's file) and a project
+  outside git prove nothing. A gone one sets `freshness: needs-review`; recall, `memory_search` and `memory_get` then label the note
+  `· may be outdated`. Upkeep lifts its own mark when the files come back and
+  nobody changed the note since.
+
+A note a person wrote, approved or pinned (`personOwned` in `src/store.ts`: a
+`person` author, an `approvedBy`, a pin, or a pre-provenance record saved
+locked, `user-stated` and from outside a chat, as the management page saved) is never merged, archived or rewritten; it may still be
+marked outdated. Each change keeps the note's previous revision and is recorded
+per run (`memory_upkeep_changes`); **Undo last run** puts back every change no one
+has touched since and reports the rest as kept. Only the last run can be undone.
+
+The **model passes** are off by default and share **Model calls per run**
+(default 5, at most 20). They use the project's utility model when one is chosen
+under Harvesting, else the Small model (Settings → Sessions) of whoever last
+turned a pass on (`memory_upkeep.model_user`; the server default when nobody
+did); turning a pass on is the consent to send project notes to that model. The
+harvest consent toggle and `utilityBudget` stay harvest's: upkeep never spends
+them, its bound is the per-run cap. Every call is a tool-less direct completion
+(`requireDirect`, notes are untrusted data), counts against the cap whatever
+its outcome, and adds a rough token estimate (characters / 3.6) to the report.
+
+- **Review notes with the model** (`src/upkeepReview.ts`) reads active notes
+  nobody stands behind, a batch per call (up to 6 notes and 10,000 body
+  characters, 4,000 per note), notes marked outdated first, then by what they
+  cost agents (`(uses + 1) × length`), then the newest. Per note the model
+  answers `keep` (optionally a clearer title, category, extra topic tags),
+  `rewrite` (a shorter body with the same lasting facts; a log with a reusable
+  lesson becomes that lesson), `archive` (a one-off log, transient state or
+  finished task: action `pruned`) or `flag` (`needs-review`: action `doubted`,
+  which the file check never lifts). The prompt names the project's most used
+  tags and, from git, the files a note names that were deleted. What may be
+  applied is decided in code, not by the model: a rewrite may not add a number,
+  path, URL or code span the note lacked, word more than 12% of its body in
+  words the note never used (five-letter stems; a faithful condensation stays
+  well under, a lesson the note never stated does not), grow the body by more
+  than 10%, drop or add a negation, or cut a note longer than the 4,000
+  characters it saw; a kept note keeps a title that is under 90 characters, not led by a
+  date and free of long hex ids; tags are only added (at most 3, never a
+  category name); at most half a batch may be archived. Anything else falls
+  back to `keep`. An answer that is not JSON as a whole (cut short by the
+  4,000-token output limit, or broken in one entry) still yields the entries
+  that close and parse. Each note is read once per revision
+  (`r1:<id>:<revision>` in `memory_upkeep_verdicts`, saved at the revision the
+  review left it at); a note an answer did not decide (unreadable, cut off,
+  left out) is marked `r1:<id>:<revision>:missed` and sent once more in a later
+  run, and a second miss settles it. So a project with nothing new or changed
+  costs no calls, and the report says how many notes still wait
+  (`pendingReview`).
+- **Merge look-alike notes with the model** sends only groups of up to five
+  look-alike notes the free pass could not decide (word overlap ≥ 0.5, or
+  near-identical titles), all of them notes nobody stands behind, largest
+  groups first, at most 6,000 characters a call. An answer of "different
+  facts" or an unusable answer is remembered for the exact group and revisions,
+  so an unchanged group is never sent twice. A merge rewrites the group's keeper
+  in place with the merged text (sanitised like harvest output: no URLs,
+  injection phrases or secrets) and supersedes the rest, all or nothing.
+
+**Undo last run** also puts back model rewrites, retitles, archives and marks,
+and holds each note it put back (`hold:<id>:<revision>`): neither pass touches
+it again until someone changes it, so an undone merge or rewrite is not redone
+the next day.
+
+The settings autosave with their own revision (`GET|PUT /api/memory/upkeep`);
+`POST /api/memory/upkeep/run` and `POST /api/memory/upkeep/undo` (`runId` of the
+last run) need Space member access, like other memory writes. A run reports
+counts per action, model calls and estimated tokens, look-alike groups and
+notes still waiting, and why a part did not run (`utility-not-ready`: no model;
+`utility-failed`: no usable answer; `model-unsupported`: the model has no
+tool-less transport; `utility-budget-exhausted` only on older reports).
+
+Replaying 14 days of real prompts (3,141 turns, 646 project notes) through
+recall before and after one run: work logs in recall fell from 1,044 to 427
+notes and 22% of turns got a different block, but recall bytes fell only 3.2%,
+because the per-turn budget is refilled by other notes. Upkeep improves what an
+agent is given more than it saves tokens.
+
+Model review on a copy of the same project with DeepSeek v4.1 Flash: about
+1,100 tokens per note read (about 80,000 for the first 72 of the 259 notes the
+free pass left queued), 3-6 notes and 25-100 s per call. In the first replay
+all 9 archives were one-off alert logs, rewrites shortened notes by 18%, and 3
+of 30 rewrites gained a lesson the note never stated (14-28% new wording,
+faithful rewrites at most 6.4%), which the wording check now refuses. With the
+current prompt every one of 16 answers was readable, no rewrite went past 8.7%
+new wording, and alert logs that state a lasting lesson became that lesson
+instead of being archived.
+
 ## Storage
 
 The memory package owns its data: one SQLite database per Space,
@@ -231,8 +366,10 @@ The memory package owns its data: one SQLite database per Space,
 the browser-safe DTOs in `src/contracts.ts` (`@polyth/memory/contracts`). It
 holds the records, one word index (FTS5, contentless: the index only, no
 second copy of the text, and only active records), earlier revisions of edited
-records (the current state is the record itself), policies, tombstones and
-harvest cursors. Settled harvest jobs are deleted when the store opens.
+records (the current state is the record itself), policies, tombstones,
+harvest cursors, use counts (`memory_usage`) and upkeep state, its last run's
+changes and model verdicts (`memory_upkeep*`). Settled harvest jobs are deleted
+when the store opens.
 
 Memory used to live in the Knowledge package's database
 (`<space>/packages/knowledge/knowledge.db`, tables `memory_*`). The first time

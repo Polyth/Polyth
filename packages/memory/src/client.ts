@@ -11,6 +11,9 @@ import type {
   MemoryPolicyDto,
   MemoryRecordDto,
   MemoryReceiptDto,
+  MemoryUpkeepReport,
+  MemoryUpkeepSettings,
+  MemoryUpkeepView,
 } from "./contracts.ts";
 import {
   REFLECT_INSTRUCTION_CONFIRMATION,
@@ -31,7 +34,7 @@ export type MemoryPolicy = MemoryPolicyDto;
 export type MemoryListResponse = MemoryListPage;
 export type MemoryPolicyMode = MemoryMode;
 export type MemoryPolicyUpdate = Partial<Omit<MemoryPolicy, "utilityBudget">> & { utilityBudget?: { maxCalls: number } };
-export type { MemoryCategory };
+export type { MemoryCategory, MemoryUpkeepReport, MemoryUpkeepSettings, MemoryUpkeepView };
 export type { ReflectApproveResult, ReflectInstructionFile, ReflectProposalDto, ReflectViewDto, ReflectDurabilityArea, ReflectProposalJudgmentDto };
 export { REFLECT_MEMORY_OFF } from "./reflectContracts.ts";
 
@@ -121,6 +124,22 @@ export const memoryApi = {
   },
   import(projectId: string, expectedRevision: string, records: unknown[], mode: "merge" | "replace") {
     return api.post<{ imported: number; conflicts: Array<{ message: string }> }>("/api/memory/import", { projectId, expectedRevision, records, mode });
+  },
+};
+
+/** Upkeep: the daily tidying of this project's memory. */
+export const upkeepApi = {
+  view(projectId: string, signal?: AbortSignal) {
+    return api.get<MemoryUpkeepView>(`/api/memory/upkeep?projectId=${projectPath(projectId)}`, signal ? { signal } : undefined);
+  },
+  update(projectId: string, expectedRevision: string, patch: Partial<MemoryUpkeepSettings>) {
+    return api.put<MemoryUpkeepView>("/api/memory/upkeep", { projectId, expectedRevision, patch });
+  },
+  run(projectId: string) {
+    return api.post<MemoryUpkeepView>("/api/memory/upkeep/run", { projectId });
+  },
+  undo(projectId: string, runId: string) {
+    return api.post<MemoryUpkeepView>("/api/memory/upkeep/undo", { projectId, runId });
   },
 };
 

@@ -27,7 +27,11 @@ import type {
   MemoryReceiptDto,
   MemoryRecordDto,
   MemorySourceRef,
+  MemoryUpkeepAction,
+  MemoryUpkeepReport,
+  MemoryUpkeepSettings,
 } from "./contracts.ts";
+import { MEMORY_UPKEEP_DEFAULTS, MEMORY_UPKEEP_MAX_MODEL_CALLS } from "./contracts.ts";
 
 export type { MemoryApplicability, MemoryApproval, MemoryAuthor, MemoryCategory, MemoryContribution, MemoryCreateInput,
   MemoryCrossProjectRecall, MemoryEvidence, MemoryExport, MemoryFreshness, MemoryHarvestJobDto, MemoryImportMode, MemoryImportPreview, MemoryLayer, MemoryLayerGrant, MemoryLifecycle,
@@ -95,6 +99,29 @@ export interface MemoryUtilityReservation {
   maxOutputTokens: number;
 }
 
+/** A project's upkeep settings, schedule and last report. */
+export interface MemoryUpkeepState {
+  settings: MemoryUpkeepSettings;
+  revision: string;
+  trackingSince: number;
+  nextRunAt?: number;
+  lastRun?: MemoryUpkeepReport;
+  /** Who last turned a model pass on: scheduled runs use that person's quick model. */
+  modelUser?: string;
+}
+
+/** One change an upkeep run asks for, on the revision it planned against. */
+export interface MemoryUpkeepChangeInput {
+  id: string;
+  revision: number;
+  action: Exclude<MemoryUpkeepAction, "consolidated" | "rewritten" | "restructured">;
+  /** For `unflagged`: the freshness to go back to. */
+  freshness?: MemoryFreshness;
+}
+
+/** A note with how much agents used it, as upkeep plans with it. */
+export type MemoryUsageRecord = MemoryRecordDto & { uses: number; lastUsedAt?: number };
+
 export interface MemoryStore {
   getPolicy(scope: MemoryScope): MemoryPolicyDto;
   updatePolicy(scope: MemoryScope, input: MemoryPolicyPatchInput): MemoryPolicyDto;
@@ -154,6 +181,38 @@ export interface MemoryStore {
   personalBytes(scope: MemoryScope, userId: string): number;
   /** Delete a person's notes in this Space, with their history. */
   purgePerson(scope: MemoryScope, userId: string): number;
+  /** Count an agent's use of notes (recall, search, read). Buffered and
+   * written a few seconds later; never a new revision. Best effort. */
+  noteUse(ids: readonly string[]): void;
+  /** Write buffered use counts now. */
+  flushUse(): void;
+  /** Upkeep state of the scope's project; created on first sight, which is
+   * when its usage starts to count. Project layer only. */
+  upkeepState(scope: MemoryScope): MemoryUpkeepState;
+  /** `actor` is remembered as the model's owner while a model pass is on. */
+  updateUpkeep(scope: MemoryScope, expectedRevision: string, patch: Partial<MemoryUpkeepSettings>, actor?: string): MemoryUpkeepState;
+  scheduleUpkeep(scope: MemoryScope, nextRunAt: number): void;
+  finishUpkeep(scope: MemoryScope, report: MemoryUpkeepReport, nextRunAt: number): MemoryUpkeepState;
+  /** Live (active and candidate) project-layer notes with their use, newest first. */
+  upkeepRecords(scope: MemoryScope, limit?: number): MemoryUsageRecord[];
+  /** Notes upkeep marked `needs-review` and nobody changed since, with the
+   * freshness each had before. */
+  upkeepFlags(scope: MemoryScope): Map<string, MemoryFreshness>;
+  /** Apply planned changes; a note whose revision moved, or that a person
+   * stands behind, is skipped. Returns what was applied. */
+  applyUpkeep(scope: MemoryScope, runId: string, changes: readonly MemoryUpkeepChangeInput[]): Array<{ id: string; action: MemoryUpkeepAction }>;
+  /** Rewrite `keeper` with merged text and supersede `retired`, all or nothing. */
+  consolidate(scope: MemoryScope, runId: string, keeper: { id: string; revision: number }, content: { title: string; body: string; category?: MemoryCategory; tags?: string[] }, retired: ReadonlyArray<{ id: string; revision: number }>): boolean;
+  /** Rewrite one note the model reviewed, on the revision it read; refused
+   * for a note a person stands behind. */
+  reviseUpkeep(scope: MemoryScope, runId: string, target: { id: string; revision: number }, content: { title: string; body: string; category?: MemoryCategory; tags?: string[] }, action: "rewritten" | "restructured"): boolean;
+  /** Put back what a run changed, where nobody changed it since. Each note put
+   * back is held: upkeep leaves it alone until someone changes it. */
+  undoUpkeep(scope: MemoryScope, runId: string): { reverted: number; kept: number };
+  upkeepVerdict(scope: MemoryScope, groupKey: string): string | undefined;
+  saveUpkeepVerdict(scope: MemoryScope, groupKey: string, verdict: string): void;
+  /** Every verdict key of the project that starts with `prefix`. */
+  upkeepVerdictKeys(scope: MemoryScope, prefix: string): Set<string>;
   close(): void;
 }
 
@@ -383,7 +442,7 @@ const authorOf = (value: unknown): MemoryAuthor | undefined => {
     const sessionId = id("sessionId"); const agentId = id("agentId");
     return { kind: "agent", ...(sessionId ? { sessionId } : {}), ...(agentId ? { agentId } : {}) };
   }
-  if (item?.kind === "system" && (item.via === "harvest" || item.via === "reflect" || item.via === "import" || item.via === "notebook")) return { kind: "system", via: item.via };
+  if (item?.kind === "system" && (item.via === "harvest" || item.via === "reflect" || item.via === "import" || item.via === "notebook" || item.via === "upkeep")) return { kind: "system", via: item.via };
   return fail("authoredBy is invalid");
 };
 
@@ -507,7 +566,7 @@ const queryTokens = (query: string): string[] => [...new Set(
  * "гастриту" finds "гастрит". Ukrainian and English endings are 1-3 letters;
  * keeping at least four (five for longer words) letters keeps a stem from
  * matching unrelated words. Numbers, paths and short words stay exact. */
-const stemOf = (token: string): string | undefined => {
+export const stemOf = (token: string): string | undefined => {
   if (!/^\p{L}+$/u.test(token)) return undefined;
   const letters = [...token];
   if (letters.length < 4) return undefined;
@@ -547,9 +606,20 @@ export const excludedByPolicy = (item: MemoryRecordDto, exclusions: MemoryPolicy
   || exclusions.paths.some((x) => item.applicability.paths?.includes(x));
 
 /** What the model should know about a record before reading it: a personal
- * note must not be repeated to others, and a note may be about someone else. */
-const recordLabel = (item: Pick<MemoryContribution["selected"][number], "layer" | "about">): string =>
-  `${item.layer === "person" ? " · personal" : ""}${item.about ? ` · about ${item.about}` : ""}`;
+ * note must not be repeated to others, a note may be about someone else, and
+ * one whose files are gone may no longer hold. */
+const recordLabel = (item: Pick<MemoryContribution["selected"][number], "layer" | "about" | "stale">): string =>
+  `${item.layer === "person" ? " · personal" : ""}${item.about ? ` · about ${item.about}` : ""}${item.stale ? " · may be outdated" : ""}`;
+
+/** A note somebody stands behind: a person wrote, approved or pinned it.
+ * Upkeep never retires or rewrites one; an agent cannot supersede one either.
+ * A record from before provenance counts as a person's when it was saved
+ * locked from outside any chat (the management page). */
+export const personOwned = (item: Pick<MemoryRecordDto, "pinned" | "authoredBy" | "approvedBy" | "userLocked" | "sources" | "evidence">): boolean =>
+  item.pinned || item.authoredBy?.kind === "person" || Boolean(item.approvedBy)
+  // The management page saves locked, user-stated and outside any chat; old
+  // imports and tools wrote source-observed notes, which no person typed.
+  || (!item.authoredBy && item.userLocked && item.evidence === "user-stated" && !item.sources.some((source) => source.kind === "session"));
 
 /** One recalled note as the model reads it: a short handle, then its title and
  * either the whole note or its opening lines. */
@@ -729,6 +799,49 @@ export const MEMORY_SCHEMA = `
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   ) WITHOUT ROWID;
+  -- How often agents recalled, searched or read a note. Kept apart from the
+  -- record, so counting a use never makes a new revision.
+  CREATE TABLE IF NOT EXISTS memory_usage (
+    record_id TEXT PRIMARY KEY,
+    uses INTEGER NOT NULL DEFAULT 0,
+    last_used_at INTEGER NOT NULL
+  ) WITHOUT ROWID;
+  -- Upkeep settings, schedule and last report, per project.
+  CREATE TABLE IF NOT EXISTS memory_upkeep (
+    space_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    settings TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    tracking_since INTEGER NOT NULL,
+    next_run_at INTEGER,
+    last_run TEXT,
+    model_user TEXT,
+    PRIMARY KEY(space_id, project_id)
+  ) WITHOUT ROWID;
+  -- What an upkeep run changed, so the run can be undone.
+  CREATE TABLE IF NOT EXISTS memory_upkeep_changes (
+    run_id TEXT NOT NULL,
+    space_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    before_lifecycle TEXT NOT NULL,
+    before_freshness TEXT NOT NULL,
+    before_revision INTEGER NOT NULL,
+    after_revision INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(run_id, record_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS idx_memory_upkeep_changes ON memory_upkeep_changes(space_id, project_id, record_id, created_at);
+  -- Look-alike groups the utility model already judged, so none is sent twice.
+  CREATE TABLE IF NOT EXISTS memory_upkeep_verdicts (
+    space_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    group_key TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(space_id, project_id, group_key)
+  ) WITHOUT ROWID;
   -- Word index of active records only, keyed by memory_records.n. Contentless:
   -- it holds the index and no second copy of the text.
   CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
@@ -862,6 +975,102 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     db.prepare("INSERT OR IGNORE INTO memory_revisions(record_id, project_id, revision, payload, created_at) VALUES(?,?,?,?,?)").run(item.id, item.projectId, item.revision, json(item), at);
   };
 
+  // Uses are counted in memory and written in one transaction a few seconds
+  // later: recall runs on every turn and must not wait for a disk sync.
+  const pendingUse = new Map<string, { uses: number; at: number }>();
+  let useTimer: ReturnType<typeof setTimeout> | undefined;
+  const flushUse = (): void => {
+    if (useTimer) { clearTimeout(useTimer); useTimer = undefined; }
+    if (!pendingUse.size) return;
+    const batch = [...pendingUse]; pendingUse.clear();
+    if (closed) return;
+    try {
+      tx(db, () => {
+        const write = db.prepare("INSERT INTO memory_usage(record_id, uses, last_used_at) VALUES(?,?,?) ON CONFLICT(record_id) DO UPDATE SET uses=uses+excluded.uses, last_used_at=max(last_used_at, excluded.last_used_at)");
+        for (const [id, use] of batch) write.run(id, use.uses, use.at);
+      });
+    } catch { /* a lost use only delays an archive; never fail a turn for it */ }
+  };
+  const noteUse = (ids: readonly string[]): void => {
+    if (closed || !ids.length) return;
+    const t = now();
+    for (const id of ids) pendingUse.set(id, { uses: (pendingUse.get(id)?.uses ?? 0) + 1, at: t });
+    if (pendingUse.size >= 500) { flushUse(); return; }
+    if (!useTimer) { useTimer = setTimeout(flushUse, 5_000); useTimer.unref?.(); }
+  };
+
+  /** Upkeep settings: what is stored over today's defaults, so a setting added
+   * later starts at its default. */
+  const upkeepSettingsOf = (value: unknown, base: MemoryUpkeepSettings): MemoryUpkeepSettings => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) fail("upkeep settings must be an object");
+    const input = value as Record<string, unknown>;
+    const flag = (key: "enabled" | "mergeDuplicates" | "checkFileReferences" | "modelConsolidation" | "modelReview"): boolean => {
+      const next = input[key] ?? base[key];
+      if (typeof next !== "boolean") fail(`${key} must be true or false`);
+      return next as boolean;
+    };
+    const whole = (key: "archiveUnusedDays" | "expireCandidatesDays" | "archiveLogsDays" | "modelCallsPerRun", min: number, max: number): number => {
+      const next = input[key] ?? base[key];
+      if (!Number.isSafeInteger(next) || (next as number) < min || (next as number) > max) fail(`${key} must be between ${min} and ${max}`);
+      return next as number;
+    };
+    return {
+      enabled: flag("enabled"), mergeDuplicates: flag("mergeDuplicates"), checkFileReferences: flag("checkFileReferences"), modelConsolidation: flag("modelConsolidation"), modelReview: flag("modelReview"),
+      archiveUnusedDays: whole("archiveUnusedDays", 0, 3650), expireCandidatesDays: whole("expireCandidatesDays", 0, 3650), archiveLogsDays: whole("archiveLogsDays", 0, 3650),
+      modelCallsPerRun: whole("modelCallsPerRun", 1, MEMORY_UPKEEP_MAX_MODEL_CALLS),
+    };
+  };
+  /** The first run waits a little: not every project at server start. */
+  const FIRST_UPKEEP_DELAY = 60 * 60 * 1000;
+  type UpkeepRow = { settings: string; revision: number; tracking_since: number; next_run_at: number | null; last_run: string | null; model_user: string | null };
+  const upkeepRow = (scope: MemoryScope): UpkeepRow => {
+    const read = () => db.prepare("SELECT settings, revision, tracking_since, next_run_at, last_run, model_user FROM memory_upkeep WHERE space_id=? AND project_id=?").get(scope.spaceId, scope.projectId) as UpkeepRow | undefined;
+    const existing = read();
+    if (existing) return existing;
+    const t = now();
+    db.prepare("INSERT OR IGNORE INTO memory_upkeep(space_id, project_id, settings, revision, tracking_since, next_run_at) VALUES(?,?,?,1,?,?)").run(scope.spaceId, scope.projectId, json(MEMORY_UPKEEP_DEFAULTS), t, t + FIRST_UPKEEP_DELAY);
+    return read()!;
+  };
+  const upkeepStateOf = (row: UpkeepRow): MemoryUpkeepState => {
+    let settings: MemoryUpkeepSettings;
+    try { settings = upkeepSettingsOf(parse<unknown>(row.settings, {}), MEMORY_UPKEEP_DEFAULTS); } catch { settings = { ...MEMORY_UPKEEP_DEFAULTS }; }
+    const lastRun = storedJson<MemoryUpkeepReport>(row.last_run);
+    return {
+      settings, revision: String(row.revision), trackingSince: Number(row.tracking_since),
+      ...(row.next_run_at === null ? {} : { nextRunAt: Number(row.next_run_at) }),
+      ...(lastRun ? { lastRun } : {}),
+      ...(row.model_user ? { modelUser: row.model_user } : {}),
+    };
+  };
+  /** A live project-layer note of this scope, by exact id. */
+  const projectRow = (scope: MemoryScope, id: string): MemoryRow | undefined =>
+    db.prepare("SELECT * FROM memory_records WHERE id=? AND space_id=? AND project_id=? AND layer='project'").get(id, scope.spaceId, scope.projectId) as unknown as MemoryRow | undefined;
+  const recordChange = (scope: MemoryScope, runId: string, item: MemoryRecordDto, action: MemoryUpkeepAction, at: number): void => {
+    db.prepare("INSERT OR REPLACE INTO memory_upkeep_changes(run_id, space_id, project_id, record_id, action, before_lifecycle, before_freshness, before_revision, after_revision, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .run(runId, scope.spaceId, scope.projectId, item.id, action, item.lifecycle, item.freshness, item.revision, item.revision + 1, at);
+  };
+  /** Retire one note for upkeep, on the revision it was planned against. */
+  const retire = (scope: MemoryScope, runId: string, row: MemoryRow, expected: number, action: "merged" | "archived" | "aged" | "expired" | "pruned", at: number): boolean => {
+    const item = itemFrom(row);
+    if (item.revision !== expected || personOwned(item) || (item.lifecycle !== "active" && item.lifecycle !== "candidate")) return false;
+    const lifecycle: MemoryLifecycle = action === "merged" ? "superseded" : "archived";
+    if (Number(db.prepare("UPDATE memory_records SET lifecycle=?, revision=revision+1, updated_at=? WHERE n=? AND revision=?").run(lifecycle, at, row.n, expected).changes) !== 1) return false;
+    keep(row, at); indexRecord(db, Number(row.n), { ...item, lifecycle });
+    recordChange(scope, runId, item, action, at);
+    return true;
+  };
+  /** Rewrite one active note for upkeep, on the revision it was planned against. */
+  const rewrite = (scope: MemoryScope, runId: string, row: MemoryRow, expected: number, content: { title: string; body: string; category?: MemoryCategory; tags?: string[] }, action: "consolidated" | "rewritten" | "restructured", at: number): boolean => {
+    const current = itemFrom(row);
+    if (current.revision !== expected || current.lifecycle !== "active" || personOwned(current)) return false;
+    const next = normalizeInput({ ...current, title: content.title, body: content.body, category: content.category ?? current.category, tags: content.tags ?? current.tags, projectId: current.projectId });
+    if (Number(db.prepare("UPDATE memory_records SET title=?, body=?, category=?, tags=?, revision=revision+1, updated_at=? WHERE n=? AND revision=?").run(next.title, next.body, next.category, json(next.tags), at, row.n, expected).changes) !== 1) return false;
+    keep(row, at);
+    indexRecord(db, Number(row.n), { ...current, title: next.title, body: next.body, tags: next.tags });
+    recordChange(scope, runId, current, action, at);
+    return true;
+  };
+
   const updateRecord = (scope: MemoryScope, input: MemoryPatchInput, actor: "user" | "agent" | "system", approvedBy?: MemoryApproval): MemoryReceiptDto => {
     assertScope(scope);
     if (input.projectId !== scope.projectId) fail("project scope mismatch", "forbidden");
@@ -992,7 +1201,9 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const matches = rankedActiveRows(scope, q, limit).rows
         .map(itemFrom)
         .filter((item) => !excludedByPolicy(item, policy.exclusions));
-      return { items: matches.slice(0, limit).map((item) => listItem(item, q)), total: matches.length, policy };
+      const items = matches.slice(0, limit).map((item) => listItem(item, q));
+      noteUse(items.map((item) => item.id));
+      return { items, total: matches.length, policy };
     },
     searchProjects(scope, query) {
       assertScope(scope);
@@ -1014,7 +1225,9 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const matches = rankedRows(scope.spaceId, where, q, limit).rows
         .map(itemFrom)
         .filter((item) => !excludedByPolicy(item, policies.get(item.projectId)!.exclusions));
-      return { items: matches.slice(0, limit).map((item) => listItem(item, q)), total: matches.length, searchedProjectIds: searched };
+      const items = matches.slice(0, limit).map((item) => listItem(item, q));
+      noteUse(items.map((item) => item.id));
+      return { items, total: matches.length, searchedProjectIds: searched };
     },
     get(scope, id) {
       assertScope(scope);
@@ -1179,7 +1392,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         considered++;
         if (selected.length >= maxRecords) continue;
         const reason = item.pinned ? "pinned" : (degraded ? "bounded-lexical-fallback" : "fts");
-        const note = (text: string, truncated: boolean): RecalledNote => ({ memoryId: item.id, revision: item.revision, digest: digest(json(item)), reason, text, handle: shortId(scope, item.id), ...(truncated ? { truncated: true } : {}), ...(item.layer === "person" ? { layer: item.layer } : {}), ...(item.about ? { about: item.about } : {}) });
+        const note = (text: string, truncated: boolean): RecalledNote => ({ memoryId: item.id, revision: item.revision, digest: digest(json(item)), reason, text, handle: shortId(scope, item.id), ...(truncated ? { truncated: true } : {}), ...(item.layer === "person" ? { layer: item.layer } : {}), ...(item.about ? { about: item.about } : {}), ...(item.freshness === "needs-review" ? { stale: true as const } : {}) });
         const fits = (candidate: RecalledNote): boolean => bytes(memoryEnvelope([...selected, candidate])) <= maxBytes;
         const whole = note(`${item.title}\n${item.body.trim()}`, false);
         if (bytes(item.title) + bytes(item.body) <= RECALL_INLINE_BYTES && fits(whole)) { selected.push(whole); continue; }
@@ -1190,6 +1403,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         }
       }
       const modelVisibleText = selected.length ? memoryEnvelope(selected) : undefined;
+      noteUse(selected.map((note) => note.memoryId));
       const status = selected.length ? (degraded ? "degraded" : "selected") : (degraded ? "degraded" : "empty");
       return { status, ...(modelVisibleText ? { modelVisibleText } : {}), selected: selected.map(({ handle: _handle, ...note }) => note), omittedCount: Math.max(0, considered - selected.length), estimate: { bytes: bytes(modelVisibleText ?? ""), estimated: true }, dataRevision: String((db.prepare("SELECT data_revision FROM memory_meta WHERE space_id=?").get(scope.spaceId) as { data_revision?: number } | undefined)?.data_revision ?? 0), settingsRevision: policy.settingsRevision, generation: policy.generation, digest: digest(modelVisibleText ?? `${status}:${policy.generation}`), reasons: [degraded ? "fts-unavailable" : "fts"] };
     },
@@ -1422,13 +1636,167 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         for (const row of rows) {
           db.prepare("DELETE FROM memory_fts WHERE rowid=?").run(row.n);
           db.prepare("DELETE FROM memory_revisions WHERE record_id=?").run(row.id);
+          db.prepare("DELETE FROM memory_usage WHERE record_id=?").run(row.id);
           db.prepare("DELETE FROM memory_records WHERE n=?").run(row.n);
         }
         if (rows.length) bump(scope);
         return rows.length;
       });
     },
-    close() { if (!closed) { closed = true; } },
+    noteUse(ids) { noteUse(ids); },
+    flushUse() { flushUse(); },
+    upkeepState(scope) {
+      assertScope(scope);
+      return upkeepStateOf(upkeepRow(scope));
+    },
+    updateUpkeep(scope, expectedRevision, patch, actor) {
+      assertScope(scope);
+      const current = upkeepRow(scope);
+      if (String(current.revision) !== expectedRevision) fail("upkeep settings changed since they were loaded", "conflict");
+      const settings = upkeepSettingsOf(patch, upkeepStateOf(current).settings);
+      const modelUser = (settings.modelReview || settings.modelConsolidation) && actor ? actor : current.model_user;
+      return tx(db, () => {
+        const result = db.prepare("UPDATE memory_upkeep SET settings=?, model_user=?, revision=revision+1 WHERE space_id=? AND project_id=? AND revision=?").run(json(settings), modelUser, scope.spaceId, scope.projectId, current.revision);
+        if (Number(result.changes) !== 1) fail("upkeep settings changed since they were loaded", "conflict");
+        return upkeepStateOf(upkeepRow(scope));
+      });
+    },
+    scheduleUpkeep(scope, nextRunAt) {
+      assertScope(scope); upkeepRow(scope);
+      db.prepare("UPDATE memory_upkeep SET next_run_at=? WHERE space_id=? AND project_id=?").run(nextRunAt, scope.spaceId, scope.projectId);
+    },
+    finishUpkeep(scope, report, nextRunAt) {
+      assertScope(scope); upkeepRow(scope);
+      return tx(db, () => {
+        db.prepare("UPDATE memory_upkeep SET last_run=?, next_run_at=? WHERE space_id=? AND project_id=?").run(json(report), nextRunAt, scope.spaceId, scope.projectId);
+        // Only the last run can be undone. Flags stay: they say which
+        // `needs-review` marks upkeep may lift again.
+        db.prepare("DELETE FROM memory_upkeep_changes WHERE space_id=? AND project_id=? AND run_id != ? AND action != 'flagged'").run(scope.spaceId, scope.projectId, report.runId);
+        return upkeepStateOf(upkeepRow(scope));
+      });
+    },
+    upkeepRecords(scope, limit = 3_000) {
+      assertScope(scope); flushUse();
+      const rows = db.prepare(`SELECT m.*, coalesce(u.uses, 0) AS uses, u.last_used_at AS last_used_at FROM memory_records m LEFT JOIN memory_usage u ON u.record_id=m.id
+        WHERE m.space_id=? AND m.project_id=? AND m.layer='project' AND m.lifecycle IN ('active','candidate') ORDER BY m.updated_at DESC LIMIT ?`)
+        .all(scope.spaceId, scope.projectId, Math.max(1, Math.min(limit, 20_000))) as unknown as Array<MemoryRow & { uses: number; last_used_at: number | null }>;
+      return rows.map((row) => ({ ...itemFrom(row), uses: Number(row.uses), ...(row.last_used_at === null ? {} : { lastUsedAt: Number(row.last_used_at) }) }));
+    },
+    upkeepFlags(scope) {
+      assertScope(scope);
+      const rows = db.prepare(`SELECT c.record_id, c.before_freshness FROM memory_upkeep_changes c JOIN memory_records m ON m.id=c.record_id
+        WHERE c.space_id=? AND c.project_id=? AND c.action='flagged' AND m.revision=c.after_revision AND m.freshness='needs-review'`).all(scope.spaceId, scope.projectId) as Array<{ record_id: string; before_freshness: string }>;
+      return new Map(rows.map((row) => [row.record_id, (freshness.has(row.before_freshness as MemoryFreshness) ? row.before_freshness : "unknown") as MemoryFreshness]));
+    },
+    applyUpkeep(scope, runId, changes) {
+      assertScope(scope);
+      if (!runId.trim()) fail("upkeep run id is required");
+      const applied: Array<{ id: string; action: MemoryUpkeepAction }> = [];
+      if (!changes.length) return applied;
+      tx(db, () => {
+        const t = now();
+        for (const change of changes) {
+          const row = projectRow(scope, change.id);
+          if (!row) continue;
+          if (change.action === "merged" || change.action === "archived" || change.action === "aged" || change.action === "expired" || change.action === "pruned") {
+            if (retire(scope, runId, row, change.revision, change.action, t)) applied.push({ id: row.id, action: change.action });
+            continue;
+          }
+          const item = itemFrom(row);
+          if (item.revision !== change.revision || (item.lifecycle !== "active" && item.lifecycle !== "candidate")) continue;
+          if (change.action === "doubted" && personOwned(item)) continue;
+          const next: MemoryFreshness = change.action === "flagged" || change.action === "doubted" ? "needs-review" : (change.freshness && freshness.has(change.freshness) ? change.freshness : "unknown");
+          if (next === item.freshness) continue;
+          if (Number(db.prepare("UPDATE memory_records SET freshness=?, revision=revision+1, updated_at=? WHERE n=? AND revision=?").run(next, t, row.n, change.revision).changes) !== 1) continue;
+          keep(row, t);
+          // Lifting a flag forgets it; a later flag starts from what is there.
+          if (change.action === "unflagged") db.prepare("DELETE FROM memory_upkeep_changes WHERE space_id=? AND project_id=? AND record_id=? AND action='flagged'").run(scope.spaceId, scope.projectId, item.id);
+          recordChange(scope, runId, item, change.action, t);
+          applied.push({ id: item.id, action: change.action });
+        }
+        if (applied.length) bump(scope);
+      });
+      return applied;
+    },
+    consolidate(scope, runId, keeper, content, retired) {
+      assertScope(scope);
+      const abort = Symbol("abort");
+      try {
+        return tx(db, () => {
+          const t = now();
+          const row = projectRow(scope, keeper.id);
+          if (!row || !rewrite(scope, runId, row, keeper.revision, content, "consolidated", t)) throw abort;
+          for (const loser of retired) {
+            const loserRow = projectRow(scope, loser.id);
+            if (!loserRow || loserRow.id === row.id || !retire(scope, runId, loserRow, loser.revision, "merged", t)) throw abort;
+          }
+          bump(scope);
+          return true;
+        });
+      } catch (cause) {
+        if (cause === abort) return false;
+        throw cause;
+      }
+    },
+    reviseUpkeep(scope, runId, target, content, action) {
+      assertScope(scope);
+      if (!runId.trim()) fail("upkeep run id is required");
+      return tx(db, () => {
+        const row = projectRow(scope, target.id);
+        if (!row || !rewrite(scope, runId, row, target.revision, content, action, now())) return false;
+        bump(scope);
+        return true;
+      });
+    },
+    undoUpkeep(scope, runId) {
+      assertScope(scope);
+      const changes = db.prepare("SELECT * FROM memory_upkeep_changes WHERE run_id=? AND space_id=? AND project_id=? ORDER BY created_at DESC, record_id").all(runId, scope.spaceId, scope.projectId) as Array<{ record_id: string; action: string; before_lifecycle: string; before_freshness: string; before_revision: number; after_revision: number }>;
+      return tx(db, () => {
+        const t = now();
+        let reverted = 0; let kept = 0;
+        for (const change of changes) {
+          const row = projectRow(scope, change.record_id);
+          if (!row || Number(row.revision) !== Number(change.after_revision)) { kept++; continue; }
+          const current = itemFrom(row);
+          let back: MemoryRecordDto = { ...current, lifecycle: change.before_lifecycle as MemoryLifecycle, freshness: change.before_freshness as MemoryFreshness };
+          if (change.action === "consolidated" || change.action === "rewritten" || change.action === "restructured") {
+            const payload = db.prepare("SELECT payload FROM memory_revisions WHERE record_id=? AND revision=?").get(current.id, change.before_revision) as { payload: string } | undefined;
+            const before = payload ? parse<MemoryRecordDto | undefined>(payload.payload, undefined) : undefined;
+            if (!before || before.id !== current.id) { kept++; continue; }
+            back = { ...back, title: before.title, body: before.body, category: before.category, tags: before.tags, aliases: before.aliases };
+          }
+          if (!lifecycles.has(back.lifecycle) || back.lifecycle === "forgotten" || !freshness.has(back.freshness)) { kept++; continue; }
+          db.prepare("UPDATE memory_records SET title=?, body=?, category=?, tags=?, aliases=?, lifecycle=?, freshness=?, revision=revision+1, updated_at=? WHERE n=? AND revision=?")
+            .run(back.title, back.body, back.category, json(back.tags), json(back.aliases), back.lifecycle, back.freshness, t, row.n, current.revision);
+          keep(row, t); indexRecord(db, Number(row.n), back);
+          // The person said no to this change: the next run must not redo it.
+          db.prepare("INSERT OR REPLACE INTO memory_upkeep_verdicts(space_id, project_id, group_key, verdict, created_at) VALUES(?,?,?,?,?)").run(scope.spaceId, scope.projectId, `hold:${current.id}:${current.revision + 1}`, "undone", t);
+          reverted++;
+        }
+        db.prepare("DELETE FROM memory_upkeep_changes WHERE run_id=? AND space_id=? AND project_id=?").run(runId, scope.spaceId, scope.projectId);
+        const state = upkeepStateOf(upkeepRow(scope));
+        if (state.lastRun?.runId === runId) {
+          db.prepare("UPDATE memory_upkeep SET last_run=? WHERE space_id=? AND project_id=?").run(json({ ...state.lastRun, undone: { at: t, reverted, kept } }), scope.spaceId, scope.projectId);
+        }
+        if (reverted) bump(scope);
+        return { reverted, kept };
+      });
+    },
+    upkeepVerdict(scope, groupKey) {
+      assertScope(scope);
+      return (db.prepare("SELECT verdict FROM memory_upkeep_verdicts WHERE space_id=? AND project_id=? AND group_key=?").get(scope.spaceId, scope.projectId, groupKey) as { verdict: string } | undefined)?.verdict;
+    },
+    saveUpkeepVerdict(scope, groupKey, verdict) {
+      assertScope(scope);
+      db.prepare("INSERT OR REPLACE INTO memory_upkeep_verdicts(space_id, project_id, group_key, verdict, created_at) VALUES(?,?,?,?,?)").run(scope.spaceId, scope.projectId, groupKey, verdict.slice(0, 32), now());
+    },
+    upkeepVerdictKeys(scope, prefix) {
+      assertScope(scope);
+      // A range scan, not LIKE: ids may hold `%` or `_`.
+      const rows = db.prepare("SELECT group_key FROM memory_upkeep_verdicts WHERE space_id=? AND project_id=? AND group_key >= ? AND group_key < ?").all(scope.spaceId, scope.projectId, prefix, `${prefix}\uffff`) as Array<{ group_key: string }>;
+      return new Set(rows.map((row) => row.group_key));
+    },
+    close() { if (!closed) { flushUse(); closed = true; } },
   };
   return api;
 }
