@@ -503,3 +503,13 @@ test("the tree lights the active project's row in every style until one of its c
   assert.match(rule(looks, plate), /background: var\(--look-select\);/, "a look's plate");
   assert.match(rule(looks, `${row} > .project-card.active::before`), /background: var\(--text\)/, "Paper's bar");
 });
+
+test("a look leaves a disabled primary to the disabled primitive", async () => {
+  const css = stripComments(await read("../src/shellLooks.css"));
+  // The look layer sits above the disabled primitive (appearance layer), so a
+  // look painting a primary leaves :disabled to it; a busy one keeps its variant.
+  for (const [, selector, body] of css.matchAll(/([^{}]*\.ui-btn--primary[^{}]*)\{([^}]*)\}/g)) {
+    if (!/(?:^|;)\s*(?:background|color):/.test(body!)) continue;
+    assert.match(selector!, /:not\(:disabled\)/, `a look paints a disabled primary: ${selector!.trim()}`);
+  }
+});

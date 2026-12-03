@@ -1396,7 +1396,8 @@ body[data-shell-look="paper"] .ui-dock-card .ui-btn--quiet {
   box-shadow: none;
 }
 
-body[data-shell-look="paper"] .ui-btn--primary {
+/* A disabled primary keeps the one neutral disabled look (appearance layer). */
+body[data-shell-look="paper"] .ui-btn--primary:where(:not(:disabled), [aria-busy="true"]) {
   background: var(--text);
   color: var(--bg);
   box-shadow: none;
