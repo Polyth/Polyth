@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const root = join(import.meta.dirname, "..", "..", "..");
 
@@ -258,11 +259,17 @@ test("disabled buttons are gray and inert at rest, through the shared tokens", (
   }
   assert.match(styles, /\nbutton:disabled \{ opacity: 0\.5; filter: grayscale\(1\); cursor: default; \}/,
     "a package-painted disabled button turns gray instead of fading its accent");
-  const primitive = /\.ui-btn:disabled:not\(\[aria-busy="true"\]\) \{([^}]*)\}/.exec(styles)?.[1] ?? "";
-  assert.match(primitive, /background: var\(--control-disabled-bg\) !important/);
-  assert.match(primitive, /border-color: var\(--control-disabled-border\) !important/);
-  assert.match(primitive, /color: var\(--control-disabled-ink\) !important/);
-  assert.match(primitive, /box-shadow: none !important/);
+  // The gray paint sits in the appearance layer (cssLayers.ts), over every
+  // contextual variant rule in base; the base rule keeps it inert.
+  const disabled = /\.ui-btn:disabled:not\(\[aria-busy="true"\]\) \{([^}]*)\}/g;
+  const [base, paint] = [...styles.matchAll(disabled)];
+  assert.match(base?.[1] ?? "", /opacity: 1;\s*filter: none;/);
+  assertInAppearanceLayer(styles, /\.ui-btn:disabled:not\(\[aria-busy="true"\]\) \{\s*background: var\(--control-disabled-bg\);/, "the disabled paint");
+  const primitive = paint?.[1] ?? "";
+  assert.match(primitive, /background: var\(--control-disabled-bg\);/);
+  assert.match(primitive, /border-color: var\(--control-disabled-border\);/);
+  assert.match(primitive, /color: var\(--control-disabled-ink\);/);
+  assert.match(primitive, /box-shadow: none;/);
   assert.match(styles, /\.ui-btn\[aria-busy="true"\] \{ opacity: 1; filter: none; cursor: progress; \}/,
     "busy keeps its variant: the spinner carries the state");
   assert.match(styles, /:where\(button:disabled, \[aria-disabled="true"\]\) \{ -webkit-tap-highlight-color: transparent; \}/);

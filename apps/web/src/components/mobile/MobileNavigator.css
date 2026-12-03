@@ -2101,9 +2101,11 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
 
 /* The ring is an activity signal, not an outline: borderless (the default
    look, styles.css) must not erase it. */
+@layer appearance { /* cascade layers: docs/dev/styles.md */
 body[data-hide-borders="true"] .mobile-nav-running-ring {
-  border-color: color-mix(in srgb, var(--accent) 24%, transparent) !important;
-  border-top-color: var(--accent) !important;
+  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-top-color: var(--accent);
+}
 }
 
 @keyframes mobile-nav-spin {

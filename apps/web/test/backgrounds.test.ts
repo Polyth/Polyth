@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 import {
   BACKGROUND_PRESETS,
   DEFAULT_BACKGROUND_ID,
@@ -277,7 +278,7 @@ test("the collapsed project-session peek opens as its own panel in the selected 
   }
   assert.match(
     styles,
-    /body\[data-hide-borders="true"\] :is\([^{]*\.sidebar-sessions-peek[^{]*\):not\(:focus-visible\) \{\s*border-color: var\(--contour\) !important;/s,
+    /body\[data-hide-borders="true"\] :is\([^{]*\.sidebar-sessions-peek[^{]*\):not\(:focus-visible\) \{\s*border-color: var\(--contour\);/s,
     "the peek keeps its contour under Hide interface borders",
   );
   assert.match(
@@ -287,8 +288,18 @@ test("the collapsed project-session peek opens as its own panel in the selected 
   );
   assert.match(
     styles,
-    /body\[data-glass="off"\][^{]*:is\([\s\S]*?\.sidebar-sessions-peek[\s\S]*?\)\s*\{[^}]*backdrop-filter:\s*none !important;/s,
+    /body\[data-glass="off"\][^{]*:is\([\s\S]*?\.sidebar-sessions-peek[\s\S]*?\)\s*\{[^}]*backdrop-filter:\s*none;/s,
     "glass-off keeps the peek opaque and unfiltered",
+  );
+  assertInAppearanceLayer(
+    styles,
+    /body\[data-glass="off"\][^{]*:is\([^{}]*\.sidebar-sessions-peek[^{}]*\)\s*\{\s*-webkit-backdrop-filter:\s*none;\s*backdrop-filter:\s*none;/,
+    "the glass-off peek reset sits in the appearance layer",
+  );
+  assertInAppearanceLayer(
+    styles,
+    /body\[data-hide-borders="true"\] :is\([^{]*\.sidebar-sessions-peek[^{]*\):not\(:focus-visible\) \{\s*border-color: var\(--contour\);/s,
+    "the peek contour sits in the appearance layer",
   );
 });
 
@@ -391,7 +402,13 @@ test("phone navigation glass keeps a visible conversation silhouette", async () 
   const floatingChrome = styles.match(/body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) :is\(\s*\.composer\.composer-simple\.composer-mobile \.ui-glass-dock\.composer-card,\s*\.mobile-session-floats \.ui-glass-island:not\(\[data-attention\]\)\s*\)\s*\{(?<body>[^}]*)\}/s)?.groups?.body;
   assert.ok(floatingChrome, "the composer and the top islands share one floating-chrome rule");
   assert.doesNotMatch(floatingChrome, /--material-glass-mobile-chrome/);
-  assert.match(floatingChrome, /background-clip: padding-box !important/);
+  // The clip keeps the contour compositing over the page, not the card's own glass;
+  // it travels with the fill in the appearance layer, without !important.
+  assertInAppearanceLayer(
+    styles,
+    /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) :is\(\s*\.composer\.composer-simple\.composer-mobile \.ui-glass-dock\.composer-card,\s*\.mobile-session-floats \.ui-glass-island:not\(\[data-attention\]\)\s*\)\s*\{[^}]*background-clip: padding-box;/s,
+    "the floating chrome clip sits in the appearance layer",
+  );
   assert.doesNotMatch(styles, /\.mobile-session-floats \.ui-glass-island[^{}]*\{[^}]*border-color:\s*transparent/);
 
   const destinations = styles.match(/body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\)\s*:is\(\s*\.mobile-navigator,\s*\.workspace-panel-sheet\.sheet,\s*\.widget-choice-menu\.catalog-picker-menu,\s*\.widget-menu-single\.catalog-picker,\s*\.ui-menu-sheet-custom:has\(\.catalog-picker\)\s*\)\s*\{(?<body>[^}]*)\}/s)?.groups?.body;

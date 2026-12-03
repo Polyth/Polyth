@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { readdir, readFile } from "node:fs/promises";
 import { Window } from "happy-dom";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 
@@ -134,7 +135,8 @@ test("token contract: calm radius scale, overlay/icon/z/density tokens exist onc
   const hideBorders = styles.indexOf('body[data-hide-borders="true"] *,');
   const spinnerOverride = styles.indexOf('body[data-hide-borders="true"] .ui-spinner {');
   assert.ok(hideBorders >= 0 && spinnerOverride > hideBorders, "borderless spinner override follows the global border reset");
-  assert.match(styles.slice(spinnerOverride), /border-color:\s*var\(--accent-line\)\s*!important;\s*border-top-color:\s*var\(--accent\)\s*!important;/);
+  assertInAppearanceLayer(styles, 'body[data-hide-borders="true"] .ui-spinner {', "the spinner override sits in the appearance layer, as the reset does");
+  assert.match(styles.slice(spinnerOverride), /border-color:\s*var\(--accent-line\);\s*border-top-color:\s*var\(--accent\);/);
   // Primitives are defined once — no wave-layered duplicates.
   for (const selector of [".ui-btn {", ".ui-icon-btn {", ".ui-popover {", ".ui-menu-item {", ".ui-tabs {"]) {
     const exactSelector = new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "gm");
@@ -200,7 +202,8 @@ test("Button: variants, sizes, busy state", async () => {
   assert.match(styles, /\.ui-btn-mark--sm \{ width: var\(--icon-sm\); height: var\(--icon-sm\); \}/);
   assert.match(styles, /\.ui-btn-mark--md \{ width: var\(--icon-md\); height: var\(--icon-md\); \}/);
   assert.match(styles, /body \.ui-btn \.ui-spinner \{\n  border-color: color-mix\(in srgb, currentColor 28%, transparent\);\n  border-top-color: currentColor;/);
-  assert.match(styles, /body\[data-hide-borders="true"\] \.ui-btn \.ui-spinner \{[\s\S]*?border-top-color: currentColor !important;/);
+  assert.match(styles, /body\[data-hide-borders="true"\] \.ui-btn \.ui-spinner \{[\s\S]*?border-top-color: currentColor;/);
+  assertInAppearanceLayer(styles, 'body[data-hide-borders="true"] .ui-btn .ui-spinner {', "the button spinner keeps its ring in the appearance layer");
 });
 
 test("TextInput: every password field carries a show/hide eye", async () => {

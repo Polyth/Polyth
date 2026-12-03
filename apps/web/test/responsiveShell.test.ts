@@ -547,7 +547,7 @@ test("the status bar keeps the same column gap to the strip as to the navigator"
   // A sheet that already clears the strip spans its sheet.
   const looks = await read("../src/shellLooks.css");
   for (const look of ["monolith"]) {
-    assert.match(looks, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\.statusbar \\{\\s*margin-inline: 0 !important;`), look);
+    assert.match(looks, new RegExp(`body\\[data-shell-look="${look}"\\] \\.statusbar \\{\\s*margin-inline: 0;`), look);
   }
 });
 

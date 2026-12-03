@@ -148,12 +148,16 @@ body[data-shell-layout="columns"][data-shell-bar="island"] .app > .header {
 .shell-island .header-divider { display: none; }
 /* Inside the capsule every group shares the capsule's surface: no plates or
    rims of their own (the theme styles give toolbar items both, and
-   borderless mode restores their contour with !important). Focus keeps its
-   own edge. */
+   borderless mode restores their contour from the appearance layer, so the
+   clearing sits there too). Focus keeps its own edge. */
 .app > .header > .shell-island.ui-glass-island :is(.view-switcher-pill, .header-control, .ui-icon-btn, .capability-launcher, .desktop-session-status-trigger):not(:focus-visible) {
-  border-color: transparent !important;
   background: transparent;
   box-shadow: none;
+}
+@layer appearance {
+  .app > .header > .shell-island.ui-glass-island :is(.view-switcher-pill, .header-control, .ui-icon-btn, .capability-launcher, .desktop-session-status-trigger):not(:focus-visible) {
+    border-color: transparent;
+  }
 }
 @media (hover: hover) {
   .app > .header > .shell-island.ui-glass-island :is(.view-icon, .header-control, .ui-icon-btn, .capability-launcher):hover:where(:not(:disabled)) {
@@ -326,10 +330,14 @@ body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-l
     calc(var(--stack-dir, 1) * 1px) 0 0 var(--rail-frame-line, var(--hair-solid));
 }
 /* The docked frame is as wide as its window, so the corners the window
-   brings round in full. */
-body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dynamic):not(:has(> .rail-fullscreen)):not(.railbar-dock-bottom):not(.railbar-pinned-narrow) {
-  border-start-start-radius: var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))) !important;
-  border-end-start-radius: var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))) !important;
+   brings round in full. !important: the dock motion (rail-host-dock,
+   styles.css) animates these corners and outruns any normal declaration,
+   so they stay !important and hold still. */
+@layer looks {
+  body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dynamic):not(:has(> .rail-fullscreen)):not(.railbar-dock-bottom):not(.railbar-pinned-narrow) {
+    border-start-start-radius: var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))) !important;
+    border-end-start-radius: var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))) !important;
+  }
 }
 body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dynamic) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) {
   border-end-start-radius: calc(var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))) - 1px);
@@ -341,44 +349,55 @@ body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-l
 }
 
 /* Interface styles (shellLooks.css) shape the classic shell's columns with
-   their own margins, heights and corners at id strength and !important — a
+   their own margins, heights and corners from the looks layer — a
    flush grid for Line and Editorial, islands for Air and Obsidian, a raised
    sheet for the Monoliths. In the full-height layouts the layout owns that
-   geometry, so these rules restate it above any look: the workspace always
+   geometry, so these rules restate it in the looks layer too, where they
+   out-rank the look's rules by specificity: the workspace always
    steps down for the bar, and Floating columns does what it says. A look
    keeps its materials, and names its floating corners with
    --look-column-radius (and --look-strip-radius for the launcher strip). */
-body:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .workspace {
-  margin-block-start: var(--shell-bar-block) !important;
+@layer looks {
+  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .workspace {
+    margin-block-start: var(--shell-bar-block);
+  }
 }
-body:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .sidebar {
-  height: auto !important;
-  margin-block: var(--shell-edge) !important;
-  margin-inline: var(--shell-edge) 0 !important;
+@layer looks {
+  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .sidebar {
+    height: auto;
+    margin-block: var(--shell-edge);
+    margin-inline: var(--shell-edge) 0;
+  }
 }
-body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .sidebar {
-  border-radius: var(--look-column-radius, var(--radius-surface)) !important;
+@layer looks {
+  body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .sidebar {
+    border-radius: var(--look-column-radius, var(--radius-surface));
+  }
 }
 /* A flush column runs the whole window height and meets its edges, so it is
    a region of the window, not a card: one inner hairline, no line along the
    window's top or bottom and no rounded corner. The full contour and the
    rounding belong to floating islands only. */
-body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .sidebar {
-  border-radius: 0 !important;
-  /* Colour, not width: the column keeps its box in every state, so nothing
-     inside it moves when the layout or a window changes. */
-  border-block-color: transparent !important;
-  /* The glass highlight is a top line and the drop is a card's: neither
-     belongs to a region that ends at the window edge. */
-  box-shadow: none !important;
+@layer looks {
+  body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .sidebar {
+    border-radius: 0;
+    /* Colour, not width: the column keeps its box in every state, so nothing
+       inside it moves when the layout or a window changes. */
+    border-block-color: transparent;
+    /* The glass highlight is a top line and the drop is a card's: neither
+       belongs to a region that ends at the window edge. */
+    box-shadow: none;
+  }
 }
 /* The tools column follows the same rule in every state it has (idle strip,
    open window, full-window layer): the launcher column never changes its box
    (railLauncherStability.test.ts), so only the paint of the two edges that
    lie on the window's top and bottom goes. */
-body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar,
-body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:has(> .rail-fullscreen) > .rail-icon-col.plugin-strip {
-  border-block-color: transparent !important;
+@layer looks {
+  body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar,
+  body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:has(> .rail-fullscreen) > .rail-icon-col.plugin-strip {
+    border-block-color: transparent;
+  }
 }
 /* A package window opened from a flush column runs the window's height too:
    floating over the chat, docked beside it or as a full-window layer, its top
@@ -386,55 +405,77 @@ body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-
    window docked below keeps its top line: that one separates it from the chat.
    An interface style that frames its windows itself (Paper, Line, the
    Monoliths, Editorial) keeps that frame in every state. */
-body[data-shell-floating="false"]:is([data-shell-look="standard"], :not([data-shell-look])):is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar > .rail:not(.rail-dock-bottom) {
-  border-block-color: transparent !important;
+@layer looks {
+  body[data-shell-floating="false"]:is([data-shell-look="standard"], :not([data-shell-look])):is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar > .rail:not(.rail-dock-bottom) {
+    border-block-color: transparent;
+  }
 }
 @container app-shell (min-width: 1401px) {
   /* Air and Obsidian start-align their classic strip as a short cluster;
      an absolutely placed box honours align-self, so stretch it back. */
-  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]) {
-    align-self: stretch !important;
-    height: auto !important;
-    margin: 0 !important;
+}
+@layer looks {
+  @container app-shell (min-width: 1401px) {
+  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]) {
+      align-self: stretch;
+      height: auto;
+      margin: 0;
   }
-  body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:not(:has(> .rail-fullscreen)):not(.railbar-dock-bottom):not(.railbar-pinned-narrow) {
-    border-radius: min(var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))), var(--rail-host-radius-cap, var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))))) !important;
   }
-  body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:not(:has(> .rail-fullscreen)):not(.railbar-dock-bottom):not(.railbar-pinned-narrow) {
-    /* Flush, like the navigator column above: square, one inner hairline. */
-    border-radius: 0 !important;
+  @container app-shell (min-width: 1401px) {
+  body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:not(:has(> .rail-fullscreen)):not(.railbar-dock-bottom):not(.railbar-pinned-narrow) {
+      border-radius: min(var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))), var(--rail-host-radius-cap, var(--look-strip-radius, var(--look-column-radius, var(--radius-surface)))));
   }
-  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar.railbar-open.railbar-dynamic {
-    border-start-start-radius: 0 !important;
-    border-end-start-radius: 0 !important;
+  }
+  @container app-shell (min-width: 1401px) {
+  body[data-shell-floating="false"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:not(:has(> .rail-fullscreen)):not(.railbar-dock-bottom):not(.railbar-pinned-narrow) {
+      /* Flush, like the navigator column above: square, one inner hairline. */
+      border-radius: 0;
+  }
+  }
+  @container app-shell (min-width: 1401px) {
+  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar.railbar-open.railbar-dynamic {
+      border-start-start-radius: 0;
+      border-end-start-radius: 0;
+  }
   }
 }
 @container app-shell (min-width: 961px) and (max-width: 1400px) {
   /* The tablet band's cluster stands on its own inset (styles.css). An
      island look's margins would add to it idle and drop as a window opens:
      the cluster jumped sideways in the first frame of every arrival. */
-  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]) {
-    margin: 0 !important;
+}
+@layer looks {
+  @container app-shell (min-width: 961px) and (max-width: 1400px) {
+  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]) {
+      margin: 0;
+  }
   }
 }
-body:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(:has(> .rail-fullscreen)) {
-  margin-block: var(--shell-edge) !important;
-  margin-inline: 0 var(--shell-edge) !important;
-  /* The margins place the column; a look's own height (Line and Editorial
-     state 100%) would push it past the shell's foot by twice the edge. */
-  height: auto !important;
+@layer looks {
+  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(:has(> .rail-fullscreen)) {
+    margin-block: var(--shell-edge);
+    margin-inline: 0 var(--shell-edge);
+    /* The margins place the column; a look's own height (Line and Editorial
+       state 100%) would push it past the shell's foot by twice the edge. */
+    height: auto;
+  }
 }
 /* The layer is placed by its insets (above): a look's island margins would
    move the launcher column as the layer opens. */
-body:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:has(> .rail-fullscreen) {
-  margin: 0 !important;
-  height: auto !important;
+@layer looks {
+  body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:has(> .rail-fullscreen) {
+    margin: 0;
+    height: auto;
+  }
 }
 /* And the launcher card keeps its far corners beside it: a look that squares
    its flush column (Line, Editorial) squared the floating card too. */
-body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .railbar:has(> .rail-fullscreen) {
-  border-start-end-radius: min(var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))), var(--rail-host-radius-cap, var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))))) !important;
-  border-end-end-radius: min(var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))), var(--rail-host-radius-cap, var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))))) !important;
+@layer looks {
+  body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .railbar:has(> .rail-fullscreen) {
+    border-start-end-radius: min(var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))), var(--rail-host-radius-cap, var(--look-strip-radius, var(--look-column-radius, var(--radius-surface)))));
+    border-end-end-radius: min(var(--look-strip-radius, var(--look-column-radius, var(--radius-surface))), var(--rail-host-radius-cap, var(--look-strip-radius, var(--look-column-radius, var(--radius-surface)))));
+  }
 }
 
 /* ---- the navigator column: docked groups, account -------------------------- */
@@ -639,9 +680,11 @@ body.desktop-app[data-desktop-controls-position]:is([data-shell-layout="columns"
   padding-left: var(--shell-bar-pad-left);
   padding-right: var(--shell-bar-pad-right);
 }
-/* At the restated column geometry's id strength, above every look. */
-body.desktop-app:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell > .workspace {
-  margin-block-start: var(--desktop-caption-band) !important;
+/* In the looks layer with the restated column geometry, above every look. */
+@layer looks {
+  body.desktop-app:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .workspace {
+    margin-block-start: var(--desktop-caption-band);
+  }
 }
 /* The navigator under the zone: its content starts where the band ends. */
 body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(ltr) > .sidebar:not(.collapsed, .sidebar--rail-collapsed),
@@ -655,9 +698,11 @@ body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"],
    below the band, level with the workspace, and the band above it stays one
    clear title bar the controls sit on, as in a native window whose sidebar
    is hidden. The step glides with the width (.sidebar--animate-width). */
-body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(ltr) > .sidebar:is(.collapsed, .sidebar--rail-collapsed),
-body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(rtl) > .sidebar:is(.collapsed, .sidebar--rail-collapsed) {
-  margin-block-start: var(--desktop-caption-band) !important;
+@layer looks {
+  body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(ltr) > .sidebar:is(.collapsed, .sidebar--rail-collapsed),
+  body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(rtl) > .sidebar:is(.collapsed, .sidebar--rail-collapsed) {
+    margin-block-start: var(--desktop-caption-band);
+  }
 }
 /* The navigator away from the zone keeps the title bar's drag band and no
    more: where the caption band reaches lower (Floating columns, the island)
@@ -677,10 +722,12 @@ body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], 
 /* The launcher column under the zone, in each of its placements: an open
    window's host (in flow when pinned, an overlay when floating — the margin
    moves both), the full-height idle strip, and the tablet band's cluster.
-   At the restated column geometry's id strength, above every look. */
-body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(ltr) > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> .rail-fullscreen)),
-body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(rtl) > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> .rail-fullscreen)) {
-  margin-block-start: var(--desktop-caption-band) !important;
+   In the looks layer with the restated column geometry, above every look. */
+@layer looks {
+  body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(ltr) > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> .rail-fullscreen)),
+  body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(rtl) > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> .rail-fullscreen)) {
+    margin-block-start: var(--desktop-caption-band);
+  }
 }
 /* A bottom or narrow dock re-grids the host across the workspace column at
    its full height (styles.css), the pane at its foot and the strip at its
@@ -695,9 +742,13 @@ body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], 
 }
 @container app-shell (min-width: 1401px) {
   /* (A closing bottom or narrow dock keeps its relative host in the grid.) */
-  body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(ltr) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow),
-  body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(rtl) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow) {
-    inset-block-start: var(--desktop-caption-band) !important;
+}
+@layer looks {
+  @container app-shell (min-width: 1401px) {
+  body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(ltr) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow),
+    body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(rtl) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow) {
+      inset-block-start: var(--desktop-caption-band);
+  }
   }
 }
 @container app-shell (min-width: 961px) and (max-width: 1400px) {
@@ -707,23 +758,29 @@ body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], 
   body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(rtl) > .railbar {
     --rail-cluster-clear: var(--desktop-caption-band);
   }
-  body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(ltr) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]),
-  body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(rtl) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]) {
-    inset-block-start: calc(var(--desktop-caption-band) + var(--space-3)) !important;
-    max-height: calc(100% - var(--desktop-caption-band) - 2 * var(--space-3)) !important;
-  }
   /* A closing window undocks back into that cluster (rail-host-undock moves
      its inset from the column's top to the cluster's): it keeps the open
      column's margin through the exit, so it lands on the cluster instead of
      sliding under the zone and jumping down at the end. */
-  body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(ltr) > .railbar[data-rail-motion="exiting"]:not(.railbar-open):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> .rail-fullscreen)),
-  body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(rtl) > .railbar[data-rail-motion="exiting"]:not(.railbar-open):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> .rail-fullscreen)) {
-    margin-block-start: var(--desktop-caption-band) !important;
-  }
   /* A closing bottom or narrow dock's host is at the shell's top here. */
   body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(ltr) > .railbar:is(.railbar-dock-bottom, .railbar-pinned-narrow):not(.railbar-open) > .rail-icon-col.plugin-strip,
   body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\#) .app-shell:dir(rtl) > .railbar:is(.railbar-dock-bottom, .railbar-pinned-narrow):not(.railbar-open) > .rail-icon-col.plugin-strip {
     inset-block-start: var(--desktop-caption-band);
+  }
+}
+@layer looks {
+  @container app-shell (min-width: 961px) and (max-width: 1400px) {
+  body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(ltr) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]),
+    body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(rtl) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"]) {
+      inset-block-start: calc(var(--desktop-caption-band) + var(--space-3));
+      max-height: calc(100% - var(--desktop-caption-band) - 2 * var(--space-3));
+  }
+  }
+  @container app-shell (min-width: 961px) and (max-width: 1400px) {
+  body.desktop-app[data-desktop-caption="right"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(ltr) > .railbar[data-rail-motion="exiting"]:not(.railbar-open):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> .rail-fullscreen)),
+    body.desktop-app[data-desktop-caption="left"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell:dir(rtl) > .railbar[data-rail-motion="exiting"]:not(.railbar-open):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> .rail-fullscreen)) {
+      margin-block-start: var(--desktop-caption-band);
+  }
   }
 }
 /* The full-window layer spans the workspace on either side, so it always

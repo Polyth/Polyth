@@ -5,7 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseUiSettings, UI_DEFAULTS, SHELL_LAYOUTS } from "../src/uiPrefs.ts";
+import { HOST_CSS_LAYERS } from "../src/cssLayers.ts";
 import { bareBarShown, resolveShellLayout, shellBarReserves, shellColumnGroups } from "../src/shellLayout.ts";
+import { offsetInLayer } from "./appearanceLayer.ts";
 
 const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -120,30 +122,35 @@ test("full-height geometry is a token-only layer that never touches the classic 
 
 test("in the full-height layouts the layout's column geometry outranks every look", async () => {
   const [css, looks] = await Promise.all([read("../src/shellLayout.css"), read("../src/shellLooks.css")]);
-  // A look shapes the classic columns at id strength with !important (the
+  // A look once shaped the classic columns with its own margins (the
   // Monoliths' workspace margins once let the bar cover the chat), so the
-  // geometry the layout depends on restates itself above them.
+  // geometry the layout depends on restates itself above them, in the looks
+  // layer where the two meet by specificity.
   const strong = (selector: string, declaration: string) => {
-    const at = css.indexOf(`${selector} {`);
-    assert.ok(at >= 0, `missing rule ${selector}`);
+    let at = css.indexOf(`${selector} {`);
+    while (at >= 0 && !offsetInLayer(css, at, "looks")) at = css.indexOf(`${selector} {`, at + 1);
+    assert.ok(at >= 0, `no rule ${selector} in the looks layer`);
     assert.ok(css.slice(at, css.indexOf("}", at)).includes(declaration), `${selector} lacks ${declaration}`);
   };
-  const full = 'body:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\\#) .app-shell';
-  strong(`${full} > .workspace`, "margin-block-start: var(--shell-bar-block) !important");
-  strong(`${full} > .sidebar`, "margin-block: var(--shell-edge) !important");
-  strong(`${full} > .sidebar`, "height: auto !important");
+  const full = 'body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell';
+  strong(`${full} > .workspace`, "margin-block-start: var(--shell-bar-block);");
+  strong(`${full} > .sidebar`, "margin-block: var(--shell-edge);");
+  strong(`${full} > .sidebar`, "height: auto;");
   // A leaving window keeps the open box until it is gone.
-  strong(`${full} > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(:has(> .rail-fullscreen))`, "margin-block: var(--shell-edge) !important");
+  strong(`${full} > .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(:has(> .rail-fullscreen))`, "margin-block: var(--shell-edge);");
   // Air and Obsidian start-align their classic strip; the full-height strip
   // stretches whatever the look says.
-  strong(`${full} > .railbar:not(.railbar-open):not([data-rail-motion="exiting"])`, "align-self: stretch !important");
+  strong(`${full} > .railbar:not(.railbar-open):not([data-rail-motion="exiting"])`, "align-self: stretch;");
   strong(
-    'body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]):not(#\\#) .app-shell > .sidebar',
-    "border-radius: var(--look-column-radius, var(--radius-surface)) !important",
+    'body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .app-shell > .sidebar',
+    "border-radius: var(--look-column-radius, var(--radius-surface));",
   );
   // Under a look the island takes the look's own bar material (shellLooks.css
   // 3c), never a colour from this geometry layer.
-  assert.match(looks, /\.app > \.header > \.shell-island \{\n  background: var\(--look-bar\) !important;/);
+  assert.match(looks, /\.app > \.header > \.shell-island \{\n  background: var\(--look-bar\);/);
+  // The rest of the file stays in base: only the restated geometry joins the looks.
+  assert.equal(HOST_CSS_LAYERS["shellLooks.css"], "looks");
+  assert.equal(HOST_CSS_LAYERS["shellLayout.css"], undefined, "the file is base; the restated geometry is an explicit looks block");
   assert.doesNotMatch(css, /--look-bar/, "the bar's material stays with the looks");
 });
 

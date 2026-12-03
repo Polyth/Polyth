@@ -14,6 +14,7 @@ import {
   loadWebPackageCatalog,
   type WebPackageAsset,
 } from "../src/packages/webEntries.ts";
+import { CSS_LAYER_ORDER } from "../src/cssLayers.ts";
 
 const sampleAsset = (over: Partial<WebPackageAsset> = {}): WebPackageAsset => ({
   id: "sample",
@@ -226,7 +227,7 @@ test("catalog loading does not import modules or attach styles", async () => {
   });
   assert.deepEqual(catalog.map((item) => item.id), ["sample"]);
   assert.equal(imported, 0);
-  assert.equal(dom.document.querySelectorAll("link[data-polyth-web-package-style]").length, 0);
+  assert.equal(dom.document.querySelectorAll("style[data-polyth-web-package-style]").length, 0);
 });
 
 const manifestOf = (...ids: string[]) => JSON.stringify({
@@ -355,8 +356,8 @@ test("activation attaches CSS before the factory publishes contributions", async
       default: (host: WebPackageHost) => {
         order.push("factory");
         assert.equal(
-          (dom.document.querySelector("link[data-polyth-web-package-style]") as HTMLLinkElement | null)?.href,
-          "http://localhost/packages/sample/entry.css",
+          (dom.document.querySelector("style[data-polyth-web-package-style]") as HTMLStyleElement | null)?.textContent,
+          `${CSS_LAYER_ORDER}\n@import url("/packages/sample/entry.css") layer(base);`,
         );
         host.widgets.register("sample", {
           id: "sample.panel",
@@ -382,13 +383,13 @@ test("disable after CSS attach removes exactly that activation's styles", async 
     { id: "other", module: "/packages/other/entry.js", styles: ["/packages/other/entry.css"] },
     dom.document as unknown as Document,
   );
-  assert.equal(dom.document.querySelectorAll("link[data-polyth-web-package-style]").length, 2);
+  assert.equal(dom.document.querySelectorAll("style[data-polyth-web-package-style]").length, 2);
   first();
-  const leftover = [...dom.document.querySelectorAll("link[data-polyth-web-package-style]")] as unknown as HTMLLinkElement[];
+  const leftover = [...dom.document.querySelectorAll("style[data-polyth-web-package-style]")] as unknown as HTMLStyleElement[];
   assert.equal(leftover.length, 1);
-  assert.match(leftover[0]!.href, /\/packages\/other\/entry\.css/);
+  assert.equal(leftover[0]!.dataset.polythWebPackageStyle, "other:/packages/other/entry.css");
   second();
-  assert.equal(dom.document.querySelectorAll("link[data-polyth-web-package-style]").length, 0);
+  assert.equal(dom.document.querySelectorAll("style[data-polyth-web-package-style]").length, 0);
 });
 
 test("failed activation cleans styles and does not leave contributions", async () => {
@@ -405,7 +406,7 @@ test("failed activation cleans styles and does not leave contributions", async (
       },
     },
   ), /boom/);
-  assert.equal(dom.document.querySelectorAll("link[data-polyth-web-package-style]").length, 0);
+  assert.equal(dom.document.querySelectorAll("style[data-polyth-web-package-style]").length, 0);
   assert.equal(host.widgetsList.length, 0);
 });
 
@@ -458,7 +459,7 @@ test("factory throw after a registration leaves no contributions or styles", asy
     },
   ), /factory failed/);
   assert.equal(host.widgetsList.length, 0);
-  assert.equal(dom.document.querySelectorAll("link[data-polyth-web-package-style]").length, 0);
+  assert.equal(dom.document.querySelectorAll("style[data-polyth-web-package-style]").length, 0);
 });
 
 test("a scheduled activation runs factory and installer only when its install runs", async () => {
@@ -501,12 +502,12 @@ test("an activation cancelled while it waits for its install publishes nothing a
     scheduleInstall: (run) => { install = run; },
   });
   while (!install) await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(documentRef.querySelectorAll("link[data-polyth-web-package-style]").length, 1);
+  assert.equal(documentRef.querySelectorAll("style[data-polyth-web-package-style]").length, 1);
   current.value = false;
   install();
   await loading;
   assert.equal(factories, 0);
-  assert.equal(documentRef.querySelectorAll("link[data-polyth-web-package-style]").length, 0);
+  assert.equal(documentRef.querySelectorAll("style[data-polyth-web-package-style]").length, 0);
 });
 
 test("a factory that throws inside a scheduled install rejects only its own activation", async () => {
@@ -528,5 +529,5 @@ test("a factory that throws inside a scheduled install rejects only its own acti
   await assert.rejects(failing, /boom/);
   await healthy;
   assert.equal(installed, 1);
-  assert.equal(documentRef.querySelectorAll("link[data-polyth-web-package-style]").length, 0);
+  assert.equal(documentRef.querySelectorAll("style[data-polyth-web-package-style]").length, 0);
 });

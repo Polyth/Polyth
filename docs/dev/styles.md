@@ -906,20 +906,18 @@ at ≥ 6.6:1.
   the spread, so over a wallpaper it shows a little less of the image than the
   conversation does. Guards: `shellLooks.test.ts`,
   `railLauncherStability.test.ts`.
-- A look layers over every **Style** (`html[data-theme-style]`): the macOS 27
-  and Polyth recipes re-bind the same elements with `!important` at
-  class strength (for example the borderless composer ring of
-  `liquidGlassTheme.css`, 0-4-2). So every look rule carries id strength,
-  `body[data-shell-look…]:not(#\#)` (1-1-1 and up), and wins whatever the
-  recipe's selector; the relative order of look rules is unchanged.
-  `shellLooks.test.ts` fails on a look rule without it.
+- A look layers over every **Style** (`html[data-theme-style]`), the glass
+  material and Borderless because `shellLooks.css` is the `looks` cascade
+  layer ([Cascade layers](#cascade-layers)): a look rule wins whatever the
+  recipe's selector, with neither `!important` nor id strength. A handful of
+  look selectors keep one `:not(#\#)` to out-rank another look rule on the
+  same element.
 - Corners follow **Corner rounding**: every look radius is written at the
   default rounding as `calc(<n>px * var(--look-round))` (`--look-round` =
   `--corner-radius-scale / 1.8`, like the platform styles' divisors), never as
   a literal length; square corners (`0`) stay as they are, and pills take `--look-pill-radius`, which follows the setting too.
-- The base glass is set with `!important` and borderless mode clears every
-  border with `!important`, so look overrides are `!important`. Lines a look
-  draws on purpose restate their colour.
+- The glass material and Borderless are the `appearance` layer, under the
+  looks. Lines a look draws on purpose restate their colour.
 - The wallpaper glass keeps its blur on `.sidebar`/`.railbar` with a stronger
   selector, so the reset there uses double id strength. Looks that want those
   panels frosted set `--look-shell-blur`. The navigator takes it itself; the
@@ -1117,10 +1115,11 @@ and the absence of colour literals.
   `:dir()` of `.app-shell` says which column a mirrored shell puts under the
   zone.
 - **The layout owns the columns' geometry, a look owns their material.** The
-  looks shape the classic shell's columns at id strength with `!important`
+  looks shape the classic shell's columns from the `looks` layer
   (a raised sheet with its own margins for Monolith; Paper is one flat
   sheet). In `columns` and `bare` a
-  block of `:not(#\#)` + `!important` rules in `shellLayout.css` restates the
+  block of `!important` rules in `shellLayout.css` (in `base`, so they beat
+  every later layer; see [Cascade layers](#cascade-layers)) restates the
   workspace step-down (`--shell-bar-block`), the navigator's margins and
   height, and the launcher strip's margins and stretch (an absolutely placed
   box honours `align-self`), so the bar never covers the chat, both columns
@@ -1697,6 +1696,51 @@ restyle across the document.
 - Writes that leave a value unchanged still restyle and still reach
   observers: compare before writing an inline style or attribute on a
   per-keystroke or per-token path (see `apps/web/src/composerAutoGrow.ts`).
+
+## Cascade layers
+
+The window's stylesheets sit in three cascade layers, named once in
+`apps/web/src/cssLayers.ts` (`@layer base, appearance, looks;`). A normal
+declaration in a later layer beats every earlier layer whatever the
+selectors' specificity, so an override is written in the layer it belongs
+to, not with `!important` or an id-strength trick.
+
+- **`base`**, everything by default. The build (`hostCssPlugin` in
+  `apps/web/buildConfig.ts`) wraps every stylesheet bundled into `main.css`
+  in it, and `attachPackageStyles` imports every package stylesheet into it
+  (`@import url(…) layer(base)`), so host and package rules keep among
+  themselves the order and specificity they always had. A package stylesheet
+  outside the layers would beat every host rule, the looks included. The boot
+  veil in `index.html` stays outside; it styles only `.polyth-launch`.
+- **`appearance`**, what repaints a component whatever its own rules say:
+  the window-wide Appearance settings, Transparency (the glass material,
+  `body[data-glass]`) and Borderless (`body[data-hide-borders]`), and the
+  states every control shows alike (a disabled button, the lock screen's
+  waiting primary, the phone's bare floating icon actions). These rules sit
+  in explicit `@layer appearance { }` blocks where they are (`styles.css`,
+  the controls styles, `MobileNavigator.css`); the build keeps such a block
+  at the top level instead of nesting it in `base`. Inside the layer they
+  meet each other by specificity, as they always did.
+- **`looks`**, the interface styles: `shellLooks.css`, mapped whole in
+  `HOST_CSS_LAYERS`, and the column geometry `shellLayout.css` restates for
+  the full-height layouts (its `@layer looks { }` blocks), so a look and the
+  layout still meet by specificity.
+
+`!important` runs the other way: an earlier layer's beats a later one's, and
+any layer's beats an unlayered one's. `!important` in `base` therefore beats
+every override. Keep it for what must win over everything (reduced motion,
+`[hidden]`, an inline style a component writes): an inline style beats every
+normal declaration in a layer. An override that only has to beat other rules
+goes into the layer of the rules it must beat or meet, never further: in a
+later layer it would also beat rules that out-rank it, and in `base` its
+`!important` would beat the later layers. A plain rule that must lose to an
+`appearance` override stays in `base`, in an explicit `@layer base { }` block
+if its file is in another layer. An animation beats every normal declaration,
+so a declaration an animation also drives keeps `!important` in its layer
+(the rail's dock corners and the attachment pill's edge do). `@property` and
+`@font-face` stay outside the layers (the build hoists them). Guards:
+`cssLayers.test.ts` (no rule of the built `main.css` outside a layer),
+`webEntries.test.ts` (package sheets in `base`).
 
 ## Style budget
 

@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { register } from "node:module";
 import { Window } from "happy-dom";
+import { offsetInLayer } from "./appearanceLayer.ts";
 
 register("./tsxHooks.mjs", import.meta.url);
 
@@ -291,7 +292,8 @@ test("nothing renders under the caption zone in the full-height layouts", async 
   assert.doesNotMatch(styles, /\[data-desktop-platform="win32"\] \.app > \.header:not\(\[data-top-rail-surface="floating"\]\)\s*\{[^}]*background/s);
   // The workspace starts where the band ends, above every look: with
   // Floating columns the band reaches past the bar.
-  assert.match(layout, /body\.desktop-app:is\(\[data-shell-layout="columns"\], \[data-shell-layout="bare"\]\):not\(#\\#\) \.app-shell > \.workspace \{\s*margin-block-start: var\(--desktop-caption-band\) !important;/);
+  assert.match(layout, /body\.desktop-app:is\(\[data-shell-layout="columns"\], \[data-shell-layout="bare"\]\) \.app-shell > \.workspace \{\s*margin-block-start: var\(--desktop-caption-band\);/);
+  assert.ok(offsetInLayer(layout, layout.search(/body\.desktop-app:is\(\[data-shell-layout="columns"\], \[data-shell-layout="bare"\]\) \.app-shell > \.workspace \{\s*margin-block-start/), "looks"), "restated in the looks layer, where it out-ranks every look");
   // The navigator under the zone starts its content below the band; the
   // launcher column under it starts below the band entirely, in every
   // placement, above every look; the full-window layer always does.
@@ -301,9 +303,9 @@ test("nothing renders under the caption zone in the full-height layouts", async 
     assert.ok(layout.includes(caption(side, dir, ".app-shell:dir(DIR) > .sidebar:not(.collapsed, .sidebar--rail-collapsed)")), `navigator under a ${side} zone`);
     // A collapsed navigator is narrower than the zone: the controls would
     // straddle its edge, so the whole column starts below the band.
-    assert.ok(layout.includes(caption(side, dir, ":not(#\\#) .app-shell:dir(DIR) > .sidebar:is(.collapsed, .sidebar--rail-collapsed)")), `collapsed navigator under a ${side} zone`);
+    assert.ok(layout.includes(caption(side, dir, ".app-shell:dir(DIR) > .sidebar:is(.collapsed, .sidebar--rail-collapsed)")), `collapsed navigator under a ${side} zone`);
   }
-  assert.match(layout, /> \.sidebar:is\(\.collapsed, \.sidebar--rail-collapsed\) \{\s*margin-block-start: var\(--desktop-caption-band\) !important;/);
+  assert.match(layout, /> \.sidebar:is\(\.collapsed, \.sidebar--rail-collapsed\) \{\s*margin-block-start: var\(--desktop-caption-band\);/);
   assert.match(styles, /\.sidebar--animate-width \{[^}]*margin-block-start var\(--motion-normal\)/s);
   // The navigator away from the zone keeps the title bar's drag band only:
   // the taller caption band is carved out of it.
@@ -315,20 +317,23 @@ test("nothing renders under the caption zone in the full-height layouts", async 
   // out of every drag band like the other controls.
   assert.match(styles, /body\.desktop-app :is\([^)]*\[role="separator"\]\[aria-valuenow\],[^)]*\)\s*\{\s*-webkit-app-region: no-drag;/s);
   const docks = ":not(.railbar-dock-bottom):not(.railbar-pinned-narrow)";
+  // Rules that only restate geometry sit in the looks layer without an id
+  // (cssLayers.ts); the rest keep theirs in base. Either form counts.
+  const flat = layout.replaceAll(":not(#\\#)", "");
   for (const [side, dir] of [["right", "ltr"], ["left", "rtl"]] as const) {
-    assert.ok(layout.includes(caption(side, dir, `:not(#\\#) .app-shell:dir(DIR) > .railbar:is(.railbar-open, [data-rail-motion="exiting"])${docks}:not(:has(> .rail-fullscreen))`)), `open or leaving window under a ${side} zone`);
-    assert.ok(layout.includes(caption(side, dir, `:not(#\\#) .app-shell:dir(DIR) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"])${docks}`)), `idle strip under a ${side} zone`);
-    assert.ok(layout.includes(caption(side, dir, ":not(#\\#) .app-shell:dir(DIR) > .railbar:is(.railbar-dock-bottom, .railbar-pinned-narrow) > .rail-icon-col.plugin-strip")), `docked strip under a ${side} zone`);
-    assert.ok(layout.includes(caption(side, dir, `:not(#\\#) .app-shell:dir(DIR) > .railbar[data-rail-motion="exiting"]:not(.railbar-open)${docks}:not(:has(> .rail-fullscreen))`)), `closing tablet window under a ${side} zone`);
+    assert.ok(flat.includes(caption(side, dir, `.app-shell:dir(DIR) > .railbar:is(.railbar-open, [data-rail-motion="exiting"])${docks}:not(:has(> .rail-fullscreen))`)), `open or leaving window under a ${side} zone`);
+    assert.ok(flat.includes(caption(side, dir, `.app-shell:dir(DIR) > .railbar:not(.railbar-open):not([data-rail-motion="exiting"])${docks}`)), `idle strip under a ${side} zone`);
+    assert.ok(flat.includes(caption(side, dir, ".app-shell:dir(DIR) > .railbar:is(.railbar-dock-bottom, .railbar-pinned-narrow) > .rail-icon-col.plugin-strip")), `docked strip under a ${side} zone`);
+    assert.ok(flat.includes(caption(side, dir, `.app-shell:dir(DIR) > .railbar[data-rail-motion="exiting"]:not(.railbar-open)${docks}:not(:has(> .rail-fullscreen))`)), `closing tablet window under a ${side} zone`);
   }
-  assert.match(layout, /\.railbar:is\(\.railbar-open, \[data-rail-motion="exiting"\]\):not\(\.railbar-dock-bottom\):not\(\.railbar-pinned-narrow\):not\(:has\(> \.rail-fullscreen\)\) \{\s*margin-block-start: var\(--desktop-caption-band\) !important;/);
-  assert.match(layout, /\.railbar:not\(\.railbar-open\):not\(\[data-rail-motion="exiting"\]\):not\(\.railbar-dock-bottom\):not\(\.railbar-pinned-narrow\) \{\s*inset-block-start: var\(--desktop-caption-band\) !important;/);
+  assert.match(layout, /\.railbar:is\(\.railbar-open, \[data-rail-motion="exiting"\]\):not\(\.railbar-dock-bottom\):not\(\.railbar-pinned-narrow\):not\(:has\(> \.rail-fullscreen\)\) \{\s*margin-block-start: var\(--desktop-caption-band\);/);
+  assert.match(layout, /\.railbar:not\(\.railbar-open\):not\(\[data-rail-motion="exiting"\]\):not\(\.railbar-dock-bottom\):not\(\.railbar-pinned-narrow\) \{\s*inset-block-start: var\(--desktop-caption-band\);/);
   // A bottom or narrow dock keeps its full-height host: only its strip moves.
   assert.match(layout, /> \.rail-icon-col\.plugin-strip \{\s*inset-block-start: calc\(var\(--desktop-caption-band\) - var\(--shell-edge\)\);\s*height: auto;/);
   // A tablet-band window closes into the cluster below the band, its morph
   // clamped like the cluster; a closing dock's strip there (the host at the
   // shell's top) sits at the band itself.
-  assert.match(layout, /\.railbar\[data-rail-motion="exiting"\][^{]*\{\s*margin-block-start: var\(--desktop-caption-band\) !important;/);
+  assert.match(layout, /\.railbar\[data-rail-motion="exiting"\][^{]*\{\s*margin-block-start: var\(--desktop-caption-band\);/);
   assert.match(layout, /\.app-shell:dir\(ltr\) > \.railbar,[^{]*\{\s*--rail-cluster-clear: var\(--desktop-caption-band\);/);
   assert.match(layout, /:not\(\.railbar-open\) > \.rail-icon-col\.plugin-strip \{\s*inset-block-start: var\(--desktop-caption-band\);/);
   assert.match(layout, /\.app-shell > \.railbar:has\(> \.rail-fullscreen\) \{\s*--rail-layer-top: var\(--desktop-caption-band\);\s*top: var\(--desktop-caption-band\);/);

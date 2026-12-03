@@ -521,22 +521,24 @@ html[data-theme-style="liquid-glass"] ::selection { background: var(--lg-selecti
    which it leaves alone; the stroke of a menu, popover, help tag or alert
    identifies the surface, and focus is the halo alone, so those keep their
    look. */
+@layer appearance { /* cascade layers: docs/dev/styles.md */
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ui-tooltip, .dialog-panel) {
-  border-color: var(--lg-stroke-glass) !important;
+  border-color: var(--lg-stroke-glass);
 }
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] :is(.ui-input, .ui-textarea, .sel select):not(:where(.ui-field-well, .ui-field-frame) *):focus-visible {
-  border-color: transparent !important;
+  border-color: transparent;
 }
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] .ui-checkbox-box {
-  border-color: var(--lg-stroke-field) !important;
+  border-color: var(--lg-stroke-field);
 }
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] .ui-checkbox input:checked + .ui-checkbox-box {
-  border-color: var(--accent) !important;
+  border-color: var(--accent);
 }
 /* The composer keeps the style's contour (styles.css); focus firms it rather
    than drawing the shared accent edge. */
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] .composer-card:focus-within {
-  border-color: var(--lg-stroke-strong) !important;
+  border-color: var(--lg-stroke-strong);
+}
 }
 
 /* Disabled controls keep the shared neutral look (styles.css, !important). */

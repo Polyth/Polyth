@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const read = (path: string) => readFileSync(resolve(import.meta.dirname, path), "utf8");
 
@@ -240,15 +241,16 @@ test("conversation code surfaces follow the configured glass material", () => {
   );
   assert.match(
     css,
-    /body\[data-glass="off"\] :is\(\.msg \.bubble pre, \.msg \.bubble \.md-code-block\)\s*\{[^}]*background:\s*var\(--material-glass-medium\);[^}]*backdrop-filter:\s*none !important/s,
+    /body\[data-glass="off"\] :is\(\.msg \.bubble pre, \.msg \.bubble \.md-code-block\)\s*\{[^}]*background:\s*var\(--material-glass-medium\);[^}]*\}\s*@layer appearance \{\s*body\[data-glass="off"\] :is\(\.msg \.bubble pre, \.msg \.bubble \.md-code-block\)\s*\{[^}]*backdrop-filter:\s*none;/s,
   );
   // Package cards in the transcript column (callouts, recaps) share the same
   // translucent chip instead of the opaque global `code` fill.
   assert.match(css, /\.msg \.bubble :not\(pre\) > code,\s*:where\(\.timeline-viewport\) :not\(pre\) > code\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--text\) 8%, transparent\);[^}]*font-size:\s*1em;[^}]*box-decoration-break:\s*clone/s);
   assert.match(
     css,
-    /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.msg \.bubble \.md-code-block pre\s*\{[^}]*backdrop-filter:\s*none !important/s,
+    /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.msg \.bubble \.md-code-block pre\s*\{[^}]*backdrop-filter:\s*none;/s,
   );
+  assertInAppearanceLayer(css, /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.msg \.bubble \.md-code-block pre\s*\{[^}]*backdrop-filter:\s*none;/s, "the code-block backdrop reset sits in the appearance layer");
   assert.match(css, /\.msg \.bubble pre code,\s*\.msg \.bubble \.md-code-block pre\s*\{[^}]*background:\s*transparent/s);
   assert.match(css, /\.msg \.bubble pre,\s*\.msg \.bubble pre code\s*\{[^}]*font-size:\s*var\(--font-code\)/s);
   // Markdown links take the theme's link ink everywhere (never browser
@@ -279,16 +281,22 @@ test("composer command suggestions stay compact and readable with backdrop blur"
   assert.match(css, /\.ac-popup > \*\s*\{[^}]*position:\s*relative[^}]*z-index:\s*1/s);
   assert.match(
     css,
-    /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.ac-popup\s*\{[^}]*background:\s*radial-gradient\([^}]*color-mix\(in srgb, var\(--material-glass-strong\) 98%, transparent\)[^}]*backdrop-filter:\s*blur\(var\(--material-glass-blur\)\) saturate\(var\(--material-glass-saturation\)\) !important/s,
+    /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.ac-popup\s*\{[^}]*background:\s*radial-gradient\([^}]*color-mix\(in srgb, var\(--material-glass-strong\) 98%, transparent\)[^}]*\}/s,
+  );
+  assertInAppearanceLayer(
+    css,
+    /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.ac-popup\s*\{\s*-webkit-backdrop-filter:[^}]*backdrop-filter:\s*blur\(var\(--material-glass-blur\)\) saturate\(var\(--material-glass-saturation\)\);/s,
+    "the suggestion blur sits in the appearance layer",
   );
   assert.match(
     css,
-    /body\[data-glass="off"\] :is\([\s\S]*?\.ac-popup[\s\S]*?background:\s*var\(--sidebar-glass-surface, var\(--material-glass\)\)[\s\S]*?backdrop-filter:\s*none !important/s,
+    /body\[data-glass="off"\] :is\([\s\S]*?\.ac-popup[\s\S]*?background:\s*var\(--sidebar-glass-surface, var\(--material-glass\)\)[\s\S]*?backdrop-filter:\s*none;/s,
   );
   assert.match(
     css,
-    /body\[data-glass="off"\] \.ac-popup::after\s*,[\s\S]*?backdrop-filter:\s*none !important/s,
+    /body\[data-glass="off"\] \.ac-popup::after\s*,[\s\S]*?backdrop-filter:\s*none;/s,
   );
+  assertInAppearanceLayer(css, /body\[data-glass="off"\] \.ac-popup::after,\s*body\[data-desktop-low-resource="true"\] \.ac-popup::after \{\s*-webkit-backdrop-filter: none;/, "the glass-off blur reset sits in the appearance layer");
   assert.doesNotMatch(
     css,
     /body:has\(\.composer-card \.model-picker-trigger\[aria-expanded="true"\]\) \.model-pop/,

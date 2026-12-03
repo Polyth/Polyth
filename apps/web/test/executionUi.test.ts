@@ -26,6 +26,7 @@ import { mcpResultBodies, mcpResultValue } from "../src/toolCallView.ts";
 import type { TaskActivityMsg, ToolMsg } from "../src/reduce.ts";
 import { api } from "@polyth/session/web-api";
 import { en } from "../src/i18n/locales/en.ts";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const tool = (patch: Partial<ToolMsg> = {}): ToolMsg => ({
   kind: "tool",
@@ -554,7 +555,8 @@ test("the inline stop action is a red outline with no fill and a preserved hit a
   // Press stays red under every style (Fluent's press would grey it).
   assert.match(css, /\.execution-stop\.ui-btn\.ui-btn--danger:active:not\(:disabled\)\s*\{[^}]*color: var\(--red\)/);
   // Borderless appearance clears every border; the Stop outline is kept.
-  assert.match(css, /body\[data-hide-borders="true"\] \.execution-stop\.ui-btn \{\s*border-color: var\(--execution-stop-line\) !important;/);
+  assert.match(css, /body\[data-hide-borders="true"\] \.execution-stop\.ui-btn \{\s*border-color: var\(--execution-stop-line\);/);
+  assertInAppearanceLayer(css, 'body[data-hide-borders="true"] .execution-stop.ui-btn {', "the Stop outline sits in the appearance layer");
   assert.match(css, /\.execution-stop\.ui-btn::after\s*\{[^}]*var\(--hit-min\)[^}]*var\(--control-h-sm\)/s);
   // Beside the chip pill it takes the pill's height.
   assert.match(css, /body\[data-activity-style="chip"\]:is\(:not\(\[data-shell-look\]\), \[data-shell-look="standard"\]\) \.activity-group\.has-live-stop > \.activity-live-stop \{ align-self: stretch; \}/);
