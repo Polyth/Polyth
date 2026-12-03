@@ -531,6 +531,41 @@ test("Menu radio rows with their own icon are marked by the row, not a check col
   } finally { await view.unmount(); }
 });
 
+test("Menu rows: a trailing decoration, and an icon-only second action that is its own menu item", async () => {
+  media.compact = false;
+  media.phone = false;
+  const chosen: string[] = [];
+  const view = await mount(createElement(ui.Menu, {
+    label: "Space",
+    entries: [
+      { id: "a", label: "Personal", onSelect: () => chosen.push("a"), trailing: () => createElement("span", { className: "seal-probe" }) },
+      "separator",
+      {
+        id: "new", label: "New space…", icon: ui.PlusIcon, onSelect: () => chosen.push("new"),
+        secondary: { id: "manage", label: "Manage spaces", icon: ui.SettingsIcon, onSelect: () => chosen.push("manage") },
+      },
+    ],
+    children: (trigger: object) => createElement("button", { ...trigger, className: "menu-trigger" }, "Space"),
+  }));
+  try {
+    await act(async () => { view.container.querySelector<HTMLButtonElement>(".menu-trigger")!.click(); });
+    const menu = document.body.querySelector<HTMLElement>('[role="menu"]')!;
+    assert.ok(menu.querySelector('[data-menu-entry="a"] > .ui-menu-item-trailing > .seal-probe'), "the decoration trails its row");
+    const pair = menu.querySelector<HTMLElement>(".ui-menu-item-pair")!;
+    assert.equal(pair.getAttribute("role"), "none");
+    const gear = pair.querySelector<HTMLButtonElement>('[data-menu-entry="manage"]')!;
+    assert.equal(gear.getAttribute("role"), "menuitem");
+    assert.equal(gear.getAttribute("aria-label"), "Manage spaces");
+    assert.equal(pair.querySelector('[data-menu-entry="new"] button'), null, "no button nested in the row");
+    // Arrow keys reach the second action after its row.
+    const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((item) => item.getAttribute("data-menu-entry"));
+    assert.deepEqual(items, ["a", "new", "manage"]);
+    await act(async () => { gear.click(); });
+    assert.deepEqual(chosen, ["manage"]);
+    assert.equal(document.body.querySelector('[role="menu"]'), null, "choosing it closes the menu");
+  } finally { await view.unmount(); }
+});
+
 test("Menu controlled open: external state opens it and focus returns to returnFocusRef", async () => {
   media.compact = false;
   media.phone = false;

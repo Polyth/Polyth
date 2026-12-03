@@ -7234,8 +7234,8 @@ export const UI_SLOTS = [
   "settings.users.invite.methods",
   // Settings → Spaces: a section below this server's Spaces (Polyth Link: the
   // other servers joined, and joining one). Mounted with `{ settingsTarget }`;
-  // `meta.joinsServers: true` says it handles the page's `join` target, and
-  // the Space menus then offer "Join another server…".
+  // `meta.joinsServers: true` says it handles the page's `join` target
+  // (joining another server lives on this page, not in the Space menus).
   "settings.spaces.sections",
   // Settings → Voice: another package's part of the one Voice destination
   // (voice mode adds Conversation). `meta.sectionId` and `meta.label` name the

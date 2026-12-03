@@ -9583,51 +9583,56 @@ color: var(--text-dim);
 .workspace-mode-switch button.active {
   color: var(--text); background: var(--raised); box-shadow: var(--inset-hi), 0 1px 2px rgba(0, 0, 0, .22);
 }
-/* Space switcher — the tenancy indicator. Reads as a caption beside the
-   brand: no border, no fill until hover, so it never competes with the
-   workspace mode switch next to it. */
-.space-switcher {
-  display: flex; flex: none; align-items: center; gap: 4px;
-  max-width: 220px; height: 26px; padding: 0 6px;
+/* Space crumb (SpaceSwitcher.tsx) — the tenancy indicator, the chat title's
+   first crumb: "[S] studio / <chat>". A quiet caption, no fill until hover;
+   its caret shows only while the menu is open. In the Sidebar drawer it is
+   the same glyph and name with a caret. */
+.space-crumb {
+  display: inline-flex; flex: none; align-items: center; gap: 6px;
+  max-width: 220px; height: 28px; padding: 0 var(--space-2) 0 6px;
   border: none; border-radius: var(--radius-control);
   background: transparent; color: var(--muted);
-  font-size: 12px; font-weight: 600; letter-spacing: -.01em;
+  font: inherit; font-size: var(--font-label); font-weight: 500; white-space: nowrap;
 }
+.space-crumb[aria-expanded="true"] { background: var(--surface-overlay-hover); color: var(--text); }
 @media (hover: hover) {
-  .space-switcher:hover:where(:not(:disabled)) { color: var(--text); background: var(--elevated); }
+  .space-crumb:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); color: var(--text); }
 }
-.space-switcher[disabled] { opacity: .6; }
-.space-switcher-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.space-switcher .space-switcher-mark { width: var(--icon-sm); height: var(--icon-sm); margin-inline-end: 2px; }
-/* Another server's Space names its server, so it never passes for one of
-   this server's. A quiet chip: the Space name stays the label. */
-.space-switcher-server {
-  flex: none; max-width: 72px; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  border-radius: var(--radius-control); background: var(--sunken); color: var(--muted);
-  font-size: 10.5px; font-weight: 500; line-height: 16px;
-}
+.space-crumb[disabled] { opacity: .6; }
+.space-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.space-crumb > svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); color: var(--muted); }
+.space-crumb .space-glyph { width: 15px; height: 15px; color: inherit; }
+.space-crumb .space-mark { width: 15px; height: 15px; font-size: 8.5px; }
+.space-crumb--drawer { padding-inline-end: 6px; }
+.space-crumb-slash { flex: none; margin-inline-end: -2px; color: var(--faint); font-size: var(--font-label); }
+.desktop-session-status-row:has(> .space-crumb-slash) { gap: 2px; }
 
-/* A Space's monogram (spaceMenu.tsx SpaceMark): its first letter on one of
-   the identity tones (`data-person-tone`), or on the Space's own colour. A
-   rounded square, so a Space never passes for a person's round monogram. In
-   a menu row it takes the row's icon box (`.ui-icon--sm/--lg`). */
+/* A Space's glyph (spaceMenu.tsx SpaceGlyph): an outlined monogram in the
+   project glyph's ink (`.project-glyph`), so a Space reads as a project one
+   level up; a rounded square, so it never passes for a person's round
+   monogram. A colour the person chose fills it. A Space on another server
+   carries the SSH project's globe (`.project-remote-marker`). The outline is
+   the glyph's own stroke, not a border, so "Hide borders" keeps it. */
 .space-mark {
-  display: inline-grid; flex: none; place-items: center;
-  width: var(--icon-md); height: var(--icon-md); border-radius: 28%;
-  background: var(--space-mark-fill, var(--person-tone, var(--muted)));
-  color: var(--person-tone-ink, var(--bg));
-  font-size: calc(var(--icon-md) * .56); font-weight: 700; line-height: 1;
+  --space-mark-stroke: 1.6px;
+  box-sizing: border-box; display: inline-grid; flex: none; place-items: center;
+  width: 17px; height: 17px; border-radius: 5px;
+  box-shadow: inset 0 0 0 var(--space-mark-stroke) currentColor;
+  background: transparent; color: inherit;
+  font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0;
   user-select: none;
 }
-.space-mark.ui-icon--sm, .space-switcher .space-switcher-mark { font-size: calc(var(--icon-sm) * .6); }
-.space-mark.ui-icon--lg { font-size: calc(var(--icon-lg) * .54); }
-/* A menu row tints its glyphs muted; a mark's letter keeps its ink. */
-:is(.ui-menu-item, .ui-menu-sheet-item) .space-mark.ui-icon { color: var(--person-tone-ink, var(--bg)); }
-/* The Space menu's headings name servers, so they read as names, not as
-   capitalised section labels; its actions stay quieter than the Spaces. */
-.space-menu .ui-menu-heading { color: var(--muted); font-weight: 600; letter-spacing: 0; text-transform: none; }
+.space-mark[data-filled] { box-shadow: none; background: var(--space-mark-fill); color: var(--bg); }
+/* In a menu row the glyph takes the row's icon box, in the row's dim ink. */
+.space-menu .space-glyph.ui-icon { width: var(--icon-sm); height: var(--icon-sm); color: var(--text-dim); }
+.space-menu .space-glyph .space-mark { width: 15px; height: 15px; font-size: 8.5px; }
+/* The globe sits on the mark's corner, clear of its letter. */
+:is(.space-menu, .space-crumb) .space-glyph .project-remote-marker { inset-block-start: -4px; inset-inline-start: -5px; transform: scale(.75); transform-origin: 0 0; }
 .space-menu .ui-menu-item[role="menuitem"]:not(:hover, :focus-visible) { color: var(--muted); }
-.space-mark.is-row { width: 36px; height: 36px; border-radius: 10px; font-size: var(--font-label); }
+/* A Settings → Spaces row: the glyph on the row's 36px icon box. */
+.space-glyph.is-row { width: 36px; height: 36px; }
+.space-glyph.is-row .space-mark { --space-mark-stroke: 1.8px; width: 24px; height: 24px; border-radius: 7px; font-size: 12px; }
+.space-glyph.is-row .project-remote-marker { inset-inline-start: 2px; inset-block-start: 2px; }
 .spaces-page-server { display: inline-flex; align-items: center; gap: var(--space-2); }
 
 .workspace-customize {
@@ -18838,6 +18843,31 @@ body .ui-btn .ui-spinner {
 :dir(rtl) .ui-menu-back-icon { transform: scaleX(-1); }
 .ui-menu-back .ui-menu-item-label { font-weight: 600; }
 .ui-menu-item-switch::after { content: none; }
+/* A trailing decoration (a status seal) sits on the row's inline-end edge. */
+.ui-menu-item-trailing { display: inline-flex; flex: none; margin-inline-start: auto; }
+/* A row that shares its line with an icon-only action (MenuAction.secondary):
+ * the row fills the line, the action sits at its end with the row's height. */
+.ui-menu-item-pair { display: flex; align-items: center; gap: 2px; }
+.ui-menu-item-pair > :is(.ui-menu-item, .ui-menu-sheet-item) { flex: 1; min-width: 0; }
+.ui-menu-item-secondary {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: max(32px, var(--hit-min));
+  height: max(32px, var(--hit-min));
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--muted);
+}
+.ui-menu-sheet-list .ui-menu-item-secondary { width: max(48px, var(--tap)); height: max(48px, var(--tap)); border-radius: var(--radius-control); }
+.ui-menu-item-secondary .ui-icon { color: inherit; }
+.ui-menu-item-secondary:focus-visible { background: var(--surface-overlay-hover); color: var(--text); }
+@media (hover: hover) {
+  .ui-menu-item-secondary:hover { background: var(--surface-overlay-hover); color: var(--text); }
+}
+.ui-menu-sheet-list .ui-menu-item-secondary:active { background: var(--surface-overlay-hover); }
 .ui-menu-item-swatch {
   width: 10px;
   height: 10px;

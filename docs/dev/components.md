@@ -227,6 +227,12 @@ viewport**:
   any non-modifier key typed outside it dismisses it and still reaches the
   editor. The same menu opened by right-click or Shift+F10 stays focused so
   it is keyboard-operable.
+- A menu row may carry a quiet decoration at its end (`MenuAction.trailing`,
+  e.g. a status seal) and one icon-only second action on the same line
+  (`MenuAction.secondary`, e.g. the Space menu's "New space…" + gear for
+  Manage spaces). The second action is its own `menuitem` with an accessible
+  name, reached by the arrow keys after its row; never nest a button inside a
+  row.
 - Keyboard navigation: every interactive element reachable and operable by
   keyboard; visible focus (`--focus-ring`, `focus-visible` styles).
 - Accessible names: `aria-label`/`aria-labelledby` on icon-only controls

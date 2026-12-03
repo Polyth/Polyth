@@ -2325,28 +2325,31 @@ presets, addresses and invitation copy in `usersModel.test.ts`.
 
 ### 3.7 Space switcher and Settings → Spaces
 
-Every Polyth server names its first Space "Personal", so a Space's name never
-tells this server's Space from one joined on another server. The switcher
-(`SpaceSwitcher.tsx`, header) and the phone Navigator's title share one menu
-(`spaceMenu.tsx` `spaceMenuEntries`):
+A Space reads as a project one level up, "like an SSH project". The switcher
+(`SpaceSwitcher.tsx`), the Sidebar drawer and the phone Navigator's title share
+one menu (`spaceMenu.tsx` `spaceMenuEntries`) and one glyph (`SpaceGlyph`):
 
-- **Grouped by server** once the person has joined another server: this
-  server's Spaces under the name its owner chose, with "This server" beside it
-  (or under "This server" alone when none was chosen), then each joined
-  server's under its own name, with "Offline" while it is unreachable
-  (`MenuHeading.detail`). With one server there are no headings.
-- **Space marks.** Each row and the trigger carry the Space's monogram, a
-  rounded square on its identity tone (`assignPersonTones` over every Space id,
-  so up to four Spaces never share one) or on the Space's own colour. The
-  trigger adds the server chip beside joined Spaces. The current Space is
-  marked by its highlighted row, not a check: a `Menu` radio row with its own
-  icon reserves no check column, so the marks sit at the row's edge. Server
-  headings are sentence case (`.space-menu`), since they are names.
-- **Actions** sit under a separator with their own glyphs and muted labels: New space… (only
-  with `canCreate`; prompts for a name and switches into it), Manage spaces…
-  (Settings → Spaces) and Join another server… (only when a
-  `settings.spaces.sections` contribution `joinsServers`). The phone adds the
-  app's Switch server.
+- **Only with a choice.** Everything appears once there are 2+ Spaces (this
+  server's plus the ones joined on another server); one Space has no chrome.
+- **Glyph.** An outlined monogram — a rounded square stroked in
+  `currentColor`, the Space's initial inside — in the project glyph's ink
+  (`.project-glyph`). The stroke is an inset shadow, not a border, so "Hide
+  borders" keeps it. A colour the person chose (`space.color`) fills it. A
+  Space on another server carries the SSH project's globe
+  (`.project-remote-marker`, "On another server").
+- **Chat title crumb.** On desktop the Space is the title's first crumb,
+  "[S] studio / <chat> ⌄" (`DesktopSessionStatus` `leading`); its caret shows
+  only while its menu is open. With no chat open the crumb stands alone where
+  the title goes. Nothing sits beside the brand any more. The bare layout
+  lets the crumb take clicks (`shellLayout.css`).
+- **Menu.** One flat list, no server headings: every Space with its glyph, a
+  joined Space that is unreachable says "Offline". The current Space is its
+  highlighted row (a `Menu` radio row with its own icon reserves no check
+  column). Under a separator, one row of actions: New space… (only with
+  `canCreate`; prompts for a name and switches into it) with a trailing gear
+  for Manage spaces (`MenuAction.secondary`, Settings → Spaces); without
+  `canCreate` the row is Manage spaces… alone. Joining another server lives on
+  Settings → Spaces, not in the menu. The phone adds the app's Switch server.
 
 Settings → Spaces (`settings/SpacesPage.tsx`, System group) lists this
 server's Spaces in Users-list rows: mark, name, a Current badge, role and
@@ -2358,7 +2361,7 @@ The packages' sections follow (Polyth Link: the servers joined, rename and
 leave, then a pairing link to join one more). The page stays in a joined
 Space: `/api/spaces` and `/api/tunnel` are this server's.
 
-Coverage: `apps/web/test/spaceMenu.test.ts` (grouping, actions),
+Coverage: `apps/web/test/spaceMenu.test.ts` (flat list, actions row),
 `spaces.test.ts` (client state, source guards),
 `packages/tunnel/test/linkPageUi.test.ts` (joining, the forwarded `join`
 target), `packages/server/test/joinedSpaceHttp.test.ts` (`serverName`).

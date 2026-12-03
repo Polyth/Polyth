@@ -113,7 +113,7 @@ export default defineWebPackage((host) => () => {
       meta: { inviteMethod: tunnelInviteMethod(api, createTranslate(host), SmartphoneIcon, () => host.ui.locale.get?.()) },
     }),
     // Settings → Spaces: the other Polyth servers joined, and joining one.
-    // It handles the page's `join` target, so the Space menus offer joining.
+    // It handles the page's `join` target (joining lives on this page).
     host.slots.register({
       slot: "settings.spaces.sections",
       id: "tunnel.joined-servers",

@@ -1,98 +1,68 @@
-// The Space menu, shared by the header switcher (SpaceSwitcher.tsx) and the
-// phone Navigator (MobileNavigator.tsx), and the Space mark both draw.
+// The Space menu, shared by the chat title's Space crumb (SpaceSwitcher.tsx),
+// the phone Navigator's title (MobileNavigator.tsx) and the Sidebar drawer,
+// and the Space glyph they all draw.
 //
-// Every Polyth server names its first Space "Personal", so a Space's name
-// alone never tells this server's from one joined on another server. Once a
-// person has joined another server, the menu groups Spaces under the server
-// they live on: this server's under the name its owner chose (else "This
-// server"), each other server's under its own name and, while unreachable,
-// "Offline". The actions sit under a separator with their own glyphs, so they
-// never read as one more Space.
+// A Space reads as a project one level up: its glyph is an outlined monogram
+// in the project glyph's ink, and a Space on another server (one joined
+// through Polyth Link) carries the same globe as an SSH project. The menu is
+// one flat list — no server headings — then one row of actions: "New space…"
+// with a gear for Manage spaces. Joining another server lives on Settings →
+// Spaces.
 import type { CSSProperties, ReactNode } from "react";
 import type { JoinedSpaceDto, SpaceSummaryDto } from "@polyth/contracts";
+import { Icon as AppIcon } from "../icons.tsx";
 import { tr } from "../i18n/index.ts";
 import { confirmAlert, promptAlert } from "../alerts.ts";
-import { assignPersonTones } from "../personIdentity.ts";
-import { listSlots } from "../slots.ts";
 import { openSettingsPage } from "../store.ts";
 import { createSpace, getSpacesState, switchSpace, type SpacesState } from "../spaces.ts";
-import { LinkIcon, PlusIcon, SettingsIcon, type MenuEntry } from "./ui/index.ts";
+import { PlusIcon, SettingsIcon, type MenuAction, type MenuEntry } from "./ui/index.ts";
 
 /** Settings → Spaces (SpacesPage.tsx). */
 export const SPACES_SETTINGS_PAGE = "spaces";
 
 /** Sections other packages add to Settings → Spaces. A contribution whose
- *  `meta.joinsServers` is true handles the page's `join` target, and the
- *  menus then offer "Join another server…". */
+ *  `meta.joinsServers` is true handles the page's `join` target. */
 export const SPACES_SECTIONS_SLOT = "settings.spaces.sections";
 
-type AnySpace = SpaceSummaryDto | JoinedSpaceDto;
+export type AnySpace = SpaceSummaryDto | JoinedSpaceDto;
 
-/** One server's Spaces, as the menu and the Spaces page group them. */
-export interface SpaceServerGroup {
-  /** "local" for this server, else the Link connection id. */
-  key: string;
-  label: string;
-  local: boolean;
-  online: boolean;
-  spaces: AnySpace[];
-}
+/** Whether a Space lives on another server (joined through Polyth Link). */
+export const isJoinedSpace = (space: AnySpace): space is JoinedSpaceDto => "connectionId" in space;
 
-/** This server's Spaces first, then each joined server's, in the order the
- *  server lists them. */
-export function spaceServerGroups(state: Pick<SpacesState, "spaces" | "joined" | "serverName">): SpaceServerGroup[] {
-  const groups: SpaceServerGroup[] = [{
-    key: "local",
-    label: state.serverName ?? tr("spaces.thisServer"),
-    local: true,
-    online: true,
-    spaces: state.spaces,
-  }];
-  const byConnection = new Map<string, SpaceServerGroup>();
-  for (const space of state.joined) {
-    let group = byConnection.get(space.connectionId);
-    if (!group) {
-      group = { key: space.connectionId, label: space.serverLabel, local: false, online: space.online, spaces: [] };
-      byConnection.set(space.connectionId, group);
-      groups.push(group);
-    }
-    group.spaces.push(space);
-  }
-  return groups;
-}
+/** Every Space the person can open, this server's first, in the server's order. */
+export const allSpaces = (state: Pick<SpacesState, "spaces" | "joined">): AnySpace[] =>
+  [...state.spaces, ...state.joined];
 
-/** Distinct tones for every Space the person can open, here and elsewhere. */
-export const spaceTones = (state: Pick<SpacesState, "spaces" | "joined">): Map<string, number> =>
-  assignPersonTones([...state.spaces, ...state.joined].map((space) => space.id));
-
-/** A Space's monogram: its first letter on its tone, or on its own colour. */
-export function SpaceMark({ name, tone, color, className }: {
-  name: string;
-  tone: number | undefined;
-  color?: string | undefined;
+/** A Space's glyph: an outlined monogram (filled with the Space's own colour
+ *  when the person chose one), with the SSH project's globe when the Space is
+ *  on another server. */
+export function SpaceGlyph({ space, className }: {
+  space: AnySpace;
   className?: string | undefined;
 }): ReactNode {
-  const initial = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "?";
+  const initial = Array.from(space.name.trim())[0]?.toLocaleUpperCase() ?? "?";
   return (
-    <span
-      className={`space-mark${className ? ` ${className}` : ""}`}
-      data-person-tone={tone}
-      style={color ? { "--space-mark-fill": color } as CSSProperties : undefined}
-      aria-hidden="true"
-    >
-      {initial}
+    <span className={`project-glyph space-glyph${className ? ` ${className}` : ""}`}>
+      <span
+        className="space-mark"
+        data-filled={space.color ? "" : undefined}
+        style={space.color ? { "--space-mark-fill": space.color } as CSSProperties : undefined}
+        aria-hidden="true"
+      >
+        {initial}
+      </span>
+      {isJoinedSpace(space) && (
+        <span className="project-remote-marker" role="img" aria-label={tr("spaces.anotherServer")} title={tr("spaces.anotherServer")}>
+          <AppIcon.globe />
+        </span>
+      )}
     </span>
   );
 }
 
-/** The mark in a menu row's icon column, sized like the row's glyphs. */
-const markIcon = (space: AnySpace, tone: number | undefined) =>
-  (props?: { className?: string }) => <SpaceMark name={space.name} tone={tone} color={space.color} className={props?.className} />;
-
-/** Whether a package offers joining another server on the Spaces page. */
-export function canJoinServers(): boolean {
-  return listSlots(SPACES_SECTIONS_SLOT).some((item) => item.meta?.joinsServers === true);
-}
+/** The glyph in a menu row's icon column, sized like the row's glyphs. */
+const glyphIcon = (space: AnySpace) =>
+  (props?: { className?: string }) => <SpaceGlyph space={space} className={props?.className} />;
 
 /**
  * Ask for a name and create a Space. `open` switches into it, as the menu's
@@ -121,50 +91,31 @@ export async function createSpaceFromPrompt({ open }: { open: boolean }): Promis
 }
 
 /**
- * The menu's entries: the Spaces (grouped by server once there is more than
- * one), then a separator and the actions. `extra` actions (the phone's
- * "Switch server") join the actions group.
+ * The menu's entries: every Space in one flat list, then a separator and one
+ * row of actions — "New space…" with a gear for Manage spaces (the gear alone
+ * becomes "Manage spaces…" when the person may not create one). `extra`
+ * actions (the phone's "Switch server") close the list.
  */
 export function spaceMenuEntries(state: SpacesState, extra: readonly MenuEntry[] = []): MenuEntry[] {
-  const tones = spaceTones(state);
   const row = (space: AnySpace): MenuEntry => ({
     id: `space:${space.id}`,
     label: space.name,
     kind: "radio",
     checked: space.id === state.activeSpaceId,
-    icon: markIcon(space, tones.get(space.id)),
+    icon: glyphIcon(space),
+    ...(isJoinedSpace(space) && !space.online ? { detail: tr("spaces.offline") } : {}),
     disabled: state.switching,
     onSelect: () => { void switchSpace(space.id); },
   });
-  const groups = spaceServerGroups(state);
-  const spaces: MenuEntry[] = groups.length > 1
-    ? groups.flatMap((group): MenuEntry[] => {
-      const detail = group.local
-        ? state.serverName ? tr("spaces.thisServer") : undefined
-        : group.online ? undefined : tr("spaces.offline");
-      return [{ heading: group.label, ...(detail ? { detail } : {}) }, ...group.spaces.map(row)];
-    })
-    : state.spaces.map(row);
-  const actions: MenuEntry[] = [
-    ...(state.canCreate ? [{
+  const manage = () => openSettingsPage(SPACES_SETTINGS_PAGE);
+  const actions: MenuAction = state.canCreate
+    ? {
       id: "spaces:new",
       label: tr("spaces.newSpace"),
       icon: PlusIcon,
       onSelect: () => { void createSpaceFromPrompt({ open: true }); },
-    }] : []),
-    {
-      id: "spaces:manage",
-      label: tr("spaces.manage"),
-      icon: SettingsIcon,
-      onSelect: () => openSettingsPage(SPACES_SETTINGS_PAGE),
-    },
-    ...(canJoinServers() ? [{
-      id: "spaces:join",
-      label: tr("spaces.join"),
-      icon: LinkIcon,
-      onSelect: () => openSettingsPage(SPACES_SETTINGS_PAGE, { sectionId: "join" }),
-    }] : []),
-    ...extra,
-  ];
-  return [...spaces, "separator", ...actions];
+      secondary: { id: "spaces:manage", label: tr("spaces.manage"), icon: SettingsIcon, onSelect: manage },
+    }
+    : { id: "spaces:manage", label: tr("spaces.manage"), icon: SettingsIcon, onSelect: manage };
+  return [...allSpaces(state).map(row), "separator", actions, ...extra];
 }

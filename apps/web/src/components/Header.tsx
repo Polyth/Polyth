@@ -531,13 +531,12 @@ export default function Header() {
   const chatSurface = workspaceContentMode === "chat" && view === "session";
   const occupancy = useHeaderOccupancy(mode === "wide" && session !== null);
   // The bare layout keeps only the chat title over the conversation (and the
-  // Space switcher, when there is a Space to switch to); its tools, actions
+  // Space crumb, when there is a Space to switch to); its tools, actions
   // and account live in the columns (ShellDock.tsx).
   const spaces = useSpaces();
-  // SpaceSwitcher loads the list when it mounts; the bare bar has to know
-  // whether there is a choice before it can mount one.
-  const bareLayout = shell.layout === "bare";
-  useEffect(() => { if (bareLayout) void loadSpaces(); }, [bareLayout]);
+  // The Space crumb leads the chat title, and stands alone without a chat:
+  // the bar has to know whether there is a choice before it can mount one.
+  useEffect(() => { void loadSpaces(); }, []);
   // Another server's Space the person joined is a choice too.
   const multiSpace = spaces.status === "ready" && spaces.spaces.length + spaces.joined.length > 1;
   const showTitle = session !== null && shell.title;
@@ -569,15 +568,11 @@ export default function Header() {
       {shell.layout === "bare" && (
         <div ref={occupancy.leadingRef} className="header-left-cluster">
           <DesktopServerSwitcher />
-          <SpaceSwitcher />
         </div>
       )}
       {shell.layout !== "bare" && !(compact && chatSurface) && <div ref={occupancy.leadingRef} className="header-left-cluster">
         {shell.layout === "classic" && <ShellBrand />}
         <DesktopServerSwitcher />
-        {/* Quiet by design: it renders only when more than one Space
-            exists, and reads as a caption beside the brand. */}
-        <SpaceSwitcher />
         {/* Chat, Canvas and the workbench profiles, in the person's order;
             each can be hidden (HeaderViewTabs.tsx, viewTabs.ts). */}
         {(!compact || !chatSurface || workspaceMode === "edit") && <HeaderViewTabs editing={workspaceMode === "edit"} />}
@@ -589,7 +584,9 @@ export default function Header() {
       {showTitle && session && (
         <DesktopSessionStatus
           showTrigger={showSessionStatus}
-          leading={<SessionBack sessionId={session.id} presentation="bar" />}
+          // The Space is the title's first crumb: "studio / <chat>". It
+          // renders only when there is more than one Space to choose from.
+          leading={<><SessionBack sessionId={session.id} presentation="bar" /><SpaceSwitcher slash /></>}
           trailing={sessionStatusContribution}
           caption={[
             compact ? projectName : undefined,
@@ -597,6 +594,12 @@ export default function Header() {
             session.sharing?.owner ? tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) }) : undefined,
           ].filter(Boolean).join(" · ") || undefined}
         />
+      )}
+      {/* With no chat open the Space crumb stands alone where the title goes. */}
+      {!showTitle && multiSpace && !(compact && chatSurface) && (
+        <div className="desktop-session-status desktop-session-status--space">
+          <div className="desktop-session-status-row"><SpaceSwitcher /></div>
+        </div>
       )}
       {compact && chatSurface && !session && (
         <div className="header-compact-title">

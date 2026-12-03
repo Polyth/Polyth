@@ -1,20 +1,29 @@
 // Space switcher: the one piece of tenancy that is visible in the shell.
 //
-// It is deliberately quiet — a text button with a caret that sits beside the
-// brand, not a coloured card. Everything it shows is already authorized: the
-// server only ever returns Spaces this identity belongs to, so there is no
-// client-side filtering here to get wrong. The menu (spaceMenu.tsx) is the
-// phone Navigator's too; managing Spaces is Settings → Spaces.
+// On desktop it is the chat title's first crumb — "[S] studio / <chat>" —
+// and, with no chat open, the crumb alone; in the Sidebar drawer it is the
+// same glyph and name with a caret. Everything it shows is already
+// authorized: the server only ever returns Spaces this identity belongs to,
+// so there is no client-side filtering here to get wrong. The menu
+// (spaceMenu.tsx) is the phone Navigator's too; managing Spaces is
+// Settings → Spaces.
 import { useEffect } from "react";
 import { tr } from "../i18n/index.ts";
+import { Icon } from "../icons.tsx";
 import { activeJoinedSpace, activeSpace, loadSpaces, useSpaces } from "../spaces.ts";
 import { Menu } from "./ui/index.ts";
 import { useSlotVersion } from "./slots/SlotHost.ts";
-import { SpaceMark, spaceMenuEntries, spaceTones } from "./spaceMenu.tsx";
+import { SpaceGlyph, spaceMenuEntries } from "./spaceMenu.tsx";
 
-export default function SpaceSwitcher() {
+export default function SpaceSwitcher({ placement = "title", slash = false }: {
+  /** "title": the chat title's quiet crumb, its caret only while open.
+   *  "drawer": the drawer's tool row, its caret always shown. */
+  placement?: "title" | "drawer";
+  /** Followed by the chat's title: draw the crumb's "/". */
+  slash?: boolean;
+}) {
   const state = useSpaces();
-  // A package adds "Join another server…" after boot: re-read when it does.
+  // A package adds Settings → Spaces sections after boot: re-read when it does.
   useSlotVersion();
 
   useEffect(() => { void loadSpaces(); }, []);
@@ -24,37 +33,31 @@ export default function SpaceSwitcher() {
   // another Space here, or one joined on another Polyth server.
   if (state.status !== "ready" || state.spaces.length + state.joined.length < 2) return null;
 
-  const joinedCurrent = activeJoinedSpace(state);
-  const current = activeSpace(state) ?? joinedCurrent;
-  // Beside another server's Spaces every Space names its server, this
-  // server's too when its owner named it: two "Personal"s never look alike.
-  const server = joinedCurrent?.serverLabel ?? (state.joined.length ? state.serverName : null);
+  const current = activeSpace(state) ?? activeJoinedSpace(state);
 
   return (
-    <Menu
-      label={tr("spaces.switcherLabel", { name: current?.name ?? "" })}
-      title={tr("spaces.title")}
-      entries={spaceMenuEntries(state)}
-      align="start"
-      className="space-menu"
-    >
-      {(trigger) => (
-        <button {...trigger} className="space-switcher header-control" disabled={state.switching}>
-          {current && (
-            <SpaceMark
-              name={current.name}
-              tone={spaceTones(state).get(current.id)}
-              color={current.color}
-              className="space-switcher-mark"
-            />
-          )}
-          <span className="space-switcher-name">{current?.name ?? tr("spaces.title")}</span>
-          {server && <span className="space-switcher-server">{server}</span>}
-          <svg className="ui-icon ui-icon--sm" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M4.5 6.5 8 10l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      )}
-    </Menu>
+    <>
+      <Menu
+        label={tr("spaces.switcherLabel", { name: current?.name ?? "" })}
+        title={tr("spaces.title")}
+        entries={spaceMenuEntries(state)}
+        align="start"
+        className="space-menu"
+      >
+        {(trigger) => (
+          <button
+            {...trigger}
+            type="button"
+            className={`space-crumb header-control${placement === "drawer" ? " space-crumb--drawer" : ""}`}
+            disabled={state.switching}
+          >
+            {current && <SpaceGlyph space={current} />}
+            <span className="space-crumb-name" dir="auto">{current?.name ?? tr("spaces.title")}</span>
+            {(placement === "drawer" || trigger["aria-expanded"]) && <Icon.chevronDown />}
+          </button>
+        )}
+      </Menu>
+      {slash && <span className="space-crumb-slash" aria-hidden="true">/</span>}
+    </>
   );
 }

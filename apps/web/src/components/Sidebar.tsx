@@ -1765,7 +1765,7 @@ export default function Sidebar() {
                 {/* Phone entry point: the header collapses on phones, so the
                     drawer carries the Space switcher instead. */}
                 <DesktopServerSwitcher />
-                <SpaceSwitcher />
+                <SpaceSwitcher placement="drawer" />
                 <IconButton
                   icon={SearchIcon}
                   label={tr("sidebar.searchProjectsWorktreesAndSessions")}

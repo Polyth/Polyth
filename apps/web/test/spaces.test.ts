@@ -82,13 +82,15 @@ test("a Space switch reloads the shell instead of patching state in place", () =
   );
 });
 
-test("the switcher is quiet, server-driven, and reachable on phones", () => {
+test("the switcher is the chat title's quiet crumb, server-driven, and reachable on phones", () => {
   const switcher = source("../src/components/SpaceSwitcher.tsx");
   const header = source("../src/components/Header.tsx");
   const sidebar = source("../src/components/Sidebar.tsx");
 
-  assert.ok(header.includes("<SpaceSwitcher />"), "the header carries the switcher on desktop");
-  assert.ok(sidebar.includes("<SpaceSwitcher />"), "the phone drawer carries it too");
+  assert.ok(header.includes("<SpaceSwitcher slash />"), "the Space leads the chat title: studio / <chat>");
+  assert.ok(header.includes("<SpaceSwitcher />"), "with no chat open the crumb stands alone");
+  assert.ok(!/header-left-cluster[\s\S]{0,400}<SpaceSwitcher/.test(header), "no plated switcher beside the brand");
+  assert.ok(sidebar.includes('<SpaceSwitcher placement="drawer" />'), "the drawer carries it too");
   // It hides itself in the single-Space installation that most users have
   // (one Space here and none joined on another server).
   assert.match(switcher, /state\.spaces\.length \+ state\.joined\.length < 2/);
@@ -99,9 +101,9 @@ test("the switcher is quiet, server-driven, and reachable on phones", () => {
   assert.ok(!switcher.includes("header-brand"), "it does not restyle the brand");
 });
 
-test("space switcher styles use canonical tokens only", () => {
+test("space crumb and glyph styles use canonical tokens only", () => {
   const styles = source("../src/styles.css");
-  const block = styles.slice(styles.indexOf(".space-switcher {"), styles.indexOf(".workspace-customize {"));
+  const block = styles.slice(styles.indexOf(".space-crumb {"), styles.indexOf(".workspace-customize {"));
   assert.ok(block.length > 0, "the switcher has styles");
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(block), "no hardcoded colors");
   assert.match(block, /var\(--radius-control\)/);
@@ -129,7 +131,8 @@ test("a joined Space of another server is listed apart, can be active, and is ne
   const switcher = source("../src/components/SpaceSwitcher.tsx");
   assert.match(switcher, /state\.spaces\.length \+ state\.joined\.length < 2/, "one own Space plus a joined one is a choice");
   const menu = source("../src/components/spaceMenu.tsx");
-  assert.match(menu, /openSettingsPage\(SPACES_SETTINGS_PAGE, \{ sectionId: "join" \}\)/, "joining lives on Settings → Spaces");
+  assert.ok(!menu.includes('sectionId: "join"'), "joining lives on Settings → Spaces, not in the menu");
+  assert.match(source("../src/components/settings/SpacesPage.tsx"), /SlotHost slot=\{SPACES_SECTIONS_SLOT\}/, "the page mounts the join form");
 });
 
 test("in another server's Space, settings list only the person's own pages, the projects and Polyth Link", async () => {

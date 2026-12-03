@@ -30,7 +30,7 @@ import {
 import SlotHost from "../slots/SlotHost.ts";
 import { ErrorState, Section } from "./parts.tsx";
 import { roleText } from "./usersModel.ts";
-import { SPACES_SECTIONS_SLOT, SpaceMark, createSpaceFromPrompt, spaceTones } from "../spaceMenu.tsx";
+import { SPACES_SECTIONS_SLOT, SpaceGlyph, createSpaceFromPrompt } from "../spaceMenu.tsx";
 
 const mayRename = (space: SpaceSummaryDto): boolean => space.role === "owner" || space.role === "admin";
 
@@ -99,7 +99,6 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
     ];
   };
 
-  const tones = spaceTones(state);
   const ready = state.status === "ready";
 
   return (
@@ -137,7 +136,7 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
               return (
                 <li key={space.id}>
                   <div className="user-row space-row" aria-busy={busy === space.id || undefined}>
-                    <SpaceMark name={space.name} tone={tones.get(space.id)} color={space.color} className="is-row" />
+                    <SpaceGlyph space={space} className="is-row" />
                     <span className="user-row-copy">
                       <span className="user-row-name">
                         <strong dir="auto">{space.name}</strong>

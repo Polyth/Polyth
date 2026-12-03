@@ -16,6 +16,9 @@
 // An entry with `entries` is a drill-in row: it shows its current `value` and a
 // chevron, and opens its own list in place of the menu (a Back row returns),
 // so a setting with several choices costs the menu one row, not one per choice.
+//
+// `trailing` draws a quiet decoration at a row's end (a status seal);
+// `secondary` adds an icon-only action on the same line, its own menu item.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { usePackageWindowOwner } from "./PackageWindowContext.ts";
@@ -51,6 +54,12 @@ export interface MenuAction {
   entries?: readonly MenuEntry[];
   /** Current choice, shown at the trailing edge of a drill-in row. */
   value?: string;
+  /** Decoration at the row's trailing edge (a status seal). Not interactive. */
+  trailing?: () => ReactNode;
+  /** A second, icon-only action sharing the row ("New space…" + a gear for
+   *  Manage spaces). It is its own menu item: arrow keys reach it after the
+   *  row, and choosing it closes the menu like any action. */
+  secondary?: MenuSecondaryAction;
   /** `origin` is the chosen row's viewport rect, read before the menu closes,
    *  so a follow-up surface (a confirmation) can open where the finger was. */
   onSelect: (context?: MenuSelectContext) => void;
@@ -58,6 +67,14 @@ export interface MenuAction {
 
 export interface MenuSelectContext {
   origin: DOMRect;
+}
+
+export interface MenuSecondaryAction {
+  id: string;
+  /** Accessible name and tooltip; the action shows only its icon. */
+  label: string;
+  icon: LucideIcon;
+  onSelect: () => void;
 }
 
 /** Non-interactive section heading inside the entry list. */
@@ -279,8 +296,16 @@ export default function Menu({
           <span className="switch-track"><i /></span>
         </span>
       )}
+      {entry.trailing && <span className="ui-menu-item-trailing">{entry.trailing()}</span>}
     </>
   );
+
+  const selectSecondary = (action: MenuSecondaryAction) => {
+    if (asSheet) tapFeedback();
+    setOpen(false);
+    if (!asSheet) requestAnimationFrame(() => focusUnlessKeyboardHeld(restoreRef?.current ?? triggerRef.current));
+    action.onSelect();
+  };
 
   const renderEntry = (entry: MenuEntry, index: number, sheet: boolean) => {
     if (entry === "separator") {
@@ -297,7 +322,7 @@ export default function Menu({
       );
     }
     const role = roleOf(entry);
-    return (
+    const row = (
       <button
         key={entry.id}
         type="button"
@@ -312,6 +337,25 @@ export default function Menu({
       >
         {itemContent(entry, sheet ? "lg" : "sm")}
       </button>
+    );
+    const secondary = entry.secondary;
+    if (!secondary) return row;
+    // Two items on one line: the row keeps its full hit area up to the icon.
+    return (
+      <div key={entry.id} className="ui-menu-item-pair" role={sheet ? undefined : "none"}>
+        {row}
+        <button
+          type="button"
+          role={sheet ? undefined : "menuitem"}
+          data-menu-entry={secondary.id}
+          className="ui-menu-item-secondary"
+          aria-label={secondary.label}
+          title={secondary.label}
+          onClick={() => selectSecondary(secondary)}
+        >
+          <Icon icon={secondary.icon} size={sheet ? "lg" : "sm"} />
+        </button>
+      </div>
     );
   };
 
