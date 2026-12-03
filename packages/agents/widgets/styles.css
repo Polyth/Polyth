@@ -762,6 +762,28 @@
    header, so the group is only its rows, and folded only the summary that
    rides the row's trailing edge. */
 .agent-nav[data-placement="action"] { margin-block-end: 0; }
+/* Unfolded, the agents are the Agents row's children, not more rows of its
+   level: one column in (each mark under the row's label, the name a column
+   later, the hover pill following), names in the row's own size one weight
+   quieter, and a hairline thread dropping from the row's glyph to the last
+   agent, as a subagent hangs under its chat. The thread is a background in
+   --borderless-edge: the borderless appearance clears border colours and
+   the soft border tokens. */
+.agent-nav[data-placement="action"]:not([data-summary]) {
+  --agent-nav-indent: calc(var(--nav-indent-session, 8px) + var(--nav-text-inset, 32px) - var(--nav-glyph-inset, 8px));
+  --agent-nav-size: calc(var(--ui-font-size, 14px) * .93);
+  position: relative;
+}
+.agent-nav[data-placement="action"]:not([data-summary])::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block: 0 calc(var(--agent-nav-row) / 2);
+  inset-inline-start: calc(var(--nav-glyph-inset, 8px) + var(--icon-sm, 16px) / 2 - 1px);
+  width: 1px;
+  background: var(--borderless-edge);
+  pointer-events: none;
+}
 .agent-nav[data-placement="action"][data-summary] {
   display: inline-flex;
   align-items: center;

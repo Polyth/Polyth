@@ -763,12 +763,29 @@ leaves those controls on the bare list. It takes the chat pills' extents
 (`--nav-pill-air` before the glyph, `--nav-trailing-inset - --nav-pill-air`
 past the row's end), so a project row is exactly as wide as the chat rows under
 it, and its actions end where the ⋮ glyph centres on the chats' trailing column
-(`--session-trailing-axis`). The rail header row (`[data-tools]`) adds its own
-`--nav-gutter` padding to both extents. A worktree heading follows the same
+(`--nav-trailing-axis`, which `--session-trailing-axis` repeats). The rail
+header row (`[data-tools]`) adds its own `--nav-gutter` padding to both extents
+and reserves the scrollbar's gutter as the chat list does, so its ⋮ stands on
+that same column; the ⋮ box steps 5px under the filter's so the visible air
+between search, filter and ⋮ is even. A worktree heading follows the same
 rule: its highlight is `.session-worktree-head::before` (the whole heading,
 +/− sign through its new-chat and delete actions), not the toggle button's,
 with `--nav-pill-air` before the sign and the same trailing extent, and its
-last action glyph centres on `--session-trailing-axis`.
+last action glyph centres on `--nav-trailing-axis`.
+
+The rows above the list (`.sidebar-nav-block`: New chat, the package actions,
+an unfolded section's agents) are list rows vertically: one
+`--nav-row-session` slot each with no gaps and a pill 2px inside it, so they
+and the chats keep one pitch at every density. A key hint ends on
+`--nav-trailing-inset` like a chat's branch name, and a section's chevron and
+the block's edit pencil centre on `--nav-trailing-axis`. The block's bottom
+padding, its rule and the list's top padding make one section break (10px at
+Balanced), which leaves the same air above the Team heading as below it.
+An unfolded section's rows are the action row's children, not more rows of
+its level: the agents package indents them one column (mark under the row's
+label), sets their names in the row's size at a regular weight, and drops a
+hairline thread in `--borderless-edge` from the row's glyph to the last agent,
+the way a subagent hangs under its chat.
 
 On touch-capable screens (`any-pointer: coarse`) project row actions stay
 hidden at rest, except on the focused project: its new-chat and ⋮ actions stay

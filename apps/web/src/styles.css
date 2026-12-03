@@ -613,6 +613,10 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   /* Where a row's trailing marks end inside its highlight: chat rows and
      agent rows share it, so their last icons stand in one column. */
   --nav-trailing-inset: 4px;
+  /* The centre of that last mark (a 14px identity icon ending on the
+     trailing inset): the header's ⋮, the New chat key hint's pencil, a
+     section's chevron and every chat row's last mark stand on it. */
+  --nav-trailing-axis: calc(var(--nav-trailing-inset) + (var(--icon-sm) - 2px) / 2);
   /* How far a highlight pill reaches past the row box into each gutter so
      that --nav-pill-air stands between it and the content on both sides:
      chat, agent and action rows (New chat included) share these extents. */
@@ -1371,14 +1375,20 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
    full-width New chat, then the chosen package actions. Every row is a pill
    from gutter to gutter with its 16px glyph at the glyph inset and its label
    on the text axis, like the list below. Labels keep an 18px line at 13px:
-   a line-height of 1 clips descenders under the ellipsis overflow. */
+   a line-height of 1 clips descenders under the ellipsis overflow.
+   Vertically the rows are the list's rows: one --nav-row-session slot each,
+   no gaps, a pill 2px inside the slot (the chat rows' pill), so New chat,
+   the actions, a section's agents and the chats below share one pitch at
+   every density. The block's bottom padding, its rule and the list's top
+   padding add up to one section break (10px at Balanced). */
 .sidebar-nav-block {
+  --nav-block-top: 8px;
   position: relative;
   z-index: 19;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px var(--nav-gutter) 8px;
+  gap: 0;
+  padding: var(--nav-block-top) var(--nav-gutter) 2px;
   border-bottom: 1px solid var(--border-soft);
   flex-shrink: 0;
   /* The chat list below scrolls and loses its scrollbar's width at the
@@ -1391,15 +1401,17 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 .sidebar-nav-row {
   /* The row's own box is its pill: it reaches the shared outsets past the
      block's content edges and pads them back, so glyph, label and trailing
-     controls keep their places. --nav-row-end is the room its end keeps. */
-  --nav-row-end: 10px;
+     controls keep their places. --nav-row-end is the room its end keeps:
+     by default the chat rows' trailing inset, so a key hint ends where a
+     chat's branch name does. */
+  --nav-row-end: var(--nav-trailing-inset);
   position: relative;
   display: flex;
   align-items: center;
   width: calc(100% + var(--nav-pill-outset-start) + var(--nav-pill-outset-end));
   min-width: 0;
-  height: 32px;
-  margin: 0;
+  height: calc(var(--nav-row-session) - 4px);
+  margin: 2px 0;
   margin-inline: calc(-1 * var(--nav-pill-outset-start)) calc(-1 * var(--nav-pill-outset-end));
   padding: 0;
   padding-inline: calc(var(--nav-glyph-inset) + var(--nav-pill-outset-start)) calc(var(--nav-row-end) + var(--nav-pill-outset-end));
@@ -1439,10 +1451,7 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 /* New chat is the navigator's first row, not a plate: full ink over the dim
    rows under it and the same neutral hover. Accent is kept for the one thing
    on screen that needs the person. */
-.sidebar-nav-new {
-  height: 36px;
-  color: var(--text);
-}
+.sidebar-nav-new { color: var(--text); }
 .sidebar-nav-hint {
   flex: none;
   margin-inline-start: var(--space-2);
@@ -1466,7 +1475,6 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 /* The block is one customization zone (Sidebar.tsx): Shift over it or the
    Edit mode washes it like every other zone and shows its pencil, which
@@ -1476,8 +1484,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 .sidebar-nav-block > .sidebar-nav-actions-edit {
   position: absolute;
   z-index: 1;
-  inset-block-start: 10px;
-  inset-inline-end: calc(var(--nav-gutter) + 4px);
+  inset-block-start: calc(var(--nav-block-top) + var(--nav-row-session) / 2 - 14px);
+  inset-inline-end: calc(var(--nav-gutter) + var(--nav-trailing-axis) - 14px);
   width: 28px;
   height: 28px;
   min-width: 28px;
@@ -1501,8 +1509,9 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   flex-direction: column;
   min-width: 0;
 }
-.sidebar-nav-item > .sidebar-nav-row { --nav-row-end: 34px; }
-.sidebar-nav-item[data-empty] > .sidebar-nav-row { --nav-row-end: 10px; }
+/* The row's end keeps clear of the chevron that stands on the trailing axis. */
+.sidebar-nav-item > .sidebar-nav-row { --nav-row-end: calc(var(--nav-trailing-axis) + 14px + var(--space-1)); }
+.sidebar-nav-item[data-empty] > .sidebar-nav-row { --nav-row-end: var(--nav-trailing-inset); }
 .sidebar-nav-summary {
   display: inline-flex;
   flex: none;
@@ -1510,10 +1519,11 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   margin-inline-start: var(--space-2);
   font-weight: 450;
 }
+/* Centred on the row's slot and on the chat rows' trailing axis. */
 .sidebar-nav-item > .sidebar-nav-disclosure {
   position: absolute;
-  inset-block-start: 2px;
-  inset-inline-end: 2px;
+  inset-block-start: calc(var(--nav-row-session) / 2 - 14px);
+  inset-inline-end: calc(var(--nav-trailing-axis) - 14px);
   width: 28px;
   height: 28px;
   min-width: 28px;
@@ -1534,7 +1544,6 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   /* Its scroll box clips sideways too: it reaches the pill outsets into the
      gutters and pads them back, so its rows' pills are not cut at the edge. */
   margin-inline: calc(-1 * var(--nav-pill-outset-start)) calc(-1 * var(--nav-pill-outset-end));
-  padding-block-start: 2px;
   padding-inline: var(--nav-pill-outset-start) var(--nav-pill-outset-end);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1811,8 +1820,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   align-items: center;
   flex: none;
   /* The ⋮ glyph centres on the chat rows' trailing column
-     (--session-trailing-axis), not 16px in from the row's edge. */
-  margin-inline-end: calc(var(--nav-trailing-inset) + (var(--icon-sm) - 2px) / 2 - 16px);
+     (--nav-trailing-axis), not 16px in from the row's edge. */
+  margin-inline-end: calc(var(--nav-trailing-axis) - 16px);
 }
 .project-new-session,
 .project-menu-btn {
@@ -2029,7 +2038,16 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
    list options beside its ⋮. It reserves no block under a divider that
    borderless mode hides anyway. The toolbar row that takes its place while
    searching is exactly as tall (4 + 48 + 1 = 4 + 40 + 8 + 1), so the list
-   never jumps when the field opens or closes. */
+   never jumps when the field opens or closes.
+   The chat list (and the New chat block) reserve the scrollbar's gutter at
+   their end, so the row reserves it too: its ⋮ stands on the chats' trailing
+   axis instead of a scrollbar's width further out. Nothing of the rail row
+   reaches outside it (the unread pip is a tree-only mark). */
+.sidebar-focused-project[data-tools] {
+  flex-shrink: 0;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
 .sidebar-focused-project[data-tools] > .project-card-shell {
   min-height: 0;
   /* Padding, not margin, keeps the content where it was while the divider
@@ -2049,6 +2067,11 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   min-width: 32px;
 }
 .sidebar-focused-project[data-tools] :is(.sidebar-header-tool, .project-menu-btn) svg { width: 16px; height: 16px; }
+/* The ⋮ is a 3px column of dots in its 16px box, about 5px narrower on each
+   side than the search and filter glyphs. Its box steps that far under the
+   filter's, so the air between the glyphs one sees is even; the ⋮ itself
+   stays on the trailing axis. */
+.sidebar-focused-project[data-tools] .project-actions > .project-menu-btn { margin-inline-start: -5px; }
 /* Searching, the toolbar takes the project row's place at its exact height,
    so the rows below never jump. */
 .sidebar-service-bar[data-rail] {
@@ -2193,7 +2216,7 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
      trailing inset). Hover controls — the ⋯ trigger and the Shift quick
      buttons — centre their last glyph here so they stand in the same column
      as the row's status icons. */
-  --session-trailing-axis: calc(var(--nav-trailing-inset) + (var(--icon-sm) - 2px) / 2);
+  --session-trailing-axis: var(--nav-trailing-axis);
   --session-quick-size: 26px;
 }
 /* Under a worktree heading the state column shares the heading's +/− axis. */
