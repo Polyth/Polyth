@@ -24,7 +24,7 @@ export function createPermissions(
     userId,
   );
   const requireUser = (userId: string): void => {
-    if (!control.get("SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user'", userId)) {
+    if (!control.get("SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user' AND u.deleted_at_ms IS NULL", userId)) {
       throw controlError('not-found', 'Account not found');
     }
   };

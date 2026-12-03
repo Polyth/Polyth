@@ -26,16 +26,42 @@ export function createAccounts(control: ControlPlane, passwords: PasswordService
     if (!hasOwnerRole(actor.userId)) throw controlError('forbidden', 'Instance owner access required');
     return actor.userId;
   };
+  /** A deleted account is not found: nothing about it can be read or changed. */
   const get = (id: string): IdentityUser => {
     const row = control.get<Omit<IdentityUser, 'managed' | 'login'> & { managed: number; login: string | null }>(
       `SELECT u.id,u.display_name AS displayName,c.login_name AS login,u.managed,p.status,p.revision
          FROM users u JOIN principals p ON p.id=u.id
          LEFT JOIN password_credentials c ON c.user_id=u.id
-        WHERE u.id=?`, id,
+        WHERE u.id=? AND u.deleted_at_ms IS NULL`, id,
     );
     if (!row) throw controlError('not-found', 'Account not found');
     const { login, ...rest } = row;
     return { ...rest, ...(login ? { login } : {}), managed: !!row.managed };
+  };
+  /** Spaces this person alone owns: deleting them would leave the Space with
+   *  nobody who can run it. */
+  const soleOwnedSpaces = (userId: string): string[] => control.all<{ name: string }>(
+    `SELECT s.name FROM space_memberships m JOIN spaces s ON s.id=m.space_id
+      WHERE m.principal_id=? AND m.role='owner'
+        AND NOT EXISTS (SELECT 1 FROM space_memberships o
+                         WHERE o.space_id=m.space_id AND o.role='owner' AND o.principal_id<>m.principal_id)
+      ORDER BY s.name`,
+    userId,
+  ).map(row => row.name);
+  /** The checks both deletion steps repeat. The host's route has already
+   *  proved a recent sign-in of `actorId`; this proves it is an owner. */
+  const deletable = (actorId: string, userId: string): IdentityUser => {
+    const actor = control.get<{ status: string }>("SELECT status FROM principals WHERE id=? AND kind='user'", actorId);
+    if (!actor || actor.status !== 'active' || !hasOwnerRole(actorId)) throw controlError('forbidden', 'Instance owner access required');
+    const user = get(userId);
+    if (actorId === userId) throw controlError('forbidden', 'You can’t delete your own account');
+    if (hasOwnerRole(userId)) throw controlError('forbidden', 'An instance owner can’t be deleted');
+    if (user.managed) throw controlError('managed-identity', 'This account lifecycle is externally managed');
+    const spaces = soleOwnedSpaces(userId);
+    if (spaces.length > 0) {
+      throw Object.assign(controlError('last-owner', 'Make someone else an owner of their Spaces first'), { spaces });
+    }
+    return user;
   };
   /** The single active instance owner. Local-only loopback-trusted profiles
    *  (agent beta / local debug agent access) project this account without a
@@ -68,7 +94,7 @@ export function createAccounts(control: ControlPlane, passwords: PasswordService
   const listFor = (userId: string): IdentityUser[] => {
     if (!hasOwnerRole(userId)) return [get(userId)];
     return control.all<{ id: string }>(
-      'SELECT u.id FROM users u JOIN principals p ON p.id=u.id ORDER BY u.created_at_ms,u.id',
+      'SELECT u.id FROM users u JOIN principals p ON p.id=u.id WHERE u.deleted_at_ms IS NULL ORDER BY u.created_at_ms,u.id',
     ).map(row => get(row.id));
   };
   // Every password write stores a freshly salted hash, so the audit answer is
@@ -229,6 +255,56 @@ export function createAccounts(control: ControlPlane, passwords: PasswordService
         control.bumpEpoch(); control.audit(actor, `identity.${status}`, userId);
         return get(userId);
       });
+    },
+    /**
+     * Deleting an account for good, in two steps around the host's erase of
+     * what the person owned (their private chats, rooms, notes and package
+     * data; Spaces §14.5). Only the host's account-deletion route calls these,
+     * after it proved a recent sign-in of `actorId`.
+     */
+    deletion: {
+      /** Refuses what can't be deleted, then disables the account so nobody
+       *  signs in while its data goes. Safe to run again after a failed erase. */
+      begin(actorId: string, userId: string): IdentityUser {
+        return control.transaction(() => {
+          const user = deletable(actorId, userId);
+          if (user.status === 'disabled') return user;
+          control.run("UPDATE principals SET status='disabled',revision=revision+1,auth_epoch=auth_epoch+1 WHERE id=?", userId);
+          control.run('UPDATE users SET updated_at_ms=? WHERE id=?', now(), userId);
+          control.run('DELETE FROM auth_sessions WHERE user_id=?', userId);
+          control.run('UPDATE account_invitations SET revoked_at_ms=? WHERE user_id=? AND consumed_at_ms IS NULL AND revoked_at_ms IS NULL', now(), userId);
+          control.bumpEpoch(); control.audit(actorId, 'identity.disabled', userId);
+          return get(userId);
+        });
+      },
+      /**
+       * Removes everything that signs in, belongs or is listed: credentials,
+       * sessions, tokens, invitations, settings, Space and organization
+       * memberships and shares. The principal and name stay, hidden, because
+       * chats other people can read and the audit log point at them. The login
+       * is free for a new account.
+       */
+      finish(actorId: string, userId: string): void {
+        control.transaction(() => {
+          deletable(actorId, userId);
+          const time = now();
+          // An account link half-way through its provider round trip belongs
+          // to a session about to go.
+          control.run('DELETE FROM provider_transactions WHERE actor_user_id=?', userId);
+          for (const table of [
+            'auth_sessions', 'passkey_credentials', 'webauthn_challenges', 'access_tokens', 'device_authorizations',
+            'login_identities', 'recovery_codes', 'owner_credential_recovery', 'account_invitations', 'password_credentials',
+            'account_permissions', 'account_limits', 'account_usage', 'account_guardrails',
+            'device_selections', 'organization_memberships', 'instance_roles',
+          ]) control.run(`DELETE FROM ${table} WHERE user_id=?`, userId);
+          control.run('DELETE FROM resource_grants WHERE principal_id=?', userId);
+          control.run('DELETE FROM space_memberships WHERE principal_id=?', userId);
+          control.run("UPDATE principals SET status='disabled',revision=revision+1,auth_epoch=auth_epoch+1 WHERE id=?", userId);
+          control.run('UPDATE users SET deleted_at_ms=?,updated_at_ms=? WHERE id=?', time, time, userId);
+          changeRequired.delete(userId);
+          control.bumpEpoch(); control.audit(actorId, 'identity.account-deleted', userId);
+        });
+      },
     },
   };
 }

@@ -24,8 +24,12 @@ import {
   accountGuardrails,
   accountLimits,
   accountPermissions,
+  deleteAccount,
   disableAccount,
+  inviteAccount,
+  pendingInvitation,
   renameAccount,
+  revokeInvitation,
   resetAccountPassword,
   setAccountGuardrails,
   setAccountLimits,
@@ -37,6 +41,7 @@ import {
 } from "../../accounts.ts";
 import { grantSpaceMember, revokeSpaceMember, type CurrentSpaceAccess } from "../../spaceAccess.ts";
 import { confirmAlert } from "../../alerts.ts";
+import { invitationUrl } from "../../invitationLink.ts";
 import {
   Badge,
   Button,
@@ -48,7 +53,7 @@ import {
   TextInput,
 } from "../ui/index.ts";
 import { isImeComposing } from "../input/editorCore.ts";
-import { BackIcon, CopyIcon, RefreshIcon } from "../ui/icons.ts";
+import { BackIcon, CopiedIcon, CopyIcon, RefreshIcon } from "../ui/icons.ts";
 import {
   CheckGroup,
   EmptyState,
@@ -89,6 +94,7 @@ import {
   makeFirst,
   MIN_PASSWORD_LENGTH,
   roleText,
+  shareableAddress,
   toggleId,
   usageLine,
   type LimitsDraft,
@@ -115,11 +121,14 @@ interface Props {
   onBack: () => void;
   /** Re-read accounts and memberships after a change. */
   onChanged: () => Promise<void>;
-  /** The account is gone from management (disabled); return to the list. */
+  /** The account is gone from management (disabled or deleted); return to the list. */
   onRemoved: (message: string) => void;
   /** A result from the list (e.g. "created") to show until the next action. */
   welcome?: string | undefined;
 }
+
+const formatDay = (at: number): string =>
+  new Date(at).toLocaleDateString(getLocale(), { day: "numeric", month: "long" });
 
 const formatPrivateSize = (bytes: number): string => {
   const [value, unit] = bytes >= 1024 ** 3 ? [bytes / 1024 ** 3, "gigabyte"]
@@ -242,6 +251,31 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
   const canEditMembership = !!spaceAccess?.canManageMembers && !isDisabled
     && (spaceAccess.role === "owner" || membership?.role !== "owner");
   const accessValue: AccessChoice = membership?.role ?? "none";
+  /** Someone else can be invited or deleted here; the owner and you can't. */
+  const canDelete = !account.managed && !account.current && !account.instanceOwner;
+  const canInvite = canDelete && !!account.login && !isDisabled && !isSuspended;
+
+  // The account's one-time invitation link: when it stops working, and the
+  // link itself only right after it was made (the server keeps just a hash).
+  const [inviteUntil, setInviteUntil] = useState<number | null>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copiedTimer.current) clearTimeout(copiedTimer.current); }, []);
+  useEffect(() => {
+    setInviteUntil(null);
+    setInviteLink(null);
+    if (!canInvite) return;
+    let live = true;
+    void pendingInvitation(account.id).then((until) => { if (live) setInviteUntil(until); }, () => undefined);
+    return () => { live = false; };
+  }, [account.id, canInvite]);
+
+  const failed = (cause: unknown) => {
+    setNotice({ tone: "error", text: accountErrorText(cause) });
+    // Changed somewhere else: read it again so the next try uses it.
+    if (errorCodeOf(cause) === "conflict" || httpStatusOf(cause) === 409) void onChanged();
+  };
 
   const run = async (action: () => Promise<void>, success: string) => {
     setBusy(true);
@@ -251,7 +285,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       setNotice({ tone: "success", text: success });
       await onChanged();
     } catch (cause) {
-      if (!isReauthCancelled(cause)) setNotice({ tone: "error", text: accountErrorText(cause) });
+      if (!isReauthCancelled(cause)) failed(cause);
     } finally {
       setBusy(false);
     }
@@ -346,9 +380,75 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       await withReauth(() => disableAccount(account));
       onRemoved(tr("settings.users.disabledDone", { name }));
     } catch (cause) {
-      if (!isReauthCancelled(cause)) setNotice({ tone: "error", text: accountErrorText(cause) });
+      if (!isReauthCancelled(cause)) failed(cause);
       setBusy(false);
     }
+  };
+
+  const remove = async () => {
+    const ok = await confirmAlert(
+      tr("settings.users.deleteBody", { name }),
+      { title: tr("settings.users.deleteTitle", { name }), confirmLabel: tr("settings.users.deleteAccount"), destructive: true },
+    );
+    if (!ok) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await withReauth(() => deleteAccount(account.id));
+      onRemoved(tr("settings.users.deletedDone", { name }));
+    } catch (cause) {
+      if (!isReauthCancelled(cause)) {
+        const spaces = (cause as { spaces?: unknown } | null)?.spaces;
+        setNotice({
+          tone: "error",
+          text: Array.isArray(spaces) && spaces.length > 0
+            ? tr("settings.users.deleteSoleOwner", { name, spaces: spaces.join(", ") })
+            : accountErrorText(cause),
+        });
+        // An erase that stopped half-way leaves the account disabled.
+        void onChanged();
+      }
+      setBusy(false);
+    }
+  };
+
+  const issueInvitation = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const issued = await withReauth(() => inviteAccount(account.id));
+      const pageOrigin = typeof location === "undefined" ? "" : location.origin;
+      setInviteLink(invitationUrl(issued.url, pageOrigin, shareableAddress) ?? issued.url);
+      setInviteUntil(issued.expiresAt);
+      setLinkCopied(false);
+    } catch (cause) {
+      if (!isReauthCancelled(cause)) failed(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revokeInvite = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await withReauth(() => revokeInvitation(account.id));
+      setInviteUntil(null);
+      setInviteLink(null);
+      setNotice({ tone: "success", text: tr("settings.users.invite.revoked", { name }) });
+    } catch (cause) {
+      if (!isReauthCancelled(cause)) failed(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyInvite = (link: string) => {
+    void navigator.clipboard?.writeText(link).then(() => {
+      setLinkCopied(true);
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setLinkCopied(false), 2400);
+    }, () => undefined);
   };
 
   const erasePrivate = async () => {
@@ -364,7 +464,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       setNotice({ tone: "success", text: tr("settings.users.privateDataErased", { name }) });
       setPrivateBytes(await privateDataBytes(account.id));
     } catch (cause) {
-      if (!isReauthCancelled(cause)) setNotice({ tone: "error", text: accountErrorText(cause) });
+      if (!isReauthCancelled(cause)) failed(cause);
     } finally {
       setBusy(false);
     }
@@ -799,6 +899,45 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
               ) : null}
             </Section>
 
+            {canInvite && (
+              <Section title={tr("settings.users.invite.section")}>
+                <Row
+                  label={tr("settings.users.invite.link")}
+                  hint={inviteUntil !== null
+                    ? tr("settings.users.invite.pendingHint", { until: formatDay(inviteUntil) })
+                    : tr("settings.users.invite.hint", { name })}
+                >
+                  <span className="user-detail-inline">
+                    {inviteUntil !== null && (
+                      <Button size="sm" variant="quiet" disabled={busy} onClick={() => void revokeInvite()}>{tr("settings.users.invite.revoke")}</Button>
+                    )}
+                    <Button size="sm" variant="quiet" disabled={busy} onClick={() => void issueInvitation()}>
+                      {tr(inviteUntil !== null ? "settings.users.invite.renew" : "settings.users.invite.create")}
+                    </Button>
+                  </span>
+                </Row>
+                {inviteLink && (
+                  <Row layout="stacked" label={tr("settings.users.invite.send")} hint={tr("settings.users.invite.sendHint", { name })}>
+                    <span className="user-detail-inline user-detail-link">
+                      <TextInput
+                        uiSize="sm"
+                        readOnly
+                        dir="ltr"
+                        value={inviteLink}
+                        aria-label={tr("settings.users.invite.link")}
+                        onFocus={(event) => event.currentTarget.select()}
+                      />
+                      <IconButton
+                        icon={linkCopied ? CopiedIcon : CopyIcon}
+                        label={tr(linkCopied ? "settings.users.wizard.copied" : "settings.users.wizard.copyLink")}
+                        onClick={() => copyInvite(inviteLink)}
+                      />
+                    </span>
+                  </Row>
+                )}
+              </Section>
+            )}
+
             {!account.managed && !isDisabled && account.login && (
               <Section title={tr("settings.users.password")}>
                 <Row label={tr("settings.users.setNewPassword")} hint={tr("settings.users.setNewPasswordHint", { name })}>
@@ -807,11 +946,28 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
               </Section>
             )}
 
-            {!account.managed && !isDisabled && (
-              <Section title={tr("settings.users.disableAccount")} tone="danger">
-                <Row label={tr("settings.users.disablePermanently")} hint={tr("settings.users.disablePermanentlyHint")}>
-                  <Button size="sm" variant="danger" disabled={busy} onClick={() => void disable()}>{tr("settings.users.disableAccount")}</Button>
-                </Row>
+            {(canDelete || (!account.managed && !isDisabled) || account.status === "disabled") && (
+              <Section
+                title={tr(canDelete
+                  ? "settings.users.removeAccount"
+                  : account.status === "disabled" ? "settings.users.privateDataErase" : "settings.users.disableAccount")}
+                tone="danger"
+              >
+                {!account.managed && !isDisabled && (
+                  <Row label={tr("settings.users.disablePermanently")} hint={tr("settings.users.disablePermanentlyHint")}>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => void disable()}>{tr("settings.users.disableAccount")}</Button>
+                  </Row>
+                )}
+                {account.status === "disabled" && (
+                  <Row label={tr("settings.users.privateDataErase")} hint={tr("settings.users.privateDataHint", { name })}>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => void erasePrivate()}>{tr("settings.users.privateDataErase")}</Button>
+                  </Row>
+                )}
+                {canDelete && (
+                  <Row label={tr("settings.users.deleteForGood")} hint={tr("settings.users.deleteHint", { name })}>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{tr("settings.users.deleteAccount")}</Button>
+                  </Row>
+                )}
               </Section>
             )}
 
@@ -819,14 +975,6 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
               <Section title={tr("settings.users.privateData")}>
                 <Row label={tr("settings.users.privateDataSize")} hint={tr("settings.users.privateDataSizeHint", { name })}>
                   <span>{formatPrivateSize(privateBytes)}</span>
-                </Row>
-              </Section>
-            )}
-
-            {account.status === "disabled" && (
-              <Section title={tr("settings.users.privateDataErase")} tone="danger">
-                <Row label={tr("settings.users.privateDataErase")} hint={tr("settings.users.privateDataHint", { name })}>
-                  <Button size="sm" variant="danger" disabled={busy} onClick={() => void erasePrivate()}>{tr("settings.users.privateDataErase")}</Button>
                 </Row>
               </Section>
             )}

@@ -60,7 +60,15 @@ test("a person's page is three tabs, and its save bar shows only with something 
   assert.match(access, /settings\.users\.accessTo/);
   assert.match(access, /title=\{tr\("settings\.users\.protectedMode"\)\}/);
   for (const key of ["projects", "assistants", "dailyLimits"]) assert.match(limits, new RegExp(`title=\\{tr\\("settings\\.users\\.${key}"\\)`));
-  for (const key of ["profile", "password", "disableAccount"]) assert.match(account, new RegExp(`title=\\{tr\\("settings\\.users\\.${key}"\\)`));
+  for (const key of ["profile", "invite\\.section", "password"]) assert.match(account, new RegExp(`title=\\{tr\\("settings\\.users\\.${key}"\\)`));
+  // One danger section: disable, erase once disabled, and delete for good,
+  // which never shows for an owner, yourself or a managed account.
+  assert.match(account, /"settings\.users\.removeAccount"/);
+  assert.match(account, /onClick=\{\(\) => void remove\(\)\}>\{tr\("settings\.users\.deleteAccount"\)\}/);
+  assert.match(detail, /const canDelete = !account\.managed && !account\.current && !account\.instanceOwner;/);
+  // Someone who never opened their invitation gets a new link from here.
+  assert.match(detail, /withReauth\(\(\) => inviteAccount\(account\.id\)\)/);
+  assert.match(detail, /withReauth\(\(\) => revokeInvitation\(account\.id\)\)/);
   // Restrictions span two tabs and save as they change: no Save button, and
   // what still needs the owner shows outside the tabs, only while it does.
   assert.doesNotMatch(detail, /<SaveBar|saveStatus/);
@@ -121,7 +129,7 @@ test("the management view covers access, projects, assistants, daily limits and 
     dailyLimits: "Daily limits",
     protectedMode: "Protected mode",
     password: "Password",
-    disableAccount: "Disable account",
+    "invite.section": "Invitation",
   } as const;
   for (const [key, title] of Object.entries(titles)) {
     assert.match(detail, new RegExp(`title=\\{tr\\("settings\\.users\\.${key}"\\)\\}`), title);

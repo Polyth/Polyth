@@ -14,6 +14,7 @@ import { sharingMigration } from './sharingMigration.ts';
 import { localAccessMigration } from './localAccessMigration.ts';
 import { sessionMoveMigration } from './sessionMoveMigration.ts';
 import { invitationMigration } from './invitationMigration.ts';
+import { accountDeletionMigration } from './accountDeletionMigration.ts';
 export const migrations = [
   ...v1,
   securityMigration,
@@ -30,4 +31,5 @@ export const migrations = [
   localAccessMigration,
   sessionMoveMigration,
   invitationMigration,
+  accountDeletionMigration,
 ];

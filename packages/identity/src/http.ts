@@ -236,6 +236,8 @@ export function createIdentityHttpAdapter(identity: IdentityService, options: {
     canManage,
     accounts: accounts.map(account => ({
       ...account, name: account.displayName, current: account.id === actorId,
+      // Settings → Users offers no invitation or deletion for an owner.
+      ...(canManage && identity.accounts.byUser.isOwner(account.id) ? { instanceOwner: true } : {}),
       ...(canManage && identity.guardrails.forUser(account.id).guardrails !== null ? { guarded: true } : {}),
       // The owner's list shows each account's limits and today's use
       // without one request per account.

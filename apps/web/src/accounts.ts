@@ -24,6 +24,8 @@ export interface AccountChoice {
   managed?: boolean;
   /** Owner-set guardrails are active for this account. */
   guarded?: boolean;
+  /** An instance owner (owner's list only): never invited or deleted here. */
+  instanceOwner?: boolean;
   /** Owner-set limits (owner's list only); null = none. */
   limits?: AccountLimits | null;
   /** Today's counted use (owner's list only). */
@@ -203,7 +205,7 @@ export async function accountState(): Promise<AccountState> {
     canManageInBrowser?: boolean;
     accounts: Array<{
       id: string; name?: string; displayName?: string; login?: string; current?: boolean;
-      status?: string; revision?: number; managed?: boolean; guarded?: boolean;
+      status?: string; revision?: number; managed?: boolean; guarded?: boolean; instanceOwner?: boolean;
       limits?: AccountLimits | null; usage?: AccountUsageToday;
     }>;
   }>("/api/auth/accounts");
@@ -221,6 +223,7 @@ export async function accountState(): Promise<AccountState> {
       ...(typeof account.revision === "number" ? { revision: account.revision } : {}),
       ...(typeof account.managed === "boolean" ? { managed: account.managed } : {}),
       ...(account.guarded === true ? { guarded: true } : {}),
+      ...(account.instanceOwner === true ? { instanceOwner: true } : {}),
       ...(account.limits !== undefined ? { limits: account.limits } : {}),
       ...(account.usage ? { usage: account.usage } : {}),
     })),
@@ -436,6 +439,20 @@ export async function inviteAccount(accountId: string): Promise<AccountInvitatio
   return { url, expiresAt };
 }
 
+/** When the account's live invitation link stops working; null without one. */
+export async function pendingInvitation(accountId: string): Promise<number | null> {
+  const { invitation } = await request<{ invitation?: { expiresAt?: unknown } | null }>(
+    `/api/auth/accounts/${encodeURIComponent(accountId)}/invitation`,
+  );
+  return typeof invitation?.expiresAt === "number" ? invitation.expiresAt : null;
+}
+
+/** Instance owner makes the account's invitation link stop working. */
+export async function revokeInvitation(accountId: string): Promise<void> {
+  const result = await authJson(`/api/auth/accounts/${encodeURIComponent(accountId)}/invitation`, {}, "DELETE");
+  if (!result.response.ok) throw authFailure(result.response, result.body);
+}
+
 /** Who an invitation link is for, before its holder chooses a password. */
 export interface InvitationPreview { name: string; login: string; expiresAt: number }
 
@@ -504,6 +521,19 @@ export async function setAccountPermissions(
 export async function erasePrivateData(accountId: string): Promise<void> {
   const result = await authJson(`/api/accounts/${encodeURIComponent(accountId)}/erase-private-data`, {});
   if (!result.response.ok) throw authFailure(result.response, result.body);
+}
+
+/** Instance owner deletes an account for good: what only they could open is
+ *  erased, they sign in nowhere and belong to no Space, and the login is free
+ *  again. A refusal because they alone own a Space carries those Spaces' names. */
+export async function deleteAccount(accountId: string): Promise<void> {
+  const result = await authJson<{ spaces?: unknown }>(`/api/accounts/${encodeURIComponent(accountId)}/delete`, {});
+  if (result.response.ok) return;
+  const failure = authFailure(result.response, result.body);
+  const spaces = Array.isArray(result.body.spaces)
+    ? result.body.spaces.filter((space): space is string => typeof space === "string")
+    : [];
+  throw spaces.length > 0 ? Object.assign(failure, { spaces }) : failure;
 }
 
 /** How much only this account can open: one number, never what it is. Null for

@@ -182,6 +182,7 @@ import { promptHistoryRoutes } from "./routes/promptHistory.ts";
 import { sharingRoutes } from "./routes/sharing.ts";
 import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
+import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
 import { projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
 import { createPersonalMcpReprovisioner, type PersonalMcpReprovisioner } from "./personalMcpReprovision.ts";
 import { assertRemoteOpenCodeUsable, type RemoteOpenCodeAccessDeps } from "./remoteOpenCodeAccess.ts";
@@ -3730,6 +3731,7 @@ export async function boot(opts: BootOptions = {}) {
         if (failed > 0) console.error(`[polyth] ${failed} item(s) of a removed account's private data could not be erased`);
       },
     }),
+    accountDeletionRoutes({ erase: erasePerson }),
     privateDataRoutes({
       erase: erasePerson,
       volume: (userId) => privateDataBytes(userId, {
