@@ -277,6 +277,7 @@ export function collectSessionObservations(
     const cost = finiteNonNegative(data.cost);
     const quality = validQuality(data.quality) ?? costQuality(data.costSource) ?? "exact";
     const costSource = cost === null ? undefined : costQuality(data.costSource) ?? quality;
+    const cacheTtlMs = finiteNonNegative(data.cacheTtlMs);
     const observation: UsageObservation = {
       id: `usage:${event.id}`,
       timestamp: event.time,
@@ -291,6 +292,7 @@ export function collectSessionObservations(
       tokens,
       ...(cost === null ? {} : { cost, costSource: costSource! }),
       quality,
+      ...(cacheTtlMs ? { cacheTtlMs } : {}),
     };
     if (turn) {
       turn.harnessId = harnessId ?? turn.harnessId;

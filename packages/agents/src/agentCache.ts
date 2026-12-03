@@ -39,10 +39,12 @@ export function cacheTelemetry(history: readonly ScheduleRunRecord[] | undefined
 }
 
 /** Price of a cached read and of writing the prefix again, as shares of the
- *  normal input price (Anthropic: 0.1× and 1.25×). A cold start costs the
- *  write instead of a read. */
+ *  normal input price (Anthropic: 0.1×, and 1.25× for a 5-minute write or 2×
+ *  for a 1-hour one). A cold start costs the write instead of a read. */
 export const CACHE_READ_PRICE = 0.1;
 export const CACHE_WRITE_PRICE = 1.25;
+export const CACHE_WRITE_PRICE_LONG = 2;
+const cacheWritePrice = (ttlMs: number): number => ttlMs > 5 * 60_000 ? CACHE_WRITE_PRICE_LONG : CACHE_WRITE_PRICE;
 /** A keep-alive also pays its own tiny turn; counted as a share of the prefix. */
 const PING_OVERHEAD = 0.02;
 /** Ping this long before the cache would expire. */
@@ -74,18 +76,21 @@ export function planWarm(input: {
   lastActivityAt: number | undefined;
   providerId: string | undefined;
   telemetry: "measured" | "none" | "unknown";
+  /** The session's own cache lifetime when its usage reported or proved one
+   *  (Claude Code writes 1 hour); otherwise the provider's documented default. */
+  ttlMs?: number | null;
 }, now: number): WarmPlan {
   if (input.keepWarm !== "auto") return { reason: "off" };
   if (!input.rolling) return { reason: "not-rolling" };
   if (input.telemetry !== "measured") return { reason: "no-telemetry" };
-  const ttlMs = providerCacheTtlMs(input.providerId) ?? undefined;
+  const ttlMs = input.ttlMs || providerCacheTtlMs(input.providerId) || undefined;
   if (!ttlMs) return { reason: "unknown-ttl" };
   if (input.nextRunAt === null || input.lastActivityAt === undefined) return { reason: "no-schedule", ttlMs };
   const gap = input.nextRunAt - input.lastActivityAt;
   if (gap <= ttlMs) return { reason: "within-ttl", ttlMs };
   const pings = Math.ceil(gap / (ttlMs - WARM_MARGIN_MS)) - 1;
   const pingCost = pings * (CACHE_READ_PRICE + PING_OVERHEAD);
-  const coldCost = CACHE_WRITE_PRICE - CACHE_READ_PRICE;
+  const coldCost = cacheWritePrice(ttlMs) - CACHE_READ_PRICE;
   if (pingCost >= coldCost) return { reason: "too-far", ttlMs, pings, pingCost, coldCost };
   const nextPingAt = input.lastActivityAt + ttlMs - WARM_MARGIN_MS;
   return { reason: now >= nextPingAt ? "due" : "wait", ttlMs, pings, pingCost, coldCost, nextPingAt };

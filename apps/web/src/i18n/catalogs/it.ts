@@ -26,6 +26,7 @@ import { it as p_hotkeys } from "@polyth/hotkeys/i18n/it";
 import { it as p_ide_mode } from "@polyth/ide-mode/i18n/it";
 import { it as p_judgment } from "@polyth/judgment/i18n/it";
 import { it as p_judgment_judges } from "@polyth/judgment-judges/i18n/it";
+import { it as p_keep_warm } from "@polyth/keep-warm/i18n/it";
 import { it as p_knowledge } from "@polyth/knowledge/i18n/it";
 import { it as p_markets } from "@polyth/markets/i18n/it";
 import { it as p_memory } from "@polyth/memory/i18n/it";
@@ -75,6 +76,7 @@ const parts: Array<Record<string, string>> = [app,
   p_ide_mode,
   p_judgment,
   p_judgment_judges,
+  p_keep_warm,
   p_knowledge,
   p_markets,
   p_memory,

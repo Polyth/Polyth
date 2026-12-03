@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SessionCacheFacts } from "../src/analytics/sessionCache.ts";
+import type { SessionCacheFacts } from "@polyth/usage/session-cache";
 import {
   createKeepWarmController,
   estimateKeepAlives,
@@ -143,4 +143,28 @@ test("a failed send is never retried and repeated misses stop the chat", async (
   missing.cancel("s2");
   assert.equal(missing.status("s2").active, false);
   assert.equal(missing.status("s2").stopped?.reason, "cancelled");
+});
+
+test("an arm never shortens a running period and keeps its origin", () => {
+  const keepWarm = createKeepWarmController({ now: () => 0, facts: async () => facts(0), ready: async () => true, send: async () => {} });
+  assert.equal(keepWarm.start("s1", 60 * MIN).origin, "manual", "manual is the default origin");
+  const kept = keepWarm.start("s1", 30 * MIN, "auto");
+  assert.equal(kept.until, 60 * MIN);
+  assert.equal(kept.origin, "manual");
+  assert.equal(keepWarm.start("s1", 60 * MIN, "auto").origin, "manual", "an equal end changes nothing");
+  const longer = keepWarm.start("s1", 120 * MIN, "auto");
+  assert.equal(longer.until, 120 * MIN);
+  assert.equal(longer.origin, "auto");
+  assert.equal(keepWarm.start("s1", 90 * MIN, "manual").until, 120 * MIN, "a shorter manual arm is not applied either");
+});
+
+test("cancelAuto ends only matching automatic entries", () => {
+  const keepWarm = createKeepWarmController({ now: () => 0, facts: async () => facts(0), ready: async () => true, send: async () => {} });
+  keepWarm.start("a", 60 * MIN, "auto");
+  keepWarm.start("b", 60 * MIN, "auto");
+  keepWarm.start("c", 60 * MIN, "manual");
+  keepWarm.cancelAuto((id) => id !== "b");
+  assert.equal(keepWarm.status("a").active, false);
+  assert.equal(keepWarm.status("b").active, true);
+  assert.equal(keepWarm.status("c").active, true, "a person's own period survives");
 });

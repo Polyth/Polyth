@@ -61,7 +61,7 @@ async function openRuntime(options: { info?: () => unknown; contextUsage?: () =>
         assert.equal((await admission).kind, "confirmed");
     };
     /** One streamed API request, as the CLI forwards it with partial messages. */
-    const request = (model: string, start: Record<string, number>, end: Record<string, number>) => {
+    const request = (model: string, start: Record<string, unknown>, end: Record<string, unknown>) => {
         push({ type: "stream_event", uuid: "s", parent_tool_use_id: null, event: { type: "message_start", message: { model, usage: start } } });
         push({ type: "stream_event", uuid: "s", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: end } });
         push({ type: "stream_event", uuid: "s", parent_tool_use_id: null, event: { type: "message_stop" } });
@@ -111,6 +111,31 @@ test("Claude reports each API request's usage while the turn runs and only the r
         assert.equal(sum, 15 + 80 + 2_250 + 240 + 300 + 12, "streamed samples plus remainder equal the turn total");
         assert.ok(f.events.findIndex((event) => event.type === "usage/recorded" && event.aggregate)
             < f.events.findIndex((event) => event.type === "turn/stopped"));
+    } finally {
+        await f.runtime.dispose();
+    }
+});
+
+test("Claude reports the lifetime of the prompt cache each request wrote", async () => {
+    const f = await openRuntime();
+    try {
+        await f.begin("turn-1");
+        // A subscription within its limits: Claude Code writes the 1-hour cache.
+        f.request("claude-opus-5-5",
+            { input_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 900, output_tokens: 1,
+                cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 900 } },
+            { output_tokens: 20 });
+        // A pure read writes nothing, so it reports no lifetime.
+        f.request("claude-opus-5-5", { input_tokens: 2, cache_read_input_tokens: 900, cache_creation_input_tokens: 0, output_tokens: 1,
+            cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } }, { output_tokens: 5 });
+        // An API key (or a subscription past its limits) writes 5 minutes.
+        f.request("claude-opus-5-5",
+            { input_tokens: 2, cache_read_input_tokens: 900, cache_creation_input_tokens: 50, output_tokens: 1,
+                cache_creation: { ephemeral_5m_input_tokens: 50, ephemeral_1h_input_tokens: 0 } },
+            { output_tokens: 5 });
+        await flush();
+        const usage = f.events.filter((event) => event.type === "usage/recorded");
+        assert.deepEqual(usage.map((event) => event.cacheTtlMs), [60 * 60_000, undefined, 5 * 60_000]);
     } finally {
         await f.runtime.dispose();
     }

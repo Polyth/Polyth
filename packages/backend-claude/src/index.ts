@@ -189,8 +189,19 @@ type StreamUsage = {
     output_tokens?: number | null;
     cache_read_input_tokens?: number | null;
     cache_creation_input_tokens?: number | null;
+    /** Which cache lifetime the write went to. Claude Code writes 1 hour on a
+     *  subscription within its limits and 5 minutes on an API key. */
+    cache_creation?: { ephemeral_5m_input_tokens?: number | null; ephemeral_1h_input_tokens?: number | null } | null;
 };
-const requestUsage = (start: StreamUsage | undefined, end: StreamUsage | undefined): TokenUsage => normalizeTokenUsage({
+/** Lifetime of the cache a request wrote; undefined when it wrote none. The
+ *  shorter tier wins when one request wrote both: it lapses first. */
+const requestCacheTtlMs = (start: StreamUsage | undefined, end: StreamUsage | undefined): number | undefined => {
+    const split = end?.cache_creation ?? start?.cache_creation;
+    if ((split?.ephemeral_5m_input_tokens ?? 0) > 0) return 5 * 60_000;
+    if ((split?.ephemeral_1h_input_tokens ?? 0) > 0) return 60 * 60_000;
+    return undefined;
+};
+const requestUsage =(start: StreamUsage | undefined, end: StreamUsage | undefined): TokenUsage => normalizeTokenUsage({
     input: end?.input_tokens ?? start?.input_tokens,
     output: end?.output_tokens ?? start?.output_tokens,
     cacheRead: end?.cache_read_input_tokens ?? start?.cache_read_input_tokens,
@@ -675,12 +686,13 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         const start = requestStartUsage;
         if (!start) return;
         const tokens = requestUsage(start, requestEndUsage);
+        const cacheTtlMs = requestCacheTtlMs(start, requestEndUsage);
         const model = requestModel ?? nativeModel ?? { providerID: "anthropic", modelID: "unknown" };
         requestStartUsage = undefined;
         requestEndUsage = undefined;
         requestModel = undefined;
         if (!usageIsEmpty(tokens)
-            && emitAdmitted({ type: "usage/recorded", model, tokens, quality: "exact" }, `${active}:usage:${requestOrdinal}`)) {
+            && emitAdmitted({ type: "usage/recorded", model, tokens, quality: "exact", ...(cacheTtlMs ? { cacheTtlMs } : {}) }, `${active}:usage:${requestOrdinal}`)) {
             streamedUsage = addUsage(streamedUsage, tokens);
         }
         probeContext();

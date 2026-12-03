@@ -1,0 +1,25 @@
+import type { KeepWarmMessages } from "./en.ts";
+
+export const pl: KeepWarmMessages = {
+  "keepWarm.label": "Podtrzymuj",
+  "keepWarm.hint": "Wysyła ukryty keep-alive tuż przed wygaśnięciem pamięci podręcznej promptu, tylko gdy czat jest bezczynny. Każdy czyta pamięć podręczną za około jedną dziesiątą ceny wejścia; zimna pamięć podręczna jest zapisywana ponownie za 1,25×.",
+  "keepWarm.active": "Ciepła do {time} · keep-alive: {count}",
+  "keepWarm.activeAuto": "Ciepły do {time} · automatycznie · podtrzymań: {count}",
+  "keepWarm.estimate": "≈{count} keep-alive",
+  "keepWarm.cold": "Pamięć podręczna wystygła; keep-alive wznowią się po następnej odpowiedzi",
+  "keepWarm.stop": "Zatrzymaj",
+  "keepWarm.unavailable": "Brak jeszcze pamięci podręcznej o znanym czasie życia",
+  "keepWarm.ended": "Utrzymywano ciepłą do końca okresu",
+  "keepWarm.missed": "Zatrzymano: sygnały keep-alive nie docierały do pamięci podręcznej",
+  "keepWarm.failed": "Zatrzymano: nie udało się wysłać keep-alive",
+  "keepWarm.error": "Nie udało się zmienić podtrzymywania",
+  "keepWarm.pageBlurb": "Utrzymuje cache promptu czatu ciepłym między Twoimi wiadomościami, aby następna odpowiedź go odczytała, a nie zapisywała od nowa.",
+  "keepWarm.autoLabel": "Automatyczne utrzymywanie ciepła",
+  "keepWarm.autoHint": "Po każdej Twojej turze Polyth wysyła ukryte podtrzymania tuż przed wygaśnięciem cache'u — przez tak długi czas. Claude cache'uje na godzinę, więc 2 h to najwyżej jedno podtrzymanie na przerwę; cache'e 5-minutowe są utrzymywane najwyżej 10 minut.",
+  "keepWarm.optionOff": "Wyłączone",
+  "keepWarm.optionMinutes": "{count} min",
+  "keepWarm.optionHours": "{count} godz.",
+  "keepWarm.recommended": "zalecane",
+  "keepWarm.loading": "Wczytywanie…",
+  "keepWarm.loadFailed": "Nie udało się wczytać ustawień utrzymywania ciepła",
+};

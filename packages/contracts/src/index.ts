@@ -920,6 +920,10 @@ export interface UsageRecordedData {
   /** The counters sum several model requests (a turn total or the remainder of
    * one), so they count toward totals but do not describe the live context. */
   aggregate?: boolean;
+  /** Lifetime of the prompt cache this request wrote, when the provider
+   * reports it (Anthropic's 5-minute / 1-hour `cache_creation` split). Absent
+   * when the request wrote no cache or the provider does not say. */
+  cacheTtlMs?: number;
 }
 export interface ContextWindowState {
   limitTokens?: number;

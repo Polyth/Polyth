@@ -25,6 +25,7 @@ import type { HotkeysMessageKey } from "@polyth/hotkeys/i18n";
 import type { IdeModeMessageKey } from "@polyth/ide-mode/i18n";
 import type { JudgmentMessageKey } from "@polyth/judgment/i18n";
 import type { JudgmentJudgesMessageKey } from "@polyth/judgment-judges/i18n";
+import type { KeepWarmMessageKey } from "@polyth/keep-warm/i18n";
 import type { KnowledgeMessageKey } from "@polyth/knowledge/i18n";
 import type { MarketsMessageKey } from "@polyth/markets/i18n";
 import type { MemoryMessageKey } from "@polyth/memory/i18n";
@@ -73,6 +74,7 @@ import { en as p_hotkeys } from "@polyth/hotkeys/i18n/en";
 import { en as p_ide_mode } from "@polyth/ide-mode/i18n/en";
 import { en as p_judgment } from "@polyth/judgment/i18n/en";
 import { en as p_judgment_judges } from "@polyth/judgment-judges/i18n/en";
+import { en as p_keep_warm } from "@polyth/keep-warm/i18n/en";
 import { en as p_knowledge } from "@polyth/knowledge/i18n/en";
 import { en as p_markets } from "@polyth/markets/i18n/en";
 import { en as p_memory } from "@polyth/memory/i18n/en";
@@ -122,6 +124,7 @@ export type PackageMessageKey =
   | IdeModeMessageKey
   | JudgmentMessageKey
   | JudgmentJudgesMessageKey
+  | KeepWarmMessageKey
   | KnowledgeMessageKey
   | MarketsMessageKey
   | MemoryMessageKey
@@ -171,6 +174,7 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_ide_mode,
   p_judgment,
   p_judgment_judges,
+  p_keep_warm,
   p_knowledge,
   p_markets,
   p_memory,

@@ -3527,8 +3527,9 @@ memory. Without a session it falls back to the shared `ContextUsageCard` (also
 used by the session overview). Below the card it says when the agent was asked to
 delegate (the model's `contextPressureLevel`, from the server's context-pressure
 stamp) and mounts the `composer.context.details` slot (Usage fills it with the
-session's cache warmth, the re-write a cooled cache costs and **Keep warm** for
-30 min–8 h; see the Usage README). A manual chat from 75% gets one
+session's cache warmth and the re-write a cooled cache costs; the `keep-warm`
+package adds its own **Keep warm** row, order 11, for 30 min–8 h or the
+automatic period; see the Usage and Keep warm READMEs). A manual chat from 75% gets one
 `ChatMemoryReminder` row above the composer (Compact now, Continue in a new chat),
 never a toast. A turn stopped with code `context-full` opens the same row in any mode
 with its own sentence, and suppresses the generic failure notice, whose Retry could

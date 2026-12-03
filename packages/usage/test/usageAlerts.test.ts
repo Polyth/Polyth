@@ -583,14 +583,14 @@ test("the cache notice offers keep-warm periods, starts one in place and stays q
   const deps: UsageAlertsDeps = {
     ...h.deps,
     sessions: { ...h.deps.sessions, events: (id) => id === "s1" ? cacheEvents : [] },
-    keepWarm: {
-      status: async (sessionId) => ({ sessionId, active }),
+    keepWarm: () => ({
+      status: async () => ({ active }),
       start: async (sessionId, minutes) => {
         if (failStart) throw new Error("409");
         started.push([sessionId, minutes]);
-        return { sessionId, active: true, until: NOW + minutes * 60_000, sent: 0 };
+        return { until: NOW + minutes * 60_000 };
       },
-    },
+    }),
   };
   const controller = createUsageAlerts(deps);
   const cacheNotices = () => h.shown.filter((input) => input.id === "cache:s1");

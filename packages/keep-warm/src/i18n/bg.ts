@@ -1,0 +1,25 @@
+import type { KeepWarmMessages } from "./en.ts";
+
+export const bg: KeepWarmMessages = {
+  "keepWarm.label": "Поддържане топъл",
+  "keepWarm.hint": "Изпраща скрит keep-alive малко преди кешът на промпта да изтече, само докато чатът е неактивен. Всеки чете кеширания промпт на около една десета от цената на входа; студен кеш се презаписва на 1,25×.",
+  "keepWarm.active": "Топъл до {time} · keep-alive: {count}",
+  "keepWarm.activeAuto": "Топъл до {time} · автоматично · поддържания: {count}",
+  "keepWarm.estimate": "≈{count} keep-alive",
+  "keepWarm.cold": "Кешът изстина; keep-alive продължават след следващия отговор",
+  "keepWarm.stop": "Спиране",
+  "keepWarm.unavailable": "Все още няма кеш с известен живот",
+  "keepWarm.ended": "Поддържан топъл до края на периода",
+  "keepWarm.missed": "Спряно: keep-alive не достигаха кеша",
+  "keepWarm.failed": "Спряно: keep-alive не можа да бъде изпратен",
+  "keepWarm.error": "Поддържането не можа да бъде променено",
+  "keepWarm.pageBlurb": "Държи кеша на промпта на чата топъл между съобщенията ви, за да го чете следващият отговор, а не да го записва отново.",
+  "keepWarm.autoLabel": "Автоматично поддържане топъл",
+  "keepWarm.autoHint": "След всеки ваш ход Polyth изпраща скрити поддържания точно преди изтичането на кеша — за толкова време. Claude кешира за един час, така че 2 ч струват най-много едно поддържане на пауза; 5-минутните кешове се поддържат топли най-много 10 минути.",
+  "keepWarm.optionOff": "Изключено",
+  "keepWarm.optionMinutes": "{count} мин",
+  "keepWarm.optionHours": "{count} ч",
+  "keepWarm.recommended": "препоръчително",
+  "keepWarm.loading": "Зареждане…",
+  "keepWarm.loadFailed": "Настройките за поддържане топъл не можаха да се заредят",
+};

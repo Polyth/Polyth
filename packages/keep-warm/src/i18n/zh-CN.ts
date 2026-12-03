@@ -1,0 +1,25 @@
+import type { KeepWarmMessages } from "./en.ts";
+
+export const zhCN: KeepWarmMessages = {
+  "keepWarm.label": "保持缓存",
+  "keepWarm.hint": "仅在对话空闲时，于提示缓存即将过期前发送一条隐藏的保活消息。每次以约十分之一的输入价格读取缓存；缓存失效后需按 1.25× 重新写入。",
+  "keepWarm.active": "保持至 {time} · 保活：{count}",
+  "keepWarm.activeAuto": "保持温热至 {time} · 自动 · 保活次数：{count}",
+  "keepWarm.estimate": "约 {count} 次保活",
+  "keepWarm.cold": "缓存已失效；下次回复后恢复保活",
+  "keepWarm.stop": "停止",
+  "keepWarm.unavailable": "暂无已知有效期的缓存",
+  "keepWarm.ended": "已保持到时段结束",
+  "keepWarm.missed": "已停止：保活未命中缓存",
+  "keepWarm.failed": "已停止：保活发送失败",
+  "keepWarm.error": "无法更改保活设置",
+  "keepWarm.pageBlurb": "在你的消息之间保持聊天的提示缓存温热，让下一次回复直接读取缓存，而不是重新写入。",
+  "keepWarm.autoLabel": "自动保持温热",
+  "keepWarm.autoHint": "你的每一轮结束后，Polyth 会在缓存到期前发送隐藏的保活消息，持续这么长时间。Claude 的缓存时长为一小时，因此 2 小时每次停顿最多只需一次保活；5 分钟缓存最多保持 10 分钟。",
+  "keepWarm.optionOff": "关闭",
+  "keepWarm.optionMinutes": "{count} 分钟",
+  "keepWarm.optionHours": "{count} 小时",
+  "keepWarm.recommended": "推荐",
+  "keepWarm.loading": "加载中…",
+  "keepWarm.loadFailed": "无法加载“保持温热”设置",
+};

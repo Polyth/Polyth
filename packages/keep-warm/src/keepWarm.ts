@@ -3,8 +3,10 @@
 // is sent just before the cache would lapse, never while the chat is working
 // (its own requests keep the cache warm), never once the cache outlives the
 // period by itself, and never to re-warm a cache that already went cold.
-// Browser-safe planner; the controller runs on the server.
-import type { SessionCacheFacts } from "./analytics/sessionCache.ts";
+// Browser-safe planner; the controller runs on the server. An arm is either
+// the person's ("manual", from the composer card) or Polyth's own after a turn
+// ("auto"); an arm never shortens a period that is already running.
+import type { SessionCacheFacts } from "@polyth/usage/session-cache";
 
 /** Same text as the Judgment keep-warm use, so every consumer recognizes it. */
 export const KEEP_ALIVE_PROMPT =
@@ -15,6 +17,9 @@ export const KEEP_WARM_PERIODS = [30, 60, 120, 240, 480] as const;
 /** Shorter periods the cache-expiry notice offers, in minutes. */
 export const KEEP_WARM_NOTICE_PERIODS = [15, 30, 60] as const;
 export const KEEP_WARM_MAX_MINUTES = 480;
+
+/** Who armed a chat: the person from the composer card, or the automatic policy after a turn. */
+export type KeepWarmOrigin = "manual" | "auto";
 
 const SECOND = 1_000;
 /** A keep-alive whose response never shows up in the cache facts by then failed. */
@@ -66,6 +71,7 @@ export interface KeepWarmEntry {
   sessionId: string;
   startedAt: number;
   until: number;
+  origin?: KeepWarmOrigin;
   sent: number;
   /** A sent keep-alive whose response has not been observed yet. */
   pendingPingAt?: number;
@@ -112,6 +118,7 @@ export interface KeepWarmStatus {
   sessionId: string;
   active: boolean;
   until?: number;
+  origin?: KeepWarmOrigin;
   startedAt?: number;
   sent?: number;
   /** Next planned check or keep-alive. */
@@ -202,7 +209,7 @@ export function createKeepWarmController(deps: KeepWarmDeps) {
     const entry = entries.get(sessionId);
     if (entry) {
       return {
-        sessionId, active: true, until: entry.until, startedAt: entry.startedAt, sent: entry.sent,
+        sessionId, active: true, until: entry.until, origin: entry.origin ?? "manual", startedAt: entry.startedAt, sent: entry.sent,
         nextAt: entry.checkAt, ...(entry.cold ? { cold: true } : {}),
       };
     }
@@ -211,13 +218,19 @@ export function createKeepWarmController(deps: KeepWarmDeps) {
   };
 
   return {
-    /** Keep `sessionId` warm until `until`; replaces an earlier period. */
-    start(sessionId: string, until: number): KeepWarmStatus {
+    /**
+     * Keep `sessionId` warm until `until`. An arm never shortens a running
+     * period: when the chat already runs to the same or a later end, that
+     * entry and its origin stay. A later end replaces it (and its origin);
+     * the person stops a period with `cancel`.
+     */
+    start(sessionId: string, until: number, origin: KeepWarmOrigin = "manual"): KeepWarmStatus {
       const previous = entries.get(sessionId);
+      if (previous && previous.until >= until) return status(sessionId);
       entries.delete(sessionId);
       stopped.delete(sessionId);
       entries.set(sessionId, {
-        sessionId, startedAt: previous?.startedAt ?? deps.now(), until,
+        sessionId, startedAt: previous?.startedAt ?? deps.now(), until, origin,
         sent: previous?.sent ?? 0, misses: 0, checkAt: 0,
         ...(previous?.pendingPingAt !== undefined ? { pendingPingAt: previous.pendingPingAt } : {}),
         ...(previous?.lastPingActivityAt !== undefined ? { lastPingActivityAt: previous.lastPingActivityAt } : {}),
@@ -225,6 +238,12 @@ export function createKeepWarmController(deps: KeepWarmDeps) {
       });
       while (entries.size > MAX_ENTRIES) stop(entries.keys().next().value!, "cancelled");
       return status(sessionId);
+    },
+    /** Cancels every automatic arm for which `predicate` holds (a Space turned the policy off). */
+    cancelAuto(predicate: (sessionId: string) => boolean): void {
+      for (const entry of [...entries.values()]) {
+        if (entry.origin === "auto" && predicate(entry.sessionId)) stop(entry.sessionId, "cancelled");
+      }
     },
     cancel(sessionId: string): KeepWarmStatus {
       if (entries.has(sessionId)) stop(sessionId, "cancelled");
