@@ -106,7 +106,7 @@ test("the wide toolbar selects from its list options and ends selection on Escap
   const { container, unmount } = await mount(createElement(Sidebar));
   const selectEntry = async () => {
     await act(async () => container.querySelector<HTMLButtonElement>(".sidebar-service-bar .sidebar-list-options")!.click());
-    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    return [...document.querySelectorAll<HTMLElement>(".nav-list-options:not([data-exit-ghost]) button")]
       .find((item) => /^(Select sessions|Cancel)/.test(item.textContent?.trim() ?? ""));
   };
   try {

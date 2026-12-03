@@ -219,9 +219,10 @@ export function useSessionGrouping(): GroupingDescriptor {
 export const SESSION_SORT_KEY = "polyth.sidebar.sessionSort";
 export const SESSION_SORT_MODES = ["recent", "created", "title", "type"] as const;
 export type SessionSortMode = typeof SESSION_SORT_MODES[number];
+export const SESSION_SORT_DEFAULT: SessionSortMode = "recent";
 
 export function parseSessionSortMode(raw: string | null): SessionSortMode {
-  return SESSION_SORT_MODES.includes(raw as SessionSortMode) ? raw as SessionSortMode : "recent";
+  return SESSION_SORT_MODES.includes(raw as SessionSortMode) ? raw as SessionSortMode : SESSION_SORT_DEFAULT;
 }
 
 export const sessionSortLabel = (mode: SessionSortMode): string => ({
@@ -460,6 +461,8 @@ export const DATE_GROUPS_KEY = "polyth.sidebar.showDateGroups";
 
 /** A fresh install lists chats without date headings. */
 export const SHOW_DATE_GROUPS_DEFAULT = false;
+/** The grouping of a fresh install (the former date switch's default). */
+export const GROUPING_DEFAULT: string = SHOW_DATE_GROUPS_DEFAULT ? "date" : "none";
 
 export function parseShowDateGroups(raw: string | null): boolean {
   if (raw === null) return SHOW_DATE_GROUPS_DEFAULT;
@@ -494,9 +497,10 @@ export function setShowDateGroups(show: boolean): void {
 
 export const PINNED_PLACEMENT_KEY = "polyth.sidebar.pinnedPlacement";
 export type PinnedPlacement = "project" | "top";
+export const PINNED_PLACEMENT_DEFAULT: PinnedPlacement = "project";
 
 export function parsePinnedPlacement(raw: unknown): PinnedPlacement {
-  return raw === "top" ? "top" : "project";
+  return raw === "top" ? "top" : PINNED_PLACEMENT_DEFAULT;
 }
 
 const readPinnedPlacement = (): string | null => {
@@ -539,9 +543,10 @@ export function usePinnedPlacement(): PinnedPlacement {
 // app-owned store, across mobile app launches.
 
 export type ProjectSortMode = "recent" | "frequent" | "name" | "manual";
+export const PROJECT_SORT_DEFAULT: ProjectSortMode = "recent";
 
 export function parseProjectSortMode(raw: string | null): ProjectSortMode {
-  return raw === "frequent" || raw === "name" || raw === "manual" ? raw : "recent";
+  return raw === "frequent" || raw === "name" || raw === "manual" ? raw : PROJECT_SORT_DEFAULT;
 }
 
 let storedProjectSort: ProjectSortMode = parseProjectSortMode(readNavigatorState(PROJECT_SORT_KEY));

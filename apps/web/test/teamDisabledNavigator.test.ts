@@ -109,7 +109,7 @@ test("a disabled account is hidden from Team until the list options show it, tag
     assert.equal(roomChats().length, 0, "a hidden person takes their direct chat along");
 
     const filter = () => container.querySelector<HTMLElement>(".sidebar-filter button")!;
-    const entry = () => [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+    const entry = () => [...document.querySelectorAll<HTMLElement>('.nav-list-options:not([data-exit-ghost]) [role="switch"]')]
       .find((node) => node.textContent?.trim() === "Disabled accounts");
     await act(async () => { click(filter()); });
     assert.ok(entry(), "the list options offer disabled accounts");

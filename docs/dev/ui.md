@@ -2799,8 +2799,8 @@ The command palette
   field) — it outranks the lock while post-merge cleanup is still pending.
   The phone host renders its runtime status, unread mark and resting pin in
   the row's status slot; it must not add a second isolation lock.
-- **Pinned chats above projects:** the desktop navigator's list options menu
-  (Sessions) has a *Pinned chats above projects* checkbox, the account
+- **Pinned chats above projects:** the desktop navigator's list options panel
+  (Sessions) has a *Pinned chats above projects* switch, the account
   preference `pinnedPlacement` (`"project"` by default, `"top"`;
   `apps/web/src/sidebarPrefs.ts`, synced as its own preference id
   `core.sidebar-pinned` so an older client's `core.sidebar` snapshot cannot
@@ -2984,7 +2984,7 @@ it. The Agents package draws its agents here as a foldable group (see
 `docs/dev/architecture.md`, `schedule`).
 A contribution with `meta.navigatorSection` (`NavigatorSectionSlotMeta` in
 `@polyth/web-sdk`: `label`, optional `capability`) is a *section*: the list
-options (desktop filter menu and phone sort/filter menu) list it under "Show in
+options (desktop list options panel and phone sort/filter menu) list it under "Show in
 list" and hide it from every list, and while its capability's row is among the
 wide navigator's header rows it leaves that project's list and unfolds from the
 row instead (a chevron on the row's trailing edge; folded, the row carries the
@@ -3071,10 +3071,12 @@ draft mark or subagent count shares the row, below 14.5rem always (container `se
 phones the aliases are capped at 9ch and drop for a running clock or draft on
 screens up to 380px. Covered by `apps/web/test/repositoryFilter.test.ts`.
 
-Session grouping and order live in the list options' **Sessions** section as
-two drill-in rows, **Group by** and **Sort by**, each naming its current
-choice; selecting one opens its choices in place of the menu, with a Back row
-(ArrowRight/ArrowLeft drill in and back, mirrored in RTL). Built-in groupings
+Session grouping and order live in the list options' **Sessions** section,
+**Group by** and **Sort by**. The desktop list options panel shows each as a
+segmented row (see *List options panel*). The compact drawer's and the phone
+navigator's menus show two drill-in rows, each naming its current choice; selecting one opens its choices
+in place of the menu, with a Back row (ArrowRight/ArrowLeft drill in and back,
+mirrored in RTL). Built-in groupings
 (`apps/web/src/sidebarPrefs.ts`): None, Date (newest day first; today draws no
 heading) and Type — one type per chat, in this order: needs attention, in
 progress, drafts (only a chat that never ran, so typing a draft never moves a
@@ -3085,8 +3087,9 @@ Sort: recent activity
 (the default navigator order), date created, title (natural, case-insensitive)
 or type. `arrangeSessions` groups then sorts before a list is paged, so the
 first page holds the leading groups; pinned chats keep their own section and
-order. The desktop sidebar and the phone navigator share these functions and
-the `useSessionArrangementEntries` menu rows. The choice is account
+order. The desktop sidebar and the phone navigator share these functions; the
+compact drawer's and the phone navigator's menu rows come from
+`useSessionArrangementEntries`. The choice is account
 presentation, synced in `core.sidebar` (`grouping`, `sessionSort`); the former
 "Date groups" switch reads as the Date grouping and `showDateGroups` is still
 written for older clients. Packages contribute groupings with
@@ -6848,10 +6851,31 @@ returns focus to Search. An empty field also closes when focus moves outside
 its row. The toolbar row stays while a query is typed, or while a filter hides
 the focused project, so the list options stay reachable. Selection lives in
 the project's ⋮ menu there. The list-options button lights only for a filter
-(Needs attention or a date filter). The layout, sort and grouping choices in the same menu do not
+(Needs attention or a date filter). The layout, sort and grouping choices in the same panel do not
 light it.
 The compact drawer's sort button lights only for a non-default sort. Covered
 by `apps/web/test/sidebarFolderMode.test.ts`.
+
+**List options panel.** On a wide navigator the list-options button (Filter
+glyph, *More sidebar actions*) opens one panel, not a menu
+(`components/sidebar/NavigatorListOptions.tsx`, a `Popover` with role dialog).
+Choosing in it never closes it; Escape, an outside press or Select sessions
+does, and focus returns to the button. Each one-of choice is a segmented radio
+group (native radios, so arrows move the choice) showing every choice and the
+current one: *Sidebar* Tree | Rail (only while the rail is offered), *Sort
+projects* Recent | Frequent | Name | Custom, then under *Sessions* *Group by*
+and *Sort by*, and *Date* All | Day | Range. A segment that would not fit shows
+a short label and keeps the full name as its accessible name and title; past
+four choices (packages add groupings) a group wraps into rows of three. On/off
+settings are whole-row switches: Needs attention and Pinned chats above
+projects, then *Show in list* (package sections, Disabled accounts). A day or
+range shows its date fields under the Date row. The last row holds Select
+sessions, Quick actions (its checklist replaces the panel, with a Back row) and,
+only while a list option differs from its default (project sort Recent, no
+grouping, session sort Recent, pinned chats under their projects, every section
+shown, no filter), Reset, which restores those defaults. Reset leaves the
+Tree/Rail choice alone: that is the shell's presentation, not a list option.
+The compact drawer and the phone navigator keep their menus.
 
 **Navigator header rows.** On a wide navigator the header is two rows, not
 one: `[collapse 28] [search] [filter 32]`, then a full-width New chat row, then
@@ -6863,8 +6887,8 @@ the actions are one customization zone (`.sidebar-nav-block.customize-zone`):
 Shift over it or the Edit mode washes it and shows its pencil on the New chat
 row's trailing edge in place of the key hint; the pencil opens the shared zone
 editor (`RailEditor`) — drag or Alt+Arrow to reorder, minus to remove, a tile
-to add, *Reset to default* in the footer. The list options keep a checkbox
-list of the same choices. A row whose capability owns a package
+to add, *Reset to default* in the footer. The list options' Quick actions row
+opens a checklist of the same choices in place of the panel. A row whose capability owns a package
 section (`meta.navigatorSection`, e.g. Agents) unfolds that section under
 itself, so the project's list does not repeat it. The Project rail starts from its project
 row instead and drops the collapse toggle, which lives in the rail. The

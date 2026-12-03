@@ -196,7 +196,7 @@ test("the list options hide the section everywhere and bring it back", async () 
   const { container, unmount } = await render();
   try {
     const filter = () => container.querySelector<HTMLElement>(".sidebar-filter button")!;
-    const entry = () => [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+    const entry = () => [...document.querySelectorAll<HTMLElement>('.nav-list-options:not([data-exit-ghost]) [role="switch"]')]
       .find((node) => node.textContent?.trim() === "Agents");
     await act(async () => { click(filter()); });
     assert.ok(entry(), "the section is offered by its own label");

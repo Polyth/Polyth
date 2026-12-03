@@ -474,17 +474,20 @@ test("tree mode nests sessions under project worktrees", async () => {
     const options = container.querySelector<HTMLElement>('[aria-label="More sidebar actions"]');
     assert.ok(options, "desktop exposes the persisted sidebar presentation menu");
     await act(async () => { click(options!); });
-    const railOption = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
-      .find((item) => item.textContent?.trim() === "Project rail");
+    const railOption = document.querySelector<HTMLInputElement>('.nav-list-options input[type="radio"][aria-label="Project rail"]');
     assert.ok(railOption, "the new project-rail presentation is user selectable");
     assert.equal(
-      [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
-        .some((item) => item.textContent?.trim() === "Project list"),
-      false,
+      document.querySelector('.nav-list-options input[aria-label="Project list"]'),
+      null,
       "the removed project-list presentation is not user selectable",
     );
-    await act(async () => { click(railOption!); });
+    await act(async () => { railOption!.click(); });
     assert.equal(getSidebarViewMode(), "rail");
+    assert.ok(
+      document.querySelector(".nav-list-options:not([data-exit-ghost])"),
+      "a choice keeps the list options open, though the button moved to the rail header",
+    );
+    await act(async () => { click(container.querySelector('[aria-label="More sidebar actions"]')!); });
     assert.ok(container.querySelector(".sidebar-project-rail"));
     assert.equal(container.querySelector(".session-list .session-org"), null, "the removed project list is not rendered");
     assert.equal(container.querySelector(".branch-row"), null, "the project root never exposes its current branch");
@@ -978,7 +981,7 @@ test("the rail switch collapses only the sessions, which peek back on hover", as
   }
 });
 
-test("session list options group and sort chats through two drill-in rows", async () => {
+test("session list options group and sort chats through segmented rows that keep the panel open", async () => {
   const now = Date.now();
   const twoDaysAgo = now - 2 * 24 * 60 * 60 * 1000;
   const ticket = store.beginProjectListRequest();
@@ -1008,8 +1011,17 @@ test("session list options group and sort chats through two drill-in rows", asyn
     .map((heading) => heading.textContent?.trim());
   const rowTitles = () => [...container.querySelectorAll(".session-worktree-sessions .session-row")]
     .map((row) => row.querySelector(".session-title")?.textContent?.trim() ?? row.textContent?.trim());
-  const items = () => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
-  const item = (text: string) => items().find((entry) => entry.textContent?.trim().startsWith(text));
+  const panel = () => document.querySelector<HTMLElement>(".nav-list-options:not([data-exit-ghost])");
+  const group = (name: string) => [...(panel()?.querySelectorAll<HTMLElement>('[role="radiogroup"]') ?? [])]
+    .find((candidate) => document.getElementById(candidate.getAttribute("aria-labelledby") ?? "")?.textContent === name);
+  const choices = (name: string) => [...group(name)!.querySelectorAll<HTMLInputElement>("input")]
+    .map((input) => input.getAttribute("aria-label"));
+  const checked = (name: string) => group(name)!.querySelector<HTMLInputElement>("input:checked")?.getAttribute("aria-label");
+  const choose = async (name: string, choice: string) => {
+    const input = group(name)!.querySelector<HTMLInputElement>(`input[aria-label="${choice}"]`);
+    assert.ok(input, `${name} offers ${choice}`);
+    await act(async () => { input!.click(); });
+  };
   const openOptions = async () => {
     const options = container.querySelector<HTMLElement>('[aria-label="More sidebar actions"]');
     assert.ok(options);
@@ -1021,45 +1033,39 @@ test("session list options group and sort chats through two drill-in rows", asyn
     assert.ok(container.querySelector(".session-pinned-divider"), "pinned chats keep their own heading");
 
     await openOptions();
-    // One row per setting, naming the current choice; the old switch is gone.
-    assert.equal(item("Date groups"), undefined);
-    const groupBy = item("Group by");
-    assert.ok(groupBy, "the options menu offers Group by");
-    assert.equal(groupBy!.getAttribute("aria-haspopup"), "menu");
-    assert.match(groupBy!.textContent ?? "", /Date/);
-    assert.match(item("Sort by")?.textContent ?? "", /Recent activity/);
+    assert.equal(document.querySelector('[role="menu"]'), null, "the list options are a panel, not a menu");
+    // Every choice and the current one at a glance; the old switch is gone.
+    assert.equal(group("Date groups"), undefined);
+    assert.deepEqual(choices("Group by"), ["None", "Date", "Type"]);
+    assert.equal(checked("Group by"), "Date");
+    assert.deepEqual(choices("Sort by"), ["Recent activity", "Date created", "Title", "Type"]);
+    assert.equal(checked("Sort by"), "Recent activity");
 
-    await act(async () => { click(groupBy!); });
-    // The drilled-in list replaces the menu: Back, then the choices.
-    assert.deepEqual(items().map((entry) => entry.textContent?.trim()), ["Group by", "None", "Date", "Type"]);
-    assert.equal(item("Date")!.getAttribute("aria-checked"), "true");
-    assert.equal(item("Sort by"), undefined);
-    await act(async () => { click(item("Type")!); });
+    await choose("Group by", "Type");
     assert.equal(getGroupingMode(), "type");
-    assert.equal(document.querySelector('[role="menu"]'), null, "a choice closes the menu");
+    assert.ok(panel(), "a choice keeps the panel open");
+    assert.equal(checked("Group by"), "Type");
     assert.deepEqual(headings(), ["Isolated", "Shared workspace"]);
     assert.deepEqual(rowTitles().map((title) => title?.replace(/\s.*$/, "")), ["Older", "Today"]);
 
-    // Keyboard: ArrowRight drills in, ArrowLeft comes back to the same row.
-    await openOptions();
-    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
-    item("Sort by")!.focus();
-    await act(async () => {
-      item("Sort by")!.dispatchEvent(new KeyboardEventCtor("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-    });
-    assert.deepEqual(items().map((entry) => entry.textContent?.trim()),
-      ["Sort by", "Recent activity", "Date created", "Title", "Type"]);
-    await act(async () => {
-      menu.dispatchEvent(new KeyboardEventCtor("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
-    });
-    assert.ok(item("Group by"), "ArrowLeft returns to the top level");
-    await act(async () => { click(item("Sort by")!); });
-    await act(async () => { click(item("Title")!); });
+    await choose("Sort by", "Title");
     assert.equal(getSessionSortMode(), "title");
+    await choose("Group by", "None");
+    assert.ok(panel(), "several choices in one visit");
 
-    await openOptions();
-    await act(async () => { click(item("Group by")!); });
-    await act(async () => { click(item("None")!); });
+    const button = (text: string) => [...panel()!.querySelectorAll<HTMLButtonElement>("button")]
+      .find((candidate) => candidate.textContent?.trim() === text);
+    assert.ok(button("Reset"), "Reset shows while a list option differs from its default");
+    await act(async () => { button("Reset")!.click(); });
+    assert.equal(getSessionSortMode(), "recent");
+    assert.equal(getGroupingMode(), "none");
+    assert.ok(panel(), "Reset keeps the panel open");
+
+    await act(async () => { button("Quick actions")!.click(); });
+    assert.equal(group("Group by"), undefined, "the Quick actions checklist replaces the panel");
+    assert.match(panel()!.querySelector(".nav-list-options-back")?.textContent ?? "", /Quick actions/);
+    await act(async () => { panel()!.querySelector<HTMLButtonElement>(".nav-list-options-back")!.click(); });
+    assert.equal(checked("Group by"), "None", "Back returns to the panel");
     assert.deepEqual(headings(), [], "ungrouped chats draw no headings");
     assert.ok(container.querySelector(".session-pinned-divider"));
     assert.match(container.textContent ?? "", /Today chat/);
@@ -1155,7 +1161,7 @@ test("desktop rail: the project row is the header and search opens in its place"
     // A filter lights the button; when it hides the focused project the
     // toolbar row stays so the filter can be turned off again.
     await act(async () => { click(header()!.querySelector('[aria-label="More sidebar actions"]')!); });
-    const attention = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+    const attention = [...document.querySelectorAll<HTMLElement>('.nav-list-options [role="switch"]')]
       .find((item) => item.textContent?.trim() === "Needs attention");
     assert.ok(attention);
     await act(async () => { click(attention!); });
@@ -1164,6 +1170,12 @@ test("desktop rail: the project row is the header and search opens in its place"
     const fallback = bar()?.querySelector<HTMLElement>('[aria-label="More sidebar actions"]');
     assert.ok(fallback, "the toolbar row keeps the list options reachable");
     assert.equal(fallback!.classList.contains("active"), true, "an active filter lights the button");
+    assert.equal(fallback!.getAttribute("aria-expanded"), "true", "the panel follows the button to the toolbar row");
+    assert.equal(
+      document.querySelector('.nav-list-options:not([data-exit-ghost]) [role="switch"][aria-checked="true"]')?.textContent?.trim(),
+      "Needs attention",
+    );
+    await act(async () => { click(fallback!); });
     assert.equal(bar()!.querySelector(".sidebar-search-clear"), null, "a closed, empty field has no ×");
   } finally {
     await act(async () => { root.unmount(); });

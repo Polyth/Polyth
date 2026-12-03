@@ -20,6 +20,7 @@ import TeamSection from "./team/TeamSection.tsx";
 import { homeProjectFor, useShowDisabledPeopleEntry, watchTeam } from "../team.ts";
 import { filterRepositoriesOf, newChatOptions } from "../repositoryFilter.ts";
 import SessionDateFilterControls from "./sidebar/SessionDateFilterControls.tsx";
+import NavigatorListOptions, { type ListOptionToggle } from "./sidebar/NavigatorListOptions.tsx";
 import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
 import { useSessionArrangementEntries } from "./sidebar/sessionArrangementEntries.ts";
 import { useShellMode } from "../responsiveShell.ts";
@@ -53,11 +54,12 @@ import { useResolvedCapabilities, type CapabilityDescriptor } from "../capabilit
 import { railIconFor } from "../railIcons.ts";
 import { commandHint, listCommands } from "../commands.ts";
 import {
-  permuteManualProjects,
+  GROUPING_DEFAULT, PINNED_PLACEMENT_DEFAULT, PROJECT_SORT_DEFAULT, SESSION_SORT_DEFAULT, SESSION_SORT_MODES,
+  permuteManualProjects, sessionSortLabel, setGroupingMode, setSessionSortMode,
   setProjectOrder, setProjectSortMode,
-  setPinnedPlacement, setSidebarViewMode, usePinnedPlacement, useProjectSortMode,
-  useSidebarViewMode, type SidebarViewMode,
-  type ProjectSortMode,
+  setPinnedPlacement, setSidebarViewMode, useGroupings, usePinnedPlacement, useProjectSortMode,
+  useSessionGrouping, useSessionSortMode, useSidebarViewMode, type SidebarViewMode,
+  type ProjectSortMode, type SessionSortMode,
 } from "../sidebarPrefs.ts";
 import { useOrderedProjects } from "../projectRecency.ts";
 import EmptyState from "./EmptyState.tsx";
@@ -530,6 +532,12 @@ export default function Sidebar() {
   const sort = useProjectSortMode();
   const setSort = (mode: ProjectSortMode) => setProjectSortMode(mode);
   const arrangementEntries = useSessionArrangementEntries();
+  const groupings = useGroupings();
+  const grouping = useSessionGrouping();
+  const sessionSort = useSessionSortMode();
+  // Owned here, not by the panel: a choice can move its button (Tree ↔ Rail,
+  // a filter that hides the focused project) and the panel follows it open.
+  const [listOptionsOpen, setListOptionsOpen] = useState(false);
   const [projectMenuOpenId, setProjectMenuOpenId] = useState<string | null>(null);
   const [projectMenuSource, setProjectMenuSource] = useState<"card" | "rail" | null>(null);
   const [appearanceProjectId, setAppearanceProjectId] = useState<string | null>(null);
@@ -1199,50 +1207,109 @@ export default function Sidebar() {
     ...arrangementEntries,
     ...sectionFilterEntries,
   ];
+  // Desktop list options panel (NavigatorListOptions.tsx): the same settings
+  // as the compact drawer's menus, one segmented row or switch each.
+  const shownInList: ListOptionToggle[] = [
+    ...navSections.sections.map((section): ListOptionToggle => {
+      const shown = !navSections.state.hidden.includes(section.id);
+      return {
+        id: `navigator-section:${section.id}`,
+        label: section.label,
+        checked: shown,
+        onToggle: () => setNavigatorSectionHidden(section.id, shown),
+      };
+    }),
+    ...(disabledPeopleEntry ? [{
+      id: "team-disabled",
+      label: tr("team.showDisabled"),
+      checked: disabledPeopleEntry.checked,
+      onToggle: disabledPeopleEntry.toggle,
+    }] : []),
+  ];
+  const hiddenSections = navSections.sections.filter((section) => navSections.state.hidden.includes(section.id));
+  const listOptionsChanged = sort !== PROJECT_SORT_DEFAULT || grouping.id !== GROUPING_DEFAULT
+    || sessionSort !== SESSION_SORT_DEFAULT || pinnedAbove !== (PINNED_PLACEMENT_DEFAULT === "top")
+    || hiddenSections.length > 0 || Boolean(disabledPeopleEntry?.checked) || listFiltered;
+  /** Back to a fresh install's list; Tree/Rail is the shell's, not the list's. */
+  const resetListOptions = () => {
+    setSort(PROJECT_SORT_DEFAULT);
+    setGroupingMode(GROUPING_DEFAULT);
+    setSessionSortMode(SESSION_SORT_DEFAULT);
+    setPinnedPlacement(PINNED_PLACEMENT_DEFAULT);
+    for (const section of hiddenSections) setNavigatorSectionHidden(section.id, false);
+    if (disabledPeopleEntry?.checked) disabledPeopleEntry.toggle();
+    setAttentionOnly(false);
+    setDateFilter(EMPTY_SESSION_DATE_FILTER);
+  };
   /** Desktop list options (layout, sort, filters), in the toolbar row or the
    *  rail header row. */
   const renderListOptions = (buttonClass: string) => (
-    <div className="sidebar-filter">
-      <Menu
-        label={tr("sidebar.sortProjectsCurrentlyValue", {
-          value: sort === "name"
-            ? tr("sidebar.projectName")
-            : sort === "manual"
-              ? tr("sidebar.manualOrder")
-              : sort === "frequent"
-                ? tr("sidebar.frequentlyUsed")
-                : tr("sidebar.recentActivity"),
-        })}
-        title={tr("sidebar.moreSidebarActions")}
-        align="end"
-        entries={[
-          ...layoutEntries, "separator", ...sortEntries, "separator", ...filterEntries, "separator",
-          // The wide toolbar has no select toggle of its own any more.
-          {
-            id: "select",
-            label: selectMode ? tr("sidebar.cancelSessionSelection") : tr("sidebar.selectSessions"),
-            onSelect: toggleSelectMode,
-          },
-          {
-            id: "navigator-actions",
-            label: tr("sidebar.navigatorActions"),
-            entries: navActions.editEntries,
-            onSelect: () => {},
-          },
-        ]}
-        className="session-filter-menu"
-        footer={<SessionDateFilterControls value={dateFilter} onChange={setDateFilter} />}
-      >
-        {(trigger) => (
-          <IconButton
-            icon={FilterIcon}
-            label={tr("sidebar.moreSidebarActions")}
-            className={`${buttonClass}${listFiltered ? " active" : ""}`}
-            {...trigger}
-          />
-        )}
-      </Menu>
-    </div>
+    <NavigatorListOptions
+      buttonClass={buttonClass}
+      open={listOptionsOpen}
+      onOpenChange={setListOptionsOpen}
+      filtered={listFiltered}
+      layout={railHasIcons || projectsOnly ? {
+        label: tr("shell.sidebar"),
+        value: presentedViewMode,
+        choices: [
+          { value: "tree", label: tr("sidebar.layoutTree"), short: tr("sidebar.layoutTreeShort") },
+          { value: "rail", label: tr("sidebar.projectRail"), short: tr("sidebar.projectRailShort") },
+        ],
+        onChange: (mode) => chooseSidebarViewMode(mode as SidebarViewMode),
+      } : undefined}
+      projectSort={{
+        label: tr("sidebar.sortProjects"),
+        value: sort,
+        choices: [
+          { value: "recent", label: tr("sidebar.recentActivity"), short: tr("sidebar.sortRecentShort") },
+          { value: "frequent", label: tr("sidebar.frequentlyUsed"), short: tr("sidebar.sortFrequentShort") },
+          { value: "name", label: tr("sidebar.projectName"), short: tr("sidebar.sortNameShort") },
+          { value: "manual", label: tr("sidebar.manualOrder"), short: tr("sidebar.sortCustomShort") },
+        ],
+        onChange: (mode) => setSort(mode as ProjectSortMode),
+      }}
+      grouping={{
+        label: tr("sidebarprefs.groupBy"),
+        value: grouping.id,
+        choices: groupings.map((candidate) => ({ value: candidate.id, label: candidate.label })),
+        onChange: setGroupingMode,
+      }}
+      sessionSort={{
+        label: tr("sidebarprefs.sortBy"),
+        value: sessionSort,
+        choices: SESSION_SORT_MODES.map((mode) => ({
+          value: mode,
+          label: sessionSortLabel(mode),
+          ...(mode === "recent" ? { short: tr("sidebar.sortRecentShort") } : {}),
+          ...(mode === "created" ? { short: tr("sidebar.sortCreatedShort") } : {}),
+        })),
+        onChange: (mode) => setSessionSortMode(mode as SessionSortMode),
+      }}
+      toggles={[
+        {
+          id: "attention",
+          label: tr("sidebar.needsAttention"),
+          checked: attentionOnly,
+          onToggle: () => setAttentionOnly((value) => !value),
+        },
+        {
+          id: "pinned-above",
+          label: tr("sidebar.sessionlist.pinnedAboveProjects"),
+          checked: pinnedAbove,
+          onToggle: () => setPinnedPlacement(pinnedAbove ? "project" : "top"),
+        },
+      ]}
+      shown={shownInList}
+      dateFilter={dateFilter}
+      onDateFilterChange={setDateFilter}
+      select={{
+        label: selectMode ? tr("sidebar.cancelSessionSelection") : tr("sidebar.selectSessions"),
+        onSelect: toggleSelectMode,
+      }}
+      quickActions={navActions.editEntries}
+      {...(listOptionsChanged ? { onReset: resetListOptions } : {})}
+    />
   );
   /** The rail header row's list tools, beside the focused project's ⋮: search
    *  and the list options. New chat is the full-width row under it. Toolbar
