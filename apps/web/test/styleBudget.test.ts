@@ -35,7 +35,7 @@ const LOOK_SELECTORS_OUTSIDE_THE_LOOK_LAYER: Readonly<Record<string, number>> = 
 };
 
 /** The look layer in lines: a ceiling, not a target. */
-const LOOK_LAYER_LINES = 1701;
+const LOOK_LAYER_LINES = 1695;
 
 const SRC = new URL("../src/", import.meta.url);
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");

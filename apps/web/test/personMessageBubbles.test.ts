@@ -145,6 +145,57 @@ test("a person message shows the attachments it carried", async () => {
   }
 });
 
+test("attachments sent without words stand on their own, with no empty bubble", async () => {
+  const photo = { id: "att-photo", name: "IMG_1.jpg", mime: "image/jpeg", size: 2048, kind: "image", url: "https://example.com/1.jpg", path: "_inbox/IMG_1.jpg" };
+  const file = { id: "att-file", name: "report.pdf", mime: "application/pdf", size: 4096, kind: "file", path: "_inbox/report.pdf" };
+  const view = await mount("media", [[0, BEA, "hi"], [1, CY, "", { attachments: [photo] }], [2, ANN, "", { attachments: [file] }]]);
+  try {
+    const row = (seq: number) => view.host.querySelector<HTMLElement>(`.msg.person-message[data-message-seq='${seq}']`)!;
+    assert.equal(row(1).classList.contains("is-media-only"), false);
+    assert.ok(row(1).querySelector(".person-message-text"));
+    for (const seq of [2, 3]) {
+      assert.equal(row(seq).classList.contains("is-media-only"), true);
+      assert.equal(row(seq).querySelector(".person-message-text"), null, `message ${seq} draws no bubble`);
+      assert.equal(row(seq).querySelectorAll(".attachment-pill").length, 1);
+    }
+    // In a group the run's name still opens it, above the photo; one's own has none.
+    assert.equal(row(2).querySelector(".person-message-stack > .person-message-author")?.textContent, "Cy");
+    assert.equal(row(3).querySelector(".person-message-author"), null);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a prompt of attachments alone shows its cards without an empty bubble", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const sessionId = "prompt-media";
+  const card = { id: "att-brief", name: "brief.pdf", mime: "application/pdf", size: 4096, kind: "file", path: "_inbox/brief.pdf" };
+  await act(async () => {
+    activateProject("family");
+    setSessions("family", [{ id: sessionId, projectId: "family", title: "Work", status: "idle", createdAt: 1, updatedAt: 1 }]);
+    activateSession(sessionId);
+    [{ text: "look", attachments: [card] }, { text: "", attachments: [card] }].forEach((data, index) => applyEvent({
+      id: `${sessionId}-${index + 1}`, sessionId, seq: index + 1, time: start + index * 60_000,
+      type: "user/message", data: data as unknown as JsonObject, v: 1,
+    } satisfies SessionEvent));
+    root.render(createElement(Timeline, { model: reduceSessionModel(sessionId, getState().events[sessionId] ?? []) }));
+  });
+  try {
+    const prompts = [...host.querySelectorAll<HTMLElement>(".msg.user")];
+    assert.equal(prompts.length, 2);
+    assert.ok(prompts[0]!.querySelector(".bubble"));
+    assert.equal(prompts[1]!.classList.contains("is-media-only"), true);
+    assert.equal(prompts[1]!.querySelector(".bubble"), null);
+    assert.equal(prompts[1]!.querySelectorAll(".attachment-pill").length, 1);
+  } finally {
+    await act(async () => { activateSession(null); setSessions("family", []); });
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 async function mountRequest(sessionId: string, approver: typeof ANN, author: typeof ANN, resolved?: "shared" | "declined") {
   const request = { people: [{ userId: "u-cara", name: "Cara Bell" }], approver };
   const host = document.createElement("div");

@@ -114,6 +114,7 @@
   --look-card-edge: var(--look-line);
   --look-card-radius: calc(12px * var(--look-round));
   --look-card-shadow: none;
+  --radius-bubble: calc(16px * var(--look-round)); /* the person's turn and people's messages */
   --look-option: transparent;
   --look-option-edge: var(--look-line);
   --look-scrim: color-mix(in srgb, var(--bg) 55%, transparent);
@@ -819,9 +820,11 @@ body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-btn, .sessi
   border-radius: var(--look-select-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch, .view-switcher-pill, .mobile-shortcut-track, .desktop-session-status-trigger, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *), .seg:not(:is(.module-view, .rail-body, .panel-sheet) *), .ui-btn, .config-chip, .starter-chip, .hero-zone-bar, .composer-suggestion:not([data-stack-preview]), .add-menu-tile) {
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch, .view-switcher-pill, .mobile-shortcut-track, .desktop-session-status-trigger, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *), .seg:not(:is(.module-view, .rail-body, .panel-sheet) *), .ui-btn, .config-chip, .starter-chip, .hero-zone-bar, .composer-suggestion:not([data-stack-preview]), .add-menu-tile, .attachment-pill:not(.is-media-only .att-tile)) {
   border-radius: var(--look-control-radius);
 }
+/* An attachment card's glyph or thumbnail nests at half the chip's corner. */
+body[data-shell-look]:not([data-shell-look="standard"]) .attachment-pill:not(.att-tile) :is(.att-icon, .att-thumb) { border-radius: calc(var(--look-control-radius) / 2); }
 
 /* 1h. Phone layers. The navigator and the Workspace panel cover the
    conversation in one material (--look-phone-layer). The navigator speaks
@@ -1274,6 +1277,7 @@ body[data-shell-look="paper"] {
   --look-card: transparent;
   --look-card-edge: transparent;
   --look-card-radius: 0px;
+  --radius-bubble: calc(12px * var(--look-round));
   --look-option-edge: transparent;
   --look-scrim: color-mix(in srgb, var(--bg) 72%, transparent);
   --look-rail-shadow: var(--look-float-shadow);
@@ -1323,24 +1327,12 @@ body[data-shell-look="paper"] .sidebar-project-rail-item.active .project-glyph {
   opacity: 1;
 }
 
-body[data-shell-look="paper"] .sidebar-project-rail-item.active::after {
-  content: "";
-  position: absolute;
-  inset-inline-start: -6px;
-  top: 50%;
-  width: 3px;
-  height: 14px;
-  margin-top: -7px;
-  border-radius: calc(3px * var(--look-round));
-  background: var(--text);
-}
-
-/* Paper's plate is clear, so the tree's active project row (while none of
-   its chats is lit) takes the rail's bar, on the plate's start edge. */
+/* The rail's current project wears an ink bar. Paper's plate is clear, so the
+   tree's active project row (while none of its chats is lit) takes it too. */
+body[data-shell-look="paper"] .sidebar-project-rail-item.active::after,
 body[data-shell-look="paper"] .project-tree-node:not(:has(.session-row.active)) > .project-card-shell > .project-card.active::before {
   content: "";
   position: absolute;
-  inset-inline-start: calc(var(--nav-indent-project) - var(--nav-pill-air));
   top: 50%;
   width: 3px;
   height: 14px;
@@ -1348,6 +1340,8 @@ body[data-shell-look="paper"] .project-tree-node:not(:has(.session-row.active)) 
   border-radius: calc(3px * var(--look-round));
   background: var(--text);
 }
+body[data-shell-look="paper"] .sidebar-project-rail-item.active::after { inset-inline-start: -6px; }
+body[data-shell-look="paper"] .project-tree-node:not(:has(.session-row.active)) > .project-card-shell > .project-card.active::before { inset-inline-start: calc(var(--nav-indent-project) - var(--nav-pill-air)); }
 
 /* In base, as plain as ever: a disabled control's ink (appearance layer) wins. */
 @layer base { body[data-shell-look="paper"]:not(#\#) :is(.sidebar-service-bar, .sidebar-project-rail-actions, .sidebar-rail-switch) .ui-icon-btn { color: var(--look-ink-dim); } }
@@ -1605,7 +1599,7 @@ body[data-shell-look="monolith"] .project-name {
 
 body[data-shell-look="monolith"] .msg.user .bubble {
   background: color-mix(in srgb, var(--text) 6%, transparent);
-  border-radius: calc(16px * var(--look-round));
+  border-radius: var(--radius-bubble);
 }
 
 body[data-shell-look="monolith"] .md-code-block {

@@ -3962,7 +3962,8 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 8px 10px 0;
 }
 .msg .attachment-pills { padding: 8px 0 0; }
-.msg.user > .attachment-pills { align-self: flex-end; max-inline-size: 100%; }
+/* One's own cards keep to the inline end when they wrap onto a second line. */
+.msg.user > .attachment-pills { align-self: flex-end; justify-content: flex-end; max-inline-size: 100%; }
 .attachment-pill {
   position: relative;
   display: inline-flex; align-items: center; min-width: 0; max-width: 260px;
@@ -22784,6 +22785,21 @@ body.desktop-app .lock-screen {
 .person-message.is-own .person-message-stack { align-items: flex-end; }
 .person-message-stack .person-message-text { max-inline-size: 100%; }
 .person-message-stack .attachment-pills { max-inline-size: 100%; }
+.person-message.is-own .attachment-pills { justify-content: flex-end; }
+/* Attachments alone are the message, with no bubble round them. A photo is
+   shown large in the bubble's corners, and the run's last one squares its
+   tail-side corner as the bubble does; file cards stay cards. The run's name
+   stands above them with a bubble's inset, as it does over a jumbo emoji. */
+.person-message-stack > .person-message-author { padding-inline: var(--space-3); }
+.msg.is-media-only .attachment-pills { padding-block-start: 0; }
+.person-message.is-media-only .attachment-pill.att-tile { width: auto; height: auto; border-radius: var(--radius-bubble); }
+.person-message.is-media-only .att-tile .att-thumb { display: block; width: 240px; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
+.person-message.is-media-only .att-tile:not(:only-child) .att-thumb { width: 152px; }
+.msg.person-message.is-media-only:not(.is-continued) .att-tile:last-child { border-end-start-radius: calc(var(--radius-bubble) / 4); }
+.msg.person-message.is-own.is-media-only:not(.is-continued) .att-tile:last-child {
+  border-end-start-radius: var(--radius-bubble);
+  border-end-end-radius: calc(var(--radius-bubble) / 4);
+}
 .person-message-text {
   position: relative;
   min-inline-size: 0;
@@ -22949,7 +22965,8 @@ body.desktop-app .lock-screen {
 .person-message-access-error { flex-basis: 100%; color: var(--chat-ink-red); }
 /* A bubble that just arrived rises from its tail corner. */
 @media (prefers-reduced-motion: no-preference) {
-  .msg.person-message.is-entering .person-message-text {
+  .msg.person-message.is-entering .person-message-text,
+  .msg.person-message.is-entering.is-media-only .attachment-pills {
     transform-origin: var(--person-tail-x) 100%;
     animation: person-bubble-in var(--motion-surface) var(--motion-window-ease) both;
   }

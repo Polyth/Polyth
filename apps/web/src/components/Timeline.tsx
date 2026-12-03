@@ -988,6 +988,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
   const timeLabel = time.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
   const divider = m.timeBreak ? chatDividerParts(m.time, Date.now(), locale) : null;
   const emoji = useMemo(() => emojiOnlyCount(m.text), [m.text]);
+  const mediaOnly = m.text.trim() === "" && (m.attachments?.length ?? 0) > 0;
   const identity = named && !own;
   const tone = identity ? personToneOf(tones, m.author?.userId) : null;
   const parts = useMemo(() => {
@@ -1019,7 +1020,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
       </div>
     )}
     <div
-      className={`msg person-message${own ? " is-own" : ""}${m.continuation ? " is-continuation" : ""}${m.continued ? " is-continued" : ""}${identity ? " is-named" : ""}${entering ? " is-entering" : ""}${selectable ? " is-selectable" : ""}${selection.active ? " is-selecting" : ""}${selected ? " is-selected" : ""}`}
+      className={`msg person-message${own ? " is-own" : ""}${mediaOnly ? " is-media-only" : ""}${m.continuation ? " is-continuation" : ""}${m.continued ? " is-continued" : ""}${identity ? " is-named" : ""}${entering ? " is-entering" : ""}${selectable ? " is-selectable" : ""}${selection.active ? " is-selecting" : ""}${selected ? " is-selected" : ""}`}
       data-msg-id={m.id}
       data-message-seq={m.eventSeq}
       role={selection.active ? "checkbox" : "article"}
@@ -1060,7 +1061,12 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
       )}
       <div className="person-message-line">
         <div className="person-message-stack">
-          <div className={`person-message-text${emoji ? " is-emoji" : ""}`} {...(emoji ? { "data-emoji": emoji } : {})}>
+          {/* Attachments alone are the message: no bubble round them, the
+              run's name (if any) stands above them as it does over emoji. */}
+          {mediaOnly && identity && !m.continuation && (
+            <span className="person-message-author" data-person-tone={tone ?? undefined} aria-hidden="true"><bdi>{authorName}</bdi></span>
+          )}
+          {!mediaOnly && <div className={`person-message-text${emoji ? " is-emoji" : ""}`} {...(emoji ? { "data-emoji": emoji } : {})}>
             {/* In a group the run's first bubble opens with its author's name,
                 in their colour, so each voice reads at a glance. */}
             {identity && !m.continuation && (
@@ -1078,7 +1084,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
               : part.chat
                 ? <ChatRunChip key={index} run={{ text: part.text, chat: part.chat }} />
                 : <Fragment key={index}>{part.text}</Fragment>)}
-          </div>
+          </div>}
           {m.attachments && m.attachments.length > 0 && (
             <AttachmentPills attachments={m.attachments} />
           )}
@@ -1233,10 +1239,12 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
     const otherName = otherAuthor ? otherAuthor.name ?? tr("timeline.anotherPerson") : undefined;
     const byJudge = m.author?.via === "judge" ? tr("timeline.sentByJudge") : undefined;
     const personLabel = byJudge ? (otherName ? `${otherName} · ${byJudge}` : byJudge) : otherName;
+    // Attachments alone are the prompt: the cards stand without an empty bubble.
+    const mediaOnly = m.text.trim() === "" && (m.attachments?.length ?? 0) > 0 && !m.uncertain && !(m.raw && m.raw !== m.text);
     return (
-      <div className={`msg user${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`} data-msg-id={m.id} data-message-seq={m.eventSeq} data-via={m.author?.via} role="article" aria-label={`${otherName ? userArticleNameFrom(otherName, m.time) : userArticleName(m.time)}${byJudge ? `. ${byJudge}` : ""}`}>
+      <div className={`msg user${mediaOnly ? " is-media-only" : ""}${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`} data-msg-id={m.id} data-message-seq={m.eventSeq} data-via={m.author?.via} role="article" aria-label={`${otherName ? userArticleNameFrom(otherName, m.time) : userArticleName(m.time)}${byJudge ? `. ${byJudge}` : ""}`}>
         {personLabel && <div className="msg-person" dir="auto" aria-hidden="true">{personLabel}</div>}
-        <div className="bubble" dir="auto">
+        {!mediaOnly && <div className="bubble" dir="auto">
           <UserPrompt text={m.text} id={m.id} resourceContext={resourceContext} />
           {m.raw && m.raw !== m.text && (
             <div className="user-expanded-hint">
@@ -1246,7 +1254,7 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
           {m.uncertain && (
             <div className="runtime-recovery-caption">{tr("runtimeRecovery.uncertainTurn")}</div>
           )}
-        </div>
+        </div>}
         {m.attachments && m.attachments.length > 0 && (
           <AttachmentPills attachments={m.attachments} />
         )}

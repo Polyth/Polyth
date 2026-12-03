@@ -1228,7 +1228,8 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   view this chat · Ask {owner} if you need the agent". The placeholder says
   the agent will not see the message (a short "Message people…" on phones).
 - **Timeline**: a person message is a chat bubble in the Messages manner
-  (`--radius-bubble`), prose at the response caliber. The reader's own sit at
+  (`--radius-bubble`, which Paper and Monolith set to the corner of their own
+  prompt bubble), prose at the response caliber. The reader's own sit at
   the inline end on `--accent`/`--accent-ink`; everyone else's at the start
   on `--bubble-person-bg`. Consecutive messages from one author within five
   minutes form a run, 2px apart: the author's name opens its first bubble
@@ -1251,7 +1252,15 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   that same prompt. It is not a prompt: no
   prompt recall, title, queue or activity grouping. Attachment cards stack
   under the bubble in the same read-only form a prompt uses, wrapped inside
-  the bubble's column so they never widen the row.
+  the bubble's column so they never widen the row; one's own keep to the
+  inline end when they wrap, as a prompt's do. A message of attachments and
+  no words draws no bubble (`is-media-only`): the cards are the message, a
+  photo shown large (240px wide, 4:3, 152px each when there are several) in
+  `--radius-bubble`, and the run's last photo squares its tail-side corner to
+  a quarter of it; file cards stay cards. A group's run name stands above
+  them with a bubble's inset, as over a jumbo emoji, and a live arrival rises
+  the cards from the tail corner. An agent prompt of attachments alone likewise
+  shows its cards with no empty bubble (`.msg.user.is-media-only`).
   A message that asks to open the chat to someone carries one quiet note under
   the bubble, for the two people it concerns (`PersonAccessNote`): the asker
   reads "Asked {name} to share this chat", the person asked reads "Asks to

@@ -386,7 +386,7 @@ test("sent attachments sit outside the message bubble and response info dismisse
   const footer = read("../src/components/ChatResponseFooter.tsx");
   const css = read("../src/styles.css");
 
-  assert.match(timeline, /<\/div>\s*\{m\.attachments && m\.attachments\.length > 0 && \(\s*<AttachmentPills attachments=\{m\.attachments\} \/>/);
+  assert.match(timeline, /<\/div>\}?\s*\{m\.attachments && m\.attachments\.length > 0 && \(\s*<AttachmentPills attachments=\{m\.attachments\} \/>/);
   assert.match(css, /\.msg\.user > \.attachment-pills\s*\{[^}]*align-self:\s*flex-end;/s);
   assert.match(footer, /action\("info", tr\("timeline\.showResponseMetadata"\)[\s\S]*?expanded: metadataOpen/);
   assert.match(footer, /<Popover[\s\S]*?open=\{metadataOpen\}[\s\S]*?onClose=\{\(\) => setMetadataOpen\(false\)\}/);
