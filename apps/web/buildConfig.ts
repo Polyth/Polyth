@@ -1,8 +1,10 @@
 import type { BuildOptions, Plugin } from "esbuild";
 import { createHash } from "node:crypto";
 import { copyFile, cp, mkdir, readFile, readdir } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, extname, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { scaleUiFontSizes } from "./fontScaleCss.ts";
+import { hostCssLayer, layerStylesheet } from "./src/cssLayers.ts";
 
 export const reactExternals = [
   "react",
@@ -19,6 +21,24 @@ export const uiFontScalePlugin: Plugin = {
       contents: scaleUiFontSizes(await readFile(args.path, "utf8")),
       loader: "css",
     }));
+  },
+};
+
+const HOST_SRC = fileURLToPath(new URL("./src/", import.meta.url));
+
+/** Every stylesheet of the window's own build (main.css, which also bundles
+ *  a few framework-package and mobile sheets): the UI font scale, then the
+ *  file in its cascade layer (src/cssLayers.ts). Package bundles are built
+ *  without it; their stylesheets join `base` when the window attaches them. */
+export const hostCssPlugin: Plugin = {
+  name: "host-css",
+  setup(buildApi) {
+    buildApi.onLoad({ filter: /\.css$/ }, async (args) => {
+      let css = await readFile(args.path, "utf8");
+      if (/styles\.css$/.test(args.path)) css = scaleUiFontSizes(css);
+      const path = relative(HOST_SRC, args.path).split(sep).join("/");
+      return { contents: layerStylesheet(css, hostCssLayer(path)), loader: "css" };
+    });
   },
 };
 

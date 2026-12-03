@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { findChromium } from "./chromium.ts";
 import { SHELL_LOOKS } from "../src/uiPrefs.ts";
+import { CSS_LAYER_ORDER, hostCssLayer, layerStylesheet } from "../src/cssLayers.ts";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 const CHROME = await findChromium();
@@ -28,12 +29,14 @@ let css = "";
 before(async () => {
   if (!CHROME) return;
   // main.tsx's order for the sheets that shape the shell.
-  const sheets = await Promise.all([
-    "../src/tokens.css", "../src/styles.css", "../src/moduleContent.css", "../src/stackNavigation.css",
-    "../src/fluentTheme.css", "../src/liquidGlassTheme.css",
-    "../src/shellLayout.css", "../src/shellLooks.css",
-  ].map(read));
-  css = sheets.map((sheet) => sheet.replace(/@import[^;]+;/g, "")).join("\n");
+  // Each sheet sits in the layer the build gives it (shellLooks.css in `looks`).
+  const files = [
+    "tokens.css", "styles.css", "moduleContent.css", "stackNavigation.css",
+    "fluentTheme.css", "liquidGlassTheme.css",
+    "shellLayout.css", "shellLooks.css",
+  ];
+  const sheets = await Promise.all(files.map((file) => read(`../src/${file}`)));
+  css = [CSS_LAYER_ORDER, ...sheets.map((sheet, i) => layerStylesheet(sheet.replace(/@import[^;]+;/g, ""), hostCssLayer(files[i]!)))].join("\n");
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   page = await browser.newPage({ viewport: WIDE });
 });

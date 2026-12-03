@@ -5,6 +5,8 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
+import { CSS_LAYER_ORDER, layerStylesheet } from "../src/cssLayers.ts";
 import { chromium, type Browser, type Page } from "playwright-core";
 import {
   clampMenuPosition,
@@ -53,8 +55,13 @@ test("selection glass separates overlapping text while retaining user transparen
   const rule = css.slice(start, css.indexOf("}", start));
   assert.match(rule, /var\(--material-glass-strong\) var\(--selection-menu-glass-fill\)/);
   assert.match(rule, /var\(--material-glass-strong\) var\(--selection-menu-glass-edge\)/);
-  assert.match(rule, /backdrop-filter: blur\(var\(--selection-menu-glass-blur\)\)/);
-  assert.match(css, /body\[data-glass="off"\][^{]*\.selection-menu[^}]*backdrop-filter:\s*none !important/s);
+  // The blur travels in the appearance layer, as a sibling of the fill rule above.
+  const blur = /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.selection-menu,\s*body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.selection-dock \{\s*-webkit-backdrop-filter:[^}]*backdrop-filter: blur\(var\(--selection-menu-glass-blur\)\)/;
+  assert.match(css, blur);
+  assertInAppearanceLayer(css, blur, "the selection blur sits in the appearance layer");
+  const glassOff = /body\[data-glass="off"\][^{]*\.selection-menu[^}]*backdrop-filter:\s*none;/s;
+  assert.match(css, glassOff);
+  assertInAppearanceLayer(css, glassOff, "the glass-off reset sits in the appearance layer");
   assert.match(css, /body\[data-desktop-low-resource="true"\][^{]*\.selection-menu[^}]*backdrop-filter:\s*none/s);
 });
 
@@ -62,7 +69,8 @@ test("selection menu stays readable over transcript in Clear glass and still tra
   skip: !CHROME,
 }, async () => {
   assert.ok(page);
-  const css = `${await tokensSource()}\n${await stylesSource()}`;
+  // Built the way the app is: the host sheets sit in the `base` layer, under `appearance`.
+  const css = `${CSS_LAYER_ORDER}\n${layerStylesheet(`${await tokensSource()}\n${(await stylesSource()).replace(/@import[^;]+;/g, "")}`, "base")}`;
   const transcript = "the quick brown fox jumps over the lazy dog ".repeat(18);
   await page.setContent(`<style>${css}
     html, body { margin: 0; background: #f4f1ea; color: #1a1814; font: 16px/1.45 sans-serif; }
@@ -213,7 +221,9 @@ test("the dock sits on the measured interaction frame, above the safe area, with
     assert.doesNotMatch(kf[1]!, /transform:/, "keyframes must not fight the drag transform");
   }
   const css = await stylesSource();
-  assert.match(css, /body\[data-glass="off"\][^{]*\.selection-dock[^}]*backdrop-filter:\s*none !important/s);
+  const dockOff = /body\[data-glass="off"\][^{]*\.selection-dock[^}]*backdrop-filter:\s*none;/s;
+  assert.match(css, dockOff);
+  assertInAppearanceLayer(css, dockOff, "the glass-off dock reset sits in the appearance layer");
   assert.match(css, /body\[data-desktop-low-resource="true"\] :is\([^)]*\.selection-dock[^{]*\{\s*-webkit-backdrop-filter: none/s);
 });
 

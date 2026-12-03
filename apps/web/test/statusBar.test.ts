@@ -4,6 +4,7 @@ import { register } from "node:module";
 import { readFile } from "node:fs/promises";
 import { existsSync, readdirSync } from "node:fs";
 import { isUiSlot, type WorkflowRunDto } from "@polyth/contracts";
+import { offsetInAppearanceLayer } from "./appearanceLayer.ts";
 import { Window } from "happy-dom";
 
 const dom = new Window({ url: "http://localhost/" });
@@ -542,7 +543,11 @@ test("the styling follows the preferences instead of hiding the bar in Chat", as
   assert.doesNotMatch(coreCss, /\.app(?:\.mode-chat)?\.view-session\s+\.statusbar/);
   assert.doesNotMatch(coreCss, /\.sb-(?:workflow|branch|model|agent|sep)\b/, "segment styling lives with the bar");
   // The shared glass, glass-off and low-resource lists still own the material.
-  assert.equal((coreCss.match(/^\s*\.statusbar,$/gm) ?? []).length, 2);
+  // Blur and glass-off each keep their rule, plus a sibling in the appearance layer
+  // that carries the backdrop declarations.
+  const lists = [...coreCss.matchAll(/^\s*\.statusbar,$/gm)];
+  assert.equal(lists.length, 4);
+  assert.equal(lists.filter((m) => offsetInAppearanceLayer(coreCss, m.index!)).length, 2, "the backdrop siblings sit in the appearance layer");
   assert.match(barCss, /container:\s*statusbar\s*\/\s*inline-size/);
   assert.match(barCss, /@container statusbar \(max-width: 640px\)\s*\{[^}]*\.sb-meta/s);
   assert.match(barCss, /--density-scale/);

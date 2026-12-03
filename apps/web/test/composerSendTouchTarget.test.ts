@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { browserBuildOptions, uiFontScalePlugin } from "../buildConfig.ts";
+import { browserBuildOptions, hostCssPlugin } from "../buildConfig.ts";
 import { chromium, type Browser, type CDPSession, type Page } from "playwright-core";
 import { findChromium } from "./chromium.ts";
 import { releaseSends, SEND_TAP_SLOP_PX } from "../src/composer/sendRelease.ts";
@@ -55,7 +55,7 @@ async function fixture(): Promise<string> {
     entryPoints: [fileURLToPath(new URL("../src/main.tsx", import.meta.url))],
     outdir: "/tmp/opencode/composer-send-touch-build",
     write: false, sourcemap: false, minify: false, logLevel: "silent",
-    plugins: [uiFontScalePlugin],
+    plugins: [hostCssPlugin],
   })).outputFiles.find((file) => file.path.endsWith("/main.css"))!.text;
   const entry = `
     import { createElement } from "react";

@@ -12,10 +12,12 @@
      (body[data-glass]) settings, so every look follows both.
    - Look-scoped tokens are named --look-*. Their defaults sit in :where() at
      zero specificity so each look can override them.
-   - The base glass is painted with !important (see "Top rail surface" in
-     docs/dev/styles.md), so these overrides are !important too. Borderless
-     mode clears every border with !important; lines a look draws on purpose
-     restate their colour here.
+   - Built into the `looks` cascade layer (src/cssLayers.ts), after `base` and
+     `appearance` (glass, Borderless, disabled controls): a look wins whatever
+     their selectors, with no !important. Lines a look draws restate their
+     colour. A selector keeping one `:not(#\#)` out-ranks another look rule
+     (or the column geometry shellLayout.css restates here), never a base one;
+     a declaration an animation also drives stays !important to hold still.
    - Desktop margins are logical so a mirrored shell mirrors the looks.
    See "Interface styles" in docs/dev/styles.md. */
 
@@ -192,20 +194,20 @@
    plate Liquid Glass, Fluent and macOS give a quiet icon button, a code
    block's header band and Fluent's dialog footer band. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.sidebar, .railbar, .view-switcher-pill, .desktop-session-status-trigger, .composer-card, .msg.user .bubble, .md-code-block, .sidebar-search, .sidebar-project-rail-item.active, .project-card, .activity-group > .ui-run-summary, .ui-glass-island, .mobile-nav-search, .header-actions-rail .ui-icon-btn, .statusbar, .app > .header:not([data-top-rail-surface="floating"]), .ui-icon-btn--quiet:not(:disabled), .md-code-block-header, .ui-dialog-foot) {
-  background: transparent !important;
-  backdrop-filter: none !important;
-  box-shadow: none !important;
-  border-color: transparent !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.sidebar, .railbar, .view-switcher-pill, .desktop-session-status-trigger, .composer-card, .msg.user .bubble, .md-code-block, .sidebar-search, .sidebar-project-rail-item.active, .project-card, .activity-group > .ui-run-summary, .ui-glass-island, .mobile-nav-search, .header-actions-rail .ui-icon-btn, .statusbar, .app > .header:not([data-top-rail-surface="floating"]), .ui-icon-btn--quiet:not(:disabled), .md-code-block-header, .ui-dialog-foot) {
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-color: transparent;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .activity-group {
-  box-shadow: none !important;
-  border-color: transparent !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .activity-group {
+  box-shadow: none;
+  border-color: transparent;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .activity-group::before {
-  display: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .activity-group::before {
+  display: none;
 }
 
 /* 1a. Rules a look draws where it flattened a slab (--look-rule): the status
@@ -213,199 +215,199 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .activity-group
    package pane's head, a code block's header and a dialog's head and over
    its footer. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .statusbar {
-  border-block-start: 1px solid var(--look-rule) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .statusbar {
+  border-block-start: 1px solid var(--look-rule);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.app > .header:not([data-top-rail-surface="floating"]), .rail-head, .md-code-block-header, .ui-dialog-head) {
-  border-block-end-color: var(--look-rule) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.app > .header:not([data-top-rail-surface="floating"]), .rail-head, .md-code-block-header, .ui-dialog-head) {
+  border-block-end-color: var(--look-rule);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .ui-dialog-foot {
-  border-block-start-color: var(--look-rule) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .ui-dialog-foot {
+  border-block-start-color: var(--look-rule);
 }
 
 /* 1b. Navigator, rails and top rail speak the look's selection language.
    Pinned rows are marked by their section and pin, not by a second pill. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .session-row .session-btn::before {
-  background: transparent !important;
-  box-shadow: none !important;
-  border-radius: var(--look-select-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .session-row .session-btn::before {
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--look-select-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .session-row:not(.active):hover .session-btn::before {
-  background: var(--look-hover) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .session-row:not(.active):hover .session-btn::before {
+  background: var(--look-hover);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .session-row.active .session-btn::before {
-  background: var(--look-select) !important;
-  box-shadow: var(--look-select-edge) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .session-row.active .session-btn::before {
+  background: var(--look-select);
+  box-shadow: var(--look-select-edge);
 }
 
 /* The tree's active project row, while none of its chats is lit
    (styles.css), wears the same plate in the look's row corner. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .project-tree-node:not(:has(.session-row.active)) > .project-card-shell:has(> .project-card.active)::before {
-  background: var(--look-select) !important;
-  box-shadow: var(--look-select-edge) !important;
-  border-radius: var(--look-select-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .project-tree-node:not(:has(.session-row.active)) > .project-card-shell:has(> .project-card.active)::before {
+  background: var(--look-select);
+  box-shadow: var(--look-select-edge);
+  border-radius: var(--look-select-radius);
 }
 
 /* The look's plate is the only selection mark: the accent bars and pills the
    base and Fluent draw beside a current row go. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .session-row.active .session-btn::after,
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .project-card-shell::after,
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .settings-nav-item.active::before {
-  content: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .session-row.active .session-btn::after,
+body[data-shell-look]:not([data-shell-look="standard"]) .project-card-shell::after,
+body[data-shell-look]:not([data-shell-look="standard"]) .settings-nav-item.active::before {
+  content: none;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .session-row .session-title-text {
+body[data-shell-look]:not([data-shell-look="standard"]) .session-row .session-title-text {
   color: var(--look-ink-dim);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .project-path {
+body[data-shell-look]:not([data-shell-look="standard"]) .project-path {
   color: var(--look-ink-quiet);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .session-row.active .session-title-text {
+body[data-shell-look]:not([data-shell-look="standard"]) .session-row.active .session-title-text {
   color: var(--look-select-ink);
   font-weight: var(--look-select-weight);
 }
 
 /* Pinning is a place, not a state: the pinned section and its pins stay in
    quiet ink so accent is left for what is live (a running session's timer). */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.session-pinned-divider, .session-lead-pin, .mobile-nav-lead-pin) {
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-pinned-divider, .session-lead-pin, .mobile-nav-lead-pin) {
   color: var(--look-ink-quiet);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.view-icon.active, .rail-icon.active, .sidebar-filter .ui-icon-btn.active, .sidebar-list-options.active, .ui-menu-item--checked, .settings-nav-item.active, .model-picker-row.current) {
-  background: var(--look-select) !important;
-  box-shadow: var(--look-select-edge) !important;
-  border-radius: var(--look-select-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-icon.active, .rail-icon.active, .sidebar-filter .ui-icon-btn.active, .sidebar-list-options.active, .ui-menu-item--checked, .settings-nav-item.active, .model-picker-row.current) {
+  background: var(--look-select);
+  box-shadow: var(--look-select-edge);
+  border-radius: var(--look-select-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .sidebar-project-rail-item.active {
-  background: var(--look-rail-select) !important;
-  box-shadow: var(--look-rail-select-edge) !important;
-  border-radius: var(--look-select-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .sidebar-project-rail-item.active {
+  background: var(--look-rail-select);
+  box-shadow: var(--look-rail-select-edge);
+  border-radius: var(--look-select-radius);
 }
 
 /* The shared hover below paints a project tile in the rail's own hover. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .sidebar-project-rail-item {
+body[data-shell-look]:not([data-shell-look="standard"]) .sidebar-project-rail-item {
   --look-hover: var(--look-rail-hover);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.view-switcher-pill .view-icon.active, .mobile-shortcut-track > .mobile-shortcut.active) {
-  background: var(--look-segment) !important;
-  box-shadow: var(--look-segment-edge) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-switcher-pill .view-icon.active, .mobile-shortcut-track > .mobile-shortcut.active) {
+  background: var(--look-segment);
+  box-shadow: var(--look-segment-edge);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.view-icon.active, .rail-icon.active, .sidebar-filter .ui-icon-btn.active, .settings-nav-item.active, .mobile-shortcut-track > .mobile-shortcut.active) {
-  color: var(--look-select-ink) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-icon.active, .rail-icon.active, .sidebar-filter .ui-icon-btn.active, .settings-nav-item.active, .mobile-shortcut-track > .mobile-shortcut.active) {
+  color: var(--look-select-ink);
 }
 
 /* A current row in a list carries the look's selection weight as well, as
    the active session does: where the look's plate is clear (Paper)
    the weight is the mark. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.settings-nav-item.active, .model-picker-row.current strong) {
-  font-weight: var(--look-select-weight) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.settings-nav-item.active, .model-picker-row.current strong) {
+  font-weight: var(--look-select-weight);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.view-icon:not(.active), .header-actions-rail .capability-launcher, .header .ui-icon-btn, .rail-icon:not(.active)) {
-  color: var(--look-ink-dim) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-icon:not(.active), .header-actions-rail .capability-launcher, .header .ui-icon-btn, .rail-icon:not(.active)) {
+  color: var(--look-ink-dim);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.workspace-mode-switch, .view-switcher-pill, .header-control, .header .ui-icon-btn, .header-actions-rail .capability-launcher, .desktop-session-status-trigger, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *), .seg:not(:is(.module-view, .rail-body, .panel-sheet) *), .mobile-shortcut-track) {
-  background: var(--look-control) !important;
-  backdrop-filter: var(--look-control-blur) !important;
-  box-shadow: var(--look-control-edge) !important;
-  border-color: transparent !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch, .view-switcher-pill, .header-control, .header .ui-icon-btn, .header-actions-rail .capability-launcher, .desktop-session-status-trigger, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *), .seg:not(:is(.module-view, .rail-body, .panel-sheet) *), .mobile-shortcut-track) {
+  background: var(--look-control);
+  backdrop-filter: var(--look-control-blur);
+  box-shadow: var(--look-control-edge);
+  border-color: transparent;
 }
 
 /* Icon buttons inside a strip are not controls of their own. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.view-switcher-pill, .header-actions-rail, .mobile-shortcut-track) :is(.ui-icon-btn:not(.active), .capability-launcher) {
-  background: transparent !important;
-  box-shadow: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-switcher-pill, .header-actions-rail, .mobile-shortcut-track) :is(.ui-icon-btn:not(.active), .capability-launcher) {
+  background: transparent;
+  box-shadow: none;
 }
 
 /* Every host segmented control speaks the mode switch's language: Settings'
    tabs and segmented options and the package pane's head tabs. A package's
    own tabs inside its window or page keep the package's grammar. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.workspace-mode-switch button, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab) {
-  color: var(--look-ink-dim) !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  font-weight: 500 !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch button, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab) {
+  color: var(--look-ink-dim);
+  background: transparent;
+  box-shadow: none;
+  font-weight: 500;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.workspace-mode-switch button.active, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button:is(.active, .on), .rail-tabs .tab.active) {
-  color: var(--look-select-ink) !important;
-  background: var(--look-segment) !important;
-  box-shadow: var(--look-segment-edge) !important;
-  font-weight: var(--look-select-weight) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch button.active, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button:is(.active, .on), .rail-tabs .tab.active) {
+  color: var(--look-select-ink);
+  background: var(--look-segment);
+  box-shadow: var(--look-segment-edge);
+  font-weight: var(--look-select-weight);
 }
 
 @media (hover: hover) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.view-icon, .workspace-mode-switch button, .rail-icon, .sidebar-project-rail-item, .header .ui-icon-btn, .header-actions-rail .capability-launcher, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab, .ui-menu-item, .add-menu-item, .statusbar-cluster, .statusbar button, .ui-btn--quiet, .ui-icon-btn--quiet, .ui-btn--ghost, .settings-nav-item, .starter-chip, .composer-suggestion):not(.active, .on, .ui-tab--selected, .ui-menu-item--checked, .ui-menu-item--danger):hover:where(:not(:disabled)) {
-    background: var(--look-hover) !important;
-    color: var(--text) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-icon, .workspace-mode-switch button, .rail-icon, .sidebar-project-rail-item, .header .ui-icon-btn, .header-actions-rail .capability-launcher, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab, .ui-menu-item, .add-menu-item, .statusbar-cluster, .statusbar button, .ui-btn--quiet, .ui-icon-btn--quiet, .ui-btn--ghost, .settings-nav-item, .starter-chip, .composer-suggestion):not(.active, .on, .ui-tab--selected, .ui-menu-item--checked, .ui-menu-item--danger):hover:where(:not(:disabled)) {
+    background: var(--look-hover);
+    color: var(--text);
   }
 }
 
 /* Keyboard focus on a menu row is its hover plus the look's focus ring (the
    macOS styles drop the outline there and drew an accent plate instead). */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .ui-menu-item:focus-visible {
-  background: var(--look-hover) !important;
-  color: var(--text) !important;
-  box-shadow: inset 0 0 0 2px var(--look-focus-ring) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .ui-menu-item:focus-visible {
+  background: var(--look-hover);
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--look-focus-ring);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.ui-btn--quiet, .ui-icon-btn--quiet, .ui-btn--ghost):active:where(:not(:disabled)) {
-  background: var(--look-select) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.ui-btn--quiet, .ui-icon-btn--quiet, .ui-btn--ghost):active:where(:not(:disabled)) {
+  background: var(--look-select);
 }
 
 /* A trigger whose menu is open, and the keyboard's row in the model picker,
    read as hovered. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.session-menu-trigger[aria-expanded="true"], .model-picker-row.active:not(.current)) {
-  background: var(--look-hover) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-menu-trigger[aria-expanded="true"], .model-picker-row.active:not(.current)) {
+  background: var(--look-hover);
 }
 
 /* A destructive menu row keeps its red through hover and focus. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .ui-menu-item--danger:focus-visible {
-  color: var(--red) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .ui-menu-item--danger:focus-visible {
+  color: var(--red);
 }
 
 @media (hover: hover) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .ui-menu-item--danger:hover:where(:not(:disabled)) {
-    background: var(--look-hover) !important;
-    color: var(--red) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .ui-menu-item--danger:hover:where(:not(:disabled)) {
+    background: var(--look-hover);
+    color: var(--red);
   }
 }
 
 /* 1c. Composer pieces that are not the card itself. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .composer-card:focus-within {
-  border-top-color: var(--look-focus-top) !important;
-  border-bottom-color: var(--look-focus-bottom) !important;
-  border-inline-color: var(--look-focus-side) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .composer-card:focus-within {
+  border-top-color: var(--look-focus-top);
+  border-bottom-color: var(--look-focus-bottom);
+  border-inline-color: var(--look-focus-side);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .composer-send-options {
-  color: var(--look-ink-dim) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .composer-send-options {
+  color: var(--look-ink-dim);
 }
 
 /* Option chips: attachments, the New-session shortcuts, their zone bar
    (Add widget, Customize) and the add menu's tiles are one quiet chip, not
    the base's elevated or glass pill. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.attachment-pill, .hero-zone-bar, .add-menu-tile) {
-  background: var(--look-option) !important;
-  backdrop-filter: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.attachment-pill, .hero-zone-bar, .add-menu-tile) {
+  background: var(--look-option);
+  backdrop-filter: none;
   border: 1px solid var(--look-option-edge) !important;
-  box-shadow: none !important;
+  box-shadow: none;
 }
 /* A removed attachment's restore slot stays an emptied, dashed outline. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .attachment-pill.att-removed {
-  background: transparent !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .attachment-pill.att-removed {
+  background: transparent;
   border-style: dashed !important;
 }
 
@@ -414,22 +416,22 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .attachment-pil
    base glass elevation; a disabled button keeps the base's one neutral look.
    :where() keeps a look that draws its own in charge; each look draws the
    accent one. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.ui-btn--quiet:not(:disabled)) {
-  background: var(--look-option) !important;
-  backdrop-filter: none !important;
-  border-color: var(--look-option-edge) !important;
-  box-shadow: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.ui-btn--quiet:not(:disabled)) {
+  background: var(--look-option);
+  backdrop-filter: none;
+  border-color: var(--look-option-edge);
+  box-shadow: none;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.ui-btn--danger:not(:disabled)) {
-  background: var(--red-wash) !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.ui-btn--danger:not(:disabled)) {
+  background: var(--red-wash);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 /* Inline code in an answer is a quiet tint, not the base grey pill. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.msg .bubble, .timeline-viewport) :not(pre) > code {
-  background: var(--look-hover) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.msg .bubble, .timeline-viewport) :not(pre) > code {
+  background: var(--look-hover);
 }
 
 /* The pending stack above the composer stays lines of text in every look: a
@@ -439,27 +441,27 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.msg .bubbl
    target. Focus stays visible through the base outline, so its ink returns to
    the normal text colour with hover. */
 @media (hover: hover) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .queue-chip[role="listitem"]:hover:where(:not(.queue-chip-leaving)) {
-    background: var(--look-hover) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .queue-chip[role="listitem"]:hover:where(:not(.queue-chip-leaving)) {
+    background: var(--look-hover);
   }
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .composer-suggestion-text {
-  color: var(--look-ink-dim) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .composer-suggestion-text {
+  color: var(--look-ink-dim);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .composer-suggestion:has(> .composer-suggestion-use:is(:active, :focus-visible):where(:not(:disabled))) {
-  background: var(--look-hover) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .composer-suggestion:has(> .composer-suggestion-use:is(:active, :focus-visible):where(:not(:disabled))) {
+  background: var(--look-hover);
 }
 
 @media (hover: hover) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .composer-suggestion:hover .composer-suggestion-text {
-    color: var(--text) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .composer-suggestion:hover .composer-suggestion-text {
+    color: var(--text);
   }
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .composer-suggestion-use:is(:active, :focus-visible):where(:not(:disabled)) .composer-suggestion-text {
-  color: var(--text) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .composer-suggestion-use:is(:active, :focus-visible):where(:not(:disabled)) .composer-suggestion-text {
+  color: var(--text);
 }
 
 /* 1d. The launcher rail and its windows.
@@ -486,44 +488,44 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .composer-sugge
    A host that is not a column (a bottom or narrow dock re-grids it across the
    conversation, a layer or a sheet fills it) is bare geometry. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):is(.railbar-dock-bottom, .railbar-pinned-narrow, :has(> :is(.rail-fullscreen, .panel-sheet))) {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-  padding-block: 0 !important;
-  align-self: stretch !important;
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):is(.railbar-dock-bottom, .railbar-pinned-narrow, :has(> :is(.rail-fullscreen, .panel-sheet))) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding-block: 0;
+  align-self: stretch;
 }
 
 /* Beside a layer the strip draws the column's block edges itself
    (styles.css), so the host gives up the ones a look restated for it idle:
    kept, they would push every launcher down a pixel. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):has(> .rail-fullscreen) {
-  border-block-width: 0 !important;
-  border-inline-start-width: 0 !important;
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):has(> .rail-fullscreen) {
+  border-block-width: 0;
+  border-inline-start-width: 0;
   /* The far edge is still the host's: it keeps the card's line. */
-  border-inline-end-color: var(--look-strip-card-edge) !important;
+  border-inline-end-color: var(--look-strip-card-edge);
 }
 
 /* A bottom or narrow dock places the strip by the host's block and
    inline-end edges, which stay as the look has them idle; the start edge
    would only inset the docked window (styles.css). */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):is(.railbar-dock-bottom, .railbar-pinned-narrow) {
-  border-inline-start-width: 0 !important;
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):is(.railbar-dock-bottom, .railbar-pinned-narrow) {
+  border-inline-start-width: 0;
 }
 
 /* (A layer's host keeps its corners: the strip beside the layer inherits the
    far ones, shellLayout.css, so the launcher card keeps its shape.) */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):is(.railbar-dock-bottom, .railbar-pinned-narrow, :has(> .panel-sheet)) {
-  border-radius: 0 !important;
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):is(.railbar-dock-bottom, .railbar-pinned-narrow, :has(> .panel-sheet)) {
+  border-radius: 0;
 }
 
 /* A look whose idle strip is a short island stretches it
    into the column for a side window (and grows there, below). */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> :is(.rail-fullscreen, .panel-sheet))) {
-  align-self: stretch !important;
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is(.railbar-open, [data-rail-motion="exiting"]):not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> :is(.rail-fullscreen, .panel-sheet))) {
+  align-self: stretch;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar.railbar-open.railbar-dynamic {
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar.railbar-open.railbar-dynamic {
   border-start-start-radius: 0 !important;
   border-end-start-radius: 0 !important;
 }
@@ -532,71 +534,71 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railb
    strip, so the island a look gives its strip never reaches it:
    those margins and borders left the layer short of the screen's edges. */
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar {
-    margin: 0 !important;
+  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar {
+    margin: 0;
   }
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:not([data-side-strip]) {
-    border-width: 0 !important;
+  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:not([data-side-strip]) {
+    border-width: 0;
   }
   /* The island's end padding sits on the strip in the wide shell (below). */
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar {
+  body[data-shell-look]:not([data-shell-look="standard"]) .railbar {
     padding-block: var(--look-strip-pad, 0px);
   }
 }
 
 /* The strip: the shell blur and its highlight, in the host's corners. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar > .plugin-strip {
-  backdrop-filter: var(--look-shell-blur, none) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .railbar > .plugin-strip {
+  backdrop-filter: var(--look-shell-blur, none);
 }
 
 @media (min-width: 961px) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> :is(.rail-fullscreen, .panel-sheet))) > .plugin-strip {
-    background: transparent !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .railbar:not(.railbar-dock-bottom):not(.railbar-pinned-narrow):not(:has(> :is(.rail-fullscreen, .panel-sheet))) > .plugin-strip {
+    background: transparent;
     border: 0 !important;
     border-radius: inherit !important;
-    box-shadow: var(--look-shell-highlight, 0 0 transparent) !important;
-    clip-path: none !important;
+    box-shadow: var(--look-shell-highlight, 0 0 transparent);
+    clip-path: none;
   }
   /* A look pads its island's ends (--look-strip-pad). The padding sits on the
      strip, so the strip fills the host's whole frame and its blur reaches the
      island's ends. */
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar > .plugin-strip {
+  body[data-shell-look]:not([data-shell-look="standard"]) .railbar > .plugin-strip {
     padding-block: calc(var(--space-2) + var(--look-strip-pad, 0px));
   }
   /* Beside a full-window layer, or over a bottom or narrow dock, the host is
      bare geometry across the whole workspace, so there the strip paints the
      launcher card itself (--look-strip-card*): the launchers and the card
      under them stay put while the workspace changes behind them. */
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is(.railbar-dock-bottom, .railbar-pinned-narrow, :has(> .rail-fullscreen)) > .plugin-strip {
-    background: var(--look-strip-card, transparent) !important;
-    border-color: transparent !important;
-    box-shadow: var(--look-shell-highlight, 0 0 transparent), var(--look-strip-card-shadow, 0 0 transparent) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .railbar:is(.railbar-dock-bottom, .railbar-pinned-narrow, :has(> .rail-fullscreen)) > .plugin-strip {
+    background: var(--look-strip-card, transparent);
+    border-color: transparent;
+    box-shadow: var(--look-shell-highlight, 0 0 transparent), var(--look-strip-card-shadow, 0 0 transparent);
   }
   /* (A dock's strip draws its frame as outer shadows, shellLayout.css.) */
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:has(> .rail-fullscreen) > .plugin-strip {
-    border-block-color: var(--look-strip-card-edge) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .railbar:has(> .rail-fullscreen) > .plugin-strip {
+    border-block-color: var(--look-strip-card-edge);
   }
 }
 
 /* The seam between a side window and the strip (styles.css draws the line). */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar > .plugin-strip::before {
+body[data-shell-look]:not([data-shell-look="standard"]) .railbar > .plugin-strip::before {
   background: var(--look-rail-seam);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar.railbar-dynamic > .rail.rail-dynamic {
-  background: var(--look-rail) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .railbar.railbar-dynamic > .rail.rail-dynamic {
+  background: var(--look-rail);
   /* Where the rail's frame is a line on the page, the
      window's edge is too: under it the fill would tint the same token a
      different colour, and the shared top line would change at the seam. */
-  background-clip: var(--look-rail-clip, border-box) !important;
-  backdrop-filter: var(--look-rail-blur) !important;
-  box-shadow: var(--look-rail-shadow) !important;
-  border: 1px solid var(--look-rail-edge) !important;
-  border-inline-end-width: 0 !important;
-  border-radius: 0 !important;
-  border-start-start-radius: var(--look-rail-radius) !important;
-  border-end-start-radius: calc(max(var(--look-rail-island), var(--package-window-foot, 0)) * var(--look-rail-radius)) !important;
-  clip-path: inset(-4rem calc((var(--stack-dir, 1) - 1) * 2rem) -4rem calc((-1 - var(--stack-dir, 1)) * 2rem)) !important;
+  background-clip: var(--look-rail-clip, border-box);
+  backdrop-filter: var(--look-rail-blur);
+  box-shadow: var(--look-rail-shadow);
+  border: 1px solid var(--look-rail-edge);
+  border-inline-end-width: 0;
+  border-radius: 0;
+  border-start-start-radius: var(--look-rail-radius);
+  border-end-start-radius: calc(max(var(--look-rail-island), var(--package-window-foot, 0)) * var(--look-rail-radius));
+  clip-path: inset(-4rem calc((var(--stack-dir, 1) - 1) * 2rem) -4rem calc((-1 - var(--stack-dir, 1)) * 2rem));
 }
 
 /* A full-window layer is that window at another size: it keeps the window's
@@ -604,22 +606,22 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar.railba
    the opaque panel, since it covers the conversation. Left in the base frame
    it lost the look's top line and took the base corner the moment the window
    filled the workspace. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:has(> .rail-fullscreen) > .rail-fullscreen {
-  border-color: var(--look-rail-edge) !important;
-  border-start-start-radius: var(--look-rail-radius) !important;
-  background-clip: var(--look-rail-clip, border-box) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .railbar:has(> .rail-fullscreen) > .rail-fullscreen {
+  border-color: var(--look-rail-edge);
+  border-start-start-radius: var(--look-rail-radius);
+  background-clip: var(--look-rail-clip, border-box);
   /* The base window's inset highlight is not every look's: only the one the
      look's own rail material carries, as on the strip beside it. */
-  box-shadow: var(--look-shell-highlight) !important;
+  box-shadow: var(--look-shell-highlight);
 }
 
 /* Full-height layouts own the column (shellLayout.css): flush columns run
    into the window's edges, floating ones are cards in the column radius. */
-body[data-shell-look]:not([data-shell-look="standard"])[data-shell-floating="false"]:not(#\#) {
+body[data-shell-look]:not([data-shell-look="standard"])[data-shell-floating="false"] {
   --look-rail-island: 0;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"])[data-shell-floating="true"]:not(#\#) {
+body[data-shell-look]:not([data-shell-look="standard"])[data-shell-floating="true"] {
   --look-rail-island: 1;
   --look-rail-radius: var(--look-column-radius, var(--radius-surface));
 }
@@ -645,20 +647,20 @@ body[data-shell-look]:not([data-shell-look="standard"])[data-shell-floating="tru
    look's radius; a flush column runs square into the header and the window's
    edge. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]):has(> .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) {
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]):has(> .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) {
   border-start-start-radius: calc(var(--look-rail-island) * var(--look-rail-radius)) !important;
   border-end-start-radius: calc(var(--look-rail-island) * var(--look-rail-radius)) !important;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]):has(> .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) > .rail {
-  background: transparent !important;
-  backdrop-filter: var(--look-shell-blur, none) !important;
-  box-shadow: var(--look-shell-highlight, 0 0 transparent) !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  border-start-start-radius: max(0px, calc(var(--look-rail-island) * var(--look-rail-radius) - 1px)) !important;
-  border-end-start-radius: max(0px, calc(var(--look-rail-island) * var(--look-rail-radius) - 1px)) !important;
-  clip-path: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]):has(> .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) > .rail {
+  background: transparent;
+  backdrop-filter: var(--look-shell-blur, none);
+  box-shadow: var(--look-shell-highlight, 0 0 transparent);
+  border: 0;
+  border-radius: 0;
+  border-start-start-radius: max(0px, calc(var(--look-rail-island) * var(--look-rail-radius) - 1px));
+  border-end-start-radius: max(0px, calc(var(--look-rail-island) * var(--look-rail-radius) - 1px));
+  clip-path: none;
 }
 
 /* Paper draws its idle rail as a bare sheet, not as a filled column, so the
@@ -668,13 +670,13 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is([da
    own column material (--look-rail) on the docked pane instead, inside
    the host's hairline frame, with the same transparency ladder as the
    floating window (--look-rail*). */
-body[data-shell-look="paper"]:not(#\#):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) {
-  background: var(--look-rail) !important;
-  background-clip: var(--look-rail-clip, border-box) !important;
-  backdrop-filter: var(--look-rail-blur) !important;
+body[data-shell-look="paper"]:not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) {
+  background: var(--look-rail);
+  background-clip: var(--look-rail-clip, border-box);
+  backdrop-filter: var(--look-rail-blur);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]):has(> .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) > .plugin-strip {
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]):has(> .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) > .plugin-strip {
   border-start-start-radius: 0 !important;
   border-end-start-radius: 0 !important;
 }
@@ -689,13 +691,13 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railb
    sheet's foot line; it keeps the sheet's gap to the strip, which stays
    chrome (so the seam line goes); and in flush columns it keeps the sheet's
    inset from the window's edges. */
-body[data-shell-look="monolith"]:not(#\#) {
+body[data-shell-look="monolith"] {
   --look-work: var(--look-sheet);
   --look-work-shadow: var(--look-sheet-shadow);
   --look-work-blur: var(--look-blur);
 }
 
-body[data-shell-look="monolith"]:not(#\#):is([data-shell-layout="columns"], [data-shell-layout="bare"])[data-shell-floating="false"] {
+body[data-shell-look="monolith"]:is([data-shell-layout="columns"], [data-shell-layout="bare"])[data-shell-floating="false"] {
   --look-work-inset: var(--space-2);
 }
 
@@ -712,12 +714,12 @@ body[data-shell-look="monolith"]:not(#\#):is([data-shell-layout="columns"], [dat
 @media (min-width: 961px) {
   /* (Double id strength: the looks' own .app rules come later, and light
      Monolith's carries html.light.) */
-  body[data-shell-look="monolith"]:not(#\#):not(#\#) .app {
-    background: transparent !important;
+  body[data-shell-look="monolith"]:not(#\#) .app {
+    background: transparent;
   }
 
-  body[data-shell-look="monolith"]:not(#\#) .app-shell > .workspace {
-    box-shadow: var(--look-work-shadow), 0 0 0 100vmax var(--look-chrome) !important;
+  body[data-shell-look="monolith"] .app-shell > .workspace {
+    box-shadow: var(--look-work-shadow), 0 0 0 100vmax var(--look-chrome);
   }
 
   /* The spread ends at .app-shell, which clips its overflow. Columns and
@@ -728,28 +730,28 @@ body[data-shell-look="monolith"]:not(#\#):is([data-shell-layout="columns"], [dat
      band of the plane, not a card, so it keeps no corner; and the desktop
      shell's gap under it (.app's gap, var(--space-2) in styles.css) is chrome
      too: the rail casts its fill down over it, exactly that far. */
-  body[data-shell-look="monolith"]:not([data-shell-layout="columns"]):not([data-shell-layout="bare"]):not(#\#):not(#\#) .app > .header {
-    background: var(--look-chrome) !important;
-    box-shadow: 0 var(--space-2) 0 0 var(--look-chrome) !important;
-    border-radius: 0 !important;
+  body[data-shell-look="monolith"]:not([data-shell-layout="columns"]):not([data-shell-layout="bare"]):not(#\#) .app > .header {
+    background: var(--look-chrome);
+    box-shadow: 0 var(--space-2) 0 0 var(--look-chrome);
+    border-radius: 0;
   }
 
-  body[data-shell-look="monolith"]:not(#\#) :is(.app > .header, .app-shell > .sidebar:not(.sidebar--rail-collapsed)) {
+  body[data-shell-look="monolith"] :is(.app > .header, .app-shell > .sidebar:not(.sidebar--rail-collapsed)) {
     z-index: 1;
   }
 }
 
-body[data-shell-look="monolith"]:not(#\#):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) {
-  background: var(--look-work) !important;
-  backdrop-filter: var(--look-work-blur) !important;
-  box-shadow: var(--look-work-shadow) !important;
-  border-radius: calc(14px * var(--look-round)) !important;
-  margin-block: calc(var(--look-work-inset, 0px) - 1px) !important;
-  margin-inline: -1px var(--space-2) !important;
-  height: calc(100% + 2px - 2 * var(--look-work-inset, 0px)) !important;
+body[data-shell-look="monolith"]:not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) {
+  background: var(--look-work);
+  backdrop-filter: var(--look-work-blur);
+  box-shadow: var(--look-work-shadow);
+  border-radius: calc(14px * var(--look-round));
+  margin-block: calc(var(--look-work-inset, 0px) - 1px);
+  margin-inline: -1px var(--space-2);
+  height: calc(100% + 2px - 2 * var(--look-work-inset, 0px));
 }
 
-body[data-shell-look="monolith"]:not(#\#) .railbar:has(> .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) {
+body[data-shell-look="monolith"] .railbar:has(> .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) {
   --look-rail-seam: transparent;
 }
 
@@ -764,42 +766,42 @@ body[data-shell-look="monolith"]:not(#\#) .railbar:has(> .rail:not(.rail-dynamic
    card, and its input stays bare. Text areas, and a well around one, keep
    --look-area-radius. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.sidebar-search, .picker-search, .ui-field-well, .ui-input, .ui-textarea, .sel select):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
-  background: var(--look-field) !important;
-  border-color: transparent !important;
-  box-shadow: inset 0 -1px 0 var(--look-field-rule), var(--look-field-edge) !important;
-  border-radius: var(--look-field-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.sidebar-search, .picker-search, .ui-field-well, .ui-input, .ui-textarea, .sel select):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
+  background: var(--look-field);
+  border-color: transparent;
+  box-shadow: inset 0 -1px 0 var(--look-field-rule), var(--look-field-edge);
+  border-radius: var(--look-field-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(textarea.ui-textarea, .ui-field-well:has(.ui-textarea)):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
-  border-radius: var(--look-area-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(textarea.ui-textarea, .ui-field-well:has(.ui-textarea)):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
+  border-radius: var(--look-area-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.sidebar-search:focus-within, .picker-search:focus-within, .ui-field-well:focus-within, .ui-input:focus, .ui-textarea:focus, .sel select:focus):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
-  box-shadow: inset 0 -1px 0 var(--look-field-rule), var(--look-field-edge), 0 0 0 2px var(--look-focus-ring) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.sidebar-search:focus-within, .picker-search:focus-within, .ui-field-well:focus-within, .ui-input:focus, .ui-textarea:focus, .sel select:focus):not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
+  box-shadow: inset 0 -1px 0 var(--look-field-rule), var(--look-field-edge), 0 0 0 2px var(--look-focus-ring);
 }
 
 /* The phone navigator's search pill is not a Look field (each Look gives it
    its island, line or rim), but it still has to show focus: a ring in the
    Look's focus ink, over the pill's own material rather than replacing it.
    Its input keeps no ring of its own, as on the desktop navigator. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-search:focus-within {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-search:focus-within {
   outline: 2px solid var(--look-focus-ring);
   outline-offset: 1px;
 }
 
 /* Phone Settings search: the card shell is the field, its input stays bare. */
 @media (max-width: 700px) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .settings-nav-search-shell .ui-input.settings-nav-search {
-    background: transparent !important;
-    box-shadow: none !important;
-    border-radius: 0 !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .settings-nav-search-shell .ui-input.settings-nav-search {
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
   }
 }
 
 /* An invalid field keeps its red edge, as the base draws it. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .ui-input--invalid:not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .ui-input--invalid:not(:is(.sidebar-search, .picker-search, .ui-field-well, .palette-field, .lock-field, .ui-field-frame) *) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent);
 }
 
 /* 1g. Corners. Each shell control takes one of the look's radius roles, so
@@ -809,12 +811,12 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .ui-input--inva
    for controls and chips. Fields take --look-field-radius (1f), cards and
    floating surfaces theirs in 3a and 3b. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.session-btn, .session-menu-trigger, .hero-recent-row, .reasoning-toggle, .ui-menu-item, .add-menu-item, .settings-nav-item, .model-picker-row, .ui-icon-btn, .composer-add-trigger, .view-icon, .rail-icon, .sidebar-project-rail-item, .header-actions-rail .capability-launcher, .workspace-mode-switch button, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab, .timeline-viewport :not(pre) > code, .msg .bubble :not(pre) > code) {
-  border-radius: var(--look-select-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-btn, .session-menu-trigger, .hero-recent-row, .reasoning-toggle, .ui-menu-item, .add-menu-item, .settings-nav-item, .model-picker-row, .ui-icon-btn, .composer-add-trigger, .view-icon, .rail-icon, .sidebar-project-rail-item, .header-actions-rail .capability-launcher, .workspace-mode-switch button, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab, .timeline-viewport :not(pre) > code, .msg .bubble :not(pre) > code) {
+  border-radius: var(--look-select-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.workspace-mode-switch, .view-switcher-pill, .mobile-shortcut-track, .desktop-session-status-trigger, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *), .seg:not(:is(.module-view, .rail-body, .panel-sheet) *), .ui-btn, .config-chip, .starter-chip, .hero-zone-bar, .composer-suggestion:not([data-stack-preview]), .add-menu-tile) {
-  border-radius: var(--look-control-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch, .view-switcher-pill, .mobile-shortcut-track, .desktop-session-status-trigger, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *), .seg:not(:is(.module-view, .rail-body, .panel-sheet) *), .ui-btn, .config-chip, .starter-chip, .hero-zone-bar, .composer-suggestion:not([data-stack-preview]), .add-menu-tile) {
+  border-radius: var(--look-control-radius);
 }
 
 /* 1h. Phone layers. The navigator and the Workspace panel cover the
@@ -822,23 +824,23 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.workspace-
    the look's selection language and quiet inks; the panel's launchers are
    the look's tile and its widgets the look's panel card. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-navigator {
-  background: var(--look-phone-layer) !important;
-  backdrop-filter: var(--look-phone-layer-blur) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-navigator {
+  background: var(--look-phone-layer);
+  backdrop-filter: var(--look-phone-layer-blur);
 }
 
 /* The row's fill layer (::before) starts where MobileNavigator.css puts it:
    before the status mark, or before the title when the slot is empty. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-session-row.is-active:not(.is-selected) {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-session-row.is-active:not(.is-selected) {
   --mobile-nav-fill: var(--look-phone-select);
   border-radius: var(--look-select-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-session-row.is-active:not(.is-selected)::before {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-session-row.is-active:not(.is-selected)::before {
   box-shadow: var(--look-phone-select-edge);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-session-row.is-active::after {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-session-row.is-active::after {
   content: "";
   position: absolute;
   inset-inline-start: var(--mobile-nav-fill-start, 0px);
@@ -851,43 +853,43 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-ses
   pointer-events: none;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-session-title {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-session-title {
   color: var(--look-ink-dim);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-subagent-children .mobile-nav-session-row:not(.is-active, .is-unread) .mobile-nav-session-title {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-subagent-children .mobile-nav-session-row:not(.is-active, .is-unread) .mobile-nav-session-title {
   color: var(--look-ink-quiet);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-session-row:is(.is-active, .is-unread) .mobile-nav-session-title {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-session-row:is(.is-active, .is-unread) .mobile-nav-session-title {
   color: var(--look-select-ink);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-session-row.is-active .mobile-nav-session-title {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-session-row.is-active .mobile-nav-session-title {
   font-weight: var(--look-select-weight);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-date-divider {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-date-divider {
   --date-rule: var(--look-line);
   color: var(--look-ink-quiet);
 }
 
 /* A pressed project line (MobileNavigator.css draws the plate). */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-project-head {
+body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-project-head {
   --nav-press: var(--look-row-press);
   --nav-press-edge: var(--look-row-press-edge);
   --nav-press-radius: var(--look-select-radius);
 }
 
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .workspace-panel-sheet.sheet {
-    background: var(--look-phone-layer) !important;
-    backdrop-filter: var(--look-phone-layer-blur) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .workspace-panel-sheet.sheet {
+    background: var(--look-phone-layer);
+    backdrop-filter: var(--look-phone-layer-blur);
   }
 
   /* Editing happens on these same tiles (workspacePanelEditor.css); the
      lifted copy is a clone of one, so it keeps the look too. */
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .workspace-panel-sheet .workspace-panel-launcher {
+  body[data-shell-look]:not([data-shell-look="standard"]) .workspace-panel-sheet .workspace-panel-launcher {
     border-color: transparent;
     border-radius: var(--look-tile-radius);
     color: var(--look-ink-dim);
@@ -895,33 +897,33 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-pro
     box-shadow: var(--look-tile-edge);
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .workspace-panel-sheet :is(.workspace-panel-launcher, .workspace-panel-widget-head) > svg:not(.workspace-panel-disclosure) {
+  body[data-shell-look]:not([data-shell-look="standard"]) .workspace-panel-sheet :is(.workspace-panel-launcher, .workspace-panel-widget-head) > svg:not(.workspace-panel-disclosure) {
     color: var(--look-tile-ink);
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .workspace-panel-sheet .workspace-panel-launcher:not(:disabled):active {
+  body[data-shell-look]:not([data-shell-look="standard"]) .workspace-panel-sheet .workspace-panel-launcher:not(:disabled):active {
     color: var(--text);
     background: var(--look-tile-press);
     box-shadow: var(--look-tile-press-edge);
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .workspace-panel-sheet .workspace-panel-item--widget {
+  body[data-shell-look]:not([data-shell-look="standard"]) .workspace-panel-sheet .workspace-panel-item--widget {
     margin-block-start: var(--space-2);
     padding: var(--look-widget-pad);
-    border: 1px solid var(--look-widget-edge) !important;
-    border-block-start-color: var(--look-widget-rule) !important;
+    border: 1px solid var(--look-widget-edge);
+    border-block-start-color: var(--look-widget-rule);
     border-radius: var(--look-widget-radius);
     background: var(--look-widget);
     box-shadow: var(--look-widget-shadow);
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .workspace-panel-sheet .workspace-panel-labeled-divider {
+  body[data-shell-look]:not([data-shell-look="standard"]) .workspace-panel-sheet .workspace-panel-labeled-divider {
     color: var(--look-ink-quiet);
   }
 }
 
 @media (max-width: 480px) and (hover: hover), (max-height: 480px) and (pointer: coarse) and (hover: hover) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .workspace-panel-sheet .workspace-panel-launcher:not(:disabled):hover {
+  body[data-shell-look]:not([data-shell-look="standard"]) .workspace-panel-sheet .workspace-panel-launcher:not(:disabled):hover {
     color: var(--text);
     background: var(--look-tile-press);
     box-shadow: var(--look-tile-press-edge);
@@ -930,12 +932,12 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .mobile-nav-pro
 
 /* 3a. Floating surfaces: toasts, menus, tooltips, dialogs, settings. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.notify-card, .ui-popover, .ui-tooltip, .dialog-panel, .modal.settings-shell, .perm-banner, .workspace-customize-panel) {
-  background: color-mix(in srgb, var(--look-float) var(--look-float-a), transparent) !important;
-  backdrop-filter: var(--look-float-blur) !important;
-  border: 1px solid var(--look-float-edge) !important;
-  box-shadow: var(--look-float-shadow) !important;
-  border-radius: var(--look-float-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.notify-card, .ui-popover, .ui-tooltip, .dialog-panel, .modal.settings-shell, .perm-banner, .workspace-customize-panel) {
+  background: color-mix(in srgb, var(--look-float) var(--look-float-a), transparent);
+  backdrop-filter: var(--look-float-blur);
+  border: 1px solid var(--look-float-edge);
+  box-shadow: var(--look-float-shadow);
+  border-radius: var(--look-float-radius);
 }
 
 /* 3c. The window layout's top bar island (Columns with the island bar;
@@ -958,30 +960,30 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.notify-
    are the look's own, so they stay under Hide interface borders, like the
    composer's ruled line. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .app > .header > .shell-island {
-  background: var(--look-bar) !important;
-  backdrop-filter: var(--look-bar-blur) !important;
-  border: 1px solid var(--look-bar-edge) !important;
-  border-block-start-color: var(--look-bar-head, var(--look-bar-edge)) !important;
-  border-block-end-color: var(--look-bar-foot, var(--look-bar-edge)) !important;
-  box-shadow: var(--look-bar-shadow) !important;
-  border-radius: var(--look-bar-radius) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .app > .header > .shell-island {
+  background: var(--look-bar);
+  backdrop-filter: var(--look-bar-blur);
+  border: 1px solid var(--look-bar-edge);
+  border-block-start-color: var(--look-bar-head, var(--look-bar-edge));
+  border-block-end-color: var(--look-bar-foot, var(--look-bar-edge));
+  box-shadow: var(--look-bar-shadow);
+  border-radius: var(--look-bar-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .app > .header > .shell-island :is(.view-switcher-pill, .header-control, .ui-icon-btn, .capability-launcher, .desktop-session-status-trigger) {
-  background: transparent !important;
-  backdrop-filter: none !important;
-  box-shadow: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .app > .header > .shell-island :is(.view-switcher-pill, .header-control, .ui-icon-btn, .capability-launcher, .desktop-session-status-trigger) {
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .app > .header > .shell-island .desktop-session-status {
-  border-inline-color: var(--look-bar-seg) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .app > .header > .shell-island .desktop-session-status {
+  border-inline-color: var(--look-bar-seg);
 }
 
 /* Paper: the bar is a line of the sheet. No card: its controls sit on the
    sheet and one ruled line runs under them, the twin of the composer's ruled
    line below the chat. Square ends: a rule has no corner. */
-body[data-shell-look="paper"]:not(#\#) .app > .header {
+body[data-shell-look="paper"] .app > .header {
   --look-bar: transparent;
   --look-bar-blur: none;
   --look-bar-edge: transparent;
@@ -992,7 +994,7 @@ body[data-shell-look="paper"]:not(#\#) .app > .header {
 /* The Monoliths: the bar is part of the chrome plane that frames the sheet,
    like the navigator beside it. No card, edge or drop over the plane; its
    groups are parted by space, as the Monoliths part everything. */
-body[data-shell-look="monolith"]:not(#\#) .app > .header {
+body[data-shell-look="monolith"] .app > .header {
   --look-bar: transparent;
   --look-bar-blur: none;
   --look-bar-edge: transparent;
@@ -1002,16 +1004,16 @@ body[data-shell-look="monolith"]:not(#\#) .app > .header {
 /* Settings and dialogs cover the conversation, not a strip of it: like the
    phone navigator they take the overlay floor, so text under them never
    reads through (menus, tips and toasts keep the lighter float). */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.dialog-panel, .modal.settings-shell) {
-  background: color-mix(in srgb, var(--look-float) var(--look-overlay-a), transparent) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.dialog-panel, .modal.settings-shell) {
+  background: color-mix(in srgb, var(--look-float) var(--look-overlay-a), transparent);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.settings-shell .settings-pane, .settings-shell .settings-pane-head, .settings-shell .settings-nav, .question-actions) {
-  background: transparent !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.settings-shell .settings-pane, .settings-shell .settings-pane-head, .settings-shell .settings-nav, .question-actions) {
+  background: transparent;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.settings-shell .settings-nav) {
-  border-inline-end: 1px solid var(--look-line) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.settings-shell .settings-nav) {
+  border-inline-end: 1px solid var(--look-line);
 }
 
 /* Phone Settings stacks its page over the list in one cell, and both are on
@@ -1020,62 +1022,62 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.setting
    opaque, or the list reads through it for the whole slide. The theme
    surface under it keeps it opaque where a look's material is not quite. */
 @media (max-width: 700px) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .scrim.settings-scrim > .settings-shell > .settings-pane {
-    background: linear-gradient(var(--look-overlay-solid), var(--look-overlay-solid)), var(--bg) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .scrim.settings-scrim > .settings-shell > .settings-pane {
+    background: linear-gradient(var(--look-overlay-solid), var(--look-overlay-solid)), var(--bg);
   }
 
   /* The rest of phone Settings is a phone layer (1h): the whole screen in one
      material. The floating window's corners, edge and scrim, and the nav
      column's seam and tint, belong to the wide two-pane window. */
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .scrim.settings-scrim {
-    background: transparent !important;
-    backdrop-filter: none !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .scrim.settings-scrim {
+    background: transparent;
+    backdrop-filter: none;
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .scrim.settings-scrim > .settings-shell {
-    border: 0 !important;
-    border-radius: 0 !important;
-    background: var(--look-phone-layer) !important;
-    backdrop-filter: var(--look-phone-layer-blur) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .scrim.settings-scrim > .settings-shell {
+    border: 0;
+    border-radius: 0;
+    background: var(--look-phone-layer);
+    backdrop-filter: var(--look-phone-layer-blur);
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .settings-shell > .settings-nav {
-    border: 0 !important;
-    background: transparent !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .settings-shell > .settings-nav {
+    border: 0;
+    background: transparent;
   }
 
   /* Each group of pages and the search results are the look's panel card;
      the looks built on rules part the rows with their line. */
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.settings-nav-group-list, .settings-results) {
-    border: 1px solid var(--look-widget-edge) !important;
-    border-block-start-color: var(--look-widget-rule) !important;
-    border-radius: var(--look-widget-radius) !important;
-    background: var(--look-widget) !important;
-    box-shadow: var(--look-widget-shadow) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) :is(.settings-nav-group-list, .settings-results) {
+    border: 1px solid var(--look-widget-edge);
+    border-block-start-color: var(--look-widget-rule);
+    border-radius: var(--look-widget-radius);
+    background: var(--look-widget);
+    box-shadow: var(--look-widget-shadow);
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.settings-nav-item:not(:last-child), .settings-result:not(:last-of-type)) {
-    border-bottom: 1px solid var(--look-rule) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) :is(.settings-nav-item:not(:last-child), .settings-result:not(:last-of-type)) {
+    border-bottom: 1px solid var(--look-rule);
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .settings-nav-group {
+  body[data-shell-look]:not([data-shell-look="standard"]) .settings-nav-group {
     color: var(--look-ink-quiet);
   }
 
   /* The card clips a row flush, so the current one is the card's band, with
      the bar the navigator gives its current chat. */
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .settings-shell .settings-nav-group-list > .settings-nav-item {
+  body[data-shell-look]:not([data-shell-look="standard"]) .settings-shell .settings-nav-group-list > .settings-nav-item {
     position: relative;
-    border-radius: 0 !important;
+    border-radius: 0;
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .settings-shell .settings-nav-group-list > .settings-nav-item.active {
-    background: var(--look-list-select) !important;
-    box-shadow: var(--look-list-select-edge) !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .settings-shell .settings-nav-group-list > .settings-nav-item.active {
+    background: var(--look-list-select);
+    box-shadow: var(--look-list-select-edge);
   }
 
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .settings-shell .settings-nav-group-list > .settings-nav-item.active::before {
-    content: "" !important;
+  body[data-shell-look]:not([data-shell-look="standard"]) .settings-shell .settings-nav-group-list > .settings-nav-item.active::before {
+    content: "";
     position: absolute;
     inset-inline-start: 0;
     top: 50%;
@@ -1092,13 +1094,13 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.setting
    A sheet lifted well above the theme's panels needs the stronger one: the
    theme's quiet ink was checked against the panels and falls under 4.5:1
    there. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .settings-shell {
+body[data-shell-look]:not([data-shell-look="standard"]) .settings-shell {
   --muted: var(--look-ink-quiet);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.scrim.settings-scrim, .dialog-backdrop) {
-  background: var(--look-scrim) !important;
-  backdrop-filter: var(--look-scrim-blur) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.scrim.settings-scrim, .dialog-backdrop) {
+  background: var(--look-scrim);
+  backdrop-filter: var(--look-scrim-blur);
 }
 
 /* 3b. In-flow cards: agent question, isolated-changes card, provider-limit
@@ -1107,27 +1109,27 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.scrim.s
    from the look: a line stays a line, a capsule one pill, and the tab a row of
    the composer's header stack in the look's composer material (3c). */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.question-card, .ui-dock-card, .empty-state--compact, .empty-state--panel) {
-  background: var(--look-card) !important;
-  backdrop-filter: var(--look-card-blur, none) !important;
-  border: 1px solid var(--look-card-edge) !important;
-  border-radius: var(--look-card-radius) !important;
-  box-shadow: var(--look-card-shadow) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.question-card, .ui-dock-card, .empty-state--compact, .empty-state--panel) {
+  background: var(--look-card);
+  backdrop-filter: var(--look-card-blur, none);
+  border: 1px solid var(--look-card-edge);
+  border-radius: var(--look-card-radius);
+  box-shadow: var(--look-card-shadow);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.question-option) {
-  background: var(--look-option) !important;
-  border: 1px solid var(--look-option-edge) !important;
-  box-shadow: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.question-option) {
+  background: var(--look-option);
+  border: 1px solid var(--look-option-edge);
+  box-shadow: none;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.project-direction-card, .project-composition-section) {
-  background: color-mix(in srgb, var(--text) 4%, transparent) !important;
-  box-shadow: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.project-direction-card, .project-composition-section) {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  box-shadow: none;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.project-direction-card.is-selected) {
-  background: var(--accent-wash) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.project-direction-card.is-selected) {
+  background: var(--accent-wash);
 }
 
 /* 2. Wallpaper: the concept paints the veil, so the root shows the raw image.
@@ -1141,13 +1143,13 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :where(.project
      the quiet ink's range and the veils can stay thin. The paired presets
      follow the theme to stay on this rung. */
 
-html:not([data-background="none"]):has(body[data-shell-look]:not([data-shell-look="standard"]):not(#\#)) {
-  background-image: var(--app-background-image) !important;
-  background-size: cover !important;
-  background-position: center !important;
+html:not([data-background="none"]):has(body[data-shell-look]:not([data-shell-look="standard"])) {
+  background-image: var(--app-background-image);
+  background-size: cover;
+  background-position: center;
 }
 
-html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) {
+html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"]) {
   --look-veil: 90%;
   --look-veil-soft: 88%;
   --look-a: 92%;
@@ -1157,7 +1159,7 @@ html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="s
   --look-float-blur: blur(26px) saturate(1.3);
 }
 
-html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"])[data-glass="clear"]:not(#\#) {
+html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"])[data-glass="clear"] {
   --look-veil: 86%;
   --look-veil-soft: 84%;
   --look-a: 88%;
@@ -1167,7 +1169,7 @@ html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="s
   --look-float-blur: blur(20px) saturate(1.45);
 }
 
-html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"])[data-glass="off"]:not(#\#) {
+html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"])[data-glass="off"] {
   --look-veil: 94%;
   --look-veil-soft: 92%;
   --look-a: 100%;
@@ -1180,7 +1182,7 @@ html:not([data-background="none"]) body[data-shell-look]:not([data-shell-look="s
 /* Matched rung. Its selectors out-specify every readable block, and its
    clear/off blocks out-specify its own matte block. */
 
-html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone="dark"]):not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) {
+html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone="dark"]):not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"]) {
   --look-veil: 74%;
   --look-veil-soft: 46%;
   --look-a: 84%;
@@ -1188,7 +1190,7 @@ html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone=
   --look-overlay-a: 94%;
 }
 
-html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone="dark"]):not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"])[data-glass="clear"]:not(#\#) {
+html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone="dark"]):not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"])[data-glass="clear"] {
   --look-veil: 52%;
   --look-veil-soft: 30%;
   --look-a: 60%;
@@ -1196,7 +1198,7 @@ html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone=
   --look-overlay-a: 92%;
 }
 
-html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone="dark"]):not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"])[data-glass="off"]:not(#\#) {
+html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone="dark"]):not([data-background="none"]) body[data-shell-look]:not([data-shell-look="standard"])[data-glass="off"] {
   --look-veil: 90%;
   --look-veil-soft: 68%;
   --look-a: 100%;
@@ -1217,22 +1219,22 @@ html:is(.light[data-background-tone="light"], :not(.light)[data-background-tone=
    reason a look frosts its canvas on a layer under the shell (--look-canvas-
    blur, painted below .app's own veil), never on .app itself. */
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .sidebar {
-  backdrop-filter: var(--look-shell-blur, none) !important;
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .sidebar {
+  backdrop-filter: var(--look-shell-blur, none);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) :is(.sidebar.sidebar--rail-collapsed, .railbar) {
-  backdrop-filter: none !important;
+body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) :is(.sidebar.sidebar--rail-collapsed, .railbar) {
+  backdrop-filter: none;
 }
 
 /* The rail-collapsed navigator frosts on the layer the base shell gives it,
    in the look's blur and none of the base glass fill. */
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .sidebar.sidebar--rail-collapsed::before {
-  background: none !important;
-  backdrop-filter: var(--look-shell-blur, none) !important;
+body[data-shell-look]:not([data-shell-look="standard"]) .sidebar.sidebar--rail-collapsed::before {
+  background: none;
+  backdrop-filter: var(--look-shell-blur, none);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .app::after {
+body[data-shell-look]:not([data-shell-look="standard"]) .app::after {
   content: "";
   position: fixed;
   inset: 0;
@@ -1246,7 +1248,7 @@ body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .app::after {
    spacing and ink only; the composer is a ruled line, not a box.
    Over a wallpaper the sheet itself turns to frosted paper (--look-veil). */
 
-body[data-shell-look="paper"]:not(#\#) {
+body[data-shell-look="paper"] {
   /* Fields (1f): the navigator's search sets the field for every input. */
   --look-field: transparent;
   --look-field-rule: var(--look-line);
@@ -1285,39 +1287,39 @@ body[data-shell-look="paper"]:not(#\#) {
   --look-widget-pad: var(--space-2) 0;
 }
 
-body[data-shell-look="paper"]:not(#\#) .app {
-  background: color-mix(in srgb, var(--bg) var(--look-veil), transparent) !important;
+body[data-shell-look="paper"] .app {
+  background: color-mix(in srgb, var(--bg) var(--look-veil), transparent);
   --look-canvas-blur: var(--look-blur);
 }
 
 /* Header: brand + plain title. */
 
-body[data-shell-look="paper"]:not(#\#) .desktop-session-status-copy {
+body[data-shell-look="paper"] .desktop-session-status-copy {
   font-weight: 500;
   color: var(--text-dim);
 }
 
-body[data-shell-look="paper"]:not(#\#) .desktop-session-status-end {
+body[data-shell-look="paper"] .desktop-session-status-end {
   color: var(--look-ink-quiet);
 }
 
 /* Navigator: text on the sheet. Active = ink + weight, nothing else. */
 
-body[data-shell-look="paper"]:not(#\#) .sidebar-project-rail-item {
+body[data-shell-look="paper"] .sidebar-project-rail-item {
   position: relative;
 }
 
-body[data-shell-look="paper"]:not(#\#) .sidebar-project-rail-item .project-glyph {
+body[data-shell-look="paper"] .sidebar-project-rail-item .project-glyph {
   filter: grayscale(1);
   opacity: 0.72;
 }
 
-body[data-shell-look="paper"]:not(#\#) .sidebar-project-rail-item.active .project-glyph {
+body[data-shell-look="paper"] .sidebar-project-rail-item.active .project-glyph {
   filter: none;
   opacity: 1;
 }
 
-body[data-shell-look="paper"]:not(#\#) .sidebar-project-rail-item.active::after {
+body[data-shell-look="paper"] .sidebar-project-rail-item.active::after {
   content: "";
   position: absolute;
   inset-inline-start: -6px;
@@ -1331,7 +1333,7 @@ body[data-shell-look="paper"]:not(#\#) .sidebar-project-rail-item.active::after 
 
 /* Paper's plate is clear, so the tree's active project row (while none of
    its chats is lit) takes the rail's bar, on the plate's start edge. */
-body[data-shell-look="paper"]:not(#\#) .project-tree-node:not(:has(.session-row.active)) > .project-card-shell > .project-card.active::before {
+body[data-shell-look="paper"] .project-tree-node:not(:has(.session-row.active)) > .project-card-shell > .project-card.active::before {
   content: "";
   position: absolute;
   inset-inline-start: calc(var(--nav-indent-project) - var(--nav-pill-air));
@@ -1343,121 +1345,118 @@ body[data-shell-look="paper"]:not(#\#) .project-tree-node:not(:has(.session-row.
   background: var(--text);
 }
 
-body[data-shell-look="paper"]:not(#\#) :is(.sidebar-service-bar, .sidebar-project-rail-actions, .sidebar-rail-switch) .ui-icon-btn {
-  color: var(--look-ink-dim);
-}
+/* In base, as plain as ever: a disabled control's ink (appearance layer) wins. */
+@layer base { body[data-shell-look="paper"]:not(#\#) :is(.sidebar-service-bar, .sidebar-project-rail-actions, .sidebar-rail-switch) .ui-icon-btn { color: var(--look-ink-dim); } }
 
 /* Conversation: the person's turn is a quoted passage, not a bubble. */
 
-body[data-shell-look="paper"]:not(#\#) .msg.user .bubble {
-  padding-block: 2px !important;
-  padding-inline: 16px 0 !important;
-  border-inline-start: 2px solid var(--look-line) !important;
-  border-radius: 0 !important;
+body[data-shell-look="paper"] .msg.user .bubble {
+  padding-block: 2px;
+  padding-inline: 16px 0;
+  border-inline-start: 2px solid var(--look-line);
+  border-radius: 0;
   color: var(--text-dim);
 }
 
-body[data-shell-look="paper"]:not(#\#) .md-code-block {
-  border: 1px solid var(--look-line) !important;
-  border-radius: var(--look-select-radius) !important;
+body[data-shell-look="paper"] .md-code-block {
+  border: 1px solid var(--look-line);
+  border-radius: var(--look-select-radius);
 }
 
-body[data-shell-look="paper"]:not(#\#) .activity-group .ui-run-summary-copy strong {
+body[data-shell-look="paper"] .activity-group .ui-run-summary-copy strong {
   font-weight: 500;
 }
 
-body[data-shell-look="paper"]:not(#\#) .execution-status-icon {
+body[data-shell-look="paper"] .execution-status-icon {
   display: none;
 }
 
 /* Agent question / isolated changes: a passage under a rule, options as plain rows. */
 
-body[data-shell-look="paper"]:not(#\#) :is(.question-card, .ui-dock-card) {
-  border-top: 1px solid var(--look-line) !important;
-  padding-inline: 0 !important;
+body[data-shell-look="paper"] :is(.question-card, .ui-dock-card) {
+  border-top: 1px solid var(--look-line);
+  padding-inline: 0;
 }
 
-body[data-shell-look="paper"]:not(#\#) .question-option {
-  border-radius: var(--look-select-radius) !important;
+body[data-shell-look="paper"] .question-option {
+  border-radius: var(--look-select-radius);
 }
 
 /* The ruled separator stays; every option keeps the same corner. */
-body[data-shell-look="paper"]:not(#\#) .question-option + .question-option {
-  border-top: 1px solid var(--look-line) !important;
+body[data-shell-look="paper"] .question-option + .question-option {
+  border-top: 1px solid var(--look-line);
 }
 
-body[data-shell-look="paper"]:not(#\#) .question-actions {
-  border-top: 1px solid var(--look-line) !important;
+body[data-shell-look="paper"] .question-actions {
+  border-top: 1px solid var(--look-line);
 }
 
-body[data-shell-look="paper"]:not(#\#) .ui-dock-card .ui-btn--quiet {
-  background: transparent !important;
-  box-shadow: none !important;
+body[data-shell-look="paper"] .ui-dock-card .ui-btn--quiet {
+  background: transparent;
+  box-shadow: none;
 }
 
-body[data-shell-look="paper"]:not(#\#) .ui-btn--primary {
-  background: var(--text) !important;
-  color: var(--bg) !important;
-  box-shadow: none !important;
+body[data-shell-look="paper"] .ui-btn--primary {
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: none;
 }
 
 /* Composer: a ruled writing line. */
 
-body[data-shell-look="paper"]:not(#\#) .composer-card {
-  border-radius: 0 !important;
-  border-color: transparent !important;
-  border-top: 1px solid var(--look-line) !important;
+body[data-shell-look="paper"] .composer-card {
+  border-radius: 0;
+  border-color: transparent;
+  border-top: 1px solid var(--look-line);
 }
 
-body[data-shell-look="paper"]:not(#\#) .composer-config .config-chip {
+body[data-shell-look="paper"] .composer-config .config-chip {
   color: var(--look-ink-quiet);
 }
 
-body[data-shell-look="paper"]:not(#\#) :is(.composer-rail .chip, .composer-rail .ui-icon-btn, .composer-extensions button) {
-  color: var(--look-ink-quiet);
-}
+/* In base, as plain as ever: a disabled control's ink (appearance layer) wins. */
+@layer base { body[data-shell-look="paper"]:not(#\#) :is(.composer-rail .chip, .composer-rail .ui-icon-btn, .composer-extensions button) { color: var(--look-ink-quiet); } }
 
 /* The send button keeps the control corner in every state, idle included. */
-body[data-shell-look="paper"]:not(#\#) :is(.send, .stop) {
-  border-radius: var(--look-control-radius) !important;
+body[data-shell-look="paper"] :is(.send, .stop) {
+  border-radius: var(--look-control-radius);
 }
 
-body[data-shell-look="paper"]:not(#\#) .send:not(:disabled) {
-  background: var(--text) !important;
-  color: var(--bg) !important;
+body[data-shell-look="paper"] .send:not(:disabled) {
+  background: var(--text);
+  color: var(--bg);
 }
 
 /* Phone. */
 
-body[data-shell-look="paper"]:not(#\#) .mobile-nav-search {
-  border-bottom: 1px solid var(--look-line) !important;
-  border-radius: 0 !important;
-}
-
-/* At rest only: pressed and open islands keep the shared accent glyph. */
-body[data-shell-look="paper"]:not(#\#) :is(.mobile-float-navigation, .mobile-float-actions) .ui-icon-btn:not(:active, [aria-expanded="true"], :focus-visible) {
-  color: var(--text-dim);
-}
-
-/* Projects are sections of the sheet: a rule over each one after the first,
-   and the mark is the glyph alone, without its tile. */
-body[data-shell-look="paper"]:not(#\#) .mobile-nav-project + .mobile-nav-project {
-  padding-block-start: var(--space-2);
-  border-block-start: 1px solid var(--look-line) !important;
+body[data-shell-look="paper"] .mobile-nav-search {
+  border-bottom: 1px solid var(--look-line);
   border-radius: 0;
 }
 
-body[data-shell-look="paper"]:not(#\#) .mobile-navigator .project-glyph:not(:has(> img)) {
+/* At rest only: pressed and open islands keep the shared accent glyph. In
+   base, as plain as ever: a disabled control's ink (appearance layer) wins. */
+@layer base { body[data-shell-look="paper"]:not(#\#) :is(.mobile-float-navigation, .mobile-float-actions) .ui-icon-btn:not(:active, [aria-expanded="true"], :focus-visible) { color: var(--text-dim); } }
+
+/* Projects are sections of the sheet: a rule over each one after the first,
+   and the mark is the glyph alone, without its tile. */
+body[data-shell-look="paper"] .mobile-nav-project + .mobile-nav-project {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--look-line);
+  border-radius: 0;
+}
+
+body[data-shell-look="paper"] .mobile-navigator .project-glyph:not(:has(> img)) {
   background: transparent;
   box-shadow: none;
 }
 
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
-  body[data-shell-look="paper"]:not(#\#) .workspace-panel-sheet .workspace-panel-items {
+  body[data-shell-look="paper"] .workspace-panel-sheet .workspace-panel-items {
     gap: var(--space-3) var(--space-1);
   }
 
-  body[data-shell-look="paper"]:not(#\#) .workspace-panel-sheet .workspace-panel-launcher > svg {
+  body[data-shell-look="paper"] .workspace-panel-sheet .workspace-panel-launcher > svg {
     stroke-width: 1.5;
   }
 }
@@ -1470,7 +1469,7 @@ body[data-shell-look="paper"]:not(#\#) .mobile-navigator .project-glyph:not(:has
    chrome is painted around it (--look-chrome, see "a window in the chrome"
    above). */
 
-body[data-shell-look="monolith"]:not(#\#) {
+body[data-shell-look="monolith"] {
   /* Fields (1f): the navigator's search sets the field for every input. */
   --look-field: color-mix(in srgb, var(--text) 6%, transparent);
   --look-field-radius: calc(9px * var(--look-round));
@@ -1518,7 +1517,7 @@ body[data-shell-look="monolith"]:not(#\#) {
   --look-widget-shadow: var(--look-sheet-shadow);
 }
 
-html.light body[data-shell-look="monolith"]:not(#\#) {
+html.light body[data-shell-look="monolith"] {
   --look-ink-quiet: var(--text-dim);
   --look-backdrop: color-mix(in srgb, var(--bg) 90%, var(--text) 8%);
   --look-sheet-solid: color-mix(in srgb, var(--bg) 70%, white);
@@ -1526,27 +1525,27 @@ html.light body[data-shell-look="monolith"]:not(#\#) {
   --look-float-shadow: 0 10px 28px -16px rgba(0, 0, 0, 0.22);
 }
 
-body[data-shell-look="monolith"]:not(#\#) .app {
-  background: var(--look-chrome) !important;
+body[data-shell-look="monolith"] .app {
+  background: var(--look-chrome);
 }
 
 /* In light mode the chrome's backdrop must stay light enough for the theme's
    quiet inks, so it veils a wallpaper as densely as a canvas does. */
-html.light body[data-shell-look="monolith"]:not(#\#) {
+html.light body[data-shell-look="monolith"] {
   --look-chrome: color-mix(in srgb, var(--look-backdrop) var(--look-veil), transparent);
 }
 
 /* The sheet. */
 
-body[data-shell-look="monolith"]:not(#\#) .workspace {
-  background: var(--look-sheet) !important;
+body[data-shell-look="monolith"] .workspace {
+  background: var(--look-sheet);
   backdrop-filter: var(--look-blur);
   border-radius: calc(14px * var(--look-round));
   margin-block: 0 var(--space-2);
   /* The strip moves in with Floating columns (--shell-edge), so the sheet's
      gap to it matches the sidebar's gap to the sheet. */
   margin-inline: 0 calc(var(--rail-strip-width-right, calc(var(--control-h-sm) + var(--space-3) + 1px)) + var(--space-2) + var(--shell-edge, 0px));
-  box-shadow: var(--look-sheet-shadow) !important;
+  box-shadow: var(--look-sheet-shadow);
   overflow: hidden;
 }
 
@@ -1554,148 +1553,148 @@ body[data-shell-look="monolith"]:not(#\#) .workspace {
    second raised plane on the sheet's foot line, its free corner rounded like
    the sheet's. The full-height layouts restate the column's margins
    (shellLayout.css). */
-body[data-shell-look="monolith"]:not(#\#) .railbar {
-  margin: 0 0 var(--space-2) !important;
+body[data-shell-look="monolith"] .railbar {
+  margin: 0 0 var(--space-2);
 }
 
-body[data-shell-look="monolith"]:not([data-shell-layout="columns"]):not([data-shell-layout="bare"]):not(#\#) .railbar > .rail-dynamic {
+body[data-shell-look="monolith"]:not([data-shell-layout="columns"]):not([data-shell-layout="bare"]) .railbar > .rail-dynamic {
   --package-window-foot: 1;
 }
 
 /* The sheet already leaves the strip its lane, so the status bar inside it
    spans the sheet instead of reserving the lane again (StatusBar.css). */
-body[data-shell-look="monolith"]:not(#\#) .statusbar {
-  margin-inline: 0 !important;
+body[data-shell-look="monolith"] .statusbar {
+  margin-inline: 0;
 }
 
 /* Mirrored, the strip sits at the workspace's inline start, so the sheet's
    lane for it moves there, docked window included. */
-body[data-shell-look="monolith"]:not(#\#) .app[data-shell-mirror="true"] .app-shell > .workspace {
+body[data-shell-look="monolith"] .app[data-shell-mirror="true"] .app-shell > .workspace {
   margin-inline: calc(var(--rail-strip-width-right, calc(var(--control-h-sm) + var(--space-3) + 1px)) + var(--space-2) + var(--shell-edge, 0px)) 0;
 }
 
-body[data-shell-look="monolith"]:not(#\#) .app[data-shell-mirror="true"] .app-shell:has(> .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) > .workspace {
+body[data-shell-look="monolith"] .app[data-shell-mirror="true"] .app-shell:has(> .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) > .workspace {
   margin-inline-start: 0;
 }
 
 /* A docked window (1e) takes the strip's lane in flow, so the sheet no
    longer leaves the idle strip room: only the shell's column gap parts it
    from the window. */
-body[data-shell-look="monolith"]:not(#\#) .app-shell:has(> .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) > .workspace {
+body[data-shell-look="monolith"] .app-shell:has(> .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]) > .rail:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow)) > .workspace {
   margin-inline-end: 0;
 }
 
 /* Chrome on the backdrop. */
 
-body[data-shell-look="monolith"]:not(#\#) .desktop-session-status-copy {
+body[data-shell-look="monolith"] .desktop-session-status-copy {
   font-weight: 600;
   letter-spacing: -0.005em;
 }
 
-body[data-shell-look="monolith"]:not(#\#) .desktop-session-status-end {
+body[data-shell-look="monolith"] .desktop-session-status-end {
   color: var(--look-ink-quiet);
 }
 
-body[data-shell-look="monolith"]:not(#\#) .project-name {
+body[data-shell-look="monolith"] .project-name {
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 /* On the sheet. */
 
-body[data-shell-look="monolith"]:not(#\#) .msg.user .bubble {
-  background: color-mix(in srgb, var(--text) 6%, transparent) !important;
-  border-radius: calc(16px * var(--look-round)) !important;
+body[data-shell-look="monolith"] .msg.user .bubble {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border-radius: calc(16px * var(--look-round));
 }
 
-body[data-shell-look="monolith"]:not(#\#) .md-code-block {
-  background: color-mix(in srgb, var(--text) 4%, transparent) !important;
-  border-radius: calc(12px * var(--look-round)) !important;
+body[data-shell-look="monolith"] .md-code-block {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  border-radius: calc(12px * var(--look-round));
 }
 
-body[data-shell-look="monolith"]:not(#\#) .activity-group .ui-run-summary-copy strong {
+body[data-shell-look="monolith"] .activity-group .ui-run-summary-copy strong {
   font-weight: 550;
 }
 
-body[data-shell-look="monolith"]:not(#\#) .activity-group.open .activity-group-items::before {
+body[data-shell-look="monolith"] .activity-group.open .activity-group-items::before {
   background: color-mix(in srgb, var(--text) 16%, transparent);
 }
 
-body[data-shell-look="monolith"]:not(#\#) .execution-status-icon {
+body[data-shell-look="monolith"] .execution-status-icon {
   display: none;
 }
 
-body[data-shell-look="monolith"]:not(#\#) .question-option {
-  border-radius: calc(10px * var(--look-round)) !important;
+body[data-shell-look="monolith"] .question-option {
+  border-radius: calc(10px * var(--look-round));
 }
 
-body[data-shell-look="monolith"]:not(#\#) .ui-btn--primary {
-  box-shadow: none !important;
+body[data-shell-look="monolith"] .ui-btn--primary {
+  box-shadow: none;
 }
 
-body[data-shell-look="monolith"]:not(#\#) .settings-shell .settings-nav {
-  background: color-mix(in srgb, var(--look-backdrop) 40%, transparent) !important;
-  border-color: transparent !important;
+body[data-shell-look="monolith"] .settings-shell .settings-nav {
+  background: color-mix(in srgb, var(--look-backdrop) 40%, transparent);
+  border-color: transparent;
 }
 
 /* Composer: a recessed well cut into the sheet. */
 
-body[data-shell-look="monolith"]:not(#\#) .composer-card {
-  background: color-mix(in srgb, var(--text) 5%, transparent) !important;
-  box-shadow: inset 0 0 0 1px var(--look-edge), inset 0 1px 2px rgba(0, 0, 0, 0.14) !important;
-  border-radius: calc(16px * var(--look-round)) !important;
+body[data-shell-look="monolith"] .composer-card {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--look-edge), inset 0 1px 2px rgba(0, 0, 0, 0.14);
+  border-radius: calc(16px * var(--look-round));
 }
 
 /* Phone. */
 
 /* Project names are the backdrop's labels: denser, heavier, on a flat mark. */
-body[data-shell-look="monolith"]:not(#\#) .mobile-nav-project-name {
+body[data-shell-look="monolith"] .mobile-nav-project-name {
   font-weight: 750;
   letter-spacing: -.025em;
 }
 
-body[data-shell-look="monolith"]:not(#\#) .mobile-navigator .project-glyph:not(:has(> img)) {
+body[data-shell-look="monolith"] .mobile-navigator .project-glyph:not(:has(> img)) {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   box-shadow: none;
 }
 
-body[data-shell-look="monolith"]:not(#\#) .mobile-nav-search {
-  background: color-mix(in srgb, var(--text) 7%, transparent) !important;
-  border-radius: calc(10px * var(--look-round)) !important;
+body[data-shell-look="monolith"] .mobile-nav-search {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: calc(10px * var(--look-round));
 }
 
-body[data-shell-look="monolith"]:not(#\#) :is(.mobile-float-navigation, .mobile-float-actions) {
-  background: color-mix(in srgb, var(--look-backdrop) 70%, var(--text) 8%) !important;
-  border-radius: calc(14px * var(--look-round)) !important;
+body[data-shell-look="monolith"] :is(.mobile-float-navigation, .mobile-float-actions) {
+  background: color-mix(in srgb, var(--look-backdrop) 70%, var(--text) 8%);
+  border-radius: calc(14px * var(--look-round));
 }
 
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
-  body[data-shell-look="monolith"]:not(#\#) .app {
-    background: var(--look-sheet) !important;
+  body[data-shell-look="monolith"] .app {
+    background: var(--look-sheet);
     --look-canvas-blur: var(--look-blur);
   }
-  body[data-shell-look="monolith"]:not(#\#) .workspace {
-    margin: 0 !important;
+  body[data-shell-look="monolith"] .workspace {
+    margin: 0;
     border-radius: 0;
-    box-shadow: none !important;
-    background: transparent !important;
+    box-shadow: none;
+    background: transparent;
   }
+  body[data-shell-look="monolith"] .app[data-shell-mirror="true"] .app-shell > .workspace { margin-inline: 0; }
 }
 
 /* ---- compact shell: a package window fills the screen ------------------------
-   In the compact shell the railbar is only the host of a full-screen layer
-   (styles.css), never the floating launcher strip the looks above dress. Their
-   `!important` margins and frames would otherwise inset every package window. */
+   The compact railbar only hosts a full-screen layer (styles.css), never the
+   floating strip the looks above dress, whose margins and frames would inset it. */
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
-  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]):has(> :is(.rail-fullscreen, .panel-sheet)) {
-    margin: 0 !important;
-    border: 0 !important;
-    border-radius: 0 !important;
-    padding: 0 !important;
-    height: auto !important;
-    background: transparent !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    box-shadow: none !important;
+  body[data-shell-look]:not([data-shell-look="standard"]):not(#\#) .railbar:is([data-rail-motion="open"], [data-rail-motion="exiting"]):has(> :is(.rail-fullscreen, .panel-sheet)) {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    height: auto;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
   }
 }

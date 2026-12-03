@@ -7,20 +7,20 @@ import { readFile, readdir } from "node:fs/promises";
  *  in the change that removes an override, and give the reason in the change
  *  that needs one more. */
 const IMPORTANT: Readonly<Record<string, number>> = {
-  "shellLooks.css": 279,
-  "styles.css": 127,
-  "shellLayout.css": 35,
+  "styles.css": 34,
   "surfaceMotion.css": 32,
-  "fluentTheme.css": 9,
-  "components/mobile/MobileNavigator.css": 5,
-  "liquidGlassTheme.css": 5,
+  // Rail corners and edges the dock motion (and the attachment pill's edge the
+  // leave motion) also animates: an animation beats a normal declaration.
+  "shellLooks.css": 10,
   "stackNavigation.css": 4,
+  "components/mobile/MobileNavigator.css": 3,
   "components/SessionActivityDetails.css": 3,
   "notify/notify.css": 3,
   "railDrag.css": 3,
   "workspaceGallery.css": 3,
   "workspacePanelEditor.css": 3,
   "components/ProjectCompositionEditor.css": 2,
+  "shellLayout.css": 2,
   "components/PendingStackSpine.css": 1,
   "components/StatusBar.css": 1,
   "components/workspace/SessionSplitView.css": 1,

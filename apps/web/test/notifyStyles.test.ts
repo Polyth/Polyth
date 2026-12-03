@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { offsetInAppearanceLayer } from "./appearanceLayer.ts";
 
 const read = (path: string) => readFileSync(resolve(import.meta.dirname, path), "utf8");
 const notifyCss = read("../src/notify/notify.css");
@@ -19,7 +20,11 @@ test("the stack sits at --z-toast: bottom-trailing above the status bar on deskt
 
 test("cards use the Quiet Glass material and join the shared glass, glass-off and low-resource lists", () => {
   assert.match(notifyCss, /\.notify-card\s*\{[^}]*border:\s*1px solid var\(--material-glass-border\);[^}]*background:\s*var\(--material-glass-strong\);[^}]*box-shadow:\s*var\(--material-glass-highlight\), var\(--material-glass-shadow\);/s);
-  assert.equal(styles.match(/, \.notify-card, \.sync-catch-up\)/g)?.length, 3, "blur, glass-off and low-resource lists");
+  // Blur, glass-off and low-resource lists keep their rule; the blur and glass-off rules
+  // have a sibling whose backdrop declarations sit in the appearance layer.
+  const lists = [...styles.matchAll(/, \.notify-card, \.sync-catch-up\)/g)];
+  assert.equal(lists.length, 5, "blur, glass-off and low-resource lists, plus the two appearance-layer siblings");
+  assert.equal(lists.filter((m) => offsetInAppearanceLayer(styles, m.index!)).length, 2, "the blur and glass-off siblings sit in the appearance layer");
 });
 
 test("motion is transform/opacity only, paces on motion tokens and stops under every reduced-motion switch", () => {

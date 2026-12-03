@@ -5568,19 +5568,21 @@ body.desktop-app .lock-screen::before {
 /* These forms are the first screen a person sees, before any appearance
    choice: borderless appearance (the default) keeps a field's soft edge and
    the checkbox outline, as it does for the composer, so a field reads as one. */
+@layer appearance { /* cascade layers: docs/dev/styles.md */
 body[data-hide-borders="true"] .lock-field .ui-input:not(:focus-visible) {
-  border-color: var(--borderless-edge) !important;
+  border-color: var(--borderless-edge);
 }
 body[data-hide-borders="true"] .lock-card .ui-checkbox-box {
-  border-color: color-mix(in srgb, var(--text) 42%, transparent) !important;
+  border-color: color-mix(in srgb, var(--text) 42%, transparent);
 }
 @media (hover: hover) {
   body[data-hide-borders="true"] .lock-field .ui-input:hover:not(:disabled):not(:focus-visible) {
-    border-color: var(--accent-line) !important;
+    border-color: var(--accent-line);
   }
 }
 body[data-hide-borders="true"] .lock-card .ui-checkbox input:checked + .ui-checkbox-box {
-  border-color: var(--accent) !important;
+  border-color: var(--accent);
+}
 }
 @media (hover: hover) {
   .lock-field .ui-input:hover:not(:disabled):not(:focus-visible) {
@@ -5662,11 +5664,14 @@ body[data-hide-borders="true"] .lock-card .ui-checkbox input:checked + .ui-check
    buttons. The primary keeps its accent while it waits for input, washed back
    and flat, so the one action still reads as the one action instead of
    turning the neutral gray every other disabled button takes (design-system.md
-   "Buttons"). Busy keeps the full variant. */
-.lock-actions .lock-submit.ui-btn--primary:disabled:not([aria-busy="true"]) {
-  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
-  border-color: color-mix(in srgb, var(--accent) 22%, transparent) !important;
-  color: color-mix(in srgb, var(--accent-text) 70%, transparent) !important;
+   "Buttons"). Busy keeps the full variant. In the appearance layer, where it
+   out-ranks the disabled primitive (.ui-btn:disabled). */
+@layer appearance {
+  .lock-actions .lock-submit.ui-btn--primary:disabled:not([aria-busy="true"]) {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+    color: color-mix(in srgb, var(--accent-text) 70%, transparent);
+  }
 }
 .lock-recovery,
 .setup-back {
@@ -13892,7 +13897,7 @@ width: var(--tap);
 .sr-only {
   position: absolute !important; width: 1px !important; height: 1px !important;
   padding: 0 !important; margin: -1px !important; overflow: hidden !important;
-  clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important;
+  clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border-style: none !important;
 }
 @keyframes source-pane-in {
   from { opacity: 0; transform: translateX(5px); }
@@ -18238,21 +18243,27 @@ body .ui-btn .ui-spinner {
 
 /* Disabled: one neutral, already-gray look for every variant — no accent,
    gradient, glow or shadow — and no hover or press (both guarded above).
-   !important because contextual variant rules (settings rows, notification
-   actions, segmented controls, package toolbars) repaint the primitive and
-   must not repaint an unavailable action. A pressed segment stays one wash
+   In the appearance layer because contextual variant rules (settings rows,
+   notification actions, segmented controls, package toolbars) repaint the
+   primitive and must not repaint an unavailable action; there it meets the
+   Borderless and theme-controls rules by specificity, and an interface style
+   (the looks layer) still repaints it. A pressed segment stays one wash
    stronger so a disabled selection still shows. Busy keeps its variant: the
    spinner carries the state; the button only stops answering the pointer. */
 .ui-btn:disabled:not([aria-busy="true"]) {
-  background: var(--control-disabled-bg) !important;
-  border-color: var(--control-disabled-border) !important;
-  color: var(--control-disabled-ink) !important;
-  box-shadow: none !important;
   opacity: 1;
   filter: none;
 }
-.ui-btn--ghost:disabled:not([aria-busy="true"]) { background: transparent !important; border-color: transparent !important; }
-.ui-btn[aria-pressed="true"]:disabled:not([aria-busy="true"]) { background: color-mix(in srgb, var(--text) 13%, transparent) !important; }
+@layer appearance {
+  .ui-btn:disabled:not([aria-busy="true"]) {
+    background: var(--control-disabled-bg);
+    border-color: var(--control-disabled-border);
+    color: var(--control-disabled-ink);
+    box-shadow: none;
+  }
+  .ui-btn--ghost:disabled:not([aria-busy="true"]) { background: transparent; border-color: transparent; }
+  .ui-btn[aria-pressed="true"]:disabled:not([aria-busy="true"]) { background: color-mix(in srgb, var(--text) 13%, transparent); }
+}
 .ui-btn[aria-busy="true"] { opacity: 1; filter: none; cursor: progress; }
 
 /* ---- IconButton ------------------------------------------------------------
@@ -18301,15 +18312,20 @@ body .ui-btn .ui-spinner {
 /* Disabled: a bare glyph dims and loses its color relative to whatever it
    sits on (a media overlay, a terminal, a glass island), so a pressed or
    accent tint turns gray too; a quiet chip takes the neutral disabled chip of
-   .ui-btn (same !important reason). Busy keeps its look, like .ui-btn. */
+   .ui-btn (in the appearance layer for the same reason). Busy keeps its look,
+   like .ui-btn. */
 .ui-icon-btn:disabled:not([aria-busy="true"]) { opacity: 0.5; filter: grayscale(1); box-shadow: none; }
 .ui-icon-btn--quiet:disabled:not([aria-busy="true"]) {
-  background: var(--control-disabled-bg) !important;
-  border-color: var(--control-disabled-border) !important;
-  color: var(--control-disabled-ink) !important;
-  box-shadow: none !important;
   opacity: 1;
   filter: none;
+}
+@layer appearance {
+  .ui-icon-btn--quiet:disabled:not([aria-busy="true"]) {
+    background: var(--control-disabled-bg);
+    border-color: var(--control-disabled-border);
+    color: var(--control-disabled-ink);
+    box-shadow: none;
+  }
 }
 .ui-icon-btn[aria-busy="true"] { opacity: 1; filter: none; cursor: progress; }
 
@@ -20209,7 +20225,22 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
 
 /* The phone shell already paints one material per floating island. Keep its
    icon actions transparent so hover/tap styles cannot create a second set of
-   circles or rectangles inside that surface. */
+   circles or rectangles inside that surface (the background in the
+   appearance layer, over every component's own hover and press). */
+@layer appearance {
+  @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
+    .mobile-float-navigation > .ui-icon-btn,
+    .mobile-float-actions > .ui-icon-btn,
+    .mobile-float-navigation > .ui-icon-btn:hover:not(:disabled),
+    .mobile-float-actions > .ui-icon-btn:hover:not(:disabled),
+    .mobile-float-navigation > .ui-icon-btn:active:not(:disabled),
+    .mobile-float-actions > .ui-icon-btn:active:not(:disabled),
+    .mobile-float-navigation > .ui-icon-btn[aria-expanded="true"],
+    .mobile-float-actions > .ui-icon-btn[aria-expanded="true"] {
+      background: transparent;
+    }
+  }
+}
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
   .mobile-float-navigation > .ui-icon-btn,
   .mobile-float-actions > .ui-icon-btn,
@@ -20219,7 +20250,6 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
   .mobile-float-actions > .ui-icon-btn:active:not(:disabled),
   .mobile-float-navigation > .ui-icon-btn[aria-expanded="true"],
   .mobile-float-actions > .ui-icon-btn[aria-expanded="true"] {
-    background: transparent !important;
     border-color: transparent;
     box-shadow: none;
   }
@@ -20564,8 +20594,6 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
        background: var(--material-glass-texture), radial-gradient(140% 140% at 50% 50%,
          color-mix(in srgb, var(--sidebar-glass-surface, var(--material-glass)) var(--material-glass-readable-fill), transparent) 0%,
          color-mix(in srgb, var(--sidebar-glass-surface, var(--material-glass)) var(--material-glass-readable-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
     }
     /* The rail-collapsed sidebar hosts the sessions peek, which hangs outside
        its box. An element with a backdrop filter bounds the backdrop of
@@ -20605,10 +20633,6 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
       .composer.composer-simple.composer-mobile .ui-glass-dock.composer-card,
       .mobile-session-floats .ui-glass-island:not([data-attention])
     ) {
-       background: radial-gradient(140% 140% at 50% 50%,
-          color-mix(in srgb, var(--material-glass) calc(42% + var(--material-glass-fill) * .42), transparent) 0%,
-          color-mix(in srgb, var(--material-glass) calc(29% + var(--material-glass-edge) * .55), transparent) 100%) !important;
-      background-clip: padding-box !important;
     }
     /* Conversation code is its own :is() so nested pre can clear the filter
        without inheriting the railbar :has() specificity from chrome above. */
@@ -20619,8 +20643,6 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
        background: radial-gradient(140% 140% at 50% 50%,
          color-mix(in srgb, var(--material-glass) var(--material-glass-readable-fill), transparent) 0%,
          color-mix(in srgb, var(--material-glass) var(--material-glass-readable-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
     }
     /* Selection actions overlap transcript text: use the stronger overlay
        material and the local fill/edge/blur floors so user transparency still
@@ -20630,8 +20652,6 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
       background: radial-gradient(140% 140% at 50% 50%,
         color-mix(in srgb, var(--material-glass-strong) var(--selection-menu-glass-fill), transparent) 0%,
         color-mix(in srgb, var(--material-glass-strong) var(--selection-menu-glass-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--selection-menu-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--selection-menu-glass-blur)) saturate(var(--material-glass-saturation)) !important;
     }
     /* Prompt previews sit directly over conversation text and need stronger
        optical separation than ordinary menus, especially in Clear glass. */
@@ -20639,8 +20659,6 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
       background: radial-gradient(140% 140% at 50% 50%,
         color-mix(in srgb, var(--material-glass-strong) var(--prompt-nav-panel-fill), transparent) 0%,
         color-mix(in srgb, var(--material-glass-strong) var(--prompt-nav-panel-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--prompt-nav-panel-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--prompt-nav-panel-blur)) saturate(var(--material-glass-saturation)) !important;
     }
     /* Command suggestions overlap transcript text. Keep the catalog dense and
        readable while still giving it the same real backdrop blur as the rest
@@ -20650,8 +20668,6 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
       background: radial-gradient(140% 140% at 50% 50%,
         color-mix(in srgb, var(--material-glass-strong) 98%, transparent) 0%,
         color-mix(in srgb, var(--material-glass-strong) 96%, transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
       background-clip: padding-box;
     }
     /* The block owns the translucent surface; its nested code element keeps
@@ -20660,15 +20676,11 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
     body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .msg .bubble .md-code-block pre {
       background: transparent;
       border-color: transparent;
-      -webkit-backdrop-filter: none !important;
-      backdrop-filter: none !important;
     }
     body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(.composer-card, .dialog-panel, .sheet, .mobile-navigator, .settings-shell, .package-tour, .workspace-customize-panel, .notify-card, .sync-catch-up){
        background: radial-gradient(140% 140% at 50% 50%,
          color-mix(in srgb, var(--material-glass-strong) var(--material-glass-readable-fill), transparent) 0%,
          color-mix(in srgb, var(--material-glass-strong) var(--material-glass-readable-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
       background-clip: padding-box;
     }
     /* Settings' opaque inner panes hid the shell's glass. Tint them lightly
@@ -20692,16 +20704,12 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
        background: radial-gradient(140% 140% at 50% 50%,
          color-mix(in srgb, var(--surface-activity) var(--material-glass-readable-fill), transparent) 0%,
          color-mix(in srgb, var(--surface-activity) var(--material-glass-readable-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
       background-clip: padding-box;
     }
      body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .msg.user .bubble {
        background: radial-gradient(140% 140% at 50% 50%,
          color-mix(in srgb, var(--bubble-user-bg) var(--material-glass-readable-fill), transparent) 0%,
          color-mix(in srgb, var(--bubble-user-bg) var(--material-glass-readable-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
     }
     /* A package window and its launcher strip are one material: each owns
        the same glass locally, docked or floating. Their rail host stays
@@ -20711,8 +20719,6 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
        background: radial-gradient(140% 140% at 50% 50%,
          color-mix(in srgb, var(--material-glass) var(--material-glass-readable-fill), transparent) 0%,
          color-mix(in srgb, var(--material-glass) var(--material-glass-readable-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
     }
     /* The strip beside a window keeps the launcher chrome the idle host
        paints (the same expression as the chrome rule above), so opening a
@@ -20722,9 +20728,107 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
        background: var(--material-glass-texture), radial-gradient(140% 140% at 50% 50%,
          color-mix(in srgb, var(--sidebar-glass-surface, var(--material-glass)) var(--material-glass-readable-fill), transparent) 0%,
          color-mix(in srgb, var(--sidebar-glass-surface, var(--material-glass)) var(--material-glass-readable-edge), transparent) 100%);
-      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
-      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation)) !important;
     }
+}
+@layer appearance {
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(
+       .app > .header:not([data-top-rail-surface="floating"]),
+       .sidebar:not(.sidebar--rail-collapsed),
+       .sidebar-sessions-peek,
+       .railbar:not(:has(.rail-fullscreen)):not(:has(> .rail:is([data-rail-motion="open"], [data-rail-motion="exiting"]).rail-workspace)):not(:has(> .panel-sheet)),
+      .statusbar,
+      .background-quick-trigger,
+      .ui-glass-island,
+      .ui-glass-dock,
+      .ui-popover,
+      .picker-pop,
+      .menu-popup,
+      .ui-tooltip,
+      .jump-latest
+    ) {
+      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(
+      .composer.composer-simple.composer-mobile .ui-glass-dock.composer-card,
+      .mobile-session-floats .ui-glass-island:not([data-attention])
+    ) {
+       background: radial-gradient(140% 140% at 50% 50%,
+          color-mix(in srgb, var(--material-glass) calc(42% + var(--material-glass-fill) * .42), transparent) 0%,
+          color-mix(in srgb, var(--material-glass) calc(29% + var(--material-glass-edge) * .55), transparent) 100%);
+      background-clip: padding-box;
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(
+      .msg .bubble pre,
+      .msg .bubble .md-code-block
+    ) {
+      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-menu,
+    body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-dock {
+      -webkit-backdrop-filter: blur(var(--selection-menu-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--selection-menu-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .prompt-nav-panel {
+      -webkit-backdrop-filter: blur(var(--prompt-nav-panel-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--prompt-nav-panel-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .ac-popup {
+      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .msg .bubble pre code,
+    body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .msg .bubble .md-code-block pre {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(.composer-card, .dialog-panel, .sheet, .mobile-navigator, .settings-shell, .package-tour, .workspace-customize-panel, .notify-card, .sync-catch-up) {
+      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .task-list {
+      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .msg.user .bubble {
+      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"])
+       :is(.rail-dynamic, .rail-workspace:not(.rail-fullscreen)) {
+      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+body:not([data-glass="off"]):not([data-desktop-low-resource="true"])
+       .railbar:has(> :is(.rail-workspace, .rail-dynamic)) > .rail-icon-col.plugin-strip {
+      -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+      backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+}
+}
 }
 
 /* Phone navigation destinations intentionally sit below the dense readable
@@ -20770,44 +20874,95 @@ body[data-glass="off"] :is(
   .jump-latest
 ) {
   background: var(--sidebar-glass-surface, var(--material-glass));
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+}
+@layer appearance {
+body[data-glass="off"] :is(
+  .app > .header:not([data-top-rail-surface="floating"]),
+  .sidebar,
+  .sidebar-sessions-peek,
+  .railbar,
+  .statusbar,
+  .background-quick-trigger,
+  .ui-glass-island,
+  .ui-glass-dock,
+  .ui-popover,
+  .picker-pop,
+  .menu-popup,
+  .ac-popup,
+  .prompt-nav-panel,
+  .selection-menu,
+  .selection-dock,
+  .ui-tooltip,
+  .jump-latest
+) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 }
 body[data-glass="off"] .ac-popup::after,
 body[data-desktop-low-resource="true"] .ac-popup::after {
   background: transparent;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+}
+@layer appearance {
+body[data-glass="off"] .ac-popup::after,
+body[data-desktop-low-resource="true"] .ac-popup::after {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 }
 body[data-glass="off"] :is(.composer-card, .dialog-panel, .sheet, .settings-shell, .workspace-customize-panel, .notify-card, .sync-catch-up){
   background: var(--material-glass-strong);
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+}
+@layer appearance {
+body[data-glass="off"] :is(.composer-card, .dialog-panel, .sheet, .settings-shell, .workspace-customize-panel, .notify-card, .sync-catch-up) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 }
 body[data-glass="off"] .task-list {
   background: var(--surface-activity);
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+}
+@layer appearance {
+body[data-glass="off"] .task-list {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 }
 body[data-glass="off"] .msg.user .bubble {
   background: var(--bubble-user-bg);
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+}
+@layer appearance {
+body[data-glass="off"] .msg.user .bubble {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 }
 body[data-glass="off"] :is(.msg .bubble pre, .msg .bubble .md-code-block) {
   background: var(--material-glass-medium);
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+}
+@layer appearance {
+body[data-glass="off"] :is(.msg .bubble pre, .msg .bubble .md-code-block) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 }
 body[data-glass="off"] .msg .bubble .md-code-block pre {
   background: transparent;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+}
+@layer appearance {
+body[data-glass="off"] .msg .bubble .md-code-block pre {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 }
 body[data-glass="off"] :is(.scrim, .dialog-backdrop, .sheet-backdrop) {
   background: var(--scrim);
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+}
+@layer appearance {
+body[data-glass="off"] :is(.scrim, .dialog-backdrop, .sheet-backdrop) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 }
 
 @media (max-width: 520px) {
@@ -21754,8 +21909,10 @@ html[dir="rtl"] .settings-list-chevron > * { transform: scaleX(-1); }
 .ui-checkbox-box { border: 1.5px solid color-mix(in srgb, var(--text) 42%, transparent); }
 /* A checkbox is a control, not decoration: borderless appearance (the
    default) keeps its outline, or an unchecked box reads as empty space. */
-body[data-hide-borders="true"] .ui-checkbox-box { border-color: color-mix(in srgb, var(--text) 42%, transparent) !important; }
-body[data-hide-borders="true"] .ui-checkbox input:checked + .ui-checkbox-box { border-color: var(--accent) !important; }
+@layer appearance { /* cascade layers: docs/dev/styles.md */
+body[data-hide-borders="true"] .ui-checkbox-box { border-color: color-mix(in srgb, var(--text) 42%, transparent); }
+body[data-hide-borders="true"] .ui-checkbox input:checked + .ui-checkbox-box { border-color: var(--accent); }
+}
 .ui-checkbox:hover:not(.ui-checkbox--disabled) .ui-checkbox-box { border-color: color-mix(in srgb, var(--text) 62%, transparent); }
 
 /* ---- Settings shell (canonical; wins over the earlier tuning blocks) ----
@@ -22126,57 +22283,58 @@ body[data-hide-borders="true"] {
   --bubble-user-line: transparent;
 }
 
+@layer appearance { /* cascade layers: docs/dev/styles.md */
 body[data-hide-borders="true"] *,
 body[data-hide-borders="true"] *::before,
 body[data-hide-borders="true"] *::after {
-  border-color: transparent !important;
+  border-color: transparent;
 }
 
 /* A spinner's border is its activity signal, not a surface boundary. Keep it
    visible when borderless appearance removes ordinary component outlines. */
 body[data-hide-borders="true"] .ui-spinner {
-  border-color: var(--accent-line) !important;
-  border-top-color: var(--accent) !important;
+  border-color: var(--accent-line);
+  border-top-color: var(--accent);
 }
 /* Inside a button the ring is the button's ink, so it also reads on a filled
    primary action rather than vanishing into the accent. */
 body[data-hide-borders="true"] .ui-btn .ui-spinner {
-  border-color: color-mix(in srgb, currentColor 28%, transparent) !important;
-  border-top-color: currentColor !important;
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
 }
 /* So is a session row's running ring (and the subagent dock's): without this
    the default borderless look showed running chats with an empty state mark.
    It keeps its own tint (amber while reconnecting). */
 body[data-hide-borders="true"] .session-lead-spinner {
-  border-color: color-mix(in srgb, currentColor 26%, transparent) !important;
-  border-top-color: currentColor !important;
+  border-color: color-mix(in srgb, currentColor 26%, transparent);
+  border-top-color: currentColor;
 }
 /* So are the Settings autosave signs, which are drawn with borders: the row
    mark (check, ring, dotted wait, error) and the status line's saving ring.
    Without this the default borderless look showed no mark at all. */
 body[data-hide-borders="true"] .set-row-control[data-save-mark="saved"]::before,
 body[data-hide-borders="true"] .set-row-label[data-save-mark="saved"]::after {
-  border-color: var(--success) !important;
+  border-color: var(--success);
 }
 body[data-hide-borders="true"] .set-row-control[data-save-mark="saving"]::before,
 body[data-hide-borders="true"] .set-row-label[data-save-mark="saving"]::after,
 body[data-hide-borders="true"] .settings-autosave-ring {
-  border-color: currentColor !important;
-  border-inline-end-color: transparent !important;
+  border-color: currentColor;
+  border-inline-end-color: transparent;
 }
 body[data-hide-borders="true"] .set-row-control[data-save-mark="waiting"]::before,
 body[data-hide-borders="true"] .set-row-label[data-save-mark="waiting"]::after {
-  border-color: var(--warning) !important;
+  border-color: var(--warning);
 }
 body[data-hide-borders="true"] .set-row-control[data-save-mark="error"]::before,
 body[data-hide-borders="true"] .set-row-label[data-save-mark="error"]::after {
-  border-color: var(--red) !important;
+  border-color: var(--red);
 }
 /* The running composer action's contour is its context gauge, not a surface
    boundary: it keeps the action's tone when borders are hidden. */
 
 body[data-hide-borders="true"] :focus-visible {
-  border-color: var(--accent-line) !important;
+  border-color: var(--accent-line);
 }
 
 /* The theme's contour stays on every glass surface and shell control: the
@@ -22192,12 +22350,12 @@ body[data-hide-borders="true"] :is(
   .workspace-mode-switch, .view-switcher-pill, .sidebar-search,
   .desktop-session-status-trigger, .mobile-shortcut-track
 ):not(:focus-visible) {
-  border-color: var(--contour) !important;
+  border-color: var(--contour);
 }
 @media (min-width: 961px) {
   /* The wide top rail is a card; flat drops only its bottom edge (by width). */
   body[data-hide-borders="true"] .app > .header:not([data-top-rail-surface="floating"]) {
-    border-color: var(--contour) !important;
+    border-color: var(--contour);
   }
 }
 
@@ -22208,28 +22366,26 @@ body[data-hide-borders="true"] .sidebar {
      border stays off. A contour may be translucent, so the glass must not
      paint under it or the edge composites over the panel's own bright glass
      and reads lighter than the rail's — clip it to the padding box instead. */
-  border-block-color: var(--contour) !important;
-  border-inline-end-color: var(--contour) !important;
-  border-inline-start: 0;
-  background-clip: padding-box !important;
+  border-block-color: var(--contour);
+  border-inline-end-color: var(--contour);
+  background-clip: padding-box;
 }
 
 body[data-hide-borders="true"] .rail {
-  border-inline-start-color: var(--contour) !important;
+  border-inline-start-color: var(--contour);
 }
 
 body[data-hide-borders="true"] .rail-dock-bottom {
-  border-top-color: var(--contour) !important;
+  border-top-color: var(--contour);
 }
 
 body[data-hide-borders="true"] .railbar {
-  --rail-frame-line: var(--contour);
   /* The same frame as the left rail, whether or not a package window is open:
      the block edges and the workspace-facing seam. Without a window the host's
      own glass sits behind them, so it is clipped to the padding box too. */
-  border-block-color: var(--contour) !important;
-  border-inline-start-color: var(--contour) !important;
-  background-clip: padding-box !important;
+  border-block-color: var(--contour);
+  border-inline-start-color: var(--contour);
+  background-clip: padding-box;
 }
 
 /* The floating package window is pulled 1px up into the rail host's top
@@ -22243,38 +22399,48 @@ body[data-hide-borders="true"] .railbar {
    the same token then draws two visibly different lines. Clip the gradient to
    the padding box so both sides composite over the same page backdrop. */
 body[data-hide-borders="true"] .railbar:has(> .rail-dynamic) > .rail-dynamic {
-  border-block-color: var(--contour) !important;
-  background-clip: padding-box !important;
+  border-block-color: var(--contour);
+  background-clip: padding-box;
 }
 /* A full-window layer is the same window at another size, and the strip
    beside it paints the launcher card the bare host no longer does: both keep
    that block edge, so the top line neither vanishes as the window fills the
    workspace nor stops at the seam. */
 body[data-hide-borders="true"] .railbar:has(> .rail-fullscreen) > :is(.rail-fullscreen, .rail-icon-col.plugin-strip) {
-  border-block-color: var(--contour) !important;
-  background-clip: padding-box !important;
+  border-block-color: var(--contour);
+  background-clip: padding-box;
 }
 
 body[data-hide-borders="true"] .composer-card {
-  border-color: var(--contour) !important;
+  border-color: var(--contour);
   /* The composer outline is the same contour; composite it over the workspace
      rather than the card's own glass so it matches the rails. */
-  background-clip: padding-box !important;
+  background-clip: padding-box;
 }
 /* The phone's top islands wear the composer's material, edge included. Kept
    apart so the composer's focus edge below still out-ranks its contour. */
 body[data-hide-borders="true"] .mobile-session-floats .ui-glass-island:not([data-attention]) {
-  background-clip: padding-box !important;
+  background-clip: padding-box;
 }
 
 body[data-hide-borders="true"] .composer-card:focus-within {
-  border-color: var(--accent-line) !important;
+  border-color: var(--accent-line);
 }
 
 /* Intentional contours in the transcript: the inline Stop outline. (The
    activity thread is a background, so it needs no exception.) */
 body[data-hide-borders="true"] .execution-stop.ui-btn {
-  border-color: var(--execution-stop-line) !important;
+  border-color: var(--execution-stop-line);
+}
+}
+/* Two plain declarations of the Borderless frame stay in base: they only
+   ever had to lose to the clearing above, which an Appearance rule would
+   no longer let them do. */
+body[data-hide-borders="true"] .sidebar {
+  border-inline-start: 0;
+}
+body[data-hide-borders="true"] .railbar {
+  --rail-frame-line: var(--contour);
 }
 
 /* Appearance -> Top rail surface. The top rail is the widest shared chrome

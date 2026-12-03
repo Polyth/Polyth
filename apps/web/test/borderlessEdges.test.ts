@@ -15,6 +15,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { assertInAppearanceLayer, offsetInAppearanceLayer } from "./appearanceLayer.ts";
 
 const read = (name: string): string => readFileSync(resolve(import.meta.dirname, "../src", name), "utf8");
 const css = read("styles.css");
@@ -27,25 +28,30 @@ const recipes = {
 const borderlessRule = (selector: string): string => {
   const start = css.indexOf(`body[data-hide-borders="true"] ${selector} {`);
   assert.ok(start >= 0, `styles.css has no borderless rule for ${selector}`);
+  // Borderless wins over the shell by its cascade layer, so it needs no !important.
+  assert.ok(offsetInAppearanceLayer(css, start), `the borderless rule for ${selector} sits in the appearance layer`);
   const end = css.indexOf("\n}", start);
   return css.slice(start, end < 0 ? css.length : end);
 };
 
 test("the left rail keeps the same frame as the package rail", () => {
   const rule = borderlessRule(".sidebar");
-  assert.match(rule, /border-block-color:\s*var\(--contour\)\s*!important/);
-  assert.match(rule, /border-inline-end-color:\s*var\(--contour\)\s*!important/);
+  assert.match(rule, /border-block-color:\s*var\(--contour\)/);
+  assert.match(rule, /border-inline-end-color:\s*var\(--contour\)/);
+  assert.match(rule, /background-clip:\s*padding-box/);
   // The panel is flush to the window's inline start; framing that edge would
   // draw a line against the viewport and leave a page sliver under the glass.
-  assert.match(rule, /border-inline-start:\s*0;/);
-  assert.match(rule, /background-clip:\s*padding-box\s*!important/);
+  // A plain base rule: it has to lose to the colour-clearing Borderless rules.
+  const start = css.search(/body\[data-hide-borders="true"\] \.sidebar \{\s*border-inline-start: 0;/);
+  assert.ok(start >= 0, "the sidebar's inline-start edge stays off");
+  assert.ok(!offsetInAppearanceLayer(css, start), "the inline-start edge rule stays in base");
 });
 
 test("the package rail keeps its frame with and without an open window", () => {
   const rule = borderlessRule(".railbar");
-  assert.match(rule, /border-block-color:\s*var\(--contour\)\s*!important/);
-  assert.match(rule, /border-inline-start-color:\s*var\(--contour\)\s*!important/);
-  assert.match(rule, /background-clip:\s*padding-box\s*!important/);
+  assert.match(rule, /border-block-color:\s*var\(--contour\)/);
+  assert.match(rule, /border-inline-start-color:\s*var\(--contour\)/);
+  assert.match(rule, /background-clip:\s*padding-box/);
   // The host rule must not be nested inside a `:has(> .rail-dynamic)` scope:
   // the idle rail would then lose the frame the open rail keeps and the two
   // chrome columns would stop matching. (The window's own rule, which targets
@@ -59,8 +65,8 @@ test("the package rail keeps its frame with and without an open window", () => {
 
 test("the composer's outline composites over the workspace, not its own glass", () => {
   const rule = borderlessRule(".composer-card");
-  assert.match(rule, /border-color:\s*var\(--contour\)\s*!important/);
-  assert.match(rule, /background-clip:\s*padding-box\s*!important/);
+  assert.match(rule, /border-color:\s*var\(--contour\)/);
+  assert.match(rule, /background-clip:\s*padding-box/);
 });
 
 test("the contour is resolved on the root, so hiding borders cannot thin it", () => {
@@ -77,6 +83,7 @@ test("the contour is resolved on the root, so hiding borders cannot thin it", ()
 test("shell controls and floating surfaces keep the contour without borders", () => {
   const start = css.indexOf('body[data-hide-borders="true"] :is(\n  .ui-popover');
   assert.ok(start >= 0, "styles.css restores the contour on glass surfaces and shell controls");
+  assert.ok(offsetInAppearanceLayer(css, start), "the contour restore sits in the appearance layer");
   const rule = css.slice(start, css.indexOf("\n}", start));
   for (const selector of [
     ".ui-popover", ".menu-popup", ".dialog-panel", ".sidebar-sessions-peek", ".header .ui-icon-btn",
@@ -84,7 +91,7 @@ test("shell controls and floating surfaces keep the contour without borders", ()
   ]) {
     assert.ok(rule.includes(selector), `${selector} keeps the contour`);
   }
-  assert.match(rule, /border-color:\s*var\(--contour\)\s*!important/);
+  assert.match(rule, /border-color:\s*var\(--contour\)/);
 });
 
 test("style recipes draw the composer on the contour", () => {
@@ -106,7 +113,8 @@ test("running rings are activity signals, so hiding borders keeps them", () => {
   // Their whole mark is a border: without these exceptions the default look
   // showed running chats (and running subagents) with an empty state slot.
   const row = borderlessRule(".session-lead-spinner");
-  assert.match(row, /border-top-color:\s*currentColor\s*!important/);
+  assert.match(row, /border-top-color:\s*currentColor/);
   const phone = readFileSync(resolve(import.meta.dirname, "../src/components/mobile/MobileNavigator.css"), "utf8");
-  assert.match(phone, /body\[data-hide-borders="true"\] \.mobile-nav-running-ring \{[^}]*border-top-color:\s*var\(--accent\)\s*!important/);
+  assert.match(phone, /body\[data-hide-borders="true"\] \.mobile-nav-running-ring \{[^}]*border-top-color:\s*var\(--accent\)/);
+  assertInAppearanceLayer(phone, 'body[data-hide-borders="true"] .mobile-nav-running-ring {', "the phone running ring sits in the appearance layer");
 });

@@ -9,7 +9,7 @@ import {
   emitFontAssets,
   shellModuleName,
   shellModuleUrl,
-  uiFontScalePlugin,
+  hostCssPlugin,
   versionUnhashedShellUrls,
 } from "./buildConfig.ts";
 import { discoverWebPackages } from "./webPackages.ts";
@@ -108,7 +108,7 @@ const appResult = await build({
     __POLYTH_WEB_BUILD_ID__: JSON.stringify(buildId),
     __POLYTH_WEB_BUILD_FRESHNESS_ENABLED__: JSON.stringify(buildFreshnessEnabled),
   },
-  plugins: [uiFontScalePlugin],
+  plugins: [hostCssPlugin],
 });
 await writeFile(
   join(dist, "packages-manifest.json"),

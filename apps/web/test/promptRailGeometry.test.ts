@@ -7,6 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const stylesSource = () =>
   readFile(new URL("../src/styles.css", import.meta.url), "utf8");
@@ -74,7 +75,9 @@ test("prompt preview glass uses stronger backdrop blur without weakening fallbac
   assert.match(css, /body\[data-glass="clear"\] \.prompt-nav-panel\s*\{[^}]*--prompt-nav-panel-blur:\s*22px/);
   assert.match(css, /color-mix\(in srgb, var\(--material-glass-strong\) var\(--prompt-nav-panel-fill\), transparent\)/);
   assert.match(css, /\.prompt-nav-panel\s*\{[^}]*backdrop-filter:\s*blur\(var\(--prompt-nav-panel-blur\)\)/s);
-  assert.match(css, /body\[data-glass="off"\][^{]*\.prompt-nav-panel[^}]*backdrop-filter:\s*none !important/s);
+  const glassOffBlur = /body\[data-glass="off"\][^{]*\.prompt-nav-panel[^}]*backdrop-filter:\s*none;/s;
+  assert.match(css, glassOffBlur);
+  assertInAppearanceLayer(css, glassOffBlur, "the glass-off blur reset sits in the appearance layer");
   assert.match(css, /body\[data-desktop-low-resource="true"\][^{]*\.prompt-nav-panel[^}]*backdrop-filter:\s*none/s);
 });
 

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { readFile } from "node:fs/promises";
 import { Window } from "happy-dom";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 
@@ -239,10 +240,9 @@ test("markdown code-block CSS is scoped and uses visual viewport plus editor fon
     css,
     /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) :is\([\s\S]*?\.msg \.bubble \.md-code-block\s*\)[\s\S]*?backdrop-filter:\s*blur\(var\(--material-glass-blur\)\)/s,
   );
-  assert.match(
-    css,
-    /body\[data-glass="off"\] :is\(\.msg \.bubble pre, \.msg \.bubble \.md-code-block\)\s*\{[^}]*backdrop-filter:\s*none !important/s,
-  );
+  const glassOffReset = /body\[data-glass="off"\] :is\(\.msg \.bubble pre, \.msg \.bubble \.md-code-block\)\s*\{\s*-webkit-backdrop-filter:\s*none;\s*backdrop-filter:\s*none;/s;
+  assert.match(css, glassOffReset);
+  assertInAppearanceLayer(css, glassOffReset, "the glass-off reset sits in the appearance layer");
   assert.match(css, /\.md-code-block\.is-collapsed\s*\{[^}]*max-height:\s*calc\(var\(--visual-vh, 100dvh\) \/ 3\)/s);
   assert.match(css, /\.md-code-block\.is-collapsed \.md-code-block-body\s*\{[^}]*mask-image:\s*linear-gradient\(to bottom, #000 58%, transparent 100%\)/s);
   assert.doesNotMatch(css, /\.md-code-block-shade/);

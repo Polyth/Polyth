@@ -2,9 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { SHELL_LOOKS } from "../src/uiPrefs.ts";
+import { HOST_CSS_LAYERS } from "../src/cssLayers.ts";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+test("a look wins by cascade layer, so its rules need no !important or id trick", () => {
+  assert.equal(HOST_CSS_LAYERS["shellLooks.css"], "looks");
+});
 
 test("every interface style has its layer and the standard shell has none", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
@@ -46,7 +51,7 @@ test("interface styles use theme tokens, logical margins and a low-specificity t
     const selector = rule[1]!.trim();
     if (!selector.includes("body[data-shell-look") || selector.startsWith(":where(") || selector.startsWith("@")) continue;
     for (const part of selector.split(/,(?![^(]*\))/)) {
-      if (part.includes("body[data-shell-look")) assert.match(part, /body\[data-shell-look[^\s]*:not\(#\\#\)/, `look rule without id strength: ${part.trim()}`);
+      if (part.includes("body[data-shell-look")) assert.match(part, /body\[data-shell-look[^\s]*/, `look rule without id strength: ${part.trim()}`);
     }
   }
   // Every look follows the real Wallpaper and Transparency settings.
@@ -68,12 +73,12 @@ test("over a wallpaper the veils stay readable unless the image's tone matches t
   for (const glass of ["", '[data-glass="clear"]', '[data-glass="off"]']) {
     // Another tone, a mixed image or a custom image not sampled yet: every
     // layer under text is thick enough for quiet ink, whatever Transparency says.
-    const readable = block(`${base}${glass}:not(#\\#)`);
+    const readable = block(`${base}${glass}`);
     for (const token of ["--look-veil", "--look-veil-soft", "--look-a", "--look-float-a", "--look-overlay-a"]) {
       assert.ok(percent(readable, token) >= 84, `${glass || "matte"} ${token} is too thin for an unmatched image`);
     }
     // Only an image in the theme's own tone may show through more.
-    const thin = block(`${matched}${glass}:not(#\\#)`);
+    const thin = block(`${matched}${glass}`);
     assert.ok(percent(thin, "--look-veil") < percent(readable, "--look-veil"), `${glass || "matte"} matched rung`);
     // A phone navigator covers the conversation, not only the wallpaper.
     assert.ok(percent(thin, "--look-overlay-a") >= 92, `${glass || "matte"} overlay over text`);
@@ -95,29 +100,29 @@ test("interface styles keep quiet text readable and speak one selection language
     const own = new RegExp(`body\\[data-shell-look="${look}"\\][^{]*(?:\\.session-row\\.active \\.session-btn(?:::before)?|\\.sidebar-project-rail-item\\.active|\\.sidebar-filter \\.ui-icon-btn\\.active|\\.rail-icon)\\s*\\{`);
     assert.equal(own.test(css), false, `${look} restyles a selection outside the shared tokens`);
   }
-  const shared = 'body[data-shell-look]:not([data-shell-look="standard"]):not(#\\#)';
+  const shared = 'body[data-shell-look]:not([data-shell-look="standard"])';
   // The shared block states each one, alone or in a role list (:is(...)).
   const sharedSelectors = [...css.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim()).filter((sel) => sel.startsWith(shared));
   for (const selector of [".session-row.active .session-btn::before", ".workspace-mode-switch button.active", ".composer-card:focus-within"]) {
     assert.ok(sharedSelectors.some((sel) => sel === `${shared} ${selector}` || (sel.startsWith(`${shared} :is(`) && sel.includes(selector))), `no shared rule for ${selector}`);
   }
   // A pinned chat is marked by its section, not by a second glass pill.
-  assert.match(css, /\.session-row \.session-btn::before \{\s*background: transparent !important;/);
+  assert.match(css, /\.session-row \.session-btn::before \{\s*background: transparent;/);
 });
 
 test("the current project on the left rail is the look's plate alone, unless that plate is clear", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  const shared = 'body[data-shell-look]:not([data-shell-look="standard"]):not(#\\#)';
+  const shared = 'body[data-shell-look]:not([data-shell-look="standard"])';
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
   const tile = rules.filter((r) => r.sel.includes(".sidebar-project-rail-item.active") && /box-shadow:(?!\s*none\b)/.test(r.body));
   assert.deepEqual(tile.map((r) => r.sel), [`${shared} .sidebar-project-rail-item.active`], "one shared rule draws the tile's edge");
-  assert.match(tile[0]!.body, /background: var\(--look-rail-select\) !important;/);
-  assert.match(tile[0]!.body, /box-shadow: var\(--look-rail-select-edge\) !important;/);
+  assert.match(tile[0]!.body, /background: var\(--look-rail-select\);/);
+  assert.match(tile[0]!.body, /box-shadow: var\(--look-rail-select-edge\);/);
   // No ring or carved shadow around the icon by default, on the look's own plate…
   assert.match(css, /--look-rail-select: var\(--look-select\);\s*--look-rail-select-edge: none;/);
   // …but a look whose plate is clear keeps its edge, or nothing marks the project.
   for (const look of SHELL_LOOKS) {
-    const block = rules.find((r) => r.sel === `body[data-shell-look="${look}"]:not(#\\#)`)?.body ?? "";
+    const block = rules.find((r) => r.sel === `body[data-shell-look="${look}"]`)?.body ?? "";
     const edge = block.match(/--look-select-edge:\s*([^;]+);/)?.[1]?.trim();
     if (/--look-select:\s*transparent;/.test(block) && edge && edge !== "none") {
       assert.match(block, /--look-rail-select-edge: var\(--look-select-edge\);/, `${look}'s rail project would carry no mark`);
@@ -130,7 +135,7 @@ test("the current project on the left rail is the look's plate alone, unless tha
 
 test("the suggested prompt stays a line in every look, in its quiet ink", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  const shared = 'body[data-shell-look]:not([data-shell-look="standard"]):not(#\\#)';
+  const shared = 'body[data-shell-look]:not([data-shell-look="standard"])';
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
   const find = (selector: string, declaration: RegExp) => {
     const found = rules.find((r) => r.sel.startsWith(`${shared} `) && r.sel.includes(selector) && declaration.test(r.body));
@@ -138,14 +143,14 @@ test("the suggested prompt stays a line in every look, in its quiet ink", async 
     return found;
   };
   // Neither the suggestion nor a queued prompt is an option chip any more.
-  const options = find(".attachment-pill", /background: var\(--look-option\) !important;/);
+  const options = find(".attachment-pill", /background: var\(--look-option\);/);
   assert.doesNotMatch(options.sel, /\.composer-suggestion(?!-)|\.queue-chip/, "the pending stack has no plate in any look");
   // Its text is the look's quiet ink, and the whole line (× included) hovers
   // and presses as one band in the look's hover; its use target never draws a
   // second band of its own.
-  assert.match(find(".composer-suggestion-text", /color: var\(--look-ink-dim\) !important;/).body, /--look-ink-dim/);
-  assert.match(find(".composer-suggestion)", /background: var\(--look-hover\) !important;/).sel, /:hover/, "the shared hover covers the whole line");
-  assert.match(find(".composer-suggestion:has(> .composer-suggestion-use:is(:active, :focus-visible)", /background: var\(--look-hover\) !important;/).body, /--look-hover/);
+  assert.match(find(".composer-suggestion-text", /color: var\(--look-ink-dim\);/).body, /--look-ink-dim/);
+  assert.match(find(".composer-suggestion)", /background: var\(--look-hover\);/).sel, /:hover/, "the shared hover covers the whole line");
+  assert.match(find(".composer-suggestion:has(> .composer-suggestion-use:is(:active, :focus-visible)", /background: var\(--look-hover\);/).body, /--look-hover/);
   assert.ok(!rules.some((r) => /\.composer-suggestion-use:hover/.test(r.sel) && /background/.test(r.body)), "no second band on the use target");
 });
 
@@ -210,11 +215,11 @@ test("Appearance reads Theme, Color, Window, Background and surfaces, Text, Dens
 
 test("the launcher column keeps its idle frame under a window, and a docked window sits inside it", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  const prefix = String.raw`body\[data-shell-look\]:not\(\[data-shell-look="standard"\]\):not\(#\\#\)`;
+  const prefix = String.raw`body\[data-shell-look\]:not\(\[data-shell-look="standard"\]\)`;
   const dock = String.raw`\.railbar:is\(\[data-rail-motion="open"\], \[data-rail-motion="exiting"\]\):has\(> \.rail:not\(\.rail-dynamic\):not\(\.rail-fullscreen\):not\(\.rail-dock-bottom\):not\(\.rail-pinned-narrow\)\)`;
   // No rule strips the host's frame for a side window: only a host that is
   // not a column (bottom or narrow dock, layer, sheet) becomes bare geometry.
-  const flattened = [...css.matchAll(/\n([^{}\n]*\.railbar[^{}\n]*) \{[^}]*box-shadow: none !important;[^}]*\}/g)]
+  const flattened = [...css.matchAll(/\n([^{}\n]*\.railbar[^{}\n]*) \{[^}]*box-shadow: none;[^}]*\}/g)]
     .map((match) => match[1]!)
     .filter((selector) => /railbar-open|data-rail-motion/.test(selector));
   assert.ok(flattened.length > 0);
@@ -223,10 +228,12 @@ test("the launcher column keeps its idle frame under a window, and a docked wind
   }
   // The host never filters; the strip carries the shell blur in every state
   // and neither a fill nor an edge of its own beside a side window.
-  assert.match(css, new RegExp(`${prefix}:not\\(#\\\\#\\) :is\\(\\.sidebar\\.sidebar--rail-collapsed, \\.railbar\\) \\{\\s*backdrop-filter: none !important;`));
-  assert.match(css, new RegExp(`${prefix} \\.railbar > \\.plugin-strip \\{\\s*backdrop-filter: var\\(--look-shell-blur, none\\) !important;`));
+  assert.match(css, new RegExp(`${prefix}:not\\(#\\\\#\\) :is\\(\\.sidebar\\.sidebar--rail-collapsed, \\.railbar\\) \\{\\s*backdrop-filter: none;`));
+  assert.match(css, new RegExp(`${prefix} \\.railbar > \\.plugin-strip \\{\\s*backdrop-filter: var\\(--look-shell-blur, none\\);`));
   const column = String.raw`\.railbar:not\(\.railbar-dock-bottom\):not\(\.railbar-pinned-narrow\):not\(:has\(> :is\(\.rail-fullscreen, \.panel-sheet\)\)\) > \.plugin-strip`;
-  assert.match(css, new RegExp(`${prefix} ${column} \\{[^}]*background: transparent !important;[^}]*border: 0 !important;[^}]*border-radius: inherit !important;`));
+  // !important: the strip's dock motion animates its edge and corners, and an
+  // animation beats any normal declaration.
+  assert.match(css, new RegExp(`${prefix} ${column} \\{[^}]*background: transparent;[^}]*border: 0 !important;[^}]*border-radius: inherit !important;`));
   // The seam is the line styles.css draws on the strip, in the look's colour:
   // a border there would nudge every launcher.
   assert.match(css, new RegExp(`${prefix} \\.railbar > \\.plugin-strip::before \\{\\s*background: var\\(--look-rail-seam\\);`));
@@ -234,13 +241,13 @@ test("the launcher column keeps its idle frame under a window, and a docked wind
   // By default a docked window adds no material: it sits in the frame the rail
   // has idle. A look whose idle rail is a line or a bare sheet has no host
   // fill, so it paints its own column material (--look-rail) on the pane.
-  assert.match(css, new RegExp(`${dock} > \\.rail \\{[^}]*background: transparent !important;[^}]*backdrop-filter: var\\(--look-shell-blur, none\\) !important;[^}]*border: 0 !important;`));
+  assert.match(css, new RegExp(`${dock} > \\.rail \\{[^}]*background: transparent;[^}]*backdrop-filter: var\\(--look-shell-blur, none\\);[^}]*border: 0;`));
   assert.equal(css.includes("--look-dock"), false, "the docked window has a material of its own again");
-  assert.match(css, /body\[data-shell-look="paper"\]:not\(#\\#\):not\(#\\#\) \.railbar:[^{]*> \.rail:[^{]*\{\s*background: var\(--look-rail\) !important;/);
+  assert.match(css, /body\[data-shell-look="paper"\]:not\(#\\#\) \.railbar:[^{]*> \.rail:[^{]*\{\s*background: var\(--look-rail\);/);
   for (const look of ["monolith"]) {
     // One :has() (CSS forbids nesting it): the host and its docked pane.
     const docked = String.raw`\.app-shell:has\(> \.railbar:is\(\[data-rail-motion="open"\], \[data-rail-motion="exiting"\]\) > \.rail:not\(\.rail-dynamic\):not\(\.rail-fullscreen\):not\(\.rail-dock-bottom\):not\(\.rail-pinned-narrow\)\) > \.workspace`;
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) ${docked} \\{\\s*margin-inline-end: 0;`), look);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\] ${docked} \\{\\s*margin-inline-end: 0;`), look);
   }
 });
 
@@ -248,87 +255,87 @@ test("the phone Settings page paints an opaque material, so the list never reads
   const css = stripComments(await read("../src/shellLooks.css"));
   // The shared block clears the stages' own fills; on the phone they share one
   // grid cell and are both on screen while a page is pushed or popped.
-  assert.match(css, /:where\(\.settings-shell \.settings-pane, \.settings-shell \.settings-pane-head, \.settings-shell \.settings-nav, \.question-actions\) \{\s*background: transparent !important;/);
-  assert.match(css, /@media \(max-width: 700px\) \{\s*body\[data-shell-look\]:not\(\[data-shell-look="standard"\]\):not\(#\\#\) \.scrim\.settings-scrim > \.settings-shell > \.settings-pane \{\s*background: linear-gradient\(var\(--look-overlay-solid\), var\(--look-overlay-solid\)\), var\(--bg\) !important;/);
+  assert.match(css, /:where\(\.settings-shell \.settings-pane, \.settings-shell \.settings-pane-head, \.settings-shell \.settings-nav, \.question-actions\) \{\s*background: transparent;/);
+  assert.match(css, /@media \(max-width: 700px\) \{\s*body\[data-shell-look\]:not\(\[data-shell-look="standard"\]\) \.scrim\.settings-scrim > \.settings-shell > \.settings-pane \{\s*background: linear-gradient\(var\(--look-overlay-solid\), var\(--look-overlay-solid\)\), var\(--bg\);/);
   assert.match(css, /:where\(body\[data-shell-look\]:not\(\[data-shell-look="standard"\]\)\) \{[^}]*--look-overlay-solid: var\(--look-float\);/);
 });
 
 test("phone Settings is a phone layer in every look: full-screen material, the look's cards, no window chrome", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  const look = 'body\\[data-shell-look\\]:not\\(\\[data-shell-look="standard"\\]\\):not\\(#\\\\#\\)';
+  const look = 'body\\[data-shell-look\\]:not\\(\\[data-shell-look="standard"\\]\\)';
   const start = css.search(new RegExp(`@media \\(max-width: 700px\\) \\{\\s*${look} \\.scrim\\.settings-scrim > \\.settings-shell > \\.settings-pane`));
   assert.ok(start >= 0);
   const block = css.slice(start, css.indexOf("\n}\n", start));
   // A floating window's corners, edge and scrim would frame the screen, with
   // the wallpaper showing in the corners.
-  assert.match(block, /\.scrim\.settings-scrim > \.settings-shell \{[^}]*border: 0 !important;[^}]*border-radius: 0 !important;[^}]*background: var\(--look-phone-layer\) !important;/);
-  assert.match(block, /\.scrim\.settings-scrim \{[^}]*background: transparent !important;/);
+  assert.match(block, /\.scrim\.settings-scrim > \.settings-shell \{[^}]*border: 0;[^}]*border-radius: 0;[^}]*background: var\(--look-phone-layer\);/);
+  assert.match(block, /\.scrim\.settings-scrim \{[^}]*background: transparent;/);
   // The two-pane nav column's seam and tint stop at the wide window.
-  assert.match(block, /\.settings-shell > \.settings-nav \{[^}]*border: 0 !important;[^}]*background: transparent !important;/);
+  assert.match(block, /\.settings-shell > \.settings-nav \{[^}]*border: 0;[^}]*background: transparent;/);
   // Cards speak the look's panel card, so corners and rules match its field.
-  assert.match(block, /:is\(\.settings-nav-group-list, \.settings-results\) \{[^}]*border-radius: var\(--look-widget-radius\) !important;[^}]*background: var\(--look-widget\) !important;/);
+  assert.match(block, /:is\(\.settings-nav-group-list, \.settings-results\) \{[^}]*border-radius: var\(--look-widget-radius\);[^}]*background: var\(--look-widget\);/);
   // A current row stays visible where the navigator's plate is the card's own material.
-  assert.match(block, /\.settings-nav-group-list > \.settings-nav-item\.active \{[^}]*background: var\(--look-list-select\) !important;/);
-  assert.match(css, /body\[data-shell-look="monolith"\]:not\(#\\#\) \{[^}]*--look-list-select: var\(--look-select\);/);
+  assert.match(block, /\.settings-nav-group-list > \.settings-nav-item\.active \{[^}]*background: var\(--look-list-select\);/);
+  assert.match(css, /body\[data-shell-look="monolith"\] \{[^}]*--look-list-select: var\(--look-select\);/);
   // 11px mono made iOS zoom the page on focus and read as a data readout.
   assert.doesNotMatch(css, /:is\([^)]*\.settings-nav-search[^)]*\) \{\s*font-family: var\(--mono\)/);
 });
 
 test("every look owns the chrome a platform style paints, each piece in its role", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  const shared = 'body[data-shell-look]:not([data-shell-look="standard"]):not(#\\#)';
+  const shared = 'body[data-shell-look]:not([data-shell-look="standard"])';
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
   // The shared rule that carries `declaration` must list every selector.
   const role = (name: string, declaration: RegExp, selectors: string[]) => {
     const rule = rules.find((r) => r.sel.startsWith(shared) && declaration.test(r.body) && selectors.every((s) => r.sel.includes(s)));
     assert.ok(rule, `${name}: no shared rule with ${declaration} lists ${selectors.join(", ")}`);
   };
-  role("flatten", /background: transparent !important;\s*backdrop-filter: none !important;/, [".statusbar", '.app > .header:not([data-top-rail-surface="floating"])', ".ui-icon-btn--quiet", ".md-code-block-header", ".ui-dialog-foot"]);
+  role("flatten", /background: transparent;\s*backdrop-filter: none;/, [".statusbar", '.app > .header:not([data-top-rail-surface="floating"])', ".ui-icon-btn--quiet", ".md-code-block-header", ".ui-dialog-foot"]);
   // The default button is the look's option and a destructive one its wash; in
   // :where() so a look that draws its own button wins.
-  role("dividers", /border-block-end-color: var\(--look-rule\) !important/, ['.app > .header:not([data-top-rail-surface="floating"])', ".rail-head", ".md-code-block-header", ".ui-dialog-head"]);
+  role("dividers", /border-block-end-color: var\(--look-rule\)/, ['.app > .header:not([data-top-rail-surface="floating"])', ".rail-head", ".md-code-block-header", ".ui-dialog-head"]);
   // Islands and sheets part regions without lines: only the ruled looks draw them.
   for (const look of ["paper"]) {
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\{[^}]*--look-rule: var\\(--look-line\\)`), `${look} rules its regions`);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\] \\{[^}]*--look-rule: var\\(--look-line\\)`), `${look} rules its regions`);
   }
-  role("status bar rule", /border-block-start: 1px solid var\(--look-rule\) !important/, [".statusbar"]);
-  role("option chips", /background: var\(--look-option\) !important;[\s\S]*border: 1px solid var\(--look-option-edge\) !important/, [".hero-zone-bar", ".add-menu-tile"]);
+  role("status bar rule", /border-block-start: 1px solid var\(--look-rule\)/, [".statusbar"]);
+  role("option chips", /background: var\(--look-option\);[\s\S]*border: 1px solid var\(--look-option-edge\)/, [".hero-zone-bar", ".add-menu-tile"]);
   // Every text field and select is the look's field, and focus stays visible.
-  role("fields", /background: var\(--look-field\) !important;[\s\S]*border-radius: var\(--look-field-radius\) !important/, [".sidebar-search", ".picker-search", ".ui-field-well", ".ui-input", ".ui-textarea", ".sel select"]);
-  role("field focus", /0 0 0 2px var\(--look-focus-ring\) !important/, [".ui-input:focus", ".sidebar-search:focus-within", ".picker-search:focus-within", ".ui-field-well:focus-within"]);
+  role("fields", /background: var\(--look-field\);[\s\S]*border-radius: var\(--look-field-radius\)/, [".sidebar-search", ".picker-search", ".ui-field-well", ".ui-input", ".ui-textarea", ".sel select"]);
+  role("field focus", /0 0 0 2px var\(--look-focus-ring\)/, [".ui-input:focus", ".sidebar-search:focus-within", ".picker-search:focus-within", ".ui-field-well:focus-within"]);
   // A field well is the field, so the input inside it is never painted again;
   // a field frame (a package composer card) draws its own, so neither is its.
-  role("bare input in a well", /background: var\(--look-field\) !important/, [".ui-field-well, .palette-field, .lock-field, .ui-field-frame) *)"]);
+  role("bare input in a well", /background: var\(--look-field\)/, [".ui-field-well, .palette-field, .lock-field, .ui-field-frame) *)"]);
   // A pill field corner never rounds a text area into an oval.
-  role("text area corner", /border-radius: var\(--look-area-radius\) !important/, ["textarea.ui-textarea", ".ui-field-well:has(.ui-textarea)"]);
-  role("control surfaces", /background: var\(--look-control\) !important/, [".workspace-mode-switch", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *)", ".seg:not(:is(.module-view, .rail-body, .panel-sheet) *)"]);
-  role("chosen segment", /background: var\(--look-segment\) !important/, [".workspace-mode-switch button.active", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected", ".seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button:is(.active, .on)", ".rail-tabs .tab.active"]);
-  role("selection plate", /background: var\(--look-select\) !important/, [".rail-icon.active", ".ui-menu-item--checked", ".settings-nav-item.active", ".model-picker-row.current"]);
-  role("hover", /background: var\(--look-hover\) !important/, [".ui-menu-item", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab", ".statusbar-cluster", ".ui-btn--quiet", ".starter-chip"]);
-  role("select corner", /border-radius: var\(--look-select-radius\) !important/, [".session-btn", ".ui-menu-item", ".settings-nav-item", ".model-picker-row", ".ui-icon-btn", ".rail-icon", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab"]);
-  role("control corner", /border-radius: var\(--look-control-radius\) !important/, [".ui-btn", ".config-chip", ".starter-chip", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *)", ".desktop-session-status-trigger"]);
+  role("text area corner", /border-radius: var\(--look-area-radius\)/, ["textarea.ui-textarea", ".ui-field-well:has(.ui-textarea)"]);
+  role("control surfaces", /background: var\(--look-control\)/, [".workspace-mode-switch", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *)", ".seg:not(:is(.module-view, .rail-body, .panel-sheet) *)"]);
+  role("chosen segment", /background: var\(--look-segment\)/, [".workspace-mode-switch button.active", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected", ".seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button:is(.active, .on)", ".rail-tabs .tab.active"]);
+  role("selection plate", /background: var\(--look-select\)/, [".rail-icon.active", ".ui-menu-item--checked", ".settings-nav-item.active", ".model-picker-row.current"]);
+  role("hover", /background: var\(--look-hover\)/, [".ui-menu-item", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab", ".statusbar-cluster", ".ui-btn--quiet", ".starter-chip"]);
+  role("select corner", /border-radius: var\(--look-select-radius\)/, [".session-btn", ".ui-menu-item", ".settings-nav-item", ".model-picker-row", ".ui-icon-btn", ".rail-icon", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab"]);
+  role("control corner", /border-radius: var\(--look-control-radius\)/, [".ui-btn", ".config-chip", ".starter-chip", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *)", ".desktop-session-status-trigger"]);
   // One selection mark: Fluent's extra accent pill on the active row goes, and
   // a destructive menu row keeps its red through the look's hover.
-  role("no second selection mark", /content: none !important/, [".session-row.active .session-btn::after"]);
-  role("no second selection mark", /content: none !important/, [".settings-nav-item.active::before"]);
+  role("no second selection mark", /content: none/, [".session-row.active .session-btn::after"]);
+  role("no second selection mark", /content: none/, [".settings-nav-item.active::before"]);
   // Every look states its field.
   for (const look of SHELL_LOOKS.filter((l) => l !== "standard")) {
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\{[^}]*--look-field:`), `${look} sets --look-field`);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\] \\{[^}]*--look-field:`), `${look} sets --look-field`);
   }
-  role("destructive row", /color: var\(--red\) !important/, [".ui-menu-item--danger"]);
+  role("destructive row", /color: var\(--red\)/, [".ui-menu-item--danger"]);
   // The generic hover would out-weigh a destructive row's red, so it skips it.
-  role("generic hover skips destructive rows", /background: var\(--look-hover\) !important;\s*color: var\(--text\) !important/, [".ui-menu-item", ".ui-menu-item--danger):hover"]);
+  role("generic hover skips destructive rows", /background: var\(--look-hover\);\s*color: var\(--text\)/, [".ui-menu-item", ".ui-menu-item--danger):hover"]);
   // Disabled buttons keep the base's single neutral look.
-  role("default button", /background: var\(--look-option\) !important/, [":where(.ui-btn--quiet:not(:disabled))"]);
-  role("destructive button", /background: var\(--red-wash\) !important/, [":where(.ui-btn--danger:not(:disabled))"]);
+  role("default button", /background: var\(--look-option\)/, [":where(.ui-btn--quiet:not(:disabled))"]);
+  role("destructive button", /background: var\(--red-wash\)/, [":where(.ui-btn--danger:not(:disabled))"]);
   // Keyboard focus stays visible on menu rows and fields; an invalid field stays red.
-  role("menu focus ring", /box-shadow: inset 0 0 0 2px var\(--look-focus-ring\) !important/, [".ui-menu-item:focus-visible"]);
+  role("menu focus ring", /box-shadow: inset 0 0 0 2px var\(--look-focus-ring\)/, [".ui-menu-item:focus-visible"]);
   role("invalid field", /var\(--red\) 55%/, [".ui-input--invalid"]);
   // A package's own tabs (inside its window or page) keep the package's grammar.
-  role("host segments only", /background: var\(--look-segment\) !important/, [".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected"]);
+  role("host segments only", /background: var\(--look-segment\)/, [".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected"]);
   // Mirrored, the Monoliths' strip lane moves to the workspace's inline start.
   for (const look of ["monolith"]) {
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\.app\\[data-shell-mirror="true"\\] \\.app-shell > \\.workspace \\{\\s*margin-inline: calc\\(`), look);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\] \\.app\\[data-shell-mirror="true"\\] \\.app-shell > \\.workspace \\{\\s*margin-inline: calc\\(`), look);
   }
   // Every chrome change lives in a role section; no catch-all block of one-off rules.
   assert.doesNotMatch(css, /\.statusbar \{[^}]*background: transparent/, "the status bar is flattened by the shared list, not a rule of its own");
@@ -339,17 +346,17 @@ test("every look names its floating column corner and the Monoliths keep the str
   // The full-height layouts round a floating column from --look-column-radius;
   // without it these looks fall back to the platform style's radius.
   for (const look of ["paper", "monolith"]) {
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\{[^}]*--look-column-radius:`), look);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\] \\{[^}]*--look-column-radius:`), look);
   }
   // With Floating columns the launcher strip moves in by --shell-edge, so the
   // sheet's inline-end margin grows by the same inset.
   for (const look of ["monolith"]) {
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\.workspace \\{[^}]*margin-inline: 0 calc\\([^;]*\\+ var\\(--shell-edge, 0px\\)\\);`), look);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\] \\.workspace \\{[^}]*margin-inline: 0 calc\\([^;]*\\+ var\\(--shell-edge, 0px\\)\\);`), look);
     // The launcher column and the window it opens end on the sheet's foot line,
     // the window's free foot corner rounded like the sheet (classic only: the
     // full-height layouts own the column geometry).
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) \\.railbar \\{\\s*margin: 0 0 var\\(--space-2\\) !important;`), look);
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(\\[data-shell-layout="columns"\\]\\):not\\(\\[data-shell-layout="bare"\\]\\):not\\(#\\\\#\\) \\.railbar > \\.rail-dynamic \\{\\s*--package-window-foot: 1;`), look);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\] \\.railbar \\{\\s*margin: 0 0 var\\(--space-2\\);`), look);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(\\[data-shell-layout="columns"\\]\\):not\\(\\[data-shell-layout="bare"\\]\\) \\.railbar > \\.rail-dynamic \\{\\s*--package-window-foot: 1;`), look);
   }
 });
 
@@ -362,19 +369,19 @@ test("over a wallpaper the Monoliths' work plane is a window in the chrome, and 
   // a few percent of the image. On the desktop the chrome is the work plane's
   // outer spread, the navigator and top rail step above it, and .app is bare.
   const desktop = css.match(/@media \(min-width: 961px\) \{((?:[^{}]*\{[^}]*\})+)\s*\}/g)?.find((media) => media.includes("--look-chrome")) ?? "";
-  assert.match(desktop, /body\[data-shell-look="monolith"\]:not\(#\\#\):not\(#\\#\) \.app \{\s*background: transparent !important;/);
-  assert.match(desktop, /\.app-shell > \.workspace \{\s*box-shadow: var\(--look-work-shadow\), 0 0 0 100vmax var\(--look-chrome\) !important;/);
+  assert.match(desktop, /body\[data-shell-look="monolith"\]:not\(#\\#\) \.app \{\s*background: transparent;/);
+  assert.match(desktop, /\.app-shell > \.workspace \{\s*box-shadow: var\(--look-work-shadow\), 0 0 0 100vmax var\(--look-chrome\);/);
   assert.match(desktop, /:is\(\.app > \.header, \.app-shell > \.sidebar:not\(\.sidebar--rail-collapsed\)\) \{\s*z-index: 1;/);
   // .app-shell clips the spread, and Classic stacks the top rail above the
   // shell: there the rail paints the chrome itself, or its row is the bare
   // image (railLauncherStability.test.ts measures the pixels).
-  assert.match(desktop, /:not\(\[data-shell-layout="columns"\]\):not\(\[data-shell-layout="bare"\]\):not\(#\\#\):not\(#\\#\) \.app > \.header \{\s*background: var\(--look-chrome\) !important;\s*box-shadow: 0 var\(--space-2\) 0 0 var\(--look-chrome\) !important;/);
+  assert.match(desktop, /:not\(\[data-shell-layout="columns"\]\):not\(\[data-shell-layout="bare"\]\):not\(#\\#\) \.app > \.header \{\s*background: var\(--look-chrome\);\s*box-shadow: 0 var\(--space-2\) 0 0 var\(--look-chrome\);/);
   // Monolith: the backdrop veils as before; the sheet frosts as a canvas does.
-  const mono = block(/body\[data-shell-look="monolith"\]:not\(#\\#\)/, "--look-backdrop:");
+  const mono = block(/body\[data-shell-look="monolith"\]/, "--look-backdrop:");
   assert.match(mono, /--look-chrome: color-mix\(in srgb, var\(--look-backdrop\) var\(--look-veil-soft\), transparent\);/);
   assert.match(mono, /--look-sheet: color-mix\(in srgb, var\(--look-sheet-solid\) var\(--look-veil\), transparent\);/);
-  assert.match(block(/html\.light body\[data-shell-look="monolith"\]:not\(#\\#\)/, "--look-chrome"), /--look-chrome: color-mix\(in srgb, var\(--look-backdrop\) var\(--look-veil\), transparent\);/);
-  assert.match(css, /body\[data-shell-look="monolith"\]:not\(#\\#\) \.app \{\s*background: var\(--look-chrome\) !important;/);
+  assert.match(block(/html\.light body\[data-shell-look="monolith"\]/, "--look-chrome"), /--look-chrome: color-mix\(in srgb, var\(--look-backdrop\) var\(--look-veil\), transparent\);/);
+  assert.match(css, /body\[data-shell-look="monolith"\] \.app \{\s*background: var\(--look-chrome\);/);
 });
 
 test("every look radius follows Corner rounding: no literal corner but pills and square", async () => {
@@ -402,7 +409,7 @@ test("every look radius follows Corner rounding: no literal corner but pills and
 
 test("the window layout's top bar island is a piece of each look's shell, never a menu-weight capsule", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  const island = 'body[data-shell-look]:not([data-shell-look="standard"]):not(#\\#) .app > .header > .shell-island {';
+  const island = 'body[data-shell-look]:not([data-shell-look="standard"]) .app > .header > .shell-island {';
   const at = css.indexOf(island);
   assert.ok(at >= 0, "the shared island rule");
   const rule = css.slice(at, css.indexOf("}", at));
@@ -410,16 +417,16 @@ test("the window layout's top bar island is a piece of each look's shell, never 
   // material's wide drop and the 25px pill made Paper and the
   // Monolith all wear the same heavy capsule.
   for (const declaration of [
-    "background: var(--look-bar) !important",
-    "backdrop-filter: var(--look-bar-blur) !important",
-    "border: 1px solid var(--look-bar-edge) !important",
-    "border-block-start-color: var(--look-bar-head, var(--look-bar-edge)) !important",
-    "border-block-end-color: var(--look-bar-foot, var(--look-bar-edge)) !important",
-    "box-shadow: var(--look-bar-shadow) !important",
-    "border-radius: var(--look-bar-radius) !important",
+    "background: var(--look-bar)",
+    "backdrop-filter: var(--look-bar-blur)",
+    "border: 1px solid var(--look-bar-edge)",
+    "border-block-start-color: var(--look-bar-head, var(--look-bar-edge))",
+    "border-block-end-color: var(--look-bar-foot, var(--look-bar-edge))",
+    "box-shadow: var(--look-bar-shadow)",
+    "border-radius: var(--look-bar-radius)",
   ]) assert.ok(rule.includes(declaration), `island rule lacks ${declaration}`);
   assert.doesNotMatch(rule, /--look-float-shadow|--look-pill-radius/);
-  assert.match(css, /\.app > \.header > \.shell-island \.desktop-session-status \{\s*border-inline-color: var\(--look-bar-seg\) !important;/);
+  assert.match(css, /\.app > \.header > \.shell-island \.desktop-session-status \{\s*border-inline-color: var\(--look-bar-seg\);/);
   // A new look inherits a quiet card of its own float material in its column
   // corner, with no drop, from the zero-specificity defaults.
   const base = css.match(/:where\(body\[data-shell-look\]:not\(\[data-shell-look="standard"\]\)\) \{([^}]*)\}/)?.[1] ?? "";
@@ -428,7 +435,7 @@ test("the window layout's top bar island is a piece of each look's shell, never 
   assert.match(base, /--look-bar-radius: var\(--look-column-radius, var\(--look-float-radius\)\);/);
   assert.doesNotMatch(base, /--look-bar-(?:head|foot):/, "head and foot fall back to the frame where the look sets it");
   // A look states its bar on the bar, so its tokens reach nothing else.
-  const tokens = (look: string) => [...css.matchAll(new RegExp(`body(?:\\[data-shell-look="${look}"\\]|:is\\([^)]*"${look}"[^)]*\\)):not\\(#\\\\#\\) \\.app > \\.header \\{([^}]*)\\}`, "g"))]
+  const tokens = (look: string) => [...css.matchAll(new RegExp(`body(?:\\[data-shell-look="${look}"\\]|:is\\([^)]*"${look}"[^)]*\\)) \\.app > \\.header \\{([^}]*)\\}`, "g"))]
     .map((match) => match[1]!).find((body) => body.includes("--look-bar:")) ?? "";
   // The ruled and flat looks draw the bar on their sheet: no card, no frost,
   // no drop; only their own lines.
@@ -444,7 +451,7 @@ test("the window layout's top bar island is a piece of each look's shell, never 
 
 test("Monolith column corners do not reference the rail radius Floating columns derive from them", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
-  assert.match(css, /\[data-shell-floating="true"\]:not\(#\\#\) \{[^}]*--look-rail-radius: var\(--look-column-radius/);
+  assert.match(css, /\[data-shell-floating="true"\] \{[^}]*--look-rail-radius: var\(--look-column-radius/);
   assert.doesNotMatch(css, /--look-column-radius: var\(--look-rail-radius\)/);
 });
 
@@ -472,7 +479,7 @@ test("no look gives up the Settings group cards", async () => {
 test("Send and Stop share each look's corner, with no glow or ring", async () => {
   const css = stripComments(await read("../src/shellLooks.css"));
   for (const look of ["paper"]) {
-    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\]:not\\(#\\\\#\\) :is\\(\\.send, \\.stop\\) \\{[^}]*--look-control-radius`), `${look}: one silhouette`);
+    assert.match(css, new RegExp(`body\\[data-shell-look="${look}"\\] :is\\(\\.send, \\.stop\\) \\{[^}]*--look-control-radius`), `${look}: one silhouette`);
   }
   assert.doesNotMatch(css, /\.send:not\(:disabled\) \{[^}]*box-shadow:\s*0 /, "no Send glows");
   assert.doesNotMatch(css, /transform:\s*scale\(0\.82\)/, "Send keeps its size");
@@ -493,6 +500,6 @@ test("the tree lights the active project's row in every style until one of its c
   assert.match(rule(base, plate), /background: var\(--surface-overlay-strong\);[^]*opacity: 1;/, "base plate");
   assert.match(rule(fluent, plate), /background: var\(--surface-overlay-hover\)/, "Fluent plate");
   assert.match(rule(fluent, `${row}:has(> .project-card.active)::after`), /background: var\(--accent\)/, "Fluent pill");
-  assert.match(rule(looks, plate), /background: var\(--look-select\) !important;/, "a look's plate");
+  assert.match(rule(looks, plate), /background: var\(--look-select\);/, "a look's plate");
   assert.match(rule(looks, `${row} > .project-card.active::before`), /background: var\(--text\)/, "Paper's bar");
 });
