@@ -142,6 +142,7 @@ is always present.
 - judgment
 - judgment-judges
 - judgment-local
+- keep-warm
 - knowledge
 - limit-windows
 - memory
