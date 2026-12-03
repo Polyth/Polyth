@@ -163,13 +163,27 @@
    line above it, and stay first when the card opens into a column. */
 .composer-mobile .composer-card > .team-to {
   order: -1;
-  flex: 0 0 100%;
+  /* A whole line by its width, never by its basis: the engaged card is a
+     column, where a 100% basis is the card's height — the To line took all
+     of it, the morph grew the card to fit the rest, and so on every frame
+     until the card stood far above the screen. */
+  flex: none;
+  inline-size: 100%;
   padding: var(--space-2) var(--space-3) 0;
 }
+/* The resting card is about as tall as the engaged one at its shortest (the
+   rail stands a little taller than the row): engaging from a shorter card
+   pushed the To line above its top edge for the first frames. */
 .composer-mobile.composer-mobile-grid.composer-collapsed[data-people-draft] .composer-card {
   flex-wrap: wrap;
   row-gap: 0;
-  padding-block-start: var(--space-1);
+  padding-block-end: var(--space-1);
+}
+/* One box in both states: the line stands out of the resting row's insets
+   (MobileComposerRail.css), so engaging neither moves nor re-wraps it. */
+.composer-mobile.composer-mobile-grid.composer-collapsed[data-people-draft] .composer-card > .team-to {
+  margin-inline: calc(var(--composer-row-inset-start, 0px) * -1) calc(var(--composer-row-inset-end, 0px) * -1);
+  inline-size: calc(100% + var(--composer-row-inset-start, 0px) + var(--composer-row-inset-end, 0px));
 }
 @media (hover: none) {
   /* Touch controls are tap-tall, so the label's line is too: one centre. */

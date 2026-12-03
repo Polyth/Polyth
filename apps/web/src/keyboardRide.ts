@@ -38,6 +38,12 @@ const DOCKS = ".conversation-composer-dock, .stage-new .hero-dock";
 /** The transcript column of the conversation a dock belongs to, and its scroller. */
 const CONTENT = ".timeline-wrap";
 const SCROLLER = ".timeline";
+/** The new-chat screen's body above a hero dock. An open keyboard re-places
+ *  its content column (the empty state yields, styles.css), so the body
+ *  glides it there with the dock; it jumped on the keyboard's first frame.
+ *  The body rides, not the column: it scrolls, and would clip a column
+ *  carried past its edge. */
+const HERO = ".stage-new .hero > .hero-body";
 /** Keyframes sampled from the keyboard's curve: linear segments are what every
  *  compositor (Core Animation included) can run without the main thread. */
 const SAMPLES = 32;
@@ -46,7 +52,7 @@ const MIN_OFFSET = 0.5;
 /** A residual left by a commit glides away on a short, settling curve. */
 const RESIDUAL_MS = 180;
 
-type Role = "dock" | "content";
+type Role = "dock" | "content" | "hero";
 
 interface RiderState {
   el: HTMLElement;
@@ -54,7 +60,8 @@ interface RiderState {
   /** The edge the ride keeps in place: a dock's composer card bottom (the
    *  dock's own height changes with the keyboard state — rows hide, the
    *  home-indicator clearance hands over — while the card is what the eye
-   *  follows), the transcript's top. Visual: layout + ride offset. */
+   *  follows), the transcript's top, the hero column's top. Visual: layout +
+   *  ride offset. */
   edge: number;
   /** The content rider's scroll offset when captured. */
   scrollTop: number;
@@ -158,6 +165,27 @@ function contentFor(dock: HTMLElement): HTMLElement | null {
   return content && visible(content) ? content : null;
 }
 
+function heroFor(dock: HTMLElement): HTMLElement | null {
+  if (!dock.classList.contains("hero-dock")) return null;
+  const hero = dock.parentElement?.querySelector<HTMLElement>(":scope > .hero-body");
+  return hero && visible(hero) ? hero : null;
+}
+
+/** The hero body's top edge as the eye sees it: its content column's. */
+function heroTop(hero: HTMLElement): number {
+  return (hero.querySelector(":scope > .hero-stage") ?? hero).getBoundingClientRect().top;
+}
+
+/** How much of a move of the frame's lower edge moves the hero content: none
+ *  while its body holds it at the top (an open keyboard), half while the body
+ *  centres it, all of it at the bottom. */
+function heroShare(hero: HTMLElement): number {
+  const justify = getComputedStyle(hero).justifyContent;
+  if (/\bcenter$/.test(justify)) return 0.5;
+  if (/\b(flex-)?end$/.test(justify)) return 1;
+  return 0;
+}
+
 function scrollerOf(content: HTMLElement): HTMLElement | null {
   return content.querySelector<HTMLElement>(SCROLLER);
 }
@@ -197,6 +225,8 @@ export function captureRide(): RideSnapshot | null {
   let clientHeight = 0;
   for (const dock of docks()) {
     riders.push({ el: dock, role: "dock", edge: dockAnchor(dock).getBoundingClientRect().bottom, scrollTop: 0 });
+    const hero = heroFor(dock);
+    if (hero) riders.push({ el: hero, role: "hero", edge: heroTop(hero), scrollTop: 0 });
     const content = contentFor(dock);
     const scroller = content ? scrollerOf(content) : null;
     if (content && scroller) {
@@ -329,7 +359,11 @@ function play(el: HTMLElement, from: number, to: number, target: RideTarget): vo
   const residual = target.mode === "residual";
   const duration = residual ? Math.min(RESIDUAL_MS, Math.max(motion.duration, 1)) : motion.duration;
   if (duration <= 0 || typeof el.animate !== "function") return;
-  prime(el);
+  // Not the hero body: primed, it stays a layer while the editor holds focus,
+  // and `will-change: transform` would make it the containing block of the
+  // fixed panels inside it (the phone's Add widget sheet). Its ride starts
+  // from where it is, so a late first frame shows nothing.
+  if (!el.matches(HERO)) prime(el);
   const curve = residual ? keyboardCurve("ease-out") : keyboardCurve(motion.easing);
   // The ride holds its end until the next commit replaces it (fill), and is
   // cancelled the moment the layout reflects where it ended.
@@ -367,7 +401,10 @@ function releaseOnFinish(el: HTMLElement, animation: Animation): void {
  */
 export function holdRidesAcrossFrame(delta: number): void {
   if (!Number.isFinite(delta) || Math.abs(delta) < MIN_OFFSET) return;
-  for (const el of [...animations.keys()]) if (el.matches(DOCKS)) shiftRide(el, -delta);
+  for (const el of [...animations.keys()]) {
+    if (el.matches(DOCKS)) shiftRide(el, -delta);
+    else if (el.matches(HERO)) shiftRide(el, -delta * heroShare(el));
+  }
   for (const ride of contentRides) {
     const column = ride.rider.el;
     const clock = animations.get(column) ?? innerOf(column).map((child) => animations.get(child)).find(Boolean);
@@ -390,7 +427,7 @@ function shiftRide(el: HTMLElement, by: number, clock?: Animation): void {
   if (!animation) {
     const duration = clock?.effect?.getTiming().duration;
     if (!clock || typeof duration !== "number" || typeof el.animate !== "function") return;
-    prime(el);
+    if (!el.matches(HERO)) prime(el);
     const held = el.animate([{ transform: translate(by) }, { transform: translate(by) }], {
       duration,
       fill: "forwards",
@@ -437,6 +474,10 @@ export function rideKeyboard(snapshot: RideSnapshot | null, target: RideTarget):
       const layoutEdge = dockAnchor(rider.el).getBoundingClientRect().bottom;
       column = { from: rider.edge - layoutEdge, to: target.dockOffset };
       play(rider.el, column.from, column.to, target);
+    } else if (rider.role === "hero") {
+      // From where it was to its new place, less the part of the frame's
+      // move still to come (a dynamic frame grows back after the keyboard).
+      play(rider.el, rider.edge - heroTop(rider.el), target.dockOffset * heroShare(rider.el), target);
     } else {
       for (const child of innerOf(rider.el)) stop(child);
       const ride: ContentRide = {

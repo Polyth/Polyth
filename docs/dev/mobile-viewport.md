@@ -186,7 +186,19 @@ truth. Electron retains its original frame and transparent-window handling.
     older chat scrolled up from its end; pixel-sampled: the text kept full
     brightness on the glass card). The column now ends at the composer on
     every frame of the ride, the landing and the closing glide, so that
-    order is never on screen. A finished ride still holds its end (`fill`),
+    order is never on screen. On the new-chat screen the hero body
+    (`.hero > .hero-body`) rides with its dock: the keyboard state moves its
+    content column from the middle of the screen to the top (the empty state
+    yields, `styles.css`), which used to land on the keyboard's first frame
+    (~260px). The body rides rather than the column because it scrolls and
+    clipped a column carried past its edge. Its end is the dock's
+    not-yet-reflected move times the share of a frame move its alignment
+    passes to the column (`justify-content: center` ½, top 0), so a dynamic
+    frame's growth back after a close is taken out of it like a dock's
+    (`holdRidesAcrossFrame`) and leaves no residual. The body is never primed
+    as a layer: `will-change: transform` would hold while the editor has
+    focus and make it the containing block of the fixed panels inside it
+    (the phone's Add widget sheet). A finished ride still holds its end (`fill`),
     and the landing's commit reads it as such: read as unmoved, the
     children holding a reader's rows made the commit jump them up by the
     keyboard's height and glide them back over 180 ms (Chromium, every
@@ -351,6 +363,15 @@ truth. Electron retains its original frame and transparent-window handling.
   its box; the model line stays transparent while the card is too short to
   hold it at the top and fades in in place, on an opacity animation with the
   morph's id and timing so a reported keyboard curve re-times both alike.
+  A row the resting row shows as well (a people chat's To line) is on screen
+  in both states and never fades, and it keeps one box in both: it stands out
+  of the resting row's insets (`--composer-row-inset-start/end`) and takes a
+  whole line by `inline-size: 100%`, never by `flex-basis: 100%`. In the
+  engaged card, a column, a 100% basis was the card's height: the To line
+  took all of it, the morph's settled height grew by the other rows, the line
+  grew with the card, and on every frame the card grew past the top of the
+  screen with the editor under the keyboard (device report 2026-12-03, a new
+  chat with a person; `composerPeopleDraftKeyboard.test.ts`).
   Resting runs the same morph backwards on the engaged rows (the row is
   presented only in the morph's `finish` frame; see `docs/dev/ui.md`), so the
   rest morph's opacity, control and editor glides carry the same id and

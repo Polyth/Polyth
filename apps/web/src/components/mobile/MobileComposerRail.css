@@ -277,10 +277,10 @@
   /* The row stands on the pending stack's grid, past the 1px card edge: Add
      centres on the marks' column (where the engaged card's model logo stands)
      and the Stop/Send disc, centred in its tap box, ends with the trailing column. */
+  --composer-row-inset-start: calc(var(--composer-stack-mark) - var(--tap) / 2 - 1px);
+  --composer-row-inset-end: calc(var(--composer-stack-end) - (var(--tap) - var(--composer-action-size)) / 2 - 1px);
   padding-block: 0;
-  padding-inline:
-    calc(var(--composer-stack-mark) - var(--tap) / 2 - 1px)
-    calc(var(--composer-stack-end) - (var(--tap) - var(--composer-action-size)) / 2 - 1px);
+  padding-inline: var(--composer-row-inset-start) var(--composer-row-inset-end);
 }
 
 .composer-mobile.composer-mobile-grid.composer-collapsed :is(.composer-config-row, .mobile-composer-editor) { display: none; }
