@@ -426,6 +426,7 @@ export const en = {
   "composer.sendMessage": "Send message",
   "composer.holdToSaveDraft": "Hold to save as a draft",
   "composer.savedAsDraft": "Saved as a draft",
+  "composer.openDraft": "Open",
   "composer.couldNotSaveDraft": "Couldn’t save the draft",
   "composer.sendNow": "Send now",
   "composer.sendUnavailableDraftPreserved": "OpenCode is unavailable. Your draft is preserved.",

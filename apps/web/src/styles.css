@@ -10453,11 +10453,15 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
    down (`full`), the ring stands whole, the button springs back and its glyph
    turns to a check (`data-parked`): the draft is kept at the release, or a
    moment later if no release is heard. A release (`release`) fades the ring
-   out where it stood.
-   The ring is a bordered box masked by a turning cone, not an SVG circle: it
-   takes each theme's corner radius, where a circle cut across the corners of a
-   rounded-square Send, and no `.send svg` sizing rule can shrink it (the phone
-   composer's 18px glyph rule drew the circle in Send's corner).
+   out where it stood. What the hold did is then shown away from the finger:
+   the message flies to its chat's row (`.draft-flight` below).
+   The ring is a bordered box revealed by a sweeping `clip-path` polygon, not
+   an SVG circle: it takes each theme's corner radius, where a circle cut
+   across the corners of a rounded-square Send, and no `.send svg` sizing rule
+   can shrink it (the phone composer's 18px glyph rule drew the circle in
+   Send's corner). The sweep is a plain polygon keyframe, which every engine
+   animates: the cone mask it replaces turned a registered custom property
+   (`@property`), and where that does not animate the ring stood still.
    The platform long-press callout, text selection, tap flash and panning stay
    out of the gesture: a finger that rolls a few pixels while it holds would
    otherwise be taken for a scroll, and the browser cancels a press it pans,
@@ -10465,7 +10469,6 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
    release (composer/sendRelease.ts). A reduced-motion profile still gets the
    ring, drawn whole and quiet as the hold is armed: it is the only sign that
    the press was read as a hold. */
-@property --send-hold-turn { syntax: "<number>"; inherits: false; initial-value: 0; }
 :is(.send, .composer-delivery) {
   -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none;
   -webkit-tap-highlight-color: transparent;
@@ -10481,9 +10484,7 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
   color: var(--context-liquid-tone, var(--accent-text));
   pointer-events: none;
   opacity: 0;
-  --send-hold-turn: 0;
-  -webkit-mask-image: conic-gradient(#000 calc(var(--send-hold-turn) * 1turn), transparent 0);
-  mask-image: conic-gradient(#000 calc(var(--send-hold-turn) * 1turn), transparent 0);
+  clip-path: polygon(50% 50%, 50% -10%, 50% -10%, 50% -10%, 50% -10%, 50% -10%, 50% -10%);
   transition: opacity var(--motion-surface) var(--motion-ease);
 }
 /* One animation through every phase, so the release can freeze it in place. */
@@ -10506,19 +10507,107 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
 }
 .send[data-parked] .send-plane > svg,
 .send[data-parked] > svg { animation: send-parked-pop var(--motion-surface) var(--motion-ease); }
-@keyframes send-hold-wind { from { --send-hold-turn: 0; } to { --send-hold-turn: 1; } }
+/* A fan from the centre whose last corner travels round the edge at one
+   speed: every keyframe has the same seven points, the ones not reached yet
+   folded onto the travelling one. Points sit outside the box, so the corners
+   of any radius are swept whole. */
+@keyframes send-hold-wind {
+  0% { clip-path: polygon(50% 50%, 50% -10%, 50% -10%, 50% -10%, 50% -10%, 50% -10%, 50% -10%); }
+  12.5% { clip-path: polygon(50% 50%, 50% -10%, 110% -10%, 110% -10%, 110% -10%, 110% -10%, 110% -10%); }
+  37.5% { clip-path: polygon(50% 50%, 50% -10%, 110% -10%, 110% 110%, 110% 110%, 110% 110%, 110% 110%); }
+  62.5% { clip-path: polygon(50% 50%, 50% -10%, 110% -10%, 110% 110%, -10% 110%, -10% 110%, -10% 110%); }
+  87.5% { clip-path: polygon(50% 50%, 50% -10%, 110% -10%, 110% 110%, -10% 110%, -10% -10%, -10% -10%); }
+  100% { clip-path: polygon(50% 50%, 50% -10%, 110% -10%, 110% 110%, -10% 110%, -10% -10%, 50% -10%); }
+}
 @keyframes send-parked-pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 /* Without motion the hold still shows: the ring is drawn whole at once. A
    whole ring would read as "already kept", so the armed state is drawn quiet
    and the check at the end is the completion cue. */
 @media (prefers-reduced-motion: reduce) {
-  [data-send-hold] > .send-hold-ring { animation: none; --send-hold-turn: 1; }
+  [data-send-hold] > .send-hold-ring { animation: none; clip-path: none; }
   [data-send-hold="arming"] > .send-hold-ring { opacity: .35; transition-delay: 0s; }
   :is(.composer-rail .send, .chat-hold-send)[data-send-hold] { transform: none; }
 }
-:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) [data-send-hold] > .send-hold-ring { animation: none; --send-hold-turn: 1; }
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) [data-send-hold] > .send-hold-ring { animation: none; clip-path: none; }
 :is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) [data-send-hold="arming"] > .send-hold-ring { opacity: .35; transition-delay: 0s; }
 :is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) :is(.composer-rail .send, .chat-hold-send)[data-send-hold] { transform: none; }
+/* A kept draft goes where it now lives (composer/draftFlight.ts): a chip with
+   the message's first line lifts off the composer and flies, on an arc drawn
+   by the script, to the chat's row in the navigator, or to the control that
+   opens the navigator when no row is on screen. The spot answers for one beat
+   (`data-draft-landed`): a row lights in the accent wash, a navigator button
+   takes a small bounce and the accent. With motion reduced nothing flies; the
+   spot shows the same lit state, still, for the same beat. */
+.draft-flight {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: var(--z-toast);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(260px, 70vw);
+  padding: 6px 11px 6px 9px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-body);
+  font-size: var(--font-meta);
+  font-weight: 600;
+  line-height: 1.25;
+  box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--accent) 70%, transparent), var(--shadow-sm);
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+.draft-flight > svg { flex: none; width: 14px; height: 14px; }
+.draft-flight > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A row answers on its own highlight pill (the `::before` both navigators
+   paint hover and the current chat with), so the light takes the pill's inset
+   and radius instead of the row's bare box. */
+:is(.session-row[data-draft-landed] .session-btn, .mobile-nav-session-row[data-draft-landed])::before {
+  animation: draft-landed-pill var(--draft-landed-ms, 1200ms) var(--motion-ease) both;
+}
+[data-draft-landing="navigator"][data-draft-landed] {
+  animation: draft-landed-navigator var(--draft-landed-ms, 1200ms) var(--motion-ease) both;
+}
+/* Only the lit frames are written: the rest of the beat eases back to
+   whatever the pill or button already looked like. */
+@keyframes draft-landed-pill {
+  0%, 45% {
+    opacity: 1;
+    background-color: var(--accent-wash);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+}
+@keyframes draft-landed-navigator {
+  0% { transform: scale(1); }
+  16% { transform: scale(1.16); color: var(--accent-text); background-color: var(--accent-wash); }
+  34%, 55% { transform: scale(1); color: var(--accent-text); background-color: var(--accent-wash); }
+}
+/* Without motion the beat is the lit frame itself, held still. Layered as an
+   image and an inset line so it sits over whatever fill the pill already has. */
+@media (prefers-reduced-motion: reduce) {
+  :is(.session-row[data-draft-landed] .session-btn, .mobile-nav-session-row[data-draft-landed])::before {
+    opacity: 1;
+    background-image: linear-gradient(var(--accent-wash), var(--accent-wash));
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+  [data-draft-landing="navigator"][data-draft-landed] {
+    color: var(--accent-text);
+    background-image: linear-gradient(var(--accent-wash), var(--accent-wash));
+  }
+}
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) :is(.session-row[data-draft-landed] .session-btn, .mobile-nav-session-row[data-draft-landed])::before {
+  opacity: 1;
+  background-image: linear-gradient(var(--accent-wash), var(--accent-wash));
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) [data-draft-landing="navigator"][data-draft-landed] {
+  color: var(--accent-text);
+  background-image: linear-gradient(var(--accent-wash), var(--accent-wash));
+}
 body[data-quick-actions="false"] [data-widget-id="core.quick-actions"] { display: none !important; }
 
 /* Canvas tiles and right-side workspace editor. */

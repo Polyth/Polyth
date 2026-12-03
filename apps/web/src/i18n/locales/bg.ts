@@ -423,6 +423,7 @@ export const bg: AppMessages = {
   "composer.sendMessage": "Изпращане на съобщение",
   "composer.holdToSaveDraft": "Задръжте, за да запазите като чернова",
   "composer.savedAsDraft": "Запазено като чернова",
+  "composer.openDraft": "Отвори",
   "composer.couldNotSaveDraft": "Черновата не можа да се запази",
   "composer.sendNow": "Изпращане сега",
   "composer.sendUnavailableDraftPreserved": "OpenCode не е наличен. Черновата ви е запазена.",

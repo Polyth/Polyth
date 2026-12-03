@@ -423,6 +423,7 @@ export const es: AppMessages = {
   "composer.sendMessage": "Enviar mensaje",
   "composer.holdToSaveDraft": "Mantén pulsado para guardar como borrador",
   "composer.savedAsDraft": "Guardado como borrador",
+  "composer.openDraft": "Abrir",
   "composer.couldNotSaveDraft": "No se pudo guardar el borrador",
   "composer.sendNow": "Enviar ahora",
   "composer.sendUnavailableDraftPreserved": "OpenCode no está disponible. Tu borrador se conserva.",

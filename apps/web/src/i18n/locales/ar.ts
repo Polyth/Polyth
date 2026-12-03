@@ -423,6 +423,7 @@ export const ar: AppMessages = {
   "composer.sendMessage": "إرسال الرسالة",
   "composer.holdToSaveDraft": "اضغط مطولًا للحفظ كمسودة",
   "composer.savedAsDraft": "حُفظت كمسودة",
+  "composer.openDraft": "فتح",
   "composer.couldNotSaveDraft": "تعذّر حفظ المسودة",
   "composer.sendNow": "أرسل الآن",
   "composer.sendUnavailableDraftPreserved": "OpenCode غير متاح. تم الاحتفاظ بالمسودة.",

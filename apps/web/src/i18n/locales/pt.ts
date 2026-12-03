@@ -423,6 +423,7 @@ export const pt: AppMessages = {
   "composer.sendMessage": "Enviar mensagem",
   "composer.holdToSaveDraft": "Mantenha premido para guardar como rascunho",
   "composer.savedAsDraft": "Guardado como rascunho",
+  "composer.openDraft": "Abrir",
   "composer.couldNotSaveDraft": "Não foi possível guardar o rascunho",
   "composer.sendNow": "Enviar agora",
   "composer.sendUnavailableDraftPreserved": "O OpenCode não está disponível. O rascunho foi preservado.",

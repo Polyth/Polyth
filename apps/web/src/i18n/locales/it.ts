@@ -423,6 +423,7 @@ export const it: AppMessages = {
   "composer.sendMessage": "Invia messaggio",
   "composer.holdToSaveDraft": "Tieni premuto per salvare come bozza",
   "composer.savedAsDraft": "Salvato come bozza",
+  "composer.openDraft": "Apri",
   "composer.couldNotSaveDraft": "Impossibile salvare la bozza",
   "composer.sendNow": "Invia ora",
   "composer.sendUnavailableDraftPreserved": "OpenCode non è disponibile. La bozza è conservata.",

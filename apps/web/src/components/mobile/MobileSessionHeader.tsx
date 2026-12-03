@@ -851,7 +851,7 @@ export default function MobileSessionHeader() {
       <GlassIsland className="mobile-float-navigation">
         {/* A subagent's Back to its parent chat, an agent's to its page. */}
         {session && <SessionBack sessionId={session.id} presentation="island" />}
-        <IconButton icon={MenuIcon} label={tr("mobile.island.openNavigation")} size="lg" variant="ghost" aria-expanded={sidebarOpen} onClick={() => {
+        <IconButton icon={MenuIcon} label={tr("mobile.island.openNavigation")} size="lg" variant="ghost" aria-expanded={sidebarOpen} data-draft-landing="navigator" onClick={() => {
           hideMobileWorkspaceHome();
           setRailPlugin(null);
           setSidebarOpen(true);

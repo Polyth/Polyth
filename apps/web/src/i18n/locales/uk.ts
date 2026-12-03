@@ -423,6 +423,7 @@ export const uk: AppMessages = {
   "composer.sendMessage": "Надіслати повідомлення",
   "composer.holdToSaveDraft": "Утримуйте, щоб зберегти як чернетку",
   "composer.savedAsDraft": "Збережено як чернетку",
+  "composer.openDraft": "Відкрити",
   "composer.couldNotSaveDraft": "Не вдалося зберегти чернетку",
   "composer.sendNow": "Надіслати зараз",
   "composer.sendUnavailableDraftPreserved": "OpenCode недоступний. Вашу чернетку збережено.",

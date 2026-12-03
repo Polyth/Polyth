@@ -563,6 +563,7 @@ export function SessionRow({
       style={swipeX === null ? undefined : { "--session-swipe-x": `${swipeX}px` } as CSSProperties}
       data-swipe={swipeX !== null ? "dragging" : swipeRevealed ? "revealed" : "closed"}
       data-lead={sessionLeadState(leadMark, selectMode)}
+      data-draft-landing={s.id}
       onPointerDown={startSwipe}
       onPointerMove={moveSwipe}
       onPointerUp={finishSwipe}

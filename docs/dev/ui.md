@@ -299,7 +299,10 @@ The ring around Send winds from the top over the chosen length
 (`--send-hold-ms`), on both Send variants. It is a bordered box in Send's own
 shape (`--radius-round` + its 4px offset), not an SVG circle: a circle cut
 across the corners of a rounded-square Send, and the phone's 18px glyph rule
-once shrank it into Send's corner. The press sets `data-send-hold` on the
+once shrank it into Send's corner. The sweep is a `clip-path` polygon keyframe
+(`send-hold-wind`), which every engine animates; the cone mask it replaced
+turned an `@property`-registered number and stood still where that did not
+animate. The press sets `data-send-hold` on the
 control (`arming` → `full` → `release`) without a React render, and starts the
 ring at the press's real age, so it closes exactly when the hold is reached.
 A quick tap ends before the ring fades in. When the hold is reached, the ring
@@ -315,8 +318,24 @@ target, lane, auto-approve), moves the text and attachment pills into that
 chat's scoped draft record, saves the draft to the server at once
 (`saveDraftToServerNow`) and stays on the cleared new chat; no turn, echo or
 spawn surface starts. In an open chat the text stays in the composer and is
-saved at once. Once kept, Send keeps its check for a beat; there is no
-notification, because the result is visible in place.
+saved at once. Once kept, Send keeps its check for a beat.
+What the hold did is shown away from the finger, which covers the ring and the
+check (`composer/draftFlight.ts`). A chip with the message's first line lifts
+off the composer and flies on an arc to where the draft now lives: the chat's
+row in the navigator, or, with no row on screen (a phone, a closed drawer), the
+control that opens the navigator. Landing spots declare themselves with
+`data-draft-landing` (a row with its session id, a navigator toggle with
+`"navigator"`); the composer never names the navigator's markup. A new chat's
+text leaves the composer with the chip; an open chat's stays, so a copy flies,
+and only once the server holds the draft. The spot answers for one beat
+(`data-draft-landed`, 1.2 s): a row's highlight pill lights in the accent wash,
+a navigator button bounces and takes the accent. Then a success notification
+says "Saved as a draft" with the first line, and for a new chat an **Open**
+action (`focusSession`); it is also what assistive tech hears. With motion
+reduced (OS, in-app setting or low-resource desktop) nothing travels: the spot
+holds the same lit frame, still, for the same beat, and the words follow at
+once. With no spot on screen the chip only lifts and fades. A draft the server
+did not take shows the error instead, with no flight.
 An empty composer or a queued-message edit never starts a hold.
 
 **The Send press.** One controller owns a press on Send from the moment it

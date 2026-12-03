@@ -182,6 +182,7 @@ function DrawerTrigger() {
       label={tr("header.openProjectsAndSessions")}
       size="lg"
       className="header-drawer-btn"
+      data-draft-landing="navigator"
       aria-controls="polyth-session-drawer"
       aria-expanded={open}
       onClick={() => {

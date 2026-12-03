@@ -423,6 +423,7 @@ export const zhCN: AppMessages = {
   "composer.sendMessage": "发送消息",
   "composer.holdToSaveDraft": "长按保存为草稿",
   "composer.savedAsDraft": "已保存为草稿",
+  "composer.openDraft": "打开",
   "composer.couldNotSaveDraft": "无法保存草稿",
   "composer.sendNow": "立即发送",
   "composer.sendUnavailableDraftPreserved": "OpenCode 暂时不可用。草稿已保留。",

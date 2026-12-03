@@ -423,6 +423,7 @@ export const de: AppMessages = {
   "composer.sendMessage": "Nachricht senden",
   "composer.holdToSaveDraft": "Gedrückt halten, um als Entwurf zu speichern",
   "composer.savedAsDraft": "Als Entwurf gespeichert",
+  "composer.openDraft": "Öffnen",
   "composer.couldNotSaveDraft": "Entwurf konnte nicht gespeichert werden",
   "composer.sendNow": "Jetzt senden",
   "composer.sendUnavailableDraftPreserved": "OpenCode ist nicht verfügbar. Ihr Entwurf bleibt erhalten.",

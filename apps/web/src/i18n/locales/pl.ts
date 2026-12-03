@@ -423,6 +423,7 @@ export const pl: AppMessages = {
   "composer.sendMessage": "Wyślij wiadomość",
   "composer.holdToSaveDraft": "Przytrzymaj, aby zapisać jako wersję roboczą",
   "composer.savedAsDraft": "Zapisano jako wersję roboczą",
+  "composer.openDraft": "Otwórz",
   "composer.couldNotSaveDraft": "Nie udało się zapisać wersji roboczej",
   "composer.sendNow": "Wyślij teraz",
   "composer.sendUnavailableDraftPreserved": "OpenCode jest niedostępny. Szkic został zachowany.",

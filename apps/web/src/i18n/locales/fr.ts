@@ -423,6 +423,7 @@ export const fr: AppMessages = {
   "composer.sendMessage": "Envoyer un message",
   "composer.holdToSaveDraft": "Maintenir pour enregistrer comme brouillon",
   "composer.savedAsDraft": "Enregistré comme brouillon",
+  "composer.openDraft": "Ouvrir",
   "composer.couldNotSaveDraft": "Impossible d’enregistrer le brouillon",
   "composer.sendNow": "Envoyer maintenant",
   "composer.sendUnavailableDraftPreserved": "OpenCode est indisponible. Votre brouillon est conservé.",

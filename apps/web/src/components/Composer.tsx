@@ -50,6 +50,7 @@ import {
   subscribeSyncStatus,
   withOptimisticSessionChange,
   warmSessionRuntime,
+  focusSession,
 } from "../init.ts";
 import {
   api,
@@ -216,6 +217,8 @@ import { hiddenModelMatcher } from "@polyth/models";
 import { getUiSettings, setUiSettings, useUiSettings } from "../uiPrefs.ts";
 import { sendHoldMs } from "../sendHold.ts";
 import { attachSendPress } from "../composer/sendPress.ts";
+import { captureDraftTakeoff, draftFirstLine, flyDraft } from "../composer/draftFlight.ts";
+import { notify } from "../notify/store.ts";
 import { isResizableImage, shouldAskImageSize } from "../imageUploadSize.ts";
 import ImageSizePrompt, { useImageSizeChoice } from "./ImageSizePrompt.tsx";
 import { migrateFavoritesOnce, profilesLoaded, useProfiles } from "../profiles.ts";
@@ -329,6 +332,21 @@ const PROFILE_MISSING_NOTE = tr("composer.profileUnavailableChooseAnother");
 const MODEL_WARNING_DELAY_MS = 8_000;
 /** How long Send shows its "kept as a draft" check after a hold. */
 const SEND_PARKED_MS = 1_400;
+
+/** The words after a held Send's draft has landed (composer/draftFlight.ts):
+ *  that it was kept, its first line, and for a new chat the way to it. They
+ *  come from the notification stack, which also reads them out. */
+function announceDraftKept(sessionId: string, text: string, created: boolean): void {
+  const line = draftFirstLine(text);
+  notify({
+    id: "composer.draft-kept",
+    kind: "success",
+    title: tr("composer.savedAsDraft"),
+    ...(line ? { body: line } : {}),
+    duration: created ? 5_000 : 2_500,
+    ...(created ? { actions: [{ label: tr("composer.openDraft"), primary: true, run: () => focusSession(sessionId) }] } : {}),
+  });
+}
 /** How long a typed host path must hold still before the server is asked. */
 const HOST_PATH_LOOKUP_DELAY_MS = 150;
 
@@ -3027,9 +3045,18 @@ function ComposerBody({
     if (parkAsDraft && target) {
       // An open chat already owns its composer text as its draft: save it to
       // the server now, so every client's navigator marks the chat at once.
-      saveDraft(target, inputRef.current?.getText() ?? text);
-      void saveDraftToServerNow(target).then((saved) => {
-        if (!saved) setUiError(tr("composer.couldNotSaveDraft"));
+      // The text stays; a copy flies to the chat's row once the server holds
+      // it, so the flight is the answer that it was kept (draftFlight.ts).
+      const keptText = inputRef.current?.getText() ?? text;
+      saveDraft(target, keptText);
+      const takeoff = captureDraftTakeoff(inputRef.current?.element(), keptText);
+      void saveDraftToServerNow(target).then(async (saved) => {
+        if (!saved) {
+          setUiError(tr("composer.couldNotSaveDraft"));
+          return;
+        }
+        await flyDraft(takeoff, target).catch(() => null);
+        announceDraftKept(target, keptText, false);
       });
       return;
     }
@@ -3500,10 +3527,16 @@ function ComposerBody({
         // durably, before the new-chat record lets go of them.
         stageTargetDraft(created, scope);
         await flushClientPersistence();
+        // The message leaves the composer as a chip and flies to the new
+        // chat's row (draftFlight.ts), read while the composer still shows it.
+        const takeoffHere = scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend);
+        const keptText = (takeoffHere ? inputRef.current?.getText() : undefined) || t;
+        const takeoff = takeoffHere ? captureDraftTakeoff(inputRef.current?.element(), keptText) : null;
         clearNewSessionDraft(projectId, reliabilityScopeAtSend);
         if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
           clearAttachments(null);
         }
+        const landed = flyDraft(takeoff, created, { waitForRow: true }).catch(() => null);
         clearDraftExecutionConfig(projectId);
         if (newSessionAutoApprove !== "inherit") {
           assertScopeStillCurrent();
@@ -3516,7 +3549,12 @@ function ComposerBody({
           { kind: "patch", patch: preview ? { draftPreview: preview } : {} },
           () => saveDraftToServerNow(created, scope),
         );
-        if (!saved) setUiError(tr("composer.couldNotSaveDraft"));
+        if (!saved) {
+          setUiError(tr("composer.couldNotSaveDraft"));
+          return;
+        }
+        await landed;
+        announceDraftKept(created, keptText, true);
       })()
         .catch((error) => {
           const transport = isTransportFailure(error);
@@ -3867,8 +3905,9 @@ function ComposerBody({
       return;
     }
     if (!cued) successFeedback();
+    // What happened is said where the draft lands (announceDraftKept), once
+    // it is kept: a held Send that fails to keep says that instead.
     sendRef.current?.(undefined, undefined, false, true);
-    announce(tr("composer.savedAsDraft"));
     if (parkedTimerRef.current !== null) clearTimeout(parkedTimerRef.current);
     setParked(true);
     parkedTimerRef.current = setTimeout(() => {
