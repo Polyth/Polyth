@@ -380,6 +380,7 @@ export const uk: AppMessages = {
   "composer.stack.unfold": "Показати, що чекає над полем повідомлення: {items}",
   "composer.stack.unfoldHint": "Показати все над полем повідомлення",
   "composer.stack.fold": "Згорнути рядки над полем повідомлення",
+  "composer.stack.lineFoldHint": "{action} · Alt+клік: усі блоки",
   "composer.stack.queued": "У черзі: {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "Дозволити Polyth використовувати типове значення поточного робочого простору",
   "composer.mainWorkspace": "Основний робочий простір",

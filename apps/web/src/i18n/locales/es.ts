@@ -380,6 +380,7 @@ export const es: AppMessages = {
   "composer.stack.unfold": "Mostrar lo que espera sobre el cuadro de texto: {items}",
   "composer.stack.unfoldHint": "Mostrar todo sobre el cuadro de texto",
   "composer.stack.fold": "Contraer las líneas sobre el cuadro de texto",
+  "composer.stack.lineFoldHint": "{action} · Alt+clic: todos los bloques",
   "composer.stack.queued": "En cola: {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "Dejar que Polyth use el espacio de trabajo predeterminado actual",
   "composer.mainWorkspace": "Espacio de trabajo principal",

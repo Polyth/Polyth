@@ -62,7 +62,7 @@ import { subagentActivityLabel } from "./sidebar/SubagentCount.tsx";
 import { AgentStatusDock, Button, IconButton } from "./ui/index.ts";
 import UiIcon from "./ui/Icon.tsx";
 import { BranchIcon, ChevronDownIcon, PauseIcon, PlayIcon, ShieldAlertIcon, StopIcon } from "./ui/icons.ts";
-import { usePendingStackToken } from "@polyth/web-sdk/pending-stack";
+import { usePendingStackLineFold, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
 import PausedMark from "./PausedMark.tsx";
 import "./SubagentActivityDock.css";
 
@@ -721,6 +721,10 @@ export function SubagentBranchIsland({ children }: { children: ReactElement }) {
   const listed = branch ? (branch.showAll ? count : Math.min(count, LISTED_ROWS)) : 0;
   const asks = branch?.rows.some((row) => row.ask !== undefined) ?? false;
   const compact = branch?.compact ?? false;
+  const setCompact = branch?.setCompact;
+  // The branch's own fold: lights the list before it folds into the line; an
+  // Alt+click folds or opens every line of the stack that folds on its own.
+  const lineFold = usePendingStackLineFold(!compact, useCallback((open: boolean) => setCompact?.(!open), [setCompact]));
   const stackRef = usePendingStackToken(branch && count > 0 ? {
     id: "subagents",
     icon: <UiIcon icon={BranchIcon} size="sm" />,
@@ -731,6 +735,7 @@ export function SubagentBranchIsland({ children }: { children: ReactElement }) {
     rows: compact ? 0 : listed + (count > listed ? 1 : 0),
   } : null);
   if (!branch) return children;
+  const foldLabel = tr(compact ? "subagentdock.showSubagents" : "subagentdock.hideSubagents", { count });
   return (
     <section
       ref={stackRef}
@@ -746,11 +751,11 @@ export function SubagentBranchIsland({ children }: { children: ReactElement }) {
           type="button"
           className="subagent-island-fold"
           aria-expanded={!compact}
-          aria-label={tr(compact ? "subagentdock.showSubagents" : "subagentdock.hideSubagents", { count })}
-          title={tr(compact ? "subagentdock.showSubagents" : "subagentdock.hideSubagents", { count })}
+          aria-label={foldLabel}
+          title={tr("composer.stack.lineFoldHint", { action: foldLabel })}
           {...(asks ? { "data-attention": "" } : {})}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => branch.setCompact(!compact)}
+          {...lineFold}
         >
           <span className="subagent-island-fold-mark"><UiIcon icon={BranchIcon} size="sm" /></span>
           <span className="subagent-island-fold-count">{count}</span>

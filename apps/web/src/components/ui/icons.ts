@@ -46,6 +46,8 @@ const ChevronDown = createIcon("chevron-down", nodes.ChevronDown);
 const ChevronLeft = createIcon("chevron-left", nodes.ChevronLeft);
 const ChevronRight = createIcon("chevron-right", nodes.ChevronRight);
 const ChevronUp = createIcon("chevron-up", nodes.ChevronUp);
+const ChevronsDownUp = createIcon("chevrons-down-up", nodes.ChevronsDownUp);
+const ChevronsUpDown = createIcon("chevrons-up-down", nodes.ChevronsUpDown);
 const CircleAlert = createIcon("circle-alert", nodes.CircleAlert, ["alert-circle"]);
 const CircleCheck = createIcon("circle-check", nodes.CircleCheck, ["check-circle-2"]);
 const CircleHelp = createIcon("circle-question-mark", nodes.CircleHelp, ["help-circle","circle-help"]);
@@ -283,6 +285,9 @@ export {
   ChevronUp as ChevronUpIcon,
   ChevronRight as ChevronRightIcon,
   ChevronLeft as ChevronLeftIcon,
+  // the pending stack's fold-all tab: fold every line / open them again
+  ChevronsDownUp as FoldAllIcon,
+  ChevronsUpDown as UnfoldAllIcon,
   SkipBack as SkipBackIcon,
   SkipForward as SkipForwardIcon,
   ArrowLeft as BackIcon,

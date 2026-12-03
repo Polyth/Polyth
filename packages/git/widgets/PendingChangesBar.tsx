@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { noteGitActivity, useGitStatus, refreshGitStatus } from "./gitStatusStore.ts";
 import { selectPendingChanges, sessionEditedPaths } from "../../../apps/web/src/pendingChanges.ts";
 import {
@@ -13,7 +13,7 @@ import {
 import { resolveSessionActivity } from "../../../apps/web/src/sessionActivity.ts";
 import { reportGitError } from "./gitRefusal.ts";
 import { api } from "@polyth/session/web-api";
-import { usePendingStackToken } from "@polyth/web-sdk/pending-stack";
+import { usePendingStackLineFold, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import AgentLiveStatusDock from "../../../apps/web/src/components/AgentLiveStatusDock.tsx";
 import {
@@ -39,6 +39,14 @@ const DIFF_STAT_SETTLE_MS = 300;
 const DIFF_STAT_TURN_GAP_MS = 5_000;
 
 const EMPTY_STATS: DiffLineStats = { additions: 0, deletions: 0 };
+
+/** The edited-files list stays open or folded on this device, as the
+ *  subagent list does: a person who opened it keeps it open. */
+const FILES_OPEN_KEY = "polyth.git.editedFilesOpen.v1";
+
+function readFilesOpen(): boolean {
+  try { return localStorage.getItem(FILES_OPEN_KEY) === "true"; } catch { return false; }
+}
 
 interface DiffStatsSnapshot {
   changeKey: string;
@@ -142,7 +150,14 @@ export default function PendingChangesBar() {
   );
   const changeKey = [...selected.paths].sort().join("\0");
   const [diffStats, setDiffStats] = useState<DiffStatsSnapshot | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpenState] = useState(readFilesOpen);
+  const setDetailsOpen = useCallback((open: boolean) => {
+    setDetailsOpenState(open);
+    try { localStorage.setItem(FILES_OPEN_KEY, String(open)); } catch { /* private mode */ }
+  }, []);
+  // The line's own fold (a click on its row or chevron): lights the list
+  // before it folds; an Alt+click folds or opens every line of the stack.
+  const lineFold = usePendingStackLineFold(detailsOpen, setDetailsOpen);
   const [filesExpanded, setFilesExpanded] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const statRound = useRef({ at: 0, tookMs: 0 });
@@ -313,6 +328,7 @@ export default function PendingChangesBar() {
           title={title}
           state="completed"
           expanded={false}
+          opens="up"
           additions={totals?.additions}
           deletions={totals?.deletions}
           label={title}
@@ -320,7 +336,7 @@ export default function PendingChangesBar() {
             additions: totals?.additions ?? 0,
             deletions: totals?.deletions ?? 0,
           })}
-          onToggle={() => setDetailsOpen(true)}
+          onToggle={lineFold.onClick}
         />
       </section>
     );
@@ -336,7 +352,7 @@ export default function PendingChangesBar() {
         onClick={(event) => {
           if ((event.target as Element).closest("button, a, input, select, textarea, [role='button']")) return;
           if (window.getSelection()?.toString()) return;
-          setDetailsOpen(false);
+          lineFold.onClick(event);
         }}
       >
         <div className="pending-changes-lead">
@@ -377,7 +393,9 @@ export default function PendingChangesBar() {
           size="sm"
           icon={ChevronDownIcon}
           label={tr("pendingchangesbar.collapse")}
-          onClick={() => setDetailsOpen(false)}
+          title={tr("composer.stack.lineFoldHint", { action: tr("pendingchangesbar.collapse") })}
+          aria-expanded
+          {...lineFold}
         />
         <div className="pending-changes-list">
           {visible.map((path) => (

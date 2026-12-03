@@ -4,7 +4,12 @@
 // registered a token hides and one spine line above the composer card shows
 // the tokens in stack order; a line that registered none (a package row, a
 // notice that must stay in sight) never folds. The stack folds only when it
-// takes two rows or more: one line has nothing to fold into.
+// takes two rows or more: one line has nothing to fold into. The fold-all
+// control is the composer card's own tab, never a line's.
+//
+// A line that folds on its own (the subagent list, the edited files) keeps
+// its own chevron: `usePendingStackLineFold` lights that one line before a
+// fold and lets an Alt+click fold or open every such line at once.
 //
 // Pure client UI state. The fold is a per-device preference (a phone starts
 // folded, a desktop open), never session history. docs/dev/ui.md "Folding the
@@ -18,6 +23,9 @@ import {
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
+  type FocusEvent,
+  type MouseEvent,
+  type PointerEvent,
   type ReactNode,
 } from "react";
 
@@ -56,9 +64,22 @@ export interface PendingStackSnapshot {
   active: boolean;
   /** Tokens in stack order, top to bottom. */
   entries: readonly PendingStackEntry[];
-  /** Where the open stack's fold control stands: the box of the first line
-   *  that can hold it (null while folded or with nothing to fold). */
-  foldHost: HTMLElement | null;
+}
+
+/** A line's own fold (its list or details), for the Alt+click that folds or
+ *  opens every such line at once. */
+export interface PendingStackLineFold {
+  open: boolean;
+  setOpen(open: boolean): void;
+}
+
+/** What a line's own fold control (its chevron) spreads onto itself. */
+export interface PendingStackLineFoldProps {
+  onClick: (event: MouseEvent<HTMLElement>) => void;
+  onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
+  onPointerLeave: () => void;
+  onFocus: (event: FocusEvent<HTMLElement>) => void;
+  onBlur: () => void;
 }
 
 /** A fold container: the composer dock and the composer root. A line is the
@@ -66,10 +87,13 @@ export interface PendingStackSnapshot {
 export const PENDING_STACK_CONTAINER = "data-pending-stack";
 const FOLDED = "data-stack-folded";
 const MOVING = "data-stack-moving";
-const FIRST = "data-stack-first";
-/** The fold control is under the pointer or keyboard: the lines it would
- *  fold say so, as one run ("start", "mid", "end", or "both" for one line). */
+/** A fold control is under the pointer or keyboard: the lines it would fold
+ *  say so, as one run ("start", "mid", "end", or "both" for one line). */
 const PREVIEW = "data-stack-preview";
+/** While the stack moves, how open it stands (1 open … 0 folded), set on each
+ *  fold container the motion touches, so a box outside the lines (the card's
+ *  tab lane) moves on the same clock. Absent at rest. */
+const OPEN_FRACTION = "--pending-stack-open";
 const PREFERENCE_KEY = "polyth.composerStack.folded.v1";
 /** One fold or opening, end to end. Longer than --motion-surface: the stack
  *  travels its whole height, and a soft start reads as a slide, not a snap. */
@@ -109,13 +133,6 @@ function lineOf(anchor: HTMLElement | null): HTMLElement | null {
     node = node.parentElement;
   }
   return null;
-}
-
-/** A box the fold control can stand in: rendered, and not itself a control
- *  (a button inside a button is no longer a button to assistive tech). */
-const INTERACTIVE = "button, a[href], input, select, textarea, summary, [role='button']";
-function canHost(element: HTMLElement): boolean {
-  return !element.hidden && !element.matches(INTERACTIVE);
 }
 
 function depthIn(element: HTMLElement, line: HTMLElement): number {
@@ -199,12 +216,15 @@ export class PendingStackStore {
   private readonly listeners = new Set<() => void>();
   private readonly applied = new Set<HTMLElement>();
   private readonly intent = new WeakMap<HTMLElement, boolean>();
-  private host: HTMLElement | null = null;
-  /** The lines the open stack would fold, in stack order, each with its box
-   *  on the grid; and the boxes lit now, by line. */
+  /** Every live line's box on the grid, in stack order; the lines the open
+   *  stack would fold (all of them, or none); and the boxes lit now, by line. */
+  private boxes: Array<{ line: HTMLElement; box: HTMLElement }> = [];
   private foldable: Array<{ line: HTMLElement; box: HTMLElement }> = [];
   private lit = new Map<HTMLElement, HTMLElement>();
   private previewing = false;
+  /** A line's own fold control under the pointer or keyboard. */
+  private previewControl: HTMLElement | null = null;
+  private readonly lineFolds = new Map<string, PendingStackLineFold>();
   private seq = 0;
   private folded: boolean;
   private snapshot: PendingStackSnapshot;
@@ -223,13 +243,15 @@ export class PendingStackStore {
   /** The lines in the motion, in stack order, measured at rest. */
   private moving: MovingLine[] = [];
   private spine: { row: HTMLElement; height: number; gone: () => void } | null = null;
+  /** The fold containers carrying OPEN_FRACTION during the motion. */
+  private readonly containers = new Set<HTMLElement>();
   /** Inline values a moving box had before the motion wrote its own. */
   private readonly saved = new Map<HTMLElement, Map<string, [string, string]>>();
 
   constructor(options: { defaultFolded: boolean; motion?: () => boolean }) {
     this.folded = readPreference(options.defaultFolded);
     this.motion = options.motion ?? (() => true);
-    this.snapshot = { folded: this.folded, foldable: false, active: false, entries: [], foldHost: null };
+    this.snapshot = { folded: this.folded, foldable: false, active: false, entries: [] };
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -265,12 +287,35 @@ export class PendingStackStore {
     this.recompute(true);
   }
 
-  /** The fold control is under the pointer or holds the keyboard's focus:
-   *  light the lines it would fold. */
+  /** The fold-all control is under the pointer or holds the keyboard's
+   *  focus: light the lines it would fold. */
   setPreview(on: boolean): void {
     if (on === this.previewing) return;
     this.previewing = on;
     this.paintPreview();
+  }
+
+  /** A line's own fold control is under the pointer or holds the keyboard's
+   *  focus: light the one line that holds it, until that control says it
+   *  left (another control's leaving never puts this light out). */
+  previewLine(control: HTMLElement, on: boolean): void {
+    if (on ? control === this.previewControl : control !== this.previewControl) return;
+    this.previewControl = on ? control : null;
+    this.paintPreview();
+  }
+
+  /** A line that folds on its own joins (or, with null, leaves) the lines an
+   *  Alt+click folds or opens together. */
+  setLineFold(key: string, fold: PendingStackLineFold | null): void {
+    if (fold) this.lineFolds.set(key, fold);
+    else this.lineFolds.delete(key);
+  }
+
+  /** Folds or opens every line that folds on its own. */
+  setLinesOpen(open: boolean): void {
+    for (const fold of [...this.lineFolds.values()]) {
+      if (fold.open !== open) fold.setOpen(open);
+    }
   }
 
   /** Releases every line it changed (the chat surface is leaving). */
@@ -278,6 +323,7 @@ export class PendingStackStore {
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
     for (const element of [...this.saved.keys()]) this.release(element);
+    this.containers.clear();
     this.moving = [];
     this.spine = null;
     for (const line of this.applied) {
@@ -285,7 +331,8 @@ export class PendingStackStore {
       this.unlight(line);
     }
     this.applied.clear();
-    this.setHost(null);
+    this.lineFolds.clear();
+    this.previewControl = null;
     this.listeners.clear();
   }
 
@@ -305,32 +352,16 @@ export class PendingStackStore {
     const foldable = rows >= 2;
     const active = this.folded && foldable;
     const lines = [...new Set(live.map((item) => item.line))];
-    // The fold control stands on the first line that has a box for it: the
-    // outermost anchor of that line, so it shares the line's start and end.
-    let foldHost: HTMLElement | null = null;
-    if (foldable && !active) {
-      for (const line of lines) {
-        const hosts = live.filter((item) => item.line === line && canHost(item.anchor)).map((item) => item.anchor);
-        if (hosts.length === 0) continue;
-        foldHost = hosts.reduce((best, next) => depthIn(next, line) < depthIn(best, line) ? next : best);
-        break;
-      }
-    }
     this.apply(lines, active, animate);
-    if (!foldHost && active && this.folding() && this.host?.isConnected) {
-      // The fold control slides away on its line: dropping it (and the room
-      // its line keeps for it) at the press would jump inside that line.
-      foldHost = this.host;
-    }
     // A line's box on the grid is its outermost shown anchor; a line whose
     // anchors are all hidden is its own box.
-    this.foldable = foldable && !active ? lines.map((line) => {
+    this.boxes = lines.map((line) => {
       const boxes = live.filter((item) => item.line === line && !item.anchor.hidden).map((item) => item.anchor);
       const box = boxes.length === 0 ? line : boxes.reduce((best, next) => depthIn(next, line) < depthIn(best, line) ? next : best);
       return { line, box };
-    }) : [];
+    });
+    this.foldable = foldable && !active ? this.boxes : [];
     this.paintPreview();
-    this.setHost(foldHost);
     const entries = live.map(({ key, token }) => ({ key, token }));
     const previous = this.snapshot;
     // The snapshot changes identity only when what it says changes, so a line
@@ -338,15 +369,16 @@ export class PendingStackStore {
     // its words do.
     if (
       previous.folded === this.folded && previous.foldable === foldable && previous.active === active
-      && previous.foldHost === foldHost && sameEntries(previous.entries, entries)
+      && sameEntries(previous.entries, entries)
     ) return;
-    this.snapshot = { folded: this.folded, foldable, active, entries, foldHost };
+    this.snapshot = { folded: this.folded, foldable, active, entries };
     this.notify();
   }
 
-  /** Lights each foldable line's box on the grid while previewing. */
+  /** Lights each foldable line's box on the grid while the fold-all control
+   *  previews, or the one line whose own fold control does. */
   private paintPreview(): void {
-    const shown = this.previewing ? this.foldable : [];
+    const shown = this.previewing ? this.foldable : this.lineOfControl(this.previewControl);
     const next = new Map<HTMLElement, HTMLElement>();
     shown.forEach(({ line, box }, index) => {
       const first = index === 0;
@@ -363,15 +395,17 @@ export class PendingStackStore {
     this.lit = next;
   }
 
+  /** The shown line that holds a control, with its box on the grid. */
+  private lineOfControl(control: HTMLElement | null): Array<{ line: HTMLElement; box: HTMLElement }> {
+    if (!control?.isConnected) return [];
+    const line = lineOf(control);
+    if (!line || line.hasAttribute(FOLDED)) return [];
+    return [this.boxes.find((entry) => entry.line === line) ?? { line, box: line }];
+  }
+
   private unlight(line: HTMLElement): void {
     this.lit.get(line)?.removeAttribute(PREVIEW);
     this.lit.delete(line);
-  }
-
-  private setHost(host: HTMLElement | null): void {
-    if (this.host && this.host !== host) this.host.removeAttribute(FIRST);
-    this.host = host;
-    host?.setAttribute(FIRST, "");
   }
 
   private apply(lines: HTMLElement[], active: boolean, animate: boolean): void {
@@ -447,10 +481,6 @@ export class PendingStackStore {
   /** A fold or an opening is under way (from the press to its last frame). */
   private running(): boolean {
     return this.frame !== 0 || this.moving.length > 0 || this.spine !== null;
-  }
-
-  private folding(): boolean {
-    return this.target === 1 && this.running();
   }
 
   /** A line joins the motion at rest; one already moving keeps its measure. */
@@ -540,6 +570,9 @@ export class PendingStackStore {
         opacity: String(spineInk(x)),
       });
     }
+    for (const item of this.moving) if (item.line.parentElement) this.containers.add(item.line.parentElement);
+    if (this.spine?.row.parentElement) this.containers.add(this.spine.row.parentElement);
+    for (const container of this.containers) this.write(container, { [OPEN_FRACTION]: String(1 - x) });
   }
 
   private finish(target: 0 | 1): void {
@@ -566,7 +599,9 @@ export class PendingStackStore {
         spine.gone();
       }
     }
-    // The fold control leaves its line once that line has slid away.
+    for (const container of this.containers) this.release(container);
+    this.containers.clear();
+    // What the stack offers now (the boxes a fold-all lights) once it rests.
     this.recompute(false);
   }
 
@@ -629,7 +664,7 @@ export function PendingStackProvider({ store, children }: { store: PendingStackS
   return createElement(PendingStackContext.Provider, { value: store }, children);
 }
 
-const EMPTY: PendingStackSnapshot = { folded: false, foldable: false, active: false, entries: [], foldHost: null };
+const EMPTY: PendingStackSnapshot = { folded: false, foldable: false, active: false, entries: [] };
 const noop = () => () => {};
 
 /** The stack's fold state for the spine and its controls; null outside a
@@ -664,4 +699,61 @@ export function usePendingStackToken(token: PendingStackToken | null): (element:
   });
   useLayoutEffect(() => () => { store?.remove(key); }, [store, key]);
   return ref;
+}
+
+/**
+ * A line's own fold control (its chevron): spread the returned handlers on
+ * it. A click folds or opens the line; an Alt+click folds or opens every line
+ * that folds on its own, all to the state this one is headed for. While the
+ * line is open, a mouse over the control or the keyboard's focus on it (never
+ * a tap: it would flash just before the fold) lights the line it folds.
+ * Outside a folding dock it only folds its own line.
+ */
+export function usePendingStackLineFold(open: boolean, setOpen: (open: boolean) => void): PendingStackLineFoldProps {
+  const store = useContext(PendingStackContext);
+  const key = useId();
+  const latest = useRef({ open, setOpen });
+  latest.current = { open, setOpen };
+  // The control whose light is on, so only it puts that light out.
+  const lit = useRef<HTMLElement | null>(null);
+  const light = (control: HTMLElement) => {
+    lit.current = control;
+    store?.previewLine(control, true);
+  };
+  const unlight = () => {
+    if (lit.current) store?.previewLine(lit.current, false);
+    lit.current = null;
+  };
+  const unlightRef = useRef(unlight);
+  unlightRef.current = unlight;
+  useLayoutEffect(() => {
+    if (!store) return;
+    store.setLineFold(key, {
+      get open() { return latest.current.open; },
+      setOpen: (next) => latest.current.setOpen(next),
+    });
+    return () => {
+      store.setLineFold(key, null);
+      unlightRef.current();
+    };
+  }, [store, key]);
+  // The light answers what a press would do: nothing to light while closed.
+  useLayoutEffect(() => {
+    if (!open) unlightRef.current();
+  }, [open]);
+  return {
+    onClick: (event) => {
+      unlight();
+      if (event.altKey && store) store.setLinesOpen(!open);
+      else setOpen(!open);
+    },
+    onPointerEnter: (event) => {
+      if (open && event.pointerType === "mouse") light(event.currentTarget);
+    },
+    onPointerLeave: unlight,
+    onFocus: (event) => {
+      if (open && event.currentTarget.matches(":focus-visible")) light(event.currentTarget);
+    },
+    onBlur: unlight,
+  };
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import Icon from "./Icon.tsx";
 import {
   ChevronDownIcon,
@@ -17,7 +17,14 @@ export interface RunSummaryProps {
   meta?: ReactNode;
   state: RunSummaryState;
   expanded: boolean;
-  onToggle: () => void;
+  /** The press, with its modifier keys (an Alt+click folds every line of the
+   *  pending stack). */
+  onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** Where the details open: below the summary (the transcript, default) or
+   *  above it (a line of the pending stack, which grows up from the
+   *  composer). The chevron points where a press moves the details: down to
+   *  open and up to close below, up to open and down to close above. */
+  opens?: "down" | "up";
   additions?: number;
   deletions?: number;
   /** Localized accessible name for the toggle; the primitive owns no copy. */
@@ -51,8 +58,9 @@ export default function RunSummary({
   diffLabel,
   className,
   copy,
+  opens = "down",
 }: RunSummaryProps) {
-  const Chevron = expanded ? ChevronUpIcon : ChevronDownIcon;
+  const Chevron = expanded !== (opens === "up") ? ChevronUpIcon : ChevronDownIcon;
   return (
     <button
       type="button"

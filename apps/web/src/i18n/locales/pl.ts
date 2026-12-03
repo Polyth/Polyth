@@ -380,6 +380,7 @@ export const pl: AppMessages = {
   "composer.stack.unfold": "Pokaż, co czeka nad polem wiadomości: {items}",
   "composer.stack.unfoldHint": "Pokaż wszystko nad polem wiadomości",
   "composer.stack.fold": "Zwiń wiersze nad polem wiadomości",
+  "composer.stack.lineFoldHint": "{action} · Alt+kliknięcie: wszystkie bloki",
   "composer.stack.queued": "W kolejce: {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "Pozwól, aby Polyth używał bieżącego obszaru roboczego jako domyślnego",
   "composer.mainWorkspace": "Główny obszar roboczy",

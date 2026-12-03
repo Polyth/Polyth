@@ -248,7 +248,7 @@ import { contextTokensUsed } from "../reduce.ts";
 import { effectiveAttachmentSupport, attachmentModality } from "@polyth/contracts";
 import { primaryPointerIsFine, useShellMode } from "../responsiveShell.ts";
 import { PENDING_STACK_CONTAINER, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
-import PendingStackSpine from "./PendingStackSpine.tsx";
+import PendingStackSpine, { PendingStackTab } from "./PendingStackSpine.tsx";
 import { focusOnChatOpen } from "./composerOpenFocus.ts";
 import {
   getGuardrails, guardedModelSwitcherVisible, guardedShellAllowed, useGuardrails,
@@ -5279,6 +5279,8 @@ function ComposerBody({
             (reason) => setUiError(tr("composer.couldNotAttach", { reason })), attachFiles);
         }}
       >
+      {/* The stack's fold-all tab, centred on the card's top edge. */}
+      {!widgetMode && <PendingStackTab />}
       {/* Always mounted so it can fade out as well as in; it never takes the
           pointer, so the drag keeps landing on the card underneath. */}
       <div className="composer-drop-overlay" data-active={dropHint ? "true" : "false"} aria-hidden={dropHint ? undefined : true}>

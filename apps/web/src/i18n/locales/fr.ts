@@ -380,6 +380,7 @@ export const fr: AppMessages = {
   "composer.stack.unfold": "Afficher ce qui attend au-dessus de la zone de saisie : {items}",
   "composer.stack.unfoldHint": "Tout afficher au-dessus de la zone de saisie",
   "composer.stack.fold": "Replier les lignes au-dessus de la zone de saisie",
+  "composer.stack.lineFoldHint": "{action} · Alt+clic : tous les blocs",
   "composer.stack.queued": "En file d’attente : {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "Laissez Polyth utiliser l'espace de travail actuel par défaut",
   "composer.mainWorkspace": "Espace de travail principal",

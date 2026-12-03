@@ -251,6 +251,7 @@ test("the agent's line folds its branch into its count and back, remembered on t
     assert.ok(toggle, "the fold sits on the agent's own line, not a head row");
     assert.equal(toggle.getAttribute("aria-expanded"), "true", "a device starts open");
     assert.equal(toggle.getAttribute("aria-label"), "Hide subagents");
+    assert.equal(toggle.title, "Hide subagents · Alt+click: all blocks", "its tip names the fold-all click");
     assert.equal(text(toggle), "3", "the line's count is the branch's");
     assert.equal(fold.hasAttribute("inert"), false);
 

@@ -12,41 +12,88 @@
   justify-content: flex-end;
 }
 
-/* The open stack's first line carries the fold control on the trailing
-   column, in the line's own box on the stack's grid (its outermost token
-   anchor; never a control itself). The line's own trailing words and glyphs step one slot inward: the
-   line's end column moves by the control's room (tokens.css defines the
-   column; it is restated here because a property cannot read itself). */
-[data-stack-first] {
-  position: relative;
-  --composer-stack-fold-room: calc(var(--icon-sm) + var(--space-3));
-  --composer-stack-end: calc(var(--composer-stack-mark) - var(--icon-sm) / 2 + var(--composer-stack-fold-room));
+/* The fold-all tab: a small pill of the card's own material centred on the
+   composer card's top edge, half in the lane the card leaves above itself
+   for it, half over the card's own top padding. It belongs to the card, so
+   it stands in one place whatever line is on top, folded or open, and no
+   line's own chevron ever moves for it. */
+.composer-card:has(> .pending-stack-tab) {
+  --pending-stack-tab-h: 20px;
+  --composer-stack-gap: calc(var(--pending-stack-tab-h) / 2 + var(--space-1));
 }
-/* A status line reaches up into the timeline for its touch target: its first
-   row starts below that reach. */
-:is(.subagent-island, .pending-changes-bar)[data-stack-first] {
-  --composer-stack-fold-top: var(--composer-stack-pull, var(--composer-stack-reach));
-  --composer-stack-fold-row: var(--composer-stack-row);
-}
-.pending-stack-fold {
+.pending-stack-tab {
   position: absolute;
-  z-index: 1;
-  inset-block-start: calc(var(--composer-stack-fold-top, 0px) + (var(--composer-stack-fold-row, max(var(--composer-stack-row), var(--hit-min))) - var(--composer-stack-control)) / 2);
-  inset-inline-end: calc(var(--composer-stack-mark) - var(--icon-sm) / 2 - (var(--composer-stack-control) - var(--icon-sm)) / 2);
-  inline-size: var(--composer-stack-control);
-  block-size: var(--composer-stack-control);
-  min-inline-size: 0;
-  min-block-size: 0;
+  z-index: 2;
+  top: 0;
+  /* Centred: the same in either writing direction. */
+  left: 50%;
+  translate: -50% -50%;
+  display: block;
+  box-sizing: border-box;
+  inline-size: calc(var(--pending-stack-tab-h) * 1.8);
+  block-size: var(--pending-stack-tab-h);
+  padding: 0;
+  /* The card's own edge and fill, whatever the look, glass setting or focus
+     paints there; the fill lies over the chat's background, since a glass
+     card's fill is see-through and the card's top edge must not run
+     through the tab. */
+  border: inherit;
+  border-radius: var(--radius-island);
+  background: inherit;
+  background-color: var(--chat-bg, var(--bg));
+  box-shadow: var(--shadow-sm);
+  /* The plate is the button's: a press on its rim is the button's too. */
+  pointer-events: none;
+}
+.pending-stack-tab > .ui-icon-btn {
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  border-radius: inherit;
   color: var(--muted);
+  pointer-events: auto;
+}
+.pending-stack-tab > .ui-icon-btn::after {
+  inline-size: calc(100% + 2px);
+  block-size: calc(100% + 2px);
 }
 @media (hover: hover) {
-  .pending-stack-fold:hover { color: var(--text); }
+  .pending-stack-tab > .ui-icon-btn:hover:where(:not(:disabled)) { color: var(--text); }
+}
+/* On touch the tab keeps a full target without growing. The editor is the
+   card's first target, so the reach ends at the tab's own bottom edge and
+   goes up instead: through the lane into the line above, where the folded
+   stack's spine opens the stack too. An open stack's last line is a target
+   of its own, so the lane widens until the reach takes only the room below
+   that line's words. The lane moves with the stack: while it folds or opens,
+   the store gives how open it stands (`--pending-stack-open`, on its clock);
+   at rest, the tab's state does. */
+@media (pointer: coarse) {
+  .composer-card:has(> .pending-stack-tab) {
+    --pending-stack-lane-open: var(--pending-stack-open, 0);
+    --composer-stack-gap: calc(var(--pending-stack-tab-h) / 2 + var(--space-1)
+      + (var(--space-4) - var(--space-1)) * var(--pending-stack-lane-open));
+  }
+  .composer-card:has(> .pending-stack-tab > [aria-expanded="true"]) {
+    --pending-stack-lane-open: var(--pending-stack-open, 1);
+  }
+  .pending-stack-tab > .ui-icon-btn::after {
+    top: auto;
+    bottom: -1px;
+    inline-size: max(100%, var(--hit-min) + var(--space-2));
+    block-size: max(100%, var(--hit-min));
+    transform: translateX(-50%);
+  }
 }
 
-/* The fold control under the pointer or the keyboard lights every line it
-   would fold: one soft accent wash over the run of their boxes on the grid
-   (the store marks each line's outermost shown anchor), rounded at its two
-   ends only, that eases in and stays on each line as it folds into the spine.
+/* A fold control under the pointer or the keyboard lights every line it
+   would fold: the card's tab every line, a line's own chevron that line
+   alone (`usePendingStackLineFold`). One neutral band over the run of their
+   boxes on the grid (the store marks each line's outermost shown anchor),
+   rounded at its two ends only, that eases in and stays on each line as it
+   folds into the spine. It is the theme's strong ink overlay, a step above
+   a row's hover band, never the accent: an accent wash reads as a selection,
+   not as what a press takes away.
    Every corner is set here: a line's own radius (the suggestion's hover
    band) would cut the run into pills. Lines that do not fold stay as they
    are. A transient answer to the pointer, not a plate: nothing paints it at
@@ -55,7 +102,7 @@
   --stack-preview-top: 0px;
   --stack-preview-bottom: 0px;
   border-radius: var(--stack-preview-top) var(--stack-preview-top) var(--stack-preview-bottom) var(--stack-preview-bottom);
-  background-color: var(--accent-wash);
+  background-color: var(--surface-overlay-strong);
   animation: pending-stack-preview-in var(--motion-fast) var(--motion-ease);
 }
 :root :is([data-stack-preview="start"], [data-stack-preview="both"]) { --stack-preview-top: var(--radius-control); }
@@ -63,8 +110,8 @@
 @keyframes pending-stack-preview-in { from { background-color: transparent; } }
 
 /* The spine: a line of the stack on the stack's grid. The first mark centres
-   on the marks' column, the chevron ends on the trailing column, and no
-   plate, border or shadow is painted in any look. */
+   on the marks' column, and no plate, border or shadow is painted in any
+   look; its fold glyph is the card's tab right below it. */
 .pending-stack-spine {
   --text-dim: var(--chat-ink-dim);
   --muted: var(--chat-ink-muted);
@@ -151,15 +198,9 @@
   font-size: var(--font-meta);
   line-height: 1.5;
 }
-.pending-stack-chevron {
-  flex: none;
-  margin-inline-start: auto;
-  color: var(--muted);
-  transition: color var(--motion-fast) var(--motion-ease);
-}
 @media (hover: hover) {
-  .pending-stack-spine:hover :is(.pending-stack-token, .pending-stack-chevron) { color: var(--text); }
-  .pending-stack-spine:hover .pending-stack-mark:not([data-accent]) { color: var(--text-dim); }
+  .pending-stack-spine:hover:where(:not(:disabled)) .pending-stack-token { color: var(--text); }
+  .pending-stack-spine:hover:where(:not(:disabled)) .pending-stack-mark:not([data-accent]) { color: var(--text-dim); }
 }
 @media (hover: none) {
   .pending-stack-key { display: none; }
@@ -172,3 +213,9 @@
   .pending-stack-row[data-crowded] .pending-stack-token[data-lead] :is(.pending-stack-lead, .pending-stack-key) { display: none; }
   .pending-stack-row[data-crowded] .pending-stack-token[data-lead] .pending-stack-value { display: inline; }
 }
+
+/* The phone card clips while it morphs between its resting row and its
+   engaged form (styles.css, composerMorph.ts): the tab steps out of sight
+   until the card settles rather than show half of itself. */
+.pending-stack-tab { transition: opacity var(--motion-fast) var(--motion-ease); }
+.composer-mobile[data-composer-morph] .pending-stack-tab { opacity: 0; }

@@ -10311,7 +10311,8 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
    size, the words in --text-dim and their glyphs in --muted. The chat inks keep
    them readable on any wallpaper. Lines abut; whichever line comes last, the
    stack's one gap, --space-1, parts it from the card, in place of the
-   density's top padding. */
+   density's top padding (the fold tab's lane while the card carries one:
+   --composer-stack-gap, PendingStackSpine.css). */
 .conversation-composer-dock:has(.agent-status-dock, .pending-changes-bar, .subagent-island) > .composer {
   padding-block-start: 0;
 }
@@ -10319,7 +10320,8 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
   padding-block-start: 0;
 }
 .conversation-composer-dock:has(.answer-later, .session-waits, .agent-status-dock, .pending-changes-bar, .subagent-island, .queue-list, .composer-suggestion, .mention-access) > .composer > .composer-card {
-  margin-block-start: var(--space-1);
+  /* Wider while the card carries the stack's fold tab (PendingStackSpine.css). */
+  margin-block-start: var(--composer-stack-gap, var(--space-1));
 }
 /* Only the first line may reach up into the timeline's bottom space; a line
    under another would take that line's taps, so it stands its target tall. */

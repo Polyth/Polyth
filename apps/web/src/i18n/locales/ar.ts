@@ -380,6 +380,7 @@ export const ar: AppMessages = {
   "composer.stack.unfold": "عرض ما ينتظر فوق مربع الكتابة: {items}",
   "composer.stack.unfoldHint": "عرض كل ما فوق مربع الكتابة",
   "composer.stack.fold": "طي الأسطر فوق مربع الكتابة",
+  "composer.stack.lineFoldHint": "{action} · Alt+نقر: كل الكتل",
   "composer.stack.queued": "في قائمة الانتظار: {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "اسمح لـ Polyth باستخدام مساحة العمل الحالية الافتراضية",
   "composer.mainWorkspace": "مساحة العمل الرئيسية",

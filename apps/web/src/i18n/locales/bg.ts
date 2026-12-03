@@ -380,6 +380,7 @@ export const bg: AppMessages = {
   "composer.stack.unfold": "Покажи какво чака над полето за писане: {items}",
   "composer.stack.unfoldHint": "Покажи всичко над полето за писане",
   "composer.stack.fold": "Свий редовете над полето за писане",
+  "composer.stack.lineFoldHint": "{action} · Alt+клик: всички блокове",
   "composer.stack.queued": "На опашка: {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "Позволете на Polyth да използва текущото работно пространство по подразбиране",
   "composer.mainWorkspace": "Основно работно пространство",

@@ -380,6 +380,7 @@ export const pt: AppMessages = {
   "composer.stack.unfold": "Mostrar o que aguarda acima da caixa de texto: {items}",
   "composer.stack.unfoldHint": "Mostrar tudo acima da caixa de texto",
   "composer.stack.fold": "Recolher as linhas acima da caixa de texto",
+  "composer.stack.lineFoldHint": "{action} · Alt+clique: todos os blocos",
   "composer.stack.queued": "Em fila: {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "Permitir que o Polyth utilize a predefinição atual do espaço de trabalho",
   "composer.mainWorkspace": "Área de trabalho principal",

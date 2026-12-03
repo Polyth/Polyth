@@ -380,6 +380,7 @@ export const zhCN: AppMessages = {
   "composer.stack.unfold": "显示输入框上方等待的内容：{items}",
   "composer.stack.unfoldHint": "显示输入框上方的全部内容",
   "composer.stack.fold": "折叠输入框上方的行",
+  "composer.stack.lineFoldHint": "{action} · Alt+点击：所有区块",
   "composer.stack.queued": "排队中：{count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "让 Polyth 使用当前工作区默认值",
   "composer.mainWorkspace": "主工作区",

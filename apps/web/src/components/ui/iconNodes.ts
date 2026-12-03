@@ -218,6 +218,16 @@ export const ChevronUp: IconNode = [
   ["path", { d: "m18 15-6-6-6 6", key: "153udz" }],
 ];
 
+export const ChevronsDownUp: IconNode = [
+  ["path", { d: "m7 20 5-5 5 5", key: "path-0" }],
+  ["path", { d: "m7 4 5 5 5-5", key: "path-1" }],
+];
+
+export const ChevronsUpDown: IconNode = [
+  ["path", { d: "m7 15 5 5 5-5", key: "path-0" }],
+  ["path", { d: "m7 9 5-5 5 5", key: "path-1" }],
+];
+
 export const CircleAlert: IconNode = [
   ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
   ["line", { x1: "12", x2: "12", y1: "8", y2: "12", key: "1pkeuh" }],

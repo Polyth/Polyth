@@ -380,6 +380,7 @@ export const de: AppMessages = {
   "composer.stack.unfold": "Anzeigen, was über dem Eingabefeld wartet: {items}",
   "composer.stack.unfoldHint": "Alles über dem Eingabefeld anzeigen",
   "composer.stack.fold": "Zeilen über dem Eingabefeld einklappen",
+  "composer.stack.lineFoldHint": "{action} · Alt+Klick: alle Blöcke",
   "composer.stack.queued": "In der Warteschlange: {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "Polyth den aktuellen Standard des Arbeitsbereichs verwenden lassen",
   "composer.mainWorkspace": "Hauptarbeitsbereich",

@@ -818,12 +818,15 @@ test("edited-files bubble expands to a card, lists a preview, reviews a file, an
     ev("tool/result", { callId: "w4", tool: "write", output: "ok" }),
   ]);
   activateSession(sessionId);
-  const view = await mounted(createElement(PendingChangesBar));
+  localStorage.removeItem("polyth.git.editedFilesOpen.v1");
+  let view = await mounted(createElement(PendingChangesBar));
   try {
     await act(async () => { await delay(40); });
     let bubble = view.container.querySelector<HTMLButtonElement>(".pending-changes-bar--collapsed .ui-run-summary");
     assert.ok(bubble, "collapsed run summary is the default");
     assert.equal(bubble.getAttribute("aria-expanded"), "false");
+    // The stack grows up from the composer: a folded line opens upward.
+    assert.ok(bubble.querySelector(".ui-run-summary-chevron.lucide-chevron-up"), "the folded line's chevron points up");
     assert.equal(bubble.getAttribute("aria-label"), "Edited 4 files");
     assert.match(view.container.textContent ?? "", /4 files/);
     assert.match(view.container.textContent ?? "", /\+10/);
@@ -884,6 +887,12 @@ test("edited-files bubble expands to a card, lists a preview, reviews a file, an
 
     await act(async () => { bubble.click(); });
     assert.equal(view.container.querySelector(".pending-changes-bar--collapsed"), null);
+    assert.equal(localStorage.getItem("polyth.git.editedFilesOpen.v1"), "true", "the open list is remembered on this device");
+    // Shown again (another chat, the turn ending), the list is still open.
+    await view.unmount();
+    view = await mounted(createElement(PendingChangesBar));
+    await act(async () => { await delay(40); });
+    assert.equal(view.container.querySelector(".pending-changes-bar--collapsed"), null, "the list comes back open");
     assert.match(view.container.textContent ?? "", /Edited 4 files/);
     assert.equal(
       view.container.querySelector(".pending-changes-bar")?.getAttribute("aria-label"),
@@ -924,7 +933,8 @@ test("edited-files bubble expands to a card, lists a preview, reviews a file, an
     const collapse = view.container.querySelector<HTMLButtonElement>('button[aria-label="Collapse"]');
     assert.ok(collapse, "Collapse returns to the bubble");
     assert.equal(collapse.querySelector(".ui-btn-label"), null, "Collapse is icon-only");
-    assert.ok(collapse.querySelector("svg"), "Collapse keeps a visible icon");
+    assert.ok(collapse.querySelector("svg.lucide-chevron-down"), "Collapse hides the list down into the line");
+    assert.match(collapse.title, /Alt\+click/, "its tip names the fold-all click");
     assert.equal(
       collapse.previousElementSibling?.classList.contains("pending-changes-actions"),
       true,
@@ -934,6 +944,7 @@ test("edited-files bubble expands to a card, lists a preview, reviews a file, an
     const collapsed = view.container.querySelector<HTMLButtonElement>(".pending-changes-bar--collapsed .ui-run-summary");
     assert.ok(collapsed);
     assert.equal(collapsed.getAttribute("aria-expanded"), "false");
+    assert.equal(localStorage.getItem("polyth.git.editedFilesOpen.v1"), "false");
     assert.equal(view.container.querySelector(".pending-changes-file"), null);
     assert.equal(labeledButton(view.container, "Undo"), undefined);
     assert.equal(labeledButton(view.container, "Review"), undefined);
@@ -966,6 +977,7 @@ test("edited-files bubble expands to a card, lists a preview, reviews a file, an
     );
   } finally {
     await view.unmount();
+    localStorage.removeItem("polyth.git.editedFilesOpen.v1");
     setModels([]);
     setGitBranch("");
     activateSession(null);

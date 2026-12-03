@@ -383,6 +383,7 @@ export const en = {
   "composer.stack.unfold": "Show what waits above the composer: {items}",
   "composer.stack.unfoldHint": "Show everything above the composer",
   "composer.stack.fold": "Fold the lines above the composer",
+  "composer.stack.lineFoldHint": "{action} · Alt+click: all blocks",
   "composer.stack.queued": "Queued: {count}",
   "composer.letPolythUseYourCurrentWorkspaceDefault": "Let Polyth use the current workspace default",
   "composer.mainWorkspace": "Main workspace",

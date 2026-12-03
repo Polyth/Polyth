@@ -4264,40 +4264,87 @@ one step in: its mark on the labels' column. Every line shares one type
 weight 400, `--text-dim`; stronger weight only for a line's action or waited-on
 object), trailing words take `--font-meta` in `--faint`. Lines abut, with no
 margin of their own; the stack's one gap, `--space-1`, lies between
-the last line and the card, replacing the composer's density top padding. The
+the last line and the card, replacing the composer's density top padding (it
+widens into the fold tab's lane while the card carries one, see "Folding the
+pending stack"). The
 phone's resting row, which shows no model line,
 stands on the same grid: Add centres on the marks' column and the Stop/Send disc
 ends with the trailing column.
 
-**Folding the pending stack.** Once the stack takes two rows or more, the person
-can fold it into one spine line right above the card (`PendingStackSpine`) and
-open it again. The spine is a line of the stack: no plate, the first mark on the
-marks' column, a `--muted` chevron (up) on the trailing column, and the whole line
-is one button (`aria-expanded`, named after every hidden line); under the
-pointer it takes the subagent rows' quiet `--surface-overlay-hover` band, never
-the shell's button slab. Each hidden
-line is its own mark plus its shortest value (`3h 26m`, `2`), in stack order;
-the most important line speaks in words instead (the agent's status, else the
+**Folding the pending stack.** Two controls fold, and each stands on what it
+folds. The whole stack folds from the composer card's own tab
+(`PendingStackTab`); a line that folds on its own (the subagent list, the edited
+files) keeps its own chevron. No line ever carries the fold-all control, and no
+line's chevron steps aside for it.
+
+*The tab* shows once the stack takes two rows or more. It is a small pill of
+the card's own edge and fill (`border` and `background` inherited from
+`.composer-card`, laid over `--chat-bg` so a see-through glass card's edge does
+not run through it) centred on the card's top edge: half in a lane the card
+leaves above itself (`--composer-stack-gap`, the tab's half height plus
+`--space-1`, replacing the stack's usual gap), half over the card's own top
+padding. It stands in the same place folded and open: open it shows the
+double chevron `FoldAllIcon` (⇊) and folds every line into one spine line right
+above the card (`PendingStackSpine`); folded it shows `UnfoldAllIcon` (⇕) and
+opens them again, named after every hidden line (`aria-expanded` either way).
+On touch its target is a full `--tap` tall without growing: the reach ends at
+the tab's own bottom edge, so the editor below keeps its whole target, and goes
+up through the lane into the line above (the spine there opens the stack too);
+while the stack is open the lane widens to the tab's half height plus
+`--space-4`, so the reach takes only the room below the last line's words
+(the tab keeps its full `--tap`). The lane moves with the stack: while it folds or
+opens, the store sets `--pending-stack-open` (1 open … 0 folded, on the
+motion's clock) on the fold containers it moves, and the lane follows it; at
+rest the tab's state sets it.
+
+*The spine* is a line of the stack: no plate, the first mark on the marks'
+column, no chevron of its own (the tab right below it is its fold glyph), and
+the whole line is one button (`aria-expanded`, named after every hidden line)
+that opens the stack; under the pointer it takes the subagent rows' quiet
+`--surface-overlay-hover` band, never the shell's button slab. Each hidden line
+is its own mark plus its shortest value (`3h 26m`, `2`), in stack order; the
+most important line speaks in words instead (the agent's status, else the
 suggested prompt with its `Tab`, else the wait), and in a container ≤480px with
 four lines or more it shows its value too. Questions and approvals waiting for
 later, and a subagent's ask, keep an accent dot on their mark; nothing else is
-tinted. While open, a `--muted` chevron (down) on the trailing column of the
-stack's first line folds it; that line's own trailing words and glyphs step one
-slot inward. While that control is under a mouse or holds the keyboard's focus
-(never on a tap), every line it would fold lights up: the store marks each
-line's box on the grid (its outermost shown anchor, else the line) with
-`data-stack-preview` = `start` / `mid` / `end` / `both`, and one `--accent-wash`
-run, rounded at its two ends, eases in over them on the card's column; lines
-that do not fold stay as they are, and each line keeps its light as it folds
-into the spine. Folding closes the run details the status line opens; the focus
-follows a keyboard user to the control that undoes it, and a press never takes
-the composer's focus or a phone's keyboard. `Tab` still takes the suggestion
-while folded, and a new line arriving while folded joins the spine instead of
-opening the stack. A line folds only if it says what it holds: a line registers
-a token through `usePendingStackToken` (`@polyth/web-sdk/pending-stack`, with a
-ref on the line's own box on the grid), and lines that register none (package
-rows, the cleared-draft and mention lines, a queued prompt being edited) stay
-in sight. The stack folds and opens in 300ms on one soft-start curve
+tinted.
+
+*A line's own fold* follows one direction rule: the stack grows up from the
+card, so ⌄ always hides a line's body down into its row and ⌃ opens it up
+(`RunSummary` takes `opens="up"` for that). The files line folds from its row
+(folded, the whole row is the button; open, a click on free space or its
+chevron) and the subagent list from the fold at the end of the agent's line.
+Each wires its control through `usePendingStackLineFold(open, setOpen)`
+(`@polyth/web-sdk/pending-stack`): a click folds or opens that line; an
+Alt+click folds or opens every line that folds on its own, all to the state the
+clicked one is headed for (its tip says so: *… · Alt+click: all blocks*). Each
+line remembers its fold on the device (`polyth.composerStack.subagentsCompact.v1`,
+`polyth.git.editedFilesOpen.v1`), and opening the stack from the spine brings
+every line back as it was.
+
+*Before a press, what it folds lights up.* While the tab, or an open line's own
+chevron, is under a mouse or holds the keyboard's focus (never on a tap: it
+would flash just before the fold), the store marks each line it would fold on
+its box on the grid (its outermost shown anchor, else the line) with
+`data-stack-preview` = `start` / `mid` / `end` / `both`, and one neutral
+`--surface-overlay-strong` run (a step above a row's hover band, never the
+accent, which would read as a selection), rounded at its two ends, eases in
+over them on the card's column: every
+foldable line for the tab, the one line for its chevron. Lines that do not fold
+stay as they are, and each line keeps its light as it folds into the spine. A
+folded stack's tab and a folded line's chevron light nothing: they open.
+
+Folding the stack closes the run details the status line opens; a press never
+takes the composer's focus or a phone's keyboard, the keyboard's focus stays on
+the tab across both states, and a keyboard that opens the stack from the spine
+moves on to the tab. `Tab` still takes the suggestion while folded, and a new
+line arriving while folded joins the spine instead of opening the stack. A line
+folds into the spine only if it says what it holds: a line registers a token
+through `usePendingStackToken` (with a ref on the line's own box on the grid),
+and lines that register none (package rows, the cleared-draft and mention
+lines, a queued prompt being edited) stay in sight.
+
+The stack folds and opens in 300ms on one soft-start curve
 (`cubic-bezier(0.4, 0, 0.2, 1)`: no jump at the press), and not at all under
 reduced motion. The store drives every moving box from one clock in its own
 frame loop and writes the press's first frame before anything paints, so no
@@ -4313,17 +4360,18 @@ under them with its words pinned to its bottom edge, and its words ink in over
 the second half of a fold and go over the first half of an opening, never
 beside a line cut halfway. A moving box drops its own CSS transitions for the
 motion (a transition outranks even `!important`, so a notice row's opacity
-fade trailed every frame), and the fold control stays on its line until that
-line has slid away. A fold reversed midway turns back from where the stack
-stands. A line back from `display: none` ends the CSS entrances inside it at
-once (a subagent row's rise), so nothing plays a second motion after the
-stack's. The transcript follows the dock in the same frame: `Timeline` lifts
-(glides) only content that grew, never the scrollport shrinking under a
-growing dock, or the rows would hang under an opening stack and catch up
-after it. The choice is
-a per-device preference (`polyth.composerStack.folded.v1`): a phone starts
-folded, a desktop open. `apps/web/test/pendingStackFold.test.ts` measures it in
-the real Composer.
+fade trailed every frame); the tab stands on the card, so nothing it sits on
+moves. A fold reversed midway turns back from where the stack stands. A line
+back from `display: none` ends the CSS entrances inside it at once (a subagent
+row's rise), so nothing plays a second motion after the stack's. The
+transcript follows the dock in the same frame: `Timeline` lifts (glides) only
+content that grew, never the scrollport shrinking under a growing dock, or the
+rows would hang under an opening stack and catch up after it. The phone card
+clips while it morphs between its resting row and its engaged form, so the tab
+steps out of sight until it settles. The stack's fold is a per-device
+preference (`polyth.composerStack.folded.v1`): a phone starts folded, a desktop
+open. `apps/web/test/pendingStackFold.test.ts` measures all of it in the real
+Composer.
 
 **Previous prompts and the cleared-draft line.** `Ctrl+Up` / `Cmd+Up` in the
 composer (free: plain Up/Down still step through history and ignore Ctrl/Cmd;
@@ -4388,10 +4436,12 @@ rest: at 600 px or less the files tally steps aside.
 
 The edited files (`PendingChangesBar`) share the status line's chat frame, so nothing
 jumps when a turn ends. Folded, they are one summary line whose title carries the
-count. Open, the files hang from the same thread as activity steps, and Undo / Review
-are text actions (Review in the text-safe `--chat-ink-accent`). In a bar 420 px or
-narrower the head keeps one line with its chevron and the actions close the list, on
-the line with "N more".
+count, its chevron pointing up (the list opens up the stack). Open, the files hang
+from the same thread as activity steps, and Undo / Review are text actions (Review in
+the text-safe `--chat-ink-accent`). In a bar 420 px or narrower the head keeps one line
+with its chevron and the actions close the list, on the line with "N more". Open or
+folded is remembered on the device (`polyth.git.editedFilesOpen.v1`); see "Folding
+the pending stack" for its chevron, its light and Alt+click.
 
 **Queued prompts:** a row is the prompt's text on the text column with `↳` on the mark
 column; past two rows the rest fold behind "N more". Where the pointer hovers, a row's
@@ -4505,7 +4555,10 @@ The agent's own line ends in the branch's fold (`.subagent-island-fold`): the
 branch mark and count, the spine's token for it, then a `--muted` chevron, its
 glyph ending on the trailing column. It folds the list up into the line and
 back (`aria-expanded`, *Hide subagents* / *Show subagents: n*), the chevron
-turning up as it goes; folded, the rows are `inert` and a subagent's ask keeps
+turning up as it goes; under a mouse or the keyboard's focus it lights the list
+before it folds, and an Alt+click folds or opens every line of the stack that
+folds on its own (`usePendingStackLineFold`, "Folding the pending stack");
+folded, the rows are `inert` and a subagent's ask keeps
 an accent dot on the mark. The rows roll up into the line in `--motion-surface`
 (grid rows 1fr ⇄ 0fr, fading with it; the container clips, never the track,
 because Chrome sizes a track a second fraction smaller mid-transition). Folded,
