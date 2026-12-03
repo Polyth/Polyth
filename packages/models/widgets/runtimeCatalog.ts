@@ -143,12 +143,21 @@ const subscribeCatalogContent = (listener: () => void): (() => void) => {
   return () => { contentListeners.delete(listener); };
 };
 const useCatalogContent = (): number => useSyncExternalStore(subscribeCatalogContent, () => contentVersion);
-const interestListeners = new Set<(maxAgeMs: number) => void>();
+const interestListeners = new Set<(maxAgeMs: number, reconnect?: boolean) => void>();
 /** Someone is looking at the model list (the picker opened): ask the server
  *  again about every mounted catalog older than its freshness window. The
  *  stored list stays on screen meanwhile and is replaced only if it differs. */
 export function refreshRuntimeCatalogs(): void {
   for (const listener of [...interestListeners]) listener(CATALOG_FRESH_MS);
+}
+/** The composer's Reconnect: the person disputes what the route shows. Every
+ *  mounted route asks again now, past its age and cooldown, and a draft route
+ *  waits for a native check instead of the server's last discovery, which is
+ *  the answer in dispute. A failed request is retried separately
+ *  (`retryUnavailableRuntimeCatalogs`); a successful "set up a provider"
+ *  answer is not a failure, so without this Reconnect could not clear it. */
+export function recheckRuntimeCatalogs(): void {
+  for (const listener of [...interestListeners]) listener(0, true);
 }
 export function subscribeRuntimeCatalogInvalidations(listener: () => void): () => void {
   invalidationListeners.add(listener);
@@ -348,11 +357,19 @@ export function peekLastKnownHarnessSnapshots(options: Pick<SnapshotRequest, "pr
   return lastKnownHarnesses.peek(snapshotPresentationKey({ projectId: options.projectId, spaceId: options.spaceId }))
     ?? (options.spaceId ? lastKnownHarnesses.peek(spaceLastKnownKey(options.spaceId)) : undefined);
 }
-const reusablePersistedSnapshots = (rows: HarnessSnapshot[]): boolean =>
+/** A harness in one of these states cannot send until a native check says
+ *  otherwise, and the person usually acts outside this page to change it. */
+const SEND_BLOCKING_STATES: ReadonlySet<string> = new Set(["setup-required", "auth-required"]);
+const reusablePersistedSnapshots = (rows: HarnessSnapshot[], options: SnapshotRequest): boolean =>
   // Metadata is presentation, not execution authority. An `unknown` native
   // auth state (Antigravity is one example) is still useful to paint instantly;
   // the switch boundary re-verifies readiness before creating a runtime.
-  rows.every((row) => !["starting", "degraded", "offline"].includes(row.availability.state));
+  rows.every((row) => !["starting", "degraded", "offline"].includes(row.availability.state))
+  // A route's own harness that could not send is asked again on every load.
+  // Repainting the stored "set up a provider" kept the composer blocked for
+  // the copy's whole life after one discovery during a cold start, while the
+  // server already answered ready. Rosters keep painting such rows instantly.
+  && !(options.harnessId && rows.some((row) => SEND_BLOCKING_STATES.has(row.availability.state)));
 
 export function readHarnessSnapshots(options: SnapshotRequest): Promise<HarnessSnapshot[]> {
   const requestRevision = revision;
@@ -388,7 +405,7 @@ export function readHarnessSnapshots(options: SnapshotRequest): Promise<HarnessS
     const key = snapshotRequestKey(options);
     return harnessCache.read(key, async () => {
       const persisted = persistedHarnesses.peek(snapshotPresentationKey(options));
-      if (persisted && reusablePersistedSnapshots(persisted)) return persisted;
+      if (persisted && reusablePersistedSnapshots(persisted, options)) return persisted;
       const rows = await api.get<HarnessSnapshot[]>(`/api/harnesses/snapshots?${query}`);
       if (revision === requestRevision) {
         rememberHarnessSnapshots(options, rows);
@@ -563,6 +580,9 @@ const readAutoSnapshots = (projectId: string | undefined): Promise<HarnessSnapsh
     ...(projectId ? { projectId } : {}), auto: "1", detail: "1",
   })}`);
 
+/** Who asks about a preview catalog: interest in another harness's list, the
+ *  route showing the list, or the person pressing Reconnect on that route. */
+type PreviewAsker = "interest" | "route" | "reconnect";
 /** Ask the server again about a preview catalog the pickers already hold once
  *  it is older than `maxAgeMs`. The held list stays on screen; the answer
  *  replaces it only when it differs. Nothing held means the route's own first
@@ -577,21 +597,36 @@ const revalidatePreviewCatalog = (
   // still in flight, and a snapshot row standing in for it has no known age.
   held: Catalog | undefined = catalogCache.peek(previewCatalogKey(projectId, harnessId, spaceId, cwd))
     ?? persistedCatalogs.peekStale(previewPresentationKey(projectId, harnessId, spaceId, cwd)),
+  asker: PreviewAsker = "interest",
 ): Promise<void> => {
-  if (!held || catalogAge(held) <= maxAgeMs) return Promise.resolve();
+  const reconnect = asker === "reconnect";
+  // Reconnect asks even with nothing held: an answer that could not send (a
+  // setup or sign-in cause) is shown from the snapshot and never stored here.
+  if (!held && !reconnect) return Promise.resolve();
+  // A route with no usable model cannot send, so its stored answer is never
+  // trusted for its age: one discovery during a cold start or engine update
+  // otherwise stayed on screen past every fix. It waits for a native check
+  // instead of the server's last discovery. Other harnesses keep their windows.
+  const blocked = asker !== "interest" && (!held || held.models.length === 0);
+  if (!blocked && !reconnect && held && catalogAge(held) <= maxAgeMs) return Promise.resolve();
   const flightKey = previewPresentationKey(projectId, harnessId, spaceId, cwd);
   const running = previewFlights.get(flightKey);
   if (running) return running;
-  if (Date.now() - (catalogAskedAt.get(flightKey) ?? 0) < CATALOG_ASK_COOLDOWN_MS) return Promise.resolve();
+  if (!reconnect && Date.now() - (catalogAskedAt.get(flightKey) ?? 0) < CATALOG_ASK_COOLDOWN_MS) return Promise.resolve();
   catalogAskedAt.set(flightKey, Date.now());
+  const verify = blocked || reconnect;
   const requestRevision = revision;
   const flight = (harnessId
-    // A fresh read adopts its own answer, or confirms a last-known one.
-    ? readHarnessSnapshots({ projectId, harnessId, spaceId, cwd, detail: true, fresh: true }).then(() => undefined)
-    : readAutoSnapshots(projectId).then((rows) => {
+    // A fresh read adopts its own answer, or confirms a last-known one; a
+    // verifying read adopts the native answer it waited for.
+    ? readHarnessSnapshots({ projectId, harnessId, spaceId, cwd, detail: true, ...(verify ? { verify: true } : { fresh: true }) }).then(() => undefined)
+    : readAutoSnapshots(projectId).then(async (rows) => {
         const snapshot = rows[0];
         if (!snapshot || revision !== requestRevision || (cwd && snapshot.context.cwd !== cwd)) return;
-        if (snapshot.stale) confirmLastKnownCatalog({ projectId, harnessId: snapshot.identity.id, spaceId, cwd, detail: true }, rows);
+        if (verify) {
+          const [checked] = await readHarnessSnapshots({ projectId, harnessId: snapshot.identity.id, spaceId, cwd, detail: true, verify: true });
+          if (checked && revision === requestRevision) adoptHarnessCatalog(checked, true);
+        } else if (snapshot.stale) confirmLastKnownCatalog({ projectId, harnessId: snapshot.identity.id, spaceId, cwd, detail: true }, rows);
         else adoptHarnessCatalog(snapshot, true);
       })
   ).catch(() => undefined).finally(() => { previewFlights.delete(flightKey); });
@@ -982,16 +1017,16 @@ export function useRuntimeCatalog(
     if (session?.harnessTransition && !previewRoute) return;
     const liveRoute = Boolean(session?.id && !previewRoute);
     const doc = (globalThis as { document?: Document }).document;
-    const check = (maxAgeMs: number) => {
+    const check = (maxAgeMs: number, reconnect = false) => {
       if (doc?.visibilityState === "hidden") return;
       if (!liveRoute) {
-        void revalidatePreviewCatalog(prospective?.projectId, requestedRouteHarnessId, prospective?.spaceId, prospective?.cwd, maxAgeMs);
+        void revalidatePreviewCatalog(prospective?.projectId, requestedRouteHarnessId, prospective?.spaceId, prospective?.cwd, maxAgeMs, undefined, reconnect ? "reconnect" : "route");
         return;
       }
       const held = catalogCache.peek(key);
       // Nothing held: the route's own read, or its empty-answer retry, is asking.
-      if (!held || catalogAge(held) <= maxAgeMs) return;
-      if (Date.now() - (catalogAskedAt.get(key) ?? 0) < CATALOG_ASK_COOLDOWN_MS) return;
+      if (!held || (!reconnect && catalogAge(held) <= maxAgeMs)) return;
+      if (!reconnect && Date.now() - (catalogAskedAt.get(key) ?? 0) < CATALOG_ASK_COOLDOWN_MS) return;
       catalogAskedAt.set(key, Date.now());
       emptyRetry.current = { key, attempts: 0, bypass: true };
       setRetryNonce((value) => value + 1);

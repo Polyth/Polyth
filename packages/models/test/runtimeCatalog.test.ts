@@ -65,6 +65,7 @@ const {
   readHarnessRoster,
   readHarnessSnapshots,
   reconcileHarnessTopology,
+  recheckRuntimeCatalogs,
   refreshRuntimeCatalogs,
   resetRuntimeCatalogMemory,
   retryUnavailableRuntimeCatalogs,
@@ -1204,5 +1205,56 @@ test("a picker already on screen lists another harness as soon as the boot prelo
     assert.deepEqual(groups.map((group) => [group.harnessId, group.models[0]?.modelID]), [["cursor", "cursor-a"]]);
   } finally {
     await unmount();
+  }
+});
+
+// One discovery said "set up a provider" (a cold engine, an engine update) and
+// the composer kept saying it for the stored copy's whole life: a reload
+// repainted it without asking, and Reconnect re-asked only failed requests.
+const setupRequired = (projectId: string, cwd: string) => [{
+  identity: { id: "cursor", name: "cursor" },
+  availability: { state: "setup-required", installed: true, healthy: true, authenticated: "unknown", message: "Configure a provider before starting a conversation" },
+  catalog: { models: [] },
+  context: { projectId, spaceId: "space-a", cwd, revision: "1", fetchedAt: 1 },
+}];
+
+test("a draft route stuck on a stored setup answer asks the engine again on reload and on Reconnect", async () => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  const route = { projectId: "stuck", harnessId: "cursor", spaceId: "space-a", cwd: "/stuck" };
+  let catalog: ReturnType<typeof useRuntimeCatalog> | undefined;
+  const unmount = await mountCatalog(() => { catalog = useRuntimeCatalog(null, models, agents, route); });
+  await act(async () => { await answerHarness("cursor", setupRequired("stuck", "/stuck")); });
+  assert.equal(catalog?.models.length, 0);
+  assert.equal(catalog?.discovery.state, "unavailable");
+  await unmount();
+
+  // A reload: memory is gone, the stored copy remains.
+  resetRuntimeCatalogMemory(false);
+  requests.length = 0;
+  let reloaded: ReturnType<typeof useRuntimeCatalog> | undefined;
+  const unmountReloaded = await mountCatalog(() => { reloaded = useRuntimeCatalog(null, models, agents, route); });
+  try {
+    await act(async () => { await answerHarness("cursor", setupRequired("stuck", "/stuck")); });
+    assert.equal(detailRequests("cursor").length, 1, "the stored setup answer is asked again, not repainted");
+    assert.equal(reloaded?.models.length, 0, "still not set up: nothing invented");
+
+    // Within the ask cooldown, Reconnect still asks, and waits for the engine.
+    requests.length = 0;
+    await act(async () => {
+      recheckRuntimeCatalogs();
+      await answerHarness("cursor", snapshot("cursor", "free-model", "stuck", "space-a", "/stuck"));
+    });
+    assert.deepEqual(detailRequests("cursor").map((path) => path.includes("verify=1")), [true]);
+    assert.equal(reloaded?.models[0]?.modelID, "free-model");
+    assert.equal(reloaded?.discovery.state, "available");
+
+    // A route that can send is not asked again by Reconnect's neighbours.
+    requests.length = 0;
+    await act(async () => { refreshRuntimeCatalogs(); await settleAll(); });
+    assert.equal(detailRequests("cursor").length, 0);
+  } finally {
+    await unmountReloaded();
   }
 });

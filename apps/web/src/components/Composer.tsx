@@ -244,7 +244,7 @@ import { clearNewChatPeople, firstNameOf, openPeopleChat, sendToPeople, useNewCh
 import { Icon } from "../icons.tsx";
 import ModelPicker from "@polyth/models/model-picker";
 import { modelSupportsThinking, thinkingVariantLabel } from "@polyth/models/model-presentation";
-import { composerRecoveryKind, retryUnavailableRuntimeCatalogs, useCatalogRevision, useOtherHarnessModels, useHarnessColors, useRuntimeCatalog, useVisibleHarnessIds } from "@polyth/models/runtime-catalog";
+import { composerRecoveryKind, recheckRuntimeCatalogs, retryUnavailableRuntimeCatalogs, useCatalogRevision, useOtherHarnessModels, useHarnessColors, useRuntimeCatalog, useVisibleHarnessIds } from "@polyth/models/runtime-catalog";
 import { resolveProjectModelDefault, useSessionDefaults } from "../sessionDefaults.ts";
 import { newChatPersonDefault, newChatRouteChosen, usePersonHarnessDefault } from "../personHarnessDefault.ts";
 import { contextTokensUsed } from "../reduce.ts";
@@ -2989,6 +2989,9 @@ function ComposerBody({
   const retryModelConnection = useCallback(() => {
     recheckRuntimeCatalog();
     retryUnavailableRuntimeCatalogs();
+    // A successful "set up a provider" answer is not a failed request; this
+    // asks the engine itself again instead of repainting that answer.
+    recheckRuntimeCatalogs();
     reconnectSync();
   }, []);
 
