@@ -51,7 +51,7 @@ import SharedChatDialog from "../SharedChatDialog.tsx";
 import { getLocale, tr } from "../../i18n/index.ts";
 import { friendlyError } from "../../settings.ts";
 import TeamSection from "../team/TeamSection.tsx";
-import { directPartner, homeProjectFor, sessionDisplayTitle, teamSelfId, useTeamPerson, watchTeam } from "../../team.ts";
+import { directPartner, homeProjectFor, sessionDisplayTitle, teamSelfId, useShowDisabledPeopleEntry, useTeamPerson, watchTeam } from "../../team.ts";
 import { useSessionSummaryPages } from "../../useSessionSummaryPages.ts";
 import { useHasArchivedSessions } from "../../useHasArchivedSessions.ts";
 import { confirmAlert, type AlertOrigin } from "../../alerts.ts";
@@ -1199,6 +1199,7 @@ export default function MobileNavigator() {
   // Package sections (agents) the list options can hide. The phone has no
   // action rows, so nothing moves under one.
   const navSections = useNavigatorSections();
+  const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const hiddenSections = excludedSections(navSections.sections, navSections.state, []);
   const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(() => loadExpanded(activeProjectId));
   const [showAllProjects, setShowAllProjects] = useState<ReadonlySet<string>>(loadShowAll);
@@ -1711,7 +1712,7 @@ export default function MobileNavigator() {
       onSelect: () => setAttentionOnly((value) => !value),
     },
     ...arrangementEntries,
-    ...(navSections.sections.length === 0 ? [] : [
+    ...(navSections.sections.length === 0 && !disabledPeopleEntry ? [] : [
       "separator" as const,
       { heading: tr("sidebar.showInList") },
       ...navSections.sections.map((section): MenuEntry => {
@@ -1724,6 +1725,13 @@ export default function MobileNavigator() {
           onSelect: () => setNavigatorSectionHidden(section.id, shown),
         };
       }),
+      ...(disabledPeopleEntry ? [{
+        id: "team-disabled",
+        label: tr("team.showDisabled"),
+        kind: "checkbox" as const,
+        checked: disabledPeopleEntry.checked,
+        onSelect: disabledPeopleEntry.toggle,
+      }] : []),
     ]),
   ];
 

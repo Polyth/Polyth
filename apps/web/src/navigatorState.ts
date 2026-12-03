@@ -46,6 +46,8 @@ export const PINNED_PROJECTS_KEY = "polyth.sidebar.pinnedProjects";
 
 /** The navigator's Team section is folded ("1"); absent = open. */
 export const TEAM_FOLDED_KEY = "polyth.sidebar.teamFolded";
+/** Team also lists people whose account is disabled ("1"); absent = hidden. */
+export const TEAM_SHOW_DISABLED_KEY = "polyth.sidebar.teamShowDisabled";
 
 export type NavigatorStateKey =
   | typeof PINNED_PROJECTS_KEY
@@ -58,7 +60,8 @@ export type NavigatorStateKey =
   | typeof NAVIGATOR_ACTIONS_KEY
   | typeof NAVIGATOR_SECTIONS_KEY
   | typeof REPOSITORY_FILTER_KEY
-  | typeof TEAM_FOLDED_KEY;
+  | typeof TEAM_FOLDED_KEY
+  | typeof TEAM_SHOW_DISABLED_KEY;
 
 const RECORD_KIND: Record<NavigatorStateKey, string> = {
   [PINNED_PROJECTS_KEY]: "navigator-pinned-projects",
@@ -72,6 +75,7 @@ const RECORD_KIND: Record<NavigatorStateKey, string> = {
   [NAVIGATOR_SECTIONS_KEY]: "navigator-sections",
   [REPOSITORY_FILTER_KEY]: "navigator-repository-filter",
   [TEAM_FOLDED_KEY]: "navigator-team-folded",
+  [TEAM_SHOW_DISABLED_KEY]: "navigator-team-show-disabled",
 };
 const KEYS = Object.keys(RECORD_KIND) as NavigatorStateKey[];
 

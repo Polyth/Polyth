@@ -2675,9 +2675,10 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 }
 /* Draft mark: an unsent message parked by holding Send. The canonical accent
    Badge, sized to the meta line so the row keeps its height. Shared by the
-   desktop and phone navigators and the new chat's recent list. */
+   desktop and phone navigators and the new chat's recent list. Team's
+   "Disabled" tag on a person row is the same size, in the neutral tone. */
 .session-draft-slot { display: inline-flex; flex: none; }
-.session-draft-mark.ui-badge {
+:is(.session-draft-mark, .team-person-tag).ui-badge {
   flex: none;
   min-height: 0;
   padding: 2px 7px;

@@ -2,6 +2,9 @@
 // projects, and under them the chats that belong to no project. A person's row
 // is their direct chat with the reader; with a chat being addressed it adds
 // or removes them instead. Nothing renders for someone alone in the Space.
+// A person whose account is disabled is listed only when the reader asked
+// for it (the navigator's list options), gray and tagged, and cannot be
+// written to; hidden, their direct chat is hidden with them.
 import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { SessionProjection } from "@polyth/contracts";
 import { tr } from "../../i18n/index.ts";
@@ -11,14 +14,16 @@ import { useStore } from "../../store.ts";
 import {
   directChatsByPerson,
   directPartner,
+  teamListing,
   toggleNewChatPerson,
   useNewChatPeople,
   usePeopleRoom,
+  useShowDisabledPeople,
   useTeam,
   workingChatOf,
   type TeamPerson,
 } from "../../team.ts";
-import { CheckIcon, Icon, PeopleIcon } from "../ui/index.ts";
+import { Badge, CheckIcon, Icon, PeopleIcon } from "../ui/index.ts";
 import PersonChatMenu from "./PersonChatMenu.tsx";
 import "./team.css";
 
@@ -43,17 +48,17 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
   const [folded, setFolded] = useState(() => readNavigatorState(TEAM_FOLDED_KEY) === "1");
   // The person whose row menu is open; the row keeps its trigger on screen.
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const showDisabled = useShowDisabledPeople();
   const direct = useMemo(() => directChatsByPerson(sessions, room?.id, selfId), [sessions, room?.id, selfId]);
-  const hasGroupChats = useMemo(
-    () => room !== undefined && sessions.some((session) =>
-      session.projectId === room.id && session.status !== "archived" && !directPartner(session, selfId)),
-    [sessions, room, selfId],
+  const { rows, hasRoomChats } = useMemo(
+    () => teamListing(people, sessions, room?.id, selfId, showDisabled),
+    [people, sessions, room?.id, selfId, showDisabled],
   );
   const hidden = useMemo(
     () => (session: SessionProjection) => directPartner(session, selfId) !== undefined,
     [selfId],
   );
-  if (people.length === 0) return null;
+  if (people.length === 0 || (rows.length === 0 && !hasRoomChats)) return null;
 
   const toggleFold = () => {
     setFolded((value) => {
@@ -64,6 +69,11 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
   const addressing = picked.length > 0 && activeSessionId === null;
   const choose = (person: TeamPerson, event: MouseEvent) => {
     const chat = direct.get(person.userId);
+    // A disabled account is never addressed: its row only reopens what was said.
+    if (person.disabled) {
+      if (chat) onOpenChat(chat.id);
+      return;
+    }
     // While a chat is being addressed, a person is a recipient to add or drop.
     // Land on the unsent chat first: recipients end the moment a chat is open.
     if (addressing || event.metaKey || event.ctrlKey) {
@@ -75,7 +85,7 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
     onStartChat();
     toggleNewChatPerson(person.userId);
   };
-  const waiting = folded ? people.reduce((sum, person) => sum + conversationUnread(direct.get(person.userId)), 0) : 0;
+  const waiting = folded ? rows.reduce((sum, person) => sum + conversationUnread(direct.get(person.userId)), 0) : 0;
 
   const unreadMark = waiting > 0 && (
     <span className="session-unread-count team-head-unread" role="img" aria-label={tr("sidebar.sessionlist.unreadMessages", { count: waiting })}>
@@ -114,15 +124,18 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
           <div className={phone ? "team-people-list" : "session-org"}>
             <div className={phone ? "team-people-list" : "session-project-sessions"}>
               <div className={phone ? "team-people-list" : "session-date-group"} role="list" aria-label={tr("team.people")}>
-                {people.map((person) => {
+                {rows.map((person) => {
+                  const off = person.disabled === true;
                   const chat = direct.get(person.userId);
-                  const isPicked = addressing && picked.includes(person.userId);
+                  const isPicked = !off && addressing && picked.includes(person.userId);
                   const isOpen = chat !== undefined && chat.id === activeSessionId;
                   const unread = conversationUnread(chat);
-                  const working = unread > 0 || isPicked ? undefined : workingChatOf(sessions, person.userId);
-                  const label = addressing
-                    ? tr(isPicked ? "team.removeFromChat" : "team.addToChat", { name: person.name })
-                    : tr("team.openChatWith", { name: person.name });
+                  const working = off || unread > 0 || isPicked ? undefined : workingChatOf(sessions, person.userId);
+                  const label = off
+                    ? tr("team.disabledPerson", { name: person.name })
+                    : addressing
+                      ? tr(isPicked ? "team.removeFromChat" : "team.addToChat", { name: person.name })
+                      : tr("team.openChatWith", { name: person.name });
                   const mark = (
                     <span className="person-mark team-person-mark" data-person-tone={person.tone} aria-hidden="true">
                       {personInitials(person.name)}
@@ -139,13 +152,18 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
                       {working.title}
                     </span>
                   ) : null;
+                  // The tag says it in words; the gray row only echoes it.
+                  const tag = off && (
+                    <Badge className="team-person-tag">{tr("settings.users.disabled")}</Badge>
+                  );
                   const press = (
                     <button
                       type="button"
                       className={phone ? "mobile-nav-session-main" : "session-btn"}
                       aria-label={label}
                       aria-current={isOpen ? "true" : undefined}
-                      aria-pressed={addressing ? isPicked : undefined}
+                      aria-pressed={addressing && !off ? isPicked : undefined}
+                      disabled={off && !chat}
                       onClick={(event) => choose(person, event)}
                     />
                   );
@@ -160,7 +178,7 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
                   );
                   if (phone) {
                     return (
-                      <div key={person.userId} className="mobile-nav-session-swipe team-person" role="listitem">
+                      <div key={person.userId} className="mobile-nav-session-swipe team-person" role="listitem" data-disabled={off ? "" : undefined}>
                         <div className={`mobile-nav-session-row${isPicked || isOpen ? " is-active" : ""}${unread > 0 ? " is-unread" : ""}`} data-lead="mark">
                           {press}
                           <span className="mobile-nav-session-body">
@@ -169,7 +187,7 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
                               <span className="mobile-nav-session-title" dir="auto" data-private="">{person.name}</span>
                             </span>
                             <span className="mobile-nav-session-trailing">
-                              <span className="mobile-nav-session-flags">{trailing}</span>
+                              <span className="mobile-nav-session-flags">{tag}{trailing}</span>
                             </span>
                           </span>
                           {menu}
@@ -178,7 +196,7 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
                     );
                   }
                   return (
-                    <div key={person.userId} className="session-subagent-parent team-person" role="listitem">
+                    <div key={person.userId} className="session-subagent-parent team-person" role="listitem" data-disabled={off ? "" : undefined}>
                       <div
                         className={`session-row regular${isPicked || isOpen ? " active" : ""}${unread > 0 ? " unread" : ""}${menu ? " has-menu" : ""}${menu && menuFor === person.userId ? " menu-open" : ""}`}
                         data-lead="mark"
@@ -190,7 +208,7 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
                             <span className="session-title-text" data-private="">{person.name}</span>
                           </span>
                           <span className="session-status-zone">
-                            <span className="session-identity">{trailing}</span>
+                            <span className="session-identity">{tag}{trailing}</span>
                           </span>
                         </span>
                         {menu}
@@ -201,7 +219,7 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
               </div>
             </div>
           </div>
-          {room && hasGroupChats && renderChats?.(room.id, hidden)}
+          {room && hasRoomChats && renderChats?.(room.id, hidden)}
         </div>
       )}
     </div>

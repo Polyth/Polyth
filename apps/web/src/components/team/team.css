@@ -53,6 +53,13 @@
   padding-inline-end: var(--space-1);
   color: var(--accent-text);
 }
+/* A disabled account, listed on request: gray mark, disabled ink, and a
+   "Disabled" tag that says it in words. A row with no chat to reopen is inert. */
+.team-person[data-disabled] .team-person-mark { filter: grayscale(1); opacity: .55; }
+.team-person[data-disabled] :is(.session-title-text, .mobile-nav-session-title) { color: var(--control-disabled-ink); }
+.team-person-tag { margin-inline-end: var(--space-1); }
+.team-person[data-disabled] :is(.session-btn, .mobile-nav-session-main):disabled { cursor: default; }
+.team-person[data-disabled] .session-btn:disabled::before { background: none; }
 
 /* "To" on the composer card: names in the reader's own ink, nothing boxed. */
 .team-to {

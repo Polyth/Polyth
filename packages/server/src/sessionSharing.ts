@@ -145,6 +145,15 @@ const humanName = (userId: string): string | undefined => canonicalSecurity()?.c
 )?.name;
 /** A person's current display name, for members addressing each other. */
 export const personDisplayName = (userId: string): string | undefined => humanName(userId);
+/** True when a person's account exists but cannot be used (any status other
+ *  than active); false for an active one or without canonical identity. */
+export const personAccountDisabled = (userId: string): boolean => {
+  const row = canonicalSecurity()?.control.get<{ status: string }>(
+    "SELECT status FROM principals WHERE id=? AND kind='user'",
+    userId,
+  );
+  return row !== undefined && row.status !== "active";
+};
 const isHuman = (principalId: string): boolean => !!canonicalSecurity()?.control.get(
   "SELECT 1 FROM principals WHERE id=? AND kind='user'",
   principalId,

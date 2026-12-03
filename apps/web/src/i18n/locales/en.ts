@@ -4323,6 +4323,8 @@ export const en = {
   "team.addToChat": "Add {name} to the new chat",
   "team.removeFromChat": "Remove {name} from the new chat",
   "team.workingOn": "Working on {title}",
+  "team.showDisabled": "Disabled accounts",
+  "team.disabledPerson": "{name} (account disabled)",
   "team.to": "To",
   "team.to.label": "People this chat is for",
   "team.to.add": "Add people",

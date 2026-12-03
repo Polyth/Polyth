@@ -322,6 +322,10 @@ export interface SpaceMemberDto {
   /** Display name, so members can address each other (mentions, new
    *  conversations). Absent without canonical identity. */
   name?: string;
+  /** The person's account cannot be used (disabled, suspended or
+   *  offboarding): the membership stands, but nobody can write to them.
+   *  Absent for an active account and without canonical identity. */
+  disabled?: true;
 }
 
 /** One Space as seen by the current user, with their own role attached. */

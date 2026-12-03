@@ -4320,6 +4320,8 @@ export const it: AppMessages = {
   "team.addToChat": "Aggiungi {name} alla nuova chat",
   "team.removeFromChat": "Rimuovi {name} dalla nuova chat",
   "team.workingOn": "Sta lavorando a {title}",
+  "team.showDisabled": "Account disattivati",
+  "team.disabledPerson": "{name} (account disattivato)",
   "team.to": "A",
   "team.to.label": "Persone a cui è rivolta questa chat",
   "team.to.add": "Aggiungi persone",

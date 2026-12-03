@@ -4320,6 +4320,8 @@ export const uk: AppMessages = {
   "team.addToChat": "Додати {name} до нового чату",
   "team.removeFromChat": "Прибрати {name} з нового чату",
   "team.workingOn": "Працює над: {title}",
+  "team.showDisabled": "Вимкнені облікові записи",
+  "team.disabledPerson": "{name} (обліковий запис вимкнено)",
   "team.to": "Кому",
   "team.to.label": "Люди, яким призначено цей чат",
   "team.to.add": "Додати людей",

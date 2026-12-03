@@ -17,7 +17,7 @@ import { Icon } from "../icons.tsx";
 import SessionList from "./sidebar/SessionList.tsx";
 import PinnedSessions from "./sidebar/PinnedSessions.tsx";
 import TeamSection from "./team/TeamSection.tsx";
-import { homeProjectFor, watchTeam } from "../team.ts";
+import { homeProjectFor, useShowDisabledPeopleEntry, watchTeam } from "../team.ts";
 import { filterRepositoriesOf, newChatOptions } from "../repositoryFilter.ts";
 import SessionDateFilterControls from "./sidebar/SessionDateFilterControls.tsx";
 import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
@@ -553,6 +553,7 @@ export default function Sidebar() {
   const pinnedAbove = usePinnedPlacement() === "top";
   const navActions = useNavigatorActions();
   const navSections = useNavigatorSections();
+  const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const [dateFilter, setDateFilter] = useState<SessionDateFilter>(EMPTY_SESSION_DATE_FILTER);
   // Newest session activity per project, for the shared "recent" ordering.
   const latestProjectActivity = useCallback((projectId: string) => sessions.reduce(
@@ -1130,9 +1131,7 @@ export default function Sidebar() {
   ];
   // Package sections (agents): hidden from the list options, or moved under
   // their capability's action row while that row is shown above the list.
-  const sectionFilterEntries: MenuEntry[] = navSections.sections.length === 0 ? [] : [
-    "separator",
-    { heading: tr("sidebar.showInList") },
+  const showInListEntries: MenuEntry[] = [
     ...navSections.sections.map((section): MenuEntry => {
       const shown = !navSections.state.hidden.includes(section.id);
       return {
@@ -1143,6 +1142,18 @@ export default function Sidebar() {
         onSelect: () => setNavigatorSectionHidden(section.id, shown),
       };
     }),
+    ...(disabledPeopleEntry ? [{
+      id: "team-disabled",
+      label: tr("team.showDisabled"),
+      kind: "checkbox" as const,
+      checked: disabledPeopleEntry.checked,
+      onSelect: disabledPeopleEntry.toggle,
+    }] : []),
+  ];
+  const sectionFilterEntries: MenuEntry[] = showInListEntries.length === 0 ? [] : [
+    "separator",
+    { heading: tr("sidebar.showInList") },
+    ...showInListEntries,
   ];
   // The rows under New chat belong to `project` and only the wide navigator
   // draws them.

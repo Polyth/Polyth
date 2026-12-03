@@ -18,6 +18,8 @@ const startPath = (sessionId: string) =>
 export interface SpacePersonChoice {
   userId: string;
   name: string;
+  /** Their account is disabled: still named on old chats, never addressed. */
+  disabled?: true;
 }
 
 /** Space members other than the reader, named when the account list still
@@ -33,9 +35,14 @@ export function conversationPeople(
     .map((member) => ({
       userId: member.userId,
       name: member.name?.trim() || names.get(member.userId) || member.userId,
+      ...(member.disabled === true ? { disabled: true as const } : {}),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** The people a new chat can be addressed to: a disabled account cannot. */
+export const addressablePeople = <T extends SpacePersonChoice>(people: readonly T[]): T[] =>
+  people.filter((person) => person.disabled !== true);
 
 export const createConversation = (input: CreateConversationInput): Promise<{ id: string }> =>
   sessionFetch<{ id: string }>(createPath, {

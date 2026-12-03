@@ -11,7 +11,7 @@ import {
 } from "@polyth/contracts";
 import type { AuditSink, CreateSpaceInput, SpaceResolver, TenancyStore } from "@polyth/tenancy";
 import { AUDIT } from "@polyth/tenancy";
-import { personDisplayName } from "../sessionSharing.ts";
+import { personAccountDisabled, personDisplayName } from "../sessionSharing.ts";
 import { isJoinedSpaceId, type JoinedSpacesService } from "@polyth/plugins";
 import { mayUseJoinedSpaces } from "../joinedSpaceRouting.ts";
 
@@ -170,10 +170,12 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
 
     m = path.match(/^\/api\/spaces\/([^/]+)\/members$/);
     if (m && method === "GET") {
-      // Members already see each other's names in sharing and mentions.
+      // Members already see each other's names in sharing and mentions. A
+      // disabled account stays a member; the flag lets people surfaces hide it.
       rc.json(200, store.members(ctx.userId, m[1]!).map((member) => {
         const name = personDisplayName(member.userId);
-        return name ? { ...member, name } : member;
+        const disabled = personAccountDisabled(member.userId);
+        return { ...member, ...(name ? { name } : {}), ...(disabled ? { disabled: true as const } : {}) };
       }));
       return true;
     }

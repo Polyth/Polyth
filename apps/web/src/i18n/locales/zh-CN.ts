@@ -4320,6 +4320,8 @@ export const zhCN: AppMessages = {
   "team.addToChat": "将 {name} 添加到新聊天",
   "team.removeFromChat": "从新聊天中移除 {name}",
   "team.workingOn": "正在处理 {title}",
+  "team.showDisabled": "已停用的账户",
+  "team.disabledPerson": "{name}（账户已停用）",
   "team.to": "收件人",
   "team.to.label": "此聊天的对象",
   "team.to.add": "添加成员",

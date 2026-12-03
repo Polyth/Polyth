@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { accountState } from "../accounts.ts";
 import { loadCurrentSpaceAccess } from "../spaceAccess.ts";
 import {
+  addressablePeople,
   conversationOperationId,
   conversationPeople,
   createConversation,
@@ -58,7 +59,7 @@ export default function ConversationCreateDialog({
     ]).then(([access, accounts]) => {
       if (!live) return;
       const selfId = accounts?.currentAccountId ?? "";
-      setPeople(access ? conversationPeople(access.members, accounts?.accounts ?? [], selfId) : []);
+      setPeople(access ? addressablePeople(conversationPeople(access.members, accounts?.accounts ?? [], selfId)) : []);
     }).catch((cause) => {
       if (live) setLoadError(cause);
     }).finally(() => {

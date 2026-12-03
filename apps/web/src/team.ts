@@ -16,6 +16,12 @@ import {
   type SpacePersonChoice,
 } from "./conversations.ts";
 import { ensureSessionsListed, openSession, refreshProjects } from "./init.ts";
+import {
+  readNavigatorState,
+  subscribeNavigatorStateHydrated,
+  TEAM_SHOW_DISABLED_KEY,
+  writeNavigatorState,
+} from "./navigatorState.ts";
 import { assignPersonTones, personToneOf } from "./personIdentity.ts";
 import { loadCurrentSpaceAccess } from "./spaceAccess.ts";
 import { selfInOpenSpace, subscribeSpaces } from "./spaces.ts";
@@ -43,7 +49,8 @@ const TEAM_FRESH_MS = 60_000;
 
 const samePeople = (a: readonly TeamPerson[], b: readonly TeamPerson[]): boolean =>
   a.length === b.length && a.every((person, index) =>
-    person.userId === b[index]!.userId && person.name === b[index]!.name && person.tone === b[index]!.tone);
+    person.userId === b[index]!.userId && person.name === b[index]!.name && person.tone === b[index]!.tone
+    && person.disabled === b[index]!.disabled);
 
 function publishTeam(next: TeamState): void {
   if (next.selfId === team.selfId && samePeople(next.people, team.people)) return;
@@ -92,7 +99,9 @@ function subscribeTeam(listener: () => void): () => void {
 }
 
 /** The other people of the open Space; empty for someone alone in it, which
- *  is also the rule for showing nothing about people at all. */
+ *  is also the rule for showing nothing about people at all. People whose
+ *  account is disabled are here too (`disabled`), so their old chats keep
+ *  their names; surfaces that list or address people filter them. */
 export function useTeam(): TeamState {
   const state = useSyncExternalStore(subscribeTeam, () => team, () => EMPTY);
   useEffect(() => {
@@ -182,6 +191,59 @@ export function workingChatOf(
     if (!latest || session.updatedAt > latest.updatedAt) latest = session;
   }
   return latest;
+}
+
+// ------------------------------------------------------- disabled accounts
+
+/** What Team lists: a row per person, a disabled account only on request;
+ *  and the room's chats under them, which are every chat of the room but the
+ *  direct chats. A direct chat is its person's row, so a hidden disabled
+ *  account takes its chat along; showing disabled accounts (or search)
+ *  brings it back. */
+export function teamListing(
+  people: readonly TeamPerson[],
+  sessions: readonly SessionProjection[],
+  roomId: string | undefined,
+  selfId: string,
+  showDisabled: boolean,
+): { rows: readonly TeamPerson[]; hasRoomChats: boolean } {
+  const rows = showDisabled ? people : people.filter((person) => person.disabled !== true);
+  const hasRoomChats = roomId !== undefined && sessions.some((session) =>
+    session.projectId === roomId && session.status !== "archived" && directPartner(session, selfId) === undefined);
+  return { rows, hasRoomChats };
+}
+
+const readShowDisabled = (): boolean => readNavigatorState(TEAM_SHOW_DISABLED_KEY) === "1";
+const showDisabledListeners = new Set<() => void>();
+
+function subscribeShowDisabled(listener: () => void): () => void {
+  showDisabledListeners.add(listener);
+  // The phone app puts its durable copy back after the first read.
+  const unhydrated = subscribeNavigatorStateHydrated(listener);
+  return () => {
+    showDisabledListeners.delete(listener);
+    unhydrated();
+  };
+}
+
+/** Team lists people whose account is disabled, with a tag. Device-local,
+ *  like the section's fold; off unless the reader turned it on. */
+export const useShowDisabledPeople = (): boolean =>
+  useSyncExternalStore(subscribeShowDisabled, readShowDisabled, () => false);
+
+export function setShowDisabledPeople(show: boolean): void {
+  if (show === readShowDisabled()) return;
+  writeNavigatorState(TEAM_SHOW_DISABLED_KEY, show ? "1" : "");
+  for (const listener of [...showDisabledListeners]) listener();
+}
+
+/** The navigator's list-options entry for disabled accounts; none while the
+ *  Space has no disabled account, so most people never see it. */
+export function useShowDisabledPeopleEntry(): { checked: boolean; toggle: () => void } | null {
+  const { people } = useTeam();
+  const checked = useShowDisabledPeople();
+  if (!people.some((person) => person.disabled === true)) return null;
+  return { checked, toggle: () => setShowDisabledPeople(!checked) };
 }
 
 /** Keeps the people room's chats listed while the navigator shows the team. */
@@ -287,14 +349,14 @@ export function useTeamPerson(userId: string | undefined): TeamPerson | undefine
 }
 
 /** The addressed people with their names, in the order they were picked.
- *  Someone who left the Space drops out. */
+ *  Someone who left the Space, or whose account was disabled, drops out. */
 export function useNewChatRecipients(): readonly TeamPerson[] {
   const ids = useNewChatPeople();
   const { people } = useTeam();
   return useMemo(
     () => ids.flatMap((id) => {
       const person = people.find((candidate) => candidate.userId === id);
-      return person ? [person] : [];
+      return person && person.disabled !== true ? [person] : [];
     }),
     [ids, people],
   );

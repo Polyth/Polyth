@@ -1335,6 +1335,18 @@ Owner: `apps/web/src/team.ts`, `components/team/`.
   shows, in this order: a check while the person is addressed, the unread
   count of the direct chat, or the title of a chat of theirs that is working
   now and that the reader can already open. Nothing says who is online.
+- **Disabled accounts**: a member whose account is not active (disabled,
+  suspended or offboarding) keeps the membership; the members route marks
+  them `disabled` (`SpaceMemberDto.disabled`, `personAccountDisabled`).
+  Team hides them, with their direct chat, unless the reader turns on
+  *Disabled accounts* under *Show in list* in the navigator's list options
+  (offered only while the Space has one; device-local,
+  `polyth.sidebar.teamShowDisabled`). Shown, the row is gray
+  (`--control-disabled-ink`, gray mark) with a neutral *Disabled* tag; it
+  reopens an existing direct chat and is inert without one. Nobody can
+  address a disabled account: the "To" picker, the new-conversation dialog
+  and Ctrl/Cmd-click skip them (`addressablePeople`), while a direct chat
+  with them still takes their name.
 - **Pressing a person** opens the reader's direct chat with them. Without one
   it shows the unsent chat addressed to them. While an unsent chat is being
   addressed, a row adds or removes that person instead; Ctrl/Cmd-click always

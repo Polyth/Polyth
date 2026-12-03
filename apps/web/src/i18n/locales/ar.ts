@@ -4320,6 +4320,8 @@ export const ar: AppMessages = {
   "team.addToChat": "إضافة {name} إلى المحادثة الجديدة",
   "team.removeFromChat": "إزالة {name} من المحادثة الجديدة",
   "team.workingOn": "يعمل على {title}",
+  "team.showDisabled": "الحسابات المعطّلة",
+  "team.disabledPerson": "{name} (الحساب معطّل)",
   "team.to": "إلى",
   "team.to.label": "الأشخاص المقصودون بهذه المحادثة",
   "team.to.add": "إضافة أشخاص",

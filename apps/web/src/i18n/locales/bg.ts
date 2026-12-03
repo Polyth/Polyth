@@ -4320,6 +4320,8 @@ export const bg: AppMessages = {
   "team.addToChat": "Добавяне на {name} към новия чат",
   "team.removeFromChat": "Премахване на {name} от новия чат",
   "team.workingOn": "Работи по {title}",
+  "team.showDisabled": "Деактивирани акаунти",
+  "team.disabledPerson": "{name} (акаунтът е деактивиран)",
   "team.to": "До",
   "team.to.label": "Хората, за които е този чат",
   "team.to.add": "Добавяне на хора",

@@ -1,6 +1,7 @@
 // The "To" line of a chat not yet started: the people it is addressed to, on
 // the composer card above the words. It exists only while someone is picked,
 // so an ordinary chat with the agent never shows it.
+import { addressablePeople } from "../../conversations.ts";
 import { tr } from "../../i18n/index.ts";
 import { personInitials } from "../../sessionPeople.ts";
 import { setNewChatPeople, toggleNewChatPerson, useNewChatRecipients, useTeam } from "../../team.ts";
@@ -12,7 +13,7 @@ export default function NewChatPeopleRow() {
   const { people } = useTeam();
   if (recipients.length === 0) return null;
   const chosen = new Set(recipients.map((person) => person.userId));
-  const others = people.filter((person) => !chosen.has(person.userId));
+  const others = addressablePeople(people).filter((person) => !chosen.has(person.userId));
   const entries: MenuEntry[] = others.map((person) => ({
     id: person.userId,
     label: person.name,
