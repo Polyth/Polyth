@@ -1327,11 +1327,17 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
         <ImageViewer src={svgDataUrl(previewText)} alt={doc.path} />
       ) : mediaKind === "image" ? (
         <ImageViewer src={rawUrl} alt={doc.path} />
+      ) : mediaKind === "pdf" ? (
+        // The browser's PDF viewer brings its own toolbar and page scroll; an
+        // iframe has no intrinsic size (300×150), so it fills the pane. In a
+        // side panel the page reads at full width, thumbnails stay behind ☰.
+        <div className="editor-body editor-pdf">
+          <iframe className="editor-pdf-frame" src={`${rawUrl}#navpanes=0&view=FitH`} title={doc.path} />
+        </div>
       ) : mediaKind ? (
         <div className="editor-body editor-media">
           {mediaKind === "video" && <video className="editor-media-item" src={rawUrl} controls preload="metadata" />}
           {mediaKind === "audio" && <audio className="editor-media-item" src={rawUrl} controls preload="metadata" />}
-          {mediaKind === "pdf" && <iframe className="editor-media-item" src={rawUrl} title={doc.path} />}
         </div>
       ) : snap.binary ? (
         <div className="editor-body editor-media">
