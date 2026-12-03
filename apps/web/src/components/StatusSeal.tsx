@@ -16,6 +16,9 @@ export function sealCountText(count: number): string {
  * thin out into the seal's colour. One 10-unit box with ~1.9-unit strokes, so
  * every kind carries the same weight. The shield has its "!" punched out, as
  * the row's ShieldAlert icon does: a plain shield read as a blob at this size.
+ * A runtime to confirm is the warning triangle the status ("⚠") and the phone
+ * row already use, its "!" punched out the same way, so it never shares the
+ * failure's bare "!" and differs from it by more than colour.
  * Each glyph's ink box is centred on the box's middle (5, 5): the seal centres
  * the box, so an off-centre drawing would ride high or low in every seal.
  */
@@ -25,6 +28,17 @@ export function SealGlyph({ kind }: { kind: ProjectSealKind }) {
       <svg className="status-seal-glyph" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
         <path d="M3.1 3.4a1.9 1.9 0 1 1 2.85 1.62c-.62.38-1 .72-1 1.38" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" />
         <circle cx="4.95" cy="8.4" r="1.05" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (kind === "runtime") {
+    return (
+      <svg className="status-seal-glyph" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+        <path
+          fillRule="evenodd"
+          fill="currentColor"
+          d="M4.57 1.39Q5 .6 5.43 1.39l3.74 6.97Q9.6 9.15 8.7 9.15H1.3Q.4 9.15.83 8.36zM4.35 3.7h1.3v2.5h-1.3zM5 6.85a.72.72 0 1 0 0 1.44.72.72 0 0 0 0-1.44z"
+        />
       </svg>
     );
   }

@@ -299,6 +299,7 @@ function leadMark(mark: SessionLeadMark | null) {
     case "working":
       return <span className="mobile-nav-running-ring" />;
     case "needs-reply":
+      return <span className="mobile-nav-session-state is-attention is-question">{statusIcon(mark)}</span>;
     case "epoch-pending":
     case "reconciling":
     case "unknown":

@@ -1903,7 +1903,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
    ink and the pair centres in the capsule whatever the kind. */
 .project-status-seal:not([data-solo]) > .status-seal-glyph { margin-inline: calc(-1 * var(--seal-glyph-side, 1px)); }
 .project-status-seal[data-kind="question"] { --seal-glyph-side: 2.2px; }
-.project-status-seal:is([data-kind="failed"], [data-kind="runtime"]) { --seal-glyph-side: 4px; }
+.project-status-seal[data-kind="failed"] { --seal-glyph-side: 4px; }
+.project-status-seal[data-kind="runtime"] { --seal-glyph-side: 0.4px; }
 /* An unread reply: the rail's pip, on the navigator's start edge. */
 .project-card-shell > .project-status-pip {
   position: absolute;

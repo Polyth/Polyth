@@ -2229,6 +2229,12 @@ body[data-hide-borders="true"] .mobile-nav-running-ring {
   color: var(--amber);
 }
 
+/* A question to answer wears the question's blue, as the desktop row's seal
+   and the session header's island do; amber stays for approvals and runtimes. */
+.mobile-nav-session-state.is-question {
+  color: var(--blue);
+}
+
 .mobile-nav-session-state.is-failed {
   color: var(--red);
   font-weight: 700;
