@@ -4339,9 +4339,13 @@ files) keeps its own chevron. No line ever carries the fold-all control, and no
 line's chevron steps aside for it.
 
 *The tab* shows once the stack takes two rows or more. It is a small pill of
-the card's own edge and fill (`border` and `background` inherited from
-`.composer-card`, laid over `--chat-bg` so a see-through glass card's edge does
-not run through it) centred on the card's top edge: half in a lane the card
+the card itself, never a plate of its own: `border`, `background` and
+`backdrop-filter` inherited from `.composer-card`, with no shadow, so over a
+see-through glass card it is the same glass (a wallpaper shows through both
+alike) and the card's edge is lost under it. A flat look, whose card is no
+slab, backs the tab with the canvas (`--chat-bg`) so the card's rule breaks
+for it; Monolith lays its well's tint and edge over that. It stands
+centred on the card's top edge: half in a lane the card
 leaves above itself (`--composer-stack-gap`, the tab's half height plus
 `--space-1`, replacing the stack's usual gap), half over the card's own top
 padding. It stands in the same place folded and open: open it shows the

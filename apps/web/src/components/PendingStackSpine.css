@@ -33,15 +33,18 @@
   inline-size: calc(var(--pending-stack-tab-h) * 1.8);
   block-size: var(--pending-stack-tab-h);
   padding: 0;
-  /* The card's own edge and fill, whatever the look, glass setting or focus
-     paints there; the fill lies over the chat's background, since a glass
-     card's fill is see-through and the card's top edge must not run
-     through the tab. */
+  /* A piece of the card, never a plate of its own: the card's edge, fill and
+     glass, whatever the theme, Transparency setting or focus paints there,
+     and no shadow of its own. Over a see-through card the tab is the same
+     see-through glass, so a wallpaper shows through both alike; the card's
+     top edge under it is lost in that glass and the doubled fill. A flat
+     look, whose card is no slab, backs the tab with its canvas instead
+     (shellLooks.css). */
   border: inherit;
   border-radius: var(--radius-island);
   background: inherit;
-  background-color: var(--chat-bg, var(--bg));
-  box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: inherit;
+  backdrop-filter: inherit;
   /* The plate is the button's: a press on its rim is the button's too. */
   pointer-events: none;
 }

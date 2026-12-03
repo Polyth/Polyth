@@ -396,6 +396,10 @@ body[data-shell-look]:not([data-shell-look="standard"]) .composer-send-options {
   color: var(--look-ink-dim);
 }
 
+body[data-shell-look]:not([data-shell-look="standard"]) .pending-stack-tab {
+  background-color: var(--chat-bg, var(--bg)); /* the stack's fold tab breaks a flat card's rule */
+}
+
 /* Option chips: attachments, the New-session shortcuts, their zone bar
    (Add widget, Customize) and the add menu's tiles are one quiet chip, not
    the base's elevated or glass pill. */
@@ -1524,16 +1528,12 @@ html.light body[data-shell-look="monolith"] {
   --look-sheet-solid: color-mix(in srgb, var(--bg) 70%, white);
   --look-sheet-shadow: 0 0 0 1px var(--look-edge), 0 4px 14px -8px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06);
   --look-float-shadow: 0 10px 28px -16px rgba(0, 0, 0, 0.22);
+  /* Light enough for the quiet inks: it veils a wallpaper as a canvas does. */
+  --look-chrome: color-mix(in srgb, var(--look-backdrop) var(--look-veil), transparent);
 }
 
 body[data-shell-look="monolith"] .app {
   background: var(--look-chrome);
-}
-
-/* In light mode the chrome's backdrop must stay light enough for the theme's
-   quiet inks, so it veils a wallpaper as densely as a canvas does. */
-html.light body[data-shell-look="monolith"] {
-  --look-chrome: color-mix(in srgb, var(--look-backdrop) var(--look-veil), transparent);
 }
 
 /* The sheet. */
@@ -1638,10 +1638,10 @@ body[data-shell-look="monolith"] .settings-shell .settings-nav {
   border-color: transparent;
 }
 
-/* Composer: a recessed well cut into the sheet. */
+/* Composer: a recessed well cut into the sheet; the fold tab is a bump of it. */
 
-body[data-shell-look="monolith"] .composer-card {
-  background: color-mix(in srgb, var(--text) 5%, transparent);
+body[data-shell-look="monolith"] :is(.composer-card, .pending-stack-tab) {
+  background: linear-gradient(color-mix(in srgb, var(--text) 5%, transparent) 0 0);
   box-shadow: inset 0 0 0 1px var(--look-edge), inset 0 1px 2px rgba(0, 0, 0, 0.14);
   border-radius: calc(16px * var(--look-round));
 }
