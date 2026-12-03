@@ -642,6 +642,18 @@ The frame variables are correct in both models, so the contract is:
   scrolling is never pulled back. Only `overflow-y: auto | scroll` boxes move;
   `hidden`/`clip` boxes are layout clips, and shifting one is how a shell ends
   up permanently offset.
+- The caret has to be re-placed too. iOS WebKit places a focused field's caret
+  when the selection changes. A layout move alone does not re-place it; an
+  edit, an overflow scroll or the end of an animation on the field or an
+  ancestor does (`WebPage::animationDidFinishForElement`, iOS 14+). In
+  Safari the keyboard state drops the phone composer's home-indicator
+  clearance with no animation, so the caret stayed ~30px above the editor
+  until the first keystroke. Every publish with a text entry focused runs an
+  empty zero-length animation (id `caret-refresh`) on the field one frame
+  later, coalesced like the reveal. Its end makes WebKit re-place the caret
+  from the new layout; other engines move the caret with layout anyway. Pinned
+  in `mobileViewportResume.test.ts`. Chromium cannot show the iOS caret, so
+  only a device confirms it.
 - A new full-viewport `position: fixed` layer must pick a side.
   `mobileViewportLayers.test.ts` lists every shell rule that pins a box to the
   whole viewport height; add the layer to the band block and to `BAND_ANCHORED`,
