@@ -1720,7 +1720,9 @@ to, not with `!important` or an id-strength trick.
   in explicit `@layer appearance { }` blocks where they are (`styles.css`,
   the controls styles, `MobileNavigator.css`); the build keeps such a block
   at the top level instead of nesting it in `base`. Inside the layer they
-  meet each other by specificity, as they always did.
+  meet each other by specificity, as they always did. A look sits above
+  them, so a look rule that paints a button leaves `:disabled` out
+  (`:not(:disabled)`).
 - **`looks`**, the interface styles: `shellLooks.css`, mapped whole in
   `HOST_CSS_LAYERS`, and the column geometry `shellLayout.css` restates for
   the full-height layouts (its `@layer looks { }` blocks), so a look and the
