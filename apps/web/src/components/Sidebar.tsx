@@ -1532,6 +1532,33 @@ export default function Sidebar() {
     );
   };
 
+  // Team: a row of the header block beside Agents in the wide navigator, the
+  // first section of the list in the compact drawer (which has no block).
+  const teamSection = (forProject: Project, layout: "desktop" | "action") => (
+    <TeamSection
+      layout={layout}
+      onOpenChat={(id) => { void openSession(id); closeDrawer(); }}
+      onStartChat={() => {
+        if (getState().activeSessionId === null) return;
+        startFreshSession(forProject.id, newChatOptions(forProject));
+        closeDrawer();
+      }}
+      renderChats={(roomId, hidden) => (
+        <SessionList
+          projectId={roomId}
+          hidden={hidden}
+          quietWhenEmpty
+          attentionOnly={attentionOnly}
+          pinnedAbove={pinnedAbove}
+          dateFilter={dateFilter}
+          selectMode={selectMode}
+          selectedSessionIds={selectedSessionIds}
+          onToggleSelected={toggleSelectedSession}
+        />
+      )}
+    />
+  );
+
   return (
     <>
       {compact && drawerOpen && (
@@ -1935,6 +1962,7 @@ export default function Sidebar() {
               }}
             />
             <NavigatorActions model={navActions} onOpened={closeDrawer} attached={attachedSection} />
+            {registry.status === "ready" && teamSection(project, "action")}
             <NavigatorActionsEditButton model={navActions} />
           </div>
         )}
@@ -2023,29 +2051,7 @@ export default function Sidebar() {
               })}
             </div>
           )}
-          {query.trim() === "" && registry.status === "ready" && project && (
-            <TeamSection
-              onOpenChat={(id) => { void openSession(id); closeDrawer(); }}
-              onStartChat={() => {
-                if (getState().activeSessionId === null) return;
-                startFreshSession(project.id, newChatOptions(project));
-                closeDrawer();
-              }}
-              renderChats={(roomId, hidden) => (
-                <SessionList
-                  projectId={roomId}
-                  hidden={hidden}
-                  quietWhenEmpty
-                  attentionOnly={attentionOnly}
-                  pinnedAbove={pinnedAbove}
-                  dateFilter={dateFilter}
-                  selectMode={selectMode}
-                  selectedSessionIds={selectedSessionIds}
-                  onToggleSelected={toggleSelectedSession}
-                />
-              )}
-            />
-          )}
+          {query.trim() === "" && registry.status === "ready" && compact && project && teamSection(project, "desktop")}
           {query.trim() === "" && pinnedAbove && registry.status === "ready" && (
             <PinnedSessions
               attentionOnly={attentionOnly}

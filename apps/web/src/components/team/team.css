@@ -2,10 +2,43 @@
    reuse the navigator's own project-card and session-row rules, so every
    interface style and density applies; only what a person adds is here. */
 
-.team-section { margin-block-end: var(--space-3); }
+.team-section:where(:not([data-placement="action"])) { margin-block-end: var(--space-3); }
 .team-section > .project-card-shell { margin-block-end: 0; }
 .team-head { position: relative; }
 .team-head-unread { margin-inline-start: auto; }
+
+/* Wide navigator: Team is a row of the header block, a peer of the Agents
+   row (Sidebar.tsx `sidebar-nav-block`), drawn by that row's own rules. The
+   row takes the press; its chevron stands where the Agents row's does and
+   only shows which way the fold goes. */
+.team-nav-chevron {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.team-section[data-folded] > .team-nav-chevron svg { transform: none; }
+.team-section[data-folded] > .team-nav-chevron:dir(rtl) svg { transform: scaleX(-1); }
+@media (hover: hover) {
+  .team-head:hover:where(:not(:disabled)) + .team-nav-chevron { color: var(--text); }
+}
+/* Its people are the row's children, as the agents are under theirs: one
+   column in (each mark under the row's label), names in the row's own size,
+   and a hairline thread from the row's glyph to the last of them. */
+.team-nav-people {
+  --nav-indent-session: var(--nav-text-inset);
+  --nav-session-size: calc(var(--ui-font-size, 14px) * .93);
+  position: relative;
+}
+.team-nav-people::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block: 0 calc(var(--nav-row-session) / 2);
+  inset-inline-start: calc(var(--nav-glyph-inset) + var(--icon-sm) / 2 - 1px);
+  width: 1px;
+  background: var(--borderless-edge);
+  pointer-events: none;
+}
 
 /* A person's mark sits in the row's lead column, where a chat shows its state. */
 .team-person-mark {

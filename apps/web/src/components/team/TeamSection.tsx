@@ -5,7 +5,10 @@
 // A person whose account is disabled is listed only when the reader asked
 // for it (the navigator's list options), gray and tagged, and cannot be
 // written to; hidden, their direct chat is hidden with them.
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+// The wide navigator draws Team as a row of its header block, a peer of the
+// Agents row: the same pill, glyph and trailing chevron, and its people hang
+// under it as the agents hang under theirs.
+import { useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { SessionProjection } from "@polyth/contracts";
 import { tr } from "../../i18n/index.ts";
 import { readNavigatorState, TEAM_FOLDED_KEY, writeNavigatorState } from "../../navigatorState.ts";
@@ -23,7 +26,7 @@ import {
   workingChatOf,
   type TeamPerson,
 } from "../../team.ts";
-import { Badge, CheckIcon, Icon, PeopleIcon } from "../ui/index.ts";
+import { Badge, CheckIcon, ChevronRightIcon, Icon, PeopleIcon } from "../ui/index.ts";
 import PersonChatMenu from "./PersonChatMenu.tsx";
 import "./team.css";
 
@@ -35,11 +38,13 @@ export interface TeamSectionProps {
   /** The chats of the people room that are not a person's row, drawn by the
    *  navigator with its own list so filters and selection apply. */
   renderChats?: (roomId: string, hidden: (session: SessionProjection) => boolean) => ReactNode;
-  /** The phone navigator has its own project head and body; Team wears them. */
-  layout?: "desktop" | "phone";
+  /** The phone navigator has its own project head and body; Team wears them.
+   *  "action": a row of the wide navigator's header block, beside Agents. */
+  layout?: "desktop" | "phone" | "action";
 }
 
 export default function TeamSection({ onOpenChat, onStartChat, renderChats, layout = "desktop" }: TeamSectionProps) {
+  const regionId = useId();
   const { people, selfId } = useTeam();
   const room = usePeopleRoom();
   const sessions = useStore((state) => state.sessions);
@@ -93,7 +98,36 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
     </span>
   );
   const phone = layout === "phone";
-  const head = phone ? (
+  const action = layout === "action";
+  // The Agents row's disclosure keys: left folds, right unfolds.
+  const foldKeys = (event: KeyboardEvent) => {
+    if ((event.key === "ArrowLeft" && !folded) || (event.key === "ArrowRight" && folded)) {
+      event.preventDefault();
+      toggleFold();
+    }
+  };
+  // One control: the whole row folds the people away, and the chevron only
+  // shows which way, standing where the Agents row's own chevron stands.
+  const head = action ? (
+    <>
+      <button
+        type="button"
+        className="sidebar-nav-row sidebar-nav-action team-head"
+        aria-expanded={!folded}
+        {...(folded ? {} : { "aria-controls": regionId })}
+        title={tr(folded ? "contextrail.expandValue" : "contextrail.collapseValue", { value: tr("team.title") })}
+        onClick={toggleFold}
+        onKeyDown={foldKeys}
+      >
+        <span className="sidebar-nav-glyph" aria-hidden="true"><PeopleIcon size={15} strokeWidth={1.8} /></span>
+        <span className="sidebar-nav-label">{tr("team.title")}</span>
+        {unreadMark && <span className="sidebar-nav-summary">{unreadMark}</span>}
+      </button>
+      <span className="sidebar-nav-disclosure team-nav-chevron" aria-hidden="true">
+        <ChevronRightIcon />
+      </span>
+    </>
+  ) : phone ? (
     <div className="mobile-nav-project-head team-head">
       <span className="project-glyph"><Icon icon={PeopleIcon} size="sm" /></span>
       <button type="button" className="mobile-nav-project-main" aria-expanded={!folded} onClick={toggleFold}>
@@ -113,115 +147,129 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
     </div>
   );
 
+  const bodyClass = phone ? "mobile-nav-project-body team-people"
+    : action ? "team-nav-people team-people"
+      : "project-tree-sessions team-people";
+  const body = !folded && (
+    <div className={bodyClass}>
+      <div className={phone ? "team-people-list" : "session-org"}>
+        <div className={phone ? "team-people-list" : "session-project-sessions"}>
+          <div className={phone ? "team-people-list" : "session-date-group"} role="list" aria-label={tr("team.people")}>
+            {rows.map((person) => {
+              const off = person.disabled === true;
+              const chat = direct.get(person.userId);
+              const isPicked = !off && addressing && picked.includes(person.userId);
+              const isOpen = chat !== undefined && chat.id === activeSessionId;
+              const unread = conversationUnread(chat);
+              const working = off || unread > 0 || isPicked ? undefined : workingChatOf(sessions, person.userId);
+              const label = off
+                ? tr("team.disabledPerson", { name: person.name })
+                : addressing
+                  ? tr(isPicked ? "team.removeFromChat" : "team.addToChat", { name: person.name })
+                  : tr("team.openChatWith", { name: person.name });
+              const mark = (
+                <span className="person-mark team-person-mark" data-person-tone={person.tone} aria-hidden="true">
+                  {personInitials(person.name)}
+                </span>
+              );
+              const trailing = isPicked ? (
+                <span className="team-person-picked" aria-hidden="true"><Icon icon={CheckIcon} size="sm" /></span>
+              ) : unread > 0 ? (
+                <span className="session-unread-count" role="img" title={tr("sidebar.sessionlist.unreadMessages", { count: unread })} aria-label={tr("sidebar.sessionlist.unreadMessages", { count: unread })}>
+                  {unreadBadgeText(unread)}
+                </span>
+              ) : working ? (
+                <span className="team-person-note" data-private="" title={tr("team.workingOn", { title: working.title ?? "" })}>
+                  {working.title}
+                </span>
+              ) : null;
+              // The tag says it in words; the gray row only echoes it.
+              const tag = off && (
+                <Badge className="team-person-tag">{tr("settings.users.disabled")}</Badge>
+              );
+              const press = (
+                <button
+                  type="button"
+                  className={phone ? "mobile-nav-session-main" : "session-btn"}
+                  aria-label={label}
+                  aria-current={isOpen ? "true" : undefined}
+                  aria-pressed={addressing && !off ? isPicked : undefined}
+                  disabled={off && !chat}
+                  onClick={(event) => choose(person, event)}
+                />
+              );
+              const menu = chat && (
+                <PersonChatMenu
+                  chat={chat}
+                  name={person.name}
+                  layout={phone ? "phone" : "desktop"}
+                  open={menuFor === person.userId}
+                  onOpenChange={(next) => setMenuFor(next ? person.userId : null)}
+                />
+              );
+              if (phone) {
+                return (
+                  <div key={person.userId} className="mobile-nav-session-swipe team-person" role="listitem" data-disabled={off ? "" : undefined}>
+                    <div className={`mobile-nav-session-row${isPicked || isOpen ? " is-active" : ""}${unread > 0 ? " is-unread" : ""}`} data-lead="mark">
+                      {press}
+                      <span className="mobile-nav-session-body">
+                        <span className="mobile-nav-session-lead" aria-hidden="true">{mark}</span>
+                        <span className="mobile-nav-session-heading">
+                          <span className="mobile-nav-session-title" dir="auto" data-private="">{person.name}</span>
+                        </span>
+                        <span className="mobile-nav-session-trailing">
+                          <span className="mobile-nav-session-flags">{tag}{trailing}</span>
+                        </span>
+                      </span>
+                      {menu}
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div key={person.userId} className="session-subagent-parent team-person" role="listitem" data-disabled={off ? "" : undefined}>
+                  <div
+                    className={`session-row regular${isPicked || isOpen ? " active" : ""}${unread > 0 ? " unread" : ""}${menu ? " has-menu" : ""}${menu && menuFor === person.userId ? " menu-open" : ""}`}
+                    data-lead="mark"
+                  >
+                    {press}
+                    <span className="session-row-body">
+                      <span className="session-lead">{mark}</span>
+                      <span className="session-title">
+                        <span className="session-title-text" data-private="">{person.name}</span>
+                      </span>
+                      <span className="session-status-zone">
+                        <span className="session-identity">{tag}{trailing}</span>
+                      </span>
+                    </span>
+                    {menu}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      {room && hasRoomChats && renderChats?.(room.id, hidden)}
+    </div>
+  );
+
+  if (action) {
+    return (
+      <div className="sidebar-nav-item team-section" data-team-section="" data-placement="action" data-folded={folded || undefined}>
+        {head}
+        {/* Scrolls in place under its row, as the Agents section does. */}
+        {body && <div id={regionId} className="sidebar-nav-section">{body}</div>}
+      </div>
+    );
+  }
   return (
     <div
       className={phone ? `mobile-nav-project team-section${folded ? "" : " is-expanded"}` : "team-section"}
       data-team-section=""
     >
       {head}
-      {!folded && (
-        <div className={phone ? "mobile-nav-project-body team-people" : "project-tree-sessions team-people"}>
-          <div className={phone ? "team-people-list" : "session-org"}>
-            <div className={phone ? "team-people-list" : "session-project-sessions"}>
-              <div className={phone ? "team-people-list" : "session-date-group"} role="list" aria-label={tr("team.people")}>
-                {rows.map((person) => {
-                  const off = person.disabled === true;
-                  const chat = direct.get(person.userId);
-                  const isPicked = !off && addressing && picked.includes(person.userId);
-                  const isOpen = chat !== undefined && chat.id === activeSessionId;
-                  const unread = conversationUnread(chat);
-                  const working = off || unread > 0 || isPicked ? undefined : workingChatOf(sessions, person.userId);
-                  const label = off
-                    ? tr("team.disabledPerson", { name: person.name })
-                    : addressing
-                      ? tr(isPicked ? "team.removeFromChat" : "team.addToChat", { name: person.name })
-                      : tr("team.openChatWith", { name: person.name });
-                  const mark = (
-                    <span className="person-mark team-person-mark" data-person-tone={person.tone} aria-hidden="true">
-                      {personInitials(person.name)}
-                    </span>
-                  );
-                  const trailing = isPicked ? (
-                    <span className="team-person-picked" aria-hidden="true"><Icon icon={CheckIcon} size="sm" /></span>
-                  ) : unread > 0 ? (
-                    <span className="session-unread-count" role="img" title={tr("sidebar.sessionlist.unreadMessages", { count: unread })} aria-label={tr("sidebar.sessionlist.unreadMessages", { count: unread })}>
-                      {unreadBadgeText(unread)}
-                    </span>
-                  ) : working ? (
-                    <span className="team-person-note" data-private="" title={tr("team.workingOn", { title: working.title ?? "" })}>
-                      {working.title}
-                    </span>
-                  ) : null;
-                  // The tag says it in words; the gray row only echoes it.
-                  const tag = off && (
-                    <Badge className="team-person-tag">{tr("settings.users.disabled")}</Badge>
-                  );
-                  const press = (
-                    <button
-                      type="button"
-                      className={phone ? "mobile-nav-session-main" : "session-btn"}
-                      aria-label={label}
-                      aria-current={isOpen ? "true" : undefined}
-                      aria-pressed={addressing && !off ? isPicked : undefined}
-                      disabled={off && !chat}
-                      onClick={(event) => choose(person, event)}
-                    />
-                  );
-                  const menu = chat && (
-                    <PersonChatMenu
-                      chat={chat}
-                      name={person.name}
-                      layout={layout}
-                      open={menuFor === person.userId}
-                      onOpenChange={(next) => setMenuFor(next ? person.userId : null)}
-                    />
-                  );
-                  if (phone) {
-                    return (
-                      <div key={person.userId} className="mobile-nav-session-swipe team-person" role="listitem" data-disabled={off ? "" : undefined}>
-                        <div className={`mobile-nav-session-row${isPicked || isOpen ? " is-active" : ""}${unread > 0 ? " is-unread" : ""}`} data-lead="mark">
-                          {press}
-                          <span className="mobile-nav-session-body">
-                            <span className="mobile-nav-session-lead" aria-hidden="true">{mark}</span>
-                            <span className="mobile-nav-session-heading">
-                              <span className="mobile-nav-session-title" dir="auto" data-private="">{person.name}</span>
-                            </span>
-                            <span className="mobile-nav-session-trailing">
-                              <span className="mobile-nav-session-flags">{tag}{trailing}</span>
-                            </span>
-                          </span>
-                          {menu}
-                        </div>
-                      </div>
-                    );
-                  }
-                  return (
-                    <div key={person.userId} className="session-subagent-parent team-person" role="listitem" data-disabled={off ? "" : undefined}>
-                      <div
-                        className={`session-row regular${isPicked || isOpen ? " active" : ""}${unread > 0 ? " unread" : ""}${menu ? " has-menu" : ""}${menu && menuFor === person.userId ? " menu-open" : ""}`}
-                        data-lead="mark"
-                      >
-                        {press}
-                        <span className="session-row-body">
-                          <span className="session-lead">{mark}</span>
-                          <span className="session-title">
-                            <span className="session-title-text" data-private="">{person.name}</span>
-                          </span>
-                          <span className="session-status-zone">
-                            <span className="session-identity">{tag}{trailing}</span>
-                          </span>
-                        </span>
-                        {menu}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-          {room && hasRoomChats && renderChats?.(room.id, hidden)}
-        </div>
-      )}
+      {body}
     </div>
   );
 }

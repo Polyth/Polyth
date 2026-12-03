@@ -1553,8 +1553,10 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 }
 @media (hover: hover) {
   .sidebar-nav-new:hover:where(:not(:disabled)) { background: var(--elevated); }
+  /* An open menu keeps its trigger washed; a row that folds a section (Team)
+     is expanded at rest and is not. */
   .sidebar-nav-action:hover:where(:not(:disabled)),
-  .sidebar-nav-action[aria-expanded="true"] { background: var(--elevated); color: var(--text); }
+  .sidebar-nav-action[aria-haspopup][aria-expanded="true"] { background: var(--elevated); color: var(--text); }
   .sidebar-nav-actions-edit:hover:where(:not(:disabled)),
   .sidebar-nav-disclosure:hover:where(:not(:disabled)) { background: var(--elevated); color: var(--text); }
 }

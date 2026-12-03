@@ -63,7 +63,7 @@ const store = await import("../src/store.ts");
 const { setSidebarViewMode } = await import("../src/sidebarPrefs.ts");
 const { setSidebarLayout } = await import("../src/sidebarLayout.ts");
 const { refreshTeam } = await import("../src/team.ts");
-const { TEAM_SHOW_DISABLED_KEY } = await import("../src/navigatorState.ts");
+const { TEAM_FOLDED_KEY, TEAM_SHOW_DISABLED_KEY } = await import("../src/navigatorState.ts");
 const { default: Sidebar } = await import("../src/components/Sidebar.tsx");
 
 const MouseEventCtor = (dom as unknown as { MouseEvent: typeof MouseEvent }).MouseEvent;
@@ -127,5 +127,37 @@ test("a disabled account is hidden from Team until the list options show it, tag
   } finally {
     await unmount();
     localStorage.removeItem(TEAM_SHOW_DISABLED_KEY);
+  }
+});
+
+// The wide navigator: Team is a row of the header block, a peer of Agents,
+// with the Agents row's chevron; the row folds its people away.
+test("Team is a header-block row beside Agents that folds its people", async () => {
+  localStorage.removeItem(TEAM_FOLDED_KEY);
+  const { container, unmount } = await render();
+  try {
+    const section = () => container.querySelector<HTMLElement>("[data-team-section]");
+    assert.equal(section()?.closest(".sidebar-nav-block") != null, true,
+      `Team is in the header block: ${container.innerHTML.slice(0, 300)}`);
+    assert.equal(container.querySelectorAll("[data-team-section]").length, 1, "and not again in the list");
+    const row = () => section()!.querySelector<HTMLButtonElement>("button.sidebar-nav-row")!;
+    assert.equal(row().textContent?.trim(), "Team");
+    assert.equal(row().getAttribute("aria-expanded"), "true");
+    assert.equal(section()!.querySelector(".sidebar-nav-disclosure") != null, true, "the Agents row's chevron");
+    assert.deepEqual(personRows(container), ["Iryna"]);
+
+    await act(async () => { click(row()); });
+    assert.equal(row().getAttribute("aria-expanded"), "false");
+    assert.equal(section()!.hasAttribute("data-folded"), true);
+    assert.deepEqual(personRows(container), [], "folded, the people go");
+    assert.equal(localStorage.getItem(TEAM_FOLDED_KEY), "1", "the fold is kept");
+
+    const KeyboardEventCtor = (dom as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent;
+    await act(async () => { row().dispatchEvent(new KeyboardEventCtor("keydown", { key: "ArrowRight", bubbles: true })); });
+    assert.equal(row().getAttribute("aria-expanded"), "true", "ArrowRight unfolds, as on the Agents chevron");
+    assert.deepEqual(personRows(container), ["Iryna"]);
+  } finally {
+    await unmount();
+    localStorage.removeItem(TEAM_FOLDED_KEY);
   }
 });

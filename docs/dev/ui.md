@@ -1321,9 +1321,14 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
 Contract and server rules: [Spaces §14.9](../architecture/spaces-and-tenancy.md).
 Owner: `apps/web/src/team.ts`, `components/team/`.
 
-- **Where**: one section above the pinned chats and the projects, in the
-  desktop navigator (`Sidebar.tsx`, inside `.side-scroll`) and at the top of
-  the phone list (`MobileNavigator.tsx`). It is host shell, not a package
+- **Where**: in the wide desktop navigator, a row of the header block
+  (`.sidebar-nav-block`) after the package action rows: a peer of the Agents
+  row, drawn by the same `.sidebar-nav-row` rules with the same trailing
+  chevron, its people hanging one column in under a hairline thread as the
+  agents hang under theirs (`TeamSection layout="action"`). The compact
+  drawer has no header block, so there Team is the first section of
+  `.side-scroll`, above the pinned chats and the projects; the phone list
+  (`MobileNavigator.tsx`) keeps it at the top. It is host shell, not a package
   contribution. It renders only while the open Space has other people
   (`useTeam().people`); someone alone in a Space never sees it, the same rule
   as every other people surface.
@@ -1350,7 +1355,9 @@ Owner: `apps/web/src/team.ts`, `components/team/`.
 - **Pressing a person** opens the reader's direct chat with them. Without one
   it shows the unsent chat addressed to them. While an unsent chat is being
   addressed, a row adds or removes that person instead; Ctrl/Cmd-click always
-  does. The section folds from its header (`polyth.sidebar.teamFolded`); a
+  does. The section folds from its header (`polyth.sidebar.teamFolded`): in
+  the header block the whole Team row is the one toggle (←/→ fold and unfold,
+  as on the Agents chevron) and its chevron only shows the direction; a
   folded header carries the sum of unread direct messages.
 - **Chats under the people**: conversations that belong to no project (the
   people room, `Project.people`) other than direct chats, which their person
