@@ -529,6 +529,14 @@ it enables:
   event to the calling session) and `logs` (the same lines as
   `GET /api/plugins/<id>/logs`).
 
+An **app is not a package.** A tool the person opens and uses on its own (a
+tracker, checklist, calculator) is a sandboxed page kept in Apps by
+`@polyth/page-apps` and its `polyth_apps` tool (see that package's README).
+The skill's description, its instructions and `info` (`apps`) say so, naming
+`polyth_apps` only "when it is available", so the package manager never
+depends on the Apps package. A package is for changing Polyth itself, or for
+what an app cannot do (network, chats, files, agent tools).
+
 Neither installs, enables or grants anything. The install block is the
 person's seam (`src/installProposal.ts`, `widgets/InstallProposalBlock.tsx`,
 slot `session.timeline.event`):

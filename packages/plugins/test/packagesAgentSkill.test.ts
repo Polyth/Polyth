@@ -103,6 +103,10 @@ test("the package manager gives every installation the packages skill and tool, 
     }
     assert.doesNotMatch(skill.instructions, /\.agents\/skills\/polyth-packages\/package-structure|docs\/dev\//,
       "the product skill must not depend on repository files an installation lacks");
+    // "Make me an app" must not read as "build a package": the description,
+    // which every agent sees, sends app requests to the Apps tool.
+    assert.match(skill.description, /Not for an app .* polyth_apps when it is available/);
+    assert.match(skill.instructions, /An app is not a package/);
 
     const tool = f.capabilities.contribution(TOOL_ID)?.descriptor;
     assert.ok(tool && tool.kind === "tool");
@@ -125,6 +129,7 @@ test("info reports this installation's package folder, engine and install link",
     assert.equal(info.engineVersion, "0.1.0");
     assert.equal(info.installsAvailable, true);
     assert.ok((info.uiSlots as string[]).includes("workspace.right.tabs"));
+    assert.match(String(info.apps), /not a package.*polyth_apps/);
   } finally { await f.dispose(); }
 });
 

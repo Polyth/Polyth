@@ -1,7 +1,8 @@
-import type { RemoteAccessPolicy, RouteHandler, SpaceContext } from "@polyth/contracts";
+import type { AgentCapabilityContributionRegistry, Disposable, RemoteAccessPolicy, RouteHandler, SpaceContext } from "@polyth/contracts";
 import { REMOTE_CAPABILITY } from "@polyth/contracts";
-import type { ServerPackage, ServerPackageHost } from "@polyth/plugins";
+import { SERVER_BEHAVIOR_SECTIONS, serverServiceKey, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
 import { join } from "node:path";
+import { createPageAppsTool, pageAppsRuleSection } from "./agentTool.ts";
 import { APP_LIMITS, PAGE_APPS_PACKAGE_ID } from "./apps.ts";
 import { createPageAppsService } from "./service.ts";
 
@@ -114,5 +115,37 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
-  return { remoteAccess: PAGE_APPS_REMOTE_ACCESS, routes };
+  // The agent side: a tool that keeps pages as the turn's person's apps, and a
+  // short always-on section so "make me an app" lands here, not in a package.
+  // Both go away with the package.
+  const tool = createPageAppsTool({
+    service,
+    personSpace: (userId, spaceId) => host.personSpaceContext?.(userId, spaceId),
+    ...(host.sessionPrivacy ? { sessionPrivacy: (spaceId: string, sessionId: string) => host.sessionPrivacy?.(spaceId, sessionId) } : {}),
+  });
+  let capability: Disposable | undefined;
+  let section: Disposable | undefined;
+
+  return {
+    remoteAccess: PAGE_APPS_REMOTE_ACCESS,
+    routes,
+    async onEnable() {
+      const capabilities = host.services?.get(
+        serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"),
+      );
+      if (capabilities && !capability) capability = capabilities.register(PAGE_APPS_PACKAGE_ID, tool);
+      const sections = host.services?.get(SERVER_BEHAVIOR_SECTIONS);
+      if (!sections || section) return;
+      section = sections.register(PAGE_APPS_PACKAGE_ID, pageAppsRuleSection);
+      await sections.changed();
+    },
+    async onDisable() {
+      await capability?.dispose();
+      capability = undefined;
+      if (!section) return;
+      section.dispose();
+      section = undefined;
+      await host.services?.get(SERVER_BEHAVIOR_SECTIONS)?.changed();
+    },
+  };
 }
