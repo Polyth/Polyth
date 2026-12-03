@@ -593,7 +593,7 @@ body[data-dictate="false"] .mic-control .mic-btn {
 .pkg-dictation .vp-alternatives { display: flex; flex-direction: column; margin-block-start: var(--space-2); }
 .pkg-dictation .vp-alternative { padding: var(--space-2) var(--space-3); margin-inline: calc(-1 * var(--space-3)); min-block-size: var(--hit-min); }
 @media (hover: hover) {
-  .pkg-dictation :is(.vp-choice, .vp-alternative):hover { background: var(--raised); }
+  .pkg-dictation :is(.vp-choice, .vp-alternative):where(:not(:disabled)):hover { background: var(--raised); }
 }
 
 .pkg-dictation .vp-key { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); max-inline-size: 420px; margin-block-start: var(--space-2); }
@@ -609,7 +609,7 @@ body[data-dictate="false"] .mic-control .mic-btn {
   text-decoration: underline dotted transparent; text-underline-offset: 3px;
 }
 @media (hover: hover) {
-  .pkg-dictation .vp-offer-name:hover { text-decoration-color: var(--muted); }
+  .pkg-dictation .vp-offer-name:where(:not(:disabled)):hover { text-decoration-color: var(--muted); }
 }
 .pkg-dictation .vp-offer-name[aria-expanded="true"] { text-decoration-color: var(--muted); }
 .pkg-dictation .vp-glyphs {
@@ -624,7 +624,7 @@ body[data-dictate="false"] .mic-control .mic-btn {
 .pkg-dictation .vp-glyph .ui-icon { flex: none; inline-size: 15px; block-size: 15px; }
 .pkg-dictation .vp-glyph-word { white-space: nowrap; }
 @media (hover: hover) {
-  .pkg-dictation .vp-glyph:hover { color: var(--text); }
+  .pkg-dictation .vp-glyph:where(:not(:disabled)):hover { color: var(--text); }
 }
 .pkg-dictation .vp-glyph:focus-visible { color: var(--text); }
 @media (pointer: coarse) {
@@ -677,7 +677,7 @@ body[data-dictate="false"] .mic-control .mic-btn {
 }
 .pkg-dictation .vp-narrow-option[aria-checked="true"] { color: var(--text); font-weight: 600; border-block-end-color: currentColor; }
 @media (hover: hover) {
-  .pkg-dictation .vp-narrow-option:hover { color: var(--text); }
+  .pkg-dictation .vp-narrow-option:where(:not(:disabled)):hover { color: var(--text); }
 }
 .pkg-dictation .vp-filter { inline-size: min(220px, 100%); }
 .pkg-dictation .vp-link--inline { min-block-size: 0; font-size: inherit; }
@@ -708,39 +708,65 @@ body[data-dictate="false"] .mic-control .mic-btn {
   .pkg-dictation .vp-fresh > .ui-btn--ghost { margin-inline-end: 0; }
 }
 
-/* Models on this computer: one line per model, its marks beside it. */
-.pkg-dictation .vp-model-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-.pkg-dictation .vp-model-tools .vp-filter { flex: 1 1 220px; inline-size: auto; max-inline-size: 360px; }
+/* Models on this computer: what listens now, then one row per model. Type and
+   hairlines carry the structure (design-system §1); a row's action sits on its
+   name line, and its facts and marks are one quiet line each. */
+.pkg-dictation .vp-model-now {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding-block: var(--space-2) var(--space-3); border-block-end: 1px solid var(--surface-divider);
+}
+.pkg-dictation .vp-model-now-dot { flex: none; inline-size: 8px; block-size: 8px; border-radius: var(--radius-circle); background: var(--faint); }
+.pkg-dictation .vp-model-now[data-state="ready"] .vp-model-now-dot { background: var(--success); }
+.pkg-dictation .vp-model-now[data-state="waiting"] .vp-model-now-dot { background: var(--warning); }
+.pkg-dictation .vp-model-now-text { flex: 1 1 auto; display: flex; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
+.pkg-dictation .vp-model-now-name { color: var(--text); font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-model-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.pkg-dictation .vp-model-search { inline-size: 100%; max-inline-size: 420px; }
 .pkg-dictation .vp-model-group { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--space-3); }
+.pkg-dictation .vp-model-list { display: flex; flex-direction: column; }
+/* The action spans the name and summary lines, so a finger-sized button never
+   pushes the summary down; everything after them runs the row's full width. */
 .pkg-dictation .vp-model {
-  display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-5);
-  padding-block: var(--space-3);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-1) var(--space-3);
+  min-inline-size: 0; overflow-wrap: anywhere; padding-block: var(--space-3) var(--space-4);
 }
-.pkg-dictation .vp-model-main { flex: 1 1 300px; display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere; }
-.pkg-dictation .vp-model-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.pkg-dictation .vp-model + .vp-model { border-block-start: 1px solid var(--surface-divider); padding-block-start: var(--space-4); }
+.pkg-dictation :where(.vp-model > *) { grid-column: 1 / -1; }
+.pkg-dictation .vp-model-title { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-block-size: 28px; }
 .pkg-dictation .vp-model-name { color: var(--text); font-size: var(--font-label); font-weight: 600; }
-.pkg-dictation .vp-model-summary { margin: 0; color: var(--text-dim); font-size: var(--font-body); max-inline-size: 58ch; text-wrap: pretty; }
-.pkg-dictation .vp-model-facts {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4);
-  margin: var(--space-1) 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh);
-}
-.pkg-dictation .vp-model-fact { display: inline-flex; align-items: center; gap: var(--space-1); }
-.pkg-dictation .vp-model-fact .ui-icon { flex: none; }
+.pkg-dictation .vp-model-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: var(--space-1); }
+.pkg-dictation .vp-model-actions > .ui-btn { min-inline-size: 6.5em; }
+.pkg-dictation .vp-model-summary { grid-column: 1; margin: 0; color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); max-inline-size: 58ch; text-wrap: pretty; }
+/* Facts run as text, so a line breaks after a dot, never before one. */
+.pkg-dictation .vp-model-facts { margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-model-fact { display: inline; }
+.pkg-dictation .vp-model-fact + .vp-model-fact::before { content: "·\200b"; margin-inline: var(--space-2); color: var(--faint); }
+.pkg-dictation .vp-model-yours { margin-inline-start: var(--space-1); }
+.pkg-dictation .vp-model-strong { color: var(--text-dim); }
 .pkg-dictation .vp-model-langs {
-  padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
-  text-decoration: underline dotted; text-decoration-color: var(--faint); text-underline-offset: 3px;
+  display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; vertical-align: bottom;
+  color: var(--text-dim); font: inherit; cursor: pointer;
 }
+.pkg-dictation .vp-model-langs .ui-icon { flex: none; transition: transform var(--motion-fast) var(--motion-ease); }
 .pkg-dictation .vp-model-langs[aria-expanded="true"] { color: var(--text); }
+.pkg-dictation .vp-model-langs[aria-expanded="true"] .ui-icon { transform: rotate(180deg); }
 .pkg-dictation .vp-model-langs:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
-.pkg-dictation .vp-model-yours { color: var(--text-dim); }
-.pkg-dictation .vp-model-langlist { flex-basis: 100%; color: var(--muted); max-inline-size: 62ch; }
+.pkg-dictation .vp-model-langlist { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); max-inline-size: 62ch; }
+.pkg-dictation .vp-model-scores { display: flex; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-meter { display: inline-flex; align-items: center; gap: var(--space-1); }
+.pkg-dictation .vp-meter + .vp-meter::before { content: "·"; margin-inline: var(--space-2); color: var(--faint); }
+.pkg-dictation .vp-meter-dots { display: inline-flex; gap: 3px; }
+.pkg-dictation .vp-meter-dot { inline-size: 6px; block-size: 6px; border-radius: var(--radius-circle); background: var(--surface-overlay-strong); }
+.pkg-dictation .vp-meter-dot[data-on] { background: var(--text-dim); }
+/* The info glyph keeps its finger-sized target without growing the line. */
+.pkg-dictation .vp-model-about { margin-inline-start: var(--space-1); margin-block: -6px; color: var(--muted); }
+.pkg-dictation .vp-model-about-text { max-inline-size: 58ch; }
+.pkg-dictation .vp-model-gap { color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
 .pkg-dictation .vp-model-note { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
 .pkg-dictation .vp-model-done { color: var(--accent-text); font-size: var(--font-meta); }
-.pkg-dictation .vp-model-meters { flex: none; display: flex; flex-direction: column; gap: var(--space-1); padding-block-start: 2px; }
-.pkg-dictation .vp-meter { display: grid; grid-template-columns: minmax(5.5em, auto) auto; align-items: center; gap: var(--space-2); }
-.pkg-dictation .vp-meter-label { color: var(--muted); font-size: var(--font-meta); text-align: end; }
-.pkg-dictation .vp-meter-bar { display: inline-flex; gap: 2px; }
-.pkg-dictation .vp-meter-step { inline-size: 12px; block-size: 4px; border-radius: var(--radius-round); background: var(--surface-overlay-strong); }
-.pkg-dictation .vp-meter-step[data-on] { background: var(--accent); }
-.pkg-dictation .vp-model-actions { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); min-inline-size: 7.5em; align-self: center; }
+.pkg-dictation .vp-model-better {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3);
+  margin-block-start: var(--space-1); color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh);
+}
+.pkg-dictation .vp-model-better > span { flex: 1 1 16em; min-inline-size: 0; text-wrap: pretty; }
 .pkg-dictation .vp-model-more { align-self: flex-start; }

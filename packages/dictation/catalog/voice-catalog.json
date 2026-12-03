@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 6,
-  "updated": "2026-11-30",
+  "revision": 7,
+  "updated": "2026-12-03",
   "vendors": {
     "groq": {
       "name": "Groq",
@@ -225,18 +225,18 @@
         "speed": 4
       },
       "summary": {
-        "en": "Fast and accurate for Ukrainian and 24 other European languages",
-        "uk": "Швидка й точна для української та ще 24 європейських мов",
-        "de": "Schnell und genau für Ukrainisch und 24 weitere europäische Sprachen",
-        "fr": "Rapide et précis pour l'ukrainien et 24 autres langues européennes",
-        "pl": "Szybki i dokładny dla ukraińskiego i 24 innych języków europejskich",
-        "pt-BR": "Rápido e preciso para ucraniano e outros 24 idiomas europeus",
-        "pt": "Rápido e preciso para ucraniano e outras 24 línguas europeias",
-        "it": "Veloce e preciso per l'ucraino e altre 24 lingue europee",
-        "es": "Rápido y preciso para el ucraniano y otros 24 idiomas europeos",
-        "zh-CN": "快速准确，支持乌克兰语和另外 24 种欧洲语言",
-        "bg": "Бърз и точен за украински и още 24 европейски езика",
-        "ar": "سريع ودقيق للأوكرانية و24 لغة أوروبية أخرى"
+        "en": "Fast and accurate for European languages",
+        "uk": "Швидка й точна для європейських мов",
+        "de": "Schnell und genau für europäische Sprachen",
+        "fr": "Rapide et précis pour les langues européennes",
+        "pl": "Szybki i dokładny dla języków europejskich",
+        "pt-BR": "Rápido e preciso para idiomas europeus",
+        "pt": "Rápido e preciso para línguas europeias",
+        "it": "Veloce e preciso per le lingue europee",
+        "es": "Rápido y preciso para idiomas europeos",
+        "zh-CN": "快速准确，适合欧洲语言",
+        "bg": "Бърз и точен за европейски езици",
+        "ar": "سريع ودقيق للغات الأوروبية"
       },
       "cost": {
         "kind": "free"
@@ -302,18 +302,18 @@
         "speed": 4
       },
       "summary": {
-        "en": "Words appear as you speak, in 18 languages; quick but less exact",
-        "uk": "Слова з’являються, поки ви говорите, 18 мов; швидко, але менш точно",
-        "de": "Wörter erscheinen beim Sprechen, 18 Sprachen; schnell, aber weniger genau",
-        "fr": "Les mots s'affichent pendant que vous parlez, 18 langues ; rapide mais moins précis",
-        "pl": "Słowa pojawiają się w trakcie mówienia, 18 języków; szybko, ale mniej dokładnie",
-        "pt-BR": "As palavras aparecem enquanto você fala, 18 idiomas; rápido, mas menos exato",
-        "pt": "As palavras surgem enquanto fala, 18 línguas; rápido, mas menos exato",
-        "it": "Le parole compaiono mentre parli, 18 lingue; veloce ma meno preciso",
-        "es": "Las palabras aparecen mientras hablas, 18 idiomas; rápido pero menos exacto",
-        "zh-CN": "边说边出字，支持 18 种语言；速度快但不够精确",
-        "bg": "Думите се появяват, докато говорите, 18 езика; бързо, но по-неточно",
-        "ar": "تظهر الكلمات أثناء كلامك، 18 لغة؛ سريع لكنه أقل دقة"
+        "en": "Words appear as you speak; quick but less exact",
+        "uk": "Слова з’являються, поки говорите; швидка, але менш точна",
+        "de": "Wörter erscheinen beim Sprechen; schnell, aber weniger genau",
+        "fr": "Les mots s’affichent pendant que vous parlez ; rapide mais moins précis",
+        "pl": "Słowa pojawiają się w trakcie mówienia; szybki, ale mniej dokładny",
+        "pt-BR": "As palavras aparecem enquanto você fala; rápido, mas menos preciso",
+        "pt": "As palavras aparecem enquanto fala; rápido, mas menos preciso",
+        "it": "Le parole compaiono mentre parli; veloce ma meno preciso",
+        "es": "Las palabras aparecen mientras hablas; rápido pero menos preciso",
+        "zh-CN": "边说边出字；速度快，但准确度稍低",
+        "bg": "Думите се появяват, докато говорите; бърз, но по-малко точен",
+        "ar": "تظهر الكلمات أثناء حديثك؛ سريع لكنه أقل دقة"
       },
       "cost": {
         "kind": "free"
@@ -471,18 +471,18 @@
         "speed": 1
       },
       "summary": {
-        "en": "Very accurate in 99 languages; needs a fast computer",
-        "uk": "Дуже точна, 99 мов; потребує швидкого комп’ютера",
-        "de": "Sehr genau in 99 Sprachen; braucht einen schnellen Computer",
-        "fr": "Très précis dans 99 langues ; demande un ordinateur rapide",
-        "pl": "Bardzo dokładny w 99 językach; wymaga szybkiego komputera",
-        "pt-BR": "Muito preciso em 99 idiomas; precisa de um computador rápido",
-        "pt": "Muito preciso em 99 línguas; precisa de um computador rápido",
-        "it": "Molto preciso in 99 lingue; richiede un computer veloce",
-        "es": "Muy preciso en 99 idiomas; necesita un ordenador rápido",
-        "zh-CN": "99 种语言，非常准确；需要较快的电脑",
-        "bg": "Много точен на 99 езика; нужен е бърз компютър",
-        "ar": "دقيق جدًا في 99 لغة؛ يحتاج إلى كمبيوتر سريع"
+        "en": "Very accurate; worth it on a fast computer",
+        "uk": "Дуже точна; варта того на швидкому комп’ютері",
+        "de": "Sehr genau; lohnt sich auf einem schnellen Computer",
+        "fr": "Très précis ; vaut le coup sur un ordinateur rapide",
+        "pl": "Bardzo dokładny; warto go używać na szybkim komputerze",
+        "pt-BR": "Muito preciso; vale a pena em um computador rápido",
+        "pt": "Muito preciso; compensa num computador rápido",
+        "it": "Molto preciso; conviene su un computer veloce",
+        "es": "Muy preciso; merece la pena en un ordenador rápido",
+        "zh-CN": "非常准确；适合性能强的电脑",
+        "bg": "Много точен; има смисъл на бърз компютър",
+        "ar": "دقيق جدًا؛ يستحق الاستخدام على حاسوب سريع"
       },
       "cost": {
         "kind": "free"
@@ -714,18 +714,18 @@
         "speed": 2
       },
       "summary": {
-        "en": "Good accuracy in widely spoken languages; the text comes after you stop",
-        "uk": "Добра точність для поширених мов; текст з’являється після зупинки",
-        "de": "Gute Genauigkeit in verbreiteten Sprachen; der Text kommt nach dem Stoppen",
-        "fr": "Bonne précision dans les langues courantes ; le texte arrive après l'arrêt",
-        "pl": "Dobra dokładność w popularnych językach; tekst pojawia się po zatrzymaniu",
-        "pt-BR": "Boa precisão em idiomas comuns; o texto vem depois que você para",
-        "pt": "Boa precisão nas línguas mais faladas; o texto surge depois de parar",
-        "it": "Buona precisione nelle lingue più diffuse; il testo arriva quando ti fermi",
-        "es": "Buena precisión en idiomas comunes; el texto llega al parar",
-        "zh-CN": "常用语言准确度不错；停止说话后才出现文字",
-        "bg": "Добра точност на разпространените езици; текстът идва след спиране",
-        "ar": "دقة جيدة في اللغات الشائعة؛ يظهر النص بعد التوقف"
+        "en": "Good accuracy in widely spoken languages",
+        "uk": "Добра точність для поширених мов",
+        "de": "Gute Genauigkeit in weit verbreiteten Sprachen",
+        "fr": "Bonne précision dans les langues les plus parlées",
+        "pl": "Dobra dokładność w popularnych językach",
+        "pt-BR": "Boa precisão nos idiomas mais falados",
+        "pt": "Boa precisão nas línguas mais faladas",
+        "it": "Buona precisione nelle lingue più parlate",
+        "es": "Buena precisión en los idiomas más hablados",
+        "zh-CN": "常用语言准确度不错",
+        "bg": "Добра точност при разпространените езици",
+        "ar": "دقة جيدة في اللغات الأكثر انتشارًا"
       },
       "cost": {
         "kind": "free"
@@ -1272,18 +1272,18 @@
         "speed": 4
       },
       "summary": {
-        "en": "English only; the most accurate choice for English",
-        "uk": "Лише англійська; найточніший вибір для англійської",
-        "de": "Nur Englisch; die genaueste Wahl für Englisch",
-        "fr": "Anglais uniquement ; le choix le plus précis pour l'anglais",
-        "pl": "Tylko angielski; najdokładniejszy wybór dla angielskiego",
-        "pt-BR": "Só inglês; a opção mais precisa para inglês",
-        "pt": "Só inglês; a opção mais precisa para inglês",
-        "it": "Solo inglese; la scelta più precisa per l'inglese",
-        "es": "Solo inglés; la opción más precisa para inglés",
-        "zh-CN": "仅英语；英语识别最准确的选择",
-        "bg": "Само английски; най-точният избор за английски",
-        "ar": "الإنجليزية فقط؛ الخيار الأدق للإنجليزية"
+        "en": "The most accurate choice for English",
+        "uk": "Найточніший вибір для англійської",
+        "de": "Die genaueste Wahl für Englisch",
+        "fr": "Le choix le plus précis pour l’anglais",
+        "pl": "Najdokładniejszy wybór dla angielskiego",
+        "pt-BR": "A escolha mais precisa para inglês",
+        "pt": "A escolha mais precisa para inglês",
+        "it": "La scelta più precisa per l’inglese",
+        "es": "La opción más precisa para inglés",
+        "zh-CN": "英语最准确的选择",
+        "bg": "Най-точният избор за английски",
+        "ar": "الخيار الأدق للإنجليزية"
       },
       "cost": {
         "kind": "free"
@@ -1396,18 +1396,18 @@
         "speed": 5
       },
       "summary": {
-        "en": "Ukrainian only; tiny and instant, plain text without punctuation",
-        "uk": "Лише українська; крихітна й миттєва, текст без розділових знаків",
-        "de": "Nur Ukrainisch; winzig und sofort, Text ohne Satzzeichen",
-        "fr": "Ukrainien uniquement ; minuscule et instantané, texte sans ponctuation",
-        "pl": "Tylko ukraiński; malutki i błyskawiczny, tekst bez interpunkcji",
-        "pt-BR": "Só ucraniano; minúsculo e instantâneo, texto sem pontuação",
-        "pt": "Só ucraniano; minúsculo e instantâneo, texto sem pontuação",
-        "it": "Solo ucraino; minuscolo e istantaneo, testo senza punteggiatura",
-        "es": "Solo ucraniano; diminuto e instantáneo, texto sin puntuación",
-        "zh-CN": "仅乌克兰语；极小、即时，文字不带标点",
-        "bg": "Само украински; мъничък и мигновен, текст без пунктуация",
-        "ar": "الأوكرانية فقط؛ صغير جدًا وفوري، نص بلا علامات ترقيم"
+        "en": "Tiny and instant; plain text without punctuation",
+        "uk": "Крихітна й миттєва; простий текст без розділових знаків",
+        "de": "Winzig und sofort; schlichter Text ohne Satzzeichen",
+        "fr": "Minuscule et instantané ; texte brut sans ponctuation",
+        "pl": "Malutki i błyskawiczny; zwykły tekst bez interpunkcji",
+        "pt-BR": "Minúsculo e instantâneo; texto simples sem pontuação",
+        "pt": "Minúsculo e instantâneo; texto simples sem pontuação",
+        "it": "Piccolissimo e istantaneo; testo semplice senza punteggiatura",
+        "es": "Diminuto e instantáneo; texto plano sin puntuación",
+        "zh-CN": "极小且即时；纯文本，不带标点",
+        "bg": "Миниатюрен и мигновен; обикновен текст без пунктуация",
+        "ar": "صغير جدًا وفوري؛ نص عادي بلا علامات ترقيم"
       },
       "cost": {
         "kind": "free"
@@ -1454,18 +1454,18 @@
         "speed": 5
       },
       "summary": {
-        "en": "English only; tiny and instant, runs on any computer",
-        "uk": "Лише англійська; крихітна й миттєва, працює на будь-якому комп’ютері",
-        "de": "Nur Englisch; winzig und sofort, läuft auf jedem Computer",
-        "fr": "Anglais uniquement ; minuscule et instantané, tourne sur tout ordinateur",
-        "pl": "Tylko angielski; malutki i błyskawiczny, działa na każdym komputerze",
-        "pt-BR": "Só inglês; minúsculo e instantâneo, roda em qualquer computador",
-        "pt": "Só inglês; minúsculo e instantâneo, corre em qualquer computador",
-        "it": "Solo inglese; minuscolo e istantaneo, gira su qualsiasi computer",
-        "es": "Solo inglés; diminuto e instantáneo, funciona en cualquier ordenador",
-        "zh-CN": "仅英语；极小、即时，任何电脑都能运行",
-        "bg": "Само английски; мъничък и мигновен, работи на всеки компютър",
-        "ar": "الإنجليزية فقط؛ صغير جدًا وفوري، يعمل على أي كمبيوتر"
+        "en": "Tiny and instant; runs on any computer",
+        "uk": "Крихітна й миттєва; працює на будь-якому комп’ютері",
+        "de": "Winzig und sofort; läuft auf jedem Computer",
+        "fr": "Minuscule et instantané ; fonctionne sur n’importe quel ordinateur",
+        "pl": "Malutki i błyskawiczny; działa na każdym komputerze",
+        "pt-BR": "Minúsculo e instantâneo; roda em qualquer computador",
+        "pt": "Minúsculo e instantâneo; funciona em qualquer computador",
+        "it": "Piccolissimo e istantaneo; funziona su qualsiasi computer",
+        "es": "Diminuto e instantáneo; funciona en cualquier ordenador",
+        "zh-CN": "极小且即时；任何电脑都能运行",
+        "bg": "Миниатюрен и мигновен; работи на всеки компютър",
+        "ar": "صغير جدًا وفوري؛ يعمل على أي حاسوب"
       },
       "cost": {
         "kind": "free"
