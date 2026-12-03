@@ -13,7 +13,16 @@
     <meta name="theme-color" content="#0f1115" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- The installed iOS web app keeps the status bar opaque, above the page.
+         With black-translucent the page ran under the clock, and newer iOS
+         (seen on iOS 27) lays a system blur over the top ~110px of such an
+         app, which no page content can remove: it blurred the phone shell's
+         floating islands. The opaque bar takes the theme-color the inline
+         script below seeds and backgrounds.ts keeps current. iOS reads this
+         tag when the app is added to the Home Screen, so an older install
+         changes only after it is removed and added again
+         (docs/dev/mobile-viewport.md). -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <script>
       try {
         const bg = JSON.parse(localStorage.getItem("polyth.background.v1") || "null");

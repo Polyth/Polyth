@@ -84,8 +84,14 @@ truth. Electron retains its original frame and transparent-window handling.
   that band, while `100vh` (the layout viewport) has historically painted it
   correctly. Android Chrome is deliberately excluded: there `100vh` can exceed
   the WebView, and a clipped (`overflow: clip`) shell could not reach its
-  composer. `mobileViewportFrame.test.ts` runs this rule through the existing
-  standalone-cascade fixture.
+  composer. The short viewport belongs to installs whose page runs under the
+  status bar (the old `black-translucent` tag). Since 2026-12-03 `index.html`
+  ships the opaque bar (see *No blur in the installed web app* below): its page
+  starts below the clock with no top inset, and `100vh` is reported to include
+  the bar (WebKit bug 316008), so the fill is
+  `min(100vh, env(safe-area-inset-top) × 10000)`: `100vh` under the bar, 0
+  below it. `mobileViewportFrame.test.ts` runs both installs through the
+  standalone-cascade fixture; not device-verified.
 - Safari 26 and Chrome honour `interactive-widget=resizes-content`, so the
   layout viewport is already the visible band there and the measured frame
   collapses to a no-op. The frame exists for engines and standalone modes that
@@ -255,17 +261,40 @@ truth. Electron retains its original frame and transparent-window handling.
     controller hides all four edge effects of the WebView's scroll view; the
     page paints its own chrome behind the bars. Source-checked in the same
     test; device-verified 2026-11-10 (1.2.327).
+  - **No blur in the installed web app.** Device report 2026-12-03, with a
+    screenshot showing no Safari bars: the Home Screen web app blurred the
+    top half of the floating islands, as in the 2026-11-15 report below,
+    which the Safari-tab strip never fixed. With
+    `apple-mobile-web-app-status-bar-style: black-translucent` the page runs
+    under the clock, and newer iOS lays a system blur over roughly the top
+    110px of such an app (measured by others on iOS 27.0; iOS 26.6 still
+    showed a clear bar). No page content removes it, neither a solid fixed
+    strip nor an opaque header; `default` has no blur. Polyth's tag had been
+    `black-translucent` since 2026-09 and the island geometry was unchanged
+    since 2026-10-01, so the blur came with iOS. `index.html` now ships
+    `default`: the status bar is opaque, above the page, in the
+    `theme-color` that the inline script seeds and `backgrounds.ts` keeps on
+    the wallpaper's system-bar colour, and the page's top inset is 0, as in a
+    Safari tab. `theme.ts` no longer rewrites the tag, because iOS reads it
+    only when the app is added to the Home Screen: an older install keeps the
+    blur until it is removed and added again. Guarded by
+    `backgrounds.test.ts`; not device-verified.
   - **Safari has no switch for that band.** iOS Safari draws the same soft
     band under the status bar, and it reaches into the page: report
     2026-11-15, the floating islands' icons blurred in their top half in the
-    browser only. WebKit's top-edge hit test (middle of the edge, 4px down,
-    `pointer-events` ignored) looks for a fixed or sticky box at least 90% of
-    the viewport wide (`LocalFrameView::fixedContainerEdges`); Safari drops
-    the band and paints the status bar in one colour only when that box hands
-    it a colour (`_sampledTopFixedPositionContentColor`). A solid fill over
-    10px tall does; a backdrop filter does not (the edge becomes "multiple
-    colours", the colour is nil). Device report 2026-11-16: an
-    identity-filter strip left the band in place. So in the iOS browser only
+    browser only (most likely the Home Screen app, above). WebKit's top-edge
+    hit test (middle of the edge, 4px down, `pointer-events` ignored) looks
+    for a fixed or sticky box at least 90% of the viewport wide
+    (`LocalFrameView::fixedContainerEdges`). In a Safari tab, WebKit hides the
+    band when it shows a top colour extension, which needs that fixed edge and
+    an obscured top inset (`_shouldHideTopScrollPocket`,
+    `_updateFixedColorExtensionViews` in WebKit main, read 2026-12-03). The
+    2026-11-16 reasoning that a backdrop filter fails because its "multiple
+    colours" edge has no colour does not match that source: such an edge
+    still gets an extension in the under-page colour. Both strips were
+    probably judged in the Home Screen app, where neither can act. Device
+    report 2026-11-16: an identity-filter strip left the band in place. So in
+    the iOS browser only
     (`@supports (-webkit-touch-callout: none)`, not standalone, no
     `body[data-native-platform]`) the phone header's `.phone-top-edge` is a
     solid strip from the top down to the islands, filled with the canvas

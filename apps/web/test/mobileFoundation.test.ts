@@ -71,12 +71,14 @@ test("global CSS provides mobile-first sizing, touch, overflow, and focus contra
   assert.doesNotMatch(chain[1]!, /100%|100[dls]?vh(?!\))/,
     "the mobile chain must not be sized from the viewport — Safari keeps it at the large viewport");
   // iOS standalone (WebKit) can report a dynamic viewport that stops above the
-  // Home-indicator canvas; the installed app fills 100vh only while the
-  // keyboard is closed, so the measured frame still owns the keyboard band.
-  const standaloneFill = /@supports \(-webkit-touch-callout: none\)\s*\{\s*@media \(display-mode: standalone\)\s*\{\s*html:not\(\[data-keyboard-frame="open"\]\) body:not\(\.desktop-app\),\s*html:not\(\[data-keyboard-frame="open"\]\) body:not\(\.desktop-app\) #root\s*\{\s*min-height:\s*100vh;/
+  // Home-indicator canvas when the page runs under the status bar; such an
+  // install fills 100vh only while the keyboard is closed, so the measured
+  // frame still owns the keyboard band. An install below the opaque status bar
+  // has no top inset and no fill: its 100vh can include the bar.
+  const standaloneFill = /@supports \(-webkit-touch-callout: none\)\s*\{\s*@media \(display-mode: standalone\)\s*\{\s*html:not\(\[data-keyboard-frame="open"\]\) body:not\(\.desktop-app\),\s*html:not\(\[data-keyboard-frame="open"\]\) body:not\(\.desktop-app\) #root\s*\{\s*min-height:\s*min\(100vh, calc\(env\(safe-area-inset-top, 0px\) \* 10000\)\);/
     .exec(mobileViewport);
   assert.ok(standaloneFill,
-    "the installed iOS app fills the layout viewport while the keyboard is closed");
+    "an installed iOS app under the status bar fills the layout viewport while the keyboard is closed");
   const documentOverflow = /html:not\(\[data-desktop-app\]\),\s*body:not\(\.desktop-app\)\s*\{([^}]*)\}/s
     .exec(mobileViewport);
   assert.ok(documentOverflow, "the mobile document overflow rule is explicit");

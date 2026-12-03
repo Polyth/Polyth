@@ -36,13 +36,21 @@ const composer = `<div class="composer composer-simple composer-chat composer-fo
   </div>
 </div>`;
 
-async function fixture(page: Page, session: boolean, desktop = false, standaloneCascade = false) {
+// The standalone fill follows the top safe-area inset (mobileViewport.css).
+const STANDALONE_FILL_INSET = "calc(env(safe-area-inset-top, 0px) * 10000)";
+
+async function fixture(page: Page, session: boolean, desktop = false, standaloneCascade = false, statusBarInset = "47px") {
   // Chromium cannot emulate an installed iOS WebView. Activate only the
   // existing WebKit/standalone CSS guards to test their cascade precedence,
-  // not to claim WebKit engine or physical-device coverage.
+  // not to claim WebKit engine or physical-device coverage. Chromium has no
+  // top safe-area inset either, so the fill's inset stands in for the
+  // install: a page under the status bar (an old black-translucent install)
+  // has one, a page below the opaque bar (what index.html ships) has none.
+  assert.ok(css.includes(STANDALONE_FILL_INSET), "the standalone fill still follows the top safe-area inset");
   const sheet = standaloneCascade
     ? css.replaceAll("@supports (-webkit-touch-callout: none)", "@supports (display: block)")
       .replaceAll("@media (display-mode: standalone)", "@media screen")
+      .replaceAll(STANDALONE_FILL_INSET, `calc(${statusBarInset} * 10000)`)
     : css;
   const surface = session
     ? `<div class="focus-conversation"><div class="timeline-wrap"><div class="timeline">Conversation</div></div><div class="conversation-composer-dock">${composer}</div></div>`
@@ -174,7 +182,7 @@ for (const session of [false, true]) for (const standaloneCascade of [false, tru
           g.rootMinHeight,
           !keyboard && standaloneCascade ? `${viewportHeight}px` : "0px",
           standaloneCascade
-            ? "the installed web app fills the layout viewport while the keyboard is closed"
+            ? "an installed web app under the status bar fills the layout viewport while the keyboard is closed"
             : "a root min-height cannot undo the measured frame",
         );
         assert.equal(g.htmlOverflowY, "clip", "the document cannot remain a Safari scroll container behind the keyboard");
@@ -202,6 +210,23 @@ for (const session of [false, true]) for (const standaloneCascade of [false, tru
       const landscape = await measure(page, 390, 0, false);
       assert.equal(landscape.app.bottom, 390);
       assert.ok(landscape.send.reachable && landscape.send.bottom <= 390);
+    } finally { await page.close(); }
+  });
+}
+
+for (const session of [false, true]) {
+  test(`standalone cascade below the opaque status bar: ${session ? "existing" : "new"} chat keeps the measured frame, never 100vh`, { skip: !available }, async () => {
+    // index.html ships the opaque iOS status bar: the page starts below the
+    // clock with no top inset, the measured viewport is whole, and `100vh`
+    // can include the bar (WebKit bug 316008). Filling it would push the
+    // composer past the bottom of the screen.
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    try {
+      await fixture(page, session, false, true, "0px");
+      const g = await measure(page, 844, 0, false);
+      assert.equal(g.rootMinHeight, "0px", "no inset, no 100vh fill");
+      assert.equal(g.root.bottom, 844, "the root ends at the measured frame");
+      assert.ok(g.send.reachable && g.send.bottom <= 844, "the complete Send target stays on screen");
     } finally { await page.close(); }
   });
 }

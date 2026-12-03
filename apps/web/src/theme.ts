@@ -1285,11 +1285,9 @@ export function applyTheme(spec: ThemeSpec): void {
   html.style.colorScheme = spec.appearance;
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     ?.setAttribute("content", spec.tokens.bg);
-  document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]')
-    // Keep standalone iOS web apps edge-to-edge in both light and dark
-    // appearances. "default" makes WebKit reserve an opaque status-bar band,
-    // which cuts the selected workspace background off at the safe-area edge.
-    ?.setAttribute("content", "black-translucent");
+  // The iOS status-bar style stays the one index.html ships: iOS reads it only
+  // when the web app is added to the Home Screen, so a runtime write changes
+  // nothing on screen.
   window.dispatchEvent(new Event("polyth:theme"));
 }
 

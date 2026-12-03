@@ -15040,17 +15040,18 @@ button[aria-busy="true"] { position: relative; }
    `pointer-events`, has to land in a fixed or sticky box at least 90% of the
    viewport wide with a backdrop filter or a solid fill
    (LocalFrameView::fixedContainerEdges); Safari then paints the status bar in
-   the page's colour. Only a fill gives Safari that colour: a backdrop filter
-   makes the edge "multiple colours", `_sampledTopFixedPositionContentColor`
-   is nil and Safari keeps the band (an identity-filter strip shipped first
-   and changed nothing on an iPhone). The islands start lower and are
-   narrower. The phone header (Header.tsx) renders this strip: full width,
+   the page's colour. A fill gives Safari that exact colour (an
+   identity-filter strip shipped first; the iPhone report against it most
+   likely came from the Home Screen app, see below). The islands start lower
+   and are narrower. The phone header (Header.tsx) renders this strip: full width,
    from the top down to the islands, above the conversation and under the
    islands, filled with the canvas colour (the html rule for wallpapers), and
    never taking a tap. Boxes 10px tall or less have no fill for WebKit, hence
    the 11px floor. Only iOS WebKit (-webkit-touch-callout) has the band; the
-   native app hides it itself and the home-screen app was never reported, so
-   other engines and those two shells keep their top as it was.
+   native app hides it itself, and the Home Screen app keeps an opaque status
+   bar above the page (index.html), because the system blur it lays over a
+   page under the clock ignores any strip. Other engines and those two shells
+   keep their top as it was.
    phoneTopEdge.test.ts replays the hit test. */
 .phone-top-edge { display: none; }
 @supports (-webkit-touch-callout: none) {

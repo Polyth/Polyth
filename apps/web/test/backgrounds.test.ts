@@ -191,8 +191,11 @@ test("background and glass controls are wired into Appearance and the held-Shift
     /\.stage-new\s*\{[^}]*background:\s*transparent;/s,
     "New Chat must not cover the selected workspace background with an opaque stage",
   );
-  assert.match(index, /apple-mobile-web-app-status-bar-style" content="black-translucent"/,
-    "the initial standalone iOS shell is edge-to-edge");
+  // Newer iOS lays a system blur over the top of an installed web app whose
+  // page runs under the status bar (black-translucent); it blurred the phone
+  // shell's floating islands and no page content removes it.
+  assert.match(index, /apple-mobile-web-app-status-bar-style" content="default"/,
+    "the installed iOS web app keeps the status bar opaque, above the page");
   assert.match(index, /polyth\.background\.v1/,
     "the installed web app seeds its system-owned status strip from the saved workspace background before first paint");
   assert.match(index, /--app-system-bar-color/,
@@ -202,10 +205,8 @@ test("background and glass controls are wired into Appearance and the held-Shift
     assert.ok(index.includes(preset.systemBar.dark), preset.systemBar.dark);
     assert.ok(index.includes(preset.systemBar.light), preset.systemBar.light);
   }
-  assert.match(theme, /apple-mobile-web-app-status-bar-style[^;]+[\s\S]*?setAttribute\("content", "black-translucent"\)/,
-    "light-theme changes must not restore an opaque iOS status-bar band");
-  assert.doesNotMatch(theme, /apple-mobile-web-app-status-bar-style[^;]+[\s\S]*?\?\s*"black-translucent"\s*:\s*"default"/,
-    "status-bar translucency must not depend on dark appearance");
+  assert.doesNotMatch(theme, /meta\[name="apple-mobile-web-app-status-bar-style"\]/,
+    "theme changes leave the install-time status-bar style alone");
   assert.match(styles, /backdrop-filter:\s*blur\(var\(--material-glass-blur\)\)\s*saturate\(var\(--material-glass-saturation\)\)/);
   assert.match(await read("../src/backgrounds.ts"), /--app-system-bar-color[\s\S]*?meta\[name="theme-color"\]/,
     "runtime background changes keep both document-canvas tint and browser-owned chrome in sync");
