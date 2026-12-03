@@ -2201,6 +2201,7 @@ export const zhCN: AppMessages = {
   "sidebar.manualOrder": "自定义顺序",
   "sidebar.pinnedProjects": "滚动时固定",
   "sidebar.pinnedProjectsOff": "关闭",
+  "sidebar.allProjects": "所有项目",
   "sidebar.loadingProjects": "正在加载项目…",
   "sidebar.localServer": "本地服务器",
   "sidebar.message": "×",

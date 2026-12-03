@@ -626,15 +626,20 @@ ends it, and a fold made while the navigator is open stands until it next
 opens (`mobileNavigatorRelaunch.test.ts`).
 
 While the phone navigator's list scrolls it keeps projects pinned on both
-edges. The projects already passed fold, in step with the scroll, into a stack
-of slim cards under the toolbar: the current project's header stays in full,
-the ones before it shrink to a mark and a name. The projects still ahead wait
-in a stack on the bottom edge, nearest in front. Each edge holds at most the
-count chosen under *Pinned while scrolling* in the list options (Off, 1–4;
-default 3, `polyth.sidebar.pinnedProjects`), and the farthest card counts the
-rest (`+k`). The geometry is pure (`navigatorPinLayout.ts`, with
-`navigatorPinLayout.test.ts` holding the no-jump and per-edge limits). The
-driver (`navigatorPins.ts`) works outside React renders:
+edges. The projects already passed stack under the toolbar, the current
+project's header last; the projects still ahead wait in a stack on the bottom
+edge, nearest in front. One rhythm: every card is its project's closed header
+at the size the list draws it (same line, type and mark), and a stack steps
+by the list's own section pitch, so a stack reads as a run of closed projects.
+Cards only move with the scroll; nothing folds or scales. A card behind the
+front one is a little quieter, and only a card over a live header shows its
+New chat and ⋯ (they fade with the same scroll that moves the card). Each
+edge holds at most the count chosen under *Pinned while scrolling* in the
+list options (Off, 1–4; default 2, `polyth.sidebar.pinnedProjects`), and the
+farthest card counts the rest (`+k`). The geometry is pure
+(`navigatorPinLayout.ts`, with `navigatorPinLayout.test.ts` holding the
+constant card size, the no-jump and no-step depth rules and the per-edge
+limits). The driver (`navigatorPins.ts`) works outside React renders:
 - Every project header is `position: sticky` on its own dock line, so the
   header a finger presses, and the menu it opens, stand where the card is drawn.
 - The cards are a picture in `.mobile-nav-pins`, a layer over the list that
@@ -648,12 +653,26 @@ driver (`navigatorPins.ts`) works outside React renders:
   stacks. A touch there still scrolls the list and reaches the drawer's swipes,
   but never presses a hidden chat.
 
-A tap on a folded card scrolls to its project and opens it. A tap on the pinned
+A tap on a card scrolls to its project and opens it. A tap on the pinned
 header's name folds or opens the project in place: the driver first rests it
 on its dock line. Pinning is off during a search, while a project is being
 moved, and for the lone personal project. A look styles the cards through
-`--nav-pin-surface`, `--nav-pin-radius`, `--nav-pin-step` (narrower per card
-behind), `--nav-pin-fade` and `--nav-pin-islands`.
+`--nav-pin-surface`, `--nav-pin-radius`, `--nav-pin-fade` and
+`--nav-pin-islands`.
+
+*All projects* (`NavigatorAllProjects.tsx`) reaches every project from the
+stacks. A tap on a stack's `+k` opens it as a glass sheet on that stack's
+edge, over the list's box; its rows are the projects' closed headers with
+their status pills, in list order, the project the list is in marked. Holding
+a stack (350 ms without moving) opens it under the finger, which then scrubs
+the rows without lifting: the row under it lights as a press does, with a
+selection haptic on each change, the sheet scrolls when the finger nears its
+edge, and lifting on a row goes to that project (the same jump as a card
+tap). Lifting elsewhere leaves the sheet open for a tap. While a hold is
+engaged the shield cancels the touch's moves (a listener registered up front,
+since iOS only lets one that existed at `touchstart` cancel), and the
+drawer's close swipe stands down. A tap on the scrim, Escape or Back, or a
+swipe on the sheet's title toward its edge closes it.
 
 A browser keeps them in localStorage. The mobile app cannot: it serves the shell
 from a Link loopback port that changes on every launch, so localStorage starts

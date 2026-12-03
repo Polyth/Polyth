@@ -2201,6 +2201,7 @@ export const pl: AppMessages = {
   "sidebar.manualOrder": "Kolejność niestandardowa",
   "sidebar.pinnedProjects": "Przypięte podczas przewijania",
   "sidebar.pinnedProjectsOff": "Wyłączone",
+  "sidebar.allProjects": "Wszystkie projekty",
   "sidebar.loadingProjects": "Ładowanie projektów…",
   "sidebar.localServer": "Serwer lokalny",
   "sidebar.message": "×",

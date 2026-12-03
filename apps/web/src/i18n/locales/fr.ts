@@ -2201,6 +2201,7 @@ export const fr: AppMessages = {
   "sidebar.manualOrder": "Ordre personnalisé",
   "sidebar.pinnedProjects": "Épinglés pendant le défilement",
   "sidebar.pinnedProjectsOff": "Désactivé",
+  "sidebar.allProjects": "Tous les projets",
   "sidebar.loadingProjects": "Chargement des projets…",
   "sidebar.localServer": "Serveur local",
   "sidebar.message": "×",

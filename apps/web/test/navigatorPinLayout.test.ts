@@ -1,29 +1,30 @@
-// Pinned projects in the phone Navigator: the passed projects fold into a
-// stack under the toolbar, the ones ahead wait in a stack on the bottom edge,
-// at most `max` on each edge, and every card follows the scroll without a
-// jump (a card only appears or leaves where the section's own header is, or
-// at zero opacity).
+// Pinned projects in the phone Navigator: the passed projects stack under
+// the toolbar, the ones ahead wait in a stack on the bottom edge, at most
+// `max` on each edge. One rhythm: every card is a closed project's size the
+// whole way, a stack steps by the list's own pitch, and every card follows
+// the scroll without a jump (a card only appears or leaves where the
+// section's own header is, or at zero opacity).
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   layoutPins,
   pinDockLine,
   pinListEnd,
-  pinSlot,
-  pinTabHeight,
   type PinBox,
   type PinCard,
   type PinMetrics,
 } from "../src/components/mobile/navigatorPinLayout.ts";
 
-const HEAD = 52;
-const TAB = pinTabHeight(HEAD);
-const SLOT = pinSlot(TAB);
+// An island look: a closed project is its 48px line in 4px of padding, 12px apart.
+const CARD = 56;
 const GAP = 12;
+const SLOT = CARD + GAP;
 const HEIGHT = 600;
-const metrics: PinMetrics = { head: HEAD, tab: TAB, slot: SLOT, gap: GAP, height: HEIGHT, floor: HEIGHT - 8 };
+const metrics: PinMetrics = { card: CARD, slot: SLOT, height: HEIGHT, floor: HEIGHT - 8 };
+// A plain look: the bare 48px line, 4px apart.
+const PLAIN: PinMetrics = { card: 48, slot: 52, height: HEIGHT, floor: HEIGHT - 8 };
 
-/** Section heights in list order (a closed project is its header plus 4px). */
+/** Section heights in list order (a closed project is exactly a card). */
 function listOf(heights: readonly number[]): { starts: number[]; end: number } {
   const starts: number[] = [];
   let y = 8;
@@ -34,12 +35,22 @@ function listOf(heights: readonly number[]): { starts: number[]; end: number } {
   return { starts, end: y };
 }
 
-function boxesAt(heights: readonly number[], scroll: number): PinBox[] {
-  const { starts } = listOf(heights);
+function listOfGap(heights: readonly number[], gap: number): { starts: number[]; end: number } {
+  const starts: number[] = [];
+  let y = 8;
+  for (const h of heights) {
+    starts.push(y);
+    y += h + gap;
+  }
+  return { starts, end: y };
+}
+
+function boxesAt(heights: readonly number[], scroll: number, gap = GAP): PinBox[] {
+  const { starts } = listOfGap(heights, gap);
   return starts.map((start, i) => ({ top: start - scroll, bottom: start - scroll + heights[i]! }));
 }
 
-const CLOSED = HEAD + 4;
+const CLOSED = CARD;
 // Wellness open (long), five closed, HomeAssistant open (long).
 const HEIGHTS = [CLOSED + 420, CLOSED, CLOSED, CLOSED, CLOSED, CLOSED, CLOSED + 380];
 
@@ -47,9 +58,7 @@ function key(card: PinCard): string {
   return `${card.role === "below" ? "b" : "t"}${card.index}`;
 }
 
-test("tab and slot sizes follow the header", () => {
-  assert.equal(TAB, 32);
-  assert.equal(SLOT, 36);
+test("dock lines step by the list's own pitch until the stack is full", () => {
   assert.equal(pinDockLine(0, 3, SLOT), 0);
   assert.equal(pinDockLine(1, 3, SLOT), SLOT);
   assert.equal(pinDockLine(7, 3, SLOT), 2 * SLOT);
@@ -73,10 +82,11 @@ test("inside a long open project its header is pinned in full and the content ru
   assert.equal(layout.current, 0);
   const current = layout.cards.find((card) => card.role === "current")!;
   assert.equal(current.top, 0);
-  assert.equal(current.height, HEAD);
-  assert.equal(current.fold, 0);
+  assert.equal(current.height, CARD);
+  assert.equal(current.depth, 0);
+  assert.equal(current.actions, 1);
   assert.equal(current.open, 1);
-  assert.equal(layout.topCut, HEAD);
+  assert.equal(layout.topCut, CARD);
 });
 
 test("never more than max cards on either edge, with the rest counted", () => {
@@ -136,11 +146,95 @@ test("every card follows the scroll without a jump, and appears or leaves only w
           if (now.has(id) || card.opacity <= 0.05 || card.top + card.height <= 0.5) continue;
           // A card that leaves hands over to its section's own header.
           const box = boxes[card.index]!;
-          assert.ok(Math.abs(card.top - box.top) <= 2 && Math.abs(card.height - HEAD) <= 2,
+          assert.ok(Math.abs(card.top - box.top) <= 2 && card.height === CARD,
             `${where} ${id} left at ${card.top}/${card.height}, section at ${box.top}`);
         }
         previous = now;
       }
+    }
+  }
+});
+
+// Both looks, a long open project first and last, closed runs between.
+const LOOKS: { name: string; m: PinMetrics; gap: number }[] = [
+  { name: "islands", m: metrics, gap: GAP },
+  { name: "plain", m: PLAIN, gap: PLAIN.slot - PLAIN.card },
+];
+
+function sweep(
+  look: (typeof LOOKS)[number],
+  each: (layout: ReturnType<typeof layoutPins>, boxes: PinBox[], where: string, max: number) => void,
+) {
+  const c = look.m.card;
+  const lists = [
+    [c + 420, c, c, c, c, c, c + 380],
+    [c, c, c, c, c, c, c, c, c, c, c, c, c, c],
+    [c + 900, c + 60, c, c + 500, c],
+  ];
+  for (const heights of lists) {
+    const { end } = listOfGap(heights, look.gap);
+    for (const max of [1, 2, 3, 4]) {
+      for (let scroll = 0; scroll <= Math.max(0, end - HEIGHT); scroll += 0.5) {
+        const boxes = boxesAt(heights, scroll, look.gap);
+        each(layoutPins(boxes, look.m, max), boxes, `${look.name} max ${max} scroll ${scroll}`, max);
+      }
+    }
+  }
+}
+
+test("every card is a closed project's size the whole way, and the cards of a stack never overlap", () => {
+  for (const look of LOOKS) {
+    sweep(look, (layout, _boxes, where) => {
+      for (const card of layout.cards) assert.equal(card.height, look.m.card, `${where} ${key(card)}`);
+      for (const role of ["top", "below"] as const) {
+        const stack = layout.cards
+          .filter((card) => (role === "below") === (card.role === "below") && card.opacity > 0.01)
+          .sort((a, b) => a.top - b.top);
+        for (let i = 1; i < stack.length; i++) {
+          assert.ok(stack[i]!.top - stack[i - 1]!.top >= look.m.card - 0.01,
+            `${where}: ${key(stack[i - 1]!)} at ${stack[i - 1]!.top} overlaps ${key(stack[i]!)} at ${stack[i]!.top}`);
+        }
+      }
+    });
+  }
+});
+
+test("depth and the header's actions change gradually, never in a step", () => {
+  for (const look of LOOKS) {
+    let previous: Map<string, PinCard> | null = null;
+    let lastMax = 0;
+    sweep(look, (layout, _boxes, where, max) => {
+      const now = new Map(layout.cards.map((card) => [key(card), card]));
+      if (previous && max === lastMax) {
+        for (const [id, card] of now) {
+          const before = previous.get(id);
+          if (!before || card.opacity <= 0.05 || before.opacity <= 0.05) continue;
+          assert.ok(Math.abs(card.depth - before.depth) <= 0.05, `${where} ${id} depth ${before.depth} → ${card.depth}`);
+          assert.ok(Math.abs(card.actions - before.actions) <= 0.05, `${where} ${id} actions ${before.actions} → ${card.actions}`);
+        }
+      }
+      previous = now;
+      lastMax = max;
+    });
+  }
+});
+
+test("at rest a stack is a run of closed projects: a slot apart, the bottom one on the floor", () => {
+  for (const look of LOOKS) {
+    const c = look.m.card;
+    const heights = [c + 900, c, c, c, c, c, c];
+    for (const max of [1, 2, 3, 4]) {
+      // Deep in the long first project: it is pinned, the rest wait below.
+      const layout = layoutPins(boxesAt(heights, 300, look.gap), look.m, max);
+      const below = layout.cards.filter((card) => card.role === "below");
+      assert.equal(below.length, max, `${look.name} max ${max}`);
+      below.forEach((card, i) => {
+        assert.equal(card.top, below[0]!.top + i * look.m.slot);
+        assert.equal(card.depth, i);
+        assert.equal(card.actions, 0);
+      });
+      assert.equal(below.at(-1)!.top + c, look.m.floor);
+      assert.equal(below.at(-1)!.more, heights.length - 1 - max);
     }
   }
 });

@@ -1342,19 +1342,17 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 }
 
 /* ---- pinned projects -----------------------------------------------------
- * While the list scrolls, the projects passed fold into a stack under the
- * toolbar and the ones ahead wait in a stack on the bottom edge
- * (navigatorPinLayout.ts, drawn by navigatorPins.ts). A card is a picture of
- * its project's header on the look's own project material: plain looks
- * draw it straight on the sheet (the list is masked under the stacks, so
- * translucent glass stays clean), island looks set the four values below.
- * Folding shrinks the mark and the name and lets the actions go; a deeper
- * card is quieter (and, on islands, narrower). */
+ * While the list scrolls, the projects passed stack under the toolbar and
+ * the ones ahead wait in a stack on the bottom edge (navigatorPinLayout.ts,
+ * drawn by navigatorPins.ts). One rhythm: a card is a picture of its
+ * project's closed header, the size the list draws it, on the look's own
+ * project material: plain looks draw it straight on the sheet (the list is
+ * masked under the stacks, so translucent glass stays clean), island looks
+ * set the values below. A card only moves. One behind the front is a little
+ * quieter, never smaller, and its header's actions give way to "+k". */
 .mobile-navigator {
   --nav-pin-surface: transparent;
   --nav-pin-radius: var(--radius-control);
-  /* How much narrower each card behind the front one is, per side. */
-  --nav-pin-step: 0px;
   /* Soft edge where the list runs under a stack; islands cut clean. */
   --nav-pin-fade: var(--space-2);
   /* 1 where the sections are islands: one running on under the bottom stack
@@ -1395,6 +1393,10 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   height: 0;
   pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
+  /* A hold opens All projects: no selection, callout or magnifier. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .mobile-nav-pins {
@@ -1409,47 +1411,34 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   top: 0;
   display: none;
   overflow: hidden;
-  margin-inline: calc(var(--pin-depth, 0) * var(--nav-pin-step));
-  background: color-mix(in srgb, var(--nav-pin-surface) calc(100% - var(--pin-depth, 0) * 14%), transparent);
+  background: var(--nav-pin-surface);
   border-radius:
     var(--nav-pin-radius) var(--nav-pin-radius)
     calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)))
     calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)));
-  will-change: transform, height;
+  will-change: transform;
 }
 
 .mobile-nav-pin.is-on {
   display: block;
 }
 
-/* The header row keeps its own height and stays centred in a folded card. */
+/* The header row where the section draws it; deeper cards are quieter. */
 .mobile-nav-pin-head {
   position: absolute;
   inset-inline: 0;
   top: var(--nav-pin-pad, 0px);
   height: var(--nav-pin-row, var(--tap));
-  transform: translate3d(0, calc(var(--pin-fold, 0) * var(--nav-pin-rise, 0px)), 0);
-  opacity: calc(1 - var(--pin-depth, 0) * .16);
+  opacity: calc(1 - min(var(--pin-depth, 0), 3) * .14);
 }
 
-.mobile-nav-pin .project-glyph {
-  scale: calc(1 - var(--pin-fold, 0) * .18);
-}
-
-.mobile-nav-pin .mobile-nav-project-name {
-  transform-origin: left center;
-  scale: calc(1 - var(--pin-fold, 0) * .12);
-}
-
-html[dir="rtl"] .mobile-nav-pin .mobile-nav-project-name {
-  transform-origin: right center;
-}
-
+/* Only a card over a live header shows its actions (taps land on them). */
 .mobile-nav-pin .mobile-nav-project-actions {
-  opacity: calc(1 - var(--pin-fold, 0) * 2.2);
+  opacity: var(--pin-actions, 0);
 }
 
-/* "+k": the projects beyond the card, where ⋯ stands on a header. */
+/* "+k": the projects beyond the card, where ⋯ stands on a header. A tap on
+   it opens All projects (MobileNavigator.tsx). */
 .mobile-nav-pin-more {
   position: absolute;
   inset-inline-end: calc(var(--nav-axis) - var(--nav-edge) - var(--space-3));
@@ -1463,11 +1452,135 @@ html[dir="rtl"] .mobile-nav-pin .mobile-nav-project-name {
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: 999px;
-  opacity: var(--pin-fold, 0);
+  opacity: calc(1 - var(--pin-actions, 0));
 }
 
 .mobile-nav-pin-more[hidden] {
   display: none;
+}
+
+/* ---- all projects ----------------------------------------------------------
+ * Grows out of a pinned stack (NavigatorAllProjects.tsx) over the list's own
+ * box: a glass sheet on that stack's edge, its rows the projects' closed
+ * headers. A scrim over the rest closes it. */
+.mobile-nav-all {
+  position: absolute;
+  z-index: 4;
+  --all-gap: var(--space-2);
+}
+
+.mobile-nav-all-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  animation: mobile-nav-all-fade var(--motion-normal) var(--motion-ease) both;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-nav-all-sheet {
+  position: absolute;
+  inset-inline: var(--all-gap);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - var(--all-pad-top) - var(--all-pad-bottom) - var(--tap) - 2 * var(--all-gap));
+  overflow: hidden;
+  animation: mobile-nav-all-in var(--motion-normal) var(--motion-ease) both;
+}
+
+.mobile-nav-all[data-edge="bottom"] .mobile-nav-all-sheet {
+  bottom: calc(var(--all-pad-bottom) + var(--all-gap));
+  --all-from: var(--space-3);
+}
+
+.mobile-nav-all[data-edge="top"] .mobile-nav-all-sheet {
+  top: calc(var(--all-pad-top) + var(--all-gap));
+  --all-from: calc(var(--space-3) * -1);
+}
+
+.mobile-nav-all.is-closing {
+  pointer-events: none;
+}
+
+.mobile-nav-all.is-closing :is(.mobile-nav-all-scrim, .mobile-nav-all-sheet) {
+  animation-direction: reverse;
+  animation-name: mobile-nav-all-out;
+}
+
+.mobile-nav-all.is-closing .mobile-nav-all-scrim {
+  animation-name: mobile-nav-all-fade-out;
+}
+
+@keyframes mobile-nav-all-in {
+  from { opacity: 0; transform: translate3d(0, var(--all-from), 0); }
+}
+
+@keyframes mobile-nav-all-out {
+  from { opacity: 0; transform: translate3d(0, var(--all-from), 0); }
+}
+
+@keyframes mobile-nav-all-fade {
+  from { opacity: 0; }
+}
+
+@keyframes mobile-nav-all-fade-out {
+  from { opacity: 0; }
+}
+
+/* The title doubles as the grip: a swipe on it toward the sheet's edge
+   closes it. */
+.mobile-nav-all-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 600;
+  line-height: var(--font-meta-lh);
+  touch-action: none;
+}
+
+.mobile-nav-all-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.mobile-nav-all-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) 0;
+}
+
+/* Each row is a closed project's header: the same line, mark and name. */
+.mobile-nav-all-row {
+  margin-inline: var(--space-1);
+  padding-inline-end: var(--space-3);
+}
+
+.mobile-nav-all-row > .project-glyph {
+  pointer-events: none;
+}
+
+/* The scrubbing finger's row lights as a press does. */
+.mobile-nav-all-row[data-active] > .mobile-nav-project-main::before {
+  background-color: var(--nav-press);
+  box-shadow: var(--nav-press-edge);
+  transition-duration: 0s;
+}
+
+/* The project the list is in. */
+.mobile-nav-all-row[aria-current="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 30%;
+  bottom: 30%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
 }
 
 /* ---- chat lanes ----------------------------------------------------------

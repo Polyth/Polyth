@@ -572,7 +572,7 @@ export function useProjectSortMode(): ProjectSortMode {
 /** Projects the phone Navigator keeps pinned on each edge while its list
  *  scrolls (navigatorPinLayout.ts); 0 turns pinning off. */
 export const PINNED_PROJECTS_CHOICES = [0, 1, 2, 3, 4] as const;
-export const DEFAULT_PINNED_PROJECTS = 3;
+export const DEFAULT_PINNED_PROJECTS = 2;
 
 export function parsePinnedProjects(raw: string | null): number {
   const value = raw === null || raw.trim() === "" ? Number.NaN : Number(raw);

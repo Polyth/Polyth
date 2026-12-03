@@ -2201,6 +2201,7 @@ export const uk: AppMessages = {
   "sidebar.manualOrder": "Власний порядок",
   "sidebar.pinnedProjects": "Закріплені під час гортання",
   "sidebar.pinnedProjectsOff": "Вимкнено",
+  "sidebar.allProjects": "Усі проєкти",
   "sidebar.loadingProjects": "Завантаження проєктів…",
   "sidebar.localServer": "Локальний сервер",
   "sidebar.message": "×",

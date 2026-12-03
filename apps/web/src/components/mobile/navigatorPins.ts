@@ -17,15 +17,14 @@
  *    still scrolls the list (and still reaches the drawer's own swipes), but
  *    never presses a chat hidden under a card. A tap on it goes to the card.
  *
- * The cards only move while a section docks, folds or leaves; then they
- * follow the scroll event of the same frame. */
+ * The cards only move while a section docks or leaves; then they follow the
+ * scroll event of the same frame. Every card has one size (a closed project);
+ * nothing folds or scales. */
 
 import {
   layoutPins,
   pinDockLine,
   pinListEnd,
-  pinSlot,
-  pinTabHeight,
   type PinCard,
   type PinLayout,
   type PinMetrics,
@@ -34,9 +33,9 @@ import {
 export interface NavigatorPinsOptions {
   /** At most this many projects pinned on each edge. */
   max: number;
-  /** A folded card (or a pinned header mid-fold) was tapped. */
-  onJump: (projectId: string) => void;
 }
+
+export type PinEdge = "top" | "bottom";
 
 export interface NavigatorPins {
   /** The scroll position that pins the section's header in full, with its
@@ -49,6 +48,14 @@ export interface NavigatorPins {
   dockFor(section: HTMLElement): number;
   /** The project id of the card under a viewport point, if any. */
   cardAt(clientY: number): string | null;
+  /** The stack a viewport point is over, if any. */
+  edgeAt(clientY: number): PinEdge | null;
+  /** The stack whose "+k" is under a viewport point (within a finger's
+   *  reach of it), if any. */
+  moreAt(clientX: number, clientY: number): PinEdge | null;
+  /** The project the list is in: the one pinned in full, else the first one
+   *  in sight. */
+  inView(): string | null;
   /** Re-measures (sections added, moved, opened or closed). */
   refresh(): void;
   detach(): void;
@@ -58,10 +65,11 @@ interface Measure {
   sections: HTMLElement[];
   ids: string[];
   metrics: PinMetrics;
-  pad: number;
   inset: { left: number; right: number }[];
   /** Each section's bottom corner radius (an island look's round end). */
   radii: number[];
+  /** Space between two sections. */
+  gap: number;
   fade: number;
 }
 
@@ -111,13 +119,15 @@ export function attachNavigatorPins(
     // its own sticky displacement once the list has scrolled.
     const sectionStyle = view.getComputedStyle(sections[0]!);
     const pad = (Number.parseFloat(sectionStyle.paddingTop) || 0) + (Number.parseFloat(sectionStyle.borderTopWidth) || 0);
-    const headBottom = pad + head.offsetHeight;
-    const tab = pinTabHeight(headBottom);
-    const slot = pinSlot(tab);
-    let gap = 8;
+    const padEnd = (Number.parseFloat(sectionStyle.paddingBottom) || 0) + (Number.parseFloat(sectionStyle.borderBottomWidth) || 0);
+    const row = head.offsetHeight;
+    // A card is a closed project, and a stack steps by the list's own pitch.
+    const card = pad + row + padEnd;
+    let gap = Number.parseFloat(sectionStyle.marginBottom) || 0;
     if (sections.length > 1) {
       gap = Math.max(0, sections[1]!.getBoundingClientRect().top - sections[0]!.getBoundingClientRect().bottom);
     }
+    const slot = card + gap;
     const floor = height - (Number.parseFloat(style.paddingBottom) || 0) + 8;
     const box = scroller.getBoundingClientRect();
     const inset = sections.map((section) => {
@@ -144,11 +154,8 @@ export function attachNavigatorPins(
     layer.style.left = px(scroller.offsetLeft);
     layer.style.width = px(scroller.clientWidth);
     layer.style.height = px(height);
-    // A folded card keeps its header row centred: the row rises this far.
-    const rowCentre = pad + (headBottom - pad) / 2;
-    layer.style.setProperty("--nav-pin-rise", px(tab / 2 - rowCentre));
     layer.style.setProperty("--nav-pin-pad", px(pad));
-    layer.style.setProperty("--nav-pin-row", px(headBottom - pad));
+    layer.style.setProperty("--nav-pin-row", px(row));
     const fade = Number.parseFloat(view.getComputedStyle(layer).getPropertyValue("--nav-pin-fade")) || 0;
     cards.clear();
     for (const card of layer.querySelectorAll<HTMLElement>("[data-pin-id]")) {
@@ -158,10 +165,10 @@ export function attachNavigatorPins(
     return {
       sections,
       ids: sections.map((section) => section.dataset.projectId!),
-      metrics: { head: headBottom, tab, slot, gap, height, floor },
-      pad,
+      metrics: { card, slot, height, floor },
       inset,
       radii,
+      gap,
       fade,
     };
   }
@@ -169,20 +176,18 @@ export function attachNavigatorPins(
   function place(card: HTMLElement, pin: PinCard, m: Measure) {
     const inset = m.inset[pin.index]!;
     // At rest nothing changes between scroll events: write only what moved.
-    const signature = `${pin.role}|${pin.top.toFixed(2)}|${pin.height.toFixed(2)}|${pin.fold.toFixed(3)}|${pin.depth}|${pin.open.toFixed(3)}|${pin.opacity}|${pin.more}|${inset.left}|${inset.right}`;
+    const signature = `${pin.role}|${pin.top.toFixed(2)}|${pin.height.toFixed(2)}|${pin.depth.toFixed(3)}|${pin.actions.toFixed(3)}|${pin.open.toFixed(3)}|${pin.opacity}|${pin.more}|${inset.left}|${inset.right}`;
     if (written.get(card) === signature) return;
     written.set(card, signature);
     card.dataset.pinRole = pin.role;
-    if (pin.fold >= .5) card.dataset.pinFolded = "";
-    else delete card.dataset.pinFolded;
     card.style.left = px(inset.left);
     card.style.right = px(inset.right);
     card.style.transform = `translate3d(0, ${px(pin.top)}, 0)`;
     card.style.height = px(pin.height);
     card.style.opacity = String(pin.opacity);
-    card.style.zIndex = String(20 - pin.depth);
-    card.style.setProperty("--pin-fold", pin.fold.toFixed(3));
-    card.style.setProperty("--pin-depth", String(pin.depth));
+    card.style.zIndex = String(20 - Math.ceil(pin.depth));
+    card.style.setProperty("--pin-depth", pin.depth.toFixed(3));
+    card.style.setProperty("--pin-actions", pin.actions.toFixed(3));
     card.style.setProperty("--pin-open", pin.open.toFixed(3));
     const more = card.querySelector<HTMLElement>(".mobile-nav-pin-more");
     if (more) {
@@ -192,16 +197,20 @@ export function attachNavigatorPins(
     }
   }
 
+  function boxesOf(m: Measure, box: DOMRect) {
+    return m.sections.map((section) => {
+      const rect = section.getBoundingClientRect();
+      return { top: rect.top - box.top, bottom: rect.bottom - box.top };
+    });
+  }
+
   function frame() {
     frameQueued = 0;
     if (!measure) measure = readMeasure();
     const m = measure;
     if (!m) return clear();
     const box = scroller.getBoundingClientRect();
-    const boxes = m.sections.map((section) => {
-      const rect = section.getBoundingClientRect();
-      return { top: rect.top - box.top, bottom: rect.bottom - box.top };
-    });
+    const boxes = boxesOf(m, box);
     const layout = layoutPins(boxes, m.metrics, options.max);
     last = layout;
     const now = new Set<HTMLElement>();
@@ -225,7 +234,7 @@ export function attachNavigatorPins(
     // layers; the arc moves less than a tenth of a pixel there.
     const height = m.metrics.height;
     const topCut = layout.topCut;
-    const end = pinListEnd(boxes, layout, m.metrics.gap, m.radii);
+    const end = pinListEnd(boxes, layout, m.gap, m.radii);
     const bottomCut = end.cut;
     let next: MaskLayers | null = null;
     if (topCut > 0 || bottomCut < height) {
@@ -268,10 +277,13 @@ export function attachNavigatorPins(
       setMask(next);
     }
 
-    // The shield covers the folded cards above the pinned header (or the
-    // header too while it folds) and the whole bottom stack.
+    // The shield covers the cards above the pinned header and the whole
+    // bottom stack. The pinned header's own card lies over the live header
+    // (it sticks on the same line and leaves with its section's end), whose
+    // buttons take the taps while the card shows them; once they have given
+    // way to "+k" the card is a card like the others.
     const current = layout.cards.find((pin) => pin.role === "current");
-    const guardTop = current ? (current.fold >= .5 ? layout.topCut : Math.max(0, current.top)) : 0;
+    const guardTop = current ? (current.actions >= .5 ? Math.max(0, current.top) : layout.topCut) : 0;
     const offset = shield.getBoundingClientRect().top - box.top;
     const state = `${offset}|${guardTop}|${bottomCut}|${height}`;
     if (state !== shieldState) {
@@ -366,10 +378,43 @@ export function attachNavigatorPins(
       let hit: PinCard | null = null;
       for (const pin of last.cards) {
         if (pin.opacity <= 0 || y < pin.top || y > pin.top + pin.height) continue;
-        // Overlapping during a fold: the front card wins.
+        // Overlapping (only ever mid-step): the front card wins.
         if (!hit || pin.depth < hit.depth) hit = pin;
       }
       return hit ? m.ids[hit.index] ?? null : null;
+    },
+    edgeAt(clientY) {
+      if (!last) return null;
+      const y = clientY - scroller.getBoundingClientRect().top;
+      if (y < last.topCut) return "top";
+      if (y >= last.bottomCut && last.cards.some((pin) => pin.role === "below")) return "bottom";
+      return null;
+    },
+    moreAt(clientX, clientY) {
+      const m = measure;
+      if (!m || !last) return null;
+      for (const pin of last.cards) {
+        // A badge shows where the header's actions have gone.
+        if (pin.more <= 0 || pin.actions >= .5 || pin.opacity < .5) continue;
+        const badge = cards.get(m.ids[pin.index]!)?.querySelector<HTMLElement>(".mobile-nav-pin-more");
+        if (!badge || badge.hidden) continue;
+        const rect = badge.getBoundingClientRect();
+        // A finger's reach: at least a tap target round the pill.
+        const reachX = Math.max(rect.width, 44) / 2;
+        const reachY = Math.max(rect.height, 44) / 2;
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        if (Math.abs(clientX - x) <= reachX && Math.abs(clientY - y) <= reachY) return pin.role === "below" ? "bottom" : "top";
+      }
+      return null;
+    },
+    inView() {
+      const m = measure ?? readMeasure();
+      if (!m) return null;
+      if (last && last.current >= 0) return m.ids[last.current] ?? null;
+      const box = scroller.getBoundingClientRect();
+      const index = boxesOf(m, box).findIndex((section) => section.bottom > (last?.topCut ?? 0));
+      return index >= 0 ? m.ids[index] ?? null : null;
     },
     refresh: remeasure,
     detach() {
