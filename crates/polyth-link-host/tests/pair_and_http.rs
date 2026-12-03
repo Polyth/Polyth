@@ -721,3 +721,50 @@ async fn pairing_restore_revalidates_invitation_links() {
         json!("pairing-invalid")
     );
 }
+
+/// The owner copied the link, then closed the pairing window: the device must
+/// learn the link no longer works, not see a connection drop it would report
+/// as an unreachable server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closed_pairing_tells_the_device_why() {
+    let mut host = start_host().await;
+    let (ticket, pairing_id) = create_invitation(&mut host.rpc).await;
+    rpc(&mut host.rpc, 5, "pairing.reject", json!({ "id": pairing_id })).await;
+
+    let device_dir = tempfile::tempdir().unwrap();
+    let device = identity::load_or_create(device_dir.path().join("identity")).unwrap();
+    let device_ep = bind_link_endpoint(device.secret_key(), TransportPolicy::DirectPreferred)
+        .await
+        .unwrap();
+    let conn = timeout(
+        Duration::from_secs(15),
+        device_ep.connect(endpoint_addr_from_ticket(&ticket).unwrap(), POLYTH_LINK_ALPN.as_bytes()),
+    )
+    .await
+    .expect("connect wait")
+    .expect("connect");
+    let (mut send, mut recv) = conn.open_bi().await.unwrap();
+    open_control(&mut send).await.unwrap();
+    write_control(
+        &mut send,
+        &ControlMessage::PairingHello {
+            pairing_id: ticket.pairing_id.clone(),
+            client_nonce: [7u8; 32],
+            profile: ticket.profile.clone(),
+            device_label: "Laptop".into(),
+            platform: "linux".into(),
+            app_version: "test".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let answer = timeout(Duration::from_secs(10), read_control(&mut recv))
+        .await
+        .expect("an answer, not a hang");
+    match answer {
+        Ok(ControlMessage::ConnectionRejected { code }) => assert_eq!(code, "pairing-expired"),
+        other => panic!("expected a refusal with its reason, got {other:?}"),
+    }
+    conn.close(0u32.into(), b"done");
+    device_ep.close().await;
+}

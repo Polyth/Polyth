@@ -512,6 +512,7 @@ export const uk: AppMessages = {
   "header.polyth": "polyth",
   "header.polythHome": "Головна сторінка Polyth",
   "header.polythLink": "Polyth Link",
+  "header.joinServer": "Приєднатися до іншого сервера…",
   "header.refreshSessions": "Оновити сесії",
   "header.userAndSystem": "Користувач і система",
   "header.userMenu": "Меню користувача",

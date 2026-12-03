@@ -512,6 +512,7 @@ export const bg: AppMessages = {
   "header.polyth": "polyth",
   "header.polythHome": "Начало на Polyth",
   "header.polythLink": "Polyth Link",
+  "header.joinServer": "Присъединяване към друг сървър…",
   "header.refreshSessions": "Обновяване на сесиите",
   "header.userAndSystem": "Потребител и система",
   "header.userMenu": "Потребителско меню",

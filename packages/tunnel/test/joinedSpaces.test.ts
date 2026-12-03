@@ -521,6 +521,48 @@ test("routes pair, rename and forget a server for the signed-in person", async (
   assert.equal((await call(joined, "GET", "/api/tunnel/status")).handled, false);
 });
 
+test("a link that stopped working says so instead of calling the other server unreachable", async (t) => {
+  const root = rootFor(t);
+  const joined = manager(t, root);
+  const warned: unknown[][] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => { warned.push(args); });
+  const begin = (value: Record<string, unknown>) =>
+    call(joined, "POST", "/api/tunnel/joined/pair/begin", { body: { ticket: ticket({ port: 1, ...value }) } });
+  const confirm = async (value: Record<string, unknown>) => {
+    const { attemptId } = (await begin(value)).body;
+    return call(joined, "POST", "/api/tunnel/joined/pair/confirm", { body: { attemptId } });
+  };
+
+  // An older host drops a cancelled link without a reason.
+  const cancelled = await begin({ beginError: "transport-protocol-error" });
+  assert.deepEqual([cancelled.status, cancelled.body.error], [410, "transport-protocol-error"]);
+  assert.match(cancelled.body.message, /no longer works/);
+  // A newer host says why.
+  const expired = await begin({ beginError: "pairing-expired" });
+  assert.deepEqual([expired.status, expired.body.error], [410, "pairing-expired"]);
+  assert.match(expired.body.message, /closing the pairing window or making a newer invitation/);
+  // The owner approved too late.
+  for (const code of ["transport-timeout", "link-client-timeout"]) {
+    const late = await confirm({ confirmError: code });
+    assert.equal(late.status, 410, code);
+    assert.match(late.body.message, /did not approve in time/, code);
+  }
+  // Only a host that never answered is unreachable.
+  const gone = await begin({ beginError: "transport-unavailable" });
+  assert.deepEqual([gone.status, gone.body.error], [503, "transport-unavailable"]);
+  assert.match(gone.body.message, /not reachable right now/);
+
+  // Each failure leaves its step and code in the log, and nothing of the link.
+  assert.deepEqual(warned.map(([, detail]) => detail), [
+    { step: "begin", code: "transport-protocol-error" },
+    { step: "begin", code: "pairing-expired" },
+    { step: "confirm", code: "transport-timeout" },
+    { step: "confirm", code: "link-client-timeout" },
+    { step: "begin", code: "transport-unavailable" },
+  ]);
+  assert.ok(warned.every((args) => !JSON.stringify(args).includes("fake:")), "no ticket in the log");
+});
+
 test("joined routes are for a signed-in person on this server only", async (t) => {
   const root = rootFor(t);
   const joined = manager(t, root);

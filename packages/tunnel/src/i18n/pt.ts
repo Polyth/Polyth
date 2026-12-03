@@ -189,7 +189,7 @@ export const pt: TunnelMessages = {
   "tunnel.joined.title": "Outros servidores Polyth",
   "tunnel.joined.hint": "Junte-se ao Polyth de uma equipa para abrir aqui os Spaces dele.",
   "tunnel.joined.linkLabel": "Ligação de emparelhamento",
-  "tunnel.joined.linkHint": "Peça uma ligação de emparelhamento ao proprietário desse servidor. É válida durante 2 minutos e o proprietário aprova o pedido do lado dele.",
+  "tunnel.joined.linkHint": "Peça ao proprietário desse servidor uma ligação de convite: é válida até 7 dias, uma vez. Uma ligação de emparelhamento da página Polyth Link dele é válida durante 2 minutos, enquanto mantém essa janela aberta para o aprovar.",
   "tunnel.joined.join": "Juntar-se",
   "tunnel.joined.joinFailed": "Não foi possível aderir a esse servidor",
   "tunnel.joined.leaveFailed": "Não foi possível sair de {server}",

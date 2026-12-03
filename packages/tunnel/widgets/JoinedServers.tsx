@@ -362,7 +362,7 @@ export default function JoinedServers({ api, settingsTarget, t }: {
               id={inputId}
               name="pairing-link"
               value={link}
-              placeholder="polyth://pair?…"
+              placeholder="https://polyth.app/join#…"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}

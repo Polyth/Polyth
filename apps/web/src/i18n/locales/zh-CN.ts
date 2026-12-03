@@ -512,6 +512,7 @@ export const zhCN: AppMessages = {
   "header.polyth": "polyth",
   "header.polythHome": "Polyth 主页",
   "header.polythLink": "Polyth Link",
+  "header.joinServer": "加入其他服务器…",
   "header.refreshSessions": "刷新会话",
   "header.userAndSystem": "用户和系统",
   "header.userMenu": "用户菜单",

@@ -189,7 +189,7 @@ export const pl: TunnelMessages = {
   "tunnel.joined.title": "Inne serwery Polyth",
   "tunnel.joined.hint": "Dołącz do Polyth swojego zespołu, aby otwierać tutaj jego przestrzenie.",
   "tunnel.joined.linkLabel": "Link parowania",
-  "tunnel.joined.linkHint": "Poproś właściciela tamtego serwera o link parowania. Działa przez 2 minuty, a właściciel zatwierdza prośbę po swojej stronie.",
+  "tunnel.joined.linkHint": "Poproś właściciela tamtego serwera o link z zaproszeniem: działa do 7 dni, jeden raz. Link parowania z jego strony Polyth Link działa 2 minuty, dopóki trzyma to okno otwarte, by cię zatwierdzić.",
   "tunnel.joined.join": "Dołącz",
   "tunnel.joined.joinFailed": "Nie udało się dołączyć do serwera",
   "tunnel.joined.leaveFailed": "Nie udało się opuścić {server}",

@@ -439,7 +439,10 @@ requests that follow a joined Space and calls `server.joined-spaces`.
 - **Where.** Settings → Spaces: the package's `settings.spaces.sections`
   contribution (`JoinedServers.tsx`) lists the servers joined (rename, leave)
   and joins one more from a pairing link; it handles the page's `join` target,
-  and the Link page forwards an older `join` link there. The Space switcher
+  and the Link page forwards an older `join` link there. The user menu's
+  **Join another server…** (`Header.tsx`, shown while something fills
+  `settings.spaces.sections`) opens that target, focused on the link field.
+  The Space switcher
   groups Spaces by server and heads this server's with the name its owner chose
   (`JoinedSpacesService.serverName()` → `SpacesStateDto.serverName`, sent only
   beside joined Spaces; never the host name).
@@ -447,6 +450,19 @@ requests that follow a joined Space and calls `server.joined-spaces`.
   outside every Space): the client's device identities and a cached Space list.
   The client's environment carries no provider credentials. The other server
   sees the chosen server name, or "Polyth server", never the host name.
+- **Why a join failed** (`joinedRoutes.ts` `joinErrorFor`). A live pairing
+  link lives 2 minutes and dies when its owner closes the pairing window
+  (that rejects it). The Link host answers a hello for such a link with
+  `ConnectionRejected { code }` (`pairing-expired` for an expired, cancelled,
+  rejected or committed one) and lets the device read it before closing; an
+  older host just drops the connection, which the client reports as
+  `transport-protocol-error`, so at `begin` that code means the link no longer
+  works, not that the server is unreachable. While waiting for the owner the
+  client stops at the link's expiry (+5 s) or 120 s and returns
+  `pairing-expired`; at `confirm` the timeouts an older client returns read as
+  "did not approve in time". Only an unanswered connection reads as
+  unreachable. Each failure logs `[polyth-link] joining another server failed
+  {step, code}` and nothing of the link.
 - **Connection.** Opened at package enable for everyone who has one and kept
   open, with backoff after a lost link or a dead client. Spaces are re-read on
   connect and every 5 minutes; offline, the last list stays with

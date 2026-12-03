@@ -189,7 +189,7 @@ export const de: TunnelMessages = {
   "tunnel.joined.title": "Andere Polyth-Server",
   "tunnel.joined.hint": "Tritt dem Polyth eines Teams bei, um dessen Spaces hier zu öffnen.",
   "tunnel.joined.linkLabel": "Kopplungslink",
-  "tunnel.joined.linkHint": "Bitte den Eigentümer dieses Servers um einen Kopplungslink. Er gilt 2 Minuten, und der Eigentümer bestätigt die Anfrage auf seiner Seite.",
+  "tunnel.joined.linkHint": "Bitte den Eigentümer dieses Servers um einen Einladungslink: Er gilt bis zu 7 Tage, einmal. Ein Kopplungslink von seiner Polyth-Link-Seite gilt 2 Minuten, solange er das Fenster offen lässt, um dich zu bestätigen.",
   "tunnel.joined.join": "Beitreten",
   "tunnel.joined.joinFailed": "Beitritt zum Server fehlgeschlagen",
   "tunnel.joined.leaveFailed": "{server} konnte nicht verlassen werden",

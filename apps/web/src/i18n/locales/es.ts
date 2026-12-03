@@ -512,6 +512,7 @@ export const es: AppMessages = {
   "header.polyth": "polyth",
   "header.polythHome": "Inicio de Polyth",
   "header.polythLink": "Polyth Link",
+  "header.joinServer": "Unirse a otro servidor…",
   "header.refreshSessions": "Actualizar sesiones",
   "header.userAndSystem": "Usuario y sistema",
   "header.userMenu": "Menú de usuario",

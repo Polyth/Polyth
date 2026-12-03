@@ -189,7 +189,7 @@ export const ar: TunnelMessages = {
   "tunnel.joined.title": "خوادم Polyth الأخرى",
   "tunnel.joined.hint": "انضم إلى Polyth الخاص بفريق لفتح مساحاته هنا.",
   "tunnel.joined.linkLabel": "رابط الاقتران",
-  "tunnel.joined.linkHint": "اطلب رابط اقتران من مالك ذلك الخادم. يعمل الرابط لمدة دقيقتين، ويوافق المالك على الطلب من جهته.",
+  "tunnel.joined.linkHint": "اطلب من مالك ذلك الخادم رابط دعوة: يعمل حتى 7 أيام، مرة واحدة. أما رابط الاقتران من صفحة Polyth Link لديه فيعمل لمدة دقيقتين، ما دام يُبقي تلك النافذة مفتوحة للموافقة عليك.",
   "tunnel.joined.join": "انضمام",
   "tunnel.joined.joinFailed": "تعذّر الانضمام إلى هذا الخادم",
   "tunnel.joined.leaveFailed": "تعذّر مغادرة {server}",

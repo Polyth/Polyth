@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export type HostBinarySource = "env" | "packaged" | "dev-release" | "dev-debug";
@@ -14,6 +14,8 @@ export interface HostBinaryLookup {
   resourcesDir?: string;
   repoRoot?: string;
   exists?: (path: string) => boolean;
+  /** When a file was last written, in ms; 0 when unknown. */
+  modifiedAt?: (path: string) => number;
 }
 
 const defaultRepoRoot = join(import.meta.dirname, "../../..");
@@ -21,6 +23,14 @@ const defaultRepoRoot = join(import.meta.dirname, "../../..");
 export function hostExecutableName(platform: string): string {
   return platform === "win32" ? "polyth-link-host.exe" : "polyth-link-host";
 }
+
+const modifiedAt = (path: string): number => {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
 
 function resourcesPathFromProcess(): string | undefined {
   const value = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
@@ -49,10 +59,16 @@ export function resolveHostBinary(opts: HostBinaryLookup = {}): HostBinaryResolu
     if (exists(packaged)) return { ok: true, path: packaged, source: "packaged" };
   }
 
+  // A checkout keeps whichever build ran last: `npm run build:link` makes a
+  // debug build, so an old release build must not shadow it (the client's
+  // lookup in joinedClient.ts picks the same way). On a tie release stays.
   const root = opts.repoRoot ?? defaultRepoRoot;
+  const written = opts.modifiedAt ?? modifiedAt;
   const release = join(root, "target", "release", name);
-  if (exists(release)) return { ok: true, path: release, source: "dev-release" };
   const debug = join(root, "target", "debug", name);
-  if (exists(debug)) return { ok: true, path: debug, source: "dev-debug" };
+  const hasRelease = exists(release);
+  const hasDebug = exists(debug);
+  if (hasDebug && (!hasRelease || written(debug) > written(release))) return { ok: true, path: debug, source: "dev-debug" };
+  if (hasRelease) return { ok: true, path: release, source: "dev-release" };
   return { ok: false, reason: "missing" };
 }

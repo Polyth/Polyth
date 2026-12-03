@@ -30,14 +30,31 @@ test("packaged desktop builds resolve the host from resources", () => {
   assert.deepEqual(resolved, { ok: true, path: packaged, source: "packaged" });
 });
 
-test("dev builds prefer release then debug binaries", () => {
+test("dev builds take the newer of release and debug, release on a tie", () => {
   const release = join("/repo", "target", "release", "polyth-link-host");
   const debug = join("/repo", "target", "debug", "polyth-link-host");
+  const both = (path: string) => path === release || path === debug;
   assert.deepEqual(resolveHostBinary({
     platform: "darwin",
     env: {},
     repoRoot: "/repo",
-    exists: (path) => path === release || path === debug,
+    exists: both,
+    modifiedAt: () => 1_000,
+  }), { ok: true, path: release, source: "dev-release" });
+  // A stale release build from before invitations shadowed a fresh debug one.
+  assert.deepEqual(resolveHostBinary({
+    platform: "linux",
+    env: {},
+    repoRoot: "/repo",
+    exists: both,
+    modifiedAt: (path) => path === debug ? 2_000 : 1_000,
+  }), { ok: true, path: debug, source: "dev-debug" });
+  assert.deepEqual(resolveHostBinary({
+    platform: "linux",
+    env: {},
+    repoRoot: "/repo",
+    exists: both,
+    modifiedAt: (path) => path === release ? 2_000 : 1_000,
   }), { ok: true, path: release, source: "dev-release" });
   assert.deepEqual(resolveHostBinary({
     platform: "linux",

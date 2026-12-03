@@ -189,7 +189,7 @@ export const it: TunnelMessages = {
   "tunnel.joined.title": "Altri server Polyth",
   "tunnel.joined.hint": "Unisciti al Polyth di un team per aprire qui i suoi spazi.",
   "tunnel.joined.linkLabel": "Link di abbinamento",
-  "tunnel.joined.linkHint": "Chiedi un link di abbinamento al proprietario di quel server. Vale per 2 minuti e il proprietario approva la richiesta dalla sua parte.",
+  "tunnel.joined.linkHint": "Chiedi al proprietario di quel server un link di invito: vale fino a 7 giorni, una volta. Un link di abbinamento dalla sua pagina Polyth Link vale 2 minuti, finché tiene aperta quella finestra per approvarti.",
   "tunnel.joined.join": "Unisciti",
   "tunnel.joined.joinFailed": "Impossibile unirsi al server",
   "tunnel.joined.leaveFailed": "Impossibile lasciare {server}",

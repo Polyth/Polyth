@@ -189,7 +189,7 @@ export const es: TunnelMessages = {
   "tunnel.joined.title": "Otros servidores Polyth",
   "tunnel.joined.hint": "Únete al Polyth de un equipo para abrir aquí sus espacios.",
   "tunnel.joined.linkLabel": "Enlace de emparejamiento",
-  "tunnel.joined.linkHint": "Pide un enlace de emparejamiento al propietario de ese servidor. Funciona durante 2 minutos y el propietario aprueba la solicitud en su lado.",
+  "tunnel.joined.linkHint": "Pide al propietario de ese servidor un enlace de invitación: funciona hasta 7 días, una vez. Un enlace de emparejamiento de su página de Polyth Link funciona 2 minutos, mientras mantiene esa ventana abierta para aprobarte.",
   "tunnel.joined.join": "Unirse",
   "tunnel.joined.joinFailed": "No se pudo unir a ese servidor",
   "tunnel.joined.leaveFailed": "No se pudo salir de {server}",

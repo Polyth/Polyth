@@ -512,6 +512,7 @@ export const ptBR: AppMessages = {
   "header.polyth": "polyth",
   "header.polythHome": "Início do Polyth",
   "header.polythLink": "Polyth Link",
+  "header.joinServer": "Entrar em outro servidor…",
   "header.refreshSessions": "Atualizar sessões",
   "header.userAndSystem": "Usuário e sistema",
   "header.userMenu": "Menu do usuário",

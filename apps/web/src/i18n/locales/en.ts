@@ -515,6 +515,7 @@ export const en = {
   "header.polyth": "polyth",
   "header.polythHome": "Polyth home",
   "header.polythLink": "Polyth Link",
+  "header.joinServer": "Join another server…",
   "header.refreshSessions": "Refresh sessions",
   "header.userAndSystem": "User and system",
   "header.userMenu": "User menu",

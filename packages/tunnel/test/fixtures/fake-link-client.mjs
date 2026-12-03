@@ -141,6 +141,8 @@ const methods = {
   },
   "pairing.begin": ({ ticket, label }) => {
     const parsed = parse(ticket);
+    // What the real client reports when the other host refuses or is gone.
+    if (parsed.beginError) throw failure(parsed.beginError);
     const attemptId = randomBytes(8).toString("hex");
     attempts.set(attemptId, parsed);
     note("labels.jsonl", label);
@@ -150,6 +152,7 @@ const methods = {
     const parsed = attempts.get(attemptId);
     if (!parsed) throw failure("pairing-invalid");
     attempts.delete(attemptId);
+    if (parsed.confirmError) throw failure(parsed.confirmError);
     close(parsed.id);
     const item = { ...parsed, customLabel: "", revoked: false };
     write([...saved().filter((other) => other.id !== item.id), item]);

@@ -21,8 +21,9 @@ import {
   useWorkspaceMode,
 } from "../widgets/workspaceMode.ts";
 import {
-  CompassIcon, EditIcon, IconButton, InfoIcon, LinkIcon, Menu, MenuIcon, ServerIcon, SessionIcon, SettingsIcon,
+  CompassIcon, EditIcon, GlobeIcon, IconButton, InfoIcon, LinkIcon, Menu, MenuIcon, ServerIcon, SessionIcon, SettingsIcon,
 } from "./ui/index.ts";
+import { SPACES_SECTIONS_SLOT, SPACES_SETTINGS_PAGE } from "./spaceMenu.tsx";
 import { onRemoteDesktopSurface } from "../desktopBridge.ts";
 import { canSwitchDesktopServer, switchDesktopServer } from "../nativeConnections.ts";
 import DesktopServerSwitcher from "./DesktopServerSwitcher.tsx";
@@ -467,6 +468,7 @@ export function UserMenu({ account, editing, className = "" }: {
   editing: boolean;
   className?: string;
 }) {
+  const canJoinServer = useSlotHasContent(SPACES_SECTIONS_SLOT);
   return (
     <div className={`header-user-menu${className ? ` ${className}` : ""}`}>
       <Menu
@@ -477,6 +479,11 @@ export function UserMenu({ account, editing, className = "" }: {
           "separator",
           { id: "account", label: tr("header.yourAccount"), icon: SessionIcon, onSelect: () => openSettingsPage("users", { itemId: OWN_ACCOUNT_TARGET }) },
           { id: "polyth-link", label: tr("header.polythLink"), icon: LinkIcon, onSelect: () => openSettingsPage("tunnel") },
+          // Joining another server's Spaces is a package section of Settings →
+          // Spaces; the deep link lands on its pairing-link field.
+          ...(canJoinServer
+            ? [{ id: "join-server", label: tr("header.joinServer"), icon: GlobeIcon, onSelect: () => openSettingsPage(SPACES_SETTINGS_PAGE, { sectionId: "join" }) }]
+            : []),
           ...(canSwitchDesktopServer()
             ? [{ id: "switch-server", label: tr("sidebar.switchServer"), icon: ServerIcon, onSelect: () => switchDesktopServer() }]
             : []),

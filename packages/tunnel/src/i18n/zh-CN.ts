@@ -189,7 +189,7 @@ export const zhCN: TunnelMessages = {
   "tunnel.joined.title": "其他 Polyth 服务器",
   "tunnel.joined.hint": "加入团队的 Polyth，即可在此打开其 Space。",
   "tunnel.joined.linkLabel": "配对链接",
-  "tunnel.joined.linkHint": "请向该服务器的所有者索取配对链接。链接 2 分钟内有效，所有者需要在其一侧批准请求。",
+  "tunnel.joined.linkHint": "请向该服务器的所有者索取邀请链接：最长 7 天内有效，仅可使用一次。其 Polyth Link 页面上的配对链接 2 分钟内有效，所有者需保持该窗口打开以批准你。",
   "tunnel.joined.join": "加入",
   "tunnel.joined.joinFailed": "无法加入该服务器",
   "tunnel.joined.leaveFailed": "无法退出 {server}",

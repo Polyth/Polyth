@@ -131,7 +131,12 @@ test("a joined Space of another server is listed apart, can be active, and is ne
   const switcher = source("../src/components/SpaceSwitcher.tsx");
   assert.match(switcher, /state\.spaces\.length \+ state\.joined\.length < 2/, "one own Space plus a joined one is a choice");
   const menu = source("../src/components/spaceMenu.tsx");
-  assert.ok(!menu.includes('sectionId: "join"'), "joining lives on Settings → Spaces, not in the menu");
+  assert.ok(!menu.includes('sectionId: "join"'), "joining lives on Settings → Spaces, not in the Space menu");
+  assert.match(
+    source("../src/components/Header.tsx"),
+    /id: "join-server"[^\n]*openSettingsPage\(SPACES_SETTINGS_PAGE, \{ sectionId: "join" \}\)/,
+    "the user menu goes straight to the join form",
+  );
   assert.match(source("../src/components/settings/SpacesPage.tsx"), /SlotHost slot=\{SPACES_SECTIONS_SLOT\}/, "the page mounts the join form");
 });
 

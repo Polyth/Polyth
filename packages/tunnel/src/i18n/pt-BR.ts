@@ -189,7 +189,7 @@ export const ptBR: TunnelMessages = {
   "tunnel.joined.title": "Outros servidores Polyth",
   "tunnel.joined.hint": "Entre no Polyth de uma equipe para abrir os espaços dele aqui.",
   "tunnel.joined.linkLabel": "Link de pareamento",
-  "tunnel.joined.linkHint": "Peça um link de pareamento ao proprietário desse servidor. Ele vale por 2 minutos, e o proprietário aprova o pedido do lado dele.",
+  "tunnel.joined.linkHint": "Peça ao proprietário desse servidor um link de convite: ele vale por até 7 dias, uma vez. Um link de pareamento da página Polyth Link dele vale por 2 minutos, enquanto ele mantém essa janela aberta para aprovar você.",
   "tunnel.joined.join": "Entrar",
   "tunnel.joined.joinFailed": "Não foi possível entrar nesse servidor",
   "tunnel.joined.leaveFailed": "Não foi possível sair de {server}",

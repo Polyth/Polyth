@@ -191,7 +191,7 @@ export const en = {
   "tunnel.joined.title": "Other Polyth servers",
   "tunnel.joined.hint": "Join a team’s Polyth to open its Spaces here.",
   "tunnel.joined.linkLabel": "Pairing link",
-  "tunnel.joined.linkHint": "Ask the owner of that server for a pairing link. It works for 2 minutes, and the owner approves it on their side.",
+  "tunnel.joined.linkHint": "Ask the owner of that server for an invitation link: it works for up to 7 days, once. A pairing link from their Polyth Link page works for 2 minutes, while they keep that window open to approve you.",
   "tunnel.joined.join": "Join",
   "tunnel.joined.joinFailed": "Couldn’t join that server",
   "tunnel.joined.leaveFailed": "Couldn’t leave {server}",

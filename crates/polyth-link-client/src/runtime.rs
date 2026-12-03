@@ -595,6 +595,22 @@ async fn begin_pairing(
     }))
 }
 
+/// The longest the owner's approval is awaited once the device began.
+const CONFIRMATION_WINDOW: Duration = Duration::from_secs(120);
+/// Room for a commit the host started just before the link expired.
+const EXPIRY_GRACE: Duration = Duration::from_secs(5);
+
+/// When waiting for the owner's approval ends: the window from the start, or
+/// shortly after the link itself expires, whichever comes first.
+fn confirmation_deadline(expires_at: &str, started: Instant) -> Instant {
+    let window = started + CONFIRMATION_WINDOW;
+    let Ok(expires) = polyth_link_core::timefmt::parse_rfc3339_to_unix_ms(expires_at) else {
+        return window;
+    };
+    let left = expires.saturating_sub(polyth_link_core::timefmt::now_unix_ms());
+    window.min(Instant::now() + Duration::from_millis(left) + EXPIRY_GRACE)
+}
+
 async fn confirm_pairing(
     state: Arc<Mutex<ClientState>>,
     params: Value,
@@ -639,16 +655,22 @@ async fn confirm_pairing(
     write_control(&mut attempt.send, &ControlMessage::PairingDeviceConfirmed)
         .await
         .map_err(|error| error.code())?;
+    let deadline = confirmation_deadline(&attempt.ticket.expires_at, attempt.started);
     loop {
-        if attempt.started.elapsed().as_secs() > 120 {
-            attempt.connection.close(0u32.into(), b"pairing-expired");
-            attempt.endpoint.close().await;
-            return Err(LinkError::PairingExpired.code());
-        }
-        match read_control(&mut attempt.recv)
-            .await
-            .map_err(|error| error.code())?
-        {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        // The owner must approve while the link lives. Past it the host lets
+        // the pairing go, which reads here as a lost connection, or never
+        // answers at all: either way the link expired.
+        let message = match tokio::time::timeout(remaining, read_control(&mut attempt.recv)).await {
+            Ok(Ok(message)) => message,
+            Ok(Err(error)) if Instant::now() < deadline => return Err(error.code()),
+            _ => {
+                attempt.connection.close(0u32.into(), b"pairing-expired");
+                attempt.endpoint.close().await;
+                return Err(LinkError::PairingExpired.code());
+            }
+        };
+        match message {
             ControlMessage::PairingCommitted {
                 device_id,
                 grant_revision: _,
@@ -3416,5 +3438,40 @@ mod tests {
             classify_reconnect_rejection("pairing-invalid"),
             ReconnectFailure::Rejected { revoked: false }
         );
+    }
+}
+
+#[cfg(test)]
+mod confirmation_deadline_tests {
+    use super::*;
+    use polyth_link_core::timefmt::{now_unix_ms, unix_ms_to_rfc3339};
+
+    fn expiring_in(seconds: i64) -> String {
+        unix_ms_to_rfc3339((now_unix_ms() as i64 + seconds * 1_000) as u64).unwrap()
+    }
+
+    #[test]
+    fn a_link_about_to_expire_ends_the_wait_with_it() {
+        let started = Instant::now();
+        let deadline = confirmation_deadline(&expiring_in(30), started);
+        let wait = deadline.saturating_duration_since(started);
+        // The link's 30 s plus the grace for a commit already on its way.
+        assert!(wait <= Duration::from_secs(36), "{wait:?}");
+        assert!(wait >= Duration::from_secs(33), "{wait:?}");
+    }
+
+    #[test]
+    fn a_long_lived_invitation_still_waits_only_the_window() {
+        let started = Instant::now();
+        let deadline = confirmation_deadline(&expiring_in(7 * 24 * 3600), started);
+        assert_eq!(deadline, started + CONFIRMATION_WINDOW);
+    }
+
+    #[test]
+    fn an_expired_or_unreadable_link_ends_at_once_or_at_the_window() {
+        let started = Instant::now();
+        let expired = confirmation_deadline(&expiring_in(-60), started);
+        assert!(expired.saturating_duration_since(started) <= EXPIRY_GRACE + Duration::from_secs(1));
+        assert_eq!(confirmation_deadline("not a time", started), started + CONFIRMATION_WINDOW);
     }
 }
