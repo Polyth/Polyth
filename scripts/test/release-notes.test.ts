@@ -48,6 +48,8 @@ test("commits group by conventional type, leading verb and touched paths", () =>
     ["fix(desktop): keep the window on top.", ["apps/desktop/src/main.ts"], "fixes", "Keep the window on top"],
     ["Add a cost-aware delegation skill", [".agents/skills/delegate/SKILL.md"], "maintenance", "Add a cost-aware delegation skill"],
     ["Stop \"Fetch is aborted\" toasts", ["apps/web/src/a.ts", "apps/web/test/a.test.ts"], "fixes", "Stop \"Fetch is aborted\" toasts"],
+    ["[Fix] iOS Safari caret drawn above the composer", ["apps/web/src/a.tsx"], "fixes", "iOS Safari caret drawn above the composer"],
+    ["[Fix] the banner reopens on every reload", ["apps/web/src/a.tsx"], "fixes", "The banner reopens on every reload"],
     ["Make phone motion follow the finger", ["apps/web/src/a.ts"], "improvements", "Make phone motion follow the finger"],
     ["Type the helper result", ["apps/web/src/a.ts"], "maintenance", "Type the helper result"],
     ["Додай перемикач каналу", ["apps/web/src/a.ts"], "features", "Додай перемикач каналу"],

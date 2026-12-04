@@ -222,7 +222,11 @@ export function classifyCommit(commit) {
   }
   const files = commit.files ?? [];
   if (files.length > 0 && files.every((file) => MAINTENANCE_PATH.test(file))) section = "maintenance";
-  const title = subject.charAt(0).toUpperCase() + subject.slice(1).replace(/\.$/, "");
+  // A leading word that already carries its own casing (iOS, macOS, eBay, PDF)
+  // keeps it; only an ordinary lowercase or capitalised word is normalised.
+  const firstWord = subject.split(/\s+/)[0] ?? "";
+  const mixedCase = /^\p{Ll}[\p{Lu}]/u.test(firstWord);
+  const title = (mixedCase ? subject : subject.charAt(0).toUpperCase() + subject.slice(1)).replace(/\.$/, "");
   return { section, title };
 }
 
