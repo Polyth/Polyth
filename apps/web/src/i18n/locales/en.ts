@@ -3171,6 +3171,7 @@ export const en = {
   "sessionStatus.resumesAfterLimit": "Resumes after limit",
   "sessionStatus.awaiting": "Waiting · continues by itself",
   "sessionwaits.forChat": "Continues after {title}",
+  "sessionwaits.forFile": "Continues when {name} appears",
   "sessionwaits.forThing": "Continues after {label}",
   "sessionwaits.forTimer": "Continues in {duration}",
   "sessionwaits.timerDue": "Continues now",

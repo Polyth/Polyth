@@ -3168,6 +3168,7 @@ export const zhCN: AppMessages = {
   "sessionStatus.resumesAfterLimit": "限额重置后继续",
   "sessionStatus.awaiting": "等待中 · 会自行继续",
   "sessionwaits.forChat": "{title} 完成后继续",
+  "sessionwaits.forFile": "{name} 出现后继续",
   "sessionwaits.forThing": "{label} 结束后继续",
   "sessionwaits.forTimer": "{duration}后继续",
   "sessionwaits.timerDue": "即将继续",

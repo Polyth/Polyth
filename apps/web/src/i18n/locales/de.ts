@@ -3168,6 +3168,7 @@ export const de: AppMessages = {
   "sessionStatus.resumesAfterLimit": "Fortsetzung nach dem Limit",
   "sessionStatus.awaiting": "Wartet · macht von selbst weiter",
   "sessionwaits.forChat": "Macht nach {title} weiter",
+  "sessionwaits.forFile": "Macht weiter, sobald {name} da ist",
   "sessionwaits.forThing": "Macht nach {label} weiter",
   "sessionwaits.forTimer": "Macht in {duration} weiter",
   "sessionwaits.timerDue": "Macht gleich weiter",

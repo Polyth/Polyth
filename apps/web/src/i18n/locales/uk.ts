@@ -3168,6 +3168,7 @@ export const uk: AppMessages = {
   "sessionStatus.resumesAfterLimit": "Відновиться після ліміту",
   "sessionStatus.awaiting": "Чекає · продовжить сама",
   "sessionwaits.forChat": "Продовжить після {title}",
+  "sessionwaits.forFile": "Продовжить, коли з’явиться {name}",
   "sessionwaits.forThing": "Продовжить після {label}",
   "sessionwaits.forTimer": "Продовжить через {duration}",
   "sessionwaits.timerDue": "Зараз продовжить",

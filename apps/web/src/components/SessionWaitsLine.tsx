@@ -3,7 +3,9 @@
 // is at rest, on the stack's grid like the suggestion line: the waiting clock
 // on the marks' column, "Continues after «Title»" from the labels' column, the
 // title in the line's one stronger ink. A timer reads as the time left
-// ("Continues in 3h 52m · 1:20 PM"). The waited-on chat opens from it.
+// ("Continues in 3h 52m · 1:20 PM"); a file wait names the file. Too wide
+// for the line, it wraps onto a second, as the suggestion line does. The
+// waited-on chat opens from it.
 // State: `SessionProjection.waits`; docs/dev/ui.md "Waiting chats".
 import type { SessionProjection, SessionWait } from "@polyth/contracts";
 import { displaySessionTitle, fmtDuration } from "../format.ts";
@@ -21,13 +23,24 @@ const NO_WAITS: readonly SessionWait[] = [];
 // Stands in for the object while the sentence is split around it, so every
 // locale keeps its own word order.
 const SLOT = "\u0000";
-type WaitSentenceKey = "sessionwaits.forChat" | "sessionwaits.forThing" | "sessionwaits.forTimer" | "sessionwaits.timerDue";
+type WaitSentenceKey =
+  | "sessionwaits.forChat" | "sessionwaits.forFile" | "sessionwaits.forThing"
+  | "sessionwaits.forTimer" | "sessionwaits.timerDue";
 /** The one parameter each sentence sets apart; a sentence without one stays whole. */
 const SLOT_PARAM: Partial<Record<WaitSentenceKey, string>> = {
   "sessionwaits.forChat": "title",
+  "sessionwaits.forFile": "name",
   "sessionwaits.forThing": "label",
   "sessionwaits.forTimer": "duration",
 };
+
+/** A `polyth_wait` file's path. Its label is "file <absolute path>", far
+ *  wider than the line, so the line names the file and the path stays in
+ *  the line's tooltip. */
+function waitedFilePath(wait: SessionWait): string | null {
+  if (wait.kind !== "file" || !wait.label?.startsWith("file ")) return null;
+  return wait.label.slice("file ".length).trim() || null;
+}
 
 /** A `polyth_wait` timer. Its own label is the raw length ("14400 seconds"),
  *  so the line names the time left instead. */
@@ -62,13 +75,14 @@ export function waitClockText(deadline: number, now = Date.now()): string {
 
 /** One wait in words. A watched chat is named by the title this client may
  *  read; one it does not hold is "another chat", never its id. A timer is the
- *  time left from `now`. `object` is the waited-on thing alone; `text` is the
- *  whole sentence. */
+ *  time left from `now`; a file is its name, with the whole path in `path`.
+ *  `object` is the waited-on thing alone; `text` is the whole sentence. */
 export function sessionWaitText(wait: SessionWait, sessions: readonly SessionProjection[], now = Date.now()): {
   text: string;
   object: string;
   key: WaitSentenceKey;
   sourceSessionId?: string;
+  path?: string;
 } {
   if (isTimer(wait)) {
     const left = wait.deadline - now;
@@ -86,6 +100,11 @@ export function sessionWaitText(wait: SessionWait, sessions: readonly SessionPro
       ...(source ? { sourceSessionId: source.id } : {}),
     };
   }
+  const path = waitedFilePath(wait);
+  if (path) {
+    const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+    return { text: tr("sessionwaits.forFile", { name }), object: name, key: "sessionwaits.forFile", path };
+  }
   const label = wait.label ?? wait.kind;
   return { text: tr("sessionwaits.forThing", { label }), object: label, key: "sessionwaits.forThing" };
 }
@@ -99,17 +118,25 @@ function deadlineText(wait: SessionWait, now: number): string {
   return tr("sessionwaits.until", { time: waitClockText(deadline, now) });
 }
 
-/** The sentence with its object set apart, in the locale's own order. */
-function Sentence({ lead }: { lead: ReturnType<typeof sessionWaitText> }) {
+/** The sentence with its object set apart, in the locale's own order, and
+ *  its trailing time and "+N more" in the same run of text, so a sentence
+ *  too wide for the line wraps onto a second one with them. */
+function Sentence({ lead, meta }: { lead: ReturnType<typeof sessionWaitText>; meta: readonly string[] }) {
   const param = SLOT_PARAM[lead.key];
   const shape = param ? tr(lead.key, { [param]: SLOT }) : lead.text;
   const at = shape.indexOf(SLOT);
-  if (at < 0) return <span className="session-waits-text">{lead.text}</span>;
   return (
     <span className="session-waits-text">
-      {shape.slice(0, at)}
-      <span className="session-waits-object">{lead.object}</span>
-      {shape.slice(at + SLOT.length)}
+      {at < 0 ? lead.text : (
+        <>
+          {shape.slice(0, at)}
+          <span className="session-waits-object">{lead.object}</span>
+          {shape.slice(at + SLOT.length)}
+        </>
+      )}
+      {meta.map((item) => (
+        <span key={item} className="session-waits-trail">{" "}<span className="session-waits-meta">{item}</span></span>
+      ))}
     </span>
   );
 }
@@ -138,13 +165,12 @@ export default function SessionWaitsLine({ waits, idle }: {
     const lead = sessionWaitText(first, sessions, now);
     const until = deadlineText(first, now);
     const rest = list.slice(1).map((wait) => sessionWaitText(wait, sessions, now).text);
-    const detail = [lead.text, ...rest, until, tr("sessionwaits.wakes")].filter(Boolean).join("\n");
+    const detail = [lead.text, lead.path, ...rest, until, tr("sessionwaits.wakes")].filter(Boolean).join("\n");
     const meta = [until, rest.length > 0 ? tr("sessionwaits.more", { count: rest.length }) : ""].filter(Boolean);
     const body = (
       <>
         <UiIcon icon={AwaitingIcon} size="sm" className="session-waits-mark" />
-        <Sentence lead={lead} />
-        {meta.map((item) => <span key={item} className="session-waits-meta">{item}</span>)}
+        <Sentence lead={lead} meta={meta} />
       </>
     );
     return (

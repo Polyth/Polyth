@@ -3168,6 +3168,7 @@ export const ar: AppMessages = {
   "sessionStatus.resumesAfterLimit": "يُستأنف بعد انتهاء الحد",
   "sessionStatus.awaiting": "في الانتظار · سيتابع تلقائيًا",
   "sessionwaits.forChat": "يتابع بعد {title}",
+  "sessionwaits.forFile": "يتابع عند ظهور {name}",
   "sessionwaits.forThing": "يتابع بعد {label}",
   "sessionwaits.forTimer": "يتابع خلال {duration}",
   "sessionwaits.timerDue": "يتابع الآن",

@@ -3168,6 +3168,7 @@ export const pl: AppMessages = {
   "sessionStatus.resumesAfterLimit": "Wznowi po limicie",
   "sessionStatus.awaiting": "Czeka · wznowi sam",
   "sessionwaits.forChat": "Wznowi po {title}",
+  "sessionwaits.forFile": "Wznowi, gdy pojawi się {name}",
   "sessionwaits.forThing": "Wznowi po {label}",
   "sessionwaits.forTimer": "Wznowi za {duration}",
   "sessionwaits.timerDue": "Wznawia teraz",

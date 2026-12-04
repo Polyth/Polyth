@@ -3813,7 +3813,9 @@ the waiting clock on `--composer-stack-mark`, words from `--composer-stack-text`
 `--text` at weight 550 as the line's one stronger ink, then faint
 "· until 2:30 PM" for a bounded wait (the locale's clock without a leading
 zero; "tomorrow", a weekday or the date when it is not today) and "· +N more"
-for several (a `polyth_wait` reads "Continues after <label>"). A `polyth_wait`
+for several (a `polyth_wait` reads "Continues after <label>"; a file wait names
+only the file, "Continues when merge.done appears", its whole path on the
+tooltip's second line). A `polyth_wait`
 timer (`kind: "seconds"`) never shows its raw label ("14400 seconds"): it reads
 "Continues in 3h 52m · 1:20 PM", the time left in whole minutes rounded up
 (seconds only in the last minute) as the stronger ink, ticking on the shared
@@ -3821,7 +3823,12 @@ one-second clock, and the time it continues; once due, "Continues now". The wait
 comes only from chats this client already holds, otherwise "another chat";
 when it is held the line hugs its words and is a button that opens it
 (cross-project too), with the suggestion line's hover. The line folds away with the other notice rows
-(`ComposerNoticeRow`) once the wait ends or a turn runs.
+(`ComposerNoticeRow`) once the wait ends or a turn runs. It never runs past
+the dock: the notice row's single grid column is `minmax(0, 1fr)` (an auto
+column grew to the unwrapped words and pushed the end and its time off a
+phone), and the sentence with its trailing time and "+N more" is one run of
+text that wraps onto a second line and then ends in an ellipsis, like the
+suggestion line, with the clock centred on it.
 
 The same pause covers a provider that refuses the request itself (`4xx invalid
 request`, `RateLimitScope: "request"`). That refusal is usually about the one

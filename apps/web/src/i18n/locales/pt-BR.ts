@@ -3168,6 +3168,7 @@ export const ptBR: AppMessages = {
   "sessionStatus.resumesAfterLimit": "Retoma após o limite",
   "sessionStatus.awaiting": "Aguardando · continua sozinho",
   "sessionwaits.forChat": "Continua depois de {title}",
+  "sessionwaits.forFile": "Continua quando {name} aparecer",
   "sessionwaits.forThing": "Continua depois de {label}",
   "sessionwaits.forTimer": "Continua em {duration}",
   "sessionwaits.timerDue": "Continua agora",

@@ -97,6 +97,40 @@ test("a bounded wait that is not a timer still gives up until its clock", async 
   host.remove();
 });
 
+test("a file wait names the file, and keeps the whole path for the tooltip", async () => {
+  const path = "/data/projects/infra/.polyth-wait/merge-gamedata.done";
+  const wait: SessionWait = { id: "w4", kind: "file", label: `file ${path}`, since: NOW, deadline: NOW + 3_600_000 };
+  const lead = sessionWaitText(wait, [], NOW);
+  assert.equal(lead.text, "Continues when merge-gamedata.done appears");
+  assert.equal(lead.object, "merge-gamedata.done");
+  assert.equal(lead.path, path);
+  assert.equal(sessionWaitText({ ...wait, label: "file C:\\work\\out\\done.flag" }, [], NOW).object, "done.flag");
+  // A label in another shape stays as it came.
+  assert.equal(sessionWaitText({ ...wait, label: "marker" }, [], NOW).text, "Continues after marker");
+
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host as unknown as Element);
+  await act(async () => {
+    root.render(createElement(SessionWaitsLine, { waits: [{ ...wait, since: Date.now(), deadline: Date.now() + 3_600_000 }], idle: true }));
+  });
+  const row = host.querySelector(".session-waits-row");
+  assert.equal(host.querySelector(".session-waits-object")?.textContent, "merge-gamedata.done");
+  assert.equal(row?.textContent?.includes("/data/projects"), false, row?.textContent ?? "");
+  assert.equal(row?.getAttribute("title")?.split("\n")[1], path);
+  await act(async () => { root.unmount(); });
+  host.remove();
+});
+
+test("a notice row's one column is the dock's width, never its unwrapped words", async () => {
+  // An auto column grows to a nowrap row's min-content, so a long wait label
+  // pushed the line and its time past the phone's edge.
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../src/composerAdaptive.css", import.meta.url), "utf8");
+  const rule = /\.composer-notice-row \{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(rule, /grid-template-columns:\s*minmax\(0,\s*1fr\)/, rule);
+});
+
 test("the navigator's awaiting mark is the waiting clock", () => {
   const markup = renderToStaticMarkup(createElement(MobileStatusIcon, { kind: "awaiting" }));
   assert.equal(markup.includes("lucide-clock-fading"), true, markup);

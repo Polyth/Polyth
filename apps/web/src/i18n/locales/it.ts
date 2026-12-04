@@ -3168,6 +3168,7 @@ export const it: AppMessages = {
   "sessionStatus.resumesAfterLimit": "Riprende dopo il limite",
   "sessionStatus.awaiting": "In attesa · riprende da sé",
   "sessionwaits.forChat": "Riprende dopo {title}",
+  "sessionwaits.forFile": "Riprende quando compare {name}",
   "sessionwaits.forThing": "Riprende dopo {label}",
   "sessionwaits.forTimer": "Riprende tra {duration}",
   "sessionwaits.timerDue": "Riprende ora",

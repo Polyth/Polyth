@@ -3168,6 +3168,7 @@ export const bg: AppMessages = {
   "sessionStatus.resumesAfterLimit": "Продължава след лимита",
   "sessionStatus.awaiting": "Чака · ще продължи само",
   "sessionwaits.forChat": "Продължава след {title}",
+  "sessionwaits.forFile": "Продължава, когато се появи {name}",
   "sessionwaits.forThing": "Продължава след {label}",
   "sessionwaits.forTimer": "Продължава след {duration}",
   "sessionwaits.timerDue": "Продължава сега",

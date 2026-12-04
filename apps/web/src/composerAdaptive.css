@@ -1024,9 +1024,12 @@ action off a narrow phone's composer. */
    transition: a notice that appears or resolves collapses instead of popping
    the composer. The row clips, not its inner box: between 0fr and 1fr Chrome
    sizes the track a second fraction smaller than the row, so a clipping track
-   would hide words still in view. */
+   would hide words still in view. The one column is the dock's width, never
+   its content's: an auto column grows to a one-line row's unwrapped words
+   (the waits line's path), pushing its end and its time off the screen. */
 .composer-notice-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   overflow: hidden;
   opacity: 1;

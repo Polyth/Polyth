@@ -3168,6 +3168,7 @@ export const es: AppMessages = {
   "sessionStatus.resumesAfterLimit": "Se reanuda tras el límite",
   "sessionStatus.awaiting": "Esperando · sigue por sí solo",
   "sessionwaits.forChat": "Continúa después de {title}",
+  "sessionwaits.forFile": "Continúa cuando aparezca {name}",
   "sessionwaits.forThing": "Continúa después de {label}",
   "sessionwaits.forTimer": "Continúa en {duration}",
   "sessionwaits.timerDue": "Continúa ahora",
