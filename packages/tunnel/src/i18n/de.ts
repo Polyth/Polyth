@@ -128,6 +128,7 @@ export const de: TunnelMessages = {
   "tunnel.dialog.creating": "Sicherer Code wird erstellt…",
   "tunnel.dialog.expired": "Dieser Code ist abgelaufen. Erstellen Sie einen neuen, um fortzufahren.",
   "tunnel.dialog.scan": "Öffnen Sie die Polyth-App auf Ihrem Telefon und scannen Sie diesen Code.",
+  "tunnel.dialog.qrZoom": "Code vergrößern",
   "tunnel.dialog.computer": "Auf einem Computer?",
   "tunnel.dialog.copyLink": "Kopplungslink kopieren",
   "tunnel.dialog.linkCopied": "Link kopiert",

@@ -529,7 +529,14 @@ async fn dispatch(
             } else {
                 None
             };
-            let qr = ticket_qr_modules(&invitation.ticket).unwrap_or_default();
+            // The code shows the compact v2 link: about a third of the side
+            // (41 modules instead of 125), so old and close-focusing cameras
+            // read it. `ticket` and
+            // `qrPayload` stay the v1 link, which older apps accept when it
+            // is pasted; a ticket that cannot be packed shows the v1 link.
+            let qr_link = polyth_link_core::compact_pairing_link(&invitation.ticket)
+                .unwrap_or_else(|_| invitation.ticket.clone());
+            let qr = ticket_qr_modules(&qr_link).unwrap_or_default();
             // A JSON boolean array costs ~5-6x the raw module count in bytes,
             // which can push an otherwise-legal QR past `control_message_bytes`
             // on the control socket. Pack it to one bit per module for the

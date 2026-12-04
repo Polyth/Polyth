@@ -159,6 +159,7 @@ private final class PolythQRScannerViewController: UIViewController, AVCaptureMe
             throw PolythLinkFailure(code: "camera-unavailable")
         }
         session.addInput(input)
+        tuneForCloseCodes(camera)
 
         let output = AVCaptureMetadataOutput()
         guard session.canAddOutput(output) else {
@@ -176,6 +177,36 @@ private final class PolythQRScannerViewController: UIViewController, AVCaptureMe
         preview.frame = view.bounds
         view.layer.insertSublayer(preview, at: 0)
         previewLayer = preview
+    }
+
+    /// A pairing code on a computer screen is a few centimetres wide, and the
+    /// main camera of a recent iPhone Pro cannot focus closer than about 20 cm,
+    /// where such a code is too small to read. As Apple's barcode-scanning
+    /// sample does, zoom in just enough that a code of `codeWidth` fills
+    /// `fill` of the frame at the closest distance the camera can focus, and
+    /// keep autofocus on the near range. Cameras that focus close stay at 1×.
+    private func tuneForCloseCodes(_ camera: AVCaptureDevice) {
+        let codeWidth: Float = 40 // millimetres
+        let fill: Float = 0.6
+        do {
+            try camera.lockForConfiguration()
+        } catch {
+            return
+        }
+        defer { camera.unlockForConfiguration() }
+        if camera.isFocusModeSupported(.continuousAutoFocus) {
+            camera.focusMode = .continuousAutoFocus
+        }
+        if camera.isAutoFocusRangeRestrictionSupported {
+            camera.autoFocusRangeRestriction = .near
+        }
+        let closest = Float(camera.minimumFocusDistance) // millimetres, -1 if unknown
+        guard closest > 0 else { return }
+        let halfAngle = camera.activeFormat.videoFieldOfView / 2 * .pi / 180
+        let distanceForCode = codeWidth / fill / tan(halfAngle)
+        guard distanceForCode > 0, distanceForCode < closest else { return }
+        let zoom = CGFloat(closest / distanceForCode)
+        camera.videoZoomFactor = max(1, min(zoom, camera.activeFormat.videoMaxZoomFactor, 4))
     }
 
     @objc private func cancelScan() {

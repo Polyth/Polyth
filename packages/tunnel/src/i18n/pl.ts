@@ -128,6 +128,7 @@ export const pl: TunnelMessages = {
   "tunnel.dialog.creating": "Tworzenie bezpiecznego kodu…",
   "tunnel.dialog.expired": "Ten kod wygasł. Utwórz nowy, aby kontynuować.",
   "tunnel.dialog.scan": "Otwórz aplikację Polyth na telefonie i zeskanuj ten kod.",
+  "tunnel.dialog.qrZoom": "Powiększ kod",
   "tunnel.dialog.computer": "Na komputerze?",
   "tunnel.dialog.copyLink": "Skopiuj link",
   "tunnel.dialog.linkCopied": "Link skopiowany",

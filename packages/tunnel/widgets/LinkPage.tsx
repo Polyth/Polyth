@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   GrantProfileId,
   PairingOfferDto,
@@ -125,15 +125,36 @@ function CopyPairingLink({ link, t }: { link: string; t: Translate }) {
   );
 }
 
+/** The blank border the QR standard asks for, in modules. */
+const QR_QUIET_MODULES = 4;
+const QR_TARGET_PX = 240;
+
+/**
+ * The pairing code, drawn at a whole number of CSS px per module: a fractional
+ * size renders some modules a pixel wider than others, which old cameras
+ * misread. Pressing it doubles the size for a camera that is far away or weak.
+ */
 function QrMatrix({ modules, expired, t }: { modules: boolean[][]; expired: boolean; t: Translate }) {
+  const [large, setLarge] = useState(false);
+  const side = modules.length + QR_QUIET_MODULES * 2;
+  const scale = Math.max(2, Math.round((large ? QR_TARGET_PX * 2 : QR_TARGET_PX) / side));
+  const quiet = -QR_QUIET_MODULES;
   return (
-    <div className={`pkg-tunnel-qr${expired ? " is-expired" : ""}`} role="img" aria-label={t("tunnel.permissions.qrAria")}>
-      <svg viewBox={`-2 -2 ${modules.length + 4} ${modules.length + 4}`} aria-hidden="true" shapeRendering="crispEdges">
+    <button
+      type="button"
+      className={`pkg-tunnel-qr${expired ? " is-expired" : ""}`}
+      aria-pressed={large}
+      aria-label={t("tunnel.dialog.qrZoom")}
+      disabled={expired}
+      onClick={() => setLarge((value) => !value)}
+      style={{ "--pkg-tunnel-qr-side": `${side * scale}px` } as CSSProperties}
+    >
+      <svg viewBox={`${quiet} ${quiet} ${side} ${side}`} role="img" aria-label={t("tunnel.permissions.qrAria")} shapeRendering="crispEdges">
         {modules.flatMap((row, y) => row.map((on, x) => on
           ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} />
           : null))}
       </svg>
-    </div>
+    </button>
   );
 }
 

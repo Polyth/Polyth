@@ -309,9 +309,27 @@
 }
 
 /* The box carries the size: a percentage width on the svg alone resolves
-   against the svg's 300px default, leaving the code off-centre. */
+   against the svg's 300px default, leaving the code off-centre. LinkPage sets
+   the side to a whole number of px per module; pressing the code doubles it. */
 .pkg-tunnel-qr {
-  width: min(100%, 240px);
+  width: min(100%, var(--pkg-tunnel-qr-side, 240px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  cursor: zoom-in;
+}
+
+.pkg-tunnel-qr[aria-pressed="true"] {
+  cursor: zoom-out;
+}
+
+.pkg-tunnel-qr:disabled {
+  cursor: default;
+}
+
+.pkg-tunnel-qr:focus-visible {
+  outline-offset: 3px;
 }
 
 .pkg-tunnel-qr svg {

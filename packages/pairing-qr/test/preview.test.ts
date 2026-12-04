@@ -24,6 +24,20 @@ test("a pairing link is found anywhere in pasted text and normalized", () => {
   }
 });
 
+test("a compact v2 link (all digits) is found and normalized the same way", () => {
+  const canonical = "polyth://pair?v=2&t=0123456789";
+  for (const raw of [
+    canonical,
+    "polyth://pair/?v=2&t=0123456789",
+    "https://polyth.app/join#v=2&t=0123456789",
+    `Scan or open: ${canonical}\n`,
+  ]) {
+    assert.equal(pairingLinkFromText(raw), canonical, raw);
+  }
+  assert.equal(isPairingLink(canonical), true);
+  assert.equal(previewPairingLink(canonical).ok, true);
+});
+
 test("a pairing link is not invented from lookalikes, other schemes or other paths", () => {
   for (const raw of [
     "",
@@ -34,6 +48,10 @@ test("a pairing link is not invented from lookalikes, other schemes or other pat
     "https://polyth.app/other#v=1&t=abc",
     "https://polyth.app/join#t=abc&v=1",
     "https://polyth.app/join#v=2&t=abc",
+    "polyth://pair?v=2&t=123abc",
+    "polyth://pair?v=2&t=123-4",
+    "polyth://pair?v=2&t=",
+    "polyth://pair?v=3&t=123",
     "polyth://pair?v=1&t=",
     "polyth://pair?v=1&t=abc/def",
     "polyth://pair?v=1&t=abc\u0000",

@@ -1,17 +1,22 @@
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use qrcode::QrCode;
+use qrcode::{EcLevel, QrCode};
 
 use crate::errors::LinkError;
 use crate::limits::Limits;
 
-/// Byte-mode QR modules for a pairing ticket. The matrix is the only encoder
-/// the UI should use so web and native scans share one payload.
+/// QR modules for a pairing link. The matrix is the only encoder the UI should
+/// use so web and native scans share one payload. The encoder picks the mode
+/// per segment, so the digits of a compact v2 link (`ticket_compact`) go in
+/// numeric mode and only its `polyth://pair?v=2&t=` prefix in byte mode.
+/// Level M: a screen is not scratched or dirty, and larger modules help an
+/// old camera more than extra recovery would.
 pub fn ticket_qr_modules(ticket: &str) -> Result<Vec<Vec<bool>>, LinkError> {
     if ticket.len() > Limits::v1().ticket_raw_bytes {
         return Err(LinkError::RequestTooLarge);
     }
-    let code = QrCode::new(ticket.as_bytes()).map_err(|_| LinkError::PairingInvalid)?;
+    let code = QrCode::with_error_correction_level(ticket.as_bytes(), EcLevel::M)
+        .map_err(|_| LinkError::PairingInvalid)?;
     let width = code.width();
     let mut modules = Vec::with_capacity(width);
     for y in 0..width {
@@ -109,6 +114,53 @@ mod tests {
         assert!(!modules.is_empty());
         assert_eq!(modules.len(), modules[0].len());
         assert!(modules[0][0]);
+    }
+
+    #[test]
+    fn compact_link_makes_a_small_code() {
+        use crate::ticket_compact::{encode_compact_ticket, pairing_id_for_secret};
+        use crate::timefmt::{now_unix_ms, unix_ms_to_rfc3339};
+        let secret = [9u8; 32];
+        let issued = now_unix_ms();
+        let ticket = PairingTicket {
+            version: 1,
+            kind: "polyth-link-pair".into(),
+            pairing_id: pairing_id_for_secret(&secret),
+            invite_secret: URL_SAFE_NO_PAD.encode(secret),
+            host: TicketHost {
+                endpoint_id: "5c".repeat(32),
+                label: Some("Home server".into()),
+            },
+            issued_at: unix_ms_to_rfc3339(issued).unwrap(),
+            expires_at: unix_ms_to_rfc3339(issued + 120_000).unwrap(),
+            protocol: TicketProtocol {
+                alpn: POLYTH_LINK_ALPN.into(),
+                min_version: 1,
+                max_version: 1,
+            },
+            candidates: vec![PairingCandidate {
+                kind: "iroh".into(),
+                endpoint_id: "5c".repeat(32),
+                relay_urls: vec!["https://euc1-1.relay.n0.iroh.link./".into()],
+                direct_addresses: Some(vec![
+                    "192.168.1.23:54123".into(),
+                    "100.101.102.103:54123".into(),
+                    "172.17.0.1:54123".into(),
+                    "[2a02:1234:5678:9abc:def0:1234:5678:9abc]:54123".into(),
+                    "[fd7a:115c:a1e0::1234:5678]:54123".into(),
+                ]),
+                priority: 0,
+                policy: "direct-preferred".into(),
+            }],
+            profile: "interact".into(),
+            invitation: false,
+        };
+        let v1 = ticket_qr_modules(&encode_pairing_ticket(&ticket).unwrap()).unwrap();
+        let v2 = ticket_qr_modules(&encode_compact_ticket(&ticket).unwrap()).unwrap();
+        // Version 6 is 41 modules a side; the v1 link of the same ticket
+        // needs version 27 (125).
+        assert!(v2.len() <= 41, "compact code is {} modules", v2.len());
+        assert!(v1.len() >= 117, "v1 code is {} modules", v1.len());
     }
 
     #[test]

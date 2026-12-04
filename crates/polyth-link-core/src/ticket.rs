@@ -117,10 +117,17 @@ pub fn parse_with_limits(raw: &str, limits: Limits) -> Result<PairingTicket, Lin
     }
     let query = extract_query(raw)?;
     let (v, t) = parse_query(&query)?;
-    if v != "1" {
-        return Err(LinkError::TransportVersionUnsupported);
+    match v.as_str() {
+        "1" => decode_payload(&t, limits),
+        // The compact QR form of the same ticket (`ticket_compact`).
+        "2" => {
+            let ticket = crate::ticket_compact::decode_compact_payload(&t, limits)?;
+            let value = serde_json::to_value(&ticket).map_err(|_| LinkError::PairingInvalid)?;
+            validate_ticket(&ticket, &value, limits)?;
+            Ok(ticket)
+        }
+        _ => Err(LinkError::TransportVersionUnsupported),
     }
-    decode_payload(&t, limits)
 }
 
 fn extract_query(raw: &str) -> Result<String, LinkError> {

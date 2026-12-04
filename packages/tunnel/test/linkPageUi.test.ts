@@ -157,6 +157,15 @@ test("Link page pairs with Full access by default and edits permissions on deman
   const pairingPost = requests.find((entry) => entry.path === "/api/tunnel/pairing" && entry.method === "POST");
   assert.deepEqual(pairingPost?.body, {}, "no profile → server default Full access");
   assert.equal(document.querySelector(".pkg-tunnel-qr svg") !== null, true);
+  // A four-module quiet zone, and a whole number of px per module (2 + 8
+  // modules a side → 24 px each); pressing the code doubles it.
+  const qr = document.querySelector("button.pkg-tunnel-qr") as HTMLButtonElement;
+  assert.equal(qr.querySelector("svg")?.getAttribute("viewBox"), "-4 -4 10 10");
+  assert.equal(qr.getAttribute("aria-pressed"), "false");
+  assert.equal(qr.style.getPropertyValue("--pkg-tunnel-qr-side"), "240px");
+  await act(async () => { qr.click(); });
+  assert.equal(qr.getAttribute("aria-pressed"), "true");
+  assert.equal(qr.style.getPropertyValue("--pkg-tunnel-qr-side"), "480px");
   assert.doesNotMatch(document.body.textContent ?? "", /SECRET-PAYLOAD/);
   assert.equal(button("Copy pairing link") !== undefined, true, "a computer takes the same invitation as a link");
   await act(async () => { button("Cancel")!.click(); });

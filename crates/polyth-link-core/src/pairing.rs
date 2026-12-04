@@ -194,10 +194,10 @@ impl HostPairing {
         if self.active_count(invitation, now) >= cap {
             return Err(LinkError::RequestRateLimited);
         }
-        let mut pairing_id = [0u8; 16];
         let mut invite_secret = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut pairing_id);
         rand::thread_rng().fill_bytes(&mut invite_secret);
+        // Derived, so the compact QR link can leave it out.
+        let pairing_id = crate::ticket_compact::pairing_id_for_secret(&invite_secret);
         let issued_ms = now_unix_ms();
         let ttl = if invitation {
             ttl_ms
@@ -212,7 +212,7 @@ impl HostPairing {
         let ticket = PairingTicket {
             version: 1,
             kind: "polyth-link-pair".into(),
-            pairing_id: URL_SAFE_NO_PAD.encode(pairing_id),
+            pairing_id,
             invite_secret: URL_SAFE_NO_PAD.encode(invite_secret),
             host: TicketHost {
                 endpoint_id: host_endpoint.to_string(),

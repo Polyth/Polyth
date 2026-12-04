@@ -128,6 +128,7 @@ export const zhCN: TunnelMessages = {
   "tunnel.dialog.creating": "正在创建安全代码…",
   "tunnel.dialog.expired": "此代码已过期。请创建新代码以继续。",
   "tunnel.dialog.scan": "在手机上打开 Polyth 应用并扫描此代码。",
+  "tunnel.dialog.qrZoom": "放大二维码",
   "tunnel.dialog.computer": "在电脑上？",
   "tunnel.dialog.copyLink": "复制配对链接",
   "tunnel.dialog.linkCopied": "链接已复制",

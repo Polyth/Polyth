@@ -1,9 +1,14 @@
 # Polyth Link protocol v1
 
-- Ticket: `polyth://pair?v=1&t=<base64url-json>`
+- Ticket: `polyth://pair?v=1&t=<base64url-json>`; the QR code shows the
+  compact `polyth://pair?v=2&t=<digits>` form of the same ticket (below)
 - ALPN: `polyth-link/1`
 - Invite secret: 256 random bits
-- Pairing id: ≥128 random bits
+- Pairing id: 128 bits, `base64url(SHA-256("polyth-link-pairing-id-v1" ||
+  inviteSecret)[..16])` (`pairing_id_for_secret`), so the compact link can
+  leave it out; the hash keeps the secret out of reach of anyone who sees only
+  the id. Restored invitations may still carry an older random id; they keep
+  the v1 link.
 - Invitation TTL: 120 seconds, memory-only, host-authoritative
 - One-time invitation TTL: 7 days (`Limits::v1().invitation_ttl_ms`),
   wall-clock expiry, host-authoritative
@@ -26,6 +31,41 @@ current build.
 `polyth://pair?v=1&t=<t>` into `https://polyth.app/join#v=1&t=<t>`.
 `parse_pairing_ticket` accepts that form and the `https://polyth.app/join/#…`
 spelling and nothing else: no other host, scheme, query or port.
+
+## Compact QR link (v2)
+
+A v1 link is 870–1330 characters (JSON, base64url, every local address), a
+version 24–30 QR code that old or close-focusing cameras cannot read at the
+Link page's size. `pairing.create` therefore draws `qrModules` from
+`compact_pairing_link(ticket)` (`crates/polyth-link-core/src/ticket_compact.rs`):
+the same ticket packed into bytes and written as decimal digits, which the QR
+encoder stores in numeric mode (level M). A ticket with one relay is 81 bytes,
+a version 6 code (41×41). `ticket` and `qrPayload` stay the v1 link (it is what
+"Copy pairing link" copies, and older apps accept it); a ticket that cannot be
+packed shows its v1 link in the code too.
+
+Payload (big-endian):
+
+| Bytes | Field |
+| --- | --- |
+| 1 | flags: bits 0–1 profile (`observe`, `interact`, `developer`, `full-remote`), bits 2–3 policy (`direct-preferred`, `relay-only`, `air-gapped`; 3 is invalid), bit 4 invitation, bits 5–7 zero |
+| 32 | host endpoint id (lowercase hex in the ticket) |
+| 32 | invite secret |
+| 4 + 4 | `issuedAt`, `expiresAt` as Unix seconds |
+| … | address records: tag `1` iroh public relay (`len`, label → `https://<label>.relay.n0.iroh.link./`), `2` relay URL (`len`, UTF-8), `4` IPv4 (4 + port 2), `6` IPv6 (16 + port 2) |
+
+Digits: each 7-byte block is one 17-digit zero-padded number; a final block of
+1–6 bytes takes 3, 5, 8, 10, 13 or 15 digits. The digit count alone fixes the
+length, and every payload has exactly one spelling.
+
+Left out, because the phone does not need them before it connects: the
+protocol constants, the pairing id (derived), the host label (`label: None`),
+and the direct addresses of a ticket that names a relay — iroh learns the
+direct paths through the relay. A ticket without a relay (`air-gapped`) keeps
+its IPv4/IPv6 addresses; one with nothing left to dial is not packed. A decoded
+v2 ticket passes the same `validate_ticket` as a v1 ticket (`parse_pairing_ticket`
+accepts both, and the `https://polyth.app/join#v=2&t=…` spelling). Apps
+released before v2 answer a v2 code with `transport-version-unsupported`.
 
 ## One-time invitations
 

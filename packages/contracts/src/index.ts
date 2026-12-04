@@ -9623,6 +9623,8 @@ export interface PairingOfferDto {
     state: PairingHostState;
   };
   ticket: string;
+  /** The v1 pairing link people copy. The QR code itself (`qrModules`) shows
+   *  the compact v2 form of the same ticket; see docs/protocols/polyth-link-v1.md. */
   qrPayload: string;
 }
 

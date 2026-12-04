@@ -128,6 +128,7 @@ export const uk: TunnelMessages = {
   "tunnel.dialog.creating": "Створюємо захищений код…",
   "tunnel.dialog.expired": "Термін дії цього коду минув. Створіть новий, щоб продовжити.",
   "tunnel.dialog.scan": "Відкрийте застосунок Polyth на телефоні та відскануйте цей код.",
+  "tunnel.dialog.qrZoom": "Збільшити код",
   "tunnel.dialog.computer": "На комп’ютері?",
   "tunnel.dialog.copyLink": "Скопіювати посилання",
   "tunnel.dialog.linkCopied": "Посилання скопійовано",

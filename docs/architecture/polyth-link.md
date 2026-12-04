@@ -215,8 +215,11 @@ Link settings page can refresh its controls. Missing host binaries still require
 the operator's Link build or packaged installation; recovery does not install or
 build software.
 
-Current native hosts return bit-packed QR modules within the normal 64 KiB
-control-frame limit. For installed older hosts, the Node client accepts a larger
+The QR code encodes the compact v2 form of the ticket, not `qrPayload`, which
+stays the v1 link people copy ([Compact QR link](../protocols/polyth-link-v1.md#compact-qr-link-v2)).
+The Link page draws it with a four-module quiet zone at a whole number of CSS
+px per module, and pressing it doubles the size. Current native hosts return
+bit-packed QR modules within the normal 64 KiB control-frame limit. For installed older hosts, the Node client accepts a larger
 response only when it matches a pending `pairing.create` and contains a square
 boolean QR matrix of at most 200 modules per side. Its frame and incomplete
 buffer remain bounded by 64 KiB plus six bytes per possible module. Other RPCs,

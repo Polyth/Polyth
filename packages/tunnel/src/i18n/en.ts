@@ -130,6 +130,7 @@ export const en = {
   "tunnel.dialog.creating": "Creating a secure code…",
   "tunnel.dialog.expired": "This code expired. Create a new one to continue.",
   "tunnel.dialog.scan": "Open the Polyth app on your phone and scan this code.",
+  "tunnel.dialog.qrZoom": "Enlarge the code",
   "tunnel.dialog.computer": "On a computer?",
   "tunnel.dialog.copyLink": "Copy pairing link",
   "tunnel.dialog.linkCopied": "Link copied",

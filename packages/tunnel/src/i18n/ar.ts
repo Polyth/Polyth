@@ -128,6 +128,7 @@ export const ar: TunnelMessages = {
   "tunnel.dialog.creating": "جارٍ إنشاء رمز آمن…",
   "tunnel.dialog.expired": "انتهت صلاحية هذا الرمز. أنشئ رمزًا جديدًا للمتابعة.",
   "tunnel.dialog.scan": "افتح تطبيق Polyth على هاتفك وامسح هذا الرمز.",
+  "tunnel.dialog.qrZoom": "تكبير الرمز",
   "tunnel.dialog.computer": "على كمبيوتر؟",
   "tunnel.dialog.copyLink": "نسخ الرابط",
   "tunnel.dialog.linkCopied": "تم نسخ الرابط",
