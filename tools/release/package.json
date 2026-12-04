@@ -7,9 +7,11 @@
   "dependencies": {
     "@capacitor/cli": "8.6.3",
     "electron-builder": "26.18.0",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "tar": "file:./tar-compat"
   },
   "overrides": {
+    "tar": "$tar",
     "js-yaml": "4.3.2",
     "xcode": {
       "uuid": "11.1.1"
