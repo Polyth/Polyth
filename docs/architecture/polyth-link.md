@@ -50,7 +50,15 @@ or unauthenticated share link.
    capped at the 8 MiB message ceiling and a deflated frame on a stream that
    did not negotiate it is a protocol error. Older peers neither send nor read
    the field, so a mixed pair keeps plain frames. The host's own leg to the
-   server stays uncompressed (a local unix socket).
+   server stays uncompressed (a local unix socket). One task pumps both
+   directions of a WebSocket (`proxy_tungstenite_to_link`, the same code on
+   the phone and on the host) by racing the two reads in `select!`, so every
+   link read raced there keeps a partly read frame across turns
+   (`WsFrameReader`, like `ControlReader` and `read_bounded_line`). A
+   `read_exact` future dropped mid-frame loses those bytes and misparses the
+   rest of the stream; under dictation audio (one browser frame every 40 ms)
+   that reset the socket again and again and the microphone's ACKs never
+   caught up.
 7. **Stream priorities.** The transport sends the pending stream with the
    highest priority value first (`PRI_*`, `polyth-link-core/src/protocol.rs`):
    control above API and WebSocket, file bodies (`/files`, `/attachment` paths)

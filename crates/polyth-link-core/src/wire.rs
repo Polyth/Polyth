@@ -304,22 +304,74 @@ pub async fn read_rfc6455_frame<R: AsyncRead + Unpin>(
     Ok((kind, payload))
 }
 
-pub async fn read_link_ws_frame<R: AsyncRead + Unpin>(
-    reader: &mut R,
-) -> Result<(crate::protocol::WsFrameType, Vec<u8>), LinkError> {
-    let mut header = [0u8; 5];
-    read_exact(reader, &mut header).await?;
-    let kind = crate::protocol::WsFrameType::from_u8(header[0])?;
-    let len = u32::from_be_bytes(header[1..5].try_into().unwrap()) as usize;
-    if len > Limits::v1().ws_message_bytes {
-        return Err(LinkError::RequestTooLarge);
+/// Reads link WebSocket frames: `[kind u8][len u32 BE][payload]`.
+///
+/// Cancellation-safe like [`ControlReader`]: the bytes of a frame read so far
+/// stay here, so a `select!` branch that loses mid-frame resumes where it
+/// stopped. A fresh `read_exact` future on every turn lost them whenever the
+/// other direction won — constantly while a microphone streams a frame every
+/// 40 ms — and the rest of the stream was misparsed.
+pub struct WsFrameReader<R> {
+    inner: R,
+    header: [u8; 5],
+    header_read: usize,
+    payload: Vec<u8>,
+    payload_read: usize,
+}
+
+impl<R> WsFrameReader<R> {
+    pub fn new(inner: R) -> Self {
+        Self {
+            inner,
+            header: [0; 5],
+            header_read: 0,
+            payload: Vec::new(),
+            payload_read: 0,
+        }
     }
-    let mut payload = vec![0u8; len];
-    read_exact(reader, &mut payload).await?;
-    if kind == crate::protocol::WsFrameType::Text && std::str::from_utf8(&payload).is_err() {
-        return Err(LinkError::TransportProtocolError);
+}
+
+impl<R: AsyncRead + Unpin> WsFrameReader<R> {
+    pub async fn read(&mut self) -> Result<(crate::protocol::WsFrameType, Vec<u8>), LinkError> {
+        while self.header_read < self.header.len() {
+            let read = self
+                .inner
+                .read(&mut self.header[self.header_read..])
+                .await
+                .map_err(|_| LinkError::TransportProtocolError)?;
+            if read == 0 {
+                return Err(LinkError::TransportProtocolError);
+            }
+            self.header_read += read;
+        }
+        let kind = crate::protocol::WsFrameType::from_u8(self.header[0])?;
+        let len = u32::from_be_bytes(self.header[1..5].try_into().unwrap()) as usize;
+        if len > Limits::v1().ws_message_bytes {
+            return Err(LinkError::RequestTooLarge);
+        }
+        // Sized once per frame: a resumed read finds it at full length.
+        if self.payload.len() != len {
+            self.payload.resize(len, 0);
+        }
+        while self.payload_read < len {
+            let read = self
+                .inner
+                .read(&mut self.payload[self.payload_read..])
+                .await
+                .map_err(|_| LinkError::TransportProtocolError)?;
+            if read == 0 {
+                return Err(LinkError::TransportProtocolError);
+            }
+            self.payload_read += read;
+        }
+        let payload = std::mem::take(&mut self.payload);
+        self.header_read = 0;
+        self.payload_read = 0;
+        if kind == crate::protocol::WsFrameType::Text && std::str::from_utf8(&payload).is_err() {
+            return Err(LinkError::TransportProtocolError);
+        }
+        Ok((kind, payload))
     }
-    Ok((kind, payload))
 }
 
 #[cfg(test)]
@@ -393,5 +445,38 @@ mod tests {
             reader.read().await.unwrap(),
             ControlMessage::Ping { nonce: [9u8; 16] }
         );
+    }
+
+    #[tokio::test]
+    async fn ws_frame_reader_survives_cancelled_reads() {
+        use crate::protocol::{encode_ws_frame, WsFrameType};
+        let mut stream = encode_ws_frame(WsFrameType::Binary, &[7u8; 300]).unwrap();
+        stream.extend(encode_ws_frame(WsFrameType::Text, b"{\"type\":\"dictation/ack\"}").unwrap());
+        stream.extend(encode_ws_frame(WsFrameType::Close, &[]).unwrap());
+        let (reader, mut writer) = duplex(1024);
+        let mut reader = WsFrameReader::new(reader);
+        // Cut inside the first header, inside its payload and inside the
+        // second header; each time the read loses the race and is dropped.
+        let mut sent = 0;
+        for cut in [3, 120, 307] {
+            writer.write_all(&stream[sent..cut]).await.unwrap();
+            sent = cut;
+            if cut > 305 {
+                assert_eq!(
+                    reader.read().await.unwrap(),
+                    (WsFrameType::Binary, vec![7u8; 300])
+                );
+            }
+            tokio::select! {
+                result = reader.read() => panic!("partial frame completed: {result:?}"),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(5)) => {}
+            }
+        }
+        writer.write_all(&stream[sent..]).await.unwrap();
+        assert_eq!(
+            reader.read().await.unwrap(),
+            (WsFrameType::Text, b"{\"type\":\"dictation/ack\"}".to_vec())
+        );
+        assert_eq!(reader.read().await.unwrap(), (WsFrameType::Close, vec![]));
     }
 }
