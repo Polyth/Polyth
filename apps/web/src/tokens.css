@@ -176,6 +176,8 @@
   --control-h: 40px;
   --control-h-lg: 48px;
   --control-pad-x-sm: 10px;
+  /* Where a menu row's text starts; a controls style with its own row inset sets it. */
+  --menu-item-inset: var(--control-pad-x-sm);
   --control-pad-x: 14px;
   --control-gap: var(--space-2);
   --mobile-island-height: calc(46px * var(--density-scale));

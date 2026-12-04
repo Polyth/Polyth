@@ -1259,7 +1259,8 @@ export default function Sidebar() {
         onChange: (mode) => chooseSidebarViewMode(mode as SidebarViewMode),
       } : undefined}
       projectSort={{
-        label: tr("sidebar.sortProjects"),
+        // The row sits under the panel's Projects heading.
+        label: tr("sidebarprefs.sortBy"),
         value: sort,
         choices: [
           { value: "recent", label: tr("sidebar.recentActivity"), short: tr("sidebar.sortRecentShort") },

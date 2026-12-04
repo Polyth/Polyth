@@ -3113,6 +3113,7 @@ export const zhCN: AppMessages = {
   "sidebar.dateRange": "日期范围",
   "sidebar.fromDate": "开始",
   "sidebar.onDate": "指定日期",
+  "sidebar.projects": "项目",
   "sidebar.sortProjects": "项目排序",
   "sidebar.listOptionsReset": "重置",
   "sidebar.layoutTreeShort": "树",

@@ -30,6 +30,8 @@ html[data-theme-style="fluent"] {
   --control-h: 36px;
   --control-h-lg: 40px;
   --control-pad-x-sm: 8px;
+  /* A menu row's text sits 11px in (see the menu rows below). */
+  --menu-item-inset: 11px;
   --control-pad-x: 12px;
 
   /* Control state changes are near-instant; surfaces decelerate on the
@@ -167,12 +169,12 @@ html[data-theme-style="fluent"] :is(.ui-popover, .picker-pop, .menu-popup) {
 html[data-theme-style="fluent"] .menu-popup { padding: var(--space-1); }
 /* 30px rows on a 2px gap: the 32px pitch of the Windows context menu. The
    shared icon column is wider here: a row's inset 11px + glyph + 12px gap. */
-html[data-theme-style="fluent"] .ui-menu { --menu-row-gap: 2px; --menu-leading-column: calc(11px + var(--icon-sm) + 12px); }
+html[data-theme-style="fluent"] .ui-menu { --menu-row-gap: 2px; --menu-leading-column: calc(var(--menu-item-inset) + var(--icon-sm) + 12px); }
 html[data-theme-style="fluent"] .ui-menu-item {
   position: relative;
   gap: 12px;
   min-height: max(30px, var(--hit-min));
-  padding: 0 11px;
+  padding: 0 var(--menu-item-inset);
   border-radius: var(--radius-control);
   font-weight: 400;
 }
@@ -355,7 +357,7 @@ html[data-theme-style="fluent"] :is(.seg, .ui-tabs) {
   border-radius: var(--radius-control);
   background: var(--fluent-fill-alt);
 }
-html[data-theme-style="fluent"] :is(.seg button, .ui-tab) {
+html[data-theme-style="fluent"] :is(.seg button, .seg label, .ui-tab) {
   position: relative;
   border: 1px solid transparent;
   border-radius: calc(var(--radius-control) - 1px);
@@ -363,25 +365,25 @@ html[data-theme-style="fluent"] :is(.seg button, .ui-tab) {
   font-weight: 400;
 }
 @media (hover: hover) {
-  html[data-theme-style="fluent"] :is(.seg button, .ui-tab):hover:where(:not(:disabled)) {
+  html[data-theme-style="fluent"] :is(.seg button, .seg label, .ui-tab):hover:where(:not(:disabled)) {
     color: var(--text);
     background: var(--surface-overlay-hover);
   }
 }
-html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .ui-tab--selected) {
+html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .seg label.on, .ui-tab--selected) {
   color: var(--text);
   background: var(--fluent-fill-control);
   border-color: var(--fluent-edge-top) var(--fluent-stroke-control) var(--fluent-edge-bottom);
   box-shadow: none;
 }
 @media (hover: hover) {
-  html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .ui-tab--selected):hover:where(:not(:disabled)) {
+  html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .seg label.on, .ui-tab--selected):hover:where(:not(:disabled)) {
     color: var(--text);
     background: var(--fluent-fill-control-hover);
     box-shadow: none;
   }
 }
-html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .ui-tab--selected)::after {
+html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .seg label.on, .ui-tab--selected)::after {
   content: "";
   position: absolute;
   inset-block-end: 1px;
@@ -496,7 +498,7 @@ html[data-theme-style="fluent"] ::selection { background: var(--accent); color: 
 html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ui-tooltip, .dialog-panel) {
   border-color: var(--fluent-stroke-surface);
 }
-html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-btn--quiet, .ui-btn--danger:not(.execution-stop), .ui-icon-btn--quiet, .seg button.active, .seg button.on, .ui-tab--selected):not(:disabled) {
+html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-btn--quiet, .ui-btn--danger:not(.execution-stop), .ui-icon-btn--quiet, .seg button.active, .seg button.on, .seg label.on, .ui-tab--selected):not(:disabled) {
   border-color: var(--fluent-edge-top) var(--fluent-stroke-control) var(--fluent-edge-bottom);
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .ui-btn--primary:not(:disabled) {

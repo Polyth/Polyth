@@ -3116,6 +3116,7 @@ export const en = {
   "sidebar.dateRange": "Date range",
   "sidebar.fromDate": "From",
   "sidebar.onDate": "On date",
+  "sidebar.projects": "Projects",
   "sidebar.sortProjects": "Sort projects",
   "sidebar.listOptionsReset": "Reset",
   "sidebar.layoutTreeShort": "Tree",

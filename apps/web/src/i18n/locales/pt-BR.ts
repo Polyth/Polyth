@@ -3113,6 +3113,7 @@ export const ptBR: AppMessages = {
   "sidebar.dateRange": "Intervalo de datas",
   "sidebar.fromDate": "De",
   "sidebar.onDate": "Em uma data",
+  "sidebar.projects": "Projetos",
   "sidebar.sortProjects": "Ordenar projetos",
   "sidebar.listOptionsReset": "Redefinir",
   "sidebar.layoutTreeShort": "Árvore",

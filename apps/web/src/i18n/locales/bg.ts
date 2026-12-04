@@ -3113,6 +3113,7 @@ export const bg: AppMessages = {
   "sidebar.dateRange": "Период",
   "sidebar.fromDate": "От",
   "sidebar.onDate": "На дата",
+  "sidebar.projects": "Проекти",
   "sidebar.sortProjects": "Сортиране на проекти",
   "sidebar.listOptionsReset": "Нулиране",
   "sidebar.layoutTreeShort": "Дърво",

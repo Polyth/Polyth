@@ -6885,20 +6885,34 @@ glyph, *More sidebar actions*) opens one panel, not a menu
 Choosing in it never closes it; Escape, an outside press or Select sessions
 does, and focus returns to the button. Each one-of choice is a segmented radio
 group (native radios, so arrows move the choice) showing every choice and the
-current one: *Sidebar* Tree | Rail (only while the rail is offered), *Sort
-projects* Recent | Frequent | Name | Custom, then under *Sessions* *Group by*
-and *Sort by*, and *Date* All | Day | Range. A segment that would not fit shows
-a short label and keeps the full name as its accessible name and title; past
-four choices (packages add groupings) a group wraps into rows of three. On/off
-settings are whole-row switches: Needs attention and Pinned chats above
-projects, then *Show in list* (package sections, Disabled accounts). A day or
-range shows its date fields under the Date row. The last row holds Select
-sessions, Quick actions (its checklist replaces the panel, with a Back row) and,
-only while a list option differs from its default (project sort Recent, no
-grouping, session sort Recent, pinned chats under their projects, every section
-shown, no filter), Reset, which restores those defaults. Reset leaves the
-Tree/Rail choice alone: that is the shell's presentation, not a list option.
-The compact drawer and the phone navigator keep their menus.
+current one, its label in one column so every group starts at the same edge:
+*Sidebar* Tree | Rail (only while the rail is offered), under *Projects* a
+*Sort by* row Recent | Frequent | Name | Custom (its accessible name joins the
+heading: "Projects Sort by"), then under *Sessions* *Group by*, *Sort by* and
+*Date* All | Day | Range. A segment that would not fit shows a short label and
+keeps the full name as its accessible name and title; past four choices
+(packages add groupings) a group wraps into rows of three. A day or range shows
+its date fields under the Date row. On/off settings are whole-row switches:
+Needs attention and Pinned chats above projects, then *Show in list* (package
+sections, Disabled accounts). Under a separator the actions are stacked menu
+rows: Select sessions, Quick actions (its checklist replaces the panel, at the
+same width, with a Back row) and, only while a list option differs from its
+default (project sort Recent, no grouping, session sort Recent, pinned chats
+under their projects, every section shown, no filter), Reset, which restores
+those defaults. Reset leaves the Tree/Rail choice alone: that is the shell's
+presentation, not a list option. The panel draws only with shared pieces —
+`.seg` (its radio form filling the row, `.seg--fill`, see `styles.css`),
+`.ui-input` date fields, `.ui-menu-item` rows with a switch or chevron,
+`.ui-menu-heading`, `Separator` — so each theme paints it like Settings and its
+menus; labels, headings and the segments' end follow `--menu-item-inset`. It is
+as wide as its content (at least 300px, the grid capped at 372px) and never
+scrolls sideways: a longer locale widens it rather than cutting segments. The
+compact drawer and the phone navigator keep their menus; the date filter at
+the end of each (`SessionDateFilterControls.tsx`) draws with the same pieces —
+a separator, a *Date* heading naming a `.seg--fill` radio group All dates | On
+date | Date range, the panel's `.ui-input` day or from/to fields, and a Clear
+dates menu row — and the from/to pair takes the menu's width rather than
+widening it.
 
 **Navigator header rows.** On a wide navigator the header is two rows, not
 one: `[collapse 28] [search] [filter 32]`, then a full-width New chat row, then

@@ -1,10 +1,20 @@
-/* Navigator list options panel (NavigatorListOptions.tsx). One grid: labels
-   in the first column so every segmented row starts at the same edge;
-   headings, switches, dividers and the action row span both columns. The
-   segment geometry mirrors .ui-tabs and the switches reuse the canonical
-   .switch track. */
+/* Navigator list options panel (NavigatorListOptions.tsx). Its pieces are the
+   host's: the `.seg` segmented control, menu rows (`.ui-menu-item` with a
+   switch or a chevron), `.ui-menu-heading` and `Separator`, so every theme
+   paints the panel the way it paints Settings and menus. This file owns only
+   the layout: one grid, row labels in the first column so every segmented
+   row starts at the same edge; headings, switches, date fields and the
+   actions (a menu under its separator) span both columns. Labels, headings
+   and the segments' end take the menu rows' inset (`--menu-item-inset`), so
+   every left and right edge lines up in each theme. */
+
+/* As wide as the content needs, so a longer locale widens the panel instead
+   of cutting its segments; the grid's cap bounds that (a max-content width
+   honours it), and nothing inside is wider than the panel, so it never
+   scrolls sideways. */
 .ui-popover.nav-list-options {
-  width: min(300px, calc(100vw - 2 * var(--screen-gutter)));
+  width: max-content;
+  min-width: min(300px, calc(100vw - 2 * var(--screen-gutter)));
 }
 .nav-list-options-grid {
   display: grid;
@@ -12,143 +22,31 @@
   align-items: center;
   column-gap: var(--space-3);
   row-gap: 2px;
+  max-width: 372px;
 }
 .nav-list-options-row { display: contents; }
+/* A row label reads as a menu row's label: same ink and size as a switch's. */
 .nav-list-options-label {
-  padding-inline-start: var(--control-pad-x-sm);
-  color: var(--muted);
+  padding-inline-start: var(--menu-item-inset);
+  color: var(--text);
   font-size: var(--font-label);
   white-space: nowrap;
 }
-.nav-list-options-heading,
-.nav-list-options-wide,
-.nav-list-options-switch,
-.nav-list-options-divider,
-.nav-list-options-foot { grid-column: 1 / -1; }
-.nav-list-options-heading {
-  padding: var(--space-2) var(--control-pad-x-sm) 2px;
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-weight: 550;
-}
-.nav-list-options-wide { padding-inline: var(--control-pad-x-sm) var(--space-1); }
+.nav-list-options-wide { grid-column: 1 / -1; }
+.nav-list-options .ui-menu-heading { padding-inline: var(--menu-item-inset); }
+.nav-list-options-dates { padding: var(--space-2) var(--menu-item-inset) 0; }
+/* The separator gets the menu's air on both sides (the grid's 2px above). */
+.nav-list-options-actions { margin-block-start: max(0px, calc(var(--menu-row-gap) - 2px)); }
+.nav-list-options-reset { color: var(--muted); }
 
-/* Segments: every choice and the current one at a glance. */
-/* Content-sized tracks share the spare width evenly, so a longer word
-   ("Created") gets its room instead of every segment cutting at one width. */
-.nav-list-options-segments {
-  display: grid;
-  grid-auto-columns: auto;
-  grid-auto-flow: column;
-  gap: 2px;
+/* Segments fill their column (`.seg--fill`); the end lines up with the
+   switches' tracks. */
+.nav-list-options .seg {
   margin-block: 2px;
-  margin-inline-end: var(--space-1);
-  padding: 2px;
-  background: var(--surface-overlay);
-  border: 1px solid var(--hair);
-  border-radius: var(--radius-control);
+  margin-inline-end: var(--menu-item-inset);
 }
-.nav-list-options-wide > .nav-list-options-segments { margin-inline-end: 0; }
 /* A package can add groupings; past four they wrap into rows of three. */
-.nav-list-options-segments.is-many {
+.nav-list-options .seg.is-many {
   grid-auto-flow: row;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.nav-list-options-segments label {
-  position: relative;
-  display: grid;
-  min-width: 0;
-  min-height: max(26px, var(--hit-min));
-  place-items: center;
-  padding: 0 var(--space-1);
-  border-radius: calc(var(--radius-control) - 2px);
-  color: var(--muted);
-  cursor: pointer;
-}
-.nav-list-options-segments label.is-selected {
-  background: var(--elevated);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-}
-.nav-list-options-segments label:has(input:focus-visible) {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-@media (hover: hover) {
-  .nav-list-options-segments label:not(.is-selected):hover { color: var(--text); }
-}
-.nav-list-options-segments input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-}
-.nav-list-options-segments span {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nav-list-options-segments label.is-selected span { font-weight: 550; }
-
-/* Rows: switches, the action row and the Quick actions checklist. */
-.nav-list-options-switch,
-.nav-list-options-item {
-  display: flex;
-  align-items: center;
-  gap: var(--control-gap);
-  min-height: max(30px, var(--hit-min));
-  padding: 3px var(--control-pad-x-sm);
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--text);
-  font-size: var(--font-label);
-  text-align: start;
-  white-space: nowrap;
-}
-@media (hover: hover) {
-  .nav-list-options-switch:hover:where(:not(:disabled)),
-  .nav-list-options-item:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
-}
-.nav-list-options-switch-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* The whole row is the switch; the track only shows its state. */
-.nav-list-options-switch .switch { pointer-events: none; }
-.nav-list-options-item .ui-icon { color: var(--muted); }
-.nav-list-options-item:disabled { opacity: 0.45; cursor: not-allowed; }
-.nav-list-options-divider {
-  height: 1px;
-  margin: var(--space-1) var(--control-pad-x-sm);
-  background: var(--border-soft);
-}
-.nav-list-options-foot {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.nav-list-options-reset {
-  margin-inline-start: auto;
-  color: var(--muted);
-}
-.nav-list-options-drill {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.nav-list-options-back { color: var(--muted); }
-.nav-list-options-check {
-  display: grid;
-  width: var(--icon-sm);
-  place-items: center;
-  visibility: hidden;
-}
-.nav-list-options-check.is-checked { visibility: visible; }
-.nav-list-options-check .ui-icon { color: var(--text); }

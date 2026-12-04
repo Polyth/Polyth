@@ -3113,6 +3113,7 @@ export const uk: AppMessages = {
   "sidebar.dateRange": "Діапазон дат",
   "sidebar.fromDate": "Від",
   "sidebar.onDate": "На дату",
+  "sidebar.projects": "Проєкти",
   "sidebar.sortProjects": "Сортувати проєкти",
   "sidebar.listOptionsReset": "Скинути",
   "sidebar.layoutTreeShort": "Дерево",

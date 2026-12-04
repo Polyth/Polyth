@@ -3113,6 +3113,7 @@ export const ar: AppMessages = {
   "sidebar.dateRange": "نطاق التاريخ",
   "sidebar.fromDate": "من",
   "sidebar.onDate": "في تاريخ",
+  "sidebar.projects": "المشاريع",
   "sidebar.sortProjects": "فرز المشاريع",
   "sidebar.listOptionsReset": "إعادة التعيين",
   "sidebar.layoutTreeShort": "شجرة",

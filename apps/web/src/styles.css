@@ -6190,22 +6190,40 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
 /* text input */
 .inp-mono { font-family: var(--mono); font-size: var(--font-meta); }
 
-/* segmented — geometry mirrors the .ui-tabs primitive */
+/* segmented — geometry mirrors the .ui-tabs primitive. A segment is a button
+   (Settings' Seg, aria-pressed, chosen `.on`/`.active`) or a label around a
+   native radio (a radiogroup, so arrows move the choice; chosen `.on`). The
+   themes paint both forms alike. */
 .seg {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; max-width: 100%; padding: 3px;
   background: var(--sunken); border: 1px solid var(--hair); border-radius: var(--radius-control);
 }
-.seg button {
+.seg :is(button, label) {
   min-height: max(24px, var(--hit-min)); height: auto; padding: 4px 12px; border: none; border-radius: calc(var(--radius-control) - 2px);
   font-size: var(--font-meta); font-weight: 520; color: var(--muted); background: transparent;
 }
+.seg label {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 0; cursor: pointer;
+}
+.seg label > input[type="radio"] {
+  position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none;
+}
+.seg label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg label:has(> input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* A row-filling control (list options, the date filter): content-sized tracks
+   share the spare width evenly, so a longer word gets its room instead of
+   every segment cutting at one width; the tight insets matter only when a
+   locale's words need that room. */
+.seg.seg--fill { display: grid; grid-auto-columns: auto; grid-auto-flow: column; justify-content: stretch; }
+.seg.seg--fill > :is(button, label) { min-height: max(26px, var(--hit-min)); padding: 0 calc(var(--space-1) * 1.5); }
 /* Settings keep their compact segmented-control padding, while the options
    on the right remain legible at the default (Medium) interface scale. */
 .settings-pane-body .set-row-control > .seg button { font-size: 13px; }
 @media (hover: hover) {
-  .seg button:hover:where(:not(:disabled)) { color: var(--text); background: transparent; border-color: transparent; }
+  .seg :is(button, label):hover:where(:not(:disabled)) { color: var(--text); background: transparent; border-color: transparent; }
 }
-.seg button.active, .seg button.on {
+.seg button.active, .seg button.on, .seg label.on {
   background: var(--raised); color: var(--text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
@@ -8709,106 +8727,34 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
 .session-pinned.session-pinned-above { padding-bottom: var(--space-3); }
 
 .ui-menu.session-filter-menu { min-width: min(292px, calc(100vw - 2 * var(--screen-gutter))); }
+/* Session date filter (SessionDateFilterControls.tsx): the host's separator,
+   heading, `.seg`, `.ui-input` fields and menu row; only the layout is here.
+   The controls take the menu rows' text inset on both sides, so the heading,
+   the segments and the fields start on one edge. */
 .session-date-filter {
+  display: flex;
   min-width: 0;
-  margin: var(--space-1) 0 0;
-  padding: var(--space-2) var(--space-1) var(--space-1);
-  border: 0;
-  border-top: 1px solid var(--border-soft);
+  flex-direction: column;
+  gap: var(--menu-row-gap, var(--space-1));
 }
-.session-date-filter legend {
-  padding: 0 var(--control-pad-x-sm) var(--space-1);
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-weight: 650;
-  letter-spacing: .06em;
-  text-transform: uppercase;
+.session-date-filter > :is(.seg, .session-date-filter-field, .session-date-filter-range) {
+  margin-inline: var(--menu-item-inset);
 }
-.session-date-filter-modes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-1);
-}
-.session-date-filter-modes label {
-  position: relative;
-  display: grid;
-  min-width: 0;
-  min-height: max(30px, var(--hit-min));
-  place-items: center;
-  padding: var(--space-1);
-  border: 1px solid var(--control-border);
-  border-radius: calc(var(--radius-control) - 2px);
-  color: var(--muted);
-  cursor: pointer;
-  text-align: center;
-}
-.session-date-filter-modes label.is-selected {
-  border-color: var(--accent-line);
-  background: var(--accent-wash);
-  color: var(--text);
-}
-.session-date-filter-modes label:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-.session-date-filter-modes input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-.session-date-filter-modes span {
-  overflow: hidden;
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* The pair takes the width the rest of the menu or panel sets (contained
+   inline size), so choosing a range never widens it. */
 .session-date-filter-range {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
+  contain: inline-size;
 }
 .session-date-filter-field {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 3px;
-  margin-top: var(--space-2);
 }
-.session-date-filter-field input {
-  width: 100%;
-  min-width: 0;
-  min-height: max(32px, var(--hit-min));
-  padding: 3px var(--space-2);
-  border: 1px solid var(--control-border);
-  border-radius: calc(var(--radius-control) - 2px);
-  background: var(--input-bg);
-  color: var(--text);
-  color-scheme: light dark;
-  font: inherit;
-}
-.session-date-filter-field input:focus-visible { border-color: var(--accent-line); }
-.session-date-filter-clear {
-  min-height: max(30px, var(--hit-min));
-  margin-top: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-}
-.session-date-filter-clear:focus-visible { background: var(--surface-overlay-hover); color: var(--text); }
-@media (hover: hover) {
-  .session-date-filter-clear:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); color: var(--text); }
-}
-.ui-menu-sheet-list .session-date-filter {
-  margin-inline: var(--space-2);
-  padding-inline: var(--space-2);
-}
-.ui-menu-sheet-list .session-date-filter-modes label,
-.ui-menu-sheet-list .session-date-filter-field input,
-.ui-menu-sheet-list .session-date-filter-clear { min-height: var(--tap); }
-.ui-menu-sheet-list .session-date-filter-field input { font-size: var(--font-input); }
+.session-date-filter-field > .ui-input { min-width: 0; }
 /* Quiet doorway to the project's archive view; one line under the list. */
 .session-archive-entry {
   display: inline-flex;
@@ -18671,7 +18617,7 @@ body .ui-btn .ui-spinner {
   gap: var(--control-gap);
   width: 100%;
   min-height: max(32px, var(--hit-min));
-  padding: 5px var(--control-pad-x-sm);
+  padding: 5px var(--menu-item-inset);
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
@@ -18685,7 +18631,7 @@ body .ui-btn .ui-spinner {
  * column, so a package row's icon (a menu footer can bring the only one)
  * never shifts its own label. The open menu is asked, never a single row; the
  * glyph must lead — a trailing check or chevron is not a column. */
-.ui-menu { --menu-leading-column: calc(var(--control-pad-x-sm) + var(--icon-sm) + var(--control-gap)); }
+.ui-menu { --menu-leading-column: calc(var(--menu-item-inset) + var(--icon-sm) + var(--control-gap)); }
 .ui-menu:has(.ui-menu-item > :is(.ui-icon, svg, .ui-spinner, .ui-menu-item-check):first-child) .ui-menu-item:not(:has(> :is(.ui-icon, svg, .ui-spinner, .ui-menu-item-check, .ui-menu-item-swatch):first-child)) {
   padding-inline-start: var(--menu-leading-column);
 }

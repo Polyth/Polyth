@@ -3,13 +3,16 @@
 // shows all its choices and the current one, on/off settings are switches, and
 // choosing never closes the panel: Escape, an outside press or an action that
 // leaves it (Select sessions) does. Quick actions opens its checklist in place
-// of the panel, with a Back row, the way a menu drills in.
+// of the panel, with a Back row, the way a menu drills in. It draws with the
+// host's shared pieces (the `.seg` segmented control, menu rows, headings and
+// separators), so every theme paints it the way it paints Settings and menus.
 import { useId, useRef, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { SessionDateFilter, SessionDateFilterMode } from "../../sessionDates.ts";
 import Icon from "../ui/Icon.tsx";
 import IconButton from "../ui/IconButton.tsx";
 import Popover from "../ui/Popover.tsx";
+import Separator from "../ui/Separator.tsx";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FilterIcon } from "../ui/icons.ts";
 import type { MenuEntry } from "../ui/Menu.tsx";
 import { SessionDateFilterFields, withSessionDateFilterMode } from "./SessionDateFilterControls.tsx";
@@ -47,6 +50,8 @@ export interface NavigatorListOptionsProps {
   filtered: boolean;
   /** Omitted while only one presentation is offered. */
   layout?: ListOptionChoiceRow;
+  /** Drawn under the panel's Projects heading, which joins its accessible
+   *  name, so its label is the bare verb ("Sort by"). */
   projectSort: ListOptionChoiceRow;
   grouping: ListOptionChoiceRow;
   sessionSort: ListOptionChoiceRow;
@@ -63,11 +68,13 @@ export interface NavigatorListOptionsProps {
   onReset?: () => void;
 }
 
+/** A one-of choice as the host's segmented control: native radios, so arrows
+ *  move the choice, inside `.seg` labels the themes paint like Settings'. */
 function Segments({ row, labelledBy }: { row: ListOptionChoiceRow; labelledBy: string }) {
   const name = useId();
   return (
     <div
-      className={`nav-list-options-segments${row.choices.length > 4 ? " is-many" : ""}`}
+      className={`seg seg--fill nav-list-options-seg${row.choices.length > 4 ? " is-many" : ""}`}
       role="radiogroup"
       aria-labelledby={labelledBy}
     >
@@ -77,7 +84,7 @@ function Segments({ row, labelledBy }: { row: ListOptionChoiceRow; labelledBy: s
         return (
           <label
             key={choice.value}
-            className={selected ? "is-selected" : undefined}
+            className={selected ? "on" : undefined}
             title={shown !== choice.label ? choice.label : undefined}
           >
             <input
@@ -96,15 +103,22 @@ function Segments({ row, labelledBy }: { row: ListOptionChoiceRow; labelledBy: s
   );
 }
 
-/** A labelled one-of row: the label column lines up across rows. */
-function ChoiceRow({ row }: { row: ListOptionChoiceRow }) {
+/** A labelled one-of row: the label column lines up across rows. `section`
+ *  is the heading the row sits under, when its label alone ("Sort by") would
+ *  not say what it sorts. */
+function ChoiceRow({ row, section }: { row: ListOptionChoiceRow; section?: string }) {
   const id = useId();
   return (
     <div className="nav-list-options-row">
       <span id={id} className="nav-list-options-label">{row.label}</span>
-      <Segments row={row} labelledBy={id} />
+      <Segments row={row} labelledBy={section ? `${section} ${id}` : id} />
     </div>
   );
+}
+
+/** The menu row's label, as Menu draws it. */
+function RowLabel({ children }: { children: string }) {
+  return <span className="ui-menu-item-copy"><span className="ui-menu-item-label">{children}</span></span>;
 }
 
 function SwitchRow({ toggle }: { toggle: ListOptionToggle }) {
@@ -113,11 +127,11 @@ function SwitchRow({ toggle }: { toggle: ListOptionToggle }) {
       type="button"
       role="switch"
       aria-checked={toggle.checked}
-      className="nav-list-options-switch"
+      className="ui-menu-item nav-list-options-wide"
       onClick={toggle.onToggle}
     >
-      <span className="nav-list-options-switch-label">{toggle.label}</span>
-      <span className="switch" data-checked={toggle.checked ? "true" : "false"} aria-hidden="true">
+      <RowLabel>{toggle.label}</RowLabel>
+      <span className="switch ui-menu-item-switch" data-checked={toggle.checked ? "true" : "false"} aria-hidden="true">
         <span className="switch-track"><i /></span>
       </span>
     </button>
@@ -125,21 +139,26 @@ function SwitchRow({ toggle }: { toggle: ListOptionToggle }) {
 }
 
 function Heading({ id, children }: { id?: string; children: string }) {
-  return <div id={id} className="nav-list-options-heading">{children}</div>;
+  return (
+    <div id={id} className="ui-menu-heading nav-list-options-wide">
+      <span className="ui-menu-heading-label ui-ellipsis">{children}</span>
+    </div>
+  );
 }
 
-/** The Quick actions checklist: headings, checkboxes, dividers and actions
- *  from the shared menu entries; choosing keeps the panel open. */
+/** The Quick actions checklist: checkboxes, dividers and actions from the
+ *  shared menu entries, drawn as Menu draws a drilled-in list; choosing keeps
+ *  the panel open. */
 function QuickActionsList({ entries, onBack }: { entries: readonly MenuEntry[]; onBack: () => void }) {
   return (
-    <div className="nav-list-options-drill">
-      <button type="button" className="nav-list-options-item nav-list-options-back" onClick={onBack}>
-        <Icon icon={ChevronLeftIcon} size="sm" />
-        <span>{tr("sidebar.navigatorActions")}</span>
+    <div className="ui-menu nav-list-options-drill">
+      <button type="button" className="ui-menu-item ui-menu-back nav-list-options-back" onClick={onBack}>
+        <Icon icon={ChevronLeftIcon} size="sm" className="ui-menu-back-icon" />
+        <RowLabel>{tr("sidebar.navigatorActions")}</RowLabel>
       </button>
-      <div className="nav-list-options-divider" role="separator" />
+      <Separator />
       {entries.map((entry, index) => {
-        if (entry === "separator") return <div key={`separator-${index}`} className="nav-list-options-divider" role="separator" />;
+        if (entry === "separator") return <Separator key={`separator-${index}`} />;
         // The Back row already names the list.
         if ("heading" in entry) return null;
         if (entry.kind === "checkbox") {
@@ -150,13 +169,13 @@ function QuickActionsList({ entries, onBack }: { entries: readonly MenuEntry[]; 
               role="checkbox"
               aria-checked={Boolean(entry.checked)}
               disabled={entry.disabled}
-              className="nav-list-options-item"
+              className={`ui-menu-item${entry.checked ? " ui-menu-item--checked" : ""}`}
               onClick={() => entry.onSelect()}
             >
-              <span className={`nav-list-options-check${entry.checked ? " is-checked" : ""}`} aria-hidden="true">
-                <Icon icon={CheckIcon} size="sm" />
+              <span className="ui-menu-item-check" aria-hidden="true">
+                {entry.checked && <Icon icon={CheckIcon} size="sm" />}
               </span>
-              <span>{entry.label}</span>
+              <RowLabel>{entry.label}</RowLabel>
             </button>
           );
         }
@@ -165,10 +184,10 @@ function QuickActionsList({ entries, onBack }: { entries: readonly MenuEntry[]; 
             key={entry.id}
             type="button"
             disabled={entry.disabled}
-            className="nav-list-options-item nav-list-options-item-plain"
+            className="ui-menu-item"
             onClick={() => entry.onSelect()}
           >
-            {entry.label}
+            <RowLabel>{entry.label}</RowLabel>
           </button>
         );
       })}
@@ -182,9 +201,10 @@ export default function NavigatorListOptions({
 }: NavigatorListOptionsProps) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const [view, setView] = useState<"main" | "quick-actions">("main");
-  const projectSortId = useId();
-  const sessionsId = useId();
-  const shownId = useId();
+  // The checklist keeps the panel's width, so drilling in does not move its
+  // free edge.
+  const [drillWidth, setDrillWidth] = useState<number>();
+  const projectsId = useId();
   const close = () => {
     onOpenChange(false);
     setView("main");
@@ -216,6 +236,7 @@ export default function NavigatorListOptions({
         anchorRef={anchorRef}
         align="end"
         className="nav-list-options"
+        {...(view === "quick-actions" && drillWidth ? { style: { width: drillWidth } } : {})}
         ariaLabel={tr("sidebar.listOptions")}
         initialFocus=".nav-list-options input:checked"
       >
@@ -224,48 +245,52 @@ export default function NavigatorListOptions({
         ) : (
           <div className="nav-list-options-grid">
             {layout && <ChoiceRow row={layout} />}
-            <Heading id={projectSortId}>{tr("sidebar.sortProjects")}</Heading>
-            <div className="nav-list-options-wide">
-              <Segments row={projectSort} labelledBy={projectSortId} />
-            </div>
-            <Heading id={sessionsId}>{tr("sidebarprefs.sessions")}</Heading>
+            <Heading id={projectsId}>{tr("sidebar.projects")}</Heading>
+            <ChoiceRow row={projectSort} section={projectsId} />
+            <Heading>{tr("sidebarprefs.sessions")}</Heading>
             <ChoiceRow row={grouping} />
             <ChoiceRow row={sessionSort} />
-            {toggles.map((toggle) => <SwitchRow key={toggle.id} toggle={toggle} />)}
-            {shown.length > 0 && <Heading id={shownId}>{tr("sidebar.showInList")}</Heading>}
-            {shown.map((toggle) => <SwitchRow key={toggle.id} toggle={toggle} />)}
             <ChoiceRow row={dateRow} />
             {dateFilter.mode !== "all" && (
-              <div className="nav-list-options-wide">
+              <div className="nav-list-options-wide nav-list-options-dates">
                 <SessionDateFilterFields value={dateFilter} onChange={onDateFilterChange} />
               </div>
             )}
-            <div className="nav-list-options-divider" role="separator" />
-            <div className="nav-list-options-foot">
+            {toggles.map((toggle) => <SwitchRow key={toggle.id} toggle={toggle} />)}
+            {shown.length > 0 && <Heading>{tr("sidebar.showInList")}</Heading>}
+            {shown.map((toggle) => <SwitchRow key={toggle.id} toggle={toggle} />)}
+            {/* The actions are a menu's rows under its separator, stacked so a
+                long label or Reset never widens the panel into a sideways
+                scroll. */}
+            <div className="ui-menu nav-list-options-wide nav-list-options-actions">
+              <Separator />
               <button
                 type="button"
-                className="nav-list-options-item"
+                className="ui-menu-item"
                 onClick={() => {
                   close();
                   select.onSelect();
                 }}
               >
-                {select.label}
+                <RowLabel>{select.label}</RowLabel>
               </button>
               {quickActions.length > 0 && (
                 <button
                   type="button"
-                  className="nav-list-options-item"
+                  className="ui-menu-item"
                   aria-haspopup="true"
-                  onClick={() => setView("quick-actions")}
+                  onClick={(event) => {
+                    setDrillWidth(event.currentTarget.closest<HTMLElement>(".ui-popover")?.getBoundingClientRect().width);
+                    setView("quick-actions");
+                  }}
                 >
-                  <span>{tr("sidebar.navigatorActions")}</span>
-                  <Icon icon={ChevronRightIcon} size="sm" />
+                  <RowLabel>{tr("sidebar.navigatorActions")}</RowLabel>
+                  <Icon icon={ChevronRightIcon} size="sm" className="ui-menu-item-chevron" />
                 </button>
               )}
               {onReset && (
-                <button type="button" className="nav-list-options-item nav-list-options-reset" onClick={onReset}>
-                  {tr("sidebar.listOptionsReset")}
+                <button type="button" className="ui-menu-item nav-list-options-reset" onClick={onReset}>
+                  <RowLabel>{tr("sidebar.listOptionsReset")}</RowLabel>
                 </button>
               )}
             </div>

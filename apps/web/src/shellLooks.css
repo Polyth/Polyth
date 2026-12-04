@@ -334,14 +334,14 @@ body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-switcher-pill,
 /* Every host segmented control speaks the mode switch's language: Settings'
    tabs and segmented options and the package pane's head tabs. A package's
    own tabs inside its window or page keep the package's grammar. */
-body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch button, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab) {
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch button, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > :is(button, label), .rail-tabs .tab) {
   color: var(--look-ink-dim);
   background: transparent;
   box-shadow: none;
   font-weight: 500;
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch button.active, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button:is(.active, .on), .rail-tabs .tab.active) {
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch button.active, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > :is(button, label):is(.active, .on), .rail-tabs .tab.active) {
   color: var(--look-select-ink);
   background: var(--look-segment);
   box-shadow: var(--look-segment-edge);
@@ -349,7 +349,7 @@ body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-swit
 }
 
 @media (hover: hover) {
-  body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-icon, .workspace-mode-switch button, .rail-icon, .sidebar-project-rail-item, .header .ui-icon-btn, .header-actions-rail .capability-launcher, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab, .ui-menu-item, .add-menu-item, .statusbar-cluster, .statusbar button, .ui-btn--quiet, .ui-icon-btn--quiet, .ui-btn--ghost, .settings-nav-item, .starter-chip, .composer-suggestion):not(.active, .on, .ui-tab--selected, .ui-menu-item--checked, .ui-menu-item--danger):hover:where(:not(:disabled)) {
+  body[data-shell-look]:not([data-shell-look="standard"]) :is(.view-icon, .workspace-mode-switch button, .rail-icon, .sidebar-project-rail-item, .header .ui-icon-btn, .header-actions-rail .capability-launcher, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > :is(button, label), .rail-tabs .tab, .ui-menu-item, .add-menu-item, .statusbar-cluster, .statusbar button, .ui-btn--quiet, .ui-icon-btn--quiet, .ui-btn--ghost, .settings-nav-item, .starter-chip, .composer-suggestion):not(.active, .on, .ui-tab--selected, .ui-menu-item--checked, .ui-menu-item--danger):hover:where(:not(:disabled)) {
     background: var(--look-hover);
     color: var(--text);
   }
@@ -816,7 +816,7 @@ body[data-shell-look]:not([data-shell-look="standard"]) .ui-input--invalid:not(:
    for controls and chips. Fields take --look-field-radius (1f), cards and
    floating surfaces theirs in 3a and 3b. */
 
-body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-btn, .session-menu-trigger, .hero-recent-row, .reasoning-toggle, .ui-menu-item, .add-menu-item, .settings-nav-item, .model-picker-row, .ui-icon-btn, .composer-add-trigger, .view-icon, .rail-icon, .sidebar-project-rail-item, .header-actions-rail .capability-launcher, .workspace-mode-switch button, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button, .rail-tabs .tab, .timeline-viewport :not(pre) > code, .msg .bubble :not(pre) > code) {
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-btn, .session-menu-trigger, .hero-recent-row, .reasoning-toggle, .ui-menu-item, .add-menu-item, .settings-nav-item, .model-picker-row, .ui-icon-btn, .composer-add-trigger, .view-icon, .rail-icon, .sidebar-project-rail-item, .header-actions-rail .capability-launcher, .workspace-mode-switch button, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab, .seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > :is(button, label), .rail-tabs .tab, .timeline-viewport :not(pre) > code, .msg .bubble :not(pre) > code) {
   border-radius: var(--look-select-radius);
 }
 

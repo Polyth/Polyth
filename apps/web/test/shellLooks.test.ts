@@ -309,9 +309,9 @@ test("every look owns the chrome a platform style paints, each piece in its role
   // A pill field corner never rounds a text area into an oval.
   role("text area corner", /border-radius: var\(--look-area-radius\)/, ["textarea.ui-textarea", ".ui-field-well:has(.ui-textarea)"]);
   role("control surfaces", /background: var\(--look-control\)/, [".workspace-mode-switch", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *)", ".seg:not(:is(.module-view, .rail-body, .panel-sheet) *)"]);
-  role("chosen segment", /background: var\(--look-segment\)/, [".workspace-mode-switch button.active", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected", ".seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > button:is(.active, .on)", ".rail-tabs .tab.active"]);
+  role("chosen segment", /background: var\(--look-segment\)/, [".workspace-mode-switch button.active", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab--selected", ".seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > :is(button, label):is(.active, .on)", ".rail-tabs .tab.active"]);
   role("selection plate", /background: var\(--look-select\)/, [".rail-icon.active", ".ui-menu-item--checked", ".settings-nav-item.active", ".model-picker-row.current"]);
-  role("hover", /background: var\(--look-hover\)/, [".ui-menu-item", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab", ".statusbar-cluster", ".ui-btn--quiet", ".starter-chip"]);
+  role("hover", /background: var\(--look-hover\)/, [".seg:not(:is(.module-view, .rail-body, .panel-sheet) *) > :is(button, label)", ".ui-menu-item", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab", ".statusbar-cluster", ".ui-btn--quiet", ".starter-chip"]);
   role("select corner", /border-radius: var\(--look-select-radius\)/, [".session-btn", ".ui-menu-item", ".settings-nav-item", ".model-picker-row", ".ui-icon-btn", ".rail-icon", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *) > .ui-tab"]);
   role("control corner", /border-radius: var\(--look-control-radius\)/, [".ui-btn", ".config-chip", ".starter-chip", ".ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *)", ".desktop-session-status-trigger"]);
   // One selection mark: Fluent's extra accent pill on the active row goes, and

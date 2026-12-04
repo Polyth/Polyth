@@ -3113,6 +3113,7 @@ export const pl: AppMessages = {
   "sidebar.dateRange": "Zakres dat",
   "sidebar.fromDate": "Od",
   "sidebar.onDate": "W dniu",
+  "sidebar.projects": "Projekty",
   "sidebar.sortProjects": "Sortuj projekty",
   "sidebar.listOptionsReset": "Resetuj",
   "sidebar.layoutTreeShort": "Drzewo",

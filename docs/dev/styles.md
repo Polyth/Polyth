@@ -233,6 +233,7 @@ when the locale switches between LTR and RTL.
 | `--control-h` | Standard 40px control visual. |
 | `--control-h-lg` | Large 48px control visual. |
 | `--control-pad-x-sm` | Horizontal padding for compact controls. |
+| `--menu-item-inset` | Where a menu row's text starts (`.ui-menu-item`'s inline padding, the base of the menu's leading column). Defaults to `--control-pad-x-sm`; a controls style with its own row inset sets it (Fluent: 11px). A surface that lines labels up with menu rows reads it (the navigator's list options panel, the session date filter). |
 | `--control-pad-x` | Horizontal padding for standard controls. |
 | `--control-gap` | Gap between a control's glyph and its label. |
 | `--mobile-island-height` | Density-scaled floating mobile navigation height. |
