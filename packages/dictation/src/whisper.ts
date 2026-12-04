@@ -113,6 +113,7 @@ export function createWhisperSttAdapter(opts: WhisperSttOptions): SttAdapter {
     });
   return {
     engine: "whisper",
+    batchOnly: true,
     // A recording is already whole: one upload, exactly as finalize does.
     transcribe: ({ audio, format, language, context, signal }) =>
       audio.byteLength === 0 ? Promise.resolve("") : upload(pcmToWav(audio, format), language, context, signal),

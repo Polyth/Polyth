@@ -42,7 +42,7 @@ test("each placement and cost kind has its glyph, word and plain name", () => {
 
   const credit = names(offerGlyphs(offer("listen.elevenlabs-scribe"), { steps: [{ kind: "key", url: "https://x.test" }] }));
   assert.equal(credit.place!.mark, "cloud");
-  assert.equal(credit.cost!.word, "Free credit, then paid");
+  assert.equal(credit.cost!.word, "Small free allowance, then paid");
   assert.equal(credit.cost!.label, "Free to start, then paid");
   assert.doesNotMatch(credit.cost!.label, /^Free$|Costs nothing/, "free to start is never called free");
   assert.equal(credit.privacy!.mark, "unknown");
@@ -67,7 +67,7 @@ test("each placement and cost kind has its glyph, word and plain name", () => {
 test("the detail card says unknown as the vendor not saying, and never promises switching inside a sentence", () => {
   const card = offerCard(offer("listen.elevenlabs-scribe"), { mine: ["uk", "en"] });
   assert.deepEqual(card.privacy, { keeps: "the vendor does not say", trains: "the vendor does not say" });
-  assert.equal(card.cost, "Free credit, then paid");
+  assert.equal(card.cost, "Small free allowance, then paid");
   assert.equal(card.costNote, offer("listen.elevenlabs-scribe").cost.note);
   assert.deepEqual(card.mine.map((language) => language.name), ["Ukrainian", "English"]);
   assert.match(card.checked, /2026/);
@@ -122,7 +122,7 @@ test("an offer whose region is missing is not ready, even with its key held", ()
 
   const selected = guideView({
     environment: held.environment,
-    selection: { listen: azure.id, listenLabel: azure.label, listenReady: false, speakServer: null },
+    selection: { listen: azure.id, listenLabel: azure.label, listenReady: false, listenLive: true, speakServer: null },
   });
   const summary = listeningSummary(selected, { ...needs }, { deviceListening: "none", deviceVoices: [] });
   assert.equal(summary.wantsRegion, true);
@@ -154,7 +154,7 @@ test("the list narrows to free, local or all-languages choices and by name", () 
   assert.equal(narrowPicks(plan.listen, "recommended", "").length, plan.listen.length);
 });
 
-test("a role page shows each line's glyphs with names, narrows the list and opens the card with the allowance", async () => {
+test("a role page states each choice in words, narrows the list with one Show control and opens the card with the allowance", async () => {
   clearVoiceUsageCache();
   const asked: string[] = [];
   const script: Script = {
@@ -169,24 +169,16 @@ test("a role page shows each line's glyphs with names, narrows the list and open
   const page = await mountVoice(script, { settingsTarget: { sectionId: "listening" } }, { needs });
   try {
     const line = page.container.querySelector('[data-voice-role="listen.elevenlabs-scribe"]')!;
-    const toolbar = line.querySelector('[role="toolbar"]')!;
-    assert.equal(toolbar.getAttribute("aria-label"), `Properties of ${offer("listen.elevenlabs-scribe").label}`);
-    const glyphs = [...toolbar.querySelectorAll("button.vp-glyph")];
-    assert.deepEqual(glyphs.map((glyph) => glyph.getAttribute("data-glyph")), ["place", "cost", "privacy", "live", "languages", "key"]);
-    assert.deepEqual(glyphs.map((glyph) => glyph.getAttribute("tabindex")), ["0", "-1", "-1", "-1", "-1", "-1"], "one tab stop per row");
-    assert.equal(glyphs[1]!.getAttribute("aria-label"), "Free credit, then paid: Free to start, then paid");
-    assert.equal(glyphs[2]!.getAttribute("aria-label"), "Retention unknown · training use unknown");
-    assert.ok(line.querySelector("svg"), "glyphs come from the app's icon set");
+    assert.equal(line.querySelector('[role="toolbar"]'), null, "facts are in words: no glyph row on the chooser");
+    assert.ok(line.querySelector(".vp-st-mark--ring"), "an option is a station with a ring mark");
     assert.deepEqual(asked, [], "the allowance is asked for only when a card opens");
 
     const before = page.container.querySelectorAll("[data-voice-role]").length;
-    const free = [...page.container.querySelectorAll('[role="radio"]')].find((radio) => radio.textContent === "Free")!;
-    await page.click(free);
-    assert.equal(free.getAttribute("aria-checked"), "true");
+    await page.choose("Show", /^Free$/);
     const shown = [...page.container.querySelectorAll("[data-voice-role]")].map((element) => element.getAttribute("data-voice-role")!);
     assert.ok(shown.length < before && shown.length > 0);
     assert.ok(shown.every((id) => ["free", "free-tier"].includes(offer(id).cost.kind)));
-    await page.click([...page.container.querySelectorAll('[role="radio"]')].find((radio) => radio.textContent === "Recommended order"));
+    await page.choose("Show", /^Recommended for me$/);
 
     await page.click(page.container.querySelector('[data-voice-role="listen.elevenlabs-scribe"] button.vp-offer-name'));
     await page.settle();
@@ -212,7 +204,7 @@ test("a role page asks only for the region when Azure's key is held, and sends i
   };
   const page = await mountVoice(script, { settingsTarget: { sectionId: "listening" } }, { needs });
   try {
-    await page.click(page.button(new RegExp(`Use ${azure.label}`)));
+    await page.click(page.button(new RegExp(`^Use ${azure.label}$`)));
     assert.equal(page.sent.length, 0, "nothing is applied before the region is chosen");
     const form = page.container.querySelector(`[data-voice-service="${azure.id}"]`)!;
     assert.ok(form, "the region is asked for");
@@ -231,7 +223,7 @@ test("with the other role's region held, Same as Voice is preselected and applyi
   const script: Script = { view: guideView({ environment: { ...guideView().environment, keyed: [], regions: { speak: true } } }) };
   const page = await mountVoice(script, { settingsTarget: { sectionId: "listening" } }, { needs });
   try {
-    await page.click(page.button(new RegExp(`Use ${azure.label}`)));
+    await page.click(page.button(new RegExp(`^Add key: ${azure.label}$`)));
     const form = page.container.querySelector(`[data-voice-service="${azure.id}"]`)!;
     assert.match(form.textContent ?? "", /Same as Voice/);
     assert.ok(form.querySelector("ol.vp-howto-steps li"), "the vendor's steps come before the key");
@@ -240,7 +232,7 @@ test("with the other role's region held, Same as Voice is preselected and applyi
     assert.match(link.textContent ?? "", /Open portal\.azure\.com/);
     await page.type(form.querySelector('input[type="password"]')!, "azure-key-0000");
     await page.click(page.button(/Save key/, form));
-    assert.deepEqual(page.sent.map((entry) => entry.body), [{ offer: azure.id, languages: ["uk", "en"], key: "azure-key-0000" }]);
+    assert.deepEqual(page.sent.map((entry) => entry.body), [{ offer: azure.id, languages: ["uk", "en"], key: "azure-key-0000" }, { role: "listen" }], "a typed key is applied, then tried once (the free check)");
   } finally {
     await page.close();
   }

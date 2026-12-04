@@ -44,6 +44,8 @@ import { isImeComposing } from "../input/editorCore.ts";
 /** The settings glyph set (nav, item tiles), so a package `ItemRow` tile can
  *  show the same mark — `PackageGlyph({ icon: "git" })`. */
 export { PackageGlyph };
+// A page with its own sub-views registers the current one with the phone header.
+export { SettingsSubpageContext, useSettingsSubpage, type SettingsSubpage } from "./subpage.tsx";
 
 /** One setting: label + one-sentence hint on the left, control on the right.
  *  `layout="stacked"` puts a full-width control under the label (textareas,

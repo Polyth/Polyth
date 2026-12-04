@@ -113,7 +113,7 @@ test("recordings use the batch engine, which may exist when the live route does 
   const { adapter } = batchAdapter();
   const service = createDictationService({ adapter: null, batchAdapter: adapter, unavailableReason: "browser-direct" });
   assert.deepEqual(service.capability(), { available: false, reason: "browser-direct" });
-  assert.deepEqual(service.capability("batch"), { available: true, engine: "fake-batch" });
+  assert.deepEqual(service.capability("batch"), { available: true, engine: "fake-batch", live: false });
   assert.throws(() => service.create({}), (error: unknown) => (error as { code?: string }).code === "unavailable");
   assert.equal(service.create({ mode: "batch" }).metrics.provider, "fake-batch");
 

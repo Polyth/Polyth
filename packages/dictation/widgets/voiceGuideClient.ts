@@ -83,6 +83,12 @@ export const applyVoiceOffer = (
     ...(input.region ? { region: input.region } : {}),
   }));
 
+/** Asks the server to try the configured key and endpoint without spending
+ *  anything (a model list, never audio). The answer is the guide, whose
+ *  selection then carries `listenIssue` / `speakIssue` if the try failed. */
+export const checkVoiceRole = (role: "listen" | "speak", fetchFn: FetchFn = fetch): Promise<VoiceGuideView> =>
+  call<VoiceGuideView>(fetchFn, "/api/voice/guide/check", post({ role }));
+
 /** Whether this device may change the server's voice settings. A paired
  *  device without full access may not; it reads the guide and nothing more. */
 export async function canConfigureVoice(fetchFn: FetchFn = fetch): Promise<boolean> {

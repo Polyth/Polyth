@@ -2121,6 +2121,7 @@ export const ptBR: AppMessages = {
   "settingsview.users": "Usuários",
   "settingsview.appearance": "Aparência",
   "settingsview.backToSettings": "Voltar às configurações",
+  "settingsview.backTo": "Voltar para {name}",
   "settingsview.behavior": "Comportamento",
   "settingsview.changesAreSavedAsYouEdit": "As alterações são salvas à medida que você edita",
   "settingsview.changesSaveAutomatically": "As alterações são salvas automaticamente",

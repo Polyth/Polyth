@@ -23,13 +23,15 @@ import { placeShort, SectionLines, type VoiceViewProps } from "./VoiceLanding.ts
 import { BackLink, ReadyMark, RoleLine, ViewHeading } from "./voiceParts.tsx";
 import { needsSetup, regionStepOf, setupSteps, vendorOf } from "./voiceDetails.ts";
 import { OfferHead } from "./voiceGlyphs.tsx";
+import { Thread } from "./voiceStation.tsx";
 import { ServiceForm } from "./voiceService.tsx";
-import VoiceTryOut from "./VoiceTryOut.tsx";
+import { useVoiceTry } from "./VoiceTryOut.tsx";
+import { stopSpeaking } from "./voice.tsx";
 import { setVoicePrefs } from "./voice.tsx";
 import { CheckGroup, EmptyState, ErrorState, Row } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  Button, CheckIcon, Checkbox, DownloadIcon, Icon, MicIcon, Select, SpeakerIcon,
+  Button, CheckIcon, Checkbox, DownloadIcon, Icon, MicIcon, Select, SpeakerIcon, StopIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
 
 const MAX_LANGUAGES = 8;
@@ -400,7 +402,7 @@ export default function VoiceSetup(props: VoiceViewProps) {
       <div className="vp-stack">
         {heading(tr("voicepage.result.title"))}
         <p className="vp-text">{tr(`voicepage.result.for.${draft.privacy}`, { languages: names })}</p>
-        <div className="vp-roles">
+        <Thread>
           {listen ? (
             <RoleLine role="listening" icon={MicIcon} kicker={tr("voicepage.role.listening")} title={listen.offer.label}
               head={(
@@ -447,11 +449,11 @@ export default function VoiceSetup(props: VoiceViewProps) {
             );
           })}
           <SectionLines sections={props.sections} Slot={props.Slot} go={go} />
-        </div>
+        </Thread>
         {listen && voices[0] && conversationFeel(listen, voices[0].pick) === "turns" && (
           <p className="vp-meta">{tr("voicepage.result.turns")}</p>
         )}
-        <div className="vp-lines">
+        <div className="vp-rows">
           <Row label={tr("voicepage.result.prefer")} hint={tr("voicepage.result.preferHint")} itemId="voice.prefer">
             <Select value={draft.priority} label={tr("voicepage.result.prefer")} ariaLabel={tr("voicepage.result.prefer")}
               searchable={false} align="end"
@@ -492,9 +494,11 @@ export default function VoiceSetup(props: VoiceViewProps) {
       <div className="vp-stack">
         {heading(tr("voicepage.progress.title"))}
         <p className="vp-text">{tr("voicepage.progress.background")}</p>
-        <div className="vp-roles" role="status" aria-live="polite">
-          {line(applied.listen, draft.languages, "listening")}
-          {applied.voices.map((voice) => line(voice.offer, voice.languages, "voice"))}
+        <div role="status" aria-live="polite">
+          <Thread>
+            {line(applied.listen, draft.languages, "listening")}
+            {applied.voices.map((voice) => line(voice.offer, voice.languages, "voice"))}
+          </Thread>
         </div>
         {error && <p className="vp-role-error" role="alert">{error}</p>}
         {broken && (
@@ -536,7 +540,7 @@ export default function VoiceSetup(props: VoiceViewProps) {
         <p className="vp-text">{tr("voicepage.try.say")}</p>
         {keySaved && <p className="vp-meta" role="status">{tr("voicepage.key.saved")}</p>}
         {skipped.length > 0 && <p className="vp-meta">{tr("voicepage.key.later")}</p>}
-        <VoiceTryOut engine={view.selection.listenLabel} {...(heard ? { engineWhere: placeShort(heard.placement) } : {})} />
+        <SetupTry engine={view.selection.listenLabel} {...(heard ? { engineWhere: placeShort(heard.placement) } : {})} />
         <div className="vp-actions">
           <Button variant="primary" onClick={() => go({ view: "landing" })}>{tr("voicepage.setup.done")}</Button>
           <button type="button" className="vp-link" onClick={() => go({ view: "listening" })}>{tr("voicepage.try.wrong")}</button>
@@ -546,4 +550,26 @@ export default function VoiceSetup(props: VoiceViewProps) {
   }
 
   return <div className="vp-stack" ref={region} data-voice-view="setup" data-voice-step={stage}>{body}</div>;
+}
+
+/** The last step of setup: say a sentence and hear it read back. Nothing is saved. */
+function SetupTry({ engine, engineWhere }: { engine: string; engineWhere?: string }) {
+  const run = useVoiceTry({ engine, ...(engineWhere ? { engineWhere } : {}) });
+  return (
+    <div className="vp-try" ref={run.region} data-voice-try="">
+      <div className="vp-actions">
+        {run.listening || run.reading ? (
+          <Button iconStart={StopIcon} onClick={run.listening ? run.stop : stopSpeaking}>{tr("voicepage.try.stopShort")}</Button>
+        ) : (
+          <Button iconStart={MicIcon} busy={run.phase === "finishing"} onClick={run.start}>{tr(run.started ? "voicepage.try.again" : "voicepage.try.button")}</Button>
+        )}
+        <span className="vp-meta" role="status">
+          {run.phase === "starting" ? tr("voice.startingMicrophone") : run.phase === "listening" ? tr("voice.listening")
+            : run.phase === "finishing" ? tr("voice.transcribing") : run.reading ? tr("voicepage.try.reading") : ""}
+        </span>
+      </div>
+      <p className={`vp-heard${run.text ? "" : " is-empty"}`} aria-live="polite">{run.text ? `\u201c${run.text}\u201d` : tr("voicepage.try.placeholder")}</p>
+      {run.error && <p className="vp-role-error" role="alert">{tr("voicepage.try.failed", { error: run.error.text })}</p>}
+    </div>
+  );
 }

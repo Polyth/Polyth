@@ -1,7 +1,7 @@
 // One role's page: what is in use, the other choices that fit the person's
 // answers with what each does and does not do, and the role's own settings.
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState } from "react";
 import {
   installOnDeviceSpeech,
   onDeviceSpeechAvailability,
@@ -12,7 +12,7 @@ import {
   type VoicePick,
 } from "../src/browser.ts";
 import { api } from "@polyth/session/web-api";
-import { planVoice, speakOfferInUse } from "./voiceGuideClient.ts";
+import { checkVoiceRole, planVoice, speakOfferInUse } from "./voiceGuideClient.ts";
 import { takeOffer } from "./voiceGuideState.ts";
 import {
   downloadProgress, findOffer, gapText, joinFacts, languageName, listNames, needsKey, offerDownloads,
@@ -20,11 +20,13 @@ import {
 } from "./voiceFacts.ts";
 import { leaves, needsSetup, regionStepOf, vendorOf } from "./voiceDetails.ts";
 import { OfferHead } from "./voiceGlyphs.tsx";
+import { healthOf, issueSentence } from "./voiceHealth.ts";
 import { ServiceForm } from "./voiceService.tsx";
 import { Freshness, type VoiceViewProps } from "./VoiceLanding.tsx";
 import {
   BackLink, LongRepliesRow, MoreLink, ReadyMark, RoleLine, SpeedRow, ViewHeading,
 } from "./voiceParts.tsx";
+import { Thread } from "./voiceStation.tsx";
 import { ReadAloudChoices } from "./VoiceEngines.tsx";
 import { setVoicePrefs, speak, stopSpeaking, useSpeechPlayback, useVoicePrefs } from "./voice.tsx";
 import {
@@ -32,7 +34,7 @@ import {
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { formatNumber, tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  Button, MicIcon, MonitorIcon, Select, SpeakerIcon, StopIcon, StorageIcon, TextInput,
+  Button, Select, StopIcon, StorageIcon, TextInput,
 } from "../../../apps/web/src/components/ui/index.ts";
 
 /** A choice waiting for its key or region before it can be taken. */
@@ -53,8 +55,7 @@ const NARROW_LABEL = {
   local: "voicepage.narrow.local",
   languages: "voicepage.narrow.languages",
 } as const;
-/** The list gets a narrowing line past this many choices, a text filter past the second. */
-const NARROW_FROM = 4;
+/** The list gets a text filter past this many choices. */
 const FILTER_FROM = 7;
 
 export function narrowPicks(picks: readonly VoicePick[], narrow: ChoiceNarrow, query: string, deviceListening?: "device" | "cloud" | "none"): VoicePick[] {
@@ -68,59 +69,13 @@ export function narrowPicks(picks: readonly VoicePick[], narrow: ChoiceNarrow, q
   });
 }
 
-function NarrowLine({ value, onChange, query, onQuery, filter }: {
-  value: ChoiceNarrow;
-  onChange: (value: ChoiceNarrow) => void;
-  query: string;
-  onQuery: (value: string) => void;
-  filter: boolean;
-}) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const move = (event: KeyboardEvent, index: number) => {
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
-      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
-    event.preventDefault();
-    const next = (index + step + NARROWS.length) % NARROWS.length;
-    onChange(NARROWS[next]!);
-    refs.current[next]?.focus();
-  };
-  return (
-    <div className="vp-narrow-line">
-      <div className="vp-narrow" role="radiogroup" aria-label={tr("voicepage.narrow.label")}>
-        {NARROWS.map((narrow, index) => (
-          <button
-            key={narrow}
-            ref={(element) => { refs.current[index] = element; }}
-            type="button"
-            role="radio"
-            className="vp-narrow-option"
-            aria-checked={value === narrow}
-            tabIndex={value === narrow ? 0 : -1}
-            onKeyDown={(event) => move(event, index)}
-            onClick={() => onChange(narrow)}
-          >{tr(NARROW_LABEL[narrow])}</button>
-        ))}
-      </div>
-      {filter && (
-        <TextInput
-          type="search"
-          className="vp-filter"
-          value={query}
-          placeholder={tr("voicepage.narrow.filter")}
-          aria-label={tr("voicepage.narrow.filter")}
-          onChange={(event) => onQuery(event.target.value)}
-        />
-      )}
-    </div>
-  );
-}
-
 function Choices({ role, guide, needs }: Pick<VoiceViewProps, "guide" | "needs"> & { role: "listening" | "voice" }) {
   const view = guide.view!;
   const prefs = useVoicePrefs();
-  const [every, setEvery] = useState(false);
-  const [narrow, setNarrow] = useState<ChoiceNarrow>("recommended");
+  // One answer to "Show": a narrowing of what fits, or every option.
+  const [show, setShow] = useState<ChoiceNarrow | "every">("recommended");
+  const every = show === "every";
+  const narrow: ChoiceNarrow = every ? "recommended" : show;
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState<{ at: string; text: string } | null>(null);
@@ -132,9 +87,16 @@ function Choices({ role, guide, needs }: Pick<VoiceViewProps, "guide" | "needs">
   const plan = planVoice(view, shown, guide.device);
   const picks = listen ? plan.listen : plan.speak;
   const selected = listen ? view.selection.listen : speakOfferInUse(view, prefs, main);
+  const health = healthOf(view);
+  const issue = listen ? health.listenIssue : health.speakIssue;
+  const keyIssue = issue === "needs-key" || issue === "key-rejected";
   const hand = listen && !picks.some((pick) => pick.offer.id === selected);
   const deviceListening = guide.device.deviceListening;
   const visible = narrowPicks(picks, narrow, picks.length >= FILTER_FROM ? query : "", deviceListening);
+  // A caveat most of the visible choices share is said once above the list.
+  const caveats = new Map<string, number>();
+  for (const pick of visible) for (const text of new Set(pick.gaps.map(gapText))) caveats.set(text, (caveats.get(text) ?? 0) + 1);
+  const shared = visible.length >= 3 ? [...caveats].filter(([, count]) => count * 2 > visible.length).map(([text]) => text) : [];
   const usageVendor = (offer: VoiceOffer): string | undefined =>
     guide.configurable === true && vendorOf(offer, view)?.usage ? offer.vendorId : undefined;
 
@@ -148,6 +110,8 @@ function Choices({ role, guide, needs }: Pick<VoiceViewProps, "guide" | "needs">
       const next = await takeOffer({ offer, languages, mainLanguage: main, ...typed });
       setVoicePrefs({ guideRevision: next.catalog.revision });
       guide.adopt(next);
+      // A key just typed is tried at once (free), so the page says whether it works.
+      if (typed.key) await checkVoiceRole(offer.role === "listen" ? "listen" : "speak").then(guide.adopt, () => {});
       setAsking(null);
       if (typed.key || typed.region) setSaved(at);
     } catch (cause) {
@@ -161,7 +125,7 @@ function Choices({ role, guide, needs }: Pick<VoiceViewProps, "guide" | "needs">
     const offer = findOffer(view.catalog, offerId);
     if (!offer) return;
     setError(null);
-    if (needsSetup(offer, view)) setAsking({ offer: offerId, languages, at });
+    if (needsSetup(offer, view) || (offerId === selected && keyIssue)) setAsking({ offer: offerId, languages, at });
     else void take(offerId, languages, at);
   };
 
@@ -173,7 +137,7 @@ function Choices({ role, guide, needs }: Pick<VoiceViewProps, "guide" | "needs">
         key={offer.id}
         offer={offer}
         vendor={vendorOf(offer, view)}
-        askKey={needsKey(offer, view)}
+        askKey={needsKey(offer, view) || (offer.id === selected && keyIssue)}
         region={regionStepOf(offer, view)}
         busy={busy === at}
         {...(error?.at === at ? { error: error.text } : {})}
@@ -191,66 +155,85 @@ function Choices({ role, guide, needs }: Pick<VoiceViewProps, "guide" | "needs">
     <>
       <Row label={tr("voicepage.show.label")} itemId="voice.show">
         <Select
-          value={every ? "every" : "fits"}
+          value={show}
           label={tr("voicepage.show.label")}
           ariaLabel={tr("voicepage.show.label")}
           searchable={false}
           align="end"
           options={[
-            { value: "fits", label: tr("voicepage.show.fits") },
+            ...NARROWS.map((value) => ({ value, label: tr(NARROW_LABEL[value]) })),
             { value: "every", label: tr("voicepage.show.every") },
           ]}
-          onChange={(value) => setEvery(value === "every")}
+          onChange={(value) => setShow(value === "every" ? "every" : NARROWS.find((entry) => entry === value) ?? "recommended")}
         />
       </Row>
-      {picks.length >= NARROW_FROM && (
-        <NarrowLine value={narrow} onChange={setNarrow} query={query} onQuery={setQuery} filter={picks.length >= FILTER_FROM} />
+      {picks.length >= FILTER_FROM && (
+        <TextInput
+          type="search"
+          className="vp-filter"
+          value={query}
+          placeholder={tr("voicepage.narrow.filter")}
+          aria-label={tr("voicepage.narrow.filter")}
+          onChange={(event) => setQuery(event.target.value)}
+        />
       )}
-      <div className="vp-roles">
+      {shared.length > 0 && shared.map((text) => <p key={text} className="vp-lead">{text}</p>)}
+      <Thread>
         {hand && (
-          <RoleLine role="in-use" icon={MonitorIcon} kicker={tr("voicepage.alt.inUse")} title={view.selection.listenLabel}
-            facts={joinFacts([tr("voicepage.fact.custom"), !view.selection.listenReady && tr("voicepage.fact.notReady")])}
-            trailing={view.selection.listenReady ? <ReadyMark label={tr("voicepage.alt.inUse")} /> : undefined} />
+          <RoleLine role="in-use" title={view.selection.listenLabel}
+            facts={joinFacts([tr("voicepage.fact.custom"), (!view.selection.listenReady || health.listenIssue) && tr("voicepage.fact.notReady")])}
+            mark={view.selection.listenReady && !health.listenIssue ? "on" : "ring"}
+            trailing={view.selection.listenReady && !health.listenIssue ? <ReadyMark label={tr("voicepage.alt.inUse")} /> : undefined} />
         )}
         {visible.map((pick) => {
           const offer = pick.offer;
           const at = offer.id;
           const ready = !needsSetup(offer, view);
-          const inUse = offer.id === selected && (listen ? view.selection.listenReady : ready);
+          const inUse = offer.id === selected && !issue && (listen ? view.selection.listenReady : ready);
+          const unreachable = offer.id === selected && issue === "unreachable";
           const progress = downloadProgress(offerDownloads(offer, view.downloads));
           const failed = progress !== null && progress.failed !== null;
           const languages = reads(pick);
           const factsId = `vp-facts-${offer.id}`;
           const first = picks[0]?.offer.id === offer.id;
+          // A choice that cannot run without a key says so on its button, picked or not.
+          const action = failed || unreachable ? "voicepage.progress.retry"
+            : needsKey(offer, view) || (offer.id === selected && keyIssue) ? "voicepage.role.addKey"
+            : offer.id === selected && !ready ? "voicepage.role.addRegion"
+            : "voicepage.alt.use";
           return (
             <RoleLine
               key={offer.id}
               role={offer.id}
-              icon={listen ? MicIcon : SpeakerIcon}
-              {...(first ? { kicker: tr("voicepage.alt.recommended") } : {})}
+              mark={inUse && !failed ? "on" : "ring"}
+              {...(first ? { aside: tr("voicepage.alt.recommended") } : {})}
               title={offer.label}
               head={(
-                <OfferHead offer={offer} steps={pick.steps} mine={needs.languages} deviceListening={deviceListening}
+                <OfferHead offer={offer} steps={pick.steps} mine={needs.languages} deviceListening={deviceListening} glyphRow={false}
                   facts={offerFacts(offer, { steps: pick.steps, mine: needs.languages, deviceListening })} factsId={factsId}
                   {...(usageVendor(offer) ? { usageVendor: usageVendor(offer)! } : {})} />
               )}
-              {...(progress ? { facts: progress.text } : {})}
+              facts={progress ? progress.text : offerFacts(offer, { steps: pick.steps, mine: needs.languages, deviceListening, languages: false, memory: true })}
               why={reasonLine(pick)}
-              // What it does not do, in words: a gap decides a choice.
-              calm={pick.gaps.map(gapText)}
+              // What it does not do, in words: a gap decides a choice. Said once above when most share it.
+              calm={pick.gaps.map(gapText).filter((text) => !shared.includes(text))}
+              {...(offer.id === selected && issueSentence(issue, offer.vendor) ? { state: issueSentence(issue, offer.vendor)! } : {})}
               {...(error?.at === at && asking?.at !== at ? { error: error.text } : {})}
               {...(progress && !failed ? { progress: { fraction: progress.fraction, label: progress.text } } : {})}
               trailing={asking?.at === at ? undefined : inUse && !failed
                 ? <ReadyMark label={tr("voicepage.alt.inUse")} />
                 : (
                   <Button variant="ghost" size="sm" busy={busy === at && asking?.at !== at}
-                    aria-label={tr("voicepage.alt.useLabel", { name: offer.label })}
+                    // Its name starts with the words it shows (WCAG 2.5.3); the choice it acts on follows.
+                    aria-label={action === "voicepage.alt.use" ? tr("voicepage.alt.useLabel", { name: offer.label }) : `${tr(action)}: ${offer.label}`}
                     aria-describedby={factsId}
-                    onClick={() => choose(offer.id, languages, at)}>
-                    {tr(failed ? "voicepage.progress.retry"
-                      : offer.id === selected && !ready
-                        ? needsKey(offer, view) ? "voicepage.role.addKey" : "voicepage.role.addRegion"
-                        : "voicepage.alt.use")}
+                    onClick={() => {
+                      if (unreachable) {
+                        setBusy(at);
+                        void checkVoiceRole(listen ? "listen" : "speak").then(guide.adopt, () => guide.reload()).finally(() => setBusy(""));
+                      } else choose(offer.id, languages, at);
+                    }}>
+                    {tr(action)}
                   </Button>
                 )}
             >
@@ -259,12 +242,12 @@ function Choices({ role, guide, needs }: Pick<VoiceViewProps, "guide" | "needs">
             </RoleLine>
           );
         })}
-      </div>
+      </Thread>
       {picks.length === 0 && <p className="vp-text">{tr("voicepage.alt.none")}</p>}
       {picks.length > 0 && visible.length === 0 && (
         <p className="vp-text">
           {tr("voicepage.narrow.none")}{" "}
-          <button type="button" className="vp-link vp-link--inline" onClick={() => { setNarrow("recommended"); setQuery(""); }}>{tr("voicepage.narrow.showAll")}</button>
+          <button type="button" className="vp-link vp-link--inline" onClick={() => { setShow("recommended"); setQuery(""); }}>{tr("voicepage.narrow.showAll")}</button>
         </p>
       )}
       {!listen && needs.languages.length > 0 && (
@@ -381,7 +364,7 @@ function ListeningSettings({ browserEngine }: { browserEngine: boolean }) {
   }, []);
   return (
     <div className="vp-section">
-      <h3 className="vp-h3">{tr("settings.voicepage.dictation")}</h3>
+      <h3 className="vp-h3">{tr("voicepage.microphone")}</h3>
       {!support.stt && !support.tts && streaming !== undefined && !streaming?.available && (
         <EmptyState compact icon="mic" title={tr("settings.voicepage.speechIsNotSupportedInThisBrowser")} body={tr("settings.voicepage.dictationNeedsTheWebSpeechApiChrome")} />
       )}
@@ -465,14 +448,19 @@ export default function VoiceRolePage({ role, itemId, ...props }: VoiceViewProps
       <BackLink onClick={() => go({ view: "landing" })} />
       <ViewHeading title={tr(role === "listening" ? "voicepage.role.listening" : "voicepage.role.voice")}
         note={tr("voicepage.for", { languages: names })} focus={focus} />
-      {/* First on the page: every model this computer can run, in one place. */}
-      {role === "listening" && configurable && guide.view && <ModelsLine guide={guide} onOpen={() => go({ view: "models" })} />}
+      {configurable && guide.view && (
+        <p className="vp-lead">
+          {tr(role === "listening" ? "voicepage.lead.listening" : "voicepage.lead.voice")}{" "}
+          <button type="button" className="vp-inline-link" onClick={() => go({ view: "setup" })}>{tr("voicepage.changeAnswers")}</button>
+        </p>
+      )}
       {guide.view
         ? configurable && <Choices role={role} guide={guide} needs={needs} />
         : guide.loading
           ? <EmptyState compact busy title={tr("settings.voicepage.loading")} />
           : <ErrorState compact title={tr("voicepage.unavailable")} error={guide.error} onRetry={guide.reload} />}
-      {configurable && guide.view && <MoreLink label={tr("voicepage.changeAnswers")} onClick={() => go({ view: "setup" })} />}
+      {/* After the list: every model this computer can run, in one place. */}
+      {role === "listening" && configurable && guide.view && <ModelsLine guide={guide} onOpen={() => go({ view: "models" })} />}
       {role === "listening" ? <ListeningSettings browserEngine={browserEngine} /> : (
         <>
           <VoiceSettings openMore={itemId === "voice.pitch" || itemId === "voice.volume"} />

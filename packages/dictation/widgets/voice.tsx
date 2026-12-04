@@ -43,7 +43,7 @@ import ChatActionButton from "../../../apps/web/src/components/ChatActionButton.
 import { IconButton, MicIcon, PlayIcon, StopIcon } from "@polyth/web/ui";
 import { canConfigureVoice, loadVoiceGuide } from "./voiceGuideClient.ts";
 import {
-  VOICE_ENGINE_CHANGED_EVENT, micBlocker, micSetupContent, readableGuide, type MicSetupAction,
+  VOICE_ENGINE_CHANGED_EVENT, micBlocker, micSetupContent, readableGuide, type MicSetupAction, type MicSetupContent,
 } from "./micSetup.ts";
 import MicSetupOverlay from "./MicSetupOverlay.tsx";
 import type { VoiceGuideView } from "../src/browser.ts";
@@ -373,6 +373,12 @@ type RuntimeDictationSettings = {
   processingPolicy: DictationProcessingPolicy;
 };
 
+/** The service refused the key: a 401/403 from it, however the error arrived. */
+const refusedKey = (raw: unknown): boolean => {
+  const failed = raw as { code?: unknown; status?: unknown } | null;
+  return failed?.code === "invalid_credentials" || failed?.status === 401 || failed?.status === 403;
+};
+
 const boundedReason = (raw: unknown): string => {
   const s = raw instanceof Error ? raw.message : String(raw ?? tr("voice.microphoneError"));
   return s.length > 120 ? `${s.slice(0, 117)}…` : s;
@@ -438,7 +444,9 @@ function MicButton() {
   const composerScope = useSyncExternalStore(subscribeStore, composerScopeKey, composerScopeKey);
   const [phase, setPhase] = useState<MicPhase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [capability, setCapability] = useState<{ available: boolean; engine?: string; reason?: string } | null>(null);
+  const [capability, setCapability] = useState<{ available: boolean; engine?: string; reason?: string; live?: boolean } | null>(null);
+  // A failed key waits for the guide to say so, then opens its explanation once.
+  const [explainIssue, setExplainIssue] = useState(false);
   // undefined means server routing is still loading; null means an older or
   // unreachable settings endpoint, where local prefs remain a compatibility fallback.
   const [serverSelection, setServerSelection] = useState<RuntimeDictationSettings | null | undefined>(undefined);
@@ -499,7 +507,10 @@ function MicButton() {
     && (transport === "auto" || transport === "direct-browser");
   // Recording needs the server's engine. Until it answers the mic waits; if
   // it cannot take recordings (browser recognition), dictation stays live.
-  const recordPreferred = prefs.dictation && prefs.dictationMode === "record";
+  // An engine that hears only a finished recording shows no words while the
+  // person speaks, so it always records, whatever the preference says.
+  const batchOnly = !directCloud && capability?.available === true && capability.live === false;
+  const recordPreferred = prefs.dictation && (prefs.dictationMode === "record" || batchOnly);
   const recordMode = recordPreferred && recordCapability?.available === true;
 
   /** An unreadable answer keeps what was known: the mic behaves as before. */
@@ -767,16 +778,35 @@ function MicButton() {
       engineAvailable: recordMode || capability?.available === true,
       deviceFallback: browserFallback,
     });
-  const setup = blocker === null ? null : micSetupContent(
+  // The server knows a key is missing or was refused: say so plainly, with the
+  // one place to fix it, before any audio is captured for nothing.
+  const issue = guide?.view.selection.listenIssue;
+  const keyIssue = prefs.dictation && phase === "idle" && blocker === null
+    && (issue === "needs-key" || issue === "key-rejected") ? issue : null;
+  const vendor = guide?.view.selection.listenLabel ?? tr("voice.speechService");
+  const issueSetup: MicSetupContent | null = keyIssue === null ? null : {
+    title: tr(keyIssue === "key-rejected" ? "voice.vendorRejectedKey" : "voice.vendorNeedsKey", { vendor }),
+    body: tr("voice.keyIssueBody"),
+    actions: guide?.canConfigure
+      ? [{ id: "key", label: tr("dictation.mic.keyAction") }, ...(browserFallback && support.stt ? [{ id: "start" as const, label: tr("dictation.mic.notSetUpStart") }] : [])]
+      : browserFallback && support.stt ? [{ id: "start", label: tr("dictation.mic.notSetUpStart") }] : [],
+    note: guide?.canConfigure ? null : tr("dictation.mic.askOwner"),
+  };
+  const setup = blocker !== null ? micSetupContent(
     blocker,
     { canConfigure: guide?.canConfigure === true, canStartNow: browserFallback },
     (key, values) => tr(key as TranslationKey, values),
-  );
+  ) : issueSetup;
 
   // A problem that went away takes its popover with it.
   useEffect(() => {
-    if (blocker === null) setSetupOpen(false);
-  }, [blocker === null]);
+    if (setup === null) setSetupOpen(false);
+  }, [setup === null]);
+  useEffect(() => {
+    if (!explainIssue || setup === null) return;
+    setExplainIssue(false);
+    setSetupOpen(true);
+  }, [explainIssue, setup === null]);
 
   useEffect(() => {
     if (!setupOpen || blocker?.kind !== "downloading") return;
@@ -824,7 +854,9 @@ function MicButton() {
     recordRunRef.current = null;
     resetLevel();
     setPhase("idle");
-    setError(boundedReason(raw));
+    const refused = refusedKey(raw);
+    setError(refused ? tr("voice.vendorRejectedKey", { vendor: guide?.view.selection.listenLabel ?? tr("voice.speechService") }) : boundedReason(raw));
+    if (refused) setExplainIssue(true);
     // If the engine turns out to need something, the next press says what.
     readGuide();
   };
@@ -859,7 +891,12 @@ function MicButton() {
       pendingRef.current = job;
       setPendingRecording(true);
       setPhase("idle");
-      setError(boundedReason(sendError));
+      const refused = refusedKey(sendError);
+      setError(refused ? tr("voice.vendorRejectedKey", { vendor: guide?.view.selection.listenLabel ?? tr("voice.speechService") }) : boundedReason(sendError));
+      if (refused) {
+        setExplainIssue(true);
+        readGuide();
+      }
     } finally {
       if (uploadRef.current === controller) uploadRef.current = null;
     }
@@ -1174,7 +1211,7 @@ function MicButton() {
 
   const busy = phase === "starting" || phase === "transcribing";
   // Commands and window listeners outlive a render; they read the latest one.
-  const blocked = blocker !== null;
+  const blocked = setup !== null;
   const live = useRef({ phase, available: availability.available && !busy, start, release, blocked, explain });
   live.current = { phase, available: availability.available && !busy, start, release, blocked, explain };
 

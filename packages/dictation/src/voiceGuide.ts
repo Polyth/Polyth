@@ -5,6 +5,9 @@
 // browser-safe: the settings page, the first-run sheet and the server all get
 // the same answer from the same inputs.
 
+import type { VoiceIssue } from "./voiceHealth.ts";
+
+export type { VoiceIssue };
 import {
   languageFit,
   primaryLanguage,
@@ -131,7 +134,17 @@ export interface VoiceGuideView {
    *  here, its model is installed). `speakServer` is the offer the server
    *  voice matches: which voice a person hears is their own preference, known
    *  to the browser. */
-  selection: { listen: string | null; listenLabel: string; listenReady: boolean; speakServer: string | null };
+  selection: {
+    listen: string | null;
+    listenLabel: string;
+    listenReady: boolean;
+    /** Why the chosen engine cannot work now, when that is known. */
+    listenIssue?: VoiceIssue;
+    speakIssue?: VoiceIssue;
+    /** Words appear while the person speaks; false: they appear after they stop. */
+    listenLive: boolean;
+    speakServer: string | null;
+  };
   /** Only what is being fetched or failed; nothing here means nothing is pending. */
   downloads: VoiceGuideDownload[];
 }

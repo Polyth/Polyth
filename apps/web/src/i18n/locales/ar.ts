@@ -2121,6 +2121,7 @@ export const ar: AppMessages = {
   "settingsview.users": "المستخدمون",
   "settingsview.appearance": "المظهر",
   "settingsview.backToSettings": "العودة إلى الإعدادات",
+  "settingsview.backTo": "العودة إلى {name}",
   "settingsview.behavior": "السلوك",
   "settingsview.changesAreSavedAsYouEdit": "يتم حفظ التغييرات أثناء التحرير",
   "settingsview.changesSaveAutomatically": "يتم حفظ التغييرات تلقائيًا",

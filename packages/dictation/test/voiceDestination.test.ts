@@ -10,7 +10,7 @@ const { routeFromTarget } = await import("../widgets/voiceRoute.ts");
 const { getVoicePrefs } = await import("../widgets/voice.tsx");
 const offer = (id: string) => catalog.offers.find((entry) => entry.id === id)!;
 const notReady = () => guideView({
-  selection: { listen: "listen.elevenlabs-scribe", listenLabel: "ElevenLabs Scribe", listenReady: false, speakServer: null },
+  selection: { listen: "listen.elevenlabs-scribe", listenLabel: "ElevenLabs Scribe", listenReady: false, listenLive: true, speakServer: null },
 });
 const needs = { languages: ["uk", "en"], mixed: false, privacy: "computer", priority: "balanced" } as const;
 /** The list without the voice that reads both languages: each needs its own. */
@@ -89,7 +89,7 @@ test("the device recognizer shortcut appears only where the plan has it, and rec
   const script: Script = {
     view: notReady(),
     dictation: { provider: "web-speech", processingPolicy: "browser-fallback" },
-    apply: () => ({ ...guideView({ selection: { listen: "listen.browser", listenLabel: "Browser recognition", listenReady: true, speakServer: null } }), prefs: {} }),
+    apply: () => ({ ...guideView({ selection: { listen: "listen.browser", listenLabel: "Browser recognition", listenReady: true, listenLive: true, speakServer: null } }), prefs: {} }),
   };
   const { Window } = await import("happy-dom");
   const original = Object.getOwnPropertyDescriptor(Window.prototype, "SpeechRecognition");
@@ -200,7 +200,7 @@ test("a role page asks for a key before taking a choice that needs one", async (
     view: guideView(),
     apply: ({ offer: id }) => ({
       ...guideView({
-        selection: { listen: id, listenLabel: offer(id).label, listenReady: true, speakServer: null },
+        selection: { listen: id, listenLabel: offer(id).label, listenReady: true, listenLive: true, speakServer: null },
         environment: { ...guideView().environment, keyed: [id] },
       }),
       prefs: {},
@@ -210,7 +210,7 @@ test("a role page asks for a key before taking a choice that needs one", async (
   let announced = 0;
   window.addEventListener(VOICE_ENGINE_CHANGED_EVENT, () => { announced++; });
   try {
-    await page.click(page.button(new RegExp(`Use ${offer("listen.elevenlabs-scribe").label}`)));
+    await page.click(page.button(new RegExp(`^Add key: ${offer("listen.elevenlabs-scribe").label}$`)));
     assert.equal(page.sent.length, 0);
     const input = page.container.querySelector('input[type="password"]')!;
     assert.equal(input.getAttribute("autocomplete"), "off");
@@ -220,7 +220,7 @@ test("a role page asks for a key before taking a choice that needs one", async (
     const secret = "sk_test_0000000000000000";
     await page.type(input, secret);
     await page.click(page.button(/Save key/));
-    assert.deepEqual(page.sent.map((entry) => entry.body), [{ offer: "listen.elevenlabs-scribe", languages: ["uk", "en"], key: secret }]);
+    assert.deepEqual(page.sent.map((entry) => entry.body), [{ offer: "listen.elevenlabs-scribe", languages: ["uk", "en"], key: secret }, { role: "listen" }], "a typed key is applied, then tried once (the free check)");
     assert.equal(page.container.querySelector('input[type="password"]'), null);
     assert.ok(!page.container.innerHTML.includes(secret), "the key is never shown back");
     assert.match(page.text(), /Key saved/);

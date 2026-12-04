@@ -1,9 +1,10 @@
-// A real recognition run outside the composer: the same route the mic would
+// A real recognition run outside the composer (the page draws it on the
+// thread; this holds the run): the same route the mic would
 // take (the server's engine, a direct provider, or this device's recognizer),
 // with the words shown here and kept nowhere. Nothing is faked: a route that
 // cannot run says why.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   claimMicrophone,
   MICROPHONE_CLAIM_EVENT,
@@ -18,12 +19,11 @@ import {
 import { api } from "@polyth/session/web-api";
 import { startStreamingDictation, type StreamingDictation } from "./dictationClient.ts";
 import { canStartDirectProvider, startDirectProvider } from "./directProviders.ts";
-import { RecordingWave, useWaveMotion, WaveHistory, waveLevel } from "./recordingWave.tsx";
+import { useWaveMotion, WaveHistory, waveLevel } from "./recordingWave.tsx";
 import { getVoicePrefs, speak, stopSpeaking, useSpeechPlayback } from "./voice.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { Button, IconButton, MicIcon, StopIcon } from "../../../apps/web/src/components/ui/index.ts";
 
-type Phase = "idle" | "starting" | "listening" | "finishing";
+export type Phase = "idle" | "starting" | "listening" | "finishing";
 
 interface Selection {
   provider?: DictationProviderId;
@@ -35,17 +35,50 @@ interface Selection {
 
 const OWNER = "dictation-try";
 
-export default function VoiceTryOut({ engine, engineWhere }: {
+export const TRY_KEY = "voice.try";
+
+export interface VoiceTry {
+  phase: Phase;
+  /** Recognition is running (or starting): the one button stops it. */
+  listening: boolean;
+  /** Something was tried on this page: the stations show its trace. */
+  started: boolean;
+  text: string;
+  /** How long the run lasted, in whole seconds (live while it runs). */
+  seconds: number;
+  /** The recognizer that actually took this run. */
+  heardBy: string;
+  /** Which station failed, and in plain words. */
+  error: { at: "listening" | "voice"; text: string } | null;
+  /** The heard text is being read back with the current voice. */
+  reading: boolean;
+  motion: boolean;
+  wave: WaveHistory;
+  /** Whether the stream (not the device recognizer) feeds the wave. */
+  waving: boolean;
+  region: RefObject<HTMLDivElement | null>;
+  start(): void;
+  stop(): void;
+  /** Leave the trace: the stations show their usual lines again. */
+  reset(): void;
+}
+
+export function useVoiceTry({ engine, engineWhere }: {
   /** The engine in use, as the page names it. */
   engine?: string;
   /** Where it runs, in the page's words. */
   engineWhere?: string;
-}) {
+}): VoiceTry {
   const [phase, setPhase] = useState<Phase>("idle");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   /** The recognizer that actually took this run. */
   const [heardBy, setHeardBy] = useState("");
+  const [started, setStarted] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [failedAt, setFailedAt] = useState<"listening" | "voice">("listening");
+  const textRef = useRef("");
+  const startedAt = useRef(0);
   const motion = useWaveMotion();
   const wave = useRef(new WaveHistory());
   const stream = useRef<StreamingDictation | null>(null);
@@ -54,7 +87,8 @@ export default function VoiceTryOut({ engine, engineWhere }: {
   const region = useRef<HTMLDivElement | null>(null);
   const playback = useSpeechPlayback();
   const speaking = playback.phase === "loading" || playback.phase === "playing";
-  const playbackError = playback.phase === "error" && playback.key === "voice.sample" ? playback.error : "";
+  const reading = speaking && playback.key === TRY_KEY;
+  const playbackError = playback.phase === "error" && playback.key === TRY_KEY ? playback.error : "";
 
   const cancel = () => {
     generation.current++;
@@ -65,8 +99,18 @@ export default function VoiceTryOut({ engine, engineWhere }: {
     stream.current = null;
   };
 
+  const setHeard = (next: string) => { textRef.current = next; setText(next); };
+
+  /** The run ended by itself or by Stop: read what was heard with the voice. */
+  const finish = () => {
+    setSeconds(Math.max(0, Math.round((Date.now() - startedAt.current) / 1000)));
+    setPhase("idle");
+    if (textRef.current.trim()) speak(textRef.current, TRY_KEY);
+  };
+
   const fail = (cause: unknown) => {
     cancel();
+    setFailedAt("listening");
     const message = cause instanceof Error ? cause.message : String(cause);
     setError(message.length > 160 ? `${message.slice(0, 157)}…` : message);
     setPhase("idle");
@@ -91,13 +135,13 @@ export default function VoiceTryOut({ engine, engineWhere }: {
         if (result.isFinal) settled = mergeTranscript(settled, result[0].transcript);
         else interim = mergeTranscript(interim, result[0].transcript);
       }
-      setText(mergeTranscript(settled, interim));
+      setHeard(mergeTranscript(settled, interim));
     };
     rec.onerror = (event) => { if (generation.current === run) fail(event.error ?? tr("voicepage.try.noRecognizer")); };
     rec.onend = () => {
       if (generation.current !== run) return;
       recognition.current = null;
-      setPhase("idle");
+      finish();
     };
     recognition.current = rec;
     setHeardBy(tr("voicepage.try.heardByDevice"));
@@ -115,7 +159,10 @@ export default function VoiceTryOut({ engine, engineWhere }: {
     cancel();
     const run = ++generation.current;
     wave.current = new WaveHistory();
-    setText("");
+    startedAt.current = Date.now();
+    setStarted(true);
+    setSeconds(0);
+    setHeard("");
     setError("");
     setHeardBy("");
     setPhase("starting");
@@ -141,7 +188,7 @@ export default function VoiceTryOut({ engine, engineWhere }: {
         && (transport === "auto" || transport === "direct-browser");
       const options = {
         language,
-        onPartial: (next: string) => { if (generation.current === run) setText(next); },
+        onPartial: (next: string) => { if (generation.current === run) setHeard(next); },
         onLevel: (rms: number) => { if (generation.current === run) wave.current.push(waveLevel(rms)); },
         onError: (cause: unknown) => { if (generation.current === run) fail(cause); },
       };
@@ -185,8 +232,8 @@ export default function VoiceTryOut({ engine, engineWhere }: {
       const final = await active.stop();
       if (generation.current !== run) return;
       stream.current = null;
-      if (final) setText(final);
-      setPhase("idle");
+      if (final) setHeard(final);
+      finish();
     } catch (cause) {
       if (generation.current === run) fail(cause);
     }
@@ -221,37 +268,21 @@ export default function VoiceTryOut({ engine, engineWhere }: {
     return () => element.removeEventListener("keydown", escape);
   }, [listening]);
 
-  const status = phase === "starting" ? tr("voice.startingMicrophone")
-    : phase === "finishing" ? tr("voice.transcribing")
-    : phase === "listening" ? tr("voice.listening")
-    : "";
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!listening) return undefined;
+    const timer = setInterval(() => tick((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [listening]);
+  const elapsed = listening ? Math.max(0, Math.round((Date.now() - startedAt.current) / 1000)) : seconds;
 
-  return (
-    <div className="vp-try" ref={region} data-voice-try="">
-      <div className="vp-try-mic">
-        <IconButton
-          icon={listening ? StopIcon : MicIcon}
-          label={tr(listening ? "voicepage.try.stop" : "voicepage.try.start")}
-          pressed={listening}
-          busy={phase === "finishing"}
-          className="vp-bigmic"
-          size="lg"
-          onClick={() => { if (listening) void stop(); else void start(); }}
-        />
-        {phase === "listening" && !recognition.current && motion
-          ? <span className="vp-wave"><RecordingWave history={wave.current} /></span>
-          : null}
-        <span className="vp-meta" role="status">{status}</span>
-      </div>
-      <p className={`vp-transcript${text ? "" : " is-empty"}`} aria-live="polite">{text || tr("voicepage.try.placeholder")}</p>
-      {heardBy && <p className="vp-meta">{heardBy}</p>}
-      {error && <p className="vp-role-error" role="alert">{tr("voicepage.try.failed", { error })}</p>}
-      <div className="vp-actions">
-        {speaking
-          ? <Button iconStart={StopIcon} onClick={stopSpeaking}>{tr("common.stop")}</Button>
-          : <Button onClick={() => speak(tr("settings.voicepage.voiceCheckSample"))}>{tr("voicepage.try.hear")}</Button>}
-        {playbackError && <span className="vp-role-error" role="alert">{playbackError}</span>}
-      </div>
-    </div>
-  );
+  return {
+    phase, listening, started, text, seconds: elapsed, heardBy,
+    error: error ? { at: failedAt, text: error } : playbackError ? { at: "voice", text: playbackError } : null,
+    reading, motion, wave: wave.current, waving: phase === "listening" && !recognition.current,
+    region,
+    start: () => { void start(); },
+    stop: () => { void stop(); },
+    reset: () => { cancel(); stopSpeaking(); setHeard(""); setError(""); setStarted(false); setPhase("idle"); },
+  };
 }

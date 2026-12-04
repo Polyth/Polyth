@@ -43,11 +43,14 @@ export type DictationErrorCode =
 export class DictationError extends Error {
   readonly code: DictationErrorCode;
   readonly retryAfterMs?: number;
-  constructor(code: DictationErrorCode, message: string, options: { retryAfterMs?: number; cause?: unknown } = {}) {
+  /** The HTTP status the provider answered with, when it answered. */
+  readonly status?: number;
+  constructor(code: DictationErrorCode, message: string, options: { retryAfterMs?: number; cause?: unknown; status?: number } = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "DictationError";
     this.code = code;
     this.retryAfterMs = options.retryAfterMs;
+    if (options.status !== undefined) this.status = options.status;
   }
 }
 

@@ -36,7 +36,7 @@ const view = (patch: Partial<VoiceGuideView> = {}): VoiceGuideView => ({
   source: "bundled",
   checkedAt: null,
   environment: { runtime: "ready", memoryMb: 16_000, keyed: [], installedModels: [], installedVoices: [] },
-  selection: { listen: "listen.nemotron", listenLabel: "Nemotron Streaming", listenReady: true, speakServer: "speak.google-chirp" },
+  selection: { listen: "listen.nemotron", listenLabel: "Nemotron Streaming", listenReady: true, listenLive: true, speakServer: "speak.google-chirp" },
   downloads: [],
   ...patch,
 });

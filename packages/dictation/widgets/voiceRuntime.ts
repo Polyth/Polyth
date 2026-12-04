@@ -33,3 +33,6 @@ export {
 // The line a role draws on the Voice landing, for a package that adds its
 // part there through the `settings.voice.sections` slot.
 export { RoleLine, type RoleProgress } from "./voiceRoleLine.tsx";
+// The thread those lines stand on, for a page that draws its own stations
+// (voice mode's Conversation).
+export { Station, Thread, type StationProps } from "./voiceStation.tsx";

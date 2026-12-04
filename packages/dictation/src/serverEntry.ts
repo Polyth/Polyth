@@ -50,6 +50,8 @@ import { streamsPcm, synthesizeSpeech, synthesizeSpeechStream } from "./ttsProvi
 import { VOICE_ENDPOINT_HOSTS } from "./voiceCatalog.ts";
 import { createVoiceCatalogStore } from "./voiceCatalogStore.ts";
 import { voiceGuideRoutes } from "./voiceGuideRoutes.ts";
+import { createVoiceChecks } from "./voiceChecks.ts";
+import { listenEndpointKey, speakEndpointKey } from "./voiceHealth.ts";
 import { createSayScheduler } from "./sayScheduler.ts";
 import { synthesizeSayClip } from "./saySpeech.ts";
 import { createSayAgentTool, deliverSayJob } from "./sayTool.ts";
@@ -249,10 +251,14 @@ export function dictationRoutes(dictation: DictationService, selection?: () => D
  *  mono PCM, with the sample rate as a `rate` parameter. */
 export const TTS_PCM_TYPE = "audio/pcm";
 
+/** The key a spoken reply is sent with: a service host gets only a key held for it. */
+const ttsKeyOf = (voice: VoiceSettingsService): string | undefined =>
+  (voice.get().tts.provider ?? "openai-compatible") === "openai-compatible" ? speakEndpointKey(voice).key : voice.resolveKey("tts");
+
 const ttsConfigured = (voice: VoiceSettingsService): boolean => {
   const tts = voice.get().tts;
   const info = ttsProviderInfo(tts.provider ?? "openai-compatible");
-  if (info.needsBaseUrl) return !!tts.baseUrl;
+  if (info.needsBaseUrl) return !!tts.baseUrl && !(speakEndpointKey(voice).vendor && !speakEndpointKey(voice).key);
   return !!voice.resolveKey("tts") && (!info.needsSecret || !!voice.resolveTtsSecret?.())
     && (!info.needsRegion || !!(tts.region || info.defaultRegion));
 };
@@ -313,8 +319,11 @@ const providerAvailability = (
           ? `missing ${provider.id === fallback ? settings.dictation.fallbackApiKeyEnv : settings.dictation.apiKeyEnv || providerDefaultEnv(provider.id)}`
           : "Azure Speech region is not set";
     } else if (provider.id === "openai-compatible") {
-      available = !!settings.stt.baseUrl;
-      if (!available) reason = participating ? "OpenAI-compatible STT base URL is missing" : "not configured for this route";
+      const endpoint = listenEndpointKey(voice);
+      available = !!settings.stt.baseUrl && !(endpoint.vendor && !endpoint.key);
+      if (!available) reason = !participating
+        ? "not configured for this route"
+        : settings.stt.baseUrl ? "missing key for this service" : "OpenAI-compatible STT base URL is missing";
     } else if (provider.id === "local-nemotron" || provider.id === "local-parakeet") {
       const model = localModelFor(provider.id, settings.dictation.localModel);
       const modelReady = !!model && !!localModelInstalled?.(model.id);
@@ -339,7 +348,15 @@ const tokenFailure = (status: number): { status: number; code: string } => statu
     ? { status: 401, code: "invalid_credentials" }
     : { status: 502, code: "provider_unavailable" };
 
+/** One line for the server's own log when a dictation or spoken-reply run
+ *  fails: which service, which phase, the HTTP status or code. Never a key,
+ *  audio or a transcript. */
+const failureLine = (info: { role: "listen" | "speak"; provider: string; phase: string; status?: number; code?: string }): string =>
+  `[voice] ${info.role} failed provider=${info.provider} phase=${info.phase}`
+  + `${info.status !== undefined ? ` status=${info.status}` : ""}${info.code ? ` code=${info.code}` : ""}`;
+
 export function voiceRoutes(deps: {
+  onSpeakFailure?: (info: { provider: string; status?: number; code?: string }) => void;
   voice: VoiceSettingsService;
   providers: ProviderRegistry;
   fetchFn?: typeof fetch;
@@ -488,6 +505,14 @@ export function voiceRoutes(deps: {
         });
         return true;
       }
+      const speakFailed = (id: string, error: unknown): void => {
+        const failed = error as { status?: unknown; code?: unknown } | null;
+        deps.onSpeakFailure?.({
+          provider: id,
+          ...(typeof failed?.status === "number" ? { status: failed.status } : {}),
+          ...(typeof failed?.code === "string" ? { code: failed.code } : {}),
+        });
+      };
       const voiceOverride = String(input.voice ?? "");
       if (voiceOverride && !info.needsBaseUrl && !/^[A-Za-z0-9._-]{1,200}$/.test(voiceOverride)) {
         json(400, { error: "invalid-input", message: "voice must be a plain voice name or id" });
@@ -505,7 +530,7 @@ export function voiceRoutes(deps: {
         },
         text,
         ...(input.lang ? { lang: String(input.lang).slice(0, 35) } : {}),
-        ...(deps.voice.resolveKey("tts") ? { key: deps.voice.resolveKey("tts")! } : {}),
+        ...(ttsKeyOf(deps.voice) ? { key: ttsKeyOf(deps.voice)! } : {}),
         ...(deps.voice.resolveTtsSecret?.() ? { secret: deps.voice.resolveTtsSecret()! } : {}),
         fetchFn,
         signal: controller.signal,
@@ -549,6 +574,7 @@ export function voiceRoutes(deps: {
         } catch (error) {
           // Before any audio the caller can still fall back; afterwards the
           // only honest signal left is a cut connection.
+          speakFailed(provider, error);
           if (!res.headersSent) {
             json(502, { error: "upstream", message: error instanceof Error ? error.message : String(error) });
           } else {
@@ -570,6 +596,7 @@ export function voiceRoutes(deps: {
         request.res.end(clip.audio);
         return true;
       } catch (error) {
+        speakFailed(provider, error);
         json(502, {
           error: "upstream",
           message: error instanceof Error ? error.message : String(error),
@@ -780,13 +807,17 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (id === "openai-compatible") {
       const stt = settings.stt;
       if (!stt.baseUrl) return null;
+      // A service host is sent only a key held for it; the legacy `stt` slot
+      // records no host, so it is lent to a custom URL alone.
+      const endpoint = listenEndpointKey(voice);
+      if (endpoint.vendor && !endpoint.key) return null;
       return createWhisperSttAdapter({
         baseUrl: stt.baseUrl,
         model: model || stt.model || "whisper-1",
         ...(settings.dictation.language && settings.dictation.language !== "auto"
           ? { language: settings.dictation.language }
           : stt.language ? { language: stt.language } : {}),
-        ...(apiKey ?? voice.resolveKey("stt") ? { apiKey: apiKey ?? voice.resolveKey("stt") } : {}),
+        ...(endpoint.key ? { apiKey: endpoint.key } : {}),
       });
     }
     return null;
@@ -824,7 +855,19 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     });
   };
 
+  const record = (line: string): void => console.warn(line);
+  const checks = createVoiceChecks({
+    voice,
+    extensionReady: (id) => providers.get(id)?.available().available === true,
+    localModelInstalled: (id) => !!installedLocalModel(id),
+    localRuntimeInstalled: () => !!installedLocalRuntime(),
+    live: () => routedAdapter(false)?.batchOnly !== true,
+  });
   const dictation = createDictationService({
+    onFailure: ({ engine, phase, code, status }) => {
+      record(failureLine({ role: "listen", provider: engine, phase, ...(status !== undefined ? { status } : {}), ...(code ? { code } : {}) }));
+      checks.failed("listen", { ...(status !== undefined ? { status } : {}), ...(code ? { code } : {}) });
+    },
     adapter: () => routedAdapter(false),
     batchAdapter: () => routedAdapter(true),
     contextFilter: (context) => {
@@ -859,7 +902,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     speak: (text, lang) => synthesizeSayClip({
       settings: () => voice.get().tts,
       configured: () => ttsConfigured(voice),
-      key: () => voice.resolveKey("tts"),
+      key: () => ttsKeyOf(voice),
       secret: () => voice.resolveTtsSecret?.(),
       localTts: () => localTts,
       localVoices: localVoiceCatalog,
@@ -886,6 +929,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const modelRoute = localModelRoutes(localModels, localRuntime);
       const runtimeRoute = localRuntimeRoutes(localRuntime);
       const voiceRoute = voiceRoutes({
+        onSpeakFailure: ({ provider, status, code }) => {
+          record(failureLine({ role: "speak", provider, phase: "synthesize", ...(status !== undefined ? { status } : {}), ...(code ? { code } : {}) }));
+          checks.failed("speak", { ...(status !== undefined ? { status } : {}), ...(code ? { code } : {}) });
+        },
         voice,
         providers,
         localModelInstalled: (id) => !!installedLocalModel(id),
@@ -907,6 +954,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       localTts ??= createLocalTts({ runtimeDir: installedLocalRuntime });
       const voicesRoute = localVoiceRoutes({ voices: localVoices, runtime: localRuntime, tts: localTts });
       const guideRoute = voiceGuideRoutes({
+        checks,
         voice,
         catalog: voiceCatalog,
         models: localModels,

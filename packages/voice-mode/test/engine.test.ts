@@ -63,6 +63,7 @@ const view = (listen: string | null, ready = true): VoiceGuideView => ({
     listen,
     listenLabel: offers.find((candidate) => candidate.id === listen)?.label ?? "My server",
     listenReady: ready,
+    listenLive: ready,
     speakServer: null,
   },
   downloads: [],
@@ -234,7 +235,7 @@ test("a device that cannot configure reads the line; an unreadable guide shows n
   }
 });
 
-test("conversation settings are Select rows with the response time as a footer", async () => {
+test("conversation settings are stations of one-line Select rows with the response time as the foot", async () => {
   const { default: VoiceModeSettings } = await import("../widgets/VoiceModeSettings.tsx");
   const { setVoiceModePrefs, getVoiceModePrefs } = await import("../widgets/prefsStore.ts");
   const { defaultCommandPhrases } = await import("../src/commands.ts");
@@ -263,11 +264,15 @@ test("conversation settings are Select rows with the response time as a footer",
     assert.equal(trigger("voice-mode.pause").disabled, true, "the pause has no effect when a tap sends");
     assert.equal(trigger("voice-mode.thoughts").disabled, false);
     assert.equal(row("voice-mode.voice") === null, true);
-    const headings = [...mount.querySelectorAll("h3")].map((heading) => heading.textContent);
-    assert.deepEqual(headings, [strings.turnsTitle, strings.startTitle, strings.whileWorking, strings.commandsTitle]);
+    // The stations stand in turn order, from waiting to the reply.
+    const stations = [...mount.querySelectorAll("[data-voice-role]")];
+    assert.deepEqual(stations.map((station) => station.getAttribute("data-voice-role")), ["waiting", "speak", "works", "commands", "screen"]);
+    assert.deepEqual(stations.map((station) => station.querySelector(".vp-st-title")?.textContent),
+      [strings.stationWaiting, strings.stationSpeak, strings.whileWorking, strings.commands, strings.stationScreen]);
+    assert.equal(mount.querySelectorAll("h3").length, 0, "the page has stations, not section headings");
     const footer = row("voice-mode.latency")!;
-    assert.ok(footer.textContent?.includes(strings.footerChoices));
     assert.match(footer.textContent ?? "", /Last reply in 1[.,]4 s · average 1[.,]9 s/);
+    assert.match(footer.textContent ?? "", /Pause 0[.,]7 s · recognition 0[.,]2 s/, "the breakdown is a line, not a tooltip");
 
     await click(trigger("voice-mode.turn-taking"));
     const auto = [...dom.document.querySelectorAll('[role="option"], [role^="menuitem"]')]
@@ -321,7 +326,9 @@ test("Start by voice teaches the phrase through the recognizer; approvals and st
   try {
     const standby = online.row("voice-mode.standby")!;
     assert.equal((standby.querySelector("button") as unknown as HTMLButtonElement).disabled, true, "refused on a cloud route");
-    assert.ok(standby.textContent?.includes(strings.standbyUnavailable), "and says why");
+    const waiting = online.mount.querySelector('[data-voice-role="waiting"]')!;
+    assert.ok(waiting.textContent?.includes(strings.standbyUnavailable), "and says why, under the station title");
+    assert.equal(online.row("voice-mode.latency"), null, "no response time until a turn was measured");
   } finally {
     await act(async () => { online.root.unmount(); });
     online.mount.remove();
@@ -336,13 +343,16 @@ test("Start by voice teaches the phrase through the recognizer; approvals and st
     assert.deepEqual(getVoiceModePrefs().wakePhrases, ["hey polyth", "hey polly"], "kept as heard, normalized");
     assert.equal(getVoiceModePrefs().standby, "wake");
     const phrases = local.row("voice-mode.wake-phrases")!;
-    assert.ok(phrases.textContent?.includes("hey polyth"));
+    assert.ok(phrases.textContent?.includes("hey polyth"), "teaching opens the wake phrase editor");
     const remove = [...phrases.querySelectorAll("button")].filter((button) => button.textContent === strings.wakeRemove);
     await click(remove[0] as unknown as HTMLElement);
     await click(remove[1] as unknown as HTMLElement);
     assert.deepEqual(getVoiceModePrefs().wakePhrases, []);
     assert.equal(getVoiceModePrefs().standby, "off", "no phrase, no standby");
 
+    await click(local.mount.querySelector(".voice-cv-back") as unknown as HTMLElement);
+    assert.equal(local.row("voice-mode.approvals")!.textContent?.includes(strings.approvalsHint), false, "the explanation is behind the help toggle");
+    await click(local.mount.querySelector("button[aria-pressed]") as unknown as HTMLElement);
     assert.ok(local.row("voice-mode.approvals")!.textContent?.includes(strings.approvalsHint));
     assert.equal(local.row("voice-mode.approval.allow"), null, "phrases only when answering by voice");
     await pick(local.row("voice-mode.approvals")!, strings.approvalsVoice);
@@ -353,5 +363,116 @@ test("Start by voice teaches the phrase through the recognizer; approvals and st
     await act(async () => { local.root.unmount(); });
     local.mount.remove();
     setVoiceModePrefs({ standby: "off", wakePhrases: [], approvals: "screen" });
+  }
+});
+
+/** One stable list: a fresh array per read would make the store loop. */
+const noTurnsYet: never[] = [];
+
+test("Waiting is dimmed with the reason when standby cannot run, naming the engine", async () => {
+  const { default: VoiceModeSettings } = await import("../widgets/VoiceModeSettings.tsx");
+  const { defaultCommandPhrases } = await import("../src/commands.ts");
+  const { createRoot } = await import("react-dom/client");
+  const mount = dom.document.createElement("div");
+  dom.document.body.appendChild(mount);
+  const root = createRoot(mount as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(createElement(VoiceModeSettings, {
+        strings, openSmallModelSettings: () => {}, loadNarrationStatus: async () => null,
+        commandPhrases: () => defaultCommandPhrases(["en"]), latency: { get: () => noTurnsYet, subscribe: () => () => {} },
+        standbyCheck: (async () => ({ place: null, reason: "online", engine: "Groq" })) as never,
+      }));
+    });
+    const waiting = mount.querySelector('[data-voice-role="waiting"]')!;
+    assert.ok(waiting.querySelector(".voice-cv-facts")?.textContent === "Needs listening that stays on your computer or device. Groq sends audio online, so this stays off.");
+    const rows = [...waiting.querySelectorAll(".voice-cv-row")];
+    assert.deepEqual(rows.map((r) => r.getAttribute("data-settings-item")), ["voice-mode.standby", "voice-mode.standby-after", "voice-mode.wake-phrases"]);
+    for (const r of rows) {
+      assert.ok(r.className.includes("is-off"), "dimmed");
+      assert.equal((r.querySelector("button") as unknown as HTMLButtonElement).disabled, true);
+    }
+    assert.equal(waiting.querySelectorAll(".voice-cv-row.is-stack").length, 0, "the reason sits under the title, not under a row");
+  } finally {
+    await act(async () => { root.unmount(); });
+    mount.remove();
+  }
+});
+
+test("the help toggle reveals the hidden explanations; a consequence is always shown", async () => {
+  const { default: VoiceModeSettings } = await import("../widgets/VoiceModeSettings.tsx");
+  const { defaultCommandPhrases } = await import("../src/commands.ts");
+  const { createRoot } = await import("react-dom/client");
+  const mount = dom.document.createElement("div");
+  dom.document.body.appendChild(mount);
+  const root = createRoot(mount as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(createElement(VoiceModeSettings, {
+        strings, openSmallModelSettings: () => {}, loadNarrationStatus: async () => null,
+        commandPhrases: () => defaultCommandPhrases(["en"]), latency: { get: () => noTurnsYet, subscribe: () => () => {} },
+      }));
+    });
+    const toggle = mount.querySelector("button[aria-pressed]") as unknown as HTMLButtonElement;
+    assert.equal(toggle.getAttribute("aria-label"), strings.helpToggle);
+    assert.equal(toggle.getAttribute("aria-pressed"), "false");
+    assert.ok(mount.textContent?.includes(strings.bargeInHint), "the iPhone/iPad consequence is always on the page");
+    assert.equal(mount.textContent?.includes(strings.pauseHint), false);
+    assert.equal(mount.textContent?.includes(strings.whileWorkingHint), false);
+    await click(toggle);
+    assert.equal(toggle.getAttribute("aria-pressed"), "true");
+    for (const text of [strings.pauseHint, strings.whileWorkingHint, strings.captionsHint, strings.commandSendNowHint]) {
+      assert.ok(mount.textContent?.includes(text), text);
+    }
+    await click(toggle);
+    assert.equal(mount.textContent?.includes(strings.pauseHint), false, "and hides them again");
+  } finally {
+    await act(async () => { root.unmount(); });
+    mount.remove();
+  }
+});
+
+test("a command's phrases open in an editor that holds Use default phrases", async () => {
+  const { default: VoiceModeSettings } = await import("../widgets/VoiceModeSettings.tsx");
+  const { setVoiceModePrefs, getVoiceModePrefs } = await import("../widgets/prefsStore.ts");
+  const { defaultCommandPhrases, resolveCommandPhrases } = await import("../src/commands.ts");
+  const { createRoot } = await import("react-dom/client");
+  setVoiceModePrefs({ commands: true, commandPhrases: {} });
+  const mount = dom.document.createElement("div");
+  dom.document.body.appendChild(mount);
+  const root = createRoot(mount as unknown as HTMLElement);
+  const phrases = () => resolveCommandPhrases(getVoiceModePrefs().commandPhrases, ["en"]);
+  try {
+    await act(async () => {
+      root.render(createElement(VoiceModeSettings, {
+        strings, openSmallModelSettings: () => {}, loadNarrationStatus: async () => null,
+        commandPhrases: phrases, latency: { get: () => noTurnsYet, subscribe: () => () => {} },
+      }));
+    });
+    const row = (id: string) => mount.querySelector(`[data-settings-item="${id}"]`) as unknown as HTMLElement | null;
+    const reset = () => [...mount.querySelectorAll("button")].find((button) => button.textContent === strings.resetCommands);
+    assert.equal(reset(), undefined, "not on the page");
+    assert.equal((row("voice-mode.commands")!.textContent), strings.commandsFact);
+    assert.ok(row("voice-mode.command.send")!.textContent?.includes(defaultCommandPhrases(["en"]).send[0]!));
+    await click(row("voice-mode.command.send")!.querySelector("button") as unknown as HTMLElement);
+    assert.equal(mount.querySelector("[data-voice-role]"), null, "the editor replaces the page");
+    assert.equal(mount.querySelector(".voice-cv-heading")?.textContent, strings.commandSend);
+    assert.equal(reset(), undefined, "default phrases need no reset");
+    const input = mount.querySelector("input") as unknown as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, "go ahead, ship it");
+      input.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    await act(async () => { input.focus(); input.blur(); });
+    assert.deepEqual(getVoiceModePrefs().commandPhrases.send, ["go ahead", "ship it"], "saved on blur");
+    assert.deepEqual(Object.keys(getVoiceModePrefs().commandPhrases), ["send"]);
+    await click(reset() as unknown as HTMLElement);
+    assert.deepEqual(getVoiceModePrefs().commandPhrases, {}, "back to the language defaults");
+    await click(mount.querySelector(".voice-cv-back") as unknown as HTMLElement);
+    assert.ok(row("voice-mode.command.send"), "back on the page");
+  } finally {
+    await act(async () => { root.unmount(); });
+    mount.remove();
+    setVoiceModePrefs({ commandPhrases: {} });
   }
 });

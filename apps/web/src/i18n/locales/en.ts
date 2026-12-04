@@ -2124,6 +2124,7 @@ export const en = {
   "settingsview.users": "Users",
   "settingsview.appearance": "Appearance",
   "settingsview.backToSettings": "Back to Settings",
+  "settingsview.backTo": "Back to {name}",
   "settingsview.behavior": "Behavior",
   "settingsview.changesAreSavedAsYouEdit": "Changes are saved as you edit",
   "settingsview.changesSaveAutomatically": "Changes save automatically",

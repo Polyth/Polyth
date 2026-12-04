@@ -2121,6 +2121,7 @@ export const zhCN: AppMessages = {
   "settingsview.users": "用户",
   "settingsview.appearance": "外观",
   "settingsview.backToSettings": "返回设置",
+  "settingsview.backTo": "返回{name}",
   "settingsview.behavior": "行为",
   "settingsview.changesAreSavedAsYouEdit": "编辑过程中更改会保存。",
   "settingsview.changesSaveAutomatically": "更改自动保存",

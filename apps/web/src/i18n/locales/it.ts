@@ -2121,6 +2121,7 @@ export const it: AppMessages = {
   "settingsview.users": "Utenti",
   "settingsview.appearance": "Aspetto",
   "settingsview.backToSettings": "Torna alle impostazioni",
+  "settingsview.backTo": "Torna a {name}",
   "settingsview.behavior": "Comportamento",
   "settingsview.changesAreSavedAsYouEdit": "Le modifiche vengono salvate durante la modifica.",
   "settingsview.changesSaveAutomatically": "Le modifiche vengono salvate automaticamente",

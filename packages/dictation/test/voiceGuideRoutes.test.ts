@@ -9,6 +9,7 @@ import { localModelCatalog } from "../src/localModelCatalog.ts";
 import { localVoiceCatalog } from "../src/localVoiceCatalog.ts";
 import { DICTATION_REMOTE_ACCESS } from "../src/serverEntry.ts";
 import { VOICE_CATALOG_URL, createVoiceCatalogStore } from "../src/voiceCatalogStore.ts";
+import type { VoiceChecks } from "../src/voiceHealth.ts";
 import { VOICE_ENDPOINT_KEY_ENV, voiceGuideRoutes, type VoiceGuideView } from "../src/voiceGuideRoutes.ts";
 
 const LIMITS = {
@@ -27,7 +28,7 @@ interface Settings {
   dictation: Record<string, unknown> & { provider: DictationProviderId; model: string; localModel: string; language: string; apiKeyEnv: string; fallbackProvider?: DictationProviderId };
 }
 
-function rig(options: { env?: Record<string, string>; runtime?: string; fetchFn?: typeof fetch } = {}) {
+function rig(options: { env?: Record<string, string>; runtime?: string; fetchFn?: typeof fetch; checks?: VoiceChecks } = {}) {
   const dir = scratch();
   let settings: Settings = {
     stt: { baseUrl: "https://api.openai.com/v1", model: "whisper-1", language: "", apiKeyEnv: "" },
@@ -71,6 +72,7 @@ function rig(options: { env?: Record<string, string>; runtime?: string; fetchFn?
       resolveDictationProviderKey: (provider) => provider === settings.dictation.provider ? keys[`dictation:${provider}`] : undefined,
     },
     ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+    ...(options.checks ? { checks: options.checks } : {}),
     catalog: createVoiceCatalogStore({ dir, limits: LIMITS, fetchFn: async () => { throw new Error("offline"); } }),
     // The fakes carry only what the routes read.
     models: manager(localModelCatalog()) as never,
@@ -116,6 +118,42 @@ test("a paired device may read the guide and nothing else of it", () => {
   // What a vendor says about the account stays on the server's own screen.
   assert.equal(allowed("GET", "/api/voice/guide/usage"), false);
   assert.ok(!DICTATION_REMOTE_ACCESS.http.some((rule) => rule.path.startsWith("/api/voice/guide/")));
+  // The free probe uses the saved key: only the server's own screen may ask.
+  assert.equal(allowed("POST", "/api/voice/guide/check"), false);
+});
+
+test("the guide names why the chosen engine cannot work, and /check asks the probe", async () => {
+  const calls: string[] = [];
+  let issue: "key-rejected" | undefined;
+  const checks: VoiceChecks = {
+    listenIssue: () => issue,
+    speakIssue: () => undefined,
+    listenLive: () => false,
+    async check(role, options) {
+      calls.push(`${role}:${options?.force ? "force" : "plain"}`);
+      issue = "key-rejected";
+    },
+  };
+  const r = rig({ checks });
+  try {
+    const before = (await r.call("GET", "/api/voice/guide")).body.selection as Record<string, unknown>;
+    assert.equal(before.listenReady, true);
+    assert.equal(before.listenLive, false);
+    assert.equal("listenIssue" in before, false);
+    const checked = await r.call("POST", "/api/voice/guide/check", { role: "listen" });
+    assert.equal(checked.status, 200);
+    const selection = checked.body.selection as Record<string, unknown>;
+    assert.equal(selection.listenIssue, "key-rejected");
+    assert.equal(selection.listenReady, false, "ready means no issue is known");
+    assert.deepEqual(calls, ["listen:plain"]);
+    assert.equal((await r.call("POST", "/api/voice/guide/check", { role: "other" })).status, 400);
+    // A key saved with a choice is tried at once.
+    await r.call("POST", "/api/voice/guide/apply", { offer: "listen.groq-whisper", languages: ["en"], key: "groq-key" });
+    assert.deepEqual(calls, ["listen:plain", "listen:force"]);
+    assert.ok(!JSON.stringify(checked.body).includes("groq-key"));
+  } finally {
+    r.cleanup();
+  }
 });
 
 test("the guide names what is in use and what is here, and no key, variable or endpoint of the settings", async () => {

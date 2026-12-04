@@ -2,13 +2,17 @@
 // job, and where), headings that take focus when a view opens, the way back,
 // and the settings that sit under a role.
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { setVoicePrefs, useVoicePrefs } from "./voice.tsx";
 import { Row } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, Icon, Select,
+  ChevronLeftIcon, ChevronRightIcon, Icon, Select,
 } from "../../../apps/web/src/components/ui/index.ts";
+
+/** True while the host's phone header shows the sub-view's title and Back
+ *  (`useSettingsSubpage`): the page then draws neither. */
+export const VoiceHeaderContext = createContext(false);
 
 /** A heading inside the page; `focus` moves the keyboard there when a view
  *  opens from within the page (never on the first load, which belongs to the
@@ -20,9 +24,11 @@ export function ViewHeading({ title, note, focus = false, describedBy }: {
   describedBy?: string;
 }) {
   const ref = useRef<HTMLHeadingElement | null>(null);
+  const inHeader = useContext(VoiceHeaderContext);
   useEffect(() => {
-    if (focus) ref.current?.focus();
-  }, [focus, title]);
+    if (focus && !inHeader) ref.current?.focus();
+  }, [focus, title, inHeader]);
+  if (inHeader) return note ? <div className="vp-head"><span className="vp-meta">{note}</span></div> : null;
   return (
     <div className="vp-head">
       <h2 ref={ref} className="vp-h2" tabIndex={-1} {...(describedBy ? { "aria-describedby": describedBy } : {})}>{title}</h2>
@@ -33,6 +39,7 @@ export function ViewHeading({ title, note, focus = false, describedBy }: {
 
 /** Back to the destination's landing, or to the view named by `label`. */
 export function BackLink({ onClick, label }: { onClick: () => void; label?: string }) {
+  if (useContext(VoiceHeaderContext)) return null;
   return (
     <button type="button" className="vp-back" aria-label={label ? tr("voicepage.backTo", { name: label }) : tr("voicepage.back")} onClick={onClick}>
       <Icon icon={ChevronLeftIcon} size="sm" />
@@ -54,7 +61,7 @@ export function MoreLink({ label, onClick }: { label: string; onClick: () => voi
 export { RoleLine, type RoleProgress } from "./voiceRoleLine.tsx";
 
 export function ReadyMark({ label }: { label: string }) {
-  return <span className="vp-ready"><span className="vp-ready-dot" aria-hidden="true" />{label}</span>;
+  return <span className="vp-ready">{label}</span>;
 }
 
 /** A setting whose current value opens another view to change it. */
@@ -62,7 +69,7 @@ export function ValueButton({ value, label, onClick }: { value: string; label: s
   return (
     <button type="button" className="vp-value" aria-label={`${label}: ${value}`} onClick={onClick}>
       <span className="vp-value-text">{value}</span>
-      <Icon icon={ChevronDownIcon} size="sm" />
+      <Icon icon={ChevronRightIcon} size="sm" />
     </button>
   );
 }
@@ -70,17 +77,18 @@ export function ValueButton({ value, label, onClick }: { value: string; label: s
 /** Live words while speaking, or one recording transcribed after the mic
  *  stops. A recording always goes through the server's engine, so browser
  *  recognition (which hands over no audio) can only run live. */
-export function WhileTalkingRow({ browserEngine }: { browserEngine: boolean }) {
-  const mode = useVoicePrefs().dictationMode;
-  const hint = browserEngine ? tr("settings.voicepage.dictationModeBrowserOnly")
-    : mode === "record" ? tr("settings.voicepage.dictationModeRecordHint")
-      : tr("settings.voicepage.dictationModeLiveHint");
+export function WhileTalkingRow({ browserEngine, afterStop = false }: { browserEngine: boolean; /** The engine in use only hands over text after the person stops. */ afterStop?: boolean }) {
+  const stored = useVoicePrefs().dictationMode;
+  const mode = afterStop ? "record" : stored;
+  // Only the lock needs words: the choice names itself.
+  const hint = afterStop ? tr("voicepage.state.afterStopReason")
+    : browserEngine ? tr("settings.voicepage.dictationModeBrowserOnly") : undefined;
   // With browser recognition only live works. The control stays usable while
   // "record" is stored (another device may have chosen it) so it can be undone.
-  const locked = browserEngine && mode === "live";
+  const locked = afterStop || (browserEngine && mode === "live");
   const label = tr("voicepage.line.whileTalking");
   return (
-    <Row label={label} hint={hint} itemId="voice.dictation-mode" disabled={locked}>
+    <Row label={label} {...(hint ? { hint } : {})} itemId="voice.dictation-mode" disabled={locked}>
       <Select
         value={mode}
         label={label}

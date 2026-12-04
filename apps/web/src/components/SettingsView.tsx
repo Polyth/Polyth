@@ -52,6 +52,7 @@ import { guardedSettingsPageVisible, useGuardrails } from "../guardrails.ts";
 import { joinedSpaceSettingsPageVisible } from "../joinedSpaceSettings.ts";
 import { activeJoinedSpace, useSpaces } from "../spaces.ts";
 import { spaceName } from "./spaceMenu.tsx";
+import { SettingsSubpageContext, type SettingsSubpage } from "./settings/subpage.tsx";
 import { AutosaveStatus, noteSettingsClosed, noteSettingsOpened } from "./settings/autosaveUi.tsx";
 import { noteSettingsInteraction } from "../settings/saveTracker.ts";
 
@@ -279,6 +280,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   // The edge phone Settings arrived from (settingsPresentation.ts): it leaves
   // that way, and a swipe toward that edge dismisses it.
   const [origin] = useState<SettingsOrigin>(() => takeSettingsOrigin());
+  const [subpage, setSubpage] = useState<SettingsSubpage | null>(null);
   const [filter, setFilter] = useState("");
   const [cursor, setCursor] = useState(0);
   const paneRef = useRef<HTMLDivElement>(null);
@@ -708,6 +710,14 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   const resultCount = searchEntries.length;
 
   const current = pages.find((p) => p.id === active) ?? pages[0]!;
+  // A sub-view belongs to the page that registered it.
+  const subpageOf = useRef(current.id);
+  if (subpageOf.current !== current.id) {
+    subpageOf.current = current.id;
+    if (subpage) setSubpage(null);
+  }
+  const subpageHost = useMemo(() => ({ shown: mobile, set: setSubpage }), [mobile]);
+  const mobileSub = mobile ? subpage : null;
   const navPages = pages.filter((page) => page.nav !== false);
   const tourId = settingsPageToPackageId(current.id, visibleSlotItems);
   const tour = useSyncExternalStore(subscribePackageOnboardings, () => tourId ? getPackageOnboarding(tourId) : undefined, () => undefined);
@@ -949,12 +959,12 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                   variant="ghost"
                   iconStart={BackIcon}
                   className="settings-mobile-back"
-                  onClick={() => setMobileStage("nav")}
-                  aria-label={tr("settingsview.backToSettings")}
+                  onClick={mobileSub ? mobileSub.onBack : () => setMobileStage("nav")}
+                  aria-label={mobileSub ? tr("settingsview.backTo", { name: mobileSub.backLabel }) : tr("settingsview.backToSettings")}
                 >
-                  {tr("common.back")}
+                  {mobileSub ? mobileSub.backLabel : tr("common.back")}
                 </Button>
-                <h1 className="settings-mobile-title" tabIndex={-1}>{current.label}</h1>
+                <h1 className="settings-mobile-title" tabIndex={-1}>{mobileSub ? mobileSub.title : current.label}</h1>
                 <div className="settings-pane-head-actions">
                   <span className="settings-head-help-slot">{tourHelp}</span>
                   <IconButton icon={CloseIcon} label={tr("common.close")} onClick={closeSettings} />
@@ -984,7 +994,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
             {/* A page that throws must not white-screen the whole app —
                 Settings renders outside App's main view boundary. */}
             <div className="settings-page-stage" key={current.id}>
-              <ViewErrorBoundary resetKey={`${current.id}:${settingsTarget?.itemId ?? ""}:${settingsTarget?.sectionId ?? ""}`} inline>{current.render(settingsTarget)}</ViewErrorBoundary>
+              <ViewErrorBoundary resetKey={`${current.id}:${settingsTarget?.itemId ?? ""}:${settingsTarget?.sectionId ?? ""}`} inline><SettingsSubpageContext.Provider value={subpageHost}>{current.render(settingsTarget)}</SettingsSubpageContext.Provider></ViewErrorBoundary>
             </div>
           </div>
         </div>

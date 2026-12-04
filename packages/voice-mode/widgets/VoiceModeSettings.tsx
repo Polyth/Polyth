@@ -1,11 +1,18 @@
-// Conversation settings. Only conversation behavior lives here; listening and
-// voice are chosen on the Voice page. Replies (spoken or silent) is switched in
-// the voice window itself. Choices are Select rows, so the accent stays with
-// the switches.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Button, Select, TextInput } from "@polyth/web/ui";
+// Conversation settings, drawn as one turn on the shared Voice thread: waiting,
+// you speak, while the agent works, spoken commands, on screen. Only
+// conversation behavior lives here; listening and voice are chosen on the Voice
+// page, and Replies (spoken or silent) is switched in the voice window itself.
+// Every row is one line, the name left and the value right. A hint stays under
+// a row only where it states a consequence; the other explanations sit behind
+// the page's help toggle.
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  BotIcon, Button, CaptionsIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CommandIcon, HelpIcon, Icon,
+  IconButton, MicIcon, Select, TextInput,
+} from "@polyth/web/ui";
 import { isImeComposing } from "@polyth/web-sdk";
-import { PageHead, Row, Section, Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
+import { Station, Thread } from "@polyth/dictation/voice-runtime";
+import { Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
 import { parsePhraseList, type VoiceCommandId, type VoiceCommandPhrases } from "../src/commands.ts";
 import { parseApprovalPhraseList, type ApprovalPhraseId, type ApprovalPhrases } from "../src/approvals.ts";
 import { WAKE_TEACH_COUNT, addWakeVariant, type StandbyPlace } from "../src/standby.ts";
@@ -28,73 +35,113 @@ import type {
 import { formatVoiceString, type VoiceModeStrings } from "../src/strings.ts";
 import { getVoiceModePrefs, setVoiceModePrefs, useVoiceModePrefs } from "./prefsStore.ts";
 
-/** Phrases edited as a comma list and saved on blur. */
-function PhraseListField({ itemId, label, hint, phrases, disabled, parse, onSave }: {
+/** Whether the page's help toggle is on: the hidden explanations show. */
+const ExplainContext = createContext(false);
+
+/** One line: the name (and its hints) left, the control right. `hint` is a
+ *  consequence and always shows; `help` shows only while the toggle is on. */
+function Line({ itemId, label, hint, help, dim = false, children }: {
   itemId: string;
   label: string;
-  hint: string;
-  phrases: readonly string[];
-  disabled: boolean;
-  parse(text: string): string[];
-  onSave(next: string[]): void;
+  hint?: ReactNode;
+  help?: string;
+  /** No effect right now: quiet words, the control disabled by the caller. */
+  dim?: boolean;
+  children: ReactNode;
 }) {
-  const joined = phrases.join(", ");
-  const [draft, setDraft] = useState(joined);
-  useEffect(() => { setDraft(joined); }, [joined]);
-  const save = () => {
-    const next = parse(draft);
-    if (next.join(", ") === joined) {
-      setDraft(joined);
-      return;
-    }
-    onSave(next);
-  };
+  const explain = useContext(ExplainContext) && !!help;
   return (
-    <Row label={label} hint={hint} itemId={itemId} layout="stacked" disabled={disabled}>
-      <TextInput
-        className="voice-command-phrases"
-        value={draft}
-        disabled={disabled}
-        aria-label={label}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === "Enter") event.currentTarget.blur(); }}
-      />
-    </Row>
+    <div className={`voice-cv-row${dim ? " is-off" : ""}${hint || explain ? " is-stack" : ""}`} data-settings-item={itemId}>
+      <span className="voice-cv-label">
+        {label}
+        {hint && <span className="voice-cv-hint">{hint}</span>}
+        {explain && <span className="voice-cv-hint">{help}</span>}
+      </span>
+      {children}
+    </div>
   );
 }
 
-/** One command's phrases. */
-function PhraseField({ id, label, hint, phrases, disabled }: {
-  id: VoiceCommandId;
+/** A quiet in-text action, as in “Your small model decides · Change”. */
+function HintLink({ onClick, children }: { onClick(): void; children: ReactNode }) {
+  return <button type="button" className="voice-cv-link" onClick={onClick}>{children}</button>;
+}
+
+/** One setting chosen from a short list: the value is the Select's trigger. */
+function Choice<T extends string>({ itemId, label, hint, help, value, options, disabled = false, onChange }: {
+  itemId: string;
   label: string;
-  hint: string;
-  phrases: readonly string[];
-  disabled: boolean;
+  hint?: ReactNode;
+  help?: string;
+  value: T;
+  options: ReadonlyArray<[T, string]>;
+  disabled?: boolean;
+  onChange(value: T): void;
 }) {
   return (
-    <PhraseListField itemId={`voice-mode.command.${id}`} label={label} hint={hint} phrases={phrases} disabled={disabled}
-      parse={parsePhraseList}
-      onSave={(next) => setVoiceModePrefs({ commandPhrases: { ...getVoiceModePrefs().commandPhrases, [id]: next } })} />
+    <Line itemId={itemId} label={label} dim={disabled} {...(hint ? { hint } : {})} {...(help ? { help } : {})}>
+      <Select
+        className="voice-cv-select"
+        label={label}
+        ariaLabel={`${label}: ${options.find(([id]) => id === value)?.[1] ?? value}`}
+        value={value}
+        disabled={disabled}
+        searchable={false}
+        align="end"
+        options={options.map(([id, text]) => ({ value: id, label: text }))}
+        onChange={(next) => onChange(next as T)}
+      />
+    </Line>
   );
 }
 
-/** Whether standby may run with the current listening engine, and why not. */
-export type StandbyCheck = { place: StandbyPlace } | { place: null; reason: "online" | "unknown" };
-
-/** Start by voice: Off or a wake phrase, taught through the conversation's
- *  own recognizer on a private route, and shown as it was heard. */
-function StartByVoice({ strings, check, hearPhrase }: {
-  strings: VoiceModeStrings;
-  /** Undefined while it is being read. */
-  check: StandbyCheck | undefined;
-  hearPhrase(signal: AbortSignal): Promise<string>;
+function Switch({ itemId, label, help, on, disabled = false, onChange }: {
+  itemId: string;
+  label: string;
+  help?: string;
+  on: boolean;
+  disabled?: boolean;
+  onChange(on: boolean): void;
 }) {
-  const prefs = useVoiceModePrefs();
+  return (
+    <Line itemId={itemId} label={label} dim={disabled} {...(help ? { help } : {})}>
+      <Toggle on={on} disabled={disabled} onChange={onChange} label={label} />
+    </Line>
+  );
+}
+
+/** The first phrases of a list, as many as fit on a line. */
+const preview = (list: readonly string[]): string => list.length > 2 ? `${list.slice(0, 2).join(", ")}, …` : list.join(", ");
+
+/** A line whose value opens an editor: the phrases it holds, then a chevron. */
+function OpenLine({ itemId, label, help, value, disabled = false, onOpen }: {
+  itemId: string;
+  label: string;
+  help?: string;
+  value: string;
+  disabled?: boolean;
+  onOpen(): void;
+}) {
+  return (
+    <Line itemId={itemId} label={label} dim={disabled} {...(help ? { help } : {})}>
+      <button type="button" className="voice-cv-value" aria-label={`${label}: ${value}`} disabled={disabled} onClick={onOpen}>
+        <bdi className="voice-cv-phrase">{value}</bdi>
+        <Icon icon={ChevronRightIcon} size="sm" />
+      </button>
+    </Line>
+  );
+}
+
+/** Whether standby may run with the current listening engine, and why not.
+ *  `engine` names the engine that sends the audio, when it can be told. */
+export type StandbyCheck = { place: StandbyPlace } | { place: null; reason: "online" | "unknown"; engine?: string };
+
+/** What it takes to teach the wake phrase: the conversation's own recognizer
+ *  hears it on a private route and each variant is kept as it was heard. */
+function useWakeTeaching(strings: VoiceModeStrings, hearPhrase: (signal: AbortSignal) => Promise<string>) {
   const [teaching, setTeaching] = useState<{ step: number; total: number; error: string | null } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => () => abortRef.current?.abort(), []);
-  const place = check?.place ?? null;
   const listening = !!teaching && !teaching.error;
 
   /** Hear the phrase `count` times; each heard variant is kept and shown. */
@@ -128,104 +175,116 @@ function StartByVoice({ strings, check, hearPhrase }: {
     setTeaching(null);
   };
   const remove = (phrase: string) => {
-    const next = prefs.wakePhrases.filter((item) => item !== phrase);
+    const next = getVoiceModePrefs().wakePhrases.filter((item) => item !== phrase);
     // Standby cannot stay on without a phrase to wake it.
     setVoiceModePrefs({ wakePhrases: next, ...(next.length ? {} : { standby: "off" as const }) });
   };
-  const unavailable = check && !check.place
-    ? check.reason === "online" ? strings.standbyUnavailable : strings.standbyUnknown
-    : "";
   const status = teaching
     ? teaching.error ?? formatVoiceString(strings.wakeTeachPrompt, { n: String(teaching.step), total: String(teaching.total) })
     : "";
+  return { teaching, listening, teach, cancel, remove, status };
+}
+
+type Editor =
+  | { kind: "command"; id: VoiceCommandId }
+  | { kind: "approval"; id: ApprovalPhraseId }
+  | { kind: "wake" };
+
+/** The way back from an editor, to the page it was opened from. */
+function EditorHead({ title, strings, onBack }: { title: string; strings: VoiceModeStrings; onBack(): void }) {
   return (
-    <Section title={strings.startTitle} hint={strings.startHint}>
-      <Choice<VoiceStandby>
-        itemId="voice-mode.standby"
-        label={strings.standbyLabel}
-        hint={unavailable || strings.standbyHint}
-        value={place ? prefs.standby : "off"}
-        disabled={!place || listening}
-        options={[["off", strings.standbyOff], ["wake", strings.standbyWake]]}
-        onChange={(standby) => {
-          if (standby === "off") {
-            cancel();
-            setVoiceModePrefs({ standby });
-          } else if (prefs.wakePhrases.length) {
-            setVoiceModePrefs({ standby });
-          } else {
-            void teach(WAKE_TEACH_COUNT, true);
-          }
-        }}
-      />
-      {place && (prefs.wakePhrases.length > 0 || teaching) && (
-        <Row label={strings.wakePhrasesLabel} hint={teaching ? strings.wakeTeachIntro : strings.wakePhrasesHint}
-          itemId="voice-mode.wake-phrases" layout="stacked">
-          <div className="voice-wake">
-            {prefs.wakePhrases.length > 0 && (
-              <ul className="voice-wake-list">
-                {prefs.wakePhrases.map((phrase) => (
-                  <li key={phrase} className="voice-wake-item">
-                    <bdi className="voice-wake-phrase">{phrase}</bdi>
-                    <Button size="sm" variant="ghost" aria-label={formatVoiceString(strings.wakeRemoveLabel, { phrase })}
-                      disabled={listening} onClick={() => remove(phrase)}>
-                      {strings.wakeRemove}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="voice-wake-actions">
-              {status && (
-                <span className="voice-wake-status" role="status" data-error={teaching?.error ? "true" : undefined}>
-                  {listening ? `${status} · ${strings.wakeTeachListening}` : status}
-                </span>
-              )}
-              {listening
-                ? <Button size="sm" variant="ghost" onClick={cancel}>{strings.wakeCancel}</Button>
-                : <Button size="sm" variant="ghost" onClick={() => void teach(1, prefs.standby === "wake" || !prefs.wakePhrases.length)}>
-                    {prefs.wakePhrases.length ? strings.wakeSayAgain : strings.wakeTeachStart}
-                  </Button>}
-            </div>
-          </div>
-        </Row>
-      )}
-      <Choice<`${VoiceStandbyAfter}`>
-        itemId="voice-mode.standby-after"
-        label={strings.standbyAfterLabel}
-        hint={strings.standbyAfterHint}
-        value={`${prefs.standbyAfter}`}
-        disabled={!place || prefs.standby !== "wake"}
-        options={[["10", strings.standbyAfter10], ["20", strings.standbyAfter20], ["60", strings.standbyAfter60]]}
-        onChange={(value) => setVoiceModePrefs({ standbyAfter: Number(value) as VoiceStandbyAfter })}
-      />
-    </Section>
+    <>
+      <button type="button" className="voice-cv-back" onClick={onBack}>
+        <Icon icon={ChevronLeftIcon} size="sm" />
+        <span>{strings.conversation}</span>
+      </button>
+      <h3 className="voice-cv-heading">{title}</h3>
+    </>
   );
 }
 
-/** One setting chosen from a short list. */
-function Choice<T extends string>({ itemId, label, hint, value, options, disabled = false, onChange }: {
+/** One list of phrases, edited as a comma list and saved on blur. */
+function PhraseEditor({ itemId, title, hint, phrases, disabled, parse, strings, onSave, onReset, onBack }: {
   itemId: string;
-  label: string;
+  title: string;
   hint: string;
-  value: T;
-  options: ReadonlyArray<[T, string]>;
-  disabled?: boolean;
-  onChange(value: T): void;
+  phrases: readonly string[];
+  disabled: boolean;
+  parse(text: string): string[];
+  strings: VoiceModeStrings;
+  onSave(next: string[]): void;
+  /** Present while the list is custom: back to the language defaults. */
+  onReset?(): void;
+  onBack(): void;
 }) {
+  const joined = phrases.join(", ");
+  const [draft, setDraft] = useState(joined);
+  useEffect(() => { setDraft(joined); }, [joined]);
+  const save = () => {
+    const next = parse(draft);
+    if (next.join(", ") === joined) {
+      setDraft(joined);
+      return;
+    }
+    onSave(next);
+  };
   return (
-    <Row label={label} hint={hint} itemId={itemId} disabled={disabled}>
-      <Select
-        label={label}
-        ariaLabel={`${label}: ${options.find(([id]) => id === value)?.[1] ?? value}`}
-        value={value}
+    <div className="voice-cv-editor" data-settings-item={itemId}>
+      <EditorHead title={title} strings={strings} onBack={onBack} />
+      <p className="voice-cv-facts">{hint}</p>
+      <TextInput
+        value={draft}
         disabled={disabled}
-        searchable={false}
-        align="end"
-        options={options.map(([id, text]) => ({ value: id, label: text }))}
-        onChange={(next) => onChange(next as T)}
+        aria-label={title}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === "Enter") event.currentTarget.blur(); }}
       />
-    </Row>
+      {onReset && <Button size="sm" variant="ghost" className="voice-cv-reset" onClick={onReset}>{strings.resetCommands}</Button>}
+    </div>
+  );
+}
+
+/** The wake phrase: what was heard, said again, removed — and taught. */
+function WakeEditor({ strings, place, teacher, onBack }: {
+  strings: VoiceModeStrings;
+  place: StandbyPlace | null;
+  teacher: ReturnType<typeof useWakeTeaching>;
+  onBack(): void;
+}) {
+  const prefs = useVoiceModePrefs();
+  const { teaching, listening, teach, cancel, remove, status } = teacher;
+  return (
+    <div className="voice-cv-editor" data-settings-item="voice-mode.wake-phrases">
+      <EditorHead title={strings.wakePhrasesLabel} strings={strings} onBack={onBack} />
+      <p className="voice-cv-facts">{teaching ? strings.wakeTeachIntro : strings.wakePhrasesHint}</p>
+      {prefs.wakePhrases.length > 0 && (
+        <ul className="voice-cv-phrases">
+          {prefs.wakePhrases.map((phrase) => (
+            <li key={phrase} className="voice-cv-phrase-item">
+              <bdi className="voice-cv-phrase-text">{phrase}</bdi>
+              <Button size="sm" variant="ghost" aria-label={formatVoiceString(strings.wakeRemoveLabel, { phrase })}
+                disabled={listening} onClick={() => remove(phrase)}>
+                {strings.wakeRemove}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="voice-cv-actions">
+        {status && (
+          <span className="voice-cv-status" role="status" data-error={teaching?.error ? "true" : undefined}>
+            {listening ? `${status} · ${strings.wakeTeachListening}` : status}
+          </span>
+        )}
+        {listening
+          ? <Button size="sm" variant="ghost" onClick={cancel}>{strings.wakeCancel}</Button>
+          : <Button size="sm" variant="ghost" disabled={!place}
+              onClick={() => void teach(1, prefs.standby === "wake" || !prefs.wakePhrases.length)}>
+              {prefs.wakePhrases.length ? strings.wakeSayAgain : strings.wakeTeachStart}
+            </Button>}
+      </div>
+    </div>
   );
 }
 
@@ -233,7 +292,7 @@ function Choice<T extends string>({ itemId, label, hint, value, options, disable
 const seconds = (ms: number, strings: VoiceModeStrings): string =>
   formatVoiceString(strings.latencySeconds, { value: (Math.max(0, ms) / 1000).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 
-/** The steps of one turn, offered on hover. */
+/** The steps of one turn. */
 const breakdown = (entry: Pick<VoiceTurnLatency, "pause" | "recognition" | "sending" | "agent" | "voice">, strings: VoiceModeStrings): string =>
   formatVoiceString(strings.latencyBreakdown, {
     pause: seconds(entry.pause, strings),
@@ -243,22 +302,22 @@ const breakdown = (entry: Pick<VoiceTurnLatency, "pause" | "recognition" | "send
     voice: seconds(entry.voice, strings),
   });
 
-/** Where the engines come from, and end of speech → first reply sound for the
- *  last measured turn and the recent mean. Measured in this browser only. */
+/** End of speech → first reply sound for the last measured turn and the recent
+ *  mean, with where the time went. Measured in this browser only; drawn only
+ *  once a turn has been measured. */
 function Footer({ strings, latency }: { strings: VoiceModeStrings; latency: LatencySource }) {
   const list = useSyncExternalStore(latency.subscribe, latency.get, latency.get);
   const last = list.at(-1);
   const average = averageLatency(list);
+  if (!last || !average) return null;
   return (
-    <footer className="voice-settings-footer ui-meta" data-settings-item="voice-mode.latency">
-      <span>{strings.footerChoices}</span>
-      {last && average && (
-        <span className="voice-settings-latency" title={breakdown(list.length > 1 ? average : last, strings)}>
-          {list.length > 1
-            ? formatVoiceString(strings.latencyFooter, { last: seconds(last.total, strings), average: seconds(average.total, strings) })
-            : formatVoiceString(strings.latencyFooterLast, { last: seconds(last.total, strings) })}
-        </span>
-      )}
+    <footer className="voice-cv-foot" data-settings-item="voice-mode.latency">
+      <span className="voice-cv-fresh">
+        {list.length > 1
+          ? formatVoiceString(strings.latencyFooter, { last: seconds(last.total, strings), average: seconds(average.total, strings) })
+          : formatVoiceString(strings.latencyFooterLast, { last: seconds(last.total, strings) })}
+      </span>
+      <span className="voice-cv-facts">{breakdown(list.length > 1 ? average : last, strings)}</span>
     </footer>
   );
 }
@@ -291,8 +350,11 @@ export default function VoiceModeSettings({
   const prefs = useVoiceModePrefs();
   const phrases = commandPhrases();
   const commandsOff = !prefs.commands;
+  const silent = prefs.feedback === "silent";
   // Full thoughts are read as they stream; the cadence paces steps and brief thoughts.
   const narrationOff = !prefs.actions && prefs.thoughts !== "brief";
+  const [explain, setExplain] = useState(false);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const [status, setStatus] = useState<NarrationStatus | null>(null);
   const wantsModel = prefs.narrator === "model";
   const routes = prefs.corrections === "auto";
@@ -310,7 +372,17 @@ export default function VoiceModeSettings({
     void standbyCheck().then((value) => { if (live) setStandby(value); }, () => { if (live) setStandby({ place: null, reason: "unknown" }); });
     return () => { live = false; };
   }, [standbyCheck]);
+  const teacher = useWakeTeaching(strings, hearPhrase ?? (async () => ""));
   const answers = approvalPhrases?.();
+
+  const place = standby?.place ?? null;
+  const unavailable = standby && !standby.place
+    ? standby.reason === "online"
+      ? standby.engine ? formatVoiceString(strings.standbyUnavailableEngine, { engine: standby.engine }) : strings.standbyUnavailable
+      : strings.standbyUnknown
+    : "";
+  const waitingOff = !place;
+
   const commandRows: Array<[VoiceCommandId, string, string]> = [
     ["stop", strings.commandStop, ""],
     ["sendNow", strings.commandSendNow, strings.commandSendNowHint],
@@ -323,148 +395,235 @@ export default function VoiceModeSettings({
     ["deny", strings.approvalDenyLabel],
     ["repeat", strings.approvalRepeatLabel],
   ];
+  const back = () => setEditor(null);
+
+  if (editor?.kind === "wake") {
+    return (
+      <div className="pkg-voice-mode voice-cv">
+        <WakeEditor strings={strings} place={place} teacher={teacher} onBack={back} />
+      </div>
+    );
+  }
+  if (editor?.kind === "command") {
+    const id = editor.id;
+    const [, label, hint] = commandRows.find(([key]) => key === id)!;
+    return (
+      <div className="pkg-voice-mode voice-cv">
+        <PhraseEditor itemId={`voice-mode.command.${id}`} title={label}
+          hint={hint ? `${strings.commandPhrasesHint} ${hint}` : strings.commandPhrasesHint}
+          phrases={phrases[id]} disabled={commandsOff} parse={parsePhraseList} strings={strings} onBack={back}
+          onSave={(next) => setVoiceModePrefs({ commandPhrases: { ...getVoiceModePrefs().commandPhrases, [id]: next } })}
+          {...(prefs.commandPhrases[id] !== undefined ? {
+            onReset: () => {
+              const { [id]: _custom, ...rest } = getVoiceModePrefs().commandPhrases;
+              setVoiceModePrefs({ commandPhrases: rest });
+            },
+          } : {})} />
+      </div>
+    );
+  }
+  if (editor?.kind === "approval" && answers) {
+    const id = editor.id;
+    const label = answerRows.find(([key]) => key === id)![1];
+    return (
+      <div className="pkg-voice-mode voice-cv">
+        <PhraseEditor itemId={`voice-mode.approval.${id}`} title={label} hint={strings.approvalPhrasesHint}
+          phrases={answers[id]} disabled={silent} parse={parseApprovalPhraseList} strings={strings} onBack={back}
+          onSave={(next) => setVoiceModePrefs({ approvalPhrases: { ...getVoiceModePrefs().approvalPhrases, [id]: next } })} />
+      </div>
+    );
+  }
+
+  const narratorNote = wantsModel && status
+    ? status.configured
+      ? <>{formatVoiceString(strings.narratorModelReady, { model: status.label ?? "" })} · <HintLink onClick={openSmallModelSettings}>{strings.narratorChange}</HintLink></>
+      : <>{strings.narratorModelMissing} <HintLink onClick={openSmallModelSettings}>{strings.narratorSetUp}</HintLink></>
+    : null;
+  const correctionsNote = routes && status
+    ? status.configured
+      ? <>{strings.correctionsDecides} · <HintLink onClick={openSmallModelSettings}>{strings.narratorChange}</HintLink></>
+      : <>{strings.correctionsModelMissing} <HintLink onClick={openSmallModelSettings}>{strings.narratorSetUp}</HintLink></>
+    : null;
+
   return (
-    <div className="pkg-voice-mode">
-      <PageHead blurb={strings.settingsBlurb} />
-      <Section title={strings.turnsTitle}>
-        <Choice<VoiceTurnTaking>
-          itemId="voice-mode.turn-taking"
-          label={strings.turnTaking}
-          hint={strings.turnTakingHint}
-          value={prefs.turnTaking}
-          options={[["auto", strings.turnAuto], ["manual", strings.turnManual]]}
-          onChange={(turnTaking) => setVoiceModePrefs({ turnTaking })}
-        />
-        <Choice<VoicePause>
-          itemId="voice-mode.pause"
-          label={strings.pause}
-          hint={strings.pauseHint}
-          value={prefs.pause}
-          disabled={prefs.turnTaking === "manual"}
-          options={[["quick", strings.pauseQuick], ["normal", strings.pauseNormal], ["patient", strings.pausePatient]]}
-          onChange={(pause) => setVoiceModePrefs({ pause })}
-        />
-        <Choice<VoiceBargeIn>
-          itemId="voice-mode.barge-in"
-          label={strings.bargeIn}
-          hint={strings.bargeInHint}
-          value={prefs.bargeIn}
-          disabled={prefs.feedback === "silent"}
-          options={[["auto", strings.bargeInAuto], ["on", strings.bargeInOn], ["off", strings.bargeInOff]]}
-          onChange={(bargeIn) => setVoiceModePrefs({ bargeIn })}
-        />
-        <Choice<VoiceRecognitionChoice>
-          itemId="voice-mode.recognition"
-          label={strings.recognition}
-          hint={strings.recognitionHint}
-          value={prefs.recognition}
-          options={[["dictation", strings.recognitionDictation], ["browser", strings.recognitionBrowser]]}
-          onChange={(recognition) => setVoiceModePrefs({ recognition })}
-        />
-        <Choice<VoicePresentation>
-          itemId="voice-mode.presentation"
-          label={strings.presentation}
-          hint={strings.presentationHint}
-          value={prefs.presentation}
-          options={[["compact", strings.presentationCompact], ["immersive", strings.presentationImmersive]]}
-          onChange={(presentation) => setVoiceModePrefs({ presentation })}
-        />
-        <Row label={strings.captions} hint={strings.captionsHint} itemId="voice-mode.captions">
-          <Toggle on={prefs.captions} onChange={(captions) => setVoiceModePrefs({ captions })} label={strings.captions} />
-        </Row>
-        <Row label={strings.sounds} hint={strings.soundsHint} itemId="voice-mode.sounds" disabled={prefs.feedback === "silent"}>
-          <Toggle on={prefs.sounds && prefs.feedback !== "silent"} disabled={prefs.feedback === "silent"}
-            onChange={(sounds) => setVoiceModePrefs({ sounds })} label={strings.sounds} />
-        </Row>
-      </Section>
-      <StartByVoice strings={strings} check={standby} hearPhrase={hearPhrase ?? (async () => "")} />
-      <Section title={strings.whileWorking} hint={strings.whileWorkingHint}>
-        <Row label={strings.acknowledge} hint={strings.acknowledgeHint} itemId="voice-mode.acknowledge" disabled={prefs.feedback === "silent"}>
-          <Toggle on={prefs.acknowledge && prefs.feedback !== "silent"} disabled={prefs.feedback === "silent"}
-            onChange={(acknowledge) => setVoiceModePrefs({ acknowledge })} label={strings.acknowledge} />
-        </Row>
-        <Choice<VoiceThoughts>
-          itemId="voice-mode.thoughts"
-          label={strings.thoughts}
-          hint={strings.thoughtsHint}
-          value={prefs.thoughts}
-          options={[["off", strings.thoughtsOff], ["brief", strings.thoughtsBrief], ["full", strings.thoughtsFull]]}
-          onChange={(thoughts) => setVoiceModePrefs({ thoughts })}
-        />
-        <Row label={strings.actions} hint={strings.actionsHint} itemId="voice-mode.actions">
-          <Toggle on={prefs.actions} onChange={(actions) => setVoiceModePrefs({ actions })} label={strings.actions} />
-        </Row>
-        <Choice<VoiceNarrationCadence>
-          itemId="voice-mode.cadence"
-          label={strings.cadence}
-          hint={strings.cadenceHint}
-          value={prefs.narrationCadence}
-          disabled={narrationOff}
-          options={[["key", strings.cadenceKey], ["every", strings.cadenceEvery]]}
-          onChange={(narrationCadence) => setVoiceModePrefs({ narrationCadence })}
-        />
-        <Choice<VoiceNarrator>
-          itemId="voice-mode.narrator"
-          label={strings.narrator}
-          hint={strings.narratorHint}
-          value={prefs.narrator}
-          disabled={narrationOff}
-          options={[["templates", strings.narratorTemplates], ["model", strings.narratorModel]]}
-          onChange={(narrator) => setVoiceModePrefs({ narrator })}
-        />
-        {wantsModel && status && (
-          <Row
-            label={status.configured ? formatVoiceString(strings.narratorModelReady, { model: status.label ?? "" }) : strings.narratorModelMissing}
-            itemId="voice-mode.narrator-model"
-            disabled={narrationOff}
-          >
-            <Button size="sm" variant="ghost" onClick={openSmallModelSettings}>
-              {status.configured ? strings.narratorChange : strings.narratorSetUp}
-            </Button>
-          </Row>
-        )}
-        <Choice<VoiceCorrections>
-          itemId="voice-mode.corrections"
-          label={strings.corrections}
-          hint={strings.correctionsHint}
-          value={prefs.corrections}
-          options={[["auto", strings.correctionsAuto], ["off", strings.correctionsOff]]}
-          onChange={(corrections) => setVoiceModePrefs({ corrections })}
-        />
-        {routes && status && !status.configured && (
-          <Row label={strings.correctionsModelMissing} itemId="voice-mode.corrections-model">
-            <Button size="sm" variant="ghost" onClick={openSmallModelSettings}>{strings.narratorSetUp}</Button>
-          </Row>
-        )}
-        <Choice<VoiceApprovals>
-          itemId="voice-mode.approvals"
-          label={strings.approvals}
-          hint={strings.approvalsHint}
-          value={prefs.approvals}
-          options={[["screen", strings.approvalsScreen], ["voice", strings.approvalsVoice]]}
-          onChange={(approvals) => setVoiceModePrefs({ approvals })}
-        />
-        {prefs.approvals === "voice" && answers && answerRows.map(([id, label]) => (
-          <PhraseListField key={id} itemId={`voice-mode.approval.${id}`} label={label} hint={strings.approvalPhrasesHint}
-            phrases={answers[id]} disabled={prefs.feedback === "silent"} parse={parseApprovalPhraseList}
-            onSave={(next) => setVoiceModePrefs({ approvalPhrases: { ...getVoiceModePrefs().approvalPhrases, [id]: next } })} />
-        ))}
-      </Section>
-      <Section
-        title={strings.commandsTitle}
-        hint={strings.commandPhrasesHint}
-        action={Object.keys(prefs.commandPhrases).length
-          ? <Button size="sm" variant="ghost" onClick={() => setVoiceModePrefs({ commandPhrases: {} })}>{strings.resetCommands}</Button>
-          : undefined}
-      >
-        <Row label={strings.commands} hint={strings.commandsHint} itemId="voice-mode.commands">
-          <Toggle on={prefs.commands} onChange={(commands) => setVoiceModePrefs({ commands })} label={strings.commands} />
-        </Row>
-        {commandRows.map(([id, label, hint]) => (
-          <PhraseField key={id} id={id} label={label} hint={hint} phrases={phrases[id]} disabled={commandsOff} />
-        ))}
-      </Section>
-      <Footer strings={strings} latency={latency} />
-    </div>
+    <ExplainContext.Provider value={explain}>
+      <div className="pkg-voice-mode voice-cv">
+        <div className="voice-cv-lead">
+          <p className="voice-cv-lede">{strings.settingsBlurb}</p>
+          <IconButton icon={HelpIcon} label={strings.helpToggle} size="sm" pressed={explain} onClick={() => setExplain((on) => !on)} />
+        </div>
+        <Thread>
+          <Station icon={ClockIcon} title={strings.stationWaiting} role="waiting">
+            {(unavailable || explain) && (
+              <span className="voice-cv-facts">{unavailable || strings.startHint}</span>
+            )}
+            <div className="voice-cv-rows">
+              <Choice<VoiceStandby>
+                itemId="voice-mode.standby"
+                label={strings.standbyLabel}
+                help={strings.standbyHint}
+                value={place ? prefs.standby : "off"}
+                disabled={waitingOff || teacher.listening}
+                options={[["off", strings.standbyOff], ["wake", strings.standbyWake]]}
+                onChange={(next) => {
+                  if (next === "off") {
+                    teacher.cancel();
+                    setVoiceModePrefs({ standby: next });
+                  } else if (prefs.wakePhrases.length) {
+                    setVoiceModePrefs({ standby: next });
+                  } else {
+                    setEditor({ kind: "wake" });
+                    void teacher.teach(WAKE_TEACH_COUNT, true);
+                  }
+                }}
+              />
+              <Choice<`${VoiceStandbyAfter}`>
+                itemId="voice-mode.standby-after"
+                label={strings.standbyAfterLabel}
+                help={strings.standbyAfterHint}
+                value={`${prefs.standbyAfter}`}
+                disabled={waitingOff || prefs.standby !== "wake"}
+                options={[["10", strings.standbyAfter10], ["20", strings.standbyAfter20], ["60", strings.standbyAfter60]]}
+                onChange={(value) => setVoiceModePrefs({ standbyAfter: Number(value) as VoiceStandbyAfter })}
+              />
+              <OpenLine itemId="voice-mode.wake-phrases" label={strings.wakePhrasesLabel} help={strings.wakePhrasesHint}
+                value={prefs.wakePhrases.length ? preview(prefs.wakePhrases) : strings.wakeTeachStart}
+                disabled={waitingOff} onOpen={() => setEditor({ kind: "wake" })} />
+            </div>
+          </Station>
+
+          <Station icon={MicIcon} title={strings.stationSpeak} role="speak">
+            <div className="voice-cv-rows">
+              <Choice<VoiceTurnTaking>
+                itemId="voice-mode.turn-taking"
+                label={strings.turnTaking}
+                help={strings.turnTakingHint}
+                value={prefs.turnTaking}
+                options={[["auto", strings.turnAuto], ["manual", strings.turnManual]]}
+                onChange={(turnTaking) => setVoiceModePrefs({ turnTaking })}
+              />
+              <Choice<VoicePause>
+                itemId="voice-mode.pause"
+                label={strings.pause}
+                help={strings.pauseHint}
+                value={prefs.pause}
+                disabled={prefs.turnTaking === "manual"}
+                options={[["quick", strings.pauseQuick], ["normal", strings.pauseNormal], ["patient", strings.pausePatient]]}
+                onChange={(pause) => setVoiceModePrefs({ pause })}
+              />
+              <Choice<VoiceRecognitionChoice>
+                itemId="voice-mode.recognition"
+                label={strings.recognition}
+                help={strings.recognitionHint}
+                value={prefs.recognition}
+                options={[["dictation", strings.recognitionDictation], ["browser", strings.recognitionBrowser]]}
+                onChange={(recognition) => setVoiceModePrefs({ recognition })}
+              />
+              <Choice<VoiceBargeIn>
+                itemId="voice-mode.barge-in"
+                label={strings.bargeIn}
+                hint={strings.bargeInHint}
+                value={prefs.bargeIn}
+                disabled={silent}
+                options={[["auto", strings.bargeInAuto], ["on", strings.bargeInOn], ["off", strings.bargeInOff]]}
+                onChange={(bargeIn) => setVoiceModePrefs({ bargeIn })}
+              />
+            </div>
+          </Station>
+
+          <Station icon={BotIcon} title={strings.whileWorking} role="works">
+            {explain && <span className="voice-cv-facts">{strings.whileWorkingHint}</span>}
+            <div className="voice-cv-rows">
+              <Switch itemId="voice-mode.acknowledge" label={strings.acknowledge} help={strings.acknowledgeHint}
+                on={prefs.acknowledge && !silent} disabled={silent}
+                onChange={(acknowledge) => setVoiceModePrefs({ acknowledge })} />
+              <Switch itemId="voice-mode.actions" label={strings.actions} help={strings.actionsHint}
+                on={prefs.actions} onChange={(actions) => setVoiceModePrefs({ actions })} />
+              <Choice<VoiceNarrationCadence>
+                itemId="voice-mode.cadence"
+                label={strings.cadence}
+                help={strings.cadenceHint}
+                value={prefs.narrationCadence}
+                disabled={narrationOff}
+                options={[["key", strings.cadenceKey], ["every", strings.cadenceEvery]]}
+                onChange={(narrationCadence) => setVoiceModePrefs({ narrationCadence })}
+              />
+              <Choice<VoiceThoughts>
+                itemId="voice-mode.thoughts"
+                label={strings.thoughts}
+                help={strings.thoughtsHint}
+                value={prefs.thoughts}
+                options={[["off", strings.thoughtsOff], ["brief", strings.thoughtsBrief], ["full", strings.thoughtsFull]]}
+                onChange={(thoughts) => setVoiceModePrefs({ thoughts })}
+              />
+              <Choice<VoiceNarrator>
+                itemId="voice-mode.narrator"
+                label={strings.narrator}
+                hint={<>{strings.narratorProviderHint}{narratorNote && <><br />{narratorNote}</>}</>}
+                help={strings.narratorHint}
+                value={prefs.narrator}
+                disabled={narrationOff}
+                options={[["templates", strings.narratorTemplates], ["model", strings.narratorModel]]}
+                onChange={(narrator) => setVoiceModePrefs({ narrator })}
+              />
+              <Choice<VoiceCorrections>
+                itemId="voice-mode.corrections"
+                label={strings.corrections}
+                {...(correctionsNote ? { hint: correctionsNote } : {})}
+                help={strings.correctionsHint}
+                value={prefs.corrections}
+                options={[["auto", strings.correctionsAuto], ["off", strings.correctionsOff]]}
+                onChange={(corrections) => setVoiceModePrefs({ corrections })}
+              />
+              <Choice<VoiceApprovals>
+                itemId="voice-mode.approvals"
+                label={strings.approvals}
+                help={strings.approvalsHint}
+                value={prefs.approvals}
+                options={[["screen", strings.approvalsScreen], ["voice", strings.approvalsVoice]]}
+                onChange={(approvals) => setVoiceModePrefs({ approvals })}
+              />
+              {prefs.approvals === "voice" && answers && answerRows.map(([id, label]) => (
+                <OpenLine key={id} itemId={`voice-mode.approval.${id}`} label={label} help={strings.approvalPhrasesHint}
+                  value={preview(answers[id]) || strings.thoughtsOff} disabled={silent}
+                  onOpen={() => setEditor({ kind: "approval", id })} />
+              ))}
+            </div>
+          </Station>
+
+          <Station icon={CommandIcon} title={strings.commands} role="commands"
+            trailing={<Toggle on={prefs.commands} onChange={(commands) => setVoiceModePrefs({ commands })} label={strings.commands} />}>
+            <span className="voice-cv-facts" data-settings-item="voice-mode.commands">{strings.commandsFact}</span>
+            {explain && <span className="voice-cv-facts">{strings.commandsHint}</span>}
+            <div className="voice-cv-rows">
+              {commandRows.map(([id, label, hint]) => (
+                <OpenLine key={id} itemId={`voice-mode.command.${id}`} label={label} {...(hint ? { help: hint } : {})}
+                  value={preview(phrases[id]) || strings.thoughtsOff} disabled={commandsOff}
+                  onOpen={() => setEditor({ kind: "command", id })} />
+              ))}
+            </div>
+          </Station>
+
+          <Station icon={CaptionsIcon} title={strings.stationScreen} role="screen">
+            <div className="voice-cv-rows">
+              <Choice<VoicePresentation>
+                itemId="voice-mode.presentation"
+                label={strings.presentation}
+                help={strings.presentationHint}
+                value={prefs.presentation}
+                options={[["compact", strings.presentationCompact], ["immersive", strings.presentationImmersive]]}
+                onChange={(presentation) => setVoiceModePrefs({ presentation })}
+              />
+              <Switch itemId="voice-mode.captions" label={strings.captions} help={strings.captionsHint}
+                on={prefs.captions} onChange={(captions) => setVoiceModePrefs({ captions })} />
+              <Switch itemId="voice-mode.sounds" label={strings.sounds} help={strings.soundsHint}
+                on={prefs.sounds && !silent} disabled={silent}
+                onChange={(sounds) => setVoiceModePrefs({ sounds })} />
+            </div>
+          </Station>
+        </Thread>
+        <Footer strings={strings} latency={latency} />
+      </div>
+    </ExplainContext.Provider>
   );
 }

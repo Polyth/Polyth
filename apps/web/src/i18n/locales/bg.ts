@@ -2121,6 +2121,7 @@ export const bg: AppMessages = {
   "settingsview.users": "Потребители",
   "settingsview.appearance": "Външен вид",
   "settingsview.backToSettings": "Обратно към настройките",
+  "settingsview.backTo": "Обратно към {name}",
   "settingsview.behavior": "Поведение",
   "settingsview.changesAreSavedAsYouEdit": "Промените се запазват, докато редактирате",
   "settingsview.changesSaveAutomatically": "Промените се запазват автоматично",

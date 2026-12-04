@@ -16,7 +16,7 @@ test("facts are one line of parts: place, cost, what is missing, languages", () 
     "On this computer · audio stays here · Free · 475 MB download · Ukrainian, English and 16 more · detects the language of each phrase",
   );
   const cloud = offerFacts(offer("listen.elevenlabs-scribe"), { steps: [{ kind: "key", url: "https://example.test" }] });
-  assert.match(cloud, /^Online · audio goes to ElevenLabs · Free credit, then paid · needs a key · many languages/);
+  assert.match(cloud, /^Online · audio goes to ElevenLabs · Small free allowance, then paid · needs a key · many languages/);
   assert.match(offerFacts(offer("speak.google-chirp")), /text goes to Google Cloud/);
   assert.match(offerFacts(offer("listen.browser"), { deviceListening: "cloud" }), /audio may go to the browser/);
   assert.match(offerFacts(offer("listen.browser"), { deviceListening: "device" }), /audio stays here/);

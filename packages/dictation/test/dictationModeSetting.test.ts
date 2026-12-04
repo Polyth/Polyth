@@ -79,12 +79,12 @@ test("the dictation mode row switches between live and record-first", async () =
     assert.ok(row(), "the landing has a mode row");
     assert.equal(row().querySelector(".set-row-label")?.textContent, tr("voicepage.line.whileTalking"));
     assert.equal(chosen(), tr("voicepage.line.live"));
-    assert.equal(hint(), tr("settings.voicepage.dictationModeLiveHint"));
+    assert.equal(hint(), "", "the choice names itself: no hint");
 
     await pick(tr("voicepage.line.record"));
     assert.equal(getVoicePrefs().dictationMode, "record");
     assert.equal(chosen(), tr("voicepage.line.record"));
-    assert.equal(hint(), tr("settings.voicepage.dictationModeRecordHint"));
+    assert.equal(hint(), "");
     assert.equal(JSON.parse(dom.localStorage.getItem("polyth.voice") ?? "{}").dictationMode, "record",
       "the choice is stored with the other voice prefs, which sync per person");
 

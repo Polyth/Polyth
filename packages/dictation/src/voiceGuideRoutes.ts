@@ -38,20 +38,11 @@ import {
   type VoiceRegions,
 } from "./voiceGuide.ts";
 import { createVoiceUsage, type VoiceUsageKeys } from "./voiceUsage.ts";
+import { VOICE_ENDPOINT_KEY_ENV, type VoiceChecks, type VoiceRole } from "./voiceHealth.ts";
 
 export type { VoiceGuideDownload, VoiceGuidePrefs, VoiceGuideView } from "./voiceGuide.ts";
 
-/** The environment variable a key for each allowed endpoint host is read from.
- *  Every host in `VOICE_ENDPOINT_HOSTS` has one (pinned by a test), so a key
- *  held for one service is never offered to another. */
-export const VOICE_ENDPOINT_KEY_ENV: Readonly<Record<string, string>> = {
-  "api.groq.com": "GROQ_API_KEY",
-  "api.openai.com": "OPENAI_API_KEY",
-  "api.mistral.ai": "MISTRAL_API_KEY",
-  "api.fireworks.ai": "FIREWORKS_API_KEY",
-  "api.together.xyz": "TOGETHER_API_KEY",
-  "api.deepinfra.com": "DEEPINFRA_API_KEY",
-};
+export { VOICE_ENDPOINT_KEY_ENV };
 
 /** For a server on this computer: a name no environment defines, so the
  *  adapter's default (`OPENAI_API_KEY`) is not sent to whatever listens there. */
@@ -90,6 +81,8 @@ interface VoiceGuideDeps {
   defaultKeyEnv: (provider: DictationProviderId) => string;
   /** Whether the recognition engine the server has selected can run now. */
   listenReady: () => boolean;
+  /** What is known to be wrong with the chosen services, and the free probe. */
+  checks?: VoiceChecks;
   env?: Record<string, string | undefined>;
   memoryMb?: () => number;
   /** What usage readers call the vendor with, and their clock. */
@@ -131,7 +124,7 @@ export function voiceGuideRoutes(deps: VoiceGuideDeps): RouteHandler {
       const provider = offer.apply.provider;
       if (provider !== "openai-compatible") return slots.has(`dictation:${provider}`) || inEnv(deps.defaultKeyEnv(provider));
       const host = hostOf(offer.apply.baseUrl);
-      const typedHere = (slots.has("dictation:openai-compatible") || slots.has("stt")) && hostOf(settings.stt.baseUrl) === host;
+      const typedHere = slots.has("dictation:openai-compatible") && hostOf(settings.stt.baseUrl) === host;
       return typedHere || inEnv(VOICE_ENDPOINT_KEY_ENV[host]);
     }
     const provider = offer.apply.provider;
@@ -216,6 +209,9 @@ export function voiceGuideRoutes(deps: VoiceGuideDeps): RouteHandler {
     pending("model", models);
     pending("voice", voices);
     const dictation = settings.dictation;
+    const listenIssue = deps.checks?.listenIssue();
+        const speakServer = speakServerOffer(catalog, settings);
+    const speakIssue = speakServer ? deps.checks?.speakIssue() : undefined;
     const listen = matchListenOffer(catalog, {
       provider: dictation.provider,
       model: dictation.model,
@@ -237,8 +233,11 @@ export function voiceGuideRoutes(deps: VoiceGuideDeps): RouteHandler {
       selection: {
         listen: listen?.id ?? null,
         listenLabel: listen?.label ?? providerCapabilities(dictation.provider)?.label ?? dictation.provider,
-        listenReady: deps.listenReady(),
-        speakServer: speakServerOffer(catalog, settings),
+        listenReady: deps.listenReady() && !listenIssue,
+        ...(listenIssue ? { listenIssue } : {}),
+        ...(speakIssue ? { speakIssue } : {}),
+        listenLive: deps.checks?.listenLive() ?? true,
+        speakServer,
       },
       downloads,
     };
@@ -376,6 +375,14 @@ export function voiceGuideRoutes(deps: VoiceGuideDeps): RouteHandler {
         json(200, reader ? { vendor, ...(await usage.read(reader)) } : { vendor, state: "none" });
         return true;
       }
+      if (path === "/api/voice/guide/check" && method === "POST") {
+        const body = (await request.body()) as Record<string, unknown> | null;
+        const role = body?.role;
+        if (role !== "listen" && role !== "speak") throw coded("invalid-input", "Name a role: listen or speak.");
+        await deps.checks?.check(role as VoiceRole);
+        json(200, await view());
+        return true;
+      }
       if (path === "/api/voice/guide/refresh" && method === "POST") {
         try {
           await deps.catalog.refresh();
@@ -406,6 +413,8 @@ export function voiceGuideRoutes(deps: VoiceGuideDeps): RouteHandler {
         let prefs: VoiceGuidePrefs = {};
         if (offer.apply.kind === "listen") await applyListen(offer, offer.apply, languages, key, region);
         else prefs = await applySpeak(offer, offer.apply, languages, key, region);
+        // A key just saved is tried at once, free, so a wrong one shows now.
+        if (key) await deps.checks?.check(offer.apply.kind === "listen" ? "listen" : "speak", { force: true }).catch(() => {});
         json(200, { ...(await view()), prefs });
         return true;
       }

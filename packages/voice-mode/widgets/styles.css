@@ -506,16 +506,6 @@
   .voice-keys { display: none; }
 }
 
-/* ---- the settings footer ------------------------------------------------ */
-.voice-settings-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-  margin-block-start: var(--space-5);
-  line-height: var(--font-meta-lh);
-}
-
 /* ---- standby ------------------------------------------------------------- */
 /* Waiting for the wake phrase: the orb rests, the words say how to wake it
    and where the audio stays. One quiet line, no box. */
@@ -543,60 +533,75 @@
   .voice-dock[data-phase="standby"] .voice-hint { white-space: normal; }
 }
 
-/* ---- Settings: the taught wake phrase ------------------------------------ */
-.pkg-voice-mode .voice-wake {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
+/* ---- Settings → Voice → Conversation -------------------------------------- */
+/* One turn on the shared Voice thread (`.vp-thread` / `.vp-st`, dictation's
+   CSS). Rows are one line: the name left, the value right as a quiet button.
+   A hint is a consequence; the rest show under the help toggle. */
+.pkg-voice-mode.voice-cv { display: flex; flex-direction: column; gap: var(--space-5); min-inline-size: 0; }
+
+.pkg-voice-mode .voice-cv-lead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.pkg-voice-mode .voice-cv-lede { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.pkg-voice-mode .voice-cv-lead .ui-icon-btn { flex: none; margin-block-start: -4px; margin-inline-end: calc(-1 * var(--space-2)); }
+
+.pkg-voice-mode .voice-cv-facts { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.pkg-voice-mode .voice-cv-rows { display: grid; grid-template-columns: minmax(0, 1fr); margin-block-start: var(--space-1); }
+.pkg-voice-mode .vp-st-in > .voice-cv-facts + .voice-cv-facts { margin-block-start: 2px; }
+.pkg-voice-mode .vp-st-in > .voice-cv-facts + .voice-cv-rows { margin-block-start: var(--space-2); }
+
+.pkg-voice-mode .voice-cv-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  min-block-size: max(36px, var(--hit-min));
+}
+.pkg-voice-mode .voice-cv-row.is-stack { align-items: flex-start; padding-block: var(--space-2); }
+.pkg-voice-mode .voice-cv-label { min-inline-size: 0; font-size: var(--font-label); font-weight: 400; color: var(--text); }
+.pkg-voice-mode .voice-cv-hint { display: block; margin-block-start: 1px; font-size: var(--font-meta); line-height: var(--font-meta-lh); color: var(--muted); text-wrap: pretty; }
+.pkg-voice-mode .voice-cv-row.is-off :is(.voice-cv-label, .voice-cv-value, .picker-chip) { color: var(--faint); }
+
+.pkg-voice-mode .voice-cv-link {
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--text-dim);
+  text-decoration: underline; text-decoration-color: var(--borderless-edge); text-underline-offset: 3px; cursor: pointer;
 }
 
-.pkg-voice-mode .voice-wake-list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* The value: quiet text and a glyph, no box. */
+.pkg-voice-mode .voice-cv-value {
+  display: inline-flex; align-items: center; gap: var(--space-1); flex: none; max-inline-size: 62%;
+  min-block-size: max(var(--control-h-sm), var(--hit-min));
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-label);
+  color: var(--text-dim); text-align: end; cursor: pointer;
+}
+.pkg-voice-mode .voice-cv-value:disabled { cursor: default; }
+.pkg-voice-mode .voice-cv-value .ui-icon { flex: none; color: var(--muted); }
+.pkg-voice-mode .voice-cv-phrase { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pkg-voice-mode .voice-cv-select { flex: none; max-inline-size: 62%; }
+.pkg-voice-mode .voice-cv-select .picker-chip {
+  inline-size: auto; gap: var(--space-1); padding-inline: 0; border: 0; background: none; box-shadow: none;
+  font-size: var(--font-label); color: var(--text-dim);
+}
+@media (hover: hover) {
+  .pkg-voice-mode .voice-cv-select .picker-chip:hover:not(:disabled) { background: none; color: var(--text); }
 }
 
-.pkg-voice-mode .voice-wake-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--hit-min);
-  border-bottom: 1px solid var(--border-subtle, var(--border));
+/* The foot: response time, then where it went. */
+.pkg-voice-mode .voice-cv-foot { display: grid; gap: 2px; margin-block-start: var(--space-3); }
+.pkg-voice-mode .voice-cv-fresh { color: var(--text-dim); font-size: var(--font-meta); }
+
+/* An editor replaces the page: a way back, a heading, the phrases. */
+.pkg-voice-mode .voice-cv-editor { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-inline-size: 0; }
+.pkg-voice-mode .voice-cv-editor > .ui-input, .pkg-voice-mode .voice-cv-editor > .voice-cv-phrases { align-self: stretch; }
+.pkg-voice-mode .voice-cv-back {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: var(--hit-min);
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-meta); color: var(--muted); cursor: pointer;
 }
-
-.pkg-voice-mode .voice-wake-item:last-child { border-bottom: 0; }
-
-.pkg-voice-mode .voice-wake-phrase {
-  overflow: hidden;
-  min-width: 0;
-  color: var(--text);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.pkg-voice-mode .voice-cv-heading { margin: 0; font-size: var(--font-label); font-weight: 600; color: var(--text); }
+.pkg-voice-mode .voice-cv-reset { margin-inline-start: calc(-1 * var(--control-pad-x-sm)); }
+.pkg-voice-mode .voice-cv-phrases { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.pkg-voice-mode .voice-cv-phrase-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  min-block-size: max(36px, var(--hit-min)); box-shadow: 0 1px 0 var(--borderless-edge);
 }
-
-.pkg-voice-mode .voice-wake-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.pkg-voice-mode .voice-wake-status {
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-
-.pkg-voice-mode .voice-wake-status[data-error="true"] { color: var(--amber); }
-
-.pkg-voice-mode .voice-wake .ui-btn { min-height: var(--hit-min); }
-
-@media (max-width: 480px) {
-  .pkg-voice-mode .voice-wake-actions { flex-direction: column; align-items: stretch; }
-}
+.pkg-voice-mode .voice-cv-phrase-item:last-child { box-shadow: none; }
+.pkg-voice-mode .voice-cv-phrase-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+.pkg-voice-mode .voice-cv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pkg-voice-mode .voice-cv-status { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-voice-mode .voice-cv-status[data-error="true"] { color: var(--amber); }

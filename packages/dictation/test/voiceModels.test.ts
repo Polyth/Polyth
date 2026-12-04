@@ -65,7 +65,7 @@ test("the page shows downloaded models with their size, hides other languages be
   const page = await mountVoice({
     view: guideView({
       environment: { runtime: "ready", memoryMb: 16_000, keyed: [], installedModels: ["parakeet-tdt-0.6b-v3-int8", "whisper-small"], installedVoices: [] },
-      selection: { listen: "listen.parakeet", listenLabel: "Parakeet v3", listenReady: true, speakServer: null },
+      selection: { listen: "listen.parakeet", listenLabel: "Parakeet v3", listenReady: true, listenLive: true, speakServer: null },
     }),
     models: () => ({
       models: [model("parakeet-tdt-0.6b-v3-int8", "installed", 640_000_000), model("whisper-small", "installed", 700_000_000)],
@@ -122,7 +122,7 @@ test("a better model replaces the one in use: it is fetched and used, and the ol
     apply: () => ({
       ...guideView({
         environment: installed([nemotron]),
-        selection: { listen: "listen.parakeet", listenLabel: "Parakeet v3", listenReady: false, speakServer: null },
+        selection: { listen: "listen.parakeet", listenLabel: "Parakeet v3", listenReady: false, listenLive: true, speakServer: null },
         downloads: [{ kind: "model", id: parakeet, state: "downloading", downloadedBytes: 0, totalBytes: 487_000_000 }],
       }),
       prefs: {},
@@ -140,7 +140,7 @@ test("a better model replaces the one in use: it is fetched and used, and the ol
 
     page.script.view = guideView({
       environment: installed([nemotron, parakeet]),
-      selection: { listen: "listen.parakeet", listenLabel: "Parakeet v3", listenReady: true, speakServer: null },
+      selection: { listen: "listen.parakeet", listenLabel: "Parakeet v3", listenReady: true, listenLive: true, speakServer: null },
     });
     await page.settle(1700);
     await page.settle(10);
@@ -152,7 +152,7 @@ test("a better model replaces the one in use: it is fetched and used, and the ol
 
 test("with nothing listening yet, the first model fetched is also put to use", async () => {
   const page = await mountVoice({
-    view: guideView({ selection: { listen: null, listenLabel: "", listenReady: false, speakServer: null } }),
+    view: guideView({ selection: { listen: null, listenLabel: "", listenReady: false, listenLive: true, speakServer: null } }),
   }, { settingsTarget: { sectionId: "models" } }, prefs);
   try {
     assert.match(page.container.querySelector(".vp-model-now")?.textContent ?? "", /Nothing yet/);

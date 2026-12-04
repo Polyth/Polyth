@@ -180,7 +180,7 @@ const finePointer = (): boolean =>
 /** The name of a choice with its glyph row. Hovering or focusing the name
  *  opens the detail card; a tap on touch opens it as a sheet. `facts` is the
  *  whole line in words, kept as the description of the line's action. */
-export function OfferHead({ offer, steps, mine, deviceListening, usageVendor, facts, factsId, title }: {
+export function OfferHead({ offer, steps, mine, deviceListening, usageVendor, facts, factsId, title, glyphRow = true }: {
   offer: VoiceOffer;
   steps?: readonly VoiceStep[];
   mine?: readonly string[];
@@ -191,6 +191,8 @@ export function OfferHead({ offer, steps, mine, deviceListening, usageVendor, fa
   facts?: string;
   factsId?: string;
   title?: ReactNode;
+  /** Draw the quiet glyph row under the name (the card is the same either way). */
+  glyphRow?: boolean;
 }) {
   const [open, setOpen] = useState<"card" | "sheet" | null>(null);
   const wrap = useRef<HTMLDivElement | null>(null);
@@ -260,7 +262,7 @@ export function OfferHead({ offer, steps, mine, deviceListening, usageVendor, fa
       >
         {title ?? offer.label}
       </button>
-      <GlyphRow glyphs={glyphs} name={offer.label} onOpen={show} />
+      {glyphRow && <GlyphRow glyphs={glyphs} name={offer.label} onOpen={show} />}
       {facts && <span id={factsId} hidden>{facts}</span>}
       {open === "card" && card && (
         <div className="vp-card" id={cardId} role="group" aria-label={offer.label} data-voice-card={offer.id}>

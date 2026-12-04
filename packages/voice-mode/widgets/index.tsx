@@ -79,7 +79,10 @@ async function standbyCheck(lang: string): Promise<StandbyCheck> {
       deviceRecognizerLocal: readVoicePrefs().onDeviceSpeech && device.deviceListening === "device",
     };
     const place = standbyAvailability(facts);
-    return place ? { place } : { place: null, reason: offer || recognition === "browser" ? "online" : "unknown" };
+    if (place) return { place };
+    // Name the engine that sends the audio, unless it is the browser's own.
+    const named = offer && recognition !== "browser" && provider !== "web-speech" ? view.selection.listenLabel : "";
+    return { place: null, reason: offer || recognition === "browser" ? "online" : "unknown", ...(named ? { engine: named } : {}) };
   } catch {
     return { place: null, reason: "unknown" };
   }

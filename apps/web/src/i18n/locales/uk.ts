@@ -2121,6 +2121,7 @@ export const uk: AppMessages = {
   "settingsview.users": "Користувачі",
   "settingsview.appearance": "Зовнішній вигляд",
   "settingsview.backToSettings": "Назад до налаштувань",
+  "settingsview.backTo": "Назад: {name}",
   "settingsview.behavior": "Поведінка",
   "settingsview.changesAreSavedAsYouEdit": "Зміни зберігаються під час редагування",
   "settingsview.changesSaveAutomatically": "Зміни зберігаються автоматично",

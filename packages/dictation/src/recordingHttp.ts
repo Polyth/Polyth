@@ -5,13 +5,13 @@ import { DictationError } from "./providers.ts";
 
 export const statusFailure = (provider: string, status: number, retryAfter: string | null): DictationError => {
   const message = `${provider} returned HTTP ${status}`;
-  if (status === 401 || status === 403) return new DictationError("invalid_credentials", message);
+  if (status === 401 || status === 403) return new DictationError("invalid_credentials", message, { status });
   if (status === 429) {
     const seconds = Number(retryAfter);
-    return new DictationError("rate_limited", message, Number.isFinite(seconds) && seconds > 0 ? { retryAfterMs: seconds * 1000 } : {});
+    return new DictationError("rate_limited", message, Number.isFinite(seconds) && seconds > 0 ? { retryAfterMs: seconds * 1000, status } : { status });
   }
-  if (status === 413 || status === 415) return new DictationError("audio_format_error", message);
-  return new DictationError("provider_unavailable", message);
+  if (status === 413 || status === 415) return new DictationError("audio_format_error", message, { status });
+  return new DictationError("provider_unavailable", message, { status });
 };
 
 /** POST a recording and return the response body text. */

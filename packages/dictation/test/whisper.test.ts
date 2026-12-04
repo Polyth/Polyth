@@ -121,7 +121,7 @@ test("dictation service adapter provider flips capability without recreation", (
   const svc = createDictationService({ adapter: () => adapter, unavailableReason: "not configured" });
   assert.deepEqual(svc.capability(), { available: false, reason: "not configured" });
   adapter = createWhisperSttAdapter({ baseUrl: "http://127.0.0.1:1" });
-  assert.deepEqual(svc.capability(), { available: true, engine: "whisper" });
+  assert.deepEqual(svc.capability(), { available: true, engine: "whisper", live: false });
   adapter = null;
   assert.equal(svc.capability().available, false);
 });

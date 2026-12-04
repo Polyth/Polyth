@@ -138,6 +138,8 @@ export function offerFacts(
     download?: boolean;
     /** Leave the languages out where the line's reason already names them. */
     languages?: boolean;
+    /** Say how much memory a model on this computer or device uses. */
+    memory?: boolean;
   } = {},
 ): string {
   const steps = options.steps ?? [];
@@ -146,6 +148,8 @@ export function offerFacts(
     placeFact(offer, options.deviceListening),
     costFact(offer),
     bytes > 0 && tr("voicepage.fact.download", { size: formatSize(bytes) }),
+    options.memory === true && offer.placement !== "cloud" && offer.needs.memoryMb !== undefined && offer.needs.memoryMb > 0
+      && tr("voicepage.fact.memory", { size: formatSize(offer.needs.memoryMb * 1_000_000) }),
     steps.some((step) => step.kind === "key") && tr("voicepage.fact.needsKey"),
     steps.some((step) => step.kind === "region") && tr("voicepage.fact.needsRegion"),
     options.languages !== false && languagesFact(offer, options.mine),

@@ -2121,6 +2121,7 @@ export const de: AppMessages = {
   "settingsview.users": "Benutzer",
   "settingsview.appearance": "Erscheinungsbild",
   "settingsview.backToSettings": "Zurück zu Einstellungen",
+  "settingsview.backTo": "Zurück zu {name}",
   "settingsview.behavior": "Verhalten",
   "settingsview.changesAreSavedAsYouEdit": "Änderungen werden beim Bearbeiten gespeichert.",
   "settingsview.changesSaveAutomatically": "Änderungen werden automatisch gespeichert",

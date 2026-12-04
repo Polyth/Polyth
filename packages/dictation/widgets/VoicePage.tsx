@@ -13,9 +13,9 @@ import VoiceSetup, { VoiceLanguages } from "./VoiceSetup.tsx";
 import VoiceRolePage from "./VoiceRolePage.tsx";
 import VoiceModels from "./VoiceModels.tsx";
 import VoiceEngines from "./VoiceEngines.tsx";
-import { BackLink, ViewHeading } from "./voiceParts.tsx";
+import { BackLink, ViewHeading, VoiceHeaderContext } from "./voiceParts.tsx";
 import { useVoicePrefs } from "./voice.tsx";
-import { EmptyState } from "../../../apps/web/src/components/settings/parts.tsx";
+import { EmptyState, useSettingsSubpage } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 interface VoicePageProps {
@@ -68,6 +68,22 @@ export default function VoicePage({ settingsTarget, Slot, listSections }: VoiceP
   const current: VoiceRoute = late ? { view: "section", id: wanted! } : route;
   const section = current.view === "section" ? sections.find((entry) => entry.id === current.id) : undefined;
 
+  // On a phone the Settings header names the sub-view and the way back.
+  const subTitle = current.view === "listening" ? tr("voicepage.role.listening")
+    : current.view === "voice" ? tr("voicepage.role.voice")
+    : current.view === "section" ? section?.label
+    : current.view === "engines" ? tr("voicepage.engines.title")
+    : current.view === "models" ? tr("voicepage.models.title")
+    : current.view === "languages" ? tr("voicepage.line.languages")
+    : current.view === "setup" ? tr("voicepage.setup.title")
+    : undefined;
+  const toListening = current.view === "models";
+  const inHeader = useSettingsSubpage(subTitle ? {
+    title: subTitle,
+    backLabel: toListening ? tr("voicepage.role.listening") : tr("voicepage.title"),
+    onBack: () => go(toListening ? { view: "listening" } : { view: "landing" }),
+  } : null);
+
   let view;
   if (current.view === "engines") {
     view = guide.configurable === false ? (
@@ -103,5 +119,5 @@ export default function VoicePage({ settingsTarget, Slot, listSections }: VoiceP
     view = <VoiceLanding {...props} />;
   }
 
-  return <div className="pkg-dictation vp-page">{view}</div>;
+  return <div className="pkg-dictation vp-page"><VoiceHeaderContext.Provider value={inHeader}>{view}</VoiceHeaderContext.Provider></div>;
 }

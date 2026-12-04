@@ -48,7 +48,7 @@ const guide = (patch: {
     listen: patch.listen === undefined ? "listen.cloud" : patch.listen,
     listenLabel: patch.listen === "listen.local" ? "Nemotron" : "Scribe",
     listenReady: patch.ready ?? false,
-    speakServer: null,
+    listenLive: true, speakServer: null,
   },
   downloads: patch.downloads ?? [],
 });

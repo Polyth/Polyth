@@ -530,33 +530,68 @@ body[data-dictate="false"] .mic-control .mic-btn {
 .pkg-dictation .vp-value { min-block-size: max(var(--control-h-sm), var(--hit-min)); }
 .pkg-dictation .vp-value-text { min-inline-size: 0; overflow-wrap: anywhere; }
 
-/* Role lines: type over boxes, a hairline between. */
-.pkg-dictation .vp-roles { display: flex; flex-direction: column; }
-.pkg-dictation .vp-roles > * + * { border-block-start: 1px solid var(--surface-divider); padding-block-start: var(--space-2); }
-.pkg-dictation .vp-group { display: flex; flex-direction: column; padding-block-end: var(--space-3); }
-.pkg-dictation .vp-role {
-  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: var(--space-3);
-  align-items: start; padding-block: var(--space-3);
+/* The thread: stations on one hairline (the border-less edge, so it stays
+   visible in Borderless mode). A station is a 24px mark column, a title row
+   with its trailing control, and what the station says under the title. */
+.pkg-dictation .vp-lead { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.pkg-dictation .vp-inline-link {
+  display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--text-dim); cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--borderless-edge); text-underline-offset: 3px;
 }
-.pkg-dictation .vp-role-icon { color: var(--muted); margin-block-start: 2px; }
-.pkg-dictation .vp-role-text { display: flex; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
-.pkg-dictation .vp-role-kicker { color: var(--muted); font-size: var(--font-meta); }
+.pkg-dictation .vp-thread { display: grid; gap: var(--space-6); }
+.pkg-dictation .vp-contributed { display: contents; }
+.pkg-dictation .vp-st {
+  position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: var(--space-3); align-items: start;
+}
+/* One segment from this mark down to the next station. */
+.pkg-dictation .vp-thread > .vp-st:not(:last-child)::before,
+.pkg-dictation .vp-thread > .vp-contributed > .vp-st::before {
+  content: ""; position: absolute; inset-inline-start: 11.5px; top: 30px; bottom: calc(-1 * var(--space-6) + 4px);
+  inline-size: 1px; background: var(--borderless-edge);
+}
+.pkg-dictation .vp-thread > .vp-contributed:last-child > .vp-st:last-child::before { content: none; }
+.pkg-dictation .vp-thread > .vp-st.is-lit::before { background: color-mix(in srgb, var(--text) 55%, transparent); }
+.pkg-dictation .vp-st-mark { grid-column: 1; grid-row: 1; inline-size: 24px; block-size: 24px; display: grid; place-items: center; color: var(--text-dim); }
+.pkg-dictation .vp-st-mark .ui-icon { inline-size: var(--icon-md); block-size: var(--icon-md); }
+.pkg-dictation .vp-st-mark--dot::before { content: ""; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--text-dim); }
+.pkg-dictation .vp-st-mark--ring::before { content: ""; inline-size: 12px; block-size: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.pkg-dictation .vp-st-mark--on::before {
+  content: ""; inline-size: 12px; block-size: 12px; border-radius: 50%; background: var(--text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 14%, transparent);
+}
+.pkg-dictation .vp-st-title { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; min-inline-size: 0; font-size: var(--font-label); font-weight: 600; line-height: 24px; color: var(--text); overflow-wrap: anywhere; }
+.pkg-dictation .vp-st-aside { margin-inline-start: var(--space-2); font-size: var(--font-meta); font-weight: 400; color: var(--muted); }
+.pkg-dictation .vp-st-trail { grid-column: 3; grid-row: 1; block-size: 24px; display: flex; align-items: center; gap: var(--space-1); }
+/* A ghost button reads by its text: the text, not its padding, meets the row's end. */
+.pkg-dictation .vp-st-trail > .ui-btn--ghost { margin-inline-end: calc(-1 * var(--control-pad-x-sm)); }
+.pkg-dictation .vp-st-in { grid-column: 2 / 4; min-inline-size: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+/* A station whose action is a real button: it sits beside the first lines, centred. */
+.pkg-dictation .vp-st--action .vp-st-trail { grid-row: 1 / span 2; align-self: center; block-size: auto; padding-inline-start: var(--space-2); }
+.pkg-dictation .vp-st--action .vp-st-in { grid-column: 2; }
 .pkg-dictation .vp-role-pick { color: var(--text); font-size: var(--font-label); font-weight: 600; }
-.pkg-dictation .vp-role-facts { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); margin-block-start: 2px; text-wrap: pretty; }
-.pkg-dictation .vp-role-why { color: var(--text); font-size: var(--font-body); margin-block-start: var(--space-1); max-inline-size: 58ch; }
-.pkg-dictation .vp-role-note { color: var(--accent-text); font-size: var(--font-meta); margin-block-start: var(--space-1); }
-.pkg-dictation .vp-role-error { margin: var(--space-1) 0 0; color: var(--red); font-size: var(--font-meta); }
-.pkg-dictation .vp-role-progress { max-inline-size: 320px; margin-block-start: var(--space-2); }
-.pkg-dictation .vp-role-trailing { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); align-self: center; }
-.pkg-dictation .vp-role-trailing .ui-btn--ghost { margin-inline-end: calc(-1 * var(--control-pad-x-sm)); }
-.pkg-dictation .vp-ready { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); font-size: var(--font-meta); white-space: nowrap; }
-.pkg-dictation .vp-ready-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--accent); }
+.pkg-dictation .vp-st-in .vp-role-pick,
+.pkg-dictation .vp-st-in .vp-offer-name { font-size: var(--font-body); font-weight: 400; margin-block-start: 1px; }
+.pkg-dictation .vp-role-facts { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.pkg-dictation .vp-role-why { color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); max-inline-size: 58ch; }
+.pkg-dictation .vp-role-note { color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-role-error { margin: 0; color: var(--red); font-size: var(--font-meta); }
+.pkg-dictation .vp-role-progress { max-inline-size: 320px; margin-block-start: var(--space-1); }
+/* What a choice cannot do yet: an amber dot and a sentence; the one action is a primary button under it. */
+.pkg-dictation .vp-role-state { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--font-meta); line-height: var(--font-meta-lh); color: var(--text-dim); }
+.pkg-dictation .vp-role-state::before { content: ""; flex: none; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
+.pkg-dictation .vp-st-do { display: flex; margin-block: var(--space-1) 0; }
+.pkg-dictation .vp-heard { margin: var(--space-1) 0 0; font-size: var(--font-body); line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.pkg-dictation .vp-heard.is-empty { color: var(--muted); }
+.pkg-dictation .vp-you-line { display: flex; align-items: center; }
+.pkg-dictation .vp-you-done { align-self: flex-start; font-size: var(--font-meta); }
+/* "In use" is a place, not a state: plain dim words, no accent. */
+.pkg-dictation .vp-ready { color: var(--muted); font-size: var(--font-meta); white-space: nowrap; }
 
-/* Plain setting lines under a role, starting at the role's text column. */
-.pkg-dictation .vp-lines { display: flex; flex-direction: column; padding-inline-start: calc(22px + var(--space-3)); }
-.pkg-dictation .vp-group > .vp-more { margin-inline-start: calc(22px + var(--space-3)); }
-.pkg-dictation.pkg-dictation .vp-lines .set-row { min-block-size: 40px; padding-block: var(--space-1); border: 0; gap: var(--space-4); }
-.pkg-dictation.pkg-dictation .vp-lines .set-row-control { max-width: 64%; }
+/* The person's own lines: the name left, the value right, one line each. */
+.pkg-dictation .vp-rows { display: flex; flex-direction: column; margin-block-start: var(--space-1); }
+.pkg-dictation.pkg-dictation .vp-rows .set-row { min-block-size: max(36px, var(--hit-min)); padding-block: 0; border: 0; gap: var(--space-3); }
+.pkg-dictation.pkg-dictation .vp-rows .set-row-control { max-width: 62%; }
+.pkg-dictation .vp-st-in > .vp-more { align-self: stretch; justify-content: space-between; }
 .pkg-dictation.pkg-dictation [data-voice-view] .set-row-label { font-weight: 400; }
 .pkg-dictation.pkg-dictation [data-voice-view] .vp-section .set-row { min-block-size: 40px; padding-block: var(--space-1); border: 0; }
 .pkg-dictation.pkg-dictation [data-voice-view] .picker-select { max-width: 100%; }
@@ -668,43 +703,17 @@ body[data-dictate="false"] .mic-control .mic-btn {
 .pkg-dictation.pkg-dictation .vp-region .picker-select { inline-size: auto; }
 .pkg-dictation .vp-engine-howto { max-inline-size: 560px; padding-block: var(--space-2); }
 
-/* Narrowing the list: plain words, the chosen one in the text ink and weight. */
-.pkg-dictation .vp-narrow-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-.pkg-dictation .vp-narrow { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
-.pkg-dictation .vp-narrow-option {
-  min-block-size: var(--hit-min); padding: var(--space-1) 0; border: 0; border-block-end: 2px solid transparent; background: none;
-  color: var(--muted); font: inherit; font-size: var(--font-meta); cursor: pointer;
-}
-.pkg-dictation .vp-narrow-option[aria-checked="true"] { color: var(--text); font-weight: 600; border-block-end-color: currentColor; }
-@media (hover: hover) {
-  .pkg-dictation .vp-narrow-option:where(:not(:disabled)):hover { color: var(--text); }
-}
+/* The list's own filter, shown only when it is long. */
 .pkg-dictation .vp-filter { inline-size: min(220px, 100%); }
 .pkg-dictation .vp-link--inline { min-block-size: 0; font-size: inherit; }
 
 /* Try your voice */
 .pkg-dictation .vp-try { display: flex; flex-direction: column; gap: var(--space-3); }
-.pkg-dictation .vp-try-mic { display: flex; align-items: center; gap: var(--space-3); }
-.pkg-dictation .vp-bigmic.vp-bigmic {
-  inline-size: 64px; block-size: 64px; border-radius: 50%; border: 0;
-  background: var(--accent); color: var(--accent-ink);
-}
-.pkg-dictation .vp-wave { display: inline-flex; color: var(--muted); }
-.pkg-dictation .vp-wave .mic-wave { inline-size: 120px; block-size: 28px; }
-.pkg-dictation .vp-transcript { margin: 0; min-block-size: 2.8em; max-inline-size: 40ch; color: var(--text); font-size: var(--font-heading); line-height: 1.4; }
-.pkg-dictation .vp-transcript.is-empty { color: var(--muted); }
+.pkg-dictation .vp-wave { display: inline-flex; color: var(--text-dim); margin-inline-end: var(--space-2); }
+.pkg-dictation .vp-wave .mic-wave { inline-size: 72px; block-size: 16px; }
 .pkg-dictation .vp-engine-panel[hidden] { display: none; }
 
 @container dictation-settings (max-width: 480px) {
-  /* A line stacks: the label, then its value. */
-  .pkg-dictation.pkg-dictation .vp-lines .set-row { flex-direction: column; align-items: stretch; gap: 0; padding-block: var(--space-2); }
-  .pkg-dictation.pkg-dictation .vp-lines .set-row-control { width: 100%; max-width: 100%; justify-content: flex-start; }
-  .pkg-dictation.pkg-dictation [data-voice-view] .picker-select .picker-chip { padding-inline-start: 0; }
-  .pkg-dictation.pkg-dictation [data-voice-view] .set-row-control { justify-content: flex-start; }
-  .pkg-dictation .vp-role { grid-template-columns: 22px minmax(0, 1fr); }
-  .pkg-dictation .vp-role-trailing { grid-column: 2; justify-content: flex-start; }
-  /* Flush with the text, still a full finger wide. */
-  .pkg-dictation .vp-role-trailing .ui-btn--ghost { margin-inline: 0; padding-inline: 0; min-width: var(--hit-min); justify-content: flex-start; }
   .pkg-dictation .vp-fresh > .ui-btn--ghost { margin-inline-end: 0; }
 }
 
@@ -770,3 +779,6 @@ body[data-dictate="false"] .mic-control .mic-btn {
 }
 .pkg-dictation .vp-model-better > span { flex: 1 1 16em; min-inline-size: 0; text-wrap: pretty; }
 .pkg-dictation .vp-model-more { align-self: flex-start; }
+/* A long value wraps onto a second line, end-aligned; no word is hidden. */
+.pkg-dictation .vp-rows .vp-value-text { text-align: end; overflow-wrap: normal; }
+.pkg-dictation .vp-rows .set-row-label { flex: none; }

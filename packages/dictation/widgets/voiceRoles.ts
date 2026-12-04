@@ -14,6 +14,7 @@ import {
   costFact, downloadProgress, findOffer, gapText, joinFacts, languageName, languagesFact,
   needsKey, offerDownloads, placeFact,
 } from "./voiceFacts.ts";
+import { healthOf, issueSentence, type VoiceIssue } from "./voiceHealth.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 export interface RoleSummary {
@@ -28,6 +29,12 @@ export interface RoleSummary {
   wantsRegion: boolean;
   /** What the choice still needs, for its glyph row. */
   steps: VoiceStep[];
+  /** What the choice cannot do yet, as a sentence; null while it can run. */
+  state: string | null;
+  /** What the server found when it tried the engine. */
+  issue: VoiceIssue | null;
+  /** The facts without what is missing: where, cost, languages. */
+  ok: string;
   /** The words the glyph row does not say: languages, other voices, what is
    *  not ready. */
   rest: string;
@@ -39,9 +46,10 @@ const uncovered = (offer: VoiceOffer, language: string): string[] =>
 export function listeningSummary(view: VoiceGuideView, needs: VoiceNeeds, device: VoiceDeviceFacts): RoleSummary {
   const offer = findOffer(view.catalog, view.selection.listen);
   const progress = offer ? downloadProgress(offerDownloads(offer, view.downloads)) : null;
-  const ready = view.selection.listenReady;
-  const wantsKey = offer !== undefined && !ready && needsKey(offer, view);
-  const wantsRegion = offer !== undefined && !ready && needsRegion(offer, view);
+  const issue = healthOf(view).listenIssue;
+  const ready = view.selection.listenReady && !issue;
+  const wantsKey = offer !== undefined && !ready && (issue === "needs-key" || issue === "key-rejected" || (!issue && needsKey(offer, view)));
+  const wantsRegion = offer !== undefined && !ready && (issue === "needs-region" || (!issue && needsRegion(offer, view)));
   const missing = !ready && tr(wantsKey ? "voicepage.fact.needsKey" : wantsRegion ? "voicepage.fact.needsRegion" : "voicepage.fact.notReady");
   const facts = progress ? progress.text
     : offer ? joinFacts([
@@ -52,8 +60,17 @@ export function listeningSummary(view: VoiceGuideView, needs: VoiceNeeds, device
       missing,
     ])
       : joinFacts([tr("voicepage.fact.custom"), missing]);
+  const state = offer === undefined || ready ? null
+    : issueSentence(issue, offer.vendor) ?? tr(wantsKey ? "voicepage.state.key" : wantsRegion ? "voicepage.state.region" : "voicepage.state.notReady");
+  const ok = offer ? joinFacts([
+    placeFact(offer, device.deviceListening),
+    costFact(offer),
+    languagesFact(offer, needs.languages),
+    offer.autoLanguage && offer.languages.length > 1 && tr("voicepage.fact.detects"),
+  ]) : facts;
   const calm = offer
     ? [
+      ...(healthOf(view).listenLive === false ? [tr("voicepage.fact.afterStop")] : []),
       ...needs.languages.flatMap((language) => uncovered(offer, language)),
       ...(needs.mixed && !offer.mixed ? [gapText({ kind: "no-mixing" })] : []),
     ]
@@ -66,6 +83,9 @@ export function listeningSummary(view: VoiceGuideView, needs: VoiceNeeds, device
     progress: progress && progress.failed === null ? { fraction: progress.fraction, label: progress.text } : undefined,
     wantsKey,
     wantsRegion,
+    state,
+    issue: issue ?? null,
+    ok,
     steps: offer && !ready ? setupSteps(offer, view) : [],
     rest: progress ? progress.text : offer ? joinFacts([
       languagesFact(offer, needs.languages),
@@ -94,8 +114,9 @@ export function speakingSummary(view: VoiceGuideView, needs: VoiceNeeds, prefs: 
     } else if (offer) calm.push(...uncovered(offer, language));
   }
   if (offer && main) calm.unshift(...uncovered(offer, main));
-  const wantsKey = offer !== undefined && needsKey(offer, view);
-  const wantsRegion = offer !== undefined && needsRegion(offer, view);
+  const issue = healthOf(view).speakIssue;
+  const wantsKey = offer !== undefined && (issue === "needs-key" || issue === "key-rejected" || (!issue && needsKey(offer, view)));
+  const wantsRegion = offer !== undefined && (issue === "needs-region" || (!issue && needsRegion(offer, view)));
   const engine = main ? prefs.voiceByLanguage?.[main]?.engine ?? prefs.ttsEngine : prefs.ttsEngine;
   const facts = progress ? progress.text
     : offer ? joinFacts([
@@ -107,6 +128,9 @@ export function speakingSummary(view: VoiceGuideView, needs: VoiceNeeds, prefs: 
       ...others,
     ])
       : joinFacts([tr("voicepage.fact.custom"), ...others]);
+  const state = offer && issueSentence(issue, offer.vendor)
+    || (wantsKey ? tr("voicepage.state.key") : wantsRegion ? tr("voicepage.state.region") : null);
+  const ok = offer ? joinFacts([placeFact(offer), costFact(offer), languagesFact(offer, needs.languages), ...others]) : facts;
   return {
     offer,
     title: offer?.label ?? engineName(engine),
@@ -115,6 +139,9 @@ export function speakingSummary(view: VoiceGuideView, needs: VoiceNeeds, prefs: 
     progress: progress && progress.failed === null ? { fraction: progress.fraction, label: progress.text } : undefined,
     wantsKey,
     wantsRegion,
+    state,
+    issue: issue ?? null,
+    ok,
     steps: offer ? setupSteps(offer, view) : [],
     rest: progress ? progress.text : offer ? joinFacts([languagesFact(offer, needs.languages), ...others]) : facts,
   };
