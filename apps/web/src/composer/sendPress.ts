@@ -62,6 +62,10 @@ export const SEND_TRAILING_CLICK_MS = 700;
 const NEAR_MISS_PX = 48;
 const TRACE_PRESSES = 24;
 const TRACE_EVENTS = 16;
+/** Presses Send could not take (switched off, or covered) that follow each
+ *  other this closely share one trace line, so a person tapping a dead Send
+ *  over and over does not push the real presses out of the short trace. */
+const GATHER_MS = 2_000;
 const TRACE_STORAGE_KEY = "polyth.sendPress.trace";
 
 type SendPressOutcome = "send" | "draft" | "none";
@@ -78,6 +82,9 @@ interface SendPressHandlers {
   onCue?(): void;
   /** A cue that is taken back: the press sends or was abandoned after all. */
   onCueDropped?(): void;
+  /** Why Send is switched off right now, for the trace: names of what blocks
+   *  it, never the message. */
+  blockedBy?(): string;
 }
 
 interface SendPressOptions {
@@ -401,7 +408,11 @@ export function attachSendPress(control: HTMLElement, handlers: SendPressHandler
       return;
     }
     if (press) return;
-    if ((event.pointerType === "mouse" && event.button !== 0) || disabled()) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (disabled()) {
+      traceBlocked("pointerdown");
+      return;
+    }
     note(begin(event.pointerType || "pointer", event.pointerId, null, event.timeStamp, event.clientX, event.clientY), "pointerdown", event.timeStamp);
   };
   const onTouchStart = (event: TouchEvent) => {
@@ -417,7 +428,10 @@ export function attachSendPress(control: HTMLElement, handlers: SendPressHandler
       }
       return;
     }
-    if (disabled()) return;
+    if (disabled()) {
+      traceBlocked("touchstart");
+      return;
+    }
     note(begin("touch", null, touch.identifier, event.timeStamp, touch.clientX, touch.clientY), "touchstart", event.timeStamp);
   };
   const onPointerMove = (event: PointerEvent) => {
@@ -504,13 +518,52 @@ export function attachSendPress(control: HTMLElement, handlers: SendPressHandler
     if (Math.hypot(dx, dy) > NEAR_MISS_PX) return;
     // Send stays mounted under sheets and windows (Settings over the chat on a
     // phone). A press on whatever covers it is not a near miss, and would push
-    // the real presses out of the short trace.
+    // the real presses out of the short trace. One squarely on Send's place
+    // while the person is typing is aimed at Send, though: something sits over
+    // it, and the trace names what.
     const under = doc.elementFromPoint?.(rect.left + rect.width / 2, rect.top + rect.height / 2) ?? null;
-    if (under !== null && !inside(under)) return;
+    if (under !== null && !inside(under)) {
+      if (dx === 0 && dy === 0 && typing()) gather("covered", `by ${describe(target)}`, name);
+      return;
+    }
     remember({
       at: Date.now(), kind: "near", hold: 0, focus: describe(doc.activeElement),
       events: [`${name}@0`], outcome: `on ${describe(target)} ${Math.round(dx)},${Math.round(dy)}`,
     });
+    persistTrace();
+  };
+  const typing = (): boolean => {
+    const active = doc.activeElement as { tagName?: string; isContentEditable?: boolean } | null;
+    return active?.tagName === "TEXTAREA" || active?.isContentEditable === true;
+  };
+  /** A press on Send while it is switched off: it can do nothing, and until
+   *  now it left no trace either, which made a dead Send look like a press the
+   *  phone never delivered. */
+  const traceBlocked = (name: string) => {
+    let why = "";
+    try {
+      why = handlers.blockedBy?.() ?? "";
+    } catch {
+      // The reason is a convenience for a report; the press is traced anyway.
+    }
+    gather("blocked", `off: ${why || "?"}`, name);
+  };
+  let gathering: { entry: TraceEntry; key: string; firstAt: number; lastAt: number } | null = null;
+  const gather = (kind: string, outcome: string, name: string) => {
+    const at = now();
+    // A reason that only counts up (how long something has been pending) is
+    // the same reason: the line keeps the latest count.
+    const key = `${kind} ${outcome.replace(/\d+/g, "#")}`;
+    const open = gathering;
+    if (open && open.key === key && at - open.lastAt <= GATHER_MS && trace.at(-1) === open.entry) {
+      open.lastAt = at;
+      open.entry.outcome = outcome;
+      if (open.entry.events.length < TRACE_EVENTS) open.entry.events.push(`${name}@${Math.round(at - open.firstAt)}`);
+    } else {
+      const entry: TraceEntry = { at: Date.now(), kind, hold: 0, focus: describe(doc.activeElement), events: [`${name}@0`], outcome };
+      remember(entry);
+      gathering = { entry, key, firstAt: at, lastAt: at };
+    }
     persistTrace();
   };
 

@@ -390,7 +390,13 @@ device. Why the iPhone drops that release is still **not device-verified**.
 The controller therefore keeps a trace of the last presses (`sendPressTrace`,
 also in `localStorage["polyth.sendPress.trace"]`): event names, millisecond
 offsets, the outcome, and presses that landed beside Send on something else;
-never the message. If Send fails on a device again, read that trace from the
+never the message. Presses Send could not take are traced too, gathered into
+one line while they follow each other within 2 s: `blocked` on a switched-off
+Send, with what switched it off (the composer's `blockedBy`: `admitting 42s`,
+`empty (field has text)`, `model loading`…), and `covered` for a press squarely
+on Send's place that landed on something over it while a text field had focus.
+A tap that still leaves no line at all never reached the page near Send.
+If Send fails on a device again, read that trace from the
 device before changing the press. The person copies it from **Settings > Chat >
 Send with > Send diagnostics** (`SendDiagnosticsButton`, `sendPressReport`): the
 trace with the web build id, the browser's user agent and the viewport, on the

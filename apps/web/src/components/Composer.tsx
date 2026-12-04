@@ -380,12 +380,20 @@ const subscribeAdmissions = (listener: () => void) => {
   return () => { admissionListeners.delete(listener); };
 };
 const admissionSnapshot = () => admissionVersion;
+/** When each session's admission began: the Send press trace says how long a
+ *  switched-off Send has been waiting on it. */
+const admittingSince = new Map<string, number>();
 const sessionAdmitting = (sessionId: string | null | undefined): boolean =>
   !!sessionId && (admittingSessions.get(sessionId) ?? 0) > 0;
 function markSessionAdmitting(sessionId: string, value: boolean): void {
   const count = (admittingSessions.get(sessionId) ?? 0) + (value ? 1 : -1);
-  if (count > 0) admittingSessions.set(sessionId, count);
-  else admittingSessions.delete(sessionId);
+  if (count > 0) {
+    if (!admittingSessions.has(sessionId)) admittingSince.set(sessionId, Date.now());
+    admittingSessions.set(sessionId, count);
+  } else {
+    admittingSessions.delete(sessionId);
+    admittingSince.delete(sessionId);
+  }
   admissionVersion += 1;
   for (const listener of [...admissionListeners]) listener();
 }
@@ -3870,6 +3878,7 @@ function ComposerBody({
   // control of the rail. Only a message that can be kept starts a hold;
   // anything else is a plain press.
   const canParkRef = useRef<() => boolean>(() => false);
+  const sendBlockedByRef = useRef<() => string>(() => "");
   // People mode sends a person message, never a draft chat: holding Send there
   // must not announce a saved draft while the message goes out to people. The
   // gesture itself is a setting: its length is the person's, and 0 turns it
@@ -3930,6 +3939,7 @@ function ComposerBody({
       onDraft: keepHeldDraft,
       onCue: showHoldCue,
       onCueDropped: dropHoldCue,
+      blockedBy: () => sendBlockedByRef.current(),
     });
   }, [keepHeldDraft, showHoldCue, dropHoldCue]);
   // A finger that lands on a composer control ends the word the keyboard is
@@ -4834,14 +4844,33 @@ function ComposerBody({
     && isCompactCommand(liveText.trim(), commandCatalog.items, selectedCommandRef.current);
   const hostOnlyCommandReady = (isHostOnlyExtensionCommand(draftNativeCommand) || draftCompactCommand)
     && attachments.length === 0;
+  const historyImporting = Boolean(session?.historyImport && session.historyImport.state !== "complete");
+  const nothingToSend = queueEdit ? !liveText.trim() : (!liveText.trim() && attachments.length === 0 && imageChoice.pending.length === 0);
+  const modelBlocksSend = !queueEdit && !shellMode && (modelAbsenceBlocksSend || profileMissing) && !hostOnlyCommandReady;
   const sendDisabled = creatingSession
-    || Boolean(session?.historyImport && session.historyImport.state !== "complete")
+    || historyImporting
     || sendPending
     || compactPending
     || queueEditSaving
     || borrowedEpochPending
-    || (queueEdit ? !liveText.trim() : (!liveText.trim() && attachments.length === 0 && imageChoice.pending.length === 0))
-    || (!queueEdit && !shellMode && (modelAbsenceBlocksSend || profileMissing) && !hostOnlyCommandReady);
+    || nothingToSend
+    || modelBlocksSend;
+  // What a press on a switched-off Send is told it hit (composer/sendPress.ts
+  // trace): names only, never the text.
+  sendBlockedByRef.current = () => {
+    const since = session?.id ? admittingSince.get(session.id) : undefined;
+    return [
+      creatingSession && "creating chat",
+      historyImporting && "importing history",
+      sendPending && `admitting${since === undefined ? "" : ` ${Math.round((Date.now() - since) / 1000)}s`}`,
+      compactPending && "compacting",
+      queueEditSaving && "saving queued",
+      borrowedEpochPending && "runtime pending",
+      // A field that shows text the composer does not hold is its own defect.
+      nothingToSend && (inputRef.current?.getText().trim() ? "empty (field has text)" : "empty"),
+      modelBlocksSend && (profileMissing ? "profile missing" : `model ${modelAbsence}`),
+    ].filter(Boolean).join(", ");
+  };
   const hasDraft = liveText.trim() !== "" || attachments.length > 0 || imageChoice.pending.length > 0;
   // Answer later: a question or approval that arrives while this draft is
   // unsent folds into the waiting line; sending or clearing opens it again.
