@@ -57,6 +57,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PolythLinkPlugin.class);
         registerPlugin(PolythDiscoveryPlugin.class);
         registerPlugin(PolythNavigationPlugin.class);
+        registerPlugin(PolythPowerStatePlugin.class);
         registerPlugin(PolythPushPlugin.class);
         super.onCreate(savedInstanceState);
         installRenderProcessRecovery();

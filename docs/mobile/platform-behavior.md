@@ -116,6 +116,19 @@ Android Back consumes exactly one layer per press:
 It never blindly calls browser history, so the user cannot back into the
 packaged connection origin or out to an unrelated site.
 
+### Battery saving
+
+The `PolythPowerState` plugin (iOS `SceneDelegate.swift`: Low Power Mode;
+Android `PolythPowerStatePlugin.java`: Battery Saver) answers `getState()` and
+sends `powerStateChange` on each switch. The bridge (`nativeBridge.ts`) reads
+it at install and again on every return to the foreground, since a switch made
+while the app was suspended is not reliably reported, and the page marks
+`html[data-low-power="true"]` (`apps/web/src/lowPowerMode.ts`). While it is
+on, the navigation drawer appears at once instead of sliding in with its
+staggered toolbar and list; it still slides out. App builds without the plugin
+and the browser keep the full entrance. See "Motion" in
+`docs/dev/design-system.md`.
+
 ## Launch and reveal
 
 UX-LAUNCH: from the app icon to a usable workspace the user sees one picture,

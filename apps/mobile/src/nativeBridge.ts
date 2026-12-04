@@ -76,6 +76,9 @@ export interface NativeMobileCallbacks {
   setKeyboardInset(height: number, options?: { followKeyboard?: boolean }): void;
   /** The keyboard's real slide for the move being reported (iOS app only). */
   setKeyboardMotion?(motion: NativeKeyboardMotion): void;
+  /** iOS Low Power Mode / Android Battery Saver, read at install, on every
+   *  switch and whenever the app returns to the foreground. */
+  setLowPowerMode?(enabled: boolean): void;
 }
 
 
@@ -97,6 +100,15 @@ interface NativeListenerHandle {
 const KeyboardMotion = registerPlugin<{
   addListener(eventName: "keyboardMotion", listener: (event: KeyboardMotionEvent) => void): Promise<PluginListenerHandle>;
 }>("PolythKeyboardMotion");
+
+interface PowerStateEvent {
+  lowPowerMode?: unknown;
+}
+
+const PowerState = registerPlugin<{
+  getState(): Promise<PowerStateEvent>;
+  addListener(eventName: "powerStateChange", listener: (event: PowerStateEvent) => void): Promise<PluginListenerHandle>;
+}>("PolythPowerState");
 
 /** A Capacitor listener can finish registering after its host has gone away.
  * Keep only handles from the current installation; late handles remove
@@ -365,8 +377,26 @@ export function installNativeMobileIntegration(callbacks: NativeMobileCallbacks)
   // notifications/browser fallback rather than disabling delivery.
   void refreshNativePushStatus().catch(() => undefined);
 
+  // Battery saving, so the page can skip entrances that stutter under it.
+  // Re-read on every return to the foreground: a switch made while the app
+  // was suspended is not reliably reported once it resumes.
+  let refreshPowerState = (): void => undefined;
+  if (callbacks.setLowPowerMode && Capacitor.isPluginAvailable("PolythPowerState")) {
+    const setLowPowerMode = callbacks.setLowPowerMode;
+    const applyPowerState = (event: PowerStateEvent | null | undefined): void => {
+      if (!installed || generation !== installationGeneration) return;
+      setLowPowerMode(event?.lowPowerMode === true);
+    };
+    refreshPowerState = () => {
+      void PowerState.getState().then(applyPowerState, () => undefined);
+    };
+    retainNativeListener(generation, PowerState.addListener("powerStateChange", applyPowerState));
+    refreshPowerState();
+  }
+
   retainNativeListener(generation, App.addListener("appStateChange", ({ isActive }) => {
     callbacks.setForeground(isActive);
+    if (isActive) refreshPowerState();
   }));
 
   retainNativeListener(generation, App.addListener("appUrlOpen", ({ url }) => {

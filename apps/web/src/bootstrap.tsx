@@ -20,6 +20,7 @@ import { installNativeConnectionCommands, isLinkClientPage, returnToConnectionHu
 import { applySettingsToDom } from "./settings.ts";
 import { applyUiSettings } from "./uiPrefs.ts";
 import { setNativeKeyboardInset, setNativeKeyboardMotion, startMobileViewport } from "./mobileViewport.ts";
+import { setNativeLowPowerMode } from "./lowPowerMode.ts";
 import { startViewportProbe } from "./viewportProbe.ts";
 import {
   closePackageWindow,
@@ -169,6 +170,7 @@ installNativeMobileIntegration({
   },
   setKeyboardInset: setNativeKeyboardInset,
   setKeyboardMotion: setNativeKeyboardMotion,
+  setLowPowerMode: setNativeLowPowerMode,
 });
 installShell();
 installNativeConnectionCommands();

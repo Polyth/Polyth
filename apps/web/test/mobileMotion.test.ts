@@ -126,3 +126,50 @@ test("mobile surface motion uses shared tokens, directional exits, and no privat
   assert.doesNotMatch(navigatorCss, /@keyframes mobile-navigator-(?:in|out)[^{]*\{[^}]*\b\d{3,}ms/s);
   assert.doesNotMatch(headerCss, /@keyframes mobile-session-sheet-(?:drop|lift)[^{]*\{[^}]*\b\d{3,}ms/s);
 });
+
+test("battery saving makes the phone Navigator appear at once and keeps its exit", async () => {
+  const [navigatorCss, bootstrap] = await Promise.all([
+    read("../src/components/mobile/MobileNavigator.css"),
+    read("../src/bootstrap.tsx"),
+  ]);
+  const rule = /html\[data-low-power="true"\] :is\(([\s\S]*?)\n\)\s*\{\s*animation:\s*none;\s*\}/.exec(navigatorCss);
+  assert.ok(rule, "one data-low-power rule turns the entrance off");
+  const selectors = rule[1] ?? "";
+  // Every staggered part of the entrance: the drawer, its backdrop, the
+  // toolbar, the list and the open projects' bodies.
+  for (const part of [
+    /\.mobile-navigator:not\(\.is-closing\),/,
+    /\.mobile-nav-backdrop:not\(\.is-closing\),/,
+    /\.mobile-navigator:not\(\.is-closing\) > :is\(\.mobile-nav-toolbar, \.mobile-nav-scroll, \.mobile-nav-pins\),/,
+    /\.mobile-navigator:not\(\.is-closing\) \.mobile-nav-project-body/,
+  ]) assert.match(selectors, part);
+  // The exit timer (scheduleSurfaceExit) waits for the slide-out, so the
+  // exit must keep playing.
+  assert.doesNotMatch(selectors, /\.is-closing(?!\))/);
+  assert.match(bootstrap, /setLowPowerMode: setNativeLowPowerMode,/);
+});
+
+test("the native low-power report toggles data-low-power on <html> only when it changes", async () => {
+  const { setNativeLowPowerMode } = await import("../src/lowPowerMode.ts");
+  const dataset: Record<string, string | undefined> = {};
+  let writes = 0;
+  const tracked = new Proxy(dataset, {
+    set(target, key, value) { writes += 1; return Reflect.set(target, key, value); },
+    deleteProperty(target, key) { writes += 1; return Reflect.deleteProperty(target, key); },
+  });
+  const previous = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = { documentElement: { dataset: tracked } };
+  try {
+    setNativeLowPowerMode(false);
+    assert.equal(writes, 0, "an off report on a page that is already off writes nothing");
+    setNativeLowPowerMode(true);
+    assert.equal(dataset.lowPower, "true");
+    setNativeLowPowerMode(true);
+    assert.equal(writes, 1, "a repeated report does not restyle the app again");
+    setNativeLowPowerMode(false);
+    assert.equal("lowPower" in dataset, false);
+    assert.equal(writes, 2);
+  } finally {
+    (globalThis as { document?: unknown }).document = previous;
+  }
+});

@@ -204,6 +204,19 @@ html[data-appearance="light"] .mobile-navigator {
   animation: mobile-nav-scroll-in var(--motion-surface) var(--motion-ease) 68ms both;
 }
 
+/* Battery saving (data-low-power, lowPowerMode.ts): the drawer appears whole
+   at once. Under a throttled CPU the staggered entrance showed the toolbar
+   alone for a moment before the list caught up. The exit, already painted,
+   still slides out, so the exit timer keeps its full length. */
+html[data-low-power="true"] :is(
+  .mobile-navigator:not(.is-closing),
+  .mobile-nav-backdrop:not(.is-closing),
+  .mobile-navigator:not(.is-closing) > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins),
+  .mobile-navigator:not(.is-closing) .mobile-nav-project-body
+) {
+  animation: none;
+}
+
 /* ---- swipe ----------------------------------------------------------------
    A swipe from Chat mounts the drawer as a peek: inert, resting off-screen on
    the inline-start side, moved by the finger through an inline transform

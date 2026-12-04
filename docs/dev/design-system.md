@@ -176,6 +176,12 @@ rail's side, `--motion-window`/`--motion-window-ease`); a dock ⇄ layer change
 caused by the window rather than the person does not animate at all (`ui.md`
 §4.2). Reduced motion is handled globally; do not add per-component
 `animation: none` blocks unless you need a non-zero fallback.
+Battery saving on the phone apps (iOS Low Power Mode, Android Battery Saver)
+is narrower: the native `PolythPowerState` plugin sets `html[data-low-power]`
+(`apps/web/src/lowPowerMode.ts`), and only entrances that stutter under a
+throttled CPU opt out with it — today the phone Navigator's staggered
+entrance, which otherwise showed its toolbar alone before the list. Its exit
+and every other motion keep playing. Browsers have no such signal.
 
 ## 6. Icons
 
