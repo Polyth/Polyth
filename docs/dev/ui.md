@@ -4374,7 +4374,10 @@ rest the tab's state sets it.
 *The spine* is a line of the stack: no plate, the first mark on the marks'
 column, no chevron of its own (the tab right below it is its fold glyph), and
 the whole line is one button (`aria-expanded`, named after every hidden line)
-that opens the stack; under the pointer it takes the subagent rows' quiet
+that opens the stack, except a token with its own action
+(`PendingStackToken.use`): a press on the suggested prompt's token takes the
+prompt as an editable draft, as Tab does, and the stack stays folded (Enter on
+the focused spine still opens it); under the pointer it takes the subagent rows' quiet
 `--surface-overlay-hover` band, never the shell's button slab. Each hidden line
 is its own mark plus its shortest value (`3h 26m`, `2`), in stack order; the
 most important line speaks in words instead (the agent's status, else the

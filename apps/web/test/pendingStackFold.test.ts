@@ -2,7 +2,8 @@
 // the pending stack"): the card's tab folds every line into one spine on the
 // stack's grid and opens them again from the same place, the spine names
 // every hidden line in stack order, the fold is a per-device preference, Tab
-// still takes the suggestion while folded, a stack of one row never offers a
+// or a press on its token still takes the suggestion while folded (the rest
+// of the spine opens the stack), a stack of one row never offers a
 // fold, and a line's own chevron folds that line alone (Alt+click: every
 // line). Measured in a real browser: these are layout facts.
 import { after, before, test } from "node:test";
@@ -318,7 +319,17 @@ test("the card's tab folds the open stack into one spine on the stack's grid and
     await page.waitForFunction((text) => (document.querySelector(".composer textarea") as HTMLTextAreaElement).value === text, SUGGESTION);
     await page.fill(".composer textarea", "");
 
-    // The tab opens the stack again from the same place; so does the spine.
+    // A press on the folded suggestion takes it as a draft too, and the stack stays folded.
+    await page.click(".pending-stack-token[data-token='suggestion'][data-use]");
+    await page.waitForFunction((text) => (document.querySelector(".composer textarea") as HTMLTextAreaElement).value === text, SUGGESTION);
+    assert.equal(await page.evaluate(() => document.querySelector(".pending-stack-tab > button")?.getAttribute("aria-expanded")), "false",
+      "taking the suggestion does not open the stack");
+    assert.equal(await page.evaluate(() => document.activeElement?.matches(".composer textarea") ?? false), true, "the editor keeps the focus");
+    await page.fill(".composer textarea", "");
+    await page.waitForSelector(".pending-stack-token[data-token='suggestion']");
+
+    // The tab opens the stack again from the same place; so does the spine
+    // anywhere but the suggestion.
     await page.click(TAB);
     await page.waitForSelector(".session-waits");
     state = await probe(page);
@@ -326,7 +337,7 @@ test("the card's tab folds the open stack into one spine on the stack's grid and
     assert.equal(state.pref, "false");
     await page.click(TAB);
     await folded(page);
-    await page.click(".pending-stack-spine");
+    await page.click(".pending-stack-token[data-token='waits']");
     await page.waitForFunction(() => document.querySelector(".pending-stack-tab > button")?.getAttribute("aria-expanded") === "true");
     state = await probe(page);
     assert.ok(state.waits && state.queue, "the spine opens the lines again");

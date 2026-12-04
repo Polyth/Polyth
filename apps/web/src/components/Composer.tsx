@@ -4122,13 +4122,17 @@ function ComposerBody({
     blocked: shellMode || Boolean(queueEdit) || creatingSession || Boolean(activeMode),
   });
   // Folded, the stack says the suggestion in words unless the agent works;
-  // Tab still takes it.
+  // Tab still takes it, and so does a press on it in the spine (the rest of
+  // the spine opens the stack). The spine may hold an earlier render's
+  // token: its action reads the current one through a ref.
+  const acceptSuggestionRef = useRef(() => {});
   const suggestionStackRef = usePendingStackToken(promptSuggestion ? {
     id: "suggestion",
     icon: <UiIcon icon={AssistIcon} size="sm" />,
     accent: true,
     lead: { text: promptSuggestion, rank: 10, hint: "Tab" },
     label: `${tr("composer.promptSuggestionLabel")}: ${promptSuggestion}`,
+    use: { run: () => acceptSuggestionRef.current(), label: tr("composer.promptSuggestionAccept") },
   } : null);
   const acceptPromptSuggestion = () => {
     const input = inputRef.current;
@@ -4136,6 +4140,7 @@ function ComposerBody({
     input.replaceText(promptSuggestion, { anchor: promptSuggestion.length });
     input.focus();
   };
+  acceptSuggestionRef.current = acceptPromptSuggestion;
 
   const restoreClearedDraft = () => {
     const lost = clearedDraftRef.current;

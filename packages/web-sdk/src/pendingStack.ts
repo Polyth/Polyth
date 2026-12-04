@@ -45,6 +45,11 @@ export interface PendingStackToken {
   accent?: boolean;
   /** The token in words, for the spine's accessible name. */
   label: string;
+  /** A press on this token in the folded spine does the line's own action
+   *  (the suggested prompt: take it as a draft) instead of opening the stack;
+   *  `label` is its tip. The spine may hold an earlier render's token, so
+   *  `run` must act on current state. The keyboard still opens the stack. */
+  use?: { run: () => void; label: string };
   /** Rows the line takes in the open stack: 1 by default, 0 for a token that
    *  shares a row another token already counts. */
   rows?: number;
@@ -653,7 +658,7 @@ function sameToken(a: PendingStackToken, b: PendingStackToken): boolean {
   return a === b || (
     // The icon is a fresh element every render; its kind is the token's id.
     a.id === b.id && a.value === b.value && a.label === b.label && a.attention === b.attention
-    && a.accent === b.accent && a.rows === b.rows
+    && a.accent === b.accent && a.rows === b.rows && a.use?.label === b.use?.label
     && a.lead?.text === b.lead?.text && a.lead?.rank === b.lead?.rank && a.lead?.hint === b.lead?.hint
   );
 }

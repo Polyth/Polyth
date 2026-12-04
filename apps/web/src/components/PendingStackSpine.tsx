@@ -1,6 +1,8 @@
 // The folded pending stack: one line above the composer card that says what
 // the hidden lines hold, each as its own mark and shortest value, the most
-// important line in words. The whole line opens the stack. The fold-all
+// important line in words. The whole line opens the stack, except a token
+// with its own action (the suggested prompt): a press on it takes the
+// prompt as a draft and the stack stays folded. The fold-all
 // control is the card's own tab (`PendingStackTab`), centred on the card's
 // top edge, in the same place folded and open; a line's own chevron folds
 // that line alone. State and the fold itself live in
@@ -93,6 +95,16 @@ export default function PendingStackSpine() {
               data-token={token.id}
               {...(speaks ? { "data-lead": "" } : {})}
               {...(token.attention ? { "data-attention": "" } : {})}
+              // A press here does the line's own action, not the spine's
+              // opening; Enter on the focused spine still opens it.
+              {...(token.use ? {
+                "data-use": "",
+                title: token.use.label,
+                onClick: (event: MouseEvent) => {
+                  event.stopPropagation();
+                  token.use!.run();
+                },
+              } : {})}
             >
               <span className="pending-stack-mark" aria-hidden="true" {...(token.accent ? { "data-accent": "" } : {})}>
                 {token.icon}
