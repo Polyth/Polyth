@@ -42,10 +42,11 @@ export interface TextInputHandle {
   finishComposition(): void;
   /** Have the platform redraw the caret where the text now is, after the
    *  layout around the focused field changed without a selection change.
-   *  iOS draws the caret above the page and re-measures it only when the
-   *  selection moves, so a row that opened beside the field left the caret
-   *  over that row until the next tap or keystroke. No-op on other engines,
-   *  unfocused, or while composing. */
+   *  iOS draws the caret above the page and does not measure it again when
+   *  layout moves the field, so a row that opened beside the field left the
+   *  caret over that row until the next tap or keystroke. The field runs an
+   *  empty animation, whose end makes WebKit measure the caret again. No-op on
+   *  other engines, unfocused, or while composing. */
   refreshCaret(): void;
   /** Draw the field's decorations again for the text it holds: the host's
    *  `mentionSpans` answer changed without an edit. */
@@ -224,19 +225,13 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     refreshCaret() {
       const el = taRef.current;
       if (!el || el.ownerDocument.activeElement !== el || gate.current.composing || !caretDrawnOutsidePage()) return;
-      const { selectionStart: start, selectionEnd: end, selectionDirection: direction, scrollTop } = el;
-      // Step the selection away and back in one task: the platform sees a
-      // change and measures the caret again, the page never paints the step.
-      // An empty field has no other caret place, so its value steps instead.
-      if (el.value) {
-        const away = start > 0 ? start - 1 : 1;
-        el.setSelectionRange(away, away);
-      } else {
-        el.value = " ";
-        el.value = "";
-      }
-      el.setSelectionRange(start, end, direction);
-      el.scrollTop = scrollTop;
+      if (typeof el.animate !== "function") return;
+      // iOS WebKit measures the caret again when an animation ends on an
+      // element that holds the selection (WebPage::animationDidFinishForElement
+      // in WebPageIOS.mm). Stepping the selection away and back did not move
+      // it on a phone. This animation has no keyframes: it ends a frame later
+      // and changes no style, layer, text or selection.
+      el.animate([], { duration: 1 });
     },
     redraw() {
       syncMirror();

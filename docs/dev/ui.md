@@ -3603,10 +3603,14 @@ animation), or on a resting phone row: a file engages it and
 On phones the editor's cap leaves the tray its room. Once the row has opened
 or closed beside a focused editor, the Composer asks the field to redraw its
 caret (`TextInputHandle.refreshCaret`): iOS WebKit draws the caret above the
-page and re-measures it only on a selection change, so it stayed over the
-files until the next tap or keystroke. The field steps its selection away and
-back in one task (an empty field steps its value), only on an engine that
-supports `-webkit-touch-callout`, only while focused and not composing.
+page and does not measure it again when layout moves the field, so it stayed
+over the files until the next tap or keystroke. Stepping the selection away
+and back did not move it on a phone. WebKit measures the caret again when an
+animation ends on an element that holds the selection
+(`WebPage::animationDidFinishForElement`), so the field runs a 1 ms animation
+with no keyframes. This happens only on an engine that supports
+`-webkit-touch-callout`, only while the field is focused and not composing,
+and the text and selection are never touched.
 `apps/web/test/composerAttachmentTray.test.ts` scrubs the real Composer
 through both changes, removes and restores files in place, and counts the
 caret refresh.
