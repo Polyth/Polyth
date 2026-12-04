@@ -15,7 +15,7 @@ import {
   REMOTE_PROCESSES_COMMAND, remoteFileCommand, runLocal, serviceCommand,
 } from "./collect.ts";
 import { historyStore, machineIdOf, type HistoryStore } from "./history.ts";
-import { failure, policyStore, requireAgentAccess, validHostLogPath, validJournalSource, validLogPath } from "./policy.ts";
+import { failure, policyStore, publicPolicy, requireAgentAccess, validHostLogPath, validJournalSource, validLogPath } from "./policy.ts";
 
 export function createMonitoringService(host: ServerPackageHost) {
   let enabled = false;
@@ -129,7 +129,7 @@ export function createMonitoringService(host: ServerPackageHost) {
           || (access.agentAccess?.processes === true && !policy.agentAccess.processes);
         if (hostWide) throw failure("forbidden", "Only the instance owner can approve this server's journals, services, process names or host log files");
       }
-      return policyStore(host.spaceStorage(space)).put(projectId, value, expectedRevision);
+      return policyStore(host.spaceStorage(space)).put(projectId, value, expectedRevision, space.userId);
     },
     async snapshot(space: SpaceContext, projectId: string): Promise<MonitoringSnapshot> {
       const { epoch, project, policy } = await prepare(space, projectId);
@@ -196,7 +196,7 @@ export function createMonitoringService(host: ServerPackageHost) {
       const action = input.action;
       if (action === "policy") {
         const { policy, project } = await access(ctx);
-        return { policy, host: describe(project), fileTailsAvailable: !project.remote && platform() === "linux", readOnly: true };
+        return { policy: publicPolicy(policy), host: describe(project), fileTailsAvailable: !project.remote && platform() === "linux", readOnly: true };
       }
       if (action !== "metrics" && action !== "services" && action !== "logs" && action !== "processes" && action !== "history") throw failure("invalid-input", "Unknown Monitoring action");
       // History is older metrics: it needs the same grant, not a new one.
@@ -239,7 +239,7 @@ export function monitoringRoutes(service: MonitoringService, incidents?: Monitor
     const projectId = rc.url.searchParams.get("projectId") ?? "";
     if (rc.method === "GET") {
       if (rc.path === "/api/monitoring/hosts") rc.json(200, { items: await service.hosts(rc.space, { instanceOwner: hasInstanceOwnerAuthority(rc) }) });
-      else if (rc.path === "/api/monitoring/policy") rc.json(200, await service.policy(rc.space, projectId));
+      else if (rc.path === "/api/monitoring/policy") rc.json(200, publicPolicy(await service.policy(rc.space, projectId)));
       else if (rc.path === "/api/monitoring/snapshot") rc.json(200, await service.snapshot(rc.space, projectId));
       else if (rc.path === "/api/monitoring/history") rc.json(200, await service.history(rc.space, projectId, rc.url.searchParams.get("range")));
       else if (rc.path === "/api/monitoring/processes") rc.json(200, await service.processes(rc.space, projectId, { instanceOwner: hasInstanceOwnerAuthority(rc) }));
@@ -256,7 +256,7 @@ export function monitoringRoutes(service: MonitoringService, incidents?: Monitor
       // A package-tool agent or paired device cannot grant itself host access.
       requireLocalTunnelAdmin(rc);
       const input = await rc.body();
-      rc.json(200, await service.putPolicy(rc.space, projectId, input.policy, input.expectedRevision, { instanceOwner: hasInstanceOwnerAuthority(rc) }));
+      rc.json(200, publicPolicy(await service.putPolicy(rc.space, projectId, input.policy, input.expectedRevision, { instanceOwner: hasInstanceOwnerAuthority(rc) })));
       return true;
     }
     if (rc.path === "/api/monitoring/ask" && rc.method === "POST" && incidents) {

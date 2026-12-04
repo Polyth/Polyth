@@ -22,8 +22,8 @@ test("incident state is per Space, persisted and expired at the quiet window", (
   const file = join(dir, "s", "packages/monitoring/incidents.json");
   const store = incidentStore(storageIn(dir)("s"));
   store.open("p", "chat-1", 1_000);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { v: 1, projects: { p: { sessionId: "chat-1", openedAt: 1_000, lastWarningAt: 1_000 } } },
-    "only ids and timestamps reach disk");
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { v: 2, projects: { p: { sessionId: "chat-1", openedAt: 1_000, lastWarningAt: 1_000, problems: {}, chatAt: 1_000 } } },
+    "only ids, problem keys and timestamps reach disk");
 
   assert.equal(store.active(1_000 + INCIDENT_QUIET_MS - 1, "p")?.sessionId, "chat-1");
   assert.equal(store.active(1_000 + INCIDENT_QUIET_MS, "p"), undefined, "a quiet window expires the incident");
@@ -66,7 +66,7 @@ test("a corrupt file is empty state, warns once and is replaced by the next writ
   assert.equal(store.active(0, "p"), undefined);
   assert.equal(store.openCount(0), 0);
   store.open("p", "chat-1", 10);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { v: 1, projects: { p: { sessionId: "chat-1", openedAt: 10, lastWarningAt: 10 } } });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { v: 2, projects: { p: { sessionId: "chat-1", openedAt: 10, lastWarningAt: 10, problems: {}, chatAt: 10 } } });
 });
 
 test("records with the wrong shape or a missing file are ignored, never thrown", (t) => {
@@ -78,4 +78,44 @@ test("records with the wrong shape or a missing file are ignored, never thrown",
   const store = incidentStore(storageIn(dir)("s"));
   assert.equal(store.active(2, "p"), undefined, "an invalid record is skipped");
   assert.equal(store.active(2, "q")?.sessionId, "chat-2", "a valid sibling still loads");
+});
+
+test("a v1 file reads as v2: the chat is kept, problems are empty and told is unknown", (t) => {
+  const dir = tempDir(t);
+  const file = join(dir, "s", "packages/monitoring/incidents.json");
+  mkdirSync(join(dir, "s", "packages/monitoring"), { recursive: true });
+  writeFileSync(file, JSON.stringify({ v: 1, projects: { p: { sessionId: "chat-1", openedAt: 5, lastWarningAt: 6 } } }));
+  const item = incidentStore(storageIn(dir)("s")).active(10, "p")!;
+  assert.equal(item.sessionId, "chat-1");
+  assert.deepEqual({ ...item.problems }, {});
+  assert.equal(item.told, undefined);
+});
+
+test("problems keep when they began, when they cleared and their peak; a returning one reopens", (t) => {
+  const dir = tempDir(t);
+  const file = join(dir, "s", "packages/monitoring/incidents.json");
+  const store = incidentStore(storageIn(dir)("s"));
+  assert.equal(store.sync("p", [], 0), undefined, "no problem, no record");
+  store.sync("p", [{ key: "disk:/tmp", kind: "disk", subject: "/tmp", value: 91 }, { key: "load", kind: "load", value: 1.5 }], 1_000);
+  store.sync("p", [{ key: "disk:/tmp", kind: "disk", subject: "/tmp", value: 97 }], 2_000);
+  const stored = () => JSON.parse(readFileSync(file, "utf8")).projects.p;
+  assert.deepEqual(stored().problems["disk:/tmp"], { kind: "disk", subject: "/tmp", since: 1_000, peak: 97 });
+  assert.deepEqual(stored().problems.load, { kind: "load", since: 1_000, clearedAt: 2_000, peak: 1.5 });
+  store.sync("p", [{ key: "disk:/tmp", kind: "disk", subject: "/tmp", value: 92 }, { key: "load", kind: "load", value: 1.2 }], 3_000);
+  assert.deepEqual(stored().problems.load, { kind: "load", since: 1_000, peak: 1.5 }, "a returning key clears clearedAt and keeps its start");
+  assert.equal(stored().problems["disk:/tmp"].peak, 97, "a peak never falls");
+  assert.equal(store.openCount(3_000), 0, "an incident without a chat is not a chat");
+  store.open("p", "chat-1", 4_000, { told: { at: 4_000, keys: ["load"] } });
+  assert.equal(store.openCount(4_000), 1);
+  assert.deepEqual(incidentStore(storageIn(dir)("s")).active(4_000, "p")?.told, { at: 4_000, keys: ["load"] });
+  assert.ok(Object.keys(incidentStore(storageIn(dir)("s")).active(4_000, "p")!.problems).length === 2, "opening a chat keeps the problems");
+});
+
+test("a proto-named project or problem key is never stored", (t) => {
+  const dir = tempDir(t);
+  const store = incidentStore(storageIn(dir)("s"));
+  store.sync("__proto__", [{ key: "load", kind: "load" }], 1);
+  store.sync("p", [{ key: "__proto__", kind: "load" }, { key: "memory", kind: "memory" }], 1);
+  assert.equal(Object.keys(store.active(1, "p")!.problems).join(), "memory");
+  assert.equal(({} as Record<string, unknown>).load, undefined);
 });

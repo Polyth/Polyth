@@ -98,7 +98,7 @@ test("a warning leads with what is wrong, in numbers, with one primary action", 
   assert.deepEqual(primary.map((item) => item.textContent), ["Ask an agent to look"], "accent goes to the action, not to a tab");
   await view.click("Ask an agent to look");
   assert.deepEqual(asks, ["POST"]);
-  assert.deepEqual(view.opened, ["chat-1"]);
+  assert.deepEqual(view.opened, [], "starting a chat stays in Monitoring; the card follows it");
 });
 
 test("the numbers are live by default: no checkbox, Refresh or Rules tab to find", async (t) => {
@@ -113,12 +113,71 @@ test("the numbers are live by default: no checkbox, Refresh or Rules tab to find
   assert.deepEqual(view.settings, ["monitoring"]);
 });
 
-test("an open incident chat is offered instead of starting another", async (t) => {
-  const view = await mount(t, { snapshot: snapshot(["load"]), incident: { sessionId: "chat-9", openedAt: Date.now() } });
-  assert.match(view.text(), /An agent has been on this since/);
+const incidentAgent = (over: Record<string, unknown> = {}) => ({
+  sessionId: "chat-9", projectId: "p1", projectName: "Polyth", status: "idle", startedAt: Date.now() - 3_600_000,
+  told: { at: Date.now() - 3_600_000, keys: ["load"] }, ...over,
+});
+
+test("an idle incident chat shows its answer, only what is new, and sends that instead of navigating", async (t) => {
+  const asks: string[] = [];
+  const incident = { sessionId: "chat-9", openedAt: Date.now() - 3_600_000, problems: [{ key: "load", kind: "load", since: Date.now() - 3_600_000 }],
+    agent: incidentAgent({ reply: { at: Date.now() - 600_000, text: "Load is from the nightly backup." } }) };
+  const view = await mount(t, { snapshot: snapshot(["load", "disk"]), incident, asks });
+  assert.match(view.text(), /The agent answered about load/);
+  assert.match(view.text(), /Load is from the nightly backup\./);
+  assert.match(view.text(), /New since then:/);
+  assert.match(view.text(), /disk \/ — 91%/);
   assert.equal(view.buttons().some((item) => item.textContent === "Ask an agent to look"), false);
-  await view.click("Open the agent's chat");
+  await view.click("Send to the agent");
+  assert.deepEqual(asks, ["POST"]);
+  assert.deepEqual(view.opened, [], "sending to the chat stays in Monitoring");
+});
+
+test("an incident from before stage 1 does not claim what the chat was told", async (t) => {
+  const incident = { sessionId: "chat-9", openedAt: Date.now() - 3_600_000, agent: incidentAgent({ told: { at: 0, keys: [] as string[] } }) };
+  const view = await mount(t, { snapshot: snapshot(["disk"]), incident });
+  assert.match(view.text(), /The agent answered/);
+  assert.doesNotMatch(view.text(), /The agent answered about/);
+  assert.match(view.text(), /New since then:/);
+});
+
+test("opening the incident chat asks Polyth for the agent's own session", async (t) => {
+  const incident = { sessionId: "chat-9", openedAt: Date.now() - 3_600_000, agent: incidentAgent({ reply: { at: Date.now() - 600_000, text: "All healthy." } }) };
+  const view = await mount(t, { snapshot: snapshot(["load"]), incident });
+  assert.equal(view.buttons().some((item) => item.textContent === "Send to the agent"), false, "nothing new to send");
+  await view.click("Open the chat");
   assert.deepEqual(view.opened, ["chat-9"]);
+});
+
+test("a running agent says it is working and offers no send action", async (t) => {
+  const view = await mount(t, { snapshot: snapshot(["load"]), incident: { sessionId: "chat-9", openedAt: Date.now(), agent: incidentAgent({ status: "running" }) } });
+  assert.match(view.text(), /The agent is checking/);
+  assert.equal(view.buttons().some((item) => item.textContent === "Send to the agent"), false);
+  await view.click("Open the chat");
+  assert.deepEqual(view.opened, ["chat-9"]);
+});
+
+test("a waiting agent says the chat needs the person", async (t) => {
+  const view = await mount(t, { snapshot: snapshot(["load"]),
+    incident: { sessionId: "chat-9", openedAt: Date.now(), agent: incidentAgent({ status: "waiting", reply: { at: Date.now(), text: "May I restart nginx?" } }) } });
+  assert.match(view.text(), /The agent is waiting for you/);
+  assert.match(view.text(), /May I restart nginx\?/);
+  await view.click("Open the chat");
+  assert.deepEqual(view.opened, ["chat-9"]);
+});
+
+test("without an agent the card says so and whether one starts by itself", async (t) => {
+  const view = await mount(t, { snapshot: snapshot(["load"]), incident: { openedAt: Date.now() - 600_000, rules: { agent: false } } });
+  assert.match(view.text(), /No agent on it/);
+  assert.match(view.text(), /auto-start is off/);
+  assert.ok(view.buttons().some((item) => item.textContent === "Ask an agent to look"));
+});
+
+test("a problem open since yesterday says so instead of showing a bare clock time", async (t) => {
+  const since = (() => { const date = new Date(); date.setDate(date.getDate() - 1); date.setHours(6, 34, 0, 0); return date.getTime(); })();
+  const view = await mount(t, { snapshot: snapshot(["disk"]),
+    incident: { openedAt: since, problems: [{ key: "disk:/", kind: "disk", subject: "/", since }] } });
+  assert.match(view.text(), /Over the limit since yesterday at/);
 });
 
 test("without agent access an administrator is pointed at the permission", async (t) => {
@@ -154,15 +213,17 @@ test("Ukrainian reads from the inline text, including the new phrases", async (t
   assert.match(view.text(), /Огляд/);
 });
 
-test("a permission change autosaves the whole policy with its revision, with no Save button", async (t) => {
-  const puts: Array<{ expectedRevision: number; policy: ReturnType<typeof policy> }> = [];
+test("the settings page offers the incident agent and autosaves the whole policy with its revision", async (t) => {
+  const puts: Array<{ expectedRevision: number; policy: ReturnType<typeof policy> & { onIncident?: { agent: boolean } } }> = [];
   const view = await mount(t, { puts }, "en", "settings");
   assert.ok(!view.buttons().some((item) => /save|discard/i.test(item.textContent ?? "")));
+  assert.match(view.text(), /Start an agent/);
   const toggle = view.container.querySelector('[role="switch"]') as unknown as HTMLElement;
+  assert.ok(toggle, "the Start an agent switch exists");
   const { act } = await import("react");
   await act(async () => { toggle.click(); await new Promise((done) => setTimeout(done, 300)); });
   await view.settle();
-  assert.deepEqual(puts, [{ expectedRevision: 1, policy: policy(false) }]);
+  assert.deepEqual(puts, [{ expectedRevision: 1, policy: { ...policy(), onIncident: { agent: true } } }]);
 });
 
 test("the editor refuses exactly what the server would refuse", () => {

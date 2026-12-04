@@ -7,6 +7,8 @@ import { LogLines } from "./LogLines.tsx";
 import { OverviewPanel } from "./OverviewPanel.tsx";
 import { monitoringWords, type Words } from "./strings.ts";
 import { usePolling } from "./usePolling.ts";
+import { IncidentRulesSection } from "./IncidentRules.tsx";
+import type { IncidentRules } from "../src/contracts.ts";
 import {
   EmptyState as SettingsEmpty, ErrorState, NumberField, PageHead, Row, Section, SettingsConflictNote, Toggle, useSettingsDocument,
   type SettingsDocumentBinding, type SettingsDocumentSpec,
@@ -77,6 +79,7 @@ const monitoringPolicySpec = (projectId: string, t: Words): SettingsDocumentSpec
     memoryWarningPercent: t("Memory in use", "Використання пам’яті"),
     loadWarningRatio: t("Load per CPU core", "Навантаження на ядро CPU"),
     diskWarningPercent: t("Disk in use", "Використання диска"),
+    onIncident: t("When something is wrong", "Коли щось не так"),
   }),
 });
 
@@ -128,6 +131,22 @@ function PolicyEditor({ host, project, doc, policy, candidates, t }: { host: Web
     { id: "logs", label: t("Logs", "Логи"), description: t("The last lines of the log sources listed below. Add sources there; this switch alone shows nothing.", "Останні рядки джерел логів, перелічених нижче. Додайте джерела там — сам перемикач нічого не показує.") },
   ] as const;
   return <div className="pkg-monitoring-policy" data-settings-focus="monitoring.access">
+    <Section title={t("Limits", "Межі")} hint={t("An incident opens when a reading goes above one of these.", "Інцидент відкривається, коли показник перевищує одну з цих меж.")}>
+      <Row label={t("Memory in use", "Використання пам’яті")} hint={t("Share of total memory.", "Частка від усієї пам’яті.")} disabled={locked}>
+        <NumberField label={t("Memory in use", "Використання пам’яті")} unit="%" min={1} max={100} disabled={locked}
+          value={policy.memoryWarningPercent} onCommit={(value) => doc.set({ memoryWarningPercent: value })} />
+      </Row>
+      <Row label={t("Load per CPU core", "Навантаження на ядро CPU")} hint={t("Averaged over 5 minutes. 1 means every core is busy.", "У середньому за 5 хвилин. 1 означає, що всі ядра зайняті.")} disabled={locked}>
+        <NumberField label={t("Load per CPU core", "Навантаження на ядро CPU")} unit="×" min={0.1} max={10} step={0.1} disabled={locked}
+          value={policy.loadWarningRatio} onCommit={(value) => doc.set({ loadWarningRatio: value })} />
+      </Row>
+      <Row label={t("Disk in use", "Використання диска")} hint={t("Share of the fullest disk.", "Частка найзаповненішого диска.")} disabled={locked}>
+        <NumberField label={t("Disk in use", "Використання диска")} unit="%" min={1} max={100} disabled={locked}
+          value={policy.diskWarningPercent} onCommit={(value) => doc.set({ diskWarningPercent: value })} />
+      </Row>
+    </Section>
+    <IncidentRulesSection host={host} rules={policy.onIncident ?? { agent: false }} metricsAllowed={policy.agentAccess.metrics} locked={locked}
+      onChange={(patch: Partial<IncidentRules>) => doc.set((current) => ({ ...current, onIncident: { ...(current.onIncident ?? { agent: false }), ...patch } }))} t={t} />
     <Section title={t("What agents can read", "Що можуть читати агенти")} itemId="monitoring.access"
       hint={project.canEditPolicy ? t("Everything is off until you turn it on. Agents can only read, never change anything.", "Усе вимкнено, доки ви це не ввімкнете. Агенти можуть лише читати, нічого не змінюючи.")
         : t("Only Space administrators can change these permissions.", "Змінювати ці дозволи можуть лише адміністратори простору.")}>
@@ -155,20 +174,6 @@ function PolicyEditor({ host, project, doc, policy, candidates, t }: { host: Web
       </Row>
       {doc.invalid && <p className="pkg-monitoring-error" role="alert">{doc.invalid}</p>}
       <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
-    </Section>
-    <Section title={t("Warnings", "Попередження")} hint={t("The host is flagged when a reading goes above these limits.", "Хост позначається, коли показник перевищує ці межі.")}>
-      <Row label={t("Memory in use", "Використання пам’яті")} hint={t("Share of total memory.", "Частка від усієї пам’яті.")} disabled={locked}>
-        <NumberField label={t("Memory in use", "Використання пам’яті")} unit="%" min={1} max={100} disabled={locked}
-          value={policy.memoryWarningPercent} onCommit={(value) => doc.set({ memoryWarningPercent: value })} />
-      </Row>
-      <Row label={t("Load per CPU core", "Навантаження на ядро CPU")} hint={t("Averaged over 5 minutes. 1 means every core is busy.", "У середньому за 5 хвилин. 1 означає, що всі ядра зайняті.")} disabled={locked}>
-        <NumberField label={t("Load per CPU core", "Навантаження на ядро CPU")} unit="×" min={0.1} max={10} step={0.1} disabled={locked}
-          value={policy.loadWarningRatio} onCommit={(value) => doc.set({ loadWarningRatio: value })} />
-      </Row>
-      <Row label={t("Disk in use", "Використання диска")} hint={t("Share of the fullest disk.", "Частка найзаповненішого диска.")} disabled={locked}>
-        <NumberField label={t("Disk in use", "Використання диска")} unit="%" min={1} max={100} disabled={locked}
-          value={policy.diskWarningPercent} onCommit={(value) => doc.set({ diskWarningPercent: value })} />
-      </Row>
     </Section>
     <details className="pkg-monitoring-rules">
       <summary>{t("What agents are told", "Що повідомляють агентам")}</summary>

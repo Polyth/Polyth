@@ -395,8 +395,8 @@ export function SummaryLook(props: MachineLookProps) {
       <h3>{headline}</h3>
       <p>{size === "s" ? short : rich(sentences.join(" "))}</p>
       {tone === "warn" && size !== "s" && !editing && <div className="pkg-monw-actions">
-        {incident
-          ? <Button variant="primary" onClick={() => void host.conversation.openSession(incident.sessionId)}>{t("Open the agent's chat", "Відкрити чат агента")}</Button>
+        {incident?.sessionId
+          ? <Button variant="primary" onClick={() => void host.conversation.openSession(incident.sessionId!)}>{t("Open the agent's chat", "Відкрити чат агента")}</Button>
           : policy?.agentAccess.metrics
             ? <Button variant="primary" busy={asking} onClick={onAsk}>{t("Ask an agent to look", "Розібратися з агентом")}</Button>
             : null}

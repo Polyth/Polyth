@@ -539,3 +539,48 @@ test("a failed policy write changes nothing and the old revision still saves", {
   }
   assert.equal(store.put("project", { ...first, diskWarningPercent: 50 }, 1).revision, 2);
 });
+
+test("incident rule: absent follows the metrics grant, the default is off, and notifyUserId is server-owned", async (t) => {
+  const f = fixture(t);
+  assert.deepEqual(defaultPolicy().onIncident, { agent: false });
+  const { onIncident: _drop, ...older } = defaultPolicy();
+  assert.deepEqual(parsePolicy({ ...older, agentAccess: { metrics: true, services: false, logs: false } }, 1).onIncident, { agent: true });
+  assert.deepEqual(parsePolicy({ ...older, agentAccess: { metrics: false, services: false, logs: false } }, 1).onIncident, { agent: false });
+  // The browser cannot choose who is notified.
+  const forged = parsePolicy({ ...defaultPolicy(), onIncident: { agent: true, notifyUserId: "victim" } }, 1);
+  assert.deepEqual(forged.onIncident, { agent: true });
+  const saved = (await f.grant())!;
+  assert.deepEqual(saved.onIncident, { agent: false }, "an explicit rule is kept even with the metrics grant");
+  const store = policyStore(storage(f.one.storageDir));
+  const next = store.put(f.local.id, { ...defaultPolicy(), onIncident: { agent: true, notifyUserId: "victim" } }, 0, "owner");
+  assert.equal(next.onIncident?.notifyUserId, "owner", "turning the agent on records the saver, not the browser's value");
+  const keep = store.put(f.local.id, { ...next, onIncident: { agent: true, notifyUserId: "other" } }, 1, "admin-2");
+  assert.equal(keep.onIncident?.notifyUserId, "owner", "a later saver does not take the notification over");
+  const off = store.put(f.local.id, { ...keep, onIncident: { agent: false } }, 2, "admin-2");
+  assert.equal(off.onIncident?.agent, false);
+  assert.equal(store.put(f.local.id, { ...off, onIncident: { agent: true } }, 3, "admin-2").onIncident?.notifyUserId, "admin-2", "false to true records the new saver");
+  // Routes never show it.
+  const routes = monitoringRoutes(f.service);
+  let body: unknown;
+  const request = (method: string, path: string, input?: unknown) => ({
+    path, method, url: new URL(`http://test${path}?projectId=${f.local.id}`), space: f.one, principal: { kind: "ui-session" },
+    ingress: { kind: "public-http", listenerId: "test", loopback: true, secure: false }, body: async () => input, json: (_code: number, value: unknown) => { body = value; },
+  }) as unknown as RouteRequest;
+  assert.equal(await routes(request("GET", "/api/monitoring/policy")), true);
+  assert.equal(JSON.stringify(body).includes("notifyUserId"), false);
+  assert.equal(JSON.stringify(body).includes("owner"), false);
+  const current = await f.service.policy(f.one, f.local.id);
+  await routes(request("PUT", "/api/monitoring/policy", { policy: { ...current, onIncident: { agent: true, notifyUserId: "victim" } }, expectedRevision: current.revision }));
+  assert.equal(JSON.stringify(body).includes("notifyUserId"), false);
+  assert.equal((await f.service.policy(f.one, f.local.id)).onIncident?.notifyUserId, "admin-2", "a browser value changes nothing");
+});
+
+test("the incident route refuses a project of another Space without revealing it", async (t) => {
+  const f = fixture(t);
+  const routes = monitoringRoutes(f.service, { incident: async () => { throw new Error("must not be reached"); }, ask: async () => { throw new Error("must not be reached"); } });
+  const request = (method: string, path: string) => ({
+    path, method, url: new URL(`http://test${path}?projectId=${f.foreign.id}`), space: f.one, principal: { kind: "ui-session" },
+    ingress: { kind: "public-http", listenerId: "test", loopback: true, secure: false }, body: async () => ({}), json: () => {},
+  }) as unknown as RouteRequest;
+  await assert.rejects(routes(request("GET", "/api/monitoring/incident")), { code: "not-found" });
+});

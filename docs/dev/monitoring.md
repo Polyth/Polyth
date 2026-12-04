@@ -206,30 +206,63 @@ metrics or services access. A warning is news only when it appears: the first
 sample after start is a baseline, and a warning type seen within the last
 15 minutes (`ALERT_CLEAR_MS`) is the same episode, so a threshold that flaps
 never alerts twice. A project with an agent waking on Monitoring gets an agent
-event instead of a chat. Otherwise the project gets one `sysadmin` incident
-chat per incident: it stays the project's incident until no warning of any
-type was seen for 2 hours (`INCIDENT_QUIET_MS`), and later alerts inside that
-window only notify on it — no new chat, no new turn. A chat the person archived
-or deleted inside the window stays closed; an unreadable session state counts
-as open, so uncertainty never opens a duplicate. Incident chats carry
-`origin` `{source: "monitoring", wake: "alert", label: "Monitoring"}` so lists
-draw them as automation. The incident state (`sessionId`, `openedAt`,
-`lastWarningAt` per project; nothing else) survives restarts in Space-owned
-storage at `packages/monitoring/incidents.json` (`src/incidents.ts`; writes
-throttled to one per 5 minutes while a warning persists; a damaged file is
-empty state). At most `INCIDENT_CHAT_LIMIT` incident chats are inside their
-window at once across the instance.
+event instead of a chat.
+
+Every sample also updates the project's **incident** (`src/incidents.ts`,
+Space-owned `packages/monitoring/incidents.json`, v2; a v1 file reads as v2 with
+no problems and `told` unknown). Per project it keeps `sessionId?`, `openedAt`,
+`lastWarningAt`, `problems` (`disk:<mount>`, `load`, `memory`, `service:<unit>`,
+each with `since`, `clearedAt?`, `peak`) and `told` (`{at, keys}`: what the chat
+was last sent). The record exists while any problem is open, with or without a
+chat, and ends after 2 hours (`INCIDENT_QUIET_MS`) without any problem. Writes
+happen when the set of problems changes, otherwise at most every 5 minutes; a
+damaged file is empty state. `src/problems.ts` computes the problem keys (the
+browser twin is `widgets/incidentModel.ts`).
+
+Whether a chat opens by itself is the policy's `onIncident.agent`. A stored
+policy without `onIncident` behaves as `agent = agentAccess.metrics`; a project
+with no stored policy defaults to `false`. With it off the incident is recorded
+and no chat opens. With it on, the project gets one `sysadmin` chat per
+incident, and later alerts inside the window only notify on it (an attention
+mark, never a message to the agent). A chat the person archived or deleted
+inside the window stays closed to alerts; an unreadable session state counts as
+open, so uncertainty never opens a duplicate. Incident chats carry `origin`
+`{source: "monitoring", wake: "alert", label: "Monitoring"}`. At most
+`INCIDENT_CHAT_LIMIT` incident chats are inside their window at once across the
+instance.
+
+**Who is notified.** A chat the system creates has no owner, so its push needs a
+recipient: every incident notify passes `recipient: {userId}` to
+`SESSION_ATTENTION_SERVICE` (the asking person for a chat from `/ask`, else
+`onIncident.notifyUserId`). `notifyUserId` is server-owned: the policy PUT
+ignores a browser value and records the saving person when a save turns the
+agent on (or leaves it on with no recipient); GET/PUT responses and the agent
+policy read never contain it. There is no Space-owner fallback: the package
+host has no cheap lookup, so with no recipient the push is as before.
 
 A full disk (`disk-high`) follows the same path as memory and load, gated by the
 `metrics` grant. The first sample after start is still a baseline, so a disk already
 over its limit opens nothing until it clears and returns.
 
-`POST /api/monitoring/ask` is the screen's "Ask an agent to look". It needs the
-`metrics` grant and a person: internal services and limited paired devices are refused.
-It reuses the project's open incident chat; otherwise it opens a `sysadmin` chat as
-the person asking, with no automation `origin`, records it as the incident so later
-alerts notify it, and sends the current warnings as data. `GET /api/monitoring/incident`
-tells the screen to offer that chat instead.
+`GET /api/monitoring/incident` returns `{incident}`: `openedAt`, `sessionId`
+(only while the chat exists and is not archived or gone), `problems` (open
+first), `rules {agent, projectName}` and `agent` (`status` running / waiting /
+idle, `told`, `reply`). Status is read from the session projection (`working`,
+or pending permissions/questions); an uncertain read is `idle`. `reply` comes
+from the newest `assistant/message`, read as the person asking: the text after
+its last `Summary:` line, else its first sentence without markdown, at most
+200 characters; unreadable means no reply. Prompts ask the agent to end with a
+`Summary:` line.
+
+`POST /api/monitoring/ask` is "make the agent look at what is wrong now". It
+needs the `metrics` grant and a person: internal services and limited paired
+devices are refused. With no open chat it opens a `sysadmin` chat as the person
+(no automation `origin`), sends every current problem as data and records `told`.
+A running or waiting chat gets nothing. An idle chat gets a follow-up (new,
+still over the limit, cleared) only when a problem is not in `told.keys` or the
+last report is older than 15 minutes (`ASK_AGAIN_MS`); `told` is recorded before
+the send, and an uncertain send is never repeated. It returns the same incident
+as the GET.
 
 ## Verification
 
