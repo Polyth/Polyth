@@ -729,7 +729,13 @@ async fn pairing_restore_revalidates_invitation_links() {
 async fn a_closed_pairing_tells_the_device_why() {
     let mut host = start_host().await;
     let (ticket, pairing_id) = create_invitation(&mut host.rpc).await;
-    rpc(&mut host.rpc, 5, "pairing.reject", json!({ "id": pairing_id })).await;
+    rpc(
+        &mut host.rpc,
+        5,
+        "pairing.reject",
+        json!({ "id": pairing_id }),
+    )
+    .await;
 
     let device_dir = tempfile::tempdir().unwrap();
     let device = identity::load_or_create(device_dir.path().join("identity")).unwrap();
@@ -738,7 +744,10 @@ async fn a_closed_pairing_tells_the_device_why() {
         .unwrap();
     let conn = timeout(
         Duration::from_secs(15),
-        device_ep.connect(endpoint_addr_from_ticket(&ticket).unwrap(), POLYTH_LINK_ALPN.as_bytes()),
+        device_ep.connect(
+            endpoint_addr_from_ticket(&ticket).unwrap(),
+            POLYTH_LINK_ALPN.as_bytes(),
+        ),
     )
     .await
     .expect("connect wait")
