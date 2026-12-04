@@ -146,12 +146,17 @@ function useOpenerColumnWidth(open: boolean, anchor: HTMLElement | null): number
 export default function DesktopSessionStatus({
   showTrigger = true,
   leading,
+  mark,
   trailing,
   caption,
 }: {
   showTrigger?: boolean;
   /** Before the title, outside its button: the way back (SessionBack.tsx). */
   leading?: ReactNode;
+  /** A control drawn inside the title capsule's leading edge (the Space
+   *  mark). It is the trigger's previous sibling, since a button cannot hold
+   *  a button; the styles lay it over the room the trigger keeps for it. */
+  mark?: ReactNode;
   trailing?: ReactNode;
   /** Small context line above the title (the project on tablet widths). */
   caption?: string | undefined;
@@ -235,6 +240,7 @@ export default function DesktopSessionStatus({
       return <div className="desktop-session-status desktop-session-status--conversation">
         <div className="desktop-session-status-row">
           {leading}
+          {mark}
           <div className="desktop-session-status-trigger">
             <span className="desktop-session-status-mask">
               <span className="desktop-session-status-copy"><span data-private="">{candidateName(partner)}</span></span>
@@ -246,6 +252,7 @@ export default function DesktopSessionStatus({
     return <div className="desktop-session-status desktop-session-status--conversation">
       <div className="desktop-session-status-row">
         {leading}
+        {mark}
         <div className="desktop-session-status-trigger">
           <span className="desktop-session-status-mask">
             {conversationPeople.length > 0
@@ -346,6 +353,7 @@ export default function DesktopSessionStatus({
   return <div className="desktop-session-status">
     <div className="desktop-session-status-row">
       {leading}
+      {mark}
       <button
         ref={headerRef}
         type="button"

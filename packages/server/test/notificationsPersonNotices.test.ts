@@ -181,3 +181,10 @@ test("while one device is in use only it is alerted", async (t) => {
   assert.deepEqual(pushed.map((send) => send.to), [work]);
   assert.equal(frames.length, 2);
 });
+
+test("the notice source names the server only when it differs from the Space's displayed name", async (t) => {
+  const { service, pushed } = fixture(t);
+  service.deliver(MAYA, notice({ joinedSpace: { id: "rmt_0123456789abcdef01234567", name: "worker", serverLabel: "worker" } }));
+  await service.settled();
+  assert.equal(pushed[0]!.payload.body, "worker — All green");
+});

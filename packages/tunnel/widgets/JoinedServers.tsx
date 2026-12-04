@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { JoinedSpaceDto } from "@polyth/contracts";
 import { ApiError, type ApiTransport, type SettingsNavigationTarget } from "@polyth/web-sdk";
 import { ErrorState, Section } from "../../../apps/web/src/components/settings/parts.tsx";
-import { Badge, Button, Dialog, Spinner, TextInput } from "../../../apps/web/src/components/ui/index.ts";
+import { Badge, Button, Dialog, EditIcon, IconButton, Spinner, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 import { confirmAlert } from "../../../apps/web/src/alerts.ts";
 import { pairingLinkFromText } from "@polyth/pairing-qr";
 import type { Translate } from "./i18n.ts";
@@ -44,28 +44,28 @@ const handledTargets = new WeakSet<SettingsNavigationTarget>();
 const errorText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
 
-function ServerRow({ server, spaces, leaving, onRename, onLeave, t }: {
-  server: JoinedServer;
-  spaces: JoinedSpaceDto[];
-  leaving: boolean;
-  onRename: (label: string) => Promise<void>;
-  onLeave: () => void;
+/** The inline name form of a server and of a Space: one field, Save, Cancel. */
+function RenameForm({ label, name, initial, placeholder, hint, maxLength, onSave, onClose, t }: {
+  label: string;
+  name: string;
+  initial: string;
+  /** What the name becomes when the field is left empty. */
+  placeholder?: string;
+  hint?: string;
+  maxLength: number;
+  onSave: (value: string) => Promise<void>;
+  onClose: () => void;
   t: Translate;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const close = () => {
-    setDraft(null);
-    setError("");
-  };
-  const save = async (label: string) => {
+  const save = async () => {
     setSaving(true);
     setError("");
     try {
-      await onRename(label.trim());
-      setDraft(null);
+      await onSave(draft.trim());
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -73,61 +73,121 @@ function ServerRow({ server, spaces, leaving, onRename, onLeave, t }: {
     }
   };
   return (
+    <div className="pkg-tunnel-device-body">
+      <form
+        className="pkg-tunnel-join-row pkg-tunnel-rename"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <label htmlFor={id}>{label}</label>
+        <TextInput
+          id={id}
+          name={name}
+          uiSize="sm"
+          value={draft}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            // Escape ends the edit, not the settings window.
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+          }}
+        />
+        <Button size="sm" variant="primary" type="submit" busy={saving}>{t("tunnel.joined.save")}</Button>
+        <Button size="sm" variant="ghost" onClick={onClose}>{t("tunnel.dialog.cancel")}</Button>
+      </form>
+      {hint && <p className="pkg-tunnel-meta">{hint}</p>}
+      {error && <ErrorState compact error={error} />}
+    </div>
+  );
+}
+
+function ServerRow({ server, spaces, leaving, onRename, onRenameSpace, onLeave, t }: {
+  server: JoinedServer;
+  spaces: JoinedSpaceDto[];
+  leaving: boolean;
+  onRename: (label: string) => Promise<void>;
+  onRenameSpace: (space: JoinedSpaceDto, label: string) => Promise<void>;
+  onLeave: () => void;
+  t: Translate;
+}) {
+  const [editing, setEditing] = useState(false);
+  // The remote id of the Space being renamed; its own form opens under it.
+  const [editingSpace, setEditingSpace] = useState<string | null>(null);
+  return (
     <li className="pkg-tunnel-device pkg-tunnel-server">
       <div className="pkg-tunnel-device-head">
-        <span className={`pkg-tunnel-dot${server.online ? " is-online" : ""}`} aria-hidden="true" />
         <div className="pkg-tunnel-device-copy">
+          <span className={`pkg-tunnel-dot${server.online ? " is-online" : ""}`} aria-hidden="true" />
           <strong title={server.fingerprint}>{server.label}</strong>
-          <span className="pkg-tunnel-server-spaces">
-            {spaces.length > 0 ? spaces.map((space) => space.name).join(", ") : t("tunnel.joined.noSpaces")}
-          </span>
+          {spaces.length === 0 && <span className="pkg-tunnel-server-spaces">{t("tunnel.joined.noSpaces")}</span>}
+          {spaces.map((space) => (
+            <span key={space.id} className="pkg-tunnel-server-spaces pkg-tunnel-server-space">
+              {space.label ? `${space.label} · ${space.name}` : space.name}
+              {editingSpace !== space.id && (spaces.length > 1 || space.label) && (
+                <IconButton
+                  size="sm"
+                  icon={EditIcon}
+                  label={t("tunnel.joined.spaceRename")}
+                  onClick={() => setEditingSpace(space.id)}
+                />
+              )}
+            </span>
+          ))}
         </div>
-        <Badge tone={server.online ? "success" : "neutral"}>
-          {t(server.online ? "tunnel.device.online" : "tunnel.device.offline")}
-        </Badge>
-        {draft === null && (
-          <>
-            <Button size="sm" variant="ghost" disabled={leaving} onClick={() => setDraft(server.label)}>
-              {t("tunnel.joined.rename")}
-            </Button>
-            <Button size="sm" variant="ghost" busy={leaving} onClick={onLeave}>{t("tunnel.joined.leave")}</Button>
-          </>
-        )}
+        <div className="pkg-tunnel-server-side">
+          <Badge tone={server.online ? "success" : "neutral"}>
+            {t(server.online ? "tunnel.device.online" : "tunnel.device.offline")}
+          </Badge>
+          {!editing && (
+            <>
+              <Button size="sm" variant="ghost" disabled={leaving} onClick={() => setEditing(true)}>
+                {t("tunnel.joined.rename")}
+              </Button>
+              <Button size="sm" variant="ghost" busy={leaving} onClick={onLeave}>{t("tunnel.joined.leave")}</Button>
+            </>
+          )}
+        </div>
       </div>
-      {draft !== null && (
-        <div className="pkg-tunnel-device-body">
-          <form
-            className="pkg-tunnel-join-row pkg-tunnel-rename"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save(draft);
-            }}
-          >
-            <label htmlFor={id}>{t("tunnel.joined.renameLabel")}</label>
-            <TextInput
-              id={id}
-              name="server-label"
-              uiSize="sm"
-              value={draft}
-              maxLength={80}
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") return;
-                // Escape ends the edit, not the settings window.
-                event.preventDefault();
-                event.stopPropagation();
-                close();
-              }}
-            />
-            <Button size="sm" variant="primary" type="submit" busy={saving}>{t("tunnel.joined.save")}</Button>
-            <Button size="sm" variant="ghost" onClick={close}>{t("tunnel.dialog.cancel")}</Button>
-          </form>
-          {error && <ErrorState compact error={error} />}
-        </div>
+      {editing && (
+        <RenameForm
+          label={t("tunnel.joined.renameLabel")}
+          name="server-label"
+          initial={server.label}
+          maxLength={80}
+          onSave={async (value) => {
+            await onRename(value);
+            setEditing(false);
+          }}
+          onClose={() => setEditing(false)}
+          t={t}
+        />
       )}
+      {spaces.map((space) => editingSpace === space.id && (
+        <RenameForm
+          key={space.id}
+          label={t("tunnel.joined.spaceRenameLabel")}
+          name="space-label"
+          initial={space.label ?? ""}
+          placeholder={spaces.length === 1 ? server.label : space.name}
+          hint={t("tunnel.joined.spaceRenameHint")}
+          maxLength={80}
+          onSave={async (value) => {
+            await onRenameSpace(space, value);
+            setEditingSpace(null);
+          }}
+          onClose={() => setEditingSpace(null)}
+          t={t}
+        />
+      ))}
     </li>
   );
 }
@@ -283,6 +343,14 @@ export default function JoinedServers({ api, settingsTarget, t }: {
       : previous);
   };
 
+  const renameSpace = async (space: JoinedSpaceDto, label: string) => {
+    const { space: saved } = await api.patch<{ space: JoinedSpaceDto }>(`${BASE}/${space.connectionId}/spaces/${space.id}`, { label });
+    spacesChanged();
+    setOverview((previous) => previous && previous !== "unavailable"
+      ? { ...previous, spaces: previous.spaces.map((entry) => entry.id === saved.id ? saved : entry) }
+      : previous);
+  };
+
   const activeSpaceId = async (): Promise<string | null> => {
     try {
       const spaces = await api.get<{ activeSpaceId?: unknown }>("/api/spaces");
@@ -341,6 +409,7 @@ export default function JoinedServers({ api, settingsTarget, t }: {
                   spaces={spaces}
                   leaving={leaving === server.connectionId}
                   onRename={(label) => rename(server.connectionId, label)}
+                  onRenameSpace={renameSpace}
                   onLeave={() => void leave(server, spaces)}
                   t={t}
                 />

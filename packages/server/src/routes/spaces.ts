@@ -14,6 +14,8 @@ import { AUDIT } from "@polyth/tenancy";
 import { personAccountDisabled, personDisplayName } from "../sessionSharing.ts";
 import { isJoinedSpaceId, type JoinedSpacesService } from "@polyth/plugins";
 import { mayUseJoinedSpaces } from "../joinedSpaceRouting.ts";
+import { prepareSpaceIconInput } from "../iconInput.ts";
+import type { IconifyFetch } from "./iconify.ts";
 
 const invalid = (message: string): Error =>
   Object.assign(new Error(message), { code: "invalid-input" });
@@ -52,12 +54,19 @@ interface SpaceRoutesDeps {
   joinedSpaces?: () => JoinedSpacesService | undefined;
   /** The joined Space this request's Space cookie names, if any. */
   joinedSpaceCookie?: (rc: Pick<RouteRequest, "req">) => string | null;
+  /** Fetches an allowlisted Iconify icon; defaults to `fetch`. */
+  fetchImpl?: IconifyFetch;
 }
 
 export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
   const { store, resolver, audit } = deps;
   const mutations = store as CanonicalMutationStore;
   const limit = deps.maxSpacesPerUser ?? 24;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const visual = (value: unknown, field: "color" | "icon"): Promise<string> | string => {
+    if (typeof value !== "string") throw invalid(`${field} must be a string`);
+    return field === "icon" ? prepareSpaceIconInput(value, fetchImpl) : value;
+  };
 
   /** Only a person signed in here sees their joined Spaces, and only theirs. */
   const joinedFor = (rc: Pick<RouteRequest, "principal">, userId: string) => {
@@ -106,8 +115,8 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
       const space = mutations.createSpace({
         name: String(body.name ?? ""),
         ownerId: ctx.userId,
-        ...(typeof body.color === "string" ? { color: body.color } : {}),
-        ...(typeof body.icon === "string" ? { icon: body.icon } : {}),
+        ...(body.color !== undefined ? { color: await visual(body.color, "color") } : {}),
+        ...(body.icon !== undefined ? { icon: await visual(body.icon, "icon") } : {}),
       }, op ? { operationId: op, maxOwnedSpaces: limit } : undefined);
       audit.record(ctx, AUDIT.spaceCreated, { resource: { kind: "space", id: space.id } });
       rc.json(200, state(ctx.userId, ctx.spaceId));
@@ -121,8 +130,8 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
       const op = operationId(rc);
       const space = mutations.renameSpace(ctx.userId, spaceId, {
         ...(body.name !== undefined ? { name: String(body.name) } : {}),
-        ...(body.color !== undefined ? { color: String(body.color) } : {}),
-        ...(body.icon !== undefined ? { icon: String(body.icon) } : {}),
+        ...(body.color !== undefined ? { color: await visual(body.color, "color") } : {}),
+        ...(body.icon !== undefined ? { icon: await visual(body.icon, "icon") } : {}),
       }, op ? { operationId: op } : undefined);
       audit.record(ctx, AUDIT.spaceRenamed, { resource: { kind: "space", id: space.id } });
       rc.json(200, state(ctx.userId, ctx.spaceId));

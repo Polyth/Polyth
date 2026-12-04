@@ -35,13 +35,13 @@ const listen = async (server: Server): Promise<number> => {
 interface Seen { method: string; path: string; headers: IncomingHttpHeaders; space: string; body: string }
 
 /** The other Polyth server, as far as a paired device can tell. */
-async function remoteServer(t: TestContext, spaceIds: string[] = ["spc_one", "spc_two"]) {
+async function remoteServer(t: TestContext, spaceIds: string[] = ["spc_one", "spc_two"], decorate: (index: number) => Record<string, unknown> = () => ({})) {
   const state = { active: spaceIds[0]!, viewOnly: false, activateDelayMs: 0, seen: [] as Seen[] };
   const sockets = new Set<Duplex>();
   const spaceOf = (req: IncomingMessage): string => String(req.headers["x-polyth-space"] ?? state.active);
   const spacesState = (activeSpaceId: string) => ({
     user: { id: "usr_there" },
-    spaces: spaceIds.map((id, index) => ({ id, name: `Space ${index + 1}`, color: "#123456", role: "member", memberCount: 2 + index })),
+    spaces: spaceIds.map((id, index) => ({ id, name: `Space ${index + 1}`, color: "#123456", role: "member", memberCount: 2 + index, ...decorate(index) })),
     activeSpaceId,
     deployment: "personal",
     canCreate: false,
@@ -238,7 +238,7 @@ test("pairing lists the other server's Spaces under derived ids", async (t) => {
   assert.equal(spaces[1]!.id, expected);
   assert.ok(spaces.every((space) => isJoinedSpaceId(space.id)));
   assert.deepEqual(spaces[1], {
-    id: expected, name: "Space 2", color: "#123456", role: "member", memberCount: 3,
+    id: expected, name: "Space 2", displayName: "Space 2", color: "#123456", role: "member", memberCount: 3,
     serverLabel: "Studio", connectionId: HOST_ID, online: true, remoteUserId: "usr_there",
   });
   assert.deepEqual(joined.service.list(MAYA), spaces);
@@ -591,4 +591,173 @@ test("joined routes are for a signed-in person on this server only", async (t) =
   assert.equal(local.status, 200);
   assert.equal(existsSync(join(root, "joined")), false);
   assert.equal(TUNNEL_REMOTE_ACCESS.http.some((rule) => rule.path.startsWith("/api/tunnel/joined")), false);
+});
+
+const labelOf = (joined: JoinedSpaces, userId: string, id: string) =>
+  call(joined, "PATCH", `/api/tunnel/joined/${HOST_ID}/spaces/${id}`, { userId, body: { label: "" } });
+
+test("a joined Space is shown by the person's own label, else the server's label when it shares one Space, else its own name", async (t) => {
+  const root = rootFor(t);
+  const joined = manager(t, root);
+  const shown = () => joined.service.list(MAYA).map((space) => space.displayName);
+
+  // One shared Space: the connection's label stands for it.
+  const single = await remoteServer(t, ["spc_only"]);
+  const { spaces: one } = await pair(joined, MAYA, { port: single.port });
+  const server = joined.service.list(MAYA)[0]!.serverLabel;
+  assert.deepEqual(shown(), [server]);
+  assert.equal(one[0]!.displayName, server);
+  assert.equal(joined.service.list(MAYA)[0]!.label, undefined);
+  const set = async (userId: string, id: string, label: string) =>
+    call(joined, "PATCH", `/api/tunnel/joined/${HOST_ID}/spaces/${id}`, { userId, body: { label } });
+
+  // The person's own label wins, cleaned like a server name.
+  const named = await set(MAYA, one[0]!.id, "  Design \n crew ");
+  assert.equal(named.status, 200);
+  assert.equal(named.body.space.label, "Design crew");
+  assert.deepEqual(shown(), ["Design crew"]);
+  assert.equal((await call(joined, "GET", "/api/tunnel/joined")).body.spaces[0].label, "Design crew");
+
+  // Another user, with a valid connection of their own, can neither read nor set it.
+  const { spaces: theirs } = await pair(joined, NOOR, { port: single.port });
+  assert.equal(joined.service.list(NOOR)[0]!.label, undefined);
+  assert.equal(joined.service.list(NOOR)[0]!.displayName, server);
+  const unknown = await set(NOOR, "rmt_000000000000000000000000", "x");
+  const foreign = await set(NOOR, one[0]!.id, "Hijack");
+  assert.deepEqual([foreign.status, foreign.body], [unknown.status, unknown.body], "a foreign id answers like an unknown one");
+  assert.equal(unknown.status, 404);
+  assert.equal(joined.service.list(MAYA)[0]!.label, "Design crew");
+  assert.equal(theirs.length, 1);
+  assert.equal(joined.service.list(NOOR)[0]!.label, undefined);
+
+  // Saved with the connection: it survives a reload of the store.
+  await joined.stop();
+  const again = manager(t, root);
+  assert.equal(again.service.list(MAYA)[0]!.label, "Design crew");
+  assert.equal(again.service.list(NOOR)[0]!.label, undefined);
+  const account = JSON.parse(readFileSync(join(userDir(root, NOOR), "account.json"), "utf8"));
+  assert.equal(JSON.stringify(account).includes("Design crew"), false, "the other person's file never holds it");
+
+  // Clearing restores the default.
+  assert.equal((await call(again, "PATCH", `/api/tunnel/joined/${HOST_ID}/spaces/${one[0]!.id}`, { body: { label: "" } })).status, 200);
+  assert.equal(again.service.list(MAYA)[0]!.label, undefined);
+  assert.equal(again.service.list(MAYA)[0]!.displayName, server);
+  assert.equal((await labelOf(again, MAYA, one[0]!.id)).status, 200);
+});
+
+test("with two shared Spaces each shows its own name until labelled", async (t) => {
+  const remote = await remoteServer(t);
+  const joined = manager(t, rootFor(t));
+  const { spaces } = await pair(joined, MAYA, { port: remote.port });
+  const names = joined.service.list(MAYA).map((space) => [space.name, space.displayName]);
+  assert.equal(names.length, 2);
+  for (const [name, shown] of names) assert.equal(shown, name);
+  const one = spaces[0]!;
+  const done = await call(joined, "PATCH", `/api/tunnel/joined/${HOST_ID}/spaces/${one.id}`, { body: { label: "Mine" } });
+  assert.equal(done.status, 200);
+  const after = joined.service.list(MAYA);
+  assert.equal(after.find((space) => space.id === one.id)!.displayName, "Mine");
+  assert.equal(after.find((space) => space.id === one.id)!.name, one.name, "name stays the other server's");
+  assert.equal(after.find((space) => space.id !== one.id)!.label, undefined);
+});
+
+test("Space ids that are Object.prototype keys read as unlabelled and take a label like any other", async (t) => {
+  const remote = await remoteServer(t, ["__proto__", "constructor"]);
+  const root = rootFor(t);
+  const joined = manager(t, root);
+  const { spaces } = await pair(joined, MAYA, { port: remote.port });
+  assert.equal(spaces.length, 2);
+  for (const space of joined.service.list(MAYA)) {
+    assert.equal(typeof space.displayName, "string");
+    assert.equal(space.displayName, space.name, "unlabelled: its own name");
+    assert.equal(space.label, undefined);
+    assert.equal(Object.hasOwn(space, "label"), false);
+  }
+  const [first, second] = spaces;
+  const done = await call(joined, "PATCH", `/api/tunnel/joined/${HOST_ID}/spaces/${first!.id}`, { body: { label: "Mine" } });
+  assert.equal(done.status, 200);
+  const check = (service: JoinedSpaces) => {
+    const list = service.service.list(MAYA);
+    const a = list.find((space) => space.id === first!.id)!;
+    const b = list.find((space) => space.id === second!.id)!;
+    assert.deepEqual([a.label, a.displayName], ["Mine", "Mine"]);
+    assert.equal(b.label, undefined);
+    assert.equal(b.displayName, b.name);
+  };
+  check(joined);
+  await joined.stop();
+  check(manager(t, root));
+});
+
+test("a joined Space keeps a valid colour and icon and drops the rest while staying listed", async (t) => {
+  const svg = `data:image/svg+xml;base64,${Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\"/>").toString("base64")}`;
+  const oversize = `data:image/png;base64,${Buffer.alloc(64 * 1024 + 1, 1).toString("base64")}`;
+  const decorations: Record<string, unknown>[] = [
+    { icon: "\u2605" },
+    { icon: "/assets/project-icons/rocket.svg", color: "#abc" },
+    { icon: svg },
+    { icon: oversize, color: "red" },
+    { icon: "javascript:alert(1)//padding", color: "#12345" + "z" },
+    { icon: "https://example.com/icon.png" },
+  ];
+  const remote = await remoteServer(t, decorations.map((_, index) => `spc_${index}`), (index) => decorations[index]!);
+  const joined = manager(t, rootFor(t));
+  const { spaces } = await pair(joined, MAYA, { port: remote.port });
+  assert.equal(spaces.length, decorations.length);
+  const byName = (index: number) => spaces[index]!;
+  assert.equal(byName(0).icon, "\u2605");
+  assert.equal(byName(1).icon, "/assets/project-icons/rocket.svg");
+  assert.equal(byName(1).color, "#abc");
+  assert.equal(byName(2).icon, svg);
+  // The fixture's own default colour is valid and stays; invalid ones are gone.
+  for (const index of [3, 4]) {
+    assert.equal(byName(index).icon, undefined);
+    assert.equal(byName(index).color, undefined);
+  }
+  assert.equal(byName(5).icon, undefined);
+});
+
+const pngIcon = (bytes: number, fill: number): string =>
+  `data:image/png;base64,${Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(bytes - 8, fill)]).toString("base64")}`;
+
+test("a joined list's image icons share one budget; glyphs and every Space stay", async (t) => {
+  const source = readFileSync(new URL("../src/joinedSpaces.ts", import.meta.url), "utf8");
+  const budgetText = /const REMOTE_IMAGE_BUDGET = ([0-9_*\s]+);/.exec(source)?.[1];
+  assert.ok(budgetText, "the budget constant is in the source");
+  const budget = budgetText.split("*").map((part) => Number(part.trim().replaceAll("_", ""))).reduce((a, b) => a * b, 1);
+  const image = pngIcon(60 * 1024, 7);
+  const fitting = Math.floor(budget / image.length);
+  assert.ok(fitting > 0 && fitting < 11, "the fixture is bigger than one image and smaller than eleven");
+  const ids = Array.from({ length: 12 }, (_, index) => `spc_${index}`);
+  const remote = await remoteServer(t, ids, (index) => ({ icon: index === 11 ? "★" : image }));
+  const joined = manager(t, rootFor(t));
+  const { spaces } = await pair(joined, MAYA, { port: remote.port });
+  assert.equal(spaces.length, 12);
+  spaces.forEach((space, index) => {
+    if (index === 11) assert.equal(space.icon, "★", "a glyph costs no budget");
+    else if (index < fitting) assert.equal(space.icon, image, `image ${index} fits`);
+    else assert.equal(space.icon, undefined, `image ${index} is past the budget`);
+    assert.equal(space.color, "#123456");
+  });
+  assert.equal(spaces.filter((space) => space.icon === image).length, fitting);
+});
+
+test("the account file keeps a glyph icon but never an image, and a restart lists the Space without it", async (t) => {
+  const image = pngIcon(2 * 1024, 5);
+  const remote = await remoteServer(t, ["spc_a", "spc_b"], (index) => ({ icon: index === 0 ? image : "★" }));
+  const root = rootFor(t);
+  const joined = manager(t, root);
+  const { spaces } = await pair(joined, MAYA, { port: remote.port });
+  assert.equal(joined.service.list(MAYA)[0]!.icon, image, "memory still holds the image");
+  assert.equal(joined.service.list(MAYA)[1]!.icon, "★");
+  const file = readFileSync(join(userDir(root, MAYA), "account.json"), "utf8");
+  assert.equal(file.includes("data:image"), false, "no image text in the file");
+  assert.ok(file.includes("★"), "the glyph is saved");
+
+  await joined.stop();
+  const again = manager(t, root);
+  const listed = again.service.list(MAYA);
+  assert.deepEqual(listed.map((space) => space.id), spaces.map((space) => space.id));
+  assert.equal(listed[0]!.icon, undefined);
+  assert.equal(listed[1]!.icon, "★");
 });

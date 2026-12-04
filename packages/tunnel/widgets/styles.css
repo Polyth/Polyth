@@ -165,6 +165,36 @@
   min-width: 0;
 }
 
+/* A joined server: the dot sits on the name's line, the Spaces hang under it. */
+.pkg-tunnel-server .pkg-tunnel-device-copy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.pkg-tunnel-server .pkg-tunnel-device-copy > .pkg-tunnel-server-spaces {
+  grid-column: 2;
+}
+
+.pkg-tunnel-server > .pkg-tunnel-device-head {
+  align-items: start;
+}
+
+/* The name's line is as tall as the actions beside it, so the name, the
+   state and the actions share one centre line above the Spaces. */
+.pkg-tunnel-server .pkg-tunnel-device-copy > strong {
+  line-height: var(--control-h-sm);
+}
+
+.pkg-tunnel-server-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-h-sm);
+}
+
 .pkg-tunnel-device-copy strong {
   overflow: hidden;
   font-size: var(--font-label);
@@ -548,4 +578,12 @@
   gap: var(--space-2);
   margin: 0;
   line-height: var(--font-meta-lh);
+}
+
+/* A joined Space under its server's name: its name, then a quiet rename. */
+.pkg-tunnel-server-space {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }

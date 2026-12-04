@@ -161,6 +161,16 @@ New:
 - `POST /api/spaces/:id/activate` (remembers the choice, sets `polyth_space`)
 - `GET|POST /api/spaces/:id/members`, `DELETE /api/spaces/:id/members/:userId`
 
+A Space carries an optional `color` (a hex value) and `icon`, set by a Space
+admin through `POST` / `PATCH /api/spaces`; an empty string clears a field, an
+absent one keeps it. An icon is what a project icon is: a glyph or emoji of at
+most 16 characters, a bundled `/assets/project-icons/<name>.svg` path, or a
+base64 SVG, PNG or ICO `data:` URL (an Iconify name is resolved and inlined
+first, and an SVG is refused when unsafe and sanitized otherwise), but an image
+is capped at 64 KiB decoded (`isSpaceIcon`, `SPACE_ICON_MAX_BYTES` in
+`@polyth/contracts`) because the icon travels inline with every Space list. The
+audit trail records that a Space changed, never its icon.
+
 Active-Space resolution order, each candidate re-checked against membership:
 
 1. `X-Polyth-Space` header (explicit; an unauthorized value is a hard 404)
@@ -245,11 +255,11 @@ packages/server/src/index.ts              composition
 packages/server/src/remotePolicy.ts       paired devices may list/switch Spaces
 packages/server/src/routes/{org,control,context,queue,projects,runtimeEpoch,sessionRetention,agentSessions,browse}.ts
 apps/web/src/spaces.ts                    new — client state
-apps/web/src/components/SpaceSwitcher.tsx new — the chat title's Space crumb (and the drawer's)
+apps/web/src/components/SpaceSwitcher.tsx new — the Space mark in the chat title's capsule (and the drawer's control)
 apps/web/src/components/spaceMenu.tsx     its flat menu and the Space glyph, shared with the phone Navigator
 apps/web/src/components/settings/SpacesPage.tsx  Settings → Spaces (create, rename, delete; `settings.spaces.sections`)
 apps/web/src/components/{Header,Sidebar}.tsx  mount points
-apps/web/src/styles.css, i18n/locales/*   crumb/glyph styles and strings
+apps/web/src/styles.css, i18n/locales/*   switcher/glyph styles and strings
 ```
 
 ---

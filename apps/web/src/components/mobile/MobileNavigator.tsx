@@ -99,7 +99,7 @@ import {
   SharedIcon,
 } from "../ui/icons.ts";
 import { activeJoinedSpace, activeSpace, getSpacesState, loadSpaces, useSpaces } from "../../spaces.ts";
-import { spaceMenuEntries } from "../spaceMenu.tsx";
+import { spaceMenuEntries, spaceName } from "../spaceMenu.tsx";
 import { canSwitchMobileServer, switchMobileServer } from "../../nativeConnections.ts";
 import { MobileStatusIcon, type MobileStatusKind } from "./MobileStatusIcon.tsx";
 import { GlobeIcon, Menu, type MenuEntry } from "../ui/index.ts";
@@ -1033,8 +1033,9 @@ function NavigatorPlace() {
   useEffect(() => {
     if (getSpacesState().status === "idle") void loadSpaces();
   }, []);
+  const currentSpace = activeSpace(spaces) ?? activeJoinedSpace(spaces);
   const name = spaces.status === "ready"
-    ? activeSpace(spaces)?.name ?? activeJoinedSpace(spaces)?.name ?? ""
+    ? (currentSpace ? spaceName(currentSpace) : "")
     : spaces.status === "error" ? "Polyth" : "";
   const servers = canSwitchMobileServer();
   const choose = spaces.status === "ready" && spaces.spaces.length + spaces.joined.length > 1;

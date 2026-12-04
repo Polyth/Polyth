@@ -118,6 +118,14 @@ export function joinedRoutes(joined: JoinedSpaces): RouteHandler {
       await answer(request, async () => ({ server: await joined.rename(userId, connectionId, label.trim()) }));
       return true;
     }
+    const spaceLabel = path.slice(BASE.length).match(/^\/([A-Za-z0-9_-]{1,128})\/spaces\/([A-Za-z0-9_-]{1,64})$/);
+    if (spaceLabel && method === "PATCH") {
+      const label = (await request.body()).label;
+      // Empty clears it; the same bound as a server name.
+      if (typeof label !== "string" || label.length > 400) throw fail("invalid-input", "label is required");
+      await answer(request, async () => ({ space: joined.setSpaceLabel(userId, spaceLabel[1]!, spaceLabel[2]!, label) }));
+      return true;
+    }
     if (connectionId && method === "DELETE") {
       await answer(request, async () => {
         await joined.remove(userId, connectionId);

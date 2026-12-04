@@ -537,12 +537,12 @@ export default function Header() {
   const fullHeight = shell.layout !== "classic";
   const chatSurface = workspaceContentMode === "chat" && view === "session";
   const occupancy = useHeaderOccupancy(mode === "wide" && session !== null);
-  // The bare layout keeps only the chat title over the conversation (and the
-  // Space crumb, when there is a Space to switch to); its tools, actions
+  // The bare layout keeps only the chat title over the conversation (with the
+  // Space mark in it, when there is a Space to switch to); its tools, actions
   // and account live in the columns (ShellDock.tsx).
   const spaces = useSpaces();
-  // The Space crumb leads the chat title, and stands alone without a chat:
-  // the bar has to know whether there is a choice before it can mount one.
+  // The Space mark sits in the chat title, and the Space is the title without
+  // a chat: the bar has to know whether there is a choice before it can mount one.
   useEffect(() => { void loadSpaces(); }, []);
   // Another server's Space the person joined is a choice too.
   const multiSpace = spaces.status === "ready" && spaces.spaces.length + spaces.joined.length > 1;
@@ -591,9 +591,10 @@ export default function Header() {
       {showTitle && session && (
         <DesktopSessionStatus
           showTrigger={showSessionStatus}
-          // The Space is the title's first crumb: "studio / <chat>". It
-          // renders only when there is more than one Space to choose from.
-          leading={<><SessionBack sessionId={session.id} presentation="bar" /><SpaceSwitcher slash /></>}
+          leading={<SessionBack sessionId={session.id} presentation="bar" />}
+          // The Space is the mark inside the title's capsule. It renders
+          // only when there is more than one Space to choose from.
+          mark={<SpaceSwitcher />}
           trailing={sessionStatusContribution}
           caption={[
             compact ? projectName : undefined,
@@ -602,10 +603,10 @@ export default function Header() {
           ].filter(Boolean).join(" · ") || undefined}
         />
       )}
-      {/* With no chat open the Space crumb stands alone where the title goes. */}
+      {/* With no chat open the Space is the title: its capsule stands where the chat's goes. */}
       {!showTitle && multiSpace && !(compact && chatSurface) && (
         <div className="desktop-session-status desktop-session-status--space">
-          <div className="desktop-session-status-row"><SpaceSwitcher /></div>
+          <div className="desktop-session-status-row"><SpaceSwitcher placement="lone" /></div>
         </div>
       )}
       {compact && chatSurface && !session && (

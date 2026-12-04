@@ -823,6 +823,8 @@ body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-btn, .sessi
 body[data-shell-look]:not([data-shell-look="standard"]) :is(.workspace-mode-switch, .view-switcher-pill, .mobile-shortcut-track, .desktop-session-status-trigger, .ui-tabs:not(:is(.module-view, .rail-body, .panel-sheet) *), .seg:not(:is(.module-view, .rail-body, .panel-sheet) *), .ui-btn, .config-chip, .starter-chip, .hero-zone-bar, .composer-suggestion:not([data-stack-preview]), .add-menu-tile, .attachment-pill:not(.is-media-only .att-tile)) {
   border-radius: var(--look-control-radius);
 }
+/* The Space mark in the title capsule's cap follows the capsule's corner. */
+body[data-shell-look]:not([data-shell-look="standard"]) .desktop-session-status-row { --session-title-radius: var(--look-control-radius); }
 /* An attachment card's glyph or thumbnail nests at half the chip's corner. */
 body[data-shell-look]:not([data-shell-look="standard"]) .attachment-pill:not(.att-tile) :is(.att-icon, .att-thumb) { border-radius: calc(var(--look-control-radius) / 2); }
 

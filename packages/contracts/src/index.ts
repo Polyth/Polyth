@@ -306,12 +306,57 @@ export interface SpaceDto {
   name: string;
   /** Stable url/path-safe identifier. Also the on-disk directory name. */
   slug: string;
+  /** The ink of the Space's glyph: a hex colour (`isSpaceColor`). */
   color?: string;
+  /** The Space's own icon, set by one of its admins and seen by every member
+   *  (`isSpaceIcon`): a short glyph or emoji, a bundled project-icon path, or
+   *  a small SVG / PNG / ICO `data:` URL. It travels inline with the Space, so
+   *  it is capped at `SPACE_ICON_MAX_BYTES`. Absent: the Space shows its
+   *  monogram. */
   icon?: string;
   createdAt: number;
   updatedAt: number;
   /** The default space is the fallback selection and cannot be deleted. */
   isDefault: boolean;
+}
+
+/** The most a Space icon's image may weigh, decoded. A Space's icon is sent
+ *  inline with every Space list, to this server's clients and to servers that
+ *  joined it, so it is far smaller than a project's. */
+export const SPACE_ICON_MAX_BYTES = 64 * 1024;
+
+const SPACE_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+const SPACE_ICON_PATH = /^\/assets\/project-icons\/[a-z0-9]+(?:-[a-z0-9]+)*\.svg$/;
+const SPACE_ICON_IMAGE = /^data:image\/(?:png|svg\+xml|x-icon|vnd\.microsoft\.icon)(?:;charset=utf-8)?;base64,([A-Za-z0-9+/]+={0,2})$/i;
+// A `data:` URL of SPACE_ICON_MAX_BYTES in base64, with room for its prefix.
+const SPACE_ICON_MAX_CHARS = Math.ceil(SPACE_ICON_MAX_BYTES / 3) * 4 + 64;
+
+/** Whether `color` is a colour a Space may carry. */
+export const isSpaceColor = (color: unknown): color is string =>
+  typeof color === "string" && SPACE_COLOR.test(color);
+
+/**
+ * Whether `icon` has a shape a Space icon may have: a glyph or emoji of at
+ * most 16 characters with no control characters, a bundled
+ * `/assets/project-icons/<name>.svg` path, or a base64 SVG / PNG / ICO `data:`
+ * URL of at most `SPACE_ICON_MAX_BYTES`.
+ *
+ * Shape and size only. Every boundary that takes an icon from outside checks
+ * it (the Space store, the list another server sends through Polyth Link, the
+ * glyph that draws it); the HTTP route that accepts one also sanitizes an
+ * SVG's content, and the glyph draws an image as a mask or an `<img>`, where
+ * an SVG can neither run script nor load anything.
+ */
+export function isSpaceIcon(icon: unknown): icon is string {
+  if (typeof icon !== "string" || !icon || icon.length > SPACE_ICON_MAX_CHARS) return false;
+  if (SPACE_ICON_PATH.test(icon)) return true;
+  if (!icon.startsWith("data:")) return icon.length <= 16 && !/[\u0000-\u001f\u007f]/.test(icon);
+  const image = SPACE_ICON_IMAGE.exec(icon);
+  if (!image) return false;
+  const base64 = image[1]!;
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  const bytes = Math.floor(base64.length / 4) * 3 - padding;
+  return bytes > 0 && bytes <= SPACE_ICON_MAX_BYTES;
 }
 
 export interface SpaceMemberDto {
@@ -342,6 +387,16 @@ export interface JoinedSpaceDto {
   id: string;
   /** The other server's name for the Space. */
   name: string;
+  /** What this person calls the Space here, the name every switcher shows:
+   *  their own `label` when they set one; else `serverLabel` when that server
+   *  shares a single Space with them; else `name`. A server that predates the
+   *  field omits it: fall back to `name`. */
+  displayName?: string;
+  /** The person's own label for this Space, when they set one. Theirs alone:
+   *  the other server and its members never learn it. */
+  label?: string;
+  /** The Space's colour and icon as the other server sends them, kept only
+   *  when they pass `isSpaceColor` / `isSpaceIcon`. */
   color?: string;
   icon?: string;
   /** The person's role there. */

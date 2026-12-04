@@ -100,6 +100,12 @@ globalThis.fetch = async (input, init) => {
   if (path === "/api/tunnel/joined/c1" && method === "PATCH") {
     return json({ server: { ...otherServer, label: (body as { label: string }).label } });
   }
+  if (path === `/api/tunnel/joined/c1/spaces/${otherSpace.id}` && method === "PATCH") {
+    const label = (body as { label: string }).label;
+    const space = { ...otherSpace, displayName: label || "Team box", ...(label ? { label } : {}) };
+    joined = { ...joined, spaces: [space] };
+    return json({ space });
+  }
   if (path === "/api/tunnel/joined/c1" && method === "DELETE") {
     joined = { servers: [], spaces: [] };
     activeSpaceId = "s1";
@@ -420,9 +426,42 @@ test("joining another server compares the safety words, then lists it with its S
   await page.click(page.button("Save"));
   assert.deepEqual(joinedCalls().at(-1), ["PATCH", "/c1", { label: "Studio" }]);
   assert.match(page.host.querySelector(".pkg-tunnel-server")?.textContent ?? "", /Studio/);
+
+  // One Space, no label of the person's own: the server's Rename already names it.
+  assert.equal(page.host.querySelector("button[aria-label='Rename for me…']"), null, "a single unlabelled Space needs no control");
+  assert.match(page.host.querySelector(".pkg-tunnel-server")?.textContent ?? "", /Design crew/, "the line under the server is the other server's name for the Space");
   approval = null;
   joined = { servers: [], spaces: [] };
   await page.unmount();
+});
+
+test("a Space is renamed for the person only where it is needed", async () => {
+  const second = { ...otherSpace, id: "rmt_89abcdef0123456789abcdef", name: "Research" };
+  joined = { servers: [otherServer], spaces: [otherSpace, second] };
+  let page = await mountJoinedServers();
+  const control = () => page.host.querySelector("button[aria-label='Rename for me…']") as HTMLButtonElement | null;
+  assert.equal(page.host.querySelectorAll("button[aria-label='Rename for me…']").length, 2, "two Spaces: one control each");
+  await page.click(control());
+  assert.match(page.host.textContent ?? "", /Leave empty to use the default name/);
+  const field = () => page.host.querySelector("input[name='space-label']") as HTMLInputElement;
+  assert.equal(field().value, "");
+  assert.equal(field().placeholder, "Design crew", "empty means the other server's name");
+  await typeInto(field(), "Crew");
+  await page.click(page.button("Save"));
+  assert.deepEqual(joinedCalls().at(-1), ["PATCH", `/c1/spaces/${otherSpace.id}`, { label: "Crew" }]);
+  assert.match(page.host.querySelector(".pkg-tunnel-server")?.textContent ?? "", /Crew · Design crew/, "the label first, the other server's name after");
+  assert.equal(field() === null, true, "the form closes after saving");
+  await page.unmount();
+
+  // A single Space that carries a label keeps the control, so the label can be cleared.
+  joined = { servers: [otherServer], spaces: [{ ...otherSpace, label: "Crew", displayName: "Crew" }] };
+  page = await mountJoinedServers();
+  assert.ok(control(), "a labelled single Space can be cleared");
+  await page.click(control());
+  assert.equal(field().value, "Crew");
+  assert.equal(field().placeholder, "Team box", "a lone Space falls back to the server's label");
+  await page.unmount();
+  joined = { servers: [], spaces: [] };
 });
 
 test("an invitation link skips the words and asks for one confirmation", async () => {

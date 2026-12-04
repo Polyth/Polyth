@@ -1,6 +1,7 @@
 // Settings → Spaces: the Spaces this person can open, in one place.
 //
-// This server's Spaces are listed, opened, created, renamed and deleted here.
+// This server's Spaces are listed, opened, created, renamed, given an icon and
+// deleted here.
 // Below them, other packages add sections through `settings.spaces.sections`:
 // Polyth Link shows the other servers joined, and joining one, so the Space
 // menu's "Manage spaces…" and "Join another server…" both land on this page.
@@ -13,6 +14,7 @@ import { useEffect, useState } from "react";
 import type { SpaceSummaryDto } from "@polyth/contracts";
 import type { SettingsNavigationTarget } from "@polyth/web-sdk";
 import { tr } from "../../i18n/index.ts";
+import { Icon as AppIcon } from "../../icons.tsx";
 import { confirmAlert, promptAlert } from "../../alerts.ts";
 import { deleteSpace, loadSpaces, renameSpace, switchSpace, useSpaces } from "../../spaces.ts";
 import {
@@ -31,6 +33,7 @@ import SlotHost from "../slots/SlotHost.ts";
 import { ErrorState, Section } from "./parts.tsx";
 import { roleText } from "./usersModel.ts";
 import { SPACES_SECTIONS_SLOT, SpaceGlyph, createSpaceFromPrompt } from "../spaceMenu.tsx";
+import SpaceIconDialog from "./SpaceIconDialog.tsx";
 
 const mayRename = (space: SpaceSummaryDto): boolean => space.role === "owner" || space.role === "admin";
 
@@ -38,6 +41,8 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
   const state = useSpaces();
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ title: string; text: string } | null>(null);
+  // The Space whose icon is being chosen (SpaceIconDialog), by id.
+  const [iconFor, setIconFor] = useState<string | null>(null);
 
   useEffect(() => { void loadSpaces(); }, []);
 
@@ -87,6 +92,7 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
     const blocked = deleteBlocked(space);
     return [
       { id: "rename", label: tr("spaces.rename"), icon: EditIcon, onSelect: () => { void rename(space); } },
+      { id: "icon", label: tr("spaces.icon"), icon: AppIcon.image, onSelect: () => setIconFor(space.id) },
       {
         id: "delete",
         label: tr("spaces.delete"),
@@ -100,6 +106,7 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
   };
 
   const ready = state.status === "ready";
+  const iconSpace = iconFor ? state.spaces.find((space) => space.id === iconFor) : undefined;
 
   return (
     <div className="spaces-page">
@@ -159,6 +166,9 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
                         {(trigger) => (
                           <IconButton
                             {...trigger}
+                            // Where SpaceIconDialog hands focus back: the menu
+                            // item that opened it is gone by then.
+                            data-space-more={space.id}
                             icon={MoreIcon}
                             size="sm"
                             label={tr("spaces.more", { name: space.name })}
@@ -176,6 +186,7 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
         {failure && <ErrorState compact title={failure.title} error={failure.text} />}
       </Section>
       <SlotHost slot={SPACES_SECTIONS_SLOT} placed={false} context={settingsTarget ? { settingsTarget } : {}} />
+      {iconSpace && <SpaceIconDialog space={iconSpace} onClose={() => setIconFor(null)} />}
     </div>
   );
 }

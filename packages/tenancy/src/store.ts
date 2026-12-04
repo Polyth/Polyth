@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { isSpaceRole, roleAtLeast, type SpaceDto, type SpaceMemberDto, type SpaceRole, type SpaceSummaryDto, type UserDto, } from "@polyth/contracts";
+import { isSpaceColor, isSpaceIcon, isSpaceRole, roleAtLeast, type SpaceDto, type SpaceMemberDto, type SpaceRole, type SpaceSummaryDto, type UserDto, } from "@polyth/contracts";
 import { digestLegacyFile } from "./legacyFiles.ts";
 import { isLegacyTenancyId, loadLegacyTenancyState, parseLegacyTenancyState, SPACE_SLUG, type TenancyFile } from "./legacyTenancy.ts";
 export { SPACE_SLUG, type TenancyFile } from "./legacyTenancy.ts";
@@ -84,11 +84,11 @@ function decoration(patch: {
   color?: string;
   icon?: string;
 }): void {
-  if (patch.color !== undefined && patch.color !== "" && (typeof patch.color !== "string" || !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(patch.color))) {
+  if (patch.color !== undefined && patch.color !== "" && !isSpaceColor(patch.color)) {
     throw error("invalid-input", "color must be a hex value");
   }
-  if (patch.icon !== undefined && (typeof patch.icon !== "string" || patch.icon.length > 16 || (patch.icon !== "" && !patch.icon.trim()) || /[\u0000-\u001f\u007f]/.test(patch.icon))) {
-    throw error("invalid-input", "icon must be a short glyph");
+  if (patch.icon !== undefined && patch.icon !== "" && (typeof patch.icon !== "string" || !patch.icon.trim() || !isSpaceIcon(patch.icon))) {
+    throw error("invalid-input", "icon must be a short glyph or an SVG, ICO or PNG image under 64 KiB");
   }
 }
 export interface CreateSpaceInput {

@@ -124,6 +124,12 @@ export async function renameSpace(id: string, name: string): Promise<void> {
   apply(await api.patchSpace(id, { name }));
 }
 
+/** Set a Space's icon; an empty string clears it. The server lets the Space's
+ *  admins do it and checks the value (`isSpaceIcon`). */
+export async function setSpaceIcon(id: string, icon: string): Promise<void> {
+  apply(await api.patchSpace(id, { icon }));
+}
+
 export async function deleteSpace(id: string): Promise<void> {
   apply(await api.deleteSpace(id));
 }

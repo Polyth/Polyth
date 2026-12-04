@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { SpaceRole } from "@polyth/contracts";
+import { isSpaceColor, isSpaceIcon, type SpaceRole } from "@polyth/contracts";
 import type { JoinedSpace, JoinedSpacesService, ServerPersonNotices } from "@polyth/plugins";
 import { createLinkClientProcess, resolveClientBinary, type LinkClientProcess } from "./joinedClient.ts";
 import {
@@ -24,6 +24,7 @@ import {
   sendError,
   type ProxySession,
 } from "./joinedForward.ts";
+import { cleanServerName } from "./serverName.ts";
 import { createNoticeRelay, type NoticeRelay } from "./joinedNotices.ts";
 
 /** The request body cap, the same as this server's own. */
@@ -34,6 +35,9 @@ const UNKNOWN_SPACE = "unknown space";
 const ATTEMPT_TTL_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 5;
 const MAX_SPACES = 200;
+/** The most base64 text one server's list may bring as Space icon images
+ *  (about eight icons of the largest size a Space may have). */
+const REMOTE_IMAGE_BUDGET = 8 * 90_000;
 const METHODS = new Set(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]);
 const MUTATIONS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const ROLES = new Set<string>(["viewer", "member", "admin", "owner"]);
@@ -84,6 +88,8 @@ interface Connection {
   connectionId: string;
   label: string;
   spaces: RemoteSpace[];
+  /** This person's own names for some of the Spaces, by the other server's Space id. Never sent anywhere. */
+  labels: Record<string, string>;
   session: ProxySession | null;
   online: boolean;
   revoked: boolean;
@@ -140,14 +146,57 @@ const record = (value: unknown): Record<string, unknown> =>
 
 const text = (value: unknown, limit = 200): string => typeof value === "string" ? value.slice(0, limit) : "";
 
+/** An empty label map. The keys are the other server's Space ids, which are
+ *  its data: without a prototype an id such as "__proto__" is an ordinary key
+ *  and can never read as a label nobody set. */
+const noLabels = (): Record<string, string> => Object.create(null) as Record<string, string>;
+
+/** The person's own names: only for Spaces still shared, each cleaned like a server name. */
+function savedLabels(value: unknown, spaces: readonly RemoteSpace[]): Record<string, string> {
+  const out = noLabels();
+  if (!value || typeof value !== "object") return out;
+  const saved = value as Record<string, unknown>;
+  for (const space of spaces) {
+    const label = Object.hasOwn(saved, space.id) ? cleanServerName(saved[space.id]) : "";
+    if (label) out[space.id] = label;
+  }
+  return out;
+}
+
+/** What every switcher calls a joined Space: the person's own label; else the
+ *  server's label when it shares exactly one Space; else the other server's name. */
+function shownName(conn: Pick<Connection, "label" | "spaces" | "labels">, space: RemoteSpace): string {
+  return conn.labels[space.id] || (conn.spaces.length === 1 && conn.label ? conn.label : space.name);
+}
+
 /** The other server's Space list is its data: keep only well-formed entries. */
+/** An icon that is an image (`data:` URL) rather than a glyph or a bundled path. */
+const isImageIcon = (icon: string | undefined): boolean => !!icon && icon.startsWith("data:");
+
+/** A Space as the account file keeps it: without its image. The file is read
+ *  on every start and an image is back with the next list from that server. */
+const savedSpace = (space: RemoteSpace): RemoteSpace => {
+  if (!isImageIcon(space.icon)) return space;
+  const { icon: _image, ...rest } = space;
+  return rest;
+};
+
 function remoteSpaces(value: unknown): RemoteSpace[] {
   if (!Array.isArray(value)) return [];
+  let imageBudget = REMOTE_IMAGE_BUDGET;
   return value.slice(0, MAX_SPACES).flatMap((entry): RemoteSpace[] => {
     const space = record(entry);
     if (typeof space.id !== "string" || !REMOTE_ID.test(space.id) || !ROLES.has(String(space.role))) return [];
-    const color = text(space.color, 64);
-    const icon = text(space.icon, 64);
+    // Both are the other server's data: kept only when they pass the rule this
+    // server applies to its own Spaces; otherwise the field goes, not the Space.
+    // Images share one budget for the whole list, so a server that sends many
+    // cannot fill this one's memory: past it a Space shows its monogram.
+    const color = isSpaceColor(space.color) ? space.color : "";
+    let icon = isSpaceIcon(space.icon) ? space.icon : "";
+    if (isImageIcon(icon)) {
+      if (icon.length > imageBudget) icon = "";
+      else imageBudget -= icon.length;
+    }
     return [{
       id: space.id,
       name: text(space.name) || space.id,
@@ -177,7 +226,7 @@ export function createJoinedSpaces(options: {
   const personDir = (userId: string): string => join(options.rootDir(), sha256(userId).slice(0, 32));
 
   const newConnection = (person: Person, connectionId: string, label: string, spaces: RemoteSpace[] = [], saved?: unknown): Connection => ({
-    connectionId, label, spaces, session: null, online: false, revoked: false,
+    connectionId, label, spaces, labels: noLabels(), session: null, online: false, revoked: false,
     gate: createSpaceGate(), live: new Set(), ticking: null, failures: 0, refreshedAt: 0, dropped: false,
     notices: createNoticeRelay({
       userId: person.userId,
@@ -202,7 +251,8 @@ export function createJoinedSpaces(options: {
       userId: person.userId,
       unsynced: person.unsynced,
       connections: [...person.connections.values()].map((conn) => ({
-        connectionId: conn.connectionId, label: conn.label, spaces: conn.spaces, notices: conn.notices.saved(),
+        connectionId: conn.connectionId, label: conn.label, spaces: conn.spaces.map(savedSpace),
+        ...(Object.keys(conn.labels).length ? { labels: conn.labels } : {}), notices: conn.notices.saved(),
         ...(conn.remoteUserId ? { remoteUserId: conn.remoteUserId } : {}),
       })),
     }), { mode: 0o600 });
@@ -233,6 +283,7 @@ export function createJoinedSpaces(options: {
       const conn = record(entry);
       if (typeof conn.connectionId !== "string" || !CONNECTION_ID.test(conn.connectionId)) continue;
       const restored = newConnection(person, conn.connectionId, text(conn.label), remoteSpaces(conn.spaces), conn.notices);
+      restored.labels = savedLabels(conn.labels, restored.spaces);
       if (typeof conn.remoteUserId === "string" && conn.remoteUserId) restored.remoteUserId = conn.remoteUserId;
       person.connections.set(conn.connectionId, restored);
     }
@@ -315,6 +366,8 @@ export function createJoinedSpaces(options: {
       if (typeof user === "string" && user) conn.remoteUserId = user;
       conn.spaceHeader = honoured;
       conn.spaces = spaces;
+      conn.labels = savedLabels(conn.labels, spaces);
+      relayNotices(person, conn);
       save(person);
     } finally {
       release();
@@ -384,7 +437,7 @@ export function createJoinedSpaces(options: {
       session,
       serverLabel: conn.label || fingerprint(conn.connectionId),
       spaces: conn.spaces.map((space) => ({
-        id: space.id, name: space.name, joinedId: joinedSpaceId(person.userId, conn.connectionId, space.id),
+        id: space.id, name: shownName(conn, space), joinedId: joinedSpaceId(person.userId, conn.connectionId, space.id),
       })),
       async read(spaceId) {
         const release = await conn.gate.shared();
@@ -509,6 +562,8 @@ export function createJoinedSpaces(options: {
     ...space,
     id: joinedSpaceId(userId, conn.connectionId, space.id),
     serverLabel: conn.label || fingerprint(conn.connectionId),
+    displayName: shownName(conn, space),
+    ...(conn.labels[space.id] ? { label: conn.labels[space.id] } : {}),
     connectionId: conn.connectionId,
     online: conn.online,
     ...(conn.remoteUserId ? { remoteUserId: conn.remoteUserId } : {}),
@@ -786,8 +841,22 @@ export function createJoinedSpaces(options: {
       const { person, conn } = existing(userId, connectionId);
       const renamed = record(await clientFor(person).invoke("connections.rename", { connectionId, label }));
       conn.label = text(renamed.hostLabel);
+      relayNotices(person, conn);
       save(person);
       return serverDto(conn);
+    },
+
+    /** Sets or clears (empty) this person's own name for one of their joined Spaces. */
+    setSpaceLabel(userId: string, connectionId: string, joinedId: string, label: string): JoinedSpace {
+      const { person, conn } = existing(userId, connectionId);
+      const space = conn.spaces.find((candidate) => joinedSpaceId(userId, connectionId, candidate.id) === joinedId);
+      if (!space) throw new JoinedError(404, "not-found", "unknown server");
+      const clean = cleanServerName(label);
+      if (clean) conn.labels[space.id] = clean;
+      else delete conn.labels[space.id];
+      relayNotices(person, conn);
+      save(person);
+      return joinedDto(userId, conn, space);
     },
 
     /** Disconnects and forgets one server, its device identity included. */

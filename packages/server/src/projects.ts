@@ -422,7 +422,7 @@ function decodeIncomingSvgDataUrl(icon: string): string | null {
   return null;
 }
 
-function normalizeIncomingProjectIcon(icon: string): string {
+export function normalizeIncomingProjectIcon(icon: string): string {
   const svg = decodeIncomingSvgDataUrl(icon);
   if (!svg) return icon;
   if (/<\/?(?:script|foreignObject)\b/i.test(svg) || /\son\w+\s*=/i.test(svg) || /javascript:/i.test(svg)) return icon;
@@ -431,7 +431,7 @@ function normalizeIncomingProjectIcon(icon: string): string {
   return `data:image/svg+xml;base64,${Buffer.from(clean).toString("base64")}`;
 }
 
-function validProjectIcon(icon: string): boolean {
+export function validProjectIcon(icon: string): boolean {
   if (PROJECT_ICON_PATH.test(icon)) return true;
   if (!icon.startsWith("data:")) return icon.length <= 16;
   const match = icon.match(IMAGE_ICON);

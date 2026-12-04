@@ -51,6 +51,7 @@ import type { SettingsNavigationTarget } from "@polyth/web-sdk";
 import { guardedSettingsPageVisible, useGuardrails } from "../guardrails.ts";
 import { joinedSpaceSettingsPageVisible } from "../joinedSpaceSettings.ts";
 import { activeJoinedSpace, useSpaces } from "../spaces.ts";
+import { spaceName } from "./spaceMenu.tsx";
 import { AutosaveStatus, noteSettingsClosed, noteSettingsOpened } from "./settings/autosaveUi.tsx";
 import { noteSettingsInteraction } from "../settings/saveTracker.ts";
 
@@ -851,7 +852,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
             </div>
             {joinedSpace && (
               <p className="settings-joined-note ui-meta">
-                {tr("settingsview.joinedSpaceNote", { space: joinedSpace.name, server: joinedSpace.serverLabel })}
+                {tr("settingsview.joinedSpaceNote", { space: spaceName(joinedSpace), server: joinedSpace.serverLabel })}
               </p>
             )}
             {q ? (

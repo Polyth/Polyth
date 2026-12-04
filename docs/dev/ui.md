@@ -2347,34 +2347,76 @@ one menu (`spaceMenu.tsx` `spaceMenuEntries`) and one glyph (`SpaceGlyph`):
 
 - **Only with a choice.** Everything appears once there are 2+ Spaces (this
   server's plus the ones joined on another server); one Space has no chrome.
+- **Names.** A Space is shown under the name the person calls it
+  (`spaceName`): this server's Spaces keep their name; a Space on another
+  server answers with `displayName` — the person's own label for it, else
+  that server's label when it shares a single Space with them, else the other
+  server's name. Every surface that names a Space uses it (title tooltip,
+  menu, phone Navigator, the joined-Space note in Settings, notices).
 - **Glyph.** An outlined monogram — a rounded square stroked in
-  `currentColor`, the Space's initial inside — in the project glyph's ink
-  (`.project-glyph`). The stroke is an inset shadow, not a border, so "Hide
-  borders" keeps it. A colour the person chose (`space.color`) fills it. A
-  Space on another server carries the SSH project's globe
-  (`.project-remote-marker`, "On another server").
-- **Chat title crumb.** On desktop the Space is the title's first crumb,
-  "[S] studio / <chat> ⌄" (`DesktopSessionStatus` `leading`); its caret shows
-  only while its menu is open. With no chat open the crumb stands alone where
-  the title goes. Nothing sits beside the brand any more. The bare layout
-  lets the crumb take clicks (`shellLayout.css`).
-- **Menu.** One flat list, no server headings: every Space with its glyph, a
-  joined Space that is unreachable says "Offline". The current Space is its
-  highlighted row (a `Menu` radio row with its own icon reserves no check
-  column). Under a separator, one row of actions: New space… (only with
-  `canCreate`; prompts for a name and switches into it) with a trailing gear
-  for Manage spaces (`MenuAction.secondary`, Settings → Spaces); without
-  `canCreate` the row is Manage spaces… alone. Joining another server lives on
-  Settings → Spaces, not in the menu. The phone adds the app's Switch server.
+  `currentColor`, the initial of the shown name inside — in the project
+  glyph's ink (`.project-glyph`). The stroke is an inset shadow, not a border,
+  so "Hide borders" keeps it. A colour the person chose (`space.color`) fills
+  it. A Space with an icon of its own (`space.icon`, chosen on Settings →
+  Spaces) draws that icon instead, at the monogram's size and with no
+  outline, in the Space's colour when it has one (`.space-icon`). The glyph
+  draws only an icon that passes `isSpaceIcon` (`@polyth/contracts`: a glyph
+  or emoji, a bundled project-icon path, an SVG / PNG / ICO `data:` URL up to
+  64 KiB) and, for an SVG, holds no script and no outside reference
+  (`spaceIcon` in `spaceMenu.tsx`); anything else falls back to the
+  monogram, because a Space on another server sends its own. An image is
+  drawn as a mask or an `<img>`, never as markup. On a roomy row (Settings →
+  Spaces) a Space on another server carries
+  the SSH project's globe (`.project-remote-marker`, "On another server");
+  the chat title and menu rows draw the glyph bare (`SpaceGlyph` `bare`),
+  because at their size the globe would sit on the mark.
+- **Chat title mark.** On desktop the Space is its mark alone, inside the
+  leading edge of the title's capsule: "[S] <chat> ⌄" (`DesktopSessionStatus`
+  `mark`). Its tooltip and accessible name say the Space (and "On another
+  server"); it has no plate, caret or slash of its own — one capsule, one
+  edge. The mark is the trigger's previous sibling (a button cannot hold a
+  button): `.space-crumb--mark` is a square as tall as the capsule that takes
+  its width in the row and gives it back with its margin, and
+  `.space-crumb--mark + .desktop-session-status-trigger` keeps that square
+  clear; that rule must stay after every rule that sets the trigger's inline
+  padding (pinned by `spaces.test.ts`). Geometry is concentric by
+  construction: the glyph sits in the square's centre, so in a capsule it is
+  centred on the cap; the mark takes the capsule's corner, its hover / open
+  wash is that shape inset by `--space-mark-wash-inset`, and its keyboard ring
+  is that shape itself. The capsule's height and corner reach the mark as
+  `--session-title-h` and `--session-title-radius` on
+  `.desktop-session-status-row`, set beside each rule that sizes or reshapes
+  the trigger (`styles.css`, `liquidGlassTheme.css`, `shellLooks.css`): a new
+  rule that changes the trigger's height or radius sets them too. The base
+  `button:hover` fill is switched off on the mark. With no chat open
+  the Space is the title: the same capsule (`placement="lone"`) holds the
+  mark, the name and a caret. Nothing sits beside the brand. The bare layout
+  lets the mark take clicks (`shellLayout.css`).
+- **Menu.** One flat list of one-line rows, no server headings: every Space
+  with its bare glyph and shown name. A Space on another server ends its row
+  with a quiet note (`MenuEntry.trailing`): its server when the name does not
+  already say it, "Offline" while it is unreachable, and the globe. The
+  current Space is its highlighted row (a `Menu` radio row with its own icon
+  reserves no check column). Under a separator, one row of actions: New
+  space… (only with `canCreate`; prompts for a name and switches into it)
+  with a trailing gear for Manage spaces (`MenuAction.secondary`, Settings →
+  Spaces); without `canCreate` the row is Manage spaces… alone. Joining
+  another server lives on Settings → Spaces, not in the menu. The phone adds
+  the app's Switch server.
 
 Settings → Spaces (`settings/SpacesPage.tsx`, System group) lists this
 server's Spaces in Users-list rows: mark, name, a Current badge, role and
-member count. Open switches; the ⋯ menu renames (a name prompt) and deletes (a
+member count. Open switches; the ⋯ menu renames (a name prompt), changes the
+icon (`SpaceIconDialog`: the project icon picker inside a
+`.project-appearance-body`, the scope its grid is styled in; an image over the
+Space cap is refused before the server refuses it; closing hands focus back
+to the row's ⋯ button; admins only) and deletes (a
 destructive confirmation saying nobody can open it or its projects and chats
 any more). Delete stays in the menu disabled with its reason — only the owner,
 never the default Space, never the one in use — and the server refuses the same.
 The packages' sections follow (Polyth Link: the servers joined, rename and
-leave, then a pairing link to join one more). The page stays in a joined
+leave, "Rename for me" for one of their Spaces, then a pairing link to join
+one more). The page stays in a joined
 Space: `/api/spaces` and `/api/tunnel` are this server's.
 
 Coverage: `apps/web/test/spaceMenu.test.ts` (flat list, actions row),

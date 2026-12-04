@@ -32,6 +32,9 @@ export function openNotifiedSession(
   return record ? openNotificationRecord(record, open) : open(sessionId);
 }
 
-/** "<Space> · <server>" of a joined Space's notice. */
-export const notificationSource = (joined: NonNullable<NotificationRecord["joinedSpace"]>): string =>
-  [joined.name, joined.serverLabel].filter(Boolean).join(" · ");
+/** "<Space> · <server>" of a joined Space's notice; the server once, when the
+ *  Space already goes by its server's name. */
+export const notificationSource = (joined: NonNullable<NotificationRecord["joinedSpace"]>): string => {
+  const same = joined.name.trim().toLocaleLowerCase() === joined.serverLabel.trim().toLocaleLowerCase();
+  return [joined.name, same ? "" : joined.serverLabel].filter(Boolean).join(" · ");
+};

@@ -418,6 +418,11 @@ be older than this Polyth"), not as the other server being unreachable. The
 package decides nothing about routing: the host picks the
 requests that follow a joined Space and calls `server.joined-spaces`.
 
+The other server's Space list is untrusted data. A joined Space's `color` and
+`icon` are kept only when they pass the same rule as a local Space's
+(`isSpaceColor`, `isSpaceIcon`, including the 64 KiB cap); a value that fails is
+dropped and the Space stays listed.
+
 - **Which requests go there** (`packages/server/src/joinedSpaceRouting.ts`).
   Sign-in, personal preferences, the Space list, the package bundle
   (`/api/packages`, `/api/package-assets`, `/api/plugins`: the page runs this
@@ -449,6 +454,18 @@ requests that follow a joined Space and calls `server.joined-spaces`.
   groups Spaces by server and heads this server's with the name its owner chose
   (`JoinedSpacesService.serverName()` → `SpacesStateDto.serverName`, sent only
   beside joined Spaces; never the host name).
+- **Displayed name.** `JoinedSpaceDto.name` is the other server's name for the
+  Space; `displayName` is what every switcher and notification shows: the
+  person's own `label` for it when set; else the connection's label
+  (`serverLabel`) when that server currently shares exactly one Space with
+  them; else `name`. The label is the person's own (Settings → Spaces →
+  **Rename for me…**, `PATCH /api/tunnel/joined/<connection>/spaces/<rmt_ id>`
+  `{ label }`, empty clears it): cleaned and bounded like a server name, kept
+  in that person's `account.json` beside the connection, dropped with the
+  connection or when the Space is no longer shared, and never sent to the
+  other server or visible to another member here. A foreign or unknown id
+  answers the same 404. Notifications from a joined Space carry the displayed
+  name as `joinedSpace.name` and name the server only when it differs.
 - **Keys.** `<dataDir>/packages/tunnel/joined/<hash of account>/` (mode 0700,
   outside every Space): the client's device identities and a cached Space list.
   The client's environment carries no provider credentials. The other server

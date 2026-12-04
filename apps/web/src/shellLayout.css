@@ -179,6 +179,7 @@ body[data-shell-layout="columns"][data-shell-bar="island"] .app > .header {
   border-inline: 1px solid var(--surface-divider);
 }
 .shell-island .desktop-session-status-trigger { width: auto; max-width: 100%; height: var(--control-h-sm); }
+.shell-island .desktop-session-status-row { --session-title-h: var(--control-h-sm); }
 
 /* Bare: a transparent line whose only controls are the title (sized to its
    text, centred over the chat), the Back control and the Space crumb. */
@@ -190,6 +191,7 @@ body[data-shell-layout="bare"] .app > .header :is(.header-left-cluster, .desktop
 }
 body[data-shell-layout="bare"] .app > .header[data-shell-bar="title"] .desktop-session-status-row {
   justify-content: center;
+  --session-title-h: var(--control-h-sm);
 }
 body[data-shell-layout="bare"] .app > .header[data-shell-bar="title"] .desktop-session-status-trigger {
   flex: 0 1 auto;

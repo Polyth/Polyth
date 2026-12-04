@@ -22,7 +22,9 @@ export function createPersonNotices(opts: {
   const accountsOf = (userId: string): NotificationAccount[] =>
     opts.spacesOf(userId).map((spaceId) => ({ userId, spaceId }));
   const send = async (accounts: NotificationAccount[], record: NotificationRecord, exceptDevice?: string): Promise<void> => {
-    const source = [record.joinedSpace?.name, record.joinedSpace?.serverLabel].filter(Boolean).join(" · ");
+    // `name` is the Space as the person sees it; the server is said only when it adds something.
+    const { name, serverLabel } = record.joinedSpace ?? {};
+    const source = [name, serverLabel && serverLabel !== name ? serverLabel : ""].filter(Boolean).join(" · ");
     const payload: PushPayload = {
       kind: record.kind, sessionId: record.sessionId, projectId: record.projectId, key: record.key,
       title: record.title, body: source ? `${source} — ${record.body}` : record.body,

@@ -11,8 +11,8 @@ test("desktop status shares the live chat column geometry", async () => {
   assert.match(header, /--sidebar-inline-size/);
   assert.match(header, /--header-leading-inline-end/);
   assert.match(header, /--header-trailing-inline-size/);
-  // The way back, then the Space crumb ("studio / <chat>"), lead the title.
-  assert.match(header, /session && \(\s*<DesktopSessionStatus\s+showTrigger=\{showSessionStatus\}(?:\s*\/\/[^\n]*\n)*\s*leading=\{<><SessionBack sessionId=\{session\.id\} presentation="bar" \/><SpaceSwitcher slash \/><\/>\}\s+trailing=/);
+  // The way back leads the title; the Space's mark sits inside its capsule.
+  assert.match(header, /session && \(\s*<DesktopSessionStatus\s+showTrigger=\{showSessionStatus\}\s+leading=\{<SessionBack sessionId=\{session\.id\} presentation="bar" \/>\}(?:\s*\/\/[^\n]*\n)*\s*mark=\{<SpaceSwitcher \/>\}\s+trailing=/);
   assert.match(header, /<SessionHeaderStatus context=/);
   assert.match(rail,/--workspace-pane-inline-size/);
   assert.match(styles, /\.desktop-session-status[^}]+--sidebar-inline-size[^}]+--workspace-pane-inline-size/);

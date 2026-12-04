@@ -47,6 +47,8 @@ html[data-theme-style="liquid-glass"] {
   --motion-surface: 300ms;
   --motion-ease: cubic-bezier(0.32, 0.72, 0, 1);
 
+  /* One ring for both schemes: the accent text ink is readable on either. */
+  --lg-focus-ring: color-mix(in srgb, var(--accent-text) 80%, transparent);
   --focus-ring: var(--lg-focus-ring);
 
   /* Materials. Glass tints with the elevated surface; chrome with the
@@ -77,7 +79,6 @@ html[data-theme-style="liquid-glass"][data-appearance="light"] {
   --lg-track: rgba(0, 0, 0, 0.09);
   --lg-knob: #ffffff;
   --lg-press: linear-gradient(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.14));
-  --lg-focus-ring: color-mix(in srgb, var(--accent-text) 80%, transparent);
   --lg-selection: color-mix(in srgb, var(--accent) 24%, transparent);
   --lg-glyph: var(--accent-text);
   --lg-tint: 14%;
@@ -150,6 +151,8 @@ html[data-theme-style="liquid-glass"] :is(.sidebar, .app > .header, .railbar, .s
 html[data-theme-style="liquid-glass"] :is(.view-switcher-pill, .workspace-mode-switch, .desktop-session-status-trigger) {
   border-radius: var(--lg-radius-capsule);
 }
+/* The Space mark in the title capsule's cap follows the capsule's corner. */
+html[data-theme-style="liquid-glass"] .desktop-session-status-row { --session-title-radius: var(--lg-radius-capsule); }
 /* The navigator search is a field in the navigator's row grid, not a toolbar
    capsule: it keeps --radius-card so Settings → corner rounding applies. */
 html[data-theme-style="liquid-glass"] .sidebar-search { border-radius: var(--radius-card); }
