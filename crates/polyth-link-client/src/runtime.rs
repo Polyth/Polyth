@@ -426,6 +426,7 @@ async fn dispatch(
             let _ = std::fs::remove_dir_all(data_dir.join("hosts").join(id));
             Ok(json!({ "ok": true }))
         }
+        "http" => native_http(state, params).await,
         "status" => {
             let id = params
                 .get("connectionId")
@@ -2068,6 +2069,190 @@ async fn finish_session(
     }
 }
 
+/// Largest request body a native caller may send through [`native_http`].
+const NATIVE_HTTP_REQUEST_BYTES: usize = 2 * 1024 * 1024;
+/// Largest response (head and body) [`native_http`] hands back in memory.
+const NATIVE_HTTP_RESPONSE_BYTES: usize = 1024 * 1024;
+/// Bounds one native exchange, a transcription of a short recording included.
+const NATIVE_HTTP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Collects a tunneled response in memory and refuses to grow past `limit`.
+struct CappedBuffer {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl tokio::io::AsyncWrite for CappedBuffer {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        if self.bytes.len().saturating_add(buf.len()) > self.limit {
+            return std::task::Poll::Ready(Err(std::io::Error::other("response too large")));
+        }
+        self.bytes.extend_from_slice(buf);
+        std::task::Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+/// One HTTP exchange over the live link for native code that has no page: the
+/// phone relaying its Apple Watch. It opens the same `STREAM_HTTP` stream as
+/// the loopback proxy, so the host sees the paired device and applies the same
+/// route policy, but it never touches the loopback listener or its session
+/// cookie and therefore works while the page's origin is suspended.
+///
+/// `params`: `connectionId`, `method`, `path` (under `/api/`), optional
+/// `headers` (the proxy's request allowlist applies) and `bodyBase64`.
+/// Answers `{status, headers, bodyBase64}` for any HTTP status the host sent.
+async fn native_http(
+    state: Arc<Mutex<ClientState>>,
+    params: Value,
+) -> Result<Value, &'static str> {
+    use base64::Engine as _;
+    let id = params
+        .get("connectionId")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let method = params
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or("GET")
+        .to_string();
+    polyth_link_core::protocol::validate_http_method(&method).map_err(|error| error.code())?;
+    let path = params.get("path").and_then(Value::as_str).unwrap_or("");
+    let (bare_path, _) = split_path_query(path);
+    if !polyth_link_core::proxy::allowed_http_path(&bare_path)
+        || path.len() > 2048
+        || path.bytes().any(|byte| byte <= b' ' || byte == 0x7f)
+    {
+        return Err(LinkError::RequestPathDenied.code());
+    }
+    let body = match params.get("bodyBase64").and_then(Value::as_str) {
+        Some(encoded) => base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|_| LinkError::RequestHeaderInvalid.code())?,
+        None => Vec::new(),
+    };
+    if body.len() > NATIVE_HTTP_REQUEST_BYTES {
+        return Err(LinkError::RequestTooLarge.code());
+    }
+    let mut named = Vec::new();
+    if let Some(map) = params.get("headers").and_then(Value::as_object) {
+        for (name, value) in map {
+            let Some(value) = value.as_str() else {
+                return Err(LinkError::RequestHeaderInvalid.code());
+            };
+            named.push((name.clone(), value.to_string()));
+        }
+    }
+    let headers =
+        polyth_link_core::proxy::sanitize_request_headers(&named).map_err(|error| error.code())?;
+    let link = {
+        let guard = state.lock().await;
+        if guard.revoked_hosts.contains(id) {
+            return Err(LinkError::DeviceRevoked.code());
+        }
+        match guard.sessions.get(id) {
+            Some(session) => session.link.subscribe(),
+            None => return Err(LinkError::TransportUnavailable.code()),
+        }
+    };
+    let connection = current_link(link, LINK_WAIT)
+        .await
+        .map_err(|error| error.code())?;
+    // Once the head is on the wire a mutation may have run: never report it as
+    // a plain failure the caller would retry.
+    let uncertain = if mutation_method(&method) {
+        LinkError::TransportOutcomeUnknown.code()
+    } else {
+        LinkError::TransportProtocolError.code()
+    };
+    let (mut send, mut recv) = tokio::time::timeout(
+        Duration::from_millis(Limits::v1().iroh_open_timeout_ms),
+        connection.open_bi(),
+    )
+    .await
+    .map_err(|_| LinkError::TransportUnavailable.code())?
+    .map_err(|_| LinkError::TransportProtocolError.code())?;
+    if recv.is_0rtt() {
+        return Err(LinkError::TransportProtocolError.code());
+    }
+    let _ = send.set_priority(PRI_API);
+    write_stream_kind(&mut send, STREAM_HTTP)
+        .await
+        .map_err(|error| error.code())?;
+    let mut request_id = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut request_id);
+    let head = HttpRequestHeadV1 {
+        version: PROTOCOL_VERSION,
+        request_id,
+        method: method.clone(),
+        path_and_query: path.into(),
+        headers,
+        body_length: Some(body.len() as u64),
+    };
+    let encoded = encode_head(&head).map_err(|error| error.code())?;
+    write_all(&mut send, &encoded)
+        .await
+        .map_err(|error| error.code())?;
+    write_all(&mut send, &body).await.map_err(|_| uncertain)?;
+    send.finish().map_err(|_| uncertain)?;
+    let mut response = CappedBuffer {
+        bytes: Vec::new(),
+        limit: NATIVE_HTTP_RESPONSE_BYTES,
+    };
+    tokio::time::timeout(
+        NATIVE_HTTP_TIMEOUT,
+        pump_remote_http_to_client(&mut recv, &mut response, request_id, &method),
+    )
+    .await
+    .map_err(|_| uncertain)?
+    .map_err(|error| {
+        if mutation_method(&method) {
+            uncertain
+        } else {
+            error.code()
+        }
+    })?;
+    native_http_result(&response.bytes).ok_or(LinkError::TransportProtocolError.code())
+}
+
+/// Splits the HTTP/1.1 text [`pump_remote_http_to_client`] wrote into the
+/// JSON a native caller reads. Header names are lower-cased; the last value of
+/// a repeated header wins.
+fn native_http_result(raw: &[u8]) -> Option<Value> {
+    use base64::Engine as _;
+    let split = raw.windows(4).position(|window| window == b"\r\n\r\n")?;
+    let head = std::str::from_utf8(&raw[..split]).ok()?;
+    let mut lines = head.split("\r\n");
+    let status: u16 = lines.next()?.split(' ').nth(1)?.parse().ok()?;
+    let mut headers = serde_json::Map::new();
+    for line in lines {
+        let (name, value) = line.split_once(": ")?;
+        headers.insert(name.to_ascii_lowercase(), Value::String(value.to_string()));
+    }
+    Some(json!({
+        "status": status,
+        "headers": headers,
+        "bodyBase64": base64::engine::general_purpose::STANDARD.encode(&raw[split + 4..]),
+    }))
+}
+
 async fn proxy_http(
     mut stream: TcpStream,
     parsed: polyth_link_core::http_io::ParsedHttpHead,
@@ -3081,6 +3266,86 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).await?;
         Ok(response)
+    }
+
+    fn decoded_body(result: &Value) -> String {
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(result["bodyBase64"].as_str().unwrap())
+            .unwrap();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn native_http_runs_over_the_link_without_the_loopback_session() {
+        let (fixture, _connections) = link_fixture(vec![FakeHostAnswer::Accept]).await;
+        // No cookie and no loopback connection: the device grant on the link
+        // is the only credential.
+        let read = dispatch(
+            fixture.state.clone(),
+            "http",
+            json!({ "connectionId": fixture.host_id, "method": "GET", "path": "/api/watch/overview?limit=5" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(read["status"], 200);
+        assert_eq!(read["headers"]["content-type"], "text/plain");
+        assert_eq!(decoded_body(&read), "conn-1");
+
+        let sent = dispatch(
+            fixture.state.clone(),
+            "http",
+            json!({
+                "connectionId": fixture.host_id,
+                "method": "POST",
+                "path": "/api/watch/sessions/abc/send",
+                "headers": { "Content-Type": "application/json", "Cookie": "a=b" },
+                "bodyBase64": "eyJ0ZXh0IjoiaGkifQ==",
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(sent["status"], 200);
+        assert_eq!(decoded_body(&sent), "conn-1");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn native_http_refuses_what_the_proxy_would_refuse() {
+        let (fixture, _connections) = link_fixture(vec![FakeHostAnswer::Accept]).await;
+        let call = |params: Value| dispatch(fixture.state.clone(), "http", params);
+        let id = fixture.host_id.clone();
+        assert_eq!(
+            call(json!({ "connectionId": id, "method": "GET", "path": "/index.html" })).await,
+            Err(LinkError::RequestPathDenied.code())
+        );
+        assert_eq!(
+            call(json!({ "connectionId": id, "method": "GET", "path": "/api/x y" })).await,
+            Err(LinkError::RequestPathDenied.code())
+        );
+        assert_eq!(
+            call(json!({ "connectionId": id, "method": "TRACE", "path": "/api/ping" })).await,
+            Err(LinkError::RequestHeaderInvalid.code())
+        );
+        assert_eq!(
+            call(json!({ "connectionId": id, "method": "POST", "path": "/api/ping", "bodyBase64": "***" })).await,
+            Err(LinkError::RequestHeaderInvalid.code())
+        );
+        assert_eq!(
+            call(json!({ "connectionId": "unknown-host", "method": "GET", "path": "/api/ping" })).await,
+            Err(LinkError::TransportUnavailable.code())
+        );
+    }
+
+    #[test]
+    fn native_http_result_reads_status_headers_and_body() {
+        let parsed = native_http_result(
+            b"HTTP/1.1 404 \r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+        )
+        .unwrap();
+        assert_eq!(parsed["status"], 404);
+        assert_eq!(parsed["headers"]["content-type"], "application/json");
+        assert_eq!(decoded_body(&parsed), "{}");
+        assert!(native_http_result(b"HTTP/1.1 200 \r\nContent-Length: 0").is_none());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

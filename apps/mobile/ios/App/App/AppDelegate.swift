@@ -663,6 +663,123 @@ private final class PolythServerMenuViewController: UIViewController, UIGestureR
     }
 }
 
+/// What a native HTTP exchange over Polyth Link failed with; `code` is one of
+/// the link's own error codes (`transport-unavailable`, `device-revoked`, ...)
+/// or `needs-pairing` when this phone has no server to talk to.
+struct PolythLinkRequestError: Error {
+    let code: String
+}
+
+/// The one native Polyth Link client of this process. The Capacitor plugin and
+/// the Apple Watch relay (`PolythWatchBridge`, compiled in only when the watch
+/// app ships with the build) share it: two clients over one data directory
+/// would dial the host twice under the same device identity. It lives for the
+/// whole process, so a background launch without a page can use the link too.
+final class PolythLinkRuntime {
+    static let shared = PolythLinkRuntime()
+    static let lastConnectionKey = "polyth-link.last-connection-id"
+
+    private let lock = NSLock()
+    private var handle: UInt64 = 0
+    private let keychain = PolythLinkKeychain()
+
+    private init() {}
+
+    fileprivate func ensureClient() throws -> UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        if handle != 0 { return handle }
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("PolythLink", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: root,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
+        guard let publicRoot = Bundle.main.resourceURL?.appendingPathComponent("public", isDirectory: true),
+              FileManager.default.fileExists(atPath: publicRoot.path) else {
+            throw PolythLinkFailure(code: "transport-unavailable")
+        }
+        let created = root.path.withCString { dataDir in
+            publicRoot.path.withCString { webDist in polythLinkClientNew(dataDir, webDist) }
+        }
+        guard created != 0 else { throw PolythLinkFailure(code: "transport-unavailable") }
+        handle = created
+        return created
+    }
+
+    fileprivate func invoke(_ method: String, _ params: [String: Any], secret originalSecret: Data? = nil) throws -> Any {
+        let handle = try ensureClient()
+        let encoded = try JSONSerialization.data(withJSONObject: params)
+        guard let paramsJSON = String(data: encoded, encoding: .utf8) else {
+            throw PolythLinkFailure(code: "pairing-invalid")
+        }
+        var secret = originalSecret
+        defer {
+            if secret != nil { secret!.resetBytes(in: 0..<secret!.count) }
+        }
+        let pointer = method.withCString { methodCString in
+            paramsJSON.withCString { paramsCString in
+                guard let secret else {
+                    return polythLinkInvoke(handle, methodCString, paramsCString, nil, 0)
+                }
+                return secret.withUnsafeBytes { raw in
+                    let bytes = raw.bindMemory(to: UInt8.self)
+                    return polythLinkInvoke(handle, methodCString, paramsCString, bytes.baseAddress, bytes.count)
+                }
+            }
+        }
+        guard let pointer else { throw PolythLinkFailure(code: "transport-protocol-error") }
+        defer { polythLinkStringFree(pointer) }
+        let data = Data(String(cString: pointer).utf8)
+        guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ok = envelope["ok"] as? Bool else {
+            throw PolythLinkFailure(code: "transport-protocol-error")
+        }
+        if !ok { throw PolythLinkFailure(code: envelope["error"] as? String ?? "transport-protocol-error") }
+        return envelope["result"] ?? NSNull()
+    }
+
+    /// The server this phone opened last, which is the one the watch shows.
+    var currentConnectionID: String? {
+        guard let id = UserDefaults.standard.string(forKey: Self.lastConnectionKey), !id.isEmpty else { return nil }
+        return id
+    }
+
+    /// One HTTP exchange with the current server over the live link, as the
+    /// paired device: the host applies the same route policy as for the page.
+    /// Blocks its caller, so never call it on the main thread. It opens the
+    /// link when this launch has none yet (the watch woke the app in the
+    /// background) and leaves a live one alone.
+    func request(method: String, path: String, contentType: String? = nil, body: Data? = nil) throws -> (status: Int, body: Data) {
+        do {
+            guard let connectionID = currentConnectionID else { throw PolythLinkFailure(code: "needs-pairing") }
+            let status = try invoke("status", ["connectionId": connectionID]) as? [String: Any]
+            if status?["state"] as? String != "connected" {
+                guard var secret = try keychain.load(connectionID) else {
+                    throw PolythLinkFailure(code: "needs-pairing")
+                }
+                defer { secret.resetBytes(in: 0..<secret.count) }
+                _ = try invoke("connect", ["connectionId": connectionID], secret: secret)
+            }
+            var params: [String: Any] = ["connectionId": connectionID, "method": method, "path": path]
+            if let contentType { params["headers"] = ["content-type": contentType] }
+            if let body { params["bodyBase64"] = body.base64EncodedString() }
+            guard let result = try invoke("http", params) as? [String: Any],
+                  let code = result["status"] as? Int,
+                  let encoded = result["bodyBase64"] as? String,
+                  let data = Data(base64Encoded: encoded) else {
+                throw PolythLinkFailure(code: "transport-protocol-error")
+            }
+            return (code, data)
+        } catch let failure as PolythLinkFailure {
+            throw PolythLinkRequestError(code: failure.code)
+        } catch {
+            throw PolythLinkRequestError(code: "transport-protocol-error")
+        }
+    }
+}
+
 @objc(PolythLinkPlugin)
 final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "PolythLinkPlugin"
@@ -694,10 +811,8 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     private let controlQueue = DispatchQueue(label: "com.polyth.mobile.polyth-link.control", qos: .userInitiated)
     private let keychain = PolythLinkKeychain()
     private let attemptsLock = NSLock()
-    private let clientLock = NSLock()
     private var attempts: [String: PairingSecretRecord] = [:]
-    private var clientHandle: UInt64 = 0
-    private let lastConnectionKey = "polyth-link.last-connection-id"
+    private let lastConnectionKey = PolythLinkRuntime.lastConnectionKey
     private let activeProxyOriginKey = "polyth-link.active-proxy-origin"
     private let proxyRecoveryAttemptsKey = "polyth-link.proxy-recovery-attempts"
     private let maximumAutomaticProxyRecoveries = 2
@@ -727,12 +842,8 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     deinit {
+        // The client belongs to `PolythLinkRuntime`, which outlives the plugin.
         NotificationCenter.default.removeObserver(self)
-        clientLock.lock()
-        let handle = clientHandle
-        clientHandle = 0
-        clientLock.unlock()
-        if handle != 0 { polythLinkClientFree(handle) }
     }
 
     private func trusted(_ call: CAPPluginCall) -> Bool {
@@ -775,26 +886,7 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func ensureClient() throws -> UInt64 {
-        clientLock.lock()
-        defer { clientLock.unlock() }
-        if clientHandle != 0 { return clientHandle }
-        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("PolythLink", isDirectory: true)
-        try FileManager.default.createDirectory(
-            at: root,
-            withIntermediateDirectories: true,
-            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-        )
-        guard let publicRoot = Bundle.main.resourceURL?.appendingPathComponent("public", isDirectory: true),
-              FileManager.default.fileExists(atPath: publicRoot.path) else {
-            throw PolythLinkFailure(code: "transport-unavailable")
-        }
-        let handle = root.path.withCString { dataDir in
-            publicRoot.path.withCString { webDist in polythLinkClientNew(dataDir, webDist) }
-        }
-        guard handle != 0 else { throw PolythLinkFailure(code: "transport-unavailable") }
-        clientHandle = handle
-        return handle
+        try PolythLinkRuntime.shared.ensureClient()
     }
 
     private func hostID(_ ticket: String) throws -> String {
@@ -839,35 +931,7 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func invoke(_ method: String, _ params: [String: Any], secret originalSecret: Data? = nil) throws -> Any {
-        let handle = try ensureClient()
-        let encoded = try JSONSerialization.data(withJSONObject: params)
-        guard let paramsJSON = String(data: encoded, encoding: .utf8) else {
-            throw PolythLinkFailure(code: "pairing-invalid")
-        }
-        var secret = originalSecret
-        defer {
-            if secret != nil { secret!.resetBytes(in: 0..<secret!.count) }
-        }
-        let pointer = method.withCString { methodCString in
-            paramsJSON.withCString { paramsCString in
-                guard let secret else {
-                    return polythLinkInvoke(handle, methodCString, paramsCString, nil, 0)
-                }
-                return secret.withUnsafeBytes { raw in
-                    let bytes = raw.bindMemory(to: UInt8.self)
-                    return polythLinkInvoke(handle, methodCString, paramsCString, bytes.baseAddress, bytes.count)
-                }
-            }
-        }
-        guard let pointer else { throw PolythLinkFailure(code: "transport-protocol-error") }
-        defer { polythLinkStringFree(pointer) }
-        let data = Data(String(cString: pointer).utf8)
-        guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let ok = envelope["ok"] as? Bool else {
-            throw PolythLinkFailure(code: "transport-protocol-error")
-        }
-        if !ok { throw PolythLinkFailure(code: envelope["error"] as? String ?? "transport-protocol-error") }
-        return envelope["result"] ?? NSNull()
+        try PolythLinkRuntime.shared.invoke(method, params, secret: originalSecret)
     }
 
     private func object(_ value: Any) throws -> [String: Any] {
@@ -1494,6 +1558,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         PolythPushPlugin.shared.installNotificationDelegate()
+        // The Apple Watch relay is compiled in only when the watch app ships
+        // with this build (scripts/configure-ios-watch.mjs), so it is found by
+        // name instead of being referenced. It must listen from launch: the
+        // watch wakes this app in the background, where no scene connects.
+        if let relay = NSClassFromString("PolythWatchBridge") {
+            let start = NSSelectorFromString("start")
+            if (relay as AnyObject).responds(to: start) {
+                _ = (relay as AnyObject).perform(start)
+            }
+        }
         if let payload = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
             // This launch option is supplied for a user notification action;
             // Polyth does not rely on silent pushes. Persist only this tapped

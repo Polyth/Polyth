@@ -457,6 +457,15 @@ const IOS_EXTENSIONS = [
     script: "apps/mobile/scripts/configure-ios-live-activity.mjs",
     without: "no Dynamic Island / Lock Screen Live Activity",
   },
+  // Last, so it is the first one dropped. A watchOS app, not an appex: it has
+  // its own App ID and the same App Store profile type, embedded in Watch/.
+  {
+    name: "Apple Watch app",
+    bundleId: `${IOS_BUNDLE_ID}.watchkitapp`,
+    env: "POLYTH_IOS_WATCH",
+    script: "apps/mobile/scripts/configure-ios-watch.mjs",
+    without: "no Apple Watch app",
+  },
 ];
 
 /** Rebuilds the project patches from the committed file with only `kept`
@@ -565,6 +574,11 @@ function buildSignedIpa() {
     else
       echo "remote-build ios: no PolythLiveActivity.appex in this build (no Live Activity)"
     fi
+    if [ -d "$app/Watch/PolythWatch.app" ]; then
+      echo "remote-build ios: Watch/PolythWatch.app is embedded (Apple Watch app on)"
+    else
+      echo "remote-build ios: no Watch/PolythWatch.app in this build (no Apple Watch app)"
+    fi
     # Read the whole output first; 'codesign | grep -q' fails under pipefail
     # when codesign dies of SIGPIPE after the first match (see buildMac).
     info="$(codesign -dv --verbose=4 "$app" 2>&1)"
@@ -590,7 +604,10 @@ function buildSignedIpa() {
 function buildIos() {
   releaseToolsCi();
   run(npm, ["run", "build:mobile"]);
-  run(npm, ["--workspace", "@polyth/mobile", "run", "native:ios"]);
+  // The unsigned build targets the iOS simulator only: a scheme build there
+  // would also build the watch target for the watchOS simulator, which the
+  // runner may not have, so that path patches the project without the watch app.
+  run(npm, ["--workspace", "@polyth/mobile", "run", "native:ios"], SIGNED_IOS ? {} : { env: { POLYTH_IOS_WATCH: "0" } });
   if (SIGNED_IOS) {
     buildSignedIpa();
     return;

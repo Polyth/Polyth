@@ -239,6 +239,21 @@ Remote clients use the same `/api/*` and `/ws` (plus declared `/ws/<package>`)
 surface as the local web UI. Tunnel-only routes are pairing, devices, server name,
 diagnostics, and transport status. There is no `/mobile-api`.
 
+Native code that has no page uses the client's `http` method instead of the
+loopback proxy (`native_http` in `crates/polyth-link-client/src/runtime.rs`):
+one request under `/api/` goes out on the same `STREAM_HTTP` stream of the live
+link, so the host sees the paired device and applies the same route policy,
+but neither the loopback listener nor its session cookie is involved and the
+exchange works while the page's origin is suspended. The request allowlist of
+headers applies, the body is capped at 2 MiB and the answer at 1 MiB, and a
+mutation whose answer is lost reports `transport-outcome-unknown`, never a
+plain failure. Its one caller is the Apple Watch relay on the phone
+(`PolythLinkRuntime.request` in `AppDelegate.swift`, used by
+`PolythWatchBridge.swift`), which forwards only `/api/watch/*` and the read of
+one notification; the watch
+itself holds no identity, token or server address. See
+[the Apple Watch app](../mobile/platform-behavior.md#apple-watch-app).
+
 Static mobile assets are served by the local proxy, not tunneled from the host.
 `apps/web/dist` is only the shell: per-package web bundles live in
 `packages/<id>/dist/web` and are served by the host, and only `/api` and `/ws`
