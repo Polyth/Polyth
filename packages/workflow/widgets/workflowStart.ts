@@ -6,7 +6,7 @@ import { publishWorkflowRun } from "./workflowMonitor.ts";
  * has not admitted yet. Pure UI: the admitted run and all of its progress live
  * in the parent session's event log; this only covers the gap between Run and
  * admission so a failed start can be reported and resent with the same operation id. */
-export interface WorkflowStart {
+interface WorkflowStart {
   parentSessionId: string;
   projectId: string;
   workflowId: string;
@@ -84,7 +84,7 @@ export function workflowStartFor(parentSessionId: string | null | undefined): Wo
   return parentSessionId ? entries.get(parentSessionId)?.start : undefined;
 }
 
-export function subscribeWorkflowStarts(listener: () => void): () => void {
+function subscribeWorkflowStarts(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }

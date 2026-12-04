@@ -7,12 +7,12 @@
 export type ChangeAction = "ignore" | "build" | "restart" | "build+restart";
 
 /** Whether a web-only change also restarts the server. */
-export type RestartPolicy = "never" | "auto" | "always";
+type RestartPolicy = "never" | "auto" | "always";
 
 /** Change sources the supervisor can listen to. */
-export type WatchMode = "fs" | "git" | "both";
+type WatchMode = "fs" | "git" | "both";
 
-export interface SupervisorOptions {
+interface SupervisorOptions {
   /** Where changes come from: the working tree, new commits, or both. */
   watch: WatchMode;
   /** How often git mode re-reads HEAD. */
@@ -232,19 +232,19 @@ export function changedPaths(
 }
 
 /** One entry a sweep can see, without depending on node:fs. */
-export interface SweepEntry {
+interface SweepEntry {
   name: string;
   kind: "file" | "directory" | "other";
 }
 
-export interface SweepRoot {
+interface SweepRoot {
   path: string;
   recursive: boolean;
 }
 
 /** The filesystem seam the sweep walks through, so the walk itself is testable
  *  without touching a real disk. */
-export interface SweepFs {
+interface SweepFs {
   readdir(directory: string): SweepEntry[];
   stat(path: string): { mtimeMs: number; ctimeMs?: number; size: number; ino?: number } | null;
   join(directory: string, name: string): string;

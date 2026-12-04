@@ -37,7 +37,7 @@ export function shellCommandFromBlock(lang: string, text: string): string | null
   return command;
 }
 
-export interface TypeRequest {
+interface TypeRequest {
   id: number;
   sessionId: string;
   text: string;

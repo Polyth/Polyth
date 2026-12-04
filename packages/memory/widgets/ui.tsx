@@ -243,7 +243,7 @@ export function TextArea({ onChange, rows, maxLength, autoGrow, minRows, maxRows
   return <textarea {...props} rows={minRows ?? rows ?? 2} />;
 }
 
-export interface TabEntry { id: string; label: ReactNode }
+interface TabEntry { id: string; label: ReactNode }
 
 export function TabStrip({ tabs, value, onChange, label, idBase }: { tabs: readonly TabEntry[]; value: string; onChange(id: string): void; label: string; idBase: string }) {
   const ui = useContext(MemoryUiContext);
@@ -261,8 +261,8 @@ export function TabStrip({ tabs, value, onChange, label, idBase }: { tabs: reado
 }
 
 // The host `Tabs` derives the same ids from `idBase`.
-export const tabDomId = (idBase: string, id: string): string => `${idBase}-tab-${id}`;
-export const panelDomId = (idBase: string, id: string): string => `${idBase}-panel-${id}`;
+const tabDomId = (idBase: string, id: string): string => `${idBase}-tab-${id}`;
+const panelDomId = (idBase: string, id: string): string => `${idBase}-panel-${id}`;
 
 /** A panel that stays mounted while hidden, so a draft in one tab survives a
  *  look at another. */

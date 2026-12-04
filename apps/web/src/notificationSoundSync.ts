@@ -17,7 +17,7 @@ import {
 import { api } from "@polyth/session/web-api";
 import { tr, type TranslationKey } from "./i18n/index.ts";
 
-export interface NotificationSoundSyncDeps {
+interface NotificationSoundSyncDeps {
   /** Native push is confirmed on for this page's server and account. */
   enabled(): boolean;
   installed(): Promise<NativeNotificationSounds>;

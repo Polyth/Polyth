@@ -9,8 +9,8 @@ import type { AttachmentRef, JsonObject, SendResult } from "@polyth/contracts";
 import { getState, endPendingSend } from "./store.ts";
 import { tr } from "./i18n/index.ts";
 
-export type ClientMutationKind = "turn-submit" | "queue-admission" | "permission-reply" | "question-reply" | "abort";
-export interface LocalMutationIntent {
+type ClientMutationKind = "turn-submit" | "queue-admission" | "permission-reply" | "question-reply" | "abort";
+interface LocalMutationIntent {
   v: 1;
   operationId: string;
   kind: ClientMutationKind;
@@ -18,9 +18,9 @@ export interface LocalMutationIntent {
   updatedAt: number;
 }
 
-export type ClientMutationReconciliation = "none" | "applied" | "not-applied" | "unknown";
+type ClientMutationReconciliation = "none" | "applied" | "not-applied" | "unknown";
 
-export interface DirectPromptBody {
+interface DirectPromptBody {
   text: string;
   command?: { id: string; args?: string };
   autoTitle?: boolean;
@@ -112,7 +112,7 @@ export function markLocalMutationUnknown(sessionId: string, intent: LocalMutatio
   writeClientRecord(KIND, intentScope(sessionId, capturedScope), JSON.stringify({ ...intent, state: "unknown", updatedAt: Date.now() }));
 }
 
-export function clearLocalMutationIntent(sessionId: string, capturedScope?: PersistenceScope): void {
+function clearLocalMutationIntent(sessionId: string, capturedScope?: PersistenceScope): void {
   removeClientRecord(KIND, intentScope(sessionId, capturedScope));
 }
 

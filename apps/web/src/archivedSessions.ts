@@ -22,7 +22,7 @@ export interface ArchivedEntry {
   messageHits: number;
 }
 
-export interface ArchivedFilters {
+interface ArchivedFilters {
   preset: ArchivedDatePreset;
   branch: string;
 }
@@ -31,12 +31,12 @@ export function archivedAt(session: Pick<SessionProjection, "updatedAt" | "lastT
   return session.updatedAt ?? session.lastTurnAt ?? session.createdAt;
 }
 
-export function archivedBranchKey(session: Pick<SessionProjection, "branch">): string {
+function archivedBranchKey(session: Pick<SessionProjection, "branch">): string {
   return session.branch ?? ARCHIVED_MAIN_BRANCH;
 }
 
 /** Inclusive lower / exclusive upper archive-time bounds for a preset. */
-export function archivedDateBounds(preset: ArchivedDatePreset, now = Date.now()): { from?: number; before?: number } {
+function archivedDateBounds(preset: ArchivedDatePreset, now = Date.now()): { from?: number; before?: number } {
   if (preset === "today") {
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
@@ -109,7 +109,7 @@ export function mergeArchivedEntries(
   return entries.sort((a, b) => archivedAt(b.session) - archivedAt(a.session) || a.session.id.localeCompare(b.session.id));
 }
 
-export interface ArchivedDayGroup {
+interface ArchivedDayGroup {
   key: string;
   timestamp: number;
   entries: ArchivedEntry[];

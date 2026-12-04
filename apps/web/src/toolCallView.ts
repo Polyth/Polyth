@@ -27,7 +27,7 @@ export function actionWords(key: ActionKey, params: TranslationParams = {}): Act
 }
 
 /** Server name the Polyth agent-tools bridge is published under. */
-export const POLYTH_MCP_SERVER = "polyth-agent-tools";
+const POLYTH_MCP_SERVER = "polyth-agent-tools";
 
 export interface McpCall {
   /** Raw server id when the harness reported one. */
@@ -47,7 +47,7 @@ export interface McpField {
   href?: string;
 }
 
-export interface McpListItem {
+interface McpListItem {
   title: string;
   href?: string;
   detail?: string;
@@ -144,7 +144,7 @@ export function mcpCallOf(tool: string, input: JsonObject): McpCall | undefined 
 }
 
 /** `mcp__server__tool` for a call with a known server, else its bare tool. */
-export function canonicalMcpToolName(call: McpCall): string {
+function canonicalMcpToolName(call: McpCall): string {
   return call.server ? `mcp__${call.server}__${call.tool}` : call.tool;
 }
 
@@ -301,7 +301,7 @@ const count = (n: number, noun: keyof typeof COUNT_KEYS): string =>
 // ---- result parsing -------------------------------------------------------------
 
 /** Unwrap MCP content blocks and thin `{data|result}` envelopes. */
-export function unwrapMcpValue(value: JsonValue): JsonValue {
+function unwrapMcpValue(value: JsonValue): JsonValue {
   if (Array.isArray(value)) {
     if (value.length === 1) return unwrapMcpValue(value[0] ?? null);
     const blocks = value.length > 0 && value.every((item) => {
@@ -541,7 +541,7 @@ export function nativeTodoItems(tool: string, input: JsonObject): TodoItem[] | u
   return todoItemsFromToolInput(tool, input);
 }
 
-export interface TodoProgressSummary {
+interface TodoProgressSummary {
   done: number;
   total: number;
   current?: TodoItem;

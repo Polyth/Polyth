@@ -11,11 +11,11 @@ import {
 } from "../projectPresentationSync.ts";
 import { presentationScopeId, subscribeProjectInterfaceMode } from "../projectInterfaceScope.ts";
 
-export const WORKBENCH_PROFILE_OFFERS_KEY = "polyth.workbenchProfiles.v1";
+const WORKBENCH_PROFILE_OFFERS_KEY = "polyth.workbenchProfiles.v1";
 export const workbenchProfileOffersStorageKey = (projectId: string): string =>
   `${WORKBENCH_PROFILE_OFFERS_KEY}.${presentationScopeId(projectId)}`;
 
-export type WorkbenchProfileOffers = Readonly<Record<string, boolean>>;
+type WorkbenchProfileOffers = Readonly<Record<string, boolean>>;
 
 const EMPTY: WorkbenchProfileOffers = Object.freeze({});
 const cache = new Map<string, WorkbenchProfileOffers>();
@@ -42,7 +42,7 @@ function parse(raw: string | null): WorkbenchProfileOffers {
 
 /** Cached per storage scope (the project, or the shared interface): navigation
  * snapshots read this on every store tick. */
-export function workbenchProfileOffers(projectId: string | null): WorkbenchProfileOffers {
+function workbenchProfileOffers(projectId: string | null): WorkbenchProfileOffers {
   if (projectId === null) return EMPTY;
   const scope = presentationScopeId(projectId);
   const cached = cache.get(scope);

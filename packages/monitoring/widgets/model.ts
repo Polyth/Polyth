@@ -52,7 +52,7 @@ export function vitalsOf(snapshot: MonitoringSnapshot, policy: MonitoringPolicy 
   return rows.sort((a, b) => Number(b.over) - Number(a.over) || closeness(b) - closeness(a));
 }
 
-export type LoadTrend = "rising" | "easing" | "steady";
+type LoadTrend = "rising" | "easing" | "steady";
 /** The 1-minute average against the 5-minute one that the warning uses. */
 export function loadTrendOf(metrics: Pick<HostMetrics, "load">): LoadTrend {
   const [one, five] = metrics.load;
@@ -70,7 +70,7 @@ export function minutesOverLimit(points: readonly HistoryPoint[], limit: number,
   return Math.max(1, Math.round((now - points[index]![0]) / 60_000));
 }
 
-export type Bottleneck = "cpu" | "io" | "memory" | null;
+type Bottleneck = "cpu" | "io" | "memory" | null;
 /** Below this, waiting is ordinary scheduling rather than something to name. */
 const BOTTLENECK_PERCENT = 10;
 export function bottleneckOf(pressure: HostPressure): Bottleneck {
@@ -80,7 +80,7 @@ export function bottleneckOf(pressure: HostPressure): Bottleneck {
 
 export type ChartMetric = "load" | "memory" | "disk";
 const COLUMN: Record<ChartMetric, 1 | 2 | 3> = { load: 1, memory: 2, disk: 3 };
-export interface ChartModel {
+interface ChartModel {
   /** Line pieces with x and y in 0 to 1; a gap in the readings breaks the line. */
   segments: Array<Array<[x: number, y: number]>>;
   limitY: number;

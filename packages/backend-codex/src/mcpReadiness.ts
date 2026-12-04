@@ -15,7 +15,7 @@ type CodexMcpStatusRow = {
   tools?: Record<string, { name?: string }>;
 };
 
-export interface CodexAgentToolsReadinessOptions {
+interface CodexAgentToolsReadinessOptions {
   timeoutMs?: number;
   pollIntervalMs?: number;
   maxPollIntervalMs?: number;

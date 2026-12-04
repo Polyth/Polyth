@@ -55,8 +55,6 @@ button.mobile-session-menu-head:focus-visible {
 .mobile-session-menu-marks {
   display: flex;
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 400;
   line-height: var(--font-meta-lh);
 }
@@ -86,17 +84,9 @@ button.mobile-session-menu-head:focus-visible {
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
-.mobile-session-menu-meta-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .mobile-session-menu-status {
   display: inline-flex;

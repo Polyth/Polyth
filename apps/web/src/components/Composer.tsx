@@ -1,6 +1,6 @@
 import {
   Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore,
-  type ClipboardEvent, type CSSProperties, type Ref, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode,
+  type ClipboardEvent, type CSSProperties, type Ref, type KeyboardEvent, type PointerEvent, type ReactNode,
 } from "react";
 import { reportComposerDraft } from "@polyth/web-sdk/answer-later";
 import {
@@ -85,7 +85,6 @@ import { dragKind, dropIntoSession } from "../dnd.ts";
 import {
   addAttachment, attachNativeStagedUpload, attachText, attachUpload, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, pendingAttachments, recoverNativeStagedUploads, seedAttachments, usePendingAttachments,
 } from "../attachments.ts";
-import AttachmentPills from "./AttachmentPills.tsx";
 import {
   COMPOSER_DICTATION,
   COMPOSER_SUBMIT,
@@ -180,7 +179,13 @@ import AdaptiveTextInput, { type TextInputHandle } from "./input/AdaptiveTextInp
 import ComposerAddMenu from "./ComposerAddMenu.tsx";
 import ComposerFocusDialog from "./ComposerFocusDialog.tsx";
 import ContextLiquid, { contextLiquidLabel, useActiveContextGauge } from "./ContextLiquid.tsx";
-import ContextPie, { contextPieVisible } from "./ContextPie.tsx";
+import { contextPieVisible } from "./ContextPie.tsx";
+import SuggestionChip from "./composer/SuggestionChip.tsx";
+import RestoreLine from "./composer/RestoreLine.tsx";
+import EffortControl from "./composer/EffortControl.tsx";
+import ModelControl from "./composer/ModelControl.tsx";
+import AttachmentTray from "./composer/AttachmentTray.tsx";
+import ComposerContextPie from "./composer/ComposerContextPie.tsx";
 import ChatMemoryReminder from "./ChatMemoryReminder.tsx";
 import { chatMemoryState, modelSwitchOverflow } from "../chatMemory.ts";
 import { resolveModelContextLimit } from "@polyth/contracts/model-context";
@@ -242,13 +247,12 @@ import { friendlyError, isMutationOutcomeUnknown, matchesSendShortcut, modKeyLab
 import NewChatPeopleRow from "./team/NewChatPeopleRow.tsx";
 import { clearNewChatPeople, firstNameOf, openPeopleChat, sendToPeople, useNewChatRecipients } from "../team.ts";
 import { Icon } from "../icons.tsx";
-import ModelPicker from "@polyth/models/model-picker";
 import { modelSupportsThinking, thinkingVariantLabel } from "@polyth/models/model-presentation";
 import { composerRecoveryKind, recheckRuntimeCatalogs, retryUnavailableRuntimeCatalogs, useCatalogRevision, useOtherHarnessModels, useHarnessColors, useRuntimeCatalog, useVisibleHarnessIds } from "@polyth/models/runtime-catalog";
 import { resolveProjectModelDefault, useSessionDefaults } from "../sessionDefaults.ts";
 import { newChatPersonDefault, newChatRouteChosen, usePersonHarnessDefault } from "../personHarnessDefault.ts";
 import { contextTokensUsed } from "../reduce.ts";
-import { effectiveAttachmentSupport, attachmentModality } from "@polyth/contracts";
+import { effectiveAttachmentSupport } from "@polyth/contracts";
 import { primaryPointerIsFine, useShellMode } from "../responsiveShell.ts";
 import { PENDING_STACK_CONTAINER, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
 import PendingStackSpine, { PendingStackTab } from "./PendingStackSpine.tsx";
@@ -280,7 +284,7 @@ import { openProjectSettings } from "../projectSettings.ts";
 import { soloPersonalProject } from "../personalProject.ts";
 import { chatAmongOthers, rootProjects } from "../privateRoom.ts";
 import { ChatAudienceChip } from "./ChatAudience.tsx";
-import { AssistIcon, BotIcon, Button, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UndoIcon, UploadIcon, type MenuEntry } from "./ui/index.ts";
+import { AssistIcon, BotIcon, Button, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
 import { canCollaborateSession, ownerName } from "../sessionSharing.ts";
 import { getSendFailure, subscribeSendFailures } from "../sendFailure.ts";
 import { isNativeMobile } from "@polyth/mobile/runtime";
@@ -4684,15 +4688,14 @@ function ComposerBody({
     thinking: selectedThinking,
   };
   const modelControl = activeProjectId && guardedModelSwitcherVisible(guardrails) ? (
-    <ModelPicker
+    <ModelControl
+      executionPickerContext={executionPickerContext}
       models={chatModels}
       harnessId={catalogHarnessId}
       value={cfg.model}
       recommended={recommendedModel}
       pendingModel={pendingRouteModel}
       thinking={pickerThinking}
-      header={<SlotHost slot="modelPicker.header" context={executionPickerContext} />}
-      direction="up"
       usage={model.contextUsage ? contextTokensUsed(model) : undefined}
       catalogLoading={modelCatalog.state === "loading"}
       otherHarnesses={otherHarnessModels}
@@ -4736,27 +4739,7 @@ function ComposerBody({
   // A quiet chip, not a second picker: the choice itself stays in the model's
   // catalog, this only exposes the pending effort beside the model.
   const effortControl = !noModels && modelSupportsThinking(selectedModel) ? (
-    <Menu
-      label={tr("composer.thinking")}
-      title={tr("composer.thinking")}
-      entries={effortEntries}
-      align="end"
-    >
-      {({ ref, onClick, ...triggerProps }) => (
-        <button
-          ref={ref}
-          type="button"
-          className="config-chip composer-effort-trigger"
-          title={tr("composer.thinkingEffortValue", { value: effortLabel })}
-          aria-label={tr("composer.thinkingEffortValue", { value: effortLabel })}
-          {...triggerProps}
-          onClick={onClick}
-        >
-          <span className="config-chip-text">{effortLabel}</span>
-          <span className="config-chip-caret" aria-hidden="true"><Icon.chevronDown /></span>
-        </button>
-      )}
-    </Menu>
+    <EffortControl entries={effortEntries} label={effortLabel} />
   ) : null;
   // The context pie follows effort on the same quiet line. On a resting phone
   // the line itself is hidden and only the pie stays, right after Add.
@@ -4773,7 +4756,7 @@ function ComposerBody({
       })
     : undefined;
   const contextPie = session && contextPieVisible(contextGauge)
-    ? <ContextPie
+    ? <ComposerContextPie
         key={session.id}
         gauge={contextGauge}
         phone={phoneLayout}
@@ -4781,19 +4764,12 @@ function ComposerBody({
         projectId={session.projectId}
         privateChat={chatAmongOthers(session) ? session.sharing?.shared !== true : undefined}
         pressureLevel={model.contextPressureLevel}
-        {...(chatMemory ? {
-          memory: {
-            state: chatMemory,
-            personDefault: compactionDefault,
-          },
-        } : {})}
-        {...(runtimeFeatures ? {
-          compact: {
-            pending: compactionRunning,
-            disabled: session.status !== "idle",
-            run: () => { startCompact(session.id); },
-          },
-        } : {})}
+        memory={chatMemory ? { state: chatMemory, personDefault: compactionDefault } : null}
+        compaction={runtimeFeatures ? {
+          pending: compactionRunning,
+          disabled: session.status !== "idle",
+          run: () => { startCompact(session.id); },
+        } : null}
       />
     : null;
   const readComposerDraft = () => {
@@ -5131,43 +5107,36 @@ function ComposerBody({
     removed: new Map(tray.slots.flatMap((slot) => (slot.removed ? [[slot.attachment.id, slot.removed] as const] : []))),
   }), [tray.slots]);
   const attachmentTray = trayPresent && (
-    <div
-      ref={tray.ref}
-      className="composer-tray"
-      data-motion={tray.motion ?? undefined}
-      inert={tray.motion === "close" ? true : undefined}
-      onAnimationEnd={tray.settle}
-    >
-      <AttachmentPills
-        attachments={traySlots.attachments}
-        removed={traySlots.removed}
-        onRemove={(id, width) => {
-          const sid = session?.id ?? null;
-          if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
-          const attachment = pendingAttachments(sid).find((candidate) => candidate.id === id);
-          if (!attachment) return;
-          // A pointer that removed the last file is done with the row: hand
-          // focus to the editor on desktop (a phone would raise its keyboard).
-          // The keyboard's focus stays, on the slot's restore button.
-          const active = document.activeElement;
-          const toEditor = pendingAttachments(sid).length === 1 && !phoneLayout && active !== null
-            && !active.matches(":focus-visible")
-            && rootRef.current?.querySelector(".composer-tray")?.contains(active);
-          tray.remove(attachment, width);
-          detachAttachment(sid, id);
-          if (toEditor) inputRef.current?.focus();
-        }}
-        onRestore={(id) => {
-          const sid = session?.id ?? null;
-          if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
-          tray.restore(id, (attachment, index) => {
-            if (insertAttachment(sid, attachment, index)) return true;
-            setUiError(tr("attachments.atMostValueAttachmentsPerMessage", { count: MAX_PENDING_ATTACHMENTS }), null, undefined, "info");
-            return false;
-          });
-        }}
-      />
-    </div>
+    <AttachmentTray
+      tray={tray}
+      attachments={traySlots.attachments}
+      removed={traySlots.removed}
+      onRemove={(id, width) => {
+        const sid = session?.id ?? null;
+        if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+        const attachment = pendingAttachments(sid).find((candidate) => candidate.id === id);
+        if (!attachment) return;
+        // A pointer that removed the last file is done with the row: hand
+        // focus to the editor on desktop (a phone would raise its keyboard).
+        // The keyboard's focus stays, on the slot's restore button.
+        const active = document.activeElement;
+        const toEditor = pendingAttachments(sid).length === 1 && !phoneLayout && active !== null
+          && !active.matches(":focus-visible")
+          && rootRef.current?.querySelector(".composer-tray")?.contains(active);
+        tray.remove(attachment, width);
+        detachAttachment(sid, id);
+        if (toEditor) inputRef.current?.focus();
+      }}
+      onRestore={(id) => {
+        const sid = session?.id ?? null;
+        if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+        tray.restore(id, (attachment, index) => {
+          if (insertAttachment(sid, attachment, index)) return true;
+          setUiError(tr("attachments.atMostValueAttachmentsPerMessage", { count: MAX_PENDING_ATTACHMENTS }), null, undefined, "info");
+          return false;
+        });
+      }}
+    />
   );
 
   // The suggested next prompt (harness or Session Assist) is never text in the
@@ -5175,54 +5144,17 @@ function ComposerBody({
   // it, Tab is the shortcut. It is a line of the pending stack above the card
   // (styles.css, "The pending stack above the composer").
   const suggestionChip = promptSuggestion ? (
-    <div ref={suggestionStackRef} className="composer-suggestion" role="group" aria-label={tr("composer.promptSuggestionLabel")}>
-      <button
-        type="button"
-        className="composer-suggestion-use"
-        title={tr("composer.promptSuggestionHint")}
-        aria-label={`${tr("composer.promptSuggestionAccept")}: ${promptSuggestion}`}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={acceptPromptSuggestion}
-      >
-        <UiIcon icon={AssistIcon} size="sm" className="composer-suggestion-icon" />
-        <span className="composer-suggestion-text">{promptSuggestion}</span>
-        <kbd className="composer-suggestion-key" aria-hidden="true">Tab</kbd>
-      </button>
-      <IconButton
-        className="composer-suggestion-dismiss"
-        icon={CloseIcon}
-        label={tr("composer.promptSuggestionDismiss")}
-        size="sm"
-        variant="ghost"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setDismissedSuggestion(promptSuggestion)}
-      />
-    </div>
+    <SuggestionChip
+      stackRef={suggestionStackRef}
+      suggestion={promptSuggestion}
+      onAccept={acceptPromptSuggestion}
+      onDismiss={() => setDismissedSuggestion(promptSuggestion)}
+    />
   ) : null;
   // Draft cleared without a send: one quiet line of the pending stack for 10 s,
   // on the suggestion line's grid and look.
   const restoreLine = clearedDraft ? (
-    <div className="composer-suggestion composer-restore" role="group" aria-label={tr("composer.restoreDraft.label")}>
-      <button
-        type="button"
-        className="composer-suggestion-use"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={restoreClearedDraft}
-      >
-        <UiIcon icon={UndoIcon} size="sm" className="composer-suggestion-icon" />
-        <span className="composer-suggestion-text">{tr("composer.restoreDraft.text")}</span>
-        <kbd className="composer-suggestion-key" aria-hidden="true">{restoreDraftKeyLabel()}</kbd>
-      </button>
-      <IconButton
-        className="composer-suggestion-dismiss"
-        icon={CloseIcon}
-        label={tr("composer.restoreDraft.dismiss")}
-        size="sm"
-        variant="ghost"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setClearedDraft(null)}
-      />
-    </div>
+    <RestoreLine onRestore={restoreClearedDraft} onDismiss={() => setClearedDraft(null)} />
   ) : null;
   return (
     <div
@@ -5329,7 +5261,7 @@ function ComposerBody({
         <span className="composer-drop-mark" aria-hidden="true"><UploadIcon /></span>
         <span className="composer-drop-copy" role="status">
           {dropHint && <span className="composer-drop-title">{dropHint === "path" ? tr("composer.attachToChat") : tr("composer.dropToAttach")}</span>}
-          {dropHint === "files" && <span className="composer-drop-meta">{tr("composer.dropAnyFormat", { count: MAX_PENDING_ATTACHMENTS })}</span>}
+          {dropHint === "files" && <span className="composer-drop-meta ui-meta">{tr("composer.dropAnyFormat", { count: MAX_PENDING_ATTACHMENTS })}</span>}
         </span>
       </div>
       {pendingLargePaste && (
@@ -5379,7 +5311,7 @@ function ComposerBody({
       )}
       {attachmentTray}
       {attachments.length > 0 && !noModels && attachNote && (
-        <div className="composer-attach-note">{attachNote}</div>
+        <div className="composer-attach-note ui-meta">{attachNote}</div>
       )}
       {selectingConversation && (
         <div className="composer-selection" role="region" aria-label={tr("conversation.startSession")}>
@@ -5411,7 +5343,7 @@ function ComposerBody({
           <div className="composer-mode-chip-row">
             <span className="composer-mode-chip" data-mode={activeMode.id}>
               {activeMode.icon && <span className="composer-mode-chip-icon" aria-hidden="true">{activeMode.icon()}</span>}
-              <span className="composer-mode-chip-label">{activeModeLabel}</span>
+              <span className="composer-mode-chip-label ui-ellipsis">{activeModeLabel}</span>
               <button
                 type="button"
                 className="composer-mode-chip-leave"
@@ -5430,7 +5362,7 @@ function ComposerBody({
         {!shellMode && !activeMode && ((peopleOnly && !conversation) || (!peopleOnly && personMentions.length > 0)) && (
           <div className="composer-people-mode">
             {peopleOnly && (
-              <span className="composer-view-only" role="status">
+              <span className="composer-view-only ui-meta" role="status">
                 <UiIcon icon={ShowIcon} size="sm" />
                 <span>{tr("sharing.viewOnly")}</span>
                 {session?.sharing?.owner && (
@@ -5511,11 +5443,11 @@ function ComposerBody({
             {!acGroups.some((group) => group.id === "people" || group.id === "people-outside" || group.id === "chats") && <div className="ac-header">
               <span className="ac-header-title">{acView.hostPath ? hostPathKindLabel(acView.hostPath) : acView.kind === "cmd" ? tr("composer.discovery.actions") : acView.kind === "snip" ? tr("composer.snippets") : tr("composer.files")}</span>
               {acView.kind === "cmd" && acView.resultCount !== undefined && (
-                <span className="ac-count" aria-label={tr("composer.discovery.valueAvailable", { value: acView.resultCount })}>{acView.resultCount}</span>
+                <span className="ac-count ui-meta" aria-label={tr("composer.discovery.valueAvailable", { value: acView.resultCount })}>{acView.resultCount}</span>
               )}
             </div>}
             {acView.status && (
-              <div className="ac-status" id={acOptions.length === 0 ? "composer-autocomplete-list" : undefined}>
+              <div className="ac-status ui-meta" id={acOptions.length === 0 ? "composer-autocomplete-list" : undefined}>
                 <span>{acView.status.text}</span>
                 {acView.status.createSnippet && (
                   <Button
@@ -5550,7 +5482,7 @@ function ComposerBody({
                 {acGroups.length > 0
                   ? acGroups.map((group) => (
                     <div key={group.id} className="ac-group" role="group" aria-labelledby={`composer-ac-group-${group.id}`}>
-                      <div className="ac-group-label" id={`composer-ac-group-${group.id}`}>{group.label}</div>
+                      <div className="ac-group-label ui-meta" id={`composer-ac-group-${group.id}`}>{group.label}</div>
                       {group.options.map((item) => renderAutocompleteOption(item, acOptionIndex.get(item.id) ?? 0))}
                     </div>
                   ))

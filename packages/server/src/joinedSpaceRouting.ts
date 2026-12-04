@@ -17,7 +17,7 @@
 // it).
 import type { OwnedRemotePolicy } from "./remotePolicy.ts";
 
-export type JoinedSpaceRoute = "local" | "forward" | "unavailable";
+type JoinedSpaceRoute = "local" | "forward" | "unavailable";
 
 /** Exact paths and `prefix/` subtrees that never leave this server. */
 const LOCAL_PATHS: readonly string[] = [

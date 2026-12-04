@@ -30,7 +30,7 @@ export const resolveCopilotHome = (env: NodeJS.ProcessEnv = process.env): string
     return configured ? resolve(configured) : join(homedir(), ".copilot");
 };
 
-export interface CopilotLogEvent {
+interface CopilotLogEvent {
     type: string;
     id?: string;
     /** Epoch milliseconds. */
@@ -131,7 +131,7 @@ export async function readLatestPrompt(home: string, sessionId: string): Promise
 const isUserPrompt = (event: CopilotLogEvent): boolean =>
     event.type === "user.message" && typeof event.data?.content === "string" && !event.data.parentToolCallId;
 
-export interface CopilotUsageRow {
+interface CopilotUsageRow {
     /** The log row's own id; stable across re-reads. */
     id: string;
     model: string;

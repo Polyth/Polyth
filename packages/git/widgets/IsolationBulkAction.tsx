@@ -12,7 +12,7 @@ export type BulkReport = (operation: string, succeeded: number, failed: Failure[
 const isIsolated = (session: Pick<SessionProjection, "isolation" | "isolationSummary">): boolean =>
   session.isolation?.kind === "git-worktree" || session.isolationSummary === "git-worktree";
 
-export interface IsolationPlan {
+interface IsolationPlan {
   /** Nothing to integrate: the session goes straight back to its workspace. */
   returns: string[];
   /** Changes to commit and merge into the session's target branch. */

@@ -15,7 +15,7 @@
 import { CURVE_RATE, type AudioAnalysis } from "../audio/analysis.ts";
 import type { RendererKind, StudioScene, StudioState, TransitionKind } from "../index.ts";
 
-export interface RuntimeScene {
+interface RuntimeScene {
   id: string;
   title: string;
   description: string;
@@ -26,7 +26,7 @@ export interface RuntimeScene {
   code?: string;
 }
 
-export interface RuntimeAnalysis {
+interface RuntimeAnalysis {
   duration: number;
   bpm: number;
   beats: number[];
@@ -51,7 +51,7 @@ export interface RuntimeInput {
   three?: { core: string; module: string } | null;
 }
 
-export function runtimeAnalysis(analysis: AudioAnalysis | null | undefined): RuntimeAnalysis | null {
+function runtimeAnalysis(analysis: AudioAnalysis | null | undefined): RuntimeAnalysis | null {
   if (!analysis) return null;
   return {
     duration: analysis.durationSec,

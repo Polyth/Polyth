@@ -40,7 +40,7 @@ interface Row {
   ghost?: boolean;
 }
 
-export interface RepositoryTreeProps {
+interface RepositoryTreeProps {
   projectId: string;
   sessionId: string | null;
   repository: WorkspaceRepository;
@@ -819,4 +819,3 @@ export default function RepositoryTree({
   );
 }
 
-export { treeItemId };

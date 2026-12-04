@@ -19,7 +19,7 @@ function cssFiles(dir: string, out: string[] = []): string[] {
 }
 
 /** Offsets of every `:has(` whose balanced argument contains another `:has(`. */
-export function nestedHas(css: string): number[] {
+function nestedHas(css: string): number[] {
   const found: number[] = [];
   for (let at = css.indexOf(":has("); at >= 0; at = css.indexOf(":has(", at + 1)) {
     let depth = 0;
@@ -56,7 +56,7 @@ test("no stylesheet nests :has() inside :has()", () => {
  * composer measured ~2×128 ms on a long chat). Name the state with a class
  * or attribute on the element instead.
  */
-export function hasBeforeUniversalSubject(css: string): number[] {
+function hasBeforeUniversalSubject(css: string): number[] {
   const found: number[] = [];
   for (let at = css.indexOf(":has("); at >= 0; at = css.indexOf(":has(", at + 1)) {
     let depth = 0;

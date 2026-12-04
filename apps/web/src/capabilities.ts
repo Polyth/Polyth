@@ -241,7 +241,7 @@ export function useResolvedCapabilities(): ResolvedCapability[] {
 
 // ---- extension seam -----------------------------------------------------------
 
-export interface PolythCapabilitiesApi {
+interface PolythCapabilitiesApi {
   registerCapability: typeof registerCapability;
   listCapabilities: typeof listCapabilities;
 }

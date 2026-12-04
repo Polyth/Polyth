@@ -51,19 +51,19 @@ export interface TaskTrackerTaskQuery {
   limit?: number;
 }
 
-export interface TaskTrackerLinkInput {
+interface TaskTrackerLinkInput {
   sessionId: string;
   instructions?: string;
   startAgent?: boolean;
 }
 
-export interface TaskTrackerStatusInput {
+interface TaskTrackerStatusInput {
   /** Records the change in this session; the board omits it. */
   sessionId?: string;
   statusId: string;
 }
 
-export interface TaskTrackerLinkResult {
+interface TaskTrackerLinkResult {
   ok: true;
   task: TaskTrackerTaskDto;
   sessionId: string;

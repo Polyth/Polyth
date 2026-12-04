@@ -162,11 +162,11 @@ function SshInlinePanel({ ctx, onCancel }: { ctx: HostContext; onCancel: () => v
         if (!busy) onCancel();
       }}
     >
-      <p className="folder-source-hint">{tr("ssh.sshprojectsource.theCodingAgentRunsOnTheServer")}</p>
+      <p className="folder-source-hint ui-meta">{tr("ssh.sshprojectsource.theCodingAgentRunsOnTheServer")}</p>
 
       {connections !== null && connections.length === 0 ? (
         <>
-          <p className="folder-empty">{tr("ssh.sshprojectsource.noSshServersConfiguredYetAddOne")}</p>
+          <p className="folder-empty ui-meta">{tr("ssh.sshprojectsource.noSshServersConfiguredYetAddOne")}</p>
           <div className="folder-source-actions">
             <Button size="sm" variant="ghost" onClick={onCancel}>{tr("common.cancel")}</Button>
           </div>
@@ -286,9 +286,9 @@ function SshInlinePanel({ ctx, onCancel }: { ctx: HostContext; onCancel: () => v
               </div>
             ))}
             {browse && browse.entries.length === 0 && !loading && (
-              <div className="folder-empty">{tr("ssh.sshprojectsource.noSubFoldersHereOpenThisFolder")}</div>
+              <div className="folder-empty ui-meta">{tr("ssh.sshprojectsource.noSubFoldersHereOpenThisFolder")}</div>
             )}
-            {loading && <div className="folder-empty">{tr("common.loading")}</div>}
+            {loading && <div className="folder-empty ui-meta">{tr("common.loading")}</div>}
           </div>
 
           <div className="ssh-dialog-meta">

@@ -45,7 +45,7 @@ test("two packages compose snapshots and a third can return null", () => {
   const offA = registerProjectContext({
     id: "ctx.alpha",
     order: 1,
-    getSnapshot: (projectId) => ({
+    getSnapshot: (_projectId) => ({
       title: "Git",
       items: [{ label: "Repo", value: "Alpha" }],
       recommendedWidgetIds: ["alpha.widget"],

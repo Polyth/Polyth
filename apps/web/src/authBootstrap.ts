@@ -1,7 +1,7 @@
 // Browser-safe, explicit authorization. `required: false` is not permission.
 import type { AuthStatusDto } from '@polyth/session/web-api';
 
-export type BrowserInstallationState = 'uninitialized' | 'claimed' | 'configuring' | 'ready' | 'recovery';
+type BrowserInstallationState = 'uninitialized' | 'claimed' | 'configuring' | 'ready' | 'recovery';
 export interface BrowserAuthStatus extends AuthStatusDto {
   scope: "anonymous" | "local-user" | "ui-session" | "paired-device" | "internal-service";
   state?: BrowserInstallationState;

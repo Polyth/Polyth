@@ -20,7 +20,7 @@ import "./ChatMemoryCard.css";
 const percentText = (value: number): string => `${Math.round(value)}%`;
 
 /** The one sentence that says what happens with the current choice. */
-export function chatMemorySentence(preference: CompactionPreference, mark: number | undefined): string {
+function chatMemorySentence(preference: CompactionPreference, mark: number | undefined): string {
   if (preference.mode === "manual") return tr("chatmemory.sayManual");
   const target = compactionTargetPercent(preference);
   if (target !== undefined) return tr("chatmemory.sayTarget", { percent: percentText(mark ?? target) });
@@ -99,7 +99,7 @@ export default function ChatMemoryCard({ sessionId, gauge, state, personDefault,
         {mark !== undefined && <i className="chat-memory-mark" style={{ insetInlineStart: `${Math.min(100, mark)}%` }} aria-hidden="true" />}
         {preference.mode === "manual" && <i className="chat-memory-mark" data-reminder="true" style={{ insetInlineStart: `${COMPACTION_REMINDER_PERCENT}%` }} aria-hidden="true" />}
       </div>
-      <div className="chat-memory-scale">
+      <div className="chat-memory-scale ui-meta">
         <span>{usage}</span>
         {mark !== undefined && <span>{tr("chatmemory.markAt", { percent: percentText(mark) })}</span>}
         {preference.mode === "manual" && <span>{tr("chatmemory.markReminder", { percent: percentText(COMPACTION_REMINDER_PERCENT) })}</span>}
@@ -120,7 +120,7 @@ export default function ChatMemoryCard({ sessionId, gauge, state, personDefault,
           </Button>
         ))}
       </div>
-      <p className="chat-memory-hint" aria-live="polite">{hint}</p>
+      <p className="chat-memory-hint ui-meta" aria-live="polite">{hint}</p>
       <div className="chat-memory-actions">
         {compact && (
           <Button
@@ -139,13 +139,13 @@ export default function ChatMemoryCard({ sessionId, gauge, state, personDefault,
         </button>
       </div>
       {howOpen && (
-        <ol className="chat-memory-steps">
+        <ol className="chat-memory-steps ui-meta">
           <li>{tr("chatmemory.step1")}</li>
           <li>{tr("chatmemory.step2")}</li>
           <li>{tr("chatmemory.step3")}</li>
         </ol>
       )}
-      <div className="chat-memory-foot">
+      <div className="chat-memory-foot ui-meta">
         {state.overridden
           ? (
             <>

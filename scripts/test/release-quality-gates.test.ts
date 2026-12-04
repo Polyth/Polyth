@@ -22,23 +22,10 @@ test("repository quality contract covers stable and Polyth Link tests", () => {
   assert.match(script, /packages\/files\/test\/agentBeta\.test\.ts/);
   assert.match(script, /packages\/git\/test\/agentBeta\.test\.ts/);
   assert.match(script, /packages\/terminal\/test\/agentBeta\.test\.ts/);
-  for (const project of [
-    "packages/contracts",
-    "packages/plugins",
-    "packages/server",
-    "packages/control-plane",
-    "packages/identity",
-    "packages/tenancy",
-    "packages/secure-safe",
-    "packages/pairing-qr",
-    "packages/tunnel",
-    "packages/terminal",
-    "packages/markets",
-    "packages/web-search",
-    "apps/mobile",
-  ]) {
-    assert.ok(script.includes(`"${project}"`), `release gate must typecheck ${project}`);
-  }
+  // Every tracked tsconfig.json is typechecked by scripts/ci/typecheck.mjs, after build:web.
+  assert.match(script, /"scripts\/ci\/typecheck\.mjs"/);
+  assert.ok(script.indexOf("build:web") < script.indexOf("scripts/ci/typecheck.mjs"));
+  assert.doesNotMatch(script, /TYPECHECK_PROJECTS/);
 });
 
 test("CI is automatic on devel and master while build and release workflows stay manual", () => {

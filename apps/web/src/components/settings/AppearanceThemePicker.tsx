@@ -147,7 +147,7 @@ export function AppearanceThemePicker() {
         })}
       </div>
       {customized.length > 0 && (
-        <p className="appearance-theme-note" data-appearance-theme-customized={customized.join(" ")}>
+        <p className="appearance-theme-note ui-meta" data-appearance-theme-customized={customized.join(" ")}>
           <span>
             {tr("settings.pages.appearanceThemeCustomized", {
               parts: customized.map((part) => tr(PART_COPY[part])).join(", "),

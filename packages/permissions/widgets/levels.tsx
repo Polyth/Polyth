@@ -4,7 +4,7 @@ import { tr } from "../../../apps/web/src/i18n/index.ts";
 import type { PermissionsMessageKey } from "../src/i18n/en.ts";
 import type { ApprovalLevel } from "./approvalDefaults.ts";
 
-export interface ApprovalLevelOption {
+interface ApprovalLevelOption {
   level: ApprovalLevel;
   /** The session setting that picks this level. */
   setting: "off" | "on" | "all";
@@ -55,14 +55,14 @@ export function ApprovalLevelSummary({ level, title, detail }: { level: Approval
         <span className="approval-choice-mark" aria-hidden="true"><Icon icon={option.icon} size="md" /></span>
         <span className="approval-choice-copy">
           <span className="approval-choice-title">{title ?? tr(option.title)}</span>
-          <span className="approval-choice-detail">{detail ?? tr(option.detail)}</span>
+          <span className="approval-choice-detail ui-meta">{detail ?? tr(option.detail)}</span>
         </span>
       </div>
     </div>
   );
 }
 
-export interface ApprovalChoice<T extends string> {
+interface ApprovalChoice<T extends string> {
   value: T;
   /** The level this choice gives, which colors its glyph. */
   level: ApprovalLevel;
@@ -111,7 +111,7 @@ export function ApprovalLevelChoices<T extends string>({ label, value, choices, 
             <span className="approval-choice-mark" aria-hidden="true"><Icon icon={choice.icon} size="md" /></span>
             <span className="approval-choice-copy">
               <span className="approval-choice-title" id={`${id}-${index}-title`}>{choice.title}</span>
-              <span className="approval-choice-detail" id={`${id}-${index}-detail`}>{choice.detail}</span>
+              <span className="approval-choice-detail ui-meta" id={`${id}-${index}-detail`}>{choice.detail}</span>
             </span>
             <span className="approval-choice-check" aria-hidden="true">
               {checked && <Icon icon={CheckIcon} size="sm" />}

@@ -38,7 +38,7 @@ export {
 
 /** What a downloadable archive must declare; the rest of a descriptor is
  *  echoed back in its status. */
-export interface LocalArchiveDescriptor {
+interface LocalArchiveDescriptor {
   id: string;
   label: string;
   archiveUrl: string;
@@ -56,7 +56,7 @@ export type LocalArchiveStatus<D extends LocalArchiveDescriptor> = Omit<D, "arch
   error?: string;
 };
 
-export interface LocalModelManager<D extends LocalArchiveDescriptor = LocalModelDescriptor, S = LocalModelStatus> {
+export interface LocalModelManager<_D extends LocalArchiveDescriptor = LocalModelDescriptor, S = LocalModelStatus> {
   list(): Promise<S[]>;
   status(id: string): Promise<S>;
   download(id: string): Promise<S>;

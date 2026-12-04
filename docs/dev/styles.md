@@ -594,6 +594,12 @@ to it during the Phase 1 cleanup.
 | `--z-toast` | Transient toasts and error banners, above modals. |
 | `--z-popover` | Anchored transient surfaces (menus, popovers) above any opener. |
 | `--z-tooltip` | Tooltips, topmost. |
+| `--z-header`, `--z-header-raised` | Desktop `.app > .header` (`--z-shell − 40`, and `− 20` in the raised layout). |
+| `--z-mobile-nav-backdrop`, `--z-mobile-nav` | Phone navigator backdrop and drawer (`--z-shell + 9` / `+ 10`). |
+| `--z-sheet-backdrop`, `--z-sheet` | Scrim and side panel sheet (`--z-shell + 19` / `+ 20`). |
+| `--z-rail-strip` | Plugin side strip over the rail (`--z-shell + 21`). |
+| `--z-tour` | Package tour scrim (`--z-shell + 40`). |
+| `--z-drag` | Rail drag ghost and poof, above everything while a pointer drags. |
 
 ### Focus, elevation, and motion
 

@@ -30,7 +30,7 @@ const POLL_MS = 1_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
 
 /** https://docs.soniox.com/stt/concepts/supported-languages (read 2026-11-29). */
-export const SONIOX_LANGUAGES: readonly string[] = (
+const SONIOX_LANGUAGES: readonly string[] = (
   "af sq ar az eu be bn bs bg ca zh hr cs da nl en et fi fr gl de el gu he hi hu id it ja kn kk ko lv lt mk ms ml mr no fa "
   + "pl pt pa ro ru sr sk sl es sw sv tl ta te th tr uk ur vi cy"
 ).split(" ");

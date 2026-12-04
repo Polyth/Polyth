@@ -90,7 +90,9 @@ test("the accessible name and tooltip carry percent and tokens", () => {
 
 test("the composer places the pie right after effort and only for an open session", async () => {
   const composer = await read("../../../apps/web/src/components/Composer.tsx");
-  assert.match(composer, /const contextPie = session && contextPieVisible\(contextGauge\)\s*\? <ContextPie\s+key=\{session\.id\}\s+gauge=\{contextGauge\}\s+phone=\{phoneLayout\}/);
+  assert.match(composer, /const contextPie = session && contextPieVisible\(contextGauge\)\s*\? <ComposerContextPie\s+key=\{session\.id\}\s+gauge=\{contextGauge\}\s+phone=\{phoneLayout\}/);
+  const pieFile = await read("../../../apps/web/src/components/composer/ComposerContextPie.tsx");
+  assert.match(pieFile, /<ContextPie\s+gauge=\{gauge\}\s+phone=\{phone\}/);
   assert.match(composer, /\{!peopleOnly && !peopleMode && \(modelControl \|\| effortControl \|\| contextPie \|\| phoneLayout\) && \(\s*<div className="composer-config composer-config-row">\s*\{modelControl\}\s*\{effortControl\}\s*\{contextPie\}/);
   // Package indicators share that row through a slot, not a host import.
   assert.match(composer, /<SlotHost slot="composer\.config" context=\{slotContext\} \/>/);

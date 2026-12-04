@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { readFile } from "node:fs/promises";
 import { Window } from "happy-dom";
 import type { WorkflowDto, WorkflowRunDto } from "@polyth/contracts";
 

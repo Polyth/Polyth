@@ -15,7 +15,7 @@ export function reportFailure(host: WebPackageHost, title: string, cause: unknow
   });
 }
 
-export const showApp = (host: WebPackageHost, id: string): boolean =>
+const showApp = (host: WebPackageHost, id: string): boolean =>
   host.navigation.openWorkspacePane(PAGE_APPS_SURFACE_ID, id);
 
 /** The app in a window of its own; the browser may refuse a pop-up. */

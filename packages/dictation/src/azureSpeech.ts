@@ -16,7 +16,7 @@ import type { DictationFormat, SttAdapter, SttStream } from "./streaming.ts";
 import { pcmToWav } from "./whisper.ts";
 
 /** The short-audio endpoint refuses more than this. */
-export const AZURE_SHORT_AUDIO_MAX_SECONDS = 60;
+const AZURE_SHORT_AUDIO_MAX_SECONDS = 60;
 /** Regional host of the short-audio endpoint:
  *  https://learn.microsoft.com/en-us/azure/ai-services/speech-service/get-started-speech-to-text?pivots=programming-language-rest */
 const shortAudioUrl = (region: string): string =>

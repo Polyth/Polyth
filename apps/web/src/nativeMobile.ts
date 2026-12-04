@@ -7,7 +7,7 @@ export interface NativeBackState {
   phoneLayer?: "package" | "workspace" | null;
 }
 
-export interface NativeBackActions {
+interface NativeBackActions {
   dismissEscapeLayer(): boolean;
   /** Selection is ephemeral UI, so clear it before changing route history. */
   dismissSelection?(): boolean;

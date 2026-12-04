@@ -4,20 +4,20 @@ import type { SessionSpawnTimingDto } from "@polyth/contracts";
 // timestamp, a runtime hit flag and a harness id — never prompts, paths,
 // errors or secrets. No timers or subscriptions; recording never throws.
 
-export type SpawnTimingPhase = "runtimeAcquireMs" | "nativeSessionCreateMs" | "turnAdmissionMs";
+type SpawnTimingPhase = "runtimeAcquireMs" | "nativeSessionCreateMs" | "turnAdmissionMs";
 
-export type SpawnTimingSnapshot = SessionSpawnTimingDto;
+type SpawnTimingSnapshot = SessionSpawnTimingDto;
 
-export type SpawnRuntimeMetadata = Partial<Pick<SpawnTimingSnapshot, "warmRuntimeHit" | "runtimeSpawnMs" | "harnessId">>;
+type SpawnRuntimeMetadata = Partial<Pick<SpawnTimingSnapshot, "warmRuntimeHit" | "runtimeSpawnMs" | "harnessId">>;
 
-export interface SpawnTelemetryOptions {
+interface SpawnTelemetryOptions {
   now?: () => number;
   wallNow?: () => number;
   limit?: number;
 }
 
 /** Identifies one sample generation, so late phases cannot land on a re-begun or forgotten session. */
-export type SpawnTelemetryToken = number;
+type SpawnTelemetryToken = number;
 
 export interface SpawnTelemetry {
   begin(sessionId: string): SpawnTelemetryToken;

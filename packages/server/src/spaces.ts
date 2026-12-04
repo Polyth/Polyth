@@ -97,7 +97,7 @@ export interface SpaceGateway {
   cookieName: string;
 }
 
-export interface SpaceGatewayOptions {
+interface SpaceGatewayOptions {
   dataDir: string;
   registry: ProjectRegistry;
   /** Composed after packages load; captured lazily so boot order is free. */
@@ -115,7 +115,7 @@ export interface SpaceGatewayOptions {
   sharing?: () => SessionPeopleOpener | undefined;
 }
 
-export interface SpaceGatewayHandle {
+interface SpaceGatewayHandle {
   gateway: SpaceGateway;
   migration: MigrationResult;
 }

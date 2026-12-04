@@ -486,9 +486,6 @@ placement and visibility mutations still go through `widgetLayout.ts`.
   registration.
 - **`packages/dictation/widgets/voice.tsx`** — a widget defaulting to
   `composer.leading` with custom slot settings.
-- **`packages/glance/widgets/`** — new-chat board tiles (Clock, World
-  clock, Weather): `panelSizes` per tile, `settingsSchema`-only settings; the
-  weather tile reads its package route, which owns the outbound call.
 - **`packages/fusion/widgets/index.tsx`** — a one-widget plugin registered
   alongside a system package-window surface.
 - **`packages/gallery/widgets/`** — a canvas widget that pairs a package-owned

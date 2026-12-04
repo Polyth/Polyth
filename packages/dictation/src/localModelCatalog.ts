@@ -5,7 +5,7 @@ export type LocalModelPreset = "ultra" | "fast" | "balanced" | "accurate";
  *  name is a file (or, for `tokenizer`, a directory) inside the archive's one
  *  top directory; the download keeps exactly these and drops the rest
  *  (full-precision copies, test clips). */
-export type LocalRecognizerSpec =
+type LocalRecognizerSpec =
   | { kind: "transducer"; encoder: string; decoder: string; joiner: string; tokens: string; featureDim: 80 | 128 }
   | { kind: "whisper"; encoder: string; decoder: string; tokens: string }
   | { kind: "canary"; encoder: string; decoder: string; tokens: string }
@@ -117,7 +117,7 @@ const NEMOTRON_MODELS: readonly LocalModelDescriptor[] = [
 ] as const;
 
 /** The languages NVIDIA publishes for Parakeet TDT 0.6b v3. */
-export const PARAKEET_LANGUAGES = [
+const PARAKEET_LANGUAGES = [
   "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it",
   "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk-UA",
 ] as const;

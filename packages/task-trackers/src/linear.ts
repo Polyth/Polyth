@@ -45,9 +45,9 @@ import {
  * the attachment content route.
  */
 
-export const LINEAR_ENDPOINT = "https://api.linear.app/graphql";
+const LINEAR_ENDPOINT = "https://api.linear.app/graphql";
 /** Settings → Teams, where each team's issue statuses are edited. */
-export const LINEAR_TEAMS_SETTINGS = "https://linear.app/settings/teams";
+const LINEAR_TEAMS_SETTINGS = "https://linear.app/settings/teams";
 const UPLOADS_HOST = "uploads.linear.app";
 /** Completed and canceled issues stay on a board this long, as in Linear. */
 const RECENTLY_CLOSED = "-P2W";
@@ -198,7 +198,7 @@ const STATES_FIELDS = "states(first: 100) { nodes { id name type position } }";
 /** Workflow state types in the fixed order Linear shows them. */
 const STATE_TYPES = ["triage", "backlog", "unstarted", "started", "completed", "canceled"] as const;
 
-export const linearCategory = (type: string | undefined): TaskTrackerStatusCategory => {
+const linearCategory = (type: string | undefined): TaskTrackerStatusCategory => {
   if (type === "completed" || type === "canceled" || type === "duplicate") return "done";
   if (type === "started") return "in_progress";
   if (type === "triage" || type === "backlog" || type === "unstarted") return "todo";
@@ -234,7 +234,7 @@ const PRIORITY_NAMES: Record<TaskTrackerPriority, string> = {
 };
 
 /** Linear: 0 = No priority, 1 = Urgent, 2 = High, 3 = Medium, 4 = Low. */
-export const linearPriority = (value: number | undefined, label?: string): TaskTrackerPriorityDto | undefined => {
+const linearPriority = (value: number | undefined, label?: string): TaskTrackerPriorityDto | undefined => {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   const level = PRIORITY_LEVELS[Math.trunc(value)] ?? "none";
   return { level, name: label?.trim() || PRIORITY_NAMES[level] };
@@ -250,7 +250,7 @@ const linearPerson = (user: LinearUser): TaskTrackerPersonDto => ({
 
 /** The id the board uses for a file on uploads.linear.app: its path, which
  *  names one upload. Null for any other address. */
-export const linearUploadId = (value: string | undefined): string | null => {
+const linearUploadId = (value: string | undefined): string | null => {
   if (!value) return null;
   try {
     const url = new URL(value);
@@ -369,7 +369,7 @@ const linearIssue = (issue: LinearIssue, states?: readonly LinearState[]): TaskT
 
 /** Board ids: a team (`teamId`) or one Linear project inside it
  *  (`teamId:projectId`). */
-export const linearBoardId = (teamId: string, projectId?: string): string =>
+const linearBoardId = (teamId: string, projectId?: string): string =>
   projectId ? `${teamId}:${projectId}` : teamId;
 
 const parseBoard = (boardId: string): { teamId: string; projectId?: string } => {

@@ -5,7 +5,7 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 import type { PricePhase } from "../src/schedule.ts";
 import type { PeakPricingDisplay } from "./prefs.ts";
 
-export interface PeakPricingChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+interface PeakPricingChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   phase: PricePhase;
   display: PeakPricingDisplay;
   /** Progress through the current phase, 0–1 (the arc). */

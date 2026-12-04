@@ -208,7 +208,7 @@ test("a role page asks only for the region when Azure's key is held, and sends i
   const azure = offer("listen.azure");
   const script: Script = {
     view: guideView({ environment: { ...guideView().environment, keyed: [azure.id], regions: {} } }),
-    apply: (body) => ({ ...script.view, environment: { ...script.view.environment, regions: { listen: true } }, prefs: {} }),
+    apply: (_body) => ({ ...script.view, environment: { ...script.view.environment, regions: { listen: true } }, prefs: {} }),
   };
   const page = await mountVoice(script, { settingsTarget: { sectionId: "listening" } }, { needs });
   try {

@@ -1,6 +1,4 @@
 .handoff-provenance-chip {
-  font-size: var(--font-size-xs);
-  color: var(--muted);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 0 var(--space-1);
@@ -13,7 +11,7 @@
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-2);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-meta);
 }
 
 .handoff-surface-drawer {
@@ -69,7 +67,7 @@ button.handoff-surface-drawer-backdrop {
 
 .handoff-surface-drawer-title {
   margin: 0;
-  font-size: var(--font-size-md);
+  font-size: var(--font-label);
 }
 
 .handoff-surface-drawer-body {
@@ -115,15 +113,11 @@ button.handoff-surface-drawer-backdrop {
 }
 
 .handoff-source-tokens {
-  color: var(--muted);
-  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
 .handoff-source-desc {
   margin: var(--space-1) 0 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
 }
 
 .handoff-source-extra {
@@ -137,10 +131,6 @@ button.handoff-surface-drawer-backdrop {
   gap: var(--space-1);
 }
 
-.handoff-drawer-estimate {
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-}
 
 .handoff-actions {
   display: flex;
@@ -171,7 +161,7 @@ button.handoff-surface-drawer-backdrop {
   border-radius: var(--radius-sm);
   background: var(--sunken);
   white-space: pre-wrap;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-meta);
 }
 
 .handoff-target-fieldset {
@@ -181,7 +171,7 @@ button.handoff-surface-drawer-backdrop {
 }
 
 .handoff-target-fieldset legend {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-meta);
   color: var(--muted);
   margin-bottom: var(--space-1);
 }
@@ -218,10 +208,6 @@ button.handoff-surface-drawer-backdrop {
   gap: 2px;
 }
 
-.handoff-target-meta {
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-}
 
 
 

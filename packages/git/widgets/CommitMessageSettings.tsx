@@ -132,7 +132,7 @@ function RuleField({ id, placeholder, ...binding }: SettingsTextBinding & { id: 
         {...binding}
       />
       {value.length >= RULE_COUNT_FROM && (
-        <p className="git-commit-note">
+        <p className="git-commit-note ui-meta">
           {tr("gitsettings.commitRuleCount", { count: value.length.toLocaleString(), max: COMMIT_RULE_MAX.toLocaleString() })}
         </p>
       )}
@@ -144,11 +144,11 @@ function RuleField({ id, placeholder, ...binding }: SettingsTextBinding & { id: 
  *  points an editor at Generate instead; a reader gets nothing. */
 function Example({ style, editable }: { style: CommitStyle; editable: boolean }) {
   const known = STYLES.find((entry) => entry.id === matchCommitStyle(style));
-  if (!known) return editable ? <p className="git-commit-example-own">{tr("gitsettings.commitExampleOwn")}</p> : null;
+  if (!known) return editable ? <p className="git-commit-example-own ui-meta">{tr("gitsettings.commitExampleOwn")}</p> : null;
   const message = style.details === "never" ? known.example.title : `${known.example.title}\n\n${known.example.details}`;
   return (
     <div className="git-commit-example">
-      <div className="git-commit-example-label">
+      <div className="git-commit-example-label ui-meta">
         {style.details === "auto" ? tr("gitsettings.commitExampleAuto") : tr("gitsettings.commitExample")}
       </div>
       <pre>{message}</pre>
@@ -298,8 +298,8 @@ export default function CommitMessageSettings({ projectId }: { projectId?: strin
           {!modelsLoading && !!modelsError && (
             <ErrorState compact title={tr("gitsettings.loadModelsError")} error={modelsError} onRetry={() => setModelsReload((n) => n + 1)} />
           )}
-          {!modelsLoading && !modelsError && models.length === 0 && <p className="git-commit-note" role="status">{tr("gitsettings.noModels")}</p>}
-          {!modelsLoading && !modelsError && models.length > 0 && needsModel && <p className="git-commit-note" role="status">{tr("gitsettings.customModelNeeded")}</p>}
+          {!modelsLoading && !modelsError && models.length === 0 && <p className="git-commit-note ui-meta" role="status">{tr("gitsettings.noModels")}</p>}
+          {!modelsLoading && !modelsError && models.length > 0 && needsModel && <p className="git-commit-note ui-meta" role="status">{tr("gitsettings.customModelNeeded")}</p>}
         </Row>
       )}
       <Row label={tr("gitsettings.commitStyle")} hint={tr("gitsettings.commitStyleHint")} itemId="git.commitStyle">

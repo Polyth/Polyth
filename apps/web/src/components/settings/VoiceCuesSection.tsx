@@ -395,7 +395,7 @@ function UploadsRow({ uploads, loading, playing, onPlaying, onUpload, onRemove }
                       label={isPlaying ? tr("settings.voiceCues.stop") : tr("settings.voiceCues.playSound", { name: item.label })}
                       onClick={() => play(item)}
                     />
-                    <span className="voice-cue-upload-name">{item.label}</span>
+                    <span className="voice-cue-upload-name ui-ellipsis">{item.label}</span>
                     <span className="voice-cue-upload-meta">{tr("settings.voiceCues.uploadSeconds", { seconds: format.format(item.seconds) })}</span>
                     <IconButton
                       size="sm"

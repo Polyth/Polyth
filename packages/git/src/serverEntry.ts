@@ -102,7 +102,7 @@ const COMMIT_DETAILED_WAIT_MS = 25_000;
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 /** What the model may know about the change besides its diff. */
-export interface CommitPromptContext {
+interface CommitPromptContext {
   /** The chat that made the change. */
   title?: string;
   targetBranch?: string;
@@ -190,7 +190,7 @@ export function buildCommitMessagePrompt(
   return `${prefix}\n${compact}${suffix}`;
 }
 
-export interface CommitMessageGeneratorDeps {
+interface CommitMessageGeneratorDeps {
   diff(root: string, opts?: { staged?: boolean }): Promise<{ diff: string }>;
   runtime(root: string, model: (ModelRef & { harnessId?: string }) | undefined): Promise<AgentRuntime>;
   model?: (userId?: string) => (ModelRef & { harnessId?: string }) | undefined;

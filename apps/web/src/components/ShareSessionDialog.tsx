@@ -49,7 +49,7 @@ function Person({ name, detail, children }: { name: string; detail?: string; chi
       <span className="user-avatar" aria-hidden="true">{initials(name)}</span>
       <span className="session-sharing-person-copy">
         <span className="session-sharing-person-name">{name}</span>
-        {detail && <span className="session-sharing-person-detail">{detail}</span>}
+        {detail && <span className="session-sharing-person-detail ui-meta">{detail}</span>}
       </span>
       {children}
     </li>
@@ -65,9 +65,9 @@ export function SessionSharingLine({ session, onOpen }: {
   if (!session.sharing) return null;
   const shared = sharingMarkerLabel(session.sharing);
   return (
-    <div className="session-sharing-line">
+    <div className="session-sharing-line ui-meta">
       <Icon icon={shared ? SharedIcon : LockIcon} size="sm" />
-      <span className="session-sharing-line-text">{shared ?? tr("sharing.private")}</span>
+      <span className="session-sharing-line-text ui-ellipsis">{shared ?? tr("sharing.private")}</span>
       <Button
         size="sm"
         variant="ghost"
@@ -221,7 +221,7 @@ export default function ShareSessionDialog() {
       return (
         <div className="session-sharing-audience is-static">
           <span className="session-sharing-choice-label">{AUDIENCE[dto!.visibility].label()}</span>
-          <span className="session-sharing-choice-hint">{AUDIENCE[dto!.visibility].hint()}</span>
+          <span className="session-sharing-choice-hint ui-meta">{AUDIENCE[dto!.visibility].hint()}</span>
         </div>
       );
     }
@@ -240,7 +240,7 @@ export default function ShareSessionDialog() {
           >
             <span className="session-sharing-choice-copy">
               <span className="session-sharing-choice-label">{AUDIENCE[value].label()}</span>
-              <span className="session-sharing-choice-hint">{AUDIENCE[value].hint()}</span>
+              <span className="session-sharing-choice-hint ui-meta">{AUDIENCE[value].hint()}</span>
             </span>
             {visibility === value && <Icon icon={CheckIcon} size="sm" className="session-sharing-check" />}
           </button>
@@ -255,7 +255,7 @@ export default function ShareSessionDialog() {
     if (editable && visibility === "private") return null;
     return (
       <section className="session-sharing-section" aria-label={tr("sharing.people")}>
-        <h3 className="session-sharing-heading">{tr("sharing.people")}</h3>
+        <h3 className="session-sharing-heading ui-meta">{tr("sharing.people")}</h3>
         <ul className="session-sharing-people">
           {dto!.owner && (
             <Person name={readerIsOwner ? tr("sharing.you") : ownerName(dto!.owner)} detail={tr("sharing.owner")} />
@@ -287,7 +287,7 @@ export default function ShareSessionDialog() {
             );
           })}
         </ul>
-        {editable && shown.length === 0 && <p className="session-sharing-empty">{tr("sharing.noPeople")}</p>}
+        {editable && shown.length === 0 && <p className="session-sharing-empty ui-meta">{tr("sharing.noPeople")}</p>}
         {editable && addable.length > 0 && levels.length > 0 && (
           <Select
             className="session-sharing-add"
@@ -331,13 +331,13 @@ export default function ShareSessionDialog() {
     return (
       <>
         <section className="session-sharing-section">
-          <h3 className="session-sharing-heading" id={audienceId}>{tr("sharing.audience")}</h3>
+          <h3 className="session-sharing-heading ui-meta" id={audienceId}>{tr("sharing.audience")}</h3>
           {audience()}
         </section>
         {people()}
         {/* Personal MCP servers attach only to the owner's private chats (§14.6). */}
         {dto.personalMcpDetachedOnShare && (editable ? visibility : dto.visibility) !== "private" && (
-          <p className="session-sharing-note" data-sharing-mcp-detached="true">{tr("sharing.personalMcpDetached")}</p>
+          <p className="session-sharing-note ui-meta" data-sharing-mcp-detached="true">{tr("sharing.personalMcpDetached")}</p>
         )}
         {personal && editable && (needsConfirmation || dto.visibility === "private") && (needsConfirmation ? (
           // A button with checkbox semantics, not a native input: a sheet or
@@ -355,16 +355,16 @@ export default function ShareSessionDialog() {
             </span>
             <span className="ui-checkbox-text">
               <span className="ui-checkbox-label">{tr("sharing.personalContextConfirm")}</span>
-              <span className="ui-checkbox-desc">{tr("sharing.personalContextWarning")}</span>
+              <span className="ui-checkbox-desc ui-meta">{tr("sharing.personalContextWarning")}</span>
             </span>
           </button>
         ) : (
-          <p className="session-sharing-note">{tr("sharing.personalContextWarning")}</p>
+          <p className="session-sharing-note ui-meta">{tr("sharing.personalContextWarning")}</p>
         ))}
         {staysPrivate === "room" && (
-          <p className="session-sharing-note" data-sharing-stays-private="room">{tr("sharing.privateRoomBlocked")}</p>
+          <p className="session-sharing-note ui-meta" data-sharing-stays-private="room">{tr("sharing.privateRoomBlocked")}</p>
         )}
-        {!editable && staysPrivate !== "room" && <p className="session-sharing-note">{tr("sharing.readOnly")}</p>}
+        {!editable && staysPrivate !== "room" && <p className="session-sharing-note ui-meta">{tr("sharing.readOnly")}</p>}
       </>
     );
   };

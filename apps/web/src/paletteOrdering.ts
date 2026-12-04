@@ -30,7 +30,7 @@ export function orderEntries(
 
 /** How well a command matches a folded query; 0 = no match. Label hits beat
  * keyword, group and id/hint hits so the best answer surfaces first. */
-export function commandMatchScore(cmd: PaletteCommand, folded: string): number {
+function commandMatchScore(cmd: PaletteCommand, folded: string): number {
   if (!folded) return 1;
   const label = foldText(cmd.label);
   if (label === folded) return 100;

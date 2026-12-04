@@ -11,13 +11,12 @@
 // Kept dependency-light on purpose (react + contracts only): `widgetLayout.ts`
 // imports this module, so this module must not import `widgetLayout.ts`,
 // `catalog.ts`, or anything else under `widgets/`.
-import { useSyncExternalStore } from "react";
 import type { UiSlot, WidgetKind } from "@polyth/contracts";
 
-export type WidgetAreaGroup = "shell" | "sidebar" | "workspace" | "session" | "composer";
-export type WidgetAreaOrientation = "row" | "column" | "canvas";
+type WidgetAreaGroup = "shell" | "sidebar" | "workspace" | "session" | "composer";
+type WidgetAreaOrientation = "row" | "column" | "canvas";
 /** Rough content budget an area is shaped for — drives the fit hint only. */
-export type WidgetAreaSizeHint = "icon" | "compact" | "panel" | "flexible";
+type WidgetAreaSizeHint = "icon" | "compact" | "panel" | "flexible";
 
 export interface WidgetArea {
   /** Placement target; also the `UiSlot` a `<SlotHost>` renders. */
@@ -89,22 +88,7 @@ export function areasByGroup(): Map<WidgetAreaGroup, WidgetArea[]> {
   return groups;
 }
 
-export function areaVersion(): number {
-  return version;
-}
-
-export function subscribeAreas(cb: () => void): () => void {
-  listeners.add(cb);
-  return () => { listeners.delete(cb); };
-}
-
-/** Re-render whenever any area registers, replaces, or disposes. */
-export function useAreas(): WidgetArea[] {
-  useSyncExternalStore(subscribeAreas, areaVersion);
-  return listAreas();
-}
-
-export interface PolythAreasApi {
+interface PolythAreasApi {
   registerArea: typeof registerArea;
   listAreas: typeof listAreas;
 }

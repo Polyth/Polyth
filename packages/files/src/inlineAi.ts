@@ -20,7 +20,7 @@ export {
   type InlineAiSettings,
 } from "./inlineAiShared.ts";
 
-export const INLINE_AI_SETTINGS_FILE = "files/inline-ai-settings.json";
+const INLINE_AI_SETTINGS_FILE = "files/inline-ai-settings.json";
 
 function settingsPath(storage: SpaceStorage): string {
   return storage.path(INLINE_AI_SETTINGS_FILE);

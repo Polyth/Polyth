@@ -136,10 +136,10 @@ export default function TracksPanel() {
         return (
           <section className={`track-card track-${track.status}`} key={track.id}>
             <div className="knowledge-card-head">
-              <span className={`track-status track-status-${track.status}`}>{track.status}</span>
-              <span className="knowledge-title">{track.title}</span>
+              <span className={`track-status ui-meta track-status-${track.status}`}>{track.status}</span>
+              <span className="knowledge-title ui-ellipsis">{track.title}</span>
             </div>
-            <div className="track-progress">
+            <div className="track-progress ui-meta">
               <span>{completed}/{track.steps.length} {tr("trackspanel.steps")}</span>
               <span>·</span>
               <span>{tr("trackspanel.updated")}{" "}{ago(track.updatedAt)} {tr("trackspanel.ago")}</span>
@@ -147,7 +147,7 @@ export default function TracksPanel() {
             <ol className="track-steps">
               {track.steps.map((step, index) => (
                 <li key={step.id} className={`track-step track-step-${step.status}`}>
-                  <span className="track-step-marker" aria-hidden="true">
+                  <span className="track-step-marker ui-meta" aria-hidden="true">
                     {step.status === "completed" ? "✓" : step.status === "running" ? "●" : step.status === "failed" ? "!" : index + 1}
                   </span>
                   <span className="track-step-content">
@@ -165,7 +165,7 @@ export default function TracksPanel() {
                 </li>
               ))}
             </ol>
-            <div className="track-docs">
+            <div className="track-docs ui-meta">
               {tr("trackspanel.featureSpecAndManagedPlanAreSaved")}{" "}{track.planRevision}
             </div>
             <div className="knowledge-actions">

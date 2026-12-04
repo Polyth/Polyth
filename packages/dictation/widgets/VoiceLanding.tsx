@@ -50,12 +50,12 @@ export function SectionLines({ sections, Slot, go }: Pick<VoiceViewProps, "secti
   );
 }
 
-export function languagesValue(needs: VoiceNeeds): string {
+function languagesValue(needs: VoiceNeeds): string {
   return joinFacts([needs.languages.map(languageName).join(", "), needs.mixed && tr("voicepage.line.mixed")]);
 }
 
 /** The settings that are the person's own, editable on every device. */
-export function PersonalLines({ needs, go, browserEngine, part }: Pick<VoiceViewProps, "needs" | "go" | "browserEngine"> & { part: "listening" | "voice" }) {
+function PersonalLines({ needs, go, browserEngine, part }: Pick<VoiceViewProps, "needs" | "go" | "browserEngine"> & { part: "listening" | "voice" }) {
   if (part === "voice") {
     return (
       <div className="vp-lines">
@@ -272,6 +272,6 @@ export default function VoiceLanding(props: VoiceViewProps) {
 export const placeShort = (placement: "device" | "computer" | "cloud"): string =>
   tr(placement === "computer" ? "voicepage.where.computer" : placement === "device" ? "voicepage.where.device" : "voicepage.where.online");
 
-export function isFirstRun(view: { selection: { listenReady: boolean } }, prefs: { guideRevision?: number }): boolean {
+function isFirstRun(view: { selection: { listenReady: boolean } }, prefs: { guideRevision?: number }): boolean {
   return !view.selection.listenReady && prefs.guideRevision === undefined;
 }

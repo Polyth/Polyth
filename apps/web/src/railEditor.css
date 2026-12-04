@@ -56,8 +56,6 @@
   padding: 2px var(--space-2);
   border-radius: var(--radius-round);
   background: var(--surface-overlay-strong);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -129,8 +127,6 @@
   padding: var(--space-3) var(--space-2);
   border: 1px dashed var(--hair-strong);
   border-radius: var(--radius-control);
-  color: var(--muted);
-  font-size: var(--font-meta);
   text-align: center;
 }
 .rail-editor-all-added { margin-top: var(--space-3); border-style: solid; border-color: transparent; }
@@ -205,13 +201,9 @@
 .rail-editor-glyph .widget-choice-glyph svg { width: var(--icon-md, 16px); height: var(--icon-md, 16px); }
 
 .rail-editor-row-label {
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--font-label);
   font-weight: 600;
   line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .rail-editor-remove,

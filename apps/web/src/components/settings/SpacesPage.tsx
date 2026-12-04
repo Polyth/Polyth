@@ -142,7 +142,7 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
                         <strong dir="auto">{space.name}</strong>
                         {current && <Badge tone="accent">{tr("spaces.current")}</Badge>}
                       </span>
-                      <span className="user-row-meta">{meta}</span>
+                      <span className="user-row-meta ui-meta">{meta}</span>
                     </span>
                     {!current && (
                       <Button

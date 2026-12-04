@@ -6,7 +6,7 @@ export const TIMELINE_TAIL_EPSILON = 2;
  * already excludes the phone island and scroll padding. */
 export const TIMELINE_FOCUS_RATIO = 0.5;
 
-export interface TimelineVisibleAreaLike {
+interface TimelineVisibleAreaLike {
   top: number;
   bottom: number;
   height: number;
@@ -59,9 +59,9 @@ export function fillDownScrollTop(input: {
 
 /** Held blank never lifts the followed tail into the top quarter of the
  * reading area: at least this share of the visible height stays transcript. */
-export const TIMELINE_TAIL_MIN_VISIBLE_RATIO = 0.25;
+const TIMELINE_TAIL_MIN_VISIBLE_RATIO = 0.25;
 
-export interface TimelineExtentFloorInput {
+interface TimelineExtentFloorInput {
   /** Highest natural scroll extent reached while following. */
   highWater: number;
   /** Current natural extent with the floor marker excluded. */
@@ -74,7 +74,7 @@ export interface TimelineExtentFloorInput {
   following: boolean;
 }
 
-export interface TimelineExtentFloorState {
+interface TimelineExtentFloorState {
   extent: number;
   space: number;
   released: boolean;
@@ -99,7 +99,7 @@ export function ratchetTimelineExtent(input: TimelineExtentFloorInput): Timeline
   return { extent: natural + hold, space: Math.ceil(hold), released: true };
 }
 
-export interface TimelineFollowSample {
+interface TimelineFollowSample {
   scrollTop: number;
   previousScrollTop: number;
   distanceFromEnd: number;
@@ -113,7 +113,7 @@ export interface TimelineFollowSample {
   softLocked?: boolean;
 }
 
-export interface TimelineFollowState {
+interface TimelineFollowState {
   readerDetached: boolean;
   following: boolean;
   showJump: boolean;

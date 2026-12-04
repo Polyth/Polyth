@@ -31,7 +31,7 @@ type Counted = Extract<VoiceUsageView, { state: "ok" }>;
 type Reading = Omit<Counted, "vendor" | "state" | "fetchedAt">;
 
 /** An answer without the vendor id the route adds. */
-export type VoiceUsageResult = Omit<Counted, "vendor"> | { state: "none" | "no-key" | "failed" };
+type VoiceUsageResult = Omit<Counted, "vendor"> | { state: "none" | "no-key" | "failed" };
 
 /** The part of the voice settings service a reader may use. */
 export interface VoiceUsageKeys {
@@ -151,7 +151,7 @@ export interface VoiceUsageOptions {
   timeoutMs?: number;
 }
 
-export interface VoiceUsage {
+interface VoiceUsage {
   /** Never rejects: whatever went wrong is a state. */
   read(name: VoiceUsageReaderName): Promise<VoiceUsageResult>;
 }

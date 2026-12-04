@@ -8,7 +8,7 @@
 import type { HarnessAvailabilityState, ModelDescriptor } from "@polyth/contracts";
 import { acpModelDescriptors, nativeOptionValue, parseSessionConfig, type AcpModelIdCodec } from "./sessionConfig.ts";
 
-export interface AcpDiscoveryProbe {
+interface AcpDiscoveryProbe {
   /** Opens a connection and returns either direct descriptors or raw session metadata. */
   open(signal?: AbortSignal): Promise<{
     result: unknown;

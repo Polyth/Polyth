@@ -14,7 +14,7 @@ import type { JsonObject } from "@polyth/contracts";
  * agent runs (git, ssh, package managers, caches) keeps working. The Gemini
  * `config` directory is the only subtree that is materialized per runtime.
  */
-export interface AntigravityHomeInput {
+interface AntigravityHomeInput {
   /** Private per-runtime HOME owned by the Space runtime directory. */
   homeRoot: string;
   /** The real OS user home; every entry except `.gemini` is linked from it. */

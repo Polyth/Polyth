@@ -152,7 +152,7 @@ export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceil
   return (
     <div className="orch-roles" ref={rootRef}>
       {draft.mode === "auto" && (
-        <p className="orch-inline-note">
+        <p className="orch-inline-note ui-meta">
           {tr("orchestration.roles.inactive")}{" "}
           <button type="button" className="orch-link" onClick={onSwitchMode}>{tr("orchestration.roles.switch")}</button>
         </p>

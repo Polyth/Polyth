@@ -19,7 +19,7 @@ import type { StudioStrings } from "./strings.ts";
 const api = createApiTransport();
 
 /** Live model catalog for one project, with loading/error state. */
-export function useModelCatalog(projectId: string | null | undefined): {
+function useModelCatalog(projectId: string | null | undefined): {
   models: ModelDescriptor[];
   loading: boolean;
   error: boolean;
@@ -41,7 +41,7 @@ export function useModelCatalog(projectId: string | null | undefined): {
   return { models, loading, error };
 }
 
-export interface ModelSettingsProps {
+interface ModelSettingsProps {
   projectId: string | null | undefined;
   /** Expert adds one picker per work part; otherwise only the session route. */
   expert: boolean;

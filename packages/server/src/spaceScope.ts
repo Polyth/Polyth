@@ -40,7 +40,7 @@ const notFound = (): Error =>
 export type SessionPeopleOpener = Pick<SessionSharingService, "addPeople" | "creationAudience" | "applyCreationAudience">;
 
 /** Everything the guard needs from the durable store. */
-export interface SpaceOwnershipSource {
+interface SpaceOwnershipSource {
   /** Owning Space of a session id (undefined = unknown or pre-tenancy). */
   spaceOfSession(sessionId: string): string | undefined;
   /** Owning Space of a project id. */

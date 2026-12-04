@@ -36,7 +36,7 @@ const CATEGORIES: MemoryCategory[] = ["convention", "decision", "gotcha", "proce
 
 /** The exact absolute path shown before a write; the server resolves the
  * same project root and refuses a symlinked file or an escape. */
-export function instructionPath(project: Readonly<Project>, file: string): string {
+function instructionPath(project: Readonly<Project>, file: string): string {
   const root = (project as { path?: string }).path?.trim();
   if (!root) return file;
   const sep = root.includes("\\") && !root.includes("/") ? "\\" : "/";

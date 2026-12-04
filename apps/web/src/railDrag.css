@@ -5,7 +5,7 @@
  */
 .rail-drag-ghost {
   position: fixed;
-  z-index: 10000;
+  z-index: var(--z-drag);
   pointer-events: none;
   transform-origin: 0 0;
   will-change: transform;
@@ -94,7 +94,7 @@
 .rail-poof {
   --rail-poof-ink: color-mix(in srgb, var(--text) 60%, var(--bg));
   position: fixed;
-  z-index: 10000;
+  z-index: var(--z-drag);
   width: 0;
   height: 0;
   pointer-events: none;

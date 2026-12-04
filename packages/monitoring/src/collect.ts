@@ -7,7 +7,7 @@ import { diskPercent, type DiskUsage, type HostMetrics, type HostPressure, type 
 import { failure, validHostLogPath, validJournalSource, validLogPath, validUnit } from "./policy.ts";
 
 export const LOG_BYTES = 64 * 1024;
-export const LOG_LINES = 200;
+const LOG_LINES = 200;
 export function boundedTail(content: string, source: string, byteTruncated = false): LogTail {
   const bytes = Buffer.from(content);
   let retained = bytes.subarray(Math.max(0, bytes.length - LOG_BYTES));
@@ -76,11 +76,11 @@ export async function localMetrics(): Promise<HostMetrics> {
 
 // Per-process CPU and memory, by name only: a command line can hold secrets and
 // is never read. Two samples of /proc/<pid>/stat give the CPU used in between.
-export const PROCESS_WINDOW_MS = 2_000;
+const PROCESS_WINDOW_MS = 2_000;
 const PROCESS_GROUP_LIMIT = 8;
 const FALLBACK_CLOCK_TICK = 100;
 const FALLBACK_PAGE_SIZE = 4096;
-export interface ProcessSample { pid: number; ticks: number; pages: number; name: string }
+interface ProcessSample { pid: number; ticks: number; pages: number; name: string }
 /** The name sits in parentheses and may itself hold spaces and parentheses. */
 export function parseProcStat(line: string): ProcessSample | undefined {
   const open = line.indexOf("("); const close = line.lastIndexOf(")");
@@ -236,7 +236,7 @@ export async function localServices(units: string[]): Promise<ServiceHealth[]> {
   return parseServices(units, states.map((state) => state.trim() || "unknown").join("\n"));
 }
 
-export const LOG_CANDIDATE_LIMIT = 24;
+const LOG_CANDIDATE_LIMIT = 24;
 const CANDIDATE_DEPTH = 4;
 const CANDIDATE_SCAN_BUDGET = 4000;
 /**
@@ -268,10 +268,10 @@ export async function discoverLocalLogs(root: string): Promise<LogCandidate[]> {
   return found.sort((a, b) => b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path)).slice(0, LOG_CANDIDATE_LIMIT);
 }
 
-export const HOST_LOG_ROOT = "/var/log";
-export const HOST_CANDIDATE_LIMIT = 40;
+const HOST_LOG_ROOT = "/var/log";
+const HOST_CANDIDATE_LIMIT = 40;
 /** Rotated, compressed and binary accounting files are not useful tails. */
-export const skippedHostLog = (name: string): boolean =>
+const skippedHostLog = (name: string): boolean =>
   /\.(gz|xz|bz2|zst|zip|old|journal|journal~)$|\.\d+$|-\d{8}$/.test(name) || /^sa\d+$/.test(name)
   || ["lastlog", "wtmp", "btmp", "faillog", "utmp"].includes(name);
 /** Readable host log files under `/var/log` (depth 2), newest first. Names only. */

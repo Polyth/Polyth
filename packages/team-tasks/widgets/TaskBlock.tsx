@@ -124,12 +124,12 @@ export default function TaskBlock({ host, event }: { host: WebPackageHost; event
       <header className="team-task__head">
         <span className="team-task__mark" aria-hidden="true"><Icon icon={TasksIcon} size="sm" /></span>
         <span className="team-task__kind">{tr("teamtasks.task")}</span>
-        <span className="team-task__by">{tr("teamtasks.by", { name: name(task.createdBy) })}</span>
+        <span className="team-task__by ui-ellipsis">{tr("teamtasks.by", { name: name(task.createdBy) })}</span>
       </header>
       <div className="team-task__body">
         <p className="team-task__title" dir="auto">{task.title}</p>
         {task.brief && <Brief text={task.brief} />}
-        <p className="team-task__people">
+        <p className="team-task__people ui-meta">
           <span>{tr("teamtasks.builds", { name: name(task.builder) })}</span>
           <span>{tr("teamtasks.reviews", { name: task.reviewer ? name(task.reviewer) : tr("teamtasks.nobody") })}</span>
         </p>

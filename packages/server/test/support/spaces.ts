@@ -32,7 +32,7 @@ export function memorySpaceStore(): {
   };
 }
 
-export interface TestTenancy {
+interface TestTenancy {
   dataDir: string;
   gateway: SpaceGateway;
   registry: ProjectRegistry;

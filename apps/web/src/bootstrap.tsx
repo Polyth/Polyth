@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { authBootstrapPhase, claimLinkSessionBounce, claimOwnerSessionRenewal } from "./authBootstrap.ts";
-import { desktopBridge, localDesktopBridge } from "./desktopBridge.ts";
+import { localDesktopBridge } from "./desktopBridge.ts";
 import { fetchAuthStatus } from "./authClient.ts";
 import { Button } from "./components/ui/index.ts";
 import { POLYTH_MARK_SRC } from "./brandAsset.ts";
@@ -284,7 +284,7 @@ function Root() {
       <div className="lock-card">
         <img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" />
         <h1>{tr("lockscreen.polythIsLocked")}</h1>
-        <p className="lock-hint" role="status">{tr("lockscreen.couldnTReachTheServer")}</p>
+        <p className="lock-hint ui-meta" role="status">{tr("lockscreen.couldnTReachTheServer")}</p>
         <Button onClick={reloadBehindVeil}>{tr("common.retry")}</Button>
         <DesktopServerExit />
       </div>

@@ -29,7 +29,7 @@ export interface ActionTarget {
   maxRounds?: number;
 }
 
-export const APPROVAL_COPY: Record<ApprovalLevel, string> = { on: "Auto-Approve on", all: "Full access on", off: "Auto-Approve off" };
+const APPROVAL_COPY: Record<ApprovalLevel, string> = { on: "Auto-Approve on", all: "Full access on", off: "Auto-Approve off" };
 
 /** Skips a request's card can name in the person's language (`RequestVerdictData.approval.reason`). */
 export const SPACE_NEVER_APPROVES = "this Space never approves automatically";

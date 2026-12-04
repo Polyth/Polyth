@@ -79,7 +79,7 @@ function topLevel(compound: string): string {
 }
 
 /** Every style rule's selector list with the at-rule preludes around it. */
-export function styleRules(css: string): Array<{ prelude: string; media: string }> {
+function styleRules(css: string): Array<{ prelude: string; media: string }> {
   const rules: Array<{ prelude: string; media: string }> = [];
   const stack: Array<{ kind: "at" | "style"; prelude: string }> = [];
   let start = 0;
@@ -117,7 +117,7 @@ const TOUCH_MEDIA = /\((?:any-)?hover:\s*none\)|\((?:any-)?pointer:\s*coarse\)/;
 const GUARD = /:where\(:not\(:disabled|:not\(:disabled\)|:not\(\[disabled\]\)|:enabled|:disabled/;
 
 /** Classes the sources put on a button (`<button>`, `Button`, `IconButton`, role="button"). */
-export function buttonClasses(sourceFiles: string[]): Set<string> {
+function buttonClasses(sourceFiles: string[]): Set<string> {
   const classes = new Set<string>();
   const tokens = (node: ts.Node, out: Set<string>) => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) node.text.split(/\s+/).forEach((t) => out.add(t));
@@ -214,7 +214,7 @@ test("every button hover and press in the shell and packages is guarded and hove
 });
 
 /** Button classes a stylesheet styles as `[aria-disabled="true"]` whose hover still answers. */
-export function ariaDisabledHovers(css: string, buttons: Set<string>): string[] {
+function ariaDisabledHovers(css: string, buttons: Set<string>): string[] {
   const rules = styleRules(css);
   const classesOf = (compound: string) => [...compound.replace(/:(?:not|has|where|is)\((?:[^()]|\([^()]*\))*\)/g, "").matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(([, name]) => name!);
   const ariaDisabled = new Set<string>();
@@ -305,7 +305,7 @@ const squash = (selector: string) => selector.replace(/\s*([>+~])\s*/g, " $1 ").
  * the shared press wash: an inset shadow over the button's whole box, so a
  * square or row-sized wash shows round the shape the press is meant to have.
  */
-export function pseudoPressLeaks(css: string, buttons: Set<string>): string[] {
+function pseudoPressLeaks(css: string, buttons: Set<string>): string[] {
   const blocks = declarationBlocks(css);
   const cleared = blocks.filter((block) => /box-shadow:\s*none/.test(block.body)).flatMap((block) => block.selectors.map(squash));
   const found: string[] = [];

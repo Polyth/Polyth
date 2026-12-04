@@ -142,7 +142,7 @@ export default function MarketTechnicalSurface({
               <small>{card.detail}</small>
             </div>
           ))}
-          {loading && !snapshot && <div className="markets-technicals-empty">{tr("markets.technicals.calculating")}</div>}
+          {loading && !snapshot && <div className="markets-technicals-empty ui-meta">{tr("markets.technicals.calculating")}</div>}
         </div>
 
         {snapshot && (
@@ -167,7 +167,7 @@ export default function MarketTechnicalSurface({
           </section>
         )}
 
-        {!loading && !error && !snapshot && <div className="markets-technicals-empty">{tr("markets.technicals.unavailable")}</div>}
+        {!loading && !error && !snapshot && <div className="markets-technicals-empty ui-meta">{tr("markets.technicals.unavailable")}</div>}
       </div>
     </div>
   );

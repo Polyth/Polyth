@@ -32,7 +32,7 @@ import { usePeakPricingPrefs, type PeakPricingDisplay } from "./prefs.ts";
 export type PeakPricingModel = Pick<ModelDescriptor, "providerID" | "modelID">
   & Partial<Pick<ModelDescriptor, "name" | "harnessId" | "providerName">>;
 
-export interface PeakPricingIndicatorProps {
+interface PeakPricingIndicatorProps {
   /** The route that would run the next turn, from the composer's slot context. */
   model?: PeakPricingModel;
   /** Resolved harness of that route; widens provider matching to `<family>-<account>`. */
@@ -210,7 +210,7 @@ export default function PeakPricingIndicator({ model, harnessId, surface = "comp
       </div>
       <div className="peak-pricing-card-countdown">
         <span className="peak-pricing-card-clock">{remaining}</span>
-        <span className="peak-pricing-card-until">{fill(copy.until, { state: stateLabel, time: endTime })}</span>
+        <span className="peak-pricing-card-until ui-meta">{fill(copy.until, { state: stateLabel, time: endTime })}</span>
       </div>
       {holidayNote && <p className="peak-pricing-card-note">{holidayNote}</p>}
       {providerNote && <p className="peak-pricing-card-note">{providerNote}</p>}

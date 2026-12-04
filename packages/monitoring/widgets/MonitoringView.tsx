@@ -58,7 +58,7 @@ const getPolicy = async (projectId: string, signal?: AbortSignal) => record(awai
   { signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]) }));
 
 /** One project's access policy: every change autosaves the whole policy. */
-export const monitoringPolicySpec = (projectId: string, t: Words): SettingsDocumentSpec<MonitoringPolicy> => ({
+const monitoringPolicySpec = (projectId: string, t: Words): SettingsDocumentSpec<MonitoringPolicy> => ({
   id: `monitoring.policy.${projectId}`,
   load: () => getPolicy(projectId),
   save: async (policy, expectedRevision) => record(await api.put<MonitoringPolicy>(endpoint("policy", projectId),

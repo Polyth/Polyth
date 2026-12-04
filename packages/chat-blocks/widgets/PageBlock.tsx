@@ -37,7 +37,7 @@ export { readPageTheme } from "./pageFrame.tsx";
 const SEND_GAP_MS = 300;
 const sentPages = new Map<string, string>();
 
-export interface PageBlockProps extends MarkdownFenceRendererProps {
+interface PageBlockProps extends MarkdownFenceRendererProps {
   host: PageHostAlias;
 }
 

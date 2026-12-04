@@ -6,7 +6,7 @@ export type HarnessVersionPrune =
   | { pruned: true; active: string; removed: string[]; kept: string[] }
   | { pruned: false; reason: string };
 
-export interface HarnessVersionPruneOptions {
+interface HarnessVersionPruneOptions {
   platform?: NodeJS.Platform;
   /** `/proc` of the host; a fixture in tests. */
   procRoot?: string;

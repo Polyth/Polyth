@@ -10,14 +10,14 @@ export interface ModelPrivacyPrefs {
   composerChip: boolean;
 }
 
-export const MODEL_PRIVACY_PREFS_KEY = "polyth.modelPrivacyPrefs";
+const MODEL_PRIVACY_PREFS_KEY = "polyth.modelPrivacyPrefs";
 
-export const DEFAULT_MODEL_PRIVACY_PREFS: Readonly<ModelPrivacyPrefs> = Object.freeze({
+const DEFAULT_MODEL_PRIVACY_PREFS: Readonly<ModelPrivacyPrefs> = Object.freeze({
   showAll: false,
   composerChip: true,
 });
 
-export function sanitizeModelPrivacyPrefs(value: unknown): ModelPrivacyPrefs {
+function sanitizeModelPrivacyPrefs(value: unknown): ModelPrivacyPrefs {
   let raw = value;
   if (typeof raw === "string") {
     try {
@@ -97,7 +97,3 @@ export function useModelPrivacyPrefs(): ModelPrivacyPrefs {
   return useSyncExternalStore(subscribeModelPrivacyPrefs, getModelPrivacyPrefs, getModelPrivacyPrefs);
 }
 
-/** Test seam. */
-export function resetModelPrivacyPrefsCache(): void {
-  cache = undefined;
-}

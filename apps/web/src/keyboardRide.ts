@@ -31,7 +31,7 @@
 import { keyboardMotion } from "./motionPresence.ts";
 
 /** Id of the transform animations this module runs (keyboardMotion.ts leaves them alone). */
-export const KEYBOARD_RIDE_TRANSFORM_ID = "keyboard-ride-transform";
+const KEYBOARD_RIDE_TRANSFORM_ID = "keyboard-ride-transform";
 
 /** Bottom docks that carry a composer: the conversation dock and the new-chat hero dock. */
 const DOCKS = ".conversation-composer-dock, .stage-new .hero-dock";
@@ -81,7 +81,7 @@ export interface RideSnapshot {
   clientHeight: number;
 }
 
-export interface RideTarget {
+interface RideTarget {
   /** Where the docks must end up relative to the layout now in place: the
    *  part of the keyboard move the layout does not reflect yet (negative = up). */
   dockOffset: number;
@@ -212,7 +212,7 @@ export function focusRidesKeyboard(): boolean {
 }
 
 /** True while any rider still has a ride (or residual glide) running. */
-export function keyboardRideActive(): boolean {
+function keyboardRideActive(): boolean {
   for (const animation of animations.values()) if (animation.playState === "running") return true;
   return false;
 }

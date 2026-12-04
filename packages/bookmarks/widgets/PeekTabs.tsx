@@ -159,7 +159,7 @@ export function PeekLinks({ context }: { context: Context }) {
     <div className="bm-peek-links">
       {bookmarks.filter((bookmark) => bookmark.links.length > 0).map((bookmark) => (
         <section key={bookmark.id}>
-          <h3 className="bm-peek-group"><bdi>{bookmark.title}</bdi></h3>
+          <h3 className="bm-peek-group ui-meta"><bdi>{bookmark.title}</bdi></h3>
           <ul className="bm-list">
             {bookmark.links.map((link) => <LinkRow key={link.url} link={link} />)}
           </ul>

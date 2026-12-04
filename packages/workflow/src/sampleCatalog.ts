@@ -194,5 +194,3 @@ export const WORKFLOW_SAMPLES: readonly WorkflowSample[] = [
   },
 ];
 
-export const workflowSampleByName = (name: string): WorkflowSample | undefined =>
-  WORKFLOW_SAMPLES.find((sample) => sample.name === name);

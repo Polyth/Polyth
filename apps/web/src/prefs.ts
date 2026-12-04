@@ -4,13 +4,13 @@
 import { useSyncExternalStore } from "react";
 import { tr } from "./i18n/index.ts";
 
-export type PersonaId = "engineer" | "manager" | "creator" | "blank";
-export type PluginId =
+type PersonaId = "engineer" | "manager" | "creator" | "blank";
+type PluginId =
   | "session" | "goals" | "files" | "git" | "browser" | "terminal"
   | "context" | "usage" | "events" | "multirun" | "fusion" | "walkthrough"
   | "schedule" | "github" | "dictation" | "knowledge";
 
-export interface Prefs {
+interface Prefs {
   persona: PersonaId | null;
   plugins: PluginId[];
 }
@@ -23,7 +23,7 @@ const LEGACY_PERSONA_PLUGINS: Record<PersonaId, PluginId[]> = {
 };
 
 /** Kept as legacy search keywords and slot-prop compatibility labels. */
-export const PLUGIN_LABELS: Record<PluginId, string> = {
+const PLUGIN_LABELS: Record<PluginId, string> = {
   session: tr("prefs.session"), goals: tr("prefs.goals"), files: tr("prefs.files"), git: tr("prefs.git"), browser: tr("prefs.browser"),
   terminal: tr("prefs.terminal"), context: tr("prefs.context"), usage: tr("prefs.usage"), events: tr("prefs.events"),
   multirun: "Multi-Run", fusion: tr("prefs.fusion"), walkthrough: tr("prefs.walkthrough"),
@@ -66,8 +66,8 @@ function read(): string | null {
 const prefs: Prefs = parsePrefs(read());
 const noop = (): void => {};
 
-export function getPrefs(): Prefs { return prefs; }
-export function subscribePrefs(_cb: () => void): () => void { return noop; }
+function getPrefs(): Prefs { return prefs; }
+function subscribePrefs(_cb: () => void): () => void { return noop; }
 
 export function usePrefs(): Prefs {
   return useSyncExternalStore(subscribePrefs, getPrefs);

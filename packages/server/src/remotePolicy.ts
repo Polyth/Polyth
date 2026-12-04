@@ -260,7 +260,7 @@ export interface OwnedRemotePolicy {
   policy: RemoteAccessPolicy;
 }
 
-export interface RemoteRuleMatch {
+interface RemoteRuleMatch {
   owner: string;
   rule: RemoteHttpRule;
 }

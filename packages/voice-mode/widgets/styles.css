@@ -99,13 +99,9 @@
 
 .voice-agent,
 .voice-target {
-  overflow: hidden;
-  min-width: 0;
   color: var(--muted);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .voice-agent { color: var(--accent-text); }
@@ -129,8 +125,6 @@
 .voice-hint {
   overflow: hidden;
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -165,8 +159,6 @@
 /* ---- who listens, and where the audio goes ------------------------------ */
 .voice-engine {
   max-width: 100%;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 400;
   line-height: var(--font-meta-lh);
 }
@@ -336,8 +328,6 @@
 
 .voice-caption-who {
   margin-inline-end: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
 }
 
@@ -523,8 +513,6 @@
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
   margin-block-start: var(--space-5);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 

@@ -308,6 +308,8 @@ const GENERIC_PACKAGE_IMPORTS = new Map<string, ReadonlySet<string>>([
   ["packages/sandbox/extensionCommands.tsx", new Set(["@polyth/commands/catalog"])],
   // Settings pages render the composer's shared model picker; the primitive
   // stays one implementation instead of a settings-only fork.
+  // The composer's model picker, split out of Composer.tsx.
+  ["components/composer/ModelControl.tsx", new Set(["@polyth/models/model-picker"])],
   ["components/settings/SessionsPage.tsx", new Set(["@polyth/models/model-picker", "@polyth/models/runtime-catalog"])],
   ["components/settings/pages.tsx", new Set(["@polyth/models/model-picker"])],
   ["components/settings/UserDetail.tsx", new Set(["@polyth/models/model-picker"])],

@@ -52,7 +52,7 @@ function compounds(selector: string): string[] {
 }
 
 /** Why a selector makes a positional invalidation set reach a subtree, or null. */
-export function broadPositional(selector: string): string | null {
+function broadPositional(selector: string): string | null {
   const parts = compounds(selector);
   if (!parts.length) return null;
   const rightmost = parts.at(-1)!;

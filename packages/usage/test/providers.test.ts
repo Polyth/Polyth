@@ -997,7 +997,7 @@ test("Antigravity handles 429 rate limit cooldown and preserves last-good snapsh
     homedir: "/unused",
     now: () => now,
     readFile: () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }); },
-    fetchImpl: (async (input: string | URL | Request) => {
+    fetchImpl: (async (_input: string | URL | Request) => {
       fetches += 1;
       if (fetches > 2) {
         return new Response("", { status: 429, headers: { "retry-after": "60" } });

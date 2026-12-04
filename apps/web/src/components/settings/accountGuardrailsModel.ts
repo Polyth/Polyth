@@ -12,7 +12,7 @@ export interface GuardrailDraft {
 
 /** Capabilities that can change files, run commands, drive the browser or
  *  register server folders as projects. */
-export const RISKY_GRANTS: readonly string[] = [
+const RISKY_GRANTS: readonly string[] = [
   "core.projects.write",
   "terminal.open",
   "terminal.input",

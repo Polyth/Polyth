@@ -3,13 +3,13 @@
 // Browser-safe; the network side lives in `weatherService.ts`.
 
 export const WEATHER_PATH = "/api/glance/weather";
-export const MAX_PLACE_LENGTH = 80;
+const MAX_PLACE_LENGTH = 80;
 export const FORECAST_DAYS = 5;
 
 export type WeatherUnits = "c" | "f";
 
 /** WMO weather codes grouped into what the tile draws and names. */
-export type WeatherKind =
+type WeatherKind =
   | "clear"
   | "partly"
   | "cloudy"
@@ -20,14 +20,14 @@ export type WeatherKind =
   | "showers"
   | "storm";
 
-export interface WeatherPlace {
+interface WeatherPlace {
   name: string;
   /** Region and country, e.g. "Kyiv City, Ukraine"; empty when unknown. */
   detail: string;
   timezone: string;
 }
 
-export interface WeatherNow {
+interface WeatherNow {
   temperature: number;
   feelsLike: number;
   humidity: number;
@@ -37,7 +37,7 @@ export interface WeatherNow {
   isDay: boolean;
 }
 
-export interface WeatherDay {
+interface WeatherDay {
   /** Local calendar date, `YYYY-MM-DD`. */
   date: string;
   kind: WeatherKind;

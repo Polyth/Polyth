@@ -19,7 +19,7 @@ export const APPEARANCE_THEME_IDS: readonly AppearanceThemeId[] = ["polyth", "gl
 /** A concrete controls style: a recipe, or `classic` (no recipe). */
 export type AppearanceThemeStyle = Exclude<ThemeStyleChoice, "auto">;
 
-export interface AppearanceTheme {
+interface AppearanceTheme {
   /** The interface style in shellLooks.css. */
   readonly look: ShellLook;
   /** The controls drawn with it (`html[data-theme-style]`). */

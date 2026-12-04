@@ -157,7 +157,7 @@ export default function PromptHistoryPalette({ projectId, onPick, onClose }: {
             onClick={() => choose(entry)}
           >
             <span className="palette-col">
-              <span className="palette-label prompt-history-text">{promptDisplayText(entry.text) || tr("composer.historyPalette.attachmentsOnly")}</span>
+              <span className="palette-label ui-ellipsis prompt-history-text">{promptDisplayText(entry.text) || tr("composer.historyPalette.attachmentsOnly")}</span>
             </span>
             {entry.attachments.length > 0 && (
               <span className="palette-meta">{tr("composer.historyPalette.attached", { count: entry.attachments.length })}</span>

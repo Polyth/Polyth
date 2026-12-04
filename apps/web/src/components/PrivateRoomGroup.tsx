@@ -49,7 +49,7 @@ export default function PrivateRoomGroup({ project, expanded, onToggle, children
         onClick={() => onToggle(roomId)}
       >
         <span className="private-room-mark"><Icon icon={LockIcon} size="sm" /></span>
-        <span className="private-room-label">{tr("privateRoom.onlyMe")}</span>
+        <span className="private-room-label ui-ellipsis">{tr("privateRoom.onlyMe")}</span>
         {count > 0 && <span className="private-room-count">{count}</span>}
         <span className="private-room-end">
           {!open && waiting && <span className="private-room-waiting" role="img" aria-label={tr("privateRoom.waiting")} />}

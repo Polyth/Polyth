@@ -12,7 +12,7 @@ import type { UiSettings } from "../../uiPrefs.ts";
 export const CHAT_DETAIL_LEVELS = ["minimal", "balanced", "detailed"] as const;
 export type ChatDetailLevel = typeof CHAT_DETAIL_LEVELS[number];
 
-export type ChatDetailPrefs = Pick<
+type ChatDetailPrefs = Pick<
   UiSettings,
   "actionGrouping" | "activityBlockStyle" | "thinkingDisplayMode" | "promptNavigator" | "userMessageActions" | "assistantMessageActions"
 >;

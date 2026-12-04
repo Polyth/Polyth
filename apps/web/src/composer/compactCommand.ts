@@ -4,7 +4,7 @@
 // instead echoed the command, spent a thinking turn, and answered in prose.
 import { commandPrecedence, type CatalogCommand } from "@polyth/commands/catalog";
 
-export const COMPACT_COMMAND_NAME = "compact";
+const COMPACT_COMMAND_NAME = "compact";
 
 const isBuiltinCompact = (command: CatalogCommand | undefined): boolean =>
   !!command
@@ -35,7 +35,7 @@ export function isCompactCommand(
     : isBuiltinCompact(commandPrecedence(COMPACT_COMMAND_NAME, catalog));
 }
 
-export type CompactBlockReason = "new-chat" | "empty";
+type CompactBlockReason = "new-chat" | "empty";
 
 /** The chat holds nothing a runtime could compact: no active session, no native
  *  context binding, or no admitted conversation yet. */

@@ -49,4 +49,3 @@ export const ClapperGlyph = glyph(<><path d="M3.5 10.5h17v8a2 2 0 0 1-2 2h-13a2 
 export const ChevronGlyph = glyph(<path d="m9 6 6 6-6 6" />);
 export const BackGlyph = glyph(<path d="m15 6-6 6 6 6" />);
 export const LayersGlyph = glyph(<><path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8Z" /><path d="m3.5 12 8.5 4.5 8.5-4.5" /><path d="m3.5 16 8.5 4.5 8.5-4.5" /></>);
-export const LyricsGlyph = glyph(<><path d="M4.5 6.5h11M4.5 11h11M4.5 15.5h6" /><path d="M18.5 18V9l2.5-.5" /><circle cx="17" cy="18.2" r="1.8" /></>);

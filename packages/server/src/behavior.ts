@@ -7,13 +7,13 @@ import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { atomicWrite, type ServerBehaviorSectionRegistry } from "@polyth/plugins";
 
-export interface BehaviorState {
+interface BehaviorState {
   text: string;
   revision: string;
   pathLabel: string;
 }
 
-export interface WorkspaceInstructionsPolicy {
+interface WorkspaceInstructionsPolicy {
   enabled: boolean;
 }
 

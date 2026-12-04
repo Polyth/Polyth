@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import type { ProjectService, RemoteHost } from "@polyth/contracts";
 import type { FileService } from "./index.ts";
 
-export const WORKSPACE_INSTRUCTIONS_FILE = "AGENTS.md";
+const WORKSPACE_INSTRUCTIONS_FILE = "AGENTS.md";
 export const WORKSPACE_INSTRUCTIONS_MAX_BYTES = 32 * 1024;
 
 export interface WorkspaceInstructionSourceService {

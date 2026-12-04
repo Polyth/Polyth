@@ -50,7 +50,7 @@ test("pool card lists included members as a queue in plan order, marks unknown r
 test("with every account out the card says so and names the next refill", () => {
   const out = { ...(relay as object), members: (relay as { members: object[] }).members.map((member) => ({ ...member, state: "exhausted" })) } as never;
   const html = renderToStaticMarkup(createElement(RelayPoolCard, { relay: out, now }));
-  assert.match(html, /usage-relay-sentence">Every account is out of limit · Max refills /);
+  assert.match(html, /usage-relay-sentence ui-meta">Every account is out of limit · Max refills /);
 });
 
 test("only the included members of a rotating Relay fold into its card", () => {

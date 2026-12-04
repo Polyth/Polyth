@@ -54,7 +54,7 @@ export function personalProjectPath(ctx: Pick<SpaceContext, "storageDir" | "user
 /** `<space>/personal/<hash of the person>/rooms/<hash of the project>`: inside
  *  the person's own folder, so it can be neither probed nor registered by
  *  anyone else (`reservedForPersonal`). Never client-chosen. */
-export function privateRoomPath(ctx: Pick<SpaceContext, "storageDir" | "userId">, parentProjectId: string): string {
+function privateRoomPath(ctx: Pick<SpaceContext, "storageDir" | "userId">, parentProjectId: string): string {
   const person = createHash("sha256").update(ctx.userId).digest("hex").slice(0, 32);
   const project = createHash("sha256").update(parentProjectId).digest("hex").slice(0, 32);
   const relative = join("personal", person, "rooms", project);

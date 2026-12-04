@@ -2,8 +2,6 @@ import type { JsonObject } from "@polyth/contracts";
 import type { UsageChartBucket } from "../../src/analytics/contracts.ts";
 
 export type UsageWidgetScope = "session" | "project" | "global";
-export type UsageWidgetMetric = "context" | "tokens" | "cost";
-
 /**
  * Whether the Workspace panel asked for the glance: the smaller of a widget's
  * two panel sizes (`compact`, or `wide` for Project). The larger one, and any
@@ -23,7 +21,7 @@ export function usageWidgetPreferences(config: Readonly<JsonObject>, scope: Usag
   } as const;
 }
 
-export interface UsageWidgetBar {
+interface UsageWidgetBar {
   label: string;
   value: number | null;
   complete: boolean;

@@ -46,7 +46,7 @@ export const emptyProjectComposition = (): ProjectComposition => ({
   packageOverrides: {},
 });
 
-export function compositionPackages(
+function compositionPackages(
   value: ProjectComposition,
   packages: readonly PackageDescriptorDto[],
 ) {
@@ -204,7 +204,7 @@ export default function ProjectCompositionEditor({
             <div className="project-composition-chips">{recommended.map((pkg) => <span key={pkg.id}>{pkg.name}</span>)}</div>
           </div>
         )}
-        {error && <div className="project-composition-error" role="status">{tr("common.unavailable")}</div>}
+        {error && <div className="project-composition-error ui-meta" role="status">{tr("common.unavailable")}</div>}
 
         {customize && (
           <div id="project-composition-tools" className="project-package-list">
@@ -225,7 +225,7 @@ export default function ProjectCompositionEditor({
               </div>;
             })}
             {configurable.length === 0 && missingOverrides.length === 0 && (
-              <p className="project-composition-error">{tr("projectcomposition.noPackageChoices")}</p>
+              <p className="project-composition-error ui-meta">{tr("projectcomposition.noPackageChoices")}</p>
             )}
           </div>
         )}

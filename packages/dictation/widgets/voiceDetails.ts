@@ -74,7 +74,7 @@ export function hostOf(url: string): string {
 // words its tip and accessible name say; `word` is shown beside the mark where
 // the mark alone could not tell the value (cost, what is still needed).
 
-export type GlyphId = "place" | "cost" | "privacy" | "live" | "languages" | "key" | "region" | "download";
+type GlyphId = "place" | "cost" | "privacy" | "live" | "languages" | "key" | "region" | "download";
 export type GlyphMark =
   | "device" | "computer" | "cloud" | "cost" | "private" | "exposed" | "unknown"
   | "live" | "turns" | "languages" | "key" | "region" | "download";
@@ -92,7 +92,7 @@ export interface Glyph {
 export const leaves = (offer: VoiceOffer, deviceListening?: "device" | "cloud" | "none"): boolean =>
   offer.placement === "cloud" || (offer.placement === "device" && offer.role === "listen" && deviceListening !== "device");
 
-export function privacyMark(offer: VoiceOffer, deviceListening?: "device" | "cloud" | "none"): "private" | "exposed" | "unknown" {
+function privacyMark(offer: VoiceOffer, deviceListening?: "device" | "cloud" | "none"): "private" | "exposed" | "unknown" {
   if (!leaves(offer, deviceListening)) return "private";
   const { keeps, trains } = offer.privacy;
   if (keeps === "stored" || trains === "yes" || trains === "opt-out") return "exposed";
@@ -107,7 +107,7 @@ const COST_TIP = {
   paid: "voicepage.glyph.costPaid",
 } as const;
 
-export function liveLabel(offer: VoiceOffer): string {
+function liveLabel(offer: VoiceOffer): string {
   if (offer.role === "listen") return tr(offer.live ? "voicepage.reason.live" : "voicepage.glyph.notLive");
   return tr(offer.live ? "voicepage.reason.liveSpeak" : "voicepage.glyph.notLiveSpeak");
 }
@@ -116,7 +116,7 @@ const FIT_KEYS = ["voicepage.glyph.fit0", "voicepage.glyph.fit1", "voicepage.gly
 
 /** How well it reads each of the person's languages, and whether it finds
  *  the language itself. */
-export function languagesLabel(offer: VoiceOffer, mine: readonly string[]): string {
+function languagesLabel(offer: VoiceOffer, mine: readonly string[]): string {
   const fits = mine.map((language) => tr(FIT_KEYS[languageFit(offer, language)], { language: languageName(language) }));
   return sentence(joinFacts([
     ...(fits.length > 0 ? fits : [offer.languages.includes("*") ? tr("voicepage.fact.manyLanguages") : tr("voicepage.card.languageCount", { count: offer.languages.length })]),
@@ -124,7 +124,7 @@ export function languagesLabel(offer: VoiceOffer, mine: readonly string[]): stri
   ]));
 }
 
-export function privacyLabel(offer: VoiceOffer, deviceListening?: "device" | "cloud" | "none"): string {
+function privacyLabel(offer: VoiceOffer, deviceListening?: "device" | "cloud" | "none"): string {
   if (!leaves(offer, deviceListening)) {
     return tr(offer.placement === "computer" ? "voicepage.glyph.staysComputer" : "voicepage.glyph.staysDevice");
   }
@@ -175,7 +175,7 @@ const TRAINS = {
   unknown: "voicepage.card.notSaid",
 } as const;
 
-export interface CardLanguage {
+interface CardLanguage {
   code: string;
   name: string;
   fit: 0 | 1 | 2 | 3;
@@ -259,7 +259,7 @@ export function offerCard(offer: VoiceOffer, options: {
 
 /** A link's host, with the first part of its path where several sources
  *  share one host, so three pages of one vendor do not read the same. */
-export function sourceLabels(urls: readonly string[]): Array<{ url: string; host: string }> {
+function sourceLabels(urls: readonly string[]): Array<{ url: string; host: string }> {
   const hosts = urls.map(hostOf);
   return urls.map((url, index) => {
     const host = hosts[index]!;
@@ -274,7 +274,7 @@ export function sourceLabels(urls: readonly string[]): Array<{ url: string; host
   });
 }
 
-export function checkedDate(date: string): string {
+function checkedDate(date: string): string {
   const time = Date.parse(date);
   return Number.isFinite(time) ? formatDate(time, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : date;
 }

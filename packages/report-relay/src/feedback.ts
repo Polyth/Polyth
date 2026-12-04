@@ -21,14 +21,14 @@ const MAX_KEYS_CACHED = 100;
 const TITLE_LINE = 80;
 const MAX_PAGE = 100;
 
-export interface FeedbackLimits {
+interface FeedbackLimits {
   /** Stored feedback per rolling day, the whole service. The only cap in stage 1. */
   globalDay: number;
   /** Failed inbox-token attempts per source address per 10 minutes. */
   tokenFailures: number;
 }
 
-export interface FeedbackIntakeOptions {
+interface FeedbackIntakeOptions {
   store: FeedbackStore;
   now: () => number;
   limits: FeedbackLimits;
@@ -41,20 +41,20 @@ export interface FeedbackIntakeOptions {
 }
 
 /** Who a token proved to be: the admin (`inbox.scrypt`) or one team key. */
-export interface InboxKey {
+interface InboxKey {
   id: string;
   admin: boolean;
 }
 
-export type InboxAuth = InboxKey | "denied" | "rate" | "unavailable";
+type InboxAuth = InboxKey | "denied" | "rate" | "unavailable";
 
-export const ADMIN_KEY = "admin";
+const ADMIN_KEY = "admin";
 const KEY_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const KEY_LABEL = 80;
 
-export type InboxUpdateResult = { ok: true; item: InboxDetail } | { ok: false; reason: "not-found" | "invalid" };
+type InboxUpdateResult = { ok: true; item: InboxDetail } | { ok: false; reason: "not-found" | "invalid" };
 
-export type InboxGithubResult =
+type InboxGithubResult =
   | { ok: true; issue: number }
   | { ok: false; reason: "not-found" | "unavailable" };
 
@@ -295,20 +295,20 @@ function parseQuery(query: URLSearchParams, now: number): InboxQuery | null {
 
 const KIND_LABEL: Record<FeedbackKind, string> = { bug: "Bug", idea: "Idea", pain: "Pain point", praise: "Praise" };
 
-export function feedbackTitle(item: Pick<InboxDetail, "kind" | "text" | "basics" | "ref">): string {
+function feedbackTitle(item: Pick<InboxDetail, "kind" | "text" | "basics" | "ref">): string {
   const first = item.text.split("\n")[0]?.trim() ?? "";
   const description = first ? neutralize(first).slice(0, TITLE_LINE) : "No description";
   return `[${item.basics.version}] ${KIND_LABEL[item.kind]}: ${description}`;
 }
 
-export function feedbackLabels(item: Pick<InboxDetail, "kind" | "basics" | "hasScreenshot" | "technical">): string[] {
+function feedbackLabels(item: Pick<InboxDetail, "kind" | "basics" | "hasScreenshot" | "technical">): string[] {
   const labels = ["feedback", `kind:${item.kind}`, `v${item.basics.version}`];
   if (item.technical) labels.push(`platform:${item.technical.app.platform}`);
   if (item.hasScreenshot) labels.push("has-screenshot");
   return labels;
 }
 
-export function feedbackIssueBody(
+function feedbackIssueBody(
   item: InboxDetail,
   context: { repo: string; branch: string; screenshotPath?: string },
 ): string {

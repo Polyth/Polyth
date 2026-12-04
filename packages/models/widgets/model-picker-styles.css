@@ -442,7 +442,6 @@ width: 100%;
 }
 .model-details-current {
 display: inline-flex; align-items: center; gap: 5px; min-height: 28px;
-  color: var(--muted); font-size: var(--font-meta);
 }
 .model-trigger-name {
 /* Column-flex parent with align-items: flex-start sizes children to their

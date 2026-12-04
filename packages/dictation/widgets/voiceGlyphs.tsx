@@ -64,7 +64,7 @@ export function useVoiceUsage(vendor: string | undefined, enabled: boolean): Voi
 const glyphName = (glyph: Glyph): string =>
   !glyph.word || glyph.label.startsWith(glyph.word) ? glyph.label : `${glyph.word}: ${glyph.label}`;
 
-export function GlyphRow({ glyphs, name, onOpen }: {
+function GlyphRow({ glyphs, name, onOpen }: {
   glyphs: readonly Glyph[];
   /** The engine's name, for the row's accessible name. */
   name: string;
@@ -111,7 +111,7 @@ export function GlyphRow({ glyphs, name, onOpen }: {
 }
 
 /** The card's body, the same in the hover card and the sheet. */
-export function OfferCardBody({ card, usage }: { card: OfferCard; usage: string | null }) {
+function OfferCardBody({ card, usage }: { card: OfferCard; usage: string | null }) {
   return (
     <div className="vp-card-body">
       <ul className="vp-card-facts">

@@ -1,5 +1,5 @@
 import { api, httpStatusOf } from "@polyth/session/web-api";
-import type { ResourceKind, ResourceProvider, ResourceRef } from "@polyth/web-sdk";
+import type { ResourceKind, ResourceProvider } from "@polyth/web-sdk";
 
 const baseOf = (path: string) => path.split("/").pop() ?? path;
 
@@ -69,6 +69,3 @@ export const fileResourceProvider: ResourceProvider = {
   rawUrl: (ref) => api.filesRawUrl(ref.projectId, ref.locator, ref.sessionId ?? undefined, ref.repositoryId),
 };
 
-export function fileRefFrom(projectId: string, sessionId: string | null, path: string, repositoryId?: string): ResourceRef {
-  return { scheme: "file", projectId, sessionId, locator: path, ...(repositoryId ? { repositoryId } : {}) };
-}

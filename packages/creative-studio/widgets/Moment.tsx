@@ -5,7 +5,7 @@ import { fill, label, type StudioStrings } from "./strings.ts";
 import { isDelivered, stageProgress, stagesDone, type AgentState, type Moment } from "./studioModel.ts";
 
 /** "Storyboard · needs your approval" — what the studio is on, in one line. */
-export function pipelineLine(t: StudioStrings, state: StudioState): { stage: StageId; title: string; detail: string } {
+function pipelineLine(t: StudioStrings, state: StudioState): { stage: StageId; title: string; detail: string } {
   if (isDelivered(state)) return { stage: "export", title: label(t, "stage_export"), detail: t.detail_delivered };
   const stage = currentStage(state);
   const status = state.stages[stage].status;

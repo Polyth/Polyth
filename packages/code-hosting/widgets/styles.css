@@ -44,7 +44,7 @@ color: var(--muted);
 color: var(--muted); font-size: var(--font-meta); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .gh-meta {
-color: var(--muted); font-size: var(--font-meta); flex-shrink: 0;
+flex-shrink: 0;
 }
 .pr-surface {
 display: flex; flex-direction: column; gap: 12px;
@@ -73,9 +73,6 @@ background: var(--raised);
 }
 .check-name {
 font-weight: 500;
-}
-.check-status {
-color: var(--muted); font-size: var(--font-meta);
 }
 .check-dot {
 width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none;
@@ -618,7 +615,6 @@ animation: gh-agent-pulse 1.6s var(--motion-ease) infinite;
 .gh-agent-thinking {
 min-height: 64px; display: flex; align-items: center; justify-content: center; gap: 5px;
   border: 1px dashed var(--accent-line); border-radius: var(--radius-card); background: var(--accent-wash);
-  color: var(--muted); font-size: var(--font-meta);
 }
 .gh-agent-thinking i {
 width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
@@ -1210,7 +1206,6 @@ width: 100%;
   border-radius: var(--radius-round); background: var(--surface-overlay-strong); color: var(--muted); font-size: var(--font-meta);
 }
 
-.hosting-access { color: var(--muted); font-size: var(--font-meta); }
 .hosting-access dl > div { display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .hosting-access dd { margin: 0; }
 
@@ -1238,8 +1233,6 @@ width: 100%;
   /* On the columns of the host's pending stack above the composer. */
   padding: 0 var(--space-1);
   padding-inline-start: calc(var(--composer-stack-mark, calc(var(--space-1) + var(--icon-md) / 2)) - var(--icon-md) / 2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.2;
 }
 .hosting-watch-mark {
@@ -1384,8 +1377,6 @@ body[data-desktop-low-resource="true"] .hosting-watch-mark > i { animation: none
    narrow column the words wrap under the title instead of being cut. */
 .hosting-watch-fact {
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .hosting-watch-fact-line {

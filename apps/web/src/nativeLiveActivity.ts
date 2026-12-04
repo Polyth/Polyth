@@ -172,7 +172,3 @@ export async function installLiveActivity(): Promise<void> {
   };
 }
 
-export function uninstallLiveActivity(): void {
-  teardown?.();
-  teardown = null;
-}

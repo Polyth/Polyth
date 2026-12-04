@@ -10,13 +10,13 @@ const api = createApiTransport();
 const PATH = "/api/bookmarks";
 const POLL_MS = 60_000;
 
-export interface ProjectBookmarks {
+interface ProjectBookmarks {
   loaded: boolean;
   bookmarks: readonly BookmarkView[];
   error: unknown;
 }
 
-export interface BookmarkWalk {
+interface BookmarkWalk {
   sessionId: string;
   activeId: string;
 }
@@ -100,7 +100,7 @@ export function refreshBookmarks(projectId: string): Promise<void> {
 }
 
 /** Load a project's list once; refreshes keep it current afterwards. */
-export function ensureBookmarks(projectId: string): void {
+function ensureBookmarks(projectId: string): void {
   if (requested.has(projectId)) return;
   requested.add(projectId);
   void refreshBookmarks(projectId);
@@ -141,7 +141,7 @@ export async function saveBookmark(input: SaveBookmarkInput): Promise<BookmarkVi
   return bookmark;
 }
 
-export interface RemovedBookmark {
+interface RemovedBookmark {
   removed: BookmarkView;
   body: string;
 }

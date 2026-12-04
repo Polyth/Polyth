@@ -3,13 +3,13 @@
 // before anything leaves the device. A re-encoded copy also carries no EXIF, so
 // it drops the location and camera details the original holds.
 
-export const IMAGE_UPLOAD_PRESETS = {
+const IMAGE_UPLOAD_PRESETS = {
   small: { edge: 1024, quality: 0.8 },
   medium: { edge: 1600, quality: 0.82 },
   large: { edge: 2560, quality: 0.85 },
 } as const;
 
-export type ImageUploadPreset = keyof typeof IMAGE_UPLOAD_PRESETS;
+type ImageUploadPreset = keyof typeof IMAGE_UPLOAD_PRESETS;
 export type ImageUploadSize = ImageUploadPreset | "original";
 export type ImageUploadPreference = ImageUploadSize | "ask";
 
@@ -74,7 +74,7 @@ function hasTransparency(source: HTMLImageElement, width: number, height: number
 /** The copies of `file` for `presets`. JPEG because iOS canvases cannot encode
  *  WebP; a transparent image stays PNG so its background does not turn solid.
  *  A file the browser cannot decode (HEIC outside Safari) comes back unchanged. */
-export async function encodeImageVariants(file: File, presets: readonly ImageUploadPreset[]): Promise<ImageVariants> {
+async function encodeImageVariants(file: File, presets: readonly ImageUploadPreset[]): Promise<ImageVariants> {
   const unchanged = (longEdge: number): ImageVariants => ({
     longEdge,
     variants: Object.fromEntries(presets.map((preset) => [preset, file])),
@@ -128,13 +128,13 @@ export const encodeImageVariantsInTurn: ImageVariantEncoder = (file, presets) =>
   return run;
 };
 
-export interface ImageSizeItem {
+interface ImageSizeItem {
   file: Pick<File, "size">;
   longEdge?: number;
   variants?: ImageVariants["variants"];
 }
 
-export interface ImageSizeOption {
+interface ImageSizeOption {
   id: ImageUploadSize;
   /** Longest edge, when it is one number for the whole batch. */
   edge: number | null;

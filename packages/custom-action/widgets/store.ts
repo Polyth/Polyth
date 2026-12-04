@@ -13,7 +13,7 @@ import { actionApi } from "./api.ts";
 import { confirmRun } from "./confirmRun.ts";
 import { actionHost } from "./host.ts";
 
-export type LoadStatus = "idle" | "loading" | "ready" | "error";
+type LoadStatus = "idle" | "loading" | "ready" | "error";
 
 /** Client-side feedback for a press that has no server run (yet). */
 export interface Launch {
@@ -41,7 +41,7 @@ export interface ActionsSnapshot {
   cards: readonly string[];
 }
 
-export interface RunContext {
+interface RunContext {
   projectId: string;
   sessionId: string | null;
 }
@@ -50,7 +50,7 @@ export const actionKey = (actionId: string, projectId: string): string => `${act
 
 const CHANNEL = "polyth.custom-action";
 /** Result cards on screen at once; the oldest makes room for a new one. */
-export const MAX_CARDS = 3;
+const MAX_CARDS = 3;
 const STALE_MS = 20_000;
 
 const initial: ActionsSnapshot = {
@@ -287,13 +287,13 @@ function announceTerminal(detail: { terminalId: string; projectId: string; sessi
   for (const delay of [300, 1_000]) setTimeout(send, delay);
 }
 
-export type StartResult =
+type StartResult =
   | { kind: "terminal" }
   | { kind: "run"; run: ActionRunDto; joined: boolean }
   /** The action asks before running and the person declined. */
   | { kind: "cancelled" };
 
-export interface StartOptions {
+interface StartOptions {
   /** Show the run in a floating result card (presses from rails and toolbars). */
   card?: boolean;
 }
@@ -362,10 +362,6 @@ export function markSeen(runId: string): void {
   const seen = new Set(snapshot.seen);
   seen.add(runId);
   set({ seen });
-}
-
-export function clearLaunch(actionId: string, projectId: string): void {
-  setLaunch(actionKey(actionId, projectId), null);
 }
 
 /** Float a run's result card (again); it moves to the newest place. */

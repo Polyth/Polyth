@@ -123,7 +123,7 @@ function MeterSection({ source, meter, copy, moments, multiple, onStarted }: {
     <div className="limit-windows-meter">
       <div className="limit-windows-meter-head">
         {multiple && meter.label && <span className="limit-windows-meter-name">{copy.meterNames[meter.id] ?? meter.label}</span>}
-        <span className="limit-windows-meter-state">
+        <span className="limit-windows-meter-state ui-meta">
           {meter.running
             ? fill(copy.runningUntil, { at: momentOf(moments, meter.running.to) })
             : copy.notStarted}
@@ -487,9 +487,9 @@ export default function LimitWindowsSettings(): ReactNode {
               onToggle={() => setOpenId((current) => (current === source.id ? undefined : source.id))}
             >
               <div className="limit-windows-account">
-                {source.access !== "edit" && <p className="limit-windows-note">{copy.viewOnly}</p>}
-                {source.private && <p className="limit-windows-note">{copy.private}</p>}
-                {source.stale && <p className="limit-windows-note">{copy.staleReading}</p>}
+                {source.access !== "edit" && <p className="limit-windows-note ui-meta">{copy.viewOnly}</p>}
+                {source.private && <p className="limit-windows-note ui-meta">{copy.private}</p>}
+                {source.stale && <p className="limit-windows-note ui-meta">{copy.staleReading}</p>}
                 {source.meters.map((meter) => (
                   <MeterSection
                     key={meter.id}

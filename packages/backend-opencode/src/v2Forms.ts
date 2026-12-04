@@ -3,7 +3,7 @@ import type { JsonObject, RuntimeSnapshot } from "@polyth/contracts";
 type RecordValue = Record<string, unknown>;
 type FormValue = string | number | boolean | string[];
 
-export interface V2FormField {
+interface V2FormField {
   key: string;
   type: "string" | "number" | "integer" | "boolean" | "multiselect" | "external";
   title?: string;
@@ -21,7 +21,7 @@ export interface V2FormField {
   maxLength?: number;
 }
 
-export interface V2FormInfo {
+interface V2FormInfo {
   id: string;
   sessionID: string;
   title: string;

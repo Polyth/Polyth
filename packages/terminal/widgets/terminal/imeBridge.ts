@@ -12,7 +12,7 @@
 
 export const IME_SENTINEL = " ";
 
-export interface ImeEdit {
+interface ImeEdit {
   /** Characters (code points) to erase with DEL before inserting. */
   deletes: number;
   insert: string;
@@ -29,7 +29,7 @@ export function diffImeText(previous: string, next: string): { deletes: number; 
   return { deletes: a.length - same, insert: b.slice(same).join("") };
 }
 
-export interface ImeBridge {
+interface ImeBridge {
   /** An input event (or compositionend) produced `value`. */
   update(value: string, composing: boolean): ImeEdit;
   /** The input was reset to the sentinel outside an update. */

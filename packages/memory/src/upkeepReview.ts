@@ -20,8 +20,8 @@ import type { UpkeepRecord } from "./upkeep.ts";
 /** Bumped only when a new prompt should read every note again. */
 export const REVIEW_VERSION = "r1";
 /** Notes per call, and body characters per call: long notes go fewer at a time. */
-export const REVIEW_BATCH = 6;
-export const REVIEW_BATCH_CHARS = 10_000;
+const REVIEW_BATCH = 6;
+const REVIEW_BATCH_CHARS = 10_000;
 /** Body characters sent per note; a longer note may not be rewritten. */
 export const REVIEW_NOTE_CHARS = 4_000;
 /** Room for the worst answer a batch allows: every note rewritten, at most
@@ -43,7 +43,7 @@ export const missKey = (record: Pick<MemoryRecordDto, "id" | "revision">): strin
 /** A note whose upkeep change a person undid: left alone at that revision. */
 export const holdKey = (record: Pick<MemoryRecordDto, "id" | "revision">): string => `hold:${record.id}:${record.revision}`;
 
-export type ReviewAction = "keep" | "rewrite" | "archive" | "flag";
+type ReviewAction = "keep" | "rewrite" | "archive" | "flag";
 
 export interface ReviewDecision {
   id: string;
@@ -148,7 +148,7 @@ const negated = (text: string): boolean => (searchText(text).toLowerCase().repla
 
 /** Whether `next` says something `before` did not: a number, path, URL or
  * code span of its own. */
-export function introducesFacts(next: string, before: string): boolean {
+function introducesFacts(next: string, before: string): boolean {
   const old = searchText(before).toLowerCase();
   for (const pattern of [NUMBER, PATHISH]) {
     const known = tokens(before, pattern);
@@ -172,7 +172,7 @@ const stems = (text: string): string[] => [...new Set((searchText(text).toLowerC
 /** Whether `next` is worded beyond `before`: more than `NEW_WORDING_SHARE`
  * of its words appear nowhere in it. Catches what the number/path/code
  * check cannot: an added sentence made only of ordinary words. */
-export function addsWording(next: string, before: string): boolean {
+function addsWording(next: string, before: string): boolean {
   const known = new Set(stems(before));
   const words = stems(next);
   const fresh = words.filter((stem) => !known.has(stem)).length;
@@ -180,7 +180,7 @@ export function addsWording(next: string, before: string): boolean {
 }
 
 /** Whether a rewrite of `record` into `title`/`body` may be applied. */
-export function rewriteAllowed(record: Pick<MemoryRecordDto, "title" | "body">, title: string, body: string): boolean {
+function rewriteAllowed(record: Pick<MemoryRecordDto, "title" | "body">, title: string, body: string): boolean {
   if (record.body.length > REVIEW_NOTE_CHARS || !body.trim()) return false;
   const before = `${record.title}\n${record.body}`;
   if (body.length > Math.max(record.body.length * 1.1, record.body.length + 20)) return false;

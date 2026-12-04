@@ -6,7 +6,7 @@ export const REVIEW_MARK_COLOR = "#f0365a";
 const OUTLINE = "#ffffff";
 const MAX_EDGE = 4096;
 
-export interface MarkItem {
+interface MarkItem {
   shape: ReviewShape;
   number: number;
 }

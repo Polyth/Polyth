@@ -35,7 +35,7 @@ const transport = createApiTransport();
 
 type SshKey = { path: string; name: string; comment?: string };
 /** The four ways an identity's Git signs in, as the dialog offers them. */
-export type IdentityAuthChoice = "machine" | "account" | "ssh" | "anonymous";
+type IdentityAuthChoice = "machine" | "account" | "ssh" | "anonymous";
 
 export const authChoiceOf = (mode: SourceControlAuthMode): IdentityAuthChoice =>
   mode === "account" ? "account" : mode === "ssh-key" ? "ssh" : mode === "anonymous" ? "anonymous" : "machine";

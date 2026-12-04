@@ -23,12 +23,12 @@ import type {
 import { deriveProviderStatus } from "@polyth/contracts";
 import { isCustomProviderEntry, protocolFromNpm } from "@polyth/backend-opencode";
 
-export type AvailableProvider = AvailableProviderDescriptor;
+type AvailableProvider = AvailableProviderDescriptor;
 
 /** A provider the user explicitly added via the "add a provider" picker.
  *  `name` is a display-name hint captured at add time (the row has no live
  *  model yet to source one from). */
-export interface AddedProvider {
+interface AddedProvider {
   id: string;
   name?: string;
   origin?: ProviderOrigin;
@@ -37,7 +37,7 @@ export interface AddedProvider {
   hasStoredCredential?: boolean;
 }
 
-export interface VisibilityState {
+interface VisibilityState {
   /** Provider ids hidden entirely. */
   disabledProviders: string[];
   /** "providerID/modelID" keys disabled inside an otherwise-enabled provider. */
@@ -46,7 +46,7 @@ export interface VisibilityState {
   addedProviders: AddedProvider[];
 }
 
-export interface ProviderCatalogModel {
+interface ProviderCatalogModel {
   providerID: string;
   modelID: string;
   /** "providerID/modelID" toggle key. */
@@ -61,7 +61,7 @@ export interface ProviderCatalogModel {
   enabled: boolean;
 }
 
-export interface ProviderCatalogEntry {
+interface ProviderCatalogEntry {
   id: string;
   name: string;
   origin: ProviderOrigin;
@@ -77,7 +77,7 @@ export interface ProviderCatalogEntry {
   custom?: CustomProviderConfigDto;
 }
 
-export interface ConfiguredProvider {
+interface ConfiguredProvider {
   id: string;
   name?: string;
   origin?: ProviderOrigin;
@@ -93,7 +93,7 @@ export interface ConfiguredProvider {
   models?: Array<{ id: string; name?: string; context?: number }>;
 }
 
-export interface VisibilityApplier {
+interface VisibilityApplier {
   readConfig(): Promise<Record<string, unknown>>;
   applyProviderVisibility(v: { disabledProviders: string[]; blacklists: Record<string, string[]> }): Promise<void>;
 }

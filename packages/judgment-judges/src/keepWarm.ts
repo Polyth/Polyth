@@ -10,7 +10,7 @@ import type { JudgeContext } from "./builtins.ts";
 import { PACKAGE_ID } from "./types.ts";
 
 export { KEEP_ALIVE_PROMPT } from "./types.ts";
-export const KEEP_WARM_USE = "judges.keep-warm";
+const KEEP_WARM_USE = "judges.keep-warm";
 
 export const KEEP_WARM: JudgmentUseDescriptor = {
   id: KEEP_WARM_USE, packageId: PACKAGE_ID, order: 22,
@@ -39,8 +39,8 @@ const LABELS = {
 
 const num = (value: unknown, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 
-export interface KeepWarmParams { maxKeepAlives: number; minCachedTokens: number; dailyLimit: number }
-export interface Continuation { probability: number; margin: number; params: KeepWarmParams }
+interface KeepWarmParams { maxKeepAlives: number; minCachedTokens: number; dailyLimit: number }
+interface Continuation { probability: number; margin: number; params: KeepWarmParams }
 
 /** Whether the use is on, with its parameters; undefined when it is off. */
 export async function keepWarmParams(ctx: Pick<JudgeContext, "judgment" | "space" | "projectId">) {
@@ -110,7 +110,7 @@ export interface ArmedSession {
 }
 
 export type KeepWarmStop = "no-cache" | "unknown-ttl" | "small-cache" | "expired" | "budget" | "miss";
-export type KeepWarmDecision = { action: "ping" } | { action: "wait"; at: number } | { action: "stop"; reason: KeepWarmStop };
+type KeepWarmDecision = { action: "ping" } | { action: "wait"; at: number } | { action: "stop"; reason: KeepWarmStop };
 
 /** Whether a cache is worth arming for at all; undefined means yes. */
 export function cacheIneligible(facts: SessionCacheFacts | null, minCachedTokens: number): KeepWarmStop | undefined {

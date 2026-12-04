@@ -6,11 +6,11 @@
 // alternatives that failed that check (a "text"-phoneme Ukrainian voice, two
 // Chinese voices the runtime rejects) are deliberately absent.
 
-export type LocalVoiceEngine = "piper" | "kokoro" | "supertonic";
+type LocalVoiceEngine = "piper" | "kokoro" | "supertonic";
 /** natural: neural voice with prosody; clear: Piper medium; basic: Piper low. */
 export type LocalVoiceQuality = "natural" | "clear" | "basic";
 
-export interface LocalVoiceSpeaker {
+interface LocalVoiceSpeaker {
   /** Speaker id inside the model. */
   id: number;
   name: string;

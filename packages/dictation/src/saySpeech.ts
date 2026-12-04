@@ -15,7 +15,7 @@ const TIMEOUT_MS = 30_000;
 const WAV_HEADER_BYTES = 44;
 
 /** Mono 16-bit little-endian PCM. */
-export interface PcmAudio {
+interface PcmAudio {
   pcm: Buffer;
   sampleRate: number;
 }
@@ -87,7 +87,7 @@ export function finishClip(audio: PcmAudio): Buffer | undefined {
   return wavFromPcm({ pcm, sampleRate: rate });
 }
 
-export interface SayVoiceSettings {
+interface SayVoiceSettings {
   provider?: TtsProviderId;
   baseUrl: string;
   model: string;

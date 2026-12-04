@@ -297,7 +297,6 @@ export function createChangeRequestWatcher(deps: ChangeRequestWatcherDeps): Chan
   const schedule = deps.schedule ?? defaultSchedule;
   const maxWakes = deps.maxWakes ?? WATCH_DEFAULT_MAX_WAKES;
   const log = deps.log ?? ((message, error) => console.error(`[${deps.provider}] ${message}`, error ?? ""));
-  const eventType = `${deps.provider}/pr-watch`;
   const ref = (n: number) => `${deps.presentation.abbreviation} ${deps.presentation.numberPrefix}${n}`;
 
   /** Live records by id; one per chat. */

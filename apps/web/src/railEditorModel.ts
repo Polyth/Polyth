@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import type { UiSlot } from "@polyth/contracts";
 
-export type RailEditorKind = "tool" | "widget";
+type RailEditorKind = "tool" | "widget";
 
 export interface RailEditorEntry {
   /** Stable identity across tools and widgets (`tool:<id>` / `widget:<id>`). */
@@ -26,7 +26,7 @@ export interface RailEditorEntry {
   remove: () => void;
 }
 
-export interface RailEditorSections {
+interface RailEditorSections {
   shown: RailEditorEntry[];
   tools: RailEditorEntry[];
   widgets: RailEditorEntry[];
@@ -63,7 +63,7 @@ export function dedupeRailEntries(entries: readonly RailEditorEntry[]): RailEdit
   return result.map((entry) => merged.get(entry) ?? entry);
 }
 
-export function matchesRailQuery(entry: RailEditorEntry, query: string): boolean {
+function matchesRailQuery(entry: RailEditorEntry, query: string): boolean {
   const needle = normalize(query);
   if (!needle) return true;
   return [entry.label, entry.description ?? "", ...(entry.keywords ?? [])]

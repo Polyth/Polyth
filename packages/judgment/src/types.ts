@@ -52,7 +52,7 @@ export interface JudgmentConfig extends JudgmentTarget {
   /** Per-use switch and parameters, keyed by use id. */
   uses?: Record<string, JudgmentUseConfig>;
 }
-export interface JudgmentMetadata {
+interface JudgmentMetadata {
   projectId?: string;
   sessionId?: string;
   turnId?: string;
@@ -71,9 +71,9 @@ export interface JudgmentRequest<Q extends JudgmentQuestionMap> {
 export type JudgmentFailureReason = "disabled" | "invalid-request" | "engine-unavailable"
   | "provider-unavailable" | "model-unavailable" | "provider-error" | "invalid-response"
   | "timeout" | "cancelled" | "budget-exhausted";
-export interface JudgmentTiming { startedAt: number; completedAt: number; durationMs: number }
+interface JudgmentTiming { startedAt: number; completedAt: number; durationMs: number }
 export interface JudgmentUsage { inputTokens?: number; outputTokens?: number; cost?: number }
-export interface JudgmentSuccess<Q> {
+interface JudgmentSuccess<Q> {
   ok: true;
   answers: InferJudgmentAnswers<Q>;
   engine: { id: string };
@@ -82,7 +82,7 @@ export interface JudgmentSuccess<Q> {
   timing: JudgmentTiming;
   attempts: number;
 }
-export interface JudgmentFailure {
+interface JudgmentFailure {
   ok: false;
   reason: JudgmentFailureReason;
   retryable: boolean;
@@ -98,7 +98,7 @@ export interface JudgmentEngineMetadata {
   experimental?: boolean;
   description?: string;
 }
-export interface JudgmentProviderCapabilities {
+interface JudgmentProviderCapabilities {
   questionTypes: readonly JudgmentQuestion["type"][];
   defaults?: Omit<JudgmentTarget, "engineId">;
   /** Default model per provider, used when a provider is chosen without a model. */

@@ -21,7 +21,7 @@ const NOTIFY: readonly AgentNotifyPolicy[] = ["alerts", "updates", "off"];
 /** Placeholder clock of an on-demand agent; it never fires while manualOnly. */
 const ON_DEMAND_CRON = "0 9 * * 1";
 
-export interface AgentsToolDeps {
+interface AgentsToolDeps {
   service: ScheduleService;
   /** The person's context in the Space, or undefined (no such member). */
   personSpace(userId: string, spaceId: string): SpaceContext | undefined;

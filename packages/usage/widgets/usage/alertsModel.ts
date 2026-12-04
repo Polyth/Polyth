@@ -30,8 +30,8 @@ import { cacheDuration } from "./cacheWarmth.ts";
 
 export { emptyAlertLedger, parseAlertLedger, type UsageAlertLedger } from "../../src/alertLedger.ts";
 
-export type UsageAlertRule = "pace" | "low" | "exhausted" | "restored" | "source" | "summary";
-export type UsageAlertKind = "warning" | "error" | "success" | "info" | "hint";
+type UsageAlertRule = "pace" | "low" | "exhausted" | "restored" | "source" | "summary";
+type UsageAlertKind = "warning" | "error" | "success" | "info" | "hint";
 
 export interface UsageAlert {
   /** Stable notification id: a newer alert for the same limit replaces it. */
@@ -48,7 +48,7 @@ export interface UsageAlert {
 type WindowMemo = AlertWindowMemo;
 
 /** One burst never shows more than this many separate limit alerts. */
-export const MAX_ALERTS_PER_BURST = 3;
+const MAX_ALERTS_PER_BURST = 3;
 
 const PACE_RANK = { elevated: 1, likely: 2 } as const;
 
@@ -106,7 +106,7 @@ const paceForecast = (
   return tr("usage.notiForecastUsedInPeriod", { used: percent(pace.usageFraction), elapsed: percent(pace.timeFraction) });
 };
 
-export interface EvaluateLimitAlertsInput {
+interface EvaluateLimitAlertsInput {
   providers: readonly UsageLimitSnapshotDto[];
   prefs: UsageAlertPrefs;
   limits: UsageLimitsPrefs;
@@ -304,7 +304,7 @@ export function remainingByWindow(providers: readonly UsageLimitSnapshotDto[]): 
   return map;
 }
 
-export interface TurnSummaryInput {
+interface TurnSummaryInput {
   usage: TurnUsage;
   session: LimitsSession & { title?: string };
   /** Name the chat in the summary (it may not be the one on screen). */
@@ -361,7 +361,7 @@ export function turnSummary(input: TurnSummaryInput): { title: string; body: str
 // ---- Prompt cache ------------------------------------------------------------
 
 /** A prefix this small is cheap to re-write; its expiry is not worth a notice. */
-export const MIN_CACHE_ALERT_TOKENS = 10_000;
+const MIN_CACHE_ALERT_TOKENS = 10_000;
 
 /**
  * When to warn that a session's cache is about to lapse: `leadMs` before the

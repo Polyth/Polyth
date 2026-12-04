@@ -95,7 +95,7 @@ function CheckRow({ check, t }: { check: PrCheck; t: Translator }) {
         <strong className="check-name">{check.name}</strong>
         {check.workflow && <span className="muted">{check.workflow}</span>}
       </div>
-      <span className="check-status">{check.status.replace(/_/g, " ")}</span>
+      <span className="check-status ui-meta">{check.status.replace(/_/g, " ")}</span>
       {check.url && <a className="ui-btn ui-btn--quiet ui-btn--sm" href={check.url} target="_blank" rel="noreferrer">{t("pullrequestview.viewLogs")}</a>}
     </article>
   );

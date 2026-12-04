@@ -15,7 +15,7 @@ import type {
   ScheduleTaskDto,
   ScheduleTaskInputDto,
 } from "@polyth/session/web-api";
-import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
+import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { estimateTokens } from "../src/agentPrompt.ts";
 import { fallbacksFromFile, fallbacksToFile, type AgentFileSpec } from "../src/agentFile.ts";
 import {
@@ -94,7 +94,7 @@ export interface AgentDraftState {
 }
 
 export const AGENT_COLORS: readonly AgentColorDto[] = ["neutral", "blue", "green", "amber", "purple", "red"];
-export const DEFAULT_PAUSE_AFTER_FAILURES = 3;
+const DEFAULT_PAUSE_AFTER_FAILURES = 3;
 
 export function emptyDraft(projectId: string): AgentDraftState {
   return {
@@ -201,7 +201,7 @@ export function moveBackup(backups: readonly BackupModelDraft[], index: number, 
 }
 
 /** Backups as the API takes them: only complete, harness-qualified rows. */
-export function backupModelsOf(draft: Pick<AgentDraftState, "backups">): Array<ModelRef & { harnessId: string }> {
+function backupModelsOf(draft: Pick<AgentDraftState, "backups">): Array<ModelRef & { harnessId: string }> {
   return draft.backups.flatMap((row) => {
     const harnessId = row.model?.harnessId ?? (row.harness.mode === "pinned" ? row.harness.harnessId : undefined);
     return row.model && harnessId ? [{ ...row.model, harnessId }] : [];
@@ -254,7 +254,7 @@ const parseLimit = (text: string, integer: boolean): number | undefined | null =
   return value;
 };
 
-export interface BudgetParse {
+interface BudgetParse {
   budget: AgentBudgetDto;
   invalid: Array<"runsPerDay" | "tokensPerDay" | "costPerDay">;
 }

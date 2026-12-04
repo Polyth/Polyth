@@ -44,7 +44,7 @@ export interface StoredSkill extends SkillInstallationDto {
 interface SkillDocument { version: 1; skills: StoredSkill[] }
 
 /** A complete skill copied from a catalog source or a harness's own folder. */
-export interface SkillCopyInput {
+interface SkillCopyInput {
   name: string;
   description: string;
   instructions: string;
@@ -164,7 +164,7 @@ const precedence: Record<SkillInstallationDto["scope"], number> = {
   project: 7,
 };
 
-export interface SkillInvocation {
+interface SkillInvocation {
   skill: SkillInstallationDto;
   args: string;
   raw: string;

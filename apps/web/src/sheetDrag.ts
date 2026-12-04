@@ -28,19 +28,19 @@ import { selectionFeedback } from "./haptics.ts";
 /** Drag distance (CSS px) past which a slow release dismisses. */
 export const SHEET_DISMISS_DISTANCE = 88;
 /** …or this share of the sheet's height, whichever is smaller. */
-export const SHEET_DISMISS_SHARE = 0.32;
+const SHEET_DISMISS_SHARE = 0.32;
 /** A flick this fast (px/ms toward dismissal) dismisses from anywhere past the minimum travel. */
-export const SHEET_FLICK_VELOCITY = 0.5;
-export const SHEET_FLICK_MIN_TRAVEL = 24;
+const SHEET_FLICK_VELOCITY = 0.5;
+const SHEET_FLICK_MIN_TRAVEL = 24;
 /** Movement before a touch is recognised as a drag (below it, a tap or scroll is still possible). */
-export const SHEET_DRAG_SLOP = 8;
+const SHEET_DRAG_SLOP = 8;
 
 const SAMPLE_LIMIT = 16;
 /** Starts that are always the sheet's own handle. */
 const HANDLE = ".sheet-grabber, .sheet-head";
 const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="slider"]';
 
-export interface SheetDragOptions {
+interface SheetDragOptions {
   /** The panel that moves. */
   sheet(): HTMLElement | null;
   /** Bottom sheets are dragged down, top sheets up. */

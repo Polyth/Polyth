@@ -7,7 +7,7 @@ type IdentifiedPrincipal = AuthPrincipal & { userId?: string };
 const ANONYMOUS: AuthPrincipal = { kind: "anonymous" };
 const DEBUG_AGENT_SESSION_ID = "debug-agent";
 /** `local-user` session id of the owner-enabled no-token command line. */
-export const TRUSTED_CLI_SESSION_ID = "trusted-cli";
+const TRUSTED_CLI_SESSION_ID = "trusted-cli";
 
 const cookieToken = (header: string | undefined, name: string): string | null => {
   if (!header || header.length > 16_384) return null;

@@ -42,8 +42,8 @@ import {
 
 export * from "./reflectContracts.ts";
 
-export const REFLECT_DURABILITY_USE_ID = "memory.reflect-durability";
-export const REFLECT_DURABILITY_SCOPE = "memory.reflect-durability.v1";
+const REFLECT_DURABILITY_USE_ID = "memory.reflect-durability";
+const REFLECT_DURABILITY_SCOPE = "memory.reflect-durability.v1";
 
 export const REFLECT_DURABILITY_DESCRIPTOR: JudgmentUseDescriptor = {
   id: REFLECT_DURABILITY_USE_ID,
@@ -68,7 +68,7 @@ export const REFLECT_DURABILITY_DESCRIPTOR: JudgmentUseDescriptor = {
 let reflectUseRegistered = false;
 let reflectUseUnregister: (() => void) | undefined;
 
-export function ensureReflectDurabilityRegistered(judgment: JudgmentService): void {
+function ensureReflectDurabilityRegistered(judgment: JudgmentService): void {
   if (reflectUseRegistered) return;
   try {
     reflectUseUnregister = judgment.registerUse(REFLECT_DURABILITY_DESCRIPTOR);
@@ -95,7 +95,7 @@ interface ReflectState {
   proposals: ReflectProposalDto[];
 }
 
-export interface ReflectStoreAccess {
+interface ReflectStoreAccess {
   scope(space: SpaceContext, projectId: string): Promise<{ store: MemoryStore; scope: { spaceId: string; projectId: string; principalId: string } }>;
 }
 

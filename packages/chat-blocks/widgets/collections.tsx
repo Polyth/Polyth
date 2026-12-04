@@ -47,7 +47,7 @@ export function sortItems(items: ChatBlockItem[], sort: string | undefined): Cha
   });
 }
 
-export interface CollectionProps {
+interface CollectionProps {
   doc: ChatBlockDoc;
   items: ChatBlockItem[];
   selected: ReadonlySet<number>;

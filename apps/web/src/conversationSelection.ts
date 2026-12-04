@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 import type { ConversationSelectionAction, ConversationStartRequest, Unregister } from "@polyth/web-sdk";
 
-export interface ConversationSelectionState {
+interface ConversationSelectionState {
   /** The conversation being chosen from; null when not choosing. */
   sessionId: string | null;
   /** Chosen `person/message` seqs in conversation order. */

@@ -9,10 +9,6 @@
   align-items: flex-start;
 }
 
-.goals-page .goals-head.workspace-toolbar {
-  align-items: center;
-}
-
 .goals-page .goal-card {
   min-width: 0;
   display: flex;

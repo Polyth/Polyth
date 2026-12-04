@@ -256,7 +256,7 @@ function hideLauncherWidgets(layout: WidgetLayout, id: string, keep?: UiSlot): W
   return mutations;
 }
 
-export type RailTarget = { tier: RailTier } | { slot: UiSlot; index?: number };
+type RailTarget = { tier: RailTier } | { slot: UiSlot; index?: number };
 
 /** A capability leaving the tier rails for a shell zone stops counting as a
  * top/right-rail launcher (its widget home would win anyway; this keeps the
@@ -372,7 +372,7 @@ export function orderRailItems(natural: readonly string[], stored: readonly stri
 // Dropping an item into a rail persists that rail's whole order through
 // `commitRailZoneOrder`, which leaves the item's previous home first.
 
-export type RailZoneKey = "top" | "right" | "header" | "sidebar";
+type RailZoneKey = "top" | "right" | "header" | "sidebar";
 
 export const RAIL_ZONE_SLOTS: Readonly<Record<RailZoneKey, readonly UiSlot[]>> = {
   top: [TOP_RAIL_SLOT],

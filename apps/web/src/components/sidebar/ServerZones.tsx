@@ -18,7 +18,7 @@ export const zoneLabel = (zone: Pick<DesktopServerZone, "kind" | "label">): stri
   zone.kind === "local" || !zone.label ? tr("desktop.servers.thisComputer") : zone.label;
 
 /** The zones are on show: other servers exist and this page may list them. */
-export function useServerZonesShown(): boolean {
+function useServerZonesShown(): boolean {
   const { view } = useServerZones();
   return view !== null && view.access === "granted" && view.zones.length > 0;
 }
@@ -34,9 +34,9 @@ export function OwnServerZoneHeading() {
   const own: DesktopServerInfo = current ?? { kind: "local", label: "" };
   return (
     <div className="server-zone-head server-zone-head--own" role="heading" aria-level={3}>
-      <span className="server-zone-title">
+      <span className="server-zone-title ui-meta">
         <Icon icon={kindIcon(own.kind)} size="sm" />
-        <span className="server-zone-name" dir="auto">{zoneLabel(own)}</span>
+        <span className="server-zone-name ui-ellipsis" dir="auto">{zoneLabel(own)}</span>
       </span>
     </div>
   );
@@ -60,13 +60,13 @@ function Zone({ zone, opening }: { zone: DesktopServerZone; opening: string | nu
       <div className="server-zone-head" role="heading" aria-level={3}>
         <button
           type="button"
-          className="server-zone-title server-zone-toggle"
+          className="server-zone-title ui-meta server-zone-toggle"
           aria-expanded={!zone.folded}
           aria-controls={listId}
           onClick={() => serverZoneActions.fold(zone, !zone.folded)}
         >
           <Icon icon={kindIcon(zone.kind)} size="sm" />
-          <span className="server-zone-name" dir="auto">{name}</span>
+          <span className="server-zone-name ui-ellipsis" dir="auto">{name}</span>
           <Icon icon={ChevronDownIcon} size="sm" className="server-zone-chevron" />
         </button>
       </div>
@@ -83,14 +83,14 @@ function Zone({ zone, opening }: { zone: DesktopServerZone; opening: string | nu
                 onClick={() => serverZoneActions.open(zone, project.id)}
               >
                 <ProjectGlyph project={project} />
-                <span className="server-zone-row-name" dir="auto" data-private="">{project.name}</span>
+                <span className="server-zone-row-name ui-ellipsis" dir="auto" data-private="">{project.name}</span>
               </button>
             </li>
           ))}
           {zone.available && more > 0 && (
             <li>
               <button type="button" className="server-zone-row server-zone-row--quiet" onClick={() => setExpanded(true)}>
-                <span className="server-zone-row-name">{tr("desktop.zones.showMore", { count: more })}</span>
+                <span className="server-zone-row-name ui-ellipsis">{tr("desktop.zones.showMore", { count: more })}</span>
               </button>
             </li>
           )}
@@ -104,7 +104,7 @@ function Zone({ zone, opening }: { zone: DesktopServerZone; opening: string | nu
                 disabled={busy}
                 onClick={() => serverZoneActions.open(zone)}
               >
-                <span className="server-zone-row-name">{hint}</span>
+                <span className="server-zone-row-name ui-ellipsis">{hint}</span>
               </button>
             </li>
           )}
@@ -128,7 +128,7 @@ export function ServerZonesTree() {
           onClick={() => serverZoneActions.allow()}
         >
           <Icon icon={MonitorIcon} size="sm" />
-          <span className="server-zone-row-name">{tr("desktop.zones.ask")}</span>
+          <span className="server-zone-row-name ui-ellipsis">{tr("desktop.zones.ask")}</span>
         </button>
       </div>
     );

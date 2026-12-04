@@ -44,11 +44,11 @@ export interface PaneHostHandle {
 }
 
 /** Actions a mounted resource body may call on its own tab. */
-export interface PaneActions {
+interface PaneActions {
   closeSelf(kind: string, resource: string, repositoryId?: string): void;
   renameSelf(kind: string, from: string, to: string, title: string, repositoryId?: string): void;
 }
-export const PaneActionsContext = createContext<PaneActions | null>(null);
+const PaneActionsContext = createContext<PaneActions | null>(null);
 export function usePaneActions(): PaneActions | null {
   return useContext(PaneActionsContext);
 }
@@ -69,7 +69,7 @@ function readPersisted(projectId: string, sessionId: string | null): string | nu
 const usePaneProviderVersion = (): number =>
   useSyncExternalStore(subscribePaneProviders, paneProviderVersion);
 
-export interface PaneHostProps {
+interface PaneHostProps {
   projectId: string;
   sessionId: string | null;
   /** Surface-owned labels disambiguate equal titles without changing keys. */
@@ -355,7 +355,7 @@ const ScopedPaneHost = forwardRef<PaneHostHandle, PaneHostProps>(function Scoped
                       {isDirty(t) && <span className="pane-tab-dirty" title={tr("workspace.panehost.unsavedChanges")}>•</span>}
                     </span>
                     {t.unavailable
-                      ? <span className="pane-mobile-file-unavailable">{tr("workspace.panehost.thisTabIsUnavailable")}</span>
+                      ? <span className="pane-mobile-file-unavailable ui-meta">{tr("workspace.panehost.thisTabIsUnavailable")}</span>
                       : context && <span className="pane-mobile-file-context">{context}</span>}
                   </span>
                 </button>
@@ -406,7 +406,7 @@ const ScopedPaneHost = forwardRef<PaneHostHandle, PaneHostProps>(function Scoped
               >
                 <span className="pane-tab-title">{t.title}</span>
                 {pane.tabs.some((other) => other.id !== t.id && other.title === t.title) && (
-                  <span className="pane-tab-context">{[
+                  <span className="pane-tab-context ui-meta">{[
                     repositoryLabels?.[t.repositoryId ?? "primary"] ?? t.repositoryId,
                     pane.tabs.some((other) => other.id !== t.id && other.title === t.title && (other.repositoryId ?? "primary") === (t.repositoryId ?? "primary"))
                       ? t.resource.split("/").slice(0, -1).join("/") || "." : undefined,

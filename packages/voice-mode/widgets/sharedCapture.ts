@@ -21,9 +21,9 @@ import { createVoiceActivityDetector } from "@polyth/dictation";
 import type { Pcm16Capture, Pcm16CaptureOptions } from "@polyth/dictation/voice-runtime";
 import type { MicMonitor, MicMonitorEvents } from "./micMonitor.ts";
 
-export type CaptureFactory = (options: Pcm16CaptureOptions) => Promise<Pcm16Capture>;
+type CaptureFactory = (options: Pcm16CaptureOptions) => Promise<Pcm16Capture>;
 
-export const SHARED_SAMPLE_RATE = 16_000;
+const SHARED_SAMPLE_RATE = 16_000;
 const SHARED_CHUNK_MS = 40;
 /** Audio kept for a recognizer that starts late. */
 export const PREROLL_KEEP_MS = 3_000;

@@ -374,7 +374,7 @@ export interface TrackerActor extends TrackerAccess {
   userId?: string | undefined;
 }
 
-export interface TrackerCallOptions extends TrackerAccess {
+interface TrackerCallOptions extends TrackerAccess {
   /** A specific personal connection; default: the caller's one enabled in this Space. */
   connectionId?: string;
 }
@@ -387,7 +387,7 @@ interface Resolution {
   services: Partial<Record<TaskTrackerProvider, boolean>>;
 }
 
-export interface TaskTrackerManagementOptions {
+interface TaskTrackerManagementOptions {
   storage: (space: SpaceContext) => SpaceStorage;
   /** The Space Credential Vault (service accounts); resolved lazily, absent when disabled. */
   vault: () => TaskTrackerVault | undefined;

@@ -3,7 +3,7 @@
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import type { CustomActionInput } from "../src/actionModel.ts";
 
-export interface ActionTemplate {
+interface ActionTemplate {
   id: string;
   seed: () => Partial<CustomActionInput>;
 }

@@ -61,7 +61,7 @@ export const defaultApprovalLevel = (state: ApprovalDefaultsState | undefined, p
 
 /** Full access as a default takes two separate warnings: what it does, then
  *  that it applies to every chat it covers without asking again. */
-export async function confirmFullAccessDefault(project?: string): Promise<boolean> {
+async function confirmFullAccessDefault(project?: string): Promise<boolean> {
   if (!(await confirmAlert(
     project
       ? tr("permissionbanner.projectFullAccessWarning1", { project })

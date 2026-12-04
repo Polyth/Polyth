@@ -60,7 +60,7 @@ export interface PushSender {
 export interface PushProbe { reach: "ok" | "unsent" | "transient"; credentials?: Partial<Record<Platform, boolean>> }
 
 /** Why native push is not reaching phones, as Settings names it. */
-export type DeliveryProblem = "unreachable" | "rate-limited" | "no-credential" | "credential-rejected" | "error";
+type DeliveryProblem = "unreachable" | "rate-limited" | "no-credential" | "credential-rejected" | "error";
 /** How native push reaches this person's phones (`GET /api/native-push/delivery`). */
 export interface NativePushDelivery {
   /** This person's phones registered in this Space that may receive push. */
@@ -94,14 +94,14 @@ interface NativeSubscription {
   contentKey?: NativeContentKey;
 }
 
-export interface NativeContentKey { p256dh: string; auth: string }
+interface NativeContentKey { p256dh: string; auth: string }
 
 /** The iOS Live Activity's states (`PolythActivityAttributes.ContentState`). */
 export type LiveActivityState = "needs-approval" | "needs-reply" | "working" | "failed" | "done";
 /** What a pushed Live Activity says: no words, only the state, the work's
  *  start and how many other chats wait or work. The device draws the chat's
  *  title and question from its own copy (docs/mobile/platform-behavior.md). */
-export interface LiveActivityContent { state: LiveActivityState; startedAt?: number; waiting: number; working: number }
+interface LiveActivityContent { state: LiveActivityState; startedAt?: number; waiting: number; working: number }
 /** The fields of a chat its island state derives from, as this reader sees it. */
 export type LiveActivityView = Pick<SessionProjection, "status" | "backgroundWork" | "resume" | "lastTurnAt" | "updatedAt">
   & { attention?: { questions: number; permissions: number } };
@@ -160,7 +160,7 @@ export function liveActivityState(view: LiveActivityView | undefined): LiveActiv
   return view.status === "failed" && !view.resume ? "failed" : "done";
 }
 
-export function liveActivityContent(focus: LiveActivityView | undefined, others: ReadonlyArray<LiveActivityView | undefined>): LiveActivityContent {
+function liveActivityContent(focus: LiveActivityView | undefined, others: ReadonlyArray<LiveActivityView | undefined>): LiveActivityContent {
   const state = liveActivityState(focus);
   let waiting = 0;
   let working = 0;
@@ -300,7 +300,7 @@ const errorCode = (error: unknown): string | undefined => {
   return undefined;
 };
 
-export interface RelaySenderOptions {
+interface RelaySenderOptions {
   /** One line when the service's health changes; never a token or payload. */
   log?: (line: string) => void;
   /** Pause before the single retry of a send that provably never arrived. */

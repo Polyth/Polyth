@@ -1,7 +1,7 @@
-export const PROJECT_ICON_RECENT_KEY = "polyth.projectAppearance.recentIcons.v2";
-export const PROJECT_ICON_FAVORITES_KEY = "polyth.projectAppearance.favoriteIcons.v1";
+const PROJECT_ICON_RECENT_KEY = "polyth.projectAppearance.recentIcons.v2";
+const PROJECT_ICON_FAVORITES_KEY = "polyth.projectAppearance.favoriteIcons.v1";
 
-export interface ProjectIconPrefs {
+interface ProjectIconPrefs {
   recent: string[];
   favorites: string[];
 }

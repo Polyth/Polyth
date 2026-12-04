@@ -22,7 +22,7 @@ export interface CatalogPickerItem {
   onSelect: () => void;
 }
 
-export interface CatalogPickerProps {
+interface CatalogPickerProps {
   items: readonly CatalogPickerItem[];
   className?: string;
   searchPlaceholder?: string;
@@ -32,7 +32,7 @@ export interface CatalogPickerProps {
   sheet?: boolean;
 }
 
-export function filterCatalogItems(
+function filterCatalogItems(
   items: readonly CatalogPickerItem[],
   query: string,
   packageId: string,

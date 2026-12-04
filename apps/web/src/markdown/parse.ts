@@ -16,7 +16,7 @@ export type Inline =
 
 /** One list item: its leading paragraph inline, then any further blocks the
  *  item holds (continuation paragraphs, a nested list, a code fence). */
-export interface ListItem { inline: Inline[]; blocks?: Block[]; checked?: boolean }
+interface ListItem { inline: Inline[]; blocks?: Block[]; checked?: boolean }
 
 /** A table column's GFM alignment (`:--`, `:-:`, `--:`); null = default. */
 export type TableAlign = "left" | "center" | "right" | null;
@@ -515,7 +515,7 @@ export function holdBackStreamingTail(text: string): string {
 // -------------------------------------------------------------- frontmatter
 
 /** One simple `key: value` property from leading YAML-ish frontmatter. */
-export interface FrontmatterProperty {
+interface FrontmatterProperty {
   key: string;
   value: string;
 }

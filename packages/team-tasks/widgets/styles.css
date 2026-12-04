@@ -38,11 +38,7 @@
 }
 .team-task__kind { color: var(--text-dim); font-weight: 550; }
 .team-task__by {
-  min-width: 0;
-  overflow: hidden;
   color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .team-task__body {
   display: flex;
@@ -92,8 +88,6 @@
   flex-wrap: wrap;
   column-gap: var(--space-3);
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 .team-task__stages {
   display: flex;
@@ -121,17 +115,15 @@
 .team-task-form { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .sheet .team-task-form { padding: var(--space-2) var(--space-2) var(--space-3); }
 .team-task-form__field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.team-task-form__label { color: var(--muted); font-size: var(--font-meta); font-weight: 550; }
+.team-task-form__label { font-weight: 550; }
 .team-task-form__field > .ui-select,
 .team-task-form__field > button { min-height: max(var(--control-h), var(--hit-min)); }
-.team-task-form__status { margin: 0; color: var(--muted); font-size: var(--font-meta); }
+.team-task-form__status { margin: 0; }
 .team-task-form__foot { display: flex; justify-content: flex-end; gap: var(--space-2); width: 100%; }
 .team-task-form__foot > .ui-btn { flex: 1; min-height: max(var(--control-h), var(--hit-min)); }
 
 .team-task-line,
 .team-task-row {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 400;
   white-space: nowrap;
 }

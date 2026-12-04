@@ -2,7 +2,7 @@ import type { WorkflowDto, WorkflowNodeDto } from "@polyth/contracts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 type Graph = Pick<WorkflowDto, "nodes" | "edges">;
-export type WorkflowLayerResult =
+type WorkflowLayerResult =
   | { ok: true; layers: string[][] }
   | { ok: false; error: string };
 
@@ -11,7 +11,7 @@ export type WorkflowEditorNode = WorkflowNodeDto & {
   replicas?: number;
 };
 
-export type WorkflowCanvasNode = WorkflowEditorNode & {
+type WorkflowCanvasNode = WorkflowEditorNode & {
   layer: number;
   order: number;
   width: number;
@@ -124,7 +124,7 @@ export function layoutWorkflow(
   });
 }
 
-export function addWorkflowEdge(
+function addWorkflowEdge(
   graph: Graph,
   source: string,
   target: string,
@@ -173,7 +173,7 @@ export function removeWorkflowNode(
 }
 
 /** Remove one repeated worker without reconnecting its sibling stage. */
-export function removeWorkflowReplica(graph: Graph, nodeId: string): Graph {
+function removeWorkflowReplica(graph: Graph, nodeId: string): Graph {
   return {
     ...graph,
     nodes: graph.nodes.filter((node) => node.id !== nodeId),

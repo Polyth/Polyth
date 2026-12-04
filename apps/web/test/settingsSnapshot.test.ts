@@ -175,7 +175,7 @@ test("a browser is unchanged: no store, nothing restored, nothing written", asyn
 
 test("a corrupt or foreign record leaves the launch exactly as it was", async () => {
   resetLocalState();
-  const { backend, records } = memoryStore();
+  const { backend } = memoryStore();
   persistence.setClientPersistenceBackend(backend);
   // Another account/connection's record is never found under this scope.
   persistence.writeClientPreference("settings-look-v1", { connectionScope: "other-server", accountId: "usr_other" }, JSON.stringify({ v: 1, savedAt: 1, ...LOOK }));

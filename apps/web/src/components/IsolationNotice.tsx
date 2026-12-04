@@ -35,7 +35,7 @@ export default function IsolationNotice({ notice, entering = false, leaving = fa
   const glyph = merged ? MergeIcon : started ? BranchIcon : notice.returned ? UndoIcon : DeleteIcon;
   const sentence = (merged || started) && notice.branch
     ? <BranchSentence branch={notice.branch} template={merged ? "timeline.mergedIntoBranch" : "timeline.isolatedFromBranch"} />
-    : <span className="isolation-notice-text">{label}</span>;
+    : <span className="isolation-notice-text ui-ellipsis">{label}</span>;
   return (
     <div
       className={`task-activity isolation-notice isolation-notice--${tone}${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`}
@@ -46,7 +46,7 @@ export default function IsolationNotice({ notice, entering = false, leaving = fa
         {sentence}
         {merged && notice.commit && <CommitChip commit={notice.commit} />}
         {started && notice.uncommitted
-          ? <span className="isolation-notice-note" title={tr("timeline.uncommittedStayed", { count: notice.uncommitted })}>
+          ? <span className="isolation-notice-note ui-ellipsis" title={tr("timeline.uncommittedStayed", { count: notice.uncommitted })}>
             {tr("timeline.uncommittedStayed", { count: notice.uncommitted })}
           </span>
           : null}
@@ -65,13 +65,13 @@ function ProjectMovedNotice({ notice, entering, leaving }: { notice: NoticeMsg; 
     >
       <div className="isolation-notice-seal">
         <span className="isolation-notice-mark"><Icon icon={FolderOpenIcon} size="sm" /></span>
-        <span className="isolation-notice-text">{projectMovedLabel(notice)}</span>
+        <span className="isolation-notice-text ui-ellipsis">{projectMovedLabel(notice)}</span>
       </div>
     </div>
   );
 }
 
-export function projectMovedLabel(notice: Pick<NoticeMsg, "fromProject" | "toProject">): string {
+function projectMovedLabel(notice: Pick<NoticeMsg, "fromProject" | "toProject">): string {
   return notice.fromProject && notice.toProject
     ? tr("timeline.movedBetweenProjects", { from: notice.fromProject, to: notice.toProject })
     : tr("timeline.movedToAnotherProject");
@@ -81,12 +81,12 @@ function BranchSentence({ branch, template }: { branch: string; template: "timel
   const [before = "", after = ""] = tr(template, { branch: BRANCH_SLOT }).split(BRANCH_SLOT);
   return (
     <>
-      {before.trim() && <span className="isolation-notice-text isolation-notice-word">{before.trim()}</span>}
+      {before.trim() && <span className="isolation-notice-text ui-ellipsis isolation-notice-word">{before.trim()}</span>}
       <span className="isolation-notice-chip isolation-notice-branch" title={branch}>
         <Icon icon={BranchIcon} size="sm" />
-        <span className="isolation-notice-chip-text">{branch}</span>
+        <span className="isolation-notice-chip-text ui-ellipsis">{branch}</span>
       </span>
-      {after.trim() && <span className="isolation-notice-text isolation-notice-word">{after.trim()}</span>}
+      {after.trim() && <span className="isolation-notice-text ui-ellipsis isolation-notice-word">{after.trim()}</span>}
     </>
   );
 }
@@ -107,7 +107,7 @@ function CommitChip({ commit }: { commit: string }) {
       onClick={() => { void copyText(commit).then((ok) => { if (ok) setCopied(true); }); }}
     >
       <Icon icon={copied ? CopiedIcon : CommitIcon} size="sm" />
-      <span className="isolation-notice-chip-text">{commit}</span>
+      <span className="isolation-notice-chip-text ui-ellipsis">{commit}</span>
     </button>
   );
 }

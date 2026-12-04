@@ -38,7 +38,7 @@ const adopt = (dto: PersonGitProfileDto) => ({
 
 // Name and email are one record, sent when the person leaves a field (or
 // presses Enter) and only while both are valid.
-export const personGitProfileSpec: SettingsDocumentSpec<Identity> = defineSettingsDocument<Identity>({
+const personGitProfileSpec: SettingsDocumentSpec<Identity> = defineSettingsDocument<Identity>({
   id: "git.person-profile",
   load: async () => {
     const dto = await sessionFetch<PersonGitProfileDto>(PERSON_GIT_PROFILE_PATH);

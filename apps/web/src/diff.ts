@@ -4,16 +4,16 @@ import type { JsonObject } from "@polyth/contracts";
 const MAX_DIFF_LINES = 1500;
 const MAX_DIFF_EDITS = 2048;
 
-export type DiffRowKind = "meta" | "hunk" | "add" | "del" | "ctx";
+type DiffRowKind = "meta" | "hunk" | "add" | "del" | "ctx";
 
-export interface DiffRow {
+interface DiffRow {
   text: string;
   kind: DiffRowKind;
   oldLine?: number;
   newLine?: number;
 }
 
-export type FileChangeStatus = "modified" | "added" | "deleted" | "renamed";
+type FileChangeStatus = "modified" | "added" | "deleted" | "renamed";
 
 export interface FileDiff {
   path: string;
@@ -587,7 +587,7 @@ function joinLines(lines: readonly string[], trailingNl: boolean): string {
 
 export type DiffApplyDirection = "forward" | "reverse";
 
-export type RevertFileResult =
+type RevertFileResult =
   | { ok: true; action: "write"; content: string }
   | { ok: true; action: "delete" }
   | { ok: false; reason: "already-reverted" | "already-applied" | "conflict" | "empty" };

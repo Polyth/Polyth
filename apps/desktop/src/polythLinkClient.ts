@@ -26,7 +26,7 @@ interface OwnedProcess {
   once(event: "error", listener: (error: Error) => void): unknown;
 }
 
-export interface PolythLinkClientOptions {
+interface PolythLinkClientOptions {
   binary: string;
   dataDir: string;
   /** The shell the local proxy serves. */

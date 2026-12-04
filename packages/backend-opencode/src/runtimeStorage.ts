@@ -63,7 +63,7 @@ export type OpenCodeBinarySource =
   /** Found on the PATH a login shell would have produced. */
   | "login-shell";
 
-export const OPEN_CODE_BINARY_SOURCES: readonly OpenCodeBinarySource[] = [
+const OPEN_CODE_BINARY_SOURCES: readonly OpenCodeBinarySource[] = [
   "bundled",
   "override",
   "configured",
@@ -469,7 +469,7 @@ export const inspectOpenCodeEngine = async (
 };
 
 export const OPENCODE_BINARY_DIGEST_RE = /^[a-f0-9]{64}$/;
-export const OPENCODE_STORAGE_ID_RE =
+const OPENCODE_STORAGE_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Shared `runtime.json` contract for owned local and owned SSH storage. */

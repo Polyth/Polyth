@@ -1,7 +1,7 @@
 // Adaptive screencast pacing for chat-workspace tabs: activity in the last
 // ~2s caps at ~15 fps; otherwise ≤4 fps. Idle pages emit nothing naturally.
 
-export interface ScreencastPacingState {
+interface ScreencastPacingState {
   lastFrameAt: number;
   lastActivityAt: number;
   visible: boolean;

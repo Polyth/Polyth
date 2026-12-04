@@ -2,7 +2,7 @@
 // external tools). Pure parse/format helpers — history wiring lives in
 // init.ts so this file stays trivially testable without a DOM.
 
-export interface AppLocation {
+interface AppLocation {
   projectId?: string;
   sessionId?: string;
 }
@@ -40,7 +40,7 @@ export function settingsPageFromSearch(search = ""): string | null {
  *  Both only navigate: the person still turns the package on, or reviews and
  *  confirms the install. Values are bounded here; the installer decides which
  *  sources it accepts. */
-export interface PackagesLink {
+interface PackagesLink {
   packageId?: string;
   installSource?: string;
 }

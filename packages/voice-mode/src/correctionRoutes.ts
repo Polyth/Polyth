@@ -38,14 +38,14 @@ export interface CorrectionRequest {
   lang: string;
 }
 
-export interface CorrectionAnswer {
+interface CorrectionAnswer {
   delivery: CorrectionDelivery;
   /** The model did not answer (error or time limit): `queue`, and the client
    *  counts it before it stops asking. */
   failed?: true;
 }
 
-export interface CorrectionRouteDeps {
+interface CorrectionRouteDeps {
   forSpace(space: SpaceContext): { sessions: Pick<SessionService, "snapshot" | "events"> };
   /** The account's configured small model; undefined when there is none. */
   smallModel(userId: string): { label: string } | undefined;
@@ -56,7 +56,7 @@ export interface CorrectionRouteDeps {
   timeoutMs?: number;
 }
 
-export interface CorrectionContext {
+interface CorrectionContext {
   /** The person's last message in the conversation. */
   message: string;
   /** The steps of the work in progress, one per line. */

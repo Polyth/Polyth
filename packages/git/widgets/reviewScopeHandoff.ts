@@ -2,7 +2,7 @@ import type { ReviewView } from "./branchReview.ts";
 
 /** A review view asked for before Source Control mounts: the view, and for
  *  Conflicts the file to open first. */
-export interface ReviewHandoff {
+interface ReviewHandoff {
   scope: ReviewView;
   path?: string;
 }

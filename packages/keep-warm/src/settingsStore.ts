@@ -16,7 +16,7 @@ interface SettingsDocument {
   settings: KeepWarmSettings;
 }
 
-export interface KeepWarmSettingsState {
+interface KeepWarmSettingsState {
   revision: number;
   settings: KeepWarmSettings;
 }
@@ -35,7 +35,7 @@ const parseDocument = (value: unknown): SettingsDocument => {
   return { version: KEEP_WARM_SETTINGS_VERSION, revision: Number(input.revision), settings: parseKeepWarmSettings(input.settings) };
 };
 
-export interface KeepWarmSettingsStore {
+interface KeepWarmSettingsStore {
   read(space: SpaceContext): KeepWarmSettingsState;
   save(space: SpaceContext, settings: unknown, expectedRevision: number): KeepWarmSettingsState;
 }

@@ -6,7 +6,7 @@ import type { ServerPackageHost } from "@polyth/plugins";
 import { importLegacyMemory, LEGACY_MEMORY_DATABASE } from "./legacyImport.ts";
 import { adoptMemoryOnByDefault, createMemoryStore, type MemoryStore } from "./store.ts";
 
-export interface SpaceMemoryStores {
+interface SpaceMemoryStores {
   /** The Space's store. The context must come from the gateway or the host. */
   forSpace(space: SpaceContext): MemoryStore;
   close(): void;

@@ -6,7 +6,7 @@ import { OPAQUE_NATIVE_PUSH_ID, parseNativePushOpen, parseNativePushOpenId, type
  * through Polyth's push service. The private content key stays native. The
  * account id is a binding input from the currently authenticated connection;
  * native obtains Link identities and the server independently verifies it. */
-export type NativePushState = "unavailable" | "disabled" | "enabling" | "enabled" | "denied" | "failed";
+type NativePushState = "unavailable" | "disabled" | "enabling" | "enabled" | "denied" | "failed";
 
 export interface NativePushStatus {
   state: NativePushState;

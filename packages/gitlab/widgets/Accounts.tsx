@@ -69,7 +69,7 @@ export function GitlabAccounts({ host, initialInstance = "https://gitlab.com", o
   </details>;
 }
 
-export function GitlabIdentity({ host, projectId }: { host: WebPackageHost; projectId: string }) {
+function GitlabIdentity({ host, projectId }: { host: WebPackageHost; projectId: string }) {
   const t = (key: GitlabMessageKey, vars?: Record<string, string | number>) => gitlabText(host.ui.locale.get(), key, vars);
   const [context, setContext] = useState<Context | null>(null);
   const [remoteUrl, setRemoteUrl] = useState("");

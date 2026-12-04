@@ -14,7 +14,7 @@ import { isSecondaryWindow } from "./secondWindow.ts";
 
 export type SplitSide = 0 | 1;
 
-export interface SessionSplitState {
+interface SessionSplitState {
   /** Session ids by on-screen place, start pane first. The focused place may
    *  be null while it shows a fresh chat; the companion place never is. */
   panes: readonly [string | null, string | null];
@@ -194,7 +194,7 @@ export function getSessionSplit(): SessionSplitState | null {
   return current;
 }
 
-export function subscribeSessionSplit(listener: () => void): () => void {
+function subscribeSessionSplit(listener: () => void): () => void {
   installActiveSessionFollow();
   listeners.add(listener);
   return () => { listeners.delete(listener); };

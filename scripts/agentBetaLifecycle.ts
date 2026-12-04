@@ -17,7 +17,7 @@ export const AGENT_BETA_DIR_PREFIX = "polyth-agent-beta-";
 export const AGENT_BETA_OWNER_FILE = "owner.json";
 /** A directory without an ownership record (written by a launcher older than
  *  the record) is only reaped once it is this old and its data is unlocked. */
-export const AGENT_BETA_UNRECORDED_MIN_AGE_MS = 60 * 60 * 1000;
+const AGENT_BETA_UNRECORDED_MIN_AGE_MS = 60 * 60 * 1000;
 
 const DATA_DIRECTORY_LEASE_FILE = ".polyth-writer.lock";
 const SQLITE_BUSY = 5;
@@ -140,7 +140,7 @@ const leaseState = (dataDir: string): "free" | "held" | "unknown" => {
   }
 };
 
-export type AgentBetaSweep = {
+type AgentBetaSweep = {
   removed: string[];
   kept: { path: string; reason: string }[];
 };

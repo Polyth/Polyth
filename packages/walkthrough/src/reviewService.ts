@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { JsonObject, ReviewAssessment, ReviewFlowState, SessionEvent, WalkthroughSource } from "@polyth/contracts";
 import { buildReviewPrompt, parseReviewAssessment, sourceDigestOf } from "./index.ts";
 
-export interface ReviewDeps {
+interface ReviewDeps {
   captureDiff: (source: WalkthroughSource) => Promise<string>;
   generate: ((source: WalkthroughSource, prompt: string, signal?: AbortSignal, userId?: string) => Promise<string>) | null;
   append: (sessionId: string, type: string, data: JsonObject) => Promise<SessionEvent>;
@@ -55,7 +55,7 @@ export function createReviewService(deps: ReviewDeps) {
 
 // ---------------------------------------------------------------- review flow
 
-export interface ReviewFlowDeps {
+interface ReviewFlowDeps {
   sessionStatus: (sessionId: string) => Promise<string | null>;
   sessionProject: (sessionId: string) => Promise<string | null>;
   send: (sessionId: string, text: string) => Promise<void>;

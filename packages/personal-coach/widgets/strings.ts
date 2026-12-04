@@ -8,7 +8,7 @@
  */
 import { en, type CoachMessageKey } from "../src/i18n/en.ts";
 
-export type CoachStringKey = CoachMessageKey;
+type CoachStringKey = CoachMessageKey;
 
 type Translator = (key: CoachMessageKey, values?: Record<string, string | number>) => string;
 

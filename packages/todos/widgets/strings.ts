@@ -52,7 +52,7 @@ const en = {
   backgroundQueuedLong: "Messages waiting in the queue: {count}",
   pending: "Pending",
 };
-export type TodoStrings = typeof en;
+type TodoStrings = typeof en;
 
 const uk: TodoStrings = {
   settingsTitle: "Списки завдань",

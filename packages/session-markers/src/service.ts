@@ -27,9 +27,9 @@ export type { MarkedSession, MarkersSnapshot };
 
 const DOCUMENT_FILE = "markers.json";
 /** Bound one request's fan-out. */
-export const MARKER_CHANGE_SESSIONS_MAX = 200;
+const MARKER_CHANGE_SESSIONS_MAX = 200;
 
-export interface SessionMarkersDeps {
+interface SessionMarkersDeps {
   storage(space: SpaceContext): SpaceStorage;
   /** The caller's view of one chat; rejects a chat they cannot open. */
   session(space: SpaceContext, sessionId: string): Promise<SessionProjection>;

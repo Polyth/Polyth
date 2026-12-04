@@ -24,7 +24,7 @@ type ClaudeMcpServer = {
   headers?: Record<string, string>;
 };
 
-export interface ClaudeLaunchOverlay {
+interface ClaudeLaunchOverlay {
   append?: string;
   mcpServers?: Record<string, ClaudeMcpServer>;
   plugins?: Array<{ type: "local"; path: string }>;
@@ -232,7 +232,7 @@ const materializeSkills = (
   return { pluginPath, canonicalNames };
 };
 
-export interface ClaudeProvisionerOptions {
+interface ClaudeProvisionerOptions {
   /** Must return this package's root inside the already validated Space. */
   storageRoot?: (context: HarnessContext) => string | undefined;
   /** Harness this provisioner serves; each Claude account is its own harness. */

@@ -816,7 +816,7 @@ function startUrlSync(): void {
 }
 
 /** The slice of `SyncClient` the store subscription needs. */
-export interface SyncScopeClient {
+interface SyncScopeClient {
   setSubscription(sessionId: string | undefined, afterSeq: number, projectId?: string): void;
 }
 
@@ -982,7 +982,7 @@ export function init(): Promise<void> {
 
 // ---- project registry hydration -------------------------------------------
 
-export type ProjectRefreshReason = "initial" | "manual" | "reconcile" | "reconnect";
+type ProjectRefreshReason = "initial" | "manual" | "reconcile" | "reconnect";
 
 let bootRestored = false;
 let reconcileRetryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2193,7 +2193,7 @@ export async function removeProject(id: string): Promise<void> {
   }
 }
 
-export interface CreateSessionOptions {
+interface CreateSessionOptions {
   repositoryIds?: readonly string[];
   harness?: HarnessSelection;
   title?: string;
@@ -2634,7 +2634,7 @@ export async function deleteSession(sessionId: string, options?: SessionDeleteOp
   if (proj) void refreshSessions(proj);
 }
 
-export interface SendOptions {
+interface SendOptions {
   /** Captured target; falls back to the active session when omitted. */
   targetSessionId?: string | null;
   delivery?: "normal" | "steer" | "queue" | "interrupt";

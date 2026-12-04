@@ -19,7 +19,7 @@ const defaultExec: GhAccountExec = (args) => new Promise((resolve) => {
   }, (error, stdout, stderr) => resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr) }));
 });
 
-export interface GhLogin { host: string; login: string; active: boolean }
+interface GhLogin { host: string; login: string; active: boolean }
 
 const HOST = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$/i;
 const LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,38})$/i;
@@ -57,7 +57,7 @@ export function parseGhAuthStatus(output: string): GhLogin[] {
 
 const accountId = (row: GhLogin): string => `${row.host}/${row.login}`;
 
-export async function listGhLogins(exec: GhAccountExec = defaultExec): Promise<GhLogin[]> {
+async function listGhLogins(exec: GhAccountExec = defaultExec): Promise<GhLogin[]> {
   const result = await exec(["auth", "status"]);
   return parseGhAuthStatus(`${result.stdout}\n${result.stderr}`);
 }

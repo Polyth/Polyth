@@ -12,7 +12,7 @@ import { dateTimeFormatter, getLocale, tr } from "./i18n/index.ts";
 /** Mirror of the server's retention cap (newest 200 FIFO). */
 export const NOTIFICATION_CENTRE_CAP = 200;
 
-export interface NotificationCentreState {
+interface NotificationCentreState {
   /** Oldest-to-newest, one merge direction with REST and WS; UIs reverse. */
   items: NotificationRecord[];
   unread: number;
@@ -212,7 +212,7 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
 /** The server keys a provider-limit notice by its limit window (`limitEpisode`
  *  in push.ts), not by the chat's turn. Such a row is a limit that was reached,
  *  not a broken run. */
-export function isLimitNotice(record: Pick<NotificationRecord, "kind" | "key">): boolean {
+function isLimitNotice(record: Pick<NotificationRecord, "kind" | "key">): boolean {
   return record.kind === "failed" && record.key.startsWith("limit:");
 }
 

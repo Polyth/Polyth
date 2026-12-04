@@ -14,12 +14,12 @@ import { listFiles } from "./uploads.ts";
 import type { SessionChange } from "./sessionChanges.ts";
 
 /** Rows rendered per step; the rest arrive with "Show more". */
-export const FLAT_PAGE = 400;
+const FLAT_PAGE = 400;
 const LIST_REFRESH_MS = 15_000;
 const CHANGE_LETTER = { created: "A", modified: "M", deleted: "D" } as const;
 const CHANGE_LABEL_KEY = { created: "filetree.created", modified: "filetree.modified", deleted: "filetree.deleted" } as const;
 
-export interface FlatFileListProps {
+interface FlatFileListProps {
   projectId: string;
   sessionId: string | null;
   repository: WorkspaceRepository;
@@ -131,8 +131,8 @@ export default function FlatFileList({
                 <FileTypeGlyph type={fileTypeKeyOf(name)} />
               </span>
               <span className="files-hit-text">
-                <span className="files-hit-name" dir="auto">{name}</span>
-                {dir && <span className="files-hit-dir" dir="auto">{dir}</span>}
+                <span className="files-hit-name ui-ellipsis" dir="auto">{name}</span>
+                {dir && <span className="files-hit-dir ui-ellipsis" dir="auto">{dir}</span>}
               </span>
               {meta && <span className="ft-meta">{meta}</span>}
               {change && (

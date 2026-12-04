@@ -37,7 +37,7 @@ const harnessOfRun = (agent: ScheduleTaskDto, run: ScheduleRunDto): string | und
 /** Settle (or reopen) a request wherever the agent's reports asked it.
  *  `answer`: the person said go ahead or declined, rather than did it. False
  *  when it could not be saved; the page then shows the request again. */
-export async function settleNeed(agent: ScheduleTaskDto, runId: string, index: number, done: boolean, answer?: NeedAnswer): Promise<boolean> {
+async function settleNeed(agent: ScheduleTaskDto, runId: string, index: number, done: boolean, answer?: NeedAnswer): Promise<boolean> {
   const asked = agent.history?.find((run) => run.runId === runId)?.needs?.[index];
   if (!asked) return false;
   const at = Date.now();
@@ -61,7 +61,7 @@ export async function settleNeed(agent: ScheduleTaskDto, runId: string, index: n
 /** Answer a request: it stops waiting at once (so the tap shows, and the
  *  agent is not told it still waits), then the agent wakes with the person's
  *  words. A wake that was refused puts the request back. */
-export async function answerNeed(
+async function answerNeed(
   agent: ScheduleTaskDto,
   need: { runId: string; index: number },
   answer: NeedAnswer,

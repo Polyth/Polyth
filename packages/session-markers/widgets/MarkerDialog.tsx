@@ -17,7 +17,7 @@ import { changeMarkers, createMarker, updateMarker, useDefinitions } from "./cli
 import { colorLabel, iconLabel, MarkerGlyph, markerLabel } from "./visuals.tsx";
 import type { WebPackageHost } from "@polyth/web-sdk";
 
-export type MarkerDialogRequest =
+type MarkerDialogRequest =
   | { kind: "apply"; sessionIds: readonly string[] }
   | { kind: "create" }
   | { kind: "edit"; id: string };
@@ -31,7 +31,7 @@ export function openMarkerDialog(request: MarkerDialogRequest): void {
   emit();
 }
 
-export function closeMarkerDialog(): void {
+function closeMarkerDialog(): void {
   current = null;
   emit();
 }

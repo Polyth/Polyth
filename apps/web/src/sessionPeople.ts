@@ -12,7 +12,7 @@ import type {
   SessionMentionOutsidersDto,
   ChatMentionCandidateDto,
 } from "@polyth/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { sessionFetch } from "@polyth/session/web-api";
 import { activeBrowserAccountId as localAccountId } from "./accountStorage.ts";
 import { selfInOpenSpace } from "./spaces.ts";
@@ -60,7 +60,7 @@ function subscribeCandidates(sessionId: string, listener: (items: SessionMention
   };
 }
 
-export function cachedMentionCandidates(sessionId: string): SessionMentionCandidateDto[] {
+function cachedMentionCandidates(sessionId: string): SessionMentionCandidateDto[] {
   return candidateCache.get(sessionId) ?? [];
 }
 
@@ -249,12 +249,6 @@ export function useSessionPeople(sessionId: string | null): SessionMentionCandid
     };
   }, [sessionId]);
   return people;
-}
-
-/** Names of the other people who can open `sessionId`; empty for null. */
-export function useSessionPeopleNames(sessionId: string | null): string[] {
-  const people = useSessionPeople(sessionId);
-  return useMemo(() => people.map(candidateName), [people]);
 }
 
 /** Chats this chat may reference with `@`, per session. Read when a mention

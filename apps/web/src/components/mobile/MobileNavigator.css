@@ -29,7 +29,7 @@
 }
 
 .mobile-nav-backdrop {
-  z-index: 109;
+  z-index: var(--z-mobile-nav-backdrop);
   background: transparent;
   pointer-events: none;
 }
@@ -133,7 +133,7 @@
   --nav-status-slot: var(--icon-md);
   --nav-status-pill: calc(var(--icon-sm) + 6px);
 
-  z-index: 110;
+  z-index: var(--z-mobile-nav);
   display: flex;
   flex-direction: column;
   width: 100vw;
@@ -1445,8 +1445,6 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   top: 50%;
   translate: 0 -50%;
   padding: 1px var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: var(--font-meta-lh);
   font-variant-numeric: tabular-nums;
@@ -1533,8 +1531,6 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   align-items: baseline;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4) var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: var(--font-meta-lh);
   touch-action: none;
@@ -1603,18 +1599,14 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 
 .mobile-nav-lane {
   flex: 1 1 0;
-  min-width: 0;
   min-height: var(--control-h);
   padding: 0 var(--space-2);
-  overflow: hidden;
   color: var(--muted);
   background: transparent;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   font-size: var(--font-label);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -2189,8 +2181,6 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
   align-items: center;
   gap: var(--space-1);
   min-height: 20px;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: 1.4;
 }

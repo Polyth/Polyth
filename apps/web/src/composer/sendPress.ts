@@ -64,9 +64,9 @@ const TRACE_PRESSES = 24;
 const TRACE_EVENTS = 16;
 const TRACE_STORAGE_KEY = "polyth.sendPress.trace";
 
-export type SendPressOutcome = "send" | "draft" | "none";
+type SendPressOutcome = "send" | "draft" | "none";
 
-export interface SendPressHandlers {
+interface SendPressHandlers {
   /** The hold length for a press that begins now, or 0 when this press cannot
    *  be held (the gesture is off, or there is nothing to keep). */
   holdMs(): number;
@@ -80,7 +80,7 @@ export interface SendPressHandlers {
   onCueDropped?(): void;
 }
 
-export interface SendPressOptions {
+interface SendPressOptions {
   /** The clock input stamps are read against (tests). */
   now?: () => number;
 }

@@ -247,9 +247,7 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
   background: var(--sunken);
-  color: var(--muted);
   font-family: var(--mono);
-  font-size: var(--font-meta);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -263,8 +261,6 @@
   justify-content: center;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 /* Who the device will act as: stated before the code, in full-strength text. */
@@ -337,8 +333,6 @@
 
 .pkg-tunnel-access {
   width: 100%;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .pkg-tunnel-access > summary {
@@ -467,8 +461,6 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .pkg-tunnel-pair .pkg-tunnel-join-fingerprint {
@@ -537,7 +529,5 @@
   justify-content: center;
   gap: var(--space-2);
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }

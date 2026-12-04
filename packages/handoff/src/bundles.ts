@@ -15,7 +15,7 @@ import { newBundleSectionId, renderBundleMarkdown } from "./bundleRender.ts";
 
 const err = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 
-export interface BundleMetadata {
+interface BundleMetadata {
   id: string;
   projectId: string;
   sessionId: string;
@@ -40,7 +40,7 @@ export interface BundleViewer {
   canOpenSession(sessionId: string): Promise<boolean>;
 }
 
-export interface BundleServiceOptions {
+interface BundleServiceOptions {
   registry: ContextSourceRegistry;
   warnTokenThreshold: number;
   now?: () => number;

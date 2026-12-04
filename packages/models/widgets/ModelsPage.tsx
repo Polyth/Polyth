@@ -344,7 +344,7 @@ export default function ModelsPage() {
     return (
       <div className="models-page" aria-busy="true">
         <header className="models-panel-head"><h3>{tr("settings.modelspage.panelTitle")}</h3><p>{tr("settings.modelspage.panelHint")}</p></header>
-        <p className="models-loading" role="status">
+        <p className="models-loading ui-meta" role="status">
           <Spinner label={tr("settings.modelspage.loadingCatalog")} />
           {catalogSlow ? tr("settings.modelspage.loadingCatalogSlow") : tr("settings.modelspage.loadingCatalog")}
           {catalogSlow && <Button size="sm" variant="ghost" onClick={() => void retryCatalog()}>{tr("common.retry")}</Button>}
@@ -467,7 +467,7 @@ export default function ModelsPage() {
                   <span className="provider-drag" aria-hidden="true">⠿</span>
                   <span className={`provider-chevron ${expanded ? "open" : ""}`} aria-hidden="true">›</span>
                   <ProviderLogo providerID={p.id} providerName={p.name} className="set-provider-logo" />
-                  <span className="provider-name">{p.name}</span>
+                  <span className="provider-name ui-ellipsis">{p.name}</span>
                   {status && (
                     <Badge tone={status.tone} className="provider-status">{status.text}</Badge>
                   )}
@@ -503,10 +503,10 @@ export default function ModelsPage() {
                     />
                   )}
                   {p.models.length === 0 && (
-                    <p className="provider-empty-models">{tr("settings.modelspage.noModelsYet")}</p>
+                    <p className="provider-empty-models ui-meta">{tr("settings.modelspage.noModelsYet")}</p>
                   )}
                   {query.trim() && visibleModels.length === 0 && p.models.length > 0 && (
-                    <p className="provider-empty-models">{tr("settings.modelspage.noMatches")}</p>
+                    <p className="provider-empty-models ui-meta">{tr("settings.modelspage.noMatches")}</p>
                   )}
                   {visibleModels.map((m) => {
                     const favoriteKey = modelKey({ harnessId: "opencode", providerID: m.providerID, modelID: m.modelID });
@@ -524,7 +524,7 @@ export default function ModelsPage() {
                           onClick={() => toggleModelFavorite(favoriteKey)}
                         />
                         <span className="set-model-title">
-                          <span className="set-model-name" title={displayName}>{displayName}</span>
+                          <span className="set-model-name ui-ellipsis" title={displayName}>{displayName}</span>
                           <ModelAnnotationMarks model={{ harnessId: "opencode", providerID: m.providerID, modelID: m.modelID, ...(m.cost ? { cost: m.cost } : {}) }} tooltip />
                         </span>
                         {m.context !== undefined && <span className="set-model-ctx mono">{fmtContext(m.context)}</span>}
@@ -548,7 +548,7 @@ export default function ModelsPage() {
                     </div>
                   )}
                   {externalCustom && (
-                    <p className="provider-configured-outside">{tr("settings.modelspage.configuredOutsideHint")}</p>
+                    <p className="provider-configured-outside ui-meta">{tr("settings.modelspage.configuredOutsideHint")}</p>
                   )}
                   {(p.origin !== "custom" || externalCustom) && p.models.length === 0 && (
                     <ProviderConnect

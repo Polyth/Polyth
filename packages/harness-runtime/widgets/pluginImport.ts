@@ -8,7 +8,7 @@ import { englishTranslate, type Translate } from "./englishTranslate.ts";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-export interface PluginSpecInfo {
+interface PluginSpecInfo {
   /** Short human-readable label, e.g. "opencode-claude" for "@otto-assistant/opencode-claude@1.2.0". */
   name: string;
   /** The full spec, doubling as the on-disk path for file: entries. */

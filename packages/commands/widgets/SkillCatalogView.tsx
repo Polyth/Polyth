@@ -105,7 +105,7 @@ function SourceTile({ source, selected, matches, searching, onToggle }: {
       <span className="skills-source-mark"><SkillMark avatar={source.avatar} /></span>
       <span className="skills-source-text">
         <strong>{source.label}</strong>
-        <small className="skills-source-meta">{meta}</small>
+        <small className="skills-source-meta ui-meta">{meta}</small>
       </span>
     </button>
   );
@@ -126,7 +126,7 @@ function SourceMasthead({ source, canRefresh, canRemove, onRefresh, onRemove, on
           {source.repository}<Icon icon={ExternalLinkIcon} size="sm" />
         </a>
         {source.description && <p className="skills-masthead-desc">{source.description}</p>}
-        <p className="skills-masthead-facts">
+        <p className="skills-masthead-facts ui-meta">
           {source.stars !== undefined && <span className="skills-stars"><Icon icon={FavoriteIcon} size="sm" />{formatStars(source.stars)}</span>}
           {source.license && <span>{source.license}</span>}
           {source.updatedAt !== undefined && <span>{updatedLabel(source.updatedAt)}</span>}
@@ -185,7 +185,7 @@ function RowAction({ skill, scope, busy, onInstall, onOpen }: {
   if (installed) {
     return <span className="skills-installed"><Icon icon={CheckIcon} size="sm" />{tr("settings.skills.catalog.installed")}</span>;
   }
-  if (skill.tooLarge) return <span className="skills-row-note">{tr("settings.skills.catalog.tooLarge")}</span>;
+  if (skill.tooLarge) return <span className="skills-row-note ui-meta">{tr("settings.skills.catalog.tooLarge")}</span>;
   if (!scope) return null;
   // Anything a person must weigh first goes through the review page.
   const needsReview = skill.hiddenText || skill.nameTakenIn?.includes(scope);
@@ -456,7 +456,7 @@ export function SkillCatalogView({ active, catalog, error, projectId, installing
               </Section>
             )}
 
-      <p className="skills-agent-hint">{tr("settings.skills.catalog.agentHint")}</p>
+      <p className="skills-agent-hint ui-meta">{tr("settings.skills.catalog.agentHint")}</p>
 
       {adding && (
         <SkillSourceDialog

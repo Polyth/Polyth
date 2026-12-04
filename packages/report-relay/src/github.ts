@@ -4,7 +4,7 @@ import { GitHubFailure, type RelayGitHub, type RelayLogger } from "./types.ts";
  *  short-lived fine-grained token, times out after 10 s and maps failures to a
  *  `GitHubFailure` whose message is only `<operation>:<status>`: GitHub's own
  *  error text never reaches a client or the log. */
-export interface GitHubClientOptions {
+interface GitHubClientOptions {
   repo: string;
   branch: string;
   token: string;

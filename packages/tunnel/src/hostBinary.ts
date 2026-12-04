@@ -1,8 +1,8 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-export type HostBinarySource = "env" | "packaged" | "dev-release" | "dev-debug";
-export type HostBinaryMissingReason = "unsupported-platform" | "missing";
+type HostBinarySource = "env" | "packaged" | "dev-release" | "dev-debug";
+type HostBinaryMissingReason = "unsupported-platform" | "missing";
 
 export type HostBinaryResolution =
   | { ok: true; path: string; source: HostBinarySource }

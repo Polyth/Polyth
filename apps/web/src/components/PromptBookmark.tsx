@@ -296,7 +296,7 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, n
               { id: PROMPTS_TAB_ID, label: tr("timeline.promptsTab") },
             ]}
           />
-        ) : <div className="prompt-bookmark-heading">{tr("messageActions.promptNavigation")}</div>}
+        ) : <div className="prompt-bookmark-heading ui-meta">{tr("messageActions.promptNavigation")}</div>}
         {activePackageTab && sessionId && (
           <SlotBoundary slot={PROMPT_TABS_SLOT} item={activePackageTab.item} context={tabContext("tab")} />
         )}
@@ -323,14 +323,14 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, n
             aria-label={tr("timeline.showLaterMessages")}
             onClick={() => setOffset((value) => Math.max(0, value - RAIL_PANEL_ROWS))}>↓</button>
         )}
-        {history.busy && <div className="prompt-bookmark-status" role="status"><Spinner size="sm" />{tr("common.loading")}</div>}
+        {history.busy && <div className="prompt-bookmark-status ui-meta" role="status"><Spinner size="sm" />{tr("common.loading")}</div>}
         {(history.error || jumpError) && (
-          <div className="prompt-bookmark-status" role="alert">
+          <div className="prompt-bookmark-status ui-meta" role="alert">
             {tr("timeline.promptHistoryFailed")}
             {history.error && <button type="button" className="prompt-nav-page" onClick={() => void history.loadOlder()}>{tr("common.retry")}</button>}
           </div>
         )}
-        {history.loaded && prompts.length === 0 && <div className="prompt-bookmark-status">{tr("messageActions.emptyPrompt")}</div>}
+        {history.loaded && prompts.length === 0 && <div className="prompt-bookmark-status ui-meta">{tr("messageActions.emptyPrompt")}</div>}
         </>}
         {!tabbed && sessionId && packageTabs.map((tab) => (
           <SlotBoundary key={tab.id} slot={PROMPT_TABS_SLOT} item={tab.item} context={tabContext("footer")} />

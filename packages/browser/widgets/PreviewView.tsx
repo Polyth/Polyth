@@ -1520,7 +1520,7 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
                     }
                   }}
                 />
-                <span className="browser-size-sep" aria-hidden="true">×</span>
+                <span className="browser-size-sep ui-meta" aria-hidden="true">×</span>
                 <TextInput
                   className="browser-size-input"
                   uiSize="sm"
@@ -1904,14 +1904,14 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
                     {browser && (
                       <div className="browser-frame-hud">
                         {connection === "reconnecting" && (
-                          <span className="browser-frame-hud-status">
+                          <span className="browser-frame-hud-status ui-meta">
                             <span className="browser-live-dot reconnecting" aria-hidden="true" />
                             {tr("previewview.reconnecting")}
                           </span>
                         )}
                         {agentActing && (
                           <>
-                            <span className="browser-frame-hud-status browser-current-action" title={currentAgentAction ?? undefined}>
+                            <span className="browser-frame-hud-status ui-meta browser-current-action" title={currentAgentAction ?? undefined}>
                               {currentAgentAction ?? tr("previewview.agentControlling")}
                             </span>
                             {!agentPaused && (
@@ -1928,7 +1928,7 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
                         )}
                         {youHaveControl && (
                           <>
-                            <span className="browser-frame-hud-status">{tr("previewview.youHaveControl")}</span>
+                            <span className="browser-frame-hud-status ui-meta">{tr("previewview.youHaveControl")}</span>
                             <Button size="sm" variant="ghost" iconStart={PlayIcon} disabled={controlBusy} onClick={() => void setAgentControl(false)}>
                               {tr("previewview.resumeAgent")}
                             </Button>
@@ -2015,7 +2015,7 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
           ariaDescribedBy={approvalDescriptionId}
           footer={
             <>
-              <span className="browser-dialog-note">{tr("previewview.approveOnlyOriginsYouTrust")}</span>
+              <span className="browser-dialog-note ui-meta">{tr("previewview.approveOnlyOriginsYouTrust")}</span>
               <span className="header-spacer" />
               <Button className="browser-approval-cancel" disabled={operation === "approve"} onClick={() => setApproval(null)}>
                 {tr("common.cancel")}

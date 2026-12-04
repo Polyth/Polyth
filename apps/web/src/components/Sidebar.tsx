@@ -173,7 +173,7 @@ function sessionsNeedAttention(candidates: readonly SessionProjection[]): boolea
 /** The wide navigator's package action rows: which capabilities are chosen
  *  (device-local, navigatorState.ts) resolved against the capability
  *  registry, which owns each one's label, mark, availability and open(). */
-export interface NavigatorActionsModel {
+interface NavigatorActionsModel {
   /** Drawn as rows, in the chosen order. */
   shown: readonly CapabilityDescriptor[];
   /** Chosen past the visible cap; listed by the More… row. */
@@ -192,7 +192,7 @@ export interface NavigatorActionsModel {
 const NAV_ACTION_KEY_PREFIX = "nav-action:";
 const navActionKey = (id: string) => `${NAV_ACTION_KEY_PREFIX}${id}`;
 
-export function useNavigatorActions(): NavigatorActionsModel {
+function useNavigatorActions(): NavigatorActionsModel {
   const resolved = useResolvedCapabilities();
   const chosen = useSyncExternalStore(subscribeNavigatorActions, readNavigatorActions, readNavigatorActions);
   // Chat is what the New chat row above starts; every other launchable
@@ -290,7 +290,7 @@ function NavigatorNewChat({ label, onStart }: { label: string; onStart: () => vo
 
 /** A package section (`meta.navigatorSection`) that unfolds from its
  *  capability's action row instead of sitting in the project's list. */
-export interface AttachedNavigatorSection {
+interface AttachedNavigatorSection {
   section: NavigatorSection;
   folded: boolean;
   /** The project list's own context (projectId, attentionOnly, onNavigate…). */
@@ -1547,7 +1547,7 @@ export default function Sidebar() {
               {/* An open project's chip row already lists its repositories
                   (and their paths in its tooltips), so the count shows only
                   while the list is closed or replaced by a search. */}
-              {(p.repositories?.length ?? 0) > 1 && !(listOpen && query.trim() === "" && filterRepositoriesOf(p).length > 0) && <span className="project-repository-count" title={p.repositories!.map((row) => `${row.alias} · ${row.path}`).join("\n")}>{tr("sidebar.repositoryCount", { count: p.repositories!.length })}</span>}
+              {(p.repositories?.length ?? 0) > 1 && !(listOpen && query.trim() === "" && filterRepositoriesOf(p).length > 0) && <span className="project-repository-count ui-meta" title={p.repositories!.map((row) => `${row.alias} · ${row.path}`).join("\n")}>{tr("sidebar.repositoryCount", { count: p.repositories!.length })}</span>}
             </span>
             {/* A personal project's folder is server storage, not a place the
                 person picked; its path would only be noise. */}
@@ -1936,7 +1936,7 @@ export default function Sidebar() {
         )}
         {showServiceBar && (
         <div className="sidebar-service-bar customize-zone" data-rail={railHeader ? "" : undefined}>
-          {searchPages.hasMore && <button className="show-more-sessions" disabled={searchPages.busy} onClick={() => void searchPages.more()}>{tr("sidebar.sessionlist.showMoreSessions")}</button>}
+          {searchPages.hasMore && <button className="show-more-sessions ui-meta ui-ellipsis" disabled={searchPages.busy} onClick={() => void searchPages.more()}>{tr("sidebar.sessionlist.showMoreSessions")}</button>}
           {!compact && !railHeader && (
             <IconButton
               icon={SidebarCollapseIcon}

@@ -99,7 +99,7 @@ export function SendSheet(props: {
               />
               <span className="handoff-target-copy">
                 <strong>{working ? t("handoff.send.queueCurrent") : t("handoff.send.sendCurrent")}</strong>
-                <span className="handoff-target-meta">{sessionLabel}</span>
+                <span className="handoff-target-meta ui-meta">{sessionLabel}</span>
               </span>
             </label>
           ) : null}
@@ -113,7 +113,7 @@ export function SendSheet(props: {
               />
               <span className="handoff-target-copy">
                 <strong>{t("handoff.send.queueCurrent")}</strong>
-                <span className="handoff-target-meta">{sessionLabel ?? t("handoff.send.idleSession")}</span>
+                <span className="handoff-target-meta ui-meta">{sessionLabel ?? t("handoff.send.idleSession")}</span>
               </span>
             </label>
           ) : null}

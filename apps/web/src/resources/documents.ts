@@ -71,7 +71,7 @@ const sessions = new Map<string, Session>();
 let storeVersion = 0;
 const storeListeners = new Set<() => void>();
 
-export interface DocumentEditorBridge {
+interface DocumentEditorBridge {
   onAuthoritativeReset(ref: ResourceRef, text: string, generation: number): void;
   onSavedBaselineAdvanced(ref: ResourceRef, text: string): void;
   onDocumentDeleted(ref: ResourceRef): void;

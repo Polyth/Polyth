@@ -10,7 +10,7 @@ import PermissionBanner, { type PermissionNotesSlot } from "./PermissionBanner.t
 /** The socket streams only the active chat, so this page reads the rest. Short:
  *  it runs only while a request waits, and a decision must leave the screen
  *  before the card's policy grace (`POLICY_SETTLE_MS`) brings it back. */
-export const REQUESTS_REFRESH_MS = 1_000;
+const REQUESTS_REFRESH_MS = 1_000;
 /** How far back an open request is looked for when newer events pushed it out
  *  of the first window. */
 const OLDER_PAGES = 5;

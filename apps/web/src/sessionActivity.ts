@@ -2,7 +2,7 @@ import type { HarnessSelection, ModelRef, SessionProjection } from "@polyth/cont
 import type { TurnState } from "./reduce.ts";
 
 /** The presentation-only prompt state needed to resolve the activity dock. */
-export interface PendingActivitySend {
+interface PendingActivitySend {
   model?: ModelRef;
   harness?: HarnessSelection;
   delivery?: "steer" | "interrupt" | "normal";
@@ -18,7 +18,7 @@ export type SessionActivityTurn = Pick<
   "status" | "model" | "harnessId" | "runtimeLegId"
 >;
 
-export interface SessionActivityState {
+interface SessionActivityState {
   /** True when the live dock owns the activity zone. */
   working: boolean;
   /** True when a submitted prompt owns the startup handoff. */

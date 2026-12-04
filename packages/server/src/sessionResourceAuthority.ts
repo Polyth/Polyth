@@ -9,7 +9,6 @@ import {
   type SessionMoveHooks,
   type SessionMoveInput,
   type SessionMovePreview,
-  type SessionAccessLevel,
   type SessionMoveResult,
   type SessionPerson,
   type SessionProjection,

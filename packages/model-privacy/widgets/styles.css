@@ -39,12 +39,6 @@
 .model-privacy-chip.tone-warning .model-privacy-glyph { color: var(--red); }
 .model-privacy-chip.tone-neutral .model-privacy-glyph { color: var(--muted); }
 
-.model-privacy-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .model-privacy-tip {
   display: grid;

@@ -21,7 +21,7 @@ export function pinnedHeroApps(ids: readonly string[], packages: readonly Starte
 }
 
 /** The app's glyph on its tile — shared by the screen and the panel. */
-export function HeroAppGlyph({ id }: { id: string }) {
+function HeroAppGlyph({ id }: { id: string }) {
   const Glyph = railIconFor(id);
   return <span className="hero-app-tile" aria-hidden="true"><Glyph /></span>;
 }

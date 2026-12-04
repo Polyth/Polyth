@@ -360,6 +360,16 @@
   --z-toast: 230;
   --z-popover: 360;
   --z-tooltip: 370;
+  /* Legacy shell layers, named without changing their computed values. */
+  --z-header: calc(var(--z-shell) - 40);
+  --z-header-raised: calc(var(--z-shell) - 20);
+  --z-mobile-nav-backdrop: calc(var(--z-shell) + 9);
+  --z-mobile-nav: calc(var(--z-shell) + 10);
+  --z-sheet-backdrop: calc(var(--z-shell) + 19);
+  --z-sheet: calc(var(--z-shell) + 20);
+  --z-rail-strip: calc(var(--z-shell) + 21);
+  --z-tour: calc(var(--z-shell) + 40);
+  --z-drag: 10000;
 
   /* focus, elevation, and motion */
   /* A focus ring is a mark on the surface: the text-safe accent. */

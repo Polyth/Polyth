@@ -103,6 +103,21 @@ against `--text-scale`, so a transcript can be enlarged without growing every
 label around it. New type roles go in that block, never bound to one surface's
 scale — see "Type surfaces" in `docs/dev/styles.md`.
 
+Two text primitives (host `styles.css`, `base` layer, one class each) replace
+the declarations hosts and packages used to copy per element:
+
+| Situation | Primitive | Declares |
+| --- | --- | --- |
+| One line that truncates with an ellipsis (a flex/grid child included) | `.ui-ellipsis` | `min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap` |
+| Quiet secondary text (hint, caption, count, path) | `.ui-meta` | `color: var(--muted); font-size: var(--font-meta)` |
+
+Add the class in markup; keep only what is specific (`line-height:
+var(--font-meta-lh)`, weight, margins) in the component rule. The primitives
+sit at one-class specificity in `base`, so a component rule that must change
+the ink or size on the same element declares it itself (state, media or theme
+variant), and a rule at the same specificity that sets those properties on a
+co-class of the element makes the swap unsafe: check before migrating a site.
+
 ## 4. Spacing, radius, elevation
 
 - **Spacing** is the 4px scale; inside components use `--space-1..3`, between

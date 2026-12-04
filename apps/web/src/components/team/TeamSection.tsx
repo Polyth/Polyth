@@ -30,7 +30,7 @@ import { Badge, CheckIcon, ChevronRightIcon, Icon, PeopleIcon } from "../ui/inde
 import PersonChatMenu from "./PersonChatMenu.tsx";
 import "./team.css";
 
-export interface TeamSectionProps {
+interface TeamSectionProps {
   /** Opens a chat the person picked (and closes a drawer navigator). */
   onOpenChat: (sessionId: string) => void;
   /** Shows the unsent chat so the picked people have somewhere to land. */
@@ -179,7 +179,7 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
                   {unreadBadgeText(unread)}
                 </span>
               ) : working ? (
-                <span className="team-person-note" data-private="" title={tr("team.workingOn", { title: working.title ?? "" })}>
+                <span className="team-person-note ui-meta" data-private="" title={tr("team.workingOn", { title: working.title ?? "" })}>
                   {working.title}
                 </span>
               ) : null;

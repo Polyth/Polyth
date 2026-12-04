@@ -6,7 +6,7 @@ import { resolveGitBinary } from "./gitBinary.ts";
 
 export type GitHunkOperation = "stage" | "unstage" | "discard";
 
-export interface GitHunkMutationInput {
+interface GitHunkMutationInput {
   path: string;
   hunkIndex: number;
   hunkDigest: string;
@@ -16,14 +16,14 @@ export interface GitHunkMutationInput {
 
 /** Structural subset of GitService so the mutation logic is independently
  * testable while canonical GitService remains the source of current diffs. */
-export interface HunkDiffSource {
+interface HunkDiffSource {
   diff(
     root: string,
     opts?: { path?: string; staged?: boolean; ignoreWhitespace?: boolean },
   ): Promise<{ path: string | null; diff: string }>;
 }
 
-export interface HunkPatchRunner {
+interface HunkPatchRunner {
   apply(root: string, args: string[], patch: string): Promise<void>;
 }
 
@@ -70,7 +70,7 @@ function patchForHunk(diff: string, index: number, expectedDigest: string): stri
 
 /** argv-only + stdin patch application. No user input is interpolated into a
  * shell command; GIT_TERMINAL_PROMPT remains disabled like the core Git runner. */
-export function createHunkPatchRunner(
+function createHunkPatchRunner(
   gitBin = resolveGitBinary(),
 ): HunkPatchRunner {
   return {

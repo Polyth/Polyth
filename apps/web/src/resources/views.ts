@@ -1,70 +1,12 @@
 import { createElement, Suspense, type ComponentType, type ReactNode } from "react";
 import type { ResourceRef, Unregister } from "@polyth/web-sdk";
 import { resourceKey } from "@polyth/web-sdk";
-import { getActiveProfileId } from "../workbench/store.ts";
-import { describeResource } from "./providers.ts";
-
-export type ResourceViewKind = "editor" | "viewer" | "diff";
-
-export interface ResourceViewMatch {
-  ref: ResourceRef;
-  descriptor: { label: string; kind: string };
-  profileId: string;
-}
-
-export interface ResourceViewProps {
-  ref: ResourceRef;
-  descriptor: { label: string; kind: string };
-  visible: boolean;
-  selection: { startLine: number; endLine: number; column?: number } | null;
-  onSelectionConsumed: () => void;
-}
-
-export interface ResourceViewDefinition {
-  id: string;
-  label: string;
-  kind: ResourceViewKind;
-  score(match: ResourceViewMatch): number;
-  component: ComponentType<ResourceViewProps>;
-}
-
-const views = new Map<string, ResourceViewDefinition>();
 let version = 0;
 const listeners = new Set<() => void>();
 
 function bump(): void {
   version++;
   for (const listener of [...listeners]) listener();
-}
-
-export function registerResourceView(definition: ResourceViewDefinition): Unregister {
-  views.set(definition.id, definition);
-  bump();
-  return () => {
-    if (views.get(definition.id) === definition) {
-      views.delete(definition.id);
-      bump();
-    }
-  };
-}
-
-export function listResourceViews(): readonly ResourceViewDefinition[] {
-  return [...views.values()];
-}
-
-export function resourceViewCandidates(ref: ResourceRef): readonly ResourceViewDefinition[] {
-  const descriptor = describeResource(ref);
-  if (!descriptor) return [];
-  const match: ResourceViewMatch = {
-    ref,
-    descriptor,
-    profileId: getActiveProfileId(),
-  };
-  return [...views.values()]
-    .map((view) => ({ view, score: view.score(match) }))
-    .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .map((entry) => entry.view);
 }
 
 export function subscribeResourceViews(listener: () => void): Unregister {
@@ -89,7 +31,7 @@ export interface EditorChangeTone {
 }
 
 /** One reviewable change region of the current text (a Git hunk). */
-export interface EditorChangeHunk {
+interface EditorChangeHunk {
   /** Stable id within its set; echoed back through `onAction`. */
   id: string;
   /** Added or replaced lines (1-based in `baseText`) and their owner tone. */
@@ -168,7 +110,7 @@ export function readEditorSelection(ref: ResourceRef): EditorSelection {
   return selectionReader?.(resourceKey(ref)) ?? null;
 }
 
-export interface EditorCursorSnapshot { resource: ResourceRef; line: number; column: number }
+interface EditorCursorSnapshot { resource: ResourceRef; line: number; column: number }
 let editorCursor: EditorCursorSnapshot | null = null;
 const cursorListeners = new Set<() => void>();
 /** Observed caret position is presentation state, independent of one-shot reveals. */

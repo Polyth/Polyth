@@ -180,7 +180,7 @@ function groupTitle(group: PlannerGroup<PlannerTask>, locale: string): string {
   return "";
 }
 
-export function PlannerWelcome({ locale, onCreate, onTemplate }: {
+function PlannerWelcome({ locale, onCreate, onTemplate }: {
   locale: string;
   onCreate: () => void;
   onTemplate: (template: PlannerTemplate) => void;

@@ -18,7 +18,7 @@ export type EditorCommand =
 /** Composition gate: programmatic writes never interrupt an active IME
  *  composition. Deferred commands apply on compositionend only when they are
  *  newer than the last committed user edit (stale commands are dropped). */
-export interface CompositionGate {
+interface CompositionGate {
   composing: boolean;
   /** bumps on every committed user edit */
   generation: number;
@@ -57,7 +57,7 @@ export function endComposition(gate: CompositionGate): EditorCommand[] {
 
 // ------------------------------------------------------------------ text math
 
-export interface EditResult {
+interface EditResult {
   value: string;
   caret: number;
 }

@@ -23,7 +23,7 @@ const integer = (value: unknown, name: string, min: number, max: number): number
   return n;
 };
 
-export interface CoachReminderRouteDeps {
+interface CoachReminderRouteDeps {
   coach: PersonalCoachService;
   schedule(): CoachScheduleService | undefined;
   ensureCapabilities(

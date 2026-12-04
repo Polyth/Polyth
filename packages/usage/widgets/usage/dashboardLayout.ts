@@ -24,7 +24,7 @@ export interface UsageBlockLayout {
   hidden: UsageBlockId[];
 }
 
-export interface UsageDashboardPrefs {
+interface UsageDashboardPrefs {
   /**
    * The last chosen tab. A stored "session" with no active session shows
    * Project without overwriting the choice, so it comes back with a session.

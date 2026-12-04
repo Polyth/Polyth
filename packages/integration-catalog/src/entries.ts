@@ -78,7 +78,7 @@ export async function loadCatalog(directory: string = CATALOG_DIR): Promise<Cata
 }
 
 /** Longest instructions an entry may ship; a skill is guidance, not a manual. */
-export const MAX_AGENT_SKILL_BYTES = 16_000;
+const MAX_AGENT_SKILL_BYTES = 16_000;
 
 /** The instructions of an entry's `agentSkill`, read from its folder. */
 export async function readAgentSkill(

@@ -269,9 +269,9 @@ function onsetEnvelope(features: FrameFeatures): Float64Array {
   return out;
 }
 
-export interface TempoEstimate { bpm: number; periodFrames: number; confidence: number }
+interface TempoEstimate { bpm: number; periodFrames: number; confidence: number }
 
-export function estimateTempo(onset: Float64Array, frameRate: number, minBpm = 60, maxBpm = 200): TempoEstimate {
+function estimateTempo(onset: Float64Array, frameRate: number, minBpm = 60, maxBpm = 200): TempoEstimate {
   const n = onset.length;
   let mean = 0;
   for (let i = 0; i < n; i++) mean += onset[i]!;
@@ -312,7 +312,7 @@ export function estimateTempo(onset: Float64Array, frameRate: number, minBpm = 6
 }
 
 /** Dynamic-programming beat tracker (Ellis 2007). Returns beat frames. */
-export function trackBeats(onset: Float64Array, period: number, tightness = 100): number[] {
+function trackBeats(onset: Float64Array, period: number, tightness = 100): number[] {
   const n = onset.length;
   if (n < period * 2) return [];
   const score = new Float64Array(n);
@@ -466,7 +466,7 @@ export function estimateKey(chroma: number[]): AudioAnalysis["key"] {
 
 // ------------------------------------------------------------------ main
 
-export interface AnalyzeOptions { source?: string }
+interface AnalyzeOptions { source?: string }
 
 export function analyzeAudio(samples: Float32Array, sampleRate: number, options: AnalyzeOptions = {}): AudioAnalysis {
   const warnings: string[] = [];

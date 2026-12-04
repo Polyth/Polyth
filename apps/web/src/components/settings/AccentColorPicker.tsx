@@ -11,7 +11,7 @@ import { tr } from "../../i18n/index.ts";
 import { PipetteIcon } from "../ui/icons.ts";
 
 export type Rgb = [number, number, number];
-export interface Hsv { h: number; s: number; v: number }
+interface Hsv { h: number; s: number; v: number }
 
 const HEX = /^#?([0-9a-f]{6})$/i;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -23,11 +23,11 @@ export function hexToRgb(hex: string): Rgb | null {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-export function rgbToHex([r, g, b]: Rgb): string {
+function rgbToHex([r, g, b]: Rgb): string {
   return `#${[r, g, b].map((c) => clamp(Math.round(c), 0, 255).toString(16).padStart(2, "0")).join("")}`;
 }
 
-export function hsvToRgb({ h, s, v }: Hsv): Rgb {
+function hsvToRgb({ h, s, v }: Hsv): Rgb {
   const f = (n: number) => {
     const k = (n + h / 60) % 6;
     return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1))));
@@ -36,7 +36,7 @@ export function hsvToRgb({ h, s, v }: Hsv): Rgb {
 }
 
 /** A grey has no hue of its own, so it keeps the one the slider shows. */
-export function rgbToHsv([r, g, b]: Rgb, fallbackHue = 0): Hsv {
+function rgbToHsv([r, g, b]: Rgb, fallbackHue = 0): Hsv {
   const [rn, gn, bn] = [r / 255, g / 255, b / 255];
   const max = Math.max(rn, gn, bn);
   const delta = max - Math.min(rn, gn, bn);
@@ -55,7 +55,7 @@ type EyeDropperCtor = new () => EyeDropperLike;
 const eyeDropper = (): EyeDropperCtor | undefined =>
   typeof window === "undefined" ? undefined : (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper;
 
-export interface AccentColorPickerProps {
+interface AccentColorPickerProps {
   /** Colour the picker opens on (#rrggbb). */
   initial: string;
   /** Every edit, for a live preview. Nothing is saved. */

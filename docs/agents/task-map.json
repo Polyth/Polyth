@@ -183,6 +183,7 @@
         "packages/server/src/*session*",
         "packages/server/src/*runtime*",
         "apps/web/src/reduce.ts",
+        "apps/web/src/reduce/**",
         "apps/web/src/store.ts"
       ],
       "entrypoints": [
@@ -517,6 +518,7 @@
         ".github/workflows/build-apps.yml",
         ".github/workflows/release.yml",
         "scripts/ci/release-quality.mjs",
+        "scripts/ci/typecheck.mjs",
         "scripts/ci/remote-build.mjs",
         "scripts/ci/update-feed.mjs",
         "scripts/ci/mac-legacy.mjs",
@@ -544,6 +546,7 @@
         "scripts/test/checkCoAuthors.test.ts",
         "scripts/test/bump-version.test.ts",
         "scripts/test/release-quality-gates.test.ts",
+        "scripts/test/typecheck.test.ts",
         "scripts/test/community-metrics.test.ts",
         "scripts/test/community-metrics-server.test.ts"
       ],

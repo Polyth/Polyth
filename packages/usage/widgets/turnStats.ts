@@ -17,7 +17,7 @@ export function activeTurnStart(events: readonly Pick<SessionEvent, "type" | "ti
   return null;
 }
 
-export interface TurnStats {
+interface TurnStats {
   /** Wall time of the turn. */
   totalMs: number;
   /** Output tokens over model-active time (the dashboard's response tok/s);

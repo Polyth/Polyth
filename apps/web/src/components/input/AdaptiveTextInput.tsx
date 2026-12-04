@@ -62,7 +62,7 @@ function caretDrawnOutsidePage(): boolean {
   return caretOutsidePage;
 }
 
-export interface AdaptiveTextInputProps {
+interface AdaptiveTextInputProps {
   initialText?: string;
   placeholder?: string;
   rows?: number;

@@ -765,11 +765,11 @@ export function SubagentWork({ sessionId, status }: { sessionId: string; status:
     <div className="execution-subagent-work" aria-label={tr("execution.subagentWork")}>
       <ol className="execution-subagent-trail">
         {trail.length === 0
-          ? <li className="execution-subagent-trail-empty">{tr("execution.waitingForSubagent")}</li>
+          ? <li className="execution-subagent-trail-empty ui-meta">{tr("execution.waitingForSubagent")}</li>
           : trail.map((entry) => (
             <li key={entry.seq} data-role={entry.role}>
               <span className="execution-subagent-trail-role">{tr(TRAIL_ROLE[entry.role])}</span>
-              <span className="execution-subagent-trail-text">{entry.text}</span>
+              <span className="execution-subagent-trail-text ui-ellipsis">{entry.text}</span>
             </li>
           ))}
       </ol>
@@ -851,9 +851,9 @@ function SubagentDetail({ subagent }: { subagent: Subagent }) {
       <span className="execution-subagent-branch" aria-hidden="true"><Icon.hierarchy /></span>
       <div>
         <strong>{subagent.label}</strong>
-        <span className={`execution-subagent-state ${status}`}>{statusLabel}</span>
+        <span className={`execution-subagent-state ui-meta ui-ellipsis ${status}`}>{statusLabel}</span>
         {subagent.currentTask && <p>{subagent.currentTask}</p>}
-        <dl className="execution-subagent-meta">
+        <dl className="execution-subagent-meta ui-meta">
           <div><dt>{tr("execution.model")}</dt><dd>{inheritedModel ? tr("execution.modelInherited", { model: modelLabel }) : modelLabel}</dd></div>
           <div><dt>{tr("execution.parent")}</dt><dd>{parentLabel}</dd></div>
         </dl>
@@ -1376,7 +1376,7 @@ export function ComposerShellRow({ message, entering = false, leaving = false }:
       >
         <header className="composer-shell-head">
           <span className="composer-shell-icon" aria-hidden="true"><Icon.term /></span>
-          <span className="composer-shell-label">{label}</span>
+          <span className="composer-shell-label ui-ellipsis">{label}</span>
           <StatusMark message={shown} />
         </header>
         <CommandTerminal

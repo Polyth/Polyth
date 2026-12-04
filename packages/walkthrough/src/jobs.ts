@@ -13,7 +13,7 @@ import {
   parseGeneratedStages, parseUnifiedDiffText, sourceDigestOf,
 } from "./index.ts";
 
-export interface WalkthroughJobDeps {
+interface WalkthroughJobDeps {
   /** Capture the immutable source diff for a walkthrough source. */
   captureDiff: (source: WalkthroughSource) => Promise<string>;
   /** Model call (one-shot). Absent → heuristic stages with honest labels. */

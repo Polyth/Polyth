@@ -20,13 +20,13 @@ import {
 import { TASK_TRACKER_PROVIDERS, type TaskTrackerPreferences } from "./types.ts";
 
 export const TASK_TRACKERS_PACKAGE_ID = "task-trackers";
-export const TASKS_READ_TOOL_ID = "task-trackers.tool.read";
-export const TASKS_UPDATE_TOOL_ID = "task-trackers.tool.update";
-export const TASKS_SKILL_ID = "task-trackers.skill";
+const TASKS_READ_TOOL_ID = "task-trackers.tool.read";
+const TASKS_UPDATE_TOOL_ID = "task-trackers.tool.update";
+const TASKS_SKILL_ID = "task-trackers.skill";
 export const TASKS_READ_TOOL_NAME = "polyth_tasks";
-export const TASKS_UPDATE_TOOL_NAME = "polyth_task_update";
+const TASKS_UPDATE_TOOL_NAME = "polyth_task_update";
 
-export interface TaskAgentToolDeps {
+interface TaskAgentToolDeps {
   /**
    * The service this turn may use for `provider`, resolved for `actorUserId`
    * (absent = system work). Throws a user-facing refusal when no allowed

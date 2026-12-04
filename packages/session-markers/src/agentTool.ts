@@ -12,11 +12,11 @@ import {
 } from "./markers.ts";
 import type { MarkedSession, MarkersSnapshot, SessionMarkersService } from "./service.ts";
 
-export const SESSION_MARKERS_TOOL_ID = "session-markers.tool";
-export const SESSION_MARKERS_SKILL_ID = "session-markers.skill";
+const SESSION_MARKERS_TOOL_ID = "session-markers.tool";
+const SESSION_MARKERS_SKILL_ID = "session-markers.skill";
 export const SESSION_MARKERS_TOOL_NAME = "polyth_session_markers";
 
-export interface SessionMarkersToolDeps {
+interface SessionMarkersToolDeps {
   service: SessionMarkersService;
   /** The person's context in the Space, or undefined (no such member). */
   personSpace(userId: string, spaceId: string): SpaceContext | undefined;

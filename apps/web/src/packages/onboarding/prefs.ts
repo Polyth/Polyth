@@ -5,7 +5,7 @@
 
 export const PACKAGE_TOUR_PREFS_KEY = "polyth.packageTours.v1";
 
-export interface PackageTourPrefs {
+interface PackageTourPrefs {
   /** True once the user chose "Skip all onboardings": no tour auto-shows. */
   skippedAll: boolean;
   /** Package ids whose tour was finished or individually skipped. */

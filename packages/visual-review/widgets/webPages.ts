@@ -6,7 +6,7 @@
 import type { WebMediaItem, WebPageElement, WebPageSnapshot } from "@polyth/web-sdk";
 import type { ReviewElementRef, ReviewPoint, ReviewShape, ReviewSource } from "../src/shared.ts";
 
-export interface KnownWebPage {
+interface KnownWebPage {
   source: ReviewSource;
   viewport: { width: number; height: number };
   elements: readonly WebPageElement[];

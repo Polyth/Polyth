@@ -14,7 +14,7 @@ import {
 } from "../index.ts";
 import type { AudioAnalysis } from "../audio/analysis.ts";
 
-export const MAX_SCENE_BYTES = 200_000;
+const MAX_SCENE_BYTES = 200_000;
 
 const invalid = (message: string, code = "invalid-input") => Object.assign(new Error(message), { code });
 

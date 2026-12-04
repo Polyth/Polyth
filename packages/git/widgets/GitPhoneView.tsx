@@ -74,9 +74,9 @@ export type PhonePage =
   /** `fromOverview`: a file row on the first screen opened it, so Back returns there. */
   | { kind: "compare"; path: string | null; fromOverview: boolean };
 
-export type PhoneConflictTarget = "new-session" | "current-session";
+type PhoneConflictTarget = "new-session" | "current-session";
 
-export interface PhoneRemote {
+interface PhoneRemote {
   /** Selected remote name. */
   name: string;
   choices: readonly { value: string; label: string; detail?: string }[];
@@ -90,14 +90,14 @@ export interface PhoneRemote {
   retry: () => void;
 }
 
-export interface PhoneRepositoryScope {
+interface PhoneRepositoryScope {
   options: readonly { id: string; alias: string; detail?: string; group?: string }[];
   selectedId: string | null | undefined;
   alias: string | null;
   choose: (id: string | null) => void;
 }
 
-export interface GitPhoneViewProps {
+interface GitPhoneViewProps {
   host?: WebPackageHost;
   projectId: string;
   sessionId?: string | null;
@@ -193,9 +193,9 @@ export function PhoneFileRow({ path, origPath, status, staged, stats, lineStats,
         {directory && <span className="git-phone-file-directory">{directory}</span>}
       </span>
       {status === "conflicted"
-        ? <span className="git-phone-file-note" data-tone="danger">{tr("gitview.conflicted")}</span>
+        ? <span className="git-phone-file-note ui-meta" data-tone="danger">{tr("gitview.conflicted")}</span>
         : excluded
-          ? <span className="git-phone-file-note">{tr("gitphone.notIncluded")}</span>
+          ? <span className="git-phone-file-note ui-meta">{tr("gitphone.notIncluded")}</span>
           : stats && lineStats !== "hidden" && <LineStats stats={stats} mode={lineStats} />}
     </button>
   );
@@ -212,7 +212,7 @@ export function PhoneFileFoot({ index, total, onStep, children }: {
     <div className="git-phone-file-foot">
       <IconButton icon={ChevronLeftIcon} variant="ghost" label={tr("gitphone.previousFile")} disabled={index <= 0} onClick={() => onStep(-1)} />
       <IconButton icon={ChevronRightIcon} variant="ghost" label={tr("gitphone.nextFile")} disabled={index < 0 || index >= total - 1} onClick={() => onStep(1)} />
-      {index >= 0 && <span className="git-phone-file-position">{tr("gitphone.position", { index: index + 1, total })}</span>}
+      {index >= 0 && <span className="git-phone-file-position ui-meta">{tr("gitphone.position", { index: index + 1, total })}</span>}
       <span className="git-phone-file-action">{children}</span>
     </div>
   );
@@ -568,7 +568,7 @@ export default function GitPhoneView(props: GitPhoneViewProps) {
           })()}
       </PhoneFileFoot>}
     >
-      <p className="git-phone-file-meta" title={file.path}>
+      <p className="git-phone-file-meta ui-meta" title={file.path}>
         {fileIdentity(file.path).directory && <span className="git-phone-file-meta-path">{fileIdentity(file.path).directory}</span>}
         {fileChange?.stats && <LineStats stats={fileChange.stats} mode="numbers" />}
         {fileChange && isPartlyStaged(fileChange) && <span>{file.staged ? tr("gitphone.showStaged") : tr("gitphone.showNotStaged")}</span>}
@@ -707,7 +707,7 @@ export default function GitPhoneView(props: GitPhoneViewProps) {
                 <span className="mono" title={branchName}>{branchName}</span>
                 {status?.branch && <IconButton icon={CopyIcon} variant="ghost" label={tr("gitphone.copyBranch")} onClick={() => { void navigator.clipboard?.writeText(status.branch ?? "").catch(() => undefined); }} />}
               </div>
-              <p className="git-phone-branch-note">
+              <p className="git-phone-branch-note ui-meta">
                 {[isolated && base ? tr("gitphone.basedOn", { base }) : "", trackingNote].filter(Boolean).join(" · ")}
               </p>
             </div>}

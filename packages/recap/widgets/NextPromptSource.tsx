@@ -13,7 +13,7 @@ const SUGGEST_DELAY_MS = 400;
 /** A harness that suggests prompts itself (Claude Code) gets this long to do so first. */
 const HARNESS_GRACE_MS = 8_000;
 /** The longest a preferred request keeps a harness hint off the chip. */
-export const HOLD_MAX_MS = 10_000;
+const HOLD_MAX_MS = 10_000;
 
 /** Ask the small model for the next message of an idle chat at `atSeq`. The
  * answer lands in the shared next-prompt store, where every open composer for

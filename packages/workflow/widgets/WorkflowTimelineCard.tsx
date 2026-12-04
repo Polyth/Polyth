@@ -425,7 +425,7 @@ export default function WorkflowTimelineCard({ run, harnessSlot }: {
         <span className="workflow-timeline-icon" aria-hidden="true"><Icon.workflow /></span>
         <span className="workflow-timeline-title">
           <strong title={shownRun.name}>{shownRun.name}</strong>
-          <b className={`workflow-timeline-pill status-${shownRun.status}`} role="status" aria-live="polite">
+          <b className={`workflow-timeline-pill ui-meta status-${shownRun.status}`} role="status" aria-live="polite">
             {workflowStatusLabel(shownRun.status)}
           </b>
         </span>
@@ -442,7 +442,7 @@ export default function WorkflowTimelineCard({ run, harnessSlot }: {
       </header>
       {running && (
         <div className="workflow-timeline-overview">
-          <div className="workflow-timeline-summary">
+          <div className="workflow-timeline-summary ui-meta">
             {summary}
             {reworkRound > 1 && waiting.length === 0 && !firstAgentWait && (
               <em>{tr("workflowtimeline.reworkRound", { round: reworkRound })}</em>
@@ -478,7 +478,7 @@ export default function WorkflowTimelineCard({ run, harnessSlot }: {
       )}
       {failedNode && !open && (
         <div className="workflow-timeline-overview">
-          <div className="workflow-timeline-summary">
+          <div className="workflow-timeline-summary ui-meta">
             <span className="workflow-timeline-now" title={failedNode.error?.trim() || undefined}>
               {`${failedNode.role} · ${failedNode.error?.trim().replace(/\s+/g, " ") || workflowNodeDetail(failedNode)}`}
             </span>
@@ -493,7 +493,7 @@ export default function WorkflowTimelineCard({ run, harnessSlot }: {
       {open && (longRequest ? (
         <button
           type="button"
-          className="workflow-timeline-input"
+          className="workflow-timeline-input ui-meta"
           aria-expanded={requestOpen}
           onClick={() => setRequestOpen((current) => !current)}
         >
@@ -501,7 +501,7 @@ export default function WorkflowTimelineCard({ run, harnessSlot }: {
           <ChevronDownIcon aria-hidden="true" />
         </button>
       ) : (
-        <p className="workflow-timeline-input">{shownRun.input}</p>
+        <p className="workflow-timeline-input ui-meta">{shownRun.input}</p>
       ))}
       {open && unresolved.length > 0 && (
         <p className="workflow-timeline-note" role="status">
@@ -627,7 +627,7 @@ export default function WorkflowTimelineCard({ run, harnessSlot }: {
       <WorkflowRunOutcome run={shownRun} readOnly={outcomeReadOnly} />
       {open && shownRun.nodes.length > 6 && (
         <div className="workflow-timeline-disclosure">
-          <span className="workflow-timeline-range">
+          <span className="workflow-timeline-range ui-meta">
             {tr("workflowtimeline.nodeRange", {
               start: visibleWindow.start,
               end: visibleWindow.end,

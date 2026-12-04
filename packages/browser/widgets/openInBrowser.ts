@@ -26,12 +26,12 @@ export interface OpenInBrowserDeps {
   appearance?(): "light" | "dark" | null;
 }
 
-export interface OpenInBrowserTarget {
+interface OpenInBrowserTarget {
   projectId: string;
   sessionId: string | null;
 }
 
-export type OpenInBrowserResult =
+type OpenInBrowserResult =
   | { status: "opened"; tabId: string }
   | { status: "approval-required"; tabId: string };
 
@@ -44,7 +44,7 @@ export function takePendingNavigation(tabId: string): string | null {
   return url;
 }
 
-export function parkPendingNavigation(tabId: string, url: string): void {
+function parkPendingNavigation(tabId: string, url: string): void {
   pending.set(tabId, url);
   if (pending.size > 32) pending.delete(pending.keys().next().value as string);
 }

@@ -15,7 +15,7 @@ import {
 } from "../src/model.ts";
 
 /** The stages the card draws. "done" is all of them passed, not a sixth step. */
-export const STAGE_LINE = TEAM_TASK_STAGES.filter((stage) => stage !== "done");
+const STAGE_LINE = TEAM_TASK_STAGES.filter((stage) => stage !== "done");
 
 export type StageState = "done" | "current" | "later";
 
@@ -82,7 +82,7 @@ export interface TaskPersonChoice {
   name?: string;
 }
 
-export interface SourceMessage {
+interface SourceMessage {
   seq: number;
   text: string;
   author?: string;
@@ -106,7 +106,7 @@ export function sourceMessages(events: readonly SessionEvent[], seqs: readonly n
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
-export const TITLE_PREFILL_MAX = 80;
+const TITLE_PREFILL_MAX = 80;
 
 /** Cut at a character boundary, never inside a surrogate pair. */
 const clip = (text: string, max: number): string => {
@@ -155,7 +155,7 @@ export const withBuilder = (draft: TaskDraft, builder: string): TaskDraft => ({
 export const canMakeTask = (seqs: readonly number[]): boolean =>
   seqs.length > 0 && seqs.length <= TEAM_TASK_SOURCES_MAX;
 
-export interface TaskActions {
+interface TaskActions {
   /** The builder, while no chat builds it: the one filled button. */
   start: boolean;
   /** A started task, for a reader who can open its chat. */

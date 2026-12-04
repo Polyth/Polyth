@@ -1,8 +1,8 @@
 import type { SessionProjection } from "@polyth/contracts";
 
-export type SessionSearchRole = "user" | "assistant";
+type SessionSearchRole = "user" | "assistant";
 
-export interface SessionSearchQuery {
+interface SessionSearchQuery {
   /** Free text sent to the server; facet tokens are stripped. */
   text: string;
   waiting: boolean;

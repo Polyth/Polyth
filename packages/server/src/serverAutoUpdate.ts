@@ -61,7 +61,7 @@ export function restartingService(input: {
 }
 
 /** Why a contributed driver cannot run: nothing would start the server again. */
-export const NO_RESTARTING_SERVICE =
+const NO_RESTARTING_SERVICE =
   "No service restarts this server when it exits: run it as the polyth.service systemd unit with Restart=on-failure, or set POLYTH_SUPERVISED=1 under a supervisor that restarts it.";
 
 /** The `SERVER_SELF_UPDATE` service: one contributed driver at a time. */
@@ -90,7 +90,7 @@ interface Stored {
 }
 
 const FIRST_TICK_MS = 2 * 60_000;
-export const SERVER_AUTO_UPDATE_TICK_MS = 60_000;
+const SERVER_AUTO_UPDATE_TICK_MS = 60_000;
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
 const CHECK_RETRY_MS = 60 * 60_000;
 const RETRY_FAILED_MS = 24 * 60 * 60_000;
@@ -98,7 +98,7 @@ const MESSAGE_TAIL = 600;
 const DEFAULT_UNAVAILABLE =
   "Automatic updates need a packaged server (npm or Homebrew) or a package that updates this kind of install, and a service that runs it.";
 
-export interface ServerAutoUpdaterOptions {
+interface ServerAutoUpdaterOptions {
   /** Machine-wide settings file in the data directory (not a Space). */
   file: string;
   version: string;
@@ -119,7 +119,7 @@ export interface ServerAutoUpdaterOptions {
   log?: (message: string, error?: unknown) => void;
 }
 
-export type ServerAutoUpdater = ReturnType<typeof createServerAutoUpdater>;
+type ServerAutoUpdater = ReturnType<typeof createServerAutoUpdater>;
 
 const tail = (text: string): string => text.length > MESSAGE_TAIL ? `…${text.slice(-MESSAGE_TAIL)}` : text;
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);

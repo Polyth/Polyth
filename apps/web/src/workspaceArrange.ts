@@ -50,13 +50,13 @@ export interface ArrangeRect extends ArrangeItem {
   height: number;
 }
 
-export interface ArrangePoint {
+interface ArrangePoint {
   x: number;
   y: number;
 }
 
 /** A touch press lifts an item after this long without moving; a swipe still scrolls. */
-export const ARRANGE_TOUCH_LIFT_MS = 220;
+const ARRANGE_TOUCH_LIFT_MS = 220;
 /** The same for a list whose rows are mostly tapped and scrolled past (the
  *  navigators' projects): a tap still opens the row, and a pause before a
  *  scroll does not pick it up. */
@@ -256,7 +256,7 @@ function keepTouchMovesCancelable(): void {}
 
 // ---------------------------------------------------------------- the gesture
 
-export interface UseArrangeOptions {
+interface UseArrangeOptions {
   /** The arrangeable items in their committed order. */
   items: readonly ArrangeItem[];
   enabled: boolean;
@@ -308,7 +308,7 @@ export interface ArrangeEngine {
   animateNextLayout(): void;
 }
 
-export interface ArrangeController {
+interface ArrangeController {
   engine: ArrangeEngine;
   /** Ids as drawn: the held item at its hole. */
   order: string[];

@@ -885,7 +885,7 @@ export default function LinkPage({ host, settingsTarget }: {
               action={<CopyButton text={status.hostFingerprint} label={t("tunnel.advanced.copyFingerprint")} />}
             />
           )}
-          {diagnostics.length > 0 && <pre className="pkg-tunnel-diagnostics">{diagnostics.join("\n")}</pre>}
+          {diagnostics.length > 0 && <pre className="pkg-tunnel-diagnostics ui-meta">{diagnostics.join("\n")}</pre>}
         </Section>
         <Section title={t("tunnel.advanced.reset")} tone="danger">
           <Row
@@ -922,7 +922,7 @@ export default function LinkPage({ host, settingsTarget }: {
           )}
         >
           {!phrase && teammates && teammates.length > 0 && (
-            <div className="pkg-tunnel-for">
+            <div className="pkg-tunnel-for ui-meta">
               <span aria-hidden="true">{t("tunnel.for.label")}</span>
               <Select
                 label={t("tunnel.for.label")}
@@ -968,12 +968,12 @@ export default function LinkPage({ host, settingsTarget }: {
                 </p>
               )}
               {!expired && offer.qrPayload && (
-                <p className="pkg-tunnel-computer">
+                <p className="pkg-tunnel-computer ui-meta">
                   <span>{t("tunnel.dialog.computer")}</span>
                   <CopyPairingLink link={offer.qrPayload} t={t} />
                 </p>
               )}
-              <details className="pkg-tunnel-access">
+              <details className="pkg-tunnel-access ui-meta">
                 <summary>
                   <span>{t("tunnel.dialog.accessSummary", { access: accessOptions.find(([id]) => id === access)?.[1] ?? "" })}</span>
                   <Icon icon={ChevronDownIcon} size="sm" />

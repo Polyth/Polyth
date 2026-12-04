@@ -34,7 +34,7 @@ interface GitScanRequest {
   generation: number;
 }
 
-export interface StatusbarDataOptions {
+interface StatusbarDataOptions {
   /** Probe Git for the branch and the changed-file count. Only the full bar
    *  shows them, so the workflow-only strip leaves Git alone. */
   git: boolean;

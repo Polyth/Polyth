@@ -1,6 +1,6 @@
 import type { PendingPermission } from "../../../apps/web/src/reduce.ts";
 
-export interface PermissionGroup {
+interface PermissionGroup {
   key: string;
   requests: PendingPermission[];
 }

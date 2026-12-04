@@ -20,7 +20,7 @@ export function canonicalTourPackageId(packageId: string): string {
 }
 
 /** Minimal shape of a settings.pages slot item as SettingsView sees it. */
-export interface SettingsSlotItemLike {
+interface SettingsSlotItemLike {
   id: string;
   meta?: Record<string, unknown> | undefined;
 }

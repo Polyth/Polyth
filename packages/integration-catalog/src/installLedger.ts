@@ -79,4 +79,3 @@ export function createInstallLedger(directory: string | undefined) {
   };
 }
 
-export type InstallLedger = ReturnType<typeof createInstallLedger>;

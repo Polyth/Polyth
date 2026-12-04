@@ -1345,7 +1345,7 @@ export default function ModelPicker({
                     {tr("harnessmodels.showMore", { count: hiddenMatchCount })}
                   </button>
                 ) : (
-                  <div className="picker-more">{hiddenMatchCount} {tr("picker.moreRefineTheFilter")}</div>
+                  <div className="picker-more ui-meta">{hiddenMatchCount} {tr("picker.moreRefineTheFilter")}</div>
                 ))}
               </div>
             </div>

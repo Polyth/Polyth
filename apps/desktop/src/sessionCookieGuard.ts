@@ -9,7 +9,7 @@ const POLYTH_COOKIE = /^(?:__Host-)?polyth_auth_/;
 /** A Link proxy's session names the proxy's own port. */
 const LINK_PROXY_COOKIE = /^polyth_link_proxy_(\d+)$/;
 
-export interface SessionCookieOwners {
+interface SessionCookieOwners {
   /** This computer's server. Each installation names its own session, so once
    *  that name is known the session goes nowhere else and takes no one else's. */
   local?: { url: string; cookieName?: string | null } | null;

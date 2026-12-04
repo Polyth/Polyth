@@ -161,8 +161,6 @@
 .git-phone-file .git-file-linestat { flex: none; }
 .git-phone-file-note {
   flex: none;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 .git-phone-file-note[data-tone="danger"] { color: var(--red); font-weight: 550; }
 /* Left out of the commit: still listed, still openable, plainly quieter. */
@@ -257,8 +255,6 @@
 }
 .git-phone-branch-note {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.4;
 }
 .git-phone-branch-identity {
@@ -391,8 +387,6 @@ body .sheet-backdrop > .git-phone-layer.git-phone-layer.sheet:focus-visible { ou
   gap: var(--space-1) var(--space-3);
   margin: 0;
   padding: var(--space-2) var(--screen-gutter) 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.4;
 }
 .git-phone-file-meta-path { min-width: 0; overflow-wrap: anywhere; }
@@ -424,8 +418,6 @@ body .sheet-backdrop > .git-phone-layer.git-phone-layer.sheet:focus-visible { ou
 }
 .git-phone-file-position {
   margin-inline-start: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -497,8 +489,6 @@ body .sheet-backdrop > .git-phone-layer.git-phone-layer.sheet:focus-visible { ou
 .git-phone-compare-meta {
   margin: 0;
   padding: var(--space-3) var(--screen-gutter);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 .git-page.git-phone-page .git-branch-review-columns {
   display: block;

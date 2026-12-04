@@ -101,7 +101,7 @@ function LimitWindowRow({
         </div>
       ) : null}
 
-      <div className="usage-limit-window-meta">
+      <div className="usage-limit-window-meta ui-meta">
         {reset ? <span>{tr("usage.limitResetsWhen", { when: reset })}</span> : <span>{tr("usage.limitNoReset")}</span>}
         {prefs.showPace && paceEligible ? (
           state && pace ? (
@@ -151,7 +151,7 @@ function SourceLimits({ provider, now }: { provider: UsageLimitSnapshotDto; now:
           ))}
         </div>
       ) : provider.balances.length === 0 ? (
-        <div className="usage-limit-empty">{tr("usage.limitNoWindows")}</div>
+        <div className="usage-limit-empty ui-meta">{tr("usage.limitNoWindows")}</div>
       ) : null}
     </>
   );
@@ -215,7 +215,7 @@ function ProviderCard({
     >
       <header className="usage-limit-provider-head">
         <div className="usage-limit-provider-copy">
-          <h3>{label}{relayBadge ? <span className="usage-relay-badge" data-state={relayBadge.state}>{tr(relayBadge.state === "now" ? "usage.relayBadgeNow" : relayBadge.state === "next" ? "usage.relayBadgeNext" : "usage.relayBadge", { n: relayBadge.n })}</span> : null}</h3>
+          <h3>{label}{relayBadge ? <span className="usage-relay-badge ui-meta" data-state={relayBadge.state}>{tr(relayBadge.state === "now" ? "usage.relayBadgeNow" : relayBadge.state === "next" ? "usage.relayBadgeNext" : "usage.relayBadge", { n: relayBadge.n })}</span> : null}</h3>
           <p>
             {provider.accountLabel ? <span>{provider.accountLabel}</span> : null}
             {provider.fetchedAt > 0 ? <span>{tr("usage.limitUpdatedWhen", { when: relativeTime(provider.fetchedAt, now) })}</span> : <span>{tr("usage.limitNotFetched")}</span>}

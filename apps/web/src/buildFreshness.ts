@@ -1,7 +1,7 @@
 declare const __POLYTH_WEB_BUILD_ID__: string;
 declare const __POLYTH_WEB_BUILD_FRESHNESS_ENABLED__: boolean;
 
-export const WEB_BUILD_ID_PATH = "/build-id.json";
+const WEB_BUILD_ID_PATH = "/build-id.json";
 export const WEB_BUILD_QUERY = "__polyth_build";
 
 const DEFAULT_RETRY_DELAYS_MS = [400, 1_200, 3_000] as const;
@@ -23,7 +23,7 @@ export function setBuildFreshnessEnabled(enabled: boolean): void {
   for (const listener of [...freshnessStateListeners]) listener(next);
 }
 
-export interface BuildFreshnessOptions {
+interface BuildFreshnessOptions {
   fetchImpl?: typeof fetch;
   reload?: (serverBuildId: string) => void;
   /** Offer a newer build instead of reloading by itself: called once per new
@@ -77,7 +77,7 @@ export function isChunkLoadError(error: unknown): boolean {
   return message !== "" && CHUNK_LOAD_ERROR_PATTERNS.some((pattern) => pattern.test(message));
 }
 
-export interface ChunkLoadRecoveryOptions {
+interface ChunkLoadRecoveryOptions {
   fetchImpl?: typeof fetch;
   windowRef?: Window;
   /** Compiled-in build id; injectable so the recovery is testable. */

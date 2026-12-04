@@ -41,7 +41,7 @@ export function createOutput(opts: { json?: boolean; color?: boolean | undefined
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;]*m/g;
-export const visibleLength = (text: string): number => [...text.replace(ANSI, "")].length;
+const visibleLength = (text: string): number => [...text.replace(ANSI, "")].length;
 
 export function truncate(text: string, max: number): string {
   if (max <= 1) return text.slice(0, Math.max(0, max));

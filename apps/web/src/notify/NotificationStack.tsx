@@ -72,7 +72,7 @@ function plainText(node: ReactNode): string {
 }
 
 /** What a screen reader hears for a record. */
-export function announcementFor(record: Pick<NotificationRecord, "title" | "body">): string {
+function announcementFor(record: Pick<NotificationRecord, "title" | "body">): string {
   const body = plainText(record.body).replace(/\s+/g, " ").trim();
   return body ? `${record.title} — ${body}` : record.title;
 }

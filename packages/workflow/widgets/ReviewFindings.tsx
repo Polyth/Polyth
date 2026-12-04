@@ -17,7 +17,7 @@ export function ReviewFindings({ findings }: { findings: readonly WorkflowReview
   return (
     <ul className="workflow-findings" aria-label={tr("workflowview.reviewFindings")}>
       {findings.map((finding, index) => (
-        <li key={index} className={`workflow-finding is-${finding.severity}`}>
+        <li key={index} className={`workflow-finding ui-meta is-${finding.severity}`}>
           <span className="workflow-finding-mark">
             {tr(finding.severity === "blocker" ? "workflowview.reviewBlocker" : "workflowview.reviewNote")}
           </span>
@@ -75,10 +75,10 @@ export function ReviewDecision({ run, node, primary = true }: { run: WorkflowRun
         <span className="workflow-dispute-mark" aria-hidden="true"><Icon icon={WarningIcon} size="sm" /></span>
         <div className="workflow-dispute-copy">
           <h4 id={titleId} className="workflow-dispute-title">{tr("workflowview.reviewDisputeTitle")}</h4>
-          <p className="workflow-dispute-intro">{tr("workflowview.reviewDisputeIntro", { role: node.role })}</p>
+          <p className="workflow-dispute-intro ui-meta">{tr("workflowview.reviewDisputeIntro", { role: node.role })}</p>
         </div>
       </div>
-      <div className="workflow-dispute-columns" aria-hidden="true">
+      <div className="workflow-dispute-columns ui-meta" aria-hidden="true">
         <span>{tr("workflowview.reviewReviewer")}</span>
         <span>{tr("workflowview.reviewBuilder")}</span>
       </div>
@@ -103,7 +103,7 @@ export function ReviewDecision({ run, node, primary = true }: { run: WorkflowRun
       </ol>
       {asking && (
         <div className="workflow-dispute-note">
-          <label htmlFor={noteId} className="workflow-dispute-note-label">{tr("workflowview.reviewNoteLabel")}</label>
+          <label htmlFor={noteId} className="workflow-dispute-note-label ui-meta">{tr("workflowview.reviewNoteLabel")}</label>
           <Textarea
             id={noteId}
             minRows={2}
@@ -115,7 +115,7 @@ export function ReviewDecision({ run, node, primary = true }: { run: WorkflowRun
           />
         </div>
       )}
-      {!request.canAnotherRound && <p className="workflow-dispute-intro">{tr("workflowview.reviewNoMoreRounds")}</p>}
+      {!request.canAnotherRound && <p className="workflow-dispute-intro ui-meta">{tr("workflowview.reviewNoMoreRounds")}</p>}
       {error && <div className="form-error" role="alert">{error}</div>}
       <div className="workflow-dispute-actions">
         {asking ? (

@@ -29,7 +29,7 @@
  *
  *  Pure: the build (buildConfig.ts) and the browser both read it. */
 export const CSS_LAYERS = ["base", "appearance", "looks"] as const;
-export type CssLayer = (typeof CSS_LAYERS)[number];
+type CssLayer = (typeof CSS_LAYERS)[number];
 
 /** The statement that fixes the order. Repeating it changes nothing, so every
  *  stylesheet that uses a layer starts with it and the order never depends on

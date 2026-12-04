@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ModelRef, MultirunDto, MultirunRunDto } from "@polyth/contracts";
+import type { ModelRef, MultirunRunDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import ModelPicker from "@polyth/models/model-picker";
 import { showSessionChat, useActiveModel, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";

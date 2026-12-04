@@ -28,9 +28,9 @@ export interface AgentEventMark {
 /** Same news after this long still wakes the agent once, to look again. */
 export const HOLD_RECHECK_MS = 3 * 60 * 60_000;
 /** A figure that moved this many points is news. */
-export const HOLD_FIGURE_STEP = 2;
+const HOLD_FIGURE_STEP = 2;
 /** At most this many marks are kept per run. */
-export const EVENT_MARKS_KEPT = 20;
+const EVENT_MARKS_KEPT = 20;
 
 const FIELD_LIMIT = 120;
 const PERCENT = /(\d{1,3}(?:[.,]\d+)?)\s*%/g;
@@ -99,7 +99,7 @@ interface HoldRun {
   marks?: AgentEventMark[];
 }
 
-export type HoldDecision =
+type HoldDecision =
   | { hold: false }
   | { hold: true; since: number; need: string };
 

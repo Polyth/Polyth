@@ -28,11 +28,6 @@ export interface NotificationAccount {
   spaceId: string;
 }
 
-export interface NotificationDelivery {
-  record: NotificationRecord;
-  recipient: NotificationAccount;
-}
-
 /** A notice relayed from a Space the person joined on another server. It
  *  belongs to the person, not to one of their Spaces here. */
 export type JoinedNotice = NotificationRecord & { joinedSpace: NonNullable<NotificationRecord["joinedSpace"]> };

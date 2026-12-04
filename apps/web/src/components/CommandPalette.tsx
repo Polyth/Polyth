@@ -375,7 +375,7 @@ export default function CommandPalette() {
     : tr("commandpalette.searchCommandsProjectsSessionsFilesIsArchived");
   const footer = (
     <div className="palette-footer" id="palette-close-hint">
-      <span className="palette-footer-status" role="status" aria-live="polite">
+      <span className="palette-footer-status ui-ellipsis" role="status" aria-live="polite">
         {loading ? tr("commandpalette.searching") : ""}
       </span>
       <span className="palette-keys">
@@ -391,12 +391,12 @@ export default function CommandPalette() {
       {entry.kind === "cmd" && (
         <>
           <RowIcon glyph={commandIcon(entry.cmd.icon)} />
-          <span className="palette-label">
+          <span className="palette-label ui-ellipsis">
             <Highlight text={entry.cmd.label} query={text} />
             {entry.cmd.checked?.() && <span className="sr-only"> {tr("commandpalette.current")}</span>}
           </span>
           {entry.cmd.checked?.() && <span className="palette-check" aria-hidden="true">✓</span>}
-          {commandHint(entry.cmd) && <kbd className="palette-kbd">{commandHint(entry.cmd)}</kbd>}
+          {commandHint(entry.cmd) && <kbd className="palette-kbd ui-meta">{commandHint(entry.cmd)}</kbd>}
         </>
       )}
       {entry.kind === "workspace" && (
@@ -404,7 +404,7 @@ export default function CommandPalette() {
           <RowIcon glyph={entry.item.kind === "project" ? FolderIcon : ChatIcon} />
           <span className="palette-col">
             <span className="palette-title-line">
-              <span className="palette-label">
+              <span className="palette-label ui-ellipsis">
                 <TermHighlight text={entry.item.title} ranges={searchHighlightRanges(entry.item.title, terms)} />
               </span>
               {entry.item.archived && <span className="palette-status archived"><span className="sr-only">, </span>{tr("commandpalette.archived")}</span>}
@@ -419,7 +419,7 @@ export default function CommandPalette() {
       {entry.kind === "session-search" && (
         <>
           <RowIcon glyph={SearchIcon} />
-          <span className="palette-label">{text ? tr("commandpalette.allChatResults", { query: text }) : tr("commandpalette.searchInsideConversations")}</span>
+          <span className="palette-label ui-ellipsis">{text ? tr("commandpalette.allChatResults", { query: text }) : tr("commandpalette.searchInsideConversations")}</span>
           {!phone && <span className="palette-meta">{tr("shell.searchSessions")}</span>}
         </>
       )}
@@ -427,7 +427,7 @@ export default function CommandPalette() {
         <>
           <RowIcon glyph={entry.hit.kind === "dir" ? FolderIcon : FileIcon} />
           <span className="palette-col">
-            <span className="palette-label mono"><Highlight text={baseOf(entry.hit.path)} query={text} /></span>
+            <span className="palette-label ui-ellipsis mono"><Highlight text={baseOf(entry.hit.path)} query={text} /></span>
             {(dirOf(entry.hit.path) || repositories.length > 1) && <span className="palette-sub mono" title={entry.hit.path}>{repositories.length > 1 ? `${entry.hit.repositoryAlias} · ` : ""}{compactResourcePath(dirOf(entry.hit.path), phone ? 38 : 80)}</span>}
           </span>
           <span className="palette-meta">{entry.hit.kind === "dir" ? tr("commandpalette.folder") : tr("commandpalette.openInEditor")}</span>

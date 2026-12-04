@@ -76,7 +76,7 @@ export function upkeepSpec(projectId: string, onView: (view: MemoryUpkeepView) =
 
 // ---- one saved memory ---------------------------------------------------------
 
-export type RecordText = Omit<EditorDraft, "id" | "revision">;
+type RecordText = Omit<EditorDraft, "id" | "revision">;
 
 export const sourceLabel = (source: MemorySourceRef): string => source.document ?? source.commit ?? source.sessionId ?? source.kind;
 
@@ -138,7 +138,7 @@ export function patchOf(text: RecordText, original?: Pick<Origin, "sources" | "a
 }
 
 /** Why a record cannot be stored yet, or null. */
-export function recordProblem(text: Pick<RecordText, "title" | "body">, t: Translate): string | null {
+function recordProblem(text: Pick<RecordText, "title" | "body">, t: Translate): string | null {
   if (!text.title.trim()) return `${t("memory.field.title")}: ${t("memory.editor.titlePlaceholder")}`;
   if (!text.body.trim()) return `${t("memory.field.body")}: ${t("memory.editor.bodyPlaceholder")}`;
   const bytes = byteLength(text.body);
@@ -178,7 +178,7 @@ export function recordSpec({ projectId, id, read, onRecord, t }: {
 
 // ---- one of the person's own notes --------------------------------------------
 
-export type NoteText = Pick<MemoryDto, "title" | "body">;
+type NoteText = Pick<MemoryDto, "title" | "body">;
 
 export const noteSnapshot = (note: MemoryDto): SettingsSnapshot<NoteText> => ({ value: { title: note.title, body: note.body }, revision: note.revision });
 

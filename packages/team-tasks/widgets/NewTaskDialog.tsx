@@ -111,11 +111,11 @@ function NewTaskForm({ host, request }: { host: WebPackageHost; request: NewTask
     >
       <div className="team-task-form">
         {loadError && <Notice tone="error" role="alert">{loadError}</Notice>}
-        {!draft && !loadError && <p className="team-task-form__status" role="status">{tr("common.loading")}</p>}
+        {!draft && !loadError && <p className="team-task-form__status ui-meta" role="status">{tr("common.loading")}</p>}
         {draft && (
           <>
             <label className="team-task-form__field">
-              <span className="team-task-form__label">{tr("teamtasks.field.title")}</span>
+              <span className="team-task-form__label ui-meta">{tr("teamtasks.field.title")}</span>
               <TextInput
                 value={draft.title}
                 maxLength={TEAM_TASK_TITLE_MAX}
@@ -124,7 +124,7 @@ function NewTaskForm({ host, request }: { host: WebPackageHost; request: NewTask
               />
             </label>
             <label className="team-task-form__field">
-              <span className="team-task-form__label">{tr("teamtasks.field.brief")}</span>
+              <span className="team-task-form__label ui-meta">{tr("teamtasks.field.brief")}</span>
               <Textarea
                 value={draft.brief}
                 rows={5}
@@ -134,7 +134,7 @@ function NewTaskForm({ host, request }: { host: WebPackageHost; request: NewTask
               />
             </label>
             <div className="team-task-form__field">
-              <span className="team-task-form__label">{tr("teamtasks.field.builder")}</span>
+              <span className="team-task-form__label ui-meta">{tr("teamtasks.field.builder")}</span>
               <Select
                 label={tr("teamtasks.field.builder")}
                 value={draft.builder}
@@ -144,7 +144,7 @@ function NewTaskForm({ host, request }: { host: WebPackageHost; request: NewTask
               />
             </div>
             <div className="team-task-form__field">
-              <span className="team-task-form__label">{tr("teamtasks.field.reviewer")}</span>
+              <span className="team-task-form__label ui-meta">{tr("teamtasks.field.reviewer")}</span>
               <Select
                 label={tr("teamtasks.field.reviewer")}
                 value={draft.reviewer}
@@ -158,7 +158,7 @@ function NewTaskForm({ host, request }: { host: WebPackageHost; request: NewTask
             </div>
             {projectless && (
               <div className="team-task-form__field">
-                <span className="team-task-form__label">{tr("teamtasks.field.project")}</span>
+                <span className="team-task-form__label ui-meta">{tr("teamtasks.field.project")}</span>
                 <Select
                   label={tr("teamtasks.field.project")}
                   value={projectId ?? ""}

@@ -22,7 +22,7 @@ import type {
 import type { ProjectRegistryState } from "./projectRegistry.ts";
 
 /** The main process keeps at most this many rows per server. */
-export const ZONE_PROJECT_LIMIT = 200;
+const ZONE_PROJECT_LIMIT = 200;
 const ZONE_ICON_LIMIT = 4096;
 const REPORT_DELAY_MS = 600;
 
@@ -41,7 +41,7 @@ export function zoneProjectsOf(projects: readonly Project[]): DesktopServerZoneP
   }));
 }
 
-export interface ServerZonesState {
+interface ServerZonesState {
   /** Null until the app answered, and where there are no zones at all. */
   view: DesktopServerZonesView | null;
   /** The server on screen, for its own zone's heading. */
@@ -52,7 +52,7 @@ export interface ServerZonesState {
 
 const EMPTY: ServerZonesState = { view: null, current: null, opening: null };
 
-export interface ServerZonesStore {
+interface ServerZonesStore {
   getState(): ServerZonesState;
   subscribe(listener: () => void): () => void;
   /** Lists the page's projects once they are known and whenever they change. */
@@ -65,7 +65,7 @@ export interface ServerZonesStore {
 
 /** What the store asks of the app around the page: Polyth Desktop's bridge
  *  as it is, or the phone apps' Link plugin behind the same names. */
-export interface ZonesApi {
+interface ZonesApi {
   getInfo(): Promise<{ server?: DesktopServerInfo }>;
   servers?: {
     zones?(): Promise<DesktopServerZonesView>;

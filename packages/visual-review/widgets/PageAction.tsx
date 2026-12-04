@@ -26,7 +26,7 @@ const isPage = (value: unknown): value is WebPageHandle =>
 const reasonOf = (error: unknown): string => (error instanceof Error && error.message ? error.message : String(error));
 
 /** The marked snapshots of one tab that the review already holds. */
-export function earlierSnapshots(target: ReviewTarget, tabId: string): WebMediaItem[] {
+function earlierSnapshots(target: ReviewTarget, tabId: string): WebMediaItem[] {
   const { draft } = getReview(target);
   return draft.sources
     .filter((source) => source.kind === "image" && source.web?.tabId === tabId && source.url && marksOf(draft, source.id).length > 0)

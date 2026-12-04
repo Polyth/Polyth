@@ -17,7 +17,7 @@ export interface EditFragment {
   removed: readonly string[];
 }
 
-export interface FileFragments {
+interface FileFragments {
   /** Path as the tool wrote it (absolute or relative). */
   path: string;
   fragments: EditFragment[];

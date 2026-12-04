@@ -9,7 +9,7 @@ const qs = (values: Record<string, string | undefined>) =>
 
 export interface StudioScope { projectId: string; sessionId: string }
 
-export interface StateResponse {
+interface StateResponse {
   unchanged?: boolean;
   revision: string | null;
   state?: StudioState | null;

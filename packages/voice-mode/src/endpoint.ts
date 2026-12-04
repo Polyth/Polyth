@@ -10,9 +10,9 @@
 // the configured pause.
 import type { VoicePause } from "./prefs.ts";
 
-export type PhraseEnding = "complete" | "question" | "open" | "continuing";
+type PhraseEnding = "complete" | "question" | "open" | "continuing";
 
-export interface PauseProfile {
+interface PauseProfile {
   /** After a finished statement. */
   complete: number;
   /** After a question: the speaker is handing the turn over. */

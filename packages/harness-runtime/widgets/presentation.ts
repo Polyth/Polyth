@@ -57,7 +57,7 @@ export const signInEndsSoon = (row: Pick<HarnessSnapshot, "availability">, now: 
   && harnessSignInExpiry(row.availability.authExpiresAt, now).level !== "none";
 
 /** A row whose readiness Settings is still checking natively. */
-export type HarnessCheckState = { checking?: boolean };
+type HarnessCheckState = { checking?: boolean };
 
 /** Rows kept from an earlier answer carry `stale`. That only matters when the
  *  latest check failed; a cached ready row is ready while it revalidates. */
@@ -86,7 +86,7 @@ export const availabilityLabel = (row: HarnessSnapshot, check: HarnessCheckState
 };
 
 /** One status family per state, so color always pairs with the label. */
-export type HarnessStatusTone = "success" | "warning" | "danger" | "neutral";
+type HarnessStatusTone = "success" | "warning" | "danger" | "neutral";
 export const statusTone = (row: HarnessSnapshot): HarnessStatusTone => {
   switch (row.availability.state) {
     case "ready": return "success";
@@ -121,7 +121,7 @@ export function displayVersion(text: string | undefined): string | undefined {
 /** What a person can do next to make a harness usable. `sign-in-again` is
  *  offered on a signed-in harness so switching or refreshing a login is one
  *  click away; it is never the primary call to action. */
-export type HarnessSetupStep =
+type HarnessSetupStep =
   | { kind: "install"; command: string }
   | { kind: "sign-in"; command: string }
   | { kind: "sign-in-again"; command: string }
@@ -165,7 +165,7 @@ export function harnessSummary(rows: HarnessSnapshot[], options: { checking?: Re
   return { ready, attention, signIn, off, missing, checking, unverified, updates, signInEnding };
 }
 
-export const orderedHarnesses = (rows: HarnessSnapshot[]) => rows.toSorted((a, b) => a.policy.priority - b.policy.priority || a.identity.id.localeCompare(b.identity.id));
+const orderedHarnesses = (rows: HarnessSnapshot[]) => rows.toSorted((a, b) => a.policy.priority - b.policy.priority || a.identity.id.localeCompare(b.identity.id));
 /** An extra login of a multi-account family (`<family>-<account>`): not the
  *  family's default harness, which has no account label, nor its Relay. */
 const extraAccount = (row: HarnessSnapshot) => Boolean(row.identity.accounts && row.identity.accountLabel?.trim());

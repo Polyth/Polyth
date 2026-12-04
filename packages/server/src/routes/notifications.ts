@@ -30,7 +30,7 @@ const ACTION_SEGMENTS = new Set(["read", "read-all", "clear"]);
 /** Projects the caller can open now. A row whose project is outside this set
  *  (access revoked, project removed or limited away) is not shown or counted;
  *  it stays retained, so regaining access brings it back. */
-export type VisibleNotificationProjects = (space: RouteRequest["space"]) => Promise<ReadonlySet<string>>;
+type VisibleNotificationProjects = (space: RouteRequest["space"]) => Promise<ReadonlySet<string>>;
 
 export function notificationRoutes(notifications: NotificationStore, visibleProjects?: VisibleNotificationProjects): RouteHandler {
   return async (rc) => {

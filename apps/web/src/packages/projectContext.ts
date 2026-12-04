@@ -3,7 +3,7 @@ import type { ProjectContextContribution, ProjectContextSnapshot, Unregister } f
 import { assertOwnerCanReplace } from "./ownership.ts";
 import { isProjectContributionRelevant, subscribeProjectRelevance } from "./projectRelevance.ts";
 
-export interface BoundProjectContextContribution {
+interface BoundProjectContextContribution {
   id: string;
   ownerPackageId: string;
   order: number;
@@ -57,7 +57,7 @@ export function registerProjectContext(
   };
 }
 
-export function listProjectContextContributions(): BoundProjectContextContribution[] {
+function listProjectContextContributions(): BoundProjectContextContribution[] {
   return [...registry.entries()]
     .filter(([, entry]) => isProjectContributionRelevant(entry.ownerPackageId, entry.contribution.projectAffinity))
     .map(([id, entry]) => ({
@@ -101,12 +101,12 @@ export function listProjectContextRecommendedWidgetIds(projectId: string | null)
   return ids;
 }
 
-export function subscribeProjectContext(listener: () => void): () => void {
+function subscribeProjectContext(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
-export function projectContextVersion(): number {
+function projectContextVersion(): number {
   return version;
 }
 
@@ -115,7 +115,3 @@ export function useProjectContextSnapshots(projectId: string | null): ProjectCon
   return listProjectContextSnapshots(projectId);
 }
 
-export function useProjectContextRecommendedWidgetIds(projectId: string | null): readonly string[] {
-  useSyncExternalStore(subscribeProjectContext, projectContextVersion);
-  return listProjectContextRecommendedWidgetIds(projectId);
-}

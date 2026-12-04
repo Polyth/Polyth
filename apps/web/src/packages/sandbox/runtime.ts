@@ -36,10 +36,9 @@ import { getState, openWorkspacePane, setRailPlugin, workspaceSessionId } from "
 import { loadSettings } from "../../settings.ts";
 import { registerComposerActionDeliverer, takePendingComposerAction, clearPackageComposerActions } from "./composerAction.ts";
 
-const CONTRIBUTION_SURFACE = "__contributions__";
 const USER_INTENT_WINDOW_MS = 10_000;
 
-export interface HostContributionInvocationRequest {
+interface HostContributionInvocationRequest {
   kind: ContributionInvocationKind;
   contributionId: string;
   sessionId?: string;
@@ -86,7 +85,7 @@ interface LiveRuntime extends SandboxRuntime {
 }
 
 /** Notifications one runtime raised through `ui.toast` and still shows. */
-export interface SandboxToasts {
+interface SandboxToasts {
   live: Set<string>;
   count: number;
 }
@@ -249,18 +248,6 @@ function consumeAbandonedInvocation(
     // Disable/update may have revoked the package lease first. Either way the
     // authority is gone; teardown must never be held open by cleanup I/O.
   });
-}
-
-export async function invokeSandboxContribution(
-  plugin: InstalledPluginDto,
-  request: HostContributionInvocationRequest,
-): Promise<ContributionResult | undefined> {
-  const runtime = await acquireSandboxRuntime(plugin, CONTRIBUTION_SURFACE);
-  try {
-    return await runtime.invokeContribution(request);
-  } finally {
-    runtime.dispose();
-  }
 }
 
 export async function acquireSandboxRuntime(

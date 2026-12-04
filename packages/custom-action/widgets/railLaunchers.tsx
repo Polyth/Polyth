@@ -58,7 +58,7 @@ function ActionMark({ host, actionId, size = 15, strokeWidth = 1.8 }: MarkProps 
 
 /** Press from a rail: the same rules as a tile, with a result card standing
  *  in for the tile's run sheet. */
-export function pressFromRail(host: WebPackageHost, actionId: string): void {
+function pressFromRail(host: WebPackageHost, actionId: string): void {
   const snapshot = getSnapshot();
   const action = snapshot.actions.find((item) => item.id === actionId);
   if (!action) return;

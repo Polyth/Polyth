@@ -27,7 +27,7 @@ import {
 } from "../../../apps/web/src/components/ui/index.ts";
 
 /** One model as the server's model routes report it. */
-export interface ModelState {
+interface ModelState {
   id: string;
   label: string;
   state: "missing" | "downloading" | "installed" | "failed";
@@ -44,7 +44,7 @@ interface ModelsResponse {
 }
 
 /** A local listening offer joined with what the server holds of its model. */
-export interface ModelRow {
+interface ModelRow {
   offer: VoiceOffer | null;
   id: string;
   label: string;
@@ -57,10 +57,10 @@ export interface ModelRow {
   totalBytes: number;
 }
 
-export type ModelLanguageFilter = "mine" | "all" | string;
+type ModelLanguageFilter = "mine" | "all" | string;
 
 /** What makes one model a better pick than another the person holds. */
-export type BetterReason = "accuracy" | "speed" | "size" | "languages";
+type BetterReason = "accuracy" | "speed" | "size" | "languages";
 
 const fetchJson = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   const response = await fetch(path, init);

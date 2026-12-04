@@ -33,8 +33,6 @@
 }
 
 .chat-memory-option-hint {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -60,8 +58,6 @@
 
 .chat-memory-note {
   margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   max-width: 65ch;
 }

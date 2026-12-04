@@ -51,7 +51,7 @@ const RUN_REFUSALS: Partial<Record<string, Parameters<typeof tr>[0]>> = {
   unavailable: "agents.refusedRestarting",
 };
 
-export function runRefusal(cause: unknown): unknown {
+function runRefusal(cause: unknown): unknown {
   const code = (cause as { code?: unknown } | null)?.code;
   const key = typeof code === "string" ? RUN_REFUSALS[code] : undefined;
   return key ? new Error(tr(key)) : cause;

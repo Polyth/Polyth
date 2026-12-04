@@ -15,7 +15,7 @@
 import { useCallback, useRef, type MutableRefObject, type RefCallback } from "react";
 import { motionIsReduced } from "./motionPresence.ts";
 
-export interface ExitGhostSpec {
+interface ExitGhostSpec {
   /** Selects the exit animation: `[data-exit-ghost="<kind>"]`. */
   kind: string;
   /** Custom properties the exit reads (where a swipe left the surface, its pace). */

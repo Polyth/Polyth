@@ -116,7 +116,7 @@ const mediaKindOf = (path: string): MediaKind | null => {
 };
 
 /** Coordinators (tree, git) listen for this to refresh after file ops. */
-export interface FilesChangedDetail {
+interface FilesChangedDetail {
   projectId?: string;
   sessionId?: string | null;
   repositoryId?: string;
@@ -1010,10 +1010,10 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
             onChange={(value) => { if ((value === "preview") === editing) setPreviewMode(value === "preview"); }}
           />
         )}
-        {live?.kind === "saving" && <span className="editor-save-state">{tr("common.saving")}</span>}
-        {live?.kind === "saved" && <span className="editor-save-state">{tr("common.saved")}</span>}
+        {live?.kind === "saving" && <span className="editor-save-state ui-meta">{tr("common.saving")}</span>}
+        {live?.kind === "saved" && <span className="editor-save-state ui-meta">{tr("common.saved")}</span>}
         {flash && <span className="editor-flash">{flash}</span>}
-        {inlineStatus && <span className="editor-save-state">{inlineStatus}</span>}
+        {inlineStatus && <span className="editor-save-state ui-meta">{inlineStatus}</span>}
         <span className="header-spacer" />
         {gotoOpen && (
           <span className="editor-goto">
@@ -1378,7 +1378,7 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
 
 /** Slice-3 registration: the "file" kind resolves to FilePane. Idempotent by
  *  module identity — importing this file installs the provider once. */
-export function registerFilePaneProvider(): () => void {
+function registerFilePaneProvider(): () => void {
   return registerPaneProvider({
     kind: "file",
     title: baseOf,

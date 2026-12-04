@@ -6,7 +6,7 @@ import { Component, createElement, useSyncExternalStore, type ComponentType, typ
 import type { MarkdownFenceAction, MarkdownFenceRegistration, MarkdownFenceRendererProps, Unregister } from "@polyth/web-sdk";
 
 /** Fences the host renders itself; a package cannot take them over. */
-export const BUILT_IN_FENCES: ReadonlySet<string> = new Set(["mermaid", "json"]);
+const BUILT_IN_FENCES: ReadonlySet<string> = new Set(["mermaid", "json"]);
 const LANGUAGE_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 
 interface Entry {

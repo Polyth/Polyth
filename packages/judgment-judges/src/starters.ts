@@ -10,7 +10,7 @@ import { MESSAGE_PRESETS, type JudgeInput } from "./types.ts";
 
 /** What a judge is about; the list and the template gallery group and mark judges by it. */
 export type JudgeCategory = "permissions" | "actions" | "long-work" | "quality" | "limits" | "attention";
-export type StarterText = (key: JudgmentJudgesMessageKey) => string;
+type StarterText = (key: JudgmentJudgesMessageKey) => string;
 
 export interface StarterTemplate {
   id: string;

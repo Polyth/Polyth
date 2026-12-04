@@ -30,7 +30,7 @@ export interface PinMetrics {
   floor: number;
 }
 
-export type PinRole = "current" | "tab" | "below";
+type PinRole = "current" | "tab" | "below";
 
 export interface PinCard {
   /** Index into the boxes. */
@@ -237,7 +237,7 @@ export function layoutPins(boxes: readonly PinBox[], m: PinMetrics, max: number)
 }
 
 /** Where the list visibly ends above the bottom stack. */
-export interface PinListEnd {
+interface PinListEnd {
   /** Nothing of the list shows below this line. */
   cut: number;
   /** The section whose island the cut closes (its bottom corners round off

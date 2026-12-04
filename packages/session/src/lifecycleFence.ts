@@ -1,4 +1,4 @@
-export interface LifecycleFence {
+interface LifecycleFence {
   /**
    * Resolve a read only when no lifecycle mutation overlapped it. If a mutation
    * starts while the read is in flight, its result is stale by definition and

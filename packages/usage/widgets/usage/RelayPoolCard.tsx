@@ -66,10 +66,10 @@ function MemberRow({
   const expandable = Boolean(source && renderSource);
   const content = (
     <>
-      <span className="usage-relay-member-place" aria-hidden="true">{place}</span>
+      <span className="usage-relay-member-place ui-meta" aria-hidden="true">{place}</span>
       <span className="usage-relay-member-title">
-        <span className="usage-relay-member-name">{name}</span>
-        {state ? <span className="usage-relay-member-state">{state}</span> : null}
+        <span className="usage-relay-member-name ui-ellipsis">{name}</span>
+        {state ? <span className="usage-relay-member-state ui-meta">{state}</span> : null}
       </span>
       <span className="usage-relay-member-value">{value}</span>
       {expandable ? <Icon icon={ChevronDownIcon} size="sm" className="usage-relay-member-chevron" /> : null}
@@ -165,7 +165,7 @@ export function RelayPoolCard({
       </ol>
       {/* The rows already say who runs and who follows; the sentence only
           speaks when nobody can run. */}
-      {members.length >= 2 && !anyRunning ? <p className="usage-relay-sentence">{relayPoolSentence(relay, now)}</p> : null}
+      {members.length >= 2 && !anyRunning ? <p className="usage-relay-sentence ui-meta">{relayPoolSentence(relay, now)}</p> : null}
     </section>
   );
 }

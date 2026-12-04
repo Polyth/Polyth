@@ -16,21 +16,21 @@ export function normalizeLabel(value: unknown): string {
   return Array.from(line).slice(0, LABEL_MAX).join("").trim();
 }
 
-export const STEP_KINDS = ["focus", "break"] as const;
-export type StepKind = (typeof STEP_KINDS)[number];
+const STEP_KINDS = ["focus", "break"] as const;
+type StepKind = (typeof STEP_KINDS)[number];
 
 /** Colours a step can wear; each maps to a host colour token (styles.css). */
 export const STEP_COLORS = ["accent", "red", "amber", "green", "teal", "blue", "purple", "pink"] as const;
-export type StepColor = (typeof STEP_COLORS)[number];
+type StepColor = (typeof STEP_COLORS)[number];
 
 /** Built-in step names, translated on screen; a step the person named shows
  *  its own name instead. */
-export const STEP_PRESETS = ["focus", "short", "long", "break", "stand", "sit"] as const;
-export type StepPreset = (typeof STEP_PRESETS)[number];
+const STEP_PRESETS = ["focus", "short", "long", "break", "stand", "sit"] as const;
+type StepPreset = (typeof STEP_PRESETS)[number];
 
 /** The ready-made cycles. Their ids are `builtin:<preset>`. */
-export const CYCLE_PRESETS = ["pomodoro", "52-17", "50-10", "90-20", "sit-stand"] as const;
-export type CyclePreset = (typeof CYCLE_PRESETS)[number];
+const CYCLE_PRESETS = ["pomodoro", "52-17", "50-10", "90-20", "sit-stand"] as const;
+type CyclePreset = (typeof CYCLE_PRESETS)[number];
 
 export interface CycleStep {
   /** The person's name; "" shows the preset's or the kind's built-in name. */
@@ -53,7 +53,7 @@ export interface CycleSet {
 export const STEP_MINUTES = Object.freeze({ min: 1, max: 240 });
 export const MAX_STEPS = 16;
 export const MAX_CYCLES = 24;
-export const BUILTIN_PREFIX = "builtin:";
+const BUILTIN_PREFIX = "builtin:";
 export const DEFAULT_CYCLE_ID = `${BUILTIN_PREFIX}pomodoro`;
 
 const step = (preset: StepPreset, minutes: number, kind: StepKind, color: StepColor): CycleStep =>
@@ -105,7 +105,7 @@ export function clampMinutes(value: number): number {
 const record = (raw: unknown): Record<string, unknown> | null =>
   raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
 
-export function parseStep(raw: unknown): CycleStep | null {
+function parseStep(raw: unknown): CycleStep | null {
   const value = record(raw);
   if (!value || typeof value.minutes !== "number") return null;
   const kind = STEP_KINDS.includes(value.kind as StepKind) ? value.kind as StepKind : "focus";
@@ -121,7 +121,7 @@ export function parseStep(raw: unknown): CycleStep | null {
 
 const ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 
-export function parseCycle(raw: unknown): CycleSet | null {
+function parseCycle(raw: unknown): CycleSet | null {
   const value = record(raw);
   if (!value || typeof value.id !== "string" || !ID_PATTERN.test(value.id) || !Array.isArray(value.steps)) return null;
   const steps = value.steps.map(parseStep).filter((item): item is CycleStep => item !== null).slice(0, MAX_STEPS);

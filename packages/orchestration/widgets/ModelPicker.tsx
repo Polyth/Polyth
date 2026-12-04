@@ -83,7 +83,7 @@ export default function ModelPicker({ title, disabledReasons, onPick, onClose }:
           <div id="orch-picker-list" className="orch-picker-list" role="listbox" ref={listRef}>
             {groups.map((group) => (
               <div key={group.id} className="orch-picker-group" role="group" aria-label={group.title}>
-                <h4 className="orch-picker-group-title">{group.title}</h4>
+                <h4 className="orch-picker-group-title ui-meta">{group.title}</h4>
                 {group.models.map((model) => {
                   index += 1;
                   const at = index;
@@ -108,7 +108,7 @@ export default function ModelPicker({ title, disabledReasons, onPick, onClose }:
                         </strong>
                         {model.runs && <em>{model.runs}</em>}
                       </span>
-                      <span className="orch-picker-sub">{[model.providerName ?? model.providerID, harnessLabel(model.harnessId)].join(" · ")}</span>
+                      <span className="orch-picker-sub ui-meta">{[model.providerName ?? model.providerID, harnessLabel(model.harnessId)].join(" · ")}</span>
                       <span className="orch-picker-chips">
                         {reason && <span className="orch-chip orch-chip--neutral">{reason}</span>}
                         {!model.available && <span className="orch-chip orch-chip--neutral">{tr("orchestration.status.unavailable")}</span>}

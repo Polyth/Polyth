@@ -14,7 +14,7 @@ interface Entry {
 }
 
 /** Reads younger than this skip the network for slow-changing lists. */
-export const FRESH_MS = 60_000;
+const FRESH_MS = 60_000;
 const LIMIT = 240;
 const entries = new Map<string, Entry>();
 

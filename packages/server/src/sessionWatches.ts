@@ -27,9 +27,9 @@ const REASONS = ["completed", "error", "aborted", "paused"] as const satisfies r
 const DEFAULT_EVENTS = ["completed", "error", "aborted"] as const satisfies readonly ServerSessionWatchReason[];
 const DELIVERIES = ["observe", "wake"] as const satisfies readonly ServerSessionWatchDelivery[];
 /** `SessionWait.kind` of a wake watch shown on the chat it wakes. */
-export const SESSION_WATCH_WAIT_KIND = "session";
+const SESSION_WATCH_WAIT_KIND = "session";
 
-export interface SessionWatchCoordinator extends ServerSessionWatchService {
+interface SessionWatchCoordinator extends ServerSessionWatchService {
   /** Event-driven kick from the canonical turnStopped seam. */
   kick(sourceSessionId: string): Promise<void>;
   /** The target's pause ended: deliver the wakes held for it. */

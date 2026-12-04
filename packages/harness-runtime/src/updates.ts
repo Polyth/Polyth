@@ -2,7 +2,7 @@ import type { HarnessDescriptor, HarnessReleaseSource, HarnessSnapshot, HarnessU
 import { workstationEdition } from "./edition.ts";
 
 /** A version split into its numeric core and an optional `-suffix`. */
-export type HarnessVersion = { text: string; core: number[]; suffix?: string };
+type HarnessVersion = { text: string; core: number[]; suffix?: string };
 
 const VERSION_TOKEN = /\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?/;
 const PRERELEASE = /^(?:alpha|beta|rc|next|canary|pre|dev)(?:[0-9.]*)?(?:[.-]|$)/i;
@@ -64,14 +64,14 @@ const FAILURE_TTL_MS = 15 * 60_000;
 const FORCE_FLOOR_MS = 60_000;
 const MAX_ENTRIES = 64;
 
-export type HarnessLatestRelease = { version?: string; checkedAt: number; error?: string };
+type HarnessLatestRelease = { version?: string; checkedAt: number; error?: string };
 export type HarnessUpdateChecker = {
     /** Newest published version; never throws, failures carry `error`. */
     latest(source: HarnessReleaseSource, options?: { force?: boolean }): Promise<HarnessLatestRelease>;
     forget(source: HarnessReleaseSource): void;
 };
 
-export function releaseSourceKey(source: HarnessReleaseSource): string {
+function releaseSourceKey(source: HarnessReleaseSource): string {
     return source.kind === "npm"
         ? `npm:${source.package}@${source.distTag ?? "latest"}`
         : `page:${source.url}#${source.pattern}`;

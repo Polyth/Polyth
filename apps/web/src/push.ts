@@ -16,7 +16,7 @@ export function webPushDeliveryActive(): boolean {
   return registeredPushEndpoint !== null;
 }
 
-export function pushSupported(): boolean {
+function pushSupported(): boolean {
   return typeof navigator !== "undefined"
     && "serviceWorker" in navigator
     && typeof window !== "undefined"
@@ -52,7 +52,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   return navigator.serviceWorker.register("/sw.js", { scope: "/" });
 }
 
-export async function pushSubscription(): Promise<PushSubscription | null> {
+async function pushSubscription(): Promise<PushSubscription | null> {
   if (!pushSupported()) return null;
   const reg = await navigator.serviceWorker.getRegistration("/");
   if (!reg) return null;
@@ -112,7 +112,7 @@ export async function enablePush(): Promise<void> {
   await mintPushSubscription();
 }
 
-export interface PushTestResult {
+interface PushTestResult {
   sent: number;
   /** Subscriptions the push service reported expired (404/410); removed. */
   dropped: number;

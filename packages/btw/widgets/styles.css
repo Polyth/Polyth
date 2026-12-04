@@ -119,10 +119,6 @@
 }
 .btw-earlier-question {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .btw-earlier-chevron {
   display: inline-grid;
@@ -237,12 +233,8 @@
 }
 .btw-card-note {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   color: var(--faint);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .btw-card-foot .btw-follow-up { flex: none; }

@@ -834,7 +834,7 @@ export const flushAssistantOnIdle = (state: TranslateState): RuntimeEvent[] => {
   return out;
 };
 
-export type TerminalStateEvidence = Partial<ComparableRuntimeRevision> & {
+type TerminalStateEvidence = Partial<ComparableRuntimeRevision> & {
   state: "idle" | "failed" | "interrupted";
 };
 
@@ -924,7 +924,7 @@ export const modelUnavailableOf = (ev: OcEvent): boolean =>
 
 // ------------------------------------------------ semantic observation ingestion
 
-export type ObservationChannel = "sse" | "pull";
+type ObservationChannel = "sse" | "pull";
 
 export interface ObservationBinding {
   authorityId: string;
@@ -934,7 +934,7 @@ export interface ObservationBinding {
   reconciliationOrdinal: number;
 }
 
-export interface NormalizeOcObservationInput {
+interface NormalizeOcObservationInput {
   data: unknown;
   channel: ObservationChannel;
   observed: ObservationBinding;
@@ -947,7 +947,7 @@ export interface NormalizeOcObservationInput {
   cursorAfter?: string;
 }
 
-export const observationCheckpointKey = (
+const observationCheckpointKey = (
   artifactKind: ObservationArtifactKind,
   entityId: string,
 ): string => `${artifactKind}:${entityId}`;
@@ -960,7 +960,7 @@ export const indexObservationCheckpoints = (
     checkpoint,
   ]));
 
-export interface NormalizedOcObservation {
+interface NormalizedOcObservation {
   channel: ObservationChannel;
   entityKey: string;
   identity: ObservationIdentity;
@@ -977,7 +977,7 @@ export interface NormalizedOcObservation {
   };
 }
 
-export type OcObservationNormalization =
+type OcObservationNormalization =
   | { kind: "accepted"; observation: NormalizedOcObservation }
   | { kind: "stale" }
   | {
@@ -991,7 +991,7 @@ const sameLocation = (left: RuntimeLocation, right: RuntimeLocation): boolean =>
   && (left.workspace ?? "") === (right.workspace ?? "");
 
 /** Fences are evaluated before event parsing or translation mutates state. */
-export const isCurrentObservation = (
+const isCurrentObservation = (
   observed: ObservationBinding,
   current: ObservationBinding,
 ): boolean =>
@@ -1033,7 +1033,7 @@ const valueRevision = (value: unknown): string | undefined => {
   return undefined;
 };
 
-export interface ComparableRuntimeRevision {
+interface ComparableRuntimeRevision {
   watermark: string;
   comparison: {
     domain: string;
@@ -1528,7 +1528,7 @@ const runtimeEventInput = (event: RuntimeEvent): CanonicalEventInput => {
   };
 };
 
-export interface IngestNormalizedObservationInput {
+interface IngestNormalizedObservationInput {
   store: Pick<SessionStore, "ingestObservation">;
   sessionId: string;
   observation: NormalizedOcObservation;
@@ -1536,7 +1536,7 @@ export interface IngestNormalizedObservationInput {
 
 /** Claim, append the complete canonical batch, checkpoint, and cursor through
  * SessionStore's single ingestion transaction. */
-export const ingestNormalizedObservation = (
+const ingestNormalizedObservation = (
   input: IngestNormalizedObservationInput,
 ): Promise<ObservationIngestionResult> => {
   const observation = input.observation;
@@ -1575,13 +1575,13 @@ export const ingestNormalizedObservation = (
   });
 };
 
-export interface NormalizeAndIngestOcObservationInput
+interface NormalizeAndIngestOcObservationInput
   extends Omit<NormalizeOcObservationInput, "checkpoint"> {
   store: Pick<SessionStore, "ingestObservation" | "observationCheckpoint">;
   sessionId: string;
 }
 
-export type OcObservationIngestion =
+type OcObservationIngestion =
   | OcObservationNormalization
   | { kind: "ingested"; result: ObservationIngestionResult; observation: NormalizedOcObservation };
 

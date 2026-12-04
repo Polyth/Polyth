@@ -51,7 +51,7 @@ export function openSearchHit(sessionId: string, seq?: number): Promise<void> {
 }
 
 /** Listbox wiring of a row inside the full search; rows elsewhere are plain buttons. */
-export interface SearchRowOption {
+interface SearchRowOption {
   id: string;
   selected: boolean;
   onHover: () => void;
@@ -95,7 +95,7 @@ export function SessionSearchChatRow({
       <span className={`dot ${session.status}`} aria-hidden="true" />
       <span className="session-search-row-main">
         <span className="session-search-title"><Highlighted text={title} ranges={highlightRanges(title, terms)} /></span>
-        <span className="session-search-sub">
+        <span className="session-search-sub ui-meta">
           {projectName && <span className="session-search-project">{projectName}</span>}
           {session.branch && <span className="session-search-branch"><Highlighted text={session.branch} ranges={highlightRanges(session.branch, terms)} /></span>}
           {labels.map((m, k) => (

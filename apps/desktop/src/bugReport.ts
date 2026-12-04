@@ -79,7 +79,7 @@ export interface CapturedImage {
  *  high JPEG quality; anything far larger is refused before it is decoded. */
 export const MARKED_SCREENSHOT_MAX_BYTES = 8_000_000;
 
-export interface EncodedScreenshot {
+interface EncodedScreenshot {
   jpeg: Buffer;
   width: number;
   height: number;

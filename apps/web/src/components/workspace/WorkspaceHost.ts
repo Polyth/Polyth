@@ -27,7 +27,7 @@ import { tr } from "../../i18n/index.ts";
 import { getPage, pagesVersion, subscribePages } from "../../pages.ts";
 
 /** Re-render whenever any surface registers, replaces, or disposes. */
-export function useWorkspaceSurfaceVersion(): number {
+function useWorkspaceSurfaceVersion(): number {
   return useSyncExternalStore(subscribeWorkspaceSurfaces, workspaceSurfaceVersion);
 }
 

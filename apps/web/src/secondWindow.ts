@@ -20,11 +20,11 @@
 import { useSyncExternalStore } from "react";
 import { formatAppUrl } from "./router.ts";
 
-export type WindowRole = "main" | "chat" | "pane";
+type WindowRole = "main" | "chat" | "pane";
 
-export const WINDOW_PARAM = "window";
-export const WINDOW_SURFACE_PARAM = "surface";
-export const WINDOW_RESOURCE_PARAM = "resource";
+const WINDOW_PARAM = "window";
+const WINDOW_SURFACE_PARAM = "surface";
+const WINDOW_RESOURCE_PARAM = "resource";
 const ROLE_KEY = "polyth.window.role.v1";
 const SURFACE_KEY = "polyth.window.surface.v1";
 const RESOURCE_KEY = "polyth.window.resource.v1";
@@ -264,14 +264,14 @@ export interface WindowPresence {
   focusedAt: number;
 }
 
-export type WindowMessage =
+type WindowMessage =
   | { t: "presence"; window: WindowPresence }
   | { t: "gone"; id: string }
   | { t: "ask" }
   /** A second window hands its content back to the main window last focused. */
   | { t: "return"; to: string; role: Exclude<WindowRole, "main">; projectId: string | null; sessionId: string | null; surface: string | null; resource?: string | null };
 
-export interface PeerRecord {
+interface PeerRecord {
   presence: WindowPresence;
   seenAt: number;
 }
@@ -416,7 +416,7 @@ function onPageHide(): void {
   post({ t: "gone", id: selfId });
 }
 
-export function stopWindowPresence(): void {
+function stopWindowPresence(): void {
   if (channel === null) return;
   post({ t: "gone", id: selfId });
   if (heartbeat !== null) clearInterval(heartbeat);

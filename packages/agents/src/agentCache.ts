@@ -3,7 +3,7 @@
 import { providerCacheTtlMs } from "@polyth/usage/cache-ttl";
 import type { ScheduleRunRecord } from "./index.ts";
 
-export interface RunCache {
+interface RunCache {
   runId: string;
   at: number;
   /** Uncached prompt tokens (provider-normalized: excludes cache read/write). */
@@ -43,18 +43,18 @@ export function cacheTelemetry(history: readonly ScheduleRunRecord[] | undefined
  *  for a 1-hour one). A cold start costs the write instead of a read. */
 export const CACHE_READ_PRICE = 0.1;
 export const CACHE_WRITE_PRICE = 1.25;
-export const CACHE_WRITE_PRICE_LONG = 2;
+const CACHE_WRITE_PRICE_LONG = 2;
 const cacheWritePrice = (ttlMs: number): number => ttlMs > 5 * 60_000 ? CACHE_WRITE_PRICE_LONG : CACHE_WRITE_PRICE;
 /** A keep-alive also pays its own tiny turn; counted as a share of the prefix. */
 const PING_OVERHEAD = 0.02;
 /** Ping this long before the cache would expire. */
-export const WARM_MARGIN_MS = 60_000;
+const WARM_MARGIN_MS = 60_000;
 
-export type WarmReason =
+type WarmReason =
   | "off" | "not-rolling" | "no-schedule" | "no-telemetry" | "unknown-ttl"
   | "within-ttl" | "too-far" | "wait" | "due";
 
-export interface WarmPlan {
+interface WarmPlan {
   reason: WarmReason;
   ttlMs?: number;
   /** Keep-alives needed to bridge the gap to the next wake. */

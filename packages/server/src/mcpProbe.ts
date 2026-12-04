@@ -33,7 +33,7 @@ const RESERVED_HEADERS = new Set([
 // rather than inheriting unrelated service/provider credentials by default.
 const PLATFORM_ENV = /^(?:PATH|HOME|USER|LOGNAME|USERPROFILE|HOMEDRIVE|HOMEPATH|SYSTEMROOT|WINDIR|APPDATA|LOCALAPPDATA|COMSPEC|PATHEXT|TEMP|TMP|TMPDIR|LANG|LC_[A-Z_]+|TERM|SHELL|XDG_(?:CONFIG_HOME|DATA_HOME|CACHE_HOME|STATE_HOME|RUNTIME_DIR)|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|CURL_CA_BUNDLE|NPM_CONFIG_CACHE|npm_config_cache)$/i;
 
-export interface McpProbeInput {
+interface McpProbeInput {
   transport: McpTransport;
   secrets: Record<string, string>;
   cwd?: string;
@@ -43,7 +43,7 @@ export interface McpProbeInput {
   networkPolicy?: "public-only" | "user-origin";
 }
 
-export interface McpCallInput extends McpProbeInput {
+interface McpCallInput extends McpProbeInput {
   toolName: string;
   arguments: JsonObject;
 }

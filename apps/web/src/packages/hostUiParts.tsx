@@ -45,7 +45,7 @@ function mediaKind(mime: string | undefined): { mime: string; kind: "image" | "f
 }
 
 /** The attachment viewer, opened over package items. */
-export function PackageMediaViewer({ items, ...props }: WebMediaViewerProps) {
+function PackageMediaViewer({ items, ...props }: WebMediaViewerProps) {
   const attachments: AttachmentRef[] = items.map((item) => ({ id: item.id, name: item.name, size: 0, url: item.url, ...mediaKind(item.mime) }));
   const byId = new Map(items.map((item) => [item.id, item]));
   const { renderOverlay } = props;

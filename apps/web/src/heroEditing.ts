@@ -8,7 +8,7 @@ import { useCustomizeActive } from "./useShiftArmed.ts";
 import { useWorkspaceMode } from "./widgets/workspaceMode.ts";
 
 /** Which part of the Customize panel opens first; `false` = closed. */
-export type HeroPanelRequest = false | "all" | "add";
+type HeroPanelRequest = false | "all" | "add";
 
 interface HeroEditState {
   editing: boolean;

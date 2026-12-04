@@ -1,7 +1,6 @@
 import type {
   SpaceContext,
   WorkflowReviewJudgmentDto,
-  WorkflowNodeDto,
   WorkflowReviewVerdict,
 } from "@polyth/contracts";
 import {

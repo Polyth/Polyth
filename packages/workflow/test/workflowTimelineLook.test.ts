@@ -40,9 +40,13 @@ test("the run block declares no plate, outline or shadow", () => {
   assert.deepEqual(painters, [], "no state paints the block itself");
 });
 
-test("calm states speak in neutral type: a dim status word and no thick bar", () => {
+test("calm states speak in neutral type: a dim status word and no thick bar", async () => {
   const pill = rules(css).find((rule) => rule.selectors.includes(".workflow-timeline-pill"));
-  assert.equal(declared(pill!.body, "color"), "var(--muted)");
+  assert.match(card, /className=\{`workflow-timeline-pill ui-meta[ `]/, "the pill carries the host meta primitive");
+  const hostCss = await readFile(new URL("../../../apps/web/src/styles.css", import.meta.url), "utf8");
+  const meta = rules(hostCss).find((rule) => rule.selectors.includes(".ui-meta"));
+  assert.equal(declared(meta!.body, "color"), "var(--muted)", ".ui-meta is the dim word");
+  assert.equal(declared(pill!.body, "color"), undefined, "the pill adds no colour of its own");
   assert.equal(declared(pill!.body, "font-weight"), "400");
   assert.ok(!rules(css).some((rule) => rule.selectors.some((selector) => /\.workflow-timeline-pill\.status-/.test(selector))),
     "no status colours the word");

@@ -353,7 +353,7 @@ interface PendingRpc {
   timer: ReturnType<typeof setTimeout>;
 }
 
-export interface LocalNemotronOptions {
+interface LocalNemotronOptions {
   modelDir: string;
   /** Verified package-owned sherpa runtime root. Production always supplies it. */
   runtimeDir?: string;
@@ -383,7 +383,7 @@ export interface LocalSttOptions extends LocalNemotronOptions {
   segmentMs?: number;
 }
 
-export interface LocalNemotronAdapter extends SttAdapter {
+interface LocalNemotronAdapter extends SttAdapter {
   /** Liveness probe against the isolated recognizer process. */
   health(): Promise<boolean>;
   /** Immediately terminate native process state; used on package disable/reload. */

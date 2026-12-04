@@ -10,8 +10,8 @@ import {
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
-export const SERVICE_POLICY_PATH = "/api/git/service-policy";
-export const SERVICE_POLICY_ITEM = "git.servicePolicy";
+const SERVICE_POLICY_PATH = "/api/git/service-policy";
+const SERVICE_POLICY_ITEM = "git.servicePolicy";
 
 /** Whether the signed-in person administers the active Space. Best effort:
  *  unknown reads as no, and the server still checks every write. */

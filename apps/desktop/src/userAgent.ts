@@ -9,7 +9,7 @@
 // version at runtime, so it sends a bare token without a version.
 
 /** Appended as `<name>/<version>`; a workstation build names its own edition. */
-export const DESKTOP_UA_TOKEN = "PolythDesktop";
+const DESKTOP_UA_TOKEN = "PolythDesktop";
 
 export function desktopUserAgent(base: string, opts: { version: string; workstation?: boolean }): string {
   const name = opts.workstation ? `${DESKTOP_UA_TOKEN}-Workstation` : DESKTOP_UA_TOKEN;

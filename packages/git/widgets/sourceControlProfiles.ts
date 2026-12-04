@@ -172,7 +172,7 @@ let base: { state: SourceControlProfileState; revision: number } | null = null;
 let queue: Promise<void> = Promise.resolve();
 let pending = 0;
 
-export interface SourceControlProfileTransport {
+interface SourceControlProfileTransport {
   load(): Promise<{ state: SourceControlProfileState; revision: number }>;
   save(state: SourceControlProfileState, expectedRevision: number): Promise<{ state: SourceControlProfileState; revision: number }>;
 }
@@ -326,13 +326,6 @@ export function resolveStoredSourceControlContext(input: {
     globalProfileId: state.globalDefaultProfileId,
     systemIdentity: input.systemIdentity,
   });
-}
-
-export function applyProfileCommitIdentity(
-  profile: SourceControlProfile | null,
-  systemIdentity: SourceControlCommitIdentity,
-): SourceControlCommitIdentity {
-  return profile?.commitAuthor ?? systemIdentity;
 }
 
 if (typeof window !== "undefined") {

@@ -28,7 +28,7 @@ export function judgeIcon(judge: Pick<JudgeInput, "trigger" | "effects">, catego
   if (judge.effects.some((effect) => effect.kind === "merge-isolated")) return MergeIcon;
   return CATEGORY_ICON[category];
 }
-export const CATEGORY_ICON: Record<JudgeCategory, LucideIcon> = {
+const CATEGORY_ICON: Record<JudgeCategory, LucideIcon> = {
   permissions: ShieldIcon, actions: TerminalIcon, "long-work": SyncIcon, quality: TargetIcon, limits: GaugeIcon, attention: BellIcon,
 };
 export const CATEGORY_KEYS: Record<JudgeCategory, Key> = {
@@ -62,7 +62,7 @@ const ACTION_SHORT: Record<ActionKind, Key> = {
   "send-message": "judgesui.actSendShort", "merge-isolated": "judgesui.actMergeShort", "approve-request": "judgesui.actApproveShort",
   "deny-request": "judgesui.actDenyShort", "set-approval": "judgesui.actApprovalShort", "switch-route": "judgesui.actRouteShort",
 };
-export const effectShortText = (effect: JudgeEffect) => tr(isAction(effect.kind) ? ACTION_SHORT[effect.kind as ActionKind] : DISPLAY_SHORT[effect.kind as DisplayEffectKind]);
+const effectShortText = (effect: JudgeEffect) => tr(isAction(effect.kind) ? ACTION_SHORT[effect.kind as ActionKind] : DISPLAY_SHORT[effect.kind as DisplayEffectKind]);
 const andList = (items: string[]) => items.join(tr("judgesui.listAnd"));
 /** Everything a judge can do, once each: `approves and denies`. */
 export const doesSummary = (judge: Pick<JudgeInput, "effects">) => andList([...new Set(actionsFirst(judge.effects).map(effectShortText))]);
@@ -76,7 +76,7 @@ function actionsFirst(effects: readonly JudgeEffect[]): JudgeEffect[] {
  * sends a message`. Markers follow the answer the judge fires on; a yes/no or
  * score judge does everything when it fires.
  */
-export function doesLines(judge: JudgeInput): Array<{ answer?: string; text: string }> {
+function doesLines(judge: JudgeInput): Array<{ answer?: string; text: string }> {
   const q = judge.question;
   if (q.type === "route") return [{ text: tr("judgesui.glanceRoute") }];
   const effects = judge.effects;

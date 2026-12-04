@@ -38,7 +38,7 @@ export interface AgentWake {
 }
 
 /** How many journal notes a fresh session starts with, and their bound. */
-export const JOURNAL_IN_PROMPT = 3;
+const JOURNAL_IN_PROMPT = 3;
 const JOURNAL_NOTE_CHARS = 400;
 export const DEFAULT_ROTATE_AT = 0.6;
 
@@ -103,7 +103,7 @@ function noteText(run: ScheduleRunRecord): string {
   return clip(text, JOURNAL_NOTE_CHARS);
 }
 
-export interface ComposeOptions {
+interface ComposeOptions {
   /** The session already holds the charter and its own earlier runs. */
   continuing: boolean;
   /** A continuing session gets the notebook again because it changed since
@@ -258,7 +258,7 @@ export function composeResumePrompt(cause: "cut" | "error" | "route" | string, a
   ].join("\n");
 }
 
-export interface PromptLayers {
+interface PromptLayers {
   charter: number;
   /** The notebook and journal notes: what the agent remembers. */
   journal: number;

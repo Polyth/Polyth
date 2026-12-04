@@ -19,7 +19,7 @@ interface BrowserSocketLike {
   close(code?: number, reason?: string): void;
 }
 
-export interface DirectElevenLabsOptions {
+interface DirectElevenLabsOptions {
   model?: string;
   language?: string;
   context?: DictationContext;

@@ -9,18 +9,18 @@ import type { PlannerService } from "./index.ts";
 import { describeCron, validateCron } from "./cron.ts";
 import { PLANNER_PACKAGE_ID } from "./packageId.ts";
 
-export const PLANNER_TOOL_ID = "planner.tool";
+const PLANNER_TOOL_ID = "planner.tool";
 export { PLANNER_TOOL_NAME };
 
 /** Active tasks one session may hold; a looping agent cannot pile up wakes. */
 export const PLANNER_TOOL_MAX_ACTIVE = 10;
 /** Fastest repeat an agent may set up on its own (the UI allows 1 minute). */
-export const PLANNER_TOOL_MIN_EVERY_MINUTES = 5;
+const PLANNER_TOOL_MIN_EVERY_MINUTES = 5;
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60_000;
 const PROMPT_LIMIT = 4_000;
 const TITLE_LIMIT = 120;
 
-export interface PlannerToolDeps {
+interface PlannerToolDeps {
   planner: PlannerService;
   /** The session's project in `spaceId`; must reject a foreign session. */
   sessionProject(spaceId: string, sessionId: string): Promise<string | undefined>;

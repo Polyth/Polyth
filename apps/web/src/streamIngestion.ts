@@ -1,15 +1,15 @@
 import type { SessionEvent } from "@polyth/contracts";
 
-export const STREAM_INGEST_INTERVAL_MS = 100;
-export const STREAM_INGEST_MAX_EVENTS = 256;
-export const STREAM_INGEST_MAX_BYTES = 512 * 1024;
+const STREAM_INGEST_INTERVAL_MS = 100;
+const STREAM_INGEST_MAX_EVENTS = 256;
+const STREAM_INGEST_MAX_BYTES = 512 * 1024;
 
 const STREAM_EVENT_TYPES = new Set([
   "assistant/chunk",
   "assistant/reasoning-chunk",
 ]);
 
-export function isStreamingTextEvent(event: SessionEvent): boolean {
+function isStreamingTextEvent(event: SessionEvent): boolean {
   return STREAM_EVENT_TYPES.has(event.type);
 }
 

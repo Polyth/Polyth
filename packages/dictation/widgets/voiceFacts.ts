@@ -14,7 +14,7 @@ import {
 } from "../src/browser.ts";
 import { formatNumber, getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 
-export const FACT_SEPARATOR = " · ";
+const FACT_SEPARATOR = " · ";
 /** For a part that stands first on its own line. */
 export const sentence = (text: string): string => text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1);
 export const joinFacts = (facts: ReadonlyArray<string | undefined | null | false>): string =>

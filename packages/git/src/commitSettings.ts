@@ -24,13 +24,6 @@ export interface CommitSettings {
  *  stay short enough to leave the diff its budget. */
 export const COMMIT_RULE_MAX = 1500;
 
-export const DEFAULT_COMMIT_STYLE: CommitStyle = Object.freeze({
-  titleRule: "",
-  detailsRule: "",
-  details: "auto",
-  matchHistory: false,
-});
-
 const DETAILS: readonly CommitDetails[] = ["auto", "always", "never"];
 
 /** True when a style says nothing the built-in prompt does not already say. */
@@ -51,7 +44,7 @@ function parseRule(value: unknown, name: string): string {
   return text;
 }
 
-export function parseCommitStyle(value: unknown): CommitStyle | undefined {
+function parseCommitStyle(value: unknown): CommitStyle | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "object" || Array.isArray(value)) throw invalid("Commit style must be an object");
   const input = value as Partial<Record<keyof CommitStyle, unknown>>;

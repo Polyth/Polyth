@@ -30,13 +30,13 @@ export function SavedText({ bookmark }: { bookmark: BookmarkView }) {
   }, [bookmark.id, bookmark.revision, attempt]);
   if (failed) {
     return (
-      <p className="bm-status" role="alert">
+      <p className="bm-status ui-meta" role="alert">
         {tr("bookmarks.failed.text")}
         <Button size="sm" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>{tr("bookmarks.retry")}</Button>
       </p>
     );
   }
-  if (text === null) return <p className="bm-status" role="status"><Spinner size="sm" />{tr("bookmarks.loading")}</p>;
+  if (text === null) return <p className="bm-status ui-meta" role="status"><Spinner size="sm" />{tr("bookmarks.loading")}</p>;
   if (!text.trim()) return null;
   // The chat's own answer styles: links, lists and code read as they did there.
   return (
@@ -54,7 +54,7 @@ export function LinkRow({ link }: { link: BookmarkLink }) {
       <a className="bm-link" href={link.url} target="_blank" rel="noopener noreferrer">
         <span className="bm-link-text">
           <bdi className="bm-link-label">{link.label}</bdi>
-          <span className="bm-link-host">{hostOf(link.url)}</span>
+          <span className="bm-link-host ui-meta">{hostOf(link.url)}</span>
         </span>
         <span className="bm-link-glyph" aria-hidden="true"><Icon icon={ExternalLinkIcon} size="sm" /></span>
       </a>

@@ -4,10 +4,10 @@
 import type { SpaceContext } from "@polyth/contracts";
 import type { TurnContextContributor, TurnContextRegistry } from "@polyth/plugins";
 
-export const TURN_CONTEXT_BUDGET_MS = 150;
-export const TURN_CONTEXT_MAX_BYTES = 2048;
+const TURN_CONTEXT_BUDGET_MS = 150;
+const TURN_CONTEXT_MAX_BYTES = 2048;
 
-export interface TurnContextCollector {
+interface TurnContextCollector {
   collect(input: { spaceId: string; sessionId: string; projectId: string; userId: string | undefined; worktreePath: string | undefined }): Promise<string>;
 }
 

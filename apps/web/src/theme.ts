@@ -20,7 +20,7 @@ export interface ThemeTokens {
 }
 
 /** Optional syntax-role overrides; defaults derive from the signal tokens. */
-export interface ThemeSyntax { kw?: string; str?: string; cmt?: string; num?: string; punc?: string }
+interface ThemeSyntax { kw?: string; str?: string; cmt?: string; num?: string; punc?: string }
 
 /** Host-owned geometry and material recipe a palette is drawn with. Absent
  *  means Polyth's own Quiet Glass; `fluent` is the Windows 11 recipe in
@@ -28,7 +28,7 @@ export interface ThemeSyntax { kw?: string; str?: string; cmt?: string; num?: st
  *  liquidGlassTheme.css (published as html[data-theme-style]). On a palette
  *  it names the style the palette was authored for; the user's style setting
  *  decides what is drawn. */
-export type ThemeStyle = "fluent" | "liquid-glass";
+type ThemeStyle = "fluent" | "liquid-glass";
 export const THEME_STYLES: ReadonlyArray<ThemeStyle> = ["fluent", "liquid-glass"];
 /** The macOS Big Sur recipe retired into macOS 27's (2026-12): a stored
  *  style setting or an imported palette that still names it draws Glass. */
@@ -47,7 +47,7 @@ export function effectiveThemeStyle(palette: Pick<ThemeSpec, "style">, choice: T
 }
 
 export type AccentSwatchId = "blue" | "purple" | "pink" | "red" | "orange" | "yellow" | "green" | "graphite" | "teal";
-export interface AccentSwatch { id: AccentSwatchId; source: string }
+interface AccentSwatch { id: AccentSwatchId; source: string }
 
 /** Accent colours each style offers, as the platform names them: Apple's
  *  accent colours for macOS 27, the Windows accent palette for
@@ -75,7 +75,7 @@ export const ACCENT_SWATCHES: Readonly<Record<Exclude<ThemeStyleChoice, "auto">,
 })();
 
 /** Hand-authored tokens for the appearance a theme was not authored in. */
-export interface ThemeVariant { tokens: ThemeTokens; syntax?: ThemeSyntax; ansi?: string[] }
+interface ThemeVariant { tokens: ThemeTokens; syntax?: ThemeSyntax; ansi?: string[] }
 
 export interface ThemeSpec {
   id: string;
@@ -519,7 +519,7 @@ export const FEATURED_SCHEME_IDS: readonly string[] = [
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const ID_RE = /^[a-z][a-z0-9-]{0,31}$/;
 
-export type ThemeValidation = { ok: true; theme: ThemeSpec } | { ok: false; error: string };
+type ThemeValidation = { ok: true; theme: ThemeSpec } | { ok: false; error: string };
 
 /** Validate untrusted theme JSON; failures carry the reason (validated). */
 export function validateTheme(raw: unknown, opts: { allowPresetIds?: boolean } = {}): ThemeValidation {
@@ -625,7 +625,7 @@ export function exportThemeJson(spec: ThemeSpec, overrides: { id?: string; name?
   return JSON.stringify(out, null, 2);
 }
 
-export interface ContrastIssue { pair: string; ratio: number; min: number }
+interface ContrastIssue { pair: string; ratio: number; min: number }
 
 /** Contrast report for an imported skin (advisory; import is not blocked). */
 export function themeContrastIssues(spec: ThemeSpec): ContrastIssue[] {
@@ -1184,7 +1184,7 @@ function liquidGlassCssVars(spec: ThemeSpec): Record<string, string> {
 
 // ---- custom theme store (localStorage polyth.customThemes) --------------------
 
-export const CUSTOM_THEMES_KEY = "polyth.customThemes";
+const CUSTOM_THEMES_KEY = "polyth.customThemes";
 const MAX_CUSTOM_THEMES = 20;
 
 export function parseCustomThemes(raw: string | null): ThemeSpec[] {

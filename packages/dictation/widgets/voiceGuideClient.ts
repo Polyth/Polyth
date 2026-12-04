@@ -138,7 +138,7 @@ export async function readDeviceFacts(w: unknown, language: string, options: { w
   return { deviceListening: onDevice === "available" ? "device" : "cloud", ...voices };
 }
 
-export const voiceEnvironment = (view: VoiceGuideView, device: VoiceDeviceFacts): VoiceEnvironment => ({
+const voiceEnvironment = (view: VoiceGuideView, device: VoiceDeviceFacts): VoiceEnvironment => ({
   ...view.environment,
   ...device,
 });

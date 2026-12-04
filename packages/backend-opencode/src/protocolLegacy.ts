@@ -89,7 +89,7 @@ interface LegacyCommand {
   hints?: unknown;
 }
 
-export interface CreateLegacyProtocolAdapterOptions {
+interface CreateLegacyProtocolAdapterOptions {
   transport: OpenCodeTransport;
   endpoint: RuntimeEndpoint;
   deadlineMs?: number;
@@ -182,7 +182,7 @@ const isUnsupported = (status: number, body: unknown): boolean => {
  * Operation-specific adapters provide the 2xx decoder. This shared classifier
  * is deliberately conservative: an unclassified 5xx remains unknown.
  */
-export const classifyLegacyMutationResponse = <T>(
+const classifyLegacyMutationResponse = <T>(
   result: MutationTransportResult<unknown>,
   operationId: string,
   confirmed: (body: unknown) => T | undefined,

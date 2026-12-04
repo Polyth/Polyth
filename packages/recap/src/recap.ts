@@ -27,7 +27,7 @@ export interface RecapSettings {
 }
 
 export type RecapLength = "short" | "medium" | "detailed";
-export const RECAP_LENGTH_WORDS: Readonly<Record<RecapLength, number>> = { short: 12, medium: 20, detailed: 40 };
+const RECAP_LENGTH_WORDS: Readonly<Record<RecapLength, number>> = { short: 12, medium: 20, detailed: 40 };
 
 const DEFAULT_RECAP_SETTINGS: RecapSettings = {
   idleSeconds: 120, suggestNextPrompt: true, suggestionPriority: "harness", showCallouts: false,

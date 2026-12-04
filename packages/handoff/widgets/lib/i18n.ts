@@ -16,7 +16,7 @@ const bundles = handoffLocales as Record<string, Record<HandoffMessageKey, strin
  * translation context, so they read the package catalog directly; an unknown
  * or missing locale falls back to English.
  */
-export function handoffTranslate(locale?: string | null): HandoffTranslate {
+function handoffTranslate(locale?: string | null): HandoffTranslate {
   const exact = locale ? bundles[locale] : undefined;
   const base = locale ? bundles[locale.split("-")[0]!] : undefined;
   const bundle = exact ?? base ?? en;

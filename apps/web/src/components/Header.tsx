@@ -454,7 +454,7 @@ export function HeaderActionsRail({ projectId, sessionId, workspaceMode, orienta
 
 /** The Polyth mark: Home. The full-height layouts have no mark in their
  *  navigator columns, so the rail starts with its own controls. */
-export function ShellBrand({ className = "header-brand" }: { className?: string }) {
+function ShellBrand({ className = "header-brand" }: { className?: string }) {
   return (
     <button className={className} aria-label={tr("header.polythHome")} onClick={() => switchWorkspaceMode("chat")}>
       <img className="polyth-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" />

@@ -46,7 +46,7 @@ function useSession(sessionId: string | null): SessionProjection | null {
 
 /** Occupancy as `73.4k (7%)`, coloured by the gauge level, then the session's
  *  reported spend. Nothing until the session has a context sample. */
-export function ContextSegment({ sessionId, open }: { sessionId: string | null; open: OpenUsage }) {
+function ContextSegment({ sessionId, open }: { sessionId: string | null; open: OpenUsage }) {
   const session = useSession(sessionId);
   const gauge = useSessionContextGauge(session);
   if (!session) return null;
@@ -80,7 +80,7 @@ export function ContextSegment({ sessionId, open }: { sessionId: string | null; 
 
 /** The prompt cache's time left (or `In use`, `Idle …`, `Expired`), with the
  *  same tones as the Usage session card. */
-export function CacheSegment({ sessionId, open }: { sessionId: string | null; open: OpenUsage }) {
+function CacheSegment({ sessionId, open }: { sessionId: string | null; open: OpenUsage }) {
   const session = useSession(sessionId);
   const warmth = useSessionCache(session, undefined)?.warmth;
   if (!warmth) return null;
@@ -116,7 +116,7 @@ export function tightestLimit(groups: readonly LimitGroupView[]): { group: Limit
 
 /** `Monthly 20% left` for the limit that runs out first on the session's route, coloured
  *  by the Limits bar preference (remaining share, pace or static). */
-export function LimitsSegment({ sessionId, open }: { sessionId: string | null; open: OpenUsage }) {
+function LimitsSegment({ sessionId, open }: { sessionId: string | null; open: OpenUsage }) {
   const session = useSession(sessionId);
   const limits = useUsageLimits();
   const limitsPrefs = useUsageLimitsPrefs();
@@ -164,7 +164,7 @@ export function turnDuration(ms: number): string {
 
 /** A ticking timer while the session runs a turn; afterwards the last turn's
  *  wall time and response speed (output tokens over model-active time). */
-export function TurnSegment({ sessionId, open }: { sessionId: string | null; open: OpenUsage }) {
+function TurnSegment({ sessionId, open }: { sessionId: string | null; open: OpenUsage }) {
   const session = useSession(sessionId);
   const events = useStore((state) => (sessionId ? state.events[sessionId] : undefined) ?? NO_EVENTS);
   const tail = turnTail(events);

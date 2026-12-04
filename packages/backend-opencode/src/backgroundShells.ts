@@ -18,9 +18,9 @@
 
 import type { RuntimeBackgroundTask, RuntimeEvent } from "@polyth/contracts";
 
-export const SHELL_DESCRIPTION_LIMIT = 200;
+const SHELL_DESCRIPTION_LIMIT = 200;
 
-export interface ShellRecord {
+interface ShellRecord {
   id: string;
   status: string;
   command: string;
@@ -53,7 +53,7 @@ export const shellDescription = (command: string): string => {
   return line.length > SHELL_DESCRIPTION_LIMIT ? `${line.slice(0, SHELL_DESCRIPTION_LIMIT - 1)}…` : line;
 };
 
-export const shellWakeText = (shell: ShellRecord, status: string, exit: number | undefined): string => [
+const shellWakeText = (shell: ShellRecord, status: string, exit: number | undefined): string => [
   "A background shell command you started has finished while no turn was running.",
   `Shell: ${shell.id}`,
   ...(shell.command ? [`Command: ${shellDescription(shell.command)}`] : []),
@@ -69,7 +69,7 @@ interface Tracked {
   record: ShellRecord;
 }
 
-export interface BackgroundShellDeps {
+interface BackgroundShellDeps {
   /** Canonical session of a native session id, when this runtime maps it. */
   canonicalOf(backendSessionId: string): string | undefined;
   /** A Polyth turn is currently admitted for the session. */
@@ -79,7 +79,7 @@ export interface BackgroundShellDeps {
   onWake?(canonical: string, shellId: string): void;
 }
 
-export interface BackgroundShells {
+interface BackgroundShells {
   created(info: unknown): void;
   exited(event: { id?: unknown; status?: unknown; exit?: unknown }): void;
   deleted(id: unknown): void;

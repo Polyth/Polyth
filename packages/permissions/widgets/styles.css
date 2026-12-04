@@ -396,7 +396,7 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
   border-radius: var(--radius-control);
   background: var(--sunken);
   box-shadow: var(--inset-hi);
-  font-family: var(--font-sans);
+  font-family: var(--ui-font-family);
 }
 
 .perm-banner .permission-mcp-header {
@@ -763,8 +763,6 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
 }
 
 .approval-choice-detail {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -882,8 +880,6 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
 .approval-project-hint {
   max-width: 68ch;
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 

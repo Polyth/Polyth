@@ -161,8 +161,6 @@
   gap: 0 var(--space-2);
   align-items: center;
   min-height: var(--font-meta-lh);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
   line-height: var(--font-meta-lh);
 }
@@ -218,8 +216,6 @@
   flex-wrap: wrap;
   gap: 0 var(--space-3);
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
   line-height: var(--font-meta-lh);
 }
@@ -334,8 +330,6 @@
   animation: skills-settle var(--motion-normal) var(--motion-ease);
 }
 .skills-row-note {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -347,8 +341,6 @@
 .skills-agent-hint {
   max-width: 65ch;
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .skills-chips {
@@ -524,8 +516,6 @@ html[dir="rtl"] .skills-back > .ui-icon { transform: scaleX(-1); }
 }
 .skills-detail-by {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .skills-detail-actions,
@@ -595,8 +585,6 @@ html[dir="rtl"] .skills-back > .ui-icon { transform: scaleX(-1); }
   align-items: flex-start;
   max-width: 65ch;
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .skills-trust > .ui-icon { flex: none; margin-block-start: 1px; color: var(--faint); }
@@ -640,8 +628,6 @@ html[dir="rtl"] .skills-back > .ui-icon { transform: scaleX(-1); }
   overflow-wrap: anywhere;
 }
 .skills-harness-state {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   text-align: end;
 }
@@ -698,8 +684,6 @@ html[dir="rtl"] .skills-back > .ui-icon { transform: scaleX(-1); }
 }
 .skills-reach-summary {
   margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .skills-harness.is-absent {
@@ -713,8 +697,6 @@ html[dir="rtl"] .skills-back > .ui-icon { transform: scaleX(-1); }
 .skills-tab-hint {
   max-width: 65ch;
   margin: 0 0 var(--space-3);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -766,8 +748,6 @@ html[dir="rtl"] .skills-back > .ui-icon { transform: scaleX(-1); }
 }
 .skills-file-size {
   flex: none;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
 }
 .skills-file-body {
@@ -787,8 +767,6 @@ html[dir="rtl"] .skills-back > .ui-icon { transform: scaleX(-1); }
 }
 .skills-file-note {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 

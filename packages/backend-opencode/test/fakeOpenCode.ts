@@ -26,16 +26,16 @@
 import http from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 
-export interface FakeBasicAuth {
+interface FakeBasicAuth {
   username: string;
   password: string;
 }
 
-export interface FakeOpenCodeOptions {
+interface FakeOpenCodeOptions {
   basicAuth?: FakeBasicAuth;
 }
 
-export interface FakeRestartOptions {
+interface FakeRestartOptions {
   /** Omit to retain credentials, provide a value to rotate them, or use null
    * to replace an authenticated endpoint with an unauthenticated one. */
   basicAuth?: FakeBasicAuth | null;
@@ -75,7 +75,7 @@ export const createFakeBarrier = (): FakeBarrier => {
   };
 };
 
-export interface FakeHttpCommitOptions {
+interface FakeHttpCommitOptions {
   commit?: boolean;
   persisted?: unknown;
   /** Apply the normal route mutation before injecting the response fault. */
@@ -84,7 +84,7 @@ export interface FakeHttpCommitOptions {
   emit?: boolean;
 }
 
-export type FakeHttpStep =
+type FakeHttpStep =
   | ({ kind: "accept-then-close" } & FakeHttpCommitOptions)
   | ({ kind: "delay-forever" } & FakeHttpCommitOptions)
   | ({ kind: "status"; status: 408 | 429 | 500; body?: unknown } & FakeHttpCommitOptions)
@@ -155,15 +155,15 @@ export const httpFaults = {
   },
 } as const;
 
-export type FakePathMatcher = string | RegExp;
+type FakePathMatcher = string | RegExp;
 
-export interface FakeHttpScript {
+interface FakeHttpScript {
   method: string;
   path: FakePathMatcher;
   steps: readonly FakeHttpStep[];
 }
 
-export interface FakeHttpRequest {
+interface FakeHttpRequest {
   sequence: number;
   method: string;
   path: string;
@@ -173,24 +173,24 @@ export interface FakeHttpRequest {
   body: unknown;
 }
 
-export interface FakeCommittedMutation {
+interface FakeCommittedMutation {
   sequence: number;
   request: FakeHttpRequest;
   persisted: unknown;
 }
 
-export interface FakeSseEvent {
+interface FakeSseEvent {
   id?: string;
   data: unknown;
 }
 
-export type FakeSseReplay =
+type FakeSseReplay =
   | "none"
   | "all"
   | "after-exclusive"
   | "after-inclusive";
 
-export interface FakeSseConnectionScript {
+interface FakeSseConnectionScript {
   replay?: FakeSseReplay;
   dropEventTypes?: readonly string[];
   duplicateEventTypes?: readonly string[];
@@ -201,7 +201,7 @@ export interface FakeSseConnectionScript {
   silent?: boolean;
 }
 
-export interface FakeSessionMessage {
+interface FakeSessionMessage {
   id: string;
   body: unknown;
   acceptedAt: number;
@@ -209,7 +209,7 @@ export interface FakeSessionMessage {
   operationId?: string;
 }
 
-export interface FakePendingPermission {
+interface FakePendingPermission {
   id: string;
   sessionID: string;
   permission: string;
@@ -218,14 +218,14 @@ export interface FakePendingPermission {
   revision?: string;
 }
 
-export interface FakePendingQuestion {
+interface FakePendingQuestion {
   id: string;
   sessionID: string;
   questions: Array<Record<string, unknown>>;
   revision?: string;
 }
 
-export interface FakeSessionState {
+interface FakeSessionState {
   id: string;
   title: string;
   status: "idle" | "busy" | "unknown";
@@ -235,14 +235,14 @@ export interface FakeSessionState {
   revision: number;
 }
 
-export interface AddPendingOptions {
+interface AddPendingOptions {
   /** Defaults to true; set false to model an event missed while disconnected. */
   emit?: boolean;
   operationId?: string;
   id?: string;
 }
 
-export interface FakeOpenCodeLifecycle {
+interface FakeOpenCodeLifecycle {
   createSession(input?: { id?: string; title?: string; operationId?: string }): FakeSessionState;
   session(id: string): FakeSessionState | undefined;
   sessions(): FakeSessionState[];

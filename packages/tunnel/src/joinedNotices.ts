@@ -19,9 +19,9 @@ const NO_PROJECT = "polyth-link-notices";
 
 /** A delivered notice not yet read there: the other server's row id, its Space
  *  there and our key for it. Saved, so a restart still withdraws it. */
-export type SavedNotice = [remoteId: string, spaceId: string, key: string];
+type SavedNotice = [remoteId: string, spaceId: string, key: string];
 
-export interface NoticeLink {
+interface NoticeLink {
   connectionId: string;
   session: ProxySession;
   serverLabel: string;
@@ -34,7 +34,7 @@ export interface NoticeLink {
   inSpace(spaceId: string, open: () => Promise<void>): Promise<boolean>;
 }
 
-export interface NoticeTiming {
+interface NoticeTiming {
   noticeMs: number;
   retryMinMs: number;
   retryMaxMs: number;

@@ -175,7 +175,7 @@ function renderBareUrl(text: string): ReactNode {
   return <><span className="md-link-scheme">{m[1]}</span>{m[2]}</>;
 }
 
-export function renderInline(nodes: Inline[], keyBase: string, linkify = true): ReactNode[] {
+function renderInline(nodes: Inline[], keyBase: string, linkify = true): ReactNode[] {
   const out: ReactNode[] = [];
   nodes.forEach((n, i) => {
     const k = `${keyBase}-${i}`;
@@ -254,7 +254,7 @@ function readViewportHeight(): number {
 }
 
 /** Streaming re-highlight cadence for a growing code fence (trailing). */
-export const STREAMING_HIGHLIGHT_MS = 300;
+const STREAMING_HIGHLIGHT_MS = 300;
 
 function HighlightedPre({ lang, text, live = false }: { lang: string; text: string; live?: boolean }) {
   // A fence still growing in a live message is not re-tokenized per delta
@@ -365,7 +365,7 @@ function MdCodeFrame({
     >
       {showHeader ? (
         <div className="md-code-block-header">
-          <span className="md-code-block-lang">{displayLang}</span>
+          <span className="md-code-block-lang ui-meta">{displayLang}</span>
           <div className="md-code-block-actions">
             {headerAction}
             {displayLang && !live && (
@@ -549,7 +549,7 @@ function VideoAutolink({ href }: { href: string }) {
   return (
     <p className="md-para md-video-autolink">
       <video className="md-video" controls preload="metadata" playsInline src={resolved} />
-      <a className="md-video-caption" href={safeHref} target="_blank" rel="noopener noreferrer">{href}</a>
+      <a className="md-video-caption ui-meta" href={safeHref} target="_blank" rel="noopener noreferrer">{href}</a>
     </p>
   );
 }
@@ -568,7 +568,7 @@ export function renderBlocks(blocks: Block[], keyBase: string): ReactNode[] {
 /** One document's top-level blocks as last rendered. `identity` is what an
  *  element depends on besides its block: the key base and the locale of the
  *  labels it carries. */
-export interface RenderedBlocks { identity: string; sources: string[]; nodes: ReactNode[] }
+interface RenderedBlocks { identity: string; sources: string[]; nodes: ReactNode[] }
 
 /** `renderBlocks(blocks, keyBase)` that hands back the previous element of
  *  every block whose content is unchanged. A streaming answer re-parses on

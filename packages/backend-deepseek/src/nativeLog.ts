@@ -99,14 +99,14 @@ export function decodeLogBytes(bytes: Buffer, compressed: boolean): string {
     return text;
 }
 
-export interface DshLogEvent {
+interface DshLogEvent {
     type: string;
     seq?: number;
     time?: number;
     data?: Record<string, unknown>;
 }
 
-export interface DshLogHeader {
+interface DshLogHeader {
     id: string;
     version: number;
     cwd?: string;
@@ -208,7 +208,7 @@ export async function readNativeSession(home: string, sessionId: string): Promis
     return undefined;
 }
 
-export interface DshUsageRow {
+interface DshUsageRow {
     messageId: string;
     provider: string;
     model: string;

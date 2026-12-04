@@ -133,7 +133,6 @@ async function measure(width: number, options: { density?: string; dir?: "ltr" |
     const statuses = rect(busy.querySelector(".mobile-nav-project-statuses")!);
     const busyNewChat = rect(busy.querySelector(".mobile-nav-project-action svg")!);
     const endFromEnd = (el: Element) => { const r = rect(el); return rtl ? r.left : W - r.right; };
-    const startFromEnd = (el: Element) => { const r = rect(el); return rtl ? r.right : W - r.left; };
     // A glyph's visible ink, not its box: each shape grown by half its stroke.
     const ink = (svg: Element) => {
       let left = Infinity, right = -Infinity;

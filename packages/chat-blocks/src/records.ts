@@ -3,7 +3,7 @@
 // the first array inside an object), JSON Lines and CSV/TSV are accepted.
 import { CHAT_BLOCK_MAX_RECORDS, type DataRecord } from "./parse.ts";
 
-export type RecordsResult =
+type RecordsResult =
   | { ok: true; records: DataRecord[]; total: number; truncated: boolean }
   | { ok: false; reason: "empty" | "format" | "too-large" };
 

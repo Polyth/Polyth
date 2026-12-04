@@ -47,7 +47,7 @@ async function write(request: () => Promise<OrchestrationState>) {
 }
 
 /** A custom role reaches agents only with a name and a "when to use it". */
-export const isIncompleteRole = (role: RoutingRole): boolean =>
+const isIncompleteRole = (role: RoutingRole): boolean =>
   isCustomRole(role.id) && (!role.label?.trim() || !role.when?.trim());
 
 const incompleteRoleMessage = (): string =>
@@ -319,7 +319,7 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
             onReset={() => void reset()}
             busy={resetting || (doc.unsaved && !doc.invalid)}
             rolesOnlyNote={inactiveNote ? (
-              <p className="orch-inline-note">
+              <p className="orch-inline-note ui-meta">
                 {tr("orchestration.roles.inactive")}{" "}
                 <button type="button" className="orch-link" onClick={() => edit({ ...draft, mode: "roles" })}>{tr("orchestration.roles.switch")}</button>
               </p>

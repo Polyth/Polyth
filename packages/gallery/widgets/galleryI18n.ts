@@ -2,7 +2,7 @@
 // because its keys are feature-local and would otherwise have to be merged in
 // every locale chunk; the current locale is read from the host and unknown
 // locales fall back to English.
-export type GalleryLocale = "en" | "uk" | "de" | "fr" | "pl" | "pt-BR" | "pt" | "it" | "es" | "zh-CN" | "bg" | "ar";
+type GalleryLocale = "en" | "uk" | "de" | "fr" | "pl" | "pt-BR" | "pt" | "it" | "es" | "zh-CN" | "bg" | "ar";
 
 const EN: Record<string, string> = {
   "gallery.title": "Gallery",
@@ -584,7 +584,7 @@ const BUNDLES: Record<GalleryLocale, Record<string, string>> = { en: EN, uk: UK,
 
 export type GalleryTranslate = (key: string, values?: Record<string, string | number>) => string;
 
-export function isGalleryLocale(value: string): value is GalleryLocale {
+function isGalleryLocale(value: string): value is GalleryLocale {
   return Object.hasOwn(BUNDLES, value);
 }
 

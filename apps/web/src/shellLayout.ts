@@ -14,13 +14,13 @@ import {
 } from "./uiPrefs.ts";
 
 /** Where a group of top-bar controls renders: the bar, a column, or nowhere. */
-export type ShellHome = "bar" | ShellDockSide;
+type ShellHome = "bar" | ShellDockSide;
 /** A column that can hold former top-bar controls: the navigator's
  *  (`start`) or the launcher strip (`end`). Logical, so a mirrored shell
  *  keeps each group with its column. */
 export type ShellColumn = "start" | "end";
 
-export interface ShellLayoutState {
+interface ShellLayoutState {
   /** The layout in effect: `classic` below the wide shell. */
   layout: ShellLayout;
   /** The `columns` bar style; `spread` elsewhere. */
@@ -119,7 +119,7 @@ export function usePublishShellLayout(state: ShellLayoutState): void {
 }
 
 /** A horizontal extent in viewport px (a DOMRect satisfies it). */
-export interface ShellSpan { left: number; right: number }
+interface ShellSpan { left: number; right: number }
 
 /** How far the bar between full-height columns stops short of each side of
  *  the workspace lane. The right column overlays the workspace's edge — the

@@ -70,7 +70,7 @@ export default function ChatMemorySection() {
                 {option.label}
                 {option.recommended && <Badge tone="accent">{tr("chatmemory.settingsRecommended")}</Badge>}
               </span>
-              <span className="chat-memory-option-hint">{option.hint}</span>
+              <span className="chat-memory-option-hint ui-meta">{option.hint}</span>
             </span>
             <span className="chat-memory-option-picture" aria-hidden="true">
               <i data-reminder={option.reminder ? "true" : undefined} style={{ insetInlineStart: `${option.mark}%` }} />
@@ -78,7 +78,7 @@ export default function ChatMemorySection() {
           </label>
         ))}
       </div>
-      <p className="chat-memory-note">{tr("chatmemory.settingsScope")}</p>
+      <p className="chat-memory-note ui-meta">{tr("chatmemory.settingsScope")}</p>
       <details className="chat-memory-advanced" open={preference.mode === "custom" || undefined}>
         <summary>{tr("chatmemory.settingsAdvanced")}</summary>
         <label className="chat-memory-custom">
@@ -93,7 +93,7 @@ export default function ChatMemorySection() {
             onChange={(event) => updateSettings({ compactionDefault: { mode: "custom", percent: Number(event.target.value) } })}
           />
         </label>
-        <p className="chat-memory-note">{tr("chatmemory.settingsReserve")}</p>
+        <p className="chat-memory-note ui-meta">{tr("chatmemory.settingsReserve")}</p>
         <dl className="chat-memory-examples">
           {RESERVE_EXAMPLES.map((example) => (
             <div key={example.tokens}>

@@ -16,7 +16,7 @@ export function TaskRowStage({ sessionId }: { sessionId: string }) {
   if (!task) return null;
   const stage = stageLabel(task.stage);
   return (
-    <span className="team-task-row" data-mark="word" role="img" aria-label={tr("teamtasks.rowLabel", { stage })}>{stage}</span>
+    <span className="team-task-row ui-meta" data-mark="word" role="img" aria-label={tr("teamtasks.rowLabel", { stage })}>{stage}</span>
   );
 }
 
@@ -32,5 +32,5 @@ export function TaskHeaderLine({ host, sessionId }: { host: WebPackageHost; sess
   const logged = sessionTask(sessionId, events);
   const task = logged ? newerTask(logged, stored) : stored;
   if (!task) return null;
-  return <span className="team-task-line">{tr("teamtasks.line", { stage: stageLabel(task.stage) })}</span>;
+  return <span className="team-task-line ui-meta">{tr("teamtasks.line", { stage: stageLabel(task.stage) })}</span>;
 }

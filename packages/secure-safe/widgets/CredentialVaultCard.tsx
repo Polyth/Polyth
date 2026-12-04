@@ -61,7 +61,7 @@ function SecretRequest({ secret, access, count }: { secret: PendingSecret; acces
         <span className="question-badge" aria-hidden="true"><Icon icon={KeyIcon} size="sm" /></span>
         <span className="question-head-copy">
           <span className="question-eyebrow">{tr(count > 1 ? "securesafecard.eyebrowMany" : "securesafecard.eyebrow")}</span>
-          {count > 1 && <span className="question-progress">{formatNumber(count)}</span>}
+          {count > 1 && <span className="question-progress ui-meta">{formatNumber(count)}</span>}
         </span>
       </header>
       <div className="credential-vault-body">

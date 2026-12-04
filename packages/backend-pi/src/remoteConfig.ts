@@ -30,14 +30,14 @@ const HOST_MODELS_TTL_MS = 60_000;
 const PORTABLE_SETTINGS = ["defaultProvider", "defaultModel", "defaultThinkingLevel", "enabledModels", "packages"] as const;
 const PORTABLE_PACKAGE = /^(?:npm|git):|^https:\/\//;
 
-export interface LocalPiConfig {
+interface LocalPiConfig {
   files: Record<ProjectedFile, string | undefined>;
   /** Whether the configuration can offer any model at all. */
   usable: boolean;
 }
 
 /** This machine's Pi agent directory, as Pi itself resolves it. */
-export function localPiAgentDir(agentDir?: string): string {
+function localPiAgentDir(agentDir?: string): string {
   if (agentDir) return agentDir;
   const configured = process.env.PI_CODING_AGENT_DIR?.trim();
   if (configured) return configured === "~" ? homedir() : configured.replace(/^~(?=\/)/, homedir());

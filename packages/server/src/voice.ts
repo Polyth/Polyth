@@ -39,7 +39,7 @@ const CLOUD_DICTATION_PROVIDERS = new Set<DictationProviderId>([
 const isCloudDictationProvider = (provider: DictationProviderId): boolean =>
   CLOUD_DICTATION_PROVIDERS.has(provider);
 
-export interface VoiceSttSettings {
+interface VoiceSttSettings {
   /** Legacy/OpenAI-compatible batch STT endpoint. */
   baseUrl: string;
   model: string;
@@ -64,7 +64,7 @@ export const AZURE_SPEECH_REGIONS: readonly string[] = [
   "westus", "westus2", "westus3",
 ];
 
-export interface VoiceTtsSettings {
+interface VoiceTtsSettings {
   /** Which service the server voice calls; legacy files are OpenAI-compatible. */
   provider: TtsProviderId;
   /** OpenAI-compatible server only; hosted services use their own endpoint. */
@@ -106,7 +106,7 @@ export interface VoiceSettings {
 /** Where a typed key is used: `stt` (legacy OpenAI-compatible endpoint),
  *  `dictation:<provider>`, `tts:<provider>` or `tts-secret:<provider>`. Keyed by
  *  provider so switching engines never sends one service's key to another. */
-export type VoiceKeySlot = string;
+type VoiceKeySlot = string;
 
 export interface VoiceSettingsService {
   get(): VoiceSettings & { revision: number };

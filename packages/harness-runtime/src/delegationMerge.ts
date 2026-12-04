@@ -47,7 +47,7 @@ export const publicDelegation = (child: DelegatedIsolationDto): JsonObject => ({
 
 const REMINDER_HEADER = "[polyth] Delegated isolated work is not merged into your checkout yet.";
 
-export function delegationReminderText(pending: readonly DelegatedIsolationDto[]): string {
+function delegationReminderText(pending: readonly DelegatedIsolationDto[]): string {
   return [
     REMINDER_HEADER,
     "These agents worked in their own isolated worktrees; nothing they changed is in your workspace until you merge it:",

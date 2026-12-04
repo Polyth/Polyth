@@ -266,7 +266,7 @@ export function readHarnessRoster(options: Pick<SnapshotRequest, "projectId" | "
 }
 /** This project's harness roster, or undefined until it is known. */
 function useHarnessRoster(projectId: string | undefined, spaceId?: string): HarnessRosterItem[] | undefined {
-  const catalogRevision = useCatalogRevision();
+  useCatalogRevision();
   const key = projectId ? rosterKey({ projectId, spaceId }) : "";
   const [result, setResult] = useState<{ key: string; rows: HarnessRosterItem[] }>();
   useEffect(() => {

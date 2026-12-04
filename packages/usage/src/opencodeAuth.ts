@@ -9,7 +9,7 @@ import {
   type GoogleOAuthClient,
 } from "./providers/googleCliClients.ts";
 
-export type OpenCodeAuthEntry = string | Record<string, unknown>;
+type OpenCodeAuthEntry = string | Record<string, unknown>;
 export type OpenCodeAuth = Record<string, OpenCodeAuthEntry>;
 
 export interface QuotaDiscoveryPaths {

@@ -283,7 +283,7 @@ export default function Menu({
       {entry.icon && <Icon icon={entry.icon as LucideIcon} size={iconSize} />}
       <span className="ui-menu-item-copy">
         <span className="ui-menu-item-label">{entry.label}</span>
-        {entry.detail && <span className="ui-menu-item-detail">{entry.detail}</span>}
+        {entry.detail && <span className="ui-menu-item-detail ui-meta">{entry.detail}</span>}
       </span>
       {entry.entries && (
         <>
@@ -316,7 +316,7 @@ export default function Menu({
     if (isHeading(entry)) {
       return (
         <div key={`heading-${index}`} className="ui-menu-heading" aria-hidden="true">
-          <span className="ui-menu-heading-label">{entry.heading}</span>
+          <span className="ui-menu-heading-label ui-ellipsis">{entry.heading}</span>
           {entry.detail && <span className="ui-menu-heading-detail">{entry.detail}</span>}
         </div>
       );

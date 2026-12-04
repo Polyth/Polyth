@@ -12,7 +12,7 @@ export const PROMPT_TABS_SLOT = "session.prompt.tabs";
 export const PROMPTS_TAB_ID = "prompts";
 const TAB_CHOICE_KEY = "polyth.promptBookmark.tab.v1";
 
-export interface PromptTab {
+interface PromptTab {
   id: string;
   item: SlotItem;
   label(): string;
@@ -23,7 +23,7 @@ export interface PromptTab {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export function promptTabContribution(item: SlotItem): PromptTab | null {
+function promptTabContribution(item: SlotItem): PromptTab | null {
   const meta = isRecord(item.meta?.promptTab) ? item.meta.promptTab as Partial<PromptTabSlotMeta> : null;
   if (!meta || typeof meta.hasContent !== "function" || typeof meta.subscribe !== "function") return null;
   const { label, hasContent, subscribe } = meta;
@@ -36,7 +36,7 @@ export function promptTabContribution(item: SlotItem): PromptTab | null {
   };
 }
 
-export function listPromptTabs(): PromptTab[] {
+function listPromptTabs(): PromptTab[] {
   return listSlots(PROMPT_TABS_SLOT)
     .map(promptTabContribution)
     .filter((tab): tab is PromptTab => tab !== null);

@@ -541,7 +541,7 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
             itemId="chat.detailLevel"
             action={(
               <>
-                {level === null && <span className="chat-level-custom">{tr("settings.chatPage.levelCustom")}</span>}
+                {level === null && <span className="chat-level-custom ui-meta">{tr("settings.chatPage.levelCustom")}</span>}
                 <ResetLink disabled={level === "balanced"} onClick={() => applyLevel("balanced")} />
               </>
             )}

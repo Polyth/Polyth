@@ -3,7 +3,7 @@
 // trust prompt (the ACP runtime requires the same trust).
 import { createSmallModelCliRunner, type SmallModelCliRunner } from "@polyth/harness-runtime";
 
-export interface CursorSmallModelRunnerOptions {
+interface CursorSmallModelRunnerOptions {
   command: string;
   cwd: string;
   env?: NodeJS.ProcessEnv;

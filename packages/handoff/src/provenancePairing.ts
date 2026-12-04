@@ -2,7 +2,7 @@ import type { HandoffResultImportedData } from "@polyth/contracts";
 import type { SessionEvent } from "@polyth/contracts";
 import { hashText } from "./hash.ts";
 
-export interface PairedProvenance {
+interface PairedProvenance {
   provenance: HandoffResultImportedData["provenance"];
   importedAt: number;
 }

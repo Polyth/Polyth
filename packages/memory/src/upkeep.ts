@@ -16,13 +16,13 @@ export interface UpkeepRecord extends MemoryRecordDto {
   lastUsedAt?: number;
 }
 
-export type UpkeepChange =
+type UpkeepChange =
   | { action: "merged"; id: string; revision: number; into: string }
   | { action: "archived" | "aged" | "expired"; id: string; revision: number }
   | { action: "flagged"; id: string; revision: number; missing: string[] }
   | { action: "unflagged"; id: string; revision: number; freshness: MemoryFreshness };
 
-export interface UpkeepPlan {
+interface UpkeepPlan {
   changes: UpkeepChange[];
   /** Groups of look-alike notes the free pass could not decide; only notes
    * nobody stands behind, at most `MAX_GROUP` each, largest first. */
@@ -30,7 +30,7 @@ export interface UpkeepPlan {
   examined: number;
 }
 
-export interface UpkeepPlanInput {
+interface UpkeepPlanInput {
   records: readonly UpkeepRecord[];
   settings: MemoryUpkeepSettings;
   now: number;
@@ -46,10 +46,10 @@ export interface UpkeepPlanInput {
   held?: ReadonlySet<string>;
 }
 
-export const MAX_GROUP = 5;
+const MAX_GROUP = 5;
 /** A recurring log (monitoring alerts) keeps this many newest entries,
  * whatever their age: an agent compares a new alert with the last ones. */
-export const LOG_KEEP = 3;
+const LOG_KEEP = 3;
 const MAX_REFS = 12;
 /** A word in more notes than this tells duplicates apart from nothing. */
 const COMMON_SHARE = 0.05;
@@ -122,14 +122,9 @@ const overlap = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {
   for (const item of small) if (large.has(item)) shared++;
   return shared;
 };
-const jaccard = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {
-  if (!a.size && !b.size) return 1;
-  const shared = overlap(a, b);
-  return shared / (a.size + b.size - shared);
-};
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && overlap(a, b) === a.size;
 
-export type Likeness = "duplicate" | "look-alike" | "distinct";
+type Likeness = "duplicate" | "look-alike" | "distinct";
 
 /** How two notes relate. `duplicate` is certain enough to retire one without
  * a model: same words, same numbers, same polarity. `look-alike` is a likely

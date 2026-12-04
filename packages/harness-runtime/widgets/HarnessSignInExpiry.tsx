@@ -14,7 +14,7 @@ const TICK_MS = 15 * 60 * 1000;
 type Ending = { row: HarnessSnapshot; expiresAt: number; level: SignInAlertLevel; note: SignInExpiryNote; name: string };
 
 /** Enabled logins whose CLI-reported sign-in ends within 10 days, or ended. */
-export function endingSignIns(rows: readonly HarnessSnapshot[], t: Translate, locale: string | undefined, now: number): Ending[] {
+function endingSignIns(rows: readonly HarnessSnapshot[], t: Translate, locale: string | undefined, now: number): Ending[] {
   return rows.flatMap((row): Ending[] => {
     const expiresAt = row.availability.authExpiresAt;
     if (!row.policy.enabled || expiresAt === undefined || !signInEndsSoon(row, now)) return [];

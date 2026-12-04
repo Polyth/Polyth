@@ -57,7 +57,7 @@ function jigglePhase(id: string): number {
   return Math.abs(hash) % JIGGLE_PHASES;
 }
 
-export interface SessionActivityDetailsProps {
+interface SessionActivityDetailsProps {
   prompt?: string;
   modelName?: string | null;
   tasks: readonly SessionTask[];
@@ -88,7 +88,7 @@ function TaskMark({ status }: { status: SessionTask["status"] }) {
 function Stat({ label, value }: { label: string; value: string | null }) {
   return (
     <div className={`session-activity-stat${value === null ? " is-unreported" : ""}`}>
-      <span className="session-activity-stat-label">{label}</span>
+      <span className="session-activity-stat-label ui-meta">{label}</span>
       <strong className="session-activity-stat-value">{value ?? "—"}</strong>
     </div>
   );
@@ -108,10 +108,10 @@ export function ContextUsageCard({
   return (
     <div className="session-activity-context-card">
       <div className="session-activity-context-head">
-        <span className="session-activity-section-label">{tr("capabilities.context")}</span>
+        <span className="session-activity-section-label ui-meta">{tr("capabilities.context")}</span>
         {contextPercentLabel && contextPercentLabel !== contextValue && <span className="session-activity-context-percent">{contextPercentLabel}</span>}
       </div>
-      <strong className="session-activity-context-value">{contextValue}</strong>
+      <strong className="session-activity-context-value ui-ellipsis">{contextValue}</strong>
       <div
         className={`session-activity-meter level-${gauge ? contextTone(gauge) : "unknown"}`}
         role="progressbar"
@@ -122,7 +122,7 @@ export function ContextUsageCard({
       >
         <span style={{ width: contextPercent === null ? "0%" : `${contextPercent}%` }} />
       </div>
-      {modelName && <span className="session-activity-context-model">{modelName}</span>}
+      {modelName && <span className="session-activity-context-model ui-meta">{modelName}</span>}
     </div>
   );
 }
@@ -131,7 +131,7 @@ function RequestBlock({ prompt }: { prompt: string | undefined }) {
   const latestRequest = latestRequestExcerpt(prompt);
   return (
     <section className="session-activity-intent">
-      <span className="session-activity-section-label">{tr("sessionActivity.latestRequestExcerpt")}</span>
+      <span className="session-activity-section-label ui-meta">{tr("sessionActivity.latestRequestExcerpt")}</span>
       <p>{latestRequest || tr("mobile.island.noPrompt")}</p>
     </section>
   );
@@ -141,7 +141,7 @@ function PlanBlock({ tasks }: { tasks: readonly SessionTask[] }) {
   if (tasks.length === 0) {
     return (
       <section className="session-activity-plan is-empty">
-        <span className="session-activity-section-label">{tr("timeline.currentTaskPlan")}</span>
+        <span className="session-activity-section-label ui-meta">{tr("timeline.currentTaskPlan")}</span>
         <p>{tr("sessionActivity.noPlan")}</p>
       </section>
     );
@@ -151,7 +151,7 @@ function PlanBlock({ tasks }: { tasks: readonly SessionTask[] }) {
     <section className="session-activity-plan">
       <div className="session-activity-section-head">
         <div>
-          <span className="session-activity-section-label">{tr("timeline.currentTaskPlan")}</span>
+          <span className="session-activity-section-label ui-meta">{tr("timeline.currentTaskPlan")}</span>
           <strong>{`${formatNumber(progress.done)}/${formatNumber(tasks.length)} ${tr("timeline.completed").toLowerCase()}${progress.failed > 0 ? ` · ${formatNumber(progress.failed)} ${tr("timeline.failed")}` : ""}`}</strong>
         </div>
         <span className="session-activity-plan-percent">{progress.percent}%</span>
@@ -446,7 +446,7 @@ export default function SessionActivityDetails({
 
   // What this agent does not report is said once, right after its figures.
   const footnote = unreported.length > 0
-    ? <p className="session-activity-footnote">{tr("sessionActivity.notReported", { items: unreported.map(blockLabel).join(" · ") })}</p>
+    ? <p className="session-activity-footnote ui-meta">{tr("sessionActivity.notReported", { items: unreported.map(blockLabel).join(" · ") })}</p>
     : null;
   const footnoteAfter = order.reduce((last, id, index) => activityBlock(id as ActivityBlockId).shape === "tile" ? index : last, -1);
 
@@ -567,7 +567,7 @@ export default function SessionActivityDetails({
           alone (the desktop overview) the details put Done here too. */}
       {editing && (
         <div className="session-activity-edit-dock" role="toolbar" aria-label={tr("sessionActivity.arrange")}>
-          <p className="session-activity-edit-hint">{tr("sessionActivity.arrangeHint")}</p>
+          <p className="session-activity-edit-hint ui-ellipsis">{tr("sessionActivity.arrangeHint")}</p>
           <Button
             size="sm"
             variant="ghost"

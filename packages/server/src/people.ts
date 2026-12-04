@@ -53,7 +53,7 @@ function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-export interface PeopleStoreOptions {
+interface PeopleStoreOptions {
   dataDir: string;
   /** Storage root of an existing Space; undefined (or a throw) for an unknown one. */
   spaceRoot(spaceId: string): string | undefined;
@@ -61,7 +61,7 @@ export interface PeopleStoreOptions {
   isMember(userId: string, spaceId: string): boolean;
 }
 
-export interface PeopleStore {
+interface PeopleStore {
   /** The facade one package receives: every packageId argument must be `packageId`. */
   forPackage(packageId: string): PeopleHost;
   /** Delete everything the person owns: storage, secrets and enablement. */

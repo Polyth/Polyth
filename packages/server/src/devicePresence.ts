@@ -11,7 +11,7 @@ import type { AuthPrincipal } from "@polyth/contracts";
 import type { NotificationAccount } from "./notifications.ts";
 
 /** A report stays good this long; pages re-report every minute while used. */
-export const PRESENCE_LEASE_MS = 150_000;
+const PRESENCE_LEASE_MS = 150_000;
 /** Longest idle time a report may claim (anything older is not "in use"). */
 const MAX_IDLE_MS = 24 * 3600_000;
 const CLIENT_ID = /^[A-Za-z0-9_-]{16,64}$/;

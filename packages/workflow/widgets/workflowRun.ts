@@ -107,7 +107,7 @@ export function workflowFinishedCount(run: WorkflowRunDto): number {
  * dominate the page. The collapsed window follows the node that currently
  * needs attention, is running, or is next in line.
  */
-export interface WorkflowTimelineWindow {
+interface WorkflowTimelineWindow {
   nodes: WorkflowRunNodeDto[];
   start: number;
   end: number;
@@ -189,7 +189,7 @@ export function workflowNeedsDecision(node: WorkflowRunNodeDto): boolean {
   return Boolean(node.needsDecision);
 }
 
-export function workflowHumanWaitLabel(node: WorkflowRunNodeDto): string | null {
+function workflowHumanWaitLabel(node: WorkflowRunNodeDto): string | null {
   const wait = workflowHumanWait(node);
   return wait === "permission"
     ? tr("workflowtimeline.waitingForYourApproval")

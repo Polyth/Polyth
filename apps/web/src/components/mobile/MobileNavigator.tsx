@@ -293,25 +293,25 @@ function statusIcon(kind: MobileStatusKind) {
 function leadMark(mark: SessionLeadMark | null) {
   switch (mark) {
     case "people":
-      return <span className="mobile-nav-session-state is-conversation"><UiIcon icon={PeopleIcon} size="sm" /></span>;
+      return <span className="mobile-nav-session-state ui-meta is-conversation"><UiIcon icon={PeopleIcon} size="sm" /></span>;
     case "opening":
       return <span className="ui-spinner ui-spinner--sm" />;
     case "working":
       return <span className="mobile-nav-running-ring" />;
     case "needs-reply":
-      return <span className="mobile-nav-session-state is-attention is-question">{statusIcon(mark)}</span>;
+      return <span className="mobile-nav-session-state ui-meta is-attention is-question">{statusIcon(mark)}</span>;
     case "epoch-pending":
     case "reconciling":
     case "unknown":
-      return <span className="mobile-nav-session-state is-attention">{statusIcon(mark)}</span>;
+      return <span className="mobile-nav-session-state ui-meta is-attention">{statusIcon(mark)}</span>;
     case "needs-approval":
-      return <span className="mobile-nav-session-state is-attention is-approval">{statusIcon(mark)}</span>;
+      return <span className="mobile-nav-session-state ui-meta is-attention is-approval">{statusIcon(mark)}</span>;
     case "failed":
-      return <span className="mobile-nav-session-state is-failed">{statusIcon(mark)}</span>;
+      return <span className="mobile-nav-session-state ui-meta is-failed">{statusIcon(mark)}</span>;
     case "rate-limited":
-      return <span className="mobile-nav-session-state is-limited">{statusIcon(mark)}</span>;
+      return <span className="mobile-nav-session-state ui-meta is-limited">{statusIcon(mark)}</span>;
     case "awaiting":
-      return <span className="mobile-nav-session-state is-awaiting">{statusIcon(mark)}</span>;
+      return <span className="mobile-nav-session-state ui-meta is-awaiting">{statusIcon(mark)}</span>;
     case "unread":
       return <span className="mobile-nav-unread-dot" />;
     case "pin":
@@ -1873,10 +1873,10 @@ export default function MobileNavigator() {
 
         {laneProfile && (
           <div className="mobile-nav-lanes" role="group" aria-label={tr("header.workspaceView")}>
-            <button type="button" className="mobile-nav-lane" aria-pressed={false} onClick={() => switchWorkbenchNavigation("chat")}>
+            <button type="button" className="mobile-nav-lane ui-ellipsis" aria-pressed={false} onClick={() => switchWorkbenchNavigation("chat")}>
               {tr("header.chat")}
             </button>
-            <button type="button" className="mobile-nav-lane is-active" aria-pressed={true}>
+            <button type="button" className="mobile-nav-lane ui-ellipsis is-active" aria-pressed={true}>
               {laneProfile.label}
             </button>
           </div>
@@ -2216,7 +2216,7 @@ export default function MobileNavigator() {
                     <span className="mobile-nav-project-name" dir="auto" data-private="">{project.name || project.path}</span>
                     {statusPills}
                   </button>
-                  <span className="mobile-nav-pin-more" hidden />
+                  <span className="mobile-nav-pin-more ui-meta" hidden />
                   <div className="mobile-nav-project-actions">
                     <button type="button" className="mobile-nav-project-action" tabIndex={-1}><UiIcon icon={NewChatIcon} size="lg" /></button>
                     <button type="button" className="mobile-nav-project-action" aria-haspopup="menu" tabIndex={-1}><UiIcon icon={MoreIcon} size="lg" /></button>

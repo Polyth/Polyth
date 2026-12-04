@@ -24,7 +24,7 @@ export interface PromptBookmarkBox {
 
 export const PROMPT_BOOKMARK_POSITION_KEY = "polyth.promptBookmark.position.v1";
 /** The resting place before any drag: the inline-end edge, just below the header chrome. */
-export const PROMPT_BOOKMARK_HOME: Readonly<PromptBookmarkPosition> = Object.freeze({ x: 1, y: 0 });
+const PROMPT_BOOKMARK_HOME: Readonly<PromptBookmarkPosition> = Object.freeze({ x: 1, y: 0 });
 
 const CHANGE_EVENT = "polyth:prompt-bookmark-position";
 const PRECISION = 1e4;
@@ -90,7 +90,7 @@ export function promptBookmarkFromOffset(
 }
 
 /** The stored record; blocked or quota-limited storage still lets the bookmark move for this page's lifetime. */
-export function readPromptBookmarkPositionRecord(): string | null {
+function readPromptBookmarkPositionRecord(): string | null {
   const scoped = accountStorageKey(PROMPT_BOOKMARK_POSITION_KEY);
   return unsaved.has(scoped) ? unsaved.get(scoped) ?? null : accountStorageGet(PROMPT_BOOKMARK_POSITION_KEY);
 }

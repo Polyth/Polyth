@@ -11,7 +11,7 @@ type Level = "global" | "project";
 type ConfigEdit = (config: Partial<JudgmentConfig>) => Partial<JudgmentConfig>;
 
 /** Rewrites one use's stored entry; an empty entry (and an empty `uses`) is removed rather than saved. */
-export function editUse(config: Partial<JudgmentConfig>, id: string, patch: (entry: JudgmentUseConfig) => JudgmentUseConfig): Partial<JudgmentConfig> {
+function editUse(config: Partial<JudgmentConfig>, id: string, patch: (entry: JudgmentUseConfig) => JudgmentUseConfig): Partial<JudgmentConfig> {
   const { uses: current, ...rest } = config;
   const uses = { ...current };
   const next = patch({ ...uses[id] });
@@ -108,15 +108,15 @@ export default function JudgmentUses({ uses, level, config, global, judgmentOn, 
         <div className="judgment-use-text">
           <span className="judgment-use-title"><strong id={`${id}-title`}>{use.title}</strong>
             {evidence && <Badge tone={evidence[0]}>{evidence[1]}</Badge>}</span>
-          <span className="judgment-use-description">{use.description}</span>
-          <span className="judgment-use-effect"><em>{tr("judgment.uses.whatPolythDoes")}</em> {use.effect}</span>
+          <span className="judgment-use-description ui-meta">{use.description}</span>
+          <span className="judgment-use-effect ui-meta"><em>{tr("judgment.uses.whatPolythDoes")}</em> {use.effect}</span>
         </div>
         <Switch labelledBy={`${id}-title`} checked={on} disabled={!judgmentOn} onChange={(value) => commit(setEnabled(use.id, value))} />
       </div>
       {foot && <div className="judgment-use-foot">
         {on && <Button size="sm" variant="ghost" className="judgment-use-toggle" iconEnd={ChevronDownIcon} aria-expanded={expanded} aria-controls={panel}
           aria-label={tr("judgment.uses.optionsFor", { title: use.title })} onClick={() => setOpen((current) => ({ ...current, [use.id]: !current[use.id] }))}>{tr("judgment.uses.options")}</Button>}
-        {level === "project" && <span className="judgment-use-origin" data-overridden={overridden || undefined}>{overridden ? tr("judgment.uses.setForProject") : tr("judgment.uses.sameAsAllProjects")}</span>}
+        {level === "project" && <span className="judgment-use-origin ui-meta" data-overridden={overridden || undefined}>{overridden ? tr("judgment.uses.setForProject") : tr("judgment.uses.sameAsAllProjects")}</span>}
         {overridden && <ResetLink label={tr("judgment.uses.useAllProjectsSetting")} onClick={() => commit(setEnabled(use.id, undefined))} />}
       </div>}
       {expanded && <div className="judgment-use-options" id={panel}>

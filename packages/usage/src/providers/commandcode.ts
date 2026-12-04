@@ -46,7 +46,7 @@ const readNativeAuth = (runtime: QuotaRuntime): Record<string, unknown> | null =
   }
 };
 
-export const loadCommandCodeCredential = (runtime: QuotaRuntime): string | null => {
+const loadCommandCodeCredential = (runtime: QuotaRuntime): string | null => {
   const env = stringValue(runtime.env.COMMAND_CODE_API_KEY);
   if (env) return env;
   const native = readNativeAuth(runtime);

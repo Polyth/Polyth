@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { rendererPage, type RuntimeInput } from "./runtime.ts";
 
-export const CHROMIUM_RENDER_ARGS = [
+const CHROMIUM_RENDER_ARGS = [
   "--use-angle=swiftshader",
   "--enable-unsafe-swiftshader",
   "--ignore-gpu-blocklist",
@@ -108,7 +108,7 @@ export async function openRuntime(deps: RendererDeps, input: RuntimeInput, signa
   }
 }
 
-export interface EncoderOptions {
+interface EncoderOptions {
   output: string;
   fps: number;
   audioPath?: string;
@@ -117,7 +117,7 @@ export interface EncoderOptions {
   ffmpegPath?: string;
 }
 
-export interface Encoder {
+interface Encoder {
   write(jpeg: Buffer): Promise<void>;
   finish(): Promise<void>;
   kill(): void;
@@ -170,7 +170,7 @@ export function startEncoder(options: EncoderOptions): Encoder {
   };
 }
 
-export interface VerifyExpectation {
+interface VerifyExpectation {
   width: number;
   height: number;
   fps: number;

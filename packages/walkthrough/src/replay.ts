@@ -218,5 +218,5 @@ export function looksBinary(text: string): boolean {
 }
 
 export const REPLAY_SPEEDS = [0.5, 1, 2, 4] as const;
-export const REPLAY_BASE_INTERVAL_MS = 1500;
+const REPLAY_BASE_INTERVAL_MS = 1500;
 export const replayIntervalMs = (speed: number): number => Math.round(REPLAY_BASE_INTERVAL_MS / Math.max(0.25, speed));

@@ -29,9 +29,9 @@ export const SHELL_INTRO_VERSION = 1;
 /** Pause between the add-project dialog closing and the tour resuming. */
 export const SHELL_INTRO_RESUME_DELAY_MS = 360;
 
-export type ShellIntroPlacement = "right" | "left" | "bottom" | "top";
+type ShellIntroPlacement = "right" | "left" | "bottom" | "top";
 export type ShellIntroArt = "shell" | "drag" | "status";
-export type ShellIntroStepId =
+type ShellIntroStepId =
   | "welcome"
   | "start"
   | "projects"
@@ -314,7 +314,7 @@ void _hostStepsCovered;
 
 // ---- account-synced record ------------------------------------------------------
 
-export interface ShellIntroPrefs {
+interface ShellIntroPrefs {
   /** Highest tour version the account finished or dismissed; 0 = never. */
   seenVersion: number;
 }
@@ -373,9 +373,9 @@ export function isShellIntroSeen(): boolean {
 
 // ---- admission ------------------------------------------------------------------
 
-export type ShellIntroAdmission = "wait" | "open" | "done";
+type ShellIntroAdmission = "wait" | "open" | "done";
 
-export interface ShellIntroAdmissionInput {
+interface ShellIntroAdmissionInput {
   /** The account settings snapshot has been applied (or could not be fetched). */
   settingsSettled: boolean;
   seen: boolean;
@@ -398,7 +398,7 @@ export function decideShellIntroAdmission(input: ShellIntroAdmissionInput): Shel
 
 // ---- open/step state --------------------------------------------------------------
 
-export interface ShellIntroState {
+interface ShellIntroState {
   step: number;
   /** Opened by the first-run coordinator rather than replayed by the user. */
   auto: boolean;
@@ -507,8 +507,8 @@ export function resetShellIntroForTest(): void {
 // ---- geometry -----------------------------------------------------------------------
 
 export interface IntroRect { left: number; top: number; width: number; height: number }
-export interface IntroSize { width: number; height: number }
-export interface IntroPoint { x: number; y: number }
+interface IntroSize { width: number; height: number }
+interface IntroPoint { x: number; y: number }
 
 /** Room the arrow needs between the card and its target. */
 export const INTRO_ARROW_GAP = 56;

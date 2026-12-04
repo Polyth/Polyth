@@ -814,8 +814,6 @@ body.desktop-app[data-shell-layout="bare"] .app {
   margin: 0;
   padding-block: var(--space-3);
   border-top: 1px solid var(--hair);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .shell-layout-note svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); margin-block-start: 1px; }

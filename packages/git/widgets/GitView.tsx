@@ -190,7 +190,7 @@ const isDivergedError = (message: string): boolean =>
   /diverged|fast-forward|non-fast-forward|remote has commits/i.test(message);
 
 /** Keep an open diff attached to the file's current staged/unstaged location. */
-export function reconcileGitSelection(selection: GitSelection | null, status: GitStatus): GitSelection | null {
+function reconcileGitSelection(selection: GitSelection | null, status: GitStatus): GitSelection | null {
   if (!selection) return null;
   const files = [...status.conflicted, ...status.staged, ...status.unstaged, ...status.untracked];
   const exact = files.find((file) => file.path === selection.path && file.staged === selection.staged);
@@ -507,7 +507,7 @@ export function BranchReviewPanel({ target, host, prefs, prefsScope, workspace, 
     </div>}
     {missing ? <div className="source-inline-status" role="status">{tr("gitview.reviewMissingWorktree")}</div> : loading ? <div role="status" className="git-branch-review-loading" aria-busy="true"><span>{tr("gitview.reviewLoading")}</span><DiffSkeleton /></div> : error && <div className="source-inline-status error" role="alert">{errorCode === "no-base" ? tr("gitview.reviewNoBase") : errorCode === "no-merge-base" ? tr("gitview.reviewNoMergeBase") : error}</div>}
     {list && <>
-      {phone ? !path && list.files.length > 0 && <p className="git-phone-compare-meta">
+      {phone ? !path && list.files.length > 0 && <p className="git-phone-compare-meta ui-meta">
         {list.ahead === 1 ? tr("gitphone.oneCommit") : tr("gitphone.commitsCount", { count: list.ahead })}
         {" · "}{list.files.length === 1 ? tr("gitphone.oneFile") : tr("gitphone.filesCount", { count: list.files.length })}
         {" · "}<LineStats stats={list.files.reduce((sum, file) => ({ additions: sum.additions + (file.additions ?? 0), deletions: sum.deletions + (file.deletions ?? 0) }), { additions: 0, deletions: 0 })} mode="numbers" />

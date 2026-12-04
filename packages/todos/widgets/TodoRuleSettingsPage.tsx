@@ -40,7 +40,7 @@ const record = (answer: SettingsSnapshot) => ({
 let currentLocale: () => string = () => "en";
 
 // Agents read the rule, so typed text is sent when the person leaves the field.
-export const todoRuleSpec = defineSettingsDocument<TodoRuleRecord>({
+const todoRuleSpec = defineSettingsDocument<TodoRuleRecord>({
   id: "todos.rule",
   load: async () => record(await api.get<SettingsSnapshot>(PATH)),
   save: async ({ enabled, text }, expectedRevision) => record(await api.put<SettingsSnapshot>(PATH, {

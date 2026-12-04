@@ -31,7 +31,7 @@ const changedBy = (report: MemoryUpkeepReport): number => report.merged + (repor
 
 /** What a run did, in one line: only what happened is named, then what the
  * model read and roughly cost. */
-export function upkeepSummary(t: Translate, report: MemoryUpkeepReport, count: (value: number) => string): string {
+function upkeepSummary(t: Translate, report: MemoryUpkeepReport, count: (value: number) => string): string {
   const parts = ([
     ["merged", report.merged], ["aged", report.aged ?? 0], ["archived", report.archived], ["expired", report.expired], ["flagged", report.flagged],
     ["unflagged", report.unflagged], ["consolidated", report.consolidated], ["rewritten", report.rewritten ?? 0], ["restructured", report.restructured ?? 0],

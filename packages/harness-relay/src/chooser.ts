@@ -7,7 +7,7 @@ import type { RelayOrder } from "@polyth/harness-runtime/relay";
 /** How long a member that refused a turn is skipped when no time was stated. */
 export const RELAY_DEFAULT_REFUSAL_MS = 15 * 60_000;
 
-export interface RelayWindow { used: number; limit: number; resetsAt?: number; label?: string }
+interface RelayWindow { used: number; limit: number; resetsAt?: number; label?: string }
 export interface RelayHeadroom {
     windows: readonly RelayWindow[];
     /** `false`: no limits reading for this member. */
@@ -27,7 +27,7 @@ export interface RelayChooserInput {
 
 const remainingOf = (window: RelayWindow): number => window.limit > 0 ? 1 - window.used / window.limit : 1;
 
-export interface RelayMemberJudgement {
+interface RelayMemberJudgement {
     eligible: boolean;
     reason?: "signed-out" | "refused" | "limit";
     /** When this member may qualify again, if known. */
@@ -63,7 +63,7 @@ export function judgeMember(input: RelayChooserInput, id: string): RelayMemberJu
 }
 
 /** The earliest future `resetsAt` among running windows, if any. */
-export const earliestRunningReset = (reading: RelayHeadroom | undefined, now: number): number | undefined => {
+const earliestRunningReset = (reading: RelayHeadroom | undefined, now: number): number | undefined => {
     if (!reading?.known) return undefined;
     let best: number | undefined;
     for (const window of reading.windows) {

@@ -130,9 +130,6 @@ font-weight: 600; font-size: 14px;
 .walkthrough-stop {
 display: flex; flex-direction: column; gap: 4px;
 }
-.walkthrough-stop-explain {
-font-size: var(--font-meta); color: var(--muted);
-}
 .walkthrough-page {
 width: 100%;
 }
@@ -356,7 +353,7 @@ grid-column: 1;
 }
 /* Paths stay LTR in RTL locales; the start of the path truncates first so the file name stays visible. */
 .wt-replay-path {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+  flex: 1 1 auto; direction: rtl; text-align: left;
   font-family: var(--mono); font-size: var(--font-meta); font-weight: 600;
 }
 :dir(rtl) .wt-replay-path { text-align: right; }

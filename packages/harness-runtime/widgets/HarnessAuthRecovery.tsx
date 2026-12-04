@@ -25,7 +25,7 @@ type Props = {
   transition?: HarnessTransition;
 };
 
-export interface HarnessTurnAuthFailure {
+interface HarnessTurnAuthFailure {
   turnId: string;
   harnessId?: string;
   message: string;
@@ -383,7 +383,7 @@ export default function HarnessAuthRecovery({
 
   if (transition?.phase === "failed" && explicitKind !== "bridge-reconnect" && !snapshotChecked) {
     return <div className="pkg-harnesses pkg-harnesses-transition-status">
-      <div className="pkg-harnesses-transition" role="status">{t("authRecovery.checking", { name: harnessDisplayName(targetId ?? "harness") })}</div>
+      <div className="pkg-harnesses-transition ui-meta" role="status">{t("authRecovery.checking", { name: harnessDisplayName(targetId ?? "harness") })}</div>
     </div>;
   }
 

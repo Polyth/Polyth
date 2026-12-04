@@ -222,7 +222,7 @@ export default function UsersPage({ settingsTarget }: { settingsTarget?: Setting
           <strong>{displayName(self)}</strong>
           <Badge tone="accent">{tr("settings.users.you")}</Badge>
         </span>
-        <span className="user-row-meta">
+        <span className="user-row-meta ui-meta">
           {[
             self.login ? `@${self.login}` : null,
             spaceAccess ? tr("settings.users.roleIn", { role: roleText(spaceAccess.role).label, space: spaceAccess.name }) : null,
@@ -353,7 +353,7 @@ export default function UsersPage({ settingsTarget }: { settingsTarget?: Setting
                       )}
                       {canManageAccounts && account.guarded && <Badge tone="info">{tr("settings.users.protected")}</Badge>}
                     </span>
-                    <span className="user-row-meta" title={account.id}>{summary || account.id}</span>
+                    <span className="user-row-meta ui-meta" title={account.id}>{summary || account.id}</span>
                   </span>
                 </>
               );

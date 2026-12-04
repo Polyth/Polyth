@@ -50,12 +50,12 @@ import {
 
 export const STATE_KEY = "polyth.focus-timer.state.v1";
 export const WINDOW_KEY = "polyth.focus-timer.window.v1";
-export const ALERT_KEY = "polyth.focus-timer.alerted.v1";
+const ALERT_KEY = "polyth.focus-timer.alerted.v1";
 
 /** How long an auto-started next segment keeps the "time is up" banner. */
 export const AUTO_ACK_MS = 45_000;
 
-export type TimerView = "timer" | "settings";
+type TimerView = "timer" | "settings";
 
 export interface WindowPrefs {
   /** The floating window is shown. */

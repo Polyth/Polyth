@@ -5,7 +5,7 @@ import type { ClientSettingsDto, NotificationKind, NotificationRecord, PackageDe
 import { clearToolProgress, clearToolProgressCall, clearToolProgressSession, noteToolProgress } from "./toolProgress.ts";
 import { syncNotificationSounds } from "./notificationSoundSync.ts";
 
-export type SyncInbound =
+type SyncInbound =
   | { type: "event"; event: SessionEvent }
   | { type: "events"; events: SessionEvent[]; live?: boolean }
   | { type: "projection"; session: SessionProjection }
@@ -109,7 +109,7 @@ export interface SyncClientOptions {
 /** Legacy test seam only. SyncClient deliberately does not use this: its
  * cursor map is the authoritative replay dedupe. Keep this helper bounded for
  * older consumers until they can be removed without a public test break. */
-export interface SeqDedupe {
+interface SeqDedupe {
   has(sessionId: string, seq: number): boolean;
   add(sessionId: string, seq: number): void;
   size(): number;

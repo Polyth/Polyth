@@ -9,11 +9,11 @@ import { resolveGitBinary } from "./gitBinary.ts";
 import type { createActingGit } from "./serverEntry.ts";
 import { gitTransportInvocation } from "./sourceControlAccounts.ts";
 
-export const GIT_PUBLISH_TOOL_ID = "git.polyth-git-publish";
+const GIT_PUBLISH_TOOL_ID = "git.polyth-git-publish";
 /** Must keep the word `publish`: @polyth/permissions/risk rates such a package
  *  tool high-risk, so Auto-Approve never answers it. */
-export const GIT_PUBLISH_TOOL_NAME = "polyth_git_publish";
-export const GIT_PUBLISH_INSTRUCTION_ID = "git.policy.polyth-git-publish";
+const GIT_PUBLISH_TOOL_NAME = "polyth_git_publish";
+const GIT_PUBLISH_INSTRUCTION_ID = "git.policy.polyth-git-publish";
 
 export const gitPublishInstruction = {
   descriptor: {

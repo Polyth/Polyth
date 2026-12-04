@@ -2,7 +2,7 @@ import { isWorkspaceUnavailableError } from "@polyth/harness-runtime";
 
 export const OPEN_CODE_RUNTIME_IDLE_TTL_MS = 10 * 60_000;
 
-export interface IdleRuntimeEndpointIdentity {
+interface IdleRuntimeEndpointIdentity {
   authorityId: string;
   generation: number;
 }

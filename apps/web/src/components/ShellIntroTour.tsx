@@ -327,7 +327,7 @@ export default function ShellIntroTour() {
               >
                 {tr("shellintro.addProjectNow")}
               </Button>
-              <p className="shell-intro-note">{tr("shellintro.addProjectResumeNote")}</p>
+              <p className="shell-intro-note ui-meta">{tr("shellintro.addProjectResumeNote")}</p>
             </>
           )}
           {step.id === "appearance" && (

@@ -73,7 +73,7 @@ export function sortPinnedSessions(sessions: readonly SessionProjection[]): Sess
   return sessions.filter((session) => session.pinned !== undefined).sort(compareSessionNavigation);
 }
 
-export interface SessionDateGroup<T> {
+interface SessionDateGroup<T> {
   key: string;
   timestamp: number;
   sessions: T[];

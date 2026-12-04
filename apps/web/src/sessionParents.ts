@@ -43,7 +43,7 @@ function pump(): void {
 }
 
 /** Read the parents of `children` that are neither loaded nor already read. */
-export function requestSessionParents(
+function requestSessionParents(
   children: readonly Pick<SessionProjection, "parentId" | "forkOf">[],
   loaded: ReadonlySet<string>,
 ): void {
@@ -76,10 +76,3 @@ export function useSessionParentPending(
   );
 }
 
-/** Test seam: forget every read. */
-export function resetSessionParentReads(): void {
-  settled.clear();
-  inFlight.clear();
-  queued.clear();
-  notify();
-}

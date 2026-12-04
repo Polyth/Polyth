@@ -19,7 +19,7 @@ export interface TrackedImage {
   path?: string;
 }
 
-export interface ReviewAttached {
+interface ReviewAttached {
   /** The `review.md` attachment and the hash of its text. */
   md?: string;
   mdHash?: string;

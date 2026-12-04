@@ -23,7 +23,7 @@ const keys = (value: Record<string, unknown>, allowed: string[]): boolean => Obj
 function recovery(issues: LegacyTenancyIssue[] = []): never {
   throw Object.assign(new Error("Tenancy state requires operator recovery"), { code: "recovery-required", issues });
 }
-export const emptyLegacyTenancy = (): TenancyFile => ({ version: 1, users: [], spaces: [], memberships: [], selections: {} });
+const emptyLegacyTenancy = (): TenancyFile => ({ version: 1, users: [], spaces: [], memberships: [], selections: {} });
 
 /** Collect safe locations for all invalid rows. Diagnostics contain only fixed
  * property names and numeric offsets, never raw labels or credential values. */

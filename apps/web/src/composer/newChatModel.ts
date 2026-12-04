@@ -4,7 +4,7 @@
 // Presentation only: never persisted, never model-visible.
 import { useSyncExternalStore } from "react";
 
-export interface NewChatModel {
+interface NewChatModel {
   harnessId: string;
   providerID: string;
   modelID: string;
@@ -20,7 +20,7 @@ export function setNewChatModel(next: NewChatModel | null): void {
   for (const listener of [...listeners]) listener();
 }
 
-export function getNewChatModel(): NewChatModel | null {
+function getNewChatModel(): NewChatModel | null {
   return current;
 }
 

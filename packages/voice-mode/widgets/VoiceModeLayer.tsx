@@ -34,7 +34,7 @@ import type { VoiceEngineSource } from "./engine.ts";
 import Orb from "./Orb.tsx";
 import { setVoiceModePrefs, useVoiceModePrefs } from "./prefsStore.ts";
 
-export function phaseLabel(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings): string {
+function phaseLabel(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings): string {
   switch (snapshot.phase) {
     case "starting": return strings.phaseStarting;
     case "listening": return strings.phaseListening;
@@ -49,7 +49,7 @@ export function phaseLabel(snapshot: VoiceModeSnapshot, strings: VoiceModeString
 }
 
 /** Standby's one line about where the audio goes; true for the route. */
-export function standbyPrivacy(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings): string {
+function standbyPrivacy(snapshot: VoiceModeSnapshot, strings: VoiceModeStrings): string {
   if (snapshot.phase !== "standby" || !snapshot.standby) return "";
   return snapshot.standby.place === "device" ? strings.standbyPrivacyDevice : strings.standbyPrivacyComputer;
 }
@@ -178,7 +178,7 @@ const captionText = (snapshot: VoiceModeSnapshot): string =>
 /** The agent's state and the Stop that goes with it. */
 function AgentStatus({ snapshot, strings }: { snapshot: VoiceModeSnapshot; strings: VoiceModeStrings }) {
   const label = agentLabel(snapshot, strings);
-  return label ? <span className="voice-agent" data-agent={snapshot.agent}>{label}</span> : null;
+  return label ? <span className="voice-agent ui-ellipsis" data-agent={snapshot.agent}>{label}</span> : null;
 }
 
 function StopAgentButton({ controller, snapshot, strings, size }: {
@@ -199,7 +199,7 @@ function Captions({ snapshot, strings }: { snapshot: VoiceModeSnapshot; strings:
   const text = captionText(snapshot);
   return (
     <p className="voice-caption" data-speaker={user ? "user" : "assistant"} aria-hidden="true">
-      {text ? <><span className="voice-caption-who">{user ? strings.you : strings.assistant}</span><bdi>{text}</bdi></> : null}
+      {text ? <><span className="voice-caption-who ui-meta">{user ? strings.you : strings.assistant}</span><bdi>{text}</bdi></> : null}
     </p>
   );
 }
@@ -282,13 +282,13 @@ function CompactDock({ controller, snapshot, strings, captions, hint, elsewhere,
         <span className="voice-dock-status">
           <span className="voice-phase">{phaseLabel(snapshot, strings)}</span>
           <AgentStatus snapshot={snapshot} strings={strings} />
-          {elsewhere && <span className="voice-target">{formatVoiceString(strings.talkingTo, { title: elsewhere })}</span>}
+          {elsewhere && <span className="voice-target ui-ellipsis">{formatVoiceString(strings.talkingTo, { title: elsewhere })}</span>}
         </span>
         {snapshot.notice
           ? <span className="voice-notice" role="status">{snapshot.notice}</span>
           : captions && captionText(snapshot)
             ? <Captions snapshot={snapshot} strings={strings} />
-            : hint ? <span className="voice-hint">{hint}</span> : null}
+            : hint ? <span className="voice-hint ui-meta">{hint}</span> : null}
         {standby
           ? <StandbyPrivacy snapshot={snapshot} strings={strings} />
           : engine && <EngineLine state={engine} strings={strings} />}
@@ -421,7 +421,7 @@ function ImmersiveLayer({ controller, snapshot, strings, captions, hint, title, 
           <p className="voice-agent-line"><AgentStatus snapshot={snapshot} strings={strings} /></p>
           {snapshot.notice
             ? <p className="voice-notice" role="status">{snapshot.notice}</p>
-            : <p className="voice-hint">{hint}</p>}
+            : <p className="voice-hint ui-meta">{hint}</p>}
           {snapshot.phase === "standby"
             ? <StandbyPrivacy snapshot={snapshot} strings={strings} as="p" />
             : <>

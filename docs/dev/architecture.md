@@ -1056,7 +1056,12 @@ ignored by the web reducer (never crash).
   rail plugin, editor file + location.
 - `reduce.ts` — event log → `RenderModel` (messages, pending permissions/questions,
   task deltas, edit-tool changed paths, subagents, lifetime usage plus the latest
-  turn input sample for the context estimate) — pure and testable.
+  turn input sample for the context estimate) — pure and testable. `reduceEvent`
+  keeps the prelude/epilogue and dispatches each event type to a family reducer
+  in `reduce/` (`messages`, `assistant`, `tools`, `interaction`, `turn`, `runs`,
+  …); shared helpers live in `reduce/helpers.ts` and the model types in
+  `reduce/types.ts`. `apps/web/test/reduceEventGolden.test.ts` pins the output
+  for every case label (regenerate only on purpose with `UPDATE_GOLDEN=1`).
 - `sync.ts` — reconnect-safe WS client (see above).
 - `api.ts` — typed fetch wrappers over the REST surface.
 - `slots.ts` — client slot registry mirroring the `UiSlot` union; the

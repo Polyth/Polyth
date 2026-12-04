@@ -204,7 +204,7 @@ function HeroStartersWidget({
             onClick={() => runStarter(starter)}
           >
             <span className="starter-chip-icon" aria-hidden="true"><StarterGlyph starter={starter} /></span>
-            <span className="starter-chip-text">{starter.label}</span>
+            <span className="starter-chip-text ui-ellipsis">{starter.label}</span>
           </button>
         ))}
       </div>
@@ -849,7 +849,7 @@ function ChatSessionSurface() {
       <SessionLoadingLayer key="session-load" state={load.leaving ? "leaving" : "idle"} />
       <div className="timeline-wrap">
         {session?.historyImport && session.historyImport.state !== "complete" && (
-          <div className="session-import-status" role="status">
+          <div className="session-import-status ui-meta" role="status">
             <span>{session.historyImport.state === "failed" ? tr("sessionimport.failed", { count: 1 }) : tr("importsessionsdialog.importing")}</span>
             {session.historyImport.state === "failed" && sessionId && <Button size="sm" onClick={() => activateRuntime(sessionId)}>{tr("common.retry")}</Button>}
           </div>

@@ -4,7 +4,7 @@
 // a follow-up sees the answer before it.
 import { BTW_THREAD_MAX, type BtwRequest, type BtwResponse, type BtwThreadEntry } from "../src/shared.ts";
 
-export type BtwEntryStatus = "pending" | "answered" | "failed";
+type BtwEntryStatus = "pending" | "answered" | "failed";
 
 export interface BtwEntry {
   id: string;
@@ -19,7 +19,7 @@ export interface BtwThread {
   entries: readonly BtwEntry[];
 }
 
-export interface BtwStoreDeps {
+interface BtwStoreDeps {
   ask(sessionId: string, request: BtwRequest, signal: AbortSignal): Promise<BtwResponse>;
   describeError(error: unknown): string;
 }

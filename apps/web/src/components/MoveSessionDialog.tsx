@@ -38,7 +38,7 @@ export default function MoveSessionDialog() {
                   <ProjectGlyph project={project} />
                   <span className="session-move-row-copy">
                     <span className="session-move-row-name">{project.name || project.path}</span>
-                    {!project.personal && <span className="session-move-row-path">{project.path}</span>}
+                    {!project.personal && <span className="session-move-row-path ui-meta">{project.path}</span>}
                   </span>
                 </button>
               </li>

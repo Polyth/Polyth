@@ -85,7 +85,7 @@ export function useVoicePrefs(): VoicePrefs {
   );
 }
 
-export interface SpeechPlayback {
+interface SpeechPlayback {
   key: string | null;
   phase: "idle" | "loading" | "playing" | "error";
   error?: string;
@@ -99,7 +99,7 @@ function setSpeechPlayback(next: SpeechPlayback): void {
   for (const listener of [...speechListeners]) listener();
 }
 
-export function getSpeechPlayback(): SpeechPlayback {
+function getSpeechPlayback(): SpeechPlayback {
   return speechPlayback;
 }
 
@@ -120,7 +120,7 @@ const speechError = (error: unknown): string => {
 
 /** Settings the output reads at each chunk, so a slider moved mid-reply
  *  applies from the next sentence. */
-export const voiceOutputSettings = (text?: string): SpeechOutputSettings => ({
+const voiceOutputSettings = (text?: string): SpeechOutputSettings => ({
   // The settings sample plays the voice being chosen, whatever it reads.
   ...speechChoiceFor(voicePrefs, previewing ? undefined : text),
   rate: voicePrefs.rate,
@@ -185,7 +185,7 @@ export function speak(text: string, key = "voice.sample"): void {
   playSpeech(value, beginSpeech(key, true));
 }
 
-export function speakReply(text: string, key = "voice.reply"): void {
+function speakReply(text: string, key = "voice.reply"): void {
   const value = text.trim();
   if (!value) return;
   primeSpeechOutput();
@@ -226,7 +226,7 @@ export function readLastReply(): void {
   }
 }
 
-export function replyTextAt(sessionId: string, eventSeq: number): string {
+function replyTextAt(sessionId: string, eventSeq: number): string {
   return assistantReplyTextAt(getState().events[sessionId] ?? [], eventSeq);
 }
 

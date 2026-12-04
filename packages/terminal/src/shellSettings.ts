@@ -15,14 +15,14 @@ import { resolveLoginShell } from "./index.ts";
 
 export const AUTO_SHELL = "auto";
 
-export interface TerminalShellOption {
+interface TerminalShellOption {
   /** Absolute path that is spawned. */
   path: string;
   /** Short display name (basename without `.exe`). */
   name: string;
 }
 
-export interface TerminalShellSettings {
+interface TerminalShellSettings {
   /** `auto` or the absolute path of an available shell. */
   shell: string;
 }
@@ -32,7 +32,7 @@ export interface TerminalShellRecord extends TerminalShellSettings {
   revision: number;
 }
 
-export interface TerminalShellSnapshot extends TerminalShellRecord {
+interface TerminalShellSnapshot extends TerminalShellRecord {
   /** The shell auto mode resolves to on this host right now. */
   autoShell: string;
   /** What a new local terminal will actually start. */
@@ -128,7 +128,7 @@ const settingsPath = (storage: SpaceStorage): string =>
   join(storage.packageDir("terminal"), SETTINGS_FILE);
 
 /** Missing or corrupt settings mean auto. */
-export function readTerminalShellRecord(storage: SpaceStorage): TerminalShellRecord {
+function readTerminalShellRecord(storage: SpaceStorage): TerminalShellRecord {
   try {
     const parsed = JSON.parse(readFileSync(settingsPath(storage), "utf8")) as Partial<TerminalShellRecord>;
     return {

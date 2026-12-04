@@ -8,8 +8,8 @@ import { validateHeartbeat, type AgentHeartbeat } from "./agentHeartbeat.ts";
 import type { AgentNotifyPolicy } from "./agentReport.ts";
 import type { AgentApprovalPolicy, AgentBudget, AgentColor, CatchUpPolicy, OverlapPolicy } from "./index.ts";
 
-export const AGENT_FILE_FORMAT = "agent/v1";
-export const AGENT_FILE_MAX_BYTES = 256 * 1024;
+const AGENT_FILE_FORMAT = "agent/v1";
+const AGENT_FILE_MAX_BYTES = 256 * 1024;
 
 export interface AgentFileSpec {
   id: string;
@@ -45,18 +45,18 @@ export interface AgentFileSpec {
 }
 
 /** One backup route in a file: `provider/model` (optionally `#variant`) on a harness. */
-export interface AgentFileFallback { model: string; harness: string }
+interface AgentFileFallback { model: string; harness: string }
 
 const MODEL_PATTERN = /^[^/\s]+\/[^\s#]+(#[^\s]+)?$/;
 
 /** A harness-qualified model ref, as files spell it and the app stores it. */
-export interface FileModelRef { providerID: string; modelID: string; variant?: string; harnessId?: string }
+interface FileModelRef { providerID: string; modelID: string; variant?: string; harnessId?: string }
 
-export const modelText = (ref: Pick<FileModelRef, "providerID" | "modelID" | "variant">): string =>
+const modelText = (ref: Pick<FileModelRef, "providerID" | "modelID" | "variant">): string =>
   `${ref.providerID}/${ref.modelID}${ref.variant ? `#${ref.variant}` : ""}`;
 
 /** `provider/model#variant` (+ harness) → ref; undefined when it is not one. */
-export function modelFromText(text: string | undefined, harness?: string): FileModelRef | undefined {
+function modelFromText(text: string | undefined, harness?: string): FileModelRef | undefined {
   if (!text || !MODEL_PATTERN.test(text)) return undefined;
   const [ref, variant] = text.split("#");
   const slash = ref!.indexOf("/");

@@ -19,7 +19,7 @@ import type { ReplayFileState, ReplayRange } from "../src/replay.ts";
 export type ReplayHost = Pick<WebPackageHost, "conversation" | "navigation">;
 
 /** Tab-panel wiring supplied by WalkthroughView (ids from the host Tabs helpers). */
-export interface ReplayPanelProps { id: string; labelledBy: string }
+interface ReplayPanelProps { id: string; labelledBy: string }
 
 const SURFACE_ID = "walkthrough";
 const NOTICE_MS = 6000;
@@ -289,7 +289,7 @@ export default function ReplayTheater({ host, panel }: { host?: ReplayHost; pane
 
           <div className="wt-card">
             <div className="wt-replay-file">
-              <span className="wt-replay-path" title={step.file}><bdi dir="ltr">{step.file}</bdi></span>
+              <span className="wt-replay-path ui-ellipsis" title={step.file}><bdi dir="ltr">{step.file}</bdi></span>
               {step.messageSeq !== undefined && (
                 <Button size="sm" variant="ghost" className="wt-replay-jump" onClick={() => void jumpToMessage(step.messageSeq!)}>{tr("walkthroughview.replayJumpToMessage")}</Button>
               )}

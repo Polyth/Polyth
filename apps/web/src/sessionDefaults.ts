@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ModelRef, ProjectDefaults } from "@polyth/contracts";
 
-export const SESSION_DEFAULTS_KEY = "polyth.sessionDefaults";
+const SESSION_DEFAULTS_KEY = "polyth.sessionDefaults";
 
 type StoredModelRef = ModelRef & { harnessId?: string };
 

@@ -22,8 +22,8 @@ import { SESSION_ATTENTION_SERVICE, type ServerPackageHost } from "@polyth/plugi
 import { withGithubAuth, type GithubCallAuth, type GithubService } from "./index.ts";
 
 export const PR_WATCH_EVENT = "github/pr-watch";
-export const PR_WATCH_TOOL_ID = "github.watch-pull-request";
-export const PR_WATCH_SKILL_ID = "github.skill.watch-pull-request";
+const PR_WATCH_TOOL_ID = "github.watch-pull-request";
+const PR_WATCH_SKILL_ID = "github.skill.watch-pull-request";
 
 /** Whose GitHub account one call uses, decided like a person's own request. */
 export type GithubAccessDecision =
@@ -31,7 +31,7 @@ export type GithubAccessDecision =
   | { kind: "installation" }
   | { kind: "refused"; reason: string };
 
-export interface GithubPrWatchDeps {
+interface GithubPrWatchDeps {
   host: ServerPackageHost;
   github: GithubService;
   /** The hosts of a checkout's remotes (lowercase). */

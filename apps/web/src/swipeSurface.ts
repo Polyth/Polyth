@@ -30,7 +30,6 @@ import {
   EDGE_SWIPE_COMMIT_PROGRESS,
   EDGE_SWIPE_FLICK_MIN_TRAVEL,
   claimGapAt,
-  claimGapDurationMs,
   directedTravel,
   edgeSwipeCommits,
   edgeSwipeProgress,
@@ -59,7 +58,7 @@ export const SWIPE_OPT_OUT = "[data-no-edge-swipe]";
  * other to the shell. A swipe from the screen edge still navigates. An owner
  * keeps the swipe from every surface around it, never from its own swipe.
  */
-export const SWIPE_OWNER = "[data-owns-swipe]";
+const SWIPE_OWNER = "[data-owns-swipe]";
 
 /** Whether the nearest swipe owner around `target`, inside `surface`, keeps a swipe in `direction`. */
 function ownerKeeps(target: Element, surface: Element, direction: InlineDirection): boolean {
@@ -129,7 +128,7 @@ export interface SwipeSession {
   cancel(): void;
 }
 
-export interface SwipeSurfaceOptions {
+interface SwipeSurfaceOptions {
   /** Touches must start inside this element. */
   surface(): HTMLElement | null;
   /** The way the finger travels to claim. */
@@ -173,7 +172,7 @@ export function contentOwnsSwipe(
   return false;
 }
 
-export interface HandoffValues {
+interface HandoffValues {
   /**
    * Where the finishing animation starts (custom properties). Read by its first
    * keyframe only, so they are taken back when it ends, or after `fallbackMs`

@@ -265,7 +265,7 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
               <p>{t("google.notice.pending")} <a href={flow.url} target="_blank" rel="noopener noreferrer">{t("google.notice.openAgain")}</a></p>
               {remote || pasteOpen ? (
                 <>
-                  <p className="google-settings-muted">{t("google.notice.otherDevice")}</p>
+                  <p className="google-settings-muted ui-meta">{t("google.notice.otherDevice")}</p>
                   <div className="google-settings-paste">
                     <TextInput value={pasted} disabled={busy} aria-label={t("google.notice.pasteAria")} placeholder="http://127.0.0.1:…" onPaste={onPasteAddress} onChange={(event: ChangeEvent<HTMLInputElement>) => setPasted(event.target.value)} />
                     {typeof navigator.clipboard?.readText === "function" && !pasted.trim() && (
@@ -300,7 +300,7 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
         {client.configured && !accounts.length && !pending && (
           <div className="google-signin">
             <Button variant="primary" size="lg" disabled={busy} busy={busy} onClick={signIn}>{t("google.accounts.signIn")}</Button>
-            <p className="google-settings-muted">{t("google.accounts.signInHint")}</p>
+            <p className="google-settings-muted ui-meta">{t("google.accounts.signInHint")}</p>
           </div>
         )}
         {accounts.map((account) => (
@@ -318,7 +318,7 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
             <UseInSpace api={api} t={t} account={account} />
           </AccountCard>
         ))}
-        {accounts.length > 0 && <p className="google-settings-muted">{t("google.accounts.reduce")}</p>}
+        {accounts.length > 0 && <p className="google-settings-muted ui-meta">{t("google.accounts.reduce")}</p>}
       </Section>
 
       <Section
@@ -462,7 +462,7 @@ function SetupGuide({ t, busy, onFile, onSave }: {
     <div className="google-setup">
       <div className="google-setup-head">
         <strong>{t("google.setup.title")}</strong>
-        <p className="google-settings-muted">{t("google.setup.intro")}</p>
+        <p className="google-settings-muted ui-meta">{t("google.setup.intro")}</p>
       </div>
       <ol className="google-setup-steps">
         {steps.map((step, index) => (

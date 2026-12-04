@@ -11,7 +11,7 @@ export type BulkReport = (operation: string, succeeded: number, failed: Array<{ 
 
 /** Regenerate every title through the same route as the row action; one
  *  session's refusal (no message yet, a concurrent rename) never stops the rest. */
-export async function regenerateTitles(sessionIds: readonly string[]): Promise<{
+async function regenerateTitles(sessionIds: readonly string[]): Promise<{
   succeeded: number;
   failed: Array<{ id: string; code: string }>;
 }> {

@@ -29,9 +29,9 @@ export const CHAT_TAB_ID = "chat";
 export const CANVAS_TAB_ID = "canvas";
 
 /** Where a tab's visibility is stored. */
-export type ViewTabVisibility = "layout" | "canvas" | "offer";
+type ViewTabVisibility = "layout" | "canvas" | "offer";
 
-export interface ViewTabCandidate {
+interface ViewTabCandidate {
   id: string;
   label: string;
   visibility: ViewTabVisibility;

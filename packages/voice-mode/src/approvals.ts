@@ -14,10 +14,10 @@ export const APPROVAL_PHRASE_IDS: readonly ApprovalPhraseId[] = ["allow", "deny"
 export type ApprovalPhrases = Readonly<Record<ApprovalPhraseId, readonly string[]>>;
 
 /** An answer is a whole short utterance, never words inside a sentence. */
-export const MAX_APPROVAL_WORDS = 3;
+const MAX_APPROVAL_WORDS = 3;
 /** A request read aloud is cut here, at a word boundary; the rest is on screen.
  *  A cut request was not read in full, so it is not answered by voice. */
-export const MAX_READ_CHARS = 240;
+const MAX_READ_CHARS = 240;
 
 const DEFAULTS: Readonly<Record<string, ApprovalPhrases>> = {
   en: {

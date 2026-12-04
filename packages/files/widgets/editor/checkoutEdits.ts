@@ -64,7 +64,7 @@ export interface CheckoutEdits {
   files: ReadonlyMap<string, CheckoutFile>;
 }
 
-export const SESSION_TONE_SLOTS = 8;
+const SESSION_TONE_SLOTS = 8;
 
 /** CSS colour of a slot (defined by the Files surface styles). */
 export const sessionToneColor = (tone: number): string =>

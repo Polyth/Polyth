@@ -14,7 +14,7 @@ import { getSessionDefaults, setSessionDefaults, type ProjectRetentionEntry, typ
 
 export type RetentionAction = "archive" | "delete";
 
-export interface ProjectRetention {
+interface ProjectRetention {
   autoCleanup: boolean;
   days: number;
   action: RetentionAction;

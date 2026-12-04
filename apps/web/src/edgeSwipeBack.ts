@@ -27,9 +27,9 @@
 // the rest of the travel and bent to the finger's speed (`--stack-swipe-ease`).
 import { edgeSwipeProgress, type SwipeZone } from "./mobileGestures.ts";
 import { parseCssDurationMs, stackMotionDurationMs } from "./motionPresence.ts";
-import { animateSettle, attachSwipeSurface, cancelSettles, holdHandoff, parkLeavingLayer, SWIPE_OPT_OUT, type SwipeSettle } from "./swipeSurface.ts";
+import { animateSettle, attachSwipeSurface, cancelSettles, holdHandoff, parkLeavingLayer, type SwipeSettle } from "./swipeSurface.ts";
 
-export interface EdgeSwipeBackOptions {
+interface EdgeSwipeBackOptions {
   /** The layer that follows the finger; `null` when there is nothing to pull. */
   layer(): HTMLElement | null;
   /** The layer revealed beneath it, which peeks in as the first one leaves. */
@@ -50,9 +50,6 @@ export interface EdgeSwipeBackOptions {
   /** Complete the Back (the state change that starts the exit). */
   onBack(): void;
 }
-
-/** A subtree that owns horizontal gestures at the edge opts out with this attribute. */
-export const EDGE_SWIPE_OPT_OUT = SWIPE_OPT_OUT;
 
 const veilExpression = (remaining: number): string =>
   `calc(var(--stack-dir, 1) * var(--stack-parallax, 28%) * -${remaining.toFixed(4)})`;

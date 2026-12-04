@@ -21,7 +21,7 @@ import { quoteLineMask } from "../../markdown/parse.ts";
 
 /** One textarea line as the mirror draws it. `marker` is the leading `>`
  *  run (kept as transparent text so every later glyph stays aligned). */
-export interface MirrorLine {
+interface MirrorLine {
   text: string;
   marker: string;
   /** Position inside a run of quote lines, for the band's rounded ends. */

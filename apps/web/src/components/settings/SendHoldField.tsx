@@ -65,7 +65,7 @@ export default function SendHoldField({ ms, onChange }: {
         unit={tr("settings.chatPage.sendHoldUnit")}
         onChange={onChange}
       />
-      <span className="chat-hold-specimen" aria-hidden="true">
+      <span className="chat-hold-specimen ui-meta" aria-hidden="true">
         <span
           className="chat-hold-send"
           data-parked={kept || undefined}

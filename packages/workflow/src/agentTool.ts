@@ -22,14 +22,14 @@ import type {
 import type { WorkflowNodeRoute, WorkflowService } from "./index.ts";
 import { getWorkflowPreset, topologySummary, workflowPresets } from "./presets.ts";
 
-export const WORKFLOW_PACKAGE_ID = "workflow";
-export const WORKFLOW_TOOL_ID = "workflow.tool";
-export const WORKFLOW_MANAGE_TOOL_ID = "workflow.manage-tool";
-export const WORKFLOW_SKILL_ID = "workflow.skill";
+const WORKFLOW_PACKAGE_ID = "workflow";
+const WORKFLOW_TOOL_ID = "workflow.tool";
+const WORKFLOW_MANAGE_TOOL_ID = "workflow.manage-tool";
+const WORKFLOW_SKILL_ID = "workflow.skill";
 export const WORKFLOW_TOOL_NAME = "polyth_workflow";
 export const WORKFLOW_MANAGE_TOOL_NAME = "polyth_workflow_manage";
 
-export interface WorkflowToolDeps {
+interface WorkflowToolDeps {
   service(space: SpaceContext): Promise<WorkflowService>;
   /** The person's context in the Space, or undefined (no such member). */
   personSpace(userId: string, spaceId: string): SpaceContext | undefined;

@@ -49,7 +49,7 @@ function VitalRow({ row, reading, stale, locale, t }: { row: Vital; reading: Mon
   </div>;
 }
 
-function HistoryChart({ host, projectId, limits, active, t, locale, metric, setMetric, range, setRange, history }: {
+function HistoryChart({ host, projectId: _projectId, limits, active, t, locale, metric, setMetric, range, setRange, history }: {
   host: WebPackageHost; projectId: string; limits: Record<ChartMetric, number | undefined>; active: boolean; t: Words; locale: string;
   metric: ChartMetric; setMetric: (metric: ChartMetric) => void; range: HistoryRange; setRange: (range: HistoryRange) => void; history: MetricHistory | undefined;
 }) {

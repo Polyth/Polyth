@@ -32,7 +32,7 @@ export function isVideoSource(src: string): boolean {
   return VIDEO_EXT_RE.test(path);
 }
 
-export interface ImageSrcOptions {
+interface ImageSrcOptions {
   projectId?: string;
   sessionId?: string | null;
   repositoryId?: string | null;

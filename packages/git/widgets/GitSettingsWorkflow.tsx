@@ -10,7 +10,7 @@ import { richText } from "./richText.tsx";
 
 /** Example branch for the template preview. Approximates suggestWorktreeBranch
  *  (apps/web/src/worktreeSessions.ts), which a package may not import. */
-export function previewBranch(template: string, now = new Date()): string {
+function previewBranch(template: string, now = new Date()): string {
   const slug = tr("gitsettings.branchPreviewTitle").toLowerCase().normalize("NFKD")
     .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "fix-login-bug";
   const date = now.toISOString().slice(0, 10);

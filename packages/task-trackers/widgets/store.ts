@@ -14,7 +14,7 @@ import { clearTaskTrackerCache } from "./cache.ts";
  * management page, the package page, the board and the widget installer.
  */
 
-export interface ManagementState {
+interface ManagementState {
   data: TaskTrackerManagementDto | null;
   loading: boolean;
   error: string;

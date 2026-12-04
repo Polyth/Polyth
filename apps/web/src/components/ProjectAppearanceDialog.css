@@ -199,8 +199,6 @@
 
 .project-icon-fallback-note,
 .project-icon-selection {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 450;
 }
 
@@ -212,11 +210,7 @@
 }
 
 .project-icon-selection-copy {
-  min-width: 0;
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .project-icon-selection-copy strong {

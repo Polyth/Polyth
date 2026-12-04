@@ -16,7 +16,7 @@
 .pkg-monw :focus-visible,
 .pkg-monw-settings :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pkg-monw-loading,
-.pkg-monw-note { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-monw-note { margin: 0; line-height: var(--font-meta-lh); }
 .pkg-monw-error { margin: 0; color: var(--red); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
 
 /* Which machine, and whether the numbers are live: one quiet line. */
@@ -71,7 +71,7 @@
 .pkg-monw-plot .forecast[data-tone="watch"] { stroke: var(--text-dim); }
 .pkg-monw-plot .cursor { stroke: var(--text-dim); stroke-width: 1; }
 .pkg-monw-plot .cursor-dot { fill: var(--text); stroke: var(--panel); stroke-width: 2; }
-.pkg-monw-plot-label { position: absolute; left: 0; color: var(--muted); font-size: var(--font-meta); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pkg-monw-plot-label { position: absolute; left: 0; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pkg-monw-plot-label[data-warn] { color: var(--amber); }
 .pkg-monw-scale { position: absolute; right: 0; color: var(--faint); font-size: var(--font-meta); line-height: 1; font-variant-numeric: tabular-nums; }
 .pkg-monw-fdot { position: absolute; width: 7px; height: 7px; margin: -3.5px 2.6rem 0 0; border-radius: var(--radius-circle); background: var(--text-dim); }
@@ -119,7 +119,7 @@
 
 /* Look 4 — rhythm of the week. */
 .pkg-monw-rhythm { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: var(--space-2); row-gap: var(--space-1); min-height: 0; }
-.pkg-monw-days { display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); row-gap: 3px; color: var(--muted); font-size: var(--font-meta); line-height: 1; white-space: nowrap; }
+.pkg-monw-days { display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); row-gap: 3px; line-height: 1; white-space: nowrap; }
 .pkg-monw-days span { display: flex; align-items: center; }
 .pkg-monw-days span:last-child { color: var(--text-dim); font-weight: 550; }
 .pkg-monw-cells { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 3px; min-height: 0; }
@@ -146,7 +146,7 @@ button.pkg-monw-host:first-child { border-block-start: 0; }
 .pkg-monw-host[data-off] .pkg-monw-host-text strong { color: var(--text-dim); }
 .pkg-monw-chev { display: inline-flex; color: var(--faint); }
 .pkg-monw-fleet + .pkg-monw-foot { margin-block-start: auto; color: var(--faint); }
-.pkg-monw-foot { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-monw-foot { line-height: var(--font-meta-lh); }
 .pkg-monw-foot b { color: var(--text-dim); font-weight: 550; }
 .pkg-monw-foot[data-warn] b { color: var(--amber); }
 
@@ -183,14 +183,14 @@ button.pkg-monw-host:first-child { border-block-start: 0; }
 .pkg-monw-settings-look[aria-checked="true"] .pkg-monw-settings-thumb { border-color: var(--accent); outline: 1px solid var(--accent-text); color: var(--text); }
 .pkg-monw-settings-metrics { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding-block-start: var(--space-2); }
 .pkg-monw-settings-metrics .ui-checkbox { min-height: var(--hit-min, 28px); }
-.pkg-monw-settings-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-block-start: var(--space-3); border-block-start: 1px solid var(--hair); color: var(--muted); font-size: var(--font-meta); }
+.pkg-monw-settings-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-block-start: var(--space-3); border-block-start: 1px solid var(--hair);}
 
 /* Fallbacks for hosts that do not ship SettingsRow/Switch (both are optional in the SDK). */
 .pkg-monw-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .pkg-monw-row.is-stacked { flex-direction: column; align-items: stretch; gap: var(--space-2); }
 .pkg-monw-row-text { min-width: 0; }
 .pkg-monw-row-label { font-size: var(--font-label); }
-.pkg-monw-row-hint { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-monw-row-hint { line-height: var(--font-meta-lh); }
 .pkg-monw-row-control { flex: none; }
 .pkg-monw-row.is-stacked .pkg-monw-row-control { flex: 1 1 auto; min-width: 0; }
 .pkg-monw-local-switch { position: relative; width: calc(var(--control-h) * 1.1); min-height: var(--hit-min, 28px); padding: 0; border: 0; background: none; cursor: pointer; }

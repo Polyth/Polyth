@@ -9,7 +9,7 @@ const ANSWERS_MAX = 100;
 
 /** One answer: `explicit` when the person asked for it with the button, which
  * puts it over a harness hint whatever the priority setting says. */
-export interface NextPromptAnswer {
+interface NextPromptAnswer {
   seq: number;
   text: string;
   explicit: boolean;

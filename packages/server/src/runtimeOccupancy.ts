@@ -44,7 +44,7 @@ export interface SharedRuntimeOccupancy {
   endTransientExecution(sessionId: string): void;
 }
 
-export interface KeyedRuntimeRecord<T> {
+interface KeyedRuntimeRecord<T> {
   readonly key: string;
   readonly occupancy: SharedRuntimeOccupancy;
   readonly value: T;
@@ -52,7 +52,7 @@ export interface KeyedRuntimeRecord<T> {
   readonly warmRuntimeHit: boolean;
 }
 
-export interface KeyedRuntimeCreated<T> {
+interface KeyedRuntimeCreated<T> {
   value: T;
   dispose: () => Promise<void>;
 }

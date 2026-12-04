@@ -10,7 +10,7 @@ export type AlertDuration = "brief" | "normal" | "long";
 export type CacheLeadMinutes = 1 | 2 | 5;
 
 export const LOW_ALERT_LEVELS = [50, 25, 10, 5] as const;
-export const TURN_SUMMARY_PARTS: readonly TurnSummaryPart[] = ["tokens", "cost", "limits"];
+const TURN_SUMMARY_PARTS: readonly TurnSummaryPart[] = ["tokens", "cost", "limits"];
 
 export interface UsageAlertPrefs {
   /** Master switch for every usage notification. */
@@ -39,7 +39,7 @@ export interface UsageAlertPrefs {
   sourceProblems: boolean;
 }
 
-export const USAGE_ALERT_PREFS_KEY = "polyth.usageAlertPrefs";
+const USAGE_ALERT_PREFS_KEY = "polyth.usageAlertPrefs";
 
 export const DEFAULT_USAGE_ALERT_PREFS: UsageAlertPrefs = {
   enabled: true,
@@ -172,14 +172,6 @@ export function usageAlertPrefsAreDefault(value: UsageAlertPrefs = prefs): boole
 
 export function isAlertSourceMuted(providerId: string, value: UsageAlertPrefs = prefs): boolean {
   return value.mutedSources.includes(sourceId(providerId));
-}
-
-export function setAlertSourceMuted(providerId: string, muted: boolean): void {
-  const id = sourceId(providerId);
-  const next = new Set(prefs.mutedSources);
-  if (muted) next.add(id);
-  else next.delete(id);
-  updateUsageAlertPrefs({ mutedSources: [...next] });
 }
 
 /** Whether notifications are paused at `now`. */

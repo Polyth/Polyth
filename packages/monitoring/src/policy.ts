@@ -4,7 +4,7 @@ import type { SpaceStorage } from "@polyth/contracts";
 import type { MonitoringOperation, MonitoringPolicy } from "./contracts.ts";
 
 export const failure = (code: string, message: string): Error => Object.assign(new Error(message), { code });
-export const DEFAULT_DISK_WARNING_PERCENT = 90;
+const DEFAULT_DISK_WARNING_PERCENT = 90;
 export const defaultPolicy = (): MonitoringPolicy => ({
   revision: 0,
   agentAccess: { metrics: false, services: false, logs: false, processes: false },
@@ -32,7 +32,7 @@ export const validJournalSource = (value: unknown): value is string =>
   value === "journal" || value === "kernel" || (typeof value === "string" && value.startsWith("journal:") && validUnit(value.slice("journal:".length)));
 export const validLogSource = (value: unknown): value is string =>
   validLogPath(value) || validHostLogPath(value) || validJournalSource(value);
-export const LOG_SOURCE_LIMIT = 24;
+const LOG_SOURCE_LIMIT = 24;
 
 /** `keepDisk` answers a writer that predates the disk limit, so it cannot reset it. */
 export function parsePolicy(value: unknown, revision: number, keepDisk = DEFAULT_DISK_WARNING_PERCENT): MonitoringPolicy {

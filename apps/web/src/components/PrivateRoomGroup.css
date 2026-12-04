@@ -28,7 +28,7 @@
   width: var(--session-lead-size);
   height: var(--session-lead-size);
 }
-.private-room-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.private-room-label { flex: 0 1 auto; }
 .private-room-count { flex: none; opacity: .72; font-variant-numeric: tabular-nums; }
 .private-room-end {
   display: inline-flex;
@@ -71,8 +71,6 @@
   font-weight: 400;
 }
 .composer-audience > .ui-icon { flex: none; }
-.composer-audience-label,
-.composer-audience-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A phone's row fits the names, which are what matters; the icon says the rest. */
 .composer-audience-names { display: none; }
 .composer-mobile .composer-audience-label:has(+ .composer-audience-names) { display: none; }

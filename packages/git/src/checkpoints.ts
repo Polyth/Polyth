@@ -45,7 +45,7 @@ import type {
 } from "@polyth/plugins";
 import { resolveGitBinary } from "./gitBinary.ts";
 
-export interface WorkspaceCheckpointOptions {
+interface WorkspaceCheckpointOptions {
   maxFileBytes?: number;
   keepPerSession?: number;
   now?: () => number;

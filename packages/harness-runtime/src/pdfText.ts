@@ -21,7 +21,7 @@ const DEFAULT_MAX_CHARS = 1_000_000;
 
 export type PdfTextFailure = "malformed" | "encrypted" | "no-text" | "too-large";
 
-export type PdfTextResult =
+type PdfTextResult =
   | { ok: true; pages: string[]; pageCount: number; truncated: boolean }
   | { ok: false; reason: PdfTextFailure };
 

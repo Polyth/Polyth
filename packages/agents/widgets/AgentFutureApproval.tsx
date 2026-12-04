@@ -16,7 +16,7 @@ import { agentLevelAtLeast } from "./agentModel.ts";
 import { agentSessionIds, isScheduledMessage } from "./agentLive.ts";
 import { agentsSnapshot, optimistic, useAgents } from "./agentsStore.ts";
 
-export type PolicyLevel = "routine" | "all";
+type PolicyLevel = "routine" | "all";
 
 /** The card's `PermissionPolicyEffect`, as the slot context hands it over. */
 export interface PolicyEffect {

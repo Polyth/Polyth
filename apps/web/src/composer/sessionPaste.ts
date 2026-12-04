@@ -21,7 +21,7 @@ export interface PasteChat {
 }
 
 /** One reference of a text: the chat id it names and the range that names it. */
-export interface DraftChatReference {
+interface DraftChatReference {
   id: string;
   from: number;
   to: number;
@@ -109,7 +109,7 @@ export function pasteLandsInProse(draft: string, start: number, end: number): bo
   return (space(before) || before === "(") && (space(after) || ")].,;:!?".includes(after!));
 }
 
-export interface LinkedChats {
+interface LinkedChats {
   text: string;
   /** The mentions written, in text order. */
   refs: ChatMentionRef[];

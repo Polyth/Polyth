@@ -8,18 +8,18 @@ import { useSyncExternalStore } from "react";
 import type { HarnessSignInExpiryLevel } from "@polyth/contracts";
 
 export type SignInAlertLevel = Exclude<HarnessSignInExpiryLevel, "none">;
-export interface SignInExpiryMemo {
+interface SignInExpiryMemo {
   expiresAt: number;
   notified?: SignInAlertLevel;
   dismissed?: SignInAlertLevel;
 }
-export interface SignInExpiryLedger {
+interface SignInExpiryLedger {
   version: 1;
   harnesses: Record<string, SignInExpiryMemo>;
 }
-export type SignInExpiryMark = "notified" | "dismissed";
+type SignInExpiryMark = "notified" | "dismissed";
 
-export const SIGN_IN_EXPIRY_LEDGER_KEY = "polyth.harnessSignInExpiry";
+const SIGN_IN_EXPIRY_LEDGER_KEY = "polyth.harnessSignInExpiry";
 export const SIGN_IN_EXPIRY_PREFERENCE_ID = "package.harness-runtime.sign-in-expiry";
 const RANK: Readonly<Record<SignInAlertLevel, number>> = { soon: 1, imminent: 2, ended: 3 };
 const MAX_ENTRIES = 32;
@@ -135,7 +135,3 @@ export function useSignInExpiryLedger(): SignInExpiryLedger {
   return useSyncExternalStore(subscribeSignInExpiryLedger, getSignInExpiryLedger, getSignInExpiryLedger);
 }
 
-/** Test seam: forget the cached record so the next read hits storage. */
-export function resetSignInExpiryLedgerCache(): void {
-  cache = undefined;
-}

@@ -25,7 +25,7 @@ import type {
 } from "@polyth/contracts/capability-installations";
 import { nativePluginRefError, readNativePluginCli, runNativePluginCli } from "@polyth/harness-runtime/native-plugins";
 
-export interface PiNativePluginsOptions {
+interface PiNativePluginsOptions {
   harnessId: string;
   /** The executable and its environment, including an account's `PI_CODING_AGENT_DIR`. */
   resolveBinary(): Promise<{ command: string; env: NodeJS.ProcessEnv }>;
@@ -104,7 +104,7 @@ const stripAnsi = (text: string): string =>
   // eslint-disable-next-line no-control-regex
   text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
 
-export interface PiListedPackage {
+interface PiListedPackage {
   source: string;
   scope: "user" | "project";
   filtered: boolean;

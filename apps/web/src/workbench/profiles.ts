@@ -23,7 +23,7 @@ export const CONVERSATION_TEMPLATE: WorkbenchLayoutTemplate = {
   surfaces: [{ surface: CHAT_SURFACE_ID, region: "primary", active: true }],
 };
 
-export const CONVERSATION_PROFILE: WorkbenchProfileDefinition = {
+const CONVERSATION_PROFILE: WorkbenchProfileDefinition = {
   id: CONVERSATION_PROFILE_ID,
   // Read when the profile list renders, so a language switch shows at once.
   get label() { return tr("workbench.conversationProfile"); },
@@ -155,10 +155,6 @@ export function listWorkbenchProfileSummaries(): WorkbenchProfileSummary[] {
 export function subscribeWorkbenchProfiles(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
-}
-
-export function workbenchProfileVersion(): number {
-  return version;
 }
 
 /** Test seam: drop every package-registered profile. */

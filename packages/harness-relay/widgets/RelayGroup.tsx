@@ -3,7 +3,7 @@
 // through its Relay seam: each row carries its own Relay switch, order
 // handle, now/next badge and limit reading. This file owns the Relay state
 // (load, optimistic save), the summary card above the list and those row parts.
-import { useCallback, useEffect, useRef, useState, type DragEvent, type HTMLAttributes, type KeyboardEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import { Badge, Button, ChevronRightIcon, DragHandleIcon, Icon, Notice, Switch, SyncIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { Seg } from "../../../apps/web/src/components/settings/parts.tsx";
@@ -176,7 +176,7 @@ export function useRelay({ host, family, onChanged }: { host: WebPackageHost; fa
           onDragStart={(event: DragEvent<HTMLElement>) => { setDragged(harnessId); event.dataTransfer.setData("text/plain", harnessId); }}
           onDragEnd={() => setDragged(undefined)}
         ><Icon icon={DragHandleIcon} size="sm" /></span>
-        <span className="pkg-harnesses-relay-pos" aria-label={t("position", { n: row.position ?? 0 })}>{row.position}</span>
+        <span className="pkg-harnesses-relay-pos ui-meta" aria-label={t("position", { n: row.position ?? 0 })}>{row.position}</span>
       </span>;
     },
     dropTarget: (harnessId) => {
@@ -240,14 +240,14 @@ export function RelayCard({ host, relay, accountName }: { host: WebPackageHost; 
     return <section className="pkg-harnesses-relay" aria-labelledby="pkg-harnesses-accounts-relay" data-listed="false" data-testid="relay-off">
       <header className="pkg-harnesses-relay-head">
         <span className="pkg-harnesses-relay-mark" aria-hidden="true"><Icon icon={SyncIcon} size="sm" /></span>
-        <h4 id="pkg-harnesses-accounts-relay">{t("title")} <span className="pkg-harnesses-relay-sub">{t("sub")}</span></h4>
+        <h4 id="pkg-harnesses-accounts-relay">{t("title")} <span className="pkg-harnesses-relay-sub ui-meta">{t("sub")}</span></h4>
         <Badge>{t("status.off")}</Badge>
       </header>
       {policy}
       {relay.failure && <Notice tone="error" role="alert">{relay.failure}</Notice>}
       {family.editable
         ? <div><Button size="sm" busy={relay.saving} data-testid="relay-enable" onClick={() => enable(true)}>{t(family.policy === "unsupported" ? "family.enableAck" : "family.enable")}</Button></div>
-        : family.policy !== "prohibited" && <p className="pkg-harnesses-accounts-help">{t("family.adminOnly", { name: family.label })}</p>}
+        : family.policy !== "prohibited" && <p className="pkg-harnesses-accounts-help ui-meta">{t("family.adminOnly", { name: family.label })}</p>}
     </section>;
   }
   const locale = host.ui.locale.get();
@@ -258,7 +258,7 @@ export function RelayCard({ host, relay, accountName }: { host: WebPackageHost; 
   return <section className="pkg-harnesses-relay" aria-labelledby="pkg-harnesses-accounts-relay" data-listed={relay.listed ? "true" : "false"}>
     <header className="pkg-harnesses-relay-head">
       <span className="pkg-harnesses-relay-mark" aria-hidden="true"><Icon icon={SyncIcon} size="sm" /></span>
-      <h4 id="pkg-harnesses-accounts-relay">{t("title")} <span className="pkg-harnesses-relay-sub">{t("sub")}</span></h4>
+      <h4 id="pkg-harnesses-accounts-relay">{t("title")} <span className="pkg-harnesses-relay-sub ui-meta">{t("sub")}</span></h4>
       {exhausted
         ? <Badge tone="warning" dot>{t("status.outUntil", { time: refillTime(view.exhaustedUntil!, relay.now, locale) })}</Badge>
         : relay.listed
@@ -267,17 +267,17 @@ export function RelayCard({ host, relay, accountName }: { host: WebPackageHost; 
     </header>
     {relay.listed
       ? <>
-          <p className="pkg-harnesses-accounts-help">{t("hint", { name: relay.name })}</p>
+          <p className="pkg-harnesses-accounts-help ui-meta">{t("hint", { name: relay.name })}</p>
           <ol className="pkg-harnesses-relay-route" aria-label={t("route")}>
             {route.map((row) => <li key={row.harnessId} data-state={row.state}>
               <span className="pkg-harnesses-relay-stop">
-                <span className="pkg-harnesses-relay-stop-name">{accountName(row.harnessId)}</span>
+                <span className="pkg-harnesses-relay-stop-name ui-ellipsis">{accountName(row.harnessId)}</span>
                 {(row.state === "now" || row.state === "exhausted" || row.state === "skipped") && <small><span className="sr-only"> · </span>{t(`state.${row.state}`)}</small>}
               </span>
             </li>)}
           </ol>
         </>
-      : <p className="pkg-harnesses-accounts-help" data-testid="relay-needs-two">{members === 0 ? t("pickTwo", { name: relay.name }) : t("pickOneMore", { name: relay.name })}</p>}
+      : <p className="pkg-harnesses-accounts-help ui-meta" data-testid="relay-needs-two">{members === 0 ? t("pickTwo", { name: relay.name }) : t("pickOneMore", { name: relay.name })}</p>}
     {policy}
     {relay.failure && <Notice tone="error" role="alert">{relay.failure}</Notice>}
     <details className="pkg-harnesses-relay-options">
@@ -286,24 +286,24 @@ export function RelayCard({ host, relay, accountName }: { host: WebPackageHost; 
         <div className="pkg-harnesses-relay-control">
           <span className="pkg-harnesses-relay-label">{t("order")}</span>
           <Seg label={t("order")} value={view.settings.order} disabled={relay.saving} options={[["expire-first", t("order.expire")], ["manual", t("order.manual")]]} onChange={(order) => relay.options({ order })} />
-          <span className="pkg-harnesses-accounts-help">{relay.manual ? t("order.manualHint") : t("order.expireHint")}</span>
+          <span className="pkg-harnesses-accounts-help ui-meta">{relay.manual ? t("order.manualHint") : t("order.expireHint")}</span>
         </div>
         <div className="pkg-harnesses-relay-control">
           <span className="pkg-harnesses-relay-label">{t("handover")}</span>
           <Seg label={t("handover.aria")} value={view.settings.handoverAt} disabled={relay.saving} options={HANDOVER_LEVELS.map((level): [number, string] => [level, `${Math.round(level * 100)}%`])} onChange={(handoverAt) => relay.options({ handoverAt })} />
-          <span className="pkg-harnesses-accounts-help">{t("cacheNote")}</span>
+          <span className="pkg-harnesses-accounts-help ui-meta">{t("cacheNote")}</span>
         </div>
         <div className="pkg-harnesses-relay-control">
           <span className="pkg-harnesses-relay-label" id="pkg-harnesses-relay-show">{t("showHandovers")}</span>
           <Switch checked={prefs.showHandovers} labelledBy="pkg-harnesses-relay-show" onChange={(showHandovers) => replaceRelayPrefs({ showHandovers })} />
-          <span className="pkg-harnesses-accounts-help">{t("showHandoversHint")}</span>
+          <span className="pkg-harnesses-accounts-help ui-meta">{t("showHandoversHint")}</span>
         </div>
         {family?.editable && <div className="pkg-harnesses-relay-link">
-          <span className="pkg-harnesses-accounts-help">{t("family.disableHint", { name: relay.name })}</span>
+          <span className="pkg-harnesses-accounts-help ui-meta">{t("family.disableHint", { name: relay.name })}</span>
           <Button size="sm" variant="ghost" disabled={relay.saving} data-testid="relay-disable" onClick={() => enable(false)}>{t("family.disable")}</Button>
         </div>}
         {relay.listed && <div className="pkg-harnesses-relay-link">
-          <span className="pkg-harnesses-accounts-help">{t("settingsLink", { name: relay.name })}</span>
+          <span className="pkg-harnesses-accounts-help ui-meta">{t("settingsLink", { name: relay.name })}</span>
           <Button size="sm" variant="ghost" iconEnd={ChevronRightIcon} onClick={() => host.navigation.openSettingsPage("harnesses", { itemId: view.id })}>{t("openSettings", { name: relay.name })}</Button>
         </div>}
       </div>

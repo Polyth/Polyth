@@ -14,7 +14,7 @@ export interface GoogleOAuthClient {
 
 export type GoogleClientKind = "gemini" | "antigravity";
 
-export interface InstalledClientSearch {
+interface InstalledClientSearch {
   env: Record<string, string | undefined>;
   home: string;
   platform: NodeJS.Platform;

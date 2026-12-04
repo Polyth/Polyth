@@ -1015,7 +1015,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
   return (
     <>
     {divider && (
-      <div className="person-message-divider">
+      <div className="person-message-divider ui-meta">
         <time dateTime={time.toISOString()}><b>{divider.day}</b> {divider.time}</time>
       </div>
     )}
@@ -1089,7 +1089,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
             <AttachmentPills attachments={m.attachments} />
           )}
         </div>
-        <time className="person-message-time" dateTime={time.toISOString()}>{timeLabel}</time>
+        <time className="person-message-time ui-meta" dateTime={time.toISOString()}>{timeLabel}</time>
       </div>
       {m.carryToAgent && (
         <div className="person-message-carry" {...(m.delivered ? { "data-delivered": "" } : {})}>
@@ -1179,7 +1179,7 @@ function ConversationStartedView({ m }: { m: ConversationStartedMsg }) {
         <span className="conversation-started-icon" aria-hidden="true"><UiIcon icon={BotIcon} size="sm" /></span>
         <span className="conversation-started-copy">
           <span className="conversation-started-title" dir="auto">{title}</span>
-          <span className="conversation-started-sub">{tr("timeline.startedSession", { name: authorName })}</span>
+          <span className="conversation-started-sub ui-meta">{tr("timeline.startedSession", { name: authorName })}</span>
         </span>
         <span className="conversation-started-open" aria-hidden="true"><UiIcon icon={ChevronRightIcon} size="sm" /></span>
       </button>
@@ -1247,12 +1247,12 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
         {!mediaOnly && <div className="bubble" dir="auto">
           <UserPrompt text={m.text} id={m.id} resourceContext={resourceContext} />
           {m.raw && m.raw !== m.text && (
-            <div className="user-expanded-hint">
+            <div className="user-expanded-hint ui-meta">
               {tr("timeline.expandedFrom")}{" "}<code>{m.raw.split("\n")[0] ?? m.raw}</code>
             </div>
           )}
           {m.uncertain && (
-            <div className="runtime-recovery-caption">{tr("runtimeRecovery.uncertainTurn")}</div>
+            <div className="runtime-recovery-caption ui-meta">{tr("runtimeRecovery.uncertainTurn")}</div>
           )}
         </div>}
         {m.attachments && m.attachments.length > 0 && (

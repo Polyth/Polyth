@@ -14,8 +14,6 @@
 .assist-recap {
   max-inline-size: min(100%, 72ch);
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   overflow-wrap: anywhere;
   text-wrap: pretty;
@@ -189,8 +187,6 @@
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .callout-count {

@@ -19,22 +19,22 @@ export const BRIEF_SESSION_INTERVAL_MS = 1_000;
 export const BRIEF_PAGE_EVENTS = 400;
 export const BRIEF_MAX_PAGES = 4;
 
-export interface BriefRequestBody {
+interface BriefRequestBody {
   sessionId: string;
   lang: string;
 }
 
-export interface BriefAnswer {
+interface BriefAnswer {
   brief: VoiceBrief;
   sentences: string[];
 }
 
-export interface BriefRouteDeps {
+interface BriefRouteDeps {
   forSpace(space: SpaceContext): { sessions: Pick<SessionService, "snapshot" | "events"> };
   now(): number;
 }
 
-export function parseBriefRequest(body: unknown): BriefRequestBody | null {
+function parseBriefRequest(body: unknown): BriefRequestBody | null {
   const data = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
   const sessionId = typeof data.sessionId === "string" ? data.sessionId : "";
   const lang = typeof data.lang === "string" ? data.lang : "";

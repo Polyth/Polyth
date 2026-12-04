@@ -708,7 +708,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
               </div>
             )}
             {(items.length > 0 || filtered) && !(loading && items.length === 0) && (
-              <p className="memory-summary" role="status" aria-live="polite">
+              <p className="memory-summary ui-meta" role="status" aria-live="polite">
                 {t(filtered ? "memory.list.found" : "memory.list.total", { count: count(total) })}
               </p>
             )}
@@ -743,7 +743,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
                           onFocus={() => prefetch(item)}
                         >
                           <span className="memory-row-title"><Highlight text={item.title} words={words} /></span>
-                          <span className="memory-row-snippet"><Highlight text={item.snippet} words={words} /></span>
+                          <span className="memory-row-snippet ui-meta"><Highlight text={item.snippet} words={words} /></span>
                           <span className="memory-meta">
                             {facts(item).map((fact) => <span key={fact.key} className={fact.strong ? "memory-meta-strong" : undefined}>{fact.text}</span>)}
                             <span className="memory-meta-age">{ageOf(item.updatedAt, now, relative)}</span>
@@ -756,7 +756,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
                 </ul>
               )}
             {total > items.length && items.length > 0 && (
-              <div className="memory-more">
+              <div className="memory-more ui-meta">
                 <span>{t("memory.pagination.range", { from: count(1), to: count(items.length), total: count(total) })}</span>
                 <Btn onClick={() => void more()} busy={loadingMore} disabled={loading}>{t("memory.list.more")}</Btn>
               </div>

@@ -41,7 +41,7 @@ import { Button, Select, StopIcon, TextInput, type TextInputProps } from "../../
 
 const LANGS = ["auto", "uk-UA", "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-BR", "ja-JP", "ko-KR", "zh-CN"];
 
-export type ServerVoiceSettings = VoiceSettingsDto & {
+type ServerVoiceSettings = VoiceSettingsDto & {
   dictation: ServerDictationSettings;
   dictationKeyConfigured?: boolean;
   fallbackKeyConfigured?: boolean;
@@ -1212,7 +1212,7 @@ function useEngines() {
   return { loaded, providers, models, runtime, error, reload, refreshProviders, refreshModels };
 }
 
-export const ENGINE_TABS: readonly EngineTabId[] = ["listening", "voice", "routing", "keys"];
+const ENGINE_TABS: readonly EngineTabId[] = ["listening", "voice", "routing", "keys"];
 
 export default function VoiceEngines({ tab, onTab, onBack, onChanged, focus, catalog }: {
   tab: EngineTabId;

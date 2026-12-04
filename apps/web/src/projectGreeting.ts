@@ -2,10 +2,10 @@
 // built-in line, "" when the project hides it, or custom text where each
 // `{project}` token marks the highlighted project name.
 
-export const PROJECT_GREETING_TOKEN = "{project}";
+const PROJECT_GREETING_TOKEN = "{project}";
 
 /** One rendered greeting: plain text runs interleaved with the project name. */
-export type ProjectGreetingPart = { kind: "text"; text: string } | { kind: "name" };
+type ProjectGreetingPart = { kind: "text"; text: string } | { kind: "name" };
 
 /** null hides the greeting; otherwise the custom text split around the name
  *  token. Absent greetings return undefined so callers render the default. */

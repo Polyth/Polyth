@@ -52,7 +52,7 @@ export function widgetCopy(id: TaskTrackerWidgetId): { title: string; body: stri
   return { title: tt(keys.title), body: tt(keys.body) };
 }
 
-export const WIDGET_IDS = Object.keys(WIDGET_KEYS) as TaskTrackerWidgetId[];
+const WIDGET_IDS = Object.keys(WIDGET_KEYS) as TaskTrackerWidgetId[];
 
 const FEATURE_KEYS = [
   {
@@ -270,7 +270,7 @@ function PersonalAccount({
   };
   return (
     <div className="tt-personal">
-      <span className="tt-personal-label">{tt("tasktrackers.manage.yourAccount")}</span>
+      <span className="tt-personal-label ui-meta">{tt("tasktrackers.manage.yourAccount")}</span>
       {connections.length > 0 ? connections.map((connection) => (
         <PersonalAccountRow connection={connection} key={connection.id ?? connection.provider} />
       )) : (
@@ -368,7 +368,7 @@ function ServiceCard({
           onChange={onEnabled}
         />
       </header>
-      {!enabled && <p className="tt-service-off-hint">{tt("tasktrackers.manage.turnedOff")}</p>}
+      {!enabled && <p className="tt-service-off-hint ui-meta">{tt("tasktrackers.manage.turnedOff")}</p>}
 
       <div className="tt-collapse" data-open={enabled}>
         <div className="tt-collapse-inner">
@@ -378,7 +378,7 @@ function ServiceCard({
             {state === "env" && <small>{tt("tasktrackers.manage.fromEnv", { env: info?.requiredEnv.join(", ") ?? "" })}</small>}
           </div>
 
-          {(connection || canManage) && <span className="tt-personal-label">{tt("tasktrackers.manage.sharedAccount")}</span>}
+          {(connection || canManage) && <span className="tt-personal-label ui-meta">{tt("tasktrackers.manage.sharedAccount")}</span>}
           {connection ? (
             <div className="tt-account-row">
               <AccountAvatar account={connection.account} />

@@ -57,7 +57,7 @@ type PluginLoader = typeof loadPluginModule;
 type ModuleResolver = typeof resolveModule;
 type PluginUnloader = typeof unloadPluginModule;
 
-export interface PluginBridgeDependencies {
+interface PluginBridgeDependencies {
   pluginsList(): Promise<InstalledPluginDto[]>;
   register: SlotRegistrar;
   load: PluginLoader;

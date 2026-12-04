@@ -21,7 +21,7 @@ export interface EngineInUse {
   place: EnginePlace | null;
 }
 
-export interface EngineFacts {
+interface EngineFacts {
   view: VoiceGuideView;
   /** This device may change the server's voice settings. */
   canConfigure: boolean;

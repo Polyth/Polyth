@@ -14,7 +14,7 @@ import type { QuotaRuntime } from "../opencodeAuth.ts";
 import { numberValue, objectValue, stringValue, timestampValue } from "../opencodeAuth.ts";
 import type { DiscoverableProvider } from "./adapters.ts";
 
-export const VIBE_PROVIDER_ID = "vibe";
+const VIBE_PROVIDER_ID = "vibe";
 const MISTRAL_API_BASE = "https://api.mistral.ai/v1";
 const MISTRAL_API_KEY_ENV = "MISTRAL_API_KEY";
 // Vibe's browser (OIDC) sign-in stores this non-secret placeholder in place of
@@ -27,7 +27,7 @@ const PLAN_TITLES: Readonly<Record<string, string>> = {
   TEAM: "Team",
 };
 
-export interface VibeAccountSource {
+interface VibeAccountSource {
   /** The account's private `VIBE_HOME`. */
   configDir: string;
   account(): UsageLimitAccount;

@@ -109,7 +109,7 @@ interface SessionChoice {
 
 /** Linked sessions first, then the open one, then the project's most recent
  *  chats. Archived, package-owned and delegated sessions are left out. */
-export function sessionChoices(
+function sessionChoices(
   sessions: readonly SessionProjection[],
   options: Pick<TaskCardMenuOptions, "links" | "linkedHere" | "projectId" | "sessionId">,
 ): SessionChoice[] {
@@ -186,7 +186,7 @@ function MenuRow({
       {icon && <Icon icon={icon} size={sheet ? "lg" : "sm"} />}
       <span className="ui-menu-item-copy">
         <span className="ui-menu-item-label">{label}</span>
-        {detail && <span className="ui-menu-item-detail">{detail}</span>}
+        {detail && <span className="ui-menu-item-detail ui-meta">{detail}</span>}
       </span>
       {checked && <Icon icon={CheckIcon} size="sm" />}
       {submenu && <span className="tt-menu-chevron" aria-hidden="true"><Icon icon={ChevronRightIcon} size="sm" /></span>}
@@ -244,7 +244,7 @@ function SessionsView({
       {linked.map(row)}
       {others.length > 0 && <div className="ui-menu-heading" aria-hidden="true">{tt("tasktrackers.menu.sessions")}</div>}
       {others.map(row)}
-      {choices.length === 0 && <p className="tt-menu-empty">{tt("tasktrackers.menu.noSessions")}</p>}
+      {choices.length === 0 && <p className="tt-menu-empty ui-meta">{tt("tasktrackers.menu.noSessions")}</p>}
     </>
   );
 }

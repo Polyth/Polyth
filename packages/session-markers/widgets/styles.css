@@ -53,8 +53,6 @@
   height: 100%;
 }
 .session-markers-badges__more {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1;
 }
 
@@ -247,8 +245,6 @@ html:is([data-theme-style="macos"], [data-theme-style="liquid-glass"]) .ui-menu 
 }
 .session-markers-panel__count {
   margin-inline-start: auto;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 500;
 }
 .session-markers-panel__list {
@@ -281,24 +277,11 @@ html:is([data-theme-style="macos"], [data-theme-style="liquid-glass"]) .ui-menu 
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
-.session-markers-panel__title,
-.session-markers-panel__note {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.session-markers-panel__note {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 
 /* Settings page. */
 .session-markers-settings__empty,
 .session-markers-settings__hint {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 .session-markers-settings__error {
   margin: var(--space-2) 0 0;

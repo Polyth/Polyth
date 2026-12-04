@@ -30,9 +30,9 @@ export interface UsageAlertLedger {
 export const emptyAlertLedger = (): UsageAlertLedger => ({ version: 1, windows: {}, sources: {} });
 
 /** A later period: the reset moved on by more than provider jitter. */
-export const NEW_PERIOD_SHIFT_MS = 10 * 60_000;
+const NEW_PERIOD_SHIFT_MS = 10 * 60_000;
 /** Usage only grows inside a period; a refill this large means it started over. */
-export const REFILL_FRACTION = 0.05;
+const REFILL_FRACTION = 0.05;
 /** Memos for limits that stopped reporting are forgotten after this. */
 export const LEDGER_RETENTION_MS = 35 * 86_400_000;
 /** A stored ledger never holds more than this; extra entries are dropped. */

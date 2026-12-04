@@ -1,6 +1,6 @@
 export type BrowserVisibilityMode = "background" | "auto-show";
 
-export const DEFAULT_BROWSER_VISIBILITY: BrowserVisibilityMode = "background";
+const DEFAULT_BROWSER_VISIBILITY: BrowserVisibilityMode = "background";
 const STORAGE_KEY = "polyth.browser.visibility.v1";
 const listeners = new Set<() => void>();
 let cached: BrowserVisibilityMode | undefined;

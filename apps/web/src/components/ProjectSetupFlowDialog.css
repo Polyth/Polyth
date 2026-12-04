@@ -285,7 +285,7 @@
 
 @media (hover: hover) {
   .project-identity-body .project-identity-starters > button:hover:where(:not(:disabled)) {
-    background: var(--hover);
+    background: var(--surface-overlay-hover);
   }
 }
 
@@ -300,8 +300,6 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 

@@ -222,7 +222,7 @@ export function listSshKeys(home = homedir()): Array<{ path: string; name: strin
 
 /** `-F /dev/null`: a `~/.ssh/config` IdentityFile for the host is tried after `-i` even with
  *  IdentitiesOnly, so a key that cannot sign would silently "connect" as another account. */
-export const sshTestArgs = (key: string, host: string): string[] => ["-T", "-F", "/dev/null", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+const sshTestArgs = (key: string, host: string): string[] => ["-T", "-F", "/dev/null", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
   "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=8", "-i", key, `git@${host}`];
 
 export const SSH_KEY_PASSPHRASE_MESSAGE = "This key is passphrase-protected and is not loaded in an ssh-agent available to Polyth, so Git cannot use it unattended. Run ssh-add for it on the Polyth host, or choose a key without a passphrase.";

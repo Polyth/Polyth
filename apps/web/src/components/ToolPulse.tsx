@@ -20,7 +20,7 @@ export const TOOL_HARD_STOP_MS = 60 * 60_000;
 /** From here on every call says when the ceiling stops it. */
 export const TOOL_HARD_HINT_MS = 50 * 60_000;
 
-export interface ToolPulseState {
+interface ToolPulseState {
   elapsedMs: number;
   /** Only when a progress frame was received; never inferred. */
   lastOutputAgoMs?: number;
@@ -71,7 +71,7 @@ function useNow(active: boolean): number {
 }
 
 /** Live state of a running call, ticking once a second while `running`. */
-export function useToolPulse(sessionId: string | null | undefined, callId: string, startedAt: number, running: boolean, kept = false): ToolPulseState | null {
+function useToolPulse(sessionId: string | null | undefined, callId: string, startedAt: number, running: boolean, kept = false): ToolPulseState | null {
   const lastOutputAt = useToolLastOutputAt(sessionId, callId);
   const awaiting = useToolAwaiting(sessionId, callId);
   const now = useNow(running);

@@ -23,7 +23,7 @@ const FLAGS: Record<Modifier, number> = { shift: 1 << 17, ctrl: 1 << 18, alt: 1 
 /** Left-hand modifier key codes, for chords that press only modifiers. */
 const MODIFIER_CODES: Record<Modifier, number> = { meta: 55, shift: 56, alt: 58, ctrl: 59 };
 
-export interface MacKeyPress { code: number; flags: number; modifierCodes: number[] }
+interface MacKeyPress { code: number; flags: number; modifierCodes: number[] }
 
 export const macKeyPress = (chord: KeyChord): MacKeyPress => {
   const modifiers = new Set(chord.modifiers);
@@ -170,7 +170,7 @@ function run() {
 `;
 
 /** The step as the JXA script reads it: chords become key codes and flags. */
-export const macRequestStep = (step: InputStep): Record<string, unknown> => {
+const macRequestStep = (step: InputStep): Record<string, unknown> => {
   const flagsOf = (modifiers: readonly Modifier[]) => modifiers.reduce((sum, modifier) => sum | FLAGS[modifier], 0);
   switch (step.kind) {
     case "key":
@@ -184,7 +184,7 @@ export const macRequestStep = (step: InputStep): Record<string, unknown> => {
   }
 };
 
-export interface MacDriverOptions {
+interface MacDriverOptions {
   env?: NodeJS.ProcessEnv;
   run?: CommandRunner;
 }

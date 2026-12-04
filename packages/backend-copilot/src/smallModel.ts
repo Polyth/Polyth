@@ -8,7 +8,7 @@
 import { tmpdir } from "node:os";
 import { createSmallModelCliRunner, type SmallModelCliRunner } from "@polyth/harness-runtime";
 
-export interface CopilotSmallModelRunnerOptions {
+interface CopilotSmallModelRunnerOptions {
   command: string;
   env?: NodeJS.ProcessEnv;
   /** Tools removed from the run (see `COPILOT_NATIVE_AGENT_TOOLS`). */

@@ -2,7 +2,7 @@
 // document is committed and each case shows exactly the structure it tests.
 import { deflateSync } from "node:zlib";
 
-export interface PdfObjectSpec {
+interface PdfObjectSpec {
   /** Dictionary body without the `<< >>`, or a whole non-dictionary value. */
   dict?: string;
   value?: string;

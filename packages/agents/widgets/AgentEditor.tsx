@@ -235,7 +235,6 @@ export default function AgentEditor({
     // A heartbeat continues one ongoing conversation.
     ...(on && draft.context !== "rolling" ? { context: "rolling" as ContextMode } : {}),
   });
-  const agentName = (id: string) => otherAgents.find((agent) => agent.id === id)?.name ?? "";
   const setTriggers = (eventTriggers: AgentEventTriggerDto[]) => onChange({ ...draft, eventTriggers });
   const addEntries: MenuEntry[] = [
     { id: "session-failed", label: tr("agents.addWakeSessionFailed"), onSelect: () => setTriggers([...draft.eventTriggers, newEventTrigger("session-failed", draft.eventTriggers)]) },

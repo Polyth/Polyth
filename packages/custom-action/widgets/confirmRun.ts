@@ -8,7 +8,7 @@ import type { CustomActionDto } from "../src/actionModel.ts";
 const COMMAND_LINES = 3;
 
 /** What the confirmation says: the person's own message, or the command. */
-export function confirmationText(action: Pick<CustomActionDto, "command" | "confirm">): string {
+function confirmationText(action: Pick<CustomActionDto, "command" | "confirm">): string {
   const message = action.confirm?.message.trim();
   if (message) return message;
   const lines = action.command.split("\n");

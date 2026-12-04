@@ -8,7 +8,7 @@ import { emptyReviewState, getReview, subscribeReview, updateDraft, type ReviewS
 
 export type MarkTool = "mark" | "ellipse" | "polygon";
 
-export interface ModeState {
+interface ModeState {
   tool: MarkTool;
   /** Corners of a polygon that is still being drawn. */
   polygon: readonly ReviewPoint[] | null;

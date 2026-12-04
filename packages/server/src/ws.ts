@@ -191,7 +191,7 @@ export async function legacyReplayPage(sessions: SessionService, id: string, cur
 /** Test-only transport observation remains optional; production uses ws's
  * bufferedAmount directly. Canonical frame size is capped separately so one
  * pathological durable event cannot allocate an unbounded outbound frame. */
-export interface WsGatewayOptions {
+interface WsGatewayOptions {
   frameHighWater?: number;
   bufferedAmount?: (ws: WebSocket) => number;
   maxCanonicalFrameBytes?: number;

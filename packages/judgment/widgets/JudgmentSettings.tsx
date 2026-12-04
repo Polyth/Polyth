@@ -182,7 +182,7 @@ function ProjectJudgmentSettings({ projectId, openVault }: { projectId: string; 
           onChange={() => setProvider(id)} />
         <span className="judgment-route-text">
           <span className="judgment-route-name">{option?.provider.name ?? tr("judgment.settings.automatic")}</span>
-          {description && <span className="judgment-route-description">{description}</span>}
+          {description && <span className="judgment-route-description ui-meta">{description}</span>}
         </span>
       </label>
       <span className="judgment-route-aside">

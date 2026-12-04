@@ -27,10 +27,10 @@ export interface CardBox {
 }
 
 /** Morph and exit pace: long enough to read as one calm movement. */
-export const CARD_MORPH_MIN_MS = 260;
-export const CARD_MORPH_MAX_MS = 460;
-export const CARD_ENTER_MS = 440;
-export const CARD_EXIT_MS = 460;
+const CARD_MORPH_MIN_MS = 260;
+const CARD_MORPH_MAX_MS = 460;
+const CARD_ENTER_MS = 440;
+const CARD_EXIT_MS = 460;
 /** How long the merged state is shown before the card hands over to the
  *  transcript notice. Long enough to read "Merged into main" once. */
 export const CARD_DONE_BEAT_MS = 1_350;
@@ -52,7 +52,7 @@ const MAX_AVERAGE_SPEED = 0.42;
 /** Reduced motion, the in-app reduce-animations setting, the desktop
  *  low-resource profile and a hidden tab all switch card motion off, the same
  *  switches the timeline's own motion honours. */
-export function cardMotionReduced(): boolean {
+function cardMotionReduced(): boolean {
   if (typeof document === "undefined") return true;
   if (document.hidden) return true;
   if (document.documentElement.dataset.reduceAnimations === "true") return true;
@@ -130,7 +130,7 @@ export function collapsedCardBox(element: HTMLElement): CardBox {
   return { height: borders, paddingTop: 0, paddingBottom: 0, marginTop: -(gap + borders), opacity: 0 };
 }
 
-export function cardBoxesMatch(a: CardBox, b: CardBox): boolean {
+function cardBoxesMatch(a: CardBox, b: CardBox): boolean {
   return Math.abs(a.height - b.height) < 1
     && Math.abs(a.paddingTop - b.paddingTop) < 0.5
     && Math.abs(a.paddingBottom - b.paddingBottom) < 0.5
@@ -159,7 +159,7 @@ interface RunningMotion {
   kind: CardMotionKind;
 }
 
-export type CardMotionKind = "morph" | "enter" | "exit";
+type CardMotionKind = "morph" | "enter" | "exit";
 
 const running = new WeakMap<HTMLElement, RunningMotion>();
 

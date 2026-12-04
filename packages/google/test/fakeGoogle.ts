@@ -10,7 +10,7 @@ import { createSpaceStorage } from "@polyth/tenancy";
 import type { GooglePeople, GoogleVault } from "../src/accounts.ts";
 import type { FetchLike } from "../src/http.ts";
 
-export interface FakeUser { sub: string; email: string; name?: string }
+interface FakeUser { sub: string; email: string; name?: string }
 
 export function fakeGoogle(options: { user?: FakeUser; grantedScopes?: (requested: string[]) => string[] } = {}) {
   let user: FakeUser = options.user ?? { sub: "1001", email: "ada@example.com", name: "Ada" };

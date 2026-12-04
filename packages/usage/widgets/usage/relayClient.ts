@@ -31,7 +31,7 @@ export const withDefaultName = (relay: UsageRelay): UsageRelay => ({
 
 /** Relays the person may see. A server without Relay (404) or a paired device
  *  without access (403) yields none. */
-export async function requestUsageRelays(signal?: AbortSignal): Promise<UsageRelay[]> {
+async function requestUsageRelays(signal?: AbortSignal): Promise<UsageRelay[]> {
   try {
     const body = await sessionFetch<{ relays?: UsageRelay[] }>("/api/harness-relay/relays", signal ? { signal } : undefined);
     return Array.isArray(body?.relays) ? body.relays.map(withDefaultName) : [];

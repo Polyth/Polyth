@@ -850,7 +850,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
               {mobile && <IconButton icon={CloseIcon} label={tr("common.close")} onClick={closeSettings} />}
             </div>
             {joinedSpace && (
-              <p className="settings-joined-note">
+              <p className="settings-joined-note ui-meta">
                 {tr("settingsview.joinedSpaceNote", { space: joinedSpace.name, server: joinedSpace.serverLabel })}
               </p>
             )}
@@ -891,7 +891,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                   </button>
                 ))}
                 {resultCount === 0 && (
-                  <div className="settings-results-empty" role="status">
+                  <div className="settings-results-empty ui-meta" role="status">
                     <strong>{tr("settingsview.noMatchesFor", { query: q })}</strong>
                     <span>{tr("settingsview.noMatchesHint")}</span>
                     <Button type="button" size="sm" variant="ghost" onClick={clearSearch}>{tr("settingsview.clearSearch")}</Button>
@@ -970,7 +970,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                 </div>
                 <div className="settings-pane-head-actions">
                   <AutosaveStatus />
-                  <span className="dialog-hint" id="settings-close-hint"><kbd>{tr("settingsview.esc")}</kbd> {tr("settingsview.close")}</span>
+                  <span className="dialog-hint ui-meta" id="settings-close-hint"><kbd>{tr("settingsview.esc")}</kbd> {tr("settingsview.close")}</span>
                   {/* Fixed-width slot: the close button never shifts between
                       pages with and without a package tour. */}
                   <span className="settings-head-help-slot">{tourHelp}</span>

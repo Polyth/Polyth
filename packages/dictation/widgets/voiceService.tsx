@@ -34,7 +34,7 @@ export function HowTo({ vendor, url, id }: { vendor: VoiceVendor | undefined; ur
 /** A select of the step's regions; "Same as Listening" (or Voice) first and
  *  chosen when the server already holds one for the other role, which an
  *  empty value reuses. */
-export function RegionField({ step, role, value, onChange }: {
+function RegionField({ step, role, value, onChange }: {
   step: RegionStep;
   role: VoiceOffer["role"];
   value: string;
@@ -62,7 +62,7 @@ export function RegionField({ step, role, value, onChange }: {
   );
 }
 
-export const initialRegion = (step: RegionStep | undefined): string =>
+const initialRegion = (step: RegionStep | undefined): string =>
   !step || step.sameAsOther ? "" : step.default ?? "";
 
 /** The one-time key and, where the service needs it, the region. The key goes

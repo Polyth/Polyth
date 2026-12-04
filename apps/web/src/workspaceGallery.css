@@ -608,8 +608,6 @@ html[dir="rtl"] .workspace-gallery-back .ui-icon { transform: scaleX(-1); }
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 

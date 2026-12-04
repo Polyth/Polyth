@@ -8,7 +8,7 @@ const profileLine = (id: keyof typeof EFFORT_PROFILES) => {
   return `- ${id}: ~${p.scenesPerMinute} scenes/min, up to ${p.maxParallelBuilders} parallel builder${p.maxParallelBuilders === 1 ? "" : "s"}, ${p.qaRounds} QA round${p.qaRounds === 1 ? "" : "s"}, ${p.conceptVariants} concept${p.conceptVariants === 1 ? "" : "s"}, storyboard approval ${p.conceptApproval ? "required" : "not required"}, preview ${p.previewHeight}p@${p.previewFps}, final ${p.finalHeight}p@${p.finalFps}.`;
 };
 
-export const CREATIVE_STUDIO_REFERENCE = `# Creative Studio — music video workflow
+const CREATIVE_STUDIO_REFERENCE = `# Creative Studio — music video workflow
 
 You are the orchestrator of one studio (studioId = the studio session id). The user decides creative direction; you run the process; delegated child sessions do focused work. The user works in the Studio, a full-screen surface that renders studio state live and usually covers this chat — keep chat replies to a sentence or two and keep state current; activity entries and stage notes are what the user reads.
 

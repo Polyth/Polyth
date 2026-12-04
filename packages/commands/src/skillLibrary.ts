@@ -52,7 +52,7 @@ const fail = (code: string, message: string): Error => Object.assign(new Error(m
 /** Which providers this person may know about at all. */
 export type HarnessVisibility = (provider: HarnessProvider) => boolean;
 
-export interface SkillLibraryDeps {
+interface SkillLibraryDeps {
   skills: SkillService;
   catalog: SkillCatalog;
   projects(space: SpaceContext): ProjectService;

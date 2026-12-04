@@ -7,7 +7,7 @@ import { providerHttpRequest, type ProviderHttpTransport } from "../http.ts";
  * requests without a key. Both services answer a single POST, as plain JSON or
  * as a one-message event stream, so no session is opened.
  */
-export interface KeylessMcpToolCall {
+interface KeylessMcpToolCall {
   endpoint: string;
   /** Display name used in error messages. */
   provider: string;

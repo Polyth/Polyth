@@ -63,7 +63,7 @@ const PLACEHOLDERS = ["{{selection}}", "{{path}}", "{{language}}"];
 
 function PromptPlaceholders() {
   return (
-    <span className="files-settings-hint">
+    <span className="files-settings-hint ui-meta">
       {tr("filessettings.placeholdersLabel")}{" "}
       {PLACEHOLDERS.map((token, index) => (
         <span key={token}>{index > 0 ? " " : ""}<code>{token}</code></span>
@@ -112,7 +112,7 @@ const EXTERNAL_LIMITS = { folders: 32, extensions: 64 };
 const EXTENSION_RE = /^[a-z0-9][a-z0-9_+-]{0,15}$/;
 const isAbsoluteFolder = (folder: string): boolean => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(folder) && !folder.includes("\0");
 
-export function externalReadProblem(draft: ExternalReadDraft): string | null {
+function externalReadProblem(draft: ExternalReadDraft): string | null {
   const { folders, extensions } = fromDraft(draft);
   const folder = folders.find((entry) => !isAbsoluteFolder(entry));
   if (folder !== undefined) return tr("filessettings.externalFolderInvalid", { value: folder });
@@ -175,7 +175,7 @@ function ExternalReadSettings() {
       <header className="settings-section-head">
         <div className="settings-section-copy">
           <h3 className="settings-section-title">{tr("filessettings.externalTitle")}</h3>
-          <p className="settings-section-hint">{tr("filessettings.externalIntro")}</p>
+          <p className="settings-section-hint ui-meta">{tr("filessettings.externalIntro")}</p>
         </div>
       </header>
       {doc.phase === "error" ? (
@@ -186,7 +186,7 @@ function ExternalReadSettings() {
             id="files-settings-external-folders"
             itemId="files.external.folders"
             label={tr("filessettings.externalFolders")}
-            hint={<span className="files-settings-hint">{tr("filessettings.externalFoldersHint")}</span>}
+            hint={<span className="files-settings-hint ui-meta">{tr("filessettings.externalFoldersHint")}</span>}
           >
             <Textarea
               id="files-settings-external-folders"
@@ -200,7 +200,7 @@ function ExternalReadSettings() {
             id="files-settings-external-extensions"
             itemId="files.external.extensions"
             label={tr("filessettings.externalExtensions")}
-            hint={<span className="files-settings-hint">{tr("filessettings.externalExtensionsHint")}</span>}
+            hint={<span className="files-settings-hint ui-meta">{tr("filessettings.externalExtensionsHint")}</span>}
           >
             <Textarea
               id="files-settings-external-extensions"
@@ -210,7 +210,7 @@ function ExternalReadSettings() {
               {...doc.text("extensions")}
             />
           </Field>
-          {facts && !editable ? <p className="files-settings-hint">{tr("filessettings.externalOwnerOnly")}</p> : null}
+          {facts && !editable ? <p className="files-settings-hint ui-meta">{tr("filessettings.externalOwnerOnly")}</p> : null}
           {doc.invalid ? <p className="form-error" role="alert">{doc.invalid}</p> : null}
           <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
           {editable ? (
@@ -276,7 +276,7 @@ function InlineAiSettings() {
 
   return (
     <section className="files-settings-page" aria-busy={fieldsDisabled || undefined}>
-      <p className="files-settings-intro">{tr("filessettings.intro")}</p>
+      <p className="files-settings-intro ui-meta">{tr("filessettings.intro")}</p>
       <Field
         id="files-settings-explain"
         itemId="files.inline-ai.explain"
@@ -307,7 +307,7 @@ function InlineAiSettings() {
         id="files-settings-model"
         itemId="files.inline-ai.model"
         label={tr("filessettings.modelOverride")}
-        hint={<span className="files-settings-hint">{tr("filessettings.modelOverrideHint")}</span>}
+        hint={<span className="files-settings-hint ui-meta">{tr("filessettings.modelOverrideHint")}</span>}
       >
         <fieldset id="files-settings-model" className="files-settings-model" disabled={fieldsDisabled} aria-label={tr("filessettings.modelOverride")}>
           <ModelPicker

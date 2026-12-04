@@ -65,7 +65,7 @@ function isSafeRelPath(rel: unknown): rel is string {
 /** The folder of one chat in the people room, whose `_inbox` every chat there
  *  shares: `_inbox/<sessionId>`. Undefined for an id that is not one plain,
  *  visible path segment. */
-export function chatInboxFolder(sessionId: string): string | undefined {
+function chatInboxFolder(sessionId: string): string | undefined {
   return /^(?!\.)[^/\\\0]+$/.test(sessionId) ? `_inbox/${sessionId}` : undefined;
 }
 

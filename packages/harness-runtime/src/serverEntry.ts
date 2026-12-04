@@ -47,7 +47,7 @@ import { createHarnessAutoUpdater, type AutoUpdateRelease, type HarnessAutoUpdat
 import { editionUnavailable, workstationEdition } from "./edition.ts";
 import { pruneHarnessVersions, type HarnessVersionPrune } from "./versionStore.ts";
 
-export const HARNESS_REMOTE_ACCESS = localOnlyRemoteAccess(["harnesses"]);
+const HARNESS_REMOTE_ACCESS = localOnlyRemoteAccess(["harnesses"]);
 
 const MAX_HARNESS_SYSTEM_PROMPT = 64 * 1024;
 type StoredHarnessPreference = {
@@ -83,7 +83,7 @@ type HarnessProvisioningDiagnostics = HarnessProvisioningQuery & {
     reconcileSpace?(space: { spaceId: string }): Promise<unknown>;
 };
 
-export function readHarnessSelection(value: unknown): HarnessSelection {
+function readHarnessSelection(value: unknown): HarnessSelection {
     if (value && typeof value === "object") {
         const input = value as Record<string, unknown>;
         if (input.mode === "auto")
@@ -95,7 +95,7 @@ export function readHarnessSelection(value: unknown): HarnessSelection {
 }
 export const MAX_HARNESS_TITLE = 48;
 /** Validate one harness's title and color; an empty value clears it. */
-export function readHarnessAppearance(value: unknown): { title?: string; color?: string } {
+function readHarnessAppearance(value: unknown): { title?: string; color?: string } {
     const input = value && typeof value === "object" ? value as Record<string, unknown> : {};
     if (input.title !== undefined && input.title !== null && typeof input.title !== "string")
         throw harnessError("invalid-input", "Harness title must be text");
@@ -265,7 +265,7 @@ async function withExternalCopy(status: HarnessUpdateStatus, descriptor: Harness
 /** The package's automatic updater: machine-wide settings in the package data
  *  directory, this machine's status as the owner sees it, and the same update
  *  path as Settings (Windows first frees the CLI of every harness on it). */
-export function harnessAutoUpdater(host: ServerPackageHost, checker: HarnessUpdateChecker, launcher?: InstallLauncher): HarnessAutoUpdater {
+function harnessAutoUpdater(host: ServerPackageHost, checker: HarnessUpdateChecker, launcher?: InstallLauncher): HarnessAutoUpdater {
     const registry = () => host.services.require(serverServiceKey<HarnessRegistry>("harnesses"));
     return createHarnessAutoUpdater({
         file: () => join(packageDataDir(host), "auto-update.json"),
@@ -283,11 +283,11 @@ export function harnessAutoUpdater(host: ServerPackageHost, checker: HarnessUpda
         release: () => host.services.get(serverServiceKey<AutoUpdateRelease>("harness.runtime.releaseIdle")),
     });
 }
-export type HarnessUpdateResult = { ok: boolean; exitCode: number | null; output: string; versions?: HarnessVersionPrune };
+type HarnessUpdateResult = { ok: boolean; exitCode: number | null; output: string; versions?: HarnessVersionPrune };
 
 /** The npm package a harness CLI was installed from, and the command it
  *  installs when the update argv runs a package manager (default: `[0]`). */
-export type HarnessUpdateNpmTarget = {
+type HarnessUpdateNpmTarget = {
     npmPackage?: string;
     npmBin?: string;
     npmDistTag?: string;

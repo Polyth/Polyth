@@ -15,13 +15,13 @@ import {
   type RemoteIdentityBreak,
 } from "./fakeRemoteRuntime.ts";
 
-export interface RemoteOwnedBoot {
+interface RemoteOwnedBoot {
   prepared: PreparedRemoteOpenCodeRuntime;
   lease: Awaited<ReturnType<typeof createOwnedSshEndpointLease>>;
   endpoint: RuntimeEndpoint;
 }
 
-export interface RemoteOwnedFixture {
+interface RemoteOwnedFixture {
   directory: string;
   runtimeDir: string;
   fake: FakeRemoteHost;

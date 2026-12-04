@@ -43,9 +43,6 @@ export const WORKFLOW_WIDGET_PLUGIN: WidgetPlugin = {
       model: context.workflowModel as ModelRef | undefined,
       harness: context.workflowHarness as HarnessSelection | undefined,
       agent: typeof context.workflowAgent === "string" ? context.workflowAgent : undefined,
-      attachmentCount: typeof context.workflowAttachmentCount === "number"
-        ? context.workflowAttachmentCount
-        : 0,
       consumeDraft: typeof context.consumeWorkflowDraft === "function"
         ? context.consumeWorkflowDraft as (expectedText?: string) => boolean | void
         : () => {},

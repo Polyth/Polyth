@@ -27,10 +27,10 @@ function DockerWorkspace({ host, projectId, sessionId }: { host: WebPackageHost;
   return <div className="pkg-docker" aria-busy={loading}>
     {Header ? <Header scope={scopePicker} actions={actions} label={tr("docker.header.label")} /> : <div className="pkg-docker__toolbar">{scopePicker}{actions}</div>}
     {error && <p className="pkg-docker__error" role="alert">{error}</p>}
-    {loading && <p className="pkg-docker__hint" role="status">{tr("docker.loading")}</p>}
+    {loading && <p className="pkg-docker__hint ui-meta" role="status">{tr("docker.loading")}</p>}
     {data && <>
       <div className="pkg-docker__overview">
-        <div><span className="pkg-docker__eyebrow">{tr("docker.overview.eyebrow")}</span><h2>{data.cli.available && data.selectedCompose && !data.runtimeMessage ? tr("docker.overview.running", { running, total: data.containers.length }) : tr("docker.overview.projectEnvironment")}</h2><p>{data.scope.alias}<span> · </span>{sessionId ? tr("docker.context.scopeSession") : tr("docker.context.scopeProject")}</p></div>
+        <div><span className="pkg-docker__eyebrow ui-meta">{tr("docker.overview.eyebrow")}</span><h2>{data.cli.available && data.selectedCompose && !data.runtimeMessage ? tr("docker.overview.running", { running, total: data.containers.length }) : tr("docker.overview.projectEnvironment")}</h2><p>{data.scope.alias}<span> · </span>{sessionId ? tr("docker.context.scopeSession") : tr("docker.context.scopeProject")}</p></div>
         <span className={`pkg-docker__status ${data.cli.available && !data.runtimeMessage ? "pkg-docker__status--ready" : ""}`}>{data.cli.available ? data.runtimeMessage ? tr("docker.status.engineNeedsAttention") : tr("docker.status.available") : tr("docker.status.cliUnavailable")}</span>
       </div>
       {!data.cli.available && <p className="pkg-docker__notice">{data.cli.reason !== "read-only-preview" ? tr("docker.notice.installDocker", { message: data.cli.message ?? "" }) : data.cli.message}</p>}
@@ -41,12 +41,12 @@ function DockerWorkspace({ host, projectId, sessionId }: { host: WebPackageHost;
           <Select label={tr("docker.select.composeFile")} value={data.selectedCompose ?? ""} options={data.composeFiles.map((path) => ({ value: path, label: path }))} onChange={(path: string) => setFile(path)} />
           <div className="pkg-docker__actions"><Button size="sm" variant="primary" disabled={!data.compose.available || command.busy} onClick={() => prepare("up")}>{tr("docker.action.start")}</Button><Button size="sm" disabled={!data.compose.available || command.busy} onClick={() => prepare("stop")}>{tr("docker.action.stop")}</Button><Button size="sm" disabled={!data.compose.available || command.busy} onClick={() => prepare("restart")}>{tr("docker.action.restart")}</Button><Button size="sm" variant="ghost" disabled={!data.compose.available || command.busy} onClick={() => prepare("logs")}>{tr("docker.action.logs")}</Button></div>
         </div>
-        <p className="pkg-docker__hint">{tr("docker.hint.onlyCompose")}</p>
+        <p className="pkg-docker__hint ui-meta">{tr("docker.hint.onlyCompose")}</p>
         {serviceNames.length > 0 ? <ul className="pkg-docker__services">{serviceNames.map((name) => {
           const containers = data.containers.filter((row) => (row.service || row.name) === name);
           const serviceRunning = containers.filter((row) => row.state === "running").length;
-          return <li key={name}><div className="pkg-docker__service-heading"><strong>{name}</strong><span className={containers.some((row) => row.state === "running") ? "pkg-docker__healthy" : "pkg-docker__hint"}>{containers.length ? tr("docker.service.runningCount", { running: serviceRunning, total: containers.length }) : tr("docker.service.notCreated")}</span></div>
-            {containers.map((row) => <div className="pkg-docker__container" key={row.id}><code>{row.image}</code><span>{row.status}</span>{row.ports && <code className="pkg-docker__ports">{row.ports}</code>}<span className="pkg-docker__hint">{row.name} · {row.id}</span></div>)}
+          return <li key={name}><div className="pkg-docker__service-heading"><strong>{name}</strong><span className={containers.some((row) => row.state === "running") ? "pkg-docker__healthy" : "pkg-docker__hint ui-meta"}>{containers.length ? tr("docker.service.runningCount", { running: serviceRunning, total: containers.length }) : tr("docker.service.notCreated")}</span></div>
+            {containers.map((row) => <div className="pkg-docker__container" key={row.id}><code>{row.image}</code><span>{row.status}</span>{row.ports && <code className="pkg-docker__ports">{row.ports}</code>}<span className="pkg-docker__hint ui-meta">{row.name} · {row.id}</span></div>)}
           </li>;
         })}</ul> : <EmptyState title={tr("docker.empty.noServices.title")} description={data.runtimeMessage ?? tr("docker.empty.noServices.description")} />}
       </>}

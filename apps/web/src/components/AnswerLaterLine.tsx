@@ -12,7 +12,7 @@ import { ChevronRightIcon, HelpIcon, Icon } from "./ui/index.ts";
 import "./AnswerLaterLine.css";
 
 /** The waiting items of one chat, oldest first, questions before approvals. */
-export function waitingItems(sessionId: string, model: Pick<RenderModel, "questions" | "permissions">): {
+function waitingItems(sessionId: string, model: Pick<RenderModel, "questions" | "permissions">): {
   questions: string[];
   approvals: string[];
 } {

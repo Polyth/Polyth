@@ -54,7 +54,7 @@ export default function PrivacyChip({ model }: { model: ModelAnnotationTarget })
           <span className="model-privacy-glyph" aria-hidden="true">
             {statement.look.icon === "question" ? <HelpGlyph /> : <EyeGlyph />}
           </span>
-          <span className="model-privacy-text">{statement.chip}</span>
+          <span className="model-privacy-text ui-ellipsis">{statement.chip}</span>
         </a>
       </Tooltip>
     </span>

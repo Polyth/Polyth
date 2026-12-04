@@ -24,16 +24,16 @@ import {
 export { RESPONSE_ACTION_IDS, USER_MESSAGE_ACTION_IDS };
 export type { ResponseActionId, UserMessageActionId };
 
-export type FollowUpBehavior = "steer" | "queue" | "interrupt";
-export type LargeTextPasteBehavior = "ask" | "attach" | "inline";
-export type NotificationKindPref = NotificationKind;
-export type MessageCopyFormat = "markdown" | "json";
-export type TopRailAlignment = "center" | "left";
+type FollowUpBehavior = "steer" | "queue" | "interrupt";
+type LargeTextPasteBehavior = "ask" | "attach" | "inline";
+type NotificationKindPref = NotificationKind;
+type MessageCopyFormat = "markdown" | "json";
+type TopRailAlignment = "center" | "left";
 export type GlassEffect = "off" | "matte" | "clear";
 /** Chat reading measure (`--chat-measure`): `normal` is the 768px default,
  *  `wide` a 1180px column and `ultrawide` fills the workspace between the
  *  gutters. */
-export type ChatWidth = "normal" | "wide" | "ultrawide";
+type ChatWidth = "normal" | "wide" | "ultrawide";
 export const CHAT_WIDTHS: readonly ChatWidth[] = ["normal", "wide", "ultrawide"];
 /** How the top rail separates from the workspace below it: `shadow` keeps the
  *  bottom edge, `flat` drops the edge but keeps the bar, `floating` drops the
@@ -70,14 +70,14 @@ export const SHELL_LAYOUTS: readonly ShellLayout[] = ["classic", "columns", "bar
 /** The `columns` bar: tools, title and actions spread across the gap, or
  *  gathered into one glass island over the chat. */
 export type ShellBarStyle = "spread" | "island";
-export const SHELL_BAR_STYLES: readonly ShellBarStyle[] = ["spread", "island"];
+const SHELL_BAR_STYLES: readonly ShellBarStyle[] = ["spread", "island"];
 /** Where a group of former top-bar controls lives in the `bare` layout: the
  *  navigator's column (`start`), the launcher strip (`end`), or nowhere. */
 export type ShellDockSide = "start" | "end" | "hidden";
-export const SHELL_DOCK_SIDES: readonly ShellDockSide[] = ["start", "end", "hidden"];
+const SHELL_DOCK_SIDES: readonly ShellDockSide[] = ["start", "end", "hidden"];
 /** The `bare` layout's chat title: a quiet line over the chat, or none. */
 export type ShellTitlePlacement = "chat" | "hidden";
-export const SHELL_TITLE_PLACEMENTS: readonly ShellTitlePlacement[] = ["chat", "hidden"];
+const SHELL_TITLE_PLACEMENTS: readonly ShellTitlePlacement[] = ["chat", "hidden"];
 /** When the status bar under the workspace is shown: never, only while a
  *  workflow run is active (progress and approval prompts), or always. */
 export type StatusBarMode = "off" | "workflows" | "always";
@@ -86,19 +86,19 @@ export const STATUS_BAR_MODES: readonly StatusBarMode[] = ["off", "workflows", "
  *  them, or go Back from a package window: anywhere on the screen, only from
  *  its edges, or never. */
 export type SwipeNavigationMode = "surface" | "edge" | "off";
-export const SWIPE_NAVIGATION_MODES: readonly SwipeNavigationMode[] = ["surface", "edge", "off"];
+const SWIPE_NAVIGATION_MODES: readonly SwipeNavigationMode[] = ["surface", "edge", "off"];
 
 /** Rail size is a percentage of the default geometry; 100 keeps today's pixels. */
 export const RAIL_SIZE_MIN = 70;
 export const RAIL_SIZE_MAX = 130;
 export const RAIL_SIZE_STEP = 5;
-export const RAIL_SIZE_DEFAULT = 100;
+const RAIL_SIZE_DEFAULT = 100;
 /** Space between icons in every rail, in px. Touch
  *  pointers never go below an 8px gap so the pitch stays a full tap target. */
 export const RAIL_SPACING_MIN = 0;
 export const RAIL_SPACING_MAX = 20;
 export const RAIL_SPACING_STEP = 2;
-export const RAIL_SPACING_DEFAULT = 6;
+const RAIL_SPACING_DEFAULT = 6;
 /** The spacing of records saved before the setting existed. */
 const RAIL_SPACING_LEGACY = 4;
 // Earlier defaults, read for a saved record that lacks the field.
@@ -116,20 +116,20 @@ const LEGACY_FLOATING_COLUMNS = true;
 const LEGACY_SHELL_TITLE: ShellTitlePlacement = "chat";
 export type ActionGrouping = "grouped" | "ungrouped";
 export type ThinkingDisplayMode = "collapsed" | "expanded" | "activity";
-export type SessionActivityDetailsMode = "tabs" | "all";
+type SessionActivityDetailsMode = "tabs" | "all";
 /** How agent activity blocks draw in the transcript (docs/dev/ui.md). */
 export const ACTIVITY_BLOCK_STYLES = ["thread", "ledger", "chip", "margin"] as const;
 export type ActivityBlockStyle = typeof ACTIVITY_BLOCK_STYLES[number];
 /** The lines a folded sent prompt may keep. Four is the original fold; past
  *  twenty a fold stops saving room, so the next step is "never fold". */
 export const PROMPT_FOLD_LINE_STOPS = [4, 6, 8, 12, 20] as const;
-export type PromptFoldLines = typeof PROMPT_FOLD_LINE_STOPS[number];
+type PromptFoldLines = typeof PROMPT_FOLD_LINE_STOPS[number];
 /** A stored line count, snapped to the nearest stop; anything else is the default four. */
 export function parsePromptFoldLines(value: unknown): PromptFoldLines {
   if (typeof value !== "number" || !Number.isFinite(value)) return PROMPT_FOLD_LINE_STOPS[0];
   return PROMPT_FOLD_LINE_STOPS.reduce((best, stop) => (Math.abs(stop - value) < Math.abs(best - value) ? stop : best));
 }
-export type MobileSessionTitleMode = "hidden" | "title" | "button";
+type MobileSessionTitleMode = "hidden" | "title" | "button";
 
 export const MOBILE_SHORTCUT_IDS = [
   "session", "files", "browser", "goals", "git", "terminal",
@@ -297,7 +297,7 @@ export interface UiSettings {
 }
 
 export const UI_SETTINGS_KEY = "polyth.uiSettings.v1";
-export const LEGACY_UI_SETTINGS_KEY = "polyth.settings";
+const LEGACY_UI_SETTINGS_KEY = "polyth.settings";
 
 /** A fresh install's settings. A saved record that lacks a field keeps that
  *  field's earlier value (see `parseUiSettings`), so changing a default here
@@ -733,10 +733,10 @@ export function subscribeUiSettings(cb: () => void): () => void {
 }
 
 /** Preview-capable editor families (mirrors liveFile.previewKindForPath). */
-export type PreviewableKind = "markdown" | "html" | "json" | "csv" | "svg";
+type PreviewableKind = "markdown" | "html" | "json" | "csv" | "svg";
 const PREVIEWABLE_KINDS: PreviewableKind[] = ["markdown", "html", "json", "csv", "svg"];
 
-export interface EditorPrefs {
+interface EditorPrefs {
   openInPreview: boolean;
   /** The last preview/edit choice per
    *  previewable kind. A kind's entry wins over openInPreview; a missing
@@ -744,9 +744,7 @@ export interface EditorPrefs {
   previewByKind: Partial<Record<PreviewableKind, boolean>>;
 }
 
-export const EDITOR_PREFS_KEY = "polyth.editorPrefs";
-export const EDITOR_PREFS_DEFAULTS: EditorPrefs = { openInPreview: true, previewByKind: {} };
-
+const EDITOR_PREFS_KEY = "polyth.editorPrefs";
 export function parseEditorPrefs(raw: string | null): EditorPrefs {
   try {
     const value = JSON.parse(raw ?? "") as Partial<EditorPrefs>;

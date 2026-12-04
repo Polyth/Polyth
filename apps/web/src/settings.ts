@@ -34,7 +34,7 @@ export const INTERFACE_FONTS = [
   { id: "mono", label: "System Monospace", stack: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace', mono: true },
 ] as const;
 
-export type InterfaceFont = (typeof INTERFACE_FONTS)[number]["id"];
+type InterfaceFont = (typeof INTERFACE_FONTS)[number]["id"];
 
 /** Visible name of an interface font: the generic choices read in the active
  *  language, named faces stay as their foundries publish them. */
@@ -71,7 +71,7 @@ const LEGACY_FONT_ALIASES: Record<string, InterfaceFont> = {
   "deja-vu-sans-mono": "mono",
 };
 
-export function isInterfaceFont(value: unknown): value is InterfaceFont {
+function isInterfaceFont(value: unknown): value is InterfaceFont {
   return typeof value === "string" && INTERFACE_FONTS.some((font) => font.id === value);
 }
 
@@ -79,7 +79,7 @@ function interfaceFont(value: InterfaceFont) {
   return INTERFACE_FONTS.find((font) => font.id === value) ?? INTERFACE_FONTS[0];
 }
 
-export const DEFAULT_VISIBLE_SESSION_COUNT = 6;
+const DEFAULT_VISIBLE_SESSION_COUNT = 6;
 /** Large values remain available; the settings UI asks for confirmation first. */
 export const VISIBLE_SESSION_WARNING_THRESHOLD = 20;
 export const MAX_VISIBLE_SESSION_COUNT = 1_000;
@@ -125,7 +125,7 @@ export interface PolythSettings {
 }
 
 export const SETTINGS_KEY = "polyth.productSettings.v1";
-export const LEGACY_SETTINGS_KEY = "polyth.settings";
+const LEGACY_SETTINGS_KEY = "polyth.settings";
 
 /** Bounds for both text-size controls. Shared so the sliders and the stored
  *  record cannot disagree about what a legal size is. */
@@ -279,7 +279,7 @@ export function parseSettings(json: string | null | undefined): PolythSettings {
   }
 }
 
-export function serializeSettings(s: PolythSettings): string {
+function serializeSettings(s: PolythSettings): string {
   return JSON.stringify(s);
 }
 

@@ -63,7 +63,7 @@ function fixture(t: test.TestContext, answers: (request: ProviderJudgmentRequest
   const merges: string[] = [];
   let mergeStatus: { canMerge: boolean; isolated: boolean } = { canMerge: true, isolated: true };
   services.provide(SERVER_SESSION_ISOLATION, {
-    async getStatus(sessionId: string) {
+    async getStatus(_sessionId: string) {
       return { isolation: mergeStatus.isolated ? { kind: "git-worktree", state: "merge-ready" } : null, suggestion: null,
         actions: { canReview: true, canMerge: mergeStatus.canMerge, canKeep: true, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false } } as never;
     },
@@ -701,7 +701,7 @@ test("limit judges switch to an allowed model with headroom, and leave the chat 
     // Not on the judge's list: never offered, whatever the shortlist returns.
     { harnessId: "grok", providerID: "xai", modelID: "grok-5", listed: true, favorite: true, turns: 1, sessions: 1, failed: 0, available: true, quotaUsed: 0, blocked: false },
   ], quotas: [{ sourceId: "codex", windows: [{ id: "5h", label: "5 hours", used: 0.3, resetsAt: now + 7_200_000 }], stale: false, fetchedAt: now }] });
-  const limited = (id: string, attempt = 1): Partial<SessionProjection> => ({ resolvedHarnessId: "claude", model: { providerID: "anthropic", modelID: "opus" },
+  const limited = (_id: string, attempt = 1): Partial<SessionProjection> => ({ resolvedHarnessId: "claude", model: { providerID: "anthropic", modelID: "opus" },
     resume: { resumeAt: now + 40 * 60_000, scope: "account" as never, attempt, userMessageSeq: 1, resetAt: now + 40 * 60_000 } });
   f.addSession("s1", limited("s1"));
   await f.stop("s1");

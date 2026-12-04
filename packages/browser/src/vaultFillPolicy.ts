@@ -8,7 +8,7 @@ const POLICY_FILE = "vault-fill-approvals.json";
 const POLICY_VERSION = 1;
 const MAX_APPROVALS = 256;
 
-export interface BrowserVaultFillApproval {
+interface BrowserVaultFillApproval {
   spaceId: string;
   projectId: string;
   handle: string;

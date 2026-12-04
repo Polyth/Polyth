@@ -45,7 +45,7 @@ interface SetupAsk {
 
 /** How the list of choices is narrowed: the recommended order, or only what
  *  is free, what stays here, what reads all the person's languages. */
-export type ChoiceNarrow = "recommended" | "free" | "local" | "languages";
+type ChoiceNarrow = "recommended" | "free" | "local" | "languages";
 const NARROWS: readonly ChoiceNarrow[] = ["recommended", "free", "local", "languages"];
 const NARROW_LABEL = {
   recommended: "voicepage.narrow.recommended",
@@ -54,8 +54,8 @@ const NARROW_LABEL = {
   languages: "voicepage.narrow.languages",
 } as const;
 /** The list gets a narrowing line past this many choices, a text filter past the second. */
-export const NARROW_FROM = 4;
-export const FILTER_FROM = 7;
+const NARROW_FROM = 4;
+const FILTER_FROM = 7;
 
 export function narrowPicks(picks: readonly VoicePick[], narrow: ChoiceNarrow, query: string, deviceListening?: "device" | "cloud" | "none"): VoicePick[] {
   const words = query.trim().toLocaleLowerCase();

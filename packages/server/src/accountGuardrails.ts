@@ -19,7 +19,7 @@ import {
 } from "@polyth/contracts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
 
-export type GuardrailsLookup = (userId: string) => AccountGuardrails | null;
+type GuardrailsLookup = (userId: string) => AccountGuardrails | null;
 
 /** Live lookup through the canonical identity authority; legacy single-user
  *  installations have no guardrails. */
@@ -47,7 +47,7 @@ export function guardedCatalog(models: readonly ModelDescriptor[], guardrails: A
  * an allowed model pins its harness; no explicit choice keeps the caller's
  * (owner-controlled) defaults. An empty allowlist admits no explicit choice.
  */
-export function guardedRoute(
+function guardedRoute(
   guardrails: AccountGuardrails,
   model: ModelRef | undefined,
   harness: HarnessSelection | undefined,

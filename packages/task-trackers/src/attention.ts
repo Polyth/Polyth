@@ -9,10 +9,6 @@ import type { TaskTrackerAgentStopReceipt, TaskTrackerTaskLinkDto } from "./type
  * last time that task was opened here (`seenAt`, Space-wide like the index).
  */
 
-/** The key the board's link map uses for a task. */
-export const agentTaskRef = (task: { provider: string; id: string }): string =>
-  `${task.provider}:${task.id}`;
-
 export function groupLinksByTask(
   links: readonly TaskTrackerTaskLinkDto[],
 ): Map<string, TaskTrackerTaskLinkDto[]> {

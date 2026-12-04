@@ -143,11 +143,11 @@ export default function KnowledgePanel() {
       {items.map((it) => (
         <div key={it.id} className="knowledge-card">
           <div className="knowledge-card-head">
-            <span className={`knowledge-kind kind-${it.kind}`}>{it.kind}</span>
-            <span className="knowledge-title">{it.title}</span>
+            <span className={`knowledge-kind ui-meta kind-${it.kind}`}>{it.kind}</span>
+            <span className="knowledge-title ui-ellipsis">{it.title}</span>
           </div>
-          {it.snippet && <div className="knowledge-snippet">{it.snippet}</div>}
-          <div className="knowledge-meta">
+          {it.snippet && <div className="knowledge-snippet ui-meta">{it.snippet}</div>}
+          <div className="knowledge-meta ui-meta">
             <span>{tr("knowledgepanel.rev")}{" "}{it.revision}</span>
             <span>·</span>
             <span>{ago(it.updatedAt)} {tr("knowledgepanel.ago")}</span>

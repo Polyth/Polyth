@@ -58,7 +58,7 @@ export default function InvitationScreen({ code, onDone }: { code: string; onDon
         <div className="lock-card lock-card--invitation" role="alert">
           <div className="lock-mark-frame"><img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" /></div>
           <h1>{phase.kind === "invalid" ? tr("lockscreen.invitation.invalidTitle") : tr("lockscreen.invitation.problemTitle")}</h1>
-          <p className="lock-hint">{phase.kind === "invalid" ? tr("lockscreen.invitation.invalidBody") : phase.message}</p>
+          <p className="lock-hint ui-meta">{phase.kind === "invalid" ? tr("lockscreen.invitation.invalidBody") : phase.message}</p>
           <div className="lock-actions">
             {phase.kind === "problem" && <Button variant="primary" className="lock-submit" onClick={() => location.reload()}>{tr("common.retry")}</Button>}
             <Button variant={phase.kind === "invalid" ? "primary" : "ghost"} className="lock-submit" onClick={leave}>{tr("lockscreen.invitation.toSignIn")}</Button>
@@ -77,7 +77,7 @@ export default function InvitationScreen({ code, onDone }: { code: string; onDon
         <div className="lock-card lock-card--invitation" ref={joinedCard} aria-labelledby="invitation-joined-title">
           <div className="lock-mark-frame"><img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" /></div>
           <h1 id="invitation-joined-title">{tr("lockscreen.invitation.joinedTitle", { name: first })}</h1>
-          <p className="lock-hint">{tr("lockscreen.invitation.joinedBody")}</p>
+          <p className="lock-hint ui-meta">{tr("lockscreen.invitation.joinedBody")}</p>
           <ul className="invitation-pointers">
             <li><strong>{tr("lockscreen.invitation.pointChatsTitle")}</strong><span>{tr("lockscreen.invitation.pointChatsBody")}</span></li>
             <li><strong>{tr("lockscreen.invitation.pointPeopleTitle")}</strong><span>{tr("lockscreen.invitation.pointPeopleBody")}</span></li>
@@ -117,7 +117,7 @@ export default function InvitationScreen({ code, onDone }: { code: string; onDon
       <form className="lock-card lock-card--invitation" aria-labelledby="invitation-title" onSubmit={submit}>
         <div className="lock-mark-frame"><img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" /></div>
         <h1 id="invitation-title">{tr("lockscreen.invitation.title", { name: first })}</h1>
-        <p className="lock-hint">{tr("lockscreen.invitation.body")}</p>
+        <p className="lock-hint ui-meta">{tr("lockscreen.invitation.body")}</p>
         <div className="lock-fields">
           <label className="lock-field" htmlFor="invitation-login">
             <span>{tr("settings.users.login")}</span>
@@ -160,7 +160,7 @@ export default function InvitationScreen({ code, onDone }: { code: string; onDon
                 : tr("lockscreen.passwordChange.mismatch"))}
             </p>
           )
-          : <p className="lock-hint">{tr("settings.account.newPasswordHint", { count: MIN_PASSWORD_LENGTH })}</p>}
+          : <p className="lock-hint ui-meta">{tr("settings.account.newPasswordHint", { count: MIN_PASSWORD_LENGTH })}</p>}
         <div className="lock-actions">
           <Button variant="primary" className="lock-submit" type="submit" busy={busy} disabled={!ready} block>
             {busy ? tr("lockscreen.checking") : tr("lockscreen.invitation.submit")}

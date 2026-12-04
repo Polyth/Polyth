@@ -74,10 +74,6 @@
   cursor: default;
 }
 
-.markets-calendar-toolbar {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 
 .markets-calendar-toolbar label {
   display: flex;
@@ -163,8 +159,6 @@
   padding: 2px var(--space-1);
   border-radius: var(--radius-control);
   background: var(--surface-overlay);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .markets-calendar-impact.high {

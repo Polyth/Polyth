@@ -7,7 +7,7 @@ import type { VoiceGuideView } from "../src/browser.ts";
 
 export { VOICE_ENGINE_CHANGED_EVENT } from "../src/browser.ts";
 
-export type MicBlocker =
+type MicBlocker =
   | { kind: "not-set-up" }
   | { kind: "key"; engine: string }
   /** The service runs in a region the server does not hold yet (Azure). */
@@ -16,7 +16,7 @@ export type MicBlocker =
   /** `percent` is null while the size of the download is still unknown. */
   | { kind: "downloading"; engine: string; percent: number | null };
 
-export interface MicRoutes {
+interface MicRoutes {
   /** The server (or the direct provider) says it can take this dictation. */
   engineAvailable: boolean;
   /** This device's recognizer may stand in for the engine. */

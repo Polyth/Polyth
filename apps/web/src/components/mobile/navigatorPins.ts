@@ -30,7 +30,7 @@ import {
   type PinMetrics,
 } from "./navigatorPinLayout.ts";
 
-export interface NavigatorPinsOptions {
+interface NavigatorPinsOptions {
   /** At most this many projects pinned on each edge. */
   max: number;
 }

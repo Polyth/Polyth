@@ -146,7 +146,7 @@ import { createLimitAnnouncements, createPushNotifier, createPushService, plainT
 import { pushRoutes } from "./routes/push.ts";
 import {
   createNotificationStore, createRecipientDelivery, shownNotificationProjects,
-  type NotificationAccount, type RecipientDelivery,
+  type RecipientDelivery,
 } from "./notifications.ts";
 import { createPersonNotices } from "./notificationsPersonNotices.ts";
 import { createPackageNotify } from "./packageNotify.ts";

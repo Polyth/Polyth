@@ -203,7 +203,7 @@ export function projectRailStatus(
 /** What needs a person, most urgent first: the seal takes this kind's colour. */
 export type ProjectSealKind = "permission" | "question" | "failed" | "runtime";
 
-export interface ProjectStatusSignal {
+interface ProjectStatusSignal {
   /** One seal for everything that waits on a person: the most urgent kind,
    *  and how many chats wait in all. */
   seal: { kind: ProjectSealKind; count: number } | null;

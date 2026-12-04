@@ -18,7 +18,7 @@ export interface GitlabAccount {
   updatedAt: number;
 }
 
-export interface GitlabAccountInput {
+interface GitlabAccountInput {
   instanceId: string;
   label: string;
   username: string;
@@ -30,7 +30,7 @@ export interface GitlabOpaqueVault {
   deleteOpaque(key: string): void;
 }
 
-export type ResolvedGitlabAuth =
+type ResolvedGitlabAuth =
   | { kind: "pat"; token: string; username: string }
   | { kind: "glab"; username: string };
 

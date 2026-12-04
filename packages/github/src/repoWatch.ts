@@ -72,7 +72,7 @@ export type RepoWatchAccess =
   | { key: string; api(args: string[]): Promise<GhApiAnswer> }
   | { refused: string };
 
-export interface GithubRepoWatchDeps {
+interface GithubRepoWatchDeps {
   /** The Agents package's event sources; resolved on every tick (lazy). */
   sources(): AgentEventSources | undefined;
   /** `owner/name` and host of the project's own GitHub remote, if any. */

@@ -313,7 +313,7 @@ export default function SessionsPage() {
                 commitVisibleSessionCount(event.currentTarget.value);
               }}
             />
-            <span className="settings-number-unit" aria-hidden="true">{tr("settings.sessionspage.sessionCountUnit")}</span>
+            <span className="settings-number-unit ui-meta" aria-hidden="true">{tr("settings.sessionspage.sessionCountUnit")}</span>
           </span>
         </Row>
         <Row
@@ -347,7 +347,7 @@ export default function SessionsPage() {
           <Notice tone="warning" role="alert">
             {tr("settings.sessionspage.manySessionsWarning", { count: pendingVisibleSessionCount })}
           </Notice>
-          <p className="session-load-warning-hint">
+          <p className="session-load-warning-hint ui-meta">
             {tr("settings.sessionspage.manySessionsWarningHint")}
           </p>
         </Dialog>

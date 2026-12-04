@@ -131,7 +131,7 @@ const applyDesktopPlatform = (platform: string): void => {
   applyCaptionSide();
 };
 
-export type DesktopCaptionSide = "left" | "right";
+type DesktopCaptionSide = "left" | "right";
 
 /** The top corner of the window the caption controls own, or none: macOS
  *  traffic lights sit on the left and hide in fullscreen; the Windows overlay
@@ -277,7 +277,7 @@ const toHex = ([r, g, b]: [number, number, number]): string =>
  *  (--text-dim, the header's control colour), so the native overlay and the
  *  Linux buttons read the same. Canvas resolves every CSS colour syntax —
  *  hex, color-mix(), oklch — to sRGB bytes. */
-export const sampleTitleBarAppearance = (app: HTMLElement): DesktopTitleBarAppearance | null => {
+const sampleTitleBarAppearance = (app: HTMLElement): DesktopTitleBarAppearance | null => {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
   canvas.height = 1;
@@ -548,7 +548,7 @@ function DownloadProgress({ percent, label }: { percent?: number; label: string 
         indeterminate={!known}
         label={label}
       />
-      <span className="desktop-update-progress-percent" aria-hidden="true">
+      <span className="desktop-update-progress-percent ui-meta" aria-hidden="true">
         {known ? `${Math.floor(clamped)}%` : ""}
       </span>
     </div>

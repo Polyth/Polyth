@@ -53,7 +53,7 @@ function LocalOwnerLock() {
           <img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" />
         </div>
         <h1 id="lock-title">{renew ? tr("lockscreen.localOwner.desktopTitle") : tr("lockscreen.localOwner.title")}</h1>
-        <p className="lock-hint">{renew ? tr("lockscreen.localOwner.desktopBody") : tr("lockscreen.localOwner.body")}</p>
+        <p className="lock-hint ui-meta">{renew ? tr("lockscreen.localOwner.desktopBody") : tr("lockscreen.localOwner.body")}</p>
         {!renew && <p className="lock-local-howto">{tr("lockscreen.localOwner.howTo")}</p>}
         {failed && <p className="lock-error" role="alert">{tr("setup.error.generic")}</p>}
         {renew && (
@@ -114,7 +114,7 @@ function AccountTiles({ accounts, selected, disabled, onSelect }: {
           <span className="lock-account-mark" aria-hidden="true">{accountInitial(account)}</span>
           <span className="lock-account-text">
             <span className="lock-account-name">{account.name ?? account.login}</span>
-            {account.name && <span className="lock-account-login">{account.login}</span>}
+            {account.name && <span className="lock-account-login ui-meta">{account.login}</span>}
           </span>
         </button>
       ))}
@@ -334,7 +334,7 @@ function PasswordLock({ onUnlocked }: { onUnlocked: () => void }) {
           <img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" />
         </div>
         <h1 id="lock-title">{mode === "password" ? tr("lockscreen.polythIsLocked") : tr("lockscreen.recoverAccount")}</h1>
-        <p className="lock-hint">
+        <p className="lock-hint ui-meta">
           {mode === "password"
             ? tr("lockscreen.signInHint")
             : tr("lockscreen.recoveryHint")}

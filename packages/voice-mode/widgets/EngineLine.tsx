@@ -114,7 +114,7 @@ export default function EngineLine({ state, strings }: { state: VoiceEngineState
   const icon = engine.place ? PLACE_ICON[engine.place] : null;
   if (!choices) {
     return (
-      <p className="voice-engine voice-engine--text">
+      <p className="voice-engine ui-meta voice-engine--text">
         {icon && <Icon icon={icon} size="sm" />}
         <span className="voice-engine-text">{text}</span>
       </p>
@@ -145,7 +145,7 @@ export default function EngineLine({ state, strings }: { state: VoiceEngineState
           {...trigger}
           variant="ghost"
           size="sm"
-          className="voice-engine"
+          className="voice-engine ui-meta"
           {...(icon ? { iconStart: icon } : {})}
           iconEnd={ChevronDownIcon}
         >

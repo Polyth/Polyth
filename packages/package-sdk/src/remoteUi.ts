@@ -2,9 +2,9 @@ export const REMOTE_UI_MAX_NODES = 200;
 export const REMOTE_UI_MAX_DEPTH = 12;
 export const REMOTE_UI_MAX_STRING = 4_000;
 export const REMOTE_UI_MAX_UPDATES_PER_SEC = 10;
-export const REMOTE_UI_MAX_OPTIONS = 64;
-export const REMOTE_UI_MAX_TABLE_ROWS = 100;
-export const REMOTE_UI_MAX_TABLE_COLUMNS = 12;
+const REMOTE_UI_MAX_OPTIONS = 64;
+const REMOTE_UI_MAX_TABLE_ROWS = 100;
+const REMOTE_UI_MAX_TABLE_COLUMNS = 12;
 
 export type RemoteUiType =
   | "stack"
@@ -29,7 +29,7 @@ export type RemoteUiType =
   | "separator"
   | "empty";
 
-export interface RemoteUiOption {
+interface RemoteUiOption {
   value: string;
   label: string;
   detail?: string;

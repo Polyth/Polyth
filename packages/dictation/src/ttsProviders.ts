@@ -7,7 +7,7 @@ import { createHash, createHmac } from "node:crypto";
 import { isAzureSpeechRegion } from "./azureRegions.ts";
 import { ttsProviderInfo, type TtsProviderId } from "./ttsCatalog.ts";
 
-export interface TtsSynthesisSettings {
+interface TtsSynthesisSettings {
   provider: TtsProviderId;
   baseUrl: string;
   model: string;
@@ -15,7 +15,7 @@ export interface TtsSynthesisSettings {
   region: string;
 }
 
-export interface TtsSynthesisRequest {
+interface TtsSynthesisRequest {
   settings: TtsSynthesisSettings;
   text: string;
   /** BCP-47 tag of the text; Google needs one when the voice does not name it. */
@@ -27,13 +27,13 @@ export interface TtsSynthesisRequest {
   now?: () => Date;
 }
 
-export interface TtsClip {
+interface TtsClip {
   audio: Buffer;
   contentType: string;
 }
 
 /** Audio as the service generates it: signed 16-bit little-endian mono PCM. */
-export interface TtsPcmStream {
+interface TtsPcmStream {
   body: ReadableStream<Uint8Array>;
   sampleRate: number;
 }
@@ -151,7 +151,7 @@ const google = async (request: TtsSynthesisRequest): Promise<TtsClip> => {
 const sha256 = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
 const hmac = (key: string | Buffer, value: string): Buffer => createHmac("sha256", key).update(value).digest();
 
-export interface SigV4Input {
+interface SigV4Input {
   method: string;
   host: string;
   path: string;

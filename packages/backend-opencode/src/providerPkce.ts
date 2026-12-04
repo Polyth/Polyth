@@ -12,7 +12,7 @@ import type { NormalizedAuthMethod } from "@polyth/contracts";
  * enters a DTO, log line or model context.
  */
 
-export interface PkceAuthorizationUrlInput {
+interface PkceAuthorizationUrlInput {
   challenge: string;
   state: string;
   /** Public callback; omitted means the vendor shows the code instead. */
@@ -20,7 +20,7 @@ export interface PkceAuthorizationUrlInput {
   keyLabel?: string;
 }
 
-export interface PkceExchangeInput {
+interface PkceExchangeInput {
   code: string;
   verifier: string;
   signal?: AbortSignal;
@@ -40,7 +40,7 @@ export interface PkceProvider {
 const base64url = (buffer: Buffer): string =>
   buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-export interface PkcePair {
+interface PkcePair {
   verifier: string;
   challenge: string;
 }
@@ -114,17 +114,15 @@ const openRouter: PkceProvider = {
   },
 };
 
-export const PKCE_PROVIDERS: readonly PkceProvider[] = [openRouter];
+const PKCE_PROVIDERS: readonly PkceProvider[] = [openRouter];
 
 export const pkceProvider = (providerId: string): PkceProvider | undefined =>
   PKCE_PROVIDERS.find((provider) => provider.id === providerId);
 
 /** Synthetic method id suffix; the fingerprint carries the provider id. */
-export const PKCE_METHOD_PREFIX = "polyth-pkce:";
+const PKCE_METHOD_PREFIX = "polyth-pkce:";
 
-export const isPkceMethodId = (methodId: string): boolean => methodId.includes(PKCE_METHOD_PREFIX);
-
-export const pkceMethodFingerprint = (provider: PkceProvider): string => `${PKCE_METHOD_PREFIX}${provider.id}`;
+const pkceMethodFingerprint = (provider: PkceProvider): string => `${PKCE_METHOD_PREFIX}${provider.id}`;
 
 export const isPkceFingerprint = (fingerprint: string): boolean =>
   fingerprint.startsWith(PKCE_METHOD_PREFIX) && Boolean(pkceProvider(fingerprint.slice(PKCE_METHOD_PREFIX.length)));
@@ -135,7 +133,7 @@ export const pkceProviderFromFingerprint = (fingerprint: string): PkceProvider |
     : undefined;
 
 /** No upstream index exists for a method Polyth invents, so it reports -1. */
-export const PKCE_UPSTREAM_INDEX = -1;
+const PKCE_UPSTREAM_INDEX = -1;
 
 export const pkceAuthMethod = (provider: PkceProvider): NormalizedAuthMethod => ({
   id: `${provider.id}:${PKCE_UPSTREAM_INDEX}:${pkceMethodFingerprint(provider)}`,

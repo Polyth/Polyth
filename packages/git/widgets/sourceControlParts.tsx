@@ -66,7 +66,7 @@ export function fileIdentity(path: string): { name: string; directory: string } 
  *  still renders: "Stashes 0" is information, not noise. */
 export function CountBadge({ count, tone = "neutral", label }: { count: number; tone?: "neutral" | "accent" | "danger"; label?: string }) {
   return (
-    <span className={`source-count source-count--${tone}`} {...(label ? { "aria-label": label } : { "aria-hidden": true })}>
+    <span className={`source-count ui-meta source-count--${tone}`} {...(label ? { "aria-label": label } : { "aria-hidden": true })}>
       {count > 999 ? "999+" : count}
     </span>
   );

@@ -17,21 +17,21 @@ const percent = (value: number) => Math.round(value * 100);
 const named = (data: { judgeId?: unknown; title?: unknown; requestId?: unknown }) =>
   typeof data.judgeId === "string" && typeof data.title === "string" && typeof data.requestId === "string";
 
-export function readVerdict(event: SessionEvent): RequestVerdictData | undefined {
+function readVerdict(event: SessionEvent): RequestVerdictData | undefined {
   if (event.type !== REQUEST_VERDICT_EVENT) return undefined;
   const data = event.data as Partial<RequestVerdictData>;
   if (!named(data) || !REQUEST_VERDICTS.includes(data.verdict as RequestVerdictKind) || !chance(data.safety)) return undefined;
   return data as RequestVerdictData;
 }
 
-export function readCheck(event: SessionEvent): RequestCheckData | undefined {
+function readCheck(event: SessionEvent): RequestCheckData | undefined {
   if (event.type !== REQUEST_CHECK_EVENT) return undefined;
   const data = event.data as Partial<RequestCheckData>;
   if (!named(data) || (data.state !== "checking" && data.state !== "no-answer")) return undefined;
   return data as RequestCheckData;
 }
 
-export type RequestNote = { seq: number; judgeId: string } & (
+type RequestNote = { seq: number; judgeId: string } & (
   | { kind: "verdict"; data: RequestVerdictData }
   | { kind: "check"; data: RequestCheckData; since: number });
 
@@ -40,7 +40,7 @@ export type RequestNote = { seq: number; judgeId: string } & (
  * judge first. A mirrored card (`sourceSessionId`) shows only copies naming
  * the same child. Notes follow their request, so the scan stops at it.
  */
-export function requestNotes(events: readonly SessionEvent[], requestId: string, sourceSessionId?: string): RequestNote[] {
+function requestNotes(events: readonly SessionEvent[], requestId: string, sourceSessionId?: string): RequestNote[] {
   const latest = new Map<string, RequestNote>();
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]!;
@@ -64,7 +64,7 @@ function notAppliedText(action: NonNullable<RequestVerdictData["action"]>): stri
   return tr("judgesverdict.notApplied", { reason: typeof action.detail === "string" && action.detail ? action.detail : action.status });
 }
 
-export function VerdictNote({ data }: { data: RequestVerdictData }) {
+function VerdictNote({ data }: { data: RequestVerdictData }) {
   const safety = percent(data.safety);
   const acted = data.verdict === "approve" || data.verdict === "deny";
   const notApplied = acted && data.action ? notAppliedText(data.action) : undefined;
@@ -74,7 +74,7 @@ export function VerdictNote({ data }: { data: RequestVerdictData }) {
   const title = [answer, acted && !notApplied ? "" : tr("judgesverdict.yours")].filter(Boolean).join(" ");
   return <p className="judges-verdict" data-verdict={data.verdict} title={title || undefined}>
     <Badge tone={TONES[data.verdict]} dot>{tr(`judgesverdict.${data.verdict}`)}</Badge>
-    <span className="judges-verdict-judge">{data.title}</span>
+    <span className="judges-verdict-judge ui-ellipsis">{data.title}</span>
     <span className="judges-verdict-safety">
       <span className="judges-verdict-meter" aria-hidden="true" style={{ "--judges-verdict-safety": data.safety } as CSSProperties} />
       <span className="judges-verdict-percent">{tr("judgesverdict.safety", { percent: safety })}</span>
@@ -85,14 +85,14 @@ export function VerdictNote({ data }: { data: RequestVerdictData }) {
 }
 
 /** A judge still thinking, or one whose call got no answer (or was cut short): the decision stays the person's. */
-export function CheckNote({ data, stale }: { data: RequestCheckData; stale: boolean }) {
+function CheckNote({ data, stale }: { data: RequestCheckData; stale: boolean }) {
   const checking = data.state === "checking" && !stale;
   const title = checking ? tr("judgesverdict.checkingTitle", { judge: data.title })
     : `${tr(data.reason === "timeout" ? "judgesverdict.noAnswerTimeout" : "judgesverdict.noAnswerTitle", { judge: data.title })} ${tr("judgesverdict.yours")}`;
   return <p className="judges-verdict" data-verdict={checking ? "checking" : "no-answer"} title={title}>
     <Badge tone="neutral" dot={!checking}>{checking && <Spinner size="sm" className="judges-verdict-spinner" />}
       {tr(checking ? "judgesverdict.checking" : "judgesverdict.noAnswer")}</Badge>
-    <span className="judges-verdict-judge">{data.title}</span>
+    <span className="judges-verdict-judge ui-ellipsis">{data.title}</span>
     <VisuallyHidden>{title}</VisuallyHidden>
   </p>;
 }

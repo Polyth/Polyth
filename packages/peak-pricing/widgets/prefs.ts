@@ -6,9 +6,7 @@ import { useSyncExternalStore } from "react";
 
 export type PeakPricingDisplay = "full" | "compact" | "dot";
 
-export const PEAK_PRICING_DISPLAYS: readonly PeakPricingDisplay[] = ["full", "compact", "dot"];
-
-export interface PeakPricingPrefs {
+interface PeakPricingPrefs {
   /** `false` renders nothing in the composer. */
   enabled: boolean;
   /** `full`: state and countdown. `compact`: state only. `dot`: the glyph only. */

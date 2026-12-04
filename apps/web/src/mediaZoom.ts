@@ -22,7 +22,7 @@ const TAP_SLOP = 10;
 const DOUBLE_TAP_MS = 320;
 const DOUBLE_TAP_DISTANCE = 36;
 
-export interface ZoomView {
+interface ZoomView {
   scale: number;
   x: number;
   y: number;
@@ -69,7 +69,7 @@ export function zoomAround(view: ZoomView, focus: { x: number; y: number }, scal
   return { scale, x: focus.x - cx - px * scale, y: focus.y - cy - py * scale };
 }
 
-export interface MediaZoomOptions {
+interface MediaZoomOptions {
   /** Gestures start inside this element (the viewer's stage). */
   surface(): HTMLElement | null;
   /** The zoomable image right now, or null (video, documents, cards). */

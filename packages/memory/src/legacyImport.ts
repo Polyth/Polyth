@@ -19,7 +19,7 @@ import { indexRecord } from "./store.ts";
  * is imported from it. Drop the dependency together with this importer. */
 export const LEGACY_MEMORY_DATABASE = "packages/knowledge/knowledge.db";
 
-export interface LegacyImportResult {
+interface LegacyImportResult {
   records: number;
   revisions: number;
   policies: number;

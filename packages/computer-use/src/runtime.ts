@@ -12,7 +12,7 @@ export const COMPUTER_ACTIONS = [
   "screenshot", "click", "double_click", "right_click", "move", "drag", "scroll",
   "type", "key", "wait", "cursor", "windows", "focus",
 ] as const;
-export type ComputerAction = typeof COMPUTER_ACTIONS[number];
+type ComputerAction = typeof COMPUTER_ACTIONS[number];
 
 export const MAX_TEXT = 4_000;
 export const MAX_DRAG_POINTS = 200;
@@ -190,7 +190,7 @@ export interface ComputerResult {
   output: JsonObject;
 }
 
-export interface ComputerUseRuntimeOptions {
+interface ComputerUseRuntimeOptions {
   driver: ComputerDriver;
   /** Throws `forbidden` unless this turn may drive this desktop. */
   authorize(context: ToolExecutionContext): void;

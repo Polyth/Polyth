@@ -2,7 +2,7 @@
 // assistant's own text. Pure and browser-safe (shared by the widget and server).
 import type { SessionEvent } from "@polyth/contracts";
 
-export const CALLOUT_KINDS = ["action", "risk", "failed-check", "unverified", "decision", "credential"] as const;
+const CALLOUT_KINDS = ["action", "risk", "failed-check", "unverified", "decision", "credential"] as const;
 export type CalloutKind = (typeof CALLOUT_KINDS)[number];
 
 export interface Callout {
@@ -16,7 +16,7 @@ export interface Callout {
   source: "heuristic" | "model";
 }
 
-export interface CalloutSource { seq: number; text: string }
+interface CalloutSource { seq: number; text: string }
 
 const MAX_QUOTE = 240;
 export const MAX_CALLOUTS = 8;
@@ -115,7 +115,7 @@ export function latestTurnSources(events: readonly SessionEvent[]): CalloutSourc
 }
 
 /** Prefer higher-severity kinds, keep the cap, preserve reading order within a kind. */
-export function rankCallouts(callouts: readonly Callout[]): Callout[] {
+function rankCallouts(callouts: readonly Callout[]): Callout[] {
   const seen = new Set<string>();
   const unique = callouts.filter((callout) => {
     const key = callout.quote.toLowerCase();

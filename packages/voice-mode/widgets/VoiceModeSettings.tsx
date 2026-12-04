@@ -250,7 +250,7 @@ function Footer({ strings, latency }: { strings: VoiceModeStrings; latency: Late
   const last = list.at(-1);
   const average = averageLatency(list);
   return (
-    <footer className="voice-settings-footer" data-settings-item="voice-mode.latency">
+    <footer className="voice-settings-footer ui-meta" data-settings-item="voice-mode.latency">
       <span>{strings.footerChoices}</span>
       {last && average && (
         <span className="voice-settings-latency" title={breakdown(list.length > 1 ? average : last, strings)}>
@@ -263,7 +263,7 @@ function Footer({ strings, latency }: { strings: VoiceModeStrings; latency: Late
   );
 }
 
-export interface LatencySource {
+interface LatencySource {
   get(): readonly VoiceTurnLatency[];
   subscribe(listener: () => void): () => void;
 }

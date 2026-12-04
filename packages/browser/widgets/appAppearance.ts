@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
  * data-appearance>` and signals changes with `polyth:theme` (System mode
  * included); null until a theme has been applied.
  */
-export type AppAppearance = "light" | "dark";
+type AppAppearance = "light" | "dark";
 
 export function appAppearance(): AppAppearance | null {
   if (typeof document === "undefined") return null;

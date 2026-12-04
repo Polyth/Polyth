@@ -83,7 +83,7 @@ import {
 import ViewErrorBoundary from "../ViewErrorBoundary.ts";
 import { Button, ChevronRightIcon, EditIcon, Icon, LayersIcon, MinusIcon, PlusIcon, RefreshIcon, UndoIcon } from "../ui/index.ts";
 import Sheet, { type SheetStackPhase } from "./Sheet.tsx";
-import WorkspaceGallery, { PANEL_SIZE_LABELS, PanelItemGlyph } from "./WorkspaceGallery.tsx";
+import WorkspaceGallery, { PANEL_SIZE_LABELS } from "./WorkspaceGallery.tsx";
 
 interface PanelDefaults {
   /** The project's arranged rail launchers, in rail order. */
@@ -268,7 +268,7 @@ const PanelItem = memo(function PanelItem({
       onChange={(event) => actions.setLabel(item.id, event.target.value)}
     /> : <h3 className="workspace-panel-heading">{label || tr("workspace.panel.headingPlaceholder")}</h3>;
   } else if (definition.type === "labeled-divider") {
-    content = <div className="workspace-panel-labeled-divider" role="separator">
+    content = <div className="workspace-panel-labeled-divider ui-meta" role="separator">
       <i />
       {editing ? <input
         className="workspace-panel-label"
@@ -319,7 +319,7 @@ const PanelItem = memo(function PanelItem({
   </section>;
 });
 
-export interface WorkspacePanelProps {
+interface WorkspacePanelProps {
   /** Ask the layer host to dismiss the Workspace (it keeps the frame mounted through the exit). */
   onClose: () => void;
   /** Presentation-only exit state owned by the layer host. */

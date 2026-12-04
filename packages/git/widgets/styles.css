@@ -315,7 +315,7 @@
 }
 .git-clone-access-note {
   flex: 1; min-width: 0; margin: 0;
-  color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh, 1.4);
+line-height: var(--font-meta-lh, 1.4);
   overflow-wrap: anywhere;
 }
 /* The ghost action keeps its hit area but aligns its label with the note. */
@@ -326,7 +326,6 @@
 .git-clone-destination {
   display: flex; align-items: baseline; gap: var(--space-2);
   min-width: 0; flex: 1; margin: 0; margin-inline-end: var(--space-2);
-  color: var(--muted); font-size: var(--font-meta);
 }
 .git-clone-destination > span { flex-shrink: 0; }
 .git-clone-destination > bdi {
@@ -486,7 +485,7 @@
   width: 100%;
   padding: var(--space-1) var(--space-2);
   font-size: var(--font-meta);
-  font-family: var(--font-mono);
+  font-family: var(--mono);
   color: var(--text-dim);
   background: none;
   border-radius: var(--radius-sm);
@@ -499,18 +498,16 @@
 }
 .isolation-card-conflict-file:focus-visible {
   color: var(--text);
-  background: var(--surface-hover);
+  background: var(--surface-overlay-hover);
 }
 @media (hover: hover) {
   .isolation-card-conflict-file:hover:where(:not(:disabled)) {
     color: var(--text);
-    background: var(--surface-hover);
+    background: var(--surface-overlay-hover);
   }
 }
 .isolation-card-conflict-more {
   padding: var(--space-1) var(--space-2);
-  font-size: var(--font-meta);
-  color: var(--muted);
 }
 /* Delegated agents are listed by title, not path: interface face, read and
    truncated from the start like any other label. */
@@ -523,10 +520,6 @@
    grows the same well with the list, so nothing floats over the transcript.
    The card's own morph (isolationCardMotion.ts) animates the height. */
 .isolation-target-branch {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-weight: 550;
 }
 /* The branch is what the row says; its hint gives way first when space runs
@@ -537,11 +530,7 @@
 }
 .isolation-target-hint {
   flex: 0 1000 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--muted);
-  white-space: nowrap;
 }
 .isolation-target-change {
   color: var(--accent-text);
@@ -708,7 +697,7 @@
   /* Physical, like the conflict file list: rtl here only moves the ellipsis. */
   text-align: left;
   color: var(--muted);
-  font-family: var(--font-mono);
+  font-family: var(--mono);
   font-size: calc(var(--font-meta) * 0.92);
   line-height: 1.45;
 }
@@ -743,8 +732,6 @@
 .isolation-target-empty {
   margin: 0;
   padding: var(--space-3) var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   text-align: center;
 }
 .isolation-lock {

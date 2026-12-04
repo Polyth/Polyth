@@ -17,7 +17,7 @@ export const WINDOWS_CAPTION_HEIGHT = 32;
 /** The traffic-light group in DIP. Electron exposes where the group starts
  *  (getWindowButtonPosition) but not its size, so the size is the one thing
  *  assumed here; the position is always read back from the window. */
-export interface MacTrafficLightGroup {
+interface MacTrafficLightGroup {
   width: number;
   height: number;
 }
@@ -89,7 +89,7 @@ export function macCaptionGeometry(
   };
 }
 
-export interface DesktopChromeOptions {
+interface DesktopChromeOptions {
   titleBarStyle?: "hidden";
   trafficLightPosition?: { x: number; y: number };
   titleBarOverlay?: { color: string; symbolColor: string; height: number };

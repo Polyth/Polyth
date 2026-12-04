@@ -11,7 +11,7 @@
 // authorize on them. Parsing only — the caller translates with its own catalog.
 
 export type ShellKind = "desktop" | "desktop-workstation" | "mobile";
-export interface ShellInfo { kind: ShellKind; version: string | null }
+interface ShellInfo { kind: ShellKind; version: string | null }
 
 export type BrowserName = "edge" | "firefox" | "chrome" | "safari";
 export type OsName = "windows" | "macos" | "android" | "ios" | "linux";

@@ -31,7 +31,7 @@ const MAX_ARG_CHARS = 100;
 const MAX_THOUGHT_CHARS = 3_000;
 const MAX_REMARK_CHARS = 200;
 
-export type NarrateKind = "actions" | "thought";
+type NarrateKind = "actions" | "thought";
 
 export interface NarrateRequest {
   sessionId: string;
@@ -54,7 +54,7 @@ export interface NarrateCompletion {
   signal: AbortSignal;
 }
 
-export interface NarrateRouteDeps {
+interface NarrateRouteDeps {
   forSpace(space: SpaceContext): { sessions: Pick<SessionService, "snapshot" | "events"> };
   /** The account's configured small model; undefined when there is none. */
   smallModel(userId: string): { label: string } | undefined;
@@ -148,7 +148,7 @@ const languageName = (lang: string): string => {
   }
 };
 
-export function narrationPrompt(digest: string, kind: NarrateKind, lang: string): { systemPrompt: string; prompt: string } {
+function narrationPrompt(digest: string, kind: NarrateKind, lang: string): { systemPrompt: string; prompt: string } {
   const language = languageName(lang);
   return {
     systemPrompt: [

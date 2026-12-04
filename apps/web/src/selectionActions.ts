@@ -42,7 +42,7 @@ export function clampMenuPosition(
  *  selections get the bottom dock: the OS draws its own callout beside the
  *  selection, and a floating toolbar there would fight it and the handles.
  *  Without a pointer signal yet, the phone shell decides. */
-export type SelectionSurface = "dock" | "float";
+type SelectionSurface = "dock" | "float";
 
 export function selectionSurface(
   shellMode: "wide" | "compact" | "phone",

@@ -50,7 +50,7 @@ export function GithubLinkDialog({ attachGithub, onClose }: {
         </>
       )}
     >
-      <p className="github-link-copy">{tr("githubattach.dialogBody")}</p>
+      <p className="github-link-copy ui-meta">{tr("githubattach.dialogBody")}</p>
       <TextInput
         type="url"
         placeholder={tr("githubattach.urlPlaceholder")}

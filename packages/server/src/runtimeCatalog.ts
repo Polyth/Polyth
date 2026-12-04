@@ -8,7 +8,7 @@ import { dedupeModelDescriptors } from "@polyth/contracts/model-context";
 import type { RuntimePool } from "./sessions.ts";
 import { aggregateRuntimes } from "./runtimeAggregate.ts";
 
-export interface RuntimeCatalogReadOptions {
+interface RuntimeCatalogReadOptions {
   /**
    * Oldest server copy this caller may act on. An older copy, or one a
    * degraded or still-revalidating harness left incomplete, is re-read
@@ -34,7 +34,7 @@ export interface RuntimeCatalog {
   modelsStale(signal: ModelCatalogStaleSignal): boolean;
 }
 
-export interface ModelCatalogStaleSignal {
+interface ModelCatalogStaleSignal {
   harnessId?: string;
   /** Project context the failure happened in; the catalog authority is used otherwise. */
   projectId?: string;
@@ -43,7 +43,7 @@ export interface ModelCatalogStaleSignal {
 
 /** One forced rediscovery per harness per window: a session that keeps hitting
  * the same retired model must not turn every failed turn into a discovery. */
-export const MODEL_CATALOG_STALE_COOLDOWN_MS = 60_000;
+const MODEL_CATALOG_STALE_COOLDOWN_MS = 60_000;
 
 type CatalogSnapshot = {
   models: ModelDescriptor[];

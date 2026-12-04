@@ -6,7 +6,7 @@
 import type { AcpModelIdCodec } from "@polyth/backend-acp";
 
 /** The route of DeepSeek's own API in the shipped profiles. */
-export const OFFICIAL_PROVIDER = "deepseek-official";
+const OFFICIAL_PROVIDER = "deepseek-official";
 
 export const canonicalDshModelId = (provider: string, model: string): string =>
     provider === OFFICIAL_PROVIDER ? model : `${provider}/${model}`;

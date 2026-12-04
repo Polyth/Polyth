@@ -49,7 +49,7 @@ export const TEAM_FOLDED_KEY = "polyth.sidebar.teamFolded";
 /** Team also lists people whose account is disabled ("1"); absent = hidden. */
 export const TEAM_SHOW_DISABLED_KEY = "polyth.sidebar.teamShowDisabled";
 
-export type NavigatorStateKey =
+type NavigatorStateKey =
   | typeof PINNED_PROJECTS_KEY
   | typeof EXPANDED_PROJECTS_KEY
   | typeof SHOW_ALL_PROJECTS_KEY

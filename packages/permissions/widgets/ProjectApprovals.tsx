@@ -62,7 +62,7 @@ export default function ProjectApprovals({ project, onBack }: { project: Project
       <div className="approval-project-intro">
         <Button size="sm" variant="ghost" iconStart={BackIcon} onClick={onBack}>{tr("common.back")}</Button>
       </div>
-      <p className="approval-project-hint">{tr("permissionbanner.projectSettingsHint")}</p>
+      <p className="approval-project-hint ui-meta">{tr("permissionbanner.projectSettingsHint")}</p>
       {body()}
       <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </div>

@@ -11,7 +11,7 @@
 //
 // Spaces and Polyth Link stay: switching Spaces, and joining and leaving
 // other servers, live there (both answered by this server).
-export const JOINED_SPACE_SETTINGS_PAGES: ReadonlySet<string> = new Set([
+const JOINED_SPACE_SETTINGS_PAGES: ReadonlySet<string> = new Set([
   "general", "appearance", "chat", "notifications", "sessions", "voice", "voice-mode",
   "shortcuts", "command-line", "projects", "spaces", "tunnel",
 ]);

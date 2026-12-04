@@ -42,9 +42,9 @@ export interface TermLine {
   wrapped: boolean;
 }
 
-export type CursorStyle = "block" | "underline" | "bar";
+type CursorStyle = "block" | "underline" | "bar";
 
-export interface TermCursorState {
+interface TermCursorState {
   x: number;
   y: number;
   visible: boolean;
@@ -52,7 +52,7 @@ export interface TermCursorState {
   blink: boolean;
 }
 
-export interface TermModes {
+interface TermModes {
   appCursorKeys: boolean;
   bracketedPaste: boolean;
   altScreen: boolean;
@@ -92,7 +92,7 @@ export function lineInfo(line: TermLine): RowInfo {
   return { text: text.replace(/\s+$/, ""), map };
 }
 
-export interface EmuDisposable { dispose(): void }
+interface EmuDisposable { dispose(): void }
 
 export interface TerminalEmulator {
   write(data: string): void;
@@ -184,7 +184,7 @@ const DEC_GRAPHICS: Record<string, string> = {
 
 // ------------------------------------------------------------------ factory
 
-export interface EmulatorOptions {
+interface EmulatorOptions {
   cols?: number;
   rows?: number;
   /** Scrollback line cap for the primary screen (default 5000). */

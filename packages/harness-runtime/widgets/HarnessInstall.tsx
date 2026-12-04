@@ -223,10 +223,10 @@ function InstallDialog({ host, projectId, harnessId, harnessName, row, checking,
           <span className="pkg-harnesses-install-step-copy">
             <span className="pkg-harnesses-install-step-label">{t(step.id === "install" && phase === "queued" ? "step.waiting" : `step.${step.id}`)}</span>
             {step.id === "install" && step.state === "active" && <>
-              {job.activity && <span className="pkg-harnesses-install-activity" title={job.activity}>{job.activity}</span>}
+              {job.activity && <span className="pkg-harnesses-install-activity ui-meta" title={job.activity}>{job.activity}</span>}
             </>}
           </span>
-          {step.id === "install" && elapsed && <span className="pkg-harnesses-install-elapsed"><span aria-hidden="true">{elapsed}</span><VisuallyHidden>{t("elapsed", { time: elapsed })}</VisuallyHidden></span>}
+          {step.id === "install" && elapsed && <span className="pkg-harnesses-install-elapsed ui-meta"><span aria-hidden="true">{elapsed}</span><VisuallyHidden>{t("elapsed", { time: elapsed })}</VisuallyHidden></span>}
         </li>)}
       </ol>}
 
@@ -277,14 +277,14 @@ function Details({ t, preview, open, words, job, row, projectId, onTerminal }: {
       {preview.sources.length > 0 && <div><dt>{t("details.sources")}</dt><dd className="pkg-harnesses-install-sources">{preview.sources.map((host) => <code key={host}>{host}</code>)}</dd></div>}
     </dl>
     <div className="pkg-harnesses-install-block">
-      <span className="pkg-harnesses-install-block-label">{t("details.command")}</span>
+      <span className="pkg-harnesses-install-block-label ui-meta">{t("details.command")}</span>
       <div className="pkg-harnesses-install-log" data-kind="command">
         <pre>{preview.command}</pre>
         <CopyButton text={preview.command} label={t("action.copyCommand")} />
       </div>
     </div>
     {job && <div className="pkg-harnesses-install-block">
-      <span className="pkg-harnesses-install-block-label">{t("details.output")}{job.truncated && <small>{t("details.truncated")}</small>}</span>
+      <span className="pkg-harnesses-install-block-label ui-meta">{t("details.output")}{job.truncated && <small>{t("details.truncated")}</small>}</span>
       <div className="pkg-harnesses-install-log">
         <pre ref={log} tabIndex={0} onScroll={(event) => {
           const element = event.currentTarget;

@@ -971,7 +971,7 @@ export default function registerPackage(
     },
     routes: workflowRoutes(
       (space) => serviceFor(space),
-      (projectId) => {
+      (_projectId) => {
         /* seeded per Space in serviceFor */
       },
       host,

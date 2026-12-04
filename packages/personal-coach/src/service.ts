@@ -12,7 +12,7 @@ import {
 
 /** The slice of a Space context that names a person: routes pass `rc.space`,
  * agent tools pass `host.personSpaceContext(actorUserId, spaceId)`. */
-export type CoachPerson = Pick<SpaceContext, "spaceId" | "userId" | "role">;
+type CoachPerson = Pick<SpaceContext, "spaceId" | "userId" | "role">;
 
 /**
  * Coach data (health notes, check-ins, diary) belongs to ONE person in ONE
@@ -46,7 +46,7 @@ const fail = (code: string, message: string): Error => Object.assign(new Error(m
 const SPACE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,200}$/;
 
 /** True for a signed-in person; false for `system:*` principals and system authority. */
-export const isCoachPerson = (space: Pick<SpaceContext, "userId">): boolean =>
+const isCoachPerson = (space: Pick<SpaceContext, "userId">): boolean =>
   typeof space.userId === "string"
   && space.userId.length > 0
   && !space.userId.startsWith("system:")

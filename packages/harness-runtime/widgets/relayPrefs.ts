@@ -4,14 +4,14 @@
 // transport via `host.preferences.register` (see index/runtime registration).
 import { useSyncExternalStore } from "react";
 
-export const RELAY_PREFS_KEY = "polyth.relayPrefs";
+const RELAY_PREFS_KEY = "polyth.relayPrefs";
 export const RELAY_PREFS_ID = "package.harness-runtime.relay";
 
-export interface RelayPrefs {
+interface RelayPrefs {
   /** Show "Relay moved this chat to …" in the timeline. Default off. */
   showHandovers: boolean;
 }
-export const DEFAULT_RELAY_PREFS: RelayPrefs = { showHandovers: false };
+const DEFAULT_RELAY_PREFS: RelayPrefs = { showHandovers: false };
 
 const sanitize = (value: unknown): RelayPrefs => {
   const raw = typeof value === "string" ? (() => { try { return JSON.parse(value) as unknown; } catch { return undefined; } })() : value;

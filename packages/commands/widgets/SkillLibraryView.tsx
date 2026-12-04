@@ -67,7 +67,7 @@ function Rows({ entries, library, query, projectId, busy, onOpen, onUpdate, onAd
             trailing={(
               <>
                 {managed && library.harnesses.length > 0 && usable < library.harnesses.length && (
-                  <span className="skills-row-note">{tr("settings.skills.library.reach", { count: usable, total: library.harnesses.length })}</span>
+                  <span className="skills-row-note ui-meta">{tr("settings.skills.library.reach", { count: usable, total: library.harnesses.length })}</span>
                 )}
                 {entry.updateAvailable && canWrite && (
                   <Button size="sm" busy={busy === entry.name} onClick={() => onUpdate(entry)}>{tr("settings.skills.library.update")}</Button>

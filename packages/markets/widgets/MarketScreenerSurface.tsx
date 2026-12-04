@@ -158,7 +158,7 @@ export default function MarketScreenerSurface({
         </div>
       </div>
 
-      <div className="markets-screener-meta">
+      <div className="markets-screener-meta ui-meta">
         <span>{loading && !page ? tr("markets.screener.loading") : page ? tr("markets.screener.resultsCache", { total: formatDecimal(page.total, 0), cache: cacheLabel(page.cache) }) : tr("markets.screener.usStocks")}</span>
         {page?.generatedAt && <span>{formatMarketTime(page.generatedAt)}</span>}
       </div>
@@ -193,7 +193,7 @@ export default function MarketScreenerSurface({
         {!loading && !error && page?.rows.length === 0 && <div className="markets-screener-empty">{tr("markets.screener.noMatches")}</div>}
       </div>
 
-      <div className="markets-screener-pagination">
+      <div className="markets-screener-pagination ui-meta">
         <span>{page?.total ? tr("markets.screener.range", { start: formatDecimal(offset + 1, 0), end: formatDecimal(end, 0), total: formatDecimal(page.total, 0) }) : tr("markets.screener.zeroResults")}</span>
         <div>
           <button type="button" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>{tr("markets.screener.previous")}</button>

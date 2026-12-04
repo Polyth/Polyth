@@ -1,5 +1,4 @@
 import { rootProjects } from "@polyth/contracts";
-import type { Project } from "@polyth/contracts";
 import { PERMISSION_RISK_REASONS } from "../src/risk.ts";
 import ProjectGlyph from "../../../apps/web/src/components/ProjectGlyph.tsx";
 import { Notice, Select } from "../../../apps/web/src/components/ui/index.ts";

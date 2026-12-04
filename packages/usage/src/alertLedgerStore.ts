@@ -17,7 +17,7 @@ const MAX_PEOPLE = 64;
 /** `host` covers host-wide sources; `space` the sources computed for this Space. */
 export type AlertLedgerSlot = "host" | "space";
 
-export interface PersonAlertLedgers {
+interface PersonAlertLedgers {
   host: UsageAlertLedger | null;
   space: UsageAlertLedger | null;
 }

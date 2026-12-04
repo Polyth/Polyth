@@ -9,7 +9,7 @@ import { createHarnessAccountFamily, harnessCommandLine } from "@polyth/harness-
 import { createHarnessRegistry } from "@polyth/harness-runtime";
 import type { ServerPackageHost } from "@polyth/plugins";
 import registerPackage, { HARNESS_RELAY_REMOTE_ACCESS } from "../src/serverEntry.ts";
-import { chooseRelayMembers, relayHost, type RelayChooserInput, type RelayHeadroom, type RelayLimitsSource } from "../src/chooser.ts";
+import { chooseRelayMembers, type RelayChooserInput, type RelayHeadroom, type RelayLimitsSource } from "../src/chooser.ts";
 
 const tempDirs: string[] = [];
 const tempDir = (prefix: string): string => {

@@ -102,7 +102,7 @@ Application packaging never runs merely because code was pushed to `devel` or `m
 - **Smoke**, on every push and pull request: production web build and the
   streaming/sync tests.
 - **Full verification**: agent/repository guidance validation, the deterministic
-  `release-quality.mjs` gate (web build, owned TypeScript projects,
+  `release-quality.mjs` gate (web build, every tracked TypeScript project (`scripts/ci/typecheck.mjs`),
   release/workflow contract tests, Polyth Link tests), Rust formatting, Clippy
   and workspace tests. It runs on manual dispatch with `full=true` and, once the
   repository is public, on every push and pull request; while the repository is

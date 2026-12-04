@@ -10,10 +10,10 @@ const BASE = "https://www.googleapis.com/calendar/v3";
 const MAX_CALENDARS = 1000;
 const MAX_FREE_TIME_RANGE_MS = 62 * 24 * 60 * 60 * 1000;
 
-export type EventTime = { date: string } | { dateTime: string; timeZone?: string };
-export type SendUpdates = "all" | "externalOnly" | "none";
+type EventTime = { date: string } | { dateTime: string; timeZone?: string };
+type SendUpdates = "all" | "externalOnly" | "none";
 
-export interface EventInput {
+interface EventInput {
   summary?: string;
   description?: string;
   location?: string;
@@ -28,7 +28,7 @@ export interface EventInput {
   colorId?: string;
 }
 
-export interface CalendarSummary {
+interface CalendarSummary {
   id: string;
   summary: string;
   primary: boolean;
@@ -38,7 +38,7 @@ export interface CalendarSummary {
   selected: boolean;
 }
 
-export interface CalendarAttendee {
+interface CalendarAttendee {
   email: string;
   name?: string;
   responseStatus: string;
@@ -48,7 +48,7 @@ export interface CalendarAttendee {
   resource?: boolean;
 }
 
-export interface CalendarEvent {
+interface CalendarEvent {
   id: string;
   calendarId: string;
   status: string;
@@ -73,14 +73,14 @@ export interface CalendarEvent {
   etag?: string;
 }
 
-export interface BusyInterval { start: string; end: string }
-export interface FreeBusyResult {
+interface BusyInterval { start: string; end: string }
+interface FreeBusyResult {
   timeMin: string;
   timeMax: string;
   calendars: Record<string, { busy: BusyInterval[]; errors?: string[] }>;
 }
 
-export interface ListEventsInput {
+interface ListEventsInput {
   calendarId?: string;
   timeMin?: string;
   timeMax?: string;
@@ -92,7 +92,7 @@ export interface ListEventsInput {
   signal?: AbortSignal;
 }
 
-export interface FindFreeTimeInput {
+interface FindFreeTimeInput {
   timeMin: string;
   timeMax: string;
   durationMinutes: number;
@@ -103,7 +103,7 @@ export interface FindFreeTimeInput {
   signal?: AbortSignal;
 }
 
-export interface CalendarService {
+interface CalendarService {
   listCalendars(opts?: { signal?: AbortSignal }): Promise<CalendarSummary[]>;
   listEvents(input: ListEventsInput): Promise<{ events: CalendarEvent[]; nextPageToken?: string; timeZone?: string }>;
   getEvent(calendarId: string, eventId: string, opts?: { timeZone?: string; signal?: AbortSignal }): Promise<CalendarEvent>;

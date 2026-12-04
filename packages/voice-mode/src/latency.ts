@@ -26,7 +26,7 @@ export interface VoiceTurnLatency {
   firstSound?: number;
 }
 
-export interface LatencyTracker {
+interface LatencyTracker {
   /** The turn ended after `waitedMs` of silence: start measuring. */
   endOfTurn(waitedMs: number): void;
   transcript(): void;

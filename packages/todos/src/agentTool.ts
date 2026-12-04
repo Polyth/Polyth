@@ -17,7 +17,7 @@ export const TODO_SKILL_ID = "todos.skill";
  *  adapters never re-publish this call as a second snapshot. */
 export const TODO_TOOL_NAME = "polyth_todo";
 
-export interface TodoToolDeps {
+interface TodoToolDeps {
   /** Full event log of a session in `spaceId`; must reject a foreign session. */
   events(spaceId: string, sessionId: string): Promise<readonly SessionEvent[]>;
   /** Persist-then-broadcast append of one `task/snapshot` body. */
@@ -64,7 +64,7 @@ const format = (items: readonly TodoItem[]): string => {
 
 /** The list the reducer currently shows: the highest-revision snapshot from
  *  any producer (native adapter, epoch replacement or this tool). */
-export function latestTodoSnapshot(events: readonly SessionEvent[]): { revision: number; items: TodoItem[] } {
+function latestTodoSnapshot(events: readonly SessionEvent[]): { revision: number; items: TodoItem[] } {
   let revision = 0;
   let items: TodoItem[] = [];
   for (const event of events) {

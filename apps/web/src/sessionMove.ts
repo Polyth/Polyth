@@ -64,7 +64,7 @@ export function canMoveSessionAnywhere(session: MovableSession, projects: readon
 // The host only notices the drop; the Git package's `session.checkout.move` slot
 // renders the confirmation, which asks the server and words its answer.
 
-export interface PendingCheckoutMove {
+interface PendingCheckoutMove {
   sessionId: string;
   projectId: string;
   target: SessionCheckoutTarget;

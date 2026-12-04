@@ -9,7 +9,7 @@ export function Setting({ label, hint, children, plain, narrow, labelId }: { lab
     <Tag className={hint ? "memory-setting memory-setting--hinted" : "memory-setting"}>
       <span className="memory-setting-copy">
         <span className="memory-setting-label" {...(labelId ? { id: labelId } : {})}>{label}</span>
-        {hint && <span className="memory-setting-hint">{hint}</span>}
+        {hint && <span className="memory-setting-hint ui-meta">{hint}</span>}
       </span>
       <span className={narrow ? "memory-setting-control memory-setting-control--narrow" : "memory-setting-control"}>{children}</span>
     </Tag>

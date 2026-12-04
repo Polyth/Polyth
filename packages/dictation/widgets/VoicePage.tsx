@@ -18,7 +18,7 @@ import { useVoicePrefs } from "./voice.tsx";
 import { EmptyState } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
-export interface VoicePageProps {
+interface VoicePageProps {
   settingsTarget?: SettingsNavigationTarget;
   /** The host's slot renderer and the contributed parts, in order. */
   Slot?: SlotComponent;

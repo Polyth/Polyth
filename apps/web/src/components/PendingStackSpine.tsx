@@ -13,7 +13,7 @@ import { FoldAllIcon, IconButton, UnfoldAllIcon } from "./ui/index.ts";
 import "./PendingStackSpine.css";
 
 /** The line that speaks in words: the lowest rank among those that can. */
-export function pendingStackLead(entries: readonly PendingStackEntry[]): PendingStackEntry | null {
+function pendingStackLead(entries: readonly PendingStackEntry[]): PendingStackEntry | null {
   let lead: PendingStackEntry | null = null;
   for (const entry of entries) {
     const rank = entry.token.lead?.rank;

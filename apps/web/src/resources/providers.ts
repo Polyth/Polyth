@@ -39,11 +39,3 @@ export function describeResource(ref: ResourceRef) {
 
 export { resourceKey };
 
-export function subscribeResourceProviders(listener: () => void): Unregister {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-export function resourceProvidersVersion(): number {
-  return version;
-}

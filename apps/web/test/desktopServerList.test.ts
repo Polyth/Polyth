@@ -82,9 +82,6 @@ async function mount(servers: ReturnType<typeof fakeServers>["servers"], search 
   return { host, unmount: () => act(async () => { root.unmount(); }) };
 }
 
-const button = (host: Element, text: string) =>
-  [...host.querySelectorAll("button")].find((item) => (item.textContent ?? "").includes(text)) as HTMLButtonElement | undefined;
-
 async function submitAdd(host: Element, value: string): Promise<void> {
   const input = host.querySelector("#desktop-servers-add-input") as HTMLInputElement;
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;

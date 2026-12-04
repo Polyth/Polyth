@@ -14,7 +14,7 @@ interface PolicyLook {
   chip: boolean;
 }
 
-export const POLICY_LOOK: Readonly<Record<PrivacyPolicy, PolicyLook>> = {
+const POLICY_LOOK: Readonly<Record<PrivacyPolicy, PolicyLook>> = {
   "zero-retention": { tone: "positive", icon: "shield", caution: false, chip: false },
   "retained-no-training": { tone: "neutral", icon: "shield", caution: false, chip: false },
   "may-improve": { tone: "notice", icon: "eye", caution: true, chip: true },
@@ -24,7 +24,7 @@ export const POLICY_LOOK: Readonly<Record<PrivacyPolicy, PolicyLook>> = {
   "upstream-terms": { tone: "neutral", icon: "question", caution: false, chip: false },
 };
 
-export interface PrivacyStatement {
+interface PrivacyStatement {
   resolved: ResolvedPrivacy;
   look: PolicyLook;
   label: string;

@@ -66,7 +66,7 @@ process.on("message", async (message) => {
 process.on("disconnect", () => process.exit(0));
 `;
 
-export interface LocalSpeechRequest {
+interface LocalSpeechRequest {
   text: string;
   /** Speaker id for multi-speaker voices; defaults per language. */
   speaker?: number;
@@ -76,7 +76,7 @@ export interface LocalSpeechRequest {
   speed?: number;
 }
 
-export interface LocalSpeech {
+interface LocalSpeech {
   wav: Buffer;
   /** Audio length. */
   seconds: number;

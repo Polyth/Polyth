@@ -621,7 +621,7 @@ function ThemeSection() {
                   if (groupChoices.length === 0) return null;
                   return (
                     <section key={group}>
-                      <div className="theme-picker-group">{group}</div>
+                      <div className="theme-picker-group ui-meta">{group}</div>
                       {groupChoices.map(({ theme }) => (
                         <button
                           key={`${group}:${theme.id}`}
@@ -1896,7 +1896,7 @@ export function ProjectsPage() {
       </div>
       {selectedProject ? (
         <>
-          <p className="projects-settings-path" title={selectedProject.path}>
+          <p className="projects-settings-path ui-meta ui-ellipsis" title={selectedProject.path}>
             <bdi className="mono">{selectedProject.path}</bdi>
           </p>
 
@@ -2274,7 +2274,7 @@ export function McpPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <div className="mcp-page">
       {!embedded && <PageHead title={tr("settings.pages.mcp")} blurb={tr("settings.pages.modelContextProtocolServersAppliedToThe")} />}
-      {embedded && <p className="mcp-page-intro">{tr("settings.pages.mcpEmbeddedHint")}</p>}
+      {embedded && <p className="mcp-page-intro ui-meta">{tr("settings.pages.mcpEmbeddedHint")}</p>}
       <div className="mcp-list" data-settings-item="mcp.servers">
         {servers.length === 0 && !adding && (
           <EmptyState

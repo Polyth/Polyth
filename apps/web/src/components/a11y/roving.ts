@@ -1,6 +1,6 @@
 // Roving-tabindex list navigation. Pure movement math, node-testable.
 
-export interface RovingKey {
+interface RovingKey {
   key: string;
   isComposing?: boolean;
 }

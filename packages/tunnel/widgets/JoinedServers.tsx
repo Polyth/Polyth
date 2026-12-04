@@ -406,7 +406,7 @@ export default function JoinedServers({ api, settingsTarget, t }: {
             )}
             {flow.stage === "words" && !flow.invitation && <p className="pkg-tunnel-lead">{t("tunnel.joined.checkWords")}</p>}
             {flow.stage !== "words" && (
-              <div className="pkg-tunnel-join-progress" role="status">
+              <div className="pkg-tunnel-join-progress ui-meta" role="status">
                 <Spinner />
                 <span>
                   {flow.stage === "waiting"

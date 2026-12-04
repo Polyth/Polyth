@@ -37,7 +37,7 @@ export function AvatarStack({ people, max = 3 }: { people: readonly TaskTrackerP
   return (
     <span className="tt-avatar-stack" role="img" aria-label={tt("tasktrackers.people.assignedTo", { names })} title={names}>
       {shown.map((person) => <PersonAvatar key={personKey(person)} person={person} size="xs" />)}
-      {people.length > shown.length && <span className="tt-avatar-more" aria-hidden="true">+{people.length - shown.length}</span>}
+      {people.length > shown.length && <span className="tt-avatar-more ui-meta" aria-hidden="true">+{people.length - shown.length}</span>}
     </span>
   );
 }

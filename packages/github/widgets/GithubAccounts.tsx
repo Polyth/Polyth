@@ -9,7 +9,7 @@ import { Icon } from "../../../apps/web/src/icons.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 const api = createApiTransport();
-export const GITHUB_ACCOUNTS_PATH = "/api/github/accounts";
+const GITHUB_ACCOUNTS_PATH = "/api/github/accounts";
 const DEFAULT_ORIGIN = "https://github.com";
 
 type ListResponse = { ok: boolean; data: PersonHostingAccountDto[]; installation?: boolean };

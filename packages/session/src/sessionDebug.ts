@@ -27,7 +27,7 @@ const diagnosticLabel = (value: unknown): string | undefined => {
     : undefined;
 };
 
-export function formatDiagnosticErrorMessage(raw: string): string {
+function formatDiagnosticErrorMessage(raw: string): string {
   const trimmed = raw.trim();
   const statusMatch = trimmed.match(/^(?:HTTP\s*)?(\d{3})[:—–]\s*(\{[\s\S]*\})$/);
   if (statusMatch && statusMatch[1] && statusMatch[2]) {
@@ -118,7 +118,7 @@ export function sessionDebugRecentErrors(
   return errors.slice(-20);
 }
 
-export interface SessionDebugRecoveryStatsInput {
+interface SessionDebugRecoveryStatsInput {
   epoch: number;
   markerSeq: number;
   omittedMessages: number;
@@ -164,7 +164,7 @@ export function snapshotDebugEndpoint(
   };
 }
 
-export function lastRuntimeEpochReplaced(
+function lastRuntimeEpochReplaced(
   events: readonly SessionEvent[],
 ): SessionDebugEpochReplacedDto | undefined {
   const marker = events.findLast((event) => event.type === "runtime/epoch-replaced");

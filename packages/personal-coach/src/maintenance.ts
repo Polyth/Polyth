@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 
-export interface CoachResetResult {
+interface CoachResetResult {
   revision: number;
   resetAt: number;
 }

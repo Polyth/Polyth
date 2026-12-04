@@ -332,7 +332,7 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
               className="custom-titles-settings__model-picker"
             />
             {models.length === 0 && routeCatalog.discovery.state !== "pending" ? (
-              <span className="custom-titles-settings__hint">{copy.modelEmpty}</span>
+              <span className="custom-titles-settings__hint ui-meta">{copy.modelEmpty}</span>
             ) : null}
           </div>
         </Row>
@@ -356,7 +356,7 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
                   label={(
                     <span className="custom-titles-settings__project">
                       <ProjectGlyph project={project} />
-                      <span className="custom-titles-settings__project-name">{project.name}</span>
+                      <span className="custom-titles-settings__project-name ui-ellipsis">{project.name}</span>
                     </span>
                   )}
                   value={own ? copy.projectValueOwn : copy.projectValueShared}

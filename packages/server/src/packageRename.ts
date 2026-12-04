@@ -15,12 +15,12 @@ import { lstatSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { PackageResidueRoot } from "./packageResidue.ts";
 
-export interface PackageRename {
+interface PackageRename {
   id: string;
   formerIds: readonly string[];
 }
 
-export interface PackageRenameReport {
+interface PackageRenameReport {
   moved: Array<{ from: string; to: string }>;
   /** Former directories left in place because the current one exists. */
   kept: string[];

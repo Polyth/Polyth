@@ -72,7 +72,7 @@ export function moveQueuedItem(
 
 /** A queued prompt the chat does not show: a hidden retry, or one whose
  *  display text is empty (an agent's composed wake). */
-export function queueItemHidden(item: Pick<QueueItemDto, "hiddenUserMessage" | "displayText">): boolean {
+function queueItemHidden(item: Pick<QueueItemDto, "hiddenUserMessage" | "displayText">): boolean {
   return item.hiddenUserMessage === true || item.displayText === "";
 }
 

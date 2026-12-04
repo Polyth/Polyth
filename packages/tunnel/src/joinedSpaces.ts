@@ -42,7 +42,7 @@ const CONNECTION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** Requests that change which Space the other server remembers for us. */
 const SELECTS_SPACE = /^\/api\/spaces(?:\/([^/]+)\/activate)?\/?$/;
 
-export interface JoinedTiming {
+interface JoinedTiming {
   statusMs: number;
   refreshMs: number;
   retryMinMs: number;

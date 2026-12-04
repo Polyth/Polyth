@@ -1314,7 +1314,7 @@ export default function SessionList({
         {(hasHiddenSessions || hasRemotePage) && (
           <button
             type="button"
-            className="show-more-sessions"
+            className="show-more-sessions ui-meta ui-ellipsis"
             disabled={pages.busy && hasRemotePage}
             onClick={() => {
               const nextCount = visibleCount + initialVisibleSessions;
@@ -1328,7 +1328,7 @@ export default function SessionList({
         {visibleCount > initialVisibleSessions && (
           <button
             type="button"
-            className="show-less-sessions"
+            className="show-less-sessions ui-meta ui-ellipsis"
             onClick={() => updateVisibleCount(
               key,
               Math.max(initialVisibleSessions, visibleCount - initialVisibleSessions),
@@ -1363,7 +1363,7 @@ export default function SessionList({
         )}
         {datedRows(datedResults, searchRow)}
         {results.length === 0 && <div className="empty session-list-empty">{tr("sidebar.sessionlist.noMatchingSessions")}</div>}
-        {pages.hasMore && <button className="show-more-sessions" disabled={pages.busy} onClick={() => void pages.more()}>{tr("sidebar.sessionlist.showMoreSessions")}</button>}
+        {pages.hasMore && <button className="show-more-sessions ui-meta ui-ellipsis" disabled={pages.busy} onClick={() => void pages.more()}>{tr("sidebar.sessionlist.showMoreSessions")}</button>}
       </div>
     );
   }
@@ -1438,7 +1438,7 @@ export default function SessionList({
               >
                 <span className="session-worktree-toggle-sign" aria-hidden="true">{isCollapsed ? "+" : "−"}</span>
                 <Icon.branch />
-                <span className="session-worktree-name">{group.label}</span>
+                <span className="session-worktree-name ui-ellipsis">{group.label}</span>
               </button>
               {!managedIsolation && <span className="session-worktree-actions">
                 <button

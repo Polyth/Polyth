@@ -19,7 +19,7 @@ export interface CatalogFilter {
   collection: string | null;
 }
 
-export interface CatalogView {
+interface CatalogView {
   rows: SkillCatalogSkillDto[];
   /** Skills per source under the query alone, so a tile can say how many it holds. */
   matchesBySource: Map<string, number>;
@@ -98,7 +98,7 @@ export function availabilityOf(entry: SkillLibraryEntryDto, harnesses: readonly 
 }
 
 /** One family's rows: a family with several accounts is drawn as one group. */
-export interface HarnessGroup {
+interface HarnessGroup {
   family: string;
   name: string;
   rows: HarnessAvailability[];
@@ -132,7 +132,7 @@ export const usableCount = (rows: readonly HarnessAvailability[]): number =>
 export const reachOf = (harnesses: readonly SkillHarnessDto[], blockedTools: boolean): SkillHarnessDto[] =>
   harnesses.filter((harness) => harness.delivery !== "none" && (!blockedTools || harness.enforcesBlockedTools));
 
-export interface LibraryGroups {
+interface LibraryGroups {
   managed: SkillLibraryEntryDto[];
   own: SkillLibraryEntryDto[];
   builtIn: SkillLibraryEntryDto[];

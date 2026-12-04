@@ -35,7 +35,7 @@ export interface LimitsAuthority {
 
 /** Live authority through the canonical identity store; legacy single-user
  *  installations have no limits. */
-export function limitsAuthority(): LimitsAuthority | null {
+function limitsAuthority(): LimitsAuthority | null {
   const limits = canonicalSecurity()?.identity.limits;
   if (!limits) return null;
   return {

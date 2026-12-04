@@ -11,8 +11,8 @@ import { materializeAntigravityHome } from "./home.ts";
 /** Native hook events the runtime-private bridge serves. PreToolUse gates a
  * tool and fails closed; PreInvocation (steps injected before a model call)
  * and Stop (re-enter the loop) are additive and fail open. */
-export type AgyHookEvent = "PreToolUse" | "PreInvocation" | "Stop";
-export const AGY_HOOK_EVENTS: readonly AgyHookEvent[] = ["PreToolUse", "PreInvocation", "Stop"];
+type AgyHookEvent = "PreToolUse" | "PreInvocation" | "Stop";
+const AGY_HOOK_EVENTS: readonly AgyHookEvent[] = ["PreToolUse", "PreInvocation", "Stop"];
 
 export type AgyHookDecision = {
   decision: "allow" | "deny";
@@ -20,7 +20,7 @@ export type AgyHookDecision = {
 };
 export type AgyInvocationResult = { injectSteps?: AgyInjectedStep[] };
 export type AgyStopResult = { decision?: "continue"; reason?: string };
-export type AgyHookResponse = AgyHookDecision | AgyInvocationResult | AgyStopResult;
+type AgyHookResponse = AgyHookDecision | AgyInvocationResult | AgyStopResult;
 export type AgyHookHandler = (payload: unknown, event: AgyHookEvent) => Promise<AgyHookResponse>;
 
 export interface AntigravityPermissionBridge {
@@ -37,7 +37,7 @@ export type AgyHookRequest = {
   args: Record<string, unknown>;
 };
 
-export type AgyPermissionClassification =
+type AgyPermissionClassification =
   | { kind: "allow"; permission: "edit" | "read" }
   | { kind: "request"; permission: string; patterns: string[]; tool: string; stepIdx: number }
   | { kind: "deny"; reason: string };
@@ -216,7 +216,7 @@ export const isBrowserTool = (tool: string): boolean =>
  * actually called, named `mcp__<server>__<tool>` like Claude's MCP tools, so
  * permission rules, the session-plan exemption and the risk assessment see the
  * real tool rather than one opaque wrapper. */
-export function unwrapAgyMcpCall(request: AgyHookRequest): AgyHookRequest | undefined {
+function unwrapAgyMcpCall(request: AgyHookRequest): AgyHookRequest | undefined {
   if (request.tool !== "call_mcp_tool") return undefined;
   const server = boundedText(request.args.ServerName ?? request.args.serverName ?? request.args.server_name);
   const tool = boundedText(request.args.ToolName ?? request.args.toolName ?? request.args.tool_name);

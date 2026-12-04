@@ -12,15 +12,15 @@ import { englishTranslate, pluralKey, type Translate } from "./englishTranslate.
 
 const camel = (id: string): string => id.replace(/-(\w)/g, (_match, letter: string) => letter.toUpperCase());
 
-export const effectTone = (effect: NativePluginEffect): "success" | "warning" | "info" | "neutral" =>
+const effectTone = (effect: NativePluginEffect): "success" | "warning" | "info" | "neutral" =>
   effect === "active" ? "success" : effect === "hidden-by-polyth" || effect === "unsupported" ? "warning" : effect === "emulated" ? "info" : "neutral";
 const MAX_OPTIONS_BYTES = 16 * 1024;
 
 const OPTIONS_EXAMPLE = '{"key": "value"}';
 
-export type PluginComponentChip = { id: string; label: string; effect: string; tone: ReturnType<typeof effectTone>; description: string };
+type PluginComponentChip = { id: string; label: string; effect: string; tone: ReturnType<typeof effectTone>; description: string };
 
-export type PluginProject = NonNullable<NativePluginListDto["project"]>;
+type PluginProject = NonNullable<NativePluginListDto["project"]>;
 
 /** Scopes written inside a project's folder; unavailable without a project. */
 export const projectScope = (scope: NativePluginScope): boolean => scope === "project" || scope === "local";

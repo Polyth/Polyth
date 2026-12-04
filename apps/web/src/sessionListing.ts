@@ -41,6 +41,3 @@ export function subscribeSessionListing(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function sessionListingVersion(): number {
-  return version;
-}

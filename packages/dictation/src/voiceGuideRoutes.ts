@@ -80,7 +80,7 @@ interface GuideVoiceService extends Partial<Pick<VoiceUsageKeys, "resolveKey" | 
 
 type VoiceStatus = LocalArchiveStatus<LocalVoiceDescriptor>;
 
-export interface VoiceGuideDeps {
+interface VoiceGuideDeps {
   voice: GuideVoiceService;
   catalog: VoiceCatalogStore;
   models: Pick<LocalModelManager, "list" | "status" | "download">;

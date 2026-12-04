@@ -22,7 +22,7 @@ import { lastTask, sessionTitleOf, tasksForIsland } from "./mobileIsland.ts";
 import type { RenderModel } from "./reduce.ts";
 import { resolveSessionStatus, type SessionStatusKind } from "./sessionStatus.ts";
 
-export const LIVE_ACTIVITY_THROTTLE_MS = 1_000;
+const LIVE_ACTIVITY_THROTTLE_MS = 1_000;
 /** How long after the store was last confirmed current a snapshot still shows
  *  as live. Past it iOS marks the activity stale ("Open Polyth to update"):
  *  a turn may have ended or a question been answered elsewhere since. */
@@ -42,7 +42,7 @@ const isLive = (kind: SessionStatusKind): kind is LiveKind => kind in RANK;
 
 export type LiveActivityModel = Pick<RenderModel, "tasks" | "messages">;
 
-export interface LiveActivityInput {
+interface LiveActivityInput {
   sessions: readonly SessionProjection[];
   activeSessionId: string | null;
   /** The active chat's render model, for its task list. */
@@ -176,7 +176,7 @@ export function liveActivitySnapshot(input: LiveActivityInput): LiveActivitySnap
   return snapshot;
 }
 
-export interface LiveActivityBridge {
+interface LiveActivityBridge {
   /** `staleAt` (epoch ms) is when iOS should mark the snapshot stale; 0 means
    *  it is not confirmed at all and is stale at once. */
   update(snapshot: LiveActivitySnapshot, staleAt: number): Promise<boolean>;
@@ -184,7 +184,7 @@ export interface LiveActivityBridge {
   end(): Promise<void>;
 }
 
-export interface LiveActivityTimers {
+interface LiveActivityTimers {
   set(callback: () => void, ms: number): unknown;
   clear(handle: unknown): void;
 }

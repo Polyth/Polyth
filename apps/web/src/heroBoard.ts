@@ -33,15 +33,15 @@ export interface HeroBoard {
 }
 
 /** What the board needs to know about a catalog widget. */
-export interface HeroBoardWidget {
+interface HeroBoardWidget {
   id: string;
   duplicatable?: boolean;
   panelSizes?: readonly PanelItemSize[];
   panelDefaultSize?: PanelItemSize;
 }
 
-export const HERO_BOARD_KEY = "polyth.heroBoard.v1";
-export const HERO_BOARD_SIZES: readonly PanelItemSize[] = ["compact", "standard", "wide", "large"];
+const HERO_BOARD_KEY = "polyth.heroBoard.v1";
+const HERO_BOARD_SIZES: readonly PanelItemSize[] = ["compact", "standard", "wide", "large"];
 const listeners = new Set<() => void>();
 
 const isSize = (value: unknown): value is PanelItemSize => HERO_BOARD_SIZES.includes(value as PanelItemSize);
@@ -156,7 +156,7 @@ export function removeHeroBoardItem(board: HeroBoard, id: string): HeroBoard {
   return { items: board.items.filter((item) => item.id !== id), order: board.order.filter((entry) => entry !== id) };
 }
 
-export interface LegacyHeroPlacement {
+interface LegacyHeroPlacement {
   /** Widget-layout instance id. */
   instanceId: string;
   widget: HeroBoardWidget;

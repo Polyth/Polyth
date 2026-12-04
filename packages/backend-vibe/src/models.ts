@@ -19,7 +19,7 @@ import type { AcpModelIdCodec } from "@polyth/backend-acp";
 const CATALOG_FILE = "model_catalog_cache.json";
 const MAX_CATALOG_BYTES = 1024 * 1024;
 
-export interface VibeAliasIndex {
+interface VibeAliasIndex {
     /** Alias → the model id it names. */
     targets: ReadonlyMap<string, string>;
 }

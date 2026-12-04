@@ -18,7 +18,7 @@ const NO_CLAIMED_PURPOSES: ReadonlySet<string> = new Set();
 
 /** The fields "did an automation start this?" reads, so callers can pass any
  *  session-shaped row (summary or full projection). */
-export type AutomationSession = Pick<SessionProjection, "id" | "purpose" | "parentId" | "forkOf" | "origin">;
+type AutomationSession = Pick<SessionProjection, "id" | "purpose" | "parentId" | "forkOf" | "origin">;
 
 /** Whether an automation started this session: it carries an `origin` (an
  *  agent's own run, a monitoring incident chat), its `purpose` is a purpose a
@@ -42,7 +42,7 @@ export function isAutomatedSession(
   return false;
 }
 
-export function heroRecentTimestamp(session: Pick<SessionProjection, "lastTurnAt" | "createdAt">): number {
+function heroRecentTimestamp(session: Pick<SessionProjection, "lastTurnAt" | "createdAt">): number {
   return session.lastTurnAt ?? session.createdAt;
 }
 

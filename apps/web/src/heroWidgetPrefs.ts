@@ -116,7 +116,7 @@ export function normalizeHeroChromePrefs(value: unknown): HeroChromePrefs {
   return { greeting: flag("greeting"), location: flag("location"), isolation: flag("isolation") };
 }
 
-export function normalizeHeroAppsPrefs(value: unknown): HeroAppsPrefs {
+function normalizeHeroAppsPrefs(value: unknown): HeroAppsPrefs {
   const raw = value && typeof value === "object" ? value as Partial<Record<keyof HeroAppsPrefs, unknown>> : {};
   return {
     ids: Array.isArray(raw.ids)

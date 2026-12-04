@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { scaleUiFontSizes } from "./fontScaleCss.ts";
 import { hostCssLayer, layerStylesheet } from "./src/cssLayers.ts";
 
-export const reactExternals = [
+const reactExternals = [
   "react",
   "react-dom",
   "react-dom/client",

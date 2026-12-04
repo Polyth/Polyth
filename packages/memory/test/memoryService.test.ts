@@ -128,7 +128,7 @@ test("memory_remember invokes the shared scoped capability and returns a receipt
   const stores = new Map<string, TestStore>();
   const contexts = new Map([["space-a", space("space-a")]]);
   const source: ScopedMemorySource = {
-    async prepareProject(ctx, projectId) {
+    async prepareProject(ctx, _projectId) {
       let store = stores.get(ctx.spaceId);
       if (!store) {
         const file = join(mkdtempSync(join(tmpdir(), "memory-tool-")), "memory.db");
@@ -146,7 +146,7 @@ test("memory_remember invokes the shared scoped capability and returns a receipt
     },
   };
   const host = {
-    forSpace(ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
+    forSpace(_ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
     systemSpaceContext(id: string) { return contexts.get(id)!; },
     services: { get(key: { id: string }) { return key.id === "polyth.service.harness.capabilities" ? registry : undefined; } },
   } as never;
@@ -244,7 +244,7 @@ test("runtime recall carries strict policy into every contribution", async () =>
     },
   };
   const host = {
-    forSpace(ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
+    forSpace(_ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
     systemSpaceContext(id: string) { return contexts.get(id)!; },
   } as never;
   const service = createMemoryService(host, source);
@@ -272,7 +272,7 @@ test("turn admission is fail-open when memory delivery is off", async () => {
     },
   };
   const host = {
-    forSpace(ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
+    forSpace(_ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
     systemSpaceContext(id: string) { return contexts.get(id)!; },
   } as never;
   const service = createMemoryService(host, source);

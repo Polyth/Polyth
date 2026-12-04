@@ -10,7 +10,7 @@ export interface UsageLimitsIdentity {
   spaceId: string;
 }
 
-export const isSpaceScopedLimit = (provider: Pick<UsageLimitSnapshotDto, "scope">): boolean =>
+const isSpaceScopedLimit = (provider: Pick<UsageLimitSnapshotDto, "scope">): boolean =>
   provider.scope === "space";
 
 /** The response's server/Space identity, or null when it names none. */

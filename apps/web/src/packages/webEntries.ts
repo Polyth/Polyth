@@ -24,11 +24,11 @@ export interface WebEntryLoaderOptions {
   document?: Document;
 }
 
-export interface PackageActivationHandle {
+interface PackageActivationHandle {
   dispose(): void;
 }
 
-export interface ActivateWebPackageOptions extends WebEntryLoaderOptions {
+interface ActivateWebPackageOptions extends WebEntryLoaderOptions {
   createActivation: (ownerPackageId: string) => {
     host: WebPackageHost;
     dispose(): void;
@@ -89,7 +89,7 @@ async function fetchManifest(fetchImpl: typeof fetch, url: string): Promise<WebP
 /** Bundled packages keep their bundled URLs; packages only the host lists load
  *  through the mirror. A failed mirror (an older host) or a failed bundled
  *  manifest never empties the catalog while the other is available. */
-export function mergePackageCatalogs(
+function mergePackageCatalogs(
   bundled: WebPackageAsset[] | Error,
   mirrored: WebPackageAsset[] | Error,
 ): WebPackageAsset[] {

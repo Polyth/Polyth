@@ -18,8 +18,8 @@ border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; padding: 10px
 display: flex; align-items: center; gap: 6px;
 }
 .knowledge-kind {
-  padding: 1px 6px; border-radius: var(--radius-round); font-size: var(--font-meta); text-transform: uppercase;
-  letter-spacing: 0.05em; border: 1px solid var(--border); color: var(--muted); flex: none;
+  padding: 1px 6px; border-radius: var(--radius-round); text-transform: uppercase;
+  letter-spacing: 0.05em; border: 1px solid var(--border); flex: none;
 }
 .knowledge-kind.kind-plan {
 color: var(--accent-text); border-color: var(--accent);
@@ -31,10 +31,10 @@ color: var(--amber); border-color: var(--amber);
 font-weight: 600; font-size: var(--font-meta);
 }
 .knowledge-snippet {
-color: var(--muted); font-size: var(--font-meta); white-space: pre-wrap;
+white-space: pre-wrap;
 }
 .knowledge-meta {
-display: flex; gap: 5px; color: var(--muted); font-size: var(--font-meta); flex-wrap: wrap;
+display: flex; gap: 5px; flex-wrap: wrap;
 }
 .knowledge-actions {
 display: flex; gap: 6px;
@@ -67,8 +67,6 @@ display: flex;
 padding: 2px 6px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-round);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 700;
   letter-spacing: .04em;
   text-transform: uppercase;
@@ -81,11 +79,6 @@ color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border
 }
 .track-status-completed {
 color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--border-soft));
-}
-.track-progress,
-.track-docs {
-color: var(--muted);
-  font-size: var(--font-meta);
 }
 .track-progress {
 display: flex; gap: 5px;
@@ -109,8 +102,6 @@ display: inline-grid;
   flex: 0 0 20px;
   border-radius: 50%;
   background: var(--panel);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 .track-step-completed .track-step-marker {
 color: var(--green);
@@ -144,12 +135,6 @@ min-width: 0;
 .knowledge-actions,
 .knowledge-card-head {
 min-width: 0;
-}
-.knowledge-title {
-min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 @container knowledge-panel (max-width: 700px) {
 .knowledge-panel > .knowledge-toolbar,

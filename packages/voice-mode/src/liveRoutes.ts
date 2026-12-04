@@ -19,7 +19,6 @@ import type { TurnContextContributor } from "@polyth/plugins";
 export const VOICE_LIVE_PATH = "/api/voice-mode/live";
 /** A lease not renewed for this long is over (the client renews every 30 s). */
 export const VOICE_LIVE_TTL_MS = 90_000;
-export const VOICE_LIVE_RENEW_MS = 30_000;
 /** A New chat's lease names no conversation yet: it attaches to the first
  *  turn of a conversation created at most this long ago. */
 export const VOICE_NEW_CHAT_MS = 120_000;
@@ -32,7 +31,7 @@ export interface VoiceLiveRequest {
   live: boolean;
 }
 
-export interface VoiceLiveDeps {
+interface VoiceLiveDeps {
   forSpace(space: SpaceContext): { sessions: Pick<SessionService, "snapshot"> };
   now(): number;
 }

@@ -469,10 +469,10 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
             <span className="pkg-harnesses-logo-tile" data-tinted={row.identity.color || row.identity.accountLabel ? "true" : undefined} style={tint(row.identity)}><ProviderLogo providerID={row.identity.id} providerName={row.identity.defaultName ?? row.identity.name} size="regular" /></span>
             <span className="pkg-harnesses-row-copy">
               <strong>{harnessProfileName(row.identity)}</strong>
-              <small className="pkg-harnesses-row-meta">
+              <small className="pkg-harnesses-row-meta ui-meta">
                 {install
-                  ? <span className="pkg-harnesses-status" data-state={install.failed ? "install-failed" : "installing"} data-checking={install.busy ? "true" : undefined}>{install.busy && <Spinner size="sm" />}{install.label}</span>
-                  : <span className="pkg-harnesses-status" data-state={row.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(row, { checking })}</span>}
+                  ? <span className="pkg-harnesses-status ui-meta" data-state={install.failed ? "install-failed" : "installing"} data-checking={install.busy ? "true" : undefined}>{install.busy && <Spinner size="sm" />}{install.label}</span>
+                  : <span className="pkg-harnesses-status ui-meta" data-state={row.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(row, { checking })}</span>}
                 {(() => {
                   // Only a sign-in that needs renewing earns room in the list.
                   const expiry = row.policy.enabled && signInEndsSoon(row) ? signInExpiryNote(row.availability.authExpiresAt, hostTranslate(host.ui.locale.translate), host.ui.locale.get()) : undefined;
@@ -610,20 +610,20 @@ function HarnessDetail({
       <span className="pkg-harnesses-logo-tile pkg-harnesses-logo-tile--lg" data-tinted={detail.identity.color || detail.identity.accountLabel ? "true" : undefined} style={tint(detail.identity)}><ProviderLogo providerID={detail.identity.id} providerName={detail.identity.defaultName ?? detail.identity.name} size="regular" /></span>
       <div className="pkg-harnesses-hero-text">
         <h2>{detail.identity.name}</h2>
-        {detail.identity.defaultName && <p className="pkg-harnesses-hero-default">{detail.identity.defaultName}</p>}
-        <p className="pkg-harnesses-hero-meta">
+        {detail.identity.defaultName && <p className="pkg-harnesses-hero-default ui-meta">{detail.identity.defaultName}</p>}
+        <p className="pkg-harnesses-hero-meta ui-meta">
           {installStatus
-            ? <span className="pkg-harnesses-status" data-state={installStatus.failed ? "install-failed" : "installing"} data-checking={installStatus.busy ? "true" : undefined}>{installStatus.busy && <Spinner size="sm" />}{installStatus.label}</span>
-            : <span className="pkg-harnesses-status" data-state={detail.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(detail, { checking })}</span>}
+            ? <span className="pkg-harnesses-status ui-meta" data-state={installStatus.failed ? "install-failed" : "installing"} data-checking={installStatus.busy ? "true" : undefined}>{installStatus.busy && <Spinner size="sm" />}{installStatus.label}</span>
+            : <span className="pkg-harnesses-status ui-meta" data-state={detail.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(detail, { checking })}</span>}
           <VersionText t={t} row={detail} {...(update ? { update } : {})} />
           <span>{detail.identity.integration}</span>
         </p>
-        {accountLine && <p className="pkg-harnesses-hero-account" data-signed-in={account?.loggedIn === true ? "true" : "false"} title={[accountLine, account?.email ? accountPlan : ""].filter(Boolean).join(" · ")}>
+        {accountLine && <p className="pkg-harnesses-hero-account ui-ellipsis" data-signed-in={account?.loggedIn === true ? "true" : "false"} title={[accountLine, account?.email ? accountPlan : ""].filter(Boolean).join(" · ")}>
           <Icon icon={SessionIcon} size="sm" /><span>{accountLine}</span>{account?.email && accountPlan && <span className="pkg-harnesses-hero-account-plan">{accountPlan}</span>}
         </p>}
         {expiry && <p className="pkg-harnesses-hero-expiry" data-level={expiry.level} title={expiry.date}><Icon icon={ClockIcon} size="sm" /><span>{expiry.text}</span></p>}
-        {update?.available && !update.canUpdate && update.latest && <p className="pkg-harnesses-hero-message">{t(update.reason === "remote" ? "versionAvailableRemote" : "versionAvailableOwner", { version: displayVersion(update.latest) ?? "" })}</p>}
-        {detail.message && detail.availability.state !== "ready" && !checking && <p className="pkg-harnesses-hero-message">{detail.message}</p>}
+        {update?.available && !update.canUpdate && update.latest && <p className="pkg-harnesses-hero-message ui-meta">{t(update.reason === "remote" ? "versionAvailableRemote" : "versionAvailableOwner", { version: displayVersion(update.latest) ?? "" })}</p>}
+        {detail.message && detail.availability.state !== "ready" && !checking && <p className="pkg-harnesses-hero-message ui-meta">{detail.message}</p>}
       </div>
       <div className="pkg-harnesses-hero-actions">
         {(needsSetup || installableUpdate(update) || running || howToUpdate) && <div className="pkg-harnesses-hero-primary">

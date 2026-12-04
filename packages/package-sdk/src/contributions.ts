@@ -9,7 +9,7 @@ const PACKAGE_JSON_MAX_ARRAY_ITEMS = 128;
 const PACKAGE_JSON_MAX_KEY = 160;
 const DANGEROUS_JSON_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
-export type PackageJsonPrimitive = string | number | boolean | null;
+type PackageJsonPrimitive = string | number | boolean | null;
 export type PackageJsonValue = PackageJsonPrimitive | PackageJsonValue[] | { [key: string]: PackageJsonValue };
 export type PackageJsonObject = { [key: string]: PackageJsonValue };
 

@@ -41,7 +41,7 @@ export interface DesktopNativeWebViews extends NativeWebViewHost {
   closeAll(): Promise<void>;
 }
 
-export interface DesktopNativeWebViewsOptions {
+interface DesktopNativeWebViewsOptions {
   /** Persistent profiles must lie inside this directory. */
   dataDir: string;
   log: (message: string, error?: unknown) => void;

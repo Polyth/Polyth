@@ -108,7 +108,7 @@ const NO_ACTIONS = {
   canAbandon: false,
 } as const;
 
-export const isolationLog = (event: string, data: JsonObject): void => {
+const isolationLog = (event: string, data: JsonObject): void => {
   console.log(`[polyth] isolation ${event} ${JSON.stringify(data)}`);
 };
 
@@ -135,7 +135,7 @@ export interface IsolationSessionApi {
   }) => Promise<T>): Promise<T>;
 }
 
-export interface IsolationProjectApi {
+interface IsolationProjectApi {
   get(id: string): Promise<IsolationRepositoryProject | undefined>;
   list?: () => Promise<IsolationRepositoryProject[]>;
 }
@@ -215,7 +215,7 @@ export type PreserveSessionMedia = NonNullable<IsolationIntegrationDeps["preserv
 export type IsolationRequesterSessions = Pick<IsolationSessionApi, "create" | "snapshot"> & Pick<SessionService, "start">;
 
 /** A start sent with the create: the requester's `start` owns the first turn. */
-export type IsolatedSessionStart = { start?: SessionStartRequest; clientOperationId?: string };
+type IsolatedSessionStart = { start?: SessionStartRequest; clientOperationId?: string };
 
 /** Whoever asked to isolate an existing chat: reads and rebinds it with their
  *  own Space scope and management rights. */
@@ -237,7 +237,7 @@ export interface IsolationConflictPreview extends GitMergeConflicts {
  *  the session only ran in a checkout another tree member owns. A delete would
  *  tombstone it without proof, so having nothing to prove does not stop the
  *  owner's cleanup; an execution that cannot be confirmed as ended still does. */
-export type ReleaseArchivedExecution = (
+type ReleaseArchivedExecution = (
   sessionId: string,
   cwd: string,
   options?: { sharer?: boolean },
@@ -313,7 +313,7 @@ const filesystemPathExists = async (path: string): Promise<boolean> => {
   }
 };
 
-export function createKeyedLock() {
+function createKeyedLock() {
   const locks = new Map<string, Promise<void>>();
   const withLock = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
     const previous = locks.get(key) ?? Promise.resolve();
@@ -377,8 +377,6 @@ const localBranchName = (branch: string): string =>
   branch.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\/[^/]+\//, "");
 
 const samePath = (a: string, b: string): boolean => resolve(a) === resolve(b);
-
-const shortSha = (sha: string): string => sha.slice(0, 7);
 
 type IsolationTransition = (
   | { phase: "active" | "merge-ready" | "missing" | "unowned" | "corrupt"; dismissedRevision?: string }
@@ -521,7 +519,6 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
   const resolveOriginForRepository = async (
     project: IsolationRepositoryProject,
     repository: { id: string; path: string },
-    input: CreateIsolatedSessionInput,
     source?: SessionProjection,
     requestedBranch?: string,
   ): Promise<{ branch: string; originPath: string; head: string; startPoint: string; sourceSessionId?: string }> => {
@@ -2100,7 +2097,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     try {
       for (const repository of additions) {
         if (!(await git.isRepo(repository.path))) throw err("invalid-input", `repository is not a git repository: ${repository.alias}`);
-        const origin = await resolveOriginForRepository(project, repository, {} as CreateIsolatedSessionInput);
+        const origin = await resolveOriginForRepository(project, repository);
         const worktree = await managed.create({
           root: repository.path,
           sessionId,
@@ -2631,7 +2628,6 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           : await resolveOriginForRepository(
             project,
             repository,
-            input,
             source,
             repository.id === selected.executionRepositoryId ? input.targetBranch : undefined,
           );
@@ -3121,13 +3117,13 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           create: deps.sessions.create,
           list: deps.sessions.list,
           send: deps.sessions.send,
-          snapshot: async (id) => {
+          snapshot: async (_id) => {
           const current = await scope.snapshot();
           const currentRow = current.workspace?.repositories.find((candidate) => candidate.repositoryId === repositoryId);
           if (!currentRow) throw err("not-found", "repository isolation row is unavailable");
           return { ...current, worktreePath: currentRow.path, workspace: { mode: "subset", revision: current.workspace?.revision ?? 0, executionRepositoryId: repositoryId, repositories: [currentRow] }, isolation: currentRow.isolation };
           },
-          patchIsolation: async (id, next) => {
+          patchIsolation: async (_id, next) => {
           const current = await scope.snapshot();
           const workspace = current.workspace;
           if (!workspace) throw err("conflict", "session workspace is unavailable");
@@ -3145,7 +3141,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           );
           return rowSessions.snapshot(sessionId);
           },
-          rebindWorkspace: async (id, input) => {
+          rebindWorkspace: async (_id, input) => {
           const current = await scope.snapshot();
           const workspace = current.workspace;
           if (!workspace) throw err("conflict", "session workspace is unavailable");
@@ -4125,6 +4121,3 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
 
 export type IsolationService = ReturnType<typeof createIsolationService>;
 
-export function mergeNoticeText(targetBranch: string, commit: string): string {
-  return `Merged into ${targetBranch} · ${shortSha(commit)}`;
-}

@@ -170,13 +170,9 @@
 }
 
 .chat-response-model {
-  min-width: 0;
-  overflow: hidden;
   color: var(--text-dim);
   font-weight: 600;
   letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chat-response-duration {
@@ -196,13 +192,9 @@
    "Opus 5.5 (Iryna)". Shrinks after the model name; never hidden. */
 .chat-response-account {
   flex: 0 1 auto;
-  min-width: 0;
   max-width: 14em;
-  overflow: hidden;
   color: var(--muted);
   font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chat-response-actions {

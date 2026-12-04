@@ -22,7 +22,7 @@ import type {
 } from "@polyth/contracts/capability-installations";
 import { nativePluginRefError, readNativePluginCli, runNativePluginCli } from "@polyth/harness-runtime/native-plugins";
 
-export interface AntigravityNativePluginsOptions {
+interface AntigravityNativePluginsOptions {
   harnessId: string;
   /** The executable and its environment, including an account's private `HOME`. */
   resolveBinary(): Promise<{ command: string; env: NodeJS.ProcessEnv }>;
@@ -48,7 +48,7 @@ const stripAnsi = (text: string): string =>
   // eslint-disable-next-line no-control-regex
   text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
 
-export interface AntigravityListedPlugin {
+interface AntigravityListedPlugin {
   name: string;
   enabled: boolean | "unknown";
 }

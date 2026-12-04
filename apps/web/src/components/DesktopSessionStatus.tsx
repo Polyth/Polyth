@@ -249,8 +249,8 @@ export default function DesktopSessionStatus({
         <div className="desktop-session-status-trigger">
           <span className="desktop-session-status-mask">
             {conversationPeople.length > 0
-              ? <span className="desktop-session-status-caption"><PeopleCaption people={conversationPeople} tones={peopleTones} /></span>
-              : caption && <span className="desktop-session-status-caption">{caption}</span>}
+              ? <span className="desktop-session-status-caption ui-ellipsis"><PeopleCaption people={conversationPeople} tones={peopleTones} /></span>
+              : caption && <span className="desktop-session-status-caption ui-ellipsis">{caption}</span>}
             <span className="desktop-session-status-copy"><span>{title}</span></span>
           </span>
         </div>
@@ -357,7 +357,7 @@ export default function DesktopSessionStatus({
         onClick={() => toggleSessionStatusPopover(headerRef.current, "header")}
       >
         <span className="desktop-session-status-mask">
-          {caption && <span className="desktop-session-status-caption">{caption}</span>}
+          {caption && <span className="desktop-session-status-caption ui-ellipsis">{caption}</span>}
           <span
             key={taskProgressTitle?.key ?? `title:${session.id}`}
             className={`desktop-session-status-copy${taskProgressTitle ? ` task-progress ${taskProgressTitle.tone}` : ""}`}

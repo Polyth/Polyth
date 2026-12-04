@@ -22,7 +22,7 @@ const IDLE_POLL_MS = 30_000;
  * The active workflow runs of a project, most urgent first. Mounted by the
  * segment only, so nothing polls while the segment is not on screen.
  */
-export function useWorkflowRuns(projectId: string | null): readonly WorkflowRunDto[] {
+function useWorkflowRuns(projectId: string | null): readonly WorkflowRunDto[] {
   const [state, setState] = useState<{ projectId: string; runs: WorkflowRunDto[] } | null>(null);
   useEffect(() => {
     if (!projectId) {
@@ -71,7 +71,7 @@ export function useWorkflowRuns(projectId: string | null): readonly WorkflowRunD
 }
 
 /** The most urgent active run as one button, or nothing. */
-function WorkflowChip({ host, projectId, runs }: {
+function WorkflowChip({ host, projectId: _projectId, runs }: {
   host: WebPackageHost;
   projectId: string;
   runs: readonly WorkflowRunDto[];

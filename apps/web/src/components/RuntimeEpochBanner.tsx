@@ -57,7 +57,7 @@ function RuntimeRecoveryDetails({
 
   return (
     <details
-      className="runtime-recovery-details"
+      className="runtime-recovery-details ui-meta"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>{tr("runtimeRecovery.technicalDetails")}</summary>

@@ -10,7 +10,7 @@ interface RenameKeyEvent {
   keyCode?: number;
 }
 
-export interface InlineRenameHandlers {
+interface InlineRenameHandlers {
   onKeyDown(event: RenameKeyEvent): void;
   onBlur(): void;
 }

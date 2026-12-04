@@ -65,11 +65,6 @@ export function namedPresetForViewport(width: number, height: number): Exclude<B
   return match ? match.id as Exclude<BrowserDevicePresetId, "responsive"> : null;
 }
 
-/** @deprecated Prefer namedPresetForViewport — unmatched sizes are custom, not responsive. */
-export function devicePresetForViewport(width: number, height: number): BrowserDevicePresetId {
-  return namedPresetForViewport(width, height) ?? "responsive";
-}
-
 const viewportModeMemory = new Map<string, ViewportUiMode>();
 
 export function rememberViewportMode(browserId: string, mode: ViewportUiMode): void {
@@ -134,10 +129,10 @@ export function containedImageRect(
   };
 }
 
-export const VIEWPORT_WIDTH_MIN = 320;
-export const VIEWPORT_WIDTH_MAX = 3840;
-export const VIEWPORT_HEIGHT_MIN = 240;
-export const VIEWPORT_HEIGHT_MAX = 2160;
+const VIEWPORT_WIDTH_MIN = 320;
+const VIEWPORT_WIDTH_MAX = 3840;
+const VIEWPORT_HEIGHT_MIN = 240;
+const VIEWPORT_HEIGHT_MAX = 2160;
 
 export function clampViewport(width: number, height: number): { width: number; height: number } {
   return {

@@ -14,7 +14,7 @@ export interface IsolationRepositoryProject extends Pick<Project, "id" | "path" 
   repositories?: ProjectRepository[];
 }
 
-export interface SelectedIsolationRepository extends ProjectRepository {
+interface SelectedIsolationRepository extends ProjectRepository {
   primary: boolean;
 }
 
@@ -103,9 +103,3 @@ export function isolationWorkspaceRows(session: SessionProjection): Array<{
   }];
 }
 
-export function workspaceRowForIsolation(
-  session: SessionProjection,
-  repositoryId: string,
-): { repositoryId: string; path: string; isolation: SessionIsolation } | undefined {
-  return isolationWorkspaceRows(session).find((row) => row.repositoryId === repositoryId);
-}

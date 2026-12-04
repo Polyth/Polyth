@@ -9,14 +9,14 @@
 
 import type { NotificationAccount } from "./notifications.ts";
 
-export interface PackageNotifyInput {
+interface PackageNotifyInput {
   kind: "completed" | "failed";
   statusText: string;
   key: string;
   recipient?: { userId: string };
 }
 
-export interface PackageNotifyDeps {
+interface PackageNotifyDeps {
   projection(sessionId: string): Promise<{ spaceId?: string; parentId?: string } | undefined>;
   /** Idempotent; refuses an account without access to the Space. */
   registerSessionRecipient(sessionId: string, recipient: NotificationAccount): Promise<boolean>;

@@ -39,7 +39,7 @@ function psStart(pid: number): Promise<string | undefined> {
 }
 
 /** What identifies the process now, or undefined when none can be read. */
-export async function readFingerprint(pid: number, platform: NodeJS.Platform = process.platform): Promise<{ fingerprint?: string; zombie?: boolean }> {
+async function readFingerprint(pid: number, platform: NodeJS.Platform = process.platform): Promise<{ fingerprint?: string; zombie?: boolean }> {
   if (platform === "linux") {
     try {
       const parsed = parseProcStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
@@ -62,7 +62,7 @@ function readLabel(pid: number, platform: NodeJS.Platform): string | undefined {
 }
 
 /** Whether a signal-0 probe finds the process: true (or EPERM) means it exists. */
-export function probeAlive(pid: number): boolean {
+function probeAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (error) { return errnoOf(error) === "EPERM"; }
 }
 

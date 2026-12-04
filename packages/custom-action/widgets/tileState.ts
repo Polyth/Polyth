@@ -14,7 +14,7 @@ export interface TileView {
 /** How long a success check stays on the icon. */
 export const DONE_MS = 4_000;
 /** How long a refused press keeps its error mark. */
-export const LAUNCH_FAILED_MS = 10_000;
+const LAUNCH_FAILED_MS = 10_000;
 /** An unseen failure stops shouting after this long. */
 export const FAILURE_MS = 15 * 60_000;
 

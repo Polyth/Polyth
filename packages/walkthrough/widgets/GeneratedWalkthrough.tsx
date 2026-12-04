@@ -247,7 +247,7 @@ export default function GeneratedWalkthrough() {
               {stage.stops.map((stop) => (
                 <div key={stop.id} className="walkthrough-stop">
                   <div className="wt-file">{stop.path}</div>
-                  {stop.explanation && <div className="walkthrough-stop-explain">{stop.explanation}</div>}
+                  {stop.explanation && <div className="walkthrough-stop-explain ui-meta">{stop.explanation}</div>}
                   <DiffBlock diff={stop.diff} />
                 </div>
               ))}

@@ -425,12 +425,12 @@ export default function IntegrationsView({ ui, projectId, locale, resource, reso
           </div>
           <div className="icat-list-scroll" ref={listScrollRef}>
           {payload!.problems.length > 0 ? (
-            <details className="icat-notice">
+            <details className="icat-notice ui-meta">
               <summary>{s.problems} ({payload!.problems.length})</summary>
               <ul>{payload!.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
             </details>
           ) : null}
-          {payload!.connections === "unavailable" ? <p className="icat-notice" role="status">{s.connectionsUnavailable}</p> : null}
+          {payload!.connections === "unavailable" ? <p className="icat-notice ui-meta" role="status">{s.connectionsUnavailable}</p> : null}
           {emptyVisible ? (
             <EmptyState
               title={filter !== "all" && filter !== "connected" ? fill(s.searchEmptyIn, { query, category: s.category[filter] }) : fill(s.searchEmpty, { query })}
@@ -500,7 +500,7 @@ function SectionGroup({ title, count, children }: { title: string; count: number
   return (
     <div className="icat-section" role="group" aria-labelledby={id}>
       <div className="icat-section-title" id={id} role="presentation">
-        {title}<span className="icat-section-count" aria-hidden="true">{count}</span>
+        {title}<span className="icat-section-count ui-meta" aria-hidden="true">{count}</span>
       </div>
       {children}
     </div>
@@ -554,10 +554,10 @@ function Row({ entry, active, installed, s, onSelect }: {
       <Mark entry={entry} size="row" />
       <span className="icat-row-text">
         <span className="icat-row-name">{entry.name}<Tags entry={entry} s={s} /></span>
-        <span className="icat-row-summary">{entry.summary}</span>
+        <span className="icat-row-summary ui-meta">{entry.summary}</span>
       </span>
       {installed ? (
-        <span className="icat-row-state" data-on={installed.enabled ? "true" : undefined}>
+        <span className="icat-row-state ui-meta" data-on={installed.enabled ? "true" : undefined}>
           {installed.enabled ? s.installed : s.installedOff}
         </span>
       ) : null}
@@ -630,7 +630,7 @@ function Detail(props: {
             {installed ? <span className="icat-tag" data-on={installed.enabled ? "true" : undefined}>{installed.enabled ? s.installed : s.installedOff}</span> : null}
           </h2>
           <p className="icat-detail-summary">{entry.summary}</p>
-          <p className="icat-meta">{fill(s.publishedBy, { publisher: entry.publisher })} · {entry.verified ? s.detailVerified : s.detailThirdParty}</p>
+          <p className="icat-meta ui-meta">{fill(s.publishedBy, { publisher: entry.publisher })} · {entry.verified ? s.detailVerified : s.detailThirdParty}</p>
         </div>
       </header>
 
@@ -638,12 +638,12 @@ function Detail(props: {
         <dl className="icat-facts">
           <Fact label={s.detailSignIn}>
             {signInText(entry, s)}
-            {entry.mcp.auth === "oauth" && !installed ? <span className="icat-note">{s.authOauthNote}</span> : null}
+            {entry.mcp.auth === "oauth" && !installed ? <span className="icat-note ui-meta">{s.authOauthNote}</span> : null}
           </Fact>
           {installed || connect ? (
             <Fact label={s.detailScope}>
               {scopeLabel(installed ? installed.scope : connect!.scope, hasProject || installed?.scope === "project", s)}
-              {connect?.scope === "person" ? <span className="icat-note">{s.detailTokenScope}</span> : null}
+              {connect?.scope === "person" ? <span className="icat-note ui-meta">{s.detailTokenScope}</span> : null}
             </Fact>
           ) : null}
           {(entry.mcp.local?.requires?.length ?? 0) > 0 ? (
@@ -668,11 +668,11 @@ function Detail(props: {
         ) : null}
 
         {action?.kind === "blocked" ? (
-          <p className="icat-note">
+          <p className="icat-note ui-meta">
             {action.reason === "local-unpinned" ? <>{s.detailLocalPin} <code className="icat-mono">{target}</code></> : s.detailTokenMissing}
           </p>
         ) : null}
-        {disconnect && !disconnect.enabled ? <p className="icat-note">{s.installedOffNote}</p> : null}
+        {disconnect && !disconnect.enabled ? <p className="icat-note ui-meta">{s.installedOffNote}</p> : null}
 
         <div className="icat-actions" aria-live="polite">
           {connect ? (
@@ -680,7 +680,7 @@ function Detail(props: {
               <Button variant="primary" busy={busy === "install"} disabled={connectDisabled} onClick={props.onInstall}>
                 {busy === "install" ? s.installing : s.install}
               </Button>
-              {tokenMissing ? <span className="icat-note">{s.tokenNeeded}</span> : null}
+              {tokenMissing ? <span className="icat-note ui-meta">{s.tokenNeeded}</span> : null}
             </>
           ) : null}
           {disconnect?.catalogManaged && confirming ? (
@@ -704,7 +704,7 @@ function Detail(props: {
           ) : null}
           {disconnect && !disconnect.catalogManaged ? (
             <>
-              <span className="icat-note">{s.installedManual}</span>
+              <span className="icat-note ui-meta">{s.installedManual}</span>
               {onOpenMcpSettings ? <Button variant="ghost" onClick={onOpenMcpSettings}>{s.manageInSettings}</Button> : null}
             </>
           ) : null}
@@ -777,7 +777,7 @@ function InputField({ ui, entryId, input, value, error, onChange, onBlur }: {
         <TextInput id={id} value={value} placeholder={input.placeholder} autoComplete="off" autoCapitalize="none" spellCheck={false}
           invalid={Boolean(error)} aria-describedby={hintId} onChange={(event) => onChange(event.target.value)} onBlur={onBlur} />
       )}
-      <p className="icat-hint" id={hintId} role={error ? "alert" : undefined}>{error ?? input.hint ?? ""}</p>
+      <p className="icat-hint ui-meta" id={hintId} role={error ? "alert" : undefined}>{error ?? input.hint ?? ""}</p>
     </div>
   );
 }
@@ -795,7 +795,6 @@ function TokenField({ ui, entryId, tokenHelpUrl, token, showToken, optional, onT
   onSubmit: () => void;
   s: CatalogStrings;
 }) {
-  const { Button } = ui.components;
   const { TextInput } = ui.components;
   const id = `icat-token-${entryId}`;
   return (
@@ -810,7 +809,7 @@ function TokenField({ ui, entryId, tokenHelpUrl, token, showToken, optional, onT
           onChange={(event) => onTokenChange(event.target.value)}
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onSubmit(); } }} />
       </div>
-      <p className="icat-hint">{s.detailTokenVault}</p>
+      <p className="icat-hint ui-meta">{s.detailTokenVault}</p>
     </div>
   );
 }

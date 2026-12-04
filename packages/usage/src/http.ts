@@ -119,11 +119,7 @@ const isStringMap = (value: unknown): value is Record<string, string> =>
 const isLoopback = (url: URL): boolean =>
   url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
 
-/** A harness login is a shared host secret: it only travels over TLS (or to this machine). */
-const credentialUsesLogin = (spec: Pick<HttpQuotaProviderSpec, "credential">): boolean =>
-  Boolean(spec.credential?.login?.length);
-
-const parseWindow = (raw: unknown, at: string): LimitRecipeWindow => {
+const parseWindow =(raw: unknown, at: string): LimitRecipeWindow => {
   const entry = objectValue(raw);
   if (!entry) throw new Error(`${at}: must be an object`);
   const id = stringValue(entry.id);
@@ -229,6 +225,7 @@ export function parseQuotaProviderSpec(raw: unknown, at = "quota provider"): Htt
   if (entry.method !== undefined && entry.method !== "GET" && entry.method !== "POST") throw new Error(`${at}: method must be GET or POST`);
   if (entry.body !== undefined && entry.method !== "POST") throw new Error(`${at}: body needs method POST`);
   const credential = entry.credential !== undefined ? parseCredential(entry.credential, at) : undefined;
+  // A harness login is a shared host secret: it only travels over TLS (or to this machine).
   if (credential?.login && url.protocol !== "https:" && !isLoopback(url)) {
     throw new Error(`${at}: a harness login is only sent over https`);
   }

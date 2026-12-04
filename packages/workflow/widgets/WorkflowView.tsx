@@ -171,9 +171,9 @@ function WorkflowCard({
         <span className="workflow-card-copy">
           <span className="workflow-card-title">
             <strong>{name}</strong>
-            {badge && <span className="workflow-card-badge">{badge}</span>}
+            {badge && <span className="workflow-card-badge ui-meta">{badge}</span>}
           </span>
-          {description && <span className="workflow-card-description">{description}</span>}
+          {description && <span className="workflow-card-description ui-meta">{description}</span>}
           <span className="workflow-card-meta">
             <span>{graphMeta(graph)}</span>
           </span>
@@ -191,7 +191,7 @@ function WorkflowCard({
   );
 }
 
-export interface WorkflowViewProps {
+interface WorkflowViewProps {
   /** Composer-owned harness picker (the `modelPicker.header` slot). The host
    * supplies it so the workflow surface never re-implements harness routing. */
   harnessSlot?: (context: Record<string, unknown>) => ReactNode;
@@ -685,7 +685,7 @@ export default function WorkflowView({ harnessSlot }: WorkflowViewProps) {
         onDelete={() => deleteNode(selectedNode.id)}
       />
     ) : (
-      <div className="workflow-inspector-empty">
+      <div className="workflow-inspector-empty ui-meta">
         {tr("workflowview.selectNodeHelp")}
       </div>
     );
@@ -740,7 +740,7 @@ export default function WorkflowView({ harnessSlot }: WorkflowViewProps) {
             {templateCount > 0 && <span>{query ? visibleCount : templateCount}</span>}
           </h2>
           {visibleCount === 0 ? (
-            <p className="workflow-library-empty">{tr("workflowview.noWorkflowsMatch")}</p>
+            <p className="workflow-library-empty ui-meta">{tr("workflowview.noWorkflowsMatch")}</p>
           ) : (
             <div className="workflow-card-grid">
               {visibleSaved.map((workflow) => {
@@ -884,7 +884,7 @@ export default function WorkflowView({ harnessSlot }: WorkflowViewProps) {
       <div className="workflow-tab-panel">
         <p className="workflow-started-from muted">{tr("workflowview.startedFromChat")}</p>
           {readOnlyPreview && (
-            <div className="workflow-readonly-note">
+            <div className="workflow-readonly-note ui-meta">
               <span>{tr("workflowview.templateReadOnly")}</span>
               <Button size="sm" onClick={customizeDraft} disabled={!!busy}>
                 {tr("workflowview.customize")}
@@ -899,7 +899,7 @@ export default function WorkflowView({ harnessSlot }: WorkflowViewProps) {
               </div>
               {!readOnlyPreview && (
                 <div className="workflow-builder-add" role="group" aria-label={tr("workflowview.addAgent")}>
-                  <span className="workflow-builder-add-label">
+                  <span className="workflow-builder-add-label ui-meta">
                     <PlusIcon aria-hidden="true" />
                     {tr("workflowview.addAgent")}
                   </span>
@@ -1081,7 +1081,7 @@ function WorkflowGraphCanvas({
     };
   }, [graph, grouped, layers]);
   if (!layers.length) {
-    return <div className="workflow-canvas-empty">{tr("workflowview.addWorkerStart")}</div>;
+    return <div className="workflow-canvas-empty ui-meta">{tr("workflowview.addWorkerStart")}</div>;
   }
   const groupFor = (node: WorkflowNodeDto) =>
     node.group ? groupByNode.get(node.id) : undefined;
@@ -1187,13 +1187,13 @@ export const sameModel = (left?: ModelRef, right?: ModelRef): boolean =>
 export const harnessValue = (value?: HarnessSelection) =>
   value?.mode === "pinned" ? value.harnessId : "";
 
-export const stripModel = (model: ModelRef & { harnessId?: string }): ModelRef => ({
+const stripModel = (model: ModelRef & { harnessId?: string }): ModelRef => ({
   providerID: model.providerID,
   modelID: model.modelID,
   ...(model.variant ? { variant: model.variant } : {}),
 });
 
-export interface RoutePatch {
+interface RoutePatch {
   model?: ModelRef;
   harness?: HarnessSelection;
   allowedModels?: ModelRef[];

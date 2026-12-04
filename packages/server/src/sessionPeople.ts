@@ -16,7 +16,7 @@ export interface SessionPersonSource {
 }
 
 /** Who people are, from the tenancy registry of the running auth mode. */
-export interface PeopleDirectory {
+interface PeopleDirectory {
   /** Display name of an active account. */
   name(userId: string): string | undefined;
   /** Whether the account is an active member of the Space right now. */

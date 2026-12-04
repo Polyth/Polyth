@@ -97,7 +97,7 @@ async function samplePixel(page: Page, x: number, y: number): Promise<number[]> 
 }
 
 async function measure(page: Page, height: number, offset: number, keyboard: boolean, pageTop = offset) {
-  await page.evaluate(({ height, offset, keyboard, pageTop }) => {
+  await page.evaluate(({ height, offset, keyboard, pageTop: _pageTop }) => {
     const root = document.documentElement;
     root.style.setProperty("--visual-vh", `${height}px`);
     root.style.setProperty("--visual-offset", `${offset}px`);

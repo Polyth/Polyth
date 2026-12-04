@@ -5,7 +5,7 @@
 import type { DurationUnits } from "../src/schedule.ts";
 
 /** Settings → Peak pricing. */
-export interface PeakPricingSettingsCopy {
+interface PeakPricingSettingsCopy {
   /** Settings nav label. */
   page: string;
   blurb: string;
@@ -34,7 +34,7 @@ export interface PeakPricingSettingsCopy {
   statusbarWidgetHint: string;
 }
 
-export interface PeakPricingCopy {
+interface PeakPricingCopy {
   /** Chip accessible name, e.g. "DeepSeek peak pricing: peak until 14:30". */
   chipLabel: string;
   peak: string;

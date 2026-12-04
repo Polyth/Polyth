@@ -12,23 +12,23 @@
 import { normalizeSpoken } from "./commands.ts";
 
 /** Variants kept for one person (each as the recognizer heard it). */
-export const MAX_WAKE_PHRASES = 12;
+const MAX_WAKE_PHRASES = 12;
 /** A wake phrase is short: longer ones are an utterance, not a phrase. */
-export const MAX_WAKE_WORDS = 6;
+const MAX_WAKE_WORDS = 6;
 /** Times the phrase is said when it is taught. */
 export const WAKE_TEACH_COUNT = 3;
 /** Words after the phrase that make the first message ("hey polyth, fix the
  *  test"); one stray word is not a message. */
-export const WAKE_REST_MIN_WORDS = 2;
+const WAKE_REST_MIN_WORDS = 2;
 
 /** Local server models: the audio goes from the browser to Polyth's own
  *  server and is transcribed there, on the person's computer. */
-export const LOCAL_STANDBY_PROVIDERS: ReadonlySet<string> = new Set(["local-nemotron", "local-parakeet"]);
+const LOCAL_STANDBY_PROVIDERS: ReadonlySet<string> = new Set(["local-nemotron", "local-parakeet"]);
 
 export type StandbyPlace = "computer" | "device";
 
 /** Lowercased, punctuation dropped, spaces collapsed. */
-export const normalizeWakePhrase = (text: string): string => normalizeSpoken(text);
+const normalizeWakePhrase = (text: string): string => normalizeSpoken(text);
 
 const HAN = /\p{Script=Han}/u;
 /** Han text has no word spaces: count characters as words there. */
@@ -57,7 +57,7 @@ export function addWakeVariant(list: readonly string[], heard: string): string[]
   return [...list, phrase];
 }
 
-export interface WakeMatch {
+interface WakeMatch {
   /** The variant that matched. */
   phrase: string;
   /** What followed it, in the recognizer's own wording; empty when fewer
@@ -110,7 +110,7 @@ export function matchWakePhrase(text: string, variants: readonly string[]): Wake
 }
 
 /** The part of a recognition route that decides where its audio goes. */
-export type StandbyRouteFacts =
+type StandbyRouteFacts =
   | { kind: "browser"; onDevice: boolean }
   | { kind: "server"; provider?: string }
   | { kind: "direct" };
@@ -129,7 +129,7 @@ export function standbyPlace(route: StandbyRouteFacts): StandbyPlace | null {
 
 /** What Settings knows before a conversation runs: the voice guide's selected
  *  listening engine, the device's recognizer, and voice mode's own choice. */
-export interface StandbyGuideFacts {
+interface StandbyGuideFacts {
   /** Voice mode always uses the browser recognizer. */
   recognition: "dictation" | "browser";
   /** The guide's selected listening engine; null when it cannot be read. */

@@ -20,7 +20,7 @@ export const ANY_COARSE_POINTER_QUERY = "(any-pointer: coarse)";
 
 const snapshot = (): boolean => shiftKeyDown;
 
-export function shouldArmShift(key: string, editingText: boolean): boolean {
+function shouldArmShift(key: string, editingText: boolean): boolean {
   return key === "Shift" && !editingText;
 }
 

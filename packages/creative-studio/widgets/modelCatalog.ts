@@ -60,7 +60,7 @@ export function routeIsAvailable(models: readonly ModelDescriptor[], route: Stud
   return Boolean(findCatalogModel(models, route));
 }
 
-export interface StudioModelSummaryRow {
+interface StudioModelSummaryRow {
   role: StudioWorkRole;
   route: StudioModelRef | undefined;
   /** True when the part has no route of its own and follows `default`. */

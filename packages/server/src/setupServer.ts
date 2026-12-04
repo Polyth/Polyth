@@ -17,13 +17,13 @@ const MIME: Readonly<Record<string, string>> = {
   ".mp3": "audio/mpeg",
 };
 
-export interface SetupServerOptions {
+interface SetupServerOptions {
   security: CanonicalSecurity;
   webDist: string;
   version: string;
 }
 
-export interface SetupServerHandle {
+interface SetupServerHandle {
   server: Server;
   shutdown(): Promise<void>;
 }

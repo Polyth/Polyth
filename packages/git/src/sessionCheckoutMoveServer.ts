@@ -11,7 +11,7 @@ import type {
   SessionCheckoutPreviewInput, SessionCheckoutResult, SessionCheckoutTarget,
 } from "./sessionCheckoutMove.ts";
 
-export interface SessionCheckoutMoveDeps {
+interface SessionCheckoutMoveDeps {
   sessions: SessionService;
   /** The requester's own scope. Chats resolve through it, so one this person
    *  cannot open is `not-found`; absent in minimal deployments and test fakes. */
@@ -44,9 +44,6 @@ const BLOCK_MESSAGE: Record<SessionCheckoutBlock["reason"], string> = {
   "other-machine": "A chat can't move to or from a project on another machine.",
 };
 const block = (reason: SessionCheckoutBlock["reason"]): SessionCheckoutBlock => ({ reason, message: BLOCK_MESSAGE[reason] });
-
-const dirtyOf = (status: Awaited<ReturnType<GitService["status"]>>): number =>
-  status.staged.length + status.unstaged.length + status.untracked.length + status.conflicted.length;
 
 export function createSessionCheckoutMove(deps: SessionCheckoutMoveDeps) {
   const { git } = deps;
@@ -129,7 +126,7 @@ export function createSessionCheckoutMove(deps: SessionCheckoutMoveDeps) {
 
   const preview = async (input: SessionCheckoutPreviewInput, space: SpaceContext): Promise<SessionCheckoutPreview> => {
     const state = await load(input, space, "view");
-    const { session, project, projectRoot, listed, toPath, toEntry, toMain, fromPath, fromMain } = state;
+    const { session, project, listed, toPath, toEntry, toMain, fromPath, fromMain } = state;
     const blocked = await blockOf(state, space);
     const source = await dirtyCount(fromPath);
     const fromBranch = source.readable ? source.branch : session.branch ?? null;

@@ -35,7 +35,7 @@ export function viewForStage(stage: StageId): StudioViewId {
 /** Agent activity as the studio presents it. */
 export type AgentState = "working" | "needs-you" | "idle" | "offline";
 
-export interface SessionLike {
+interface SessionLike {
   status?: string;
   attention?: { questions?: number; permissions?: number };
 }
@@ -51,7 +51,7 @@ export function agentState(session: SessionLike | undefined): AgentState {
 }
 
 /** Bounded progress inside a stage, for the pipeline label and bar. */
-export interface StageProgress { done: number; total: number }
+interface StageProgress { done: number; total: number }
 
 export function stageProgress(state: StudioState, stage: StageId): StageProgress {
   const scenes = state.scenes;
@@ -102,11 +102,11 @@ export const openFindings = (state: StudioState) =>
   state.findings.filter((finding) => finding.status === "open")
     .toSorted((a, b) => ["error", "warn", "info"].indexOf(a.severity) - ["error", "warn", "info"].indexOf(b.severity));
 
-export const awaitingApproval = (state: StudioState): boolean =>
+const awaitingApproval = (state: StudioState): boolean =>
   state.stages.concept.status === "awaiting-approval" && !state.approvals.concept && needsConceptApproval(state);
 
 /** The one thing the person should look at now, or null while the agent simply works. */
-export type MomentKind = "needs-you" | "approve" | "rendering" | "delivered" | "issues" | "failed" | "paused";
+type MomentKind = "needs-you" | "approve" | "rendering" | "delivered" | "issues" | "failed" | "paused";
 
 export interface Moment {
   kind: MomentKind;

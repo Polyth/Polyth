@@ -170,7 +170,7 @@ export default function MessageActionsEditor({ role, itemId, onDevice }: {
       </Row>
       <ActionLanes layout={layout} disabled={!show} info={info} onChange={setLayout} />
       <div className="mqa-foot">
-        <p className="mqa-foot-hint">{tr("settings.quickActions.lanesHint")}</p>
+        <p className="mqa-foot-hint ui-meta">{tr("settings.quickActions.lanesHint")}</p>
         <ResetLink
           disabled={isDefault}
           onClick={() => writeRole(role, { show: true, layout: cloneMessageActionLayout(defaults) })}
@@ -358,7 +358,7 @@ function ActionLanes({ layout, disabled, info, onChange }: {
           const items = inLane(layout, lane);
           return (
             <div key={lane} className="mqa-lane" data-lane={lane} role="group" aria-label={laneName(lane)}>
-              <span className="mqa-lane-name" aria-hidden="true">{laneName(lane)}</span>
+              <span className="mqa-lane-name ui-meta" aria-hidden="true">{laneName(lane)}</span>
               <div className="mqa-chips" data-empty={items.length === 0 ? "true" : undefined}>
                 {items.map((item, index) => (
                   <ActionChip
@@ -436,7 +436,7 @@ function ActionChip({
       label={row.name}
       title={row.name}
       entries={entries}
-      header={<p className="mqa-chip-detail">{detail}</p>}
+      header={<p className="mqa-chip-detail ui-meta">{detail}</p>}
     >
       {(trigger: MenuTriggerProps) => (
         <button
@@ -464,7 +464,7 @@ function ActionChip({
         >
           <span className="mqa-chip-grip" aria-hidden="true"><Icon icon={DragHandleIcon} size="sm" /></span>
           <span className="mqa-chip-glyph" aria-hidden="true"><Icon icon={row.icon} size="sm" /></span>
-          <span className="mqa-chip-name">{row.name}</span>
+          <span className="mqa-chip-name ui-ellipsis">{row.name}</span>
         </button>
       )}
     </Menu>

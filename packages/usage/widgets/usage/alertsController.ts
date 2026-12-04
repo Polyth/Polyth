@@ -59,15 +59,15 @@ export const ALERT_LEDGER_KEY = "polyth.usageAlerts.1";
 export const spaceAlertLedgerKey = (identity: UsageLimitsIdentity): string =>
   `polyth.usageAlerts.space.1:${JSON.stringify([identity.serverInstanceId, identity.spaceId])}`;
 /** How often a visible tab re-reads the server's snapshot for limit alerts. */
-export const ALERT_POLL_MS = 2 * 60_000;
+const ALERT_POLL_MS = 2 * 60_000;
 /** A source is asked for fresh values after a turn only when its reading is older than this. */
-export const AFTER_TURN_REFRESH_MIN_AGE_MS = 90_000;
+const AFTER_TURN_REFRESH_MIN_AGE_MS = 90_000;
 /** Turns that show no summary re-read the snapshot at most this often. */
 const AFTER_TURN_CHECK_SPACING_MS = 10_000;
 /** Events older than this are history being loaded, not a turn that just ended. */
 const LIVE_EVENT_MAX_AGE_MS = 2 * 60_000;
 /** A check re-reads the person's stored ledger when the copy in hand is older than this. */
-export const REMOTE_LEDGER_MAX_AGE_MS = 60_000;
+const REMOTE_LEDGER_MAX_AGE_MS = 60_000;
 const MAX_CACHE_WATCHES = 8;
 const MAX_TRACKED_TURNS = 64;
 
@@ -113,7 +113,7 @@ export interface UsageAlertsDeps {
   };
 }
 
-export interface UsageAlertsController {
+interface UsageAlertsController {
   /** Shows a sample of one notification kind, built from real source names when there are some. */
   preview(rule: UsageAlertPreviewRule): void;
   /** Re-reads the snapshot and evaluates limit alerts now. */

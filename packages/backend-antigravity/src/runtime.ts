@@ -30,7 +30,7 @@ import type { AntigravityTitleReader } from "./title.ts";
 import { ANTIGRAVITY_CAPABILITIES, agyError, agyLaunchArgs, agyUsage, createAgyDecoder, createAgyTurn, record, sameAgyModel, text } from "./protocol.ts";
 
 type Admission = MutationOutcome<{ admissionId?: string }>;
-export interface AntigravityRuntimeOptions {
+interface AntigravityRuntimeOptions {
   context: HarnessContext;
   authority: HarnessProcessAuthority;
   command: string;

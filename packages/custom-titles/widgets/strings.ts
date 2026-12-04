@@ -47,7 +47,7 @@ const en = {
   itemProjectsDescription: "Give a project its own title language, style and rules.",
 };
 
-export type CustomTitlesStrings = typeof en;
+type CustomTitlesStrings = typeof en;
 
 const uk = {
   regenerate: "Перегенерувати назву",

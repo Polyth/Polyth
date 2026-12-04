@@ -16,7 +16,7 @@ const record = (state: OpenCodeRuntimePolicyStateDto) => ({
   revision: state.revision,
 });
 
-export const openCodeWarmSpec: SettingsDocumentSpec<OpenCodeRuntimePolicyDto> = defineSettingsDocument<OpenCodeRuntimePolicyDto>({
+const openCodeWarmSpec: SettingsDocumentSpec<OpenCodeRuntimePolicyDto> = defineSettingsDocument<OpenCodeRuntimePolicyDto>({
   id: "opencode.runtime-policy",
   load: async () => record(await api.get<OpenCodeRuntimePolicyStateDto>(PATH)),
   save: async (settings, expectedRevision) => record(await api.put<OpenCodeRuntimePolicyStateDto>(PATH, { settings, expectedRevision })),

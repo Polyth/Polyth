@@ -8,7 +8,7 @@ import type { DataRecord } from "../src/parse.ts";
 
 export type RecordsError = "no-project" | "not-found" | "too-large" | "format" | "empty" | "unavailable";
 
-export type RecordsState =
+type RecordsState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "ready"; records: DataRecord[]; total: number; truncated: boolean }
@@ -16,7 +16,7 @@ export type RecordsState =
 
 type Loaded = Exclude<RecordsState, { status: "idle" | "loading" }>;
 
-export interface FileRead {
+interface FileRead {
   content?: string;
   truncated?: boolean;
   tooLarge?: boolean;

@@ -44,7 +44,6 @@ import type {
   SessionPersistence,
   SessionPerson,
   SessionProjection,
-  SessionRef,
   SessionStartRequest,
   StartSessionResult,
   SecureSafeService,

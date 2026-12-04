@@ -2,7 +2,7 @@ import { useLayoutEffect, type RefObject } from "react";
 import { shellBarReserves } from "./shellLayout.ts";
 
 /** A box in viewport px (a DOMRect satisfies it). */
-export interface LaneBox { left: number; right: number; top: number; bottom: number }
+interface LaneBox { left: number; right: number; top: number; bottom: number }
 
 /** The transcript's lane on its scrollbar side (inline end: right in LTR,
  *  left in RTL): how far an overlay reaches into it, plus the shell's column

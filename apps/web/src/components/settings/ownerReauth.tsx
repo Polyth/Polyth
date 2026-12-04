@@ -7,7 +7,7 @@ import { tr } from "../../i18n/index.ts";
 import { DesktopPasswordResetDialog, ResetOnThisComputerLink } from "./desktopPasswordReset.tsx";
 
 /** Thrown when the owner closes the password prompt; callers stay quiet. */
-export const REAUTH_CANCELLED = Object.freeze(Object.assign(new Error("Cancelled"), { code: "reauth-cancelled" }));
+const REAUTH_CANCELLED = Object.freeze(Object.assign(new Error("Cancelled"), { code: "reauth-cancelled" }));
 export const isReauthCancelled = (cause: unknown): boolean => cause === REAUTH_CANCELLED;
 
 export type WithReauth = <T>(action: () => Promise<T>) => Promise<T>;

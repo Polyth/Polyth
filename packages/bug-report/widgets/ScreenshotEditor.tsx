@@ -119,7 +119,7 @@ export async function composeMarked(image: MarkImage, marks: readonly Mark[]): P
   return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
 }
 
-export interface ScreenshotEditorProps {
+interface ScreenshotEditorProps {
   host: WebPackageHost;
   t: Translate;
   image: MarkImage;

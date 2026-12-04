@@ -9,9 +9,9 @@
  */
 
 /** Timer cadence; the expected wake-up time is measured against it. */
-export const STALL_SAMPLE_MS = 500;
+const STALL_SAMPLE_MS = 500;
 /** Lateness worth a warning. Below this, ordinary bursts and GC stay quiet. */
-export const STALL_WARN_MS = 1_000;
+const STALL_WARN_MS = 1_000;
 
 export interface EventLoopStall {
   /** How long the loop was held beyond the scheduled wake-up. */
@@ -20,7 +20,7 @@ export interface EventLoopStall {
   endedAt: number;
 }
 
-export interface EventLoopStallWatchOptions {
+interface EventLoopStallWatchOptions {
   report?: (stall: EventLoopStall) => void;
   now?: () => number;
   sampleMs?: number;

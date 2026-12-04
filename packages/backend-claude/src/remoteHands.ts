@@ -24,8 +24,8 @@ import {
 import { loadRemoteProjectBridge, type RemoteProjectBridge } from "./remoteBridge.ts";
 import { createSdkMcpServerInstance, type SdkMcpServerInstance, type SdkToolDefinition } from "./sdkMcpServer.ts";
 
-export const REMOTE_HANDS_SERVER = "workspace";
-export const REMOTE_HANDS_PREFIX = `mcp__${REMOTE_HANDS_SERVER}__`;
+const REMOTE_HANDS_SERVER = "workspace";
+const REMOTE_HANDS_PREFIX = `mcp__${REMOTE_HANDS_SERVER}__`;
 
 /** Native tools that act on this machine's files or shell, or that depend on
  * them (plan mode writes its plan with the native file tools). */
@@ -94,7 +94,7 @@ const TOOL_SPECS: Record<RemoteWorkspaceToolName, { description: string; inputSc
   },
 };
 
-export type RemoteHandsPermission =
+type RemoteHandsPermission =
   | { kind: "allow" }
   | { kind: "deny"; message: string }
   | { kind: "ask"; permission: string; patterns: string[]; metadata: JsonObject };

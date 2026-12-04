@@ -243,5 +243,5 @@ html[data-reduce-animations="true"] .todos-progress__fill { transition: none; }
 .todos-sb-list li[data-status="done"] .todos-sb-list__glyph { color: var(--green); }
 .todos-sb-list li[data-status="active"] .todos-sb-list__glyph { color: var(--accent-text); }
 .todos-sb-list li[data-status="failed"] .todos-sb-list__glyph { color: var(--red); }
-.todos-sb-queue { margin: 0; padding: var(--space-3); color: var(--muted); font-size: var(--font-meta); }
+.todos-sb-queue { margin: 0; padding: var(--space-3); }
 .todos-sb-pop--agents .todos-widget + .todos-sb-queue { padding-top: 0; }

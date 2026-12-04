@@ -3,7 +3,7 @@
 // widens who may reach it can be turned on from the environment.
 import { isWorkstationEdition } from "@polyth/contracts/edition";
 
-export interface WorkstationListenerInput {
+interface WorkstationListenerInput {
   hostname: string;
   publicOrigin: string;
   env: Readonly<Record<string, string | undefined>>;

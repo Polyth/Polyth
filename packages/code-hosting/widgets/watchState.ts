@@ -4,7 +4,7 @@ type Translate = (key: string, values?: Record<string, string | number>) => stri
 type Tone = "failure" | "running" | "success" | "waiting" | "quiet";
 
 /** One run of the line's words, inked by what it says. */
-export interface WatchStatePart {
+interface WatchStatePart {
   text: string;
   tone: Tone | "names";
 }

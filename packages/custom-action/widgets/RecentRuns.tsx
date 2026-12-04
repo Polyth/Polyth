@@ -12,14 +12,14 @@ import { ago, duration, stopwatch } from "./time.ts";
 
 const OPEN_KEY = "custom-action.recentRunsOpen";
 
-export function readRecentOpen(): boolean {
+function readRecentOpen(): boolean {
   try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; }
 }
 function writeRecentOpen(open: boolean): void {
   try { localStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* private mode: page-life only */ }
 }
 
-export function runStatusLabel(run: ActionRunDto): string {
+function runStatusLabel(run: ActionRunDto): string {
   switch (run.status) {
     case "running": return tr("customaction.status.running");
     case "succeeded": return run.chatSessionId ? tr("customaction.status.chatStarted") : tr("customaction.status.done");

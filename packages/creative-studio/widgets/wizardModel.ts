@@ -3,7 +3,7 @@
 import { specProblems, USER_LEVELS, type MediaSpec, type UserLevel } from "../src/brief.ts";
 import type { MediaKind } from "../src/index.ts";
 
-export const WIZARD_STEPS = ["kind", "song", "style", "format", "models", "delivery", "review"] as const;
+const WIZARD_STEPS = ["kind", "song", "style", "format", "models", "delivery", "review"] as const;
 export type WizardStep = typeof WIZARD_STEPS[number];
 
 /**

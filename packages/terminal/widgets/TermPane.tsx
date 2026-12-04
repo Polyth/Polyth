@@ -269,7 +269,7 @@ const TermRow = memo(function TermRow(props: TermRowProps) {
 
 // ------------------------------------------------------------------- pane
 
-export interface TermPaneProps {
+interface TermPaneProps {
   emu: TerminalEmulator;
   label: string;
   running: boolean;
@@ -291,7 +291,7 @@ export interface TermPaneProps {
   linkActions?: boolean;
 }
 
-export interface TouchSession { id: string; title: string; running: boolean }
+interface TouchSession { id: string; title: string; running: boolean }
 
 const SPOKEN_KEYS: Record<SpokenKey, Parameters<typeof tr>[0]> = {
   up: "terminalview.keyUp",
@@ -1688,7 +1688,7 @@ export default function TermPane(props: TermPaneProps) {
       {linkUrl && (
         <div className="term-link-bar" role="group" aria-label={tr("terminalview.signInLink")}>
           <span className="term-link-bar-label">{tr("terminalview.signInLink")}</span>
-          <span className="term-link-bar-url" title={linkUrl}>{linkUrl}</span>
+          <span className="term-link-bar-url ui-ellipsis" title={linkUrl}>{linkUrl}</span>
           <Button
             size="sm"
             variant="primary"
@@ -2042,7 +2042,7 @@ export default function TermPane(props: TermPaneProps) {
       </Menu>
 
       {!running && (
-        <span className="term-exit-note">
+        <span className="term-exit-note ui-meta">
           {props.exitCode !== undefined && props.exitCode !== null
             ? tr("terminalview.processExitedCodeValue", { code: props.exitCode })
             : tr("terminalview.processExited")}

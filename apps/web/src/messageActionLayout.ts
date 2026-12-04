@@ -43,8 +43,8 @@ export interface MessageActionLayout<T extends string> {
 
 export const USER_MESSAGE_ACTION_IDS: readonly UserMessageActionId[] = ["copy", "revert", "fork", "pin", "session"];
 export const RESPONSE_ACTION_IDS: readonly ResponseActionId[] = ["copy", "regenerate", "pin", "info", "session", "image"];
-export const MESSAGE_ACTION_REVEALS: readonly MessageActionReveal[] = ["always", "hover", "menu"];
-export const MESSAGE_ACTION_TOUCH_REVEALS: readonly MessageActionTouchReveal[] = ["always", "menu"];
+const MESSAGE_ACTION_REVEALS: readonly MessageActionReveal[] = ["always", "hover", "menu"];
+const MESSAGE_ACTION_TOUCH_REVEALS: readonly MessageActionTouchReveal[] = ["always", "menu"];
 const PLACEMENTS: readonly MessageActionPlacement[] = ["bar", "menu", "off"];
 
 export const USER_MESSAGE_ACTIONS_DEFAULT: MessageActionLayout<UserMessageActionId> = {

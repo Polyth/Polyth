@@ -6,7 +6,7 @@ export type {
   ScoredMultirunRun,
 } from "../src/rubric.ts";
 
-export interface MultirunSummary {
+interface MultirunSummary {
   total: number;
   finished: number;
   running: number;

@@ -21,7 +21,7 @@ const MAX_LINE_CHARS = 4 * 1024 * 1024;
 
 const failure = (code: string): Error => Object.assign(new Error(code), { code });
 
-export interface ClientBinaryLookup {
+interface ClientBinaryLookup {
   platform?: string;
   env?: Record<string, string | undefined>;
   resourcesDir?: string;

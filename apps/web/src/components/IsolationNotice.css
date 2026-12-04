@@ -65,12 +65,8 @@
 
 .isolation-notice-text {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
   color: var(--text);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Sentence words around the branch keep their shape; the branch truncates. */
@@ -87,12 +83,8 @@
    way first on narrow rows, so the branch keeps its name. */
 .isolation-notice-note {
   flex: 0 100 auto;
-  min-width: 0;
-  overflow: hidden;
   padding-inline-end: var(--space-2);
   color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .isolation-notice-chip {
@@ -115,12 +107,6 @@
   color: var(--muted);
 }
 
-.isolation-notice-chip-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .isolation-notice-branch {
   flex: 0 1 auto;

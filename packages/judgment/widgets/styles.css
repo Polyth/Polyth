@@ -41,7 +41,7 @@
 .judgment-route-main input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .judgment-route-text { display: grid; gap: 2px; min-width: 0; }
 .judgment-route-name { font-size: var(--font-label); font-weight: 500; }
-.judgment-route-description { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); overflow-wrap: anywhere; }
+.judgment-route-description { line-height: var(--font-meta-lh); overflow-wrap: anywhere; }
 .judgment-route-aside { display: flex; align-items: center; gap: var(--space-2); justify-self: end; }
 .judgment-route-detail {
   grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
@@ -72,14 +72,13 @@
 .judgment-use-description, .judgment-use-effect { grid-column: 1 / -1; max-width: 72ch; }
 .judgment-use-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 .judgment-use-title strong { font-size: var(--font-label); font-weight: 600; overflow-wrap: anywhere; }
-.judgment-use-description, .judgment-use-effect { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); overflow-wrap: anywhere; }
+.judgment-use-description, .judgment-use-effect { line-height: var(--font-meta-lh); overflow-wrap: anywhere; }
 .judgment-use-effect em { color: var(--text); font-style: normal; font-weight: 500; }
 .judgment-use-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); margin-block: calc(-1 * var(--space-1)); }
 /* The disclosure reads as part of the text column: its label starts where the copy does. */
 .judgment-use-toggle.ui-btn--ghost { margin-inline-start: calc(-1 * var(--control-pad-x-sm)); color: var(--text); }
 .judgment-use-toggle svg { transition: transform var(--motion-fast) var(--motion-ease); }
 .judgment-use-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-.judgment-use-origin { color: var(--muted); font-size: var(--font-meta); }
 .judgment-use-origin[data-overridden] { color: var(--accent-text); font-weight: 500; }
 .judgment-use-foot .settings-reset-link { margin-inline-start: calc(-1 * var(--space-2)); }
 .judgment-use-options {

@@ -25,7 +25,7 @@ export interface UsageLimitsResponse {
   spaceId?: string;
 }
 
-export interface UsageLimitsState {
+interface UsageLimitsState {
   providers: UsageLimitSnapshotDto[];
   loading: boolean;
   refreshing: boolean;
@@ -102,11 +102,11 @@ const initialUsageLimitsState = (): UsageLimitsState => {
     : { providers: [], loading: true, refreshing: false, error: null, fetchedAt: null };
 };
 
-export async function requestUsageLimits(signal?: AbortSignal): Promise<UsageLimitsResponse> {
+async function requestUsageLimits(signal?: AbortSignal): Promise<UsageLimitsResponse> {
   return validResponse(await sessionFetch<UsageLimitsResponse>("/api/usage/limits", signal ? { signal } : undefined));
 }
 
-export async function refreshUsageLimits(
+async function refreshUsageLimits(
   providerId?: string,
   signal?: AbortSignal,
 ): Promise<UsageLimitsResponse> {

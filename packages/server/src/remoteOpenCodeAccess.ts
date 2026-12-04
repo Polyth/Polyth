@@ -17,7 +17,7 @@ export interface RemoteOpenCodeAccessDeps {
   personSpaceContext(userId: string, spaceId: string): { instanceOwner?: boolean } | undefined;
 }
 
-export async function remoteOpenCodePrincipal(
+async function remoteOpenCodePrincipal(
   deps: Pick<RemoteOpenCodeAccessDeps, "actorOf" | "personSpaceContext">,
   spaceId: string,
   sessionId?: string,

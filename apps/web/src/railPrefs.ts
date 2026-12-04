@@ -2,18 +2,18 @@
 // The local record is the synchronous cache for the account UI settings sync;
 // it is never session data.
 
-export interface RailPrefs {
+interface RailPrefs {
   /** Surface id open when the app closed; null = rail was closed. */
   lastOpen: string | null;
   /** Per-surface panel width in px. */
   widths: Record<string, number>;
 }
 
-export const RAIL_PREFS_KEY = "polyth.railPrefs";
+const RAIL_PREFS_KEY = "polyth.railPrefs";
 
 export const RAIL_WIDTH_DEFAULT = 300;
-export const RAIL_WIDTH_MIN = 240;
-export const RAIL_WIDTH_MAX = 640;
+const RAIL_WIDTH_MIN = 240;
+const RAIL_WIDTH_MAX = 640;
 
 export const clampRailWidth = (w: number): number =>
   Math.min(RAIL_WIDTH_MAX, Math.max(RAIL_WIDTH_MIN, Math.round(w)));

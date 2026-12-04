@@ -203,7 +203,7 @@ export default function NavigatorAllProjects({ request, frame, projects, pills, 
       <div className="mobile-nav-all-scrim" aria-hidden="true" onClick={onClose} />
       <GlassDock strength="strong" className="mobile-nav-all-sheet" role="dialog" aria-label={tr("sidebar.allProjects")}>
         <div
-          className="mobile-nav-all-title"
+          className="mobile-nav-all-title ui-meta"
           onPointerDown={(event) => { swipeRef.current = { id: event.pointerId, y: event.clientY }; }}
           onPointerMove={(event) => {
             const swipe = swipeRef.current;

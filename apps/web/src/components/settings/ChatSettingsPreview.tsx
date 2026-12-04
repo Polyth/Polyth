@@ -34,7 +34,7 @@ import { useMessageActionRows } from "./MessageActionsEditor.tsx";
 
 export type ChatPreviewDevice = "computer" | "phone";
 
-export interface ChatSettingsPreviewProps {
+interface ChatSettingsPreviewProps {
   /** The parts that stay lit; empty while no row is open. */
   focus: readonly ChatPreviewPart[];
   device: ChatPreviewDevice;
@@ -206,7 +206,7 @@ export function ChatSettingsPreview({ focus, device, onDevice, note, onPick }: C
               </div>
               <div className="chat-preview-composer">
                 <Icon icon={PlusIcon} size="sm" />
-                <span className="chat-preview-placeholder">{tr("composer.askAnything")}</span>
+                <span className="chat-preview-placeholder ui-ellipsis">{tr("composer.askAnything")}</span>
                 {note && <kbd className="chat-preview-note">{note}</kbd>}
                 {ui.showDictate && <Icon icon={MicIcon} size="sm" />}
                 <span

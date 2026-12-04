@@ -111,8 +111,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
 
 .git-commit-note {
   margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -136,8 +134,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
 }
 
 .git-commit-example-label {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -158,8 +154,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
 
 .git-commit-example-own {
   margin: var(--space-3) 0 var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -289,8 +283,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
   display: grid;
   gap: var(--space-1);
   padding-block: 0 var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   overflow-wrap: anywhere;
 }
@@ -309,8 +301,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
 
 .git-identity-empty {
   margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 

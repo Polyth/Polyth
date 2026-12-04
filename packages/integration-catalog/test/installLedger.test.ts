@@ -19,7 +19,7 @@ async function dir(t: { after(fn: () => unknown): void }): Promise<string> {
   return join(root, "integration-catalog");
 }
 
-test("a missing ledger is empty, not an error", (t) => {
+test("a missing ledger is empty, not an error", (_t) => {
   const ledger = createInstallLedger("/tmp/does-not-exist-integration-catalog");
   assert.deepEqual(ledger.list(), []);
   assert.deepEqual(ledger.forEntry("linear"), []);

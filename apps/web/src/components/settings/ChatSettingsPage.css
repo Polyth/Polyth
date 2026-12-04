@@ -79,7 +79,6 @@
 }
 
 /* ---- level of detail ---------------------------------------------------- */
-.chat-level-custom { color: var(--muted); font-size: var(--font-meta); }
 .chat-level-tiles.shell-look-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .chat-level-compact { display: none; }
 .chat-level-compact .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); justify-content: stretch; }
@@ -400,10 +399,6 @@ html[dir="rtl"] .chat-preview-thought:not([data-open]) svg { transform: scaleX(-
 .chat-preview-composer > svg { flex: none; }
 .chat-preview-placeholder {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .chat-preview-note {
   flex: none;
@@ -460,8 +455,6 @@ html[dir="rtl"] .chat-preview-thought:not([data-open]) svg { transform: scaleX(-
   flex: none;
   align-items: center;
   gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   white-space: nowrap;
 }
 .chat-hold-send {

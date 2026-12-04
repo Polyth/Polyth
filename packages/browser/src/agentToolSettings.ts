@@ -4,13 +4,13 @@ import type { SpaceStorage } from "@polyth/contracts";
 
 const SETTINGS_FILE = "agent-auto-approve.json";
 
-export interface BrowserAgentAutoApproveSettings {
+interface BrowserAgentAutoApproveSettings {
   enabled: boolean;
 }
 
 /** The setting plus the revision Settings saves against (0 before the first
  *  write; bumped by every write). */
-export interface BrowserAgentAutoApproveState extends BrowserAgentAutoApproveSettings {
+interface BrowserAgentAutoApproveState extends BrowserAgentAutoApproveSettings {
   revision: number;
 }
 

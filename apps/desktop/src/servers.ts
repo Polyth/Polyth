@@ -12,7 +12,7 @@ export type DesktopServerTarget =
   | { kind: "link"; id: string }
   | { kind: "address"; url: string };
 
-export interface SavedServerAddress {
+interface SavedServerAddress {
   url: string;
   lastUsedAt: number;
 }

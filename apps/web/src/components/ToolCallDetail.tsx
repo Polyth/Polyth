@@ -57,7 +57,7 @@ export function TodoChecklist({ items, changed = [] }: { items: readonly TodoIte
   return (
     <section className="execution-todo" aria-label={tr("timeline.plan2")}>
       <div className="execution-todo-head">
-        <span className="execution-todo-count">{beforeDone}<strong>{done}</strong>{afterDone}</span>
+        <span className="execution-todo-count ui-meta">{beforeDone}<strong>{done}</strong>{afterDone}</span>
         <span
           className="execution-todo-meter"
           role="progressbar"
@@ -75,7 +75,7 @@ export function TodoChecklist({ items, changed = [] }: { items: readonly TodoIte
             <TodoMark status={item.status} />
             <span className="execution-todo-text">{item.text}</span>
             <span className="sr-only">{tr(STATUS_LABEL[item.status])}</span>
-            {touched.has(item.id) && <span className="execution-todo-changed">{tr("toolcall.updated")}</span>}
+            {touched.has(item.id) && <span className="execution-todo-changed ui-meta">{tr("toolcall.updated")}</span>}
           </li>
         ))}
       </ol>
@@ -126,10 +126,10 @@ function ClampedText({ text, label, className }: { text: string; label?: string;
   const long = text.length > TEXT_CLAMP || text.split(/\r?\n/).length > 10;
   return (
     <div className={className}>
-      {label && <span className="execution-mcp-message-label">{label}</span>}
+      {label && <span className="execution-mcp-message-label ui-meta">{label}</span>}
       <p className={long && !all ? "clamped" : undefined}>{text}</p>
       {long && (
-        <button type="button" className="execution-mcp-more" aria-expanded={all} onClick={() => setAll((value) => !value)}>
+        <button type="button" className="execution-mcp-more ui-meta" aria-expanded={all} onClick={() => setAll((value) => !value)}>
           {all ? tr("toolcall.showLess") : tr("timeline.showAll")}
         </button>
       )}
@@ -142,10 +142,10 @@ function ResultBody({ body }: { body: McpBody }) {
   if (body.kind === "session") return <SessionCard body={body} />;
   if (body.kind === "fields") return <Fields fields={body.fields} />;
   if (body.kind === "text") return <ClampedText text={body.text} className="execution-mcp-text" />;
-  if (body.kind === "empty") return <p className="execution-mcp-empty">{body.text}</p>;
+  if (body.kind === "empty") return <p className="execution-mcp-empty ui-meta">{body.text}</p>;
   return (
     <section className="execution-mcp-list" aria-label={body.label}>
-      <div className="execution-mcp-list-head">
+      <div className="execution-mcp-list-head ui-meta">
         <span>{body.label}</span>
         {body.total > body.items.length && <span>{tr("toolcall.shownOfTotal", { shown: body.items.length, total: body.total })}</span>}
       </div>
@@ -175,11 +175,11 @@ export function McpCallDetail({ view, settled }: { view: McpCallView; settled: b
       {view.message && <ClampedText text={view.message.text} label={view.message.label} className="execution-mcp-message" />}
       {view.result.map((body, index) => <ResultBody key={`${body.kind}:${index}`} body={body} />)}
       {settled && view.result.length === 0 && !view.message && view.request.length === 0 && (
-        <p className="execution-mcp-empty">{tr("toolcall.todoDone")}</p>
+        <p className="execution-mcp-empty ui-meta">{tr("toolcall.todoDone")}</p>
       )}
       {view.request.length > 0 && (
         <section className="execution-mcp-request" aria-label={tr("toolcall.request")}>
-          <div className="execution-mcp-list-head"><span>{tr("toolcall.request")}</span></div>
+          <div className="execution-mcp-list-head ui-meta"><span>{tr("toolcall.request")}</span></div>
           <Fields fields={view.request} />
         </section>
       )}

@@ -18,9 +18,6 @@ export interface MobileRailArrangement {
   start: string[];
   end: string[];
 }
-/** Older records were positional (`null` = an empty lane). They are read as an
- *  arrangement; new writes are a dense list. */
-export type MobileRailSlots = (string | null)[];
 /** Stored between the two runs. It reads as an ordinary unknown launcher to
  *  a client that predates it, which keeps it instead of stripping the record,
  *  and can never name a real slot item (`slot:<slot>:<item>`). */
@@ -236,7 +233,7 @@ export function mobileRailMapEntry(value: unknown, key: string): string | null {
   return parseMobileRailMap(value)[key] ?? null;
 }
 
-export function subscribeMobileRail(listener: () => void): () => void {
+function subscribeMobileRail(listener: () => void): () => void {
   const storage = (event: StorageEvent) => {
     if (event.key !== RAIL_MAP_KEY && event.key !== null && !event.key.startsWith(LEGACY_PREFIX)) return;
     unsaved = null;

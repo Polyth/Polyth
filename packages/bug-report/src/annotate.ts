@@ -31,9 +31,9 @@ export interface Rect {
 export const MARK_COLORS = ["#ff3b30", "#ff9500", "#34c759", "#0a84ff", "#ffffff", "#111111"] as const;
 
 /** Shorter than this (screenshot pixels) is a click, not a mark. */
-export const MIN_MARK = 4;
+const MIN_MARK = 4;
 /** A crop narrower than this on either side is ignored. */
-export const MIN_CROP = 16;
+const MIN_CROP = 16;
 
 /** Stroke width for an image: thick enough to read once the relay's viewer
  *  shrinks it, never hairline on a small paste. */

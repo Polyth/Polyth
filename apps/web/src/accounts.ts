@@ -32,7 +32,7 @@ export interface AccountChoice {
   usage?: AccountUsageToday;
 }
 
-export interface AccountState {
+interface AccountState {
   currentAccountId: string;
   canManage: boolean;
   /** A full-access paired device's own account (name, password, passkeys,
@@ -74,7 +74,6 @@ const legacyJson = (method: string, body?: Record<string, unknown>): RequestInit
 });
 
 const LAST_LOGIN_KEY = "polyth.lastLogin";
-export const currentBrowserAccountId = (): string => activeBrowserAccountId();
 export const currentBrowserLogin = (): string => {
   try {
     const stored = localStorage.getItem(LAST_LOGIN_KEY)?.trim();
@@ -126,18 +125,6 @@ function rememberLogin(login: string, name?: string): void {
     localStorage.setItem(KNOWN_LOGINS_KEY, JSON.stringify(next));
   } catch { /* private mode */ }
 }
-/** "Remove from this device": the tile goes, the account itself is untouched. */
-export const forgetBrowserLogin = (login: string): void => {
-  const canonical = login.trim().toLowerCase();
-  try {
-    const next = knownBrowserLogins().filter((item) => item.login !== canonical);
-    localStorage.setItem(KNOWN_LOGINS_KEY, JSON.stringify(next));
-    if (localStorage.getItem(LAST_LOGIN_KEY)?.trim().toLowerCase() === canonical) {
-      if (next[0]) localStorage.setItem(LAST_LOGIN_KEY, next[0].login);
-      else localStorage.removeItem(LAST_LOGIN_KEY);
-    }
-  } catch { /* private mode */ }
-};
 const accountAuthResult = (
   response: Response,
   body: { error?: string; message?: string; retryAfterSec?: number },
@@ -320,22 +307,6 @@ export async function setAccountGuardrails(
   return result.body as unknown as AccountGuardrailsDto;
 }
 
-/** The signed-in account's own guardrails (null = unrestricted). A server
- *  without the feature answers without the field, which also means none. */
-export async function currentAccountGuardrails(): Promise<AccountGuardrails | null> {
-  try {
-    const me = await request<{ guardrails?: AccountGuardrails | null }>("/api/auth/me");
-    return me.guardrails ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** True when the owner has no password yet (`local` access) and the action
- *  admits someone or something else; protect the account first. */
-export const isOwnerCredentialRequired = (cause: unknown): boolean =>
-  (cause as { code?: unknown } | null)?.code === "owner-credential-required";
-
 /** Step one of protecting a password-less owner: recovery codes to save. */
 export async function prepareOwnerRecovery(): Promise<{ setId: string; codes: string[] }> {
   const result = await authJson<{ setId?: unknown; codes?: unknown }>("/api/auth/owner-credential/recovery", {});
@@ -428,7 +399,7 @@ export async function resetAccountPassword(accountId: string, password: string):
 }
 
 /** A one-time link that lets a new person choose their own password and sign in. */
-export interface AccountInvitation { url: string; expiresAt: number }
+interface AccountInvitation { url: string; expiresAt: number }
 
 /** Instance owner issues an invitation link for an account; any earlier one stops working. */
 export async function inviteAccount(accountId: string): Promise<AccountInvitation> {
@@ -569,12 +540,3 @@ export async function currentAccountRestrictions(): Promise<{ guardrails: Accoun
   }
 }
 
-/** The signed-in account's own limits (null = none). */
-export async function currentAccountLimits(): Promise<AccountLimits | null> {
-  try {
-    const me = await request<{ limits?: AccountLimits | null }>("/api/auth/me");
-    return me.limits ?? null;
-  } catch {
-    return null;
-  }
-}

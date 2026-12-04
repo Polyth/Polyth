@@ -136,8 +136,7 @@
    reader hears the step; it is not a control and wears no ring. */
 .user-wizard-title:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
 .user-wizard-hint {
-  max-width: 62ch; margin: var(--space-1) 0 0; color: var(--muted);
-  font-size: var(--font-meta); line-height: var(--font-meta-lh); overflow-wrap: anywhere;
+  max-width: 62ch; margin: var(--space-1) 0 0; line-height: var(--font-meta-lh); overflow-wrap: anywhere;
 }
 /* Progress rides the head's bottom hairline: half, full, then done in green. */
 .user-wizard-progress { position: absolute; inset-inline: 0; bottom: 0; height: 2px; background: var(--hair); overflow: hidden; }
@@ -206,7 +205,7 @@
 }
 /* The role behind the plain name, for people who think in roles. */
 .user-wizard-preset-tag { color: var(--faint); font-size: var(--font-meta); font-weight: 450; }
-.user-wizard-preset-detail { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.user-wizard-preset-detail { line-height: var(--font-meta-lh); text-wrap: pretty; }
 .user-wizard-radio {
   display: grid; place-items: center;
   width: 20px; height: 20px; border-radius: var(--radius-circle);
@@ -242,7 +241,7 @@
 .user-wizard-credential .ui-icon-btn { flex: none; }
 .user-wizard-credential .ui-icon-btn.is-copied { color: var(--green); }
 .user-wizard-share { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.user-wizard-note { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.user-wizard-note { margin: 0; line-height: var(--font-meta-lh); }
 /* Pairing their Polyth app: the way in when no internet address exists. */
 .user-wizard-connect { display: grid; gap: var(--space-2); justify-items: start; padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
 /* The temporary password stays one click away for a server the link cannot reach. */

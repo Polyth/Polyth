@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 /** Host chrome: the session overview popover can open from the header chip
  * or from the above-composer agent status dock. */
-export interface SessionStatusPopoverState {
+interface SessionStatusPopoverState {
   open: boolean;
   anchor: HTMLElement | null;
   source: "header" | "dock" | null;
@@ -36,7 +36,7 @@ export function toggleSessionStatusPopover(anchor?: HTMLElement | null, source: 
   openSessionStatusPopover(nextAnchor, source);
 }
 
-export function subscribeSessionStatusPopover(listener: () => void): () => void {
+function subscribeSessionStatusPopover(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }

@@ -19,7 +19,7 @@ export interface MarketSurfaceLink {
   label: string;
 }
 
-export function isMarketSurfaceId(value: unknown): value is MarketSurfaceId {
+function isMarketSurfaceId(value: unknown): value is MarketSurfaceId {
   return MARKET_SECTION_LINKS.some((link) => link.id === value);
 }
 

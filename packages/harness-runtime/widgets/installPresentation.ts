@@ -42,8 +42,8 @@ export function formatElapsed(ms: number): string {
     return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
 }
 
-export type InstallStepState = "pending" | "active" | "done" | "failed";
-export type InstallStep = { id: "install" | "verify" | "ready"; state: InstallStepState };
+type InstallStepState = "pending" | "active" | "done" | "failed";
+type InstallStep = { id: "install" | "verify" | "ready"; state: InstallStepState };
 
 /** The three honest stages: the installer runs, Polyth checks it, ready. */
 export function installSteps(job: Pick<HarnessInstallDto, "phase" | "failure">): InstallStep[] {
@@ -59,7 +59,7 @@ export function installSteps(job: Pick<HarnessInstallDto, "phase" | "failure">):
     return [{ id: "install", state: install }, { id: "verify", state: verify }, { id: "ready", state: ready }];
 }
 
-export type FailureCopy = { summary: string; hint: string; quote?: string };
+type FailureCopy = { summary: string; hint: string; quote?: string };
 
 /** What went wrong and what to do, in the person's words. The installer's
  *  raw output stays in Technical details. */
@@ -88,7 +88,7 @@ export function failureCopy(job: Pick<HarnessInstallDto, "failure" | "harnessNam
     }
 }
 
-export type NextStep = "checking" | "sign-in" | "ready" | "setup" | "none";
+type NextStep = "checking" | "sign-in" | "ready" | "setup" | "none";
 
 /** After a successful install: what the person does next, from the row the
  *  page now shows (Settings re-checks the harness natively after an install).

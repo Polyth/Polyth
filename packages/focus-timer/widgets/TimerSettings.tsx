@@ -141,7 +141,7 @@ function Toggle({ checked, onChange, label, hint, disabled }: {
     <div className="focus-timer-row" data-disabled={disabled || undefined}>
       <span className="focus-timer-row-text">
         <span className="focus-timer-row-label" id={`${id}-label`}>{label}</span>
-        {hint ? <span className="focus-timer-row-hint">{hint}</span> : null}
+        {hint ? <span className="focus-timer-row-hint ui-meta">{hint}</span> : null}
       </span>
       {Switch ? (
         <Switch checked={checked} onChange={onChange} labelledBy={`${id}-label`} disabled={disabled} />
@@ -200,7 +200,7 @@ export function Stepper({ min, max, value, label, unit, onChange, autoFocus, hid
           if (event.key === "Enter") commit(Number(draft));
         }}
       />
-      {unit ? <span className="focus-timer-step-unit" aria-hidden="true">{unit}</span> : null}
+      {unit ? <span className="focus-timer-step-unit ui-meta" aria-hidden="true">{unit}</span> : null}
       <button type="button" className="focus-timer-step" aria-label={tr("focustimer.increase", { label })} disabled={value >= max} onClick={() => commit(value + 1)}>
         {PlusIcon ? <PlusIcon size={14} aria-hidden /> : "+"}
       </button>
@@ -219,8 +219,8 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   const id = useId();
   return (
     <section className="focus-timer-section" aria-labelledby={id} aria-describedby={hint ? `${id}-hint` : undefined}>
-      <h3 className="focus-timer-section-title" id={id}>{title}</h3>
-      {hint ? <p className="focus-timer-section-hint" id={`${id}-hint`}>{hint}</p> : null}
+      <h3 className="focus-timer-section-title ui-meta" id={id}>{title}</h3>
+      {hint ? <p className="focus-timer-section-hint ui-meta" id={`${id}-hint`}>{hint}</p> : null}
       <div className="focus-timer-section-body">{children}</div>
     </section>
   );
@@ -233,7 +233,7 @@ function cycleSummary(cycle: CycleSet): string {
 }
 
 /** Every cycle the person can run: the ready-made ones, then their own. */
-export function cycleOptions(settings: FocusTimerSettings): WebSelectOption[] {
+function cycleOptions(settings: FocusTimerSettings): WebSelectOption[] {
   const option = (cycle: CycleSet, group: string): WebSelectOption =>
     ({ value: cycle.id, label: cycleLabel(cycle), group, detail: cycleSummary(cycle) });
   return [
@@ -369,7 +369,7 @@ function CycleSection({ settings, controller }: { settings: FocusTimerSettings; 
         ) : null}
       </div>
       {builtin ? (
-        <p className="focus-timer-cycle-note">{tr("focustimer.settings.builtinHint")}</p>
+        <p className="focus-timer-cycle-note ui-meta">{tr("focustimer.settings.builtinHint")}</p>
       ) : (
         <div className="focus-timer-row focus-timer-label-row">
           <label className="focus-timer-row-label" htmlFor={`${id}-name`}>{tr("focustimer.settings.cycleName")}</label>

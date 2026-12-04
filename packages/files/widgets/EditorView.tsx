@@ -223,7 +223,7 @@ interface IdeContext {
   endLine?: number;
 }
 
-export interface EditorViewProps extends SurfaceComponentProps {
+interface EditorViewProps extends SurfaceComponentProps {
   /**
    * Canvas widget rendering. A widget already owns a pane host, so opening a
    * file must stay inside it: the navigating `openEditorFile` adapter would
@@ -247,7 +247,7 @@ export default function EditorView({
   const session = useStore((s) => s.sessions.find((candidate) => candidate.id === sessionId));
   const sid = sessionId ?? undefined;
   const filePath = useStore((s) => s.editorFile);
-  const editorRepositoryId = useStore((s) => s.editorRepositoryId);
+  useStore((s) => s.editorRepositoryId);
   const editorOpenRequest = useStore((s) => s.editorOpenRequest);
   const visible = usePaneVisible();
   const workspace = useMemo(() => {
@@ -1335,12 +1335,12 @@ export default function EditorView({
                       <FileTypeGlyph type={fileTypeKeyOf(name)} />
                     </span>
                     <span className="files-hit-text">
-                      <span className="files-hit-name" dir="auto">
+                      <span className="files-hit-name ui-ellipsis" dir="auto">
                         {matchSegments(name, query).map((segment, part) => segment.hit
                           ? <mark key={part}>{segment.text}</mark>
                           : <span key={part}>{segment.text}</span>)}
                       </span>
-                      {dir && <span className="files-hit-dir" dir="auto">{dir}</span>}
+                      {dir && <span className="files-hit-dir ui-ellipsis" dir="auto">{dir}</span>}
                     </span>
                   </button>
                 </div>

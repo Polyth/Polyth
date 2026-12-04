@@ -48,7 +48,7 @@ interface StoredProjectPresentationSettings {
   settings: Record<string, JsonValue>;
 }
 
-export interface ProjectProvisionInput {
+interface ProjectProvisionInput {
   id: string;
   spaceId: string;
   path: string;
@@ -195,7 +195,7 @@ const CASE_INSENSITIVE_PATHS = process.platform === "darwin" || process.platform
 /** The path of `candidate` inside `root` ("" for the root itself), or
  *  undefined when it lies outside. With `caseInsensitive` the returned
  *  relative path is lower-cased. */
-export function pathWithinRoot(root: string, candidate: string, caseInsensitive = CASE_INSENSITIVE_PATHS): string | undefined {
+function pathWithinRoot(root: string, candidate: string, caseInsensitive = CASE_INSENSITIVE_PATHS): string | undefined {
   const rel = caseInsensitive
     ? relative(root.toLowerCase(), candidate.toLowerCase())
     : relative(root, candidate);

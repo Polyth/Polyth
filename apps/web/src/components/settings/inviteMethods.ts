@@ -8,7 +8,7 @@ import type { LucideIcon } from "../ui/index.ts";
 import { PluginIcon } from "../ui/index.ts";
 import { tr } from "../../i18n/index.ts";
 
-export const INVITE_METHODS_SLOT = "settings.users.invite.methods";
+const INVITE_METHODS_SLOT = "settings.users.invite.methods";
 
 export interface InviteMethod {
   id: string;
@@ -29,7 +29,7 @@ const resolve = (value: unknown): string | undefined => {
   return typeof text === "string" && text.trim() ? text.trim() : undefined;
 };
 
-export function inviteMethodContribution(item: SlotItem): InviteMethod | null {
+function inviteMethodContribution(item: SlotItem): InviteMethod | null {
   const meta = isRecord(item.meta?.inviteMethod) ? item.meta.inviteMethod as Partial<InviteMethodSlotMeta> : null;
   const label = resolve(meta?.label);
   if (!meta || !label || typeof meta.issue !== "function") return null;

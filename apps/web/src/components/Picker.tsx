@@ -21,7 +21,7 @@ import { isImeComposing } from "./input/editorCore.ts";
 
 const MAX_SHOWN = 200;
 
-export interface PickerProps {
+interface PickerProps {
   label: string;
   items: PickerItem[];
   value?: string;
@@ -238,7 +238,7 @@ export default function Picker({
       >
         {triggerIcon
           ? <span className="picker-trigger-icon" aria-hidden="true">{triggerIcon}</span>
-          : <span className="chip-k">{label}</span>}
+          : <span className="chip-k ui-meta">{label}</span>}
         <span className="picker-chip-text">{chipText}</span>
         <span className="picker-caret" aria-hidden="true"><Icon.chevronDown /></span>
       </button>
@@ -382,7 +382,7 @@ export default function Picker({
                   >
                     <span className="picker-check" aria-hidden="true">{isCurrent(it.id) && <Icon.check />}</span>
                     {itemIcon && <span className="picker-item-icon" aria-hidden="true">{itemIcon(it)}</span>}
-                    <span className="palette-label">{it.label}</span>
+                    <span className="palette-label ui-ellipsis">{it.label}</span>
                     {it.detail && <span className="palette-meta">{it.detail}</span>}
                     {trailingAction && it.id && (
                       <button
@@ -414,7 +414,7 @@ export default function Picker({
                 </div>
               )}
               {hits.length > MAX_SHOWN && (
-                <div className="picker-more">{hits.length - MAX_SHOWN} {tr("picker.moreRefineTheFilter")}</div>
+                <div className="picker-more ui-meta">{hits.length - MAX_SHOWN} {tr("picker.moreRefineTheFilter")}</div>
               )}
             </div>
             {footerAction && (
@@ -432,7 +432,7 @@ export default function Picker({
                   {footerAction.label}
                 </button>
                 {footerAction.disabledReason && (
-                  <div className="picker-footer-reason">
+                  <div className="picker-footer-reason ui-meta">
                     <span>{footerAction.disabledReason}</span>
                     {footerAction.secondaryLabel && footerAction.secondaryRun && (
                       <Button

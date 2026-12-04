@@ -31,7 +31,7 @@ interface CompositeOwnership {
   manifestDigest?: string;
 }
 
-export interface CompositeWorkspace {
+interface CompositeWorkspace {
   root: string;
   revision: number;
   repositoryIds: string[];
@@ -107,7 +107,7 @@ export async function materializeCompositeWorkspace(input: {
   return { root, revision, repositoryIds: ready.map((repository) => repository.repositoryId), roots: ready.map((repository) => resolve(repository.path)), cleanup };
 }
 
-export async function cleanupCompositeWorkspace(input: { ownership?: CompositeOwnership }): Promise<void> {
+async function cleanupCompositeWorkspace(input: { ownership?: CompositeOwnership }): Promise<void> {
   const ownership = input.ownership;
   if (!ownership) return;
   const rootOwned = async (): Promise<boolean> => {
@@ -148,4 +148,3 @@ export async function cleanupCompositeWorkspace(input: { ownership?: CompositeOw
   }
 }
 
-export const compositeDisplayName = (root: string): string => basename(root);

@@ -118,7 +118,7 @@ export function projectContributionAutoPlacement(
   return autoPlacesContribution(effectiveComposition(), pkg.id, pkg.projectAffinity, contributionAffinity, presence);
 }
 
-export interface RailPlanContext {
+interface RailPlanContext {
   composition: ProjectComposition | undefined;
   /** Plan as the `personal` project kind (see `projectKinds`). */
   personal: boolean;
@@ -137,11 +137,6 @@ export function projectRailPlanContext(projectId: string | null): RailPlanContex
     // project then reads as General like the rest.
     personal: personalProject && !isSharedProjectInterface(),
   };
-}
-
-export function currentProjectComposition(): ProjectComposition | undefined {
-  const composition = effectiveComposition();
-  return composition === undefined ? undefined : structuredClone(composition);
 }
 
 export function currentCompositionProjectId(): string | null {

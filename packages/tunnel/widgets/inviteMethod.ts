@@ -8,7 +8,7 @@ import { ApiError, type InviteMethodInvitations, type InviteMethodSlotMeta } fro
 import type { TunnelServerNameDto } from "../src/serverName.ts";
 import type { Translate } from "./i18n.ts";
 
-export interface TunnelInvitationDto {
+interface TunnelInvitationDto {
   id: string;
   forUserId: string;
   profile: string;
@@ -36,7 +36,7 @@ const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name.
 const day = (at: number, locale?: string): string => new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long" });
 
 /** Our address is not one people elsewhere can open: Link is the way in. */
-export const linkPreferred = (address: string | null): boolean => !address || !address.startsWith("https:");
+const linkPreferred = (address: string | null): boolean => !address || !address.startsWith("https:");
 
 export function tunnelInviteMethod(
   api: Api,

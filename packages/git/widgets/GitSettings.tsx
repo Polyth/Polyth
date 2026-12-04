@@ -21,7 +21,7 @@ import GitSettingsWorkflow from "./GitSettingsWorkflow.tsx";
 import { PERSON_ACCOUNTS_ITEM } from "./gitRefusal.ts";
 import { mayWriteCheckoutIdentity, usePersonGitProfile } from "./personGitProfile.ts";
 
-export type GitSettingsTab = "accounts" | "project" | "workflow" | "display" | "space";
+type GitSettingsTab = "accounts" | "project" | "workflow" | "display" | "space";
 
 const TABS: readonly GitSettingsTab[] = ["accounts", "project", "workflow", "display", "space"];
 

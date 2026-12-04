@@ -31,7 +31,7 @@ export const REQUEST_RETRY_MAX_ATTEMPTS = 3;
 /** Floor for a provider-advised wait so a "0s"/"1s" hint can't spin. */
 export const RESUME_MIN_WAIT_SEC = 5;
 /** Buffer after an absolute reset timestamp before retrying. */
-export const RESUME_RESET_BUFFER_MS = 2000;
+const RESUME_RESET_BUFFER_MS = 2000;
 /** setTimeout's max delay; longer waits re-arm on the way down. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -131,7 +131,7 @@ export const rateLimitNoticeHint = (text: string, now = Date.now()): RateLimitRe
   };
 };
 
-export interface PlanResumeInput {
+interface PlanResumeInput {
   hint: RateLimitRetryHint;
   /** seq of the user/message that will be re-sent. */
   userMessageSeq: number;
@@ -203,7 +203,7 @@ export const planResume = (
   };
 };
 
-export interface ResumeScheduler {
+interface ResumeScheduler {
   /** (Re)arm the resend timer for a session. */
   arm(sessionId: string, resumeAt: number): void;
   /** Drop any pending timer for a session. */

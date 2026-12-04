@@ -22,7 +22,7 @@ export function offsetInAppearanceLayer(css: string, index: number): boolean {
 }
 
 /** True when the first match of `pattern` in `css` sits inside a top-level `@layer appearance { … }` block. */
-export function inAppearanceLayer(css: string, pattern: RegExp | string): boolean {
+function inAppearanceLayer(css: string, pattern: RegExp | string): boolean {
   const index = typeof pattern === "string" ? css.indexOf(pattern) : css.search(pattern);
   return index >= 0 && offsetInAppearanceLayer(css, index);
 }

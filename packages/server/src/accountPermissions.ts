@@ -43,7 +43,7 @@ export function harnessAccessOf(descriptors: Iterable<{ id: string } & HarnessAc
 
 const forbidden = (message: string): Error => Object.assign(new Error(message), { code: "forbidden" });
 
-export const harnessUsableIn = (access: ReadonlyMap<string, HarnessAccessRule>, actor: HarnessActor, harnessId: string | undefined): boolean =>
+const harnessUsableIn = (access: ReadonlyMap<string, HarnessAccessRule>, actor: HarnessActor, harnessId: string | undefined): boolean =>
   !harnessId || harnessVisibleToUser(access.get(harnessId) ?? {}, actor.userId, actor.spaceId);
 
 function refusal(access: ReadonlyMap<string, HarnessAccessRule>, harnessId: string | undefined, continuing: boolean): Error {

@@ -108,7 +108,7 @@ export async function loadPeople(sessionId: string): Promise<TaskPersonChoice[]>
   return Array.isArray(result?.items) ? result.items.filter((item) => typeof item?.userId === "string") : [];
 }
 
-export const ingestEvent = (event: SessionEvent): void => {
+const ingestEvent = (event: SessionEvent): void => {
   if (event.type !== TEAM_TASK_CREATED_EVENT && event.type !== TEAM_TASK_UPDATED_EVENT) return;
   acceptTasks([(event.data as { task?: unknown }).task]);
 };

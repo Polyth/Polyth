@@ -13,7 +13,7 @@ import type {
 } from "@polyth/contracts";
 
 /** A well-formed recorded outcome from event data, else undefined. */
-export function workflowOutcomeFrom(value: unknown): WorkflowRunOutcomeDto | undefined {
+function workflowOutcomeFrom(value: unknown): WorkflowRunOutcomeDto | undefined {
   const raw = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
   if (!raw || (raw.value !== "accepted" && raw.value !== "reworked" && raw.value !== "discarded")) return undefined;
   return {

@@ -9,7 +9,7 @@ import type { ProjectAffinity } from "@polyth/contracts/project-composition";
 import { assertOwnerCanReplace } from "./packages/ownership.ts";
 import { isProjectContributionRelevant, subscribeProjectRelevance } from "./packages/projectRelevance.ts";
 
-export type SlotRender = (props: Record<string, unknown>) => ReactNode;
+type SlotRender = (props: Record<string, unknown>) => ReactNode;
 
 export interface SlotItem {
   id: string;
@@ -104,7 +104,7 @@ export function renderSlot(slot: UiSlot, props: Record<string, unknown>): ReactN
   return listSlots(slot).map((item) => item.render(props));
 }
 
-export interface PolythSlotsApi {
+interface PolythSlotsApi {
   registerSlot: typeof registerSlot;
   listSlots: typeof listSlots;
   renderSlot: typeof renderSlot;

@@ -44,7 +44,7 @@ const DISPLAY_COPY: Record<DisplayEffectKind, { label: string; description: stri
   "suggest-follow-up": copy("judgesui.dispFollowLabel", "judgesui.dispFollowDesc"),
 };
 /** Actions in the person's words: what the judge will do with their access. */
-export const ACTION_COPY: Record<ActionKind, { label: string; description: string; short: string }> = {
+const ACTION_COPY: Record<ActionKind, { label: string; description: string; short: string }> = {
   "send-message": { ...copy("judgesui.actSendLabel", "judgesui.actSendDesc"), get short() { return tr("judgesui.actSendShort"); } },
   "merge-isolated": { ...copy("judgesui.actMergeLabel", "judgesui.actMergeDesc"), get short() { return tr("judgesui.actMergeShort"); } },
   "approve-request": { ...copy("judgesui.actApproveLabel", "judgesui.actApproveDesc"), get short() { return tr("judgesui.actApproveShort"); } },
@@ -63,13 +63,13 @@ const SKIPPED: Record<string, Key> = { cap: "judgesui.skipCap", timeout: "judges
  * person's own numbers. A step sets the chance and the lead over the next
  * answer together.
  */
-export const SURENESS = {
+const SURENESS = {
   cautious: { threshold: 0.9, margin: 0.4 },
   balanced: { threshold: 0.8, margin: 0.3 },
   eager: { threshold: 0.7, margin: 0.2 },
 } as const;
-export type Sureness = keyof typeof SURENESS | "custom";
-export const surenessOf = (fire: Pick<JudgeFire, "threshold" | "margin">): Sureness =>
+type Sureness = keyof typeof SURENESS | "custom";
+const surenessOf = (fire: Pick<JudgeFire, "threshold" | "margin">): Sureness =>
   (Object.entries(SURENESS).find(([, step]) => Math.abs(step.threshold - fire.threshold) < 1e-9 && Math.abs(step.margin - fire.margin) < 1e-9)?.[0] as Sureness | undefined) ?? "custom";
 const surenessOptions = (): Array<[Sureness, string]> => [["cautious", tr("judgesui.sureCautious")], ["balanced", tr("judgesui.sureBalanced")], ["eager", tr("judgesui.sureEager")], ["custom", tr("judgesui.sureCustom")]];
 
@@ -103,7 +103,7 @@ function rebindActions(prev: JudgeQuestion, next: JudgeQuestion, effects: JudgeE
   });
 }
 
-export function BacktestTable({ result, type }: { result: BacktestResult; type: JudgeQuestion["type"] }) {
+function BacktestTable({ result, type }: { result: BacktestResult; type: JudgeQuestion["type"] }) {
   if (!result.rows.length) return <p className="judges-note"> {tr("judgesui.noCompletedTurns")}</p>;
   const fired = result.rows.filter((row) => row.wouldFire).length, skipped = result.rows.filter((row) => row.skipped).length;
   // Explicit roles keep the table semantics when narrow panes restyle rows as stacked blocks.
@@ -131,8 +131,8 @@ export const withoutMeta = ({ id: _id, createdAt: _c, updatedAt: _u, ownerUserId
 
 /** Focus props of a free-text control under one judge field: a remote change to
  *  that field waits, and leaving it (or Enter in a one-line input) sends. */
-export interface TextProps { onFocus?: () => void; onBlur?: () => void; onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void }
-export type TextBinding = (key: keyof JudgeInput & string) => TextProps;
+interface TextProps { onFocus?: () => void; onBlur?: () => void; onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void }
+type TextBinding = (key: keyof JudgeInput & string) => TextProps;
 const noBinding: TextBinding = () => ({});
 
 /** A message a judge sends: a ready-made one or the person's own words. */
@@ -236,7 +236,7 @@ function ModelSelect({ state, value, onChange, disabled }: { state: ReturnType<t
     onChange={(next) => onChange(next || undefined)} />;
 }
 
-export interface BacktestControls {
+interface BacktestControls {
   result?: BacktestResult | { error: string };
   size: number;
   setSize: (size: number) => void;
@@ -324,7 +324,7 @@ export default function JudgeEditor({ value, error, busy, isNew, projectId, quer
       <JudgeTile icon={judgeIcon(value, category)} category={category} />
       <div className="judges-detail-copy">
         <strong className="judges-detail-title">{title}</strong>
-        <span className="judges-detail-meta">
+        <span className="judges-detail-meta ui-meta">
           {badges}
           {usage && <span>{usage.count >= value.dailyCap ? tr("judgesui.dailyReached", { used: usage.count, cap: value.dailyCap })
             : tr("judgesui.dailyToday", { used: usage.count, cap: value.dailyCap })}</span>}
@@ -370,7 +370,7 @@ export default function JudgeEditor({ value, error, busy, isNew, projectId, quer
       {q.type === "choice" && <fieldset className="judges-options" disabled={busy}>
         <legend>{tr("judgesui.answersLegend")}</legend>
         <p className="judges-note">{tr("judgesui.answersNote", { example: "\u0000" }).split("\u0000").flatMap((part, index) => index === 0 ? [part] : [<code key="example">unfinished</code>, part])}</p>
-        <div className="judges-option-head" aria-hidden="true"><span>{tr("judgesui.headName")}</span><span>{tr("judgesui.headMeans")}</span></div>
+        <div className="judges-option-head ui-meta" aria-hidden="true"><span>{tr("judgesui.headName")}</span><span>{tr("judgesui.headMeans")}</span></div>
         {q.labels.map((entry, index) => <div className="judges-option" key={index}>
           <TextInput aria-label={tr("judgesui.answerNameAria", { n: index + 1 })} value={entry.label} maxLength={32} placeholder={`answer_${index + 1}`} className="judges-option-name" {...text("question")}
             onChange={(event) => setQuestion({ ...q, labels: q.labels.map((item, i) => i === index ? { ...item, label: event.target.value.toLowerCase() } : item) }, true)} />
@@ -386,7 +386,7 @@ export default function JudgeEditor({ value, error, busy, isNew, projectId, quer
         <legend>{tr("judgesui.scoreLegend")}</legend>
         <p className="judges-note">{tr("judgesui.scoreNote")}</p>
         {q.rubric.map((level, index) => <div className="judges-option is-level" key={index}>
-          <span className="judges-level-index" aria-hidden="true">{index}</span>
+          <span className="judges-level-index ui-meta" aria-hidden="true">{index}</span>
           <TextInput aria-label={tr("judgesui.levelN", { n: index + 1 })} value={level} maxLength={300} placeholder={tr("judgesui.levelN", { n: index + 1 })} {...text("question")}
             onChange={(event) => setQuestion({ ...q, rubric: q.rubric.map((item, i) => i === index ? event.target.value : item) }, true)} />
           <Button size="sm" variant="ghost" disabled={q.rubric.length <= 2} aria-label={tr("judgesui.removeLevelAria", { n: index + 1 })}
@@ -515,7 +515,7 @@ export default function JudgeEditor({ value, error, busy, isNew, projectId, quer
   </div>;
 }
 
-export interface SavedJudgeProps {
+interface SavedJudgeProps {
   judgeId: string;
   /** The list's record of this judge and the revision it was read at. */
   saved: JudgeDefinition;

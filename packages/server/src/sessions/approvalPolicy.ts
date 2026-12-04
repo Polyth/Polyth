@@ -1,0 +1,336 @@
+import type { AutoAcceptStore, PermissionService, PermissionScopeCheck, ScopeCheckOutcome } from "@polyth/permissions";
+import type { AutoAcceptLevel } from "@polyth/permissions";
+import { assessPermissionRisk, autoApproveMayAnswer, explicitAutoAcceptSetting, isSessionPlanPermission, resolveAutoAcceptLevel, scopeCheckMayAnswer } from "@polyth/permissions";
+import type { ApprovalDefaultsService } from "@polyth/permissions";
+import { DEFAULT_SECURE_SAFE_APPROVAL, type AutoAcceptSetting, type JsonObject, type SecureSafeApproval, type SecureSafeService, type SessionPersistence, type SessionProjection, type SpaceContext } from "@polyth/contracts";
+import { runWithSecureSafeSpace, secureSafeEnvRef, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
+import { agentBetaBlocksPermission } from "@polyth/harness-runtime";
+import { buildPermissionPreview } from "../permissionPreview.ts";
+import { autoAcceptFlags } from "./runtimeEvents.ts";
+
+export type AutomaticPermissionResolution = {
+  reply: "once" | "reject";
+  auto: boolean;
+};
+export type PermissionDecisionInput = {
+  permission: string;
+  patterns: string[];
+  tool?: string;
+  metadata?: JsonObject;
+};
+/** One second opinion per request: callers that resolve twice (before
+ *  persisting, then under the session lock) pass the first outcome back. */
+export type PermissionScopeOptions = { outcome?: ScopeCheckOutcome; onOutcome?: (outcome: ScopeCheckOutcome) => void };
+
+/** The service's own `deps` object, passed by reference so every optional
+ *  member is read at call time exactly as before the extraction. */
+export interface ApprovalPolicyHostDeps {
+  autoAccept?: AutoAcceptStore;
+  approvalDefaults?: Pick<ApprovalDefaultsService, "level" | "subscribe">;
+  guardedSpace?: (spaceId: string | undefined) => boolean;
+  permissionScopeCheck?: () => PermissionScopeCheck | undefined;
+  secureSafe?: SecureSafeService;
+  vaultSpace?: (input: { spaceId: string | undefined; actorUserId?: string }) => SpaceContext;
+}
+
+export interface ApprovalPolicyDeps {
+  deps: ApprovalPolicyHostDeps;
+  store: Pick<SessionPersistence, "projection" | "projections">;
+  permissions: PermissionService;
+  updateProjectionQuietly: (sessionId: string, patch: Partial<SessionProjection>) => Promise<unknown>;
+  reconcilePendingPermissions: (sessionId: string) => Promise<void>;
+  permissionWorkspaceRoots: (projection: SessionProjection | undefined) => Promise<string[]>;
+}
+
+export function createApprovalPolicy(input: ApprovalPolicyDeps) {
+  const { deps, store, permissions, updateProjectionQuietly, reconcilePendingPermissions, permissionWorkspaceRoots } = input;
+  /** A session's own explicit choice, from its projection or the legacy file. */
+  const ownAutoAcceptSetting = (id: string, proj: SessionProjection | undefined): AutoAcceptSetting =>
+    explicitAutoAcceptSetting(proj?.autoAcceptSetting) ?? deps.autoAccept?.get(id) ?? "inherit";
+
+  /** The level a chain with no explicit choice resolves to: the approval
+   *  default of the session's project, else of its Space. A guarded Space
+   *  never auto-answers, so it never reports an automatic level either. */
+  const rootAutoAcceptLevel = (spaceId: string | undefined, projectId: string | undefined): AutoAcceptLevel =>
+    deps.guardedSpace?.(spaceId) ? "off" : deps.approvalDefaults?.level(spaceId, projectId) ?? "off";
+
+  // The level of a chain starting at `startId` — the session itself, or
+  // the parent of one resolved without its own choice: the nearest explicit
+  // choice within the Space (subagents/forks carry parentId), else the
+  // approval default of the session being resolved, which follows its own
+  // project even when an ancestor lives in another. The chain is prefetched
+  // from projections; resolveAutoAcceptLevel is the pure, cycle-guarded core.
+  async function chainAutoAcceptLevel(
+    startId: string | undefined,
+    spaceId: string | undefined,
+    projectId: string | undefined,
+    start?: SessionProjection,
+  ): Promise<AutoAcceptLevel> {
+    // A guarded Space never auto-answers (`automaticPermissionResolution`),
+    // so no chat there may report Auto-Approve or Full access as on: the
+    // switch would show a level that every request then ignores.
+    if (deps.guardedSpace?.(spaceId)) return "off";
+    const parents = new Map<string, string | undefined>();
+    const settings = new Map<string, AutoAcceptSetting>();
+    let id = startId;
+    while (id && !parents.has(id) && parents.size < 64) {
+      const proj: SessionProjection | undefined = id === start?.id ? start : await store.projection(id);
+      if (!proj || proj.spaceId !== spaceId) break;
+      parents.set(id, proj.parentId);
+      settings.set(id, ownAutoAcceptSetting(id, proj));
+      id = proj.parentId;
+    }
+    return resolveAutoAcceptLevel(startId, (x) => settings.get(x) ?? "inherit", (x) => parents.get(x), rootAutoAcceptLevel(spaceId, projectId));
+  }
+
+  /** Effective auto-accept: own explicit setting, else the nearest
+   *  ancestor's, else the approval default. */
+  async function effectiveAutoAcceptLevel(sessionId: string): Promise<AutoAcceptLevel> {
+    const root = await store.projection(sessionId);
+    return chainAutoAcceptLevel(sessionId, root?.spaceId, root?.projectId, root);
+  }
+
+  /** The level this session would have if it cleared its own choice. */
+  const inheritedAutoAcceptLevel = (proj: SessionProjection): Promise<AutoAcceptLevel> =>
+    chainAutoAcceptLevel(proj.parentId, proj.spaceId, proj.projectId);
+
+  /** Refresh the effective flags everywhere a policy change can be seen
+   *  through a parent chain or an approval default, and reconcile every pending
+   *  request the policy now approves. Status is deliberately not used as the
+   *  queue: reconnects can leave a truthful open request under
+   *  reconciling/unknown/idle. */
+  async function refreshAutoAcceptFlags(spaceId?: string): Promise<void> {
+    for (const p of await store.projections()) {
+      if (spaceId !== undefined && p.spaceId !== spaceId) continue;
+      await refreshAutoAcceptFlagsOf(p);
+    }
+  }
+
+  /** One chat's own choice is seen only by that chat and the descendants that
+   *  inherit through it; the Space-wide sweep is for approval defaults. That
+   *  sweep waits on every chat's lock in turn, which took over a minute in a
+   *  Space with ~1,800 chats, inside the request a new chat awaits before its
+   *  first prompt is sent. */
+  async function refreshAutoAcceptSubtree(sessionId: string, spaceId?: string): Promise<void> {
+    let root: SessionProjection | undefined;
+    const children = new Map<string, SessionProjection[]>();
+    for (const p of await store.projections()) {
+      if (spaceId !== undefined && p.spaceId !== spaceId) continue;
+      if (p.id === sessionId) root = p;
+      if (!p.parentId) continue;
+      const siblings = children.get(p.parentId);
+      if (siblings) siblings.push(p);
+      else children.set(p.parentId, [p]);
+    }
+    if (!root) return;
+    const seen = new Set<string>();
+    const pending = [root];
+    for (let next = pending.shift(); next; next = pending.shift()) {
+      if (seen.has(next.id)) continue;
+      seen.add(next.id);
+      // A descendant with its own choice, and everything under it, does not
+      // see this change.
+      if (next !== root && ownAutoAcceptSetting(next.id, next) !== "inherit") continue;
+      await refreshAutoAcceptFlagsOf(next);
+      pending.push(...(children.get(next.id) ?? []));
+    }
+  }
+
+  async function refreshAutoAcceptFlagsOf(p: SessionProjection): Promise<void> {
+    const flags = autoAcceptFlags(await effectiveAutoAcceptLevel(p.id));
+    // Derived policy flags, not session activity: a Space-wide policy change
+    // must not reorder every chat to the top of the recency list.
+    if ((p.autoAccept ?? false) !== flags.autoAccept || (p.autoAcceptAll ?? false) !== flags.autoAcceptAll) {
+      await updateProjectionQuietly(p.id, flags);
+    }
+    if (!flags.autoAccept) return;
+    // One session that cannot be reconciled now must not stop the sweep, nor
+    // fail the policy change that started it: the change is already saved.
+    await reconcilePendingPermissions(p.id).catch((error: unknown) => {
+      console.warn(`[polyth] auto-accept pending permissions remain unresolved for ${p.id}`, error);
+    });
+  }
+
+
+  async function effectiveListSettings(rows: readonly SessionProjection[]): Promise<SessionProjection[]> {
+    const known = new Map(rows.map((row) => [row.id, row]));
+    const settings = new Map<string, AutoAcceptSetting>();
+    for (const row of rows) {
+      let id: string | undefined = row.id;
+      for (let depth = 0; id && depth < 64 && !settings.has(id); depth++) {
+        const p: SessionProjection | undefined = known.get(id) ?? await store.projection(id);
+        if (!p || p.spaceId !== row.spaceId) break;
+        if (p) known.set(id, p);
+        settings.set(id, ownAutoAcceptSetting(id, p));
+        id = p?.parentId;
+      }
+    }
+    return rows.map((row) => ({
+      ...row,
+      ...autoAcceptFlags(deps.guardedSpace?.(row.spaceId) ? "off" : resolveAutoAcceptLevel(
+        row.id,
+        (id) => known.get(id)?.spaceId === row.spaceId ? settings.get(id) ?? "inherit" : "off",
+        (id) => known.get(id)?.spaceId === row.spaceId ? known.get(id)?.parentId : undefined,
+        rootAutoAcceptLevel(row.spaceId, row.projectId),
+      )),
+    }));
+  }
+
+  /** The Vault run executes a command with stored secrets. Each key carries
+   *  the person's own approval level (set in the Vault); the command takes
+   *  the strictest of its keys. A delegated (subagent) approval fails closed. */
+  const vaultRunPermission = (request: PermissionDecisionInput): boolean =>
+    request.permission === "package-tool" && request.patterns.includes(VAULT_RUN_TOOL_ID);
+
+  /** Vault reads made outside any request (a run's approval level, its card's
+   *  key names): the session's own Space as its acting person, exactly as
+   *  the run itself resolves. Without it the routed Vault sees only the
+   *  host's legacy root store and every key reads as unknown. Throws when
+   *  that Space does not admit the person; callers fail closed. */
+  const readSessionVault = <T,>(projection: SessionProjection | null | undefined, read: () => T): T => {
+    const actorUserId = projection?.actor?.userId;
+    const space = deps.vaultSpace?.({
+      spaceId: projection?.spaceId,
+      ...(actorUserId ? { actorUserId } : {}),
+    });
+    return space ? runWithSecureSafeSpace(space, read) : read();
+  };
+
+  const VAULT_APPROVAL_RANK: Record<SecureSafeApproval, number> = { safe: 0, auto: 1, full: 2, always: 3 };
+  /** The strictest level among the keys the command names, as the acting
+   *  person resolves them (their own entries first, then the Space's). No
+   *  key, or one the Vault does not know, asks every time. */
+  const vaultRunApproval = (request: PermissionDecisionInput, projection: SessionProjection | null | undefined): SecureSafeApproval => {
+    const names = Array.isArray(request.metadata?.handles)
+      ? request.metadata.handles.filter((name): name is string => typeof name === "string" && name.length > 0)
+      : [];
+    if (names.length === 0) return "always";
+    let entries: Array<{ handle: string; approval?: SecureSafeApproval }> = [];
+    try {
+      entries = readSessionVault(projection, () =>
+        deps.secureSafe?.listFor?.(projection?.actor?.userId) ?? deps.secureSafe?.list() ?? []);
+    } catch {
+      return "always";
+    }
+    let strictest: SecureSafeApproval = "safe";
+    for (const name of names) {
+      const entry = entries.find((candidate) => candidate.handle === name || secureSafeEnvRef(candidate.handle) === name);
+      const stored = entry?.approval ?? DEFAULT_SECURE_SAFE_APPROVAL;
+      // An unknown key, or a level this server does not know, asks.
+      const level: SecureSafeApproval = entry && Object.hasOwn(VAULT_APPROVAL_RANK, stored) ? stored : "always";
+      if (VAULT_APPROVAL_RANK[level] > VAULT_APPROVAL_RANK[strictest]) strictest = level;
+    }
+    return strictest;
+  };
+
+  /** The card names handles, not env refs, when the acting person's or the
+   *  Space's entries resolve them. Unknown refs stay as their bounded names. */
+  const vaultRunMetadata = (
+    projection: SessionProjection,
+    metadata: JsonObject,
+  ): JsonObject => {
+    const refs = Array.isArray(metadata.handles)
+      ? metadata.handles.filter((ref): ref is string => typeof ref === "string")
+      : [];
+    let entries: Array<{ handle: string }> = [];
+    try {
+      entries = readSessionVault(projection, () =>
+        deps.secureSafe?.listFor?.(projection.actor?.userId) ?? deps.secureSafe?.list() ?? []);
+    } catch {
+      entries = [];
+    }
+    return {
+      ...metadata,
+      handles: refs.map((ref) =>
+        entries.find((entry) => secureSafeEnvRef(entry.handle) === ref)?.handle ?? ref),
+    };
+  };
+
+  /** The same assessment labels the preview and gates Auto-Approve, so a card
+   *  always shows why Auto-Approve left it for a person. */
+  const permissionRisk = async (sessionId: string, request: PermissionDecisionInput, projection?: SessionProjection) =>
+    assessPermissionRisk(request, {
+      workspaceRoots: await permissionWorkspaceRoots(projection ?? await store.projection(sessionId)),
+    });
+
+  /** One provider-neutral decision point for live events, pull reconciliation,
+   *  and reconnect recovery. Harnesses always request through Polyth; they do
+   *  not cache Auto-Approve or select a second native permission policy.
+   *  Explicit deny rules win; explicit allow rules are the user's own choice;
+   *  Auto-Approve ("on") answers only requests the risk assessment calls
+   *  routine, while Full access ("all"), which only a person can set (by
+   *  hand or through a judge acting with their access), answers every
+   *  request the rules did not deny. A write to the session's
+   *  own todo list is answered at every level: it has no outside effect. */
+  const automaticPermissionResolution = async (
+    sessionId: string,
+    request: PermissionDecisionInput,
+    scope: PermissionScopeOptions = {},
+  ): Promise<AutomaticPermissionResolution | null> => {
+    if (agentBetaBlocksPermission(request.permission)) {
+      return { reply: "reject", auto: false };
+    }
+    const projection = await store.projection(sessionId);
+    const verdict = permissions.evaluate(
+      request.permission,
+      request.patterns,
+      projection?.projectId,
+      sessionId,
+    );
+    if (verdict === "deny") return { reply: "reject", auto: false };
+    // A key marked "always ask" overrides allow rules and every level.
+    const vaultApproval = vaultRunPermission(request) ? vaultRunApproval(request, projection) : undefined;
+    if (vaultApproval === "always") return null;
+    if (verdict === "allow") return { reply: "once", auto: false };
+    // A Space with a guarded member never auto-answers, Full access included.
+    if (deps.guardedSpace?.(projection?.spaceId)) return null;
+    if (isSessionPlanPermission(request)) return { reply: "once", auto: true };
+    // Keys the person marked fully safe need nobody, at any level.
+    if (vaultApproval === "safe") return { reply: "once", auto: true };
+    const level = await effectiveAutoAcceptLevel(sessionId);
+    if (level === "off") return null;
+    // "auto" keys follow Auto-Approve without its risk assessment (the person
+    // judged the key); "full" keys wait for Full access.
+    if (vaultApproval === "full" && level !== "all") return null;
+    const automatic = level === "all" || vaultApproval === "auto"
+      || autoApproveMayAnswer(await permissionRisk(sessionId, request, projection));
+    if (!automatic) return null;
+    // Judgment may only take this automatic answer away, never grant one.
+    return scopeCheckMayAnswer(true, await permissionScopeOutcome(sessionId, request, level, projection, scope))
+      ? { reply: "once", auto: true }
+      : null;
+  };
+  const permissionScopeOutcome = async (
+    sessionId: string,
+    request: PermissionDecisionInput,
+    level: "routine" | "all",
+    projection: SessionProjection | null | undefined,
+    scope: PermissionScopeOptions,
+  ): Promise<ScopeCheckOutcome | undefined> => {
+    if (scope.outcome) return scope.outcome;
+    const check = deps.permissionScopeCheck?.();
+    if (!check) return undefined;
+    const preview = buildPermissionPreview({ ...request, workspaceRoots: await permissionWorkspaceRoots(projection ?? undefined) });
+    const outcome = await check.review({ sessionId, level, request: {
+      permission: request.permission,
+      ...(request.tool ? { tool: request.tool } : {}),
+      preview: { ...(preview.title ? { title: preview.title } : {}), lines: preview.lines ?? [] },
+    } }).catch((): ScopeCheckOutcome => ({ hold: false, reason: "failed" }));
+    scope.onOutcome?.(outcome);
+    return outcome;
+  };
+
+  return {
+    ownAutoAcceptSetting,
+    chainAutoAcceptLevel,
+    effectiveAutoAcceptLevel,
+    inheritedAutoAcceptLevel,
+    refreshAutoAcceptFlags,
+    refreshAutoAcceptSubtree,
+    refreshAutoAcceptFlagsOf,
+    effectiveListSettings,
+    vaultRunPermission,
+    vaultRunMetadata,
+    automaticPermissionResolution,
+  };
+}

@@ -102,7 +102,7 @@ const STEP2_SELECTORS = [
 ];
 
 /** Boxes for the requested selectors, plus every button label on screen. */
-function readStage(selectors: string[]) {
+function readStage(_selectors: string[]) {
   return (args: { selectors: string[] }) => {
     const boxes: Record<string, Box | null> = {};
     for (const selector of args.selectors) {

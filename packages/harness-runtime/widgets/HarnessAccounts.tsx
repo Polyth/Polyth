@@ -187,7 +187,7 @@ function AccountList({ host, accounts, projectId, kit }: { host: WebPackageHost;
               {role && <Badge className="pkg-harnesses-accounts-role">{t(`role.${role}`)}</Badge>}
             </span>
             <small>
-              <span className="pkg-harnesses-status" data-state={state}>{usable ? stateLabel(row, t) : t("state.unavailable")}</span>
+              <span className="pkg-harnesses-status ui-meta" data-state={state}>{usable ? stateLabel(row, t) : t("state.unavailable")}</span>
               {detail && <span>{detail}</span>}
               {renew && <span className="pkg-harnesses-expiry" data-level={expiry.level} title={expiry.date}>{expiry.text}</span>}
             </small>
@@ -254,13 +254,13 @@ function AccountList({ host, accounts, projectId, kit }: { host: WebPackageHost;
       <div className="pkg-harnesses-accounts-group">
         {own.length > 0
           ? <ul className="pkg-harnesses-accounts-list" aria-label={t("listLabel", { label: list.label })} data-manual={relay.available && relay.manual ? "true" : undefined}>{own.map((row) => renderRow(row, true))}</ul>
-          : <p className="pkg-harnesses-accounts-empty">{t("empty")}</p>}
-        {relay.available && <p className="pkg-harnesses-accounts-help">{picker.editable ? t("useHint", { relay: relay.name }) : t("useHintRelay", { relay: relay.name })}</p>}
+          : <p className="pkg-harnesses-accounts-empty ui-meta">{t("empty")}</p>}
+        {relay.available && <p className="pkg-harnesses-accounts-help ui-meta">{picker.editable ? t("useHint", { relay: relay.name }) : t("useHintRelay", { relay: relay.name })}</p>}
       </div>
       {groups.others.length > 0 && <section className="pkg-harnesses-accounts-group" aria-labelledby="pkg-harnesses-accounts-others">
         <header className="pkg-harnesses-accounts-group-head">
           <h4 id="pkg-harnesses-accounts-others">{t("group.others")}</h4>
-          <p className="pkg-harnesses-accounts-help">{t("group.othersHint")}</p>
+          <p className="pkg-harnesses-accounts-help ui-meta">{t("group.othersHint")}</p>
         </header>
         <ul className="pkg-harnesses-accounts-list">{groups.others.map((row) => renderRow(row, false))}</ul>
       </section>}
@@ -277,12 +277,12 @@ function AccountList({ host, accounts, projectId, kit }: { host: WebPackageHost;
               {list.canAddShared && <Seg label={t("whoGroup")} value={newPrivate ? "private" : "shared"} disabled={Boolean(busy)} options={[["shared", t("scope.shared")], ["private", t("scope.private")]]} onChange={(value) => setNewPrivate(value === "private")} />}
               <Button size="sm" type="submit" iconStart={AddIcon} busy={busy === "add"} disabled={Boolean(busy)}>{t("add")}</Button>
             </div>
-            <p className="pkg-harnesses-accounts-help">
+            <p className="pkg-harnesses-accounts-help ui-meta">
               {addsPrivate ? t("addPrivateHint") : t("addSharedHint")}
               {relay.view && !relay.available && <> {t("addForRelay")}</>}
             </p>
           </form>
-        : !list.unsupported && <p className="pkg-harnesses-accounts-help">{t("cannotAdd")}</p>}
+        : !list.unsupported && <p className="pkg-harnesses-accounts-help ui-meta">{t("cannotAdd")}</p>}
     </Section>
     {editingAccess && <AccessDialog
       row={editingAccess}
@@ -337,16 +337,16 @@ function AccessDialog({ row, title, people, spaces, busy, failure, t, onClose, o
         <Seg label={t("dialog.peopleGroup")} value={draft.people} options={[["everyone", t("access.everyone")], ["selected", t("dialog.onlySelected")]]} onChange={(value) => setDraft({ ...draft, people: value })} />
         {draft.people === "selected" && (personOptions.length > 0
           ? <CheckGroup label={t("dialog.allowedPeople")} columns={2} value={draft.userIds} options={personOptions.map((person) => ({ id: person.id, label: person.name }))} onChange={(userIds) => setDraft({ ...draft, userIds })} />
-          : <p className="pkg-harnesses-accounts-help">{t("dialog.peopleLoadFailed")}</p>)}
+          : <p className="pkg-harnesses-accounts-help ui-meta">{t("dialog.peopleLoadFailed")}</p>)}
       </fieldset>
       <fieldset className="pkg-harnesses-access-field" disabled={busy}>
         <legend>{t("dialog.spaces")}</legend>
         <Seg label={t("dialog.spacesGroup")} value={draft.spaces} options={[["everyone", t("dialog.everySpace")], ["selected", t("dialog.onlySelected")]]} onChange={(value) => setDraft({ ...draft, spaces: value })} />
         {draft.spaces === "selected" && (spaceOptions.length > 0
           ? <CheckGroup label={t("dialog.allowedSpaces")} columns={2} value={draft.spaceIds} options={spaceOptions.map((space) => ({ id: space.id, label: space.name }))} onChange={(spaceIds) => setDraft({ ...draft, spaceIds })} />
-          : <p className="pkg-harnesses-accounts-help">{t("dialog.spacesLoadFailed")}</p>)}
+          : <p className="pkg-harnesses-accounts-help ui-meta">{t("dialog.spacesLoadFailed")}</p>)}
       </fieldset>
-      <p className="pkg-harnesses-accounts-help">{t("dialog.appliesToYou")}</p>
+      <p className="pkg-harnesses-accounts-help ui-meta">{t("dialog.appliesToYou")}</p>
       {problem && <Notice tone="warning">{problem}</Notice>}
       {failure && <Notice tone="error" role="alert">{failure}</Notice>}
     </div>

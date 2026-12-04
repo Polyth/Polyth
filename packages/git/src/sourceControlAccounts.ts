@@ -50,7 +50,7 @@ export function createSourceControlCredentialRegistry(): SourceControlCredential
 
 // ---- transport injection -----------------------------------------------------
 
-export interface GitTransportAuth {
+interface GitTransportAuth {
   /** Origin the credential applies to, e.g. "https://github.com". */
   origin: string;
   credential: SourceControlTransportCredential;
@@ -116,7 +116,7 @@ const commitIdentity = new AsyncLocalStorage<SourceControlCommitIdentity & { uns
 const COMMIT_COMMANDS = new Set(["commit", "commit-tree", "merge", "pull", "rebase", "cherry-pick", "revert", "stash", "am", "notes", "tag"]);
 const IDENTITY_TEXT = /^[^\0-\x1f\x7f<>]{1,256}$/;
 
-export const validCommitIdentity = (value: SourceControlCommitIdentity): boolean =>
+const validCommitIdentity = (value: SourceControlCommitIdentity): boolean =>
   typeof value?.name === "string" && typeof value.email === "string"
   && IDENTITY_TEXT.test(value.name) && value.name.trim() === value.name
   && IDENTITY_TEXT.test(value.email) && /^[^\s@]+@[^\s@]+$/.test(value.email);

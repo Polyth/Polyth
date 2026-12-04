@@ -14,7 +14,7 @@ const configured = (raw: string | undefined): ReadonlySet<string> =>
   new Set((raw ?? "").split(",").map((value) => normalizeAddress(value.trim())).filter(Boolean));
 
 /** ::ffff:10.0.0.1 and 10.0.0.1 are the same peer to an operator. */
-export function normalizeAddress(address: string | undefined): string {
+function normalizeAddress(address: string | undefined): string {
   if (!address) return "";
   const value = address.trim().toLowerCase();
   return value.startsWith("::ffff:") ? value.slice(7) : value;

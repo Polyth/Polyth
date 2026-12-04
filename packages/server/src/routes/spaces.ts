@@ -40,7 +40,7 @@ type CanonicalMutationStore = TenancyStore & {
   removeMember(actorId: string, spaceId: string, userId: string, operation?: MutationOperation): void;
 };
 
-export interface SpaceRoutesDeps {
+interface SpaceRoutesDeps {
   store: TenancyStore;
   resolver: SpaceResolver;
   audit: AuditSink;

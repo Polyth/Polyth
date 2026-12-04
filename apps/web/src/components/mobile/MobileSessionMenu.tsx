@@ -42,7 +42,7 @@ import {
 import { MobileStatusIcon } from "./MobileStatusIcon.tsx";
 import "./MobileSessionMenu.css";
 
-export interface MobileSessionMenuProps {
+interface MobileSessionMenuProps {
   session: SessionProjection;
   /** The title the header shows (generated or placeholder-resolved). */
   title: string;
@@ -180,15 +180,15 @@ export default function MobileSessionMenu({
       <span className="mobile-session-menu-title" dir="auto">{title}</span>
       {/* What the chat is: its package marks and words. The title in the bar is
           often hidden, so this head is where they are always found. */}
-      <span className="mobile-session-menu-marks">
+      <span className="mobile-session-menu-marks ui-meta">
         <SessionHeaderStatus context={{ projectId: session.projectId, sessionId: session.id, workspaceMode: "chat" }} />
       </span>
       {meta && (
-        <span className="mobile-session-menu-meta">
+        <span className="mobile-session-menu-meta ui-meta">
           <span className={`mobile-session-menu-status ${status.kind}`} aria-hidden="true">
             <MobileStatusIcon kind={status.kind} />
           </span>
-          <span className="mobile-session-menu-meta-text">{meta}</span>
+          <span className="mobile-session-menu-meta-text ui-ellipsis">{meta}</span>
         </span>
       )}
     </span>

@@ -12,7 +12,7 @@
     "webEntry": "./widgets/index.tsx",
     "descriptor": {
       "name": "Glance",
-      "description": "Small tiles for the new-chat screen: a clock, the time in other cities and the weather.",
+      "description": "A local-only weather route (Open-Meteo) and time-zone helpers; no widgets.",
       "core": false,
       "enabled": false,
       "maturity": "beta",

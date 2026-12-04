@@ -28,9 +28,9 @@ import {
   WorkflowIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
 
-export const WORKFLOW_LAUNCH_REQUEST = "polyth:workflow-launch-request";
+const WORKFLOW_LAUNCH_REQUEST = "polyth:workflow-launch-request";
 
-export interface WorkflowLaunchRequest {
+interface WorkflowLaunchRequest {
   spaceId?: string;
   projectId?: string;
   sessionId?: string;
@@ -49,7 +49,6 @@ export interface WorkflowLauncherProps {
   sessionId?: string;
   draftText: string;
   workflowAttachments?: AttachmentRef[];
-  attachmentCount?: number;
   consumeDraft?: (expectedText?: string) => boolean | void;
   sourceMessageSeq?: number;
   workflowBusy?: boolean;
@@ -87,7 +86,6 @@ export default function WorkflowLauncher({
   sessionId,
   draftText,
   workflowAttachments = [],
-  attachmentCount = 0,
   consumeDraft,
   sourceMessageSeq,
   workflowBusy = false,

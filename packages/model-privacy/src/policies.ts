@@ -28,7 +28,7 @@ export interface PolicySource {
   title: string;
 }
 
-export interface PolicyEntry {
+interface PolicyEntry {
   providerID: string;
   modelID: string;
   policy: PrivacyPolicy;
@@ -41,7 +41,7 @@ export interface PolicyEntry {
   retired?: boolean;
 }
 
-export interface ProviderRule {
+interface ProviderRule {
   providerID: string;
   /** What the source says for this provider's models it does not list. */
   listedDefault: PrivacyPolicy;

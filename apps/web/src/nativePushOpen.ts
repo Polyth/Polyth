@@ -68,7 +68,7 @@ export interface NativePushOpenDeps {
  *  address no longer holds the id for a reload to retry with. */
 export const NATIVE_PUSH_OPEN_RETRY_MS: readonly number[] = [1_000, 3_000, 6_000];
 
-export type NativePushOpenOutcome = "opened" | "dropped";
+type NativePushOpenOutcome = "opened" | "dropped";
 
 /** Opens the chat of a tapped notification. The id selects only a row of the
  *  signed-in account's inbox, never a chat by itself; a row the server does
@@ -94,7 +94,7 @@ export async function openNativePushTarget(notificationId: string, deps: NativeP
   }
 }
 
-export interface NativePushTapDeps {
+interface NativePushTapDeps {
   /** The tap the native app holds for this page's server and account, if any.
    *  Claiming does not remove it: `settle` does. */
   claim(): Promise<string | undefined>;

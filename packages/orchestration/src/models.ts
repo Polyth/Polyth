@@ -17,7 +17,7 @@ export interface CatalogRow {
   connected?: boolean;
 }
 
-export interface UsedRow {
+interface UsedRow {
   harnessId: string;
   providerID: string;
   modelID: string;

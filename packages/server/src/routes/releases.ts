@@ -112,7 +112,7 @@ export function parseReleaseDownloads(payload: unknown): ReleaseDownloadsDto["re
   return { version, releaseUrl, publishedAt, downloads };
 }
 
-export interface ReleasesRouteDeps {
+interface ReleasesRouteDeps {
   fetchImpl?: ReleasesFetch;
   /** `owner/repo` value, or a getter read per request (default: the env var). */
   repository?: string | null | (() => string | null | undefined);

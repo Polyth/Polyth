@@ -95,7 +95,7 @@ export type VoicePhase =
   | "standby";
 
 /** What the pinned conversation's agent is doing. */
-export type VoiceAgentState = "idle" | "working" | "needs-input";
+type VoiceAgentState = "idle" | "working" | "needs-input";
 
 export interface VoiceModeSnapshot {
   phase: VoicePhase;
@@ -128,7 +128,7 @@ export interface VoiceModeSnapshot {
   standby?: { place: StandbyPlace; phrase: string } | null;
 }
 
-export interface VoiceLevels {
+interface VoiceLevels {
   input: number;
   output: number;
 }

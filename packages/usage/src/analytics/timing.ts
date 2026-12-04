@@ -49,7 +49,7 @@ function modelSegments(
   return segments;
 }
 
-export interface DerivedUsageTiming {
+interface DerivedUsageTiming {
   totalMs: number;
   toolMs: number;
   modelMs: number;

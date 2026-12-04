@@ -31,7 +31,7 @@ const PR_SUMMARY_SETTINGS = {
 const metricVisible = (config: Readonly<JsonObject>, metric: GithubSummaryMetric): boolean =>
   config[metric] !== false;
 
-export function GithubPrSummary({
+function GithubPrSummary({
   summary,
   config,
 }: {

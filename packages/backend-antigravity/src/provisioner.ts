@@ -14,7 +14,7 @@ import {
 import { renderCapabilityText } from "@polyth/harness-runtime/capability-text";
 import { ANTIGRAVITY_TOOL_BOUNDARY_TEXT } from "./permissions.ts";
 
-export interface AntigravityLaunchOverlay {
+interface AntigravityLaunchOverlay {
   mcpServers?: Record<string, JsonObject>;
   disabledMcpNames?: string[];
   prompt?: { text: string; capabilityIds: string[] };

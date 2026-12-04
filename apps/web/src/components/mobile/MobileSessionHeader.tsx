@@ -501,7 +501,7 @@ export function SessionQuickAccessSheet({
   const recentSection = (
     <SheetSection title={`${tr("mobile.island.recent")} · ${formatNumber(recentTotal ?? recent.length)}${recentTotalIncomplete ? "+" : ""}`}>
       {recent.length === 0 ? (
-        <p className="mobile-island-recent-empty" role="status">{tr("mobile.island.noRecent")}</p>
+        <p className="mobile-island-recent-empty ui-meta" role="status">{tr("mobile.island.noRecent")}</p>
       ) : (
         <div
           className="mobile-island-recent-scroll is-full-screen"
@@ -510,7 +510,7 @@ export function SessionQuickAccessSheet({
         >
           {recentGroups.map((group) => (
             <div className="mobile-island-recent-day" key={group.key}>
-              <h4 className="mobile-island-recent-day-label">{group.label}</h4>
+              <h4 className="mobile-island-recent-day-label ui-meta">{group.label}</h4>
               {group.sessions.map((item) => {
                 const itemStatus = resolveSessionStatus(item);
                 const itemTitle = sessionTitleOf(item, events);
@@ -553,7 +553,7 @@ export function SessionQuickAccessSheet({
               {isLoadingMore ? tr("mobile.island.loadingMore") : tr("mobile.island.loadMore")}
             </button>
           ) : recentTotal > 0 ? (
-            <p className="mobile-island-recent-end" role="status">{tr("mobile.island.allRecentShown")}</p>
+            <p className="mobile-island-recent-end ui-meta" role="status">{tr("mobile.island.allRecentShown")}</p>
           ) : null}
         </div>
       )}

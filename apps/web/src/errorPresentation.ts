@@ -8,7 +8,7 @@ import { tr } from "./i18n/index.ts";
 
 export type UiErrorCategory = "network" | "auth" | "storage" | "server" | "blocked" | "error";
 
-export interface UiErrorPresentation {
+interface UiErrorPresentation {
   /** Short, dominant heading; empty when the message has no compact label. */
   title: string;
   /** Muted supporting line; empty when the message is a single short line. */
@@ -92,7 +92,7 @@ function truncate(s: string): string {
   return s.length > MAX_ERR_LEN ? `${s.slice(0, MAX_ERR_LEN - 1).trimEnd()}…` : s;
 }
 
-export function parseInnerJsonError(jsonStr: string): string | undefined {
+function parseInnerJsonError(jsonStr: string): string | undefined {
   try {
     const body = JSON.parse(jsonStr) as Record<string, unknown>;
     if (!body || typeof body !== "object") return undefined;

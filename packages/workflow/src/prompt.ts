@@ -18,11 +18,11 @@ const HANDOFF_REQUIREMENT =
   "# Handoff requirements\n\nComplete this execution unit's instructions within the authorized scope before returning. End with the actual result, checks performed and their outcomes, and any unresolved requirements or concrete blockers. Progress notes, plans, and offers to continue are not a finished result. If your instructions permit edits, resolve actionable upstream findings and rerun affected checks; otherwise report them precisely for the next worker. Do not claim the task is complete while required work remains. When an upstream report is shortened, read its referenced child session for the full findings before acting.";
 
 /** Units share what they located so the next one does not search again. */
-export const FACTS_HEADING = "Located facts";
+const FACTS_HEADING = "Located facts";
 /** Most fact lines one unit's report contributes. */
 export const MAX_UNIT_FACTS = 20;
 /** Most fact lines a run carries, and the longest one. */
-export const MAX_RUN_FACTS = 40;
+const MAX_RUN_FACTS = 40;
 export const MAX_FACT_CHARS = 240;
 /** Share of a unit's prompt the facts may take. */
 const MAX_FACTS_PROMPT = 3_000;

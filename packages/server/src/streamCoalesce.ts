@@ -17,7 +17,7 @@ export const STREAM_CHECKPOINT_MS = 250;
  *  never waits out the window and memory stays bounded. */
 export const STREAM_CHECKPOINT_MAX_CHARS = 4096;
 
-export type StreamChunkType = "assistant/chunk" | "assistant/reasoning-chunk";
+type StreamChunkType = "assistant/chunk" | "assistant/reasoning-chunk";
 
 export interface StreamChunk {
   type: StreamChunkType;

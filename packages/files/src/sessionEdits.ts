@@ -54,7 +54,7 @@ export interface SessionEditCall {
   truncated?: true;
 }
 
-export interface SessionEditSource {
+interface SessionEditSource {
   sessionId: string;
   title: string;
   createdAt: number;

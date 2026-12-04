@@ -228,7 +228,7 @@ export function createMonitoringService(host: ServerPackageHost) {
 export type MonitoringService = ReturnType<typeof createMonitoringService>;
 
 /** What the chat routes need from the alert loop, which owns incident state. */
-export interface MonitoringIncidents {
+interface MonitoringIncidents {
   incident(space: SpaceContext, projectId: string): Promise<MonitoringIncident | null>;
   ask(space: SpaceContext, projectId: string): Promise<MonitoringIncident>;
 }

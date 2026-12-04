@@ -3,7 +3,7 @@ import type { AudioAnalysis } from "../src/audio/analysis.ts";
 import type { StudioState } from "../src/index.ts";
 import type { StudioClient, StudioScope } from "./client.ts";
 
-export interface StudioData {
+interface StudioData {
   loading: boolean;
   error: string;
   state: StudioState | null;

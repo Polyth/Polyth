@@ -47,7 +47,7 @@ export function WorkflowRunOutcome({ run, readOnly = false }: { run: WorkflowRun
       <div className="workflow-run-usage-row">
         {choosing ? (
           <>
-            <span className="workflow-run-usage-text">{tr("workflowview.outcomeQuestion")}</span>
+            <span className="workflow-run-usage-text ui-meta">{tr("workflowview.outcomeQuestion")}</span>
             {VALUES.map((value) => (
               <Button
                 key={value}
@@ -63,7 +63,7 @@ export function WorkflowRunOutcome({ run, readOnly = false }: { run: WorkflowRun
           </>
         ) : (
           <>
-            <span className="workflow-run-usage-text">
+            <span className="workflow-run-usage-text ui-meta">
               {tr("workflowview.outcomeResult", { value: tr(LABEL[recorded.value]) })}
               {" · "}
               {tr(recorded.by === "person" ? "workflowview.outcomeByPerson" : "workflowview.outcomeByAgent")}

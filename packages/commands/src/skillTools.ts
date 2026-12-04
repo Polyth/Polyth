@@ -36,7 +36,7 @@ const scopeOf = (value: unknown): CapabilityInstallationScope => {
   throw fail("invalid-input", "scope must be project or space");
 };
 
-export interface SkillToolDeps {
+interface SkillToolDeps {
   skills: SkillService;
   catalog: SkillCatalog;
   library: SkillLibrary;

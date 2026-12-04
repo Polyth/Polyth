@@ -30,7 +30,7 @@ import { isSystemContext } from "./sessionPeople.ts";
 export const PERSONAL_MCP_PACKAGE = "mcp";
 const MAX_PERSONAL_SERVERS = 64;
 
-export interface McpProjectorServer {
+interface McpProjectorServer {
   id: string;
   name: string;
   enabled: boolean;
@@ -61,7 +61,7 @@ export interface McpCreateInput {
   raw?: Record<string, unknown>;
 }
 
-export interface McpPatchInput {
+interface McpPatchInput {
   name?: string;
   transport?: McpTransport;
   secrets?: Record<string, string>;

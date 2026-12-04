@@ -5,7 +5,7 @@ import {
 import { workspacePresentationKey } from "../../../apps/web/src/store.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
-export type SourceControlRemoteDirection = "fetch" | "push";
+type SourceControlRemoteDirection = "fetch" | "push";
 
 export interface RepositorySourceControlRemote {
   remoteName: string;

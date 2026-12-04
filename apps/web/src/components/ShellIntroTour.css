@@ -306,8 +306,6 @@
 /* A quiet line under a step's button: what happens after it. */
 .shell-intro-note {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.45;
 }
 

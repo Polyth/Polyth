@@ -190,7 +190,7 @@ export default function ConversationStartDialog({
 
   const body = (
     <div className="conversation-create">
-      {loading && <p className="conversation-create-status">{tr("common.loading")}</p>}
+      {loading && <p className="conversation-create-status ui-meta">{tr("common.loading")}</p>}
       {!loading && loadError !== null && (
         <Notice tone="error" role="alert">{friendlyError(tr("conversation.peopleFailed"), loadError)}</Notice>
       )}
@@ -205,7 +205,7 @@ export default function ConversationStartDialog({
         </section>
       )}
       <label className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.startInstruction")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.startInstruction")}</span>
         <Textarea
           value={prompt}
           rows={3}
@@ -214,12 +214,12 @@ export default function ConversationStartDialog({
         />
       </label>
       <label className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.titleLabel")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.titleLabel")}</span>
         <TextInput value={title} onChange={(event) => setTitle(event.target.value)} />
       </label>
       {projectless && (
         <div className="conversation-field">
-          <span className="conversation-field-label">{tr("conversation.startProject")}</span>
+          <span className="conversation-field-label ui-meta">{tr("conversation.startProject")}</span>
           <Select
             label={tr("conversation.startProject")}
             value={targetProjectId ?? ""}
@@ -229,7 +229,7 @@ export default function ConversationStartDialog({
         </div>
       )}
       <div className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.startModel")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.startModel")}</span>
         <ModelPicker
           className="conversation-start-model"
           models={models}
@@ -264,15 +264,15 @@ export default function ConversationStartDialog({
         />
       </div>
       <div className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.startPeople")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.startPeople")}</span>
         {!loading && participants.length === 0 && (
-          <p className="conversation-start-empty">{tr("conversation.noParticipants")}</p>
+          <p className="conversation-start-empty ui-meta">{tr("conversation.noParticipants")}</p>
         )}
         <ul className="conversation-start-people">
           {participants.map((participant) => (
             <li className="conversation-start-person" key={participant.userId}>
               <span className="person-mark" aria-hidden="true">{personInitials(participant.name || participant.userId)}</span>
-              <span className="conversation-start-person-name" dir="auto">
+              <span className="conversation-start-person-name ui-ellipsis" dir="auto">
                 {participant.name || participant.userId}
               </span>
               <Select

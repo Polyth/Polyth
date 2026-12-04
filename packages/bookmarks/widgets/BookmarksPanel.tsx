@@ -148,7 +148,7 @@ function BookmarkRow({ host, bookmark, open, active, onToggle, onJump, onCopy, o
           <span className="bm-row-glyph" aria-hidden="true"><Icon icon={KIND_ICONS[bookmark.kind]} size="sm" /></span>
           <span className="bm-row-text">
             <bdi className="bm-row-title">{bookmark.title}</bdi>
-            <span className="bm-row-meta">{metaOf(bookmark)}</span>
+            <span className="bm-row-meta ui-meta">{metaOf(bookmark)}</span>
           </span>
         </button>
         <IconButton
@@ -359,12 +359,12 @@ export default function BookmarksPanel({ host, projectId, sessionId, active }: {
       )}
 
       {project.error && !project.loaded ? (
-        <p className="bm-status" role="alert">
+        <p className="bm-status ui-meta" role="alert">
           {tr("bookmarks.failed.load")}
           <Button size="sm" variant="ghost" onClick={() => { if (projectId) void refreshBookmarks(projectId); }}>{tr("bookmarks.retry")}</Button>
         </p>
       ) : !project.loaded ? (
-        <p className="bm-status" role="status"><Spinner size="sm" />{tr("bookmarks.loading")}</p>
+        <p className="bm-status ui-meta" role="status"><Spinner size="sm" />{tr("bookmarks.loading")}</p>
       ) : tab === "bookmarks" ? (
         shown.length === 0 ? (
           <EmptyState variant="panel" title={tr("bookmarks.empty.title")} description={tr("bookmarks.empty.body")} />
@@ -375,7 +375,7 @@ export default function BookmarksPanel({ host, projectId, sessionId, active }: {
                 {scope === "project" && (
                   <h3 className="bm-group-head">
                     <bdi>{group.key ? group.title ?? tr("bookmarks.chat.untitled") : tr("bookmarks.chat.notes")}</bdi>
-                    {group.deleted && <span className="bm-group-state">{tr("bookmarks.chat.deleted")}</span>}
+                    {group.deleted && <span className="bm-group-state ui-meta">{tr("bookmarks.chat.deleted")}</span>}
                   </h3>
                 )}
                 <ul className="bm-list">
@@ -395,7 +395,7 @@ export default function BookmarksPanel({ host, projectId, sessionId, active }: {
                 </ul>
               </section>
             ))}
-            <p className="bm-privacy">{tr("bookmarks.privacy")}</p>
+            <p className="bm-privacy ui-meta">{tr("bookmarks.privacy")}</p>
           </div>
         )
       ) : linkGroups.length === 0 ? (

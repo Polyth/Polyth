@@ -16,19 +16,19 @@ import {
 export type { WorkbenchPresentation, WorkbenchRegion };
 export { WORKBENCH_REGIONS };
 
-export interface RegionState {
+interface RegionState {
   surfaces: string[];
   active: string | null;
 }
 
-export interface DockedPlacement { presentation: "docked"; region: WorkbenchRegion }
-export interface FloatingPlacement { presentation: "floating" }
-export interface FullscreenPlacement {
+interface DockedPlacement { presentation: "docked"; region: WorkbenchRegion }
+interface FloatingPlacement { presentation: "floating" }
+interface FullscreenPlacement {
   presentation: "fullscreen";
   /** Where the surface returns when fullscreen ends. */
   previous: DockedPlacement | FloatingPlacement;
 }
-export type SurfacePlacement = DockedPlacement | FloatingPlacement | FullscreenPlacement;
+type SurfacePlacement = DockedPlacement | FloatingPlacement | FullscreenPlacement;
 
 export interface SurfaceSize {
   /** Docked inline size beside Chat / floating window width (px). */
@@ -78,7 +78,7 @@ export function emptyLayout(): WorkbenchLayout {
   };
 }
 
-export function isWorkbenchRegion(value: unknown): value is WorkbenchRegion {
+function isWorkbenchRegion(value: unknown): value is WorkbenchRegion {
   return typeof value === "string" && (WORKBENCH_REGIONS as readonly string[]).includes(value);
 }
 
@@ -113,7 +113,7 @@ export function layoutFromTemplate(template: WorkbenchLayoutTemplate): Workbench
 
 // ---- queries ----------------------------------------------------------------------
 
-export function regionOf(layout: WorkbenchLayout, surfaceId: string): WorkbenchRegion | null {
+function regionOf(layout: WorkbenchLayout, surfaceId: string): WorkbenchRegion | null {
   for (const region of WORKBENCH_REGIONS) {
     if (layout.regions[region].surfaces.includes(surfaceId)) return region;
   }
@@ -171,7 +171,7 @@ function withRegion(layout: WorkbenchLayout, region: WorkbenchRegion, next: Regi
 }
 
 /** Remove a surface from wherever it is (no-op when absent). */
-export function detachSurface(layout: WorkbenchLayout, surfaceId: string): WorkbenchLayout {
+function detachSurface(layout: WorkbenchLayout, surfaceId: string): WorkbenchLayout {
   let next = layout;
   if (next.fullscreen?.surfaceId === surfaceId) next = { ...next, fullscreen: null };
   if (next.floating.includes(surfaceId)) next = { ...next, floating: next.floating.filter((id) => id !== surfaceId) };
@@ -209,7 +209,7 @@ function dockInto(
   };
 }
 
-export function allowedRegion(
+function allowedRegion(
   requested: WorkbenchRegion | undefined,
   constraints: SurfaceConstraints,
   home?: WorkbenchRegion,

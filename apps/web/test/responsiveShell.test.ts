@@ -14,6 +14,15 @@ import {
 } from "../src/responsiveShell.ts";
 import { readWebStyles } from "./webStyles.ts";
 
+/** Resolve a z-index token from tokens.css (integer or calc(var(--x) + n)). */
+function resolveZ(tokens: string, name: string): number {
+  const value = tokens.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim();
+  assert.ok(value, `${name} is declared in tokens.css`);
+  if (/^\d+$/.test(value)) return Number(value);
+  const calc = value.match(/^calc\(var\((--[\w-]+)\)\s*\+\s*(\d+)\)$/);
+  assert.ok(calc, `${name} is an integer or calc(var(--token) + n): ${value}`);
+  return resolveZ(tokens, calc[1]!) + Number(calc[2]);
+}
 const read = (rel: string) =>
   rel === "../src/styles.css"
     ? readWebStyles()
@@ -203,9 +212,12 @@ test("modal surfaces share the Dialog focus contract (no copied traps)", async (
   );
   assert.match(
     css,
-    /\.panel-sheet-backdrop\s*\{[^}]*z-index:\s*119[^}]*\}[\s\S]*?\.sheet-backdrop\s*\{[^}]*z-index:\s*var\(--z-overlay\)/s,
+    /\.panel-sheet-backdrop\s*\{[^}]*z-index:\s*var\(--z-sheet-backdrop\)[^}]*\}[\s\S]*?\.sheet-backdrop\s*\{[^}]*z-index:\s*var\(--z-overlay\)/s,
     "the panel remains above its own backdrop while shared sheets stay topmost",
   );
+  const tokens = await read("../src/tokens.css");
+  assert.equal(resolveZ(tokens, "--z-sheet-backdrop"), 119, "the panel backdrop token resolves to the shell's 119 layer");
+  assert.ok(resolveZ(tokens, "--z-sheet-backdrop") < resolveZ(tokens, "--z-overlay"), "shared sheets stay above the panel backdrop");
   assert.ok(rail.includes("export function NarrowPanelTrigger"), "panel trigger exported for the header");
   assert.ok(rail.includes("useRailSurfaceModel"), "trigger and host share one visibleSurfaces model");
 });

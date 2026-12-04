@@ -333,7 +333,7 @@ function DestinationPicker({
         </span>
         <span className="isolation-target-text">
           <span className="isolation-target-name">
-            <span className="isolation-target-branch">{targetLabel(destination.branch)}</span>
+            <span className="isolation-target-branch ui-ellipsis">{targetLabel(destination.branch)}</span>
             {destination.origin && <span className="isolation-target-tag">{tr("isolation.targetOrigin")}</span>}
           </span>
           {destination.path !== undefined && (
@@ -359,10 +359,10 @@ function DestinationPicker({
         <span className="ui-dock-card-row-value isolation-target-value">
           {selected ? (
             <>
-              <span className="isolation-target-branch">{targetLabel(selected.branch)}</span>
-              {selected.path === undefined && <span className="isolation-target-hint">{tr("isolation.targetOpensCheckout")}</span>}
+              <span className="isolation-target-branch ui-ellipsis">{targetLabel(selected.branch)}</span>
+              {selected.path === undefined && <span className="isolation-target-hint ui-ellipsis">{tr("isolation.targetOpensCheckout")}</span>}
             </>
-          ) : <span className="isolation-target-hint">{tr("isolation.chooseDestination")}</span>}
+          ) : <span className="isolation-target-hint ui-ellipsis">{tr("isolation.chooseDestination")}</span>}
         </span>
         <span className="ui-dock-card-row-end isolation-target-change">
           {tr("isolation.changeDestination")}
@@ -415,7 +415,7 @@ function DestinationPicker({
               </div>
             )}
             {shownCheckedOut.length + shownOthers.length === 0 && (
-              <p className="isolation-target-empty" role="status">{tr("isolation.noMatchingBranches")}</p>
+              <p className="isolation-target-empty ui-meta" role="status">{tr("isolation.noMatchingBranches")}</p>
             )}
           </div>
         </div>
@@ -1280,7 +1280,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
               </li>
             ))}
             {conflictFiles.length > 8 && (
-              <li className="isolation-card-conflict-more">
+              <li className="isolation-card-conflict-more ui-meta">
                 {tr("isolation.conflictFilesMore", { count: String(conflictFiles.length - 8) })}
               </li>
             )}
@@ -1300,7 +1300,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
               </li>
             ))}
             {delegated.length > 8 && (
-              <li className="isolation-card-conflict-more">
+              <li className="isolation-card-conflict-more ui-meta">
                 {tr("isolation.conflictFilesMore", { count: String(delegated.length - 8) })}
               </li>
             )}

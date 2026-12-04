@@ -7,7 +7,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-export interface CodexAccountIdentity {
+interface CodexAccountIdentity {
     email?: string;
     /** ChatGPT plan type, for example `plus`, `pro` or `team`. */
     plan?: string;

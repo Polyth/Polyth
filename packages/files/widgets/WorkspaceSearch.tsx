@@ -14,7 +14,7 @@ const safeSearchPath = (value: string): boolean => Boolean(value)
   && !value.includes("\0") && !value.includes("\\") && !value.startsWith("/")
   && !/^[A-Za-z]:/.test(value) && !value.split("/").some((segment) => !segment || segment === "..");
 
-export interface WorkspaceSearchGroup {
+interface WorkspaceSearchGroup {
   repository: WorkspaceRepository;
   hits: FileContentSearchHit[];
   truncated: boolean;
@@ -26,7 +26,7 @@ const errorMessage = (error: unknown): string =>
 
 /** Keep one result/error row per repository so a partial workspace failure is
  * visible and cannot be mistaken for an empty search. */
-export async function fetchWorkspaceSearch(
+async function fetchWorkspaceSearch(
   projectId: string,
   sessionId: string | null,
   repositories: readonly WorkspaceRepository[],
@@ -197,7 +197,7 @@ export default function WorkspaceSearch({
           </div>
         </div>}
       />
-      <div className="workspace-search-state" aria-live="polite">
+      <div className="workspace-search-state ui-meta" aria-live="polite">
         {loading && <><Spinner /> <span>{tr("wsearch.searching")}</span></>}
         {!loading && requestError && <span className="workspace-search-error" role="alert">{requestError}</span>}
         {!loading && !requestError && scopeError && <span className="workspace-search-error" role="alert">{scopeError}</span>}
@@ -229,8 +229,8 @@ export default function WorkspaceSearch({
                     mode="range"
                   >
                     <span className="workspace-search-result-location">
-                      <span className="workspace-search-result-path">{hit.path}</span>
-                      <span className="workspace-search-result-line">{hit.line}:{hit.column}</span>
+                      <span className="workspace-search-result-path ui-ellipsis">{hit.path}</span>
+                      <span className="workspace-search-result-line ui-meta">{hit.line}:{hit.column}</span>
                     </span>
                     <code>{hit.preview}</code>
                   </ResourceLink>
@@ -250,8 +250,8 @@ export default function WorkspaceSearch({
                   title={tr("wsearch.openAt", { path: hit.path, line: hit.line })}
                 >
                   <span className="workspace-search-result-location">
-                    <span className="workspace-search-result-path">{hit.path}</span>
-                    <span className="workspace-search-result-line">{hit.line}:{hit.column}</span>
+                    <span className="workspace-search-result-path ui-ellipsis">{hit.path}</span>
+                    <span className="workspace-search-result-line ui-meta">{hit.line}:{hit.column}</span>
                   </span>
                   <code>{hit.preview}</code>
                 </button>

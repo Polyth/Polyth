@@ -6,7 +6,7 @@ import { Button, CloseIcon, Dialog, IconButton, Select, TextInput } from "../../
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { getModelPrefs, toggleModelFavorite } from "./modelPrefs.ts";
 
-export interface CustomProviderDialogValues {
+interface CustomProviderDialogValues {
   id?: string;
   name: string;
   baseURL: string;
@@ -268,7 +268,7 @@ export default function CustomProviderDialog({
             </label>
             <div className="custom-provider-headers">
               <span>{tr("settings.modelspage.customHeaders")}</span>
-              <p className="custom-provider-readonly">{tr("settings.modelspage.customHeadersHint")}</p>
+              <p className="custom-provider-readonly ui-meta">{tr("settings.modelspage.customHeadersHint")}</p>
               {headers.map((row) => (
                 <div key={row.key} className="custom-provider-header-row">
                   <TextInput
@@ -341,9 +341,9 @@ export default function CustomProviderDialog({
               {tr("settings.modelspage.discoverModels")}
             </Button>
             {authMode === "api-key" && (
-              <p className="custom-provider-readonly">{tr("settings.modelspage.rediscoverNeedsKey")}</p>
+              <p className="custom-provider-readonly ui-meta">{tr("settings.modelspage.rediscoverNeedsKey")}</p>
             )}
-            {discoverMessage && <p className="custom-provider-discover-msg">{discoverMessage}</p>}
+            {discoverMessage && <p className="custom-provider-discover-msg ui-meta">{discoverMessage}</p>}
             {configuredModels.length > 0 && (
               <ul className="custom-provider-model-list">
                 {configuredModels.map((modelId) => (
@@ -380,7 +380,7 @@ export default function CustomProviderDialog({
         )}
         {error && <div className="form-error" role="alert">{error}</div>}
         {readOnly && (
-          <p className="custom-provider-readonly">{tr("settings.modelspage.configuredOutsideHint")}</p>
+          <p className="custom-provider-readonly ui-meta">{tr("settings.modelspage.configuredOutsideHint")}</p>
         )}
       </div>
     </Dialog>

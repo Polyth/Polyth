@@ -42,7 +42,7 @@ function occurrences(text: string, label: string): number[] {
 }
 
 /** One `@label` of a draft that stands for a chat: `[start, end)` in the text. */
-export interface ChatMentionSpan {
+interface ChatMentionSpan {
   start: number;
   end: number;
   ref: ChatMentionRef;

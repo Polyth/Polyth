@@ -1,6 +1,6 @@
 import type { KeyChord, Modifier } from "./keys.ts";
 
-export type ComputerPlatform = "linux-x11" | "macos" | "windows";
+type ComputerPlatform = "linux-x11" | "macos" | "windows";
 
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
@@ -24,14 +24,14 @@ export interface DesktopState {
   cursor: Point;
 }
 
-export interface CaptureRequest {
+interface CaptureRequest {
   /** Screen area to capture, in driver coordinates; the whole primary display when absent. */
   region?: Rect;
   /** The PNG is scaled down (never up) to exactly this size. */
   output: Size;
 }
 
-export interface CaptureResult extends DesktopState {
+interface CaptureResult extends DesktopState {
   png: Buffer;
 }
 
@@ -44,7 +44,7 @@ export interface DesktopWindow {
   focused?: boolean;
 }
 
-export interface DriverProbe {
+interface DriverProbe {
   ok: boolean;
   /** What is missing or not allowed, phrased for the person. */
   reason?: string;

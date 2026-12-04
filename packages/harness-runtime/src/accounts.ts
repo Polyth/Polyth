@@ -25,8 +25,6 @@ import {
 import {
     allowsInteractiveProviderAuth,
     harnessUsableByUser,
-    type HarnessContext,
-    type HarnessDescriptor,
     normalizeHarnessAccessList,
     type DeploymentProfile,
     type Disposable,

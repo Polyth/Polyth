@@ -33,7 +33,7 @@ export interface PageReport {
   errors: BugReportError[];
 }
 
-export interface ReportSheetProps {
+interface ReportSheetProps {
   host: WebPackageHost;
   bridge: ReportBridge;
   capture: ReportCapture;
@@ -451,7 +451,7 @@ export function ReportSheet({ host, bridge, capture, page, privateAreas, onClose
 
   const form = (
     <form className="bug-report-sheet" onSubmit={(event) => { event.preventDefault(); void submit(); }} onKeyDown={onKeyDown} onPaste={onPaste}>
-      <p className="bug-report-sheet__lead">{t("bugreport.lead")}</p>
+      <p className="bug-report-sheet__lead ui-meta">{t("bugreport.lead")}</p>
       <Choice
         label={t("bugreport.kindLabel")}
         value={kind}
@@ -523,7 +523,7 @@ export function ReportSheet({ host, bridge, capture, page, privateAreas, onClose
         </div>
         <div className="bug-report-reveal" id={`${ids}-who`} data-open={whoOpen ? "true" : "false"} inert={!whoOpen}>
           <div className="bug-report-reveal__inner bug-report-sheet__who">
-            <span className="bug-report-sheet__question" aria-hidden="true">{t("bugreport.roleLabel")}</span>
+            <span className="bug-report-sheet__question ui-meta" aria-hidden="true">{t("bugreport.roleLabel")}</span>
             <Choice
               label={t("bugreport.roleLabel")}
               value={role}
@@ -533,7 +533,7 @@ export function ReportSheet({ host, bridge, capture, page, privateAreas, onClose
               optionClassName="bug-report-chip"
               render={(value) => roleLabel(value)}
             />
-            <span className="bug-report-sheet__question" aria-hidden="true">{t("bugreport.experienceLabel")}</span>
+            <span className="bug-report-sheet__question ui-meta" aria-hidden="true">{t("bugreport.experienceLabel")}</span>
             <Choice
               label={t("bugreport.experienceLabel")}
               value={experience}
@@ -578,7 +578,7 @@ export function ReportSheet({ host, bridge, capture, page, privateAreas, onClose
       <dt>{term}</dt>
       <dd data-off={off ? "true" : undefined}>
         {value}
-        {more && <span className="bug-report-privacy__more">{more}</span>}
+        {more && <span className="bug-report-privacy__more ui-meta">{more}</span>}
       </dd>
     </div>
   );
@@ -620,7 +620,7 @@ export function ReportSheet({ host, bridge, capture, page, privateAreas, onClose
       {bridge.forget && (
         <div className="bug-report-privacy__forget">
           <Button size="sm" variant="quiet" busy={forgetting} onClick={() => void forget()}>{t("bugreport.forget")}</Button>
-          <span className="bug-report-sheet__hint">{t("bugreport.forgetHint")}</span>
+          <span className="bug-report-sheet__hint ui-meta">{t("bugreport.forgetHint")}</span>
         </div>
       )}
     </div>

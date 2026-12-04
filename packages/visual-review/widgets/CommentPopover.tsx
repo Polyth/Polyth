@@ -8,7 +8,7 @@ import { markNumber, removeMark, setComment } from "../src/shared.ts";
 import { updateDraft, type ReviewTarget } from "./draftStore.ts";
 import { getMode, isCoarsePointer, setMode, useReview } from "./modeState.ts";
 
-export interface CommentPopoverProps {
+interface CommentPopoverProps {
   target: ReviewTarget;
   markId: string;
   /** What the mark is, in a few words: a shape, or a page element. Plain text. */

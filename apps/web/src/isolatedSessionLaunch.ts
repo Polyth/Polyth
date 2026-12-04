@@ -4,7 +4,7 @@ import { openSession, startIsolatedSession, type IsolatedSessionOptions } from "
 import { friendlyError } from "./settings.ts";
 import { tr } from "./i18n/index.ts";
 
-export interface IsolatedSessionLaunch {
+interface IsolatedSessionLaunch {
   projectId: string;
   /** Worktree the dialog was opened for; a retry reopens it there. */
   worktreePath?: string;

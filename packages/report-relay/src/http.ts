@@ -8,7 +8,7 @@ import { INBOX_PAGE, INBOX_PAGE_HEADERS } from "./inboxPage.ts";
 
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
 
-export interface ReportRelayHttpOptions {
+interface ReportRelayHttpOptions {
   testMode?: boolean;
   /** Explicit only: a reverse proxy is responsible for TLS before this HTTP listener. */
   tlsTerminated?: boolean;
@@ -17,7 +17,7 @@ export interface ReportRelayHttpOptions {
   trustedProxy?: string;
 }
 
-export interface ReportRelayListenOptions extends ReportRelayHttpOptions {
+interface ReportRelayListenOptions extends ReportRelayHttpOptions {
   host: string;
   port: number;
 }
@@ -26,7 +26,7 @@ function guard(options: ReportRelayHttpOptions): void {
   if (!options.testMode && !options.tlsTerminated) throw new Error("relay requires TLS termination");
 }
 
-export function createReportRelayHttpServer(relay: ReportRelay, options: ReportRelayHttpOptions = {}): Server {
+function createReportRelayHttpServer(relay: ReportRelay, options: ReportRelayHttpOptions = {}): Server {
   guard(options);
   const server = createServer((request, response) => { void route(relay, options, request, response); });
   server.headersTimeout = 5_000;

@@ -129,7 +129,7 @@ export function Section({ title, hint, action, itemId, tone, children }: {
       <div className="settings-section-head">
         <div className="settings-section-copy">
           <Heading className="settings-section-title" id={headingId}>{title}</Heading>
-          {hint && <p className="settings-section-hint">{hint}</p>}
+          {hint && <p className="settings-section-hint ui-meta">{hint}</p>}
         </div>
         {action && <div className="settings-section-action">{action}</div>}
       </div>
@@ -167,14 +167,14 @@ export function ItemList({ label, className, children }: {
   );
 }
 
-export interface ItemRowSelection {
+interface ItemRowSelection {
   checked: boolean;
   onChange: (checked: boolean) => void;
   /** Accessible name of the checkbox ("Select Git"). */
   label: string;
 }
 
-export interface ItemRowProps extends Omit<ComponentProps<"div">, "title" | "children" | "role"> {
+interface ItemRowProps extends Omit<ComponentProps<"div">, "title" | "children" | "role"> {
   /** The item's mark, shown on a quiet tile. */
   icon: ReactNode;
   title: string;
@@ -249,7 +249,7 @@ export function ItemRow({
       <span className="settings-list-tile" aria-hidden="true">{icon}</span>
       <div className="settings-list-title">
         <strong><HighlightedText text={title} {...(highlight ? { query: highlight } : {})} /></strong>
-        {meta && <span className="settings-list-meta">{meta}</span>}
+        {meta && <span className="settings-list-meta ui-meta">{meta}</span>}
       </div>
       {description && (
         <p className="settings-list-desc" id={descriptionId}>
@@ -341,7 +341,7 @@ export function DisclosureRow({ label, value, control, open = false, animate = t
           onClick={(event) => onToggle?.(event.currentTarget)}
         >
           <span className="settings-disclosure-label">{label}</span>
-          <span className="settings-disclosure-value">{value}</span>
+          <span className="settings-disclosure-value ui-ellipsis">{value}</span>
           <span className="settings-disclosure-chevron" aria-hidden="true"><Icon icon={ChevronDownIcon} size="sm" /></span>
         </button>
       )}
@@ -387,7 +387,7 @@ export function FormField({ label, hint, error, optional = false, children }: {
   );
   const notes = (
     <>
-      {hint && <span className="settings-field-hint" id={hintId}>{hint}</span>}
+      {hint && <span className="settings-field-hint ui-meta" id={hintId}>{hint}</span>}
       {error && <span className="settings-field-error" id={errorId} role="alert">{error}</span>}
     </>
   );
@@ -523,7 +523,7 @@ export function NumberField({ value, onCommit, label, unit, min, max, step = 1, 
         onBlur={commit}
         onKeyDown={onKeyDown}
       />
-      {unit && <span className="settings-number-unit" aria-hidden="true">{unit}</span>}
+      {unit && <span className="settings-number-unit ui-meta" aria-hidden="true">{unit}</span>}
     </span>
   );
 }
@@ -647,7 +647,7 @@ export function Seg<T extends string | number>({ value, options, onChange, label
   );
 }
 
-export interface SettingsEmptyAction {
+interface SettingsEmptyAction {
   label: string;
   onClick: () => void;
 }
@@ -697,7 +697,7 @@ export function EmptyState({ title, body, busy = false, icon, action, compact = 
   );
 }
 
-export interface SettingsErrorText {
+interface SettingsErrorText {
   /** One plain sentence for the reader. */
   message: string;
   /** Raw technical text for the details disclosure (never the headline). */

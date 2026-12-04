@@ -11,7 +11,7 @@ export interface BrowserClient {
   locale: string;
 }
 
-export interface BrowserFacts {
+interface BrowserFacts {
   userAgent: string;
   /** `navigator.userAgentData.platform` where the browser has it. */
   uaPlatform?: string;

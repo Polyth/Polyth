@@ -20,7 +20,7 @@ const MULTIPART_LIMIT = 5 * 1024 * 1024;
 const UPLOAD_LIMIT = 100 * 1024 * 1024;
 const MAX_PERMISSION_PAGES = 50;
 
-export type DriveFileKind =
+type DriveFileKind =
   | "folder" | "document" | "spreadsheet" | "presentation" | "drawing"
   | "form" | "shortcut" | "google-other" | "file";
 
@@ -50,7 +50,7 @@ export interface DriveFile {
   exportFormats?: string[];
 }
 
-export interface DrivePermission {
+interface DrivePermission {
   id: string;
   type: string;
   role: string;
@@ -60,13 +60,13 @@ export interface DrivePermission {
   expirationTime?: string;
 }
 
-export interface DriveFileList {
+interface DriveFileList {
   files: DriveFile[];
   nextPageToken?: string;
   incompleteSearch: boolean;
 }
 
-export interface DriveSearchInput {
+interface DriveSearchInput {
   text?: string;
   name?: string;
   mimeType?: string;
@@ -83,7 +83,7 @@ export interface DriveSearchInput {
   signal?: AbortSignal;
 }
 
-export interface DriveListInput {
+interface DriveListInput {
   folderId?: string;
   pageSize?: number;
   pageToken?: string;
@@ -91,14 +91,14 @@ export interface DriveListInput {
   signal?: AbortSignal;
 }
 
-export interface DriveReadInput {
+interface DriveReadInput {
   fileId: string;
   format?: string;
   maxBytes?: number;
   signal?: AbortSignal;
 }
 
-export interface DriveContent {
+interface DriveContent {
   file: DriveFile;
   mimeType: string;
   data: Uint8Array;
@@ -106,7 +106,7 @@ export interface DriveContent {
   format?: string;
 }
 
-export interface DriveUploadInput {
+interface DriveUploadInput {
   /** Required unless `fileId` is set. */
   name?: string;
   data: Uint8Array;
@@ -119,10 +119,10 @@ export interface DriveUploadInput {
   signal?: AbortSignal;
 }
 
-export type DriveShareRole = "reader" | "commenter" | "writer" | "fileOrganizer" | "organizer";
-export type DriveShareType = "user" | "group" | "domain" | "anyone";
+type DriveShareRole = "reader" | "commenter" | "writer" | "fileOrganizer" | "organizer";
+type DriveShareType = "user" | "group" | "domain" | "anyone";
 
-export interface DriveShareInput {
+interface DriveShareInput {
   fileId: string;
   role: DriveShareRole;
   type: DriveShareType;
@@ -707,4 +707,3 @@ export function createDriveService(client: GoogleClient) {
   return { search, list, get, readContent, upload, createFolder, move, copy, rename, trash, deletePermanently, listPermissions, share, unshare };
 }
 
-export type DriveService = ReturnType<typeof createDriveService>;

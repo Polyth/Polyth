@@ -8,7 +8,7 @@ import { applyEvent, setUiError, useStore } from "../store.ts";
 
 const pinnedBySource = new WeakMap<readonly SessionEvent[], Map<number, boolean>>();
 
-export function pinnedState(events: readonly SessionEvent[] | undefined, seq: number): boolean {
+function pinnedState(events: readonly SessionEvent[] | undefined, seq: number): boolean {
   if (!events) return false;
   let map = pinnedBySource.get(events);
   if (!map) {

@@ -11,10 +11,10 @@ import type { WaitConditionProvider, WaitConditionRegistry } from "./index.ts";
 import { allowedRoots, confineFile, fail, fileAppeared, identifyProcess, nativeBackgroundTaskOf, processGone, workspaceRoots, type ProcessIdentity } from "./local.ts";
 
 /** A wait is the host's `SessionWait`: the chat's projection lists it. */
-export const WAIT_STARTED_EVENT = SESSION_WAIT_ARMED_EVENT;
-export const WAIT_ENDED_EVENT = SESSION_WAIT_ENDED_EVENT;
+const WAIT_STARTED_EVENT = SESSION_WAIT_ARMED_EVENT;
+const WAIT_ENDED_EVENT = SESSION_WAIT_ENDED_EVENT;
 export const MAX_PENDING_PER_CHAT = 8;
-export const MAX_PENDING_PER_SPACE = 200;
+const MAX_PENDING_PER_SPACE = 200;
 const DEFAULT_TIMEOUT_MINUTES = 120;
 const MAX_SEND_ATTEMPTS = 10;
 const BACKOFF_BASE_MS = 10_000;
@@ -22,10 +22,10 @@ const BACKOFF_CAP_MS = 15 * 60_000;
 const PRUNE_AFTER_MS = 24 * 3_600_000;
 const FILE = "waits.json";
 
-export type WaitKind = "pid" | "file" | "seconds" | (string & {});
-export type WaitState = "pending" | "firing" | "done" | "cancelled";
+type WaitKind = "pid" | "file" | "seconds" | (string & {});
+type WaitState = "pending" | "firing" | "done" | "cancelled";
 
-export interface WaitRecord {
+interface WaitRecord {
   id: string;
   spaceId: string;
   projectId: string;

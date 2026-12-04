@@ -45,8 +45,6 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -56,8 +54,6 @@
 .chat-memory-say { font-size: var(--font-meta); line-height: var(--font-meta-lh); }
 
 .chat-memory-hint {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -96,8 +92,6 @@
   gap: var(--space-1);
   margin: 0;
   padding-inline-start: var(--space-4);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -109,8 +103,6 @@
   gap: 0 var(--space-2);
   padding-block-start: var(--space-2);
   border-block-start: 1px solid var(--surface-divider);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 /* Above the composer while a person who compacts by hand is nearly out of room. */

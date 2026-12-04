@@ -1,14 +1,14 @@
 import type { SpaceContext, SessionProjection, SessionService } from "@polyth/contracts";
 import type { CoachStore } from "./index.ts";
 
-export interface CoachSessionInput {
+interface CoachSessionInput {
   title?: string;
   resume?: boolean;
   text?: string;
   timeZone?: string;
 }
 
-export interface CoachSessionResult {
+interface CoachSessionResult {
   sessionId: string;
   resumed?: boolean;
   startError?: string;

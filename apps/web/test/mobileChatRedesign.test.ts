@@ -507,7 +507,7 @@ test("phone execution controls live behind the model picker with harness tabs", 
     "model/effort configuration row sits above the editor on both desktop and mobile",
   );
   assert.ok(!composer.includes("{phoneLayout && modelControl}"), "the phone rail no longer renders the model trigger separately");
-  assert.ok(composer.includes('slot="modelPicker.header"'), "the model picker mounts the package header seam");
+  assert.ok((await read("../src/components/composer/ModelControl.tsx")).includes('slot="modelPicker.header"'), "the model picker mounts the package header seam");
   assert.ok(modelPicker.includes('className="model-picker-header"'), "the model picker renders contributed routing above its catalog");
   assert.ok(harnessPicker.includes('slot: "modelPicker.header"'), "the harness package contributes to the model picker");
   assert.ok(harnessPicker.includes("<Tabs tabs={tabs}"), "harness choices use the shared accessible tabs primitive");

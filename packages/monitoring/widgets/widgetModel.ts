@@ -4,7 +4,7 @@ import { machinesOf, vitalsOf, type Machine, type Vital, type VitalKind } from "
 
 export const WIDGET_LOOKS = ["summary", "scales", "charts", "rhythm"] as const;
 export type WidgetLook = typeof WIDGET_LOOKS[number];
-export type RhythmMetric = "load" | "memory";
+type RhythmMetric = "load" | "memory";
 /** A vital the person picked: load, memory, or one disk by its mount point. */
 export type WidgetMetric = "load" | "memory" | `disk:${string}`;
 
@@ -91,7 +91,7 @@ export function diskForecastOf(points: readonly HistoryPoint[], current: number,
 }
 
 /** A forecast this close turns "all good" into "for now": words only, never the warning colour. */
-export const WATCH_DAYS = 7;
+const WATCH_DAYS = 7;
 export type WidgetTone = "ok" | "watch" | "warn" | "lost";
 export function widgetToneOf(snapshot: MonitoringSnapshot | undefined, lost: boolean, forecast?: DiskForecast): WidgetTone {
   if (!snapshot || lost) return "lost";
@@ -126,13 +126,13 @@ export function scaleOf(values: readonly number[], kind: VitalKind, limit: numbe
   return { floor: Math.max(0, Math.floor((Math.min(low, limit) - 12) / 10) * 10), top: 100 };
 }
 
-export interface RhythmDay {
+interface RhythmDay {
   /** Local midnight that starts the day. */
   start: number;
   /** The highest reading in each local hour; `null` for no reading or an hour still to come. */
   cells: Array<number | null>;
 }
-export type RhythmInsight =
+type RhythmInsight =
   | { kind: "over"; day: number; fromHour: number; toHour: number; peak: number }
   | { kind: "daily"; hour: number; peak: number; rest: number }
   | { kind: "peak"; day: number; hour: number; peak: number };

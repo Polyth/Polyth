@@ -6,16 +6,6 @@ import type {
 } from "@polyth/contracts";
 import { layerize } from "./graph.ts";
 
-/** Browser-safe catalog. Built-ins are synthesized, never seeded into user storage. */
-export const WORKFLOW_CATEGORIES = [
-  { id: "development", label: "Development" },
-  { id: "visual", label: "Visual" },
-  { id: "research", label: "Research" },
-  { id: "review", label: "Review" },
-  { id: "devops", label: "DevOps" },
-  { id: "general", label: "General" },
-] as const satisfies readonly { id: WorkflowCategory; label: string }[];
-
 interface Preset {
   id: string;
   name: string;

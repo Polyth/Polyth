@@ -20,7 +20,7 @@ const ACTION_NAMES: Record<AssessmentAction["kind"], Parameters<typeof tr>[0]> =
   "switch-route": "judgesui.markerSwitch",
 };
 
-export function readAssessment(event: SessionEvent): AssessmentData | undefined {
+function readAssessment(event: SessionEvent): AssessmentData | undefined {
   if (event.type !== ASSESSMENT_EVENT) return undefined;
   const data = event.data as Partial<AssessmentData>;
   if (typeof data.title !== "string" || typeof data.probability !== "number" || !Number.isFinite(data.probability)) return undefined;
@@ -28,7 +28,7 @@ export function readAssessment(event: SessionEvent): AssessmentData | undefined 
 }
 
 /** One action in the person's words: what happened, or what did not and why. */
-export function actionText(action: AssessmentAction): string {
+function actionText(action: AssessmentAction): string {
   const detail = typeof action.detail === "string" ? action.detail : "";
   if (action.kind === "send-message" && (action.status === "sending" || action.status === "done")) return tr("judgesui.markerSent", { text: clip(detail, 90) });
   const name = tr(ACTION_NAMES[action.kind] ?? "judgesui.markerActionGeneric");

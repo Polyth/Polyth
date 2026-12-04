@@ -558,7 +558,7 @@ export default function TerminalView({
                 <button
                   role="tab"
                   aria-selected={t.id === tab?.id}
-                  className={`term-tab ${t.id === tab?.id ? "active" : ""}`}
+                  className={`term-tab ui-meta ${t.id === tab?.id ? "active" : ""}`}
                   title={tr("terminalview.statusDoubleClickToRename", { status: connectionLabel(t.connection) })}
                   onClick={() => setActive(t.id)}
                   onDoubleClick={() => startRename(t)}
@@ -569,7 +569,7 @@ export default function TerminalView({
                     title={connectionLabel(t.connection)}
                   />
                   {t.title}
-                  {!t.running && <span className="term-tab-dead"> {tr("terminalview.exited")}</span>}
+                  {!t.running && <span className="term-tab-dead ui-meta"> {tr("terminalview.exited")}</span>}
                 </button>
               )}
               {/* Touch rename path (desktop double-clicks): CSS shows it only

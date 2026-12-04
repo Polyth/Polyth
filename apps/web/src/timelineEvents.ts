@@ -1,6 +1,6 @@
 import type { SessionEvent } from "@polyth/contracts";
 
-export type TimelineEntry<Row> =
+type TimelineEntry<Row> =
   | { kind: "timeline-row"; id: string; seq: number; row: Row }
   | { kind: "timeline-event"; id: string; seq: number; event: SessionEvent };
 

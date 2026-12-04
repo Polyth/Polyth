@@ -434,7 +434,7 @@ export function createRemoteFileService(
       return hits.slice(0, limit);
     },
 
-    async searchContent(root, q, opts: ContentSearchOptions = {}): Promise<FileContentSearchResult> {
+    async searchContent(_root, q, opts: ContentSearchOptions = {}): Promise<FileContentSearchResult> {
       if (!q.trim()) return { hits: [], truncated: false };
       if (opts.signal?.aborted) throw opts.signal.reason ?? new Error("content search aborted");
       // RemoteHost exposes bounded command execution but no framed file

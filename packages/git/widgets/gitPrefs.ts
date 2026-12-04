@@ -31,20 +31,20 @@ export interface GitPrefs {
 
 export type GitTabId = "changes" | "log" | "branches" | "stashes";
 
-export interface GitViewState {
+interface GitViewState {
   selected?: { path: string; staged: boolean };
   closedGroups: string[];
   tab?: GitTabId;
 }
 
-export interface SplitDiffRow {
+interface SplitDiffRow {
   left: string;
   right: string;
   kind: "context" | "change" | "hunk";
 }
 
 export const GIT_PREFS_KEY = "polyth.gitPrefs";
-export const GIT_REPOSITORY_SELECTIONS_NAMESPACE = "git-repository";
+const GIT_REPOSITORY_SELECTIONS_NAMESPACE = "git-repository";
 const ALL_REPOSITORIES = "__all_repositories__";
 export const GIT_PREFS_DEFAULTS: GitPrefs = {
   layout: "unified",
@@ -299,7 +299,7 @@ export function splitDiffRows(diff: string): SplitDiffRow[] {
   return rows;
 }
 
-export function getReviewScope(projectId: string): GitPrefs["reviewScope"] {
+function getReviewScope(projectId: string): GitPrefs["reviewScope"] {
   try {
     const value = localStorage.getItem(workspacePresentationKey("git-review-scope", projectId, null));
     return value === "working" || value === "branch" ? value : undefined;

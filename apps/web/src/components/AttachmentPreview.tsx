@@ -106,7 +106,7 @@ function FileCard({ attachment, kind }: { attachment: AttachmentRef; kind: Previ
       {kind === "audio" && attachment.url && (
         <audio className="attachment-preview-audio" src={attachment.url} controls preload="metadata" />
       )}
-      {!attachment.url && <span className="attachment-preview-card-meta">{tr("common.unavailable")}</span>}
+      {!attachment.url && <span className="attachment-preview-card-meta ui-meta">{tr("common.unavailable")}</span>}
       {attachment.url && kind !== "audio" && (
         <a
           className={buttonClassName({ className: "attachment-preview-card-action" })}
@@ -190,7 +190,7 @@ function AttachmentContent({ attachment, kind, overlay }: { attachment: Attachme
   return <div className="attachment-preview-doc"><TextPreview attachment={attachment} /></div>;
 }
 
-export interface AttachmentPreviewProps {
+interface AttachmentPreviewProps {
   attachments: AttachmentRef[];
   start: number;
   onClose: () => void;
@@ -567,7 +567,7 @@ export default function AttachmentPreview({
                   <button
                     key={item.id || i}
                     type="button"
-                    className="attachment-preview-thumb"
+                    className="attachment-preview-thumb ui-meta"
                     aria-current={i === index ? "true" : undefined}
                     aria-label={tr("attachmentpills.previewAttachmentValue", { name: item.name })}
                     onClick={() => { if (i !== index) go(i, i < index ? "prev" : "next"); }}

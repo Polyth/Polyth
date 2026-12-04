@@ -24,7 +24,7 @@ export interface RubricJudgmentPort {
   createRun(options?: { budget?: JudgmentBudgetPool }): Promise<JudgmentRuntime>;
 }
 
-export interface RubricScoreInput {
+interface RubricScoreInput {
   sessionId: string;
   prompt: string;
   answers: readonly RubricAnswerRef[];

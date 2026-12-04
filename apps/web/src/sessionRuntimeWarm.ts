@@ -8,10 +8,10 @@
  * server counts each warm as runtime activity, so a person who keeps writing
  * keeps the warmed process alive while an abandoned one idles out.
  */
-export const OPEN_WARM_DWELL_MS = 20_000;
-export const WARM_THROTTLE_MS = 60_000;
+const OPEN_WARM_DWELL_MS = 20_000;
+const WARM_THROTTLE_MS = 60_000;
 
-export interface SessionRuntimeWarmDeps {
+interface SessionRuntimeWarmDeps {
   activate(sessionId: string, intent: "open" | "warm"): Promise<unknown>;
   /** The session the person is looking at now. */
   activeSessionId(): string | null;
@@ -25,7 +25,7 @@ export interface SessionRuntimeWarmDeps {
   throttleMs?: number;
 }
 
-export interface SessionRuntimeWarm {
+interface SessionRuntimeWarm {
   /** The person opened `sessionId`: run its lifecycle pass and arm the dwell warm. */
   opened(sessionId: string): void;
   /** The person is writing in `sessionId`'s composer. */

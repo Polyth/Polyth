@@ -11,9 +11,9 @@ import { useStore } from "./store.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A chat this old counts half as much as one from right now. */
-export const PROJECT_RECENCY_HALF_LIFE_MS = 7 * DAY_MS;
+const PROJECT_RECENCY_HALF_LIFE_MS = 7 * DAY_MS;
 /** Chats older than this no longer affect the order. */
-export const PROJECT_RECENCY_WINDOW_MS = 30 * DAY_MS;
+const PROJECT_RECENCY_WINDOW_MS = 30 * DAY_MS;
 
 type RecencySession = Pick<SessionProjection, "id" | "projectId" | "parentId" | "forkOf" | "lastTurnAt" | "createdAt">;
 

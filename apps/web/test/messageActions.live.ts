@@ -844,7 +844,7 @@ test("fork failure and backend mismatch keep the source selected with no canonic
 
     await page.hover(userMsgSel(TEXTS.u2));
     await page.click(`${userMsgSel(TEXTS.u2)} button[aria-label^="Fork and edit"]`);
-    await page.waitForFunction((needle) => {
+    await page.waitForFunction((_needle) => {
       const text = document.querySelector(".msg-live")?.textContent?.trim() || "";
       return text !== "";
     }, undefined, { timeout: 15_000 });

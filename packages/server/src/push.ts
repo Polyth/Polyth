@@ -58,7 +58,7 @@ export function encryptWebPush(p256dhB64: string, authB64: string, plaintext: Bu
 
 // ---- VAPID (RFC 8292) --------------------------------------------------------------
 
-export interface VapidKeys {
+interface VapidKeys {
   /** base64url uncompressed P-256 point — the applicationServerKey. */
   publicKey: string;
   privateJwk: CryptoJwk;
@@ -232,7 +232,7 @@ const eventText = (event: SessionEvent, key: string): string | undefined => {
 
 /** The agent's closing reply of the newest turn found in a bounded event tail:
  *  the last non-blank `assistant/message` after the newest `turn/started`. */
-export function finalReplyFromTail(tail: readonly SessionEvent[]): string | undefined {
+function finalReplyFromTail(tail: readonly SessionEvent[]): string | undefined {
   for (let i = tail.length - 1; i >= 0; i--) {
     const event = tail[i]!;
     if (event.type === "turn/started") return undefined;
@@ -245,7 +245,7 @@ export function finalReplyFromTail(tail: readonly SessionEvent[]): string | unde
 }
 
 /** `error` of the newest `turn/stopped` in the tail. */
-export function turnErrorFromTail(tail: readonly SessionEvent[]): string | undefined {
+function turnErrorFromTail(tail: readonly SessionEvent[]): string | undefined {
   for (let i = tail.length - 1; i >= 0; i--) {
     if (tail[i]!.type === "turn/stopped") return eventText(tail[i]!, "error");
   }
@@ -253,7 +253,7 @@ export function turnErrorFromTail(tail: readonly SessionEvent[]): string | undef
 }
 
 /** The data of the newest `turn/stopped` in the tail (its `retry`, `code`). */
-export function turnStopFromTail(tail: readonly SessionEvent[]): JsonObject | undefined {
+function turnStopFromTail(tail: readonly SessionEvent[]): JsonObject | undefined {
   for (let i = tail.length - 1; i >= 0; i--) {
     if (tail[i]!.type === "turn/stopped") return tail[i]!.data as JsonObject | undefined;
   }
@@ -266,7 +266,7 @@ export function turnStopFromTail(tail: readonly SessionEvent[]): JsonObject | un
 const LIMIT_STOP_TEXT = /\b(?:hit|reached|exceeded|exhausted|out of)\b[^.]{0,48}\b(?:limits?|quota|credits?)\b|\b(?:usage|rate)[\s-]?limit\b|\btoo many requests\b|\b429\b/i;
 
 /** How long a limit notice with no stated reset keeps other chats quiet. */
-export const LIMIT_NOTICE_TTL_MS = 30 * 60_000;
+const LIMIT_NOTICE_TTL_MS = 30 * 60_000;
 
 /** The identity of one exhausted provider limit an account meets across chats.
  *  Chats stopping on the same window share `key`, so the person is told once:
@@ -348,7 +348,7 @@ const PERMISSION_VERBS: Record<string, string> = {
 
 /** `Run: npm test` / `Edit: src/a.ts` from a durable `permission/requested`
  *  event's fields (permission, patterns, tool, metadata, preview). */
-export function permissionSummary(data: JsonObject | undefined): string | undefined {
+function permissionSummary(data: JsonObject | undefined): string | undefined {
   if (!data) return undefined;
   const permission = stringValue(data.permission);
   const tool = stringValue(data.tool);
@@ -369,7 +369,7 @@ export function permissionSummary(data: JsonObject | undefined): string | undefi
 }
 
 /** The first question's text, with "+N more" when several were asked. */
-export function questionSummary(questions: readonly JsonObject[] | undefined): string | undefined {
+function questionSummary(questions: readonly JsonObject[] | undefined): string | undefined {
   const first = questions?.[0];
   if (!first) return undefined;
   const more = questions!.length > 1 ? ` (+${questions!.length - 1} more)` : "";
@@ -381,7 +381,7 @@ export function questionSummary(questions: readonly JsonObject[] | undefined): s
   return text ? `${text}${more}` : undefined;
 }
 
-export interface PushQuickAnswer extends JsonObject {
+interface PushQuickAnswer extends JsonObject {
   title: string;
   answers: JsonObject;
 }
@@ -505,7 +505,7 @@ export function buildPushPayload(kind: PushKind, opts: {
 
 // ---- push service --------------------------------------------------------------------
 
-export interface PushSubscriptionDto {
+interface PushSubscriptionDto {
   endpoint: string;
   keys: { p256dh: string; auth: string };
 }
@@ -531,7 +531,7 @@ export interface PushService {
   send(payload: PushPayload): Promise<PushSendResult>;
 }
 
-export interface PushSendResult {
+interface PushSendResult {
   sent: number;
   dropped: number;
   failed: number;

@@ -9,7 +9,7 @@ import { api, type ScheduleLoopErrorDto, type ScheduleTaskDto } from "@polyth/se
 import { normalizeScheduleList } from "./scheduleData.ts";
 import { AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
 
-export interface AgentsSnapshot {
+interface AgentsSnapshot {
   /** null until the first answer. */
   agents: readonly ScheduleTaskDto[] | null;
   loopErrors: readonly ScheduleLoopErrorDto[];

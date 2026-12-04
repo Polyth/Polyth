@@ -3,7 +3,7 @@
 // so the timeline, not a toast, carries its progress and its failure.
 import type { SessionEvent } from "@polyth/contracts";
 
-export type CompactionRequestState =
+type CompactionRequestState =
   | { kind: "pending" }
   | { kind: "failed"; error: string }
   | { kind: "settled" };

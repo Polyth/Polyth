@@ -99,7 +99,7 @@ export interface CapabilityProvisioningController {
 
 /** Environment variable naming a chat's grant file. No KEY/TOKEN/SECRET in
  *  the name: some harnesses strip such variables from their shell. */
-export const AGENT_TOOLS_GRANT_FILE_ENV = "POLYTH_TOOLS_GRANT_FILE";
+const AGENT_TOOLS_GRANT_FILE_ENV = "POLYTH_TOOLS_GRANT_FILE";
 
 interface StoredStatus {
   target: HarnessProvisioningTarget;

@@ -5,7 +5,7 @@ import type { FileEntry } from "@polyth/session/web-api";
 import { ago } from "../../../../apps/web/src/format.ts";
 
 export type TreeSortMode = "name" | "modified" | "size";
-export const TREE_SORT_MODES: readonly TreeSortMode[] = ["name", "modified", "size"];
+const TREE_SORT_MODES: readonly TreeSortMode[] = ["name", "modified", "size"];
 
 export const isTreeSortMode = (value: unknown): value is TreeSortMode =>
   typeof value === "string" && (TREE_SORT_MODES as readonly string[]).includes(value);

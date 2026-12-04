@@ -60,13 +60,13 @@ export interface ConversationNotice {
 
 /** Packages show web-sdk kinds; the shell may also show the people kinds
  *  (a new message or mention in a chat the person is not looking at). */
-export type NotificationInput = Omit<WebNotificationInput, "kind"> & {
+type NotificationInput = Omit<WebNotificationInput, "kind"> & {
   kind: NotificationKind;
   conversation?: ConversationNotice;
 };
-export type NotificationPatch = WebNotificationPatch;
-export type NotificationHandle = WebNotificationHandle;
-export type NotificationDismissReason = WebNotificationDismissReason;
+type NotificationPatch = WebNotificationPatch;
+type NotificationHandle = WebNotificationHandle;
+type NotificationDismissReason = WebNotificationDismissReason;
 
 export interface NotificationRecord extends NotificationInput {
   id: string;
@@ -81,7 +81,7 @@ export interface NotificationRecord extends NotificationInput {
   dismissible: boolean;
 }
 
-export interface NotificationSnapshot {
+interface NotificationSnapshot {
   /** Oldest first; the stack shows the last `MAX_VISIBLE`, newest nearest the edge. */
   items: readonly NotificationRecord[];
   paused: boolean;
@@ -274,7 +274,7 @@ export function dismissAllNotifications(reason: NotificationDismissReason = "use
   return closable.length;
 }
 
-export function handleFor(id: string): NotificationHandle {
+function handleFor(id: string): NotificationHandle {
   return {
     id,
     update: (patch) => { updateNotification(id, patch); },
@@ -318,7 +318,7 @@ export function getNotifications(): NotificationSnapshot {
   return snapshot;
 }
 
-export function subscribeNotifications(listener: () => void): () => void {
+function subscribeNotifications(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }

@@ -335,8 +335,6 @@
 }
 
 .mobile-composer-tray-title {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -400,12 +398,6 @@
   box-shadow: none;
 }
 
-.mobile-composer-tray-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .mobile-composer-tray-label > small {
   display: block;

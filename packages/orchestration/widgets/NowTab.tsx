@@ -52,7 +52,7 @@ function RoleNow({ role, ceiling, now, onOpen }: { role: ResolvedRole; ceiling: 
       className="orch-flat"
       icon={null}
       title={roleName(role)}
-      meta={<span className="orch-meta">{meta}</span>}
+      meta={<span className="orch-meta ui-meta">{meta}</span>}
       trailing={badge}
       onOpen={onOpen}
       openLabel={roleName(role)}
@@ -100,7 +100,7 @@ function RankedRow({ row, rank, draft, setDraft, ceiling, overPaceCeiling, now, 
       className="orch-ranked"
       icon={<span className="orch-rank" aria-label={tr("orchestration.now.rank", { rank })}>{rank}</span>}
       title={`${row.favorite ? "★ " : ""}${row.name}`}
-      meta={<span className="orch-meta">{[row.runs, rowMeta(row, now, windowDays)].filter(Boolean).join(" · ")}</span>}
+      meta={<span className="orch-meta ui-meta">{[row.runs, rowMeta(row, now, windowDays)].filter(Boolean).join(" · ")}</span>}
       inactive={!row.available || beyond}
       trailing={(
         <span className="orch-trailing">
@@ -316,12 +316,12 @@ export default function NowTab({ state, draft, setDraft, loading, refreshing, ce
         {ordered.length === 0 ? (
           <EmptyState title={tr("orchestration.now.emptyTitle")} body={tr("orchestration.now.emptyBody")} compact />
         ) : shown.length === 0 ? (
-          <p className="orch-inline-note">{tr("orchestration.now.filterEmpty")}</p>
+          <p className="orch-inline-note ui-meta">{tr("orchestration.now.filterEmpty")}</p>
         ) : (
           <>
             {seen.length > 0 && <ItemList>{seen.map(renderRow)}</ItemList>}
             {beyond.length > 0 && (
-              <div className="orch-cut">
+              <div className="orch-cut ui-meta">
                 <span>{tr("orchestration.now.agentCut", { count: cut })}</span>
                 <button type="button" className="orch-link" aria-expanded={showBeyond} onClick={() => setShowBeyond((v) => !v)}>
                   {showBeyond ? tr("orchestration.now.showLess") : tr("orchestration.now.showMore", { count: beyond.length })}
@@ -331,7 +331,7 @@ export default function NowTab({ state, draft, setDraft, loading, refreshing, ce
             {beyond.length > 0 && showBeyond && <ItemList className="orch-beyond">{beyond.map(renderRow)}</ItemList>}
           </>
         )}
-        <div className="orch-foot">
+        <div className="orch-foot ui-meta">
           {shortlist.omitted > 0 && <p>{tr("orchestration.now.omitted", { count: shortlist.omitted })}</p>}
           {shortlist.unlisted > 0 && <p>{tr("orchestration.now.unlisted", { count: shortlist.unlisted })}</p>}
           {shortlist.excluded > 0 && <p>{tr("orchestration.now.excluded", { count: shortlist.excluded })}</p>}
@@ -349,7 +349,7 @@ export default function NowTab({ state, draft, setDraft, loading, refreshing, ce
                   icon={null}
                   title={title}
                   meta={plan || source.stale ? (
-                    <span className="orch-meta">
+                    <span className="orch-meta ui-meta">
                       {plan}
                       {source.stale && <span className="orch-chip">{tr("orchestration.now.stale")}</span>}
                     </span>

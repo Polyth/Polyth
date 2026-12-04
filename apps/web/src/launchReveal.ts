@@ -10,7 +10,7 @@
 // the controller below only feeds it milestones and lifts the veil.
 import type { LaunchVeil } from "@polyth/mobile/launch";
 
-export type LaunchBootPhase = "checking" | "setup" | "restart" | "locked" | "password-change" | "ready" | "unavailable";
+type LaunchBootPhase = "checking" | "setup" | "restart" | "locked" | "password-change" | "ready" | "unavailable";
 
 /** Milestones in ms on one clock (performance.now() of the document). */
 export interface LaunchProgress {
@@ -55,9 +55,9 @@ export const LAUNCH_REVEAL_TIMING = {
   waitingAfterMs: 1_600,
 } as const;
 
-export type LaunchRevealTiming = typeof LAUNCH_REVEAL_TIMING;
+type LaunchRevealTiming = typeof LAUNCH_REVEAL_TIMING;
 
-export type LaunchRevealDecision =
+type LaunchRevealDecision =
   | { reveal: true; reason: "phase" | "settled" | "settle-cap" | "hard-cap" }
   | { reveal: false; wakeAt: number };
 

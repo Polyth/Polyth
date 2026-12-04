@@ -37,7 +37,7 @@ export type AccountList = {
   accounts: AccountRow[];
 };
 
-export type AccountGroups = { mine: AccountRow[]; shared: AccountRow[]; others: AccountRow[] };
+type AccountGroups = { mine: AccountRow[]; shared: AccountRow[]; others: AccountRow[] };
 
 /** Your private accounts, shared accounts, and (server owner only) other
  *  people's private accounts, each in server order. */
@@ -84,7 +84,7 @@ export function accessSummary(row: Pick<AccountRow, "allowedUserIds" | "allowedS
   return where ? `${who} · ${where}` : who;
 }
 
-export type AccessScope = "everyone" | "selected";
+type AccessScope = "everyone" | "selected";
 export type AccessDraft = { people: AccessScope; userIds: string[]; spaces: AccessScope; spaceIds: string[] };
 
 export const accessDraftFrom = (row: Pick<AccountRow, "allowedUserIds" | "allowedSpaceIds">): AccessDraft => ({

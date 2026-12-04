@@ -113,7 +113,7 @@ export default function RepositorySettings({ projectId, project, folderPicker: F
           <div className="files-repository-copy">
             <strong>{row.alias}</strong>
             <span className="files-repository-path" title={row.path}>{row.path}</span>
-            <span className="files-repository-id">{[row.id === primary ? tr("filesreg.rowPrimary") : "", health[row.id]?.unavailable ? tr("filesreg.rowUnavailable") : health[row.id]?.branch ?? "", health[row.id]?.changes ? tr("filesreg.rowChanged", { count: health[row.id]!.changes! }) : ""].filter(Boolean).join(" · ")}</span>
+            <span className="files-repository-id ui-meta">{[row.id === primary ? tr("filesreg.rowPrimary") : "", health[row.id]?.unavailable ? tr("filesreg.rowUnavailable") : health[row.id]?.branch ?? "", health[row.id]?.changes ? tr("filesreg.rowChanged", { count: health[row.id]!.changes! }) : ""].filter(Boolean).join(" · ")}</span>
           </div>
           <div className="files-repository-actions">
             {localDesktopBridge() && <Button size="sm" variant="ghost" onClick={() => void localDesktopBridge()!.revealPath(row.path).catch((cause) => setError(friendlyError(tr("filesreg.errRevealRepo"), cause)))}>{tr("filesreg.reveal")}</Button>}

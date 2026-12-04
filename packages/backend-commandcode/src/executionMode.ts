@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { HarnessControlDescriptor, JsonValue } from "@polyth/contracts";
 
-export type CommandCodeExecutionMode = "follow-polyth" | "plan";
+type CommandCodeExecutionMode = "follow-polyth" | "plan";
 
 const DEFAULT_MODE: CommandCodeExecutionMode = "follow-polyth";
 

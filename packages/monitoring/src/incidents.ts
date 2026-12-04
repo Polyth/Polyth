@@ -11,7 +11,7 @@ export const INCIDENT_QUIET_MS = 2 * 60 * 60_000;
 /** A warning-only `lastWarningAt` refresh is written at most this often. */
 export const INCIDENT_WRITE_INTERVAL_MS = 5 * 60_000;
 
-export interface IncidentRecord {
+interface IncidentRecord {
   /** Chat this package opened for the project's incident. */
   sessionId: string;
   openedAt: number;

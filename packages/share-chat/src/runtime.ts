@@ -44,7 +44,7 @@ export interface SharedChatResult {
   savedTo?: string;
 }
 
-export interface SharedChatReaderDependencies {
+interface SharedChatReaderDependencies {
   fetchPage?: (url: string, signal: AbortSignal) => Promise<FetchedSharePage>;
   now?: () => number;
 }
@@ -110,7 +110,7 @@ export function parseSharedChatInput(input: JsonObject): SharedChatRequest {
 
 /** Resolves a checkout-relative path, refusing absolute paths, traversal,
  *  `.git` and symlinks that leave the checkout. */
-export async function resolveSavePath(cwd: string, relative: string): Promise<{ file: string; relative: string }> {
+async function resolveSavePath(cwd: string, relative: string): Promise<{ file: string; relative: string }> {
   if (!cwd || !path.isAbsolute(cwd)) throw shareChatError("invalid-input", "this session has no project checkout to save into");
   const segments = relative.split(/[\\/]/);
   if (path.isAbsolute(relative) || /^[A-Za-z]:/.test(relative) || segments.includes("..")) {

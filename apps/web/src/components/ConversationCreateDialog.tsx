@@ -115,7 +115,7 @@ export default function ConversationCreateDialog({
 
   const body = (
     <div className="conversation-create">
-      {loading && <p className="conversation-create-status">{tr("common.loading")}</p>}
+      {loading && <p className="conversation-create-status ui-meta">{tr("common.loading")}</p>}
       {!loading && loadError !== null && (
         <Notice tone="error" role="alert">{friendlyError(tr("conversation.peopleFailed"), loadError)}</Notice>
       )}
@@ -125,9 +125,9 @@ export default function ConversationCreateDialog({
       {people.length > 0 && (
         <div className="conversation-field">
           <span className="conversation-field-head">
-            <span className="conversation-field-label" id="conversation-people-label">{tr("conversation.peopleLabel")}</span>
+            <span className="conversation-field-label ui-meta" id="conversation-people-label">{tr("conversation.peopleLabel")}</span>
             {selected.length > 0 && (
-              <span className="conversation-field-meta">{tr("conversation.selectedCount", { count: selected.length })}</span>
+              <span className="conversation-field-meta ui-meta">{tr("conversation.selectedCount", { count: selected.length })}</span>
             )}
           </span>
           {people.length > 6 && (
@@ -154,7 +154,7 @@ export default function ConversationCreateDialog({
                       : [...current, person.userId])}
                   >
                     <span className="person-mark" aria-hidden="true">{personInitials(person.name)}</span>
-                    <span className="conversation-person-name" dir="auto">{person.name}</span>
+                    <span className="conversation-person-name ui-ellipsis" dir="auto">{person.name}</span>
                     <span className="ui-checkbox-box conversation-person-check" aria-hidden="true">
                       {chosen && <UiIcon icon={CheckIcon} size="sm" />}
                     </span>
@@ -162,12 +162,12 @@ export default function ConversationCreateDialog({
                 </li>
               );
             })}
-            {visible.length === 0 && <li className="conversation-empty">{tr("conversation.noMatches")}</li>}
+            {visible.length === 0 && <li className="conversation-empty ui-meta">{tr("conversation.noMatches")}</li>}
           </ul>
         </div>
       )}
       <label className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.messageLabel")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.messageLabel")}</span>
         <Textarea
           value={text}
           rows={4}
@@ -176,7 +176,7 @@ export default function ConversationCreateDialog({
         />
       </label>
       <label className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.titleLabel")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.titleLabel")}</span>
         <TextInput
           value={title}
           placeholder={selectedPeople.length > 0
@@ -185,7 +185,7 @@ export default function ConversationCreateDialog({
           onChange={(event) => setTitle(event.target.value)}
         />
       </label>
-      {selected.length === 0 && people.length > 0 && <p className="conversation-hint">{tr("conversation.chooseAtLeastOne")}</p>}
+      {selected.length === 0 && people.length > 0 && <p className="conversation-hint ui-meta">{tr("conversation.chooseAtLeastOne")}</p>}
       {error !== null && <Notice tone="error" role="alert">{friendlyError(tr("conversation.createFailed"), error)}</Notice>}
     </div>
   );

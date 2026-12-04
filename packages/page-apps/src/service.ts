@@ -30,7 +30,7 @@ import {
   type SaveOutcome,
 } from "./apps.ts";
 
-export interface PageAppsDeps {
+interface PageAppsDeps {
   /** A path inside the caller's own storage for this Space; throws when the
    *  caller is not a signed-in person. */
   path(space: SpaceContext, relative: string): string;

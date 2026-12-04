@@ -13,7 +13,7 @@ const invalid = (field: string): never => {
   throw Object.assign(new Error(`${field} is invalid`), { code: "invalid-input" });
 };
 
-export interface FakePeople extends PeopleHost {
+interface FakePeople extends PeopleHost {
   /** spaceId → member user ids. */
   members: Map<string, Set<string>>;
   /** `${userId}` → opaque secrets of this package. */

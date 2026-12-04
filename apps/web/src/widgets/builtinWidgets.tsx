@@ -53,7 +53,7 @@ export function ChatSessionTabs({ projectId }: { projectId: string | null }) {
       id: session.id,
       label: <>
         {status.kind !== "regular" && status.kind !== "resume-ready" && (
-          <span className={`widget-chat-tab-status ${status.kind}`} aria-hidden="true">
+          <span className={`widget-chat-tab-status ui-meta ${status.kind}`} aria-hidden="true">
             {status.kind === "working"
               ? <span className="ui-spinner ui-spinner--sm" />
               : status.kind === "needs-approval"
@@ -66,7 +66,7 @@ export function ChatSessionTabs({ projectId }: { projectId: string | null }) {
                     : status.glyph}
           </span>
         )}
-        <span className="widget-chat-tab-title">{displaySessionTitle(session.title, session.id, draftTitleSource(session))}</span>
+        <span className="widget-chat-tab-title ui-ellipsis">{displaySessionTitle(session.title, session.id, draftTitleSource(session))}</span>
       </>,
     };
   });
@@ -146,5 +146,5 @@ const BUILTINS: WidgetDef[] = [
 
 export const BUILTIN_WIDGET_PLUGINS: readonly WidgetPlugin[] = [defineWidgetPlugin({ id: "session", name: "Core workspace", widgets: BUILTINS.map(({ pluginId: _pluginId, pluginName: _pluginName, ...widget }) => widget) })];
 let installed = false;
-export function installBuiltinWidgetPlugins(): void { if (installed) return; installed = true; for (const plugin of BUILTIN_WIDGET_PLUGINS) registerWidgetPlugin(plugin); }
+function installBuiltinWidgetPlugins(): void { if (installed) return; installed = true; for (const plugin of BUILTIN_WIDGET_PLUGINS) registerWidgetPlugin(plugin); }
 installBuiltinWidgetPlugins();

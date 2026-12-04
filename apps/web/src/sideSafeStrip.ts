@@ -10,7 +10,7 @@ import { useSyncExternalStore } from "react";
 /** The narrowest side inset that hosts the launcher strip. */
 export const SIDE_STRIP_MIN_INSET = 72;
 
-export type SideStrip = "left" | "right";
+type SideStrip = "left" | "right";
 
 /** Which side's safe inset hosts the strip, if any. The wider one wins. */
 export function sideStripForInsets(left: number, right: number): SideStrip | null {

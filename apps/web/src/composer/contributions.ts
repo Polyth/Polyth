@@ -109,7 +109,7 @@ export function registerComposerSessionStartExtension(extension: ComposerSession
   };
 }
 
-export interface CollectedSessionStartExtension {
+interface CollectedSessionStartExtension {
   extension: ComposerSessionStartExtension;
   payload: Record<string, unknown>;
 }

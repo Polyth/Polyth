@@ -24,7 +24,7 @@ const BUNDLED_FILE = fileURLToPath(new URL("../catalog/voice-catalog.json", impo
 const MAX_BYTES = 512 * 1024;
 const FETCH_TIMEOUT_MS = 10_000;
 
-export interface VoiceCatalogState {
+interface VoiceCatalogState {
   catalog: VoiceCatalog;
   source: "bundled" | "updated";
   /** When a newer list was last looked for (ms), or null if never. */
@@ -37,7 +37,7 @@ export interface VoiceCatalogStore {
   refresh(): Promise<{ changed: boolean; state: VoiceCatalogState }>;
 }
 
-export interface VoiceCatalogStoreOptions {
+interface VoiceCatalogStoreOptions {
   /** The package's data directory. */
   dir: string;
   limits: VoiceCatalogLimits;

@@ -48,10 +48,6 @@
   font: var(--font-technical)/var(--font-technical-lh) var(--mono);
 }
 
-.files-repository-id {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 
 .files-repository-actions,
 .files-repositories-add {

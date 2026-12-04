@@ -17,7 +17,7 @@
 // that advertises nothing yields an empty catalog — never an invented one.
 import type { ModelDescriptor } from "@polyth/contracts";
 
-export interface AcpSelectOption {
+interface AcpSelectOption {
   value: string;
   name: string;
   description?: string;
@@ -41,7 +41,7 @@ export interface AcpModelIdCodec {
   aliases?(canonicalValue: string): readonly string[] | undefined;
 }
 
-export interface AcpConfigSelect {
+interface AcpConfigSelect {
   id: string;
   name: string;
   category?: string;

@@ -216,7 +216,7 @@ export function UsageLimitsSettings(): ReactNode {
                 <div className="usage-limits-source-text">
                   <div className="usage-limits-source-title">
                     <strong>{name}</strong>
-                    <span className={`usage-limits-status usage-limits-status--${status.tone}`}>{status.label}</span>
+                    <span className={`usage-limits-status ui-meta usage-limits-status--${status.tone}`}>{status.label}</span>
                   </div>
                   <p>{sourceSummary(provider)}</p>
                   {provider.error && status.fix ? (

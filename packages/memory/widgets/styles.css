@@ -136,7 +136,7 @@
 @media (hover: hover) {
   .pkg-memory .memory-chip:hover:where(:not(:disabled, [aria-checked="true"])) { background: var(--surface-overlay-hover); color: var(--text); }
 }
-.memory-summary { color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
+.memory-summary { font-variant-numeric: tabular-nums; }
 .memory-mark { padding-inline: 1px; border-radius: calc(var(--radius-control) / 3); background: var(--accent-wash); color: inherit; box-shadow: inset 0 -1px 0 var(--accent-line); }
 
 .memory-list { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -182,8 +182,6 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -214,7 +212,7 @@
 .memory-import-copy { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .memory-import-copy span { color: var(--muted); font-size: var(--font-meta); }
 
-.memory-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
+.memory-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);font-variant-numeric: tabular-nums; }
 .memory-empty { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-4); text-align: center; }
 .memory-skeleton { display: grid; }
 .memory-skeleton-row { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--surface-divider); }
@@ -244,7 +242,7 @@
 /* A hinted row needs the width for its sentence: its control drops under it
    in a narrow container instead of squeezing the hint into a column. */
 .memory-setting--hinted > .memory-setting-copy { flex-basis: 16rem; }
-.memory-setting-hint { max-width: 60ch; color: var(--muted); font-size: var(--font-meta); line-height: 1.45; }
+.memory-setting-hint { max-width: 60ch; line-height: 1.45; }
 .memory-setting-control { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; max-width: 100%; }
 /* The field fills its slot; the slot is what stays narrow beside the label. */
 .memory-setting-control--narrow { flex: 0 0 6.5rem; width: 6.5rem; }
@@ -350,7 +348,6 @@
   font-size: var(--font-meta);
   line-height: 1.2;
 }
-.memory-list-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pkg-memory .memory-list-chip-remove {
   position: relative;
   display: inline-grid;
@@ -484,8 +481,6 @@
   margin: var(--space-3) var(--space-2) var(--space-2);
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--surface-divider);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.45;
 }
 .memory-chat-scope-notes {
@@ -502,10 +497,6 @@
 }
 
 /* An offer to share: type on the chat, no plate, one line until asked. */
-.memory-share-offer {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 .memory-share-offer > summary {
   display: flex;
   align-items: center;
@@ -524,10 +515,6 @@
 }
 .memory-share-saved {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .memory-share-offer[open] .memory-share-saved { white-space: normal; overflow-wrap: anywhere; }
 .memory-share-offer[open] .memory-share-action { display: none; }
@@ -544,7 +531,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.memory-share-who { margin: 0; color: var(--muted); font-size: var(--font-meta); }
+.memory-share-who { margin: 0; }
 .memory-mine-sharing { display: grid; gap: var(--space-2); }
 .memory-mine-sharing .memory-share-text { margin: 0; }
 .memory-share-confirm {

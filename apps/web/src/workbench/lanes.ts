@@ -14,7 +14,7 @@ export interface LaneSession {
  *  `sessionPurpose`; every other purpose (a workflow run marker, a small-model
  *  utility kind) is metadata, not a lane. The default accepts every purpose so
  *  pure callers keep the historical walk; navigation passes the live rule. */
-export type LanePurposePredicate = (purpose: string) => boolean;
+type LanePurposePredicate = (purpose: string) => boolean;
 
 const EVERY_PURPOSE: LanePurposePredicate = () => true;
 

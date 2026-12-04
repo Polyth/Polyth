@@ -54,7 +54,7 @@ const ICON_CHOICES: readonly StarterIconId[] = [
   "files", "fileEdit", "term", "book", "shield", "puzzle", "sync", "list", "chat", "pencil",
 ];
 
-export function StarterIcon({ id }: { id: StarterIconId }) {
+function StarterIcon({ id }: { id: StarterIconId }) {
   const Glyph = ICONS[id] ?? Icon.bookmark;
   return <Glyph />;
 }
@@ -75,7 +75,7 @@ interface FormState {
   icon: StarterIconId;
 }
 
-export interface StarterPickerProps {
+interface StarterPickerProps {
   context: StarterContext;
   commands?: Array<{ name: string; description?: string }>;
   skills?: Array<{ name: string; description?: string }>;

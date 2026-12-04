@@ -20,7 +20,7 @@ import { usePendingStackToken } from "@polyth/web-sdk/pending-stack";
 import { SubagentBranchIsland } from "./SubagentActivityDock.tsx";
 import { AgentStatusDock, FileDiffIcon, Icon } from "./ui/index.ts";
 
-export interface AgentLiveStatusDockProps {
+interface AgentLiveStatusDockProps {
   activity: ReturnType<typeof resolveSessionActivity>;
   model: RenderModel;
   /** Edited-files summary (git package only). */

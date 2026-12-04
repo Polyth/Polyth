@@ -24,7 +24,7 @@ import { getVoicePrefs, setVoicePrefs, useVoicePrefs } from "./voice.tsx";
 import { announceEngineChange, mirrorServerDictation } from "./voiceServerPrefs.ts";
 import { getLocale } from "../../../apps/web/src/i18n/index.ts";
 
-export const GUIDE_POLL_MS = 1500;
+const GUIDE_POLL_MS = 1500;
 
 const NO_DEVICE: VoiceDeviceFacts = { deviceListening: "none", deviceVoices: [] };
 

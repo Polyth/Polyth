@@ -60,7 +60,7 @@ function modelsSummary(models: StudioModels, level: UserLevel): string {
 }
 
 /** Mirror of the upload route's file-name sanitizer, for the brief preview. */
-export const uploadName = (name: string) => name.split(/[\\/]/).pop()!.replace(/[^\w.\- ]+/g, "_").trim().slice(0, 80);
+const uploadName = (name: string) => name.split(/[\\/]/).pop()!.replace(/[^\w.\- ]+/g, "_").trim().slice(0, 80);
 
 const RULE_KEYS = Object.keys(defaultSpec().rules) as Array<keyof MediaRules>;
 const AUDIO_ACCEPT = "audio/*,.mp3,.wav,.m4a,.flac,.ogg,.opus";
@@ -633,7 +633,7 @@ function PathField({ TextInput, label, hint, value, placeholder, invalid, onChan
 }
 
 /** Abstract illustration per media kind; colours come from tokens via CSS. */
-export function KindArt({ kind }: { kind: MediaKind }) {
+function KindArt({ kind }: { kind: MediaKind }) {
   return (
     <svg className="cs-art" data-kind={kind} viewBox="0 0 120 72" aria-hidden="true">
       <rect className="cs-art-bg" width="120" height="72" rx="10" />

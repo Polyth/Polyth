@@ -3,9 +3,9 @@
 // can never leave an FFmpeg process behind.
 import { spawn } from "node:child_process";
 
-export const MAX_ANALYSIS_SECONDS = 15 * 60;
+const MAX_ANALYSIS_SECONDS = 15 * 60;
 
-export interface DecodeOptions {
+interface DecodeOptions {
   sampleRate: number;
   format: "f32le" | "s16le";
   /** Seconds to skip / keep. */
@@ -37,7 +37,7 @@ export function toFloat32(buffer: Buffer): Float32Array {
   return new Float32Array(aligned);
 }
 
-export interface CaptureOptions { maxBytes: number; signal?: AbortSignal; timeoutMs: number }
+interface CaptureOptions { maxBytes: number; signal?: AbortSignal; timeoutMs: number }
 
 /** Run a child, capture bounded stdout, kill it on abort/timeout/overflow. */
 export function runCapture(command: string, args: string[], options: CaptureOptions): Promise<Buffer> {

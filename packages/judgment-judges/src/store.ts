@@ -8,7 +8,7 @@ import { atomicWriteSync } from "@polyth/plugins";
 import { isStarterId } from "./starters.ts";
 import { JUDGE_ID, MAX_JUDGES, validateJudgeInput, type JudgeDefinition, type JudgeInput, type JudgeFailure, type JudgeUsage } from "./types.ts";
 
-export interface StoredJudges { version: 1; revision: number; judges: JudgeDefinition[] }
+interface StoredJudges { version: 1; revision: number; judges: JudgeDefinition[] }
 interface StoredUsage { version: 1; judges: Record<string, JudgeUsage> }
 
 const corrupt = () => Object.assign(new Error("Judges storage is unreadable"), { code: "internal" });
@@ -107,7 +107,7 @@ export function deleteJudge(file: string, expectedRevision: unknown, id: string)
   return write(file, { ...current, revision: current.revision + 1, judges: current.judges.filter((judge) => judge.id !== id) });
 }
 
-export const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
+const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
 
 /** The ledger, or undefined when it is unreadable. A damaged ledger never lifts a cap. */
 function readUsage(file: string): StoredUsage | undefined {

@@ -128,8 +128,6 @@
 /* The status is a dim word; the mark carries the tone. */
 .workflow-timeline-pill {
   flex: none;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   font-weight: 400;
   white-space: nowrap;
@@ -149,8 +147,6 @@
   align-items: center;
   gap: var(--space-2);
   min-height: calc(var(--font-meta) * var(--font-meta-lh));
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .workflow-timeline-summary > span:not(.workflow-timeline-count),
@@ -215,8 +211,6 @@
 .workflow-timeline-input {
   margin-block: 0 var(--space-1);
   margin-inline-end: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   overflow-wrap: anywhere;
 }
@@ -390,7 +384,7 @@ li.status-error:not(.needs-fix):not(.agent-handling) .workflow-timeline-node-cop
 .workflow-timeline-card .workflow-run-usage-text { margin-inline-end: var(--space-1); }
 .workflow-timeline-card .workflow-run-usage-row > .ui-btn { padding-inline: var(--space-2); color: var(--text-dim); }
 .workflow-timeline-disclosure { display: flex; align-items: center; gap: var(--space-2); }
-.workflow-timeline-range { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); font-variant-numeric: tabular-nums; }
+.workflow-timeline-range { line-height: var(--font-meta-lh); font-variant-numeric: tabular-nums; }
 .workflow-timeline-nodes-toggle { color: var(--muted); }
 .workflow-timeline-nodes-toggle svg { width: 13px; height: 13px; }
 .workflow-timeline-card > footer {

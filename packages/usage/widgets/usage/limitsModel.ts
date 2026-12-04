@@ -1,4 +1,4 @@
-import type { JsonObject, QuotaPace, QuotaWindow, SessionProjection } from "@polyth/contracts";
+import type { JsonObject, QuotaPace, QuotaWindow } from "@polyth/contracts";
 import type { UsageLimitBalance } from "../../src/limits.ts";
 import { fmtCost, fmtTokens } from "../../../../apps/web/src/format.ts";
 import { getLocale, tr } from "../../../../apps/web/src/i18n/index.ts";
@@ -164,7 +164,7 @@ export const paceLabel = (state: PaceState): string => {
   return tr("usage.paceExhausted");
 };
 
-export type LimitBarTone = "ok" | "warning" | "critical";
+type LimitBarTone = "ok" | "warning" | "critical";
 
 export interface LimitBarColorView {
   /** Which preference produced this colour. */
@@ -293,9 +293,9 @@ export const formatLimitPaceBudget = (pace: QuotaPace): string | null => {
 
 export const LIMITS_WIDGET_STYLES = ["bars", "pace", "rings", "segments", "chips", "table", "hero"] as const;
 export type LimitsWidgetStyle = (typeof LIMITS_WIDGET_STYLES)[number];
-export type LimitsWidgetSource = "current" | "selected" | "all";
+type LimitsWidgetSource = "current" | "selected" | "all";
 
-export interface LimitsWidgetPrefs {
+interface LimitsWidgetPrefs {
   style: LimitsWidgetStyle;
   source: LimitsWidgetSource;
   /** Normalized provider ids, used only by the `selected` source. */
@@ -418,7 +418,7 @@ export function limitProviders(
   return ordered.filter((provider) => current.includes(provider.providerId));
 }
 
-export type LimitTone = LimitBarTone;
+type LimitTone = LimitBarTone;
 
 export interface LimitRowView {
   key: string;

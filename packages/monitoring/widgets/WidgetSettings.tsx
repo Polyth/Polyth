@@ -9,7 +9,7 @@ import { MonitoringWidget, useMonitoredHosts } from "./MonitoringWidget.tsx";
 import { machineOf, WIDGET_LOOKS, WIDGET_POLL_MS, vitalKey, widgetConfigOf, widgetVitalsOf, type MonitoringWidgetConfig, type WidgetLook, type WidgetMetric } from "./widgetModel.ts";
 import { endpoint, api } from "./format.ts";
 
-export type MonitoringSettingsProps = WidgetSettingsContext & { host: WebPackageHost };
+type MonitoringSettingsProps = WidgetSettingsContext & { host: WebPackageHost };
 
 function lookLabel(look: WidgetLook, t: Words): string {
   switch (look) {
@@ -41,7 +41,7 @@ function LocalRow({ label, hint, children, layout }: WebSettingsRowProps) {
   return <div className={`pkg-monw-row${layout === "stacked" ? " is-stacked" : ""}`}>
     <div className="pkg-monw-row-text">
       {label !== undefined && <div className="pkg-monw-row-label">{label}</div>}
-      {hint !== undefined && <div className="pkg-monw-row-hint">{hint}</div>}
+      {hint !== undefined && <div className="pkg-monw-row-hint ui-meta">{hint}</div>}
     </div>
     <div className="pkg-monw-row-control">{children}</div>
   </div>;
@@ -157,7 +157,7 @@ export function MonitoringWidgetSettings({ host, ...context }: MonitoringSetting
           "Лише крапка й назва машини. Прогноз чи попередження розгортають віджет")}>
         <Toggle checked={config.quiet} label={t("Quiet while all is well", "Тихо, поки все гаразд")} onChange={(checked) => update({ quiet: checked })} />
       </Row>
-      <div className="pkg-monw-settings-note">
+      <div className="pkg-monw-settings-note ui-meta">
         {t("Limits are shared by all of Monitoring.", "Межі спільні для всього моніторингу.")}
         <Button variant="quiet" size="sm" onClick={() => host.navigation.openSettingsPage("monitoring")}>{t("Change limits", "Змінити межі")}</Button>
       </div>

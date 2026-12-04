@@ -63,7 +63,7 @@ export const isKeepAlive = (event: SessionEvent | undefined): boolean =>
 /** A user message that opens a turn worth judging. */
 const isRequest = (event: SessionEvent): boolean => event.type === "user/message" && !event.ignorable && !isKeepAlive(event);
 /** A fixed message a judge sent for its owner. */
-export const isJudgeMessage = (event: SessionEvent | undefined): boolean =>
+const isJudgeMessage = (event: SessionEvent | undefined): boolean =>
   event?.type === "user/message" && (event.data as { author?: { via?: unknown } }).author?.via === "judge";
 /** Something the person wrote: not a judge's message, a hidden wake or resend, or a keep-alive. */
 export const isPersonRequest = (event: SessionEvent): boolean => isRequest(event) && !isJudgeMessage(event)
@@ -103,7 +103,7 @@ export function latestTurnEvidence(events: readonly SessionEvent[]): TurnEvidenc
 }
 
 /** Evidence of the turn opened by the user message at `userIndex`, if it completed. */
-export function turnEvidenceAt(events: readonly SessionEvent[], userIndex: number): TurnEvidence | undefined {
+function turnEvidenceAt(events: readonly SessionEvent[], userIndex: number): TurnEvidence | undefined {
   const user = events[userIndex];
   if (!user || user.type !== "user/message") return undefined;
   const nextUser = events.findIndex((event, index) => index > userIndex && event.type === "user/message" && !event.ignorable);

@@ -43,7 +43,7 @@ function useActiveMode(host: WebPackageHost, sessionId: string): string | null {
   );
 }
 
-export function qaText(strings: BtwStrings, entry: Pick<BtwEntry, "question" | "answer">): string {
+function qaText(strings: BtwStrings, entry: Pick<BtwEntry, "question" | "answer">): string {
   return `${strings.question}: ${entry.question}\n${strings.answer}: ${entry.answer ?? ""}\n`;
 }
 
@@ -178,7 +178,7 @@ function BtwCard({ host, store, thread, leaving, strings }: {
                     title={open ? strings.hideAnswer : strings.showAnswer}
                     onClick={() => toggle(entry.id)}
                   >
-                    <span className="btw-earlier-question">{entry.question}</span>
+                    <span className="btw-earlier-question ui-ellipsis">{entry.question}</span>
                     <span className="btw-earlier-chevron" aria-hidden="true">{host.ui.icons.chevronDown?.()}</span>
                   </button>
                   {open && (
@@ -217,7 +217,7 @@ function BtwCard({ host, store, thread, leaving, strings }: {
         </div>
       </div>
       <footer className="btw-card-foot">
-        <span className="btw-card-note">{strings.ephemeral}</span>
+        <span className="btw-card-note ui-ellipsis">{strings.ephemeral}</span>
         {!inMode && host.composer?.setMode && (
           <Button size="sm" variant="ghost" className="btw-follow-up" onClick={() => host.composer?.setMode?.(BTW_MODE_ID, { sessionId })}>
             {strings.followUp}

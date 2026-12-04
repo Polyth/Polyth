@@ -235,7 +235,6 @@ html[data-theme-style="liquid-glass"] .menu-popup button {
 }
 @media (hover: hover) {
   html[data-theme-style="liquid-glass"] .menu-popup button:hover:where(:not(:disabled)) { background: var(--accent); color: var(--accent-ink); }
-  html[data-theme-style="liquid-glass"] .menu-popup button:hover:where(:not(:disabled)) .menu-kbd { color: currentColor; }
 }
 
 /* Help tag: a small plate on the glass stroke. */

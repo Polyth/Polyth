@@ -46,5 +46,4 @@
   white-space: nowrap;
 }
 .session-move-row-name { font-size: var(--font-label); font-weight: 500; }
-.session-move-row-path { color: var(--muted); font-size: var(--font-meta); }
 .session-move-empty { margin: 0; color: var(--text-dim); }

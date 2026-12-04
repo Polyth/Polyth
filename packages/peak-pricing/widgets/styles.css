@@ -324,10 +324,6 @@
   color: var(--text);
 }
 
-.peak-pricing-card-until {
-  font-size: var(--font-meta);
-  color: var(--muted);
-}
 
 .peak-pricing-card-note {
   margin: 0;
@@ -409,7 +405,5 @@
 
 .peak-pricing-settings-note {
   margin: var(--space-2) 0 0;
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
-  color: var(--muted);
 }

@@ -1,6 +1,6 @@
 import type { HandoffTarget } from "./client.ts";
 
-export type HandoffProvenanceAction = "none" | "record-session" | "pending-new-session";
+type HandoffProvenanceAction = "none" | "record-session" | "pending-new-session";
 
 /** V1: draft is composer text only. Provenance starts on actual delivery. */
 export function provenanceActionForTarget(target: HandoffTarget): HandoffProvenanceAction {

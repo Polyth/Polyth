@@ -63,7 +63,7 @@ export default function SafeguardsTab({ draft, setDraft, harnesses, onReset, bus
                 key={`harness:${id}`}
                 icon={<span className="orch-rank" aria-hidden="true">⊘</span>}
                 title={tr("orchestration.safe.excludedHarness", { harness: name })}
-                meta={<span className="orch-meta">{tr("orchestration.safe.excludedHarnessMeta")}</span>}
+                meta={<span className="orch-meta ui-meta">{tr("orchestration.safe.excludedHarnessMeta")}</span>}
                 trailing={(
                   <IconButton
                     icon={CloseIcon}
@@ -85,7 +85,7 @@ export default function SafeguardsTab({ draft, setDraft, harnesses, onReset, bus
                 key={key}
                 icon={<span className="orch-rank" aria-hidden="true">⊘</span>}
                 title={name}
-                meta={<span className="orch-meta">{[model?.providerName ?? model?.providerID ?? parts.provider, harnessName(harnessId)].filter(Boolean).join(" · ")}</span>}
+                meta={<span className="orch-meta ui-meta">{[model?.providerName ?? model?.providerID ?? parts.provider, harnessName(harnessId)].filter(Boolean).join(" · ")}</span>}
                 trailing={(
                   <IconButton
                     icon={CloseIcon}

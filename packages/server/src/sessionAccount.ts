@@ -1,7 +1,7 @@
 // Which person's account settings (small model, Compaction model) apply to a
 // session. Pure so the order and the membership check are tested in one place.
 
-export interface SessionAccountInput {
+interface SessionAccountInput {
   /** The chat's notification recipient, recorded at creation or on the first
    *  message a person typed. Already checked against the Space. */
   recipient?: string;

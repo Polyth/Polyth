@@ -38,7 +38,7 @@ export function contextPieLabel(gauge: ContextGauge): string {
 }
 
 /** The pie glyph alone, so tests and other surfaces can reuse the geometry. */
-export function ContextPieGlyph({ gauge }: { gauge: ContextGauge }) {
+function ContextPieGlyph({ gauge }: { gauge: ContextGauge }) {
   const percent = gauge.percent === null ? null : Math.min(100, Math.max(0, gauge.percent));
   const dash = percent === null ? 0 : (SECTOR_C * percent) / 100;
   return (
@@ -130,7 +130,7 @@ export default function ContextPie({ gauge, phone = false, sessionId, projectId,
             ? <ChatMemoryCard sessionId={sessionId} gauge={gauge} state={memory.state} personDefault={memory.personDefault} compact={compact} />
             : <ContextUsageCard gauge={gauge} />}
           {pressureLevel !== undefined && (
-            <p className="composer-context-note">
+            <p className="composer-context-note ui-meta">
               {tr("context.delegationHint", { percent: `${Math.round(pressureLevel * 100)}%` })}
             </p>
           )}

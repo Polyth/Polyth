@@ -20,7 +20,7 @@ export interface SessionEventWaiters {
 }
 
 /** Longest single wait a client may ask for; proxies commonly cut ~60 s. */
-export const MAX_LONG_POLL_MS = 30_000;
+const MAX_LONG_POLL_MS = 30_000;
 
 export function clampWaitMs(raw: string | null): number {
   if (raw === null) return 0;

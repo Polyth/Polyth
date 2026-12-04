@@ -7,12 +7,12 @@ import type { ServerPackageHost } from "@polyth/plugins";
 import { runGh, withGithubAuth, type ExecFn } from "./index.ts";
 import type { GithubAccessDecision } from "./prWatch.ts";
 
-export interface WaitConditionContextShape { spaceId: string; projectId: string; sessionId: string; actorUserId: string; cwd: string }
-export interface WaitConditionRecordShape {
+interface WaitConditionContextShape { spaceId: string; projectId: string; sessionId: string; actorUserId: string; cwd: string }
+interface WaitConditionRecordShape {
   spaceId: string; projectId: string; actorUserId: string; id: string; label: string; target: JsonObject;
 }
-export type WaitConditionPollShape = { done: false } | { done: true; outcome: string; text: string };
-export interface WaitConditionProviderShape {
+type WaitConditionPollShape = { done: false } | { done: true; outcome: string; text: string };
+interface WaitConditionProviderShape {
   kind: "github_run";
   intervalMs: number;
   start(input: JsonObject, ctx: WaitConditionContextShape): Promise<{ label: string; target: JsonObject }>;
@@ -21,7 +21,7 @@ export interface WaitConditionProviderShape {
 /** The `wait.conditions` service, as far as GitHub uses it. */
 export interface WaitConditionRegistryShape { register(provider: WaitConditionProviderShape): Disposable }
 
-export interface GithubRunWaitDeps {
+interface GithubRunWaitDeps {
   host: ServerPackageHost;
   remoteHosts(path: string): Promise<string[]>;
   decide(space: import("@polyth/contracts").SpaceContext, hosts: string[]): GithubAccessDecision;

@@ -6,14 +6,14 @@ import {
 } from "@polyth/contracts/source-control";
 import { resolveGitBinary } from "./gitBinary.ts";
 
-export type GitRemoteDirection = "fetch" | "push";
+type GitRemoteDirection = "fetch" | "push";
 
-export interface GitSourceControlRemote extends SourceControlRemote {
+interface GitSourceControlRemote extends SourceControlRemote {
   remoteName: string;
   direction: GitRemoteDirection;
 }
 
-export interface GitSourceControlRemoteInspection {
+interface GitSourceControlRemoteInspection {
   remotes: GitSourceControlRemote[];
   rejected: Array<{ remoteName: string; direction: GitRemoteDirection }>;
 }

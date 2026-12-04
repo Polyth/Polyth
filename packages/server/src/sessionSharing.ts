@@ -45,7 +45,7 @@ const forbidden = (message: string): Error => Object.assign(new Error(message), 
 const conflict = (message: string): Error => Object.assign(new Error(message), { code: "conflict" });
 const invalid = (message: string): Error => Object.assign(new Error(message), { code: "invalid-input" });
 
-export interface SessionAccess {
+interface SessionAccess {
   resource: CanonicalResource;
   level: SessionAccessLevel;
 }
@@ -54,7 +54,7 @@ export interface SessionAccess {
 const orgs = new WeakMap<object, Map<string, string>>();
 
 /** Organization of a Space, from the canonical authority. */
-export function orgOfSpace(spaceId: string): string | undefined {
+function orgOfSpace(spaceId: string): string | undefined {
   const security = canonicalSecurity();
   if (!security) return undefined;
   let known = orgs.get(security);
@@ -374,7 +374,7 @@ export function sessionMentionCandidates(
  *  from `current`: the author plus everyone who can open `current`. A private
  *  or personal chat is therefore never offered in a chat others can read.
  *  Empty without canonical identity (one person, nothing to decide). */
-export function chatMentionReaders(spaceId: string, currentId: string, authorId?: string): string[] {
+function chatMentionReaders(spaceId: string, currentId: string, authorId?: string): string[] {
   if (!canonicalSecurity()) return [];
   const ids = new Set<string>(sessionAudience(spaceId, currentId).map((member) => member.userId));
   if (authorId && !authorId.startsWith("system:")) ids.add(authorId);
@@ -745,7 +745,7 @@ export function sharingRootId(sessionId: string): string {
 }
 
 /** Chats whose access follows `rootId`, deepest last, root excluded. */
-export function accessDescendants(rootId: string): string[] {
+function accessDescendants(rootId: string): string[] {
   const sharing = canonicalSecurity()?.sharing;
   if (!sharing) return [];
   const out: string[] = [];
@@ -795,7 +795,7 @@ function widens(
   return { audience, raised };
 }
 
-export interface SessionSharingDeps {
+interface SessionSharingDeps {
   /** Unscoped projection read (server-internal). */
   projection(sessionId: string): Promise<SessionProjection | undefined>;
   /** Tell connected readers that these chats' audience changed.

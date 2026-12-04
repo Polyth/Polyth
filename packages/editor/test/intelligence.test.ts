@@ -363,7 +363,7 @@ test("removing a registration removes the completions, hover and problems", asyn
     provider: providerFor("TypeScript", {
       // An empty prefix at the cursor: provider completions replace every other
       // source, so the popup must open on the provider's own result.
-      completions: async (request) => {
+      completions: async (request: { position: unknown }) => {
         completionCalls++;
         return { from: request.position, items: [{ label: "alpha", kind: "variable" }] };
       },

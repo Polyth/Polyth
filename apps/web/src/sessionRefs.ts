@@ -43,7 +43,7 @@ const indexes = new WeakMap<readonly SessionProjection[], Map<string, SessionPro
 
 /** The reader's row of a chat by id. One map per list, shared by every chip of
  *  a transcript, instead of a scan of the list per chip on each store change. */
-export function listedChat(sessions: readonly SessionProjection[], id: string): SessionProjection | undefined {
+function listedChat(sessions: readonly SessionProjection[], id: string): SessionProjection | undefined {
   let index = indexes.get(sessions);
   if (!index) {
     index = new Map(sessions.map((session) => [session.id, session]));

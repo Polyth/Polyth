@@ -145,7 +145,7 @@ export function VoiceLanguages({ guide, needs, go, focus }: VoiceViewProps) {
 }
 
 /** What taking these picks would download: each model and voice counted once. */
-export function setupDownloadBytes(listen: VoicePick | undefined, voices: readonly VoiceGroup[], installedVoices: readonly string[]): number {
+function setupDownloadBytes(listen: VoicePick | undefined, voices: readonly VoiceGroup[], installedVoices: readonly string[]): number {
   const files = new Map<string, number>();
   for (const group of voices) {
     const apply = group.pick.offer.apply;
@@ -161,7 +161,7 @@ export function setupDownloadBytes(listen: VoicePick | undefined, voices: readon
 /** A result line leaves the size out: its button gives the total. */
 const withoutDownload = (steps: readonly VoiceStep[]): VoiceStep[] => steps.filter((step) => step.kind !== "download");
 
-export function groupVoices(entries: ReadonlyArray<{ language: string; pick: VoicePick }>): VoiceGroup[] {
+function groupVoices(entries: ReadonlyArray<{ language: string; pick: VoicePick }>): VoiceGroup[] {
   const groups = new Map<string, VoiceGroup>();
   for (const entry of entries) {
     const group = groups.get(entry.pick.offer.id);

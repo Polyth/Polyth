@@ -51,7 +51,7 @@ const QUESTIONS = {
   progress: score("How far along is the work toward `objective`?", GOAL_PROGRESS_RUBRIC),
 };
 
-export type GoalAuditStatus = "progressing" | "stuck" | "done";
+type GoalAuditStatus = "progressing" | "stuck" | "done";
 /** Additive data recorded on the goal/audit event. */
 export interface GoalAuditJudgment {
   probabilities: Record<GoalAuditStatus, number>;
@@ -99,7 +99,7 @@ export function goalAuditState(input: Omit<GoalAuditInput, "sessionId">): Judgme
 
 const num = (value: unknown, fallback: number): number => typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
-export interface GoalJudgmentAuditDeps {
+interface GoalJudgmentAuditDeps {
   judgment(): JudgmentService | undefined;
   context(sessionId: string): Promise<JudgmentServerContext | undefined>;
 }

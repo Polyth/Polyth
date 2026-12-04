@@ -124,7 +124,7 @@ export interface BackendConfigApplier {
   configAuthority?(): RuntimeConfigAuthority;
 }
 
-export interface ConfigApplierOptions {
+interface ConfigApplierOptions {
   configDir?: string;
   /** Independent config authority (invariant 14). When provided, every write
    *  requires kind "writable" with a targetId exactly equal to this applier's

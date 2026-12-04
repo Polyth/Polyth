@@ -62,14 +62,14 @@ export interface MemoryWriteOptions {
   shareProposed?: boolean;
 }
 
-export interface MemoryForgetInput {
+interface MemoryForgetInput {
   projectId: string;
   id: string;
   expectedRevision: number;
   sourceKeys?: string[];
 }
 
-export interface MemoryJobInput {
+interface MemoryJobInput {
   jobKey: string;
   spaceId: string;
   projectId: string;
@@ -82,7 +82,7 @@ export interface MemoryJobInput {
   nextAttemptAt?: number;
 }
 
-export interface MemoryHarvestCursor {
+interface MemoryHarvestCursor {
   sessionId: string;
   nextSeq: number;
   policyGeneration: string;
@@ -94,14 +94,14 @@ export interface MemoryHarvestRecordInput extends Omit<MemoryCreateInput, "proje
   requestFingerprint: string;
 }
 
-export interface MemoryUtilityReservation {
+interface MemoryUtilityReservation {
   reservationId: string;
   generation: string;
   maxOutputTokens: number;
 }
 
 /** A project's upkeep settings, schedule and last report. */
-export interface MemoryUpkeepState {
+interface MemoryUpkeepState {
   settings: MemoryUpkeepSettings;
   revision: string;
   trackingSince: number;
@@ -112,7 +112,7 @@ export interface MemoryUpkeepState {
 }
 
 /** One change an upkeep run asks for, on the revision it planned against. */
-export interface MemoryUpkeepChangeInput {
+interface MemoryUpkeepChangeInput {
   id: string;
   revision: number;
   action: Exclude<MemoryUpkeepAction, "consolidated" | "rewritten" | "restructured">;
@@ -121,7 +121,7 @@ export interface MemoryUpkeepChangeInput {
 }
 
 /** A note with how much agents used it, as upkeep plans with it. */
-export type MemoryUsageRecord = MemoryRecordDto & { uses: number; lastUsedAt?: number };
+type MemoryUsageRecord = MemoryRecordDto & { uses: number; lastUsedAt?: number };
 
 export interface MemoryStore {
   getPolicy(scope: MemoryScope): MemoryPolicyDto;
@@ -683,7 +683,7 @@ const RECALL_SCORE_FLOOR = 0.5;
 
 /** Record columns, in the order `insertRecord` binds them. The legacy import
  * writes the same rows, so the list lives in one place. */
-export const MEMORY_SCHEMA = `
+const MEMORY_SCHEMA = `
   CREATE TABLE IF NOT EXISTS memory_meta (
     space_id TEXT PRIMARY KEY,
     data_revision INTEGER NOT NULL DEFAULT 0

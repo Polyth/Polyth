@@ -1,7 +1,7 @@
 /** Pure UI hand-off from Chat to the workflow settings: which template's
  * settings page to open. Runs belong to the chat that started them; the
  * window carries no run, request or route. */
-export interface WorkflowLaunchIntent {
+interface WorkflowLaunchIntent {
   projectId: string;
   workflowId?: string;
 }

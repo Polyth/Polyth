@@ -28,10 +28,10 @@ import {
   type OpenCodeRuntimeMetadata,
 } from "../src/index.ts";
 
-export const TEST_LOCAL_DIGEST = "a".repeat(64);
+const TEST_LOCAL_DIGEST = "a".repeat(64);
 export const TEST_LOCAL_DIGEST_B = "b".repeat(64);
 
-export const TEST_LOCAL_ENGINE: OpenCodeEngineIdentity = {
+const TEST_LOCAL_ENGINE: OpenCodeEngineIdentity = {
   engine: "opencode",
   version: "1.18.18",
   binaryDigest: TEST_LOCAL_DIGEST,
@@ -188,13 +188,13 @@ export const injectLocalIdentityBreak = async (
   }
 };
 
-export interface LocalOwnedBoot {
+interface LocalOwnedBoot {
   lease: Awaited<ReturnType<typeof createOwnedLocalEndpointLease>>;
   endpoint: RuntimeEndpoint;
   metadata?: OpenCodeRuntimeMetadata;
 }
 
-export interface LocalOwnedFixture {
+interface LocalOwnedFixture {
   directory: string;
   runtimeDir: string;
   stateFile: string;

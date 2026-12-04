@@ -11,7 +11,7 @@ import RunSheet from "./RunSheet.tsx";
 import { getSnapshot, markSeen, showCard, startAction } from "./store.ts";
 import { tileView } from "./tileState.ts";
 
-export interface ActionSurface {
+interface ActionSurface {
   /** Run the action here, or show its run if it is busy or just failed. */
   press(action: CustomActionDto, anchor: HTMLElement | null): void;
   openRun(runId: string, anchor: HTMLElement | null): void;

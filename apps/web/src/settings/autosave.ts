@@ -87,7 +87,7 @@ export interface SettingsConflict {
   theirs: unknown;
 }
 
-export type DocumentPhase = "loading" | "error" | "ready";
+type DocumentPhase = "loading" | "error" | "ready";
 
 export interface DocumentView<T> {
   phase: DocumentPhase;
@@ -126,7 +126,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function sameValue(a: unknown, b: unknown): boolean {
+function sameValue(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -137,7 +137,7 @@ function clone<T>(value: T): T {
 /** Three-way merge by field. `ask(path)` decides whether a true conflict (both
  *  sides changed the same leaf differently) must be put to the person; either
  *  way the merged value keeps `mine` there until it is resolved. */
-export function mergeThreeWay(
+function mergeThreeWay(
   base: unknown,
   mine: unknown,
   theirs: unknown,
@@ -679,7 +679,7 @@ function scheduleReplay(): void {
 }
 
 /** Open every defined document that has an unconfirmed change in this scope. */
-export function replayOutboxes(): void {
+function replayOutboxes(): void {
   const space = getSpacesState().activeSpaceId;
   if (!space) return; // not known yet; called again once Spaces load
   const scope = currentSettingsScope();
@@ -695,11 +695,6 @@ export function flushSettingsDocuments(): void {
 
 export function retryWaitingSettingsDocuments(): void {
   for (const doc of documents.values()) doc.retryNow();
-}
-
-export function hasUnsavedSettingsDocuments(): boolean {
-  for (const doc of documents.values()) if (doc.isUnsaved()) return true;
-  return false;
 }
 
 let wired = false;

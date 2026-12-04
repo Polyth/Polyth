@@ -12,8 +12,6 @@
 .session-sharing-section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .session-sharing-heading {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
 }
 
@@ -41,7 +39,7 @@
 .session-sharing-choice-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
 .session-sharing-audience.is-static { padding: 0 var(--space-3); }
 .session-sharing-choice-label { font-size: var(--font-label); font-weight: 550; }
-.session-sharing-choice-hint { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.session-sharing-choice-hint { line-height: var(--font-meta-lh); }
 .session-sharing-check { flex: none; color: var(--accent-text); }
 
 .session-sharing-people { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
@@ -65,7 +63,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.session-sharing-person-detail { color: var(--muted); font-size: var(--font-meta); }
 .session-sharing-access { flex: 0 1 auto; min-width: 0; max-width: 60%; }
 .session-sharing-add { align-self: flex-start; margin-inline-start: var(--space-3); }
 
@@ -94,8 +91,6 @@
 .session-sharing-note {
   margin: 0;
   padding: 0 var(--space-3);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .session-sharing-notice {
@@ -130,16 +125,10 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 .session-sharing-line > .ui-icon { flex: none; }
 .session-sharing-line-text {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .desktop-session-status-popover > header > .session-sharing-line { padding: 0 var(--space-2) var(--space-2) var(--space-3); }
 @container session-status (min-width: 560px) {

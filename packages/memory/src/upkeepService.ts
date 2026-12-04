@@ -33,7 +33,7 @@ import {
   missKey, nextBatch, parseReview, reviewKey, reviewPrompt, reviewQueue, tagVocabulary,
 } from "./upkeepReview.ts";
 
-export interface UpkeepStoreAccess {
+interface UpkeepStoreAccess {
   scope(space: SpaceContext, projectId: string): Promise<{ store: MemoryStore; scope: { spaceId: string; projectId: string; principalId: string } }>;
 }
 
@@ -140,7 +140,7 @@ export async function fileEvidence(root: string, records: ReadonlyArray<Pick<Mem
 
 /** The planner's file check: present files exist; a missing one counts as
  * gone only with git's word for it. */
-export async function upkeepPathCheck(root: string, records: ReadonlyArray<Parameters<typeof fileReferences>[0]>): Promise<((path: string) => boolean | undefined) | undefined> {
+async function upkeepPathCheck(root: string, records: ReadonlyArray<Parameters<typeof fileReferences>[0]>): Promise<((path: string) => boolean | undefined) | undefined> {
   const present = projectPathCheck(root);
   if (!present) return undefined;
   const missing = [...new Set(records.flatMap((record) => fileReferences(record)))].filter((path) => present(path) === false);

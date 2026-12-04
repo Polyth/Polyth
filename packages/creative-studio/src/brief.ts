@@ -71,7 +71,7 @@ export interface MediaSpec {
   extraInstructions: string;
 }
 
-export interface MediaPreset {
+interface MediaPreset {
   kind: MediaKind;
   dimension: VisualDimension;
   moods: MoodId[];
@@ -106,7 +106,7 @@ export const MEDIA_PRESETS: Readonly<Record<MediaKind, MediaPreset>> = {
   },
 };
 
-export const DEFAULT_RULES: MediaRules = {
+const DEFAULT_RULES: MediaRules = {
   keepInFolder: true,
   installedToolsOnly: true,
   noDownloadedAssets: true,
@@ -156,7 +156,7 @@ export function applyPreset(spec: MediaSpec, kind: MediaKind): MediaSpec {
   };
 }
 
-export interface SpecProblem { field: keyof MediaSpec; message: "idea" | "duration" | "path" }
+interface SpecProblem { field: keyof MediaSpec; message: "idea" | "duration" | "path" }
 
 export function specProblems(spec: MediaSpec): SpecProblem[] {
   const problems: SpecProblem[] = [];
@@ -198,7 +198,7 @@ const DIMENSION_TEXT: Record<VisualDimension, string> = {
   mixed: "It can be 2D, 3D or both",
 };
 
-export interface BriefOptions {
+interface BriefOptions {
   studioId?: string;
   /** The studio uploads these right after the brief creates the chat (a
    * studio started without a chat cannot upload before its checkout exists). */
@@ -276,7 +276,7 @@ function quote(text: string): string {
 }
 
 /** Work-part names as the user reads them in the picker. */
-export const WORK_ROLE_LABELS: Readonly<Record<StudioWorkRole, string>> = {
+const WORK_ROLE_LABELS: Readonly<Record<StudioWorkRole, string>> = {
   plan: "plan and storyboard",
   descriptions: "scene descriptions",
   code: "scene code",

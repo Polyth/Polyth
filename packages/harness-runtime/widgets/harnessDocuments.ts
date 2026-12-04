@@ -6,7 +6,7 @@ import { defineSettingsDocument, type SettingsDocumentSpec } from "../../../apps
 
 const api = createApiTransport();
 
-export type HarnessList = {
+type HarnessList = {
   /** Which harnesses may run, by id. */
   enabled: Record<string, boolean>;
   /** Every harness id the account sees, in Auto and picker order. */

@@ -10,7 +10,7 @@
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-export interface CliLauncherInput {
+interface CliLauncherInput {
   platform: NodeJS.Platform;
   /** The app's own executable (Electron binary). */
   executable: string;
@@ -22,7 +22,7 @@ export interface CliLauncherInput {
   localAppData?: string;
 }
 
-export interface CliLauncherPlan {
+interface CliLauncherPlan {
   path: string;
   content: string;
   mode: number;

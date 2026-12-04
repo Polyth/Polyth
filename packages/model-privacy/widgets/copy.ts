@@ -2,7 +2,7 @@
 // installed. Unknown locales fall back to English.
 import type { PrivacyPolicy } from "../src/policies.ts";
 
-export interface PolicyCopy {
+interface PolicyCopy {
   /** The mark's accessible name and first line. */
   label: string;
   /** One sentence under it. */
@@ -11,7 +11,7 @@ export interface PolicyCopy {
   chip: string;
 }
 
-export interface ModelPrivacyCopy {
+interface ModelPrivacyCopy {
   heading: string;
   checked: string;
   stale: string;

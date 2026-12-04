@@ -20,14 +20,14 @@
 
 import { motionIsReduced } from "../motionPresence.ts";
 
-export const DRAFT_LANDING_ATTR = "data-draft-landing";
+const DRAFT_LANDING_ATTR = "data-draft-landing";
 export const DRAFT_LANDED_ATTR = "data-draft-landed";
 /** A control that opens the navigator: the landing spot when no row is on screen. */
-export const DRAFT_LANDING_NAVIGATOR = "navigator";
+const DRAFT_LANDING_NAVIGATOR = "navigator";
 /** Long enough to follow with the eye, short enough to read as one gesture. */
-export const DRAFT_FLIGHT_MS = 560;
+const DRAFT_FLIGHT_MS = 560;
 /** How long a landing spot keeps its mark. */
-export const DRAFT_LANDED_MS = 1_200;
+const DRAFT_LANDED_MS = 1_200;
 /** Frames a just-created chat's row gets to be rendered before the chip goes
  *  to the navigator control instead. */
 const ROW_WAIT_FRAMES = 6;
@@ -35,7 +35,7 @@ const FLIGHT_SAMPLES = 16;
 const FIRST_LINE_MAX = 80;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-export interface DraftTakeoff {
+interface DraftTakeoff {
   /** The start edge of the message's first line, in viewport pixels. */
   x: number;
   y: number;
@@ -66,7 +66,7 @@ export function captureDraftTakeoff(field: HTMLElement | null | undefined, text:
 
 /** On screen and not covered: the phone's chat stands over its navigator, and
  *  a row scrolled out of its list is hit-tested as the list. */
-export function landingOnScreen(element: HTMLElement): boolean {
+function landingOnScreen(element: HTMLElement): boolean {
   const view = element.ownerDocument.defaultView;
   if (!view) return false;
   const rect = element.getBoundingClientRect();
@@ -99,7 +99,7 @@ function findRow(doc: Document, sessionId: string | null): HTMLElement | null {
 const landedTimers = new WeakMap<HTMLElement, number>();
 
 /** The landing spot's answer: one beat of the mark, restarted by a second draft. */
-export function markDraftLanded(element: HTMLElement): void {
+function markDraftLanded(element: HTMLElement): void {
   const view = element.ownerDocument.defaultView;
   if (!view) return;
   const prior = landedTimers.get(element);
@@ -172,7 +172,7 @@ export function draftFlightKeyframes(start: Point, end: Point, size: { width: nu
   return frames;
 }
 
-export interface DraftFlightOptions {
+interface DraftFlightOptions {
   /** A chat created a moment ago: give its row a few frames to be rendered. */
   waitForRow?: boolean;
   doc?: Document;

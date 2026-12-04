@@ -17,7 +17,7 @@ const registry = (): HighlightRegistry | null => (globalThis as { CSS?: { highli
 
 /** Every occurrence of the needle in the displayed file's code cells, in
  *  reading order (a split view's mirrored context cell is skipped). */
-export function codeOccurrences(container: Element, query: string, matchCase: boolean): { element: Element; start: number }[] {
+function codeOccurrences(container: Element, query: string, matchCase: boolean): { element: Element; start: number }[] {
   const needle = matchCase ? query : query.toLowerCase();
   const out: { element: Element; start: number }[] = [];
   if (!needle) return out;
@@ -78,7 +78,7 @@ function paint(root: Element, path: string, query: string, matchCase: boolean, c
   if (currentRange) highlights.set("git-find-current", new Highlight(currentRange)); else highlights.delete("git-find-current");
 }
 
-export interface ChangesFindOptions {
+interface ChangesFindOptions {
   host: WebPackageHost | undefined;
   files: readonly FindFile[];
   /** Resolves a file's unified diff text, or null when it has none to search. */
@@ -234,7 +234,7 @@ export function useChangesFind({ host, files, loadDiff, reveal, root, signature 
   return { open, bar, onKeyDown, openFind, total, position: index + 1 };
 }
 
-export function FindBar({ host, inputRef, query, onQuery, matchCase, onMatchCase, total, position, searching, onNext, onPrevious, onClose }: {
+function FindBar({ host, inputRef, query, onQuery, matchCase, onMatchCase, total, position, searching, onNext, onPrevious, onClose }: {
   host: WebPackageHost;
   inputRef: RefObject<HTMLInputElement | null>;
   query: string;

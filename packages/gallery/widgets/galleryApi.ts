@@ -5,7 +5,7 @@ import type { GalleryListing } from "../src/shared.ts";
 
 const transport = createApiTransport();
 
-export interface ListGalleryRequest {
+interface ListGalleryRequest {
   projectId: string;
   sessionId: string | null;
   folder: string;
@@ -25,7 +25,7 @@ export async function fetchGalleryListing(input: ListGalleryRequest): Promise<Ga
   });
 }
 
-export interface GalleryAttachmentInput {
+interface GalleryAttachmentInput {
   projectId: string;
   sessionId: string | null;
   path: string;

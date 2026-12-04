@@ -12,14 +12,14 @@ import {
   type DiskForecast, type WidgetTone,
 } from "./widgetModel.ts";
 
-export type MonitoringWidgetProps = WidgetRenderContext & { host: WebPackageHost };
+type MonitoringWidgetProps = WidgetRenderContext & { host: WebPackageHost };
 
 interface HostsState { hosts?: MonitoringHost[]; error?: string }
 const HOSTS_TTL_MS = 60_000;
 let hostsCache: { at: number; promise: Promise<MonitoringHost[]> } | null = null;
 
 /** One hosts request shared by every widget instance and the settings sheet. */
-export function loadHosts(): Promise<MonitoringHost[]> {
+function loadHosts(): Promise<MonitoringHost[]> {
   if (hostsCache && Date.now() - hostsCache.at < HOSTS_TTL_MS) return hostsCache.promise;
   const promise = api.get<{ items: MonitoringHost[] }>("/api/monitoring/hosts", { signal: AbortSignal.timeout(20_000) })
     .then(({ items }) => Array.isArray(items) ? items : []);
@@ -159,21 +159,21 @@ export function MonitoringWidget({ host, ...context }: MonitoringWidgetProps) {
   let body: ReactNode;
   if (!hosts) {
     body = hostsState.error
-      ? <p className="pkg-monw-note">{t("Monitoring is not available here", "Моніторинг тут недоступний")}</p>
-      : <p className="pkg-monw-loading" role="status">{t("Collecting host metrics…", "Збір показників хоста…")}</p>;
+      ? <p className="pkg-monw-note ui-meta">{t("Monitoring is not available here", "Моніторинг тут недоступний")}</p>
+      : <p className="pkg-monw-loading ui-meta" role="status">{t("Collecting host metrics…", "Збір показників хоста…")}</p>;
   } else if (!machine) {
-    body = <p className="pkg-monw-note">{supported.length
+    body = <p className="pkg-monw-note ui-meta">{supported.length
       ? t("This machine is no longer available", "Ця машина більше недоступна")
       : t("Monitoring is not available here", "Моніторинг тут недоступний")}</p>;
   } else if (machine === "all") {
     body = <FleetLook host={host} locale={locale} t={t} now={now} machines={fleetMachines} readings={fleetReadings}
       extra={Math.max(0, machines.length - fleetMachines.length)} />;
   } else if (!snapshot.value && !snapshot.error) {
-    body = <p className="pkg-monw-loading" role="status">{t("Collecting host metrics…", "Збір показників хоста…")}</p>;
+    body = <p className="pkg-monw-loading ui-meta" role="status">{t("Collecting host metrics…", "Збір показників хоста…")}</p>;
   } else if (!snapshot.value) {
     body = <>
       <Head name={machine.name} ssh={ssh} tone="lost" />
-      <p className="pkg-monw-note" role="alert">{fill(t("Can't reach {name}", "Немає зв’язку з {name}"), { name: machine.name })}</p>
+      <p className="pkg-monw-note ui-meta" role="alert">{fill(t("Can't reach {name}", "Немає зв’язку з {name}"), { name: machine.name })}</p>
     </>;
   } else if (isQuiet(config, tone)) {
     body = <Head name={machine.name} ssh={ssh} tone={tone} right={stale} />;

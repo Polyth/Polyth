@@ -56,7 +56,7 @@ export function failLiveFileSave(state: LiveFileState): LiveFileState {
 }
 
 export function completeLiveFileSave(
-  state: LiveFileState,
+  _state: LiveFileState,
   revision: string,
   stillDirty = false,
 ): LiveFileState {
@@ -107,7 +107,7 @@ export function dismissLiveFileNotice(state: LiveFileState): LiveFileState {
   return { ...state, noticeDismissed: true };
 }
 
-export interface AutosaveConditions {
+interface AutosaveConditions {
   enabled: boolean;
   editing: boolean;
   composing: boolean;
@@ -123,7 +123,7 @@ export function autosaveDelay(
   return state.kind === "dirty" && state.dirty ? delayMs : null;
 }
 
-export type EditorPreviewKind = "markdown" | "html" | "json" | "csv" | "svg" | null;
+type EditorPreviewKind = "markdown" | "html" | "json" | "csv" | "svg" | null;
 
 export function previewKindForPath(path: string): EditorPreviewKind {
   if (/\.(md|markdown)$/i.test(path)) return "markdown";

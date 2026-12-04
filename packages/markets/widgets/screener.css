@@ -9,8 +9,8 @@
   .markets-screener-actions button:hover:not(:disabled), .markets-screener-pagination button:hover:not(:disabled) {background:var(--surface-overlay-hover);color:var(--text)}
 }
 .markets-screener button:disabled{cursor:default;opacity:.55}
-.markets-screener-meta,.markets-screener-pagination{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) var(--space-4);color:var(--muted);font-size:var(--font-meta)}
-.markets-screener-status,.markets-screener-notice{padding:var(--space-2) var(--space-4);font-size:var(--font-meta)}.markets-screener-status{background:var(--accent-wash)}.markets-screener-notice{background:var(--amber-wash);color:var(--amber-on-wash)}
+.markets-screener-meta,.markets-screener-pagination{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) var(--space-4)}
+.markets-screener-status,.markets-screener-notice{padding:var(--space-2) var(--space-4)}.markets-screener-status{background:var(--accent-wash)}.markets-screener-notice{background:var(--amber-wash); color:var(--amber-on-wash)}
 .markets-screener-table-wrap{min-height:0;flex:1;overflow:auto;border-block:1px solid var(--hair)}
 .markets-screener-table{width:100%;min-width:820px;border-collapse:collapse;font-size:var(--font-label);font-variant-numeric:tabular-nums}
 .markets-screener-table th,.markets-screener-table td{padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--hair);white-space:nowrap;text-align:right}

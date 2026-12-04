@@ -1,6 +1,6 @@
 import type { SessionEvent } from "@polyth/contracts";
 
-export interface EffectiveHistory {
+interface EffectiveHistory {
   /** Visible events in order; rewind markers themselves are excluded. */
   events: SessionEvent[];
   /** Tail hidden by the currently active rewind marker (empty when none). */

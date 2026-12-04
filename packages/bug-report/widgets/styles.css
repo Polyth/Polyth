@@ -9,8 +9,6 @@
 
 .bug-report-sheet__lead {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -357,10 +355,6 @@
 }
 
 .bug-report-sheet__who { gap: var(--space-2); }
-.bug-report-sheet__question {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 .bug-report-sheet__question:not(:first-child) { margin-top: var(--space-1); }
 .bug-report-sheet__chips {
   display: flex;
@@ -368,10 +362,6 @@
   gap: var(--space-2);
 }
 
-.bug-report-sheet__hint {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 .bug-report-sheet__error {
   margin: 0;
   color: var(--red);
@@ -466,8 +456,6 @@
 .bug-report-privacy__more {
   display: block;
   margin-top: 2px;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .bug-report-privacy__never {

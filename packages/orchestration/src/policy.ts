@@ -25,7 +25,7 @@ const MAX_ID_CHARS = 200;
 const invalid = (message: string): Error => Object.assign(new Error(message), { code: "invalid-input" });
 
 /** Copy of Usage's `parseFavoriteKey` (packages must not import each other). */
-export function parseModelKey(key: string): { harnessId: string; providerID: string; modelID: string } | undefined {
+function parseModelKey(key: string): { harnessId: string; providerID: string; modelID: string } | undefined {
   const split = key.indexOf("::");
   const harnessId = split > 0 ? key.slice(0, split) : "opencode";
   const rest = split > 0 ? key.slice(split + 2) : key;

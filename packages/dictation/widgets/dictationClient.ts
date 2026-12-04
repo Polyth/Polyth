@@ -12,7 +12,7 @@ import {
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { startPcm16Capture, type Pcm16Capture, type Pcm16CaptureOptions } from "./audioCapture.ts";
 
-export interface DictationTransportMetrics {
+interface DictationTransportMetrics {
   startedAt: number;
   capturedFrames: number;
   reconnects: number;

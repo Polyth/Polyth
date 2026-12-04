@@ -25,7 +25,7 @@ import {
 } from "@polyth/session/output-cache";
 
 export const FILES_PACKAGE_ID = "files";
-export const READ_FILE_CAPABILITY_ID = `${FILES_PACKAGE_ID}.read_file`;
+const READ_FILE_CAPABILITY_ID = `${FILES_PACKAGE_ID}.read_file`;
 /** Lines returned per read when the caller does not bound the range itself. */
 export const READ_FILE_DEFAULT_LINES = 500;
 export const READ_FILE_MAX_LINES = 5_000;
@@ -34,7 +34,7 @@ export const READ_FILE_MAX_CHARS = 64_000;
 /** One character window when the caller does not size it (~4k tokens). */
 export const READ_FILE_DEFAULT_CHARS = 16_000;
 
-export interface ReadFileAgentRuntime {
+interface ReadFileAgentRuntime {
   /** Absent before the composition root publishes the cache; the virtual
    *  scheme then reports an honest miss. */
   outputCache?: () => SessionOutputCache | undefined;

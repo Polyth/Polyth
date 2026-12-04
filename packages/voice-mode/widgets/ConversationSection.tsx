@@ -13,7 +13,7 @@ export const CONVERSATION_SECTION_ID = "conversation";
 
 /** How turns are taken, and the three things a person most wants to know
  *  about a conversation before they start one. */
-export function conversationSummary(prefs: VoiceModePrefs, strings: VoiceModeStrings, locale?: string): { pick: string; facts: string } {
+function conversationSummary(prefs: VoiceModePrefs, strings: VoiceModeStrings, locale?: string): { pick: string; facts: string } {
   const narrates = prefs.feedback !== "silent" && (prefs.actions || prefs.thoughts !== "off");
   const facts = [
     prefs.feedback === "silent" ? strings.conversationRepliesSilent : strings.conversationRepliesSpoken,

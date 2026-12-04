@@ -12,7 +12,7 @@ import type { SessionCreateOperationStatusDto } from "@polyth/session/web-api";
 import { isTransportFailure } from "./errorPresentation.ts";
 import { newLogicalOperationId } from "./mutationIntent.ts";
 
-export interface KeyedSessionCreate {
+interface KeyedSessionCreate {
   create(clientOperationId: string): Promise<StartSessionResult>;
   status(clientOperationId: string): Promise<SessionCreateOperationStatusDto>;
   /** Defaults to a timer; tests inject an immediate one. */

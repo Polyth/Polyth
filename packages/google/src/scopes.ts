@@ -20,7 +20,7 @@ export type GoogleService = "gmail" | "calendar" | "drive";
 
 const SCOPE = "https://www.googleapis.com/auth/";
 
-export const IDENTITY_SCOPES = ["openid", "email", "profile"] as const;
+const IDENTITY_SCOPES = ["openid", "email", "profile"] as const;
 
 interface CapabilitySpec {
   service: GoogleService;

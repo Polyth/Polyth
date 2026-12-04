@@ -214,7 +214,7 @@ export default function MarketsSurface({ active = true, handoffOptions = [] }: M
             <button type="submit">{tr("markets.research.open")}</button>
             {searchOpen && (searching || searchResults.length > 0) && (
               <div className="markets-search-results" role="listbox" aria-label={tr("markets.research.resultsAria")}>
-                {searching && searchResults.length === 0 && <div className="markets-search-state">{tr("markets.research.searching")}</div>}
+                {searching && searchResults.length === 0 && <div className="markets-search-state ui-meta">{tr("markets.research.searching")}</div>}
                 {searchResults.map((result) => (
                   <button
                     key={`${result.exchange ?? ""}:${result.symbol}`}
@@ -226,7 +226,7 @@ export default function MarketsSurface({ active = true, handoffOptions = [] }: M
                   >
                     <span className="markets-search-symbol">{result.symbol}</span>
                     <span className="markets-search-name">{result.name}</span>
-                    <span className="markets-search-exchange">{result.exchange ?? assetTypeLabel(result.assetType)}</span>
+                    <span className="markets-search-exchange ui-meta">{result.exchange ?? assetTypeLabel(result.assetType)}</span>
                   </button>
                 ))}
               </div>
@@ -303,7 +303,7 @@ export default function MarketsSurface({ active = true, handoffOptions = [] }: M
               <path d={line.path} />
             </svg>
           ) : (
-            <div className="markets-chart-state">{chartLoading ? tr("markets.research.loadingChart") : chartError ?? tr("markets.research.chartUnavailable")}</div>
+            <div className="markets-chart-state ui-meta">{chartLoading ? tr("markets.research.loadingChart") : chartError ?? tr("markets.research.chartUnavailable")}</div>
           )}
           {line && (
             <div className="markets-chart-scale" aria-hidden="true">

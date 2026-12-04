@@ -480,7 +480,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
       {/* As in the iPhone's Control Center editor: what is not in the rail
           waits below it, each with a green plus that adds it to the row. */}
       {hidden.length > 0 && <section className="mobile-composer-tray" aria-label={tr("composer.mobileRailAdd")}>
-        <span className="mobile-composer-tray-title" aria-hidden="true">{tr("composer.mobileRailAdd")}</span>
+        <span className="mobile-composer-tray-title ui-meta" aria-hidden="true">{tr("composer.mobileRailAdd")}</span>
         <div className="mobile-composer-tray-items">
           {hidden.map((entry) => {
             // Two buttons can share a name (a package's composer bar and the
@@ -495,7 +495,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
               }}>
               <span className="mobile-composer-tray-badge"><Icon icon={AddIcon} size="sm" /></span>
               <span className="mobile-composer-tray-glyph">{entry.icon}</span>
-              <span className="mobile-composer-tray-label">{entry.title}{detail && <small>{detail}</small>}</span>
+              <span className="mobile-composer-tray-label ui-ellipsis">{entry.title}{detail && <small>{detail}</small>}</span>
             </button>;
           })}
         </div>

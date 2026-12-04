@@ -10,7 +10,7 @@ import { plannerApi } from "./plannerApi.ts";
 
 const POLL_MS = 60_000;
 
-export interface PlannerTasksState {
+interface PlannerTasksState {
   /** `null` until the first answer. */
   tasks: readonly PlannerTask[] | null;
   error: unknown;

@@ -34,7 +34,7 @@ export function SessionDateFilterFields({
 }) {
   if (value.mode === "date") {
     return (
-      <label className="session-date-filter-field">
+      <label className="session-date-filter-field ui-meta">
         <span>{tr("sidebar.date")}</span>
         <input
           type="date"
@@ -47,7 +47,7 @@ export function SessionDateFilterFields({
   if (value.mode !== "range") return null;
   return (
     <div className="session-date-filter-range">
-      <label className="session-date-filter-field">
+      <label className="session-date-filter-field ui-meta">
         <span>{tr("sidebar.fromDate")}</span>
         <input
           type="date"
@@ -56,7 +56,7 @@ export function SessionDateFilterFields({
           onChange={(event) => onChange({ ...value, mode: "range", from: event.target.value })}
         />
       </label>
-      <label className="session-date-filter-field">
+      <label className="session-date-filter-field ui-meta">
         <span>{tr("sidebar.toDate")}</span>
         <input
           type="date"
@@ -104,7 +104,7 @@ export default function SessionDateFilterControls({
       {sessionDateFilterActive(value) && (
         <button
           type="button"
-          className="session-date-filter-clear"
+          className="session-date-filter-clear ui-meta"
           onClick={() => onChange(EMPTY_SESSION_DATE_FILTER)}
         >
           {tr("sidebar.clearDates")}

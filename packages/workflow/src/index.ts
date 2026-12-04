@@ -15,7 +15,6 @@ import type {
   WorkflowPermissionPolicy,
   WorkflowPipeMode,
   WorkflowPreferencesDto,
-  WorkflowReviewFindingDto,
   WorkflowRunContextDto,
   WorkflowRunDto,
   WorkflowRunNodeDto,
@@ -44,7 +43,6 @@ import {
   matchDispute,
   parseDisputes,
   parseReviewFindings,
-  parseReviewVerdict,
   reworkTargets,
   verdictFromFindings,
 } from "./review.ts";
@@ -1373,7 +1371,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
         // The rounds are spent and a gate still requests changes: never move
         // on silently. The run holds each such gate for the person.
         const choices = await Promise.all(stalled.map((gate) =>
-          arbitrate(owner, opts, gate, graph, (extras.get(gate.id) ?? 0) < MAX_EXTRA_ROUNDS)));
+          arbitrate(owner, gate, graph, (extras.get(gate.id) ?? 0) < MAX_EXTRA_ROUNDS)));
         if (owner.controller.signal.aborted) return;
         stalled.forEach((gate, index) => {
           const choice = choices[index];
@@ -1429,7 +1427,6 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
    * then keeps its verdict and the run moves on, as it always did). */
   const arbitrate = async (
     owner: ActiveRun,
-    opts: Required<WorkflowRunOptionsDto>,
     gate: WorkflowNodeDto,
     graph: WorkflowDto,
     canAnotherRound: boolean

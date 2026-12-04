@@ -8,8 +8,8 @@ import { SAY_LATE_LIMIT_MS, systemClock, type SayJob, type SayScheduler } from "
 import { SAY_MAX_AHEAD_MINUTES, isZone, isoWithOffset, resolveDeliverAt, serverZone, wallTime } from "./sayTime.ts";
 import type { SaySpeech } from "./saySpeech.ts";
 
-export const SAY_TOOL_ID = "dictation.say-tool";
-export const SAY_TOOL_NAME = "polyth_say";
+const SAY_TOOL_ID = "dictation.say-tool";
+const SAY_TOOL_NAME = "polyth_say";
 /** Pending reminders one person may hold in a Space; a looping agent cannot pile them up. */
 export const SAY_MAX_PENDING = 20;
 const TEXT_LIMIT = 300;

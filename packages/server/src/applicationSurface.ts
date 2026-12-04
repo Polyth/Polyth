@@ -1,7 +1,7 @@
 import type { ServerApplicationSurface } from "@polyth/plugins";
 import type { Server } from "node:http";
 
-export interface ServerApplicationSurfaceOptions {
+interface ServerApplicationSurfaceOptions {
   /** Hosted tenants must not receive a server-loopback login primitive. */
   localTrustedDeployment: boolean;
   /** Address passed to Server.listen; wildcard binds are not browser targets. */

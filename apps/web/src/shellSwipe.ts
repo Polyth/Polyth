@@ -14,7 +14,7 @@ import type { SwipeZone } from "./mobileGestures.ts";
 import { swipeGesturesAvailable } from "./swipeHost.ts";
 import type { SwipeNavigationMode } from "./uiPrefs.ts";
 
-export type SwipePeekTarget = "navigator" | "workspace";
+type SwipePeekTarget = "navigator" | "workspace";
 
 let peek: SwipePeekTarget | null = null;
 const listeners = new Set<() => void>();
@@ -57,7 +57,7 @@ export function swipeZoneInHost(mode: SwipeNavigationMode): SwipeZone | null {
 }
 
 /** The slice of shell state that decides whether Chat is the top layer. */
-export interface ChatBaseState {
+interface ChatBaseState {
   phone: boolean;
   sidebarOpen: boolean;
   workspaceOpen: boolean;

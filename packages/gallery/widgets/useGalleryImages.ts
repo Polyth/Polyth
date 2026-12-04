@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { GalleryListing } from "../src/shared.ts";
 import { fetchGalleryListing } from "./galleryApi.ts";
 
-export interface GalleryImagesState {
+interface GalleryImagesState {
   listing: GalleryListing | null;
   loading: boolean;
   error: string;

@@ -33,7 +33,7 @@ export const openGitRefusal = (refusal: GitRefusal): void =>
   openSettingsPage("git", { itemId: refusal.itemId });
 
 /** A refused branch change, as the server's typed 409 describes it. */
-export type BranchRefusal =
+type BranchRefusal =
   | { code: "branch-in-use"; branch: string; worktreePath?: string; worktreeLabel?: string; sessionIds: string[] }
   | { code: "worktree-dirty"; files: string[]; count: number };
 

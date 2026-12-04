@@ -56,7 +56,7 @@ export function GalleryGrid({
               />
               <span className="gallery-tile-select-box" aria-hidden="true" />
             </label>
-            <span className="gallery-tile-name">{image.name}</span>
+            <span className="gallery-tile-name ui-meta">{image.name}</span>
           </div>
         );
       })}

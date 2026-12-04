@@ -204,7 +204,7 @@ export type AttachResult = { ok: true; ref: AttachmentRef } | { ok: false; reaso
 
 /** Stat-verified description of a project file as an attachment, added to
  *  no draft. Deleted files refuse here (and again server-side at send time). */
-export async function describeProjectFile(
+async function describeProjectFile(
   projectId: string,
   sessionId: string | null | undefined,
   path: string,
@@ -382,7 +382,7 @@ export async function attachUpload(
   return uploaded;
 }
 
-export type NativeStagedSource = Omit<NativeStagedAttachment, "destination">;
+type NativeStagedSource = Omit<NativeStagedAttachment, "destination">;
 
 /** Recoverable native upload. The scoped draft stores only metadata; bytes
  * stay in app-owned staging and are read under the native bridge's hard cap.

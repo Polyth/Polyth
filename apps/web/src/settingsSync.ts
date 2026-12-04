@@ -9,7 +9,7 @@
 // actually differs from what the server last confirmed, so re-applying an
 // inbound snapshot (which re-enters local preference stores) cannot loop back
 // into another push.
-import { api, errorCodeOf } from "@polyth/session/web-api";
+import { api } from "@polyth/session/web-api";
 import type { ClientSettingsDto, JsonValue } from "@polyth/contracts";
 import { parseModelPrefs } from "@polyth/models";
 import {
@@ -349,7 +349,7 @@ export function registerUiPreference(id: string, adapter: UiPreferenceAdapter): 
   }
 }
 
-export interface UiPreferenceAdapter {
+interface UiPreferenceAdapter {
   read(): unknown;
   write(value: unknown): void;
   subscribe(listener: () => void): () => void;
@@ -638,7 +638,7 @@ function rememberLook(): void {
 }
 
 /** Test seam: forget this document's remembered-look state. */
-export function resetRememberedLookForTest(): void {
+function resetRememberedLookForTest(): void {
   remembered = null;
   lastLookJson = "";
   if (lookTimer !== undefined) clearTimeout(lookTimer);

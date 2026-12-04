@@ -17,7 +17,7 @@ export interface TurnLatch {
   earlyAbortRequested(): boolean;
 }
 
-export interface TurnPhaseRegistry {
+interface TurnPhaseRegistry {
   /** A fresh latch for a turn entering preparation; replaces any previous one. */
   open(sessionId: string): TurnLatch;
   get(sessionId: string): TurnLatch | undefined;

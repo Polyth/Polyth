@@ -571,7 +571,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                 </Row>
               )}
               {guardDto?.guardrails && (accessValue === "admin" || accessValue === "owner") && (
-                <p className="user-detail-note">{tr("settings.users.protectedAdminNote")}</p>
+                <p className="user-detail-note ui-meta">{tr("settings.users.protectedAdminNote")}</p>
               )}
             </Section>
             {!guardDraft || !limitsDraft ? (
@@ -718,7 +718,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                       onChange={(next) => updateLimits({ projects: [...next, ...otherProjectIds] })}
                     />
                     {otherProjectIds.length > 0 && (
-                      <p className="user-detail-note">
+                      <p className="user-detail-note ui-meta">
                         {tr(
                           new Intl.PluralRules(getLocale()).select(otherProjectIds.length) === "one"
                             ? "settings.users.otherSpaceProjectsOne"
@@ -730,7 +730,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                         </Button>
                       </p>
                     )}
-                    <p className="user-detail-note">{tr("settings.users.projectsLockedNote")}</p>
+                    <p className="user-detail-note ui-meta">{tr("settings.users.projectsLockedNote")}</p>
                   </div>
                 )
               )}
@@ -806,7 +806,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                         );
                       })}
                     </ul>
-                    <p className="user-detail-note">{tr("settings.users.assistantsDefaultNote")}</p>
+                    <p className="user-detail-note ui-meta">{tr("settings.users.assistantsDefaultNote")}</p>
                   </div>
                 )
               )}
@@ -832,7 +832,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                 onChange={(chatsPerDay) => updateLimits({ chatsPerDay })}
               />
               {limitsDto && !limitsDto.limits && (
-                <p className="user-detail-note">{tr("settings.users.usageCountedNote")}</p>
+                <p className="user-detail-note ui-meta">{tr("settings.users.usageCountedNote")}</p>
               )}
             </Section>
           </>
@@ -1028,7 +1028,7 @@ function DetailHeader({ name, account, accessValue, onBack, limited = false, gua
             {account.status === "suspended" && <Badge tone="warning">{tr("settings.users.paused")}</Badge>}
             {(account.status === "disabled" || account.status === "offboarding") && <Badge tone="danger">{tr("settings.users.disabled")}</Badge>}
           </div>
-          <span className="user-row-meta">
+          <span className="user-row-meta ui-meta">
             {account.login ? `@${account.login}` : tr("settings.users.noPasswordSignIn")}
             {" · "}
             {accessValue === "none" ? tr("settings.users.noAccessToSpace") : roleText(accessValue).label}
@@ -1070,7 +1070,7 @@ function LimitRow({ label, toggleLabel, hint, value, fallback, disabled, onChang
 
 /** Owner sets a new password for someone else, with a generator for an
  *  easy-to-type passphrase. */
-export function PasswordDialog({ name, onClose, onSave, title, intro }: {
+function PasswordDialog({ name, onClose, onSave, title, intro }: {
   name: string;
   onClose: () => void;
   onSave: (password: string) => Promise<void>;

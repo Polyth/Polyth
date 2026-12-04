@@ -1,7 +1,7 @@
 import { scopedDraftCacheKey } from "./draftRecord.ts";
 import { shouldSurfaceLocalMutationRecovery } from "./mutationIntent.ts";
 
-export interface FailedSend {
+interface FailedSend {
   sessionId: string;
   kind: "unavailable" | "unknown";
 }

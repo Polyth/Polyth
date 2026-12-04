@@ -4,10 +4,10 @@
 import { errorCodeOf, httpStatusOf } from "@polyth/session/web-api";
 import { tr } from "../i18n/index.ts";
 
-export type FailureKind = "conflict" | "transient" | "permanent";
+type FailureKind = "conflict" | "transient" | "permanent";
 
 /** Backoff for transient failures; the network returning retries at once. */
-export const SAVE_RETRY_BACKOFF_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000, 30000];
+const SAVE_RETRY_BACKOFF_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000, 30000];
 
 export function retryDelay(attempt: number): number {
   return SAVE_RETRY_BACKOFF_MS[Math.min(attempt, SAVE_RETRY_BACKOFF_MS.length - 1)]!;

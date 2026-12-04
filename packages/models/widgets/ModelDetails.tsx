@@ -96,7 +96,7 @@ export function ModelDetails({
       </dl>
       <div className="model-details-actions">
         {selected
-          ? <span className="model-details-current">{tr("modelpicker.currentModel")}</span>
+          ? <span className="model-details-current ui-meta">{tr("modelpicker.currentModel")}</span>
           : (
             <Button type="button" className="model-details-use" variant="primary" onClick={onUse}>
               {tr("modelpicker.useThisModel")}

@@ -199,9 +199,6 @@ export const DEFAULT_TASK_TRACKER_PREFERENCES: TaskTrackerPreferences = Object.f
 const flag = (value: unknown, fallback: boolean): boolean =>
   typeof value === "boolean" ? value : fallback;
 
-const isAgentStop = (value: unknown): value is TaskTrackerAgentStop =>
-  typeof value === "string" && (TASK_TRACKER_AGENT_STOPS as readonly string[]).includes(value);
-
 /** A column name as typed: trimmed, one line, bounded. Empty keeps the default. */
 export function normalizeAutomationColumn(value: unknown, fallback: string): string {
   const clean = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";

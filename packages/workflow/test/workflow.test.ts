@@ -551,7 +551,7 @@ test("run options reach nodes and stop aborts active work and queued layers", as
   const h = harness(async (context, onUpdate) => {
     receivedPolicy = context.permissions;
     await onUpdate({ sessionId: "child", activity: "waiting" });
-    await new Promise<void>((resolve, reject) => {
+    await new Promise<void>((_resolve, reject) => {
       if (context.signal.aborted) {
         const error = new Error("stopped");
         error.name = "AbortError";
@@ -892,7 +892,7 @@ test("retry lineage and metadata survive event replay and restart", async () => 
 });
 
 test("node progress publishes deltas: the prompt once, output as appended text, cleared fields as null", async () => {
-  const h = harness(async (context, onUpdate) => {
+  const h = harness(async (_context, onUpdate) => {
     await onUpdate({ activity: "thinking", output: "Hello" });
     await onUpdate({ activity: "tool: bash" }); // activity-only: throttled by the 1 ms test clock
     await onUpdate({ sessionId: "child", activity: "thinking", output: "Hello world" });
@@ -931,7 +931,7 @@ test("node progress publishes deltas: the prompt once, output as appended text, 
   assert.equal(run.nodes[0]?.output, "Hello world!");
 
   // A reloaded process has no published snapshot: its first event is full again.
-  const reloaded = harness(async (context, onUpdate) => {
+  const reloaded = harness(async (_context, onUpdate) => {
     await onUpdate({ output: "again" });
     return { output: "again" };
   }, h.file);
@@ -943,7 +943,7 @@ test("node progress publishes deltas: the prompt once, output as appended text, 
 });
 
 test("concurrent progress updates of one node never repeat streamed output", async () => {
-  const h = harness(async (context, onUpdate) => {
+  const h = harness(async (_context, onUpdate) => {
     await onUpdate({ sessionId: "c1", output: "a" });
     // Two durable updates in flight at once must diff against each other,
     // not both against the "a" snapshot ("b" + "bc" would replay as "abbc").

@@ -6,7 +6,7 @@ export function isWindowsPipePath(path: string): boolean {
   return /^\\\\[.?]\\pipe\\/i.test(path);
 }
 
-export interface LinkIpcPaths {
+interface LinkIpcPaths {
   /** The host listens here; this process connects for control RPC/events. */
   control: string;
   /** This process's server listens here; the host connects to proxy HTTP/WS. */

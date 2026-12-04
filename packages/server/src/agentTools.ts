@@ -24,7 +24,7 @@ export const AGENT_TOOLS_PATH = "/internal/agent-tools";
 export const AGENT_TOOLS_MCP_PATH = `${AGENT_TOOLS_PATH}/mcp`;
 const POLYTH_SESSION_CONTROL_TOOL_ID = "harness-runtime.polyth-control";
 
-export interface AgentToolBinding {
+interface AgentToolBinding {
   id: string;
   owner: string;
   revision: string;
@@ -37,7 +37,7 @@ export interface AgentToolBinding {
   digest: string;
 }
 
-export interface AgentToolGrant {
+interface AgentToolGrant {
   token: string;
   spaceId: string;
   projectId: string;
@@ -48,7 +48,7 @@ export interface AgentToolGrant {
   bindings: AgentToolBinding[];
 }
 
-export type AgentToolAuthz = "allow" | "deny" | "permission-required";
+type AgentToolAuthz = "allow" | "deny" | "permission-required";
 
 /** Human-readable scope for a failed tool-authorization response. Values come
  * from the caller's own grant, so they disclose nothing the caller does not

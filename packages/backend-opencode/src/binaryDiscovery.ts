@@ -25,15 +25,15 @@ import { homedir } from "node:os";
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 
 /** Opt out of the login-shell probe (`0`/`false`) for hermetic environments. */
-export const POLYTH_OPENCODE_SHELL_PROBE_ENV = "POLYTH_OPENCODE_SHELL_PROBE";
+const POLYTH_OPENCODE_SHELL_PROBE_ENV = "POLYTH_OPENCODE_SHELL_PROBE";
 
 /** A login shell that blocks on a prompt must never hold discovery hostage;
  * an overrunning probe is abandoned and the stage simply reports nothing. */
 const SHELL_PROBE_TIMEOUT_MS = 5_000;
 
-export type OpenCodeSearchStage = "path" | "well-known" | "login-shell";
+type OpenCodeSearchStage = "path" | "well-known" | "login-shell";
 
-export interface OpenCodeSearchHit {
+interface OpenCodeSearchHit {
   executablePath: string;
   stage: OpenCodeSearchStage;
   /** Directory the hit came from — used to keep it on the child's PATH. */
@@ -50,7 +50,7 @@ export interface OpenCodeSearchReport {
   loginShell?: string;
 }
 
-export interface OpenCodeDiscoveryOptions {
+interface OpenCodeDiscoveryOptions {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   /** Injected in tests; production resolves the user's real home. */

@@ -30,7 +30,7 @@ import {
   type BookmarkView,
 } from "./bookmarks.ts";
 
-export interface BookmarksDeps {
+interface BookmarksDeps {
   /** Escape-proof path inside the calling person's storage for this Space. */
   path(space: SpaceContext, relative: string): string;
   /** The caller's view of one chat; rejects a chat they cannot open. */
@@ -54,7 +54,7 @@ export interface BookmarksScope {
   sessionId?: string;
 }
 
-export interface BookmarksService {
+interface BookmarksService {
   list(space: SpaceContext, scope?: BookmarksScope): Promise<BookmarksSnapshot>;
   body(space: SpaceContext, id: string): Promise<{ id: string; revision: number; body: string }>;
   create(space: SpaceContext, raw: unknown): Promise<BookmarkView>;

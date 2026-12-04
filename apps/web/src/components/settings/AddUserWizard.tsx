@@ -284,7 +284,7 @@ export default function AddUserWizard({ spaceAccess, withReauth, onClose, onCrea
           {step === "connect" && tr("settings.users.wizard.connectTitle", { name: displayName.split(/\s+/)[0] || displayName })}
           {step === "done" && created && tr("settings.users.wizard.doneTitle", { name: created.name })}
         </h2>
-        <p className="user-wizard-hint">
+        <p className="user-wizard-hint ui-meta">
           {step === "who" && tr("settings.users.wizard.whoHint")}
           {step === "access" && tr("settings.users.wizard.accessHint")}
           {step === "connect" && tr("settings.users.wizard.connectHint")}
@@ -389,7 +389,7 @@ export default function AddUserWizard({ spaceAccess, withReauth, onClose, onCrea
                         {text.label}
                         {tag && <span className="user-wizard-preset-tag">{tag}</span>}
                       </span>
-                      <span className="user-wizard-preset-detail" id={`user-wizard-preset-${choice}`}>{text.detail}</span>
+                      <span className="user-wizard-preset-detail ui-meta" id={`user-wizard-preset-${choice}`}>{text.detail}</span>
                     </span>
                     <span className="user-wizard-radio" aria-hidden="true">
                       {selected && <Icon icon={CheckIcon} size="sm" />}
@@ -545,7 +545,7 @@ function DoneStep({ created, space, canManageMembers, bodyRef, onDone, onOpenAcc
             </Button>
           )}
         </div>
-        <p className="user-wizard-note">
+        <p className="user-wizard-note ui-meta">
           {link?.note ?? (link ? tr("settings.users.wizard.linkOnce", { date: until }) : tr("settings.users.wizard.passwordOnce"))}
         </p>
         {link && (
@@ -555,12 +555,12 @@ function DoneStep({ created, space, canManageMembers, bodyRef, onDone, onOpenAcc
               <CredentialRow label={tr("settings.users.login")} value={created.login} mono copyLabel={tr("settings.users.wizard.copyLogin")} copied={copied === "login"} onCopy={() => copy("login", created.login)} />
               <CredentialRow label={tr("settings.users.wizard.tempPassword")} value={created.password} mono copyLabel={tr("settings.users.copyPassword")} copied={copied === "password"} onCopy={() => copy("password", created.password)} />
             </dl>
-            <p className="user-wizard-note">{tr("settings.users.wizard.passwordOnce")}</p>
+            <p className="user-wizard-note ui-meta">{tr("settings.users.wizard.passwordOnce")}</p>
           </details>
         )}
         {linkPairing && (
           <div className="user-wizard-connect">
-            <p className="user-wizard-note">
+            <p className="user-wizard-note ui-meta">
               {remote
                 ? tr("settings.users.wizard.connectAppRemote", { name: created.name.split(/\s+/)[0] || created.name })
                 : tr("settings.users.wizard.connectAppAlso")}
@@ -604,7 +604,7 @@ function MethodChoice({ id, icon, label, detail, selected, disabled, onChoose }:
       <span className="user-wizard-preset-icon" aria-hidden="true"><Icon icon={icon} size="md" /></span>
       <span className="user-wizard-preset-text">
         <span className="user-wizard-preset-title">{label}</span>
-        {detail && <span className="user-wizard-preset-detail" id={detailId}>{detail}</span>}
+        {detail && <span className="user-wizard-preset-detail ui-meta" id={detailId}>{detail}</span>}
       </span>
       <span className="user-wizard-radio" aria-hidden="true">
         {selected && <Icon icon={CheckIcon} size="sm" />}

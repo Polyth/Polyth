@@ -20,7 +20,7 @@ export type LimitsNormalizer = (raw: unknown) => unknown | null;
 const FAIL_CLOSED = Object.freeze({ projects: [], harnesses: [], messagesPerDay: 0, chatsPerDay: 0 });
 
 /** Server-local calendar day; the household's "today", not UTC's. */
-export const usageDay = (ms: number): string => {
+const usageDay = (ms: number): string => {
   const date = new Date(ms);
   const pad = (value: number): string => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;

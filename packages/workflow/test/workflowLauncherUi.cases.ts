@@ -1264,10 +1264,6 @@ function stubWorkflowApi(saved: WorkflowDto[], runs: WorkflowRunDto[]) {
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 // React tracks the instance's own `value`; the prototype setter makes the change visible to it.
-const typeInto = (element: HTMLTextAreaElement, value: string) => {
-  Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
-  element.dispatchEvent(new Event("input", { bubbles: true }));
-};
 const buttonByText = (container: ParentNode, text: string) =>
   [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === text);
 

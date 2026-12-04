@@ -36,7 +36,7 @@ import {
 const DOCUMENT_FILE = "tasks.json";
 const ID_MAX = 200;
 
-export interface TeamTasksDeps {
+interface TeamTasksDeps {
   storage(space: SpaceContext): SpaceStorage;
   /** The caller's own view of the Space's chats and projects. */
   forSpace(space: SpaceContext): { sessions: SessionService; projects: ProjectService };
@@ -48,7 +48,7 @@ export interface TeamTasksDeps {
 
 export type TeamTasksQuery = { conversationId: string } | { sessionId: string } | { mine: true };
 
-export interface TeamTasksService {
+interface TeamTasksService {
   create(space: SpaceContext, input: Record<string, unknown>): Promise<TeamTask>;
   list(space: SpaceContext, query: TeamTasksQuery): Promise<TeamTask[]>;
   start(space: SpaceContext, taskId: string, sessionId: unknown): Promise<TeamTask>;

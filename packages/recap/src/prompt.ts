@@ -84,7 +84,7 @@ export function sanitizeNextActionReply(raw: string, maxChars = NEXT_ACTION_OUTP
 const NO_ANSWER_PLACEHOLDER =
   /^[([{<"'`*_\s]*(?:empty(?:\s+(?:string|answer|response|message))?|none|null|nil|nothing|n\/a|no\s+(?:suggestion|next\s+(?:action|message)|message|answer)|""|''|-{1,2})[.!)\]}>"'`*_\s]*$/i;
 
-export interface ManualSuggestionService {
+interface ManualSuggestionService {
   generate(
     sessionId: string,
     draft?: string,

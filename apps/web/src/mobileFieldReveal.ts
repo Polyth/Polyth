@@ -16,7 +16,7 @@
 // visual viewport.
 
 /** Space kept between the field and the scroll container's edge. */
-export const REVEAL_MARGIN = 8;
+const REVEAL_MARGIN = 8;
 
 export function revealFieldInScrollers(field: Element | null | undefined): void {
   const doc = field?.ownerDocument;

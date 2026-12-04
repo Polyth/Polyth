@@ -12,7 +12,7 @@ const MARK_CONTROL = "button, a[href], input, select, textarea, label, summary, 
  *  click from a mark's portaled dialog or sheet up through this span, though
  *  the DOM puts it under `body`. Those clicks stop here; a click on a plain
  *  glyph (the isolation lock, a marker) still opens the overview. */
-export function keepMarkClicksToThemselves(event: MouseEvent<HTMLElement>): void {
+function keepMarkClicksToThemselves(event: MouseEvent<HTMLElement>): void {
   const host = event.currentTarget;
   const target = event.target as Element;
   if (!host.contains(target)) {
@@ -26,14 +26,14 @@ export function keepMarkClicksToThemselves(event: MouseEvent<HTMLElement>): void
 /** A contribution is a glyph (a lock, a marker) unless it registers with
  *  `meta: { form: "words" }`: a short phrase about the chat ("Task · Review").
  *  Where the title has no room beside it, words get a quiet line of their own. */
-export type SessionHeaderStatusForm = "marks" | "words";
+type SessionHeaderStatusForm = "marks" | "words";
 
-export function isWordsStatus(item: Pick<SlotItem, "meta">): boolean {
+function isWordsStatus(item: Pick<SlotItem, "meta">): boolean {
   return item.meta?.form === "words";
 }
 
 /** Contribution ids a mount of one form leaves to the other mount. */
-export function statusIdsOutside(form: SessionHeaderStatusForm, items: readonly Pick<SlotItem, "id" | "meta">[]): string[] {
+function statusIdsOutside(form: SessionHeaderStatusForm, items: readonly Pick<SlotItem, "id" | "meta">[]): string[] {
   return items.filter((item) => isWordsStatus(item) !== (form === "words")).map((item) => item.id);
 }
 

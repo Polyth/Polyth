@@ -18,17 +18,17 @@ const ROW_SAVED_MS = 1600;
 /** How long "Saved · Undo" stays before it settles to "All changes saved". */
 const UNDO_WINDOW_MS = 6000;
 
-export type ChannelState = "idle" | "saving" | "saved" | "waiting" | "error" | "invalid" | "conflict";
-export type RowMarkState = "saving" | "saved" | "waiting" | "error";
+type ChannelState = "idle" | "saving" | "saved" | "waiting" | "error" | "invalid" | "conflict";
+type RowMarkState = "saving" | "saved" | "waiting" | "error";
 
 export interface RowMark {
   state: RowMarkState;
   message?: string;
 }
 
-export type SummaryState = "none" | "settled" | "saving" | "saved" | "reverted" | "waiting" | "error" | "invalid" | "conflict";
+type SummaryState = "none" | "settled" | "saving" | "saved" | "reverted" | "waiting" | "error" | "invalid" | "conflict";
 
-export interface SaveSummary {
+interface SaveSummary {
   state: SummaryState;
   /** Number of changes behind a waiting/error/invalid/conflict state. */
   count: number;

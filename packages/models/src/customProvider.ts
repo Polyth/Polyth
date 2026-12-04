@@ -10,26 +10,16 @@ import {
 
 const err = (code: string, message: string) => Object.assign(new Error(message), { code });
 
-export const CUSTOM_PROVIDER_PROTOCOLS: readonly CustomProviderProtocol[] = [
-  "openai-compatible",
-  "openai-responses",
-];
-
-export const CUSTOM_PROVIDER_AUTH_MODES: readonly CustomProviderAuthMode[] = [
-  "api-key",
-  "none",
-];
-
 export { CUSTOM_PROVIDER_ADAPTERS };
 
 export const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
-export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
+const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 export const MAX_NAME_LENGTH = 80;
-export const MAX_URL_LENGTH = 2048;
-export const MAX_HEADER_COUNT = 32;
-export const MAX_HEADER_NAME_LENGTH = 128;
-export const MAX_HEADER_VALUE_LENGTH = 4096;
-export const MAX_MODEL_LIMIT = 2_000_000;
+const MAX_URL_LENGTH = 2048;
+const MAX_HEADER_COUNT = 32;
+const MAX_HEADER_NAME_LENGTH = 128;
+const MAX_HEADER_VALUE_LENGTH = 4096;
+const MAX_MODEL_LIMIT = 2_000_000;
 
 export interface CustomProviderInput {
   id?: string;
@@ -127,7 +117,7 @@ export function validateProviderBaseURL(raw: string): string {
   return `${url.origin}${url.pathname}`.replace(/\/+$/, "") || url.origin;
 }
 
-export function validateCustomHeaders(raw: unknown): Record<string, string> | undefined {
+function validateCustomHeaders(raw: unknown): Record<string, string> | undefined {
   if (raw === undefined) return undefined;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw err("invalid-input", "headers must be an object of string values");

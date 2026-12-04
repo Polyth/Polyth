@@ -50,7 +50,7 @@ export const COMMANDCODE_CAPABILITIES: RuntimeCapabilities = {
   contextOccupancy: "derived",
 };
 
-export type CommandCodePermissionMode = "auto-accept" | "dont-ask" | "plan";
+type CommandCodePermissionMode = "auto-accept" | "dont-ask" | "plan";
 
 type CommandCodeAcceptedMutation = {
   operationId: string;
@@ -106,7 +106,7 @@ export interface CommandCodeBindingIo {
   write(file: string, text: string): Promise<void>;
 }
 
-export const localCommandCodeBindingIo: CommandCodeBindingIo = {
+const localCommandCodeBindingIo: CommandCodeBindingIo = {
   async read(file) {
     try {
       return await readFile(file, "utf8");
@@ -197,7 +197,7 @@ const sniffCommandCodeProvider = (text: string): string => {
   return match;
 };
 
-export const parseCommandCodeRateLimitRetry = (
+const parseCommandCodeRateLimitRetry = (
   detail: string,
   now = Date.now(),
 ): RateLimitRetryHint => {

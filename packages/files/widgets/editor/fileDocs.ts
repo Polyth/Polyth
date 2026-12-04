@@ -18,7 +18,7 @@ import {
   documentSessionCount,
 } from "../../../../apps/web/src/resources/documents.ts";
 
-export interface FileDoc {
+interface FileDoc {
   handle: ResourceDocumentHandle;
   get buf(): string;
   get editing(): boolean;
@@ -28,10 +28,6 @@ export interface FileDoc {
   get live(): ReturnType<ResourceDocumentHandle["getSnapshot"]>["live"];
   get composing(): boolean;
   get doc(): FileReadResult | null;
-}
-
-export function docScopeKey(projectId: string, sessionId: string | null, repositoryId?: string): string {
-  return `${projectId}:${sessionId ?? "project"}:${repositoryId ?? "primary"}`;
 }
 
 function asFileDoc(handle: ResourceDocumentHandle, path: string): FileDoc {
@@ -78,10 +74,6 @@ export function peekFileDoc(projectId: string, sessionId: string | null, path: s
 
 export function deleteDoc(projectId: string, sessionId: string | null, path: string, repositoryId?: string): void | Promise<void> {
   return deleteDocument(fileRef(projectId, sessionId, path, repositoryId));
-}
-
-export function moveDoc(projectId: string, sessionId: string | null, from: string, to: string, repositoryId?: string): void | Promise<void> {
-  return peekDocument(fileRef(projectId, sessionId, from, repositoryId))?.moveTo(fileRef(projectId, sessionId, to, repositoryId));
 }
 
 export function renameDoc(projectId: string, sessionId: string | null, from: string, to: string, repositoryId?: string): Promise<void> {

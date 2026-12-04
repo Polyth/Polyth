@@ -92,7 +92,7 @@ export interface ServerMenuAnchor {
 }
 
 /** `switch` and `add` leave this page for the hub; `current` and `cancel` stay. */
-export type ServerMenuAction = "switch" | "add" | "current" | "cancel";
+type ServerMenuAction = "switch" | "add" | "current" | "cancel";
 
 const NativePolythLink = registerPlugin<PolythLinkCapacitorPlugin>("PolythLink");
 

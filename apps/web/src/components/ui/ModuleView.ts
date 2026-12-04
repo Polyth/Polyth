@@ -30,9 +30,9 @@ import {
 import { WindowBackContext, type WindowBackSeam } from "./windowBack.ts";
 import { BackIcon, CloseIcon, CollapseIcon, DockBottomIcon, DockSideIcon, ExpandIcon, NewWindowIcon, PinIcon } from "./icons.ts";
 
-export type ModuleViewVariant = "main" | "rail";
-export type ModuleContentMode = SurfaceContentMode;
-export type ModuleDockEdge = "side" | "bottom";
+type ModuleViewVariant = "main" | "rail";
+type ModuleContentMode = SurfaceContentMode;
+type ModuleDockEdge = "side" | "bottom";
 
 export interface ModuleDockAction {
   edge: ModuleDockEdge;
@@ -41,7 +41,7 @@ export interface ModuleDockAction {
   selected?: boolean;
 }
 
-export interface ModuleViewProps {
+interface ModuleViewProps {
   /** Stable module id (workspace surface id / rail surface id). */
   id: string;
   /** Active registered surface when this frame represents a workbench region. */

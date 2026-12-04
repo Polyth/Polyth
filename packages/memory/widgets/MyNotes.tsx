@@ -44,7 +44,7 @@ function ShareText({ note, translate }: { note: MemoryDto; translate: Translate 
   return (
     <>
       <p className="memory-share-text">{note.body}</p>
-      <p className="memory-share-who">{translate("memory.share.who")}</p>
+      <p className="memory-share-who ui-meta">{translate("memory.share.who")}</p>
     </>
   );
 }
@@ -288,7 +288,7 @@ export default function MyNotes({ projectId, project, translate, notify, hidden 
 /** Which memory the agent has in the chat on screen, beside who can read it. */
 export function ChatMemoryScope({ privateChat, translate, onOpenNotes }: { privateChat: boolean; translate: Translate; onOpenNotes?: (() => void) | undefined }) {
   return (
-    <div className="memory-chat-scope">
+    <div className="memory-chat-scope ui-meta">
       <span>{translate(privateChat ? "memory.scope.personal" : "memory.scope.shared")}</span>
       {privateChat && onOpenNotes && <button type="button" className="memory-chat-scope-notes" onClick={onOpenNotes}>{translate("memory.mine.title")}</button>}
     </div>
@@ -323,9 +323,9 @@ export function ShareOffer({ projectId, sessionId, settled, latestPromptAt, tran
     void shareNote(projectId, note, translate, notify, () => void load()).finally(() => setBusy(false));
   };
   return (
-    <details key={note.id} className="memory-share-offer" data-memory-share-offer={note.id}>
+    <details key={note.id} className="memory-share-offer ui-meta" data-memory-share-offer={note.id}>
       <summary>
-        <span className="memory-share-saved">{translate("memory.share.saved", { title: note.title })}</span>
+        <span className="memory-share-saved ui-ellipsis">{translate("memory.share.saved", { title: note.title })}</span>
         <span className="memory-share-action">{translate("memory.share.action")}</span>
       </summary>
       <ShareText note={note} translate={translate} />

@@ -626,6 +626,35 @@ test("visible harness ids follow the caller's server roster", async () => {
   }
 });
 
+test("visible harness ids are re-read when the catalog revision changes", async () => {
+  invalidateRuntimeCatalogs();
+  let ids: ReadonlySet<string> | undefined;
+  function Harness() {
+    ids = useVisibleHarnessIds("roster-revision-project", "space-a");
+    return null;
+  }
+  const settle = () => act(async () => {
+    for (let attempt = 0; attempt < 20; attempt++) await new Promise<void>((resolve) => setImmediate(resolve));
+  });
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const original = [...roster];
+  try {
+    await act(async () => { root.render(createElement(Harness)); });
+    await settle();
+    assert.deepEqual([...ids ?? []].sort(), ["codex", "cursor", "fx"]);
+    roster.splice(0, roster.length, ...original.filter((row) => row.identity.id !== "fx"));
+    await act(async () => { invalidateRuntimeCatalogs(); });
+    await settle();
+    assert.deepEqual([...ids ?? []].sort(), ["codex", "cursor"], "a revision bump re-reads the roster");
+  } finally {
+    roster.splice(0, roster.length, ...original);
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
 test("harness colors follow the roster: a Space color, else the account's own, else none", async () => {
   invalidateRuntimeCatalogs();
   let colors: ReadonlyMap<string, string> | undefined;

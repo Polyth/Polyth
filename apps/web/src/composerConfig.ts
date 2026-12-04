@@ -16,7 +16,7 @@ export type ComposerModelRef = ModelRef & { harnessId?: string };
 /** `inherit`: no local choice — the session's stored preset (if any) applies.
  *  `none`: explicit None — the send clears the stored preset.
  *  `id`: an explicitly selected stored preset. */
-export type ProfileChoice =
+type ProfileChoice =
   | { kind: "inherit" }
   | { kind: "none" }
   | { kind: "id"; id: string };

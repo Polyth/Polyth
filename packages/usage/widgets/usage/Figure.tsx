@@ -1,5 +1,5 @@
 /** A formatted value split into its lower-bound sign, the number and the unit that trails it. */
-export interface FigureParts { sign: string; number: string; unit: string }
+interface FigureParts { sign: string; number: string; unit: string }
 
 // The number runs to its last digit; what follows is the unit (`%`, `M`, ` tok/s`,
 // `% used`). A value that does not start with a number (`—`, `Unlimited`,

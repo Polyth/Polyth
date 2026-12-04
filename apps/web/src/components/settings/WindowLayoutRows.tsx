@@ -176,7 +176,7 @@ export function WindowLayoutRows() {
           </Row>
           {/* Said only when it is true: nothing hidden, nothing to find. */}
           {somethingHidden && (
-            <p className="shell-layout-note">
+            <p className="shell-layout-note ui-meta">
               <InfoIcon aria-hidden="true" />
               <span>
                 {tr("settings.shellLayout.hiddenNote")}

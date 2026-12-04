@@ -34,7 +34,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   ".odp": "application/vnd.oasis.opendocument.presentation", ".rtf": "application/rtf", ".ics": "text/calendar",
 };
 
-export const mimeTypeForName = (name: string): string =>
+const mimeTypeForName = (name: string): string =>
   MIME_BY_EXTENSION[extname(name).toLowerCase()] ?? "application/octet-stream";
 
 /** Text-like content that can be returned to an agent inline. */

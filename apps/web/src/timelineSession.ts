@@ -8,7 +8,7 @@
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useStore } from "./store.ts";
 
-export interface TimelineSessionScope {
+interface TimelineSessionScope {
   sessionId: string;
   /** True for a split view's companion pane: a view of a background session
    *  whose controls wait for the pane to be focused. */

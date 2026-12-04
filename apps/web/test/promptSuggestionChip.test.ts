@@ -49,7 +49,7 @@ const { activateProject, activateSession, seedSessionCache, setModels } = await 
 const SUGGESTION = "Run the tests and fix what fails";
 
 const { registerSlot } = await import("../src/slots.ts");
-const { getUiSettings, setUiSettings } = await import("../src/uiPrefs.ts");
+await import("../src/uiPrefs.ts");
 
 async function mount(sessionId: string, status: "idle" | "working" = "idle", promptSuggestion: string | undefined = SUGGESTION) {
   activateProject("suggestion-project");

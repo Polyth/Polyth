@@ -316,7 +316,7 @@ export function useWidgetCatalog(): WidgetDef[] {
   return listWidgets();
 }
 
-export interface PolythWidgetsApi {
+interface PolythWidgetsApi {
   registerWidget: typeof registerWidget;
   registerPlugin: typeof registerWidgetPlugin;
   listWidgets: typeof listWidgets;

@@ -79,7 +79,7 @@ export interface GoogleClientConfigDto {
 
 export type GooglePeople = Pick<PeopleHost, "storage" | "vault" | "enabled" | "setEnabled" | "servicePolicy" | "servicePolicyRevision" | "setServicePolicy" | "isMember">;
 
-export interface GoogleConnectorDeps {
+interface GoogleConnectorDeps {
   storage(spaceId: string): SpaceStorage;
   vault(spaceId: string): GoogleVault | undefined;
   /** Person-owned storage, secrets, enablement and the service policy (`host.people`). */

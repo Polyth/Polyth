@@ -29,7 +29,7 @@ const MAX_DIRECTORIES = 2_000;
 const MAX_SCAN_MS = 1_500;
 const LIB_ROOT = dirname(ts.getDefaultLibFilePath({ target: ts.ScriptTarget.ES2022 }));
 
-export interface LanguageWorkspaceScope {
+interface LanguageWorkspaceScope {
   spaceId: string;
   projectId: string;
   sessionId: string | null;
@@ -37,7 +37,7 @@ export interface LanguageWorkspaceScope {
   root: string;
 }
 
-export interface EditorDocumentOverlay {
+interface EditorDocumentOverlay {
   content: string;
   revision?: string;
 }
@@ -266,7 +266,7 @@ function offsetPosition(text: string, offset: number): EditorPosition {
   return { line, character: safe - (before.lastIndexOf("\n") + 1) };
 }
 
-function rangeFromTs(fileName: string, text: string, start: number, length: number): EditorRange {
+function rangeFromTs(_fileName: string, text: string, start: number, length: number): EditorRange {
   return { start: offsetPosition(text, start), end: offsetPosition(text, start + length) };
 }
 
@@ -716,4 +716,4 @@ export function validateRelativeSource(root: string, path: string): string | nul
   return inside(root, candidate) ? candidate : null;
 }
 
-export { MAX_FILES, MAX_SOURCE_BYTES, MAX_TOTAL_BYTES, MAX_DIRECTORIES, MAX_SCAN_MS };
+export { MAX_FILES };

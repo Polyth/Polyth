@@ -14,7 +14,7 @@ const typeLabel = (type: string): string =>
         : type === "plan" ? t("coach.proposal.type.plan")
           : t("coach.proposal.type.change");
 
-export function proposalStatusLabel(status: CoachProposalDto["status"]): string {
+function proposalStatusLabel(status: CoachProposalDto["status"]): string {
   if (status === "accepted") return t("coach.proposal.status.accepted");
   if (status === "rejected") return t("coach.proposal.status.rejected");
   if (status === "expired") return t("coach.proposal.status.expired");
@@ -139,8 +139,8 @@ export default function ProposalCard({ event, proposalId: suppliedId, api, clien
   };
   return <article className="coach-proposal-card" aria-label={t("coach.proposal.aria", { type: typeLabel(type) })}>
     <div className="coach-proposal-head">
-      <span className="coach-proposal-kind">{typeLabel(type)}</span>
-      <span className={`coach-proposal-status is-${status}`} role="status">{proposalStatusLabel(status)}</span>
+      <span className="coach-proposal-kind ui-meta">{typeLabel(type)}</span>
+      <span className={`coach-proposal-status ui-meta is-${status}`} role="status">{proposalStatusLabel(status)}</span>
     </div>
     <strong className="coach-proposal-title">{summary}</strong>
     {proposal?.reason && <p className="coach-proposal-detail">{proposal.reason}</p>}
@@ -149,13 +149,13 @@ export default function ProposalCard({ event, proposalId: suppliedId, api, clien
         {changes.map((line) => <li key={line}>{line}</li>)}
       </ul>
     )}
-    {application && <span className="coach-proposal-loading">
+    {application && <span className="coach-proposal-loading ui-meta">
       {t("coach.proposal.appliedTo", { type: typeLabel(application.type) })}
     </span>}
     {error && <p className="coach-proposal-error" role="alert">{error}</p>}
     {!proposal && (error
       ? <Button size="sm" variant="ghost" onClick={() => setRetry((n) => n + 1)}>{t("coach.proposal.retry")}</Button>
-      : <span className="coach-proposal-loading" role="status">{t("coach.proposal.loading")}</span>)}
+      : <span className="coach-proposal-loading ui-meta" role="status">{t("coach.proposal.loading")}</span>)}
     {proposal?.status === "pending" && <div className="coach-proposal-actions">
       <Button size="sm" variant="primary" busy={busy === "accept"} disabled={busy !== null} onClick={() => void act("accept")}>
         {t("coach.proposal.apply")}

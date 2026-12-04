@@ -11,13 +11,13 @@
 .orch-danger-text { color: var(--red); }
 .orch-hint { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--font-meta); line-height: 1.45; }
 .orch-hint--danger { color: var(--red); }
-.orch-inline-note { margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--font-meta); }
+.orch-inline-note { margin: 0 0 var(--space-2); }
 .orch-link {
   appearance: none; background: none; border: 0; padding: 0; font: inherit; color: var(--accent-text);
   cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
 }
 .orch-link:hover:where(:not(:disabled)) { background: transparent; }
-.orch-meta { color: var(--muted); font-size: var(--font-meta); overflow-wrap: anywhere; }
+.orch-meta { overflow-wrap: anywhere; }
 
 /* Ranked rows: the number sits where a row's mark normally is. */
 .orch-rank {
@@ -26,7 +26,7 @@
 }
 .orch-star { color: var(--amber); margin-inline-end: var(--space-1); }
 .orch-trailing { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
-.orch-foot { margin-block-start: var(--space-2); color: var(--muted); font-size: var(--font-meta); }
+.orch-foot { margin-block-start: var(--space-2); }
 .orch-foot p { margin: 0; }
 .orch-refresh { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); font-size: var(--font-meta); min-inline-size: 0; }
 
@@ -92,7 +92,6 @@ button.orch-filter-chip[aria-pressed="true"]:hover:where(:not(:disabled)) { back
 .orch-cut {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3);
   margin-block: var(--space-3) var(--space-2); padding-inline: var(--space-3);
-  color: var(--muted); font-size: var(--font-meta);
 }
 .orch-cut::before { content: ""; flex: 0 0 100%; block-size: 0; border-block-start: 1px dashed var(--border); margin-block-end: var(--space-2); }
 
@@ -142,7 +141,7 @@ button.orch-filter-chip[aria-pressed="true"]:hover:where(:not(:disabled)) { back
 .orch-agent-text pre {
   margin: 0; padding: var(--space-3); padding-inline-end: calc(var(--control-h-sm) + var(--space-3));
   max-block-size: 22lh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
-  font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--font-meta); line-height: 1.5;
+  font-family: var(--mono); font-size: var(--font-meta); line-height: 1.5;
   border-radius: var(--radius-md); background: var(--surface-overlay);
 }
 .orch-agent-copy { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); }
@@ -189,7 +188,7 @@ button.orch-filter-chip[aria-pressed="true"]:hover:where(:not(:disabled)) { back
 .orch-picker-search-wrap .ui-input { flex: 1 1 auto; }
 .orch-picker-list { display: flex; flex-direction: column; gap: var(--space-3); max-block-size: min(60vh, 28rem); overflow: auto; }
 .orch-picker-group { display: flex; flex-direction: column; gap: 2px; }
-.orch-picker-group-title { margin: 0; padding: var(--space-1) var(--space-2); font-size: var(--font-meta); font-weight: 600; color: var(--muted); }
+.orch-picker-group-title { margin: 0; padding: var(--space-1) var(--space-2); font-weight: 600; }
 .orch-picker-loading { display: flex; flex-direction: column; gap: var(--space-2); }
 .orch-picker-empty { margin: 0; color: var(--muted); text-align: center; padding: var(--space-4); }
 .orch-picker-option {
@@ -203,7 +202,6 @@ button.orch-filter-chip[aria-pressed="true"]:hover:where(:not(:disabled)) { back
 .orch-picker-option[aria-disabled="true"] { cursor: not-allowed; }
 .orch-picker-main { display: flex; gap: var(--space-2); align-items: baseline; min-inline-size: 0; grid-column: 1 / -1; }
 .orch-picker-main em { color: var(--muted); font-style: normal; font-size: var(--font-meta); }
-.orch-picker-sub { color: var(--muted); font-size: var(--font-meta); }
 .orch-picker-chips { display: inline-flex; gap: var(--space-1); flex-wrap: wrap; justify-content: flex-end; grid-column: 2; grid-row: 2; }
 
 /* Hide interface borders: lines become the borderless edge. */

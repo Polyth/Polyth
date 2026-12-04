@@ -86,7 +86,7 @@ const safeDiagnostic = (value: unknown): string | undefined => {
     .slice(0, 2_000);
 };
 
-export interface CommandCodeTranslateState {
+interface CommandCodeTranslateState {
   operationId: string;
   model?: ModelRef;
   activeModel?: ModelRef;

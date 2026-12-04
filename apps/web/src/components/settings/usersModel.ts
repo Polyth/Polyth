@@ -135,7 +135,7 @@ export function roleText(role: SpaceRole): { label: string; detail: string } {
  *  fine-tuned on the person's page afterwards. */
 export type UserPreset = "teammate" | "protected" | "viewer" | "admin" | "account";
 
-export interface PresetPlan {
+interface PresetPlan {
   /** Space role to grant; null creates the account without Space access. */
   role: SpaceRole | null;
   /** Turn on Protected mode (guardrails with the default grants). */

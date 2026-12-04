@@ -36,7 +36,7 @@ export function shiftTextSizes(sizes: TextSizes, delta: number): TextSizes {
   };
 }
 
-export type RailSizes = Pick<UiSettings, "leftRailSize" | "rightRailSize" | "topRailSize" | "railSpacing">;
+type RailSizes = Pick<UiSettings, "leftRailSize" | "rightRailSize" | "topRailSize" | "railSpacing">;
 export type RailPreset = "compact" | "standard" | "large";
 export const RAIL_PRESETS: readonly RailPreset[] = ["compact", "standard", "large"];
 

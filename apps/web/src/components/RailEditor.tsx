@@ -129,7 +129,7 @@ export default function RailEditor({
             <span className="rail-editor-eyebrow">{tr("settingsview.customize")}</span>
             <h2 id={headingId}>{title}</h2>
           </div>
-          <span className="rail-editor-count">{tr("raileditor.shownCount", { count: totalShown })}</span>
+          <span className="rail-editor-count ui-meta">{tr("raileditor.shownCount", { count: totalShown })}</span>
         </header>
       )}
       {searchable && (
@@ -151,7 +151,7 @@ export default function RailEditor({
             {canReorder && <small>{tr("raileditor.dragHint")}</small>}
           </div>
           {sections.shown.length === 0 ? (
-            <p className="rail-editor-empty">{query ? tr("picker.noMatches") : tr("raileditor.emptyHere")}</p>
+            <p className="rail-editor-empty ui-meta">{query ? tr("picker.noMatches") : tr("raileditor.emptyHere")}</p>
           ) : (
             <ol className="rail-editor-shown" ref={drag.ref}>
               {drag.order.map((key) => {
@@ -185,7 +185,7 @@ export default function RailEditor({
                       )
                       : <span className="rail-editor-grip" aria-hidden="true" />}
                     <span className="rail-editor-glyph" aria-hidden="true">{entry.icon}</span>
-                    <span className="rail-editor-row-label">{entry.label}</span>
+                    <span className="rail-editor-row-label ui-ellipsis">{entry.label}</span>
                     {entry.locked
                       ? (
                         <span className="rail-editor-lock" title={tr("raileditor.alwaysAvailable")} aria-label={tr("raileditor.alwaysAvailable")}>
@@ -231,8 +231,8 @@ export default function RailEditor({
             </div>
           </section>
         )}
-        {nothingToAdd && !query && <p className="rail-editor-empty rail-editor-all-added">{tr("raileditor.everythingAdded")}</p>}
-        {nothingToAdd && query && sections.shown.length > 0 && <p className="rail-editor-empty">{tr("picker.noMatches")}</p>}
+        {nothingToAdd && !query && <p className="rail-editor-empty ui-meta rail-editor-all-added">{tr("raileditor.everythingAdded")}</p>}
+        {nothingToAdd && query && sections.shown.length > 0 && <p className="rail-editor-empty ui-meta">{tr("picker.noMatches")}</p>}
       </div>
       <footer className="rail-editor-foot">
         <span className="rail-editor-note">{note ?? tr("raileditor.oneHomeNote")}</span>

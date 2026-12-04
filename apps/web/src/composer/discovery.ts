@@ -294,7 +294,7 @@ export function emptyModelCatalogReason(discovery: ModelDiscoveryState | undefin
  * already been shown.
  */
 export const MODEL_ABSENCE_GRACE_MS = 600;
-export const MODEL_ABSENCE_MIN_VISIBLE_MS = 400;
+const MODEL_ABSENCE_MIN_VISIBLE_MS = 400;
 
 export interface ModelAbsenceGate {
   /** When the current absence began, or null while the catalogue is present. */
@@ -381,7 +381,7 @@ export function planCommandInsert(text: string, caret: number): InsertPlan {
 
 export const SHELL_DRAFT_BLOCK = tr("composer.discovery.clearDraftBeforeShell");
 
-export type ShellEntryPlan =
+type ShellEntryPlan =
   | { ok: true; text: string; caret: number }
   | { ok: false; reason: string };
 
@@ -526,9 +526,9 @@ export function autocompleteOptionId(kind: "cmd" | "snip" | "file" | "person" | 
 
 export type ComposerCommand = CatalogCommand;
 
-export type AutocompletePresentationKind = "command" | "skill" | "settings" | "person" | "chat" | "file";
+type AutocompletePresentationKind = "command" | "skill" | "settings" | "person" | "chat" | "file";
 
-export interface AutocompletePresentation {
+interface AutocompletePresentation {
   kind: AutocompletePresentationKind;
   kindLabel: string;
   groupId: "people" | "people-outside" | "chats" | "project" | "space" | "personal" | "builtin" | "plugins" | "agent" | "customize" | "files";
@@ -550,7 +550,7 @@ export interface AutocompleteOption extends AutocompleteItem {
   chat?: { sessionId: string; title: string };
 }
 
-export interface AutocompleteGroup {
+interface AutocompleteGroup {
   id: string;
   label: string;
   options: AutocompleteOption[];
@@ -602,7 +602,7 @@ export function hostPathDetail(found: HostPathStatDto, locale: string): string {
 }
 
 const SLASH_INPUT_NAME = /^[A-Za-z0-9_-]+$/;
-export function commandInputName(command: ComposerCommand): string {
+function commandInputName(command: ComposerCommand): string {
   if (SLASH_INPUT_NAME.test(command.name)) return command.name;
   if ("aliases" in command) {
     const alias = command.aliases?.find((candidate) => SLASH_INPUT_NAME.test(candidate));
@@ -897,7 +897,7 @@ export function snippetAutocomplete(
 }
 
 /** A person a chat does not reach yet: a Space member who cannot open it. */
-export type MentionOutsider = { userId: string; name?: string };
+type MentionOutsider = { userId: string; name?: string };
 
 export function peopleAutocomplete(
   candidates: readonly SessionMentionCandidateDto[],

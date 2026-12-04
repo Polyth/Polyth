@@ -11,10 +11,7 @@ import {
   toggleRailPlugin, toggleWorkspacePane,
   type RailPlugin,
 } from "./store.ts";
-import {
-  getGroupingMode, listGroupings, registerGrouping, setGroupingMode,
-  type GroupingDescriptor,
-} from "./sidebarPrefs.ts";
+import { getGroupingMode, listGroupings, setGroupingMode, type GroupingDescriptor } from "./sidebarPrefs.ts";
 import { getUiSettings, setUiSettings } from "./uiPrefs.ts";
 import { announce } from "./components/a11y/announce.ts";
 import { listCapabilities, subscribeCapabilities, type CapabilityDescriptor } from "./capabilities.ts";
@@ -61,17 +58,6 @@ function registerGroupingCommand(g: GroupingDescriptor): () => void {
       announce(tr("shell.sessionsGroupedByValue", { label: g.label }));
     },
   });
-}
-
-/** Plugin entry point: contribute a sidebar grouping + its palette command. */
-export function registerSidebarGrouping(desc: GroupingDescriptor): () => void {
-  const disposeGrouping = registerGrouping(desc);
-  const disposeCommand = registerGroupingCommand(desc);
-  return () => {
-    disposeCommand();
-    disposeGrouping();
-    // If the removed mode was active, getGroupingMode() already falls back.
-  };
 }
 
 /** Capabilities whose palette entry advertises a configurable shortcut. */

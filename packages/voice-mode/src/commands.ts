@@ -142,7 +142,7 @@ export function resolveCommandPhrases(
   return resolved;
 }
 
-export interface VoiceCommandMatch {
+interface VoiceCommandMatch {
   command: VoiceCommandId;
   /** What was said before a trailing command, punctuation trimmed. */
   rest: string;

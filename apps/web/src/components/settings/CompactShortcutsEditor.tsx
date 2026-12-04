@@ -86,7 +86,7 @@ export default function CompactShortcutsEditor() {
           return (
             <li key={id} className="compact-shortcuts-item" data-pinned="true">
               <span className="compact-shortcuts-glyph" aria-hidden="true"><row.icon /></span>
-              <span className="compact-shortcuts-name">{row.label}</span>
+              <span className="compact-shortcuts-name ui-ellipsis">{row.label}</span>
               <span className="compact-shortcuts-actions">
                 <IconButton
                   icon={ChevronUpIcon}
@@ -109,18 +109,18 @@ export default function CompactShortcutsEditor() {
             </li>
           );
         })}
-        {pinned.length === 0 && <li className="compact-shortcuts-empty">{tr("settings.pages.compactShortcutsEmpty")}</li>}
+        {pinned.length === 0 && <li className="compact-shortcuts-empty ui-meta">{tr("settings.pages.compactShortcutsEmpty")}</li>}
       </ol>
       {available.length > 0 && (
         <>
-          <ListHeading className="compact-shortcuts-heading">{tr("settings.pages.compactShortcutsAvailable")}</ListHeading>
+          <ListHeading className="compact-shortcuts-heading ui-meta">{tr("settings.pages.compactShortcutsAvailable")}</ListHeading>
           <ul className="compact-shortcuts-list" aria-label={tr("settings.pages.compactShortcutsAvailable")}>
             {available.map((id) => {
               const row = catalog.get(id)!;
               return (
                 <li key={id} className="compact-shortcuts-item">
                   <span className="compact-shortcuts-glyph" aria-hidden="true"><row.icon /></span>
-                  <span className="compact-shortcuts-name">{row.label}</span>
+                  <span className="compact-shortcuts-name ui-ellipsis">{row.label}</span>
                   <span className="compact-shortcuts-actions">
                     <IconButton
                       icon={PlusIcon}

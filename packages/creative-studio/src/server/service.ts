@@ -34,7 +34,7 @@ export interface DictationLike {
   cancel(id: string): void;
 }
 
-export interface StudioServiceDeps {
+interface StudioServiceDeps {
   store: StudioStore;
   renderer: RendererDeps;
   dictation?: () => DictationLike | undefined;
@@ -88,7 +88,7 @@ class Semaphore {
   }
 }
 
-export interface StillsResult {
+interface StillsResult {
   scenes: Array<{ sceneId: string; still: string; stats: FrameStats[] }>;
   contactSheet?: string;
   errors: SceneError[];

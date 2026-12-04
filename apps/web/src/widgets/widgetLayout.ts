@@ -24,8 +24,8 @@ import { persistedProjectWidgetIds } from "../packages/projectWidgetIsolation.ts
 
 export type WidgetZone = "header" | "left" | "main" | "right" | "bottom" | "floating";
 export type { WidgetAudience, WidgetScope, WidgetSize } from "@polyth/contracts";
-export type WidgetPlacementTarget = WidgetZone | UiSlot;
-export type WidgetSaveStatus = "saved" | "saving" | "error";
+type WidgetPlacementTarget = WidgetZone | UiSlot;
+type WidgetSaveStatus = "saved" | "saving" | "error";
 
 /** Zero-based coordinates on the single 12-column canvas. */
 export interface WidgetPosition {
@@ -123,7 +123,7 @@ const RETIRED_WIDGET_IDS = new Set([
   "usage.quota-summary",
   "usage.turn",
 ]);
-export const WIDGET_ZONE_SLOTS: Record<WidgetZone, UiSlot> = {
+const WIDGET_ZONE_SLOTS: Record<WidgetZone, UiSlot> = {
   header: "workspace.header",
   left: "workspace.left",
   main: "workspace.main",
@@ -756,7 +756,7 @@ export function widgetDefinitionId(layout: WidgetLayout, instanceId: string): st
  * - `unusual`: neither — still allowed, just hinted. */
 export type WidgetFit = "recommended" | "supported" | "unusual";
 
-export interface WidgetPlacementCheck {
+interface WidgetPlacementCheck {
   /** Always `true`: any widget may be assigned to any area. */
   ok: true;
   fit: WidgetFit;
@@ -816,7 +816,7 @@ export function moveWidgetToSlot(
   index = (widgetZoneFromSlot(slot)
     ? layout.zones[widgetZoneFromSlot(slot)!]
     : layout.slotPlacements[slot] ?? []).length,
-  definition?: WidgetLayoutDefinition,
+  _definition?: WidgetLayoutDefinition,
 ): WidgetLayout {
   const current = layout.widgets[id];
   if (!current) return layout;
@@ -1048,11 +1048,11 @@ export function setWidgetPosition(
   };
 }
 
-export function setWidgetAudience(layout: WidgetLayout, audience: WidgetAudience): WidgetLayout {
+function setWidgetAudience(layout: WidgetLayout, audience: WidgetAudience): WidgetLayout {
   return layout.audience === audience ? layout : { ...layout, audience };
 }
 
-export function setWidgetShowIn(
+function setWidgetShowIn(
   layout: WidgetLayout,
   id: string,
   showIn: readonly WidgetAudience[],
@@ -1067,7 +1067,7 @@ export function setWidgetShowIn(
   return { ...layout, widgets: { ...layout.widgets, [id]: { ...current, showIn: next } } };
 }
 
-export function setWidgetScope(layout: WidgetLayout, id: string, scope: WidgetScope): WidgetLayout {
+function setWidgetScope(layout: WidgetLayout, id: string, scope: WidgetScope): WidgetLayout {
   const current = layout.widgets[id];
   if (!current || current.scope === scope) return layout;
   return { ...layout, widgets: { ...layout.widgets, [id]: { ...current, scope } } };
@@ -1083,7 +1083,7 @@ export function setWidgetConfig(layout: WidgetLayout, id: string, config: JsonOb
   };
 }
 
-export function setWidgetIdentity(
+function setWidgetIdentity(
   layout: WidgetLayout,
   id: string,
   identity: { title?: string; description?: string },
@@ -1099,7 +1099,7 @@ export function setWidgetIdentity(
   };
 }
 
-export function forgetWidget(layout: WidgetLayout, id: string): WidgetLayout {
+function forgetWidget(layout: WidgetLayout, id: string): WidgetLayout {
   if (!layout.widgets[id] || layout.widgets[id]?.requiredVisible) return layout;
   const widgets = { ...layout.widgets };
   delete widgets[id];
@@ -1266,7 +1266,6 @@ let state = parseProjectLayout(read(activeProjectId), activeProjectId);
 const listeners = new Set<() => void>();
 const statusListeners = new Set<() => void>();
 let history: WidgetLayout[] = [];
-let future: WidgetLayout[] = [];
 let saveStatus: WidgetSaveStatus = "saved";
 
 // Drag-resize commits many layouts per second; a trailing timer batches them
@@ -1304,7 +1303,6 @@ subscribeStore(() => {
   activeProjectId = nextProjectId;
   state = parseProjectLayout(read(activeProjectId), activeProjectId);
   history = [];
-  future = [];
   saveStatus = "saved";
   for (const listener of [...listeners]) listener();
   for (const listener of [...statusListeners]) listener();
@@ -1318,7 +1316,6 @@ if (typeof window !== "undefined") {
     writeTimer = null;
     state = parseProjectLayout(read(activeProjectId), activeProjectId);
     history = [];
-    future = [];
     saveStatus = "saved";
     for (const listener of [...listeners]) listener();
     for (const listener of [...statusListeners]) listener();
@@ -1329,7 +1326,6 @@ function commit(next: WidgetLayout, recordHistory = true, immediate = false): vo
   if (next === state) return;
   if (recordHistory) {
     history = [...history.slice(-39), state];
-    future = [];
   }
   state = next;
   if (immediate) {
@@ -1370,22 +1366,6 @@ export function updateWidgetLayoutForProject(
   const next = typeof update === "function" ? update(current) : update;
   write(next, projectId);
   return next;
-}
-
-export function undoWidgetLayout(): void {
-  const previous = history.at(-1);
-  if (!previous) return;
-  history = history.slice(0, -1);
-  future = [...future.slice(-39), state];
-  commit(previous, false);
-}
-
-export function redoWidgetLayout(): void {
-  const next = future.at(-1);
-  if (!next) return;
-  future = future.slice(0, -1);
-  history = [...history.slice(-39), state];
-  commit(next, false);
 }
 
 export function getWidgetSaveStatus(): WidgetSaveStatus {
@@ -1465,12 +1445,6 @@ export function ensureWidgets(definitions: readonly WidgetLayoutDefinition[]): v
   if (changed) commit(next, false, true);
 }
 
-export function resetWidgetLayout(
-  definitions: readonly (string | WidgetLayoutDefinition)[] = Object.keys(state.widgets),
-): void {
-  commit(createDefaultWidgetLayout(definitions));
-}
-
 export function subscribeWidgetLayout(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -1480,18 +1454,3 @@ export function useWidgetLayout(): WidgetLayout {
   return useSyncExternalStore(subscribeWidgetLayout, getWidgetLayout);
 }
 
-export function useWidgetStoreStatus(): { saveStatus: WidgetSaveStatus; canUndo: boolean; canRedo: boolean } {
-  const snapshot = useSyncExternalStore(
-    (listener) => {
-      statusListeners.add(listener);
-      return () => { statusListeners.delete(listener); };
-    },
-    () => `${saveStatus}:${history.length}:${future.length}`,
-  );
-  const [status, count, futureCount] = snapshot.split(":");
-  return {
-    saveStatus: status as WidgetSaveStatus,
-    canUndo: Number(count) > 0,
-    canRedo: Number(futureCount) > 0,
-  };
-}
