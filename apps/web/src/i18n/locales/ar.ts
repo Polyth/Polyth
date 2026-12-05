@@ -3399,6 +3399,8 @@ export const ar: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 حواف مربعة، و10 مستديرة بالكامل.",
   "settings.pages.railSizes": "حجم الأشرطة والمسافات",
   "settings.pages.railSizeHint": "حجم الأيقونات والمسافات في الأشرطة اليسرى واليمنى والعلوية معًا.",
+  "settings.pages.viewTabsHint": "إظهار علامات Chat وCanvas وTasks وغيرها في الشريط العلوي أو إخفاؤها أو إعادة ترتيبها.",
+  "settings.pages.viewTabsCustomize": "تخصيص…",
   "settings.pages.railSizeCompact": "مضغوطة",
   "settings.pages.railSizeStandard": "عادية",
   "settings.pages.railSizeLarge": "كبيرة",

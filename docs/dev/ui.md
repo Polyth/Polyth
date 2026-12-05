@@ -1973,7 +1973,11 @@ owners: Canvas is the project's `canvasEnabled`, an optional profile its
 through `viewTabs.hidden`, and the order is `viewTabs.order`, both in the
 project's capability layout record (setting them never drops its `defaults`
 marker). The tab this device is on is always drawn so it can be left; a
-switch with a single drawn tab is omitted outside Edit mode. Drag ids are
+switch with a single drawn tab is omitted unless the person can bring hidden
+tabs back from it (`viewTabsRailMounted`): Edit mode, its editor open, or a
+held Shift while some tab is hidden. Settings → Appearance → Density and
+rails → *View tabs* opens the same editor (`ViewTabsSettingsButton`), the way
+back on touch, which has no pencil outside tablet Edit mode. Drag ids are
 `tab:<id>`, so a tab never lands on a launcher rail. The tab group wraps its
 26px segments instead of taking `--control-h-sm`, so it is exactly as tall
 as the top rail's pill beside it in every style and a selected segment never

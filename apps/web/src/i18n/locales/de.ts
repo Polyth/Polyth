@@ -3399,6 +3399,8 @@ export const de: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 ist eckig, 10 ist vollständig abgerundet.",
   "settings.pages.railSizes": "Leistengröße und Abstand",
   "settings.pages.railSizeHint": "Symbolgröße und Abstand in der linken, rechten und oberen Leiste gemeinsam.",
+  "settings.pages.viewTabsHint": "Chat, Canvas, Tasks und die übrigen Tabs in der Kopfzeile ein- oder ausblenden und anordnen.",
+  "settings.pages.viewTabsCustomize": "Anpassen…",
   "settings.pages.railSizeCompact": "Kompakt",
   "settings.pages.railSizeStandard": "Standard",
   "settings.pages.railSizeLarge": "Groß",

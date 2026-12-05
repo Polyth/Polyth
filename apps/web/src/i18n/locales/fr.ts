@@ -3399,6 +3399,8 @@ export const fr: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 est carré, 10 est entièrement arrondi.",
   "settings.pages.railSizes": "Taille et espacement des barres",
   "settings.pages.railSizeHint": "Taille et espacement des icônes dans les barres de gauche, de droite et du haut, ensemble.",
+  "settings.pages.viewTabsHint": "Afficher, masquer et réordonner Chat, Canevas, Tasks et les autres onglets de l’en-tête.",
+  "settings.pages.viewTabsCustomize": "Personnaliser…",
   "settings.pages.railSizeCompact": "Compact",
   "settings.pages.railSizeStandard": "Standard",
   "settings.pages.railSizeLarge": "Grand",

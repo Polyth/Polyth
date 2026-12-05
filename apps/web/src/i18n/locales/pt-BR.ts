@@ -3399,6 +3399,8 @@ export const ptBR: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 é quadrado, 10 é totalmente arredondado.",
   "settings.pages.railSizes": "Tamanho e espaçamento das barras",
   "settings.pages.railSizeHint": "Tamanho e espaçamento dos ícones nas barras esquerda, direita e superior, juntos.",
+  "settings.pages.viewTabsHint": "Mostrar, ocultar e reordenar Chat, Canvas, Tasks e as outras abas do cabeçalho.",
+  "settings.pages.viewTabsCustomize": "Personalizar…",
   "settings.pages.railSizeCompact": "Compacto",
   "settings.pages.railSizeStandard": "Padrão",
   "settings.pages.railSizeLarge": "Grande",

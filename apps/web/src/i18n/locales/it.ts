@@ -3399,6 +3399,8 @@ export const it: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 è squadrato, 10 è completamente arrotondato.",
   "settings.pages.railSizes": "Dimensione e spaziatura delle barre",
   "settings.pages.railSizeHint": "Dimensione e spaziatura delle icone nelle barre sinistra, destra e superiore insieme.",
+  "settings.pages.viewTabsHint": "Mostra, nascondi e riordina Chat, Canvas, Tasks e le altre schede dell’intestazione.",
+  "settings.pages.viewTabsCustomize": "Personalizza…",
   "settings.pages.railSizeCompact": "Compatto",
   "settings.pages.railSizeStandard": "Standard",
   "settings.pages.railSizeLarge": "Grande",

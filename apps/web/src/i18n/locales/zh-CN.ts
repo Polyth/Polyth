@@ -3399,6 +3399,8 @@ export const zhCN: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 为直角，10 为完全圆角。",
   "settings.pages.railSizes": "侧栏大小和间距",
   "settings.pages.railSizeHint": "同时调整左侧栏、右侧栏和顶部栏的图标大小和间距。",
+  "settings.pages.viewTabsHint": "显示、隐藏或重新排列标题栏中的聊天、画布、Tasks 等标签。",
+  "settings.pages.viewTabsCustomize": "自定义…",
   "settings.pages.railSizeCompact": "紧凑",
   "settings.pages.railSizeStandard": "标准",
   "settings.pages.railSizeLarge": "大",

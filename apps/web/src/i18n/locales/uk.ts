@@ -3399,6 +3399,8 @@ export const uk: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 — прямі кути, 10 — повністю заокруглені.",
   "settings.pages.railSizes": "Розмір і відступи панелей",
   "settings.pages.railSizeHint": "Розмір значків і відступи на лівій, правій і верхній панелях разом.",
+  "settings.pages.viewTabsHint": "Показати, сховати чи переставити Chat, Полотно, Tasks та інші вкладки в заголовку.",
+  "settings.pages.viewTabsCustomize": "Налаштувати…",
   "settings.pages.railSizeCompact": "Компактні",
   "settings.pages.railSizeStandard": "Звичайні",
   "settings.pages.railSizeLarge": "Великі",

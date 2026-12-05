@@ -3399,6 +3399,8 @@ export const pl: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 to kwadratowe, 10 to w pełni zaokrąglone.",
   "settings.pages.railSizes": "Rozmiar i odstępy pasków",
   "settings.pages.railSizeHint": "Rozmiar i odstępy ikon na lewym, prawym i górnym pasku jednocześnie.",
+  "settings.pages.viewTabsHint": "Pokaż, ukryj i zmień kolejność kart Chat, Kanwa, Tasks i pozostałych w nagłówku.",
+  "settings.pages.viewTabsCustomize": "Dostosuj…",
   "settings.pages.railSizeCompact": "Kompaktowy",
   "settings.pages.railSizeStandard": "Standardowy",
   "settings.pages.railSizeLarge": "Duży",

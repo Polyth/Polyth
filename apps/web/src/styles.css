@@ -553,9 +553,14 @@ body[data-shift-held] [data-shift-quiet]:focus-visible {
 }
 
 /* Touch shells cannot hover to arm a customization zone, so the inline edit
-   pencils are permanent clutter there — zone customization stays in Settings. */
-@media (hover: none), (pointer: coarse) {
+   pencils are permanent clutter there — zone customization stays in Settings.
+   Tablet Edit mode (above) and an open editor are the exceptions: hiding
+   them here would leave a touch tablet no pencil at all. */
+@media (hover: none) and (max-width: 480px), (pointer: coarse) and (max-width: 480px) {
   .zone-customize-trigger { display: none; }
+}
+@media (hover: none) and (min-width: 481px), (pointer: coarse) and (min-width: 481px) {
+  body:not([data-ui-editing]) .zone-customize-trigger:not([aria-expanded="true"]) { display: none; }
 }
 
 code {

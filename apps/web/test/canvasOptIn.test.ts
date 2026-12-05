@@ -101,9 +101,13 @@ test("the header tab follows the opt-in and keeps canvas escapable", async () =>
   assert.deepEqual(drawn(false, "chat"), ["chat"]);
   assert.deepEqual(drawn(true, "chat"), ["chat", "canvas"]);
   assert.deepEqual(drawn(false, "canvas"), ["chat", "canvas"], "Canvas withdrawn while shown stays reachable");
-  const header = source("../src/components/HeaderViewTabs.tsx");
   // A switch with a single tab offers no choice; Edit keeps it for its pencil.
-  assert.match(header, /if \(drawn\.length < 2 && !editing\) return null;/);
+  const { viewTabsRailMounted } = await import("../src/viewTabs.ts");
+  const lone = resolveViewTabs(candidates(false), {}, "chat");
+  const rest = { editing: false, editorOpen: false, shiftHeld: false };
+  assert.equal(viewTabsRailMounted(lone, rest), false);
+  assert.equal(viewTabsRailMounted(lone, { ...rest, editing: true }), true);
+  assert.equal(viewTabsRailMounted(resolveViewTabs(candidates(true), {}, "chat"), rest), true);
 });
 
 test("the header view-tabs editor is the in-shell enable path", async () => {

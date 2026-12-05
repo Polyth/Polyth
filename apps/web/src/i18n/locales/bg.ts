@@ -3399,6 +3399,8 @@ export const bg: AppMessages = {
   "settings.pages.cornerRoundingHint": "0 е квадратно, 10 е напълно заоблено.",
   "settings.pages.railSizes": "Размер и разстояние на лентите",
   "settings.pages.railSizeHint": "Размер на иконите и разстояние в лявата, дясната и горната лента заедно.",
+  "settings.pages.viewTabsHint": "Показване, скриване и подреждане на Chat, Платно, Tasks и другите раздели в заглавната лента.",
+  "settings.pages.viewTabsCustomize": "Персонализиране…",
   "settings.pages.railSizeCompact": "Компактни",
   "settings.pages.railSizeStandard": "Стандартни",
   "settings.pages.railSizeLarge": "Големи",

@@ -3402,6 +3402,8 @@ export const en = {
   "settings.pages.cornerRoundingHint": "0 is square, 10 is fully rounded.",
   "settings.pages.railSizes": "Rail size and spacing",
   "settings.pages.railSizeHint": "Icon size and spacing on the left, right and top rails, together.",
+  "settings.pages.viewTabsHint": "Show, hide and reorder Chat, Canvas, Tasks and the other tabs in the header.",
+  "settings.pages.viewTabsCustomize": "Customize…",
   "settings.pages.railSizeCompact": "Compact",
   "settings.pages.railSizeStandard": "Standard",
   "settings.pages.railSizeLarge": "Large",
