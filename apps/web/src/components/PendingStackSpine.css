@@ -12,47 +12,19 @@
   justify-content: flex-end;
 }
 
-/* The fold-all tab: a small round button centred on the composer card's
-   top edge, half in the lane the card leaves above itself for it, half over
-   the card's own top padding. It belongs to the card, so it stands in one
-   place whatever line is on top, folded or open, and no line's own chevron
-   ever moves for it.
-   It is drawn as part of the card, not laid on it: the card's edge rings it
-   (::after) and is cut where it stands (the card's ::after below), its top
-   half holds the card's own fill (::before) and its bottom half is the card
-   itself, so nothing is doubled and the card's edge never shows through it,
-   whatever the card's glass lets through. */
+/* The fold-all tab: a coin centred on the composer card's top edge, half in
+   the lane the card leaves above itself for it, half over the card's own top
+   padding. It belongs to the card, so it stands in one place whatever line is
+   on top, folded or open, and no line's own chevron ever moves for it.
+   The coin wears the card's surface: its material on a solid base of the
+   same material, its edge as the ring and its rim highlight. Solid, it covers
+   the card's edge (border, rim, any theme's top line) where it stands, so the
+   edge runs into its ring and nothing shows through it. A look whose card is
+   not the glass material gives the base (--pending-stack-tab-base) and the
+   ring (shellLooks.css). */
 .composer-card:has(> .pending-stack-tab) {
   --pending-stack-tab-h: 24px;
   --composer-stack-gap: calc(var(--pending-stack-tab-h) / 2 + var(--space-1));
-}
-/* The card's own edge stands down for its ::after, the same edge with a gap
-   under the tab; its colours stay, for the copy and the tab's ring. The
-   doubled class outranks every recipe that resets the card's `border`
-   shorthand (the phone card, theme styles), which would bring it back. */
-.composer-card.composer-card:has(> .pending-stack-tab) {
-  border-image: linear-gradient(transparent 0 0) 1;
-}
-.composer-card:has(> .pending-stack-tab)::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  box-sizing: border-box;
-  border-style: inherit;
-  border-width: inherit;
-  border-color: inherit;
-  border-radius: inherit;
-  pointer-events: none;
-  /* The gap: the top two rows (the edge and an inset ring under it) across
-     the tab, inside its ring. */
-  -webkit-mask:
-    linear-gradient(to right, #000 calc(50% - var(--pending-stack-tab-h) / 2 + 1px),
-      transparent 0 calc(50% + var(--pending-stack-tab-h) / 2 - 1px), #000 0) top / 100% 2px no-repeat,
-    linear-gradient(#000 0 0) bottom / 100% calc(100% - 2px) no-repeat;
-  mask:
-    linear-gradient(to right, #000 calc(50% - var(--pending-stack-tab-h) / 2 + 1px),
-      transparent 0 calc(50% + var(--pending-stack-tab-h) / 2 - 1px), #000 0) top / 100% 2px no-repeat,
-    linear-gradient(#000 0 0) bottom / 100% calc(100% - 2px) no-repeat;
 }
 .pending-stack-tab {
   position: absolute;
@@ -65,62 +37,40 @@
   box-sizing: border-box;
   inline-size: var(--pending-stack-tab-h);
   block-size: var(--pending-stack-tab-h);
-  /* The tab holds the card's fill and edge colours for its two halves but
-     paints neither itself: an empty content box clips its own background
-     away. No shadow and no blur of its own. */
-  padding: calc(var(--pending-stack-tab-h) / 2);
-  border: 0;
+  border: 1px solid;
   border-color: inherit;
   border-radius: 50%;
   background: inherit;
-  background-clip: content-box;
-  /* The circle is the button's: a press on its rim is the button's too. */
-  pointer-events: none;
-}
-.pending-stack-tab::before,
-.pending-stack-tab::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  box-sizing: border-box;
-  border-radius: inherit;
-}
-/* The top half's fill, down through the card's edge row (a card whose fill
-   stops at its edge leaves the gap there unfilled) to where the card's own
-   fill takes over. A look whose card fills under its edge stops one row
-   higher (--pending-stack-tab-fill-cut), or that row would be doubled. */
-.pending-stack-tab::before {
-  background: inherit;
+  background-color: var(--pending-stack-tab-base, var(--material-glass-strong));
   background-clip: border-box;
-  clip-path: inset(0 0 var(--pending-stack-tab-fill-cut, 50%) 0);
+  box-shadow: var(--material-glass-highlight);
 }
-/* The card's edge, all the way round. */
-.pending-stack-tab::after {
-  border: 1px solid;
-  border-color: inherit;
+/* Borderless clears every border but keeps the card's contour: the ring is
+   that contour. */
+@layer appearance {
+  body[data-hide-borders="true"] .pending-stack-tab { border-color: inherit; }
 }
 .pending-stack-tab > .ui-icon-btn {
   position: absolute;
-  inset: 0;
+  inset: -1px;
   border: 0;
-  border-radius: inherit;
+  border-radius: 50%;
   color: var(--muted);
-  pointer-events: auto;
 }
 .pending-stack-tab > .ui-icon-btn::after {
-  inline-size: calc(100% + 2px);
-  block-size: calc(100% + 2px);
+  inline-size: 100%;
+  block-size: 100%;
 }
-/* One chevron pointing where the lines go: down onto the card to fold
-   them, turned up to open them again. */
+/* One chevron pointing where the lines go: down onto the card to fold them,
+   up to open them. Between the two it folds flat and opens the other way, as
+   the lines do, never turning on its side. */
 .pending-stack-tab > .ui-icon-btn svg {
   inline-size: 14px;
   block-size: 14px;
   stroke-width: 2.25;
-  transition: rotate var(--motion-normal) var(--motion-ease);
+  transition: scale var(--motion-surface) var(--motion-ease);
 }
-.pending-stack-tab > .ui-icon-btn[aria-expanded="false"] svg { rotate: 180deg; }
+.pending-stack-tab > .ui-icon-btn[aria-expanded="false"] svg { scale: 1 -1; }
 @media (hover: hover) {
   .pending-stack-tab > .ui-icon-btn:hover:where(:not(:disabled)) { color: var(--text); }
 }

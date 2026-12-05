@@ -284,7 +284,7 @@ test("the card's tab folds the open stack into one spine on the stack's grid and
       `the tab stands in its own lane, below the last line (${state.tabTop} vs ${state.lineBottom})`);
     assert.equal(state.tabExpanded, "true");
     assert.match(state.tabGlyph, /lucide-chevron-down/, "open, the tab's one chevron points down, onto the card");
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".pending-stack-tab svg")!).rotate), "none");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".pending-stack-tab svg")!).scale), "none");
     const openCentre = state.tabCentre;
 
     await page.click(TAB);
@@ -308,7 +308,9 @@ test("the card's tab folds the open stack into one spine on the stack's grid and
     assert.equal(state.tabs, 1, "the tab stays while folded");
     assert.equal(state.tabExpanded, "false");
     assert.match(state.tabGlyph, /lucide-chevron-down/, "folded, the tab keeps its one chevron");
-    await page.waitForFunction(() => getComputedStyle(document.querySelector(".pending-stack-tab svg")!).rotate === "180deg");
+    // Turned up by folding flat, never on its side.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".pending-stack-tab svg")!).scale === "1 -1");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".pending-stack-tab svg")!).rotate), "none");
     assert.match(state.tabLabel, /Queued: 2/, "folded, the tab names every hidden line too");
     assert.ok(state.tabCentre && openCentre && Math.abs(state.tabCentre.x - openCentre.x) <= 0.5 && Math.abs(state.tabCentre.y - openCentre.y) <= 0.5,
       "the tab stands in the same place folded and open");
@@ -343,6 +345,69 @@ test("the card's tab folds the open stack into one spine on the stack's grid and
     await page.waitForFunction(() => document.querySelector(".pending-stack-tab > button")?.getAttribute("aria-expanded") === "true");
     state = await probe(page);
     assert.ok(state.waits && state.queue, "the spine opens the lines again");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the tab is a solid coin ringed in the card's edge, which never shows through it, in every look", { skip: !CHROME }, async () => {
+  const { page, context } = await open();
+  try {
+    await page.waitForSelector(TAB);
+    // Liquid Glass on Borderless is the default Glass appearance: the card's
+    // top edge is a rim (a shadow) over its contour, and Borderless clears
+    // every border but the contour.
+    for (const look of ["standard", "glass", "paper", "monolith"] as const) {
+      const coin = await page.evaluate((name) => {
+        const html = document.documentElement;
+        const body = document.body;
+        if (name === "glass") {
+          html.dataset.themeStyle = "liquid-glass";
+          body.dataset.hideBorders = "true";
+        } else {
+          delete html.dataset.themeStyle;
+          delete body.dataset.hideBorders;
+        }
+        if (name === "paper" || name === "monolith") body.dataset.shellLook = name;
+        else delete body.dataset.shellLook;
+        const tab = document.querySelector<HTMLElement>(".pending-stack-tab")!;
+        tab.querySelector<SVGElement>("svg")!.style.visibility = "hidden";
+        const style = getComputedStyle(tab);
+        const box = tab.getBoundingClientRect();
+        return {
+          ring: style.borderTopColor,
+          ringWidth: style.borderTopWidth,
+          radius: getComputedStyle(tab.querySelector(".ui-icon-btn")!).borderRadius,
+          box: { x: box.x, y: box.y, width: box.width, height: box.height },
+        };
+      }, look);
+      assert.equal(coin.ringWidth, "1px", `${look}: the coin is ringed`);
+      assert.notEqual(coin.ring, "rgba(0, 0, 0, 0)", `${look}: its ring is the card's edge, which stays (Borderless keeps the contour)`);
+      assert.equal(coin.radius, "50%", `${look}: the press band is round, whatever radius the look gives a button`);
+      // The column through the coin's middle, inside its ring and rim: one
+      // even fill, no row of the card's edge behind it.
+      const { x, y, width, height } = coin.box;
+      const png = await page.screenshot({ clip: { x: x + width / 2 - 4, y: y + 3, width: 8, height: height - 6 } });
+      const rows = await page.evaluate(async (base64) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context2d = canvas.getContext("2d")!;
+        context2d.drawImage(image, 0, 0);
+        const { data } = context2d.getImageData(0, 0, image.width, image.height);
+        return Array.from({ length: image.height }, (_, row) => {
+          let sum = 0;
+          for (let column = 0; column < image.width; column++) {
+            const index = (row * image.width + column) * 4;
+            sum += data[index]! + data[index + 1]! + data[index + 2]!;
+          }
+          return sum / (3 * image.width);
+        });
+      }, png.toString("base64"));
+      const spread = Math.max(...rows) - Math.min(...rows);
+      assert.ok(spread <= 2, `${look}: nothing under the coin shows through it (rows ${rows.map((row) => row.toFixed(0)).join(" ")})`);
+    }
   } finally {
     await context.close();
   }

@@ -4513,31 +4513,34 @@ folds. The whole stack folds from the composer card's own tab
 files) keeps its own chevron. No line ever carries the fold-all control, and no
 line's chevron steps aside for it.
 
-*The tab* shows once the stack takes two rows or more. It is a small round
-button (24px) drawn as part of the composer card rather than laid on it, so
-the card's edge never shows through it in any look or Transparency setting.
-While it shows, the card's own border stands down (`border-image`
-transparent, the doubled class outranking every recipe that resets the
-`border` shorthand; its colours stay) for the card's `::after`, the same
-border with a gap under the circle (a mask over the top two rows, so
-Monolith's inset rim, moved there too, is cut as well). The tab paints
-nothing itself: its `::after` rings the whole circle in the card's edge
-colour, its `::before` lays the card's own fill over the top half down
-through the edge row (Monolith, whose fill runs under its edge, stops a row
-higher: `--pending-stack-tab-fill-cut`), and its bottom half is the card.
-Paper rings it in its rule (`--look-line`, the focus edge while focused),
-Monolith in `--look-edge`. It stands
+*The tab* shows once the stack takes two rows or more. It is a small solid
+coin (24px) of the composer card's surface: the card's own `background`
+inherited onto a solid base of its material (`--material-glass-strong`), so a
+glass card's translucency never lets the card's edge or the workspace show
+through it, ringed in the card's edge (`border-color: inherit`, kept through
+Borderless, where the ring is the contour) and wearing the material's rim
+(`--material-glass-highlight`). Laid over the card's edge, it covers whatever
+draws that edge (border, Liquid Glass's rim shadow, a look's rule) where it
+stands, so the edge runs into its ring in every theme, look and Transparency
+setting; nothing on the card is cut for it. A child of a backdrop-filtered
+card cannot blur its way through: Chromium paints its backdrop under the
+card's own edge, which then shows through, so the coin stays solid. A flat
+look gives the chat's colour as its base (`--pending-stack-tab-base`) and no
+rim; Paper rings it in its rule (`--look-line`, the focus edge while focused),
+Monolith in `--look-edge`; every look keeps its press band round. It stands
 centred on the card's top edge: half in a lane the card
 leaves above itself (`--composer-stack-gap`, the tab's half height plus
 `--space-1`, replacing the stack's usual gap), half over the card's own top
 padding. It stands in the same place folded and open, with one chevron that points
 where the lines go: open it points down (`ChevronDownIcon`) and folds every
 line into one spine line right above the card (`PendingStackSpine`); folded
-the same glyph turns up (CSS `rotate` on `aria-expanded="false"`, on the
-motion clock) and opens them again, named after every hidden line
-(`aria-expanded` either way). Two chevrons facing each other read as a close
-× at this size; the round button, not a double glyph, is what sets it apart
-from a line's own chevron.
+the same glyph points up and opens them again, named after every hidden line
+(`aria-expanded` either way). Between the two the chevron folds flat and
+opens the other way (CSS `scale: 1 -1` on `aria-expanded="false"`, on the
+motion clock), as the lines do; it never turns on its side, where a chevron
+at this size reads as a different glyph. Two chevrons facing each other read
+as a close × at this size; the round coin, not a double glyph, is what sets
+it apart from a line's own chevron.
 On touch its target is a full `--tap` tall without growing: the reach ends at
 the tab's own bottom edge, so the editor below keeps its whole target, and goes
 up through the lane into the line above (the spine there opens the stack too);
