@@ -367,9 +367,17 @@ Repository variables `POLYTH_ANDROID_PLAY_TRACK` and `POLYTH_ANDROID_PLAY_STATUS
 (`draft` | `completed`) override the mapping. Until Play has approved the app's
 first release, the app is a *draft app* that accepts only `draft` releases, so
 set `POLYTH_ANDROID_PLAY_STATUS=draft` until then. An API error fails the
-`android-apk` job, and Google's message appears in the log. The versionCode comes
+`android-apk` job, and Google's message appears in the log; the products built
+before that step (the side-load APK and the signed bundle) are still uploaded as
+`products-android-apk`, so the release keeps its APK and the bundle stays
+available for a manual Console upload. The versionCode comes
 from the shared build number (`X.Y.N`, see `POLYTH_BUILD_NUMBER`), so every
 channel's upload is newer than the last.
+
+Production needs one release created in Play Console by hand: the API refuses
+the first production release (`tracks.update` → `400 Precondition check failed.`)
+until the app has one, and a stable run there then fails the `android-apk` job
+while the APK itself still ships.
 
 Native libraries (Rust `polyth_link_uniffi` and the JNI shim) link with
 `-z max-page-size=16384`, because Play requires 16 KB page alignment.

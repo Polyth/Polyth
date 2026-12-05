@@ -317,7 +317,11 @@ jobs:
 
       - name: Upload product outputs
         id: products
-        if: steps.execute.outputs.code == '0'
+        # A failure after the products exist (the Android job builds its side-load
+        # APK and the signed bundle before a Google Play upload that can refuse
+        # them) must not lose them: the release still gets what was built, and
+        # the job still fails on the real error below.
+        if: always() && !cancelled()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
