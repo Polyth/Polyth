@@ -5,7 +5,7 @@
 import { useRef, useState, type RefObject } from "react";
 import type { SessionProjection } from "@polyth/contracts";
 import { tr } from "../../i18n/index.ts";
-import { promptAlert } from "../../alerts.ts";
+import { promptAlert, type AlertOrigin } from "../../alerts.ts";
 import { deleteSession, forkSession } from "../../init.ts";
 import { chatReadByOthers, continuePrivately } from "../../privateRoom.ts";
 import { archiveSessionWithPolicy, confirmSessionDelete, renameSessionTitle, sessionVerbs, toggleSessionPin } from "../../sessionActions.ts";
@@ -102,10 +102,13 @@ export default function MobileSessionMenu({
     }
   };
 
-  const archive = async () => {
+  // `origin`: the chosen menu row's rect. On a phone a confirmation then grows
+  // out of that row as a card, as the Navigator row menu's does, instead of a
+  // bottom sheet rising from the screen edge under a full-screen blur.
+  const archive = async (origin?: AlertOrigin) => {
     try {
       // The policy may ask first; a declined confirmation changes nothing.
-      if (!await archiveSessionWithPolicy(session)) return;
+      if (!await archiveSessionWithPolicy(session, origin ? { origin } : {})) return;
       successFeedback();
       onChanged();
     } catch (error) {
@@ -113,8 +116,8 @@ export default function MobileSessionMenu({
     }
   };
 
-  const remove = async () => {
-    if (!await confirmSessionDelete(session)) return;
+  const remove = async (origin?: AlertOrigin) => {
+    if (!await confirmSessionDelete(session, { origin })) return;
     await run(() => deleteSession(session.id));
   };
 
@@ -167,9 +170,9 @@ export default function MobileSessionMenu({
     ...(manage ? [
       "separator",
       ...(verbs.archive
-        ? [{ id: "archive", label: tr("common.archive"), icon: ArchiveIcon, onSelect: () => void archive() } satisfies MenuEntry]
+        ? [{ id: "archive", label: tr("common.archive"), icon: ArchiveIcon, onSelect: (context) => void archive(context?.origin) } satisfies MenuEntry]
         : []),
-      { id: "delete", label: tr("common.delete"), icon: DeleteIcon, danger: true, onSelect: () => void remove() },
+      { id: "delete", label: tr("common.delete"), icon: DeleteIcon, danger: true, onSelect: (context) => void remove(context?.origin) },
     ] satisfies MenuEntry[] : []),
   ];
 

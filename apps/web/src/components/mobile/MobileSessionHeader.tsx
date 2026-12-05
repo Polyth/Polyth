@@ -55,6 +55,7 @@ import SessionHeaderStatus from "../SessionHeaderStatus.tsx";
 import Sheet, { SheetRow, SheetSection } from "./Sheet.tsx";
 import { isImeComposing } from "../input/editorCore.ts";
 import { archiveSessionWithPolicy, confirmSessionDelete, renameSessionTitle, sessionVerbs, toggleSessionPin } from "../../sessionActions.ts";
+import type { AlertOrigin } from "../../alerts.ts";
 import { directPartner, sessionDisplayTitle, teamSelfId, useTeamPerson } from "../../team.ts";
 import { friendlyError } from "../../settings.ts";
 import { useSessionSummaryPages } from "../../useSessionSummaryPages.ts";
@@ -284,9 +285,11 @@ function RecentSessionRow({
     }
   };
 
-  const archive = async () => {
+  // `origin`: the chosen menu row's rect, so a confirmation opens there as a
+  // card (as from the Navigator row menu), not as a bottom sheet.
+  const archive = async (origin?: AlertOrigin) => {
     try {
-      if (await archiveSessionWithPolicy(item)) {
+      if (await archiveSessionWithPolicy(item, origin ? { origin } : {})) {
         successFeedback();
         onChanged();
       }
@@ -296,8 +299,8 @@ function RecentSessionRow({
     }
   };
 
-  const remove = async () => {
-    if (!await confirmSessionDelete(item)) return;
+  const remove = async (origin?: AlertOrigin) => {
+    if (!await confirmSessionDelete(item, { origin })) return;
     try {
       await deleteSession(item.id);
       successFeedback();
@@ -356,13 +359,13 @@ function RecentSessionRow({
       ...(verbs.archive ? [{
         id: "archive",
         label: tr("common.archive"),
-        onSelect: () => void archive(),
+        onSelect: (context) => void archive(context?.origin),
       } satisfies MenuEntry] : []),
       {
         id: "delete",
         label: tr("common.delete"),
         danger: true,
-        onSelect: () => void remove(),
+        onSelect: (context) => void remove(context?.origin),
       },
     ] satisfies MenuEntry[] : []),
   ];

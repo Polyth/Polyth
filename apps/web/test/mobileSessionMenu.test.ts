@@ -47,6 +47,8 @@ register("./tsxHooks.mjs", import.meta.url);
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: MobileSessionMenu } = await import("../src/components/mobile/MobileSessionMenu.tsx");
+const { default: AlertDialog } = await import("../src/components/AlertDialog.tsx");
+const { resolveAlert } = await import("../src/alerts.ts");
 const { registerSlot } = await import("../src/slots.ts");
 const { tr } = await import("../src/i18n/index.ts");
 
@@ -64,11 +66,15 @@ async function mount(target: SessionProjection, onOpenOverview?: () => void) {
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(createElement(MobileSessionMenu, {
-      session: target, title: target.title, status: { kind: "regular", glyph: "", label: "" } as never,
-      meta: "Idle · Opus", pinnedSessions: [], onChanged: () => {},
-      ...(onOpenOverview ? { onOpenOverview } : {}),
-    }));
+    root.render([
+      createElement(MobileSessionMenu, {
+        key: "menu",
+        session: target, title: target.title, status: { kind: "regular", glyph: "", label: "" } as never,
+        meta: "Idle · Opus", pinnedSessions: [], onChanged: () => {},
+        ...(onOpenOverview ? { onOpenOverview } : {}),
+      }),
+      createElement(AlertDialog, { key: "alerts" }),
+    ]);
     await sleep(0);
   });
   const trigger = container.querySelector<HTMLButtonElement>(".mobile-session-menu-trigger");
@@ -127,6 +133,29 @@ test("a conversation's head only names it, and an isolated chat offers no fork",
     const items = labels();
     assert.ok(!items.includes(tr("sidebar.sessionlist.fork")));
     assert.ok(items.includes(tr("sidebar.sessionlist.muteConversation")));
+  } finally {
+    await view.close();
+  }
+});
+
+test("Archive and Delete confirm in a card grown out of their menu row, not a bottom sheet", async () => {
+  // A working chat: Archive always asks, whatever the archive preference says.
+  const view = await mount({ ...session, status: "working" });
+  try {
+    for (const label of [tr("common.archive"), tr("common.delete")]) {
+      await view.toggle();
+      const row = [...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((item) => item.textContent === label);
+      assert.ok(row, `menu lists ${label}`);
+      await act(async () => { row!.click(); await sleep(0); });
+      const panel = document.querySelector(".dialog-panel.alert-dialog");
+      const anchored = panel?.classList.contains("is-anchored") ?? false;
+      const backdrop = panel?.parentElement?.classList.contains("alert-anchored-backdrop") ?? false;
+      await act(async () => { resolveAlert(false); await sleep(0); });
+      for (const ghost of document.querySelectorAll(".dialog-backdrop")) ghost.remove();
+      assert.equal(anchored, true, `${label} confirms in an anchored card`);
+      assert.equal(backdrop, true, `${label} uses the unblurred anchored scrim`);
+    }
   } finally {
     await view.close();
   }

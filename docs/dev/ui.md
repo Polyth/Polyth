@@ -5394,8 +5394,12 @@ host.surfaces.register({
     that control instead of a bottom sheet: `placeAnchoredAlert` (`alerts.ts`)
     centres it on the control inside the visible band, and it grows out of
     the control (its `transform-origin`) and shrinks back. Menus pass the chosen
-    row's rect to `onSelect({ origin })`, so a menu's Delete forwards it — the
-    phone Navigator's session menu does. The card's scrim tints in on its
+    row's rect to `onSelect({ origin })`, so a menu's Archive and Delete
+    forward it — every phone session menu does (the Navigator row menu, the
+    open chat's island ⋯ and the island quick-access rows;
+    `mobileSessionMenu.test.ts` guards the island ⋯). A phone menu that drops
+    it falls back to the bottom sheet, which lands at the screen's bottom edge
+    and stutters under the full-screen blur. The card's scrim tints in on its
     colour without a backdrop blur: a fading ancestor cuts the card's glass
     off from the page until the fade ends, then it snaps.
   - *Phone Settings* is a full-screen layer of the stack grammar on every
