@@ -2283,6 +2283,13 @@ body[data-hide-borders="true"] .mobile-nav-running-ring {
   height: calc(var(--icon-sm) - 2px);
 }
 
+/* A package's session kind (a Creative Studio video) names what the chat is,
+   like a conversation's people glyph: row ink, the people glyph's size. */
+.mobile-nav-session-state.is-kind svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
 .mobile-nav-unread-dot {
   flex: 0 0 auto;
   width: 6px;

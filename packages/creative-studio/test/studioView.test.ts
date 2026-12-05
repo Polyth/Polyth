@@ -111,7 +111,7 @@ beforeEach(() => {
 
 interface Calls {
   sent: Array<[string, string, unknown]>; inserted: string[]; started: Array<[string, unknown]>; submitted: number;
-  closed: number; opened: string[]; activated: string[]; resources: unknown[]; draft: unknown[];
+  closed: number; opened: string[]; panes: string[]; resources: unknown[]; draft: unknown[];
 }
 type Props = Record<string, unknown> & { children?: unknown };
 const strip = (props: Props, ...keys: string[]) => Object.fromEntries(Object.entries(props).filter(([key]) => !keys.includes(key)));
@@ -128,16 +128,16 @@ const Menu = (props: { entries: Array<{ id: string; label: string; onSelect(): v
 const EmptyState = (props: { title: string; description?: string }) => createElement("div", { className: "empty" }, props.title, props.description);
 const Dialog = (props: { title: string; onClose(): void; children?: unknown }) => createElement("div", { className: "test-dialog", role: "dialog" }, createElement("h2", null, props.title), props.children as never);
 
-interface MountOptions { sessionId?: string | null; locale?: string; status?: string; attention?: { questions: number; permissions: number }; submitDraft?: boolean | null; profile?: string; railPlugin?: string | null }
+interface MountOptions { sessionId?: string | null; locale?: string; status?: string; attention?: { questions: number; permissions: number }; submitDraft?: boolean | null; railPlugin?: string | null; purpose?: string }
 
 async function mount(options: MountOptions = {}) {
-  const calls: Calls = { sent: [], inserted: [], started: [], submitted: 0, closed: 0, opened: [], activated: [], resources: [], draft: [] };
+  const calls: Calls = { sent: [], inserted: [], started: [], submitted: 0, closed: 0, opened: [], panes: [], resources: [], draft: [] };
   let sessionId = options.sessionId === undefined ? SESSION : options.sessionId;
   const sessions: Record<string, Record<string, unknown>> = {
-    [SESSION]: { id: SESSION, purpose: "creative-studio", status: options.status ?? "idle", createdAt: 1, tokenTotals: { input: 12000, output: 3000 }, costTotal: 0.42, ...(options.attention ? { attention: options.attention } : {}) },
+    [SESSION]: { id: SESSION, purpose: "purpose" in options ? options.purpose : "creative-studio", status: options.status ?? "idle", createdAt: 1, tokenTotals: { input: 12000, output: 3000 }, costTotal: 0.42, ...(options.attention ? { attention: options.attention } : {}) },
   };
   const listeners = new Set<() => void>();
-  const snapshot = { activeProjectId: "p1", activeSessionId: sessionId, workspaceSessionId: sessionId, workbenchProfile: options.profile ?? "creative-studio", railPlugin: options.railPlugin === undefined ? "creative-studio" : options.railPlugin };
+  const snapshot = { activeProjectId: "p1", activeSessionId: sessionId, workspaceSessionId: sessionId, railPlugin: options.railPlugin === undefined ? "creative-studio" : options.railPlugin };
   const host = {
     store: { subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); }, getSnapshot: () => snapshot },
     sessions: {
@@ -161,9 +161,9 @@ async function mount(options: MountOptions = {}) {
     },
     workbench: {
       openSurface: (id: string) => { calls.opened.push(id); return true; },
-      activateProfile: (id: string) => { calls.activated.push(id); return true; },
     },
     navigation: {
+      openWorkspacePane: (id: string) => { calls.panes.push(id); return true; },
       closeWorkspacePane: () => { calls.closed += 1; },
       openResource: (ref: unknown) => { calls.resources.push(ref); },
       revealResource: (ref: unknown) => { calls.resources.push(ref); },
@@ -393,8 +393,9 @@ test("without a chat: the brief creates it through the composer, then the song f
   await submit(view);
   await waitFor(view, () => view.calls.submitted > 0);
   assert.equal(view.calls.started.length, 1);
-  const [projectId, seed] = view.calls.started[0]! as [string, { draft: string; title: string }];
+  const [projectId, seed] = view.calls.started[0]! as [string, { draft: string; title: string; purpose: string }];
   assert.equal(projectId, "p1");
+  assert.equal(seed.purpose, "creative-studio", "the new chat is a studio chat: its own icon, listed among every chat");
   assert.match(seed.draft, /\[Creative Studio\] New media/);
   assert.match(seed.draft, /uploading the song/);
   assert.equal(seed.title, "Lyric video for a calm acoustic song");
@@ -559,7 +560,24 @@ test("a paused agent continues with one tap; the menu starts a new video", async
   await view.settle();
   assert.match(view.calls.sent.at(-1)![1], /^\[Creative Studio\] Continue the video/);
   await click(view.container.querySelector("[data-menu=new]"));
-  assert.deepEqual(view.calls.started.at(-1), ["p1", undefined]);
+  assert.deepEqual(view.calls.started.at(-1), ["p1", { purpose: "creative-studio" }], "a new video is a new studio chat");
+  assert.deepEqual(view.calls.panes, ["creative-studio"], "with the studio over it");
+  await view.unmount();
+});
+
+test("over an ordinary chat the studio starts a video chat of its own instead of taking it over", async () => {
+  localStorage.setItem("polyth.creative-studio.level", "quick");
+  server.state = null;
+  const view = await mount({ purpose: undefined });
+  await waitFor(view, () => Boolean(view.container.querySelector(".cs-hero-input")));
+  await type(view.container.querySelector(".cs-hero-input"), "Neon city at night");
+  await submit(view);
+  await waitFor(view, () => view.calls.submitted > 0);
+  assert.deepEqual(server.requests.filter((request) => request.method === "POST"), [], "no studio is set up in that chat");
+  assert.equal(view.calls.sent.length, 0, "and it gets no brief");
+  const [, seed] = view.calls.started[0]! as [string, { purpose: string }];
+  assert.equal(seed.purpose, "creative-studio");
+  pendingStarts.clear();
   await view.unmount();
 });
 
@@ -589,30 +607,26 @@ test("Ukrainian copy", async () => {
 
 test("the studio's own chat offers the way back to the studio", async () => {
   const listeners = new Set<() => void>();
-  const snapshot = { workbenchProfile: "creative-studio", railPlugin: null as string | null };
-  const activated: string[] = [];
+  const snapshot = { railPlugin: null as string | null };
+  const opened: string[] = [];
   const purpose = { value: "creative-studio" };
   const host = {
     store: { subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); }, getSnapshot: () => snapshot },
     sessions: { subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); }, get: () => ({ id: SESSION, status: "idle", purpose: purpose.value }) },
     ui: { locale: { get: () => "en" } },
-    workbench: { activateProfile: (id: string) => { activated.push(id); return true; } },
+    navigation: { openWorkspacePane: (id: string) => { opened.push(id); return true; } },
   } as never;
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => { root.render(createElement(ReturnToStudio, { host, sessionId: SESSION })); });
   await click(byText(container, "button", /Back to the studio/));
-  assert.deepEqual(activated, ["creative-studio"]);
-  // Hidden while the studio covers the chat, outside its profile, or for other chats.
+  assert.deepEqual(opened, ["creative-studio"], "the studio opens over its chat again");
+  // Hidden while the studio covers the chat, and for every other chat.
   snapshot.railPlugin = "creative-studio";
   await act(async () => { for (const listener of [...listeners]) listener(); });
   assert.equal(container.textContent, "");
   snapshot.railPlugin = null;
-  snapshot.workbenchProfile = "conversation";
-  await act(async () => { for (const listener of [...listeners]) listener(); });
-  assert.equal(container.textContent, "");
-  snapshot.workbenchProfile = "creative-studio";
   purpose.value = "playground";
   await act(async () => { for (const listener of [...listeners]) listener(); });
   assert.equal(container.textContent, "");

@@ -75,6 +75,7 @@ import { openPaneWindow, setWindowContentTitle, windowResource } from "../second
 import { listSlots, registerSlot } from "../slots.ts";
 import { notifications } from "../notify/store.ts";
 import { claimSessionListing } from "../sessionListing.ts";
+import { registerSessionKind } from "../sessionKinds.ts";
 import { registerGrouping } from "../sidebarPrefs.ts";
 import { capabilityRailState, placeCapability, subscribeCapabilityPlacement, unplaceCapability } from "../railPlacement.ts";
 import type { CapabilityTier } from "../capabilityLayout.ts";
@@ -292,6 +293,7 @@ export const webPackageHost: WebPackageHost = {
     subscribe: subscribeStore,
     subscribeEvents: subscribeSessionEvents,
     claimListing: claimSessionListing,
+    registerKind: registerSessionKind,
     registerGrouping: (grouping) => registerGrouping(grouping),
   },
   execution: {

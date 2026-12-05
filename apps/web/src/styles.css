@@ -2412,8 +2412,9 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 .session-lead-mark.awaiting { background: none; box-shadow: none; color: var(--muted); }
 .session-lead-mark.awaiting svg { width: calc(var(--icon-sm) - 3px); height: calc(var(--icon-sm) - 3px); }
 /* A conversation's people glyph is a kind mark, not a status badge: no disc. */
-.session-lead-mark.people { background: none; box-shadow: none; }
-.session-lead-mark.people svg { width: 100%; height: 100%; }
+/* So is a package's session kind (a Creative Studio video). */
+.session-lead-mark:is(.people, .kind) { background: none; box-shadow: none; }
+.session-lead-mark:is(.people, .kind) svg { width: 100%; height: 100%; }
 /* A pinned chat at rest: its pin sits centred in the state column (live
    state wins). Pinning is a place, not a state, so the pin stays smaller and
    quieter than the spinner or unread dot that may replace it. */

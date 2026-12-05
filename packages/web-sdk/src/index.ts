@@ -1608,6 +1608,29 @@ export interface ConversationSeed {
   repositoryIds?: string[];
   /** Preselect a managed isolated workspace, created only on first send. */
   isolate?: boolean;
+  /** Create the chat with this session `purpose` — a session kind the
+   *  package registered with `sessions.registerKind`. Unlike a profile's
+   *  `sessionPurpose` it opens no lane: the chat lists among ordinary chats.
+   *  Older hosts ignore it. */
+  purpose?: string;
+}
+
+/** A kind of chat a package starts (`sessions.registerKind`). Its chats list
+ *  among ordinary chats with the kind's icon, and opening one presents the
+ *  kind's workspace surface over the chat; closing the surface reveals the
+ *  chat beneath. Delegated children are ordinary chats. */
+export interface SessionKindDefinition {
+  /** Session purpose the package creates these chats with
+   *  (`ConversationSeed.purpose`). */
+  purpose: string;
+  /** Short accessible name of the kind ("Music video"). */
+  label: string;
+  /** Semantic icon key, as in a package descriptor (`"clapperboard"`). */
+  icon: string;
+  /** Workspace surface the chat opens in; registered by the same package. */
+  surface: string;
+  /** Host-bound owner package id; package callers omit it. */
+  ownerPackageId?: string;
 }
 
 /** An extra action beside Continue while a person chooses messages of a
@@ -1983,6 +2006,10 @@ export interface WebPackageHost {
      *  example an agent's runs, read from its diary. Opening such a session
      *  is unchanged. Optional for older hosts. */
     claimListing?(purpose: string): Unregister;
+    /** Give the chats this package starts with a `purpose` a kind of their
+     *  own: an icon in the ordinary session lists and a surface they open in
+     *  (see `SessionKindDefinition`). Optional for older hosts. */
+    registerKind?(kind: SessionKindDefinition): Unregister;
     /** Offer a way to group the session lists (their "Group by" menu).
      *  Optional for older hosts. */
     registerGrouping?(grouping: SessionGroupingDefinition): Unregister;

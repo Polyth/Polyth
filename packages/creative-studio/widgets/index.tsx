@@ -3,6 +3,7 @@ import { defineWebPackage } from "@polyth/web-sdk";
 import { withSurfaceContent } from "@polyth/web-sdk/surface-content";
 import { CREATIVE_STUDIO_PACKAGE_ID, CREATIVE_STUDIO_PURPOSE } from "../src/index.ts";
 import ReturnToStudio from "./ReturnToStudio.tsx";
+import { startStudioChat } from "./start.ts";
 import StudioView from "./StudioView.tsx";
 import { studioStrings } from "./strings.ts";
 import "./styles.css";
@@ -28,27 +29,16 @@ export default defineWebPackage((host) => () => {
         escape: "close",
       }, "workspace"),
     }),
-    // The studio is the whole workspace, not a panel beside a chat: each
-    // video is a chat of its own lane that the studio covers, talks to and
-    // reveals on request.
-    host.workbench.profiles.register({
-      id: CREATIVE_STUDIO_PACKAGE_ID,
-      label: t.title,
-      description: t.profileDescription,
-      order: 16,
-      defaultLayout: {
-        surfaces: [
-          { surface: "session", region: "primary", active: true },
-          { surface: CREATIVE_STUDIO_PACKAGE_ID, region: "end", active: true },
-        ],
-      },
-      presentation: {
-        text: "prose",
-        navigation: "primary",
-        homeSurface: CREATIVE_STUDIO_PACKAGE_ID,
-      },
-      sessionPurpose: CREATIVE_STUDIO_PURPOSE,
-    }),
+    // Each video is a chat of its own kind: it lists among every other chat
+    // with the clapperboard, and opening it opens the studio over it (the
+    // studio talks to that chat and reveals it on request). Older hosts
+    // without kinds still open the studio as a window.
+    ...(host.sessions.registerKind ? [host.sessions.registerKind({
+      purpose: CREATIVE_STUDIO_PURPOSE,
+      label: t.kindLabel,
+      icon: "clapperboard",
+      surface: CREATIVE_STUDIO_PACKAGE_ID,
+    })] : []),
     host.slots.register({
       slot: "session.composer.before",
       id: `${CREATIVE_STUDIO_PACKAGE_ID}.return`,
@@ -62,9 +52,7 @@ export default defineWebPackage((host) => () => {
       keywords: ["video", "music video", "clip", "animation", "storyboard", "three.js", "canvas", "svg", "ffmpeg", "кліп", "відео"],
       standardTier: "more",
       standardRank: 6,
-      open: () => {
-        if (!host.workbench.activateProfile(CREATIVE_STUDIO_PACKAGE_ID)) host.navigation.openWorkspacePane(CREATIVE_STUDIO_PACKAGE_ID);
-      },
+      open: () => startStudioChat(host),
       available: () => true,
     }),
   ];

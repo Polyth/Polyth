@@ -3138,7 +3138,23 @@ chevron. Both choices are device-local under `polyth.sidebar.navigatorSections`
 one `purpose` (and their delegated children) in its own UI instead of the
 ordinary lists — an agent's runs are read from its diary. Claims are
 reference-counted and released with the package; opening such a session is
-unchanged. The Agents package reaches those sessions instead from the agent's
+unchanged.
+`host.sessions.registerKind({ purpose, label, icon, surface })` gives the chats
+a package starts with that `purpose` (`ConversationSeed.purpose` on
+`host.conversation.startNewSession`, carried in memory on the new-chat intent
+and sent by the composer) a **session kind** instead of a lane: they stay in
+the ordinary session lists (a live kind is never a lane purpose), the row's
+lead slot shows the kind's semantic icon at rest (`sessionLeadMark` `"kind"`,
+ahead of the pin; live state wins), and opening one presents the kind's
+workspace surface fullscreen over the chat. The surface stays across that
+kind's chats and its new-chat start (`setSessionPaneKeeper`; a chat not
+loaded yet is judged by the intent it was sent from), closes for any other
+chat like every unpinned window, and an explicit close reveals the chat until
+the next chat boundary. The owner is remembered with the profile purposes, so
+a disabled package's chats leave the lists and its cleanup finds them.
+Delegated children are ordinary chats. Host code: `apps/web/src/sessionKinds.ts`
+and the session-kind block in `workbench/profileNavigation.ts`; pinned by
+`apps/web/test/sessionKinds.test.ts`. Creative Studio is the reference. The Agents package reaches those sessions instead from the agent's
 menus (a Conversations drill-in) and its conversation's heads, and leads the
 header of its own session in Chat with Back to the agent's page
 (`session.header.back`: the host Back with the agent's mark and name); a
@@ -7277,10 +7293,10 @@ host branching on a package id:
 
 The Tasks package (`task-trackers`) is the reference: its `tasks` profile is
 `optional` with `homeSurface: "task-trackers"`, and its rail launcher only
-opens the board as an ordinary window. Creative Studio is the lane-home
-reference (`homeSurface` + `sessionPurpose: "creative-studio"`); it renders
-its own "Back to the studio" control in the `session.composer.before` slot of
-its revealed chats.
+opens the board as an ordinary window. No shipped package uses the lane home
+any more: Creative Studio moved to a session kind (§4.1, session kinds,
+`host.sessions.registerKind`) because a lane hid every ordinary chat while it
+was shown.
 
 ### 4.8 Store, navigation, ui, errors (`host.store`, `host.navigation`, `host.ui`, `host.errors`)
 

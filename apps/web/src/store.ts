@@ -115,6 +115,10 @@ export interface NewSessionIntent {
   worktreePath?: string;
   repositoryIds?: string[];
   isolate?: boolean;
+  /** Session purpose the chat is created with (a package's session kind,
+   *  `sessions.registerKind`). In memory only: a reloaded draft is an
+   *  ordinary chat again, as it was never sent. */
+  purpose?: string;
 }
 
 /** A package page shown in place of Chat (see `openPage`). */
@@ -1851,6 +1855,7 @@ export function startNewSession(
         options.repositoryIds,
         recovered ?? (saved?.draft ? saved : null),
       )),
+    ...(options.purpose && !options.recovery ? { purpose: options.purpose } : {}),
   };
   // Native records live behind an async loopback adapter. Enter the surface
   // immediately, but do not write an empty placeholder over a not-yet-read
@@ -1895,6 +1900,7 @@ export function startNewSession(
         options.repositoryIds,
         draft ? persisted : null,
       ),
+      ...(intent.purpose ? { purpose: intent.purpose } : {}),
     };
     saveNewSessionDraft(next);
     set({ newSessionIntent: next });

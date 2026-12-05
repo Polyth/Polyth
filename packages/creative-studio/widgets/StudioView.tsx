@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { SurfaceComponentProps, WebPackageHost } from "@polyth/web-sdk";
 import {
   CREATIVE_STUDIO_PACKAGE_ID,
+  CREATIVE_STUDIO_PURPOSE,
   currentStage,
   effectiveDuration,
   fmtTime,
@@ -22,7 +23,7 @@ import { ChatGlyph, CheckGlyph, ClapperGlyph, MoreGlyph, PlusGlyph, ExportGlyph,
 import { MomentCard, Pipeline, StatusPill, type MomentActions } from "./Moment.tsx";
 import Stage, { type StageControl, type StageRender } from "./Stage.tsx";
 import ModelSettings from "./ModelSettings.tsx";
-import { adoptable, afterPaint, pendingStarts, START_SEND_TIMEOUT_MS, type PendingStart } from "./start.ts";
+import { adoptable, afterPaint, isStudioChat, pendingStarts, START_SEND_TIMEOUT_MS, startStudioChat, type PendingStart } from "./start.ts";
 import { fill, label, studioStrings, type StudioStrings } from "./strings.ts";
 import {
   agentNotes,
@@ -107,24 +108,25 @@ export default function StudioView({ host, projectId: scopedProjectId, sessionId
     loadFailed: t.loadFailed,
   });
   const pending = useSyncExternalStore(pendingStarts.subscribe, () => pendingStarts.get(projectId), () => null);
-  const isHome = snapshot.workbenchProfile === CREATIVE_STUDIO_PACKAGE_ID;
+  // The studio covers its chat; closing it reveals the conversation beneath.
+  const isHome = snapshot.railPlugin === CREATIVE_STUDIO_PACKAGE_ID;
+  // A video is a chat of the studio's kind. Over any other chat the studio
+  // starts a new video chat instead of taking that conversation over (a
+  // studio an older build made in an ordinary chat still opens).
+  const studioChat = isStudioChat(session);
 
   const [setup, setSetup] = useState<SetupStep[] | null>(null);
   const [startError, setStartError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
-  // Reveal the studio's own conversation. As the lane's home the studio
-  // covers it; closing the window shows it beneath (the profile stays).
+  // Reveal the studio's own conversation: closing the studio shows the chat
+  // beneath, with a way back above its composer.
   const openConversation = useCallback(() => {
     if (snapshot.railPlugin === CREATIVE_STUDIO_PACKAGE_ID) host.navigation.closeWorkspacePane();
     else host.workbench.openSurface("session");
   }, [host, snapshot.railPlugin]);
 
-  const newVideo = useCallback(() => {
-    if (!projectId) return;
-    if (!isHome) host.workbench.activateProfile(CREATIVE_STUDIO_PACKAGE_ID);
-    host.conversation.startNewSession(projectId);
-  }, [host, isHome, projectId]);
+  const newVideo = useCallback(() => startStudioChat(host), [host]);
 
   // ------------------------------------------------------------ start
 
@@ -185,7 +187,7 @@ export default function StudioView({ host, projectId: scopedProjectId, sessionId
       // execution config the composer sends with (a new chat materialises the
       // canonical session from it; an existing chat switches on the next turn).
       applySessionModel(host, projectId, result.spec.models.default);
-      if (scope) {
+      if (scope && studioChat) {
         // The chat exists: set the studio up, then brief the agent with paths.
         await runSetup(scope, { spec: result.spec, song: result.song, lyricsFile: result.lyricsFile, lyricsText: result.lyricsText }, result.brief ?? "generate");
         return;
@@ -196,7 +198,7 @@ export default function StudioView({ host, projectId: scopedProjectId, sessionId
         uploading: { song: Boolean(result.song), lyrics: Boolean(result.lyricsFile || result.lyricsText.trim()) },
       });
       pendingStarts.set({ projectId, at: Date.now(), spec: result.spec, song: result.song, lyricsFile: result.lyricsFile, lyricsText: result.lyricsText, phase: "seeding" });
-      host.conversation.startNewSession(projectId, { title: result.spec.idea.trim().slice(0, 60), draft: brief });
+      host.conversation.startNewSession(projectId, { title: result.spec.idea.trim().slice(0, 60), draft: brief, purpose: CREATIVE_STUDIO_PURPOSE });
       await afterPaint();
       const submitted = host.conversation.submitDraft?.() ?? false;
       if (submitted) pendingStarts.update({ phase: "submitted" });
@@ -209,7 +211,7 @@ export default function StudioView({ host, projectId: scopedProjectId, sessionId
     } finally {
       setBusy(null);
     }
-  })(), [host, projectId, runSetup, scope, t.actionFailed]);
+  })(), [host, projectId, runSetup, scope, studioChat, t.actionFailed]);
 
   // Adopt the chat a seeded brief created: upload the song into its checkout.
   const adopting = useRef<string | null>(null);
@@ -249,17 +251,14 @@ export default function StudioView({ host, projectId: scopedProjectId, sessionId
       </div>
     );
   }
-  // Re-entering the lane opens its remembered video a moment after the studio
-  // shows; until then this is loading, not a new video.
-  const reopening = !scope && isHome && Boolean(host.workbench.getProfileSession?.(CREATIVE_STUDIO_PACKAGE_ID));
-  if ((studio.loading && !studio.state) || reopening) {
+  if (studio.loading && !studio.state) {
     return <div className="creative-studio" aria-busy="true"><StudioSkeleton t={t} /></div>;
   }
   if (!studio.state || !scope) {
     return (
       <div className="creative-studio creative-studio--create">
         {studio.error && <p className="cs-error cs-banner" role="alert">{studio.error}</p>}
-        <Wizard host={host} sessionId={scope ? scope.sessionId : null} busy={busy === "start"} error={startError} onStart={start} />
+        <Wizard host={host} sessionId={scope && studioChat ? scope.sessionId : null} busy={busy === "start"} error={startError} onStart={start} />
       </div>
     );
   }

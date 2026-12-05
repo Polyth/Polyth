@@ -3275,6 +3275,9 @@ function ComposerBody({
     type StagedDraft = { revision: number; scopeKey: string; scope: PersistenceScope };
     const lanePurpose = activeLanePurpose();
     const laneDraftId = newSessionLaneDraftId(lanePurpose);
+    // A package's session kind (Creative Studio…) names the chat it starts on
+    // the new-chat intent; it is not a lane, so the draft key stays ordinary.
+    const createPurpose = getState().newSessionIntent?.purpose ?? lanePurpose;
     const reliabilityScopeAtSend = clientPersistenceScope({
       ...(activeProjectId ? { projectId: activeProjectId } : {}),
       ...(laneDraftId ? { sessionId: laneDraftId } : {}),
@@ -3443,7 +3446,7 @@ function ComposerBody({
             ...(newSessionIntent?.title ? { title: newSessionIntent.title } : {}),
             ...(sentModel ? { model: sentModel } : {}),
             ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
-            ...(lanePurpose ? { purpose: lanePurpose } : {}),
+            ...(createPurpose ? { purpose: createPurpose } : {}),
             ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
             start,
             precache: true,
@@ -3476,7 +3479,7 @@ function ComposerBody({
           ...(sentModel ? { model: sentModel } : {}),
           ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
           ...(newSessionTarget.base ? { targetBranch: newSessionTarget.base } : {}),
-          ...(lanePurpose ? { purpose: lanePurpose } : {}),
+          ...(createPurpose ? { purpose: createPurpose } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
           precache: true,
@@ -3511,7 +3514,7 @@ function ComposerBody({
           ...(sentModel ? { model: sentModel } : {}),
           ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
           ...(worktreePath ? { worktreePath } : {}),
-          ...(lanePurpose ? { purpose: lanePurpose } : {}),
+          ...(createPurpose ? { purpose: createPurpose } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
           precache: true,

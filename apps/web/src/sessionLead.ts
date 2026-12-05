@@ -15,6 +15,7 @@ export type SessionLeadMark =
   | "rate-limited"
   | "awaiting"
   | "unread"
+  | "kind"
   | "pin";
 
 interface SessionLeadInput {
@@ -24,12 +25,15 @@ interface SessionLeadInput {
   /** A conversation has no agent state: its slot names its kind instead. */
   conversation: boolean;
   pinned: boolean;
+  /** The chat is of a package's session kind (sessionKinds.ts): at rest its
+   *  slot shows the kind's icon, ahead of the pin. */
+  kind?: boolean;
 }
 
 /** The one decision behind both the rendered mark and the row's
  *  `data-lead` flag (desktop SessionList and the phone navigator), so the two
  *  cannot drift. `null` means the column is empty. */
-export function sessionLeadMark({ status, opening, conversation, pinned }: SessionLeadInput): SessionLeadMark | null {
+export function sessionLeadMark({ status, opening, conversation, pinned, kind = false }: SessionLeadInput): SessionLeadMark | null {
   // Opening is live feedback for the tap that just happened: it wins even
   // over a conversation's kind mark.
   if (opening) return "opening";
@@ -47,7 +51,7 @@ export function sessionLeadMark({ status, opening, conversation, pinned }: Sessi
     case "unread":
       return status.kind;
     default:
-      return pinned ? "pin" : null;
+      return kind ? "kind" : pinned ? "pin" : null;
   }
 }
 
