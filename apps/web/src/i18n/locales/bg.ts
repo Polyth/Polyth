@@ -5000,6 +5000,8 @@ export const bg: AppMessages = {
   "toolcall.planChecked.active": "Проверява план",
   "toolcall.checkedVault": "Проверен Credential Vault",
   "toolcall.checkedVault.active": "Проверява Credential Vault",
+  "toolcall.credentialRun": "Изпълнена команда със запазени данни за достъп",
+  "toolcall.credentialRun.active": "Изпълнява команда със запазени данни за достъп",
   "toolcall.usedTool": "Използван {tool}",
   "toolcall.usedTool.active": "Използва {tool}",
   "toolcall.usedService": "Използван {service}",

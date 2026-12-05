@@ -201,6 +201,10 @@ and every other motion keep playing. Browsers have no such signal.
   `xl` 24 (mobile emphasis, empty-state marks). Stroke width 1.75.
 - Decorative icons are `aria-hidden`; pass `label` only when the icon is the
   content.
+- An agent's action steps in the chat are drawn by `ActionGlyph`
+  (`toolCallView.ts`, set on `executionPresentation().glyph`), named by what the
+  step is; `components/ExecutionIcon.tsx` maps each glyph to one curated icon.
+  Give a new tool its own glyph there instead of the generic wrench or package.
 - Domain identity assets stay: project icons (`assets/project-icons`),
   provider logos, the brand mark, and the legacy domain set in `src/icons.tsx`
   until its call sites migrate.

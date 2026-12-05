@@ -65,6 +65,47 @@ test("wrapped calls classify by the tool they carry", () => {
   assert.equal(spawn.preview, "Reviewer");
 });
 
+test("every step is drawn by what it is, not one generic glyph", () => {
+  const glyph = (name: string, input: JsonObject = {}) => executionPresentation(tool({ tool: name, input })).glyph;
+  // Native steps by kind; the web splits a search from a page read.
+  assert.equal(glyph("bash", { command: "ls -la" }), "shell");
+  assert.equal(glyph("Read", { file_path: "/repo/a.ts" }), "read");
+  assert.equal(glyph("Edit", { file_path: "/repo/a.ts", old_string: "a", new_string: "b" }), "edit");
+  assert.equal(glyph("Grep", { pattern: "needle" }), "search");
+  assert.equal(glyph("WebSearch", { query: "lucide icons" }), "webSearch");
+  assert.equal(glyph("WebFetch", { url: "https://example.com" }), "web");
+  // The agent's own books each have their own glyph instead of a list.
+  assert.equal(glyph("AskUserQuestion", { questions: [{ question: "Which one?" }] }), "ask");
+  assert.equal(glyph("TaskCreate", { subject: "Ship it" }), "plan");
+  assert.equal(glyph("TodoWrite", { todos: [] }), "plan");
+  assert.equal(glyph("Skill", { skill: "polyth-guide" }), "skill");
+  assert.equal(glyph("ToolSearch", { query: "select:Read" }), "loadTools");
+  assert.equal(glyph("TaskStop", {}), "stopTask");
+  assert.equal(glyph("EnterPlanMode", {}), "planMode");
+  assert.equal(glyph("SomethingNew", {}), "tool");
+  // Polyth tools and other servers.
+  assert.equal(glyph("mcp__polyth-agent-tools__memory_search", { query: "icons" }), "memory");
+  assert.equal(glyph("mcp__polyth-agent-tools__polyth_credential_vault_list", {}), "vault");
+  assert.equal(glyph("mcp__polyth-agent-tools__polyth_wait", {}), "wait");
+  assert.equal(glyph("mcp__polyth-agent-tools__polyth", { action: "session.send", parameters: { text: "hi" } }), "send");
+  assert.equal(glyph("mcp__polyth-agent-tools__polyth", { action: "project.list" }), "project");
+  assert.equal(glyph("mcp__polyth-agent-tools__google_gmail_read", { query: "invoice" }), "mail");
+  assert.equal(glyph("mcp__polyth-agent-tools__some-package_do_thing", {}), "package");
+  assert.equal(glyph("mcp__linear__list_issues", {}), "mcp");
+  assert.equal(glyph("mcp__linear__search_issues", { query: "bug" }), "find");
+});
+
+test("a credential vault run names the command it ran, not the tool", () => {
+  const run = executionPresentation(tool({
+    tool: "mcp__polyth-agent-tools__polyth_credential_vault_run",
+    input: { command: "curl -H \"Authorization: Bearer $POLYTH_SAFE_GH\" https://api.github.com/user", purpose: "Check the GitHub token" },
+  }));
+  assert.equal(run.label, "Ran a command with saved credentials");
+  assert.equal(run.activeLabel, "Running a command with saved credentials");
+  assert.equal(run.preview, "Check the GitHub token");
+  assert.equal(run.glyph, "credential");
+});
+
 test("a todo call reads as the plan it left behind", () => {
   const written = executionPresentation(tool({
     tool: "call_mcp_tool",

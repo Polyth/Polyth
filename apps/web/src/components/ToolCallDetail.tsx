@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import type { McpBody, McpCallView, McpField, McpIcon } from "../toolCallView.ts";
+import type { McpBody, McpCallView, McpField } from "../toolCallView.ts";
 import { todoSummary } from "../toolCallView.ts";
 import { Icon } from "../icons.tsx";
 import { openSession } from "../init.ts";
@@ -8,28 +8,6 @@ import { setUiError, useStore } from "../store.ts";
 import { tr, type TranslationKey } from "../i18n/index.ts";
 
 type TodoItem = TaskListState["items"][number];
-
-const MCP_GLYPHS: Readonly<Record<McpIcon, (typeof Icon)[keyof typeof Icon]>> = {
-  plan: Icon.plan,
-  session: Icon.session,
-  brain: Icon.brain,
-  globe: Icon.globe,
-  file: Icon.file,
-  shield: Icon.shield,
-  home: Icon.home,
-  usage: Icon.usage,
-  chat: Icon.chat,
-  plug: Icon.plug,
-  search: Icon.search,
-  check: Icon.check,
-  github: Icon.github,
-  events: Icon.events,
-};
-
-export function McpGlyph({ icon }: { icon: McpIcon }) {
-  const Glyph = MCP_GLYPHS[icon];
-  return <Glyph />;
-}
 
 const STATUS_LABEL: Readonly<Record<TodoItem["status"], TranslationKey>> = {
   done: "toolcall.todoDone",

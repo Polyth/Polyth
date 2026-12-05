@@ -5000,6 +5000,8 @@ export const uk: AppMessages = {
   "toolcall.planChecked.active": "Перевіряє план",
   "toolcall.checkedVault": "Перевірено Credential Vault",
   "toolcall.checkedVault.active": "Перевіряє Credential Vault",
+  "toolcall.credentialRun": "Виконано команду із збереженими обліковими даними",
+  "toolcall.credentialRun.active": "Виконує команду із збереженими обліковими даними",
   "toolcall.usedTool": "Використано {tool}",
   "toolcall.usedTool.active": "Використовує {tool}",
   "toolcall.usedService": "Використано {service}",

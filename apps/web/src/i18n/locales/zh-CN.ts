@@ -5000,6 +5000,8 @@ export const zhCN: AppMessages = {
   "toolcall.planChecked.active": "正在检查计划",
   "toolcall.checkedVault": "已检查 Credential Vault",
   "toolcall.checkedVault.active": "正在检查 Credential Vault",
+  "toolcall.credentialRun": "已使用保存的凭据运行命令",
+  "toolcall.credentialRun.active": "正在使用保存的凭据运行命令",
   "toolcall.usedTool": "已使用 {tool}",
   "toolcall.usedTool.active": "正在使用 {tool}",
   "toolcall.usedService": "已使用 {service}",

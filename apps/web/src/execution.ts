@@ -12,6 +12,7 @@ import {
   isNativeTodoTool,
   isPolythMcpCall,
   nativeTodoItems,
+  type ActionGlyph,
   type ActionKey,
   type ActionWords,
   type McpCall,
@@ -47,6 +48,8 @@ export interface ExecutionPresentation {
   activeLabel: string;
   /** The step updates the agent's plan. */
   plan?: boolean;
+  /** What the step is drawn with: its kind, or the tool when that says more. */
+  glyph: ActionGlyph;
   preview: string;
   path?: string;
   command?: string;
@@ -333,6 +336,24 @@ export function classifyTool(rawTool: string, rawInput: JsonObject): ExecutionKi
   return "tool";
 }
 
+const KIND_GLYPHS: Readonly<Record<ExecutionKind, ActionGlyph>> = {
+  shell: "shell",
+  read: "read",
+  edit: "edit",
+  write: "edit",
+  create: "create",
+  delete: "delete",
+  move: "move",
+  search: "search",
+  web: "web",
+  browser: "browser",
+  mcp: "mcp",
+  subagent: "subagent",
+  test: "test",
+  git: "git",
+  tool: "tool",
+};
+
 const KIND_WORDS: Readonly<Record<Exclude<ExecutionKind, "tool" | "mcp">, ActionKey>> = {
   shell: "execution.action.ran",
   read: "execution.action.read",
@@ -378,12 +399,12 @@ const TASK_STATUS: Readonly<Record<string, TranslationKey>> = {
   pending: "toolcall.todoAdded",
 };
 
-type NativeTool = (input: JsonObject) => { words: ActionWords; preview: string; plan?: boolean };
+type NativeTool = (input: JsonObject) => { words: ActionWords; preview: string; plan?: boolean; glyph: ActionGlyph };
 
 /** Harness tools that keep the agent's own books rather than touch the
  *  project, by lower-case name. Each says what happened in plain words. */
 const NATIVE_TOOLS: Readonly<Record<string, NativeTool>> = {
-  taskcreate: (input) => ({ words: actionWords("execution.action.addedTask"), preview: textOf(input.subject) ?? textOf(input.description) ?? "" }),
+  taskcreate: (input) => ({ words: actionWords("execution.action.addedTask"), preview: textOf(input.subject) ?? textOf(input.description) ?? "", glyph: "plan" }),
   taskupdate: (input) => {
     const status = textOf(input.status);
     const verb = status && TASK_STATUS[status] ? tr(TASK_STATUS[status]) : undefined;
@@ -391,40 +412,41 @@ const NATIVE_TOOLS: Readonly<Record<string, NativeTool>> = {
     return {
       words: actionWords("execution.action.updatedTask"),
       preview: textOf(input.subject) ?? [verb, id && `#${id}`].filter(Boolean).join(" · "),
+      glyph: "plan",
     };
   },
-  tasklist: () => ({ words: actionWords("execution.action.checkedTasks"), preview: "" }),
-  taskget: (input) => ({ words: actionWords("execution.action.checkedTask"), preview: textOf(input.taskId) ? `#${textOf(input.taskId)}` : "" }),
-  taskstop: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
-  killshell: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
-  killtask: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
-  monitor: (input) => ({ words: actionWords("execution.action.watchedBackground"), preview: textOf(input.description) ?? "" }),
-  taskoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "" }),
-  bashoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "" }),
-  manage_task: () => ({ words: actionWords("execution.action.checkedBackgroundTask"), preview: "" }),
-  askuserquestion: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
-  question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
-  ask_user: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
-  ask_followup_question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
-  toolsearch: (input) => ({ words: actionWords("execution.action.loadedTools"), preview: (textOf(input.query) ?? "").replace(/^select:/, "").replace(/mcp__[^_]+(?:_[^_]+)*?__/g, "").replace(/,/g, ", ") }),
-  search_tool_functions: () => ({ words: actionWords("execution.action.loadedTools"), preview: "" }),
+  tasklist: () => ({ words: actionWords("execution.action.checkedTasks"), preview: "", glyph: "plan" }),
+  taskget: (input) => ({ words: actionWords("execution.action.checkedTask"), preview: textOf(input.taskId) ? `#${textOf(input.taskId)}` : "", glyph: "plan" }),
+  taskstop: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "", glyph: "stopTask" }),
+  killshell: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "", glyph: "stopTask" }),
+  killtask: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "", glyph: "stopTask" }),
+  monitor: (input) => ({ words: actionWords("execution.action.watchedBackground"), preview: textOf(input.description) ?? "", glyph: "watch" }),
+  taskoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "", glyph: "output" }),
+  bashoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "", glyph: "output" }),
+  manage_task: () => ({ words: actionWords("execution.action.checkedBackgroundTask"), preview: "", glyph: "watch" }),
+  askuserquestion: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "", glyph: "ask" }),
+  question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "", glyph: "ask" }),
+  ask_user: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "", glyph: "ask" }),
+  ask_followup_question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "", glyph: "ask" }),
+  toolsearch: (input) => ({ words: actionWords("execution.action.loadedTools"), preview: (textOf(input.query) ?? "").replace(/^select:/, "").replace(/mcp__[^_]+(?:_[^_]+)*?__/g, "").replace(/,/g, ", "), glyph: "loadTools" }),
+  search_tool_functions: () => ({ words: actionWords("execution.action.loadedTools"), preview: "", glyph: "loadTools" }),
   skill: (input) => {
     const raw = textOf(input.skill) ?? textOf(input.id) ?? textOf(input.name) ?? "";
     const name = raw.replace(/^[^:]*:/, "").replace(/-[0-9a-f]{8,}$/i, "");
-    return { words: actionWords("execution.action.usedSkill"), preview: name ? humanizeName(name) : "" };
+    return { words: actionWords("execution.action.usedSkill"), preview: name ? humanizeName(name) : "", glyph: "skill" };
   },
-  think: (input) => ({ words: actionWords("execution.action.thought"), preview: textOf(input.thought) ?? "" }),
-  enterplanmode: () => ({ words: actionWords("execution.action.startedPlanning"), preview: "" }),
-  exitplanmode: () => ({ words: actionWords("execution.action.proposedPlan"), preview: "" }),
+  think: (input) => ({ words: actionWords("execution.action.thought"), preview: textOf(input.thought) ?? "", glyph: "think" }),
+  enterplanmode: () => ({ words: actionWords("execution.action.startedPlanning"), preview: "", glyph: "planMode" }),
+  exitplanmode: () => ({ words: actionWords("execution.action.proposedPlan"), preview: "", glyph: "planMode" }),
   update_steps: (input) => {
     const steps = Array.isArray(input.steps) ? input.steps.filter((step): step is JsonObject => !!step && typeof step === "object" && !Array.isArray(step)) : [];
     const done = steps.filter((step) => /^(?:done|completed)$/i.test(String(step.status ?? ""))).length;
     const current = steps.find((step) => /^in_progress$/i.test(String(step.status ?? "")));
     const progress = steps.length ? tr("toolcall.todoProgress", { done, total: steps.length }) : "";
-    return { words: actionWords("toolcall.planUpdated"), preview: [progress, textOf(current?.title)].filter(Boolean).join(" · "), plan: true };
+    return { words: actionWords("toolcall.planUpdated"), preview: [progress, textOf(current?.title)].filter(Boolean).join(" · "), plan: true, glyph: "plan" };
   },
-  "vibe.todo": () => ({ words: actionWords("toolcall.planUpdated"), preview: "", plan: true }),
-  schedule: (input) => ({ words: actionWords("execution.action.scheduledWakeUp"), preview: textOf(input.Prompt) ?? textOf(input.prompt) ?? "" }),
+  "vibe.todo": () => ({ words: actionWords("toolcall.planUpdated"), preview: "", plan: true, glyph: "plan" }),
+  schedule: (input) => ({ words: actionWords("execution.action.scheduledWakeUp"), preview: textOf(input.Prompt) ?? textOf(input.prompt) ?? "", glyph: "wakeUp" }),
 };
 
 function resultCount(output: string | undefined): number | undefined {
@@ -707,6 +729,7 @@ export function executionPresentation(
   const script = kind === "tool" ? codeModeScript(tool, input) : undefined;
   let words = script ? actionWords("execution.action.ranCode") : kindWords(kind, tool);
   let plan = false;
+  let glyph: ActionGlyph = script ? "code" : KIND_GLYPHS[kind];
   let mcp: McpCallView | undefined;
   const path = firstString(input, [
     "filePath", "file_path", "path", "file", "target", "destination",
@@ -751,6 +774,7 @@ export function executionPresentation(
     ].filter(Boolean).join(" · ");
   } else if (kind === "web") {
     words = actionWords(query && !url ? "toolcall.webSearch" : url ? "toolcall.readWebPage" : "execution.action.usedWeb");
+    if (query && !url) glyph = "webSearch";
     preview = [query && !url ? quote(query, 56) : description, url ? compactUrl(url, 56) : undefined].filter(Boolean).join(" · ");
   } else if (kind === "browser") {
     const parameters = input.parameters;
@@ -763,6 +787,7 @@ export function executionPresentation(
     mcp = describeMcpCall(effective.mcp ?? looseMcpCall(tool, input), output, context);
     words = { done: mcp.title, active: mcp.activeTitle };
     plan = mcp.icon === "plan";
+    glyph = mcp.icon;
     preview = endTruncate(mcp.preview, 96);
   } else if (kind === "subagent") {
     const parameters = input.parameters && typeof input.parameters === "object" && !Array.isArray(input.parameters)
@@ -784,6 +809,7 @@ export function executionPresentation(
   } else if (isNativeTodoTool(tool)) {
     words = actionWords("toolcall.planUpdated");
     plan = true;
+    glyph = "plan";
     const items = nativeTodoItems(tool, input);
     const done = items?.filter((item) => item.status === "done").length ?? 0;
     const current = items?.find((item) => item.status === "active") ?? items?.find((item) => item.status === "pending");
@@ -794,6 +820,7 @@ export function executionPresentation(
     const said = native(input);
     words = said.words;
     plan = said.plan === true;
+    glyph = said.glyph;
     preview = endTruncate(said.preview.replace(/\s+/g, " "), 86);
   } else if (description && /^MCP: tool$/i.test(description)) {
     // Cursor names a call it hides only as "MCP: tool".
@@ -807,6 +834,7 @@ export function executionPresentation(
     label: words.done,
     activeLabel: words.active,
     ...(plan ? { plan } : {}),
+    glyph,
     preview,
     ...(displayPath ? { path: displayPath } : {}),
     ...(command ? { command } : {}),

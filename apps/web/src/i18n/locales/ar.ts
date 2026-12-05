@@ -5000,6 +5000,8 @@ export const ar: AppMessages = {
   "toolcall.planChecked.active": "جارٍ التحقق من الخطة",
   "toolcall.checkedVault": "تم التحقق من Credential Vault",
   "toolcall.checkedVault.active": "جارٍ التحقق من Credential Vault",
+  "toolcall.credentialRun": "تم تشغيل أمر ببيانات اعتماد محفوظة",
+  "toolcall.credentialRun.active": "جارٍ تشغيل أمر ببيانات اعتماد محفوظة",
   "toolcall.usedTool": "تم استخدام {tool}",
   "toolcall.usedTool.active": "جارٍ استخدام {tool}",
   "toolcall.usedService": "تم استخدام {service}",

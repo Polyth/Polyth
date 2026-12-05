@@ -14,7 +14,7 @@ import {
   readFragment,
   type ExecutionKind,
 } from "../execution.ts";
-import { effectiveToolCall, nativeTodoItems, type McpIcon } from "../toolCallView.ts";
+import { effectiveToolCall, nativeTodoItems, type ActionGlyph } from "../toolCallView.ts";
 import { applyUnifiedDiff, visibleDiffRows, type DiffApplyDirection, type FileDiff } from "../diff.ts";
 import { highlight, highlightLines, langOf } from "../highlight.ts";
 import { getLocale, tr, type TranslationKey } from "../i18n/index.ts";
@@ -979,7 +979,7 @@ export function useExecutionStop(message: ToolMsg | undefined, sessionIdProp: st
 export interface ExecutionSummary {
   kind: ExecutionKind;
   image: boolean;
-  mcp?: McpIcon;
+  glyph: ActionGlyph;
   title: string;
   preview: string;
   path?: string;
@@ -1006,7 +1006,7 @@ export function useExecutionSummary(message: ToolMsg | undefined, sessionIdProp?
   return {
     kind: presentation.kind,
     image: isImagePath(presentation.path) && !presentation.files?.length,
-    ...(presentation.mcp?.icon ? { mcp: presentation.mcp.icon } : {}),
+    glyph: presentation.glyph,
     title: words.title,
     preview: words.preview,
     ...(presentation.path ? { path: presentation.path } : {}),
@@ -1237,7 +1237,7 @@ export function ExecutionRow({
                 : tr(open ? "execution.collapseTitle" : "execution.expandTitle", { title: summaryTitle })}
             onClick={() => setOpen((value) => !value)}
           >
-            <span className="tool-icon execution-icon" aria-hidden="true"><ExecutionIcon kind={presentation.kind} image={image} mcp={presentation.mcp?.icon} /></span>
+            <span className="tool-icon execution-icon" aria-hidden="true"><ExecutionIcon glyph={presentation.glyph} image={image} /></span>
             <span className="execution-main" title={presentation.path}>
               <span className="tool-name">
                 {summaryTitle}

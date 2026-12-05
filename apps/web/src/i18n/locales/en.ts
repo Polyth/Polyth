@@ -4886,6 +4886,8 @@ export const en = {
   "toolcall.planChecked.active": "Checking the plan",
   "toolcall.checkedVault": "Checked the Credential Vault",
   "toolcall.checkedVault.active": "Checking the Credential Vault",
+  "toolcall.credentialRun": "Ran a command with saved credentials",
+  "toolcall.credentialRun.active": "Running a command with saved credentials",
   "toolcall.usedTool": "Used {tool}",
   "toolcall.usedTool.active": "Using {tool}",
   "toolcall.usedService": "Used {service}",

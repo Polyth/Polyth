@@ -5000,6 +5000,8 @@ export const de: AppMessages = {
   "toolcall.planChecked.active": "Prüft den Plan",
   "toolcall.checkedVault": "Credential Vault geprüft",
   "toolcall.checkedVault.active": "Prüft den Credential Vault",
+  "toolcall.credentialRun": "Befehl mit gespeicherten Anmeldedaten ausgeführt",
+  "toolcall.credentialRun.active": "Führt Befehl mit gespeicherten Anmeldedaten aus",
   "toolcall.usedTool": "{tool} verwendet",
   "toolcall.usedTool.active": "Verwendet {tool}",
   "toolcall.usedService": "{service} verwendet",

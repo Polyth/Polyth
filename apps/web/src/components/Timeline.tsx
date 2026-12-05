@@ -727,7 +727,7 @@ function stepLine(item: ActivityItem, summary: ExecutionSummary | null): { glyph
 
 function StepLineView({ line, tail }: { line: ReturnType<typeof stepLine>; tail?: ReactNode }) {
   return <span className="activity-ticker-step live">
-    {line.glyph && <span className="activity-ticker-glyph" aria-hidden="true"><ExecutionIcon kind={line.glyph.kind} image={line.glyph.image} mcp={line.glyph.mcp} /></span>}
+    {line.glyph && <span className="activity-ticker-glyph" aria-hidden="true"><ExecutionIcon glyph={line.glyph.glyph} image={line.glyph.image} /></span>}
     {line.label && <strong>{line.label}</strong>}
     {line.preview && <span className={`activity-ticker-preview${line.command ? " command" : ""}`}>{line.preview}</span>}
     {tail}
