@@ -1752,8 +1752,10 @@ export const api = {
    *  the checkout it works in; merge-back later returns there. */
   isolationIsolate: (sessionId: string) =>
     jfetch<IsolateSessionResultDto>(`/api/isolation/${encodeURIComponent(sessionId)}/isolate`, json("POST", {})),
-  isolationResolve: (sessionId: string) =>
-    jfetch<{ sessionId: string }>(`/api/isolation/${encodeURIComponent(sessionId)}/resolve`, json("POST", {})),
+  /** Ask the session's agent to resolve its isolation conflicts; `model`
+   *  runs that turn (and the chat from then on) on another model. */
+  isolationResolve: (sessionId: string, input: { model?: ModelRef } = {}) =>
+    jfetch<{ sessionId: string }>(`/api/isolation/${encodeURIComponent(sessionId)}/resolve`, json("POST", input)),
   isolationPush: (sessionId: string, input: { remote?: string; branch?: string; message?: string } = {}) =>
     jfetch<IsolationPushResultDto>(`/api/isolation/${encodeURIComponent(sessionId)}/push`, json("POST", input)),
 

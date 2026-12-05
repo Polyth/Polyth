@@ -151,6 +151,17 @@ button.ui-dock-card-row:focus-visible { outline: 2px solid var(--focus-ring); ou
   min-width: 0;
   overflow: hidden;
 }
+/* A quiet second phrase in the value (where a file sits, "opens a checkout"):
+   it gives way first when the row runs short, and a narrow card drops it
+   beside a value that says enough on its own. */
+.ui-dock-card-row-hint {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ui-dock-card-row-end {
   flex: none;
   display: inline-flex;
@@ -206,6 +217,7 @@ button.ui-dock-card-row:active:where(:not(:disabled)) {
    (`.ui-dock-card-lead`) takes the full last row. */
 @container dock-card (max-width: 420px) {
   .ui-dock-card-well { margin-inline-start: 0; }
+  .ui-dock-card-row-value > .ui-dock-card-row-hint:not(:only-child) { display: none; }
   .ui-dock-card-actions { justify-content: stretch; }
   .ui-dock-card-actions > * { flex: 1 1 calc((100% - var(--space-2)) / 2); min-width: 0; }
   .ui-dock-card-actions > .ui-dock-card-lead { flex-basis: 100%; }

@@ -349,10 +349,10 @@ line-height: var(--font-meta-lh, 1.4);
 
 /* Isolation card — the one place a session says what will happen to its work.
    It is a dock card (DockCard.tsx / DockCard.css owns the shell, head, notes,
-   wells, rows, actions, tone and the narrow layout); this file keeps only
-   what is the card's own: the progress steps, the drawn check, the conflict
-   and delegated-agent lists, the worktree path, the destination list and the
-   card's motion. */
+   wells, rows, row hints, actions, tone and the narrow layout); this file
+   keeps only what is the card's own: the progress steps, the drawn check, the
+   link rows (conflicted files, delegated agents), the destination list and
+   the card's motion. */
 .isolation-card {
   /* The card's own motion curve (isolationCardMotion.ts uses the same). */
   --isolation-ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -362,15 +362,9 @@ line-height: var(--font-meta-lh, 1.4);
   display: grid;
   place-items: center;
 }
+/* The worktree path of a card that cannot reach it: a note in the code face. */
 .isolation-card-path {
-  margin: 0;
-  margin-inline-start: var(--dock-card-indent);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
+  font-family: var(--mono);
   overflow-wrap: anywhere;
 }
 /* Recovery steps: a fixed mark column so labels line up whatever the mark. */
@@ -468,52 +462,51 @@ line-height: var(--font-meta-lh, 1.4);
 .isolation-card-done-mark .isolation-card-check-disc {
   fill: color-mix(in srgb, var(--success) 20%, transparent);
 }
-/* Inline conflict file list — clickable paths that open the diff directly.
-   Capped at 8 visible; the rest are shown as a "+N more" note. */
-.isolation-card-conflict-files {
-  margin: 0;
-  /* Rows carry their own hover inset; cancel it so text aligns with the title. */
-  padding: 0 0 0 calc(var(--dock-card-indent) - var(--space-2));
-  list-style: none;
+/* Link rows (CardLinks): conflicted files and delegated agents as rows of
+   one well, hairlines between them; the well's corner clips a row's hover. */
+.isolation-card-links {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  margin-block: 0;
+  padding: 0;
+  overflow: clip;
+  list-style: none;
 }
-.isolation-card-conflict-file {
-  all: unset;
-  display: block;
+.isolation-card-links > li + li {
+  border-block-start: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
+}
+.isolation-card-link {
   width: 100%;
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--font-meta);
+  border-radius: 0;
+}
+/* The name stays whole while its folder gives way; only a name longer than
+   the row truncates. */
+.isolation-card-link-name {
+  flex: none;
+  max-width: 100%;
+}
+.isolation-card-links[data-mono] :is(.isolation-card-link-name, .isolation-card-link-hint) {
   font-family: var(--mono);
-  color: var(--text-dim);
-  background: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: calc(var(--font-meta) * 0.95);
+}
+/* A folder differs at its end: truncate from the start. Physical alignment,
+   since rtl here only moves the ellipsis. */
+.isolation-card-link-hint {
   direction: rtl;
   text-align: left;
 }
-.isolation-card-conflict-file:focus-visible {
-  color: var(--text);
-  background: var(--surface-overlay-hover);
-}
-@media (hover: hover) {
-  .isolation-card-conflict-file:hover:where(:not(:disabled)) {
-    color: var(--text);
-    background: var(--surface-overlay-hover);
-  }
-}
-.isolation-card-conflict-more {
-  padding: var(--space-1) var(--space-2);
-}
-/* Delegated agents are listed by title, not path: interface face, read and
-   truncated from the start like any other label. */
-.isolation-card-conflict-file.isolation-card-delegated-agent {
-  font-family: inherit;
+.isolation-card-link-hint bdi {
   direction: ltr;
+  unicode-bidi: isolate;
+}
+.isolation-card-link-go {
+  color: var(--muted);
+}
+.isolation-card-link-go:dir(rtl) {
+  transform: scaleX(-1);
+}
+.isolation-card-link-more {
+  color: var(--text-dim);
 }
 /* Destination picker: where the work goes. A dock-card well hanging under
    the title; collapsed it is one row ("Destination  main  Change ⌄"), open it
@@ -522,15 +515,10 @@ line-height: var(--font-meta-lh, 1.4);
 .isolation-target-branch {
   font-weight: 550;
 }
-/* The branch is what the row says; its hint gives way first when space runs
-   short, and the branch keeps at least a few characters. */
+/* The branch is what the row says and keeps at least a few characters. */
 .isolation-target-value .isolation-target-branch {
   flex: 0 1 auto;
   min-width: min(6em, 100%);
-}
-.isolation-target-hint {
-  flex: 0 1000 auto;
-  color: var(--muted);
 }
 .isolation-target-change {
   color: var(--accent-text);
@@ -542,58 +530,13 @@ line-height: var(--font-meta-lh, 1.4);
 .isolation-target[data-open] .isolation-target-chevron {
   transform: rotate(180deg);
 }
-@media (hover: hover) {
-  .isolation-target-row:hover:where(:not(:disabled)) {
-    background: var(--surface-overlay-hover);
-  }
-}
-.isolation-target-row:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
 .isolation-target-panel {
   display: flex;
   flex-direction: column;
   border-block-start: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
 }
 .isolation-target-filter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-2) var(--space-2) 0;
-  padding: 0 var(--space-2);
-  min-height: max(var(--control-h-sm), var(--hit-min));
-  border-radius: var(--radius-sm);
-  background: var(--input-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--muted);
-}
-.isolation-target-filter:focus-within {
-  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.isolation-target-filter-input {
-  appearance: none;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  /* The field's own floor: focusing never zooms mobile Safari. */
-  font-size: var(--font-input);
-}
-@media (pointer: fine) {
-  .isolation-target-filter-input { font-size: var(--font-meta); }
-}
-.isolation-target-filter-input::placeholder {
-  color: var(--muted);
-}
-.isolation-target-filter-input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
+  padding: var(--space-2) var(--space-2) 0;
 }
 /* About seven rows, then the list scrolls inside the well; the scroll never
    chains into the transcript behind it. */
@@ -626,44 +569,26 @@ line-height: var(--font-meta-lh, 1.4);
   font-weight: 400;
   letter-spacing: 0;
 }
+/* A choice is a dock-card row (target, hover, focus, disabled): a mark
+   column, then the branch and its checkout path. */
 .isolation-target-row {
-  appearance: none;
-  display: grid;
-  grid-template-columns: var(--icon-sm) minmax(0, 1fr);
-  align-items: center;
-  column-gap: var(--space-2);
   width: 100%;
-  min-height: max(var(--control-h-sm), var(--hit-min));
-  margin: 0;
   padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-meta);
-  text-align: start;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.isolation-target-row:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-.isolation-target-row:active:where(:not(:disabled)) {
-  background: var(--surface-overlay-strong);
 }
 .isolation-target-row[aria-checked="true"] {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .isolation-target-mark {
+  flex: none;
   display: grid;
   place-items: center;
+  width: var(--icon-sm);
   color: var(--accent-text);
 }
 .isolation-target-text {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .isolation-target-name {
@@ -694,7 +619,7 @@ line-height: var(--font-meta-lh, 1.4);
   text-overflow: ellipsis;
   white-space: nowrap;
   direction: rtl;
-  /* Physical, like the conflict file list: rtl here only moves the ellipsis. */
+  /* Physical, like the link hints: rtl here only moves the ellipsis. */
   text-align: left;
   color: var(--muted);
   font-family: var(--mono);
@@ -704,13 +629,6 @@ line-height: var(--font-meta-lh, 1.4);
 .isolation-target-path bdi {
   direction: ltr;
   unicode-bidi: isolate;
-}
-/* A narrow card keeps the branch whole instead of a clipped hint; the open
-   list's "Other branches" heading says a checkout opens first. */
-@container dock-card (max-width: 460px) {
-  .isolation-target-value .isolation-target-hint:not(:only-child) {
-    display: none;
-  }
 }
 /* A wide card has room for the checkout path on the branch's own line, so
    each choice is one line and more of them fit before the list scrolls. */
@@ -783,8 +701,7 @@ line-height: var(--font-meta-lh, 1.4);
    squeezes into view, and swapped copy crossfades instead of popping. */
 @media (prefers-reduced-motion: no-preference) {
   .isolation-card :is(.ui-dock-card-meta, .ui-dock-card-note, .ui-dock-card-actions),
-  .isolation-card-path,
-  .isolation-card-conflict-files,
+  .isolation-card-links,
   .isolation-card-progress li {
     animation: isolation-card-reveal 380ms var(--isolation-ease) 70ms both;
   }
@@ -1047,46 +964,11 @@ line-height: var(--font-meta-lh, 1.4);
   background: var(--panel);
 }
 
-.source-control-auth-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.source-control-auth-head > div {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.source-control-auth-head strong {
-  color: var(--text);
-  font-size: var(--font-label);
-  font-weight: 650;
-}
-
-.source-control-auth-head span,
 .source-control-auth-foot span {
   color: var(--muted);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   overflow-wrap: anywhere;
-}
-
-.source-control-auth-head .source-control-auth-remote {
-  flex: none;
-  max-width: 45%;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--hair);
-  border-radius: var(--radius-round);
-  color: var(--text-dim);
-  font-family: var(--mono);
-  font-size: var(--font-meta);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .source-control-auth-guide .ui-notice {
@@ -1186,15 +1068,9 @@ line-height: var(--font-meta-lh, 1.4);
 }
 
 @container feature-panel (max-width: 700px) {
-  .source-control-auth-head,
   .source-control-auth-foot {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .source-control-auth-head .source-control-auth-remote {
-    max-width: 100%;
-    align-self: flex-start;
   }
 
   .source-control-auth-grid {
@@ -1308,18 +1184,6 @@ line-height: var(--font-meta-lh, 1.4);
   font-size: var(--font-meta);
 }
 
-.source-control-provider-summary .gitlab-identity,
-.source-control-provider-summary .github-repository-provider {
-  max-width: 100%;
-}
-
-.source-control-provider-summary .github-repository-provider {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 @container git-page (max-width: 519px) {
   .git-page .source-control-identity-trigger {
     max-width: 100%;
@@ -1337,5 +1201,12 @@ line-height: var(--font-meta-lh, 1.4);
   .source-control-identity-trigger { min-height: var(--tap); }
 }
 
-.source-control-profile-ssh-row { display: flex; gap: var(--space-2, 8px); align-items: center; }
-.source-control-profile-ssh-row > :first-child { flex: 1; min-width: 0; }
+/* The AI resolve's model row: the composer's model chip sits at the row's
+   end and keeps to the row's height. */
+.isolation-model-trigger {
+  max-width: 14em;
+}
+/* A narrow card names the model and drops what the row says about it. */
+@container dock-card (max-width: 420px) {
+  .isolation-model .ui-dock-card-row-hint { display: none; }
+}

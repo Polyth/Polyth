@@ -1,6 +1,8 @@
 import { handoffReviewScope } from "./reviewScopeHandoff.ts";
-import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
-import type { IsolationStatusDto, SessionIsolation, SessionProjection } from "@polyth/contracts";
+import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import type { IsolationStatusDto, ModelRef, SessionIsolation, SessionProjection } from "@polyth/contracts";
+import ModelPicker from "@polyth/models/model-picker";
+import { useRuntimeCatalog } from "@polyth/models/runtime-catalog";
 import { delegatedChildRunning, isManagedIsolationBranch, isolationActions, isolationBlocksUserMutation, isolationNeedsRecovery, isolationRuntimeUnsettled, runningSubagents } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { reportGitError } from "./gitRefusal.ts";
@@ -24,6 +26,7 @@ import {
   Button,
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CombineIcon,
   DeleteIcon,
   Dialog,
@@ -35,7 +38,6 @@ import {
   Menu,
   MoreIcon,
   PushIcon,
-  SearchIcon,
   Spinner,
   TextInput,
   WarningIcon,
@@ -325,7 +327,7 @@ function DestinationPicker({
         aria-checked={checked}
         data-destination={destination.key}
         tabIndex={destination.key === tabbable ? 0 : -1}
-        className="isolation-target-row"
+        className="ui-dock-card-row isolation-target-row"
         disabled={disabled}
         onClick={() => choose(destination)}
       >
@@ -361,9 +363,9 @@ function DestinationPicker({
           {selected ? (
             <>
               <span className="isolation-target-branch ui-ellipsis">{targetLabel(selected.branch)}</span>
-              {selected.path === undefined && <span className="isolation-target-hint ui-ellipsis">{tr("isolation.targetOpensCheckout")}</span>}
+              {selected.path === undefined && <span className="ui-dock-card-row-hint">{tr("isolation.targetOpensCheckout")}</span>}
             </>
-          ) : <span className="isolation-target-hint ui-ellipsis">{tr("isolation.chooseDestination")}</span>}
+          ) : <span className="ui-dock-card-row-hint">{tr("isolation.chooseDestination")}</span>}
         </span>
         <span className="ui-dock-card-row-end isolation-target-change">
           {tr("isolation.changeDestination")}
@@ -374,10 +376,9 @@ function DestinationPicker({
         <div id={panelId} className="isolation-target-panel" role="group" aria-label={tr("isolation.integrateElsewhere")}>
           {total > DESTINATION_FILTER_AT && (
             <div className="isolation-target-filter">
-              <Icon icon={SearchIcon} size="sm" />
-              <input
+              <TextInput
                 type="search"
-                className="isolation-target-filter-input"
+                uiSize="sm"
                 value={query}
                 placeholder={tr("isolation.filterBranches")}
                 aria-label={tr("isolation.filterBranches")}
@@ -424,6 +425,154 @@ function DestinationPicker({
     </div>
   );
 }
+
+const sameModel = (left: ModelRef | undefined, right: ModelRef | undefined): boolean =>
+  left?.providerID === right?.providerID && left?.modelID === right?.modelID
+  && (left?.variant ?? null) === (right?.variant ?? null);
+
+/**
+ * The model the AI resolve runs on: one quiet row of the conflict card,
+ * "Model  Same as the chat  [Opus 5.5 ⌄]". The trigger is the composer's own
+ * model chip for this session's harness, so nothing unfolds inside the card
+ * and nobody is asked about models they did not need. Picking only chooses:
+ * "Resolve with AI and proceed" sends the turn, and a model picked here stays
+ * the chat's model afterwards, like one picked in the composer.
+ */
+function ResolveModelRow({
+  session, model, disabled, onPick,
+}: {
+  session: SessionProjection;
+  model: ModelRef | undefined;
+  disabled: boolean;
+  onPick: (model: ModelRef | undefined) => void;
+}) {
+  const { models, harnessId, loading } = useSessionModels(session);
+  const shown = model ?? session.model;
+  // Without a chat model the chip itself reads "Same as the chat".
+  const hint = model ? tr("isolation.resolveModelStays") : shown ? tr("isolation.resolveModelChat") : null;
+  return (
+    <div className="ui-dock-card-well isolation-model">
+      <div className="ui-dock-card-row">
+        <span className="ui-dock-card-row-label">{tr("isolation.resolveModel")}</span>
+        <span className="ui-dock-card-row-value">
+          {hint && <span className="ui-dock-card-row-hint">{hint}</span>}
+        </span>
+        <span className="ui-dock-card-row-end" {...(disabled ? { inert: true } : {})}>
+          <ModelPicker
+            models={models}
+            {...(harnessId ? { harnessId } : {})}
+            {...(shown ? { value: { ...shown, ...(harnessId ? { harnessId } : {}) } } : {})}
+            direction="up"
+            catalogLoading={loading}
+            emptyLabel={tr("isolation.resolveModelChat")}
+            className="isolation-model-trigger"
+            onPick={(picked) => {
+              const next = picked
+                ? { providerID: picked.providerID, modelID: picked.modelID, ...(picked.variant ? { variant: picked.variant } : {}) }
+                : undefined;
+              // The chat's own model is no override: the turn runs on it anyway.
+              onPick(next && !sameModel(next, session.model) ? next : undefined);
+            }}
+          />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The session's own harness catalog, the one its next turn can run on. */
+function useSessionModels(session: SessionProjection) {
+  const globalModels = useStore((state) => state.models);
+  const globalAgents = useStore((state) => state.agents);
+  const spaceId = useStore((state) => state.projectRegistry.projects.find((project) => project.id === session.projectId)?.spaceId);
+  const catalog = useRuntimeCatalog(session, globalModels, globalAgents, {
+    projectId: session.projectId,
+    ...(spaceId ? { spaceId } : {}),
+  });
+  const harnessId = catalog.harnessId ?? session.resolvedHarnessId;
+  const models = useMemo(
+    () => harnessId ? catalog.models.filter((candidate) => !candidate.harnessId || candidate.harnessId === harnessId) : catalog.models,
+    [catalog.models, harnessId],
+  );
+  return { models, harnessId, loading: catalog.discovery.state === "pending" };
+}
+
+/** Something the card points at: a conflicted file, a delegated agent. */
+type CardLink = {
+  key: string;
+  name: string;
+  hint?: string;
+  /** The whole name when `name` and `hint` split it (a file's full path):
+   *  the row's accessible name and its tooltip. */
+  label?: string;
+  onOpen: () => void;
+};
+
+/** Past this many links the well ends in a "+N more" row. */
+const CARD_LINKS_SHOWN = 4;
+
+/**
+ * A short list of things the card points at, as rows of one dock-card well:
+ * the name leads, a quiet hint (a file's folder) follows and gives way first,
+ * and each whole row opens its thing. Past four the last row says how many
+ * more there are and, when there is one, opens the place that lists them all.
+ */
+function CardLinks({ label, links, onMore, mono = false }: {
+  label: string;
+  links: readonly CardLink[];
+  onMore?: () => void;
+  /** File paths read in the code face. */
+  mono?: boolean;
+}) {
+  const shown = links.length > CARD_LINKS_SHOWN + 1 ? links.slice(0, CARD_LINKS_SHOWN) : links;
+  const rest = links.length - shown.length;
+  const more = rest > 0 ? tr("isolation.conflictFilesMore", { count: String(rest) }) : null;
+  return (
+    <ul className="ui-dock-card-well isolation-card-links" aria-label={label} data-mono={mono ? "" : undefined}>
+      {shown.map((link) => (
+        <li key={link.key}>
+          <button
+            type="button"
+            className="ui-dock-card-row isolation-card-link"
+            aria-label={link.label}
+            title={link.label}
+            onClick={link.onOpen}
+          >
+            <span className="ui-dock-card-row-value">
+              <span className="isolation-card-link-name ui-ellipsis">{link.name}</span>
+              {link.hint && <span className="ui-dock-card-row-hint isolation-card-link-hint"><bdi>{link.hint}</bdi></span>}
+            </span>
+            <span className="ui-dock-card-row-end isolation-card-link-go" aria-hidden="true">
+              <Icon icon={ChevronRightIcon} size="sm" />
+            </span>
+          </button>
+        </li>
+      ))}
+      {more && (
+        <li>
+          {onMore
+            ? (
+              <button type="button" className="ui-dock-card-row isolation-card-link isolation-card-link-more" onClick={onMore}>
+                <span className="ui-dock-card-row-value">{more}</span>
+                <span className="ui-dock-card-row-end isolation-card-link-go" aria-hidden="true">
+                  <Icon icon={ChevronRightIcon} size="sm" />
+                </span>
+              </button>
+            )
+            : <span className="ui-dock-card-row isolation-card-link-more">{more}</span>}
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** A repository path as a link: the file's name, then its folder. */
+const fileLink = (path: string, onOpen: () => void): CardLink => {
+  const cut = path.lastIndexOf("/");
+  return cut < 0
+    ? { key: path, name: path, onOpen }
+    : { key: path, name: path.slice(cut + 1), hint: path.slice(0, cut), label: path, onOpen };
+};
 
 /** The card's root element; a held copy is cloned with `inert`. */
 type CardElement = ReactElement<{ inert?: boolean }>;
@@ -684,6 +833,10 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   // open; both belong to the session they were chosen for.
   const [destinationFor, setDestinationFor] = useState<{ sessionId: string; key: string } | null>(null);
   const [destinationOpenFor, setDestinationOpenFor] = useState<{ sessionId: string; open: boolean } | null>(null);
+  // The model picked for the AI resolve, and whether its disclosure is open;
+  // both belong to the session they were chosen for and start collapsed.
+  const [resolveModelFor, setResolveModelFor] = useState<{ sessionId: string; model: ModelRef } | null>(null);
+  const resolveModel = resolveModelFor?.sessionId === sessionId ? resolveModelFor.model : undefined;
   const rowClient = useRef(createIsolationClient()).current;
 
   const refresh = useCallback(async () => {
@@ -1194,7 +1347,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
           className="ui-dock-card-lead"
           disabled={busy !== null || working}
           onClick={() => void run("resolve", async () => {
-            await api.isolationResolve(sessionId);
+            await api.isolationResolve(sessionId, resolveModel ? { model: resolveModel } : {});
             setPendingAutoMergeOf({ sessionId, started: false });
           })}
         >
@@ -1268,47 +1421,22 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
       >
         {detail && <p className="ui-dock-card-note">{detail}</p>}
         {conflictFiles.length > 0 && (
-          <ul className="isolation-card-conflict-files">
-            {conflictFiles.slice(0, 8).map((file) => (
-              <li key={file}>
-                <button
-                  type="button"
-                  className="isolation-card-conflict-file"
-                  onClick={() => reviewConflicts(file)}
-                >
-                  {file}
-                </button>
-              </li>
-            ))}
-            {conflictFiles.length > 8 && (
-              <li className="isolation-card-conflict-more ui-meta">
-                {tr("isolation.conflictFilesMore", { count: String(conflictFiles.length - 8) })}
-              </li>
-            )}
-          </ul>
+          <CardLinks
+            label={tr("isolation.conflictFiles")}
+            mono
+            links={conflictFiles.map((file) => fileLink(file, () => reviewConflicts(file)))}
+            // The Conflicts view opens at the first file the card left out.
+            onMore={() => reviewConflicts(conflictFiles[CARD_LINKS_SHOWN])}
+          />
         )}
         {delegatedPending && !conflict && !recovering && (
-          <ul className="isolation-card-conflict-files" aria-label={tr("isolation.delegatedPending")}>
-            {delegated.slice(0, 8).map((child) => (
-              <li key={child.sessionId}>
-                <button
-                  type="button"
-                  className="isolation-card-conflict-file isolation-card-delegated-agent"
-                  onClick={() => activateSession(child.sessionId)}
-                >
-                  {child.title}
-                </button>
-              </li>
-            ))}
-            {delegated.length > 8 && (
-              <li className="isolation-card-conflict-more ui-meta">
-                {tr("isolation.conflictFilesMore", { count: String(delegated.length - 8) })}
-              </li>
-            )}
-          </ul>
+          <CardLinks
+            label={tr("isolation.delegatedPending")}
+            links={delegated.map((child) => ({ key: child.sessionId, name: child.title, onOpen: () => activateSession(child.sessionId) }))}
+          />
         )}
         {steps ? <ProgressSteps steps={steps} /> : null}
-        {showPath && <p className="isolation-card-path mono">{live.worktreePath}</p>}
+        {showPath && <p className="ui-dock-card-note isolation-card-path">{live.worktreePath}</p>}
         {canPickDestination && (
           <DestinationPicker
             checkedOut={checkedOutDestinations}
@@ -1318,6 +1446,14 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
             disabled={busy !== null || working}
             onOpenChange={(open) => setDestinationOpenFor({ sessionId, open })}
             onSelect={(destination) => setDestinationFor({ sessionId, key: destination.key })}
+          />
+        )}
+        {conflict && actions?.canResolve === true && !chosenElsewhere && !resolving && (
+          <ResolveModelRow
+            session={session}
+            model={resolveModel}
+            disabled={busy !== null || working}
+            onPick={(model) => setResolveModelFor(model ? { sessionId, model } : null)}
           />
         )}
       </DockCard>

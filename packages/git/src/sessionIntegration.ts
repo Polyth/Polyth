@@ -35,6 +35,7 @@ import type {
   IsolationTargetRepair,
   IsolateSessionResultDto,
   JsonObject,
+  ModelRef,
   SessionEvent,
   SessionIsolation,
   IsolationState,
@@ -117,7 +118,7 @@ export interface IsolationSessionApi {
   snapshot(sessionId: string): Promise<SessionProjection>;
   list(projectId?: string): Promise<SessionProjection[]>;
   debug?(sessionId: string): Promise<SessionDebugDto>;
-  send(sessionId: string, input: { text: string; githubConflictResolution?: boolean }): Promise<unknown>;
+  send(sessionId: string, input: { text: string; githubConflictResolution?: boolean; model?: ModelRef }): Promise<unknown>;
   patchIsolation?(sessionId: string, isolation: SessionIsolation | null): Promise<SessionProjection>;
   rebindWorkspace?(sessionId: string, input: {
     executionRepositoryId?: string;
@@ -3877,7 +3878,10 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       });
     },
 
-    async resolveWithAgent(sessionId: string, options: { requester?: GitActor } = {}): Promise<{ sessionId: string }> {
+    /** Sends the AI resolve turn to the session itself. `options.model` runs
+     *  that turn on another model of the session's harness; like a model
+     *  chosen in the composer it stays the chat's model afterwards. */
+    async resolveWithAgent(sessionId: string, options: { requester?: GitActor; model?: ModelRef } = {}): Promise<{ sessionId: string }> {
       return withSession(sessionId, async () => acting(await deps.sessions.snapshot(sessionId), options.requester, async () => {
         let { session, isolation } = await load(sessionId);
         assertNotBusy(session);
@@ -3971,7 +3975,11 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           conflictCount: files.length,
           ...(repair ? { targetRepair: true, backupSha: repair.snapshotSha, backupRef: repairRef(sessionId) } : {}),
         });
-        await deps.sessions.send(sessionId, { text: prompt, githubConflictResolution: true });
+        await deps.sessions.send(sessionId, {
+          text: prompt,
+          githubConflictResolution: true,
+          ...(options.model ? { model: options.model } : {}),
+        });
         return { sessionId };
       }));
     },

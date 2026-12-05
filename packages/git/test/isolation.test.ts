@@ -568,6 +568,27 @@ test("conflict then resolve with agent then merge succeeds", async () => {
   assert.equal(merged.session.isolation, undefined);
 });
 
+test("resolve with agent runs on the chosen model, and on the chat's own without one", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const wt = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(wt, "README.md"), "isolated\n");
+  writeFileSync(join(root, "README.md"), "main-changed\n");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "change readme on main");
+  await assert.rejects(() => isolation.mergeBack(created.id), /conflicting/);
+  const turns: Array<{ githubConflictResolution?: boolean; model?: unknown }> = [];
+  sessions.sendImpl = async (_sessionId, input) => { turns.push(input); return {}; };
+  const model = { providerID: "anthropic", modelID: "claude-sonnet-5-5", variant: "high" };
+  await isolation.resolveWithAgent(created.id, { model });
+  await isolation.resolveWithAgent(created.id);
+  assert.equal(turns.length, 2);
+  assert.equal(turns[0]!.githubConflictResolution, true);
+  assert.deepEqual(turns[0]!.model, model);
+  assert.equal("model" in turns[1]!, false);
+});
+
 /** A durable completed turn, appended where the session's own events go. */
 const stopTurn = async (sessions: SessionHarness): Promise<SessionEvent> => {
   // Event times are milliseconds: keep a stop strictly after anything before it.

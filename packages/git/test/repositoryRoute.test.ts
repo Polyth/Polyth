@@ -471,6 +471,35 @@ test("isolation lifecycle routes resolve the session in the requester's Space an
   assert.deepEqual(calls, ["getStatus", "resolveWithAgent", "discard"]);
 });
 
+test("the resolve route hands a well-formed model to the resolve turn and refuses a malformed one", async () => {
+  const received: unknown[] = [];
+  const isolation = {
+    resolveWithAgent: async (_id: string, options: unknown) => { received.push(options); return { sessionId: "own" }; },
+  } as unknown as IsolationService;
+  const route = isolationRoutes({
+    isolation,
+    scopedSessions: () => ({
+      snapshot: async () => ({ id: "own", projectId: "p1", title: "Own", status: "idle", createdAt: 1, updatedAt: 1 }),
+    }) as never,
+  });
+  const post = (body: Record<string, unknown>) => {
+    const url = new URL("http://x/api/isolation/own/resolve");
+    return route({
+      req: {}, res: {}, space: { userId: "u1", spaceId: "s1" }, url, path: url.pathname, method: "POST",
+      body: async () => body,
+      json: () => {},
+    } as never);
+  };
+  await post({ model: { providerID: "anthropic", modelID: "claude-sonnet-5-5", variant: "high", extra: "dropped" } });
+  await post({});
+  for (const model of [null, "sonnet", { providerID: "anthropic" }, { providerID: "", modelID: "m" }, { providerID: "a", modelID: "m", variant: 3 }]) {
+    await assert.rejects(() => post({ model }), { code: "invalid-input" }, JSON.stringify(model));
+  }
+  assert.equal(received.length, 2, "a malformed model never reaches the isolation service");
+  assert.deepEqual((received[0] as { model?: unknown }).model, { providerID: "anthropic", modelID: "claude-sonnet-5-5", variant: "high" });
+  assert.equal("model" in (received[1] as object), false);
+});
+
 test("diff-stats resolves its root exactly as diff does and refuses the same contexts", async () => {
   const diffStats = (h: ReturnType<typeof harness>, q: Record<string, string>) => call(h.routes, q, "GET", "/api/git/diff-stats");
   const ok = harness();

@@ -381,6 +381,24 @@ resolve action for both kinds of conflict. Once pressed, the conflict card
 hides while the agent's resolve turn runs. When that turn ends, the card retries
 the merge on its own. If the merge conflicts again, the card comes back.
 
+The conflict card lists the conflicted files as rows of one dock-card well:
+the file's name, then its folder (dropped on a narrow card), each row opening
+the Conflicts view at that file. Past five files it shows four and a
+**+N more** row that opens the view at the first file left out. Pending
+delegated agents use the same rows and open the agent's chat.
+
+The model that runs the resolve turn is one more row under the files
+(**Model · Same as the chat · [model ⌄]**). Only the conflict card shows it,
+and only while the AI resolve is on offer: a plain merge is Git work and has no
+model to choose. The row's control is the composer's model chip for the
+session's own harness (no other harness's models: the resolve turn never
+switches the route), so picking opens a popover and nothing unfolds inside the
+card. A pick goes to `POST /api/isolation/:sessionId/resolve` as
+`{ model: { providerID, modelID, variant? } }`; the route checks its shape and
+the session service validates it against the harness catalog when the turn is
+admitted. Like a model picked in the composer, it stays the chat's model after
+the resolve, and the row says so (**The chat continues on it**).
+
 ### Package-started isolated sessions
 
 `SERVER_SESSION_ISOLATION.createIsolatedSession` is the server form of the new

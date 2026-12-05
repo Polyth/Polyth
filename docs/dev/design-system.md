@@ -433,8 +433,12 @@ a `Notice`; a line of the pending stack stays plateless (`AgentStatusDock`).
 - **Body**: `.ui-dock-card-note` for copy; a choice is a
   `.ui-dock-card-row` (label at the start, `-row-value`, `-row-end` for the
   control) in a `.ui-dock-card-well` — a button row is its own target (the
-  Compact before proceeding switch, the Destination picker). Notes and wells
-  hang under the title (`--dock-card-indent`).
+  Compact before proceeding switch, the Destination picker). A quiet second
+  phrase in the value is a `.ui-dock-card-row-hint` (it gives way first, and a
+  narrow card drops it beside a value that says enough alone). A short list of
+  things the card points at (conflicted files, delegated agents) is rows of one
+  well with hairlines between them, not bare text. Notes and wells hang under
+  the title (`--dock-card-indent`).
 - **Actions**: Buttons and a picker with a Button trigger
   (`ModelPicker triggerStyle="button"`), the forward verb last and marked
   `.ui-dock-card-lead`. Wide, they sit at the end. Narrow (the card's own

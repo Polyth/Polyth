@@ -406,7 +406,8 @@ test("resolve with AI is one action; the card steps aside while the agent resolv
   });
   let resolved = 0;
   let merged = 0;
-  api.isolationResolve = async (id) => { resolved++; return { sessionId: id }; };
+  const resolveInputs: unknown[] = [];
+  api.isolationResolve = async (id, input) => { resolved++; resolveInputs.push(input); return { sessionId: id }; };
   api.isolationMerge = (async (id: string) => {
     merged++;
     return { session: projection(id, isolation) };
@@ -415,8 +416,20 @@ test("resolve with AI is one action; the card steps aside while the agent resolv
   try {
     const resolveButtons = buttons(mounted.container).filter((b) => /resolve/iu.test(b.textContent ?? ""));
     assert.deepEqual(resolveButtons.map((b) => b.textContent), [tr("isolation.resolveAndProceed")]);
+    // The resolve's model is one quiet row of the card: the composer's model
+    // chip, closed, reading as the chat's own model.
+    const modelRow = mounted.container.querySelector(".isolation-model .ui-dock-card-row");
+    assert.ok(modelRow, "the conflict card offers the resolve's model");
+    const modelChip = modelRow.querySelector<HTMLButtonElement>(".model-picker-trigger");
+    assert.ok(modelChip, "the row's control is the composer's model picker");
+    assert.equal(modelChip.getAttribute("aria-expanded"), "false");
+    assert.ok(modelRow.textContent?.includes(tr("isolation.resolveModelChat")));
+    // The conflicted file is a row of the card's well that opens it.
+    const fileRow = mounted.container.querySelector<HTMLButtonElement>(".isolation-card-links .ui-dock-card-row");
+    assert.equal(fileRow?.textContent, "x.ts");
     await act(async () => { resolveButtons[0]!.click(); await wait(); });
     assert.equal(resolved, 1);
+    assert.deepEqual(resolveInputs, [{}], "without a choice the chat's own model resolves");
     assert.equal(mounted.container.querySelector(".isolation-card"), null, "conflict card hides once resolving starts");
     await act(async () => { upsertSession(projection("resolve-ui", isolation, { status: "working", updatedAt: 2 })); await wait(); });
     assert.equal(mounted.container.querySelector(".isolation-card"), null, "card stays hidden while the agent works");
@@ -462,6 +475,34 @@ test("Review conflicts opens Source Control's Conflicts view at the chosen file"
   }
 });
 
+test("a long conflict list shows four files, then one row that opens them all", async () => {
+  const { consumeReviewScope } = await import("../widgets/reviewScopeHandoff.ts");
+  const { workspacePresentationKey } = await import("../../../apps/web/src/store.ts");
+  const originalStatus = api.isolationStatus;
+  const files = ["a/1.ts", "a/2.ts", "a/3.ts", "a/4.ts", "a/5.ts", "a/6.ts", "a/7.ts"];
+  const isolation: SessionIsolation = { ...base, state: "conflict", conflict: { message: "main changed.", files } };
+  api.isolationStatus = async () => ({
+    isolation, effectiveState: isolation.state,
+    suggestion: { eligible: false, hasChanges: true, targetBranch: "main", targetDirty: false, revision: "rev", reason: "conflict" },
+    actions: { canReview: true, canMerge: false, canKeep: true, canResolve: true, canDiscard: true, canRecover: false, canAbandon: false },
+  });
+  const key = workspacePresentationKey("git-review-handoff", "ui-test", "conflict-many-files");
+  const mounted = await mount(projection("conflict-many-files", isolation));
+  try {
+    const rows = [...mounted.container.querySelectorAll<HTMLButtonElement>(".isolation-card-links button")];
+    assert.deepEqual(rows.slice(0, 4).map((row) => row.getAttribute("aria-label")), files.slice(0, 4));
+    assert.deepEqual(rows.slice(0, 4).map((row) => row.querySelector(".isolation-card-link-name")?.textContent), ["1.ts", "2.ts", "3.ts", "4.ts"]);
+    const more = rows[4]!;
+    assert.equal(rows.length, 5);
+    assert.equal(more.textContent, tr("isolation.conflictFilesMore", { count: "3" }));
+    await act(async () => { more.click(); await wait(); });
+    assert.deepEqual(consumeReviewScope(key), { scope: "conflicts", path: "a/5.ts" }, "the rest open in the Conflicts view, at the first one left out");
+  } finally {
+    await mounted.close();
+    api.isolationStatus = originalStatus;
+  }
+});
+
 test("a conflict recorded elsewhere replaces Changes ready at once; its actions wait for the read", async () => {
   const { upsertSession } = await import("../../../apps/web/src/store.ts");
   const originalStatus = api.isolationStatus;
@@ -480,7 +521,7 @@ test("a conflict recorded elsewhere replaces Changes ready at once; its actions 
     await act(async () => { upsertSession({ ...projection("conflict-elsewhere", conflicted), updatedAt: 2 }); await wait(); });
     const text = mounted.container.textContent ?? "";
     assert.ok(text.includes(tr("isolation.mergeNeedsAttention")));
-    assert.ok(text.includes("src/a.ts"));
+    assert.ok(named(mounted.container, "src/a.ts"), "the conflicted file is listed at once");
     assert.equal(text.includes(tr("isolation.changesAreReady")), false);
     assert.equal(buttons(mounted.container).some((b) => b.textContent === tr("isolation.integrateInto", { branch: base.targetBranch })), false);
     assert.equal(buttons(mounted.container).some((b) => b.textContent === tr("isolation.resolveAndProceed") && !b.disabled), false);
@@ -840,7 +881,7 @@ test("a switched origin checkout stays the calm ready card and integrates into i
 });
 
 function destinationToggle(container: ParentNode) {
-  return container.querySelector<HTMLButtonElement>(".isolation-target-toggle");
+  return container.querySelector<HTMLButtonElement>(".isolation-target .isolation-target-toggle");
 }
 function destinationRow(container: ParentNode, branch: string) {
   return [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]

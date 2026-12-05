@@ -1359,6 +1359,23 @@ function checkoutTarget(raw: unknown): { branch: string; path?: string } {
   return typeof target.path === "string" ? { branch: target.branch, path: target.path } : { branch: target.branch };
 }
 
+/** The model an AI resolve turn runs on. Only its shape is checked here; the
+ *  session service validates it against the session's harness catalog. */
+function resolveModelInput(raw: unknown): ModelRef {
+  const model = raw as { providerID?: unknown; modelID?: unknown; variant?: unknown } | null;
+  const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= 200;
+  if (!model || typeof model !== "object" || Array.isArray(model)
+    || !text(model.providerID) || !text(model.modelID)
+    || (model.variant !== undefined && !text(model.variant))) {
+    throw Object.assign(new Error("model needs a providerID and a modelID"), { code: "invalid-input" });
+  }
+  return {
+    providerID: model.providerID,
+    modelID: model.modelID,
+    ...(typeof model.variant === "string" ? { variant: model.variant } : {}),
+  };
+}
+
 /** A `start` sent with a create. Only "is it an object" is decided here; the
  *  session service's `start` validates its fields. */
 function startRequestInput(value: unknown): SessionStartRequest | undefined {
@@ -1536,7 +1553,9 @@ export function isolationRoutes(deps: {
       return true;
     }
     if (action === "resolve") {
-      json(200, await isolation.resolveWithAgent(sessionId, { requester }));
+      const input = actionInput ?? await body() as Record<string, unknown>;
+      const model = input.model === undefined ? undefined : resolveModelInput(input.model);
+      json(200, await isolation.resolveWithAgent(sessionId, { requester, ...(model ? { model } : {}) }));
       return true;
     }
     if (action === "push") {
