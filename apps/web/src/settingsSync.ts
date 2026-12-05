@@ -138,7 +138,7 @@ const DEVICE_LOCAL_PREFERENCES = new Set(["core.mobile-workspace", "core.recent-
 /** Product settings that shape the look, from the Appearance page. */
 export const APPEARANCE_PRODUCT_KEYS = [
   "theme", "appearanceMode", "themeStyle", "accentColor", "density",
-  "fontSize", "chatFontSize", "fontFamily",
+  "fontSize", "chatFontSize", "textScale", "fontFamily",
 ] as const satisfies readonly (keyof PolythSettings)[];
 
 /** UI settings that shape the look, from the Appearance page. */

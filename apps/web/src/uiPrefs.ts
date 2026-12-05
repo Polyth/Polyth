@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { parseImageUploadPreference, type ImageUploadPreference } from "./imageUploadSize.ts";
 import { parseSendHoldMs, SEND_HOLD_DEFAULT_MS } from "./sendHold.ts";
+import { getTextZoom, scaledTextSize, subscribeTextZoom } from "./textZoom.ts";
 import type { NotificationKind, PromptHistoryScope } from "@polyth/contracts";
 import { clampPromptHistoryLimit, parsePromptHistoryScope, PROMPT_HISTORY_DEFAULT_LIMIT } from "@polyth/contracts";
 import { parseRowSwipeActions, parseRowSwipeFull, ROW_SWIPE_DEFAULTS, type RowSwipeActionId } from "./components/mobile/sessionRowSwipe.ts";
@@ -143,13 +144,15 @@ export interface UiSettings {
   density: "comfortable" | "balanced" | "compact";
   /** Retained for compatibility with older UI-preference records. */
   fontSize: "s" | "m" | "l";
-  /** Header sizes include page, section, and surface titles. */
+  /** Titles: page, section and panel titles, in px at 100% Text size (the
+   *  product setting `textScale`, textZoom.ts); may carry two decimals. */
   headerFontSize: number;
-  /** Subheaders include project and worktree names in the navigator. */
+  /** Project names: the navigator's project rows and project header, and
+   *  widget titles. Same unit as headerFontSize. */
   subheaderFontSize: number;
-  /** Terminal output and terminal input size in px. */
+  /** Terminal output and input. Same unit as headerFontSize. */
   terminalFontSize: number;
-  /** Editor/composer font size in px (font tokens). */
+  /** Code: the file editor, diffs and code blocks in chat. Same unit. */
   editorFontSize: number;
   /** Shared corner treatment for controls, panels, and overlays (0 = square, 10 = rounded). */
   rounding: number;
@@ -438,9 +441,11 @@ function parseRailSpacing(value: unknown): number {
   return Math.min(RAIL_SPACING_MAX, Math.max(RAIL_SPACING_MIN, stepped));
 }
 
+/** A stored text size keeps two decimals: a size set under a Text size
+ *  percentage is the drawn size divided by it (textZoom.ts). */
 function parseFontSize(value: unknown, fallback: number, min = 10, max = 32): number {
   const px = Number(value);
-  return Number.isFinite(px) && px >= min && px <= max ? Math.round(px) : fallback;
+  return Number.isFinite(px) && px >= min && px <= max ? Math.round(px * 100) / 100 : fallback;
 }
 
 function parseThinkingDisplayMode(value: unknown, legacyValue: unknown, actionGrouping: ActionGrouping): ThinkingDisplayMode {
@@ -628,6 +633,21 @@ export function sectionHeadingSize(headerFontSize: number): number {
   return Math.min(headerFontSize, Math.max(15, Math.round(headerFontSize * 0.75)));
 }
 
+/** The four UI-settings text sizes as the window draws them: stored size
+ *  times the Text size percentage, rounded to a whole pixel. */
+function drawnUiTextSizes(s: UiSettings): { header: number; subheader: number; terminal: number; editor: number } {
+  const scale = getTextZoom();
+  return {
+    header: scaledTextSize(s.headerFontSize, scale),
+    subheader: scaledTextSize(s.subheaderFontSize, scale),
+    terminal: scaledTextSize(s.terminalFontSize, scale),
+    editor: scaledTextSize(s.editorFontSize, scale),
+  };
+}
+
+// A new Text size percentage redraws the sizes this store owns.
+subscribeTextZoom(() => applyUiSettings(settings));
+
 /** Reflect visual prefs onto <body> data attributes (CSS reads them). */
 export function applyUiSettings(s: UiSettings = settings): void {
   if (typeof document === "undefined") return;
@@ -646,18 +666,22 @@ export function applyUiSettings(s: UiSettings = settings): void {
   b.dataset.autoApprove = String(s.showAutoApprove);
   b.dataset.goals = String(s.showGoals);
   b.dataset.quickActions = String(s.showQuickActions);
-  b.style?.setProperty("--header-font-size", `${s.headerFontSize}px`);
-  b.style?.setProperty("--subheader-font-size", `${s.subheaderFontSize}px`);
-  b.style?.setProperty("--terminal-font-size", `${s.terminalFontSize}px`);
+  // Stored sizes are at 100%; the window draws them times the Text size
+  // percentage, whole pixels (textZoom.ts), as settings.ts does for the
+  // menu and chat sizes.
+  const drawn = drawnUiTextSizes(s);
+  b.style?.setProperty("--header-font-size", `${drawn.header}px`);
+  b.style?.setProperty("--subheader-font-size", `${drawn.subheader}px`);
+  b.style?.setProperty("--terminal-font-size", `${drawn.terminal}px`);
   // Existing role tokens are consumed by package CSS too. Publish their
   // computed values on body so independently bundled styles follow the same
   // setting without importing shell state.
-  b.style?.setProperty("--font-title", `${s.headerFontSize}px`);
-  b.style?.setProperty("--font-heading", `${sectionHeadingSize(s.headerFontSize)}px`);
-  b.style?.setProperty("--editor-font-size", `${s.editorFontSize}px`);
+  b.style?.setProperty("--font-title", `${drawn.header}px`);
+  b.style?.setProperty("--font-heading", `${sectionHeadingSize(drawn.header)}px`);
+  b.style?.setProperty("--editor-font-size", `${drawn.editor}px`);
   // `--font-code` is declared on :root as var(--editor-font-size). A body-only
   // editor size never reaches that alias, so publish the same value on <html>.
-  document.documentElement.style?.setProperty("--editor-font-size", `${s.editorFontSize}px`);
+  document.documentElement.style?.setProperty("--editor-font-size", `${drawn.editor}px`);
   const topRail = railGeometry(s.topRailSize / 100);
   const rightRail = railGeometry(s.rightRailSize / 100, "--icon-rail");
   const leftRail = railGeometry(s.leftRailSize / 100, "--icon-rail");

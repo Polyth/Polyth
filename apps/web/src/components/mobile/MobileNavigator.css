@@ -126,8 +126,9 @@
   --nav-select-end: calc(var(--nav-unit) * (2 - var(--nav-action-stroke) / 2));
   --nav-lens-end: calc(var(--nav-unit) * (3 - var(--nav-action-stroke) / 2));
   /* Default keeps the phone tap floor. A denser list is the user's explicit
-     Interface density choice, never a silently shrunk touch target. */
-  --nav-row-session: var(--tap);
+     Interface density choice, never a silently shrunk touch target; a
+     larger chat text size grows the row past the floor. */
+  --nav-row-session: max(var(--tap), calc(var(--nav-session-lh) + 23px));
   /* Size of a session's state mark (or unread dot), centred in the leading
      column and reserved even when empty. */
   --nav-status-slot: var(--icon-md);
@@ -1108,7 +1109,9 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   gap: var(--space-2);
   flex: 1 1 auto;
   min-width: 0;
-  min-height: var(--tap);
+  /* The tap floor, or the name's line and 6px of air each side when the
+     Project names size outgrows it. */
+  min-height: max(var(--tap), calc(var(--nav-project-size) * 1.25 + 12px));
   padding-block: 0;
   /* New chat's box carries the cluster gap before its bubble, so the name
      or pills end where that box starts. */
@@ -2377,9 +2380,11 @@ body[data-hide-borders="true"] .mobile-nav-running-ring {
 .mobile-nav-more-sessions:disabled { opacity: .5; }
 .mobile-nav-more-sessions:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-/* Interface density: the same preference the desktop navigator honours. */
-:is(html, body)[data-density="balanced"] .mobile-navigator { --nav-row-session: 38px; }
-:is(html, body)[data-density="compact"] .mobile-navigator { --nav-row-session: 30px; }
+/* Interface density: the same preference the desktop navigator honours.
+   Each height is a floor: past the default text size a row grows with its
+   line, so larger chat titles keep the air the density gives them. */
+:is(html, body)[data-density="balanced"] .mobile-navigator { --nav-row-session: max(38px, calc(var(--nav-session-lh) + 17px)); }
+:is(html, body)[data-density="compact"] .mobile-navigator { --nav-row-session: max(30px, calc(var(--nav-session-lh) + 9px)); }
 /* Compact day captions keep their air above, but less of it. */
 :is(html, body)[data-density="compact"] .mobile-nav-date-divider {
   padding-block: var(--space-2) 2px;

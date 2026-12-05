@@ -14,7 +14,8 @@ import { RAIL_SIZE_MAX, RAIL_SIZE_MIN, RAIL_SIZE_STEP, RAIL_SPACING_MAX, RAIL_SP
 import { ROW_SWIPE_ACTION_IDS, ROW_SWIPE_MAX_ACTIONS, type RowSwipeActionId } from "../mobile/sessionRowSwipe.ts";
 import { isAppearanceSyncEnabled, setAppearanceSyncEnabled, subscribeAppearanceSync } from "../../settingsSync.ts";
 import { projectIsolatesByDefault, projectIsolationLevel } from "@polyth/contracts";
-import { DEFAULT_SETTINGS, friendlyError, INTERFACE_FONTS, interfaceFontLabel, TEXT_SIZE_MAX, TEXT_SIZE_MIN } from "../../settings.ts";
+import { DEFAULT_SETTINGS, friendlyError, INTERFACE_FONTS, interfaceFontLabel } from "../../settings.ts";
+import { TEXT_SCALE_DEFAULT, TEXT_SCALE_MAX, TEXT_SCALE_MIN, TEXT_SCALE_STEP } from "../../textZoom.ts";
 import { requestNotifyPermission } from "../../notify.ts";
 import { getHapticsMode, hapticsSupported, setHapticsMode, subscribeHapticsMode, tapFeedback, type HapticsMode } from "../../haptics.ts";
 import { DEFAULT_NOTIFY_TEMPLATE, renderTemplate } from "../../notifications.ts";
@@ -31,9 +32,10 @@ import AccentColorPicker from "./AccentColorPicker.tsx";
 import { WindowLayoutRows, WINDOW_LAYOUT_ITEMS, resetWindow, windowIsDefault } from "./WindowLayoutRows.tsx";
 import { blocksOnDevice, OtherDevicesSection, useSettingsDevice, type DeviceBlock } from "./OtherDevicesSection.tsx";
 import {
-  HEADER_SIZE_MAX, HEADER_SIZE_MIN, RAIL_PRESETS, railPresetOf, railPresetSizes, shiftTextSizes,
-  type RailPreset, type TextSizes,
+  DEFAULT_TEXT_SIZES, RAIL_PRESETS, TEXT_PARTS, drawnTextRange, drawnTextSize, railPresetOf, railPresetSizes,
+  storedTextSize, textPartsCustomized, type RailPreset, type TextPart, type TextSizes,
 } from "./appearanceSizes.ts";
+import { TextSizePreview } from "./TextSizePreview.tsx";
 import { COMPACT_SHORTCUTS_SETTINGS_ITEM } from "../../compactHeaderFit.ts";
 import { removeProject, saveProjectDefaultsOptimistic } from "../../init.ts";
 import ProjectCleanupSections from "./ProjectCleanupSections.tsx";
@@ -816,11 +818,14 @@ const RAIL_PRESET_NAMES = {
   large: "settings.pages.railSizeLarge",
 } as const satisfies Record<RailPreset, string>;
 
-/** A family's per-part controls, one click under its leading control. */
-function SizeDetails({ open, onToggle, label, children }: {
+/** A family's per-part controls, one click under its leading control. While
+ *  closed, `summary` names what the group holds, so a part is found without
+ *  opening it to look. */
+function SizeDetails({ open, onToggle, label, summary, children }: {
   open: boolean;
   onToggle: () => void;
   label: string;
+  summary?: readonly string[];
   children: ReactNode;
 }) {
   const bodyId = useId();
@@ -837,9 +842,32 @@ function SizeDetails({ open, onToggle, label, children }: {
       >
         {label}
       </Button>
+      {!open && summary && summary.length > 0 && (
+        <p className="settings-size-details-summary">
+          {summary.flatMap((name, index) => [index > 0 ? " " : null, <span key={name}>{name}</span>])}
+        </p>
+      )}
       {open && <div id={bodyId} className="settings-size-details-body">{children}</div>}
     </div>
   );
+}
+
+/** Each text size's row: its name says what it changes on screen. */
+const TEXT_PART_NAMES = {
+  subheaderFontSize: ["settings.pages.subheaderSize", "settings.pages.subheaderSizeHint"],
+  fontSize: ["settings.pages.menuTextSize", "settings.pages.menuTextSizeHint"],
+  chatFontSize: ["settings.pages.chatTextSize", "settings.pages.chatTextSizeHint"],
+  headerFontSize: ["settings.pages.headerSize", "settings.pages.headerSizeHint"],
+  editorFontSize: ["settings.pages.editorFontSize", "settings.pages.editorFontSizeHint"],
+  terminalFontSize: ["settings.pages.terminalFontSize", "settings.pages.terminalFontSizeHint"],
+} as const satisfies Record<keyof TextSizes, readonly [TranslationKey, TranslationKey]>;
+
+/** The part a pointer or focus is on inside the per-size rows, so the
+ *  preview can light the text that row changes. */
+function textPartAt(target: EventTarget | null): string | null {
+  const row = (target as Partial<Element> | null)?.closest?.("[data-settings-item]") as HTMLElement | null | undefined;
+  const item = row?.dataset.settingsItem ?? null;
+  return item && TEXT_SIZE_ITEMS.has(item) ? item : null;
 }
 
 /** Opens a disclosure when the page is routed to one of the rows inside it. */
@@ -857,9 +885,6 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
   const device = useSettingsDevice();
   const target = settingsTarget?.itemId;
   const railPreset = railPresetOf(ui);
-  // Hand-set rails open their own sizes, so the numbers stay in view.
-  const [textOpen, setTextOpen] = useOpenForTarget(TEXT_SIZE_ITEMS, target);
-  const [railOpen, setRailOpen] = useOpenForTarget(RAIL_SIZE_ITEMS, target, railPreset === null);
   const textSizes: TextSizes = {
     fontSize: settings.fontSize,
     chatFontSize: settings.chatFontSize,
@@ -868,42 +893,54 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
     terminalFontSize: ui.terminalFontSize,
     editorFontSize: ui.editorFontSize,
   };
-  // The leading text control shows the chat size and moves every size by the
-  // same step, so the family keeps its proportions.
-  const shiftAllTextSizes = (chatFontSize: number) => {
-    const next = shiftTextSizes(textSizes, chatFontSize - settings.chatFontSize);
-    updateSettings({ fontSize: next.fontSize, chatFontSize: next.chatFontSize });
-    setUiSettings({
-      headerFontSize: next.headerFontSize,
-      subheaderFontSize: next.subheaderFontSize,
-      terminalFontSize: next.terminalFontSize,
-      editorFontSize: next.editorFontSize,
-    });
+  // Sizes set one by one open with their rows, so the numbers stay in view,
+  // as hand-set rails do.
+  const [textOpen, setTextOpen] = useOpenForTarget(TEXT_SIZE_ITEMS, target, textPartsCustomized(textSizes));
+  const [railOpen, setRailOpen] = useOpenForTarget(RAIL_SIZE_ITEMS, target, railPreset === null);
+  // The text a per-size row changes, lit in the preview while that row is
+  // pointed at or focused.
+  const [litTextPart, setLitTextPart] = useState<string | null>(null);
+  const textPartName = (part: TextPart) => tr(TEXT_PART_NAMES[part.key][0]);
+  const textPartNames = Object.fromEntries(TEXT_PARTS.map((part) => [part.item, textPartName(part)]));
+  // A click on a preview sample opens the per-size rows and puts focus on
+  // that sample's own slider, so the text a person sees is the text they set.
+  const [pickedTextPart, setPickedTextPart] = useState<string | null>(null);
+  const pickTextPart = (item: string) => {
+    setTextOpen(true);
+    setPickedTextPart(item);
+  };
+  useEffect(() => {
+    if (!pickedTextPart) return;
+    const row = document.querySelector<HTMLElement>(`[data-settings-item="${pickedTextPart}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    // A size row's one input is its stepper's slider.
+    row?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+    setPickedTextPart(null);
+  }, [pickedTextPart]);
+  // The percentage multiplies every size; a row sets its own part to the
+  // size it shows, at the percentage in force.
+  const textScale = settings.textScale;
+  const setTextPart = (part: TextPart, drawn: number) => {
+    const stored = storedTextSize(part, drawn, textScale);
+    if (part.store === "product") updateSettings({ [part.key]: stored });
+    else setUiSettings({ [part.key]: stored });
   };
   const resetFontSizes = () => {
     updateSettings({
-      fontSize: DEFAULT_SETTINGS.fontSize,
-      chatFontSize: DEFAULT_SETTINGS.chatFontSize,
+      fontSize: DEFAULT_TEXT_SIZES.fontSize,
+      chatFontSize: DEFAULT_TEXT_SIZES.chatFontSize,
+      textScale: TEXT_SCALE_DEFAULT,
     });
     setUiSettings({
       fontSize: UI_DEFAULTS.fontSize,
-      headerFontSize: UI_DEFAULTS.headerFontSize,
-      subheaderFontSize: UI_DEFAULTS.subheaderFontSize,
-      terminalFontSize: UI_DEFAULTS.terminalFontSize,
-      editorFontSize: UI_DEFAULTS.editorFontSize,
+      headerFontSize: DEFAULT_TEXT_SIZES.headerFontSize,
+      subheaderFontSize: DEFAULT_TEXT_SIZES.subheaderFontSize,
+      terminalFontSize: DEFAULT_TEXT_SIZES.terminalFontSize,
+      editorFontSize: DEFAULT_TEXT_SIZES.editorFontSize,
     });
   };
-  const fontSizesAreDefault = settings.fontSize === DEFAULT_SETTINGS.fontSize
-    && settings.chatFontSize === DEFAULT_SETTINGS.chatFontSize
-    && ui.headerFontSize === UI_DEFAULTS.headerFontSize
-    && ui.subheaderFontSize === UI_DEFAULTS.subheaderFontSize
-    && ui.terminalFontSize === UI_DEFAULTS.terminalFontSize
-    && ui.editorFontSize === UI_DEFAULTS.editorFontSize;
+  const fontSizesAreDefault = textScale === TEXT_SCALE_DEFAULT && !textPartsCustomized(textSizes);
   const textSize = tr("settings.pages.textSize");
-  const chatTextSize = tr("settings.pages.chatTextSize");
-  const menuTextSize = tr("settings.pages.menuTextSize");
-  const headerSize = tr("settings.pages.headerSize");
-  const subheaderSize = tr("settings.pages.subheaderSize");
   const railSize = tr("settings.pages.railSizes");
   const leftRailSize = tr("settings.pages.leftRailSize");
   const rightRailSize = tr("settings.pages.rightRailSize");
@@ -1097,82 +1134,47 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
         </Row>
         <Row label={textSize} hint={tr("settings.pages.textSizeHint")} itemId="appearance.textSize">
           <SizeStepper
-            value={settings.chatFontSize}
-            min={TEXT_SIZE_MIN}
-            max={TEXT_SIZE_MAX}
+            value={textScale}
+            min={TEXT_SCALE_MIN}
+            max={TEXT_SCALE_MAX}
+            step={TEXT_SCALE_STEP}
             label={textSize}
-            unit={tr("settings.pages.px")}
-            specimen={{ text: "Ag" }}
-            onChange={shiftAllTextSizes}
+            unit="%"
+            onChange={(next) => updateSettings({ textScale: next })}
           />
         </Row>
-        <SizeDetails open={textOpen} onToggle={() => setTextOpen(!textOpen)} label={tr("settings.pages.textSizesEach")}>
-          <Row label={chatTextSize} hint={tr("settings.pages.chatTextSizeHint")} itemId="appearance.chatFontSize">
-            <SizeStepper
-              value={settings.chatFontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={chatTextSize}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag" }}
-              onChange={(chatFontSize) => updateSettings({ chatFontSize })}
-            />
-          </Row>
-          <Row label={menuTextSize} hint={tr("settings.pages.menuTextSizeHint")} itemId="appearance.fontSize">
-            <SizeStepper
-              value={settings.fontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={menuTextSize}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag" }}
-              onChange={(fontSize) => updateSettings({ fontSize })}
-            />
-          </Row>
-          <Row label={headerSize} hint={tr("settings.pages.headerSizeHint")} itemId="appearance.headerFontSize">
-            <SizeStepper
-              value={ui.headerFontSize}
-              min={HEADER_SIZE_MIN}
-              max={HEADER_SIZE_MAX}
-              label={headerSize}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag" }}
-              onChange={(headerFontSize) => setUiSettings({ headerFontSize })}
-            />
-          </Row>
-          <Row label={subheaderSize} hint={tr("settings.pages.subheaderSizeHint")} itemId="appearance.subheaderFontSize">
-            <SizeStepper
-              value={ui.subheaderFontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={subheaderSize}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag" }}
-              onChange={(subheaderFontSize) => setUiSettings({ subheaderFontSize })}
-            />
-          </Row>
-          <Row label={tr("settings.pages.terminalFontSize")} hint={tr("settings.pages.terminalFontSizeHint")} itemId="appearance.terminalFontSize">
-            <SizeStepper
-              value={ui.terminalFontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={tr("settings.pages.terminalFontSizeInPixels")}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag", mono: true }}
-              onChange={(terminalFontSize) => setUiSettings({ terminalFontSize })}
-            />
-          </Row>
-          <Row label={tr("settings.pages.editorFontSize")} hint={tr("settings.pages.editorFontSizeHint")} itemId="appearance.editorFontSize">
-            <SizeStepper
-              value={ui.editorFontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={tr("settings.pages.editorFontSizeInPixels")}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag", mono: true }}
-              onChange={(editorFontSize) => setUiSettings({ editorFontSize })}
-            />
-          </Row>
+        <TextSizePreview lit={litTextPart} parts={textPartNames} onLight={setLitTextPart} onPick={pickTextPart} />
+        <SizeDetails
+          open={textOpen}
+          onToggle={() => setTextOpen(!textOpen)}
+          label={tr("settings.pages.textSizesEach")}
+          summary={TEXT_PARTS.map(textPartName)}
+        >
+          <div
+            className="settings-text-parts"
+            onPointerOver={(event) => setLitTextPart(textPartAt(event.target))}
+            onPointerLeave={() => setLitTextPart(null)}
+            onFocus={(event) => setLitTextPart(textPartAt(event.target))}
+            onBlur={() => setLitTextPart(null)}
+          >
+            {TEXT_PARTS.map((part) => {
+              const name = textPartName(part);
+              const range = drawnTextRange(part, textScale);
+              return (
+                <Row key={part.key} label={name} hint={tr(TEXT_PART_NAMES[part.key][1])} itemId={part.item}>
+                  <SizeStepper
+                    value={drawnTextSize(textSizes, part, textScale)}
+                    min={range.min}
+                    max={range.max}
+                    label={name}
+                    unit={tr("settings.pages.px")}
+                    specimen={{ text: "Ag", ...(part.mono ? { mono: true } : {}) }}
+                    onChange={(drawn) => setTextPart(part, drawn)}
+                  />
+                </Row>
+              );
+            })}
+          </div>
         </SizeDetails>
       </Section>
       {/* Rails exist where there is a Sidebar, so a phone's section is the density alone. */}

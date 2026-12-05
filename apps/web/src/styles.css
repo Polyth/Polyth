@@ -607,7 +607,12 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
      in (16px from the edge) and its text on one axis (40px). */
   --nav-gutter: 8px;
   --nav-glyph-inset: 8px;
-  --nav-text-inset: 32px;
+  /* The folder keeps its ratio to the project name (17px beside the default
+     16px name) and the text axis keeps 7px of air after it, so a larger
+     Project names size moves the axis out instead of running the name into
+     its folder. Chat titles share the axis and stay under the name. */
+  --nav-project-glyph: clamp(14px, calc(var(--nav-project-size) * 1.0625), 30px);
+  --nav-text-inset: max(32px, calc(var(--nav-glyph-inset) + var(--nav-project-glyph) + 7px));
   /* Where a row's trailing marks end inside its highlight: chat rows and
      agent rows share it, so their last icons stand in one column. */
   --nav-trailing-inset: 4px;
@@ -623,9 +628,14 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   --nav-indent-project: var(--nav-glyph-inset);
   --nav-indent-worktree: var(--nav-glyph-inset);
   --nav-indent-session: var(--nav-glyph-inset);
-  --nav-row-project: 56px;
-  --nav-row-branch: 50px;
-  --nav-row-session: 48px;
+  /* Row heights follow the text they carry: each density's height is the
+     floor, and past the default text sizes (16px project names, 15px chats)
+     a row grows with its line (the size times its line height) instead of
+     letting larger text eat the air around it. Smaller text keeps the floor,
+     so click targets never shrink with it. */
+  --nav-row-project: max(56px, calc(var(--nav-project-size) * 1.25 + 36px));
+  --nav-row-branch: max(50px, calc(var(--nav-branch-size) * 1.3 + 30.5px));
+  --nav-row-session: max(48px, calc(var(--nav-session-size) * 1.3 + 28.5px));
   /* Left rail scale: derived once here so every project-rail box and glyph
      tracks the same preference without duplicating JS geometry. The track is a
      36px tile, a 6px gutter each side and the 1px divider; SIDEBAR_RAIL_WIDTH in
@@ -1780,11 +1790,21 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
     calc(var(--nav-gutter) + var(--nav-glyph-inset) - var(--nav-pill-air))
     calc(var(--nav-gutter) + var(--nav-trailing-inset) - var(--nav-pill-air));
 }
-/* The glyph column ends where the text axis starts; the 17px folder (or a
-   19px project image) sits at its start. */
+/* The glyph column ends where the text axis starts; the folder
+   (--nav-project-glyph) or a project image (19:17 of it) sits at its start,
+   so the mark grows with the name and the axis with the mark. */
 .project-card > .project-glyph {
   width: calc(var(--nav-text-inset) - var(--nav-glyph-inset));
   justify-items: start;
+}
+.project-card > .project-glyph > svg {
+  width: var(--nav-project-glyph);
+  height: var(--nav-project-glyph);
+}
+.project-card > .project-glyph > img,
+.project-card > .project-glyph > .project-glyph-mask {
+  width: calc(var(--nav-project-glyph) * 19 / 17);
+  height: calc(var(--nav-project-glyph) * 19 / 17);
 }
 .project-card > * { position: relative; z-index: 1; }
 @media (hover: hover) {
@@ -6329,25 +6349,25 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
    a few pixels of air around its one line of title. */
 html[data-density="compact"] .sidebar,
 body[data-density="compact"] .sidebar {
-  --nav-row-project: 32px;
-  --nav-row-branch: 28px;
-  --nav-row-session: 26px;
+  --nav-row-project: max(32px, calc(var(--nav-project-size) * 1.25 + 12px));
+  --nav-row-branch: max(28px, calc(var(--nav-branch-size) * 1.3 + 8.5px));
+  --nav-row-session: max(26px, calc(var(--nav-session-size) * 1.3 + 6.5px));
 }
 html[data-density="compact"] .sidebar .side-scroll,
 body[data-density="compact"] .sidebar .side-scroll { padding-block: 6px 2px; padding-inline: var(--nav-gutter); }
 html[data-density="balanced"] .sidebar,
 body[data-density="balanced"] .sidebar {
-  --nav-row-project: 38px;
-  --nav-row-branch: 34px;
-  --nav-row-session: 32px;
+  --nav-row-project: max(38px, calc(var(--nav-project-size) * 1.25 + 18px));
+  --nav-row-branch: max(34px, calc(var(--nav-branch-size) * 1.3 + 14.5px));
+  --nav-row-session: max(32px, calc(var(--nav-session-size) * 1.3 + 12.5px));
 }
 html[data-density="balanced"] .sidebar .side-scroll,
 body[data-density="balanced"] .sidebar .side-scroll { padding-block: 7px 3px; padding-inline: var(--nav-gutter); }
 html[data-density="comfortable"] .sidebar,
 body[data-density="comfortable"] .sidebar {
-  --nav-row-project: 40px;
-  --nav-row-branch: 36px;
-  --nav-row-session: 34px;
+  --nav-row-project: max(40px, calc(var(--nav-project-size) * 1.25 + 20px));
+  --nav-row-branch: max(36px, calc(var(--nav-branch-size) * 1.3 + 16.5px));
+  --nav-row-session: max(34px, calc(var(--nav-session-size) * 1.3 + 14.5px));
 }
 html[data-density="comfortable"] .sidebar .side-scroll,
 body[data-density="comfortable"] .sidebar .side-scroll { padding-block: 8px 4px; padding-inline: var(--nav-gutter); }
@@ -6657,7 +6677,23 @@ html[data-density="compact"] .set-row { padding: 6px 0; }
 .settings-size-details { padding-bottom: var(--space-2); }
 .settings-disclosure-toggle.ui-btn--ghost { color: var(--text-dim); padding-inline: var(--space-2); }
 .settings-size-details > .settings-disclosure-toggle { margin-inline-start: calc(-1 * var(--space-2)); }
-.settings-size-details-body > .set-row:last-child { border-bottom: 0; }
+.settings-size-details-body > .set-row:last-child,
+.settings-text-parts > .set-row:last-child { border-bottom: 0; }
+/* While closed, a faint line names the parts inside (Appearance → Text), on
+   the toggle's text edge. */
+.settings-size-details-summary {
+  margin: 0;
+  color: var(--faint);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+/* Each name keeps its separator on its own line end: a wrap never starts a
+   line with "·". */
+.settings-size-details-summary > span { white-space: nowrap; }
+.settings-size-details-summary > span:not(:last-child)::after { content: "\00a0·"; }
+/* Appearance → Text: the preview sits between the Text size row and its
+   per-size rows, so the row above gives up its rule. */
+.set-row:has(+ .settings-text-preview) { border-bottom: 0; padding-bottom: var(--space-2); }
 /* Rows that exist under one value of the row above them (Appearance → Window
    → Top bar): indented under it, and gone with it. */
 .settings-dependent-rows { padding-bottom: 0; }
@@ -9143,21 +9179,28 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
     flex: none;
     color: var(--text-dim);
   }
-  /* Drawer rows keep the shared type roles; only row density changes. */
+  /* Drawer rows keep the shared type roles; only row density changes. Each
+     height is a floor that a larger text size grows past, as on desktop. */
   /* Compact stays one step below Balanced here too (it used to sit above it). */
   :is(html, body)[data-density="compact"] .sidebar {
-    --nav-row-project: 31px; --nav-row-branch: 27px; --nav-row-session: 25px;
+    --nav-row-project: max(31px, calc(var(--nav-project-size) * 1.25 + 11px));
+    --nav-row-branch: max(27px, calc(var(--nav-branch-size) * 1.3 + 7.5px));
+    --nav-row-session: max(25px, calc(var(--nav-session-size) * 1.3 + 5.5px));
   }
   :is(html, body)[data-density="balanced"] .sidebar {
     /* Balanced on a phone was almost comfortable — pull the rhythm in so it
        reads as a genuine middle step and more sessions fit above the fold. */
-    --nav-row-project: 33px; --nav-row-branch: 29px; --nav-row-session: 27px;
+    --nav-row-project: max(33px, calc(var(--nav-project-size) * 1.25 + 13px));
+    --nav-row-branch: max(29px, calc(var(--nav-branch-size) * 1.3 + 9.5px));
+    --nav-row-session: max(27px, calc(var(--nav-session-size) * 1.3 + 7.5px));
   }
   :is(html, body)[data-density="balanced"] .sidebar .side-scroll {
     padding-block: var(--space-2) var(--space-1);
   }
   :is(html, body)[data-density="comfortable"] .sidebar {
-    --nav-row-project: 38px; --nav-row-branch: 34px; --nav-row-session: 32px;
+    --nav-row-project: max(38px, calc(var(--nav-project-size) * 1.25 + 18px));
+    --nav-row-branch: max(34px, calc(var(--nav-branch-size) * 1.3 + 14.5px));
+    --nav-row-session: max(32px, calc(var(--nav-session-size) * 1.3 + 12.5px));
   }
   .sidebar .sidebar-service-bar {
     min-height: 54px;

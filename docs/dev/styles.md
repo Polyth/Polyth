@@ -419,13 +419,13 @@ interior-facing corners and seams.
 
 | Token | Purpose |
 | --- | --- |
-| `--ui-font-size` | User-selected **menu** text size: navigation, labels, panels, settings, session titles, inputs, and agent activity blocks. |
+| `--ui-font-size` | User-selected **menu** text size (Appearance → Text → *Chats and menus*): navigation, labels, panels, settings, session titles, inputs, and agent activity blocks. |
 | `--ui-font-scale` | Published multiplier of the menu text size (`fontSize / 15`). The build transform falls back to it for a sheet it never processed. |
 | `--chat-font-size` | User-selected **chat** text size: messages and the composer. Independent of the menu size. |
 | `--chat-font-scale` | Published multiplier of the chat text size (`chatFontSize / 15`). |
 | `--text-scale` | Effective multiplier of the *current text surface*: the menu scale on the shell canvas, the chat scale inside a conversation surface. Every size role multiplies by it, and the build transform rewrites fixed-pixel `font-size` declarations to it. |
-| `--header-font-size` | User-selected page, section, and surface heading size. |
-| `--subheader-font-size` | User-selected subheading and navigator project size. |
+| `--header-font-size` | User-selected *Titles* size: page, section, and surface headings. |
+| `--subheader-font-size` | User-selected *Project names* size: navigator project rows and header, widget titles. The project folder mark and the navigator text axis follow it (`--nav-project-glyph`, `--nav-text-inset`). |
 | `--font-input` | Editable-control size; coarse pointers floor it at 16px to prevent mobile zoom. |
 | `--font-body` | Responsive body role. |
 | `--font-title` | Page/title role. |
@@ -740,11 +740,28 @@ the row takes its last place, so the row always shows the choice, keeps its
 length (one line on a desktop) and no other tile moves.
 
 Each family of sizes leads with one control and keeps its per-part rows one
-click under it (`SizeDetails` in `pages.tsx`): **Text size** moves all six
-text sizes by the same step (`shiftTextSizes`; the number shown is the chat
-size), and the rail presets set all four rail values. A settings-search hit
-or deep link on a collapsed row reaches the page as its `settingsTarget` and
-opens that group. Schemes that ship with a style share its name
+click under it (`SizeDetails` in `pages.tsx`), and the rail presets set all
+four rail values. **Text size** is a percentage (75–200%, step 5; product
+setting `textScale`) over all six text sizes, so they grow in proportion;
+every published size is the stored one times the percentage, rounded to a
+whole pixel (`textZoom.ts`, read by both `settings.ts` and `uiPrefs.ts`).
+Moving the percentage never rewrites a stored size. The six parts are named
+for what they change, in the order a window reads them (`TEXT_PARTS` in
+`appearanceSizes.ts`): *Project names*, *Chats and menus*, *Messages*,
+*Titles*, *Code*, *Terminal*. A part's row shows and sets the size the window
+draws at the current percentage; it stores that size divided by the
+percentage, to two decimals, so it draws exactly as set. While the rows are
+closed a faint line names them. Between the leading row and the parts sits a
+live preview (`TextSizePreview.tsx`) whose samples read the same published
+variables as their real surfaces; pointing at a row or a sample lights that
+sample, and clicking a sample opens its row with focus on its slider. A
+settings-search hit or deep link on a collapsed row reaches the page as its
+`settingsTarget` and opens that group.
+
+Navigator rows grow with their text: each density's row height (desktop,
+the narrow drawer and the phone navigator) is a floor, and past the default
+sizes a row is its line plus the density's air, so a larger size never eats
+the space around it and a smaller one never shrinks a target. Schemes that ship with a style share its name
 (Polyth, macOS 27), so their rows in the picker add "made for the …
 style". Behaviour rows live with their owners: swipe navigation in General,
 the dictation button and composer quick actions in Chat → Composer

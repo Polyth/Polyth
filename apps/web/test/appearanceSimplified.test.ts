@@ -62,14 +62,17 @@ const PER_SIZE_ROWS = [
 
 test.after(async () => { await dom.happyDOM.close(); });
 
-test("one step moves every text size, each inside its own range", () => {
-  const base = { fontSize: 14, chatFontSize: 15, headerFontSize: 22, subheaderFontSize: 16, terminalFontSize: 14, editorFontSize: 14 };
-  assert.deepEqual(sizes.shiftTextSizes(base, 2), {
-    fontSize: 16, chatFontSize: 17, headerFontSize: 24, subheaderFontSize: 18, terminalFontSize: 16, editorFontSize: 16,
-  });
-  const smallest = sizes.shiftTextSizes(base, -10);
-  assert.equal(smallest.fontSize, TEXT_SIZE_MIN);
-  assert.equal(smallest.headerFontSize, sizes.HEADER_SIZE_MIN, "the header keeps its own floor");
+test("a part's row shows and sets the size the window draws at the percentage", () => {
+  const subheader = sizes.TEXT_PARTS.find((part) => part.key === "subheaderFontSize")!;
+  const base = { ...sizes.DEFAULT_TEXT_SIZES };
+  assert.equal(sizes.drawnTextSize(base, subheader, 100), 16);
+  assert.equal(sizes.drawnTextSize(base, subheader, 150), 24);
+  // Setting 30px at 150% stores 20px: the percentage stays, the part moves.
+  assert.equal(sizes.storedTextSize(subheader, 30, 150), 20);
+  // The row's range is the part's own range at that percentage.
+  assert.deepEqual(sizes.drawnTextRange(subheader, 150), { min: TEXT_SIZE_MIN * 1.5, max: 48 });
+  assert.equal(sizes.textPartsCustomized(base), false);
+  assert.equal(sizes.textPartsCustomized({ ...base, subheaderFontSize: 20 }), true);
 });
 
 test("rail presets: standard is the defaults, and hand-set rails match none", () => {
@@ -113,19 +116,57 @@ test("per-size rows open on demand, and a routed target opens its group", async 
   }
 });
 
-test("the leading text control moves all six sizes together", async () => {
-  updateSettings({ fontSize: 14, chatFontSize: 15 });
+test("Text size is a percentage over every size; it never rewrites a stored size", async () => {
+  updateSettings({ fontSize: 14, chatFontSize: 15, textScale: 100 });
   setUiSettings({ headerFontSize: 22, subheaderFontSize: 16, terminalFontSize: 14, editorFontSize: 14 });
   const page = await mount();
   try {
     await page.click(page.button(tr("settings.parts.increase", { label: tr("settings.pages.textSize") })));
-    assert.equal(getState().settings.chatFontSize, 16);
-    assert.equal(getState().settings.fontSize, 15);
+    assert.equal(getState().settings.textScale, 105);
+    assert.deepEqual([getState().settings.fontSize, getState().settings.chatFontSize], [14, 15]);
     const ui = getUiSettings();
-    assert.deepEqual(
-      [ui.headerFontSize, ui.subheaderFontSize, ui.terminalFontSize, ui.editorFontSize],
-      [23, 17, 15, 15],
-    );
+    assert.deepEqual([ui.headerFontSize, ui.subheaderFontSize, ui.terminalFontSize, ui.editorFontSize], [22, 16, 14, 14]);
+  } finally {
+    await page.unmount();
+    updateSettings({ textScale: 100 });
+  }
+});
+
+test("Project names is named for what it changes, and its row sets only that size", async () => {
+  updateSettings({ fontSize: 14, chatFontSize: 15, textScale: 150 });
+  setUiSettings({ headerFontSize: 22, subheaderFontSize: 16, terminalFontSize: 14, editorFontSize: 14 });
+  const page = await mount();
+  try {
+    // Closed, the group names the sizes it holds, Project names first.
+    const summary = page.host.querySelector(".settings-size-details-summary")?.textContent ?? "";
+    assert.ok(summary.startsWith(tr("settings.pages.subheaderSize")), summary);
+    await page.click(page.button(tr("settings.pages.textSizesEach")));
+    const row = page.item("appearance.subheaderFontSize");
+    assert.ok(present(row));
+    assert.equal(row?.querySelector(".set-row-label")?.textContent?.trim(), tr("settings.pages.subheaderSize"));
+    // The row shows the drawn 24px (16px at 150%); one step stores 25 / 1.5.
+    assert.equal((row?.querySelector("input") as unknown as HTMLInputElement | null)?.value, "24");
+    await page.click(page.button(tr("settings.parts.increase", { label: tr("settings.pages.subheaderSize") }), '[data-settings-item="appearance.subheaderFontSize"]'));
+    assert.equal(getUiSettings().subheaderFontSize, 16.67);
+    assert.equal(getState().settings.textScale, 150, "the percentage stays");
+    assert.equal(getUiSettings().headerFontSize, 22, "no other size moves");
+  } finally {
+    await page.unmount();
+    updateSettings({ textScale: 100 });
+    setUiSettings({ subheaderFontSize: 16 });
+  }
+});
+
+test("a click on a preview sample opens its own row", async () => {
+  updateSettings({ textScale: 100 });
+  setUiSettings({ ...sizes.railPresetSizes("standard"), headerFontSize: UI_DEFAULTS.headerFontSize, subheaderFontSize: UI_DEFAULTS.subheaderFontSize, terminalFontSize: UI_DEFAULTS.terminalFontSize, editorFontSize: UI_DEFAULTS.editorFontSize });
+  updateSettings({ fontSize: 14, chatFontSize: 15 });
+  const page = await mount();
+  try {
+    assert.equal(present(page.item("appearance.subheaderFontSize")), false);
+    await page.click(page.host.querySelector('.settings-text-preview [data-text-part="appearance.subheaderFontSize"]') as unknown as HTMLElement);
+    assert.ok(present(page.item("appearance.subheaderFontSize")));
+    assert.ok(present(page.host.querySelector('.settings-text-preview [data-text-part="appearance.subheaderFontSize"].is-lit')), "the picked sample is lit");
   } finally {
     await page.unmount();
   }

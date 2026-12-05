@@ -24,6 +24,7 @@ export const UI_SETTING_KEYS = [
   "density",
   "fontSize",
   "chatFontSize",
+  "textScale",
   "fontFamily",
   "relativeTime",
   "sendOnEnter",

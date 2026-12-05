@@ -61,14 +61,15 @@ test("the compact-shell drawer nav reacts to typography and density", async () =
 
   // Balanced density tightens the drawer rhythm (rows + scroll padding).
   const balanced = css.match(
-    /:is\(html, body\)\[data-density="balanced"\] \.sidebar \{[^}]*--nav-row-session:\s*(\d+)px/s,
+    /:is\(html, body\)\[data-density="balanced"\] \.sidebar \{[^}]*--nav-row-session:\s*max\((\d+)px/s,
   );
   const comfortable = css.match(
-    /:is\(html, body\)\[data-density="comfortable"\] \.sidebar \{[^}]*--nav-row-session:\s*(\d+)px/s,
+    /:is\(html, body\)\[data-density="comfortable"\] \.sidebar \{[^}]*--nav-row-session:\s*max\((\d+)px/s,
   );
   const compact = css.match(
-    /:is\(html, body\)\[data-density="compact"\] \.sidebar \{[^}]*--nav-row-session:\s*(\d+)px/s,
+    /:is\(html, body\)\[data-density="compact"\] \.sidebar \{[^}]*--nav-row-session:\s*max\((\d+)px/s,
   );
+  // Each is a floor that a larger text size grows past.
   assert.ok(compact && balanced && comfortable, "every density step sets the drawer session-row height");
   assert.ok(
     Number(balanced![1]) < Number(comfortable![1]),

@@ -25,7 +25,7 @@ const KIND = "settings-look-v1";
 export const SETTINGS_LOOK_MAX_BYTES = 64 * 1024;
 
 const LOOK_PRODUCT_KEYS = [
-  "theme", "appearanceMode", "themeStyle", "accentColor", "density", "fontSize", "chatFontSize", "fontFamily",
+  "theme", "appearanceMode", "themeStyle", "accentColor", "density", "fontSize", "chatFontSize", "textScale", "fontFamily",
   // Shape the first screen's list and times.
   "relativeTime", "defaultVisibleSessionCount",
 ] as const satisfies readonly (keyof PolythSettings)[];

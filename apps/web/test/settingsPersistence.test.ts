@@ -129,10 +129,12 @@ test("font size preferences are independent, bounded, and publish their roles", 
   assert.equal(product.DEFAULT_SETTINGS.chatFontSize, 15);
   assert.equal(product.TEXT_SCALE_BASE, 15, "the token scale does not move with the default size");
   assert.deepEqual(ui.parseUiSettings(null), ui.UI_DEFAULTS);
+  // A stored size keeps two decimals: one set under a Text size percentage is
+  // the drawn size divided by it (textZoom.ts). The window draws whole pixels.
   const parsed = ui.parseUiSettings(JSON.stringify({
     headerFontSize: 40.6,
     subheaderFontSize: 12,
-    terminalFontSize: 18,
+    terminalFontSize: 18.333,
     editorFontSize: 20,
   }));
   assert.deepEqual(
@@ -142,7 +144,7 @@ test("font size preferences are independent, bounded, and publish their roles", 
       terminal: parsed.terminalFontSize,
       editor: parsed.editorFontSize,
     },
-    { header: 41, subheader: 12, terminal: 18, editor: 20 },
+    { header: 40.6, subheader: 12, terminal: 18.33, editor: 20 },
   );
   assert.equal(ui.parseUiSettings(JSON.stringify({ headerFontSize: 100 })).headerFontSize, 24);
 

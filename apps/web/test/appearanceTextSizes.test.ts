@@ -215,6 +215,58 @@ test("the two text sizes publish independent scales", async () => {
   assert.equal(published.get("--chat-font-size"), "24px");
 });
 
+test("the Text size percentage multiplies every published size, in whole pixels", async () => {
+  const settings = await import("../src/settings.ts");
+  const ui = await import("../src/uiPrefs.ts");
+  const zoom = await import("../src/textZoom.ts");
+  try {
+    settings.applySettingsToDom({ ...settings.DEFAULT_SETTINGS, fontSize: 14, chatFontSize: 15, textScale: 150 });
+    const html = document.documentElement.style;
+    assert.equal(html.getPropertyValue("--ui-font-size"), "21px");
+    assert.equal(html.getPropertyValue("--chat-font-size"), "23px", "22.5px rounds to a whole pixel");
+    assert.equal(Number(html.getPropertyValue("--ui-font-scale")), 21 / 15);
+    // The UI-settings sizes follow the same percentage without a second write.
+    ui.setUiSettings({ headerFontSize: 22, subheaderFontSize: 16, terminalFontSize: 14, editorFontSize: 14 });
+    const body = document.body.style;
+    assert.equal(body.getPropertyValue("--subheader-font-size"), "24px");
+    assert.equal(body.getPropertyValue("--font-title"), "33px");
+    assert.equal(body.getPropertyValue("--terminal-font-size"), "21px");
+    assert.equal(html.getPropertyValue("--editor-font-size"), "21px");
+    settings.applySettingsToDom({ ...settings.DEFAULT_SETTINGS, textScale: 100 });
+    assert.equal(body.getPropertyValue("--subheader-font-size"), "16px", "moving the percentage back redraws the UI sizes");
+  } finally {
+    zoom.setTextZoom(zoom.TEXT_SCALE_DEFAULT);
+    settings.applySettingsToDom(settings.DEFAULT_SETTINGS);
+  }
+});
+
+test("a size set under a percentage is stored so it draws exactly as set", async () => {
+  const zoom = await import("../src/textZoom.ts");
+  const sizes = await import("../src/components/settings/appearanceSizes.ts");
+  const settings = await import("../src/settings.ts");
+  const ui = await import("../src/uiPrefs.ts");
+  for (const scale of [75, 90, 100, 115, 150, 175, 200]) {
+    for (let drawn = 8; drawn <= 64; drawn++) {
+      assert.equal(zoom.scaledTextSize(zoom.unscaledTextSize(drawn, scale), scale), drawn, `${drawn}px at ${scale}%`);
+    }
+    // A row offers exactly the drawn sizes whose stored size is in range.
+    for (const part of sizes.TEXT_PARTS) {
+      const range = sizes.drawnTextRange(part, scale);
+      assert.ok(sizes.storedTextSize(part, range.min, scale) >= part.min, `${part.key} floor at ${scale}%`);
+      assert.ok(sizes.storedTextSize(part, range.max, scale) <= part.max, `${part.key} ceiling at ${scale}%`);
+      assert.equal(zoom.scaledTextSize(sizes.storedTextSize(part, range.min, scale), scale), range.min);
+      assert.equal(zoom.scaledTextSize(sizes.storedTextSize(part, range.max, scale), scale), range.max);
+    }
+  }
+  // Stored sizes keep the two decimals; the percentage is a stepped range.
+  assert.equal(settings.normalizeSettings({ fontSize: 13.33 }).fontSize, 13.33);
+  assert.equal(settings.normalizeSettings({}).textScale, 100, "records from before the percentage draw at 100%");
+  assert.equal(settings.normalizeSettings({ textScale: 152 }).textScale, 150);
+  assert.equal(settings.normalizeSettings({ textScale: 999 }).textScale, zoom.TEXT_SCALE_MAX);
+  assert.equal(settings.normalizeSettings({ textScale: 10 }).textScale, zoom.TEXT_SCALE_MIN);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ subheaderFontSize: 21.33 })).subheaderFontSize, 21.33);
+});
+
 test("a record written before the split keeps its chat caliber", async () => {
   const settings = await import("../src/settings.ts");
 
@@ -232,32 +284,35 @@ test("a record written before the split keeps its chat caliber", async () => {
   assert.equal(settings.normalizeSettings({ fontSize: 99 }).fontSize, settings.TEXT_SIZE_MAX);
 });
 
-test("the Appearance page edits both text sizes with the shared stepper", async () => {
+test("the Appearance page edits every text size with the shared stepper", async () => {
   const [pages, registry] = await Promise.all([
     read("../src/components/settings/pages.tsx"),
     read("../src/settings/registry.ts"),
   ]);
+  const sizes = await import("../src/components/settings/appearanceSizes.ts");
+  const settings = await import("../src/settings.ts");
 
-  assert.match(pages, /label=\{chatTextSize\}[\s\S]{0,400}?value=\{settings\.chatFontSize\}/);
-  assert.match(pages, /itemId="appearance\.chatFontSize"[\s\S]*?onChange=\{\(chatFontSize\) => updateSettings\(\{ chatFontSize \}\)\}/);
-  assert.match(pages, /label=\{menuTextSize\}[\s\S]{0,400}?value=\{settings\.fontSize\}/);
-  assert.match(pages, /itemId="appearance\.fontSize"[\s\S]*?onChange=\{\(fontSize\) => updateSettings\(\{ fontSize \}\)\}/);
-
-  // Every size preference on the page uses one control, bounded by the shared
-  // text-size range rather than a private copy of the numbers.
-  for (const value of [
-    "settings.chatFontSize",
-    "settings.fontSize",
-    "ui.headerFontSize",
-    "ui.subheaderFontSize",
-    "ui.terminalFontSize",
-    "ui.editorFontSize",
-    "ui.rounding",
-  ]) {
-    const at = pages.indexOf(`value={${value}}`);
-    assert.ok(at > 0, `${value} is edited by a control`);
-    assert.match(pages.slice(Math.max(0, at - 200), at), /<SizeStepper\s*$/, `${value} uses the shared stepper`);
+  // The six sizes are one list, each with its own store, search id and range:
+  // titles keep their wider range, the rest share the store's text range.
+  assert.deepEqual(sizes.TEXT_PARTS.map((part) => part.key), [
+    "subheaderFontSize", "fontSize", "chatFontSize", "headerFontSize", "editorFontSize", "terminalFontSize",
+  ]);
+  for (const part of sizes.TEXT_PARTS) {
+    assert.equal(part.item, `appearance.${part.key}`);
+    assert.equal(part.store, part.key === "fontSize" || part.key === "chatFontSize" ? "product" : "ui");
+    const header = part.key === "headerFontSize";
+    assert.equal(part.min, header ? sizes.HEADER_SIZE_MIN : settings.TEXT_SIZE_MIN, part.key);
+    assert.equal(part.max, header ? sizes.HEADER_SIZE_MAX : settings.TEXT_SIZE_MAX, part.key);
   }
+
+  // The leading control is the percentage over every size.
+  assert.match(pages, /itemId="appearance\.textSize">\s*<SizeStepper\s+value=\{textScale\}\s+min=\{TEXT_SCALE_MIN\}\s+max=\{TEXT_SCALE_MAX\}\s+step=\{TEXT_SCALE_STEP\}[\s\S]{0,80}?unit="%"/);
+  // Each part's row is the shared stepper over the size the window draws,
+  // with its own specimen, so the six read as one family.
+  assert.match(pages, /TEXT_PARTS\.map\(\(part\) => \{[\s\S]*?itemId=\{part\.item\}>\s*<SizeStepper\s+value=\{drawnTextSize\(textSizes, part, textScale\)\}\s+min=\{range\.min\}\s+max=\{range\.max\}[\s\S]*?specimen=\{\{ text: "Ag"/);
+  assert.match(pages, /onChange=\{\(drawn\) => setTextPart\(part, drawn\)\}/);
+  const rounding = pages.indexOf("value={ui.rounding}");
+  assert.match(pages.slice(Math.max(0, rounding - 200), rounding), /<SizeStepper\s*$/, "rounding uses the shared stepper");
   // The three rail rows share one wrapper because they share the rail range.
   for (const [value, label] of [
     ["ui.leftRailSize", "leftRailSize"],
@@ -271,32 +326,20 @@ test("the Appearance page edits both text sizes with the shared stepper", async 
     /function RailSizeRange\([\s\S]*?<SizeStepper\s+value=\{value\}\s+min=\{RAIL_SIZE_MIN\}\s+max=\{RAIL_SIZE_MAX\}\s+step=\{RAIL_SIZE_STEP\}\s+label=\{label\}\s+unit="%"\s+onChange=\{onChange\}/,
     "rail sizes are the same control over the shared rail range",
   );
-  // Every text-size row shows its own result at the real size, so the six
-  // sliders read as one family instead of six unrelated numbers.
-  for (const value of [
-    "settings.chatFontSize", "settings.fontSize", "ui.headerFontSize", "ui.subheaderFontSize",
-    "ui.terminalFontSize", "ui.editorFontSize",
-  ]) {
-    const at = pages.indexOf("value={" + value + "}");
-    assert.match(pages.slice(at, at + 400), /specimen={{ text: "Ag"/, value + " previews its own size");
-  }
-  // Header size keeps its own wider range; the text sizes share the store's.
-  assert.match(pages, /value=\{ui\.headerFontSize\}[\s\S]{0,120}?min=\{HEADER_SIZE_MIN\}[\s\S]{0,40}?max=\{HEADER_SIZE_MAX\}/);
   assert.doesNotMatch(pages, /type="range"/, "no bespoke slider markup is left on the page");
-  // Five per-surface rows plus the leading control that moves them together.
-  assert.equal((pages.match(/min=\{TEXT_SIZE_MIN\}/g) ?? []).length, 6);
-  assert.equal((pages.match(/max=\{TEXT_SIZE_MAX\}/g) ?? []).length, 6);
-  assert.match(pages, /itemId="appearance\.textSize"[\s\S]{0,400}?onChange=\{shiftAllTextSizes\}/);
   assert.equal((pages.match(/min=\{RAIL_SIZE_MIN\}/g) ?? []).length, 1);
 
-  // Reset restores both text sizes, not just the menu one.
-  assert.match(pages, /updateSettings\(\{\s*fontSize: DEFAULT_SETTINGS\.fontSize,\s*chatFontSize: DEFAULT_SETTINGS\.chatFontSize,/);
+  // Reset restores the percentage and every size, not just the menu one.
+  assert.match(pages, /updateSettings\(\{\s*fontSize: DEFAULT_TEXT_SIZES\.fontSize,\s*chatFontSize: DEFAULT_TEXT_SIZES\.chatFontSize,\s*textScale: TEXT_SCALE_DEFAULT,/);
 
-  // Settings search describes the split, and each entry focuses its own row.
+  // Settings search finds each size by what it changes, and each entry
+  // focuses its own row.
   assert.match(registry, /\{ id: "appearance\.chatFontSize", pageId: "appearance", label: tr\("settings\.pages\.chatTextSize"\)[\s\S]*?focusTarget: "appearance\.chatFontSize" \}/);
   assert.match(registry, /\{ id: "appearance\.fontSize", pageId: "appearance", label: tr\("settings\.pages\.menuTextSize"\)[\s\S]*?focusTarget: "appearance\.fontSize" \}/);
-  assert.equal(en["settings.pages.chatTextSize"], "Chat text size");
-  assert.equal(en["settings.pages.menuTextSize"], "Menu text size");
+  assert.match(registry, /\{ id: "appearance\.subheaderFontSize",[^\n]*"project name"/, "a search for the project name lands on its size");
+  assert.equal(en["settings.pages.chatTextSize"], "Messages");
+  assert.equal(en["settings.pages.menuTextSize"], "Chats and menus");
+  assert.equal(en["settings.pages.subheaderSize"], "Project names");
 });
 
 test("the stepper reads as one control: nudges, exact value, and a live specimen", async () => {

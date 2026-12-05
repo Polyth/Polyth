@@ -6,6 +6,7 @@ import { readErrorDiagnostics } from "@polyth/contracts";
 import { COMPACTION_AUTO, parseCompactionPreference, type CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { isRequestAbort, isTransportFailure, shortMessage } from "./errorPresentation.ts";
 import { tr } from "./i18n/index.ts";
+import { parseTextScale, scaledTextSize, setTextZoom, TEXT_SCALE_DEFAULT } from "./textZoom.ts";
 
 // `theme` is the face the theme style draws in (SF Pro on macOS and Liquid
 // Glass, Segoe on Fluent, Inter on Classic); every other id is that exact face
@@ -95,10 +96,14 @@ export interface PolythSettings {
   /** Accent source colour (#rrggbb) over any palette; "" keeps the palette's. */
   accentColor: string;
   density: "comfortable" | "balanced" | "compact";
-  /** Menu and shell text size in px: navigation, labels, settings, panels. */
+  /** Menu and shell text size in px at 100% (`textScale`): the chat list,
+   *  labels, settings, panels. May carry two decimals (textZoom.ts). */
   fontSize: number;
-  /** Conversation text size in px: messages, composer, and chat activity. */
+  /** Conversation text size in px at 100%: messages and the composer. */
   chatFontSize: number;
+  /** Appearance → Text → Text size: a percentage over every text size, so
+   *  one control grows all text in proportion (textZoom.ts). */
+  textScale: number;
   fontFamily: InterfaceFont;
   productName: string; // brand label in the sidebar + document title
   relativeTime: boolean; // "2m ago" vs absolute times in the session list
@@ -146,6 +151,7 @@ export const DEFAULT_SETTINGS: PolythSettings = {
   density: "compact",
   fontSize: 14,
   chatFontSize: 15,
+  textScale: TEXT_SCALE_DEFAULT,
   fontFamily: "theme",
   productName: "Polyth",
   relativeTime: true,
@@ -169,6 +175,12 @@ const ACCENT_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 function pickNumber(v: unknown, fallback: number, min: number, max: number): number {
   if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
   return Math.min(max, Math.max(min, Math.round(v)));
+}
+/** A text size: like pickNumber, but keeps the two decimals a size set under
+ *  a Text size percentage carries (textZoom.ts `unscaledTextSize`). */
+function pickTextSize(v: unknown, fallback: number): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
+  return Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, Math.round(v * 100) / 100));
 }
 function pickBool(v: unknown, fallback: boolean): boolean {
   return typeof v === "boolean" ? v : fallback;
@@ -216,16 +228,13 @@ export function normalizeSettings(raw: unknown): PolythSettings {
       : d.themeStyle,
     accentColor: typeof r.accentColor === "string" && ACCENT_COLOR_RE.test(r.accentColor) ? r.accentColor.toLowerCase() : "",
     density: r.density === "compact" || r.density === "balanced" ? r.density : "comfortable",
-    fontSize: pickNumber(r.fontSize, d.fontSize, TEXT_SIZE_MIN, TEXT_SIZE_MAX),
+    fontSize: pickTextSize(r.fontSize, d.fontSize),
     // Chat and menu text were one control until they split. A record written
     // before the split carries no chat size, so it keeps the caliber that
     // record already had instead of resetting a transcript to the default.
-    chatFontSize: pickNumber(
-      r.chatFontSize,
-      pickNumber(r.fontSize, d.chatFontSize, TEXT_SIZE_MIN, TEXT_SIZE_MAX),
-      TEXT_SIZE_MIN,
-      TEXT_SIZE_MAX,
-    ),
+    chatFontSize: pickTextSize(r.chatFontSize, pickTextSize(r.fontSize, d.chatFontSize)),
+    // Records from before the percentage drew their sizes as stored: 100%.
+    textScale: parseTextScale(r.textScale),
     fontFamily: isInterfaceFont(r.fontFamily)
       ? r.fontFamily
       : (typeof r.fontFamily === "string" && LEGACY_FONT_ALIASES[r.fontFamily]) || d.fontFamily,
@@ -312,19 +321,24 @@ export function applySettingsToDom(s: PolythSettings): void {
   const html = document.documentElement;
   applyThemeSetting(s.theme, s.appearanceMode, { style: s.themeStyle, accent: s.accentColor });
   html.dataset.density = s.density;
-  html.dataset.interfaceSize = interfaceSizeBucket(s.fontSize);
+  // Every published size is the stored one times the Text size percentage;
+  // the UI-settings sizes (uiPrefs.ts) follow through the same zoom.
+  setTextZoom(s.textScale);
+  const menuSize = scaledTextSize(s.fontSize, s.textScale);
+  const chatSize = scaledTextSize(s.chatFontSize, s.textScale);
+  html.dataset.interfaceSize = interfaceSizeBucket(menuSize);
   html.dataset.font = s.fontFamily;
   const font = interfaceFont(s.fontFamily);
   html.dataset.fontKind = font.mono ? "mono" : "prose";
   html.style.setProperty("--ui-font-family", font.stack);
   // Menu text size: published as the size and as the multiplier that
   // `--text-scale` reads everywhere outside a conversation.
-  html.style.setProperty("--ui-font-size", `${s.fontSize}px`);
-  html.style.setProperty("--ui-font-scale", String(s.fontSize / TEXT_SCALE_BASE));
+  html.style.setProperty("--ui-font-size", `${menuSize}px`);
+  html.style.setProperty("--ui-font-scale", String(menuSize / TEXT_SCALE_BASE));
   // Chat text size: the same pair, bound to the conversation surfaces in
   // tokens.css so a transcript can be resized without the menus around it.
-  html.style.setProperty("--chat-font-size", `${s.chatFontSize}px`);
-  html.style.setProperty("--chat-font-scale", String(s.chatFontSize / TEXT_SCALE_BASE));
+  html.style.setProperty("--chat-font-size", `${chatSize}px`);
+  html.style.setProperty("--chat-font-scale", String(chatSize / TEXT_SCALE_BASE));
 }
 
 // ---- model ref preference ---------------------------------------------------

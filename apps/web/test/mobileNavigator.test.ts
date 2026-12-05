@@ -137,12 +137,13 @@ test("phone navigator keeps the tap floor while compacting its rhythm", async ()
     "\\.mobile-nav-project-head",
     "\\.mobile-nav-project-main",
   ]) {
-    assert.match(css, new RegExp(`${control}[^{]*\\{[^}]*min-height:\\s*var\\(--tap\\);`, "s"), `${control} keeps the tap floor`);
+    assert.match(css, new RegExp(`${control}[^{]*\\{[^}]*min-height:\\s*(?:var\\(--tap\\)|max\\(var\\(--tap\\),[^;]*\\));`, "s"), `${control} keeps the tap floor`);
   }
   // Session rows are only denser when the user asks for it: the default value
   // of the row variable is the tap floor, and the smaller values live behind
   // the shared interface-density preference.
-  assert.match(css, /\.mobile-navigator\s*\{[^}]*--nav-row-session:\s*var\(--tap\);/s);
+  // A larger chat text size grows a row past the floor, never below it.
+  assert.match(css, /\.mobile-navigator\s*\{[^}]*--nav-row-session:\s*max\(var\(--tap\), calc\(var\(--nav-session-lh\) \+ 23px\)\);/s);
   for (const control of ["\\.mobile-nav-session-swipe", "\\.mobile-nav-session-row", "\\.mobile-nav-session-main"]) {
     assert.match(css, new RegExp(`${control}[^{]*\\{[^}]*min-height:\\s*var\\(--nav-row-session\\);`, "s"), `${control} follows the density row height`);
   }
