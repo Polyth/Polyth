@@ -242,6 +242,9 @@ button.orch-picker-option[data-active="true"]:hover:where(:not(:disabled)) { bac
 .orch-chain-row > * { min-inline-size: 0; }
 
 @container orch (max-width: 520px) {
+  /* Narrow, the mode switch spans the column like the tab strip under it. */
+  .orch-page .orch-seg .seg { flex: 1 1 auto; }
+  .orch-page .orch-seg .seg button { flex: 1 1 0; }
   .orch-page .settings-disclosure-value:has(> .orch-sum) { display: none; }
   .orch-role-pick { display: block; }
   .orch-role-desc { white-space: normal; overflow: visible; text-overflow: clip; }

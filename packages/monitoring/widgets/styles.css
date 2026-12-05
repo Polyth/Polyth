@@ -135,7 +135,17 @@
 .pkg-monitoring .pkg-monitoring-policy textarea { width: 100%; font-family: var(--mono); font-size: var(--font-code); }
 .pkg-monitoring .pkg-monitoring-found { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-block-start: var(--space-2); color: var(--text-dim); font-size: var(--font-meta); }
 .pkg-monitoring .pkg-monitoring-add-sources { display: flex; flex-direction: column; gap: var(--space-1); margin-block-start: var(--space-3); }
-.pkg-monitoring .pkg-monitoring-found-path { font-family: var(--mono); font-size: var(--font-code); }
+/* A found path wraps inside the window instead of running past it: on a phone
+   /var/log/oracle-cloud-agent/agent.log reached 563px of a 390px screen. */
+.pkg-monitoring .pkg-monitoring-found-path {
+  min-width: 0; max-width: 100%; padding-block: var(--space-1);
+  justify-content: flex-start; text-align: start; white-space: normal; overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: var(--font-code);
+}
+/* Narrow: the group's name heads its own line and the paths follow one a line. */
+@container (max-width: 520px) {
+  .pkg-monitoring .pkg-monitoring-found { flex-direction: column; align-items: flex-start; }
+}
 .pkg-monitoring .pkg-monitoring-rules { color: var(--text-dim); font-size: var(--font-meta); }
 .pkg-monitoring .pkg-monitoring-rules > summary { cursor: pointer; width: fit-content; border-radius: var(--radius-control); padding-block: var(--space-1); }
 .pkg-monitoring .pkg-monitoring-rules > summary:hover { color: var(--text); }

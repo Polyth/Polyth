@@ -6676,7 +6676,10 @@ html[data-density="compact"] .set-row { padding: 6px 0; }
    active choice, and the chevron already says it opens. */
 .settings-size-details { padding-bottom: var(--space-2); }
 .settings-disclosure-toggle.ui-btn--ghost { color: var(--text-dim); padding-inline: var(--space-2); }
-.settings-size-details > .settings-disclosure-toggle { margin-inline-start: calc(-1 * var(--space-2)); }
+/* A quiet toggle that starts a column puts its text, not its padding, on the
+   column's edge. */
+.settings-size-details > .settings-disclosure-toggle,
+.scheme-picker > .settings-disclosure-toggle { margin-inline-start: calc(-1 * var(--space-2)); }
 .settings-size-details-body > .set-row:last-child,
 .settings-text-parts > .set-row:last-child { border-bottom: 0; }
 /* While closed, a faint line names the parts inside (Appearance → Text), on
@@ -12128,6 +12131,7 @@ width: 44px;
 
 .projects-settings-picker {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -12142,13 +12146,19 @@ width: 44px;
 .projects-settings-picker > .project-selector { flex: 1 1 auto; }
 .projects-settings-picker > .ui-btn { flex: none; }
 
+/* Its own line under the picker and Add; on a narrow pane, right under the
+   picker (DOM order) with Add after it. */
 .projects-settings-path {
-  margin: var(--space-2) 0 0;
+  flex: 1 0 100%; order: 1; min-width: 0;
+  margin: 0;
   line-height: var(--font-meta-lh);
   /* Keep the project folder (the end of the path) visible when it truncates. */
   direction: rtl;
-  text-align: start;
+  /* rtl makes `start` the right edge: a path shorter than the line sat at the
+     right, under the picker. `end` is the interface's start again. */
+  text-align: end;
 }
+html[dir="rtl"] .projects-settings-path { text-align: start; }
 .projects-settings-path > bdi { direction: ltr; unicode-bidi: isolate; }
 /* Settings has room for every swatch: wrap instead of the dialog's hidden-scrollbar strip. */
 .projects-settings-page .project-color-presets { flex-wrap: wrap; overflow-x: visible; }
@@ -12157,7 +12167,7 @@ width: 44px;
 
 @container (max-width: 620px) {
   .project-selector { inline-size: 100%; }
-  .projects-settings-picker { flex-wrap: wrap; }
+  .projects-settings-path { order: 0; }
   .projects-settings-picker > .ui-btn { width: 100%; min-height: var(--tap); }
   .project-default-model-picker { width: 100%; max-width: none; }
   /* A narrow split pane stacks rows by its own width, not the viewport;
@@ -14764,6 +14774,8 @@ min-height: var(--tap);
   .settings-pane-body .set-row-control > .ui-btn {
     min-height: var(--tap);
   }
+  /* Stacked under its label, a quiet toggle lines its text up with the label. */
+  .settings-pane-body .set-row-control > .settings-disclosure-toggle:only-child { margin-inline-start: calc(-1 * var(--space-2)); }
   .settings-results { padding-inline: 10px; }
   .settings-result { min-height: 48px; justify-content: center; padding-inline: 12px; }
 
@@ -22073,7 +22085,7 @@ body.desktop-app[data-desktop-platform="win32"][data-desktop-controls-position] 
 .settings-list-row {
   position: relative; min-width: 0;
   display: grid; align-items: center; column-gap: var(--space-3);
-  grid-template-columns: auto minmax(0, 1fr) auto var(--icon-sm);
+  grid-template-columns: auto minmax(0, 1fr) auto var(--settings-list-chevron-w, var(--icon-sm));
   grid-template-areas:
     "tile title trailing chevron"
     "tile desc trailing chevron"
@@ -22082,8 +22094,13 @@ body.desktop-app[data-desktop-platform="win32"][data-desktop-controls-position] 
   transition: background-color var(--motion-fast) var(--motion-ease);
 }
 .settings-list-row + .settings-list-row { border-top: 1px solid var(--border-soft); }
+/* The chevron column keeps controls aligned between rows that open and rows
+   that don't. In a list where no row opens it is empty, so it closes and the
+   controls take its gap: the Packages switches sat 28px short of the edge. */
+.settings-list:not(:has(.settings-list-chevron > *)) { --settings-list-chevron-w: 0px; }
+.settings-list:not(:has(.settings-list-chevron > *)) .settings-list-trailing { margin-inline-end: calc(-1 * var(--space-3)); }
 .settings-list-row.is-selecting {
-  grid-template-columns: auto auto minmax(0, 1fr) auto var(--icon-sm);
+  grid-template-columns: auto auto minmax(0, 1fr) auto var(--settings-list-chevron-w, var(--icon-sm));
   grid-template-areas:
     "select tile title trailing chevron"
     "select tile desc trailing chevron"
@@ -22249,8 +22266,13 @@ transition: color var(--motion-fast) var(--motion-ease);
 .set-row-hint { max-width: 62ch; }
 .set-row.is-disabled .set-row-text { opacity: .6; }
 .set-row.is-stacked { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+/* A stacked control is one column and never wraps. The phone rows' wrap
+   (.settings-pane-body .set-row-control) made it a multi-line column, which
+   measures each child at its fit-content width before stretching it: the
+   Scheme tiles were sized as one column and left ~500px of empty page under
+   "All schemes". */
 .set-row.is-stacked > .set-row-control {
-  width: 100%; max-width: none; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  width: 100%; max-width: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start;
 }
 .set-row.is-stacked > .set-row-control > :is(.ui-input, .ui-textarea, textarea, input) { width: 100%; max-width: none; }
 .set-row-control { justify-content: flex-end; }
@@ -22269,19 +22291,20 @@ transition: color var(--motion-fast) var(--motion-ease);
     width: var(--settings-control-w); max-width: 100%;
   }
   .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > :is(.picker-select, .model-picker) { display: inline-flex; }
-  /* Model pickers in a settings row read as the same field as Select. */
-  .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker > .model-picker-trigger {
-    width: 100%; min-height: max(var(--control-h-sm), var(--hit-min));
-    padding-inline: var(--control-pad-x-sm); justify-content: flex-start; gap: var(--space-2);
-    border: 1px solid var(--control-border); border-radius: var(--radius-control);
-    background: var(--elevated); color: var(--text); font-size: var(--font-label);
-  }
-  .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker > .model-picker-trigger > :last-child { margin-inline-start: auto; }
-  .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker .model-trigger-name { font-weight: 400; }
-  .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > :is(.picker-select, .model-picker) > .picker-chip,
-  .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .sel > select {
-    width: 100%; max-width: none; justify-content: space-between;
-  }
+}
+/* Model pickers in a settings row read as the same field as Select, at every
+   width: on a phone they were a bare 11px chip under fields of 14px. */
+.settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker > .model-picker-trigger {
+  width: 100%; max-width: none; min-height: max(var(--control-h-sm), var(--hit-min));
+  padding-inline: var(--control-pad-x-sm); justify-content: flex-start; gap: var(--space-2);
+  border: 1px solid var(--control-border); border-radius: var(--radius-control);
+  background: var(--elevated); color: var(--text); font-size: var(--font-label);
+}
+.settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker > .model-picker-trigger > :last-child { margin-inline-start: auto; }
+.settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker .model-trigger-name { font-weight: 400; }
+.settings-pane-body .set-row:not(.is-stacked) > .set-row-control > :is(.picker-select, .model-picker) > .picker-chip,
+.settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .sel > select {
+  width: 100%; max-width: none; justify-content: space-between;
 }
 
 /* FormField — stacked labelled field for add/edit forms. */
@@ -22675,6 +22698,11 @@ html[data-reduce-animations="true"] :is(.settings-page-stage, .settings-nav-skel
   border-bottom: 1px solid var(--hair);
 }
 .settings-tabs-strip::-webkit-scrollbar { display: none; }
+/* A phone's strip spans the page like its segmented controls; the tabs share
+   it instead of leaving an empty end. Tabs that don't fit still scroll. */
+@media (max-width: 700px) {
+  .settings-tabs-strip > .ui-tab { flex: 1 0 auto; }
+}
 .settings-tab-panel { min-width: 0; outline: none; }
 .settings-tab-panel:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }
 .settings-tab-panel > .settings-section:first-child { margin-top: 0; }

@@ -285,6 +285,15 @@
     );
 }
 
+/* A narrow panel grows its buttons to the tap size (styles.css, feature-panel
+   ≤700px); the custom swatch is a label, so it follows them here instead of
+   sitting 32px small and off-centre after 44px presets. */
+@container feature-panel (max-width: 700px) {
+  :is(.module-view-content, .settings-pane-body, .widget-card-body) .project-color-custom {
+    min-width: var(--tap); min-height: var(--tap);
+  }
+}
+
 .project-color-custom input {
   position: absolute;
   inset: 0;

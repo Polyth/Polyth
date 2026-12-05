@@ -316,6 +316,7 @@ function InlineAiSettings() {
             emptyLabel={tr("filessettings.quickModel")}
             catalogLoading={modelsLoading}
             onPick={(next) => doc.set({ modelOverride: formatModelOverride(next) })}
+            triggerStyle="field"
           />
         </fieldset>
       </Field>

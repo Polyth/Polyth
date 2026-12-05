@@ -329,7 +329,7 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
                 }}
               />}
               onPick={onPickModel}
-              className="custom-titles-settings__model-picker"
+              triggerStyle="field"
             />
             {models.length === 0 && routeCatalog.discovery.state !== "pending" ? (
               <span className="custom-titles-settings__hint ui-meta">{copy.modelEmpty}</span>

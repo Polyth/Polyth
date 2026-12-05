@@ -5,6 +5,17 @@
 .model-picker-trigger {
 max-width: 310px; min-height: max(30px, var(--hit-min)); gap: 6px;
 }
+/* triggerStyle="field": the same field as a Select or TextInput in a settings
+   form, across its column, with the chevron at the end. */
+.model-picker.model-picker--field { display: flex; width: 100%; }
+.model-picker-trigger.model-picker-trigger--field {
+  width: 100%; max-width: none; min-height: max(var(--control-h-sm), var(--hit-min));
+  padding-inline: var(--control-pad-x-sm); justify-content: flex-start;
+  border: 1px solid var(--control-border); border-radius: var(--radius-control);
+  background: var(--elevated); color: var(--text); font-size: var(--font-label);
+}
+.model-picker-trigger--field > :last-child { margin-inline-start: auto; }
+.model-picker-trigger--field .model-trigger-name { font-weight: 400; }
 .model-trigger-logo {
 flex: none; color: var(--text-dim);
 }

@@ -1917,14 +1917,17 @@ export function ProjectsPage() {
             onPick={setSelectedProjectId}
           />
         )}
+        {/* The path belongs to the picked project: right under the picker on a
+            phone, not under the Add button the picker wraps above. */}
+        {selectedProject && (
+          <p className="projects-settings-path ui-meta ui-ellipsis" title={selectedProject.path}>
+            <bdi className="mono">{selectedProject.path}</bdi>
+          </p>
+        )}
         <Button size="sm" variant="quiet" iconStart={PlusIcon} onClick={() => setPicking(true)}>{tr("settings.pages.addProject")}</Button>
       </div>
       {selectedProject ? (
         <>
-          <p className="projects-settings-path ui-meta ui-ellipsis" title={selectedProject.path}>
-            <bdi className="mono">{selectedProject.path}</bdi>
-          </p>
-
           <Section title={tr("projectappearancedialog.projectAppearance")} itemId="projects.appearance">
             <ProjectAppearanceDialogCore key={selectedProject.id} project={selectedProject} inline />
           </Section>

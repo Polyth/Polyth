@@ -6178,7 +6178,10 @@ empty or error markup.
   already names it.
   `ReadonlyRow({ label, value, mono?, action? })` for facts. Add/edit forms use
   `FormField({ label, hint?, error?, optional? })` — visible labels, never
-  placeholder-only fields.
+  placeholder-only fields. A model choice is a field like Select: a
+  `ModelPicker` placed directly in a `Row` gets that look from the host; one
+  wrapped in the package's own markup (a `FormField`, a fieldset, a grid of
+  controls) passes `triggerStyle="field"`.
 - **Item lists.** Like items that each have an identity and their own controls
   (packages, servers, accounts) are an `ItemList` of `ItemRow({ icon, title,
   meta?, description?, highlight?, trailing?, onOpen?, openLabel?, selection?,

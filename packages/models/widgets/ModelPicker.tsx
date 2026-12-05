@@ -288,8 +288,9 @@ interface ModelPickerProps {
    *  tints its logo like the harness tab, so the chip names the profile too. */
   harnessColors?: ReadonlyMap<string, string>;
   /** `chip` (default): the quiet config chip of the composer. `button`: a
-   *  small quiet Button, for an action row beside other Buttons. */
-  triggerStyle?: "chip" | "button";
+   *  small quiet Button, for an action row beside other Buttons. `field`: a
+   *  full-width form field, for a settings form beside Selects and inputs. */
+  triggerStyle?: "chip" | "button" | "field";
   className?: string;
 }
 
@@ -1108,7 +1109,7 @@ export default function ModelPicker({
       type="button"
       className={triggerStyle === "button"
         ? buttonClassName({ variant: "quiet", size: "sm", className: `model-picker-trigger${className ? ` ${className}` : ""}` })
-        : `config-chip model-picker-trigger${className ? ` ${className}` : ""}`}
+        : `config-chip model-picker-trigger${triggerStyle === "field" ? " model-picker-trigger--field" : ""}${className ? ` ${className}` : ""}`}
       data-pending={chip.pending ? "true" : undefined}
       title={tr("modelpicker.selectModelCurrentValue", { label })}
       aria-label={tr("modelpicker.selectModelCurrentValue", { label })}
@@ -1198,7 +1199,7 @@ export default function ModelPicker({
   );
 
   return (
-    <span className={`picker picker-model model-picker${open ? " open" : ""}`}>
+    <span className={`picker picker-model model-picker${triggerStyle === "field" ? " model-picker--field" : ""}${open ? " open" : ""}`}>
       {trigger}
       <ResponsiveOverlay
         open={open}

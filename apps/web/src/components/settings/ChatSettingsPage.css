@@ -450,6 +450,14 @@ html[dir="rtl"] .chat-preview-thought:not([data-open]) svg { transform: scaleX(-
 .chat-fold-field .size-stepper-specimen { display: none; }
 /* Wide enough for the longest stop name, so the track never jumps. */
 .chat-fold-field .size-stepper-value { min-width: 7.5ch; white-space: nowrap; font-family: inherit; }
+/* A phone's list left the name ~70px beside the track ("Collapse / long /
+   messages"): the track takes its own line under the name there. */
+@container settings-list (max-width: 420px) {
+  .settings-disclosure-head:has(.chat-fold-field) { flex-wrap: wrap; row-gap: 0; padding-block: var(--space-2) 0; }
+  .settings-disclosure-head:has(.chat-fold-field) > .settings-disclosure-label { flex-basis: 100%; }
+  .settings-disclosure-head:has(.chat-fold-field) > .settings-disclosure-control { flex: 1 0 100%; max-width: none; }
+  .chat-fold-field { width: 100%; }
+}
 .chat-hold-specimen {
   display: inline-flex;
   flex: none;

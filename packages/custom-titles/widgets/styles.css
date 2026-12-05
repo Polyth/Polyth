@@ -29,8 +29,7 @@
   min-width: 0;
 }
 
-.custom-titles-settings .set-row-control :is(.ui-select, .picker, select),
-.custom-titles-settings__model-picker {
+.custom-titles-settings .set-row-control :is(.ui-select, .picker, select) {
   width: 100%;
 }
 
