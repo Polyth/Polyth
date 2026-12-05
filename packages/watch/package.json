@@ -13,10 +13,10 @@
       "description": "A compact API for the Apple Watch app: your chats, a short reply, a new chat by voice and answering an approval, over your paired Polyth Link phone.",
       "core": false,
       "enabled": true,
-      "settingsGroup": "Integrations",
+      "settingsGroup": "Engineering",
       "icon": "clock",
       "hasSettings": false,
-      "category": "integrations",
+      "category": "workspace",
       "projectAffinity": {}
     }
   },

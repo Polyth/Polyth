@@ -146,6 +146,7 @@ export function MonitoringWidget({ host, ...context }: MonitoringWidgetProps) {
     try {
       const created = await api.post<MonitoringIncident>(endpoint("ask", machineProject), {}, { signal: AbortSignal.timeout(30_000) });
       incidents.refresh();
+      if (!created.sessionId) { setAskError(t("Could not start the chat", "Не вдалося почати чат")); return; }
       await host.conversation.openSession(created.sessionId);
     } catch (cause) {
       setAskError(host.errors.friendly(t("Could not start the chat", "Не вдалося почати чат"), cause));
