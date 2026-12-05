@@ -62,6 +62,9 @@ async function mount() {
       sessionId: "s1",
       revision: "r1",
       prompt: { id: "p1", preview: "First prompt", seq: 1 },
+      // The legacy surface keeps the plain heading the tabs replace; the
+      // following bubbles have none (promptBookmarkReveal.test.ts).
+      mode: "movable",
       onJump: async () => {},
       onCancelJump: () => {},
     }));

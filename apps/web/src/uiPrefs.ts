@@ -213,12 +213,16 @@ export interface UiSettings {
   collapseLongPrompts: boolean;
   /** How many lines a folded prompt keeps: one of `PROMPT_FOLD_LINE_STOPS`. */
   collapsePromptLines: PromptFoldLines;
-  /** Show the opt-in conversation prompt history bookmark on phones and
-   * windows too narrow for the rail. The field keeps its original name so
+  /** Show the conversation prompt history bookmark on phones and windows too
+   * narrow for the rail (on by default). The field keeps its original name so
    * existing account settings migrate in place. */
   pinLatestPrompt: boolean;
   /** Show the same bookmark in wide windows, alongside the rail when that is on. */
   promptBookmarkDesktop: boolean;
+  /** The legacy bookmark: always on screen and dragged anywhere, its place
+   * remembered per device (promptBookmarkPosition.ts). Off, the prompt island
+   * follows the prompts (PromptBookmark.tsx). */
+  promptBookmarkMovable: boolean;
   /** Payload selected by the single message Copy action. */
   messageCopyFormat: MessageCopyFormat;
   /** Visible session-header metrics, in drag-configured order. */
@@ -350,8 +354,9 @@ export const UI_DEFAULTS: UiSettings = {
   showMessageActions: true,
   collapseLongPrompts: true,
   collapsePromptLines: 4,
-  pinLatestPrompt: false,
+  pinLatestPrompt: true,
   promptBookmarkDesktop: false,
+  promptBookmarkMovable: false,
   messageCopyFormat: "markdown",
   userMessageActions: USER_MESSAGE_ACTIONS_DEFAULT,
   assistantMessageActions: ASSISTANT_MESSAGE_ACTIONS_DEFAULT,
@@ -526,8 +531,12 @@ export function parseUiSettings(raw: string | null): UiSettings {
       showMessageActions: data.showMessageActions !== false,
       collapseLongPrompts: data.collapseLongPrompts !== false,
       collapsePromptLines: parsePromptFoldLines(data.collapsePromptLines),
-      pinLatestPrompt: data.pinLatestPrompt === true,
+      // The narrow bookmark turned on by default when it learned to follow the
+      // prompts. A record from before that (no `promptBookmarkMovable`) holds
+      // the old default `false`, not a choice, so it reads as on.
+      pinLatestPrompt: data.pinLatestPrompt === true || data.promptBookmarkMovable === undefined,
       promptBookmarkDesktop: data.promptBookmarkDesktop === true,
+      promptBookmarkMovable: data.promptBookmarkMovable === true,
       messageCopyFormat: data.messageCopyFormat === "json" ? "json" : "markdown",
       userMessageActions: parseMessageActionLayout(data.userMessageActions, USER_MESSAGE_ACTION_IDS, UI_DEFAULTS.userMessageActions),
       // `responseActions` (an ordered id list) predates the shared layout and

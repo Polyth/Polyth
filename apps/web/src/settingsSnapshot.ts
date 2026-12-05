@@ -37,6 +37,7 @@ const LOOK_UI_KEYS = [
   "mobileSessionTitle", "mobileShortcuts", "showTechnicalButtons", "showDictate", "showAutoApprove", "showGoals",
   "showQuickActions", "activityBlockStyle", "thinkingDisplayMode", "actionGrouping",
   "statusBar", "showMessageActions", "collapseLongPrompts", "collapsePromptLines", "showAnswerQuickActions", "pinLatestPrompt", "promptBookmarkDesktop",
+  "promptBookmarkMovable",
   "promptNavigator", "promptNavigatorSide", "topRailAlignment", "topRailSurface", "shellLayout",
   "shellBarStyle", "floatingColumns", "shellToolsDock", "shellActionsDock", "shellTitle", "topRailSize",
   "rightRailSize", "leftRailSize", "railSpacing",

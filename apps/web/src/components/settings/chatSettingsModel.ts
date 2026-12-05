@@ -99,7 +99,7 @@ export const CHAT_ROW_ITEMS = {
   userActions: ["chat.messageActions"],
   replies: ["chat.responseActions"],
   composer: ["chat.showDictate", "chat.showQuickActions"],
-  navigation: ["chat.promptNavigator", "chat.promptNavigatorSide", "chat.pinLatestPrompt", "chat.promptBookmarkDesktop", "chat.pinLatestPromptPosition"],
+  navigation: ["chat.promptNavigator", "chat.promptNavigatorSide", "chat.pinLatestPrompt", "chat.promptBookmarkDesktop", "chat.promptBookmarkMovable", "chat.pinLatestPromptPosition"],
   header: ["chat.mobileSessionTitle"],
 } as const;
 export type ChatRowId = keyof typeof CHAT_ROW_ITEMS;

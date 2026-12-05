@@ -194,6 +194,12 @@ function promptBookmarkPreview(text: string): string {
     : normalized;
 }
 
+/** The words a prompt bubble folds into at the top of the reading area: the
+ * prompt island's own label (PromptBookmark.tsx), so the two meet exactly. */
+function promptDockWords(text: string): string {
+  return promptRowLabel(promptBookmarkPreview(text)) || tr("messageActions.emptyPrompt");
+}
+
 function conversationRowNode(
   timeline: HTMLElement | null,
   rows: readonly RevealableRow[],
@@ -1190,7 +1196,7 @@ function ConversationStartedView({ m }: { m: ConversationStartedMsg }) {
 function PendingPrompt({ send }: { send: PendingSend }) {
   return (
     <div className="msg user msg-pending" data-pending-send={send.id} aria-busy="true">
-      <div className="bubble" dir="auto">
+      <div className="bubble" dir="auto" data-prompt-words={promptDockWords(send.text)}>
         <UserPrompt text={send.text} id={send.id} />
       </div>
       {send.attachments.length > 0 && <AttachmentPills attachments={send.attachments} />}
@@ -1244,7 +1250,7 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
     return (
       <div className={`msg user${mediaOnly ? " is-media-only" : ""}${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`} data-msg-id={m.id} data-message-seq={m.eventSeq} data-via={m.author?.via} role="article" aria-label={`${otherName ? userArticleNameFrom(otherName, m.time) : userArticleName(m.time)}${byJudge ? `. ${byJudge}` : ""}`}>
         {personLabel && <div className="msg-person" dir="auto" aria-hidden="true">{personLabel}</div>}
-        {!mediaOnly && <div className="bubble" dir="auto">
+        {!mediaOnly && <div className="bubble" dir="auto" data-prompt-words={promptDockWords(m.text)}>
           <UserPrompt text={m.text} id={m.id} resourceContext={resourceContext} />
           {m.raw && m.raw !== m.text && (
             <div className="user-expanded-hint ui-meta">
@@ -3862,6 +3868,11 @@ export default function Timeline({
         };
       })();
   const latestPromptId = latestPrompt?.id ?? null;
+  // The following bookmark stands in for whichever of these left the top.
+  const bookmarkSections = useMemo<PromptBookmarkTarget[]>(() => [
+    ...prompts.map((prompt) => ({ id: prompt.id, preview: promptBookmarkPreview(prompt.text) })),
+    ...pendingSends.map((send) => ({ id: send.id, preview: promptBookmarkPreview(send.text) })),
+  ], [prompts, pendingSends]);
 
   // An unloaded older tail is enough reason to mount the navigator: the rail's
   // load arrow is the only discoverable way to reach prompts outside the
@@ -4717,6 +4728,13 @@ export default function Timeline({
         role="region"
         aria-label={tr("timeline.conversationTimeline")}
         tabIndex={-1}
+        // With the prompt island each prompt bubble folds into it as it leaves
+        // the top (styles.css `prompt-bubble-dock`), on the sides it is on.
+        data-prompt-bookmark={showBookmark && !prefs.promptBookmarkMovable ? "island" : undefined}
+        data-prompt-bookmark-sides={[
+          prefs.pinLatestPrompt || promptTabsHaveContent ? "narrow" : "",
+          prefs.promptBookmarkDesktop || promptTabsHaveContent ? "wide" : "",
+        ].join(" ").trim() || undefined}
         ref={ref}
         onScroll={onScroll}
         onWheelCapture={(event) => {
@@ -4920,6 +4938,9 @@ export default function Timeline({
           spaceId={spaceId}
           revision={`${latestPromptId ?? "none"}:${model.rewind?.markerSeq ?? "none"}`}
           prompt={latestPrompt}
+          mode={prefs.promptBookmarkMovable ? "movable" : "island"}
+          sections={bookmarkSections}
+          scrollerRef={ref}
           narrow={prefs.pinLatestPrompt || promptTabsHaveContent}
           wide={prefs.promptBookmarkDesktop || promptTabsHaveContent}
           onJump={requestBookmarkJump}

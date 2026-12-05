@@ -541,18 +541,100 @@ button sits beside the mode's submit control, so a mode never hides Stop.
 
 ### Conversation prompt bookmark
 
-The host-owned `Timeline` exposes an opt-in conversation prompt history
-bookmark with one switch per side of the 1100px rail breakpoint (Settings →
-Chat → Prompt navigation): `pinLatestPrompt` for phones and narrow windows (the
-persisted field keeps its migration name) and `promptBookmarkDesktop` for wide
-windows; both default off. The component mounts when either is on and carries
-`data-narrow="off"`/`data-wide="off"` so CSS hides it on the disabled side. The
-bookmark sits at the conversation's inline edge below the
-phone menu and remains available while the latest prompt is visible. In a compact
+The host-owned `Timeline` exposes a conversation prompt history bookmark with
+one switch per side of the 1100px rail breakpoint (Settings → Chat → Prompt
+navigation): `pinLatestPrompt` for phones and narrow windows (on by default; the
+persisted field keeps its migration name, and a record saved before
+`promptBookmarkMovable` existed reads as on, because its `false` was the old
+default rather than a choice) and `promptBookmarkDesktop` for wide windows
+(off by default). The component mounts when either is on and carries
+`data-narrow="off"`/`data-wide="off"` so CSS hides it on the disabled side.
+
+By default the bookmark is the prompt island (`PromptBookmark` `mode`
+`island`): each prompt bubble folds into it as it leaves the top of the
+reading area, and it stands in for that prompt until the prompt comes back.
+
+- **The fold.** While the island is on for the current side (`.timeline`
+  `data-prompt-bookmark="island"`, `data-prompt-bookmark-sides` = `narrow`
+  and/or `wide`, matched against the 1100px breakpoint), every
+  `.msg.user > .bubble` runs `prompt-bubble-dock` on its own view timeline
+  (`--prompt-dock`, `view-timeline-inset: auto`, so inset by the scroll
+  padding to the dock line: the top of the reading area, below a floating
+  header). Over `animation-range: exit` the bubble stays pinned to
+  the dock line (`translate` undoes the scroll), its `clip-path` closes in to a
+  pill `--prompt-dock-h` tall at its inline-end edge (whole from 80%), its
+  children fade (2–28%) before an `::after` carrying `data-prompt-words` (the
+  island's own label, via `promptRowLabel`) comes up in the pill (32–60%), so
+  the two texts never overlap; from 92% the pill dissolves. The row lends the
+  bubble's timeline to its meta row (`timeline-scope`), which fades over the
+  first 30% so the answer never carries the time and actions under the pill.
+  Scrolling back replays it in reverse. The cut on the inline-start side is
+  measured per bubble (`--prompt-dock-cut`, written by the component) so the
+  pill is exactly the island's width (`promptDockWidth`: the bubble's width,
+  capped at 232px and 64% of the column). Only `translate`, `clip-path` and
+  opacity move; an entering row's `transform` entrance runs alongside, and no
+  measured row moves. Engines without view timelines, reduced motion and
+  low-resource mode let the bubble scroll away unchanged.
+- **When it shows** (`apps/web/src/promptBookmarkReveal.ts`). `promptReveal`
+  finds the prompt owning the top of the reading area (the last one starting
+  above the dock line; unrendered prompts sit above the rendered suffix) and
+  calls it away once its bubble's bottom has passed the line. Bubble edges come
+  from the untransformed row plus the bubble's offset, never from its folded
+  `translate`. A returning prompt takes the place back only once it is
+  `PROMPT_DOCK_SETTLE_SHARE` (20%) of its height back, while its pill is
+  whole under the island, so the island lifts off a pill of its own shape.
+  `followScrollIntent` tucks the island away after 12px of downward travel
+  (reading on, or a followed tail streaming in) and brings it back after 4px
+  of upward travel; travel restarts at each reversal. The island is out while
+  its prompt is away and the transcript is not going down; open, or focused
+  from the keyboard (`:focus-visible`), it stays; a tap's focus does not hold
+  it. The component measures on scroll and resize, once a frame at most.
+- **The island** (`.prompt-island`) rests on the dock line at the bubble's
+  inline-end edge (`--prompt-island-end`, `--prompt-island-w`, measured), in
+  the user bubble's fill, edge and highlight (glass where Glass is on), with
+  the prompt's opening words on one line; a dot marks package-tab content. It
+  tucks up out of the text (`data-leave="tuck"`), drops back in with
+  `--motion-stack-ease`, and when its prompt returns it only fades where it
+  stands (`data-leave="return"`), because the bubble's pill is under it.
+- **Open and close.** A tap unfolds the island itself into the history: one
+  soft bubble of the island's own material (`.prompt-island-panel`: the user
+  bubble's tint in the theme's glass, a radius of the pill's plus 5px, 300px
+  wide). Themes shape popovers through tokens, so the panel sets
+  `--radius-surface`, `--look-float-radius` and the glass tint
+  (`--material-glass*`, `--sidebar-glass-surface`) locally rather than
+  outranking theme rules. Its first painted frame is clipped to the island's
+  rect and lifted onto it (`clip-path` + `translate`, WAAPI, 460ms), so the
+  pill visibly swells into the bubble. The prompts inside are quiet lines of
+  text (`.prompt-island-row`: no box, muted ink, two lines, a wash on hover),
+  newest last; the prompt that folded in (`data-here`) reads in full ink on a
+  soft wash, up to three lines, and takes focus (`data-focus`, else the
+  newest). The list fades into the bubble's edges where it runs on (a
+  scroll-driven mask). That line grows out of the island to its place (a
+  shared-element move from the island's rect, `pourPaths`) while the
+  island's face (`.prompt-island-seed`, only its edge and words over the
+  bubble's tint) rides along onto it, its words going first; the other lines
+  open out around it like an accordion (14px toward it, 0.94, staggered
+  outward once the own line has mostly arrived), so none crosses another.
+  Closing measures again, writes each line's way back on it
+  (`writeFoldPaths`: `--prompt-island-fold-x/-y/-scale`, the face's
+  `--prompt-island-face-*`) and marks the surface `data-fold="island"`, so
+  its exit ghost plays `prompt-island-fold` (340ms) back onto the island:
+  the own line lands on it and hands over to the face, the others close in
+  and fade. Ghost children cannot animate, so they read registered
+  `--prompt-island-fold` (eased, moves) and `--prompt-island-fold-fade`
+  (linear, fades). The island waits (`data-open`) underneath and takes over
+  without its own fade (`data-landed`) just before the ghost's settled last
+  frame ends. A jump closes with the ordinary popover exit.
+
+`promptBookmarkMovable` (Settings → "Movable bookmark (legacy)") restores the
+earlier bookmark: always on screen, at the conversation's inline edge below the
+phone menu, even while the latest prompt is visible. In a compact
 shell it rests on the conversation frame with the floats' diameter, so its icon
-stands under the last floating action; that frame is also the area it drags within. It opens
-a compact shared `Popover` with the desktop navigator's material, type and rows,
-safe-area/keyboard collision handling, outside dismissal and Escape support.
+stands under the last floating action; that frame is also the area it drags within. It
+opens a compact shared `Popover` beside the icon with the desktop navigator's
+heading, material, type and plain rows, safe-area/keyboard collision handling,
+outside dismissal and Escape support; the island opens the same `Popover`
+under itself.
 Both prompt-history panels use the menu text size. Opening focuses a prompt;
 dismissal restores the bookmark, while a successful jump focuses its message.
 The list is chronological, starts at the newest eight prompts, and has earlier

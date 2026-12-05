@@ -1,0 +1,148 @@
+/** When the following prompt island shows (Settings → Chat → Prompt
+ * navigation): it stands in for the prompt whose answer is at the top of the
+ * reading area once that prompt's bubble has folded into it at the dock line,
+ * gives the place back while any part of the bubble is below that line, and
+ * tucks away while the chat scrolls down (followScrollIntent). */
+
+export interface PromptRowBox {
+  top: number;
+  bottom: number;
+  /** The bubble's horizontal edges and layout width, when the row has a bubble. */
+  left?: number;
+  right?: number;
+  width?: number;
+}
+
+export interface PromptReveal {
+  /** Index into the prompts of the one owning the top of the reading area; -1 = none. */
+  index: number;
+  /** That prompt has left through the top edge. */
+  away: boolean;
+}
+
+/** The last share of a bubble's way through the dock line during which its
+ * fold is a whole pill (styles.css `prompt-bubble-dock`: whole from 80%,
+ * dissolving from 92%). A returning prompt takes its place back from the
+ * island only once it is that far back, so the island lifts off a pill of
+ * its own shape and the hand-over shows no seam; the same distance keeps a
+ * prompt resting on the line from flickering the island. */
+export const PROMPT_DOCK_SETTLE_SHARE = 0.2;
+
+interface MeasuredNode {
+  getAttribute(name: string): string | null;
+  getBoundingClientRect(): { top: number; bottom: number };
+  querySelector?(selector: string): MeasuredBubble | null;
+  offsetTop?: number;
+}
+
+interface MeasuredBubble {
+  getBoundingClientRect(): { left: number; right: number };
+  offsetParent: unknown;
+  offsetTop: number;
+  offsetHeight: number;
+  offsetWidth: number;
+}
+
+/** Each prompt's box, in prompt order; null when the row is not rendered
+ * (timeline windowing). A pending send counts until its message replaces it.
+ * A row with a bubble reports the bubble's layout box: the bubble pins and
+ * folds into the island with a scroll-driven `translate`, which its client
+ * rect would include, so its block edges come from the untransformed row plus
+ * the bubble's offset inside it. */
+export function promptRowBoxes(
+  timeline: { querySelectorAll(selector: string): Iterable<MeasuredNode> },
+  ids: readonly string[],
+): Array<PromptRowBox | null> {
+  const wanted = new Set(ids);
+  const boxes = new Map<string, PromptRowBox>();
+  for (const node of timeline.querySelectorAll("[data-msg-id], [data-pending-send]")) {
+    const id = node.getAttribute("data-msg-id") ?? node.getAttribute("data-pending-send");
+    if (id === null || !wanted.has(id) || boxes.has(id)) continue;
+    const row = node.getBoundingClientRect();
+    const bubble = node.querySelector?.(":scope > .bubble") ?? null;
+    if (!bubble) {
+      boxes.set(id, { top: row.top, bottom: row.bottom });
+      continue;
+    }
+    const inside = bubble.offsetParent === node ? bubble.offsetTop : bubble.offsetTop - (node.offsetTop ?? 0);
+    const { left, right } = bubble.getBoundingClientRect();
+    const top = row.top + inside;
+    boxes.set(id, { top, bottom: top + bubble.offsetHeight, left, right, width: bubble.offsetWidth });
+  }
+  return ids.map((id) => boxes.get(id) ?? null);
+}
+
+/** The prompt that owns the top of the reading area is the last one starting
+ * above `readingTop`; it is away once its whole row is above that line. The
+ * timeline renders its rows as a suffix (timelineWindow.ts), so a prompt that
+ * is not rendered sits above every rendered one: when no rendered prompt
+ * starts above the line, the newest unrendered one owns the top and is away.
+ * The caller only asks once the transcript has rendered rows. `wasAway` adds
+ * the slack for a prompt coming back. */
+export function promptReveal(
+  rows: ReadonlyArray<PromptRowBox | null>,
+  readingTop: number,
+  wasAway = false,
+): PromptReveal {
+  let index = -1;
+  let box: PromptRowBox | null = null;
+  let firstRendered = -1;
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    if (!row) continue;
+    if (firstRendered < 0) firstRendered = i;
+    if (row.top >= readingTop) break;
+    index = i;
+    box = row;
+  }
+  if (box) {
+    const slack = wasAway ? (box.bottom - box.top) * PROMPT_DOCK_SETTLE_SHARE : 0;
+    return { index, away: box.bottom <= readingTop + slack };
+  }
+  if (firstRendered > 0) return { index: firstRendered - 1, away: true };
+  if (firstRendered < 0 && rows.length > 0) return { index: rows.length - 1, away: true };
+  return { index: -1, away: false };
+}
+
+/** Which way the reader is going, from the transcript's scroll offsets. */
+export interface ScrollIntent {
+  /** The last offset seen. */
+  top: number;
+  /** Distance travelled in the current direction: down positive, up negative. */
+  travel: number;
+  /** Scrolling down: the island keeps out of the text being read. */
+  tucked: boolean;
+}
+
+/** Downward travel that tucks the island away: a reader moving on through the
+ * answer (or an answer streaming in under a followed tail). */
+export const TUCK_AFTER_PX = 12;
+/** Upward travel that brings it back: looking back is when it is wanted. */
+export const UNTUCK_AFTER_PX = 4;
+
+export function scrollIntent(top: number): ScrollIntent {
+  return { top, travel: 0, tucked: false };
+}
+
+/** The intent after the transcript scrolled to `top`. Travel restarts at a
+ * reversal, so a hand resting on the glass (sub-pixel jitter) never toggles
+ * the island, while a deliberate move either way does at once. */
+export function followScrollIntent(intent: ScrollIntent, top: number): ScrollIntent {
+  const delta = top - intent.top;
+  if (delta === 0) return intent;
+  const travel = Math.sign(delta) === Math.sign(intent.travel) ? intent.travel + delta : delta;
+  const tucked = travel >= TUCK_AFTER_PX ? true : travel <= -UNTUCK_AFTER_PX ? false : intent.tucked;
+  return { top, travel, tucked };
+}
+
+/** The widest the island (and a bubble folded into it) gets, and that share
+ * of the reading column on a narrow one. */
+export const PROMPT_DOCK_MAX_PX = 232;
+export const PROMPT_DOCK_MAX_SHARE = 0.64;
+
+/** The island's width for a bubble `bubbleWidth` wide in a column `columnWidth`
+ * wide: the bubble's own width, capped. The bubble's fold keeps the same width
+ * at its inline end, so the island lands exactly on it. */
+export function promptDockWidth(bubbleWidth: number, columnWidth: number): number {
+  return Math.max(0, Math.min(bubbleWidth, PROMPT_DOCK_MAX_PX, columnWidth * PROMPT_DOCK_MAX_SHARE));
+}

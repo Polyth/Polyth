@@ -520,12 +520,21 @@ test("prompt history settings default to the current session and 40 prompts", ()
   assert.equal(ui.parseUiSettings(JSON.stringify({ promptHistoryLimit: 9999 })).promptHistoryLimit, 200);
 });
 
-test("prompt bookmark preference defaults off and accepts only an explicit true", () => {
+test("the narrow prompt bookmark is on by default and follows the prompts; a record from before reads as on", () => {
   const defaults = ui.parseUiSettings(null);
-  assert.equal(defaults.pinLatestPrompt, false);
-  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: true })).pinLatestPrompt, true);
-  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: "yes" })).pinLatestPrompt, false);
-  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: false })).pinLatestPrompt, false);
+  assert.equal(defaults.pinLatestPrompt, true);
+  assert.equal(defaults.promptBookmarkMovable, false);
+  // Saved before the following bookmark: `false` was the old default, not a choice.
+  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: false })).pinLatestPrompt, true);
+  // Saved since: an explicit off stays off, and only `true` is on.
+  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: false, promptBookmarkMovable: false })).pinLatestPrompt, false);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: "yes", promptBookmarkMovable: false })).pinLatestPrompt, false);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: true, promptBookmarkMovable: true })).pinLatestPrompt, true);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ ...defaults, pinLatestPrompt: false })).pinLatestPrompt, false, "a whole saved record round-trips");
+  // The legacy switch accepts only `true`; the retired look choice is dropped.
+  assert.equal("promptBookmarkStyle" in ui.parseUiSettings(JSON.stringify({ promptBookmarkStyle: "icon" })), false);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkMovable: true })).promptBookmarkMovable, true);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkMovable: "yes" })).promptBookmarkMovable, false);
 });
 
 test("desktop prompt bookmark is a separate opt-in and the rail can be switched off", () => {

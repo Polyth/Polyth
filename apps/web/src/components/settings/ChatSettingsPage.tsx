@@ -759,6 +759,15 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
               <DisclosureRow {...rowProps("navigation")} label={tr("settings.pages.promptNavigatorGroup")} value={navigationValue}>
                 {blocksOnDevice([railBlock, narrowBookmarkBlock], screen)}
                 {bookmarkOn && (
+                  <Row label={tr("settings.pages.promptBookmarkMovable")} hint={tr("settings.pages.promptBookmarkMovableHint")} itemId="chat.promptBookmarkMovable">
+                    <Toggle
+                      on={ui.promptBookmarkMovable}
+                      onChange={(promptBookmarkMovable) => setUiSettings({ promptBookmarkMovable })}
+                      label={tr("settings.pages.promptBookmarkMovable")}
+                    />
+                  </Row>
+                )}
+                {bookmarkOn && ui.promptBookmarkMovable && (
                   <Row label={tr("settings.pages.pinLatestPromptPosition")} hint={tr("settings.pages.bookmarkPositionPlainHint")} itemId="chat.pinLatestPromptPosition">
                     <Button
                       size="sm"

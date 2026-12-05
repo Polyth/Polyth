@@ -8475,13 +8475,482 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   border-color: transparent;
   background: var(--material-glass);
   box-shadow: none;
-  /* Moving the toggle belongs to the toggle: without this the browser claims a
-     touch drag for panning and cancels the pointer stream mid-gesture. */
-  touch-action: none;
-  cursor: grab;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+/* Moving the legacy toggle belongs to the toggle: without this the browser
+   claims a touch drag for panning and cancels the pointer stream mid-gesture. */
+.prompt-bookmark[data-mode="movable"] .prompt-bookmark-toggle {
+  touch-action: none;
+  cursor: grab;
+}
+/* The prompt island (PromptBookmark.tsx). As a prompt bubble leaves the top
+   of the reading area it folds into a pill on its own inline-end edge at the
+   dock line (the top of the reading area: the transcript's scroll padding,
+   below a floating header); the island is that pill, floating where it folded, with
+   the prompt's opening words. One set of measures serves the fold, the island
+   and the island's face inside the open history (portaled to the body), so
+   each hand-over lands exactly. */
+:where(.timeline-viewport, .prompt-island-panel) {
+  --prompt-dock-h: calc(var(--font-response) * 2.3);
+  --prompt-dock-pad: 13px;
+  --prompt-dock-font: calc(var(--font-response) - 1px);
+}
+
+/* The fold, tied to the scroll by a view timeline inset by the scroll
+   padding (`auto`), so to the dock line:
+   from the moment the bubble's top reaches the line until its bottom does,
+   the bubble stays pinned to it (`translate` undoes the scroll); its bottom
+   and inline-start side close in to the island's pill (the cut is measured
+   per bubble, PromptBookmark.tsx) by 80%, its text fades while the island's
+   words come up in the pill, its meta row (time, actions) fades before the
+   answer carries it under the pill, and the finished pill dissolves into the
+   island over the last stretch. A returning prompt takes the place back from
+   the island while its pill is whole (PROMPT_DOCK_SETTLE_SHARE). Scrolling
+   back replays it all in reverse, out of the island. The row and its
+   measured geometry never move; engines without view timelines let the
+   bubble scroll away as before. */
+@media (max-width: 1100px) {
+  .timeline[data-prompt-bookmark][data-prompt-bookmark-sides~="narrow"] {
+    --prompt-dock-fold: prompt-bubble-dock;
+    --prompt-dock-fade: prompt-bubble-dock-fade;
+    --prompt-dock-words: prompt-bubble-dock-words;
+  }
+  .timeline[data-prompt-bookmark][data-prompt-bookmark-sides~="narrow"]:dir(rtl) { --prompt-dock-fold: prompt-bubble-dock-rtl; }
+}
+@media (min-width: 1101px) {
+  .timeline[data-prompt-bookmark][data-prompt-bookmark-sides~="wide"] {
+    --prompt-dock-fold: prompt-bubble-dock;
+    --prompt-dock-fade: prompt-bubble-dock-fade;
+    --prompt-dock-words: prompt-bubble-dock-words;
+  }
+  .timeline[data-prompt-bookmark][data-prompt-bookmark-sides~="wide"]:dir(rtl) { --prompt-dock-fold: prompt-bubble-dock-rtl; }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble {
+      /* Pinned, it lies over the answer scrolling up under it. */
+      position: relative;
+      z-index: 1;
+      view-timeline: --prompt-dock block;
+      view-timeline-inset: auto 0px;
+      animation: var(--prompt-dock-fold, none) linear forwards;
+      animation-timeline: --prompt-dock;
+      animation-range: exit 0% exit 100%;
+    }
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user.timeline-row-enter > .bubble {
+      animation: timeline-surface-in var(--motion-surface) var(--motion-ease) both, var(--prompt-dock-fold, none) linear forwards;
+      animation-timeline: auto, --prompt-dock;
+      animation-range: normal, exit 0% exit 100%;
+    }
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble > * {
+      animation: var(--prompt-dock-fade, none) linear forwards;
+      animation-timeline: --prompt-dock;
+      animation-range: exit 2% exit 28%;
+    }
+    /* The bubble's timeline, lent to its row for the meta row below it. */
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user { timeline-scope: --prompt-dock; }
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .msg-meta {
+      animation: var(--prompt-dock-fade, none) linear forwards;
+      animation-timeline: --prompt-dock;
+      animation-range: exit 0% exit 30%;
+    }
+    /* The island's face, drawn by the bubble itself over its top inline-end
+       corner (border box), as wide as the pill and outlined where the fold
+       cuts through the bubble. */
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::after {
+      content: attr(data-prompt-words);
+      position: absolute;
+      top: -1px;
+      right: -1px;
+      box-sizing: border-box;
+      inline-size: calc(100% + 2px - var(--prompt-dock-cut, 0px));
+      block-size: var(--prompt-dock-h);
+      padding-inline: var(--prompt-dock-pad);
+      border-radius: calc(var(--prompt-dock-h) / 2);
+      box-shadow: inset 0 0 0 1px var(--bubble-user-line);
+      color: color-mix(in srgb, var(--text) 88%, transparent);
+      font-size: var(--prompt-dock-font);
+      line-height: var(--prompt-dock-h);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0;
+      pointer-events: none;
+      animation: var(--prompt-dock-words, none) linear forwards;
+      animation-timeline: --prompt-dock;
+      animation-range: exit 32% exit 60%;
+    }
+    .timeline[data-prompt-bookmark]:dir(rtl) > .msg.user > .bubble::after { right: auto; left: -1px; }
+  }
+}
+/* `translate` runs linearly end to end (the pin); the pill is whole at 80%. */
+@keyframes prompt-bubble-dock {
+  0% {
+    translate: 0 0;
+    clip-path: inset(-12px round calc(var(--radius-card) + 12px));
+  }
+  80% { clip-path: inset(0 0 calc(100% - var(--prompt-dock-h)) var(--prompt-dock-cut, 0px) round calc(var(--prompt-dock-h) / 2)); }
+  92% { opacity: 1; }
+  100% {
+    translate: 0 100%;
+    clip-path: inset(0 0 calc(100% - var(--prompt-dock-h)) var(--prompt-dock-cut, 0px) round calc(var(--prompt-dock-h) / 2));
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes prompt-bubble-dock-rtl {
+  0% {
+    translate: 0 0;
+    clip-path: inset(-12px round calc(var(--radius-card) + 12px));
+  }
+  80% { clip-path: inset(0 var(--prompt-dock-cut, 0px) calc(100% - var(--prompt-dock-h)) 0 round calc(var(--prompt-dock-h) / 2)); }
+  92% { opacity: 1; }
+  100% {
+    translate: 0 100%;
+    clip-path: inset(0 var(--prompt-dock-cut, 0px) calc(100% - var(--prompt-dock-h)) 0 round calc(var(--prompt-dock-h) / 2));
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes prompt-bubble-dock-fade { to { opacity: 0; } }
+@keyframes prompt-bubble-dock-words { to { opacity: 1; } }
+
+/* The island rests on the dock line at the bubble's inline-end edge, as wide
+   as the bubble's pill (measured, PromptBookmark.tsx). It is out while its
+   prompt is gone and the reader goes back up or rests; while the chat scrolls
+   down it tucks up out of the text, the way the content goes, and drops back
+   in on the way up. A returning prompt takes its place where it stands, so it
+   only fades then. Hidden, it is never hit or focused. */
+.prompt-island {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--space-1));
+  inset-inline-end: var(--prompt-island-end, var(--space-3));
+  inline-size: var(--prompt-island-w, fit-content);
+  max-inline-size: 100%;
+  block-size: var(--prompt-dock-h);
+  border-radius: calc(var(--prompt-dock-h) / 2);
+  box-shadow: var(--material-glass-shadow);
+  transform-origin: 50% 0;
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 calc(-1 * (var(--prompt-dock-h) + var(--space-3)));
+  scale: 0.86;
+  transition:
+    translate 200ms var(--motion-window-exit-ease),
+    scale 200ms var(--motion-window-exit-ease),
+    opacity 160ms var(--motion-ease),
+    visibility 0s linear 200ms;
+}
+.prompt-island[data-shown] {
+  translate: none;
+  scale: none;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    translate 380ms var(--motion-stack-ease),
+    scale 380ms var(--motion-stack-ease),
+    opacity 160ms var(--motion-ease),
+    visibility 0s;
+}
+.prompt-island[data-leave="return"]:not([data-shown]) {
+  translate: none;
+  scale: none;
+  transition: opacity 90ms linear, visibility 0s linear 90ms;
+}
+/* Open, the history is the island; closing, its fold lands on it, and the
+   island takes over from the landed fold at once. */
+.prompt-island[data-open] { opacity: 0; transition: none; }
+.prompt-island[data-landed] { transition: none; }
+
+/* The pill's face: the user bubble's own fill, edge and highlight, the words
+   where the folded bubble draws them. */
+.prompt-island-face {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  padding: 0 calc(var(--prompt-dock-pad) - 1px);
+  border: 1px solid var(--bubble-user-line);
+  border-radius: calc(var(--prompt-dock-h) / 2);
+  background: var(--bubble-user-bg);
+  box-shadow: var(--material-glass-highlight);
+  color: color-mix(in srgb, var(--text) 88%, transparent);
+  font: inherit;
+  font-size: var(--prompt-dock-font);
+  line-height: 1.2;
+  text-align: start;
+}
+.prompt-island-words {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-island-button {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: scale var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+}
+/* A finger's reach around the slim pill. */
+.prompt-island-button::before {
+  content: "";
+  position: absolute;
+  inset: min(0px, calc((var(--prompt-dock-h) - var(--tap)) / 2)) 0;
+}
+.prompt-island-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.prompt-island-button:active { scale: 0.97; }
+@media (hover: hover) {
+  .prompt-island-button:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bubble-user-line)); }
+}
+/* A package tab has something saved in this chat. */
+.prompt-island[data-filled] .prompt-island-button::after {
+  content: "";
+  order: -1;
+  flex: none;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-end: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .prompt-island-face {
+    background: radial-gradient(140% 140% at 50% 50%,
+      color-mix(in srgb, var(--bubble-user-bg) var(--material-glass-readable-fill), transparent) 0%,
+      color-mix(in srgb, var(--bubble-user-bg) var(--material-glass-readable-edge), transparent) 100%);
+    background-clip: padding-box;
+    -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+    backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
+  }
+}
+/* Scrolling on to another prompt's answer changes the words in place. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-animations="true"]) .prompt-island[data-shown]:not([data-open]) .prompt-island-words {
+    animation: prompt-island-words-in var(--motion-surface) var(--motion-ease);
+  }
+}
+@keyframes prompt-island-words-in {
+  from { opacity: 0; translate: 0 35%; }
+}
+/* Without motion the island only fades. */
+@media (prefers-reduced-motion: reduce) {
+  .prompt-island, .prompt-island-button { translate: none; scale: none; }
+}
+html[data-reduce-animations="true"] :is(.prompt-island, .prompt-island-button),
+body[data-desktop-low-resource="true"] :is(.prompt-island, .prompt-island-button) {
+  translate: none;
+  scale: none;
+}
+
+/* The open island: one soft bubble of the island's own material (the user
+   bubble's tint in glass, grown from the pill), the prompts inside it as quiet
+   lines of text, newest last; the one that folded in reads in full ink on a
+   soft wash. PromptBookmark.tsx lifts and clips its first frame to the
+   island, then lets it grow; the island's own line grows out of the pill to
+   its place while the pill's face rides along onto it, and the others open
+   out around it. Themes shape popovers through tokens (`--radius-surface`,
+   `--look-float-radius`, the glass tint), so the bubble sets those here
+   rather than outranking their rules. */
+.ui-popover.prompt-island-panel {
+  --prompt-island-radius: calc(var(--prompt-dock-h) / 2 + 5px);
+  --prompt-island-pad: 5px;
+  --radius-surface: var(--prompt-island-radius);
+  --look-float-radius: var(--prompt-island-radius);
+  --material-glass: var(--bubble-user-bg);
+  --material-glass-strong: var(--bubble-user-bg);
+  --sidebar-glass-surface: var(--bubble-user-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--prompt-island-pad);
+  overflow: hidden;
+  border-color: var(--bubble-user-line);
+  border-radius: var(--prompt-island-radius);
+  animation: none;
+}
+.ui-popover.prompt-bookmark-peek.prompt-island-panel {
+  inline-size: min(300px, calc(100vw - var(--safe-left) - var(--safe-right) - 2 * var(--screen-gutter)));
+}
+/* Over the bubble's own tint the face is only its edge and words. */
+.prompt-island-seed {
+  --bubble-user-bg: transparent;
+  position: absolute;
+  inset-block-start: 0;
+  right: var(--prompt-island-seed-right, 0px);
+  inline-size: var(--prompt-island-seed-w, 0px);
+  block-size: var(--prompt-island-seed-h, var(--prompt-dock-h));
+  z-index: 1;
+  box-shadow: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.prompt-island-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-2);
+  scrollbar-width: none;
+}
+/* Where the list runs on past the bubble's edge, the lines melt into it
+   (its own scroll timeline moves the fade from the end to the start). */
+@property --prompt-island-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --prompt-island-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@supports (animation-timeline: scroll()) {
+  .prompt-island-list {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--prompt-island-fade-start), #000 calc(100% - var(--prompt-island-fade-end)), transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 var(--prompt-island-fade-start), #000 calc(100% - var(--prompt-island-fade-end)), transparent);
+    animation: prompt-island-list-fade linear both;
+    animation-timeline: scroll(self);
+  }
+}
+@keyframes prompt-island-list-fade {
+  from { --prompt-island-fade-start: 0px; --prompt-island-fade-end: 22px; }
+  12% { --prompt-island-fade-start: 22px; }
+  88% { --prompt-island-fade-end: 22px; }
+  to { --prompt-island-fade-start: 22px; --prompt-island-fade-end: 0px; }
+}
+.prompt-island-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: calc(var(--prompt-island-radius) - var(--prompt-island-pad));
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  font: inherit;
+  font-size: var(--prompt-dock-font);
+  line-height: 1.38;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), scale var(--motion-fast) var(--motion-ease);
+}
+.prompt-island-row-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-inline-size: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+/* The prompt that folded into the island: in full ink, on a soft wash. */
+.prompt-island-row[data-here] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.prompt-island-row[data-here] .prompt-island-row-text { -webkit-line-clamp: 3; }
+.prompt-island-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.prompt-island-row:active:where(:not(:disabled)) { scale: 0.98; }
+.prompt-island-row:disabled { cursor: wait; }
+@media (hover: hover) {
+  .prompt-island-row:hover:where(:not(:disabled)) {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+}
+@media (pointer: coarse) {
+  .prompt-island-row { min-block-size: 40px; }
+}
+.prompt-island-list .prompt-nav-page {
+  flex: none;
+  align-self: center;
+  inline-size: auto;
+  min-inline-size: max(var(--hit-min), 32px);
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 45%, transparent);
+}
+/* Closing pours the history back into the island: the exit ghost (a copy of
+   the last frame, exitGhost.ts) shrinks to the island's rect, measured at the
+   close, while every bubble goes back the way it came out (PromptBookmark.tsx
+   writeFoldPaths): the island's own bubble onto the island, handing over to
+   the island's face riding in from it, the others closing in on it as they
+   fade. A copy runs no animations of its own, so its children read the
+   fold's progress from inherited values: `--prompt-island-fold` (eased) for
+   their moves, `--prompt-island-fold-fade` (linear) for their fades. */
+@property --prompt-island-fold {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --prompt-island-fold-fade {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.ui-popover.prompt-island-panel[data-fold="island"][data-exit-ghost="popover"] {
+  animation:
+    prompt-island-fold 340ms cubic-bezier(0.32, 0.72, 0, 1) both,
+    prompt-island-fold-fade 340ms linear both !important;
+}
+.prompt-island-panel[data-exit-ghost] .prompt-island-row {
+  translate:
+    calc(var(--prompt-island-fold-x, 0px) * var(--prompt-island-fold))
+    calc(var(--prompt-island-fold-y, 0px) * var(--prompt-island-fold));
+  scale: calc(1 + (var(--prompt-island-fold-scale, 1) - 1) * var(--prompt-island-fold));
+  opacity: clamp(0, calc(1 - var(--prompt-island-fold-fade) * 2.4), 1);
+  transition: none;
+}
+.prompt-island-panel[data-exit-ghost] .prompt-island-row[data-here] {
+  opacity: clamp(0, calc((0.62 - var(--prompt-island-fold-fade)) * 4.2), 1);
+}
+/* The pill hands over first, its words once the bubble's text is gone. */
+.prompt-island-panel[data-exit-ghost] .prompt-island-seed {
+  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.35) * 4), 1);
+}
+.prompt-island-panel[data-exit-ghost] .prompt-island-seed .prompt-island-words {
+  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.6) * 4), 1);
+}
+.prompt-island-panel[data-exit-ghost] .prompt-island-seed[data-travels] {
+  translate:
+    calc(var(--prompt-island-face-x, 0px) * (1 - var(--prompt-island-fold)))
+    calc(var(--prompt-island-face-y, 0px) * (1 - var(--prompt-island-fold)));
+  scale: calc(var(--prompt-island-face-scale, 1) + (1 - var(--prompt-island-face-scale, 1)) * var(--prompt-island-fold));
+}
+.prompt-island-panel[data-exit-ghost] > :not(.prompt-island-seed, .prompt-island-list),
+.prompt-island-panel[data-exit-ghost] .prompt-island-list > :not(.prompt-island-row) {
+  opacity: clamp(0, calc(1 - var(--prompt-island-fold-fade) * 4), 1);
+}
+@keyframes prompt-island-fold {
+  from {
+    --prompt-island-fold: 0;
+    translate: 0 0;
+    clip-path: inset(-32px round 32px);
+  }
+  to {
+    --prompt-island-fold: 1;
+    translate: 0 var(--prompt-island-seed-dy, 0px);
+    clip-path: var(--prompt-island-seed-clip, inset(0 round 0));
+  }
+}
+@keyframes prompt-island-fold-fade {
+  from { --prompt-island-fold-fade: 0; }
+  to { --prompt-island-fold-fade: 1; }
 }
 .prompt-bookmark .prompt-bookmark-toggle:focus-visible,
 .prompt-bookmark .prompt-bookmark-toggle[aria-expanded="true"] {
