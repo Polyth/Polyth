@@ -758,6 +758,18 @@ line-height: var(--font-meta-lh, 1.4);
 }
 .isolation-list-badge svg { width: calc(var(--icon-sm) - 3px); height: calc(var(--icon-sm) - 3px); }
 .isolation-list-badge.is-merged { color: var(--success); }
+/* A merge started from the row's menu: a spinner the size of the lock it
+   replaces, then the merged mark lands with the card's glyph swap. */
+.isolation-list-badge .ui-spinner {
+  width: calc(var(--icon-sm) - 3px);
+  height: calc(var(--icon-sm) - 3px);
+  border-width: 1.5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-animations="true"]) .isolation-list-badge.is-landed svg {
+    animation: isolation-card-glyph-in 420ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  }
+}
 .isolation-push-field {
   display: flex;
   flex-direction: column;

@@ -146,9 +146,14 @@ a return rather than a discard. The Git package contributes the matching
 session-menu entry through `sidebar.session.actions` (desktop row menu and the
 phone Navigator's and overview Recent rows' hold menus): it reads isolation status when the menu
 opens and offers **Return to {branch}** with nothing to integrate,
-**Integrate into {branch}** (confirm, then the full merge-back) when the card's
-merge is allowed, or opens the session so the isolation card can explain a
-conflict, delegated work or an unavailable destination.
+**Integrate into {branch}** (confirm, then the full merge-back) whenever there
+are changes. The entry always merges, even when the status read predicted a
+refusal (conflict, overlapping edits in the destination, delegated work, an
+unavailable destination): the server re-checks. While the request runs the
+row's `IsolationListBadge` swaps its lock for a spinner, then lands as the
+green merged mark (`isolationIntegrating.ts`); a refusal shows the server's
+reason with **Open chat**, which opens the session as a row tap does so its
+isolation card can offer the way forward.
 
 An existing ordinary chat can move into isolation:
 `POST /api/isolation/:sessionId/isolate` (`isolateSession`). The session menu

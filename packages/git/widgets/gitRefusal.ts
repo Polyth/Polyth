@@ -75,6 +75,9 @@ export interface GitRefusalContext {
   startChatIn?: (projectId: string, worktreePath: string) => void;
   /** Show the Changes tab. */
   reviewChanges?: () => void;
+  /** The way forward when no fixable refusal applies (e.g. open the chat
+   *  whose isolation card explains a refused merge). */
+  fallback?: UiErrorAction;
 }
 
 export function gitRefusalAction(cause: unknown, context: GitRefusalContext = {}): UiErrorAction | null {
@@ -104,5 +107,8 @@ export function gitRefusalAction(cause: unknown, context: GitRefusalContext = {}
  *  Git's own explanation instead of a generic "couldn't update". */
 export function reportGitError(action: string, cause: unknown, context?: GitRefusalContext): void {
   const branch = branchRefusalOf(cause);
-  setUiError(branch ? branchRefusalMessage(branch) : friendlyError(action, cause), gitRefusalAction(cause, context));
+  setUiError(
+    branch ? branchRefusalMessage(branch) : friendlyError(action, cause),
+    gitRefusalAction(cause, context) ?? context?.fallback ?? null,
+  );
 }

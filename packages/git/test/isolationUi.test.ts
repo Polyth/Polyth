@@ -107,6 +107,38 @@ test("IsolationListBadge names Isolated when isolation is present and is absent 
   }
 });
 
+test("IsolationListBadge turns the lock into a spinner while the row menu merges, then lands as merged", async () => {
+  const { markIntegrating, markIntegrationLanded, clearIntegration } = await import("../widgets/isolationIntegrating.ts");
+  const session = projection("list-badge-integrating", { ...base, state: "merge-ready" });
+  seedSessionCache(session);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(IsolationListBadge, { sessionId: session.id })); await wait(); });
+    assert.equal(container.querySelector(".isolation-list-badge")?.getAttribute("aria-label"), tr("isolation.isolated"));
+    await act(async () => { markIntegrating(session.id, "main"); await wait(); });
+    const busy = container.querySelector(".isolation-list-badge.is-integrating");
+    assert.ok(busy?.querySelector(".ui-spinner"));
+    assert.equal(busy?.getAttribute("aria-label"), tr("isolation.integratingInto", { branch: "main" }));
+    // Cleanup may already have dropped isolation and the merge receipt.
+    await act(async () => {
+      seedSessionCache({ id: session.id, projectId: "ui-test", title: "t", status: "idle", createdAt: 1, updatedAt: 2 });
+      markIntegrationLanded(session.id, "main");
+      await wait();
+    });
+    const landed = container.querySelector(".isolation-list-badge.is-merged.is-landed");
+    assert.ok(landed?.querySelector("svg"));
+    assert.equal(landed?.getAttribute("aria-label"), tr("isolation.mergedIntoBranch", { branch: "main" }));
+    await act(async () => { clearIntegration(session.id); await wait(); });
+    assert.equal(container.querySelector(".isolation-list-badge"), null);
+  } finally {
+    clearIntegration(session.id);
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
 test("IsolationListBadge marks a merged session with the branch it merged into", async () => {
   const merged: SessionProjection = {
     id: "list-badge-merged", projectId: "ui-test", title: "merged", status: "idle", createdAt: 1, updatedAt: 1,
@@ -1287,10 +1319,55 @@ test("session menu integrates committed work after confirmation and never offers
     assert.deepEqual(calls, []);
     await act(async () => { resolveAlert(true); await wait(); await wait(); });
     assert.deepEqual(calls, ["merge:menu-merge"]);
+    const { integrationMarkOf } = await import("../widgets/isolationIntegrating.ts");
+    assert.equal(integrationMarkOf("menu-merge")?.phase, "landed", "the row's badge lands as merged");
   } finally {
     await view.close();
     api.isolationStatus = originalStatus;
     api.isolationReturn = originalReturn;
+    api.isolationMerge = originalMerge;
+  }
+});
+
+test("session menu integrates even when the status predicted a refusal, and a refusal offers the chat", async () => {
+  const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
+  const { getState, setSidebarOpen, clearUiError } = await import("../../../apps/web/src/store.ts");
+  const { integrationMarkOf } = await import("../widgets/isolationIntegrating.ts");
+  const originalStatus = api.isolationStatus;
+  const originalMerge = api.isolationMerge;
+  const isolation: SessionIsolation = { ...base, state: "merge-ready" };
+  // Overlapping edits in the destination: the status read says no merge yet.
+  api.isolationStatus = async () => ({ isolation, effectiveState: "merge-ready", suggestion: readySuggestion, actions: { ...allowAll, canMerge: false } });
+  const calls: string[] = [];
+  let refuse: (cause: Error) => void = () => {};
+  api.isolationMerge = (id) => {
+    calls.push(`merge:${id}`);
+    return new Promise((_resolve, reject) => { refuse = reject; });
+  };
+  let closed = 0;
+  const view = await mountMenuAction(projection("menu-refused", isolation), () => { closed++; });
+  try {
+    const label = tr("isolation.integrateInto", { branch: "main" });
+    assert.equal(buttons(view.container).some((b) => b.textContent === `${label}…`), false, "the entry no longer just opens the chat");
+    const entry = buttons(view.container).find((b) => b.textContent === label);
+    assert.ok(entry);
+    await act(async () => { entry!.click(); await wait(); });
+    assert.equal(closed, 1);
+    await act(async () => { resolveAlert(true); await wait(); await wait(); });
+    assert.deepEqual(calls, ["merge:menu-refused"]);
+    assert.deepEqual(integrationMarkOf("menu-refused"), { phase: "integrating", branch: "main" }, "the row's badge shows the merge running");
+    await act(async () => { refuse(new Error("The destination has uncommitted edits in the same files")); await wait(); await wait(); });
+    assert.equal(integrationMarkOf("menu-refused"), null);
+    const action = getState().uiErrorAction;
+    assert.equal(action?.label, tr("notify.openChat"), "a refusal offers the chat, whose card has the way forward");
+    setSidebarOpen(true);
+    void action!.run();
+    assert.equal(getState().sidebarOpen, false, "opening the chat closes the phone Navigator");
+  } finally {
+    clearUiError();
+    setSidebarOpen(false);
+    await view.close();
+    api.isolationStatus = originalStatus;
     api.isolationMerge = originalMerge;
   }
 });

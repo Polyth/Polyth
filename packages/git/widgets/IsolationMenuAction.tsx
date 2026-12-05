@@ -3,7 +3,9 @@ import type { IsolationStatusDto, Project, SessionStatus } from "@polyth/contrac
 import { isManagedIsolationBranch, isolationBlocksUserMutation, projectIsolationLevel, SESSION_PURPOSE_CONVERSATION } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { reportGitError } from "./gitRefusal.ts";
-import { activateSession, upsertSession, useStore } from "../../../apps/web/src/store.ts";
+import { clearIntegration, markIntegrating, markIntegrationLanded } from "./isolationIntegrating.ts";
+import { setSidebarOpen, upsertSession, useStore } from "../../../apps/web/src/store.ts";
+import { openSession } from "../../../apps/web/src/init.ts";
 import { announce } from "../../../apps/web/src/components/a11y/announce.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { CombineIcon, Icon, LockIcon, UndoIcon, confirmAlert } from "../../../apps/web/src/components/ui/index.ts";
@@ -77,7 +79,8 @@ function IsolateSessionItem({ sessionId, closeMenu }: { sessionId: string; close
  * Session-menu entry for a session working in an isolated workspace. With
  * nothing to integrate it returns the session to its original workspace;
  * with changes it runs the same integration as the card's primary button
- * (commit, merge, return, clean up). The status is read when the menu opens,
+ * (commit, merge, return, clean up), shown on the row's badge while it runs.
+ * The status is read when the menu opens,
  * and the server re-checks it, so a stale menu cannot discard work. An
  * ordinary chat is offered the move into isolation instead.
  */
@@ -127,13 +130,16 @@ export function IsolationMenuAction({ sessionId, status: sessionStatus, closeMen
   const choice = status ? isolationMenuChoice(status, sessionStatus) : null;
   if (!choice) return null;
 
+  // Open the chat exactly as tapping its row does: the drawer (the phone
+  // Navigator) closes with its own motion and the chat view replaces whatever
+  // page or window was showing.
+  const openChat = () => {
+    setSidebarOpen(false);
+    void openSession(sessionId).catch((cause) => reportGitError(tr("common.error"), cause));
+  };
+
   const run = async () => {
     closeMenu?.();
-    if (choice.kind === "open") {
-      // The isolation card in the session explains what blocks integration.
-      activateSession(sessionId);
-      return;
-    }
     if (choice.kind === "return") {
       try {
         upsertSession(await api.isolationReturn(sessionId));
@@ -148,18 +154,27 @@ export function IsolationMenuAction({ sessionId, status: sessionStatus, closeMen
       confirmLabel: tr("isolation.merge"),
       destructive: false,
     })) return;
+    // The entry does what it says even when the status read predicted a
+    // refusal (an open conflict, overlapping edits in the destination,
+    // delegated work): the server re-checks and either merges or says why.
+    // The row's badge shows the work meanwhile; a refusal offers the chat,
+    // whose isolation card has the way forward.
+    markIntegrating(sessionId, choice.branch);
+    announce(tr("isolation.integratingInto", { branch: choice.branch }));
     try {
       const result = await api.isolationMerge(sessionId);
       upsertSession(result.session);
+      markIntegrationLanded(sessionId, choice.branch);
       announce(tr("isolation.mergedIntoBranch", { branch: choice.branch }));
     } catch (cause) {
-      reportGitError(tr("common.error"), cause);
+      clearIntegration(sessionId);
+      reportGitError(tr("common.error"), cause, { fallback: { label: tr("notify.openChat"), run: openChat } });
     }
   };
 
   const label = choice.kind === "return"
     ? tr("isolation.returnTo", { branch: choice.branch })
-    : tr("isolation.integrateInto", { branch: choice.branch }) + (choice.kind === "open" ? "…" : "");
+    : tr("isolation.integrateInto", { branch: choice.branch });
   return (
     <button type="button" role="menuitem" className="ui-menu-item" onClick={() => void run()}>
       <Icon icon={choice.kind === "return" ? UndoIcon : CombineIcon} size="sm" />

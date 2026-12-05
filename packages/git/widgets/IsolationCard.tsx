@@ -7,6 +7,7 @@ import { reportGitError } from "./gitRefusal.ts";
 import { activateSession, clearRuntimeFeatures, getState, openChanges, setSessions, upsertSession, useStore, workspacePresentationKey, type AppState } from "../../../apps/web/src/store.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { createIsolationClient } from "./isolationClient.ts";
+import { useIntegrationMark } from "./isolationIntegrating.ts";
 import {
   CARD_DONE_BEAT_MS,
   cardCanAnimate,
@@ -1429,10 +1430,26 @@ export function IsolationListBadge({ sessionId }: { sessionId: string }) {
     return session?.isolationSummary === "git-worktree" || session?.isolation?.kind === "git-worktree"
       || session?.branch?.startsWith("polyth/isolate/") === true;
   });
-  if (mergedInto !== null) {
-    const label = tr("isolation.mergedIntoBranch", { branch: targetLabel(mergedInto) });
+  // A merge started from the row's menu: the lock turns into a spinner, then
+  // lands as the merged mark (also when cleanup already dropped the receipt).
+  const integration = useIntegrationMark(sessionId);
+  if (integration?.phase === "integrating") {
+    const label = tr("isolation.integratingInto", { branch: integration.branch });
     return (
-      <span className="isolation-list-badge is-merged" title={label} aria-label={label}>
+      <span className="isolation-list-badge is-integrating" role="img" title={label} aria-label={label}>
+        <span className="ui-spinner ui-spinner--sm" aria-hidden="true" />
+      </span>
+    );
+  }
+  if (mergedInto !== null || integration?.phase === "landed") {
+    const label = tr("isolation.mergedIntoBranch", { branch: mergedInto !== null ? targetLabel(mergedInto) : integration!.branch });
+    return (
+      <span
+        className={`isolation-list-badge is-merged${integration?.phase === "landed" ? " is-landed" : ""}`}
+        role="img"
+        title={label}
+        aria-label={label}
+      >
         <BranchIcon aria-hidden="true" />
       </span>
     );
