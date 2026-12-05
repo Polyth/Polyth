@@ -169,6 +169,8 @@ test("notes are collected from the marked source range and rendered by section",
     commit("Add view tabs to the header", "apps/web/src/tabs.ts", "Tabs sit in the header. They scroll.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>");
     commit("fix(desktop): keep updates on the chosen channel", "apps/desktop/src/main.ts", "Co-Authored-By: devmaxer <max@polyth.top>", "Ada <ada@example.com>");
     commit("Document the channels", "docs/operations/releases.md");
+    // A squashed local merge reads as a change but means nothing to a reader.
+    commit("Merge isolated session into devel", "apps/web/src/merge.ts");
     commit("WIP checkpoint", "apps/web/src/b.ts");
 
     const base = release("v0.1.137", { body: `old\n${releaseMarker("stable", first)}` });

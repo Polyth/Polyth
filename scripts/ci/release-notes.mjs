@@ -84,7 +84,8 @@ const VERB_SECTIONS = [
 ];
 /** A commit touching only these paths is maintenance whatever its subject says. */
 const MAINTENANCE_PATH = /(^|\/)(docs?|tests?|__tests__|\.agents|\.github|\.claude|\.pi)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.md$|^AGENTS\.md$|^scripts\/|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|Cargo\.lock)$/;
-const NOISE_SUBJECT = /^(wip\b|fixup!|squash!|amend!|merge (branch|remote-tracking|pull request|origin))/i;
+// "Merge X into Y" is a squashed local merge, not a change a reader can act on.
+const NOISE_SUBJECT = /^(wip\b|fixup!|squash!|amend!|merge (branch|remote-tracking|pull request|origin)\b|merge\b.*\binto\b)/i;
 
 const NOREPLY_LOGIN = /^(?:\d+\+)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))@users\.noreply\.github\.com$/i;
 
