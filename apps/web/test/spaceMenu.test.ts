@@ -120,7 +120,7 @@ test("a Space draws its own icon in place of the monogram, and only one that is 
   const draw = (space: SpaceSummaryDto | JoinedSpaceDto) => renderToStaticMarkup(createElement(SpaceGlyph, { space, bare: true }));
 
   // No icon: the outlined monogram of the name the person sees.
-  assert.match(draw(own("a", "Personal")), /class="space-mark"[^>]*>P</);
+  assert.match(draw(own("a", "Personal")), /class="space-mark"[^>]*><svg class="space-mark-letter"><text[^>]*>P</);
 
   // A glyph or emoji is drawn as text, in the Space's colour when it has one.
   const emoji = draw(own("a", "Personal", { icon: "🚀", color: "#3388ff" }));
@@ -147,7 +147,7 @@ test("a Space draws its own icon in place of the monogram, and only one that is 
   ]) {
     const joined = { ...there("j", "Design", "Acme"), icon };
     assert.equal(spaceIcon(joined), "", icon.slice(0, 40));
-    assert.match(draw(joined), /class="space-mark"[^>]*>D</);
+    assert.match(draw(joined), /class="space-mark"[^>]*><svg class="space-mark-letter"><text[^>]*>D</);
   }
   const tinted = draw(own("a", "Personal", { color: "red;background:url(x)" }));
   assert.doesNotMatch(tinted, /style=/);

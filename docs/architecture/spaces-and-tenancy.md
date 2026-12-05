@@ -161,6 +161,14 @@ New:
 - `POST /api/spaces/:id/activate` (remembers the choice, sets `polyth_space`)
 - `GET|POST /api/spaces/:id/members`, `DELETE /api/spaces/:id/members/:userId`
 
+A person's first Space is called by this server's name: every Space list
+(`state()` in `packages/server/src/routes/spaces.ts`, `namedAfterServer`)
+reports the default Space that still carries its created name ("Personal")
+under the name the owner chose in Settings → Server name, as long as exactly
+one such Space is in that person's list. Nothing is stored; renaming the Space
+replaces it. With no chosen server name the stored name stays: the host name
+is never used (`JoinedSpacesService.serverName()`).
+
 A Space carries an optional `color` (a hex value) and `icon`, set by a Space
 admin through `POST` / `PATCH /api/spaces`; an empty string clears a field, an
 absent one keeps it. An icon is what a project icon is: a glyph or emoji of at
