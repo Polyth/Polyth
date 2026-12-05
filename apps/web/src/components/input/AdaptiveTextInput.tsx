@@ -38,8 +38,12 @@ export interface TextInputHandle {
   getSelection(): { start: number; end: number };
   isComposing(): boolean;
   /** Commit an active IME composition now (a Send tap while a phone keyboard
-   *  still holds the last word). No-op when nothing is being composed. */
-  finishComposition(): void;
+   *  still holds the last word). No-op when nothing is being composed.
+   *  `inPlace` closes it without moving focus, for a write that does not come
+   *  from a tap (live dictation): outside a tap a blur may take the phone
+   *  keyboard away, and the script write that follows cancels the platform's
+   *  composition anyway. */
+  finishComposition(opts?: { inPlace?: boolean }): void;
   /** Have the platform redraw the caret where the text now is, after the
    *  layout around the focused field changed without a selection change.
    *  iOS draws the caret above the page and does not measure it again when
@@ -204,8 +208,12 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     isComposing() {
       return gate.current.composing;
     },
-    finishComposition() {
+    finishComposition(opts) {
       if (!gate.current.composing) return;
+      if (opts?.inPlace) {
+        closeComposition();
+        return;
+      }
       const el = taRef.current;
       // Moving focus is the portable way to make the platform IME commit:
       // browsers end the composition (compositionend) before blur, and the

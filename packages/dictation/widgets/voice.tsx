@@ -35,6 +35,7 @@ import { api } from "@polyth/session/web-api";
 import { startStreamingDictation, type StreamingDictation } from "./dictationClient.ts";
 import { sendRecording, startRecording, type ActiveRecording, type Recording } from "./recordedDictation.ts";
 import { RecordingWave, WaveHistory, useWaveMotion, waveLevel } from "./recordingWave.tsx";
+import { keepScreenAwake } from "./screenAwake.ts";
 import { createSpeechOutput, primeSpeechOutput, type SpeechOutput, type SpeechOutputSettings } from "./speechOutput.ts";
 import { canStartDirectProvider, startDirectProvider } from "./directProviders.ts";
 import { announce } from "../../../apps/web/src/components/a11y/live.tsx";
@@ -435,6 +436,10 @@ let micOwners = 0;
 
 /** How often the open popover re-reads a running download. */
 const DOWNLOAD_POLL_MS = 2_000;
+/** A browser recognizer that ends sooner than this without a word counts as a
+ *  failed restart; after BROWSER_QUICK_END_LIMIT of them in a row the run ends. */
+const BROWSER_QUICK_END_MS = 1_500;
+const BROWSER_QUICK_END_LIMIT = 3;
 
 // Set while the package is installed; the widget itself gets no host.
 let openVoiceSetup: (sectionId?: "setup" | "listening") => void = () => {};
@@ -465,6 +470,8 @@ function MicButton() {
   const [recordCapability, setRecordCapability] = useState<{ available: boolean; reason?: string } | null>(null);
   const browserTranscriptRef = useRef("");
   const browserCommitRef = useRef(false);
+  /** The person ended this browser dictation; the recognizer's end is final. */
+  const browserStopRef = useRef(false);
   const startGeneration = useRef(0);
   const originScopeRef = useRef<string | null>(null);
   const previousComposerScope = useRef(composerScope);
@@ -649,14 +656,26 @@ function MicButton() {
     return () => { cancelled = true; };
   }, [recordPreferred, provider, transport, processingPolicy, engineEpoch]);
 
-  // The recording's length, the only sign of progress while no words appear.
+  // How long the person has been dictating. A recording counts the audio it
+  // holds; live dictation counts from the moment the microphone opened.
   useEffect(() => {
-    if (phase !== "recording") return;
-    const tick = () => setElapsedMs(recorderRef.current?.elapsedMs() ?? 0);
+    if (phase !== "recording" && phase !== "listening") return;
+    const since = Date.now();
+    const tick = () => setElapsedMs(phase === "recording"
+      ? recorderRef.current?.elapsedMs() ?? 0
+      : Date.now() - since);
     tick();
     const timer = setInterval(tick, 250);
     return () => clearInterval(timer);
   }, [phase]);
+
+  // The screen stays on while the microphone is open: a phone that dims and
+  // locks mid-sentence hides the page, and a hidden page stops hearing.
+  const holdsScreen = phase === "starting" || phase === "listening" || phase === "recording";
+  useEffect(() => {
+    if (!holdsScreen) return;
+    return keepScreenAwake();
+  }, [holdsScreen]);
 
   useEffect(() => {
     if (!prefs.dictation) {
@@ -905,6 +924,7 @@ function MicButton() {
   const stop = () => {
     const rec = recRef.current;
     if (rec) {
+      browserStopRef.current = true;
       setPhase("transcribing");
       try { rec.stop(); } catch (stopError) { fail(stopError); }
       return;
@@ -964,48 +984,26 @@ function MicButton() {
       fail(tr("voice.dictationUnsupported"));
       return;
     }
-    const rec = new Ctor();
-    rec.lang = language === "auto" ? navigator.language : language;
-    rec.continuous = true;
-    rec.interimResults = true;
+    const lang = language === "auto" ? navigator.language : language;
     // Prefer the browser's on-device recognizer when it has this language:
     // nothing leaves the machine and words arrive with less network delay.
     const onDevice = prefs.onDeviceSpeech && onDeviceRef.current === "available";
-    if (onDevice) rec.processLocally = true;
     // English browser recognition does not punctuate; spoken commands do.
     // The rewrite is deterministic, so the cumulative span stays consistent.
-    const punctuate = (text: string) => prefs.spokenPunctuation ? applySpokenPunctuation(text, rec.lang) : text;
+    const punctuate = (text: string) => prefs.spokenPunctuation ? applySpokenPunctuation(text, lang) : text;
+    const current = () => startGeneration.current === generation && composerScopeKey() === originScope;
     browserTranscriptRef.current = "";
     browserCommitRef.current = true;
-    rec.onresult = (e) => {
-      if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i]!;
-        if (r.isFinal) browserTranscriptRef.current = mergeTranscript(browserTranscriptRef.current, r[0].transcript);
-        else interim = mergeTranscript(interim, r[0].transcript);
-      }
-      pulseLevel();
-      publish(punctuate(mergeTranscript(browserTranscriptRef.current, interim)), false);
-    };
-    rec.onerror = (e) => {
-      if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
-      // Abort can synchronously trigger `onend` in some WebKit builds. Fence
-      // this recognizer before aborting so an error never commits its partial
-      // transcript through that callback.
-      startGeneration.current++;
-      browserCommitRef.current = false;
-      try { rec.abort(); } catch { /* recognition may already be closed */ }
-      recRef.current = null;
-      // An on-device pack that cannot serve this run is not retried on-device;
-      // the next start uses the browser's ordinary recognizer.
-      if (onDevice && (e.error === "language-not-supported" || e.error === "service-not-allowed")) {
-        onDeviceRef.current = "unavailable";
-      }
-      fail(e.error ?? tr("voice.microphoneError"));
-    };
-    rec.onend = () => {
-      if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
+    browserStopRef.current = false;
+    // Phone recognizers end a "continuous" session on their own: after a
+    // pause, when the audio route changes, when the screen turns. Each such
+    // end listens again on top of the words already heard, so the person
+    // sees one unbroken dictation. A recognizer that keeps ending at once
+    // without hearing anything (no permission outside a tap, a lost service)
+    // stops trying, and the run ends with what it has.
+    let quickEnds = 0;
+
+    const finish = () => {
       const commit = browserCommitRef.current;
       const text = punctuate(browserTranscriptRef.current.trim());
       const runId = runIdRef.current;
@@ -1014,6 +1012,7 @@ function MicButton() {
       // keeps that stale callback from mutating a new/idle composer.
       startGeneration.current++;
       browserCommitRef.current = false;
+      browserStopRef.current = false;
       browserTranscriptRef.current = "";
       recRef.current = null;
       originScopeRef.current = null;
@@ -1021,20 +1020,84 @@ function MicButton() {
       setPhase("idle");
       if (commit) requestComposerDictation({ runId, text, final: true });
     };
-    recRef.current = rec;
-    try {
-      rec.start();
-    } catch (startError) {
-      if (startGeneration.current === generation && composerScopeKey() === originScope) {
-        fail(startError);
+
+    const listen = (): unknown => {
+      const rec = new Ctor();
+      rec.lang = lang;
+      rec.continuous = true;
+      rec.interimResults = true;
+      if (onDevice) rec.processLocally = true;
+      const openedAt = Date.now();
+      let heard = false;
+      // Words this recognizer showed but never finalized. An end that was not
+      // asked for keeps them: they were on screen and the person said them.
+      let interim = "";
+      const mine = () => current() && recRef.current === rec;
+      rec.onresult = (e) => {
+        if (!mine()) return;
+        heard = true;
+        interim = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i]!;
+          if (r.isFinal) browserTranscriptRef.current = mergeTranscript(browserTranscriptRef.current, r[0].transcript);
+          else interim = mergeTranscript(interim, r[0].transcript);
+        }
+        pulseLevel();
+        publish(punctuate(mergeTranscript(browserTranscriptRef.current, interim)), false);
+      };
+      rec.onerror = (e) => {
+        if (!mine()) return;
+        // Silence and an interruption the person did not ask for end only
+        // this recognizer; `onend` follows and listens again.
+        if (!browserStopRef.current && (e.error === "no-speech" || e.error === "aborted")) return;
+        // Abort can synchronously trigger `onend` in some WebKit builds. Fence
+        // this recognizer before aborting so an error never commits its partial
+        // transcript through that callback.
+        startGeneration.current++;
+        browserCommitRef.current = false;
+        try { rec.abort(); } catch { /* recognition may already be closed */ }
+        recRef.current = null;
+        // An on-device pack that cannot serve this run is not retried on-device;
+        // the next start uses the browser's ordinary recognizer.
+        if (onDevice && (e.error === "language-not-supported" || e.error === "service-not-allowed")) {
+          onDeviceRef.current = "unavailable";
+        }
+        fail(e.error ?? tr("voice.microphoneError"));
+      };
+      rec.onend = () => {
+        if (!mine()) return;
+        if (interim) browserTranscriptRef.current = mergeTranscript(browserTranscriptRef.current, interim);
+        interim = "";
+        if (!browserStopRef.current && browserCommitRef.current) {
+          quickEnds = heard || Date.now() - openedAt >= BROWSER_QUICK_END_MS ? 0 : quickEnds + 1;
+          if (quickEnds < BROWSER_QUICK_END_LIMIT && listen() === null) return;
+        }
+        finish();
+      };
+      recRef.current = rec;
+      try {
+        rec.start();
+      } catch (startError) {
+        // Released before the abort, so its synchronous `onend` is not ours.
+        recRef.current = null;
+        try { rec.abort(); } catch { /* never started */ }
+        return startError;
       }
+      return null;
+    };
+
+    const startError = listen();
+    if (startError !== null) {
+      if (current()) fail(startError);
       return;
     }
-    if (startGeneration.current !== generation || composerScopeKey() !== originScope) {
+    if (!current()) {
+      const rec = recRef.current;
       recRef.current = null;
-      try { rec.abort(); } catch { /* already ended */ }
+      try { rec?.abort(); } catch { /* already ended */ }
       return;
     }
+    waveRef.current = null;
     setPhase("listening");
   };
 
@@ -1045,8 +1108,11 @@ function MicButton() {
       const onPartial = (text: string) => {
         if (startGeneration.current === generation && composerScopeKey() === originScope) publish(text, false);
       };
+      const wave = new WaveHistory();
       const onLevel = (rms: number) => {
-        if (startGeneration.current === generation && composerScopeKey() === originScope) reportLevel(rms);
+        if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
+        reportLevel(rms);
+        wave.push(waveLevel(rms));
       };
       const onError = (error: unknown) => {
         if (startGeneration.current === generation && composerScopeKey() === originScope) fail(error);
@@ -1083,6 +1149,7 @@ function MicButton() {
         return;
       }
       streamRef.current = stream;
+      waveRef.current = wave;
       setPhase("listening");
     } catch (startError) {
       if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
@@ -1275,16 +1342,17 @@ function MicButton() {
     : availability.reason ?? null;
   // The mic is the whole control: no status text, no cancel and no retry
   // button beside it. Transcribed words go straight into the composer and the
-  // button brightens with the voice it hears. A recording shows no words until
-  // it stops, so the mic grows into a capsule carrying its take: the waveform
-  // of what it hears (a still dot where motion is reduced or the device runs
-  // in Low resource mode) and its length. A recording that failed to send
-  // stays on the mic, whose next press sends it again.
+  // button brightens with the voice it hears. While it hears, live or
+  // recording, the mic grows into a capsule carrying the take: the waveform
+  // of what it hears (a dot pulsing with recognized words where no audio
+  // level exists, still where motion is reduced or the device runs in Low
+  // resource mode) and how long the person has been dictating. A recording
+  // that failed to send stays on the mic, whose next press sends it again.
   const wave = waveRef.current;
   return (
     <span
       ref={controlRef}
-      className={`mic-control mic-${error ? "failed" : phase}${pendingRecording ? " has-recording" : ""}`}
+      className={`mic-control mic-${error ? "failed" : phase}${capturing ? " mic-capturing" : ""}${pendingRecording ? " has-recording" : ""}`}
     >
       <IconButton
         type="button"
@@ -1338,7 +1406,7 @@ function MicButton() {
           else start();
         }}
       />
-      {phase === "recording" && (
+      {capturing && (
         <span className="mic-take" aria-hidden="true">
           {waveMotion && wave ? <RecordingWave history={wave} /> : <span className="mic-take-dot" />}
           <span className="mic-timer">{formatElapsed(elapsedMs)}</span>

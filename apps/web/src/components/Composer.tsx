@@ -2727,9 +2727,12 @@ function ComposerBody({
     const dictate = (update: ComposerDictationUpdate) => {
       const h = inputRef.current;
       if (!h) return;
-      // An IME composition owns the text; a deferred replace would apply a
-      // stale transcript later. Skip it — the next cumulative update catches up.
-      if (h.isComposing() && !update.final) return;
+      // An open phone keyboard keeps a composition on the word at the caret,
+      // and a replace waits for it to end. Skipping every live update while
+      // it lasts left the draft showing a word now and then, so that word is
+      // committed in place first (no blur: this is not a tap, and a blur could
+      // take the keyboard away).
+      if (h.isComposing() && !update.final) h.finishComposition({ inPlace: true });
       const run = transcriptSpanRef.current?.runId === update.runId
         ? transcriptSpanRef.current
         : beginTranscriptSpan(update.runId, h.getText());

@@ -100,7 +100,9 @@ test("voice installs per-reply read-aloud and a renderable microphone control", 
     await act(async () => {
     recognition?.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "mobile dictation" } }] });
     });
-    await act(async () => { recognition?.onend?.(); });
+    // The person ends it (an end the recognizer chose would listen again).
+    await act(async () => { mic.click(); });
+    assert.equal(FakeRecognition.latest, recognition, "an asked-for end starts no new recognizer");
     assert.deepEqual(seen(), [["mobile", false], ["mobile dictation", false], ["mobile dictation", true]],
       "the run ends with exactly one final carrying the whole transcript");
     const runId = updates[0]!.runId;

@@ -79,13 +79,32 @@ test("mic command, spoken punctuation, on-device preference and microphone claim
     assert.deepEqual(updates.at(-1), { ...updates.at(-1), text: "hello, world?", final: false },
       "spoken punctuation is applied to the live transcript");
 
+    // Live dictation shows how long the person has been dictating.
+    assert.equal(container.querySelector(".mic-take .mic-timer")?.textContent, "0:00");
+    assert.equal(container.querySelector(".mic-control")?.classList.contains("mic-capturing"), true);
+
+    // A phone recognizer ends a "continuous" session on its own (a pause, a
+    // rotation). Dictation listens again on top of the words already shown.
+    const updatesBeforeEnd = updates.length;
+    await act(async () => { recognition.onend!(); });
+    const resumed = FakeRecognition.latest!;
+    assert.notEqual(resumed, recognition, "a fresh recognizer takes over");
+    assert.equal(resumed.started, 1);
+    assert.equal(updates.length, updatesBeforeEnd, "an end nobody asked for commits nothing");
+    assert.ok(container.querySelector(".mic-take"), "the run is still on");
+    // Silence is not a failure either.
+    await act(async () => { resumed.onerror!({ error: "no-speech" }); });
+    assert.equal(FakeRecognition.latest, resumed);
+
     await act(async () => {
-      recognition.onresult!({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "hello comma world question mark" } }] });
+      resumed.onresult!({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "again" } }] });
       dom.dispatchEvent(new dom.CustomEvent(MICROPHONE_CLAIM_EVENT, { detail: { owner: "voice-mode" } }));
     });
-    assert.equal(recognition.stopped, 1, "voice mode taking the microphone stops dictation");
-    assert.deepEqual(updates.at(-1), { ...updates.at(-1), text: "hello, world?", final: true },
-      "the words already spoken are committed, not discarded");
+    assert.equal(resumed.stopped, 1, "voice mode taking the microphone stops dictation");
+    assert.equal(FakeRecognition.latest, resumed, "an end the person asked for does not listen again");
+    assert.deepEqual(updates.at(-1), { ...updates.at(-1), text: "hello, world? Again", final: true },
+      "the words already spoken, before and after the restart, are committed");
+    assert.equal(container.querySelector(".mic-take"), null);
 
     FakeRecognition.availability = "unavailable";
     await act(async () => { toggleDictation(); });
