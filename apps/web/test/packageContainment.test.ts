@@ -94,6 +94,9 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "components/ProjectGlyph.tsx",
   "components/mobile/sheetTrigger.ts",
   "components/mobile/Sheet.tsx",
+  // A page that replaces Chat on a phone (an agent's) opens the Navigator the
+  // way Chat's menu does: the keyboard goes down before it slides in.
+  "components/mobile/openPhoneLayer.ts",
   "components/MoveControls.tsx",
   "components/Picker.tsx",
   "components/settings/parts.tsx",

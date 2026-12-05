@@ -37,7 +37,7 @@ import {
   prefetchSessionTail,
   refreshSessions,
 } from "../../init.ts";
-import { openSessionSharing, setRailPlugin, setSidebarOpen, setUiError, startFreshSession, useActiveModel, useStore, workspaceProjectId } from "../../store.ts";
+import { openSessionSharing, setUiError, startFreshSession, useActiveModel, useStore, workspaceProjectId } from "../../store.ts";
 import { canManageSession, ownerName } from "../../sessionSharing.ts";
 import { SessionSharingLine } from "../ShareSessionDialog.tsx";
 import { useResolvedCapabilities } from "../../capabilities.ts";
@@ -71,6 +71,7 @@ import { useUiSettings } from "../../uiPrefs.ts";
 import { POLYTH_MARK_SRC } from "../../brandAsset.ts";
 import { MobileStatusIcon } from "./MobileStatusIcon.tsx";
 import MobileSessionMenu from "./MobileSessionMenu.tsx";
+import { openPhoneLayer, openPhoneNavigator } from "./openPhoneLayer.ts";
 import SessionBack from "../SessionBack.tsx";
 import {
   closeSessionStatusPopover,
@@ -835,7 +836,7 @@ export default function MobileSessionHeader() {
     setSurface((current) => current === "island" ? null : "island");
   };
 
-  const openWorkspaceNavigation = () => {
+  const presentWorkspaceNavigation = () => {
     setSurface(null);
     const remembered = workspaceNav.lastPackageId;
     const capability = remembered
@@ -848,17 +849,15 @@ export default function MobileSessionHeader() {
     }
     showMobileWorkspaceHome();
   };
+  // The keyboard goes down before the Workspace (or its package) slides in.
+  const openWorkspaceNavigation = () => openPhoneLayer(presentWorkspaceNavigation);
 
   return <>
     <div className="mobile-session-floats" data-title-mode={mobileSessionTitle} aria-label={tr("mobile.island.workspaceNavigation")}>
       <GlassIsland className="mobile-float-navigation">
         {/* A subagent's Back to its parent chat, an agent's to its page. */}
         {session && <SessionBack sessionId={session.id} presentation="island" />}
-        <IconButton icon={MenuIcon} label={tr("mobile.island.openNavigation")} size="lg" variant="ghost" aria-expanded={sidebarOpen} data-draft-landing="navigator" onClick={() => {
-          hideMobileWorkspaceHome();
-          setRailPlugin(null);
-          setSidebarOpen(true);
-        }} />
+        <IconButton icon={MenuIcon} label={tr("mobile.island.openNavigation")} size="lg" variant="ghost" aria-expanded={sidebarOpen} data-draft-landing="navigator" onClick={openPhoneNavigator} />
       </GlassIsland>
       {mobileSessionTitle !== "hidden" && <TitleContainer
         className={`mobile-session-title-island${attentionCue ? ` attention-${attentionCue.kind}` : ""}`}

@@ -183,6 +183,28 @@ test("a swipe from Chat pulls the Navigator in as a peek and a long release open
   }
 });
 
+test("a swipe from Chat takes the keyboard down as it claims the touch, before the drawer travels", async () => {
+  const unmount = await mount();
+  const editor = document.createElement("textarea");
+  chat().appendChild(editor);
+  try {
+    await reset();
+    editor.focus();
+    assert.equal(document.activeElement === editor, true, "the composer holds the keyboard");
+    touch("touchstart", chat(), { x: 300, y: 400 });
+    assert.equal(document.activeElement === editor, true, "a touch alone leaves the keyboard up");
+    for (let i = 1; i <= 8; i++) touch("touchmove", chat(), { x: 300 + 50 * i, y: 401 });
+    assert.equal(navigatorEl() !== null, true, "the swipe claimed the touch");
+    assert.equal(document.activeElement === editor, false, "the keyboard goes down at the start, not under the open drawer");
+    await release(chat());
+    assert.equal(store.getState().sidebarOpen, true);
+  } finally {
+    editor.remove();
+    await reset();
+    await unmount();
+  }
+});
+
 test("a short pull springs back and unmounts the peek without ever opening", async () => {
   const unmount = await mount();
   try {
@@ -298,7 +320,25 @@ test("a swipe from Chat toward the inline start pulls the Workspace in and opens
   }
 });
 
-test("an abandoned Workspace pull unmounts at once and leaves focus where it was", async () => {
+test("a swipe toward the Workspace also takes the keyboard down as it claims the touch", async () => {
+  const unmount = await mount();
+  const editor = document.createElement("textarea");
+  chat().appendChild(editor);
+  try {
+    await reset();
+    editor.focus();
+    pull(chat(), 800, 300);
+    assert.equal(workspacePanel() !== null, true, "the swipe claimed the touch");
+    assert.equal(document.activeElement === editor, false, "the keyboard goes down at the start");
+  } finally {
+    await release(chat());
+    editor.remove();
+    await reset();
+    await unmount();
+  }
+});
+
+test("an abandoned Workspace pull unmounts at once and hands focus nowhere", async () => {
   const unmount = await mount();
   try {
     await reset();
@@ -306,11 +346,14 @@ test("an abandoned Workspace pull unmounts at once and leaves focus where it was
     chat().appendChild(field);
     field.focus();
     pull(chat(), 800, 700, { steps: 4, stepMs: 150 });
-    assert.ok(workspaceBackdrop());
+    assert.equal(workspaceBackdrop() !== null, true);
     touch("touchend", chat(), undefined, 300);
     await sleep(400);
     assert.equal(workspaceBackdrop(), null, "no closing frame for a layer that never opened");
-    assert.equal(document.activeElement, field, "the peek never took focus, so nothing was handed back");
+    // The swipe took the keyboard down as it claimed the touch; the peek
+    // never took focus, so nothing was handed back to the field or elsewhere.
+    assert.equal(document.activeElement === field, false, "the keyboard went down with the swipe");
+    assert.equal(document.activeElement === document.body, true, "focus was not moved anywhere");
     field.remove();
   } finally {
     await reset();

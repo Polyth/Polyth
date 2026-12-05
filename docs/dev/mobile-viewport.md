@@ -568,6 +568,24 @@ open after it resolves. `approvalLevelPhone.test.ts` pins the deferred open.
 first motivated this turned out to be the pan-offset anchor bug described
 under *Anchor coordinates under a pan* below.)
 
+The phone's full-height glass layers (the Navigator, the Workspace and the
+package it remembers) need more than two frames: drawn over a keyboard that
+is still leaving, the layer was laid out in the keyboard-short frame and Chat
+re-laid itself out under its glass while it arrived (iPhone report,
+2026-12-05). Their buttons (Chat's island, a view's header, an agent's page)
+open them through `openPhoneLayer()` / `openPhoneNavigator()`
+(`components/mobile/openPhoneLayer.ts`), which use `afterKeyboardClosed()`:
+blur the field, then open once the keyboard state reads closed **and** the
+keyboard's own slide (`keyboardMotion()`) has run out since it set off (a
+native shell reports a closing keyboard as it starts), plus two frames; at
+most `KEYBOARD_CLOSE_MAX_MS` (1 s). With no keyboard up the layer opens
+synchronously; a newer request while the keyboard is leaving replaces a
+pending one. A chat swipe cannot wait for the finger, so `PhoneShellSwipes`
+calls `releaseKeyboard()` as either swipe claims the touch, while the peek is
+still at the edge; an abandoned pull therefore leaves the keyboard down.
+`phoneLayerKeyboard.test.ts` and `phoneShellSwipes.test.ts` pin this; it has
+not been checked on a device keyboard yet.
+
 **Keep-keyboard surfaces.** A surface marked `data-keep-keyboard` (the
 composer; the terminal's touch chrome and hidden input, see
 [terminal.md](terminal.md)) keeps the keyboard open instead. A touch/pen tap

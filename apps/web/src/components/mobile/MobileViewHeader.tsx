@@ -1,4 +1,5 @@
-import { setRailPlugin, setSidebarOpen, useStore } from "../../store.ts";
+import { useStore } from "../../store.ts";
+import { openPhoneLayer, openPhoneNavigator } from "./openPhoneLayer.ts";
 import { useResolvedCapabilities } from "../../capabilities.ts";
 import {
   hideMobileWorkspaceHome,
@@ -29,7 +30,7 @@ export default function MobileViewHeader() {
   const workspaceNav = useMobileWorkspaceNavigation();
   const label = tr(VIEW_LABEL[view] ?? "statusbar.chat");
 
-  const openWorkspaceNavigation = () => {
+  const presentWorkspaceNavigation = () => {
     const remembered = workspaceNav.lastPackageId;
     const capability = remembered
       ? capabilities.find(({ descriptor }) => descriptor.id === remembered && descriptor.available())
@@ -41,15 +42,13 @@ export default function MobileViewHeader() {
     }
     showMobileWorkspaceHome();
   };
+  // The keyboard goes down before the Workspace (or its package) slides in.
+  const openWorkspaceNavigation = () => openPhoneLayer(presentWorkspaceNavigation);
 
   return <>
     <div className="mobile-session-floats" aria-label={tr("mobile.island.viewNavigation")}>
       <GlassIsland className="mobile-float-navigation">
-        <IconButton icon={MenuIcon} label={tr("mobile.island.openNavigation")} size="lg" variant="ghost" className="mobile-float-button" aria-expanded={sidebarOpen} onClick={() => {
-          hideMobileWorkspaceHome();
-          setRailPlugin(null);
-          setSidebarOpen(true);
-        }} />
+        <IconButton icon={MenuIcon} label={tr("mobile.island.openNavigation")} size="lg" variant="ghost" className="mobile-float-button" aria-expanded={sidebarOpen} onClick={openPhoneNavigator} />
       </GlassIsland>
       <GlassIsland className="mobile-view-title" aria-label={label}><span>{label}</span></GlassIsland>
       <GlassIsland className="mobile-float-actions">

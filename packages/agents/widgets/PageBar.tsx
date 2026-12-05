@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
-import { setSidebarOpen, useStore } from "../../../apps/web/src/store.ts";
+import { useStore } from "../../../apps/web/src/store.ts";
+import { openPhoneNavigator } from "../../../apps/web/src/components/mobile/openPhoneLayer.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { IconButton, MenuIcon } from "../../../apps/web/src/components/ui/index.ts";
 
 /** On a phone the page replaces Chat, so it carries Chat's way back to the
- *  navigator: the same button in the same corner. */
+ *  navigator: the same button in the same corner, which, like Chat's, takes
+ *  the keyboard down before the navigator slides in. */
 export function NavigatorButton() {
   const open = useStore((state) => state.sidebarOpen);
   if (useShellMode() !== "phone") return null;
@@ -17,7 +19,7 @@ export function NavigatorButton() {
       className="agents-nav-button"
       label={tr("mobile.island.openNavigation")}
       aria-expanded={open}
-      onClick={() => setSidebarOpen(true)}
+      onClick={openPhoneNavigator}
     />
   );
 }
