@@ -4497,20 +4497,31 @@ folds. The whole stack folds from the composer card's own tab
 files) keeps its own chevron. No line ever carries the fold-all control, and no
 line's chevron steps aside for it.
 
-*The tab* shows once the stack takes two rows or more. It is a small pill of
-the card itself, never a plate of its own: `border`, `background` and
-`backdrop-filter` inherited from `.composer-card`, with no shadow, so over a
-see-through glass card it is the same glass (a wallpaper shows through both
-alike) and the card's edge is lost under it. A flat look, whose card is no
-slab, backs the tab with the canvas (`--chat-bg`) so the card's rule breaks
-for it; Monolith lays its well's tint and edge over that. It stands
+*The tab* shows once the stack takes two rows or more. It is a small round
+button (24px) drawn as part of the composer card rather than laid on it, so
+the card's edge never shows through it in any look or Transparency setting.
+While it shows, the card's own border stands down (`border-image`
+transparent, the doubled class outranking every recipe that resets the
+`border` shorthand; its colours stay) for the card's `::after`, the same
+border with a gap under the circle (a mask over the top two rows, so
+Monolith's inset rim, moved there too, is cut as well). The tab paints
+nothing itself: its `::after` rings the whole circle in the card's edge
+colour, its `::before` lays the card's own fill over the top half down
+through the edge row (Monolith, whose fill runs under its edge, stops a row
+higher: `--pending-stack-tab-fill-cut`), and its bottom half is the card.
+Paper rings it in its rule (`--look-line`, the focus edge while focused),
+Monolith in `--look-edge`. It stands
 centred on the card's top edge: half in a lane the card
 leaves above itself (`--composer-stack-gap`, the tab's half height plus
 `--space-1`, replacing the stack's usual gap), half over the card's own top
-padding. It stands in the same place folded and open: open it shows the
-double chevron `FoldAllIcon` (⇊) and folds every line into one spine line right
-above the card (`PendingStackSpine`); folded it shows `UnfoldAllIcon` (⇕) and
-opens them again, named after every hidden line (`aria-expanded` either way).
+padding. It stands in the same place folded and open, with one chevron that points
+where the lines go: open it points down (`ChevronDownIcon`) and folds every
+line into one spine line right above the card (`PendingStackSpine`); folded
+the same glyph turns up (CSS `rotate` on `aria-expanded="false"`, on the
+motion clock) and opens them again, named after every hidden line
+(`aria-expanded` either way). Two chevrons facing each other read as a close
+× at this size; the round button, not a double glyph, is what sets it apart
+from a line's own chevron.
 On touch its target is a full `--tap` tall without growing: the reach ends at
 the tab's own bottom edge, so the editor below keeps its whole target, and goes
 up through the lane into the line above (the spine there opens the stack too);

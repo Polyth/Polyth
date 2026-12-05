@@ -283,7 +283,8 @@ test("the card's tab folds the open stack into one spine on the stack's grid and
     assert.ok(state.tabTop !== null && state.tabTop >= state.lineBottom - 0.5,
       `the tab stands in its own lane, below the last line (${state.tabTop} vs ${state.lineBottom})`);
     assert.equal(state.tabExpanded, "true");
-    assert.match(state.tabGlyph, /lucide-chevrons-down-up/, "open, the tab shows the fold-all glyph");
+    assert.match(state.tabGlyph, /lucide-chevron-down/, "open, the tab's one chevron points down, onto the card");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".pending-stack-tab svg")!).rotate), "none");
     const openCentre = state.tabCentre;
 
     await page.click(TAB);
@@ -306,7 +307,8 @@ test("the card's tab folds the open stack into one spine on the stack's grid and
     assert.equal(state.spineGlyphs, 0, "the spine draws no chevron of its own: the tab is its fold glyph");
     assert.equal(state.tabs, 1, "the tab stays while folded");
     assert.equal(state.tabExpanded, "false");
-    assert.match(state.tabGlyph, /lucide-chevrons-up-down/, "folded, the tab shows the open-all glyph");
+    assert.match(state.tabGlyph, /lucide-chevron-down/, "folded, the tab keeps its one chevron");
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".pending-stack-tab svg")!).rotate === "180deg");
     assert.match(state.tabLabel, /Queued: 2/, "folded, the tab names every hidden line too");
     assert.ok(state.tabCentre && openCentre && Math.abs(state.tabCentre.x - openCentre.x) <= 0.5 && Math.abs(state.tabCentre.y - openCentre.y) <= 0.5,
       "the tab stands in the same place folded and open");

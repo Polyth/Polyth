@@ -397,8 +397,15 @@ body[data-shell-look]:not([data-shell-look="standard"]) .composer-send-options {
   color: var(--look-ink-dim);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]) .pending-stack-tab {
-  background-color: var(--chat-bg, var(--bg)); /* the stack's fold tab breaks a flat card's rule */
+/* The stack's round fold tab is drawn as part of the card
+   (PendingStackSpine.css), ringed in the card's edge. Paper's card is one
+   ruled line, so the ring is that line all round (the focus edge while it
+   shows). */
+body[data-shell-look="paper"] .pending-stack-tab {
+  border-color: var(--look-line);
+}
+body[data-shell-look="paper"] .composer-card:focus-within > .pending-stack-tab {
+  border-color: var(--look-focus-top);
 }
 
 /* Option chips: attachments, the New-session shortcuts, their zone bar
@@ -1634,11 +1641,25 @@ body[data-shell-look="monolith"] .settings-shell .settings-nav {
   border-color: transparent;
 }
 
-/* Composer: a recessed well cut into the sheet; the fold tab is a bump of it. */
+/* Composer: a recessed well cut into the sheet; the round fold tab is part of it. */
 
-body[data-shell-look="monolith"] :is(.composer-card, .pending-stack-tab) {
+body[data-shell-look="monolith"] .composer-card {
   background: linear-gradient(color-mix(in srgb, var(--text) 5%, transparent) 0 0);
   box-shadow: inset 0 0 0 1px var(--look-edge), inset 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+/* With the fold tab the well's rim moves to the card's edge layer, which has
+   the gap under the tab, and rings the tab. */
+body[data-shell-look="monolith"] .composer-card:has(> .pending-stack-tab) {
+  box-shadow: none;
+}
+body[data-shell-look="monolith"] .composer-card:has(> .pending-stack-tab)::after {
+  box-shadow: inset 0 0 0 1px var(--look-edge), inset 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+body[data-shell-look="monolith"] .pending-stack-tab {
+  --pending-stack-tab-fill-cut: calc(50% + 1px);
+  border-color: var(--look-edge);
+}
+body[data-shell-look="monolith"] .composer-card {
   border-radius: calc(16px * var(--look-round));
 }
 

@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "r
 import { usePendingStack, type PendingStackEntry } from "@polyth/web-sdk/pending-stack";
 import { tr } from "../i18n/index.ts";
 import { closeSessionStatusPopover } from "../sessionStatusPopover.ts";
-import { FoldAllIcon, IconButton, UnfoldAllIcon } from "./ui/index.ts";
+import { ChevronDownIcon, IconButton } from "./ui/index.ts";
 import "./PendingStackSpine.css";
 
 /** The line that speaks in words: the lowest rank among those that can. */
@@ -122,11 +122,12 @@ export default function PendingStackSpine() {
 }
 
 /**
- * The fold-all tab on the composer card's top edge: double chevrons that fold
- * every line of the stack into the spine (⇊) and open them again (⇕). It
- * shows only while the stack takes two rows or more, stands in one place in
- * both states and belongs to the card, the edge the stack folds onto. Render
- * it inside the card.
+ * The fold-all tab on the composer card's top edge: a round button with one
+ * chevron that points where the lines go, down to fold every line of the
+ * stack into the spine, turned up (CSS, on `aria-expanded`) to open them
+ * again. It shows only while the stack takes two rows or more, stands in one
+ * place in both states and belongs to the card, the edge the stack folds
+ * onto. Render it inside the card.
  */
 export function PendingStackTab() {
   const stack = usePendingStack();
@@ -139,7 +140,7 @@ export function PendingStackTab() {
   return (
     <div className="pending-stack-tab">
       <IconButton
-        icon={folded ? UnfoldAllIcon : FoldAllIcon}
+        icon={ChevronDownIcon}
         label={label}
         title={folded ? tr("composer.stack.unfoldHint") : tr("composer.stack.fold")}
         size="sm"
