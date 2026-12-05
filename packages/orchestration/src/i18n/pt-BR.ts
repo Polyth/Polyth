@@ -73,6 +73,7 @@ export const ptBR: OrchestrationMessages = {
   "orchestration.now.agentText": "O que o agente vê",
   "orchestration.now.agentTextCopy": "Copiar",
   "orchestration.now.refresh": "Atualizar",
+  "orchestration.now.loadError": "Não foi possível carregar o estado atual dos modelos",
   "orchestration.now.updated": "Atualizado {time}",
   "orchestration.now.emptyTitle": "Ainda não há modelos para ordenar",
   "orchestration.now.emptyBody": "Marque modelos com estrela no seletor de modelo de um chat, ou use alguns — eles aparecem aqui.",

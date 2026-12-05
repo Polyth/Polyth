@@ -8,7 +8,7 @@ import {
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { BUILTIN_ROLE_IDS, isBuiltinRole, isCustomRole, type OrchestrationState, type RoutingPolicy, type RoutingRole } from "../src/contracts.ts";
 import {
-  forgetModels, getState, previewPolicy, recommendPolicy, resetPolicy, savePolicy, subagentRuleEnabled,
+  forgetModels, getPolicy, getState, previewPolicy, recommendPolicy, resetPolicy, savePolicy, subagentRuleEnabled,
 } from "./client.ts";
 import { policiesEqual, policyOf } from "./helpers.ts";
 import NowTab from "./NowTab.tsx";
@@ -22,6 +22,8 @@ const PREVIEW_MS = 400;
 // The policy autosaves; the rest of the answer (statuses, shortlist, agent
 // text) is read-only and follows the newest answer the server gave.
 let latest: OrchestrationState | null = null;
+/** Harness names from the quick policy read, until the live facts arrive. */
+let policyHarnesses: OrchestrationState["harnesses"] = [];
 /** Moves when a write starts or ends, so a slower read cannot undo it. */
 let writes = 0;
 const latestListeners = new Set<() => void>();
@@ -53,10 +55,16 @@ const isIncompleteRole = (role: RoutingRole): boolean =>
 const incompleteRoleMessage = (): string =>
   `${tr("orchestration.roles.customDefault")}: ${tr("orchestration.roles.name")}, ${tr("orchestration.roles.when")}`;
 
-// Agents read the role rules, so typed text is sent when the person leaves the field.
+// Agents read the role rules, so typed text is sent when the person leaves the
+// field. The document loads from the quick policy read, so the page opens at
+// once; the page reads the live facts (use, quota, statuses) beside it.
 export const routingPolicySpec = defineSettingsDocument<RoutingPolicy>({
   id: "orchestration.routing-policy",
-  load: async () => adopt(await getState()),
+  load: async () => {
+    const { policy, harnesses } = await getPolicy();
+    policyHarnesses = harnesses;
+    return { value: policyOf(policy), revision: policy.revision };
+  },
   save: (policy, expectedRevision) => write(() => savePolicy(policy, String(expectedRevision))),
   validate: (policy) => policy.roles.some(isIncompleteRole) ? incompleteRoleMessage() : null,
   longText: ["roles"],
@@ -105,6 +113,8 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
   const [preview, setPreview] = useState<OrchestrationState | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  /** The last facts read failed; shown only while there is no answer at all. */
+  const [factsError, setFactsError] = useState<{ cause: unknown } | null>(null);
   const [tab, setTab] = useState<TabId>(() => tabForItem(settingsTarget?.itemId) ?? "now");
   const [tabChosen, setTabChosen] = useState(() => tabForItem(settingsTarget?.itemId) !== null);
   const [ruleOn, setRuleOn] = useState(true);
@@ -119,25 +129,29 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
 
   const dirty = !!doc.saved && !!draft && !policiesEqual(draft, doc.saved);
 
-  /** Re-read the server state; the document merges it with unconfirmed edits. */
+  /** Read the live facts; the document merges the policy in them with unconfirmed edits. */
   const load = useCallback(async (background = false) => {
     if (background) setRefreshing(true);
+    // A retry shows the loading rows again, not the old error.
+    setFactsError(null);
     lastLoad.current = Date.now();
     const before = writes;
     try {
       const next = await getState();
       if (writes === before) docRef.current.applyRemote(adopt(next));
-    } catch {
+      // A write's own answer replaces this one; until then it beats nothing.
+      else if (!latest) adopt(next);
+    } catch (cause) {
       // The last answer stays on screen; Refresh tries again.
+      setFactsError({ cause });
     } finally {
       setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    // The first open loads through the document; a revisit re-reads.
-    if (docRef.current.phase === "ready") void load();
-    else lastLoad.current = Date.now();
+    // The document reads the policy at once; the facts load beside it.
+    void load();
     void subagentRuleEnabled().then(setRuleOn);
   }, [load]);
 
@@ -235,7 +249,7 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
       </div>
     );
   }
-  if (!saved || !draft) {
+  if (!draft) {
     return (
       <div className="orch-page" aria-busy="true">
         <PageHead blurb={tr("orchestration.page.blurb")} />
@@ -256,7 +270,7 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
             {tr("orchestration.notice.behaviorOff")}
           </Notice>
         )}
-        {!saved.routingAvailable && <Notice tone="info">{tr("orchestration.notice.usageOff")}</Notice>}
+        {saved && !saved.routingAvailable && <Notice tone="info">{tr("orchestration.notice.usageOff")}</Notice>}
         {doc.invalid && <Notice tone="warning" role="alert">{doc.invalid}</Notice>}
         {resetError && <Notice tone="error" role="alert">{resetError}</Notice>}
         <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
@@ -280,12 +294,15 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
         label={tr("orchestration.tabs.label")}
         idBase="orchestration-tabs"
       >
-        {tab === "now" && (
+        {tab === "now" && !view && factsError && (
+          <ErrorState title={tr("orchestration.now.loadError")} error={factsError.cause} onRetry={() => void load()} />
+        )}
+        {tab === "now" && (view || !factsError) && (
           <NowTab
             state={view}
             draft={draft}
             setDraft={edit}
-            loading={false}
+            loading={!view}
             refreshing={refreshing}
             ceiling={draft.quotaCeiling}
             overPaceCeiling={draft.mode === "roles" ? draft.overPaceCeiling : null}
@@ -299,7 +316,7 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
             draft={draft}
             setDraft={edit}
             resolvedRoles={view?.roles ?? []}
-            pending={previewing}
+            pending={previewing || (!view && factsError === null)}
             ceiling={draft.quotaCeiling}
             now={now}
             openRequest={openRequest}
@@ -315,7 +332,7 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
           <SafeguardsTab
             draft={draft}
             setDraft={edit}
-            harnesses={view?.harnesses ?? []}
+            harnesses={view?.harnesses ?? policyHarnesses}
             onReset={() => void reset()}
             busy={resetting || (doc.unsaved && !doc.invalid)}
             rolesOnlyNote={inactiveNote ? (

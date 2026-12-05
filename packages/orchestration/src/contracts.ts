@@ -250,6 +250,13 @@ export interface OrchestrationState {
   agentText: string;
 }
 
+/** `GET /policy`: what the page can show before the live facts arrive. It
+ *  reads no use or quota, so it answers at once. */
+export interface OrchestrationPolicyResponse {
+  policy: StoredRoutingPolicy;
+  harnesses: OrchestrationState["harnesses"];
+}
+
 export type ModelTier = "fast" | "balanced" | "strong";
 
 export interface ModelOption {

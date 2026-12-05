@@ -73,6 +73,7 @@ export const pl: OrchestrationMessages = {
   "orchestration.now.agentText": "Co widzi agent",
   "orchestration.now.agentTextCopy": "Kopiuj",
   "orchestration.now.refresh": "Odśwież",
+  "orchestration.now.loadError": "Nie udało się wczytać bieżącego stanu modeli",
   "orchestration.now.updated": "Zaktualizowano {time}",
   "orchestration.now.emptyTitle": "Brak jeszcze modeli do uporządkowania",
   "orchestration.now.emptyBody": "Oznacz modele gwiazdką w wyborze modelu w czacie albo użyj kilku — pojawią się tutaj.",

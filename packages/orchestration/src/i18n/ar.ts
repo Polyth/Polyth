@@ -73,6 +73,7 @@ export const ar: OrchestrationMessages = {
   "orchestration.now.agentText": "ما يراه الوكيل",
   "orchestration.now.agentTextCopy": "نسخ",
   "orchestration.now.refresh": "تحديث",
+  "orchestration.now.loadError": "تعذّر تحميل الحالة الحالية للنماذج",
   "orchestration.now.updated": "آخر تحديث {time}",
   "orchestration.now.emptyTitle": "لا توجد نماذج لترتيبها بعد",
   "orchestration.now.emptyBody": "ضع نجمة على نماذج في منتقي النموذج داخل محادثة، أو استخدم بعضها — ستظهر هنا.",

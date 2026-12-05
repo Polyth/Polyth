@@ -94,10 +94,19 @@ file reads as the default policy.
 
 ## Routes (`/api/orchestration`)
 
-`GET` state · `POST /preview` (draft) · `PUT /policy` (`expectedRevision`, 409 on
-mismatch) · `DELETE /policy` · `GET /models` · `POST /recommend`. Bodies over
-64 KiB and invalid policies are 400. Paired devices are denied
-(`localOnlyRemoteAccess`).
+`GET` state · `GET /policy` (the saved policy and the harness list only) ·
+`POST /preview` (draft) · `PUT /policy` (`expectedRevision`, 409 on mismatch) ·
+`DELETE /policy` · `GET /models` · `POST /recommend`. Bodies over 64 KiB and
+invalid policies are 400. Paired devices are denied (`localOnlyRemoteAccess`).
+
+Every answer with live facts reads Usage (`SERVER_MODEL_ROUTING`), which costs
+a sync of the Space's usage index. A state therefore asks for the role facts
+and the ranked list together and reads the harness roster once; Usage serves
+both from one shared view (`packages/usage/README.md` §Delegation shortlist).
+The page does not wait for that: the settings document loads from
+`GET /policy`, which reads no use or quota, so the mode, roles and safeguards
+show at once while Now shows skeleton rows and Roles its pending mark until the
+facts arrive. A failed first facts read shows an error with Retry in Now.
 
 ## Agent-facing format
 

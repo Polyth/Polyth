@@ -23,14 +23,18 @@ function fixture(t: TestContext, options: {
   /** Simulates Usage re-owning a disabled member's pair to the family Relay. */
   relay?: boolean;
   roster?: Array<{ identity: { id: string; accounts?: { family: string }; relay?: { family: string } }; policy: { enabled: boolean } }>;
+  /** While set, every routing read waits for it. */
+  hold?: { current?: Promise<void> };
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "orchestration-routes-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const provided = new Map<unknown, unknown>();
   const seen: ServerModelRoutingOptions[] = [];
+  let rosterReads = 0;
   const routing = {
     candidates: async (_space: SpaceContext, o: ServerModelRoutingOptions & { pairs?: readonly string[] } = {}) => {
       seen.push(o);
+      await options.hold?.current;
       const keys = o.pairs ? [...o.pairs] : ["claude::anthropic/sonnet"];
       return {
         windowDays: 30, generatedAt: 1, quotas: [], omitted: 0, unlisted: 0,
@@ -66,7 +70,7 @@ function fixture(t: TestContext, options: {
               { descriptor: { id: "claude", name: "Claude Code" } },
             ]
             : undefined,
-          roster: options.roster ? async () => options.roster : undefined,
+          roster: options.roster ? async () => { rosterReads += 1; return options.roster; } : undefined,
         }
         : undefined),
       provide: (key: unknown, value: unknown) => { provided.set(key, value); },
@@ -83,7 +87,7 @@ function fixture(t: TestContext, options: {
     } as unknown as RouteRequest);
     return { handled, status, body: payload as any };
   };
-  return { call, provided, seen, root, pkg };
+  return { call, provided, seen, root, pkg, rosterReads: () => rosterReads };
 }
 
 const alice = ctx("space", "alice");
@@ -99,6 +103,37 @@ test("GET returns default state with the shortlist only; non-orchestration paths
   assert.equal(state.policy.revision, "default");
   assert.equal(state.agentText, "SHORTLIST");
   assert.equal(state.routingAvailable, true);
+});
+
+test("GET /policy answers with the saved policy and harness names without reading use or quota", async (t) => {
+  const f = fixture(t, { roster: [{ identity: { id: "claude" }, policy: { enabled: true } }] });
+  await f.call(alice, "PUT", "/api/orchestration/policy", { policy: roles, expectedRevision: "default" });
+  const reads = f.seen.length;
+  const { status, body } = await f.call(alice, "GET", "/api/orchestration/policy");
+  assert.equal(status, 200);
+  assert.equal(body.policy.mode, "roles");
+  assert.notEqual(body.policy.revision, "default");
+  assert.deepEqual(body.harnesses.map((h: { id: string }) => h.id), ["antigravity", "antigravity-relay", "claude"]);
+  assert.equal(f.seen.length, reads, "no routing read");
+  assert.equal((await f.call(bob, "GET", "/api/orchestration/policy")).body.policy.revision, "default", "per person");
+});
+
+test("a state asks for the role facts and the ranked list together and reads the roster once", async (t) => {
+  const hold: { current?: Promise<void> } = {};
+  const f = fixture(t, { roster: [{ identity: { id: "claude" }, policy: { enabled: true } }], hold });
+  await f.call(alice, "PUT", "/api/orchestration/policy", { policy: roles, expectedRevision: "default" });
+  const reads = f.seen.length;
+  const rosters = f.rosterReads();
+  let release!: () => void;
+  hold.current = new Promise((resolve) => { release = resolve; });
+  const pending = f.call(alice, "GET", "/api/orchestration");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(f.seen.length - reads, 2, "both routing reads start before either answers");
+  release();
+  const { status, body } = await pending;
+  assert.equal(status, 200);
+  assert.equal((body as OrchestrationState).roles.find((role) => role.id === "explore")?.choices[0]?.name, "Claude Sonnet 5.5");
+  assert.equal(f.rosterReads() - rosters, 1);
 });
 
 test("PUT saves, state carries brief + shortlist, exclude passed to routing, conflict is 409", async (t) => {

@@ -73,6 +73,7 @@ export const bg: OrchestrationMessages = {
   "orchestration.now.agentText": "Какво вижда агентът",
   "orchestration.now.agentTextCopy": "Копирай",
   "orchestration.now.refresh": "Обнови",
+  "orchestration.now.loadError": "Текущото състояние на моделите не можа да се зареди",
   "orchestration.now.updated": "Обновено {time}",
   "orchestration.now.emptyTitle": "Още няма модели за подреждане",
   "orchestration.now.emptyBody": "Отбележете модели със звезда в избора на модел в чат или използвайте някои — ще се появят тук.",

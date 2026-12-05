@@ -385,6 +385,58 @@ test("people in one Space share the index but each report shows only chats its r
   }
 });
 
+test("routing reads share one synced view per reader for a short while", async () => {
+  let clock = Date.UTC(2026, 6, 10);
+  let listings = 0;
+  let visibility = 0;
+  let failNext = false;
+  const rows = [session("mine", "p", 2_000), session("theirs", "p", 2_000)];
+  const visibleTo: Record<string, string[]> = { usr_ann: ["mine"], usr_bea: ["mine", "theirs"] };
+  const service = createUsageAnalyticsService({
+    source: {
+      projections: async () => {
+        listings += 1;
+        if (failNext) { failNext = false; throw new Error("store unavailable"); }
+        return rows;
+      },
+      events: async (_space: SpaceContext, id: string) => usageEvents(id, Date.UTC(2026, 6, 1, 12)),
+      visibleSessions: async (reader: SpaceContext) => {
+        visibility += 1;
+        return new Set(visibleTo[reader.userId] ?? []);
+      },
+    },
+    now: () => clock,
+  });
+  const ann = { ...space("space-a", "/unused"), userId: "usr_ann" };
+  const bea = { ...space("space-a", "/unused"), userId: "usr_bea" };
+  const chats = (rows: Array<{ sessionId: string }>) => [...new Set(rows.map((row) => row.sessionId))].sort();
+  try {
+    const [first, second] = await Promise.all([service.observations(ann, 0), service.observations(ann, 0)]);
+    assert.deepEqual([listings, visibility], [1, 1], "concurrent reads list the Space once");
+    assert.deepEqual(chats(first), ["mine"]);
+    assert.deepEqual(chats(second), ["mine"]);
+
+    clock += 10_000;
+    assert.equal((await service.observations(ann, Date.UTC(2026, 6, 2))).length, 0, "`from` applies to every read");
+    assert.deepEqual(chats(await service.observations(ann, 0)), ["mine"]);
+    assert.deepEqual([listings, visibility], [1, 1], "a read inside the window reuses the view");
+
+    assert.deepEqual(chats(await service.observations(bea, 0)), ["mine", "theirs"], "a reader never gets another's view");
+    assert.equal(visibility, 2);
+
+    visibleTo.usr_ann = ["mine", "theirs"];
+    clock += 30_000;
+    assert.deepEqual(chats(await service.observations(ann, 0)), ["mine", "theirs"], "after the window a share shows");
+
+    failNext = true;
+    service.invalidate("space-a");
+    await assert.rejects(service.observations(ann, 0), /store unavailable/);
+    assert.deepEqual(chats(await service.observations(ann, 0)), ["mine", "theirs"], "a failed read is not reused");
+  } finally {
+    service.stop();
+  }
+});
+
 test("one bulk tail read replaces the per-session checks and still catches events ahead of projections", async () => {
   const context = space("bulk-tails", "/unused");
   const rows = Array.from({ length: 12 }, (_, index) => session(String(index), "p", 2_000));

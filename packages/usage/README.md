@@ -223,7 +223,7 @@ Because the card already shows them, a rotating Relay's included accounts leave 
 
 `src/routing.ts` turns the same data into the agent-facing `agent.models` action of the Polyth control tool (`packages/harness-runtime/src/sessionControlTool.ts`). The package provides it as `SERVER_MODEL_ROUTING` from `@polyth/plugins`. Inputs:
 
-- Space observations from the analytics index, via `UsageAnalyticsService.observations(space, from)`.
+- Space observations from the analytics index, via `UsageAnalyticsService.observations(space, from)`, narrowed to the chats the reader may open. A full sync lists every chat of the Space twice (for the index and for what the reader may open), about 0.5 s each on the event loop in a Space of 4,000 chats, and the Orchestration page asks two or three times per action. So one reader's view (keyed by Space, person and role) is shared by concurrent calls and reused for 30 s (`OBSERVATIONS_REUSE_MS`). A failed read is not reused, and `invalidate` drops the views of its Space. Use counts may therefore lag by up to 30 s; every other input below is read on each call.
 - `limits.snapshots()`, cached only: choosing a worker never waits on or spends a provider quota request.
 - The caller's favorites from `SERVER_MODEL_FAVORITES`. That is the server's read of the synced `modelPrefs.favorites`; un-prefixed legacy keys belong to OpenCode.
 - The live model catalog from `SERVER_RUNTIME_CATALOG`, the list the picker and the send preflight validate against, read with `maxAgeMs: ROUTING_CATALOG_MAX_AGE_MS` (one minute) so an older server copy is re-read through the harness registry first.
