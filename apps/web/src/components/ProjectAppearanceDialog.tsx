@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Project, ProjectComposition } from "@polyth/contracts";
 import type { ProjectSettingsContribution } from "@polyth/web-sdk";
 import ProjectAppearanceDialogCore from "./ProjectAppearanceDialogCore.tsx";
@@ -18,6 +18,8 @@ import { setUiError } from "../store.ts";
 import { friendlyError } from "../settings.ts";
 import { listProjectSettings, subscribeProjectSettings } from "../projectSettings.ts";
 import { PackageGlyph } from "./settings/packageIcons.tsx";
+import { AutosaveStatus, useSettingsSurface } from "./settings/autosaveUi.tsx";
+import { getSaveSummary, subscribeSaveSummary } from "../settings/saveTracker.ts";
 import { tr } from "../i18n/index.ts";
 import { useProjectInterfaceMode } from "../projectInterfaceScope.ts";
 import "./ProjectSettingsDialog.css";
@@ -49,6 +51,11 @@ export default function ProjectAppearanceDialog({ project, onClose, initialPage 
     project.composition ? structuredClone(project.composition) : emptyProjectComposition());
 
   useEffect(() => subscribeProjectSettings(() => setSettingsVersion((value) => value + 1)), []);
+  // Package pages here autosave as in Settings: a visit starts quiet, the
+  // footer confirms each change (with Undo), the row touched gets its mark,
+  // and closing never drops one.
+  useSettingsSurface(".project-settings-dialog");
+  const saveState = useSyncExternalStore(subscribeSaveSummary, getSaveSummary, getSaveSummary).state;
   const contributions = listProjectSettings(project.id);
   const selectedContributionId = page.startsWith("contribution:") ? page.slice("contribution:".length) : "";
   const selectedContribution = selectedContributionId
@@ -66,6 +73,7 @@ export default function ProjectAppearanceDialog({ project, onClose, initialPage 
         size="lg"
         className="project-settings-dialog"
         initialFocus="button"
+        footer={saveState !== "none" ? <AutosaveStatus /> : undefined}
       >
         {selectedContribution.render({
           projectId: project.id,

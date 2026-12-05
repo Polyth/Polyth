@@ -11,8 +11,9 @@
 // drags to zoom (mediaZoom.ts); while it is zoomed the paging and the pull
 // stand aside. The stage takes no native panning (`touch-action: none`), so
 // the browser never scrolls or bounces the page under these drags.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { AttachmentRef } from "@polyth/contracts";
+import type { MediaViewerContext, MediaViewerMode, MediaViewerModeProps, WebMediaItem } from "@polyth/web-sdk";
 import A11yDialog from "./a11y/Dialog.tsx";
 import {
   ChevronLeftIcon,
@@ -28,6 +29,8 @@ import {
 import { buttonClassName } from "./ui/buttonClassName.ts";
 import { tr } from "../i18n/index.ts";
 import { attachSwipeSurface } from "../swipeSurface.ts";
+import { askMode, mediaViewerModes, subscribeMediaViewerModes } from "../mediaViewerModes.ts";
+import { useTimelineProjectId, useTimelineSessionId } from "../timelineSession.ts";
 import { attachSheetDrag } from "../sheetDrag.ts";
 import { leaveExitGhost } from "../exitGhost.ts";
 import { MEDIA_ZOOM_MAX, attachMediaZoom, type MediaZoom } from "../mediaZoom.ts";
@@ -103,7 +106,7 @@ function FileCard({ attachment, kind }: { attachment: AttachmentRef; kind: Previ
       {kind === "audio" && attachment.url && (
         <audio className="attachment-preview-audio" src={attachment.url} controls preload="metadata" />
       )}
-      {!attachment.url && <span className="attachment-preview-card-meta">{tr("common.unavailable")}</span>}
+      {!attachment.url && <span className="attachment-preview-card-meta ui-meta">{tr("common.unavailable")}</span>}
       {attachment.url && kind !== "audio" && (
         <a
           className={buttonClassName({ className: "attachment-preview-card-action" })}
@@ -187,7 +190,7 @@ function AttachmentContent({ attachment, kind, overlay }: { attachment: Attachme
   return <div className="attachment-preview-doc"><TextPreview attachment={attachment} /></div>;
 }
 
-export interface AttachmentPreviewProps {
+interface AttachmentPreviewProps {
   attachments: AttachmentRef[];
   start: number;
   onClose: () => void;
@@ -206,6 +209,19 @@ export interface AttachmentPreviewProps {
   /** Suspend zoom, paging and pull-to-dismiss (the person draws on the overlay). */
   gesturesDisabled?: boolean;
   className?: string;
+}
+
+const NO_MODES: readonly MediaViewerMode[] = [];
+
+/** A package mode that throws leaves the mode; the viewer stays. */
+class ViewerModeBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: unknown) {
+    console.error("[polyth] media viewer mode failed", error);
+    this.props.onError();
+  }
+  render() { return this.state.failed ? null : this.props.children; }
 }
 
 const isTypingTarget = (target: EventTarget | null): boolean =>
@@ -237,6 +253,52 @@ export default function AttachmentPreview({
   const [scale, setScale] = useState(1);
   const count = attachments.length;
 
+  // Package modes (`host.media.registerViewerMode`): offered for an image of
+  // a host surface; a package viewer that draws its own overlay has none.
+  const registeredModes = useSyncExternalStore(subscribeMediaViewerModes, mediaViewerModes, mediaViewerModes);
+  const viewerProjectId = useTimelineProjectId();
+  const viewerSessionId = useTimelineSessionId();
+  const viewerContext = useMemo<MediaViewerContext>(
+    () => ({ projectId: viewerProjectId, sessionId: viewerSessionId }),
+    [viewerProjectId, viewerSessionId],
+  );
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [modeId, setModeId] = useState<string | null>(null);
+  const shown = attachments[index];
+  const shownImage = shown && !renderOverlay && shown.url && previewKind(shown) === "image" ? shown : null;
+  const shownItem = useMemo<WebMediaItem | null>(
+    () => (shownImage ? { id: shownImage.id, name: shownImage.name, url: shownImage.url!, mime: shownImage.mime } : null),
+    [shownImage?.id, shownImage?.name, shownImage?.url, shownImage?.mime],
+  );
+  const modes = useMemo(
+    () => (shownItem ? registeredModes.filter((candidate) => askMode(() => candidate.isAvailable?.(shownItem, viewerContext) ?? true, false)) : NO_MODES),
+    [registeredModes, shownItem, viewerContext],
+  );
+  const mode = modes.find((candidate) => candidate.id === modeId) ?? null;
+  const modeOn = mode !== null;
+  const toggleMode = (id: string) => setModeId((current) => (current === id ? null : id));
+  // An item a package has unfinished work on opens with that mode on. It is
+  // asked once per item, so turning the mode off there stays off.
+  useEffect(() => {
+    if (!shownItem) return;
+    const starter = modes.find((candidate) => askMode(() => candidate.startsOn?.(shownItem, viewerContext) ?? false, false));
+    if (starter) setModeId((current) => current ?? starter.id);
+  }, [shownItem?.id, modes]);
+  // Escape leaves the mode before it closes the viewer. The dialog listens on
+  // its panel, above this element; a field inside the mode that wants Escape
+  // for itself stops the event from a native listener of its own.
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content || !modeOn) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.stopPropagation();
+      setModeId(null);
+    };
+    content.addEventListener("keydown", onKeyDown);
+    return () => content.removeEventListener("keydown", onKeyDown);
+  }, [modeOn]);
+
   useEffect(() => {
     strip.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
   }, [index]);
@@ -254,8 +316,9 @@ export default function AttachmentPreview({
   indexRef.current = index;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const gesturesOffRef = useRef(gesturesDisabled);
-  gesturesOffRef.current = gesturesDisabled;
+  const gesturesOff = gesturesDisabled || modeOn;
+  const gesturesOffRef = useRef(gesturesOff);
+  gesturesOffRef.current = gesturesOff;
   const hasNavigation = count > 1;
 
   // A controlled position that moves from outside (the package's own list)
@@ -359,7 +422,20 @@ export default function AttachmentPreview({
   const attachment = attachments[index];
   if (!attachment) return null;
   const kind = previewKind(attachment);
-  const overlay = renderOverlay && kind === "image" ? renderOverlay(attachment, index) : undefined;
+  const modeProps: MediaViewerModeProps | null = mode && shownItem
+    ? { item: shownItem, context: viewerContext, exit: () => setModeId(null), closeViewer: onClose }
+    : null;
+  const leaveMode = () => setModeId(null);
+  // An image that offers modes is always framed, so turning one on neither
+  // remounts the picture nor loses its zoom.
+  const overlay = mode && modeProps
+    ? <ViewerModeBoundary key={`${mode.id}:${attachment.id}`} onError={leaveMode}><mode.Overlay {...modeProps} /></ViewerModeBoundary>
+    : renderOverlay && kind === "image" ? renderOverlay(attachment, index)
+      : modes.length > 0 ? null : undefined;
+  const ModeActions = mode?.Actions;
+  const modeActions = mode && modeProps && ModeActions
+    ? <ViewerModeBoundary key={`${mode.id}:${attachment.id}`} onError={leaveMode}><ModeActions {...modeProps} /></ViewerModeBoundary>
+    : null;
   const captionContent = caption?.(attachment, index);
   const previous = () => go(index - 1, "prev");
   const next = () => go(index + 1, "next");
@@ -374,11 +450,18 @@ export default function AttachmentPreview({
       initialFocus=".attachment-preview-stage"
     >
       <div
+        ref={contentRef}
         className="attachment-preview-content"
         data-aside={aside ? "" : undefined}
-        data-gestures-off={gesturesDisabled ? "" : undefined}
+        data-gestures-off={gesturesOff ? "" : undefined}
+        data-mode={mode?.id}
         onKeyDown={(event) => {
-          if (!hasNavigation || isTypingTarget(event.target)) return;
+          if (isTypingTarget(event.target)) return;
+          if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.length === 1) {
+            const byKey = modes.find((candidate) => candidate.shortcut === event.key.toLowerCase());
+            if (byKey) { event.preventDefault(); toggleMode(byKey.id); return; }
+          }
+          if (!hasNavigation) return;
           if (event.key === "ArrowLeft") { event.preventDefault(); previous(); }
           if (event.key === "ArrowRight") { event.preventDefault(); next(); }
         }}
@@ -405,17 +488,40 @@ export default function AttachmentPreview({
           <p key={`caption-${index}`} className="attachment-preview-caption">{captionContent}</p>
         )}
         {aside && <aside className="attachment-preview-aside" aria-label={asideLabel}>{aside}</aside>}
-        {actions && <div className="attachment-preview-actions">{actions}</div>}
+        {(actions || modeActions) && <div className="attachment-preview-actions">{modeActions}{actions}</div>}
 
         <div className="attachment-preview-bar">
           {hasNavigation && <span className="attachment-preview-count">{index + 1} / {count}</span>}
+          {modes.length > 0 && (
+            <div className="attachment-preview-modes">
+              {modes.map((candidate) => {
+                const ModeIcon = candidate.icon;
+                const label = askMode(() => candidate.label(), candidate.id);
+                return (
+                  <button
+                    key={candidate.id}
+                    type="button"
+                    className="attachment-preview-mode"
+                    aria-pressed={candidate.id === mode?.id}
+                    aria-label={label}
+                    aria-keyshortcuts={candidate.shortcut}
+                    title={candidate.shortcut ? `${label} (${candidate.shortcut.toUpperCase()})` : label}
+                    onClick={() => toggleMode(candidate.id)}
+                  >
+                    <ModeIcon size={16} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {kind === "image" && attachment.url && (
             <div className="attachment-preview-zoom">
               <IconButton
                 icon={ZoomOutIcon}
                 label={tr("attachmentpills.zoomOut")}
                 size="sm"
-                disabled={scale <= 1.001}
+                disabled={modeOn || scale <= 1.001}
                 onClick={() => zoomRef.current?.zoomOut()}
               />
               <span className="attachment-preview-zoom-level" aria-hidden="true">{Math.round(scale * 100)}%</span>
@@ -423,14 +529,14 @@ export default function AttachmentPreview({
                 icon={ZoomInIcon}
                 label={tr("attachmentpills.zoomIn")}
                 size="sm"
-                disabled={scale >= MEDIA_ZOOM_MAX - 0.001}
+                disabled={modeOn || scale >= MEDIA_ZOOM_MAX - 0.001}
                 onClick={() => zoomRef.current?.zoomIn()}
               />
               <IconButton
                 icon={CollapseIcon}
                 label={tr("attachmentpills.zoomReset")}
                 size="sm"
-                disabled={scale <= 1.001}
+                disabled={modeOn || scale <= 1.001}
                 onClick={() => zoomRef.current?.resetView()}
               />
             </div>
@@ -461,7 +567,7 @@ export default function AttachmentPreview({
                   <button
                     key={item.id || i}
                     type="button"
-                    className="attachment-preview-thumb"
+                    className="attachment-preview-thumb ui-meta"
                     aria-current={i === index ? "true" : undefined}
                     aria-label={tr("attachmentpills.previewAttachmentValue", { name: item.name })}
                     onClick={() => { if (i !== index) go(i, i < index ? "prev" : "next"); }}

@@ -70,7 +70,7 @@
   padding: 1px var(--space-2);
   border-radius: var(--radius-round);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 650;
   white-space: nowrap;
@@ -221,7 +221,7 @@
 }
 .personal-coach-root .coach-row--button:focus-visible,
 .personal-coach-root .coach-scale-option:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -258,7 +258,7 @@
 .personal-coach-root .coach-scale-option.selected {
   border-color: var(--accent-line);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 650;
 }
 
@@ -337,8 +337,8 @@
 @media (hover: hover) {
   .personal-coach-root .coach-nav-item:hover:where(:not(:disabled)) { background: var(--elevated); }
 }
-.personal-coach-root .coach-nav-item.active { background: var(--accent-wash); color: var(--accent); }
-.personal-coach-root .coach-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.personal-coach-root .coach-nav-item.active { background: var(--accent-wash); color: var(--accent-text); }
+.personal-coach-root .coach-nav-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .personal-coach-root .coach-nav-glyph {
   display: grid;
   place-items: center;

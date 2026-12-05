@@ -19,6 +19,8 @@ import {
   createUsageLimitService,
   createFakeLimitProvider,
   createHttpQuotaProvider,
+  builtInQuotaProviderIds,
+  createLimitSourceRegistry,
   discoverQuotaProviders,
   isValidTimeZone,
   parseQuotaProviderSpecs,
@@ -27,12 +29,11 @@ import {
   type UsageBucket,
   type UsageRangePreset,
   type UsageStatsQuery,
+  type UsageLimitSourceRegistry,
 } from "./index.ts";
 import { createHarnessAccountLimits } from "./harnessAccounts.ts";
 import { createAlibabaCodingPlanSource, type AlibabaCodingPlanSource } from "./alibabaCodingPlan.ts";
 import { resolveQuotaRuntime } from "./opencodeAuth.ts";
-import { sessionCacheFacts } from "./analytics/sessionCache.ts";
-import { createKeepWarmController, KEEP_ALIVE_PROMPT, KEEP_WARM_MAX_MINUTES, type KeepWarmController } from "./keepWarm.ts";
 import { buildModelRouting, DEFAULT_ROUTING_WINDOW_DAYS, ROUTING_CATALOG_MAX_AGE_MS } from "./routing.ts";
 import { parseAlertLedger, type UsageAlertLedger } from "./alertLedger.ts";
 import { mergePersonAlertLedgers, readPersonAlertLedgers, type AlertLedgerSlot } from "./alertLedgerStore.ts";
@@ -144,29 +145,11 @@ const scopedProjects = async (
   return projects;
 };
 
-export interface KeepWarmRoutes {
-  controller: KeepWarmController;
-  /** Who asked: keep-alives are sent as that person, within their access. */
-  owners: Map<string, SpaceContext>;
-}
-
-/** The session as the requester may see it; null hides a foreign one. */
-const visibleSession = async (host: ServerPackageHost, space: SpaceContext, sessionId: string) => {
-  if (!sessionId) return null;
-  try {
-    return await host.forSpace(space).sessions.snapshot(sessionId);
-  } catch (error) {
-    if (error && typeof error === "object" && (error as { code?: unknown }).code === "not-found") return null;
-    throw error;
-  }
-};
-
 export function usageRoutes(
   analytics: UsageAnalyticsService,
   host: ServerPackageHost,
   limits?: UsageLimitService,
   codingPlan?: AlibabaCodingPlanSource,
-  keepWarm?: KeepWarmRoutes,
 ): RouteHandler {
   return async (request) => {
     const { path, method, json, body, space } = request;
@@ -193,40 +176,6 @@ export function usageRoutes(
         return { state: "unavailable" };
       }
     };
-
-    if (path === "/api/usage/keep-warm" && keepWarm && (method === "GET" || method === "POST")) {
-      const input = method === "POST" ? await body().catch(() => ({} as Record<string, unknown>)) : {};
-      const raw = method === "GET" ? request.url.searchParams.get("sessionId") : input.sessionId;
-      const sessionId = typeof raw === "string" ? raw.trim().slice(0, 200) : "";
-      const session = await visibleSession(host, space, sessionId);
-      if (!session) {
-        json(404, { error: "not-found", message: "session not found" });
-        return true;
-      }
-      if (method === "GET") {
-        json(200, keepWarm.controller.status(sessionId));
-        return true;
-      }
-      const minutes = input.minutes;
-      if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes < 0 || minutes > KEEP_WARM_MAX_MINUTES) {
-        json(400, { error: "invalid-input", message: `minutes must be 0–${KEEP_WARM_MAX_MINUTES}` });
-        return true;
-      }
-      if (minutes === 0) {
-        json(200, keepWarm.controller.cancel(sessionId));
-        return true;
-      }
-      // Only a cache with a known lifetime can be kept warm on time.
-      const facts = sessionCacheFacts(session, await host.forSpace(space).sessions.events(sessionId));
-      if (!facts || facts.health.ttlMs === null) {
-        json(409, { error: facts ? "unknown-ttl" : "no-cache", message: "this chat's prompt cache cannot be kept warm" });
-        return true;
-      }
-      keepWarm.owners.set(sessionId, space);
-      json(200, keepWarm.controller.start(sessionId, Date.now() + Math.round(minutes) * 60_000));
-      void keepWarm.controller.tick();
-      return true;
-    }
 
     if (path === "/api/usage/identity" && method === "GET") {
       json(200, analytics.identity(space));
@@ -336,9 +285,34 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   // survives the move unchanged.
   adoptLegacyPackageData(host, ["usage-instance-v1.json", "usage-limits-v1.json", "limits-providers.json"]);
   let accounts: { reconcile(): void } | undefined;
+  // A login that appears after boot (a person signs in to Cursor, Grok or a
+  // provider in OpenCode/Pi later) registers its source within a minute,
+  // without a restart. Discovery only reads files; a source never disappears
+  // here, a signed-out one reports so itself.
+  let discoveredAt = Number.NEGATIVE_INFINITY;
+  let discovering = false;
+  const discover = (force = false) => {
+    const now = Date.now();
+    if (discovering || (!force && now - discoveredAt < 60_000)) return;
+    discovering = true;
+    discoveredAt = now;
+    try {
+      const known = new Set(limits.providerIds());
+      for (const provider of discoverQuotaProviders()) {
+        if (!known.has(provider.id)) limits.register(provider);
+      }
+    } catch (error) {
+      console.error("[usage] limits discovery failed:", error instanceof Error ? error.message : error);
+    } finally {
+      discovering = false;
+    }
+  };
   const limits = createUsageLimitService({
     file: join(dataDir, "usage-limits-v1.json"),
-    reconcile: () => accounts?.reconcile(),
+    reconcile: () => {
+      discover();
+      accounts?.reconcile();
+    },
   });
   if (process.env.POLYTH_FAKE_LIMITS === "1") limits.register(createFakeLimitProvider());
   try {
@@ -351,13 +325,18 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       console.error("[usage] limits-providers.json ignored:", error instanceof Error ? error.message : error);
     }
   }
-  for (const provider of discoverQuotaProviders()) limits.register(provider);
+  // Declared sources keep their ids: discovery adds only ids not yet taken.
+  discover(true);
+  const bootSources = new Set(limits.providerIds());
+  const builtInSources = new Set([...builtInQuotaProviderIds(), "alibaba-coding-plan"]);
+  const limitSources = createLimitSourceRegistry({ limits, reserved: () => builtInSources });
   const harnessAccounts = createHarnessAccountLimits({
     limits,
     // Harness packages register and remove accounts at runtime; the registry is
     // resolved on every reconcile and is simply absent when no harness runs.
     harnesses: () => host.services.get(serverServiceKey<HarnessRegistry>("harnesses"))?.providers() ?? [],
-    reserved: new Set(limits.providerIds()),
+    // A package's source keeps its id even if an account by that name appears later.
+    reserved: { has: (id) => bootSources.has(id) || limitSources.contributed().some((source) => source.id === id) },
   });
 
   const analytics = createUsageAnalyticsService({
@@ -417,6 +396,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   });
   host.services.provide(serverServiceKey<UsageAnalyticsService>("usage-analytics"), analytics);
   host.services.provide(serverServiceKey<UsageLimitService>("usage-limits"), limits);
+  host.services.provide(serverServiceKey<UsageLimitSourceRegistry>("usage-limit-sources"), limitSources);
   host.services.provide(SERVER_MODEL_ROUTING, {
     async candidates(space, options = {}) {
       const now = Date.now();
@@ -485,51 +465,17 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
   });
 
-  const keepWarmOwners = new Map<string, SpaceContext>();
-  const keepWarm = createKeepWarmController({
-    now: () => Date.now(),
-    async facts(sessionId) {
-      const projection = await host.store.projection(sessionId);
-      return projection ? sessionCacheFacts(projection, await host.store.events(sessionId)) : null;
-    },
-    async ready(sessionId) {
-      const owner = keepWarmOwners.get(sessionId);
-      if (!owner) throw Object.assign(new Error("keep-warm owner missing"), { code: "not-found" });
-      const sessions = host.forSpace(owner).sessions;
-      const projection = await sessions.snapshot(sessionId);
-      if (projection.status !== "idle") return false;
-      return ((await sessions.queueList?.(sessionId)) ?? []).length === 0;
-    },
-    async send(sessionId) {
-      const owner = keepWarmOwners.get(sessionId);
-      if (!owner) throw Object.assign(new Error("keep-warm owner missing"), { code: "not-found" });
-      await host.forSpace(owner).sessions.send(sessionId, {
-        text: KEEP_ALIVE_PROMPT, keepAlive: true, hiddenUserMessage: true, delivery: "normal",
-        memory: { read: "off", remember: "off" },
-      });
-    },
-    onStop: (sessionId) => { keepWarmOwners.delete(sessionId); },
-    onError: (error) => console.warn("[usage] keep-alive stopped", error instanceof Error ? error.message : error),
-  });
-  let keepWarmTimer: ReturnType<typeof setInterval> | undefined;
-
   return {
     remoteAccess: localOnlyRemoteAccess(["usage"]),
-    routes: usageRoutes(analytics, host, limits, codingPlan, { controller: keepWarm, owners: keepWarmOwners }),
+    routes: usageRoutes(analytics, host, limits, codingPlan),
     onEnable() {
       accounts = harnessAccounts;
       limits.start();
-      keepWarmTimer ??= setInterval(() => { void keepWarm.tick(); }, 5_000);
-      keepWarmTimer.unref?.();
     },
     onDisable() {
       accounts = undefined;
       limits.stop();
       analytics.stop();
-      if (keepWarmTimer) clearInterval(keepWarmTimer);
-      keepWarmTimer = undefined;
-      keepWarm.clear();
-      keepWarmOwners.clear();
     },
   };
 }

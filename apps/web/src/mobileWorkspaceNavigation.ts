@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 const LAST_PACKAGE_KEY = "polyth.mobileWorkspace.lastPackage";
 
-export interface MobileWorkspaceNavigationSnapshot {
+interface MobileWorkspaceNavigationSnapshot {
   /** The root Workspace menu is currently visible. */
   homeOpen: boolean;
   /** Last package visited without navigating Back to Workspace. */

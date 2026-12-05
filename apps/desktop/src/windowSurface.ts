@@ -12,7 +12,7 @@ import type { DesktopSettings } from "./types.ts";
  *   entirely. Either way it may move the window and report activity, and nothing
  *   here lets it reach this computer's files, data folder or sign-in.
  */
-export type WindowSurface = "local" | "hub" | "remote";
+type WindowSurface = "local" | "hub" | "remote";
 
 export const HUB_SCHEME = "polyth-app";
 export const HUB_ORIGIN = `${HUB_SCHEME}://hub`;

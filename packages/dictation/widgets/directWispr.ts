@@ -35,7 +35,7 @@ interface WisprPacket {
   volume: number;
 }
 
-export interface DirectWisprOptions {
+interface DirectWisprOptions {
   language?: string;
   context?: DictationContext;
   onPartial?: (text: string) => void;

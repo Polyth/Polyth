@@ -13,6 +13,8 @@ import {
   setShellIntroStep,
   shellIntroResumeIndex,
   shellIntroSteps,
+  subscribeShellIntroContributions,
+  getShellIntroContributions,
   subscribeShellIntro,
   suspendShellIntro,
   type IntroArrow,
@@ -149,9 +151,10 @@ export default function ShellIntroTour() {
   const barless = useShellLayout().tools !== "bar";
   const hasProject = useStore((s) => s.projectRegistry.projects.length > 0);
   const projectAdded = state?.projectAdded === true;
+  const contributed = useSyncExternalStore(subscribeShellIntroContributions, getShellIntroContributions);
   const steps = useMemo(
-    () => shellIntroSteps({ canAddProject, phone, barless, hasProject, projectAdded }),
-    [canAddProject, phone, barless, hasProject, projectAdded],
+    () => shellIntroSteps({ canAddProject, phone, barless, hasProject, projectAdded, contributed }),
+    [canAddProject, phone, barless, hasProject, projectAdded, contributed],
   );
   const open = state !== null;
   const stepIndex = !state ? 0
@@ -315,7 +318,7 @@ export default function ShellIntroTour() {
                 onClick={() => {
                   // The tour waits while the project dialog is open and picks
                   // up again when it closes (App resumes it).
-                  suspendShellIntro(step.id, getState().projectRegistry.projects.map((project) => project.id));
+                  suspendShellIntro("add-project", getState().projectRegistry.projects.map((project) => project.id));
                   // This is the first-run picker offer; it must not reopen by
                   // itself if the user cancels it.
                   markAutoPickerOffered();
@@ -324,7 +327,7 @@ export default function ShellIntroTour() {
               >
                 {tr("shellintro.addProjectNow")}
               </Button>
-              <p className="shell-intro-note">{tr("shellintro.addProjectResumeNote")}</p>
+              <p className="shell-intro-note ui-meta">{tr("shellintro.addProjectResumeNote")}</p>
             </>
           )}
           {step.id === "appearance" && (

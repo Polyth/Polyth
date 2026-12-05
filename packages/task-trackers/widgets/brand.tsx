@@ -117,7 +117,7 @@ export function AccountAvatar({ account }: { account: TaskTrackerAccountDto }) {
   );
 }
 
-export type ProviderState = "off" | "connected" | "env" | "demo" | "disconnected";
+type ProviderState = "off" | "connected" | "env" | "demo" | "disconnected";
 
 export function providerState(info: TaskTrackerProviderDto | undefined): ProviderState {
   if (!info) return "disconnected";

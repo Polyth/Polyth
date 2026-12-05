@@ -44,8 +44,11 @@ export interface PeopleHost {
   setEnabled(userId: string, spaceId: string, packageId: string, connectionId: string, on: boolean): void;
   /** Stored in the Space. Unknown Spaces read as the default (off). */
   servicePolicy(spaceId: string, packageId: string): PackageServicePolicy;
-  /** The caller's route must enforce Space-admin before writing. */
-  setServicePolicy(spaceId: string, packageId: string, policy: PackageServicePolicy): void;
+  /** Advances with every policy write; 0 before the first. */
+  servicePolicyRevision?(spaceId: string, packageId: string): number;
+  /** The caller's route must enforce Space-admin before writing. An
+   *  `expectedRevision` that is no longer current is a `conflict`. */
+  setServicePolicy(spaceId: string, packageId: string, policy: PackageServicePolicy, expectedRevision?: number): void;
   /** Is this person an active member of this Space? False for unknown ids. */
   isMember(userId: string, spaceId: string): boolean;
 }

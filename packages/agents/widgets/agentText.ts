@@ -13,7 +13,7 @@ export function intervalLabel(minutes: number): string {
 }
 
 /** What the agent does next, in one line: its rhythm and the next wake. */
-export function rhythmLine(task: ScheduleTaskDto, live: AgentLive): string {
+function rhythmLine(task: ScheduleTaskDto, live: AgentLive): string {
   const parts: string[] = [];
   // The next scheduled run, even when a heartbeat comes sooner.
   if (live.nextWake && !task.manualOnly && typeof task.nextRunAt === "number") {

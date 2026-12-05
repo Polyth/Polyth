@@ -6,13 +6,14 @@ import { executionPresentation, executionSummaryWords } from "./execution.ts";
 import { tr } from "./i18n/index.ts";
 import type { RenderModel } from "./reduce.ts";
 
-/** The running tool in the timeline row's own words ("Test · Run tests"):
- *  the same presentation and naming helper, never a second naming path. */
+/** The running tool in the timeline row's own words, in progress
+ *  ("Running tests · web"): the same presentation and naming helper, never a
+ *  second naming path. */
 function toolAction(model: RenderModel): string | undefined {
   const activeTool = [...model.messages].reverse().find((message) =>
     message.kind === "tool" && (message.status === "pending" || message.status === "running"));
   if (activeTool?.kind !== "tool") return undefined;
-  const { title, preview } = executionSummaryWords(executionPresentation(activeTool));
+  const { title, preview } = executionSummaryWords(executionPresentation(activeTool), undefined, true);
   return [title, preview].filter((part) => part.trim() !== "").join(" · ");
 }
 
@@ -36,7 +37,13 @@ export function currentActionOf(model: RenderModel): string | undefined {
 export function liveActionOf(model: RenderModel): string {
   const latestAssistant = [...model.messages].reverse().find((message) => message.kind === "assistant");
   const activityLabels = tr("workspace.builtinsurfaces.activityItems").split("|");
+  // A started turn with no output yet is waiting on the provider. Say so
+  // instead of inventing an activity; anything the log itself names (a task,
+  // a running tool) still comes first.
+  const turn = model.turn;
+  const awaitingModel = turn?.status === "working" && turn.startedAt !== undefined && turn.firstOutputAt === undefined;
   return currentActionOf(model)
+    ?? (awaitingModel ? tr("workspace.builtinsurfaces.waitingForModel") : undefined)
     ?? activityLabels[latestAssistant?.kind === "assistant" && latestAssistant.text ? 2 : 0]
     ?? tr("workspace.builtinsurfaces.working");
 }

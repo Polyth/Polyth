@@ -91,6 +91,7 @@ function info(runtime: PackageAuthoringRuntime): JsonObject {
     },
     uiSlots: [...UI_SLOTS],
     limits: { files: 512, archiveMiB: 32, unpackedMiB: 64 },
+    apps: "An app the person uses on its own (a tracker, checklist, calculator) is not a package: keep it as a page with polyth_apps when that tool is available.",
     note: trustedDir
       ? "Write the package to <packageDir>/<id>/ (create packageDir if missing), run check, then propose_install so the person can install it from this chat with one click (installLink with <id> filled in is the fallback: Settings → Packages → Add package). packageDir is on the Polyth host; if your shell runs elsewhere (an SSH project), build the folder there and ask the person to upload it as a .zip in Add package instead."
       : "This installation has no trusted package directory: a package with server code cannot be installed. A sandboxed package can still be zipped and uploaded by the person in Settings → Packages → Add package.",

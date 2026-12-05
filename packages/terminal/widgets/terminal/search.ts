@@ -19,7 +19,7 @@ const MAX_MATCHES = 5000;
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Compile the query; invalid regexes return null (UI shows an error state). */
-export function compileQuery(query: string, opts: SearchOptions): RegExp | null {
+function compileQuery(query: string, opts: SearchOptions): RegExp | null {
   if (!query) return null;
   const flags = opts.caseSensitive ? "g" : "gi";
   try {

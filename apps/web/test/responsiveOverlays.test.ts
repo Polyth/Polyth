@@ -1421,11 +1421,6 @@ test("compact contextual panel sheet spans the viewport instead of collapsing to
   await page.setViewportSize({ width: 390, height: 720 });
 });
 
-interface MeasuredBox {
-  x: number; y: number; width: number; height: number;
-  display: string; borderBottom: number; borderRadius: number; flexDirection: string;
-}
-
 test("package and plugin management rows measure as one aligned list", { skip: !CHROME }, async () => {
   assert.ok(page);
   const css = `${await read("../src/styles.css")}\n${await read("../../../packages/plugins/widgets/styles.css")}`;

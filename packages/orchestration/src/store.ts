@@ -15,7 +15,7 @@ export const personFile = (packageDir: string, userId: string): string =>
 
 const defaults = (): StoredRoutingPolicy => ({ ...normalizeStoredPolicy(DEFAULT_POLICY), revision: "default" });
 
-export interface ReadResult { policy: StoredRoutingPolicy; corrupt: boolean }
+interface ReadResult { policy: StoredRoutingPolicy; corrupt: boolean }
 
 export function readPolicyFile(file: string): ReadResult {
   let text: string;

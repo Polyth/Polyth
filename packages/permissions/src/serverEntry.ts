@@ -34,6 +34,9 @@ const PROJECT_DEFAULT_PATH = /^\/api\/permissions\/defaults\/projects\/([^/]+)$/
 export interface ApprovalDefaultsDto extends ApprovalDefaultsState {
   /** Whether the reader may change them: the instance owner. */
   canEdit: boolean;
+  /** The stored record's revision; a write may send it back as
+   *  `expectedRevision` and is refused (409) once it moved. */
+  revision: number;
 }
 
 /** A person at a screen: the public listener, or a paired device its owner
@@ -43,6 +46,13 @@ const personIngress = (request: RouteRequest): boolean =>
   || (request.ingress.kind === "polyth-link" && principalHasFullAccess(request.principal));
 
 const invalid = (message: string): Error => Object.assign(new Error(message), { code: "invalid-input" });
+
+const expectedRevisionOf = (input: Record<string, unknown>): number | undefined => {
+  const value = input.expectedRevision;
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || Number(value) < 0) throw invalid("expectedRevision must be a non-negative integer");
+  return Number(value);
+};
 const forbidden = (message: string): Error => Object.assign(new Error(message), { code: "forbidden" });
 
 /** Owner only; a change that gives any chat more autonomy also needs a
@@ -63,13 +73,16 @@ export function approvalDefaultsRoutes(
   service: ApprovalDefaultsService,
   projectsOf: (request: RouteRequest) => Pick<ProjectService, "list" | "get">,
 ): RouteHandler {
+  const knownProjects = async (request: RouteRequest): Promise<Set<string>> =>
+    new Set((await projectsOf(request).list()).map((project) => project.id));
   const dto = async (request: RouteRequest, state: ApprovalDefaultsState): Promise<ApprovalDefaultsDto> => {
     // Only projects of this Space; a removed project's level stays inert.
-    const known = new Set((await projectsOf(request).list()).map((project) => project.id));
+    const known = await knownProjects(request);
     return {
       ...state,
       projects: Object.fromEntries(Object.entries(state.projects).filter(([id]) => known.has(id))),
       canEdit: hasInstanceOwnerAuthority(request),
+      revision: service.revision(request.space.spaceId),
     };
   };
   return async (request: RouteRequest) => {
@@ -82,8 +95,36 @@ export function approvalDefaultsRoutes(
       if (request.method === "PUT") {
         const input = await request.body();
         if (!isApprovalLevel(input.level)) throw invalid("level must be off, routine, or all");
-        requireChangeAuthority(request, service.get(spaceId).level, input.level);
-        request.json(200, await dto(request, service.setSpaceLevel(spaceId, input.level, request.space.userId)));
+        const expectedRevision = expectedRevisionOf(input);
+        if (input.projects === undefined) {
+          requireChangeAuthority(request, service.get(spaceId).level, input.level);
+          request.json(200, await dto(request, service.setSpaceLevel(spaceId, input.level, request.space.userId, expectedRevision)));
+          return true;
+        }
+        // The whole record (Settings autosave): the Space level plus every
+        // own project level; a project of this Space left out inherits.
+        if (!input.projects || typeof input.projects !== "object" || Array.isArray(input.projects)) {
+          throw invalid("projects must be an object of project id to level");
+        }
+        const projects: Record<string, ApprovalLevel> = {};
+        for (const [projectId, level] of Object.entries(input.projects as Record<string, unknown>)) {
+          if (level === "inherit") continue;
+          if (!isApprovalLevel(level)) throw invalid("level must be off, routine, all, or inherit");
+          projects[projectId] = level;
+        }
+        requireInstanceOwnerAuthority(request, "Approval defaults can only be changed by the instance owner");
+        const known = await knownProjects(request);
+        const before = service.get(spaceId);
+        // Any chat that would start with more autonomy than now is a raise.
+        requireChangeAuthority(request, before.level, input.level);
+        for (const projectId of known) {
+          requireChangeAuthority(
+            request,
+            before.projects[projectId]?.level ?? before.level,
+            projects[projectId] ?? input.level,
+          );
+        }
+        request.json(200, await dto(request, service.replace(spaceId, { level: input.level, projects }, known, request.space.userId, expectedRevision)));
         return true;
       }
       return false;
@@ -99,6 +140,7 @@ export function approvalDefaultsRoutes(
       const input = await request.body();
       const level = input.level;
       if (level !== "inherit" && !isApprovalLevel(level)) throw invalid("level must be off, routine, all, or inherit");
+      const expectedRevision = expectedRevisionOf(input);
       requireInstanceOwnerAuthority(request, "Approval defaults can only be changed by the instance owner");
       if (!await projectsOf(request).get(projectId)) {
         throw Object.assign(new Error("project not found"), { code: "not-found" });
@@ -106,7 +148,7 @@ export function approvalDefaultsRoutes(
       const state = service.get(spaceId);
       const before = state.projects[projectId]?.level ?? state.level;
       requireChangeAuthority(request, before, level === "inherit" ? state.level : level);
-      request.json(200, await dto(request, service.setProjectLevel(spaceId, projectId, level, request.space.userId)));
+      request.json(200, await dto(request, service.setProjectLevel(spaceId, projectId, level, request.space.userId, expectedRevision)));
       return true;
     }
     if (request.path === FULL_ACCESS_DEFAULT_PATH) {

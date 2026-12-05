@@ -25,19 +25,30 @@ import { buildCalloutPrompt, latestTurnSources, parseCalloutReply } from "./call
 import { promptRoutes } from "./promptRoutes.ts";
 
 export function recapRoutes(deps: {
-  settings: { get(): { idleSeconds: number }; put(patch: Record<string, unknown>): { idleSeconds: number } };
+  settings: {
+    get(): { idleSeconds: number };
+    revision(): number;
+    put(patch: Record<string, unknown>, expectedRevision?: number): { idleSeconds: number };
+  };
   projection(sessionId: string): Promise<SessionProjection | undefined>;
   latestConversationSeq(sessionId: string): Promise<number>;
   latestSeq?(sessionId: string): Promise<number>;
 }): RouteHandler {
   return async (rc) => {
     const { path, method, json } = rc;
+    const settingsView = () => ({ ...deps.settings.get(), revision: deps.settings.revision() });
     if (path === "/api/settings/assist" && method === "GET") {
-      json(200, deps.settings.get());
+      json(200, settingsView());
       return true;
     }
     if (path === "/api/settings/assist" && method === "PUT") {
-      json(200, deps.settings.put(await rc.body()));
+      const input = await rc.body();
+      const expected = input.expectedRevision;
+      if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 0)) {
+        throw Object.assign(new Error("expectedRevision must be a non-negative integer"), { code: "invalid-input" });
+      }
+      deps.settings.put(input, expected as number | undefined);
+      json(200, settingsView());
       return true;
     }
 

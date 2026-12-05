@@ -2,6 +2,7 @@
 // New core UI and package widgets compose these instead of minting bespoke
 // button/menu/dialog classes. Usage guide: docs/dev/design-system.md
 export { default as Button, type ButtonProps, type ButtonVariant, type ButtonSize } from "./Button.tsx";
+export { buttonClassName } from "./buttonClassName.ts";
 export { default as IconButton, type IconButtonProps, type IconButtonVariant, type IconButtonSize } from "./IconButton.tsx";
 export { default as Icon, type IconProps, type IconSize } from "./Icon.tsx";
 export * from "./icons.ts";
@@ -18,13 +19,14 @@ export { default as Separator, type SeparatorProps } from "./Separator.tsx";
 export { default as Spinner, type SpinnerProps, type SpinnerSize } from "./Spinner.tsx";
 export { default as Notice, type NoticeProps, type NoticeTone } from "./Notice.tsx";
 export { default as ComposerNoticeRow } from "./ComposerNoticeRow.tsx";
+export { default as DockCard, type DockCardProps, type DockCardTone } from "./DockCard.tsx";
 export { default as Progress, type ProgressProps } from "./Progress.tsx";
 export { default as Skeleton, type SkeletonProps } from "./Skeleton.tsx";
 export { default as VisuallyHidden } from "./VisuallyHidden.tsx";
 export { default as Tabs, TabPanel, tabId, tabPanelId, type TabsProps, type TabItem, type TabPanelProps } from "./Tabs.tsx";
 export { default as Tooltip, type TooltipProps } from "./Tooltip.tsx";
 export { default as Popover, type PopoverProps } from "./Popover.tsx";
-export { default as Menu, type MenuProps, type MenuEntry, type MenuAction, type MenuHeading, type MenuTriggerProps, type MenuSelectContext } from "./Menu.tsx";
+export { default as Menu, type MenuProps, type MenuEntry, type MenuAction, type MenuHeading, type MenuTriggerProps, type MenuSelectContext, type MenuSecondaryAction } from "./Menu.tsx";
 export { default as Dialog, type DialogProps, type DialogSize } from "./Dialog.tsx";
 export { default as ResponsiveOverlay, type ResponsiveOverlayProps } from "./ResponsiveOverlay.tsx";
 export { GlassDock, GlassIsland, type GlassProps, type GlassStrength } from "./Glass.tsx";

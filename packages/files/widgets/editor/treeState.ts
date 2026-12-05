@@ -7,20 +7,20 @@ import { markProjectPresentationChanged } from "../../../../apps/web/src/project
  * editor, and an active editor does not rewrite the selected row.
  */
 
-export interface TreeScope {
+interface TreeScope {
   projectId: string | null;
   sessionId: string | null;
   repositoryId?: string | null;
   storageNamespace?: string;
 }
 
-export interface TreePrefs {
+interface TreePrefs {
   open: string[];
   selected: string;
   scrollTop: number;
 }
 
-export interface TreeRequestToken {
+interface TreeRequestToken {
   scopeKey: string;
   generation: number;
 }
@@ -28,7 +28,7 @@ export interface TreeRequestToken {
 const MAX_OPEN = 256;
 const MAX_SELECTED = 2_048;
 
-export const emptyTreePrefs: TreePrefs = { open: [], selected: "", scrollTop: 0 };
+const emptyTreePrefs: TreePrefs = { open: [], selected: "", scrollTop: 0 };
 
 export function treeScopeKey(scope: TreeScope): string {
   const namespace = scope.storageNamespace

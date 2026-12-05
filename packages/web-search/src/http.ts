@@ -13,7 +13,7 @@ export type ProviderHttpTransport = (
   init: PinnedHttpRequest,
 ) => Promise<PinnedHttpResult>;
 
-export interface ProviderHttpRequest {
+interface ProviderHttpRequest {
   method?: "GET" | "POST";
   headers?: Record<string, string>;
   body?: string;

@@ -30,6 +30,31 @@ export interface TunnelDeviceRecord {
   grants: string[];
   pairingId: string | null;
   pairingState: "pending" | "host-acknowledged" | "active" | "failed";
+  /** The instance owner who paired this device for its account, when that
+   *  was someone else; null for a device its own account paired. */
+  issuedBy: string | null;
+}
+
+export interface TunnelInvitationRecord {
+  pairingId: string;
+  issuedBy: string;
+  forUserId: string;
+  profile: string;
+  ticket: string;
+  shareUrl: string;
+  label: string | null;
+  createdAt: number;
+  expiresAt: number;
+  state: "pending" | "used" | "cancelled" | "expired";
+  deviceId: string | null;
+  finishedAt: number | null;
+  /** The Space it was issued from: where its owner hears that it was used.
+   *  Null on invitations made before this was kept. */
+  spaceId: string | null;
+  /** The name the person was added with, for that notice. */
+  forName: string | null;
+  /** The issuer's app language when inviting: the notice is written in it. */
+  locale: string | null;
 }
 
 export function grantsForProfile(profile: GrantProfileId): string[] {
@@ -101,6 +126,20 @@ export class TunnelStore {
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS tunnel_invitation (
+        pairing_id TEXT PRIMARY KEY,
+        issued_by TEXT NOT NULL,
+        for_user_id TEXT NOT NULL,
+        profile TEXT NOT NULL,
+        ticket TEXT NOT NULL,
+        share_url TEXT NOT NULL,
+        label TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending','used','cancelled','expired')),
+        device_id TEXT,
+        finished_at INTEGER
+      );
     `);
     this.db.exec("INSERT OR IGNORE INTO tunnel_meta(key, value) VALUES ('schema', 1)");
     const columns = new Set((this.db.prepare("PRAGMA table_info(tunnel_device)").all() as Array<{ name: string }>).map((row) => row.name));
@@ -109,10 +148,19 @@ export class TunnelStore {
     }
     if (!columns.has("pairing_id")) this.db.exec("ALTER TABLE tunnel_device ADD COLUMN pairing_id TEXT");
     if (!columns.has("pairing_state")) this.db.exec("ALTER TABLE tunnel_device ADD COLUMN pairing_state TEXT NOT NULL DEFAULT 'active'");
+    if (!columns.has("issued_by")) this.db.exec("ALTER TABLE tunnel_device ADD COLUMN issued_by TEXT");
+    const pairingColumns = new Set((this.db.prepare("PRAGMA table_info(tunnel_pairing_owner)").all() as Array<{ name: string }>).map((row) => row.name));
+    if (!pairingColumns.has("for_user_id")) this.db.exec("ALTER TABLE tunnel_pairing_owner ADD COLUMN for_user_id TEXT");
+    const invitationColumns = new Set((this.db.prepare("PRAGMA table_info(tunnel_invitation)").all() as Array<{ name: string }>).map((row) => row.name));
+    if (!invitationColumns.has("space_id")) this.db.exec("ALTER TABLE tunnel_invitation ADD COLUMN space_id TEXT");
+    if (!invitationColumns.has("for_name")) this.db.exec("ALTER TABLE tunnel_invitation ADD COLUMN for_name TEXT");
+    if (!invitationColumns.has("locale")) this.db.exec("ALTER TABLE tunnel_invitation ADD COLUMN locale TEXT");
     this.db.prepare("UPDATE tunnel_device SET owner_user_id = ? WHERE owner_user_id IS NULL OR owner_user_id = ''").run(LEGACY_OWNER_USER_ID);
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS tunnel_device_pairing_id ON tunnel_device(pairing_id) WHERE pairing_id IS NOT NULL");
     this.db.exec("CREATE INDEX IF NOT EXISTS tunnel_device_owner ON tunnel_device(owner_user_id)");
-    this.db.exec("UPDATE tunnel_meta SET value = 3 WHERE key = 'schema'");
+    this.db.exec("CREATE INDEX IF NOT EXISTS tunnel_device_issuer ON tunnel_device(issued_by) WHERE issued_by IS NOT NULL");
+    this.db.exec("CREATE INDEX IF NOT EXISTS tunnel_invitation_issuer ON tunnel_invitation(issued_by, state)");
+    this.db.exec("UPDATE tunnel_meta SET value = 4 WHERE key = 'schema'");
   }
 
   close(): void {
@@ -132,16 +180,30 @@ export class TunnelStore {
     );
   }
 
-  claimPairing(pairingId: string, userId: string): void {
+  /** `userId` issues the pairing: only it sees and approves it. The device
+   *  joins `forUserId` when given (an instance owner pairing someone else's
+   *  app), otherwise the issuer's own account. */
+  claimPairing(pairingId: string, userId: string, forUserId?: string): void {
     if (!pairingId || !userId) {
       throw Object.assign(new Error("pairing id and user id are required"), { code: "invalid-input" });
     }
+    const account = forUserId && forUserId !== userId ? forUserId : null;
     const existing = this.pairingOwner(pairingId);
     if (existing && existing !== userId) throw unknownPairing();
     this.db.prepare(
-      "INSERT OR IGNORE INTO tunnel_pairing_owner(pairing_id, user_id, created_at) VALUES (?, ?, ?)",
-    ).run(pairingId, userId, Date.now());
-    if (this.pairingOwner(pairingId) !== userId) throw unknownPairing();
+      "INSERT OR IGNORE INTO tunnel_pairing_owner(pairing_id, user_id, created_at, for_user_id) VALUES (?, ?, ?, ?)",
+    ).run(pairingId, userId, Date.now(), account);
+    if (this.pairingOwner(pairingId) !== userId || (this.pairingAccount(pairingId) ?? userId) !== (account ?? userId)) {
+      throw unknownPairing();
+    }
+  }
+
+  /** The account a pending pairing's device will belong to. */
+  pairingAccount(pairingId: string): string | undefined {
+    const row = this.db.prepare("SELECT user_id, for_user_id FROM tunnel_pairing_owner WHERE pairing_id = ?").get(pairingId) as
+      | { user_id: string; for_user_id: string | null }
+      | undefined;
+    return row ? (row.for_user_id || row.user_id) : undefined;
   }
 
   pairingOwner(pairingId: string): string | undefined {
@@ -153,6 +215,95 @@ export class TunnelStore {
 
   releasePairingOwner(pairingId: string): void {
     this.db.prepare("DELETE FROM tunnel_pairing_owner WHERE pairing_id = ?").run(pairingId);
+  }
+
+  /** A one-time Link invitation: a pairing the host confirmed automatically,
+   *  sent as one shareable link instead of a QR code. */
+  createInvitation(input: {
+    pairingId: string;
+    issuedBy: string;
+    forUserId: string;
+    profile: string;
+    ticket: string;
+    shareUrl: string;
+    label?: string | null;
+    expiresAt: number;
+    createdAt?: number;
+    spaceId?: string | null;
+    forName?: string | null;
+    locale?: string | null;
+  }): TunnelInvitationRecord {
+    this.db.prepare(
+      "INSERT INTO tunnel_invitation(pairing_id, issued_by, for_user_id, profile, ticket, share_url, label, created_at, expires_at, state, device_id, finished_at, space_id, for_name, locale) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, ?, ?)",
+    ).run(
+      input.pairingId,
+      input.issuedBy,
+      input.forUserId,
+      input.profile,
+      input.ticket,
+      input.shareUrl,
+      input.label ?? null,
+      input.createdAt ?? Date.now(),
+      input.expiresAt,
+      input.spaceId ?? null,
+      input.forName ?? null,
+      input.locale ?? null,
+    );
+    return this.invitation(input.pairingId)!;
+  }
+
+  invitation(pairingId: string): TunnelInvitationRecord | undefined {
+    const row = this.db.prepare("SELECT * FROM tunnel_invitation WHERE pairing_id = ?").get(pairingId) as Record<string, unknown> | undefined;
+    return row ? hydrateInvitation(row) : undefined;
+  }
+
+  /** An issuer's live invitations: still pending and not past their expiry. */
+  invitationsByIssuer(userId: string, now = Date.now()): TunnelInvitationRecord[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM tunnel_invitation WHERE issued_by = ? AND state = 'pending' AND expires_at > ? ORDER BY created_at DESC",
+    ).all(userId, now) as Record<string, unknown>[];
+    return rows.map(hydrateInvitation);
+  }
+
+  /** The newest used invitation of each person an issuer invited: when that
+   *  person joined. */
+  joinedByIssuer(userId: string): TunnelInvitationRecord[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM tunnel_invitation WHERE issued_by = ? AND state = 'used' ORDER BY finished_at DESC",
+    ).all(userId) as Record<string, unknown>[];
+    const seen = new Set<string>();
+    return rows.map(hydrateInvitation).filter((invitation) => !seen.has(invitation.forUserId) && !!seen.add(invitation.forUserId));
+  }
+
+  /** Every live invitation, for restoring them into a restarted host. */
+  pendingInvitations(now = Date.now()): TunnelInvitationRecord[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM tunnel_invitation WHERE state = 'pending' AND expires_at > ? ORDER BY created_at ASC",
+    ).all(now) as Record<string, unknown>[];
+    return rows.map(hydrateInvitation);
+  }
+
+  /** Moves a pending invitation out of `pending`; nothing else moves it.
+   *  Releasing the pairing's owner row is what makes it unrecoverable. */
+  finishInvitation(pairingId: string, state: "used" | "cancelled" | "expired", deviceId?: string): boolean {
+    const result = this.db.prepare(
+      "UPDATE tunnel_invitation SET state = ?, device_id = COALESCE(?, device_id), finished_at = ? WHERE pairing_id = ? AND state = 'pending'",
+    ).run(state, deviceId ?? null, Date.now(), pairingId);
+    if (result.changes === 0) return false;
+    this.releasePairingOwner(pairingId);
+    return true;
+  }
+
+  /** Expires live invitations whose time is up; returns how many it swept. */
+  sweepInvitations(now = Date.now()): number {
+    const rows = this.db.prepare(
+      "SELECT pairing_id FROM tunnel_invitation WHERE state = 'pending' AND expires_at <= ?",
+    ).all(now) as Array<{ pairing_id: string }>;
+    let swept = 0;
+    for (const row of rows) {
+      if (this.finishInvitation(row.pairing_id, "expired")) swept += 1;
+    }
+    return swept;
   }
 
   commitDevice(input: {
@@ -186,7 +337,8 @@ export class TunnelStore {
     grants: readonly string[];
     pairedVia: string;
   }): TunnelDeviceRecord {
-    const claimedOwner = input.ownerUserId ?? this.pairingOwner(input.pairingId);
+    const claimedOwner = input.ownerUserId ?? this.pairingAccount(input.pairingId);
+    const issuer = input.ownerUserId ? undefined : this.pairingOwner(input.pairingId);
     const byPairing = this.deviceByPairing(input.pairingId);
     if (byPairing) {
       if (byPairing.endpointId !== input.endpointId) throw new Error("pairing endpoint mismatch");
@@ -194,6 +346,7 @@ export class TunnelStore {
       return byPairing;
     }
     const ownerUserId = claimedOwner ?? LEGACY_OWNER_USER_ID;
+    const issuedBy = issuer && issuer !== ownerUserId ? issuer : null;
     const now = Date.now();
     const existing = this.db.prepare("SELECT * FROM tunnel_device WHERE endpoint_id = ?").get(input.endpointId) as
       | { id: string; owner_user_id: string; revoked_at: number | null; grant_revision: number; created_at: number; pairing_state: string; pairing_id: string | null }
@@ -222,8 +375,8 @@ export class TunnelStore {
     try {
       if (previous) this.db.prepare("DELETE FROM tunnel_device WHERE id = ?").run(previous.id);
       this.db.prepare(`
-        INSERT INTO tunnel_device(id, endpoint_id, owner_user_id, label, platform, model, app_version, created_at, updated_at, last_seen_at, revoked_at, grant_revision, paired_via, last_transport, pairing_id, pairing_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, 'pending')
+        INSERT INTO tunnel_device(id, endpoint_id, owner_user_id, label, platform, model, app_version, created_at, updated_at, last_seen_at, revoked_at, grant_revision, paired_via, last_transport, pairing_id, pairing_state, issued_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, 'pending', ?)
         ON CONFLICT(id) DO UPDATE SET
           owner_user_id=excluded.owner_user_id,
           label=excluded.label,
@@ -235,7 +388,8 @@ export class TunnelStore {
           grant_revision=excluded.grant_revision,
           paired_via=excluded.paired_via,
           pairing_id=excluded.pairing_id,
-          pairing_state='pending'
+          pairing_state='pending',
+          issued_by=excluded.issued_by
       `).run(
         id,
         input.endpointId,
@@ -250,6 +404,7 @@ export class TunnelStore {
         grantRevision,
         input.pairedVia,
         input.pairingId,
+        issuedBy,
       );
       this.db.prepare("DELETE FROM tunnel_device_grant WHERE device_id = ?").run(id);
       const insertGrant = this.db.prepare(
@@ -349,6 +504,14 @@ export class TunnelStore {
     return device?.ownerUserId === userId ? device : undefined;
   }
 
+  /** Devices an instance owner paired for other accounts. */
+  listIssuedBy(userId: string): TunnelDeviceRecord[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM tunnel_device WHERE pairing_state IN ('active', 'failed') AND issued_by = ? AND owner_user_id <> ? ORDER BY updated_at DESC",
+    ).all(userId, userId);
+    return (rows as Record<string, unknown>[]).map((row) => this.hydrate(row));
+  }
+
   deviceByEndpoint(endpointId: string): TunnelDeviceRecord | undefined {
     const row = this.db.prepare("SELECT * FROM tunnel_device WHERE endpoint_id = ?").get(endpointId) as Record<string, unknown> | undefined;
     if (!row) return undefined;
@@ -380,15 +543,37 @@ export class TunnelStore {
     return typeof row?.value === "string" ? row.value : "";
   }
 
-  /** Stores a cleaned name; an empty one goes back to the host name. */
-  setServerName(value: unknown): string {
+  /** Bumped by every change of the name; 0 until one is first set. */
+  serverNameRevision(): number {
+    const row = this.db.prepare("SELECT value FROM tunnel_setting WHERE key = 'server-name-revision'").get() as { value?: unknown } | undefined;
+    const revision = Number(row?.value);
+    return Number.isSafeInteger(revision) && revision > 0 ? revision : 0;
+  }
+
+  /** Stores a cleaned name; an empty one goes back to the host name. With
+   *  `expectedRevision`, a change is refused (`conflict`) once the revision
+   *  moved; storing the name it already has is a no-op either way. */
+  setServerName(value: unknown, expectedRevision?: number): { name: string; changed: boolean } {
     const name = cleanServerName(value);
-    if (name) {
-      this.db.prepare("INSERT INTO tunnel_setting(key, value) VALUES ('server-name', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(name);
-    } else {
-      this.db.prepare("DELETE FROM tunnel_setting WHERE key = 'server-name'").run();
+    if (name === this.serverName()) return { name, changed: false };
+    if (expectedRevision !== undefined && expectedRevision !== this.serverNameRevision()) {
+      throw Object.assign(new Error("The server name was changed elsewhere; reload it and try again"), { code: "conflict" });
     }
-    return name;
+    this.db.exec("BEGIN");
+    try {
+      if (name) {
+        this.db.prepare("INSERT INTO tunnel_setting(key, value) VALUES ('server-name', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(name);
+      } else {
+        this.db.prepare("DELETE FROM tunnel_setting WHERE key = 'server-name'").run();
+      }
+      this.db.prepare("INSERT INTO tunnel_setting(key, value) VALUES ('server-name-revision', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(String(this.serverNameRevision() + 1));
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    return { name, changed: true };
   }
 
   rename(id: string, label: string): TunnelDeviceRecord | undefined {
@@ -496,8 +681,30 @@ export class TunnelStore {
       pairingState: row.pairing_state === "pending" || row.pairing_state === "host-acknowledged" || row.pairing_state === "failed"
         ? row.pairing_state
         : "active",
+      issuedBy: typeof row.issued_by === "string" && row.issued_by ? row.issued_by : null,
     };
   }
+}
+
+function hydrateInvitation(row: Record<string, unknown>): TunnelInvitationRecord {
+  const state = row.state === "used" || row.state === "cancelled" || row.state === "expired" ? row.state : "pending";
+  return {
+    pairingId: String(row.pairing_id),
+    issuedBy: String(row.issued_by),
+    forUserId: String(row.for_user_id),
+    profile: String(row.profile),
+    ticket: String(row.ticket),
+    shareUrl: String(row.share_url),
+    label: row.label == null ? null : String(row.label),
+    createdAt: Number(row.created_at),
+    expiresAt: Number(row.expires_at),
+    state,
+    deviceId: row.device_id == null ? null : String(row.device_id),
+    finishedAt: row.finished_at == null ? null : Number(row.finished_at),
+    spaceId: row.space_id == null ? null : String(row.space_id),
+    forName: row.for_name == null ? null : String(row.for_name),
+    locale: row.locale == null ? null : String(row.locale),
+  };
 }
 
 export function createTunnelStore(path: string): TunnelStore {

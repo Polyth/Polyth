@@ -41,7 +41,7 @@ function humanize(id: string): string {
   return words ? words[0]!.toUpperCase() + words.slice(1) : id;
 }
 
-export function messageActionContribution(item: SlotItem, role: MessageActionRole): MessageActionContribution | null {
+function messageActionContribution(item: SlotItem, role: MessageActionRole): MessageActionContribution | null {
   const meta = isRecord(item.meta?.messageAction) ? item.meta.messageAction as Partial<MessageActionSlotMeta> : null;
   const roles = Array.isArray(meta?.roles) ? meta.roles : null;
   if (roles && !roles.includes(role)) return null;
@@ -62,7 +62,7 @@ export function messageActionContribution(item: SlotItem, role: MessageActionRol
   };
 }
 
-export function listMessageActionContributions(role: MessageActionRole): MessageActionContribution[] {
+function listMessageActionContributions(role: MessageActionRole): MessageActionContribution[] {
   return listSlots(MESSAGE_ACTIONS_SLOT)
     .map((item) => messageActionContribution(item, role))
     .filter((entry): entry is MessageActionContribution => entry !== null);

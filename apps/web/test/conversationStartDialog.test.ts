@@ -119,3 +119,55 @@ test("start-session dialog posts the selected seqs and the copied participant li
     globalThis.fetch = originalFetch;
   }
 });
+
+test("a caller's private start posts nobody under its own operation id, and again on a repeat", async () => {
+  const requests: Array<{ url: string; method: string; body: string | undefined }> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init?.method ?? "GET").toUpperCase();
+    requests.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+    const payload = method === "POST" && url === "/api/sessions/conversation-2/conversation/start"
+      ? { sessionId: "agent-2", cardSeq: 12 }
+      : url.includes("/events/forward") ? { events: [], cursor: 0, highWater: 0, complete: true }
+        : url.includes("/events") ? []
+          : url === "/api/sessions/agent-2"
+            ? { id: "agent-2", projectId: "p1", title: "Task", status: "idle", createdAt: 1, updatedAt: 1 }
+            : {};
+    return new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+
+  const started: string[] = [];
+  const posts = () => requests.filter((request) => request.url.endsWith("/conversation/start"));
+  try {
+    for (const attempt of [1, 2]) {
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      await act(async () => {
+        root.render(createElement(ConversationStartDialog, {
+          open: true, sessionId: "conversation-2", sourceSeqs: [4], defaultTitle: "Task",
+          defaultPrompt: "Do it", startingParticipants: "none", clientOperationId: "team-task-start:t1",
+          onClose: () => {}, onStarted: (sessionId: string) => { started.push(sessionId); },
+        }));
+      });
+      assert.equal(document.querySelectorAll(".conversation-start-person").length, 0);
+      const start = [...document.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent?.includes("Start session"));
+      assert.ok(Boolean(start));
+      assert.equal(start!.disabled, false);
+      await act(async () => { start!.click(); });
+      assert.ok(await waitFor(() => started.length === attempt));
+      await act(async () => { root.unmount(); });
+      host.remove();
+    }
+    assert.deepEqual(posts().map((post) => {
+      const body = JSON.parse(post.body ?? "{}") as Record<string, unknown>;
+      return [body.participants, body.clientOperationId, body.prompt];
+    }), [[[], "team-task-start:t1", "Do it"], [[], "team-task-start:t1", "Do it"]]);
+    assert.deepEqual(started, ["agent-2", "agent-2"]);
+    assert.equal(requests.some((request) => request.url.endsWith("/sharing")), false, "nobody's grants are copied");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

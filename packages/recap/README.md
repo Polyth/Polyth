@@ -124,6 +124,11 @@ reading history or invoking a model. Quiet-time settings keep the legacy
 `showRecap` (default on) and `recapLength` (`short` | `medium` | `detailed`,
 default `medium`) join it too.
 
+The settings page autosaves the whole record (`recap.assist`). Reads and writes
+return `revision`; a write naming a stale `expectedRevision` is refused with
+`conflict` and changes nothing, and a write without one still merges the sent
+fields. The composer widgets' copy takes server-confirmed values only.
+
 Run deterministic checks with
 `node --experimental-strip-types --test packages/recap/test/*.test.ts` and
 validate browser entry changes with `npm run build:web`.

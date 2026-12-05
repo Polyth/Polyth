@@ -30,7 +30,6 @@ import {
   EDGE_SWIPE_COMMIT_PROGRESS,
   EDGE_SWIPE_FLICK_MIN_TRAVEL,
   claimGapAt,
-  claimGapDurationMs,
   directedTravel,
   edgeSwipeCommits,
   edgeSwipeProgress,
@@ -59,7 +58,7 @@ export const SWIPE_OPT_OUT = "[data-no-edge-swipe]";
  * other to the shell. A swipe from the screen edge still navigates. An owner
  * keeps the swipe from every surface around it, never from its own swipe.
  */
-export const SWIPE_OWNER = "[data-owns-swipe]";
+const SWIPE_OWNER = "[data-owns-swipe]";
 
 /** Whether the nearest swipe owner around `target`, inside `surface`, keeps a swipe in `direction`. */
 function ownerKeeps(target: Element, surface: Element, direction: InlineDirection): boolean {
@@ -129,7 +128,7 @@ export interface SwipeSession {
   cancel(): void;
 }
 
-export interface SwipeSurfaceOptions {
+interface SwipeSurfaceOptions {
   /** Touches must start inside this element. */
   surface(): HTMLElement | null;
   /** The way the finger travels to claim. */
@@ -173,7 +172,7 @@ export function contentOwnsSwipe(
   return false;
 }
 
-export interface HandoffValues {
+interface HandoffValues {
   /**
    * Where the finishing animation starts (custom properties). Read by its first
    * keyframe only, so they are taken back when it ends, or after `fallbackMs`
@@ -280,6 +279,9 @@ export function parkLeavingLayer(el: HTMLElement, transform: string, ms = 160): 
   }, ms);
 }
 
+/** The `id` of every settle animation, so a layer's owner can find one left behind. */
+export const SWIPE_SETTLE_ANIMATION_ID = "polyth-swipe-settle";
+
 /**
  * Play a settle on `el`: the spring's samples as linear keyframes, held at
  * their end until the controller takes them back. Null where the Web
@@ -293,11 +295,25 @@ export function animateSettle(
 ): Animation | null {
   if (typeof el.animate !== "function") return null;
   return el.animate(settle.keyframes(frame), {
+    id: SWIPE_SETTLE_ANIMATION_ID,
     duration: settle.durationMs,
     easing: "linear",
     fill: "forwards",
     ...(pseudoElement ? { pseudoElement } : {}),
   });
+}
+
+/**
+ * Cancel the settle animations still held on `el` (and its pseudo-elements).
+ * A settle fills forwards until its controller takes it back; one that a
+ * layer still carries when its owner shows it again would keep it where the
+ * swipe sent it, off-screen, whatever its own styles say.
+ */
+export function cancelSettles(el: Element): void {
+  if (typeof el.getAnimations !== "function") return;
+  for (const animation of el.getAnimations({ subtree: true })) {
+    if (animation.id === SWIPE_SETTLE_ANIMATION_ID && (animation.effect as KeyframeEffect | null)?.target === el) animation.cancel();
+  }
 }
 
 /** How many stalled frames right after a claim are absorbed into the gap (the mount, then its effects). */

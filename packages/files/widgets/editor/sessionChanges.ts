@@ -16,7 +16,7 @@ export interface SessionChange {
   latestTurn: boolean;
 }
 
-export interface ChangeSourceMessage {
+interface ChangeSourceMessage {
   kind: string;
   tool?: string;
   eventSeq?: number;
@@ -109,7 +109,7 @@ export function collectSessionChanges(
   return changes;
 }
 
-export interface FolderRollup {
+interface FolderRollup {
   count: number;
   latestTurn: boolean;
   /** Only deletions below this folder. */

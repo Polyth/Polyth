@@ -7,7 +7,9 @@ import { rmSync } from "node:fs";
 import { basename, posix, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import type {
+  AgentCapabilityContributionRegistry,
   AgentRuntime,
+  Disposable,
   CreateIsolatedSessionInput,
   JsonObject,
   ModelRef,
@@ -45,6 +47,7 @@ import {
   pathsUnder,
   type GitService,
 } from "./index.ts";
+import { agentSafePush, createGitPublishTool, gitCurrentBranch, gitPublishInstruction, gitToplevel } from "./agentPublish.ts";
 import { registerGitHandoffSources } from "./handoffSources.ts";
 import {
   createSourceControlAccountService,
@@ -99,7 +102,7 @@ const COMMIT_DETAILED_WAIT_MS = 25_000;
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 /** What the model may know about the change besides its diff. */
-export interface CommitPromptContext {
+interface CommitPromptContext {
   /** The chat that made the change. */
   title?: string;
   targetBranch?: string;
@@ -187,7 +190,7 @@ export function buildCommitMessagePrompt(
   return `${prefix}\n${compact}${suffix}`;
 }
 
-export interface CommitMessageGeneratorDeps {
+interface CommitMessageGeneratorDeps {
   diff(root: string, opts?: { staged?: boolean }): Promise<{ diff: string }>;
   runtime(root: string, model: (ModelRef & { harnessId?: string }) | undefined): Promise<AgentRuntime>;
   model?: (userId?: string) => (ModelRef & { harnessId?: string }) | undefined;
@@ -340,7 +343,8 @@ export function gitRoutes(deps: {
   /** The Space policy for agent/system use of the service account. */
   servicePolicy?: {
     read(spaceId: string): PackageServicePolicy;
-    write(spaceId: string, policy: PackageServicePolicy): void;
+    revision?(spaceId: string): number;
+    write(spaceId: string, policy: PackageServicePolicy, expectedRevision?: number): void;
   };
 }): RouteHandler {
   const { git } = deps;
@@ -770,13 +774,15 @@ export function gitRoutes(deps: {
       if (!isPersonId(rc.space.userId)) throw Object.assign(new Error("Git profiles belong to a signed-in person."), { code: "forbidden" });
       if (method === "PUT") {
         if (!deps.personProfiles) throw Object.assign(new Error("Git profiles are unavailable on this server."), { code: "unavailable" });
-        deps.personProfiles.save(rc.space.userId, await body());
+        const input = await body();
+        deps.personProfiles.save(rc.space.userId, input, input.expectedRevision);
       } else if (method === "DELETE") {
         deps.personProfiles?.clear(rc.space.userId);
       } else if (method !== "GET") return false;
       const profile = deps.personProfiles?.read(rc.space.userId) ?? null;
       json(200, {
         profile: profile ? { name: profile.name, email: profile.email, updatedAt: profile.updatedAt } : null,
+        revision: deps.personProfiles?.revision(rc.space.userId) ?? 0,
         usesInstallationFallback: gitActor().ambient,
       } satisfies PersonGitProfileDto);
       return true;
@@ -790,9 +796,16 @@ export function gitRoutes(deps: {
         if (typeof input.agentsMayUseService !== "boolean") {
           throw Object.assign(new Error("agentsMayUseService must be true or false"), { code: "invalid-input" });
         }
-        deps.servicePolicy.write(rc.space.spaceId, { agentsMayUseService: input.agentsMayUseService });
+        const expected = input.expectedRevision;
+        if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 0)) {
+          throw Object.assign(new Error("expectedRevision must be a non-negative integer"), { code: "invalid-input" });
+        }
+        deps.servicePolicy.write(rc.space.spaceId, { agentsMayUseService: input.agentsMayUseService }, expected as number | undefined);
       }
-      json(200, deps.servicePolicy.read(rc.space.spaceId));
+      json(200, {
+        ...deps.servicePolicy.read(rc.space.spaceId),
+        revision: deps.servicePolicy.revision?.(rc.space.spaceId) ?? 0,
+      });
       return true;
     }
 
@@ -1346,6 +1359,23 @@ function checkoutTarget(raw: unknown): { branch: string; path?: string } {
   return typeof target.path === "string" ? { branch: target.branch, path: target.path } : { branch: target.branch };
 }
 
+/** The model an AI resolve turn runs on. Only its shape is checked here; the
+ *  session service validates it against the session's harness catalog. */
+function resolveModelInput(raw: unknown): ModelRef {
+  const model = raw as { providerID?: unknown; modelID?: unknown; variant?: unknown } | null;
+  const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= 200;
+  if (!model || typeof model !== "object" || Array.isArray(model)
+    || !text(model.providerID) || !text(model.modelID)
+    || (model.variant !== undefined && !text(model.variant))) {
+    throw Object.assign(new Error("model needs a providerID and a modelID"), { code: "invalid-input" });
+  }
+  return {
+    providerID: model.providerID,
+    modelID: model.modelID,
+    ...(typeof model.variant === "string" ? { variant: model.variant } : {}),
+  };
+}
+
 /** A `start` sent with a create. Only "is it an object" is decided here; the
  *  session service's `start` validates its fields. */
 function startRequestInput(value: unknown): SessionStartRequest | undefined {
@@ -1523,7 +1553,9 @@ export function isolationRoutes(deps: {
       return true;
     }
     if (action === "resolve") {
-      json(200, await isolation.resolveWithAgent(sessionId, { requester }));
+      const input = actionInput ?? await body() as Record<string, unknown>;
+      const model = input.model === undefined ? undefined : resolveModelInput(input.model);
+      json(200, await isolation.resolveWithAgent(sessionId, { requester, ...(model ? { model } : {}) }));
       return true;
     }
     if (action === "push") {
@@ -1697,9 +1729,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       try { return people?.servicePolicy(spaceId, "git") ?? { agentsMayUseService: false }; }
       catch { return { agentsMayUseService: false }; }
     },
-    write: (spaceId: string, policy: PackageServicePolicy): void => {
+    revision: (spaceId: string): number => {
+      try { return people?.servicePolicyRevision?.(spaceId, "git") ?? 0; }
+      catch { return 0; }
+    },
+    write: (spaceId: string, policy: PackageServicePolicy, expectedRevision?: number): void => {
       if (!people) throw Object.assign(new Error("Space account policy is unavailable on this server."), { code: "unavailable" });
-      people.setServicePolicy(spaceId, "git", policy);
+      people.setServicePolicy(spaceId, "git", policy, expectedRevision);
     },
   };
   const accounts = createSourceControlAccountService({
@@ -1750,6 +1786,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
     accounts,
   });
+  const publishTool = createGitPublishTool({
+    projection: (sessionId) => host.store.projection(sessionId),
+    actingGit,
+    push: agentSafePush,
+    toplevel: gitToplevel,
+    currentBranch: gitCurrentBranch,
+    remoteProject: async (projectId) => !!(await host.projects.get(projectId))?.remote,
+  });
+  let registrations: Disposable[] = [];
   let routes: RouteHandler | null = null;
   return {
     remoteAccess: GIT_REMOTE_ACCESS,
@@ -1920,6 +1965,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }
         return (await isolationHandler(request)) || (await gitHandler(request));
       };
+      const capabilities = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
+      registrations = capabilities
+        ? [capabilities.register("git", gitPublishInstruction), capabilities.register("git", publishTool)]
+        : [];
+    },
+    async onDisable() {
+      for (const registration of registrations.toReversed()) await registration.dispose();
+      registrations = [];
     },
   };
 }

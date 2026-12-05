@@ -24,9 +24,9 @@ const PATH = /^\/api\/harnesses\/([a-z][a-z0-9-]*)\/plugins$/;
 const PROJECT_SCOPES: readonly NativePluginScope[] = ["project", "local"];
 const MAX_OPTIONS_BYTES = 16 * 1024;
 
-export type NativePluginRouteProject = NonNullable<NativePluginListDto["project"]>;
+type NativePluginRouteProject = NonNullable<NativePluginListDto["project"]>;
 
-export interface NativePluginRouteRequest extends InstanceAuthorityRequest {
+interface NativePluginRouteRequest extends InstanceAuthorityRequest {
     method: string;
     path: string;
     space: SpaceContext;
@@ -34,7 +34,7 @@ export interface NativePluginRouteRequest extends InstanceAuthorityRequest {
     json(status: number, value: unknown): void;
 }
 
-export interface NativePluginRouteDeps {
+interface NativePluginRouteDeps {
     registry: Pick<HarnessRegistry, "get" | "invalidate">;
     /** The request's context. `project` is set only for a project the request
      * named explicitly; without one, project scopes cannot be changed. */

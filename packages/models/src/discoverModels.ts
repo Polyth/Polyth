@@ -9,7 +9,7 @@ const DEFAULT_MAX_MODELS = 512;
 const MAX_MODEL_ID_LENGTH = 256;
 const MAX_MODEL_NAME_LENGTH = 256;
 
-export interface DiscoveredModel {
+interface DiscoveredModel {
   id: string;
   name?: string;
 }

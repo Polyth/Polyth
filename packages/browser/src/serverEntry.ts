@@ -46,7 +46,7 @@ import {
   createBrowserVaultFillBroker,
   type BrowserVaultFillBroker,
 } from "./vaultFill.ts";
-import { readBrowserAgentAutoApprove, writeBrowserAgentAutoApprove } from "./agentToolSettings.ts";
+import { readBrowserAgentAutoApproveState, writeBrowserAgentAutoApprove } from "./agentToolSettings.ts";
 import { createNativeDriver } from "./nativeDriver.ts";
 import { originOf } from "./policy.ts";
 import { isBrowserArtifactId } from "./artifacts.ts";
@@ -280,7 +280,7 @@ export function browserRoutes(deps: {
           json(503, { error: "unavailable" });
           return true;
         }
-        json(200, { enabled: await readBrowserAgentAutoApprove(deps.storage) });
+        json(200, await readBrowserAgentAutoApproveState(deps.storage));
         return true;
       }
       if (path === "/api/browser/agent-auto-approve" && (method === "PATCH" || method === "POST")) {
@@ -293,8 +293,17 @@ export function browserRoutes(deps: {
           json(400, { error: "invalid-input", message: "enabled boolean required" });
           return true;
         }
-        const saved = await writeBrowserAgentAutoApprove(deps.storage, input.enabled);
-        json(200, saved);
+        const expected = input.expectedRevision;
+        if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 0)) {
+          json(400, { error: "invalid-input", message: "expectedRevision must be a non-negative integer" });
+          return true;
+        }
+        try {
+          json(200, await writeBrowserAgentAutoApprove(deps.storage, input.enabled, expected as number | undefined));
+        } catch (error) {
+          if ((error as { code?: unknown }).code !== "conflict") throw error;
+          json(409, { error: "conflict", message: (error as Error).message });
+        }
         return true;
       }
       if (path === "/api/browser/artifacts" && method === "GET") {
@@ -555,6 +564,16 @@ export function browserRoutes(deps: {
         return true;
       }
 
+      match = path.match(/^\/api\/browser\/sessions\/([^/]+)\/snapshot$/);
+      if (match && method === "POST") {
+        const blocked = rejectChatTab(match[1]!);
+        if (blocked) { json(403, blocked); return true; }
+        const input = await body();
+        const snapshot = await browser.captureSnapshot(match[1]!, { id: input.id as string }, artifacts);
+        json(200, { snapshot });
+        return true;
+      }
+
       match = path.match(/^\/api\/browser\/sessions\/([^/]+)\/pause-agent$/);
       if (match && method === "POST") {
         const input = await body();
@@ -616,6 +635,7 @@ export const BROWSER_REMOTE_ACCESS: RemoteAccessPolicy = {
     { methods: ["POST"], path: "/api/browser/sessions/:id/actions", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["POST"], path: "/api/browser/sessions/:id/observe", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["POST"], path: "/api/browser/sessions/:id/context", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
+    { methods: ["POST"], path: "/api/browser/sessions/:id/snapshot", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["POST"], path: "/api/browser/sessions/:id/pause-agent", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["GET"], path: "/api/browser/sessions/:id/console", capability: REMOTE_CAPABILITY.browserUse, mutation: false },
     { methods: ["GET"], path: "/api/browser/sessions/:id/frame", capability: REMOTE_CAPABILITY.browserUse, mutation: false },

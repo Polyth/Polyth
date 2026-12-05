@@ -52,7 +52,7 @@ export function vitalsOf(snapshot: MonitoringSnapshot, policy: MonitoringPolicy 
   return rows.sort((a, b) => Number(b.over) - Number(a.over) || closeness(b) - closeness(a));
 }
 
-export type LoadTrend = "rising" | "easing" | "steady";
+type LoadTrend = "rising" | "easing" | "steady";
 /** The 1-minute average against the 5-minute one that the warning uses. */
 export function loadTrendOf(metrics: Pick<HostMetrics, "load">): LoadTrend {
   const [one, five] = metrics.load;
@@ -70,7 +70,7 @@ export function minutesOverLimit(points: readonly HistoryPoint[], limit: number,
   return Math.max(1, Math.round((now - points[index]![0]) / 60_000));
 }
 
-export type Bottleneck = "cpu" | "io" | "memory" | null;
+type Bottleneck = "cpu" | "io" | "memory" | null;
 /** Below this, waiting is ordinary scheduling rather than something to name. */
 const BOTTLENECK_PERCENT = 10;
 export function bottleneckOf(pressure: HostPressure): Bottleneck {
@@ -80,7 +80,7 @@ export function bottleneckOf(pressure: HostPressure): Bottleneck {
 
 export type ChartMetric = "load" | "memory" | "disk";
 const COLUMN: Record<ChartMetric, 1 | 2 | 3> = { load: 1, memory: 2, disk: 3 };
-export interface ChartModel {
+interface ChartModel {
   /** Line pieces with x and y in 0 to 1; a gap in the readings breaks the line. */
   segments: Array<Array<[x: number, y: number]>>;
   limitY: number;
@@ -125,3 +125,22 @@ export function logLinesOf(content: string, hostname = ""): LogLine[] {
 
 export const fill = (template: string, values: Readonly<Record<string, string | number>>): string =>
   template.replace(/\{(\w+)\}/g, (whole, name: string) => Object.hasOwn(values, name) ? String(values[name]) : whole);
+
+// The policy lists as the server accepts them (src/policy.ts, which is
+// Node-only): a half-typed entry stays on this device. test/view.test.ts keeps
+// the two in step.
+const SERVICE_UNIT = /^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,119}\.service$/;
+export const SERVICE_UNIT_LIMIT = 12;
+export const LOG_SOURCES_LIMIT = 24;
+export const isServiceUnit = (value: string): boolean => SERVICE_UNIT.test(value);
+export function isLogSource(value: string): boolean {
+  if (value === "journal" || value === "kernel") return true;
+  if (value.startsWith("journal:")) return isServiceUnit(value.slice("journal:".length));
+  if (value.length > 240) return false;
+  const parts = value.split("/");
+  if (value.startsWith("/")) {
+    return /^\/[A-Za-z0-9._@+\/-]+$/.test(value) && parts.slice(1).every((part) => !!part && part !== "." && part !== "..")
+      && !/^\/(proc|sys|dev|run)\//.test(value) && (value.startsWith("/var/log/") || value.endsWith(".log"));
+  }
+  return !/[\\\x00-\x1f\x7f]/.test(value) && parts.every((part) => !!part && !part.startsWith(".")) && value.endsWith(".log");
+}

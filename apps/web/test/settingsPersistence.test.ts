@@ -45,8 +45,8 @@ test("new installations start from the curated appearance; saved records keep th
       density: product.DEFAULT_SETTINGS.density,
       fontFamily: product.DEFAULT_SETTINGS.fontFamily,
     },
-    // macOS 27 colours, light or dark as the operating system says.
-    { theme: "liquid-glass", appearanceMode: "system", density: "compact", fontFamily: "theme" },
+    // The Polyth scheme, light or dark as the operating system says.
+    { theme: "fluent", appearanceMode: "system", density: "compact", fontFamily: "theme" },
   );
   assert.deepEqual(product.parseSettings(null), product.DEFAULT_SETTINGS);
   // A saved record without these fields predates the new defaults and keeps
@@ -60,17 +60,19 @@ test("new installations start from the curated appearance; saved records keep th
 });
 
 test("style and accent are their own settings; a saved record keeps its palette's own style", () => {
-  assert.equal(product.DEFAULT_SETTINGS.themeStyle, "liquid-glass");
+  assert.equal(product.DEFAULT_SETTINGS.themeStyle, "fluent");
   assert.equal(product.DEFAULT_SETTINGS.accentColor, "");
   // A record saved before style and colours split draws each palette in the
   // style it was authored for until the user picks one.
   const old = product.normalizeSettings({ theme: "fluent", appearanceMode: "dark" });
   assert.equal(old.themeStyle, "auto");
   assert.equal(old.accentColor, "");
-  const chosen = product.normalizeSettings({ theme: "midnight", themeStyle: "macos", accentColor: "#A550A7" });
-  assert.equal(chosen.themeStyle, "macos");
+  // The Big Sur style retired into macOS 27's (liquid-glass).
+  assert.equal(product.normalizeSettings({ theme: "midnight", themeStyle: "macos" }).themeStyle, "liquid-glass");
+  const chosen = product.normalizeSettings({ theme: "midnight", themeStyle: "fluent", accentColor: "#A550A7" });
+  assert.equal(chosen.themeStyle, "fluent");
   assert.equal(chosen.accentColor, "#a550a7");
-  for (const themeStyle of ["liquid-glass", "fluent", "macos", "classic", "auto"]) {
+  for (const themeStyle of ["liquid-glass", "fluent", "classic", "auto"]) {
     assert.equal(product.normalizeSettings({ themeStyle }).themeStyle, themeStyle);
   }
   const garbage = product.normalizeSettings({ themeStyle: "aqua", accentColor: "red" });
@@ -81,8 +83,11 @@ test("style and accent are their own settings; a saved record keeps its palette'
 
 test("interface font catalog accepts curated fonts, migrates legacy ids, and rejects unknown values", () => {
   assert.equal(product.normalizeSettings({ fontFamily: "jetbrains-mono" }).fontFamily, "jetbrains-mono");
-  assert.equal(product.normalizeSettings({ fontFamily: "plus-jakarta-sans" }).fontFamily, "plus-jakarta-sans");
-  assert.equal(product.normalizeSettings({ fontFamily: "figtree" }).fontFamily, "figtree");
+  // Their upstream has no Cyrillic; a saved choice moves to Inter, which does.
+  assert.equal(product.normalizeSettings({ fontFamily: "plus-jakarta-sans" }).fontFamily, "inter");
+  assert.equal(product.normalizeSettings({ fontFamily: "figtree" }).fontFamily, "inter");
+  assert.equal(product.normalizeSettings({ fontFamily: "public-sans" }).fontFamily, "inter");
+  assert.equal(product.normalizeSettings({ fontFamily: "golos-text" }).fontFamily, "golos-text");
   assert.equal(product.normalizeSettings({ fontFamily: "outfit" }).fontFamily, "outfit");
   assert.equal(product.normalizeSettings({ fontFamily: "dm-sans" }).fontFamily, "dm-sans");
   assert.equal(product.normalizeSettings({ fontFamily: "manrope" }).fontFamily, "manrope");
@@ -100,6 +105,9 @@ test("interface font catalog accepts curated fonts, migrates legacy ids, and rej
   assert.ok(product.INTERFACE_FONTS.filter((font) => font.mono).length >= 5);
   assert.ok(product.INTERFACE_FONTS.filter((font) => !font.mono).length >= 8);
   assert.ok(product.INTERFACE_FONTS.length <= 20);
+  for (const removed of ["figtree", "plus-jakarta-sans", "public-sans"]) {
+    assert.equal(product.INTERFACE_FONTS.some((font) => font.id === removed), false, `${removed} has no Cyrillic upstream`);
+  }
 });
 
 test("the kept pinned window is on by default, and an opt-in era false switches on once", () => {
@@ -121,10 +129,12 @@ test("font size preferences are independent, bounded, and publish their roles", 
   assert.equal(product.DEFAULT_SETTINGS.chatFontSize, 15);
   assert.equal(product.TEXT_SCALE_BASE, 15, "the token scale does not move with the default size");
   assert.deepEqual(ui.parseUiSettings(null), ui.UI_DEFAULTS);
+  // A stored size keeps two decimals: one set under a Text size percentage is
+  // the drawn size divided by it (textZoom.ts). The window draws whole pixels.
   const parsed = ui.parseUiSettings(JSON.stringify({
     headerFontSize: 40.6,
     subheaderFontSize: 12,
-    terminalFontSize: 18,
+    terminalFontSize: 18.333,
     editorFontSize: 20,
   }));
   assert.deepEqual(
@@ -134,7 +144,7 @@ test("font size preferences are independent, bounded, and publish their roles", 
       terminal: parsed.terminalFontSize,
       editor: parsed.editorFontSize,
     },
-    { header: 41, subheader: 12, terminal: 18, editor: 20 },
+    { header: 40.6, subheader: 12, terminal: 18.33, editor: 20 },
   );
   assert.equal(ui.parseUiSettings(JSON.stringify({ headerFontSize: 100 })).headerFontSize, 24);
 
@@ -311,8 +321,10 @@ test("phone session title modes default safely and survive preference storage", 
   }
 });
 
-test("glass effect defaults to matte, validates modes, and applies globally", () => {
-  assert.equal(ui.parseUiSettings(null).glassEffect, "matte");
+test("glass is off on a fresh install, a saved record keeps its matte, modes validate and apply globally", () => {
+  assert.equal(ui.parseUiSettings(null).glassEffect, "off");
+  // A record saved while matte was the default did not need to store it.
+  assert.equal(ui.parseUiSettings("{}").glassEffect, "matte");
   assert.equal(ui.parseUiSettings(null).hideBorders, true);
   assert.equal(ui.parseUiSettings(JSON.stringify({ hideBorders: false })).hideBorders, false);
   assert.equal(ui.parseUiSettings(JSON.stringify({ hideBorders: "false" })).hideBorders, true);
@@ -401,9 +413,9 @@ test("rail sizes default safely, migrate legacy values, and publish token geomet
   );
 });
 
-test("the top rail surface floats on fresh installs, keeps existing profiles' rail and publishes the choice", () => {
-  assert.equal(ui.parseUiSettings(null).topRailSurface, "floating");
-  assert.equal(ui.UI_DEFAULTS.topRailSurface, "floating");
+test("the top rail surface is flat on fresh installs, keeps existing profiles' rail and publishes the choice", () => {
+  assert.equal(ui.parseUiSettings(null).topRailSurface, "flat");
+  assert.equal(ui.UI_DEFAULTS.topRailSurface, "flat");
   // An existing profile has no topRailSurface field, so it must keep the
   // bottom edge it was built with rather than silently flattening.
   assert.equal(ui.parseUiSettings("{}").topRailSurface, "shadow");
@@ -447,7 +459,7 @@ test("the interface style defaults to the standard shell, round-trips every look
   assert.equal(ui.parseUiSettings("{}").shellLook, "standard");
   assert.deepEqual(
     [...ui.SHELL_LOOKS],
-    ["standard", "paper", "line", "air", "monolith", "monolith-reverse", "obsidian", "editorial"],
+    ["standard", "paper", "monolith"],
   );
   for (const look of ui.SHELL_LOOKS) {
     assert.equal(ui.parseUiSettings(JSON.stringify({ shellLook: look })).shellLook, look);
@@ -467,8 +479,13 @@ test("the interface style defaults to the standard shell, round-trips every look
     body: { dataset, style: { setProperty: () => {} } },
   } as unknown as Document;
   try {
-    ui.applyUiSettings(ui.parseUiSettings(JSON.stringify({ shellLook: "monolith-reverse" })));
-    assert.equal(dataset.shellLook, "monolith-reverse");
+    // Retired styles migrate to the nearest kept one, on parse and on apply.
+    const migrated = { air: "standard", obsidian: "standard", line: "paper", editorial: "paper", "monolith-reverse": "monolith" };
+    for (const [retired, kept] of Object.entries(migrated)) {
+      assert.equal(ui.parseUiSettings(JSON.stringify({ shellLook: retired })).shellLook, kept, `${retired} migrates to ${kept}`);
+      ui.applyUiSettings(ui.parseUiSettings(JSON.stringify({ shellLook: retired })));
+      assert.equal(dataset.shellLook, kept, `${retired} is applied as ${kept}`);
+    }
     ui.applyUiSettings(ui.parseUiSettings("{}"));
     assert.equal(dataset.shellLook, "standard", "switching back must clear the previous look");
   } finally {
@@ -503,12 +520,21 @@ test("prompt history settings default to the current session and 40 prompts", ()
   assert.equal(ui.parseUiSettings(JSON.stringify({ promptHistoryLimit: 9999 })).promptHistoryLimit, 200);
 });
 
-test("prompt bookmark preference defaults off and accepts only an explicit true", () => {
+test("the narrow prompt bookmark is on by default and follows the prompts; a record from before reads as on", () => {
   const defaults = ui.parseUiSettings(null);
-  assert.equal(defaults.pinLatestPrompt, false);
-  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: true })).pinLatestPrompt, true);
-  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: "yes" })).pinLatestPrompt, false);
-  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: false })).pinLatestPrompt, false);
+  assert.equal(defaults.pinLatestPrompt, true);
+  assert.equal(defaults.promptBookmarkMovable, false);
+  // Saved before the following bookmark: `false` was the old default, not a choice.
+  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: false })).pinLatestPrompt, true);
+  // Saved since: an explicit off stays off, and only `true` is on.
+  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: false, promptBookmarkMovable: false })).pinLatestPrompt, false);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: "yes", promptBookmarkMovable: false })).pinLatestPrompt, false);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: true, promptBookmarkMovable: true })).pinLatestPrompt, true);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ ...defaults, pinLatestPrompt: false })).pinLatestPrompt, false, "a whole saved record round-trips");
+  // The legacy switch accepts only `true`; the retired look choice is dropped.
+  assert.equal("promptBookmarkStyle" in ui.parseUiSettings(JSON.stringify({ promptBookmarkStyle: "icon" })), false);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkMovable: true })).promptBookmarkMovable, true);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkMovable: "yes" })).promptBookmarkMovable, false);
 });
 
 test("desktop prompt bookmark is a separate opt-in and the rail can be switched off", () => {

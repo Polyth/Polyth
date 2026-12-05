@@ -131,7 +131,7 @@ export function diffSyntaxSections(diff: string, path?: string): DiffSyntaxSecti
   return sections;
 }
 
-export function DiffSurface({ diff, path, split, wrap, children }: { diff: string; path?: string; split: boolean; wrap: boolean; children?: ReactNode }) {
+function DiffSurface({ diff, path, split, wrap, children }: { diff: string; path?: string; split: boolean; wrap: boolean; children?: ReactNode }) {
   const Body = split ? SplitBody : UnifiedBody;
   return split
     ? <div className={`split-diff${wrap ? " wrap" : ""}`} {...(path ? { "data-diff-path": path } : {})}><Body diff={diff} {...(path ? { path } : {})} />{children}</div>

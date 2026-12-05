@@ -23,12 +23,13 @@ import WidgetCanvas from "../../widgets/WidgetCanvas.tsx";
 import { useWorkspaceContentMode } from "../../widgets/workspaceMode.ts";
 import SlotHost from "../slots/SlotHost.ts";
 import { Icon } from "../../icons.tsx";
-import { admittedPromptAwaitingTurn, resolveSessionActivity } from "../../sessionActivity.ts";
+import { admittedPromptAwaitingTurn, resolveSessionActivity, startupStageOf, type StartupStage } from "../../sessionActivity.ts";
 import StarterPicker, { StarterGlyph } from "../mobile/StarterPicker.tsx";
 import { openPackageWindow, useWindowPackages } from "../../starterPackages.ts";
 import { requestComposerInsert } from "../../composerInsert.ts";
 import { useGitStatus } from "../../../../../packages/git/widgets/gitStatusStore.ts";
 import { useShellMode } from "../../responsiveShell.ts";
+import { PENDING_STACK_CONTAINER, PendingStackProvider, PendingStackStore } from "@polyth/web-sdk/pending-stack";
 import { useSpaces } from "../../spaces.ts";
 import { tapFeedback } from "../../haptics.ts";
 import { dismissKeyboard } from "../../mobileViewport.ts";
@@ -61,8 +62,10 @@ import {
   type Starter,
   type StarterContext,
 } from "../../starters.ts";
-import { tr } from "../../i18n/index.ts";
+import { tr, type TranslationKey } from "../../i18n/index.ts";
 import { projectGreetingParts } from "../../projectGreeting.ts";
+import { firstNameOf, useNewChatRecipients } from "../../team.ts";
+import "../team/team.css";
 import { isPersonalProject } from "../../personalProject.ts";
 import { AgentStatusDock, BellIcon, BotIcon, Button, ClockIcon, HeartbeatIcon, Icon as UiIcon, PeopleIcon, ShieldAlertIcon, ZapIcon, type LucideIcon } from "../ui/index.ts";
 import { resolveSessionStatus } from "../../sessionStatus.ts";
@@ -106,36 +109,61 @@ function SessionHeroBody({ starterContext }: { starterContext: StarterContext })
   };
 
   const editGesture = useHeroEditGesture(projectId);
+  // Addressed to people: the screen says who, and offers nothing about the
+  // project the chat will not belong to.
+  const recipients = useNewChatRecipients();
+  if (recipients.length > 0) {
+    const names = recipients.map((person) => firstNameOf(person.name));
+    let line: string;
+    try {
+      line = new Intl.ListFormat(document.documentElement.lang || undefined, { style: "long", type: "conjunction" }).format(names);
+    } catch {
+      line = names.join(", ");
+    }
+    return (
+      <div className="hero-body">
+        <div className="hero-stage">
+          <h2>{tr("team.draft.title", { names: line })}</h2>
+          <p className="team-hero-note">{tr(recipients.length === 1 ? "team.draft.noteDirect" : "team.draft.noteGroup")}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="hero-body customize-zone" {...editGesture}>
-      {!showGreeting ? null : greeting === undefined && isPersonalProject(project)
-        // The personal project is not a place the person chose; don't name it.
-        ? <h2>{tr("personalproject.greeting")}</h2>
-        : greeting === undefined
-        ? <h2>{tr("workspace.builtinsurfaces.whatAreWeWorkingOnIn")}{" "}<span className="polyth-gradient">{name}</span>.</h2>
-        : greeting && <h2>{greeting.map((part, index) => part.kind === "name"
-          ? <span key={index} className="polyth-gradient">{name}</span>
-          : part.text)}</h2>}
-      <HeroWidgetHost projectId={projectId}>
-        <SlotHost
-          slot="session.empty.widgets"
-          context={{
-            projectId,
-            chips,
-            runStarter,
-          }}
-          customizable
-          placed={false}
-        />
-        <HeroBoardItems projectId={projectId} />
-      </HeroWidgetHost>
-      <HeroEditToolbar />
-      {/* The screen's Customize panel — greeting, widgets, Recent options and
-          the composer's rows and buttons. A mouse reaches its pencil with
-          Shift or the workspace Edit mode; touch with a long press on the
-          screen, which works even when every piece is switched off. */}
-      <HeroCustomizeButton />
+      {/* The stage is the screen's content column. Shift over the screen or
+          the workspace Edit mode frames it as one zone, with the zone's
+          Add widget / Customize bar right under it. */}
+      <div className="hero-stage">
+        {!showGreeting ? null : greeting === undefined && isPersonalProject(project)
+          // The personal project is not a place the person chose; don't name it.
+          ? <h2>{tr("personalproject.greeting")}</h2>
+          : greeting === undefined
+          ? <h2>{tr("workspace.builtinsurfaces.whatAreWeWorkingOnIn")}{" "}<span className="polyth-gradient">{name}</span>.</h2>
+          : greeting && <h2>{greeting.map((part, index) => part.kind === "name"
+            ? <span key={index} className="polyth-gradient">{name}</span>
+            : part.text)}</h2>}
+        <HeroWidgetHost projectId={projectId}>
+          <SlotHost
+            slot="session.empty.widgets"
+            context={{
+              projectId,
+              chips,
+              runStarter,
+            }}
+            customizable
+            placed={false}
+          />
+          <HeroBoardItems projectId={projectId} />
+        </HeroWidgetHost>
+        <HeroEditToolbar />
+        {/* The screen's Customize panel — greeting, widgets, Recent options
+            and the composer's rows and buttons. A mouse reaches its bar with
+            Shift or the workspace Edit mode; touch with a long press on the
+            screen, which works even when every piece is switched off. */}
+        <HeroCustomizeButton />
+      </div>
     </div>
   );
 }
@@ -176,7 +204,7 @@ function HeroStartersWidget({
             onClick={() => runStarter(starter)}
           >
             <span className="starter-chip-icon" aria-hidden="true"><StarterGlyph starter={starter} /></span>
-            <span className="starter-chip-text">{starter.label}</span>
+            <span className="starter-chip-text ui-ellipsis">{starter.label}</span>
           </button>
         ))}
       </div>
@@ -496,16 +524,23 @@ function SessionLoadingLayer({ state }: { state: "visible" | "leaving" | "idle" 
  * zone as an active run. It owns only the pre-working handoff; as soon as the
  * session becomes working, the git widget live agent-status dock takes over
  * and this transient surface disappears even if spawn bookkeeping lags. */
-function SessionSpawnStatus({ spawning, resolvedHarnessId, pendingModel }: {
+const STARTUP_STAGE_LABEL = {
+  spawning: "workspace.builtinsurfaces.spawningAgent",
+  rewinding: "workspace.builtinsurfaces.rewindingAgent",
+  restarting: "workspace.builtinsurfaces.restartingAgent",
+  preparing: "workspace.builtinsurfaces.preparingRequest",
+  starting: "workspace.builtinsurfaces.startingTurn",
+} as const satisfies Record<StartupStage, TranslationKey>;
+
+function SessionSpawnStatus({ spawning, stage, resolvedHarnessId, pendingModel }: {
   spawning: boolean;
+  stage: StartupStage;
   resolvedHarnessId?: string;
   pendingModel?: { providerID: string; modelID: string };
 }) {
   const spawn = useStore((state) => state.sessionSpawn);
   const models = useStore((state) => state.models);
-  const status = spawning
-    ? tr("workspace.builtinsurfaces.spawningAgent")
-    : tr("workspace.builtinsurfaces.startingTurn");
+  const status = tr(STARTUP_STAGE_LABEL[stage]);
   const harnessId = (spawning ? spawn?.harnessId : undefined) ?? resolvedHarnessId;
   const harnessName = (spawning ? spawn?.harnessName?.trim() : undefined) || harnessId
     ?.split(/[-_]+/)
@@ -559,6 +594,7 @@ const STARTUP_DOCK_HOLD_MS = 900;
 
 interface StartupDock {
   spawning: boolean;
+  stage: StartupStage;
   harnessId?: string;
   model?: { providerID: string; modelID: string };
 }
@@ -637,6 +673,15 @@ function ChatSessionSurface() {
   );
   const working = activity.working;
   const awaitingTurn = activity.awaitingTurn;
+  // The pending stack's fold (docs/dev/ui.md "Folding the pending stack"):
+  // one per surface, so the person's choice holds across chats; a phone
+  // starts folded.
+  const shellMode = useShellMode();
+  const [pendingStack] = useState(() => new PendingStackStore({
+    defaultFolded: shellMode === "phone",
+    motion: () => !sessionMotionDisabled(),
+  }));
+  useEffect(() => () => pendingStack.dispose(), [pendingStack]);
   const widgets = useWidgetCatalog();
   const layout = useWidgetLayout();
   const hasLiveFooterDock = (layout.slotPlacements["session.footer"] ?? []).some((instanceId) => {
@@ -673,6 +718,12 @@ function ChatSessionSurface() {
     !working && !liveDockSeen.current && (spawning || awaitingTurn)
       ? {
           spawning,
+          stage: startupStageOf({
+            spawning,
+            session: sessionRecord,
+            pendingSend: activity.pendingSend !== undefined,
+            rewindPending: model.rewind !== null,
+          }),
           ...(activity.harnessId ? { harnessId: activity.harnessId } : {}),
           ...(startupModel ? { model: startupModel } : {}),
         }
@@ -812,7 +863,7 @@ function ChatSessionSurface() {
       <SessionLoadingLayer key="session-load" state={load.leaving ? "leaving" : "idle"} />
       <div className="timeline-wrap">
         {session?.historyImport && session.historyImport.state !== "complete" && (
-          <div className="session-import-status" role="status">
+          <div className="session-import-status ui-meta" role="status">
             <span>{session.historyImport.state === "failed" ? tr("sessionimport.failed", { count: 1 }) : tr("importsessionsdialog.importing")}</span>
             {session.historyImport.state === "failed" && sessionId && <Button size="sm" onClick={() => activateRuntime(sessionId)}>{tr("common.retry")}</Button>}
           </div>
@@ -827,7 +878,8 @@ function ChatSessionSurface() {
             <SlotHost slot="session.footer" context={{ projectId, sessionId, editing: false }} customizable />
             <ArchivedComposerGuard sessionId={sessionId} />
           </>
-        : <div className="conversation-composer-dock">
+        : <div className="conversation-composer-dock" {...{ [PENDING_STACK_CONTAINER]: "" }}>
+           <PendingStackProvider store={pendingStack}>
             {/* Above the package rows: the jump button floats up from here and must not lie on them. */}
             <div ref={setLatestRevealAnchor} className="timeline-latest-reveal-anchor" />
             {/* Questions and approvals folded for later wait here as one line. */}
@@ -850,6 +902,7 @@ function ChatSessionSurface() {
                 <SubagentBranchIsland>
                   <SessionSpawnStatus
                     spawning={startupDock.spawning}
+                    stage={startupDock.stage}
                     {...(startupDock.harnessId ? { resolvedHarnessId: startupDock.harnessId } : {})}
                     {...(startupDock.model ? { pendingModel: startupDock.model } : {})}
                   />
@@ -862,6 +915,7 @@ function ChatSessionSurface() {
                 stands on it, never over the composer (portalled). */}
             <SessionActivityPanelHost sessionId={sessionId} model={model} />
             <Composer />
+           </PendingStackProvider>
           </div>}
     </div>
   );

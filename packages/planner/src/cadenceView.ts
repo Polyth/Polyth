@@ -411,7 +411,7 @@ export function fromTimeValue(value: string): { hour: number; minute: number } |
 export type CadenceMode = CadenceView["mode"];
 
 /** The clock a view fires at, read in the browser's zone for a one-shot. */
-export function clockOfView(view: CadenceView, now = Date.now()): { hour: number; minute: number } {
+function clockOfView(view: CadenceView, now = Date.now()): { hour: number; minute: number } {
   if (view.mode === "daily" || view.mode === "weekly" || view.mode === "monthly") {
     return { hour: view.hour, minute: view.minute };
   }

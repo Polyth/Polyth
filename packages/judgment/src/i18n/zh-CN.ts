@@ -97,7 +97,6 @@ export const zhCN: JudgmentMessages = {
   "judgment.uses.title": "用途",
   "judgment.uses.hint": "可以请求 Judgment 的功能。Judgment 只提供建议；每个功能自行决定如何处理答案。",
   "judgment.uses.offNote": "Judgment 已关闭，因此这些功能使用其安全默认值。请在上方开启“使用 Judgment”以更改。",
-  "judgment.uses.saveFailed": "无法保存该更改",
   "judgment.uses.emptyTitle": "尚无功能使用 Judgment",
   "judgment.uses.emptyBody": "可以使用 Judgment 的功能会在其包启用后显示在这里。",
   "judgment.uses.fitsLocalModel": "适合本地模型",

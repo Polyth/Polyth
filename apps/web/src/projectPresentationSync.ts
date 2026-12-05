@@ -82,7 +82,7 @@ function parseServerSettings(value: unknown): {
 }
 
 /** Read the local records in the same stable order used for server writes. */
-export function readProjectPresentationSettings(
+function readProjectPresentationSettings(
   projectId: string,
 ): Partial<Record<ProjectPresentationSettingKey, JsonValue>> {
   const store = storage();

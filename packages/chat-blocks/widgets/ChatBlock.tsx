@@ -43,7 +43,7 @@ const remember = <T,>(map: Map<string, T>, key: string, value: T) => {
   if (map.size > MEMORY_LIMIT) map.delete(map.keys().next().value!);
 };
 
-export interface ChatBlockProps extends MarkdownFenceRendererProps {
+interface ChatBlockProps extends MarkdownFenceRendererProps {
   host: Pick<WebPackageHost, "conversation" | "ui">;
 }
 

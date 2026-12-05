@@ -1,14 +1,15 @@
 // Session-owned browser tabs. Each tab mounts an independent viewer; stale
 // operations cannot replace another tab or attach context to a different chat.
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   api,
   errorCodeOf,
+  sessionFetch,
   type BrowserNavigateResponse,
   type BrowserSessionDto,
 } from "@polyth/session/web-api";
 import type { BrowserContext, BrowserContextCaptureInput } from "@polyth/contracts";
-import type { SurfaceComponentProps } from "@polyth/web-sdk";
+import type { SurfaceComponentProps, WebPackageHost } from "@polyth/web-sdk";
 import { attachBrowserContext, discardBrowserArtifacts, newAttachmentId } from "../../../apps/web/src/attachments.ts";
 import {
   BROWSER_DEVICE_PRESETS,
@@ -36,9 +37,10 @@ import { readerParagraphs } from "./messageLinks.ts";
 import ReaderView, { type ReaderState } from "./ReaderView.tsx";
 import { takePendingNavigation } from "./openInBrowser.ts";
 import { NATIVE_PAGE_UNDER, useNativePage } from "./nativePage.ts";
+import { createPageHandle } from "./pageHandle.ts";
 import { pinTabColorScheme, tabColorSchemePinned, useAppAppearance } from "./appAppearance.ts";
 import { BROWSER_RESYNC_INTERVAL_MS, changesBrowserTabs, subscribeBrowserSessionEvents, subscribeBrowserTabUpdates } from "./browserSignals.ts";
-import { useStore, workspacePresentationKey, workspaceProjectId } from "../../../apps/web/src/store.ts";
+import { useStore, workspacePresentationKey, workspaceProjectId, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { usePaneVisible } from "../../../apps/web/src/workspace/paneVisibility.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
@@ -117,17 +119,17 @@ function isEditableElement(element: BrowserPointedElement): boolean {
   return element.role === "textbox";
 }
 
-export default function PreviewView({ projectId: scopedProjectId, sessionId: scopedSessionId }: SurfaceComponentProps) {
+export default function PreviewView({ projectId: scopedProjectId, sessionId: scopedSessionId, host }: SurfaceComponentProps & { host?: WebPackageHost }) {
   const storeProjectId = useStore(workspaceProjectId);
-  const storeSessionId = useStore((s) => s.activeSessionId);
+  const storeSessionId = useStore(workspaceSessionId);
   const projectId = scopedProjectId === undefined ? storeProjectId : scopedProjectId;
   const activeSessionId = scopedSessionId === undefined ? storeSessionId : scopedSessionId;
   const presentationKey = useStore(() => workspacePresentationKey("browser.tab", projectId ?? "", activeSessionId ?? null));
   if (!projectId) return <ProjectRequiredEmpty title={tr("previewview.noProjectSelected")} description={tr("previewview.openAProjectToUseTheInternalBrowser")} />;
-  return <SessionBrowser key={presentationKey} presentationKey={presentationKey} projectId={projectId} activeSessionId={activeSessionId ?? null} />;
+  return <SessionBrowser key={presentationKey} presentationKey={presentationKey} projectId={projectId} activeSessionId={activeSessionId ?? null} host={host} />;
 }
 
-function SessionBrowser({ presentationKey, projectId, activeSessionId }: { presentationKey: string; projectId: string; activeSessionId: string | null }) {
+function SessionBrowser({ presentationKey, projectId, activeSessionId, host }: { presentationKey: string; projectId: string; activeSessionId: string | null; host: WebPackageHost | undefined }) {
   const visible = usePaneVisible();
   const [tabs, setTabs] = useState<BrowserSessionDto[]>([]);
   const [selectedId, setSelectedId] = useState(() => recalledBrowserTab(presentationKey));
@@ -193,6 +195,7 @@ function SessionBrowser({ presentationKey, projectId, activeSessionId }: { prese
   }), [projectId, activeSessionId, presentationKey]);
   return <BrowserTabView
     key={selected?.id ?? "empty"}
+    host={host}
     projectId={projectId} activeSessionId={activeSessionId} initialBrowser={selected}
     tabs={tabs} restoring={!ready} restoreError={restoreError}
     focusTab={focusTabRef.current}
@@ -208,8 +211,8 @@ function SessionBrowser({ presentationKey, projectId, activeSessionId }: { prese
   />;
 }
 
-function BrowserTabView({ projectId, activeSessionId, initialBrowser, tabs, restoring, restoreError, focusTab, onSelectTab, onCreating, onTabCreated, onTabClosed }: {
-  projectId: string; activeSessionId: string | null; initialBrowser: BrowserSessionDto | null;
+function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs, restoring, restoreError, focusTab, onSelectTab, onCreating, onTabCreated, onTabClosed }: {
+  host: WebPackageHost | undefined; projectId: string; activeSessionId: string | null; initialBrowser: BrowserSessionDto | null;
   tabs: BrowserSessionDto[]; restoring: boolean; restoreError: string; focusTab: boolean;
   onSelectTab: (id: string) => void; onCreating: (creating: boolean) => void;
   onTabCreated: (tab: BrowserSessionDto) => void; onTabClosed: (id: string) => void;
@@ -359,6 +362,14 @@ function BrowserTabView({ projectId, activeSessionId, initialBrowser, tabs, rest
   );
   nativeLiveRef.current = nativeLive;
   useEffect(() => { remoteFocusRef.current = remoteFocus; }, [remoteFocus]);
+  const page = useMemo(() => browser?.id ? createPageHandle({
+    browserSessionId: browser.id,
+    request: sessionFetch,
+    artifactUrl: (artifactId) => api.browserArtifactUrl(artifactId),
+    newId: newAttachmentId,
+    errorText: (cause) => friendlyError(tr("previewview.couldnTReadThePage"), cause),
+  }) : null, [browser?.id]);
+  const Slot = host?.ui.Slot;
 
   const discardContext = (context: BrowserContext | null) => {
     if (context) discardBrowserArtifacts({ id: context.id, name: "", kind: "browser-context", mime: "application/vnd.polyth.browser-context+json", size: 0, browserContext: context });
@@ -1509,7 +1520,7 @@ function BrowserTabView({ projectId, activeSessionId, initialBrowser, tabs, rest
                     }
                   }}
                 />
-                <span className="browser-size-sep" aria-hidden="true">×</span>
+                <span className="browser-size-sep ui-meta" aria-hidden="true">×</span>
                 <TextInput
                   className="browser-size-input"
                   uiSize="sm"
@@ -1771,6 +1782,10 @@ function BrowserTabView({ projectId, activeSessionId, initialBrowser, tabs, rest
               </Menu>
             )}
 
+            {browserMode && frame && page && Slot && (
+              <Slot slot="browser.page.actions" context={{ projectId, sessionId: activeSessionId, page, compact: narrow }} />
+            )}
+
             <Menu label={tr("previewview.more")} entries={moreEntries} align="end">
               {(trigger) => (
                 <IconButton
@@ -1889,14 +1904,14 @@ function BrowserTabView({ projectId, activeSessionId, initialBrowser, tabs, rest
                     {browser && (
                       <div className="browser-frame-hud">
                         {connection === "reconnecting" && (
-                          <span className="browser-frame-hud-status">
+                          <span className="browser-frame-hud-status ui-meta">
                             <span className="browser-live-dot reconnecting" aria-hidden="true" />
                             {tr("previewview.reconnecting")}
                           </span>
                         )}
                         {agentActing && (
                           <>
-                            <span className="browser-frame-hud-status browser-current-action" title={currentAgentAction ?? undefined}>
+                            <span className="browser-frame-hud-status ui-meta browser-current-action" title={currentAgentAction ?? undefined}>
                               {currentAgentAction ?? tr("previewview.agentControlling")}
                             </span>
                             {!agentPaused && (
@@ -1913,7 +1928,7 @@ function BrowserTabView({ projectId, activeSessionId, initialBrowser, tabs, rest
                         )}
                         {youHaveControl && (
                           <>
-                            <span className="browser-frame-hud-status">{tr("previewview.youHaveControl")}</span>
+                            <span className="browser-frame-hud-status ui-meta">{tr("previewview.youHaveControl")}</span>
                             <Button size="sm" variant="ghost" iconStart={PlayIcon} disabled={controlBusy} onClick={() => void setAgentControl(false)}>
                               {tr("previewview.resumeAgent")}
                             </Button>
@@ -2000,7 +2015,7 @@ function BrowserTabView({ projectId, activeSessionId, initialBrowser, tabs, rest
           ariaDescribedBy={approvalDescriptionId}
           footer={
             <>
-              <span className="browser-dialog-note">{tr("previewview.approveOnlyOriginsYouTrust")}</span>
+              <span className="browser-dialog-note ui-meta">{tr("previewview.approveOnlyOriginsYouTrust")}</span>
               <span className="header-spacer" />
               <Button className="browser-approval-cancel" disabled={operation === "approve"} onClick={() => setApproval(null)}>
                 {tr("common.cancel")}

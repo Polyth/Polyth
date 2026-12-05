@@ -9,7 +9,7 @@ import type { Project, SpaceStorage } from "@polyth/contracts";
 import { HISTORY_RANGES, loadRatio, memoryPercent, diskPercent, worstDisk, type HistoryPoint, type HistoryRange, type HostMetrics, type MetricHistory } from "./contracts.ts";
 
 /** A write at most this often; a restart loses no more than this much. */
-export const HISTORY_FLUSH_MS = 5 * 60_000;
+const HISTORY_FLUSH_MS = 5 * 60_000;
 const MACHINE_LIMIT = 64;
 const RANGES = Object.keys(HISTORY_RANGES) as HistoryRange[];
 const MACHINE_ID = /^(local|ssh-[0-9a-f]{16})$/;
@@ -20,7 +20,7 @@ export const machineIdOf = (project: Pick<Project, "remote">): string => project
   : "local";
 
 const rounded = (value: number): number => Math.round(value * 100) / 100;
-export const readingOf = (metrics: HostMetrics): [load: number, memory: number, disk: number | null] => {
+const readingOf = (metrics: HostMetrics): [load: number, memory: number, disk: number | null] => {
   const disk = worstDisk(metrics);
   return [rounded(loadRatio(metrics)), rounded(memoryPercent(metrics)), disk ? diskPercent(disk) : null];
 };

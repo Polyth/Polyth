@@ -4,8 +4,8 @@ import type { ProjectToolScope, ToolAvailability, ToolCommandPreview } from "@po
 import type { DockerAction, DockerContainer, DockerSnapshot } from "./types.ts";
 
 const COMPOSE = new Set(["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"]);
-export const isComposeFile = (name: string): boolean => COMPOSE.has(name);
-export const isDockerfile = (name: string): boolean => name === "Dockerfile" || name.startsWith("Dockerfile.");
+const isComposeFile = (name: string): boolean => COMPOSE.has(name);
+const isDockerfile = (name: string): boolean => name === "Dockerfile" || name.startsWith("Dockerfile.");
 const value = (input: unknown): string => typeof input === "string" ? input.slice(0, 2048) : "";
 
 /** ps JSON contains labels; project env/config/inspect payloads never enter the DTO. */

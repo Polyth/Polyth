@@ -3,7 +3,7 @@
 // side effect, bounds response size, and translates Google's error envelope
 // into stable Polyth error codes. Tokens never appear in errors or logs.
 
-export type GoogleErrorCode =
+type GoogleErrorCode =
   | "not-configured"
   | "not-connected"
   | "account-ambiguous"
@@ -70,14 +70,14 @@ export function googleErrorStatus(code: string | undefined): number {
   }
 }
 
-export const GOOGLE_API_ORIGINS: ReadonlySet<string> = new Set([
+const GOOGLE_API_ORIGINS: ReadonlySet<string> = new Set([
   "https://gmail.googleapis.com",
   "https://www.googleapis.com",
 ]);
 
-export type QueryValue = string | number | boolean | readonly string[] | undefined;
+type QueryValue = string | number | boolean | readonly string[] | undefined;
 
-export interface GoogleRequest {
+interface GoogleRequest {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** Absolute URL on a Google API origin. */
   url: string;
@@ -96,7 +96,7 @@ export interface GoogleRequest {
   idempotent?: boolean;
 }
 
-export interface GoogleResponse {
+interface GoogleResponse {
   status: number;
   headers: Headers;
   body: Uint8Array;
@@ -117,7 +117,7 @@ export interface GoogleTokenSource {
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
-export interface GoogleClientOptions {
+interface GoogleClientOptions {
   tokens: GoogleTokenSource;
   fetch?: FetchLike;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -141,7 +141,7 @@ const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> => new Pr
   signal?.addEventListener("abort", onAbort, { once: true });
 });
 
-export function buildUrl(base: string, query?: Record<string, QueryValue>): URL {
+function buildUrl(base: string, query?: Record<string, QueryValue>): URL {
   const url = new URL(base);
   if (!GOOGLE_API_ORIGINS.has(url.origin) || url.username || url.password) {
     return googleError("invalid-request", "Google request URL is not on a Google API origin.");
@@ -221,7 +221,7 @@ function retryAfter(headers: Headers): number | undefined {
 }
 
 /** Classify a non-2xx Google response. */
-export function classifyGoogleFailure(status: number, headers: Headers, body: Uint8Array, mutating: boolean): GoogleError {
+function classifyGoogleFailure(status: number, headers: Headers, body: Uint8Array, mutating: boolean): GoogleError {
   const { message, reason } = parseEnvelope(body);
   const detail = message ? `: ${clip(message)}` : "";
   const extra = { status, ...(reason ? { reason } : {}) };

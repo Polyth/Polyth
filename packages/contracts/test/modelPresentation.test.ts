@@ -51,3 +51,38 @@ test("runtime model presentation is harness-qualified and never echoes technical
   assert.equal(resolveModelPresentation({ providerID: "anthropic", modelID: "claude-sonnet-4-5" }, catalog, "claude").name, "Claude Sonnet 4.5");
   assert.equal(resolveModelPresentation({ providerID: "x-ai", modelID: "grok-4-fast" }, catalog, "opencode").name, "Grok 4 Fast");
 });
+
+test("a concrete model a Claude Code account ran never takes another harness's row", () => {
+  // Claude Code lists aliases that run a concrete model; Pi lists the
+  // concrete id itself. Turn telemetry records the concrete id.
+  const pi = { harnessId: "pi", providerID: "anthropic", modelID: "claude-opus-5-5", name: "Claude Opus 5.5", context: 1_000_000 };
+  const claudeDefault = { harnessId: "claude", providerID: "anthropic", modelID: "default", resolvedModelID: "claude-opus-5-5", name: "Default (recommended)" };
+  const claudeOpus = { harnessId: "claude", providerID: "anthropic", modelID: "opus", resolvedModelID: "claude-opus-5-5", name: "Opus" };
+  const ran = { providerID: "anthropic", modelID: "claude-opus-5-5" };
+
+  // The account harness's own catalog is not loaded: its family's row answers.
+  const family = resolveModelPresentation(ran, [pi, claudeDefault, claudeOpus] as ModelDescriptor[], "claude-iryna");
+  assert.equal(family.descriptor?.harnessId, "claude");
+  assert.equal(family.name, "Claude Opus 5.5");
+
+  // The account's own row wins over the family's.
+  const own = { ...claudeOpus, harnessId: "claude-iryna" };
+  assert.equal(resolveModelPresentation(ran, [pi, claudeOpus, own] as ModelDescriptor[], "claude-iryna").descriptor?.harnessId, "claude-iryna");
+
+  // Only Pi lists the id: its name may label the answer, its identity may not.
+  const foreign = resolveModelPresentation(ran, [pi] as ModelDescriptor[], "claude-iryna");
+  assert.equal(foreign.descriptor, undefined);
+  assert.equal(foreign.name, "Claude Opus 5.5");
+
+  // A sibling that merely shares a prefix is not the same family.
+  const sibling = { ...claudeOpus, harnessId: "claude-relay" };
+  assert.equal(resolveModelPresentation(ran, [sibling] as ModelDescriptor[], "claude-iryna").descriptor, undefined);
+
+  // Pi's own turn keeps Pi's row, and an exact id beats an alias that runs it.
+  assert.equal(resolveModelPresentation(ran, [claudeOpus, pi] as ModelDescriptor[], "pi").descriptor?.harnessId, "pi");
+  assert.equal(resolveModelPresentation(ran, [claudeOpus, pi] as ModelDescriptor[]).descriptor?.harnessId, "pi");
+
+  // A selection saved under an alias the harness resolves keeps the row's name.
+  const vibe = { harnessId: "vibe", providerID: "mistral", modelID: "mistral-medium-3.5", aliases: ["mistral-medium-latest"], name: "Mistral Medium 3.5" };
+  assert.equal(resolveModelPresentation({ providerID: "mistral", modelID: "mistral-medium-latest" }, [vibe] as ModelDescriptor[], "vibe").name, "Mistral Medium 3.5");
+});

@@ -90,7 +90,6 @@ async function mount(path: string, readOnly = false) {
       await act(async () => {
         const handlers = view!.state.facet(EditorView.inputHandler);
         const position = view!.state.selection.main.head;
-        const defaultInsert = () => view!.dispatch({ changes: { from: position, to: position, insert: text } });
         const insertDefault = (): import("@codemirror/state").Transaction =>
           view!.state.update({ changes: { from: position, to: position, insert: text } });
         if (!handlers.some((handler) => handler(view!, position, position, text, insertDefault))) view!.dispatch(insertDefault());

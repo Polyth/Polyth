@@ -64,12 +64,26 @@ const { ConnectWizard } = await import("../widgets/connect.tsx");
 const { summarizeProgress } = await import("../widgets/overview.tsx");
 const { enabledWidgetPlugin, createTaskTrackerInstaller, TASK_TRACKER_WIDGET_PLUGIN } = await import("../widgets/plugin.tsx");
 const store = await import("../widgets/store.ts");
+const { resetSettingsAutosaveForTest } = await import("../../../apps/web/src/settings/autosave.ts");
 const { DEFAULT_TASK_TRACKER_PREFERENCES, mergePreferences } = await import("../src/types.ts");
 
 const settle = async (turns = 3): Promise<void> => {
   for (let index = 0; index < turns; index++) {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   }
+};
+
+/** Past the autosave engine's coalescing delay, until the answer is shown. */
+const saved = async (): Promise<void> => {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+  await settle();
+};
+
+/** A new browser: no cached settings, documents or unsent changes. */
+const forget = (): void => {
+  store.resetManagementForTests();
+  resetSettingsAutosaveForTest();
+  localStorage.clear();
 };
 
 const setControlValue = (control: HTMLInputElement, value: string): void => {
@@ -157,7 +171,7 @@ test("widget preferences narrow the registered catalog and the installer follows
 });
 
 test("management page toggles services, features, and widgets through the settings API", async () => {
-  store.resetManagementForTests();
+  forget();
   const originals = { settings: api.taskTrackerSettings, update: api.taskTrackerUpdateSettings };
   const patches: unknown[] = [];
   let current = managementState({
@@ -174,7 +188,7 @@ test("management page toggles services, features, and widgets through the settin
   api.taskTrackerSettings = async () => current;
   api.taskTrackerUpdateSettings = async (patch) => {
     patches.push(patch);
-    current = { ...current, preferences: mergePreferences(current.preferences, patch) };
+    current = { ...current, preferences: mergePreferences(current.preferences, patch), revision: patches.length };
     return current;
   };
   const view = await mount(createElement(TaskTrackerManagement));
@@ -189,22 +203,24 @@ test("management page toggles services, features, and widgets through the settin
     const trelloSwitch = view.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Use Trello"]');
     assert.ok(trelloSwitch);
     await act(async () => { trelloSwitch.click(); });
-    await settle();
-    assert.deepEqual(patches[0], { providers: { trello: false } });
+    await saved();
+    const trelloOff = mergePreferences(DEFAULT_TASK_TRACKER_PREFERENCES, { providers: { trello: false } });
+    assert.deepEqual(patches[0], { ...trelloOff, expectedRevision: 0 }, "the whole value, against the revision shown");
     assert.equal(view.container.querySelector(".tt-service-card.trello .tt-collapse")?.getAttribute("data-open"), "false");
 
     const switches = [...view.container.querySelectorAll<HTMLButtonElement>('.set-row [role="switch"]')];
     assert.equal(switches.length, 7, "three features, agent automation and three widgets");
     await act(async () => { switches[0]!.click(); });
-    await settle();
-    assert.deepEqual(patches[1], { agentHandoff: false });
+    await saved();
+    const handoffOff = mergePreferences(trelloOff, { agentHandoff: false });
+    assert.deepEqual(patches[1], { ...handoffOff, expectedRevision: 1 });
 
     // Agent automation is off by default: its column and stop kinds stay out of
     // the way until a Space turns it on.
     assert.equal(view.container.querySelector(".tt-automation"), null, "automation settings hide while off");
     await act(async () => { switches[3]!.click(); });
-    await settle();
-    assert.deepEqual(patches[2], { automation: { enabled: true } });
+    await saved();
+    assert.deepEqual(patches[2], { ...mergePreferences(handoffOff, { automation: { enabled: true } }), expectedRevision: 2 });
     assert.ok(view.container.querySelector(".tt-automation"), "turning it on reveals the column and stop kinds");
 
     await act(async () => { buttonByText(view.container, "Disconnect")!.click(); });
@@ -215,7 +231,92 @@ test("management page toggles services, features, and widgets through the settin
     await view.unmount();
     api.taskTrackerSettings = originals.settings;
     api.taskTrackerUpdateSettings = originals.update;
-    store.resetManagementForTests();
+    forget();
+  }
+});
+
+test("a conflicting settings save re-reads and keeps the other admin's change", async () => {
+  forget();
+  const originals = { settings: api.taskTrackerSettings, update: api.taskTrackerUpdateSettings };
+  const sent: Array<Parameters<typeof api.taskTrackerUpdateSettings>[0]> = [];
+  let current = managementState({ revision: 3 });
+  api.taskTrackerSettings = async () => current;
+  api.taskTrackerUpdateSettings = async (patch) => {
+    sent.push(patch);
+    if (patch.expectedRevision !== current.revision) {
+      throw Object.assign(new Error("changed elsewhere"), { status: 409, code: "conflict" });
+    }
+    current = { ...current, preferences: mergePreferences(current.preferences, patch), revision: current.revision! + 1 };
+    return current;
+  };
+  const view = await mount(createElement(TaskTrackerManagement));
+  try {
+    // Another admin turns handoff off after this page read the settings.
+    current = managementState({
+      revision: 4,
+      preferences: mergePreferences(DEFAULT_TASK_TRACKER_PREFERENCES, { agentHandoff: false }),
+    });
+    await act(async () => {
+      view.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Use Trello"]')!.click();
+    });
+    await saved();
+    await saved();
+    assert.deepEqual(sent.map((item) => item.expectedRevision), [3, 4]);
+    assert.equal(sent[1]!.agentHandoff, false, "the untouched field takes the server's value");
+    assert.deepEqual(sent[1]!.providers, { jira: true, trello: false, linear: true });
+    assert.equal(current.revision, 5);
+    assert.equal(
+      view.container.querySelector('.set-row [role="switch"]')?.getAttribute("aria-checked"),
+      "false",
+      "agent handoff, the first feature row",
+    );
+  } finally {
+    await view.unmount();
+    api.taskTrackerSettings = originals.settings;
+    api.taskTrackerUpdateSettings = originals.update;
+    forget();
+  }
+});
+
+test("the automation column is sent on blur, and a blank one is kept on the device", async () => {
+  forget();
+  const originals = { settings: api.taskTrackerSettings, update: api.taskTrackerUpdateSettings };
+  const sent: Array<Parameters<typeof api.taskTrackerUpdateSettings>[0]> = [];
+  let current = managementState({
+    revision: 1,
+    preferences: mergePreferences(DEFAULT_TASK_TRACKER_PREFERENCES, { automation: { enabled: true } }),
+  });
+  api.taskTrackerSettings = async () => current;
+  api.taskTrackerUpdateSettings = async (patch) => {
+    sent.push(patch);
+    current = { ...current, preferences: mergePreferences(current.preferences, patch), revision: current.revision! + 1 };
+    return current;
+  };
+  const view = await mount(createElement(TaskTrackerManagement));
+  try {
+    const input = view.container.querySelector<HTMLInputElement>(".tt-automation-column input")!;
+    await act(async () => { input.focus(); });
+    await act(async () => { setControlValue(input, "Ready for"); });
+    await saved();
+    assert.equal(sent.length, 0, "a half-typed name never leaves");
+    await act(async () => { setControlValue(input, ""); });
+    await act(async () => { input.blur(); });
+    await saved();
+    assert.equal(sent.length, 0);
+    assert.match(view.container.textContent ?? "", /Name the column the task moves to/);
+    await act(async () => { input.focus(); });
+    await act(async () => { setControlValue(input, "Ready for review"); });
+    await act(async () => { input.blur(); });
+    await saved();
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0]!.automation, { ...current.preferences.automation, column: "Ready for review" });
+    assert.equal(sent[0]!.expectedRevision, 1);
+    assert.doesNotMatch(view.container.textContent ?? "", /Name the column the task moves to/);
+  } finally {
+    await view.unmount();
+    api.taskTrackerSettings = originals.settings;
+    api.taskTrackerUpdateSettings = originals.update;
+    forget();
   }
 });
 
@@ -283,12 +384,16 @@ test("members connect their own account next to the shared one", async () => {
 });
 
 test("a personal account toggles per Space and admins set the agent policy", async () => {
-  store.resetManagementForTests();
+  forget();
   const originals = {
     settings: api.taskTrackerSettings,
     enabled: api.taskTrackerSetPersonalEnabled,
     policy: api.taskTrackerSetServicePolicy,
+    readPolicy: api.taskTrackerServicePolicy,
   };
+  let stored = { agentsMayUseService: false, revision: 0 };
+  let policyReads = 0;
+  api.taskTrackerServicePolicy = async () => { policyReads += 1; return stored; };
   const calls: string[] = [];
   const account = (enabled: boolean) => ({
     id: "jira-1",
@@ -299,29 +404,32 @@ test("a personal account toggles per Space and admins set the agent policy", asy
     connectedAt: 1,
     verifiedAt: 1,
     revision: 1,
+    enabledRevision: enabled ? 1 : 0,
   });
   const state = (enabled: boolean, agentsMayUseService: boolean) => managementState({
     canConnect: true,
     personalAvailable: true,
     agentsMayUseService,
+    policyRevision: stored.revision,
     personalConnections: [account(enabled)],
   });
   api.taskTrackerSettings = async () => state(false, false);
-  api.taskTrackerSetPersonalEnabled = async (id, enabled) => {
-    calls.push(`enabled:${id}:${enabled}`);
+  api.taskTrackerSetPersonalEnabled = async (id, enabled, expectedRevision) => {
+    calls.push(`enabled:${id}:${enabled}:${expectedRevision}`);
     return state(enabled, false);
   };
-  api.taskTrackerSetServicePolicy = async (value) => {
-    calls.push(`policy:${value}`);
+  api.taskTrackerSetServicePolicy = async (value, expectedRevision) => {
+    calls.push(`policy:${value}:${expectedRevision}`);
+    stored = { agentsMayUseService: value, revision: stored.revision + 1 };
     return state(true, value);
   };
-  const view = await mount(createElement(TaskTrackerManagement));
+  let view = await mount(createElement(TaskTrackerManagement));
   try {
     assert.match(view.container.textContent ?? "", /Off in this Space/);
     const toggle = view.container.querySelector<HTMLButtonElement>('[aria-label="Use Ada Dev in this Space"]');
     assert.equal(toggle?.getAttribute("aria-checked"), "false");
     await act(async () => { toggle!.click(); });
-    await settle();
+    await saved();
     assert.equal(view.container.querySelector('[aria-label="Use Ada Dev in this Space"]')?.getAttribute("aria-checked"), "true");
 
     const row = [...view.container.querySelectorAll(".set-row")]
@@ -329,14 +437,25 @@ test("a personal account toggles per Space and admins set the agent policy", asy
     const policy = row?.querySelector<HTMLButtonElement>('[role="switch"]');
     assert.equal(policy?.getAttribute("aria-checked"), "false", "off by default");
     await act(async () => { policy!.click(); });
-    await settle();
-    assert.deepEqual(calls, ["enabled:jira-1:true", "policy:true"]);
+    await saved();
+    assert.deepEqual(calls, ["enabled:jira-1:true:0", "policy:true:0"]);
+
+    // Who agents may act as is read again each time the page opens.
+    await view.unmount();
+    stored = { agentsMayUseService: false, revision: 2 };
+    const reads = policyReads;
+    view = await mount(createElement(TaskTrackerManagement));
+    assert.equal(policyReads, reads + 1);
+    const reopened = [...view.container.querySelectorAll(".set-row")]
+      .find((item) => /Agents may use the Space account/.test(item.textContent ?? ""));
+    assert.equal(reopened?.querySelector('[role="switch"]')?.getAttribute("aria-checked"), "false");
   } finally {
     await view.unmount();
     api.taskTrackerSettings = originals.settings;
     api.taskTrackerSetPersonalEnabled = originals.enabled;
     api.taskTrackerSetServicePolicy = originals.policy;
-    store.resetManagementForTests();
+    api.taskTrackerServicePolicy = originals.readPolicy;
+    forget();
   }
 });
 

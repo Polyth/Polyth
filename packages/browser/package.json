@@ -24,10 +24,6 @@
       "hasSettings": true,
       "category": "research",
       "projectAffinity": {
-        "directions": [
-          "research",
-          "engineering"
-        ],
         "recommended": true
       }
     }

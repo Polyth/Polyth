@@ -3,6 +3,7 @@
 // scheduling; this cgroup bounds the entire process tree, including loaders.
 // The command runs with a private TMPDIR (scripts/run-tmp.mjs) that is removed
 // afterwards, so fixtures a check leaves behind never reach the shared /tmp.
+// Its test-file processes share the host's test slots with every other run.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createRunTmp } from "./run-tmp.mjs";
@@ -59,7 +60,10 @@ const status = await run("systemd-run", [
   `--property=RuntimeMaxSec=${limits.seconds}s`, "--property=TimeoutStopSec=2s",
   "--property=KillMode=control-group", "--property=LimitCORE=0",
   "--property=LogRateLimitIntervalSec=1s", "--property=LogRateLimitBurst=200",
-  "--setenv=GOMAXPROCS=2", "--setenv=NODE_OPTIONS=--max-old-space-size=384",
+  // The preload makes every `node --test` file process in the check take a
+  // host-wide test slot (scripts/test-slots.mjs); other processes ignore it.
+  "--setenv=GOMAXPROCS=2",
+  `--setenv=NODE_OPTIONS=--max-old-space-size=384 --import=${new URL("./test-slot-preload.mjs", import.meta.url).href}`,
   ...Object.entries(runTmp.env).map(([key, value]) => `--setenv=${key}=${value}`),
   "--", ...args.slice(separator + 1),
 ], 8192);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { rootProjects, type HarnessSelection, type ModelRef } from "@polyth/contracts";
 import ModelPicker from "@polyth/models/model-picker";
 import { useOtherHarnessModels, useRuntimeCatalog } from "@polyth/models/runtime-catalog";
@@ -9,10 +9,11 @@ import {
   type CustomTitleRules,
   type CustomTitleSettings,
 } from "@polyth/custom-titles/settings";
-import { ApiError, createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
+import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import ProjectGlyph from "../../../apps/web/src/components/ProjectGlyph.tsx";
 import {
-  DisclosureRow, EmptyState, ErrorState, FormField, ItemList, PageHead, Row, SaveBar, Section, Toggle,
+  defineSettingsDocument, DisclosureRow, EmptyState, ErrorState, FormField, ItemList, PageHead, Row, Section,
+  SettingsConflictNote, Toggle, useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { useStore } from "../../../apps/web/src/store.ts";
 import { customTitlesStrings } from "./strings.ts";
@@ -23,6 +24,38 @@ interface SettingsSnapshot {
 }
 
 const api = createApiTransport();
+
+const confirmed = (result: SettingsSnapshot) => ({
+  revision: result.revision,
+  value: parseCustomTitleSettings(result.settings),
+});
+
+/** The locale the page last rendered in, for the conflict prompt's names. */
+let pageLocale = "en";
+
+// Style and extra rules are instructions the title generator reads, so typed
+// text leaves with the field, never mid-sentence.
+const settingsDocument = defineSettingsDocument<CustomTitleSettings>({
+  id: "custom-titles.settings",
+  load: async () => confirmed(await api.get<SettingsSnapshot>("/api/custom-titles/settings")),
+  save: async (settings, expectedRevision) => confirmed(await api.put<SettingsSnapshot>(
+    "/api/custom-titles/settings",
+    { settings, expectedRevision },
+  )),
+  textCommit: "blur",
+  longText: ["style", "rules", "projectRules"],
+  labels: () => {
+    const copy = customTitlesStrings(pageLocale);
+    return {
+      mode: copy.itemModeLabel,
+      generator: copy.modelLabel,
+      language: copy.languageLabel,
+      style: copy.styleLabel,
+      rules: copy.rulesLabel,
+      projectRules: copy.projectsTitle,
+    };
+  },
+});
 
 // The generator's default is not a concrete catalog row: the runtime picks the
 // fastest available free OpenCode text model per title. It is the picker's
@@ -56,14 +89,9 @@ const languageLabel = (name: string, locale: string): string => {
 export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHost }) {
   const locale = host.ui.locale.get();
   const copy = customTitlesStrings(locale);
-  const mounted = useRef(true);
-  const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null);
-  const [draft, setDraft] = useState<CustomTitleSettings | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  pageLocale = locale;
+  const doc = useSettingsDocument(settingsDocument);
+  const draft = doc.value;
   /** Harness the picker is browsing. Null follows the saved generator route. */
   const [pickerHarness, setPickerHarness] = useState<HarnessSelection | null>(null);
   /** The project row opened in the Projects list; one at a time. */
@@ -108,22 +136,9 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
     ...(catalogHarnessId ? { excludeHarnessId: catalogHarnessId } : {}),
   });
 
+  // A first load is the document's own; later visits re-read the record.
   useEffect(() => {
-    mounted.current = true;
-    void api.get<SettingsSnapshot>("/api/custom-titles/settings")
-      .then((value) => {
-        if (!mounted.current) return;
-        const settings = parseCustomTitleSettings(value.settings);
-        setSnapshot({ revision: value.revision, settings });
-        setDraft(settings);
-      })
-      .catch((cause) => {
-        if (mounted.current) setLoadError(cause ?? new Error(copy.unavailableError));
-      })
-      .finally(() => {
-        if (mounted.current) setLoading(false);
-      });
-    return () => { mounted.current = false; };
+    if (doc.phase === "ready") void settingsDocument.load().then(doc.applyRemote, () => {});
   }, []);
 
   const selectedModel = useMemo<ModelRef & { harnessId?: string } | undefined>(() => {
@@ -135,33 +150,25 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
     };
   }, [draft]);
 
-  const update = (patch: Partial<CustomTitleSettings>) => {
-    setSaved(false);
-    setDraft((current) => current ? { ...current, ...patch } : current);
-  };
+  const update = (patch: Partial<CustomTitleSettings>) => doc.set(patch);
 
   /** Edits one project's own rules; they must already exist. */
-  const updateProjectRules = (id: string, patch: Partial<CustomTitleRules>) => {
-    setSaved(false);
-    setDraft((current) => {
-      const own = current && Object.hasOwn(current.projectRules, id) ? current.projectRules[id] : undefined;
-      if (!current || !own) return current;
+  const updateProjectRules = (id: string, patch: Partial<CustomTitleRules>, typing: boolean) => {
+    doc.set((current) => {
+      const own = Object.hasOwn(current.projectRules, id) ? current.projectRules[id] : undefined;
+      if (!own) return current;
       return { ...current, projectRules: { ...current.projectRules, [id]: { ...own, ...patch } } };
-    });
+    }, { typing });
   };
 
   /** Starts a project's own rules from the shared ones, so nothing changes until edited. */
   const giveOwnRules = (id: string) => {
-    setSaved(false);
-    setDraft((current) => current
-      ? { ...current, projectRules: { ...current.projectRules, [id]: customTitleRulesFor(current, undefined) } }
-      : current);
+    doc.set((current) => (
+      { ...current, projectRules: { ...current.projectRules, [id]: customTitleRulesFor(current, undefined) } }));
   };
 
   const dropOwnRules = (id: string) => {
-    setSaved(false);
-    setDraft((current) => {
-      if (!current) return current;
+    doc.set((current) => {
       const { [id]: _dropped, ...rest } = current.projectRules;
       return { ...current, projectRules: rest };
     });
@@ -188,36 +195,16 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
   const harnessSelection: HarnessSelection = pickerHarness
     ?? (storedHarnessId ? { mode: "pinned", harnessId: storedHarnessId } : { mode: "auto" });
 
-  const save = async () => {
-    if (!draft || !snapshot || busy) return;
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    try {
-      const parsed = parseCustomTitleSettings(draft);
-      const result = await api.put<SettingsSnapshot>("/api/custom-titles/settings", {
-        settings: parsed,
-        expectedRevision: snapshot.revision,
-      });
-      if (!mounted.current) return;
-      const settings = parseCustomTitleSettings(result.settings);
-      setSnapshot({ revision: result.revision, settings });
-      setDraft(settings);
-      setSaved(true);
-    } catch (cause) {
-      if (!mounted.current) return;
-      if (cause instanceof ApiError && cause.status === 409) {
-        setError(copy.settingsChanged);
-      } else {
-        setError(host.errors.friendly(copy.saveFailed, cause));
-      }
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
-  };
-
   const { Select, TextInput, Textarea } = host.ui.components;
-  if (loading) {
+  if (doc.phase === "error") {
+    return (
+      <section className="custom-titles-settings">
+        <PageHead blurb={copy.pageBlurb} />
+        <ErrorState title={copy.unavailableTitle} error={doc.loadFailure} onRetry={doc.reload} />
+      </section>
+    );
+  }
+  if (!draft) {
     return (
       <section className="custom-titles-settings">
         <PageHead blurb={copy.pageBlurb} />
@@ -225,26 +212,27 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
       </section>
     );
   }
-  if (!draft || !snapshot) {
-    return (
-      <section className="custom-titles-settings">
-        <PageHead blurb={copy.pageBlurb} />
-        <ErrorState
-          title={copy.unavailableTitle}
-          error={loadError ?? new Error(copy.unavailableRetry)}
-        />
-      </section>
-    );
-  }
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(snapshot.settings);
   const shared: CustomTitleRules = customTitleRulesFor(draft, undefined);
   const ownRulesOf = (id: string): CustomTitleRules | undefined =>
     Object.hasOwn(draft.projectRules, id) ? draft.projectRules[id] : undefined;
 
+  /** Input props for one text rule: the shared one, or a project's own. */
+  const textField = (key: "style" | "rules", rules: CustomTitleRules, projectId: string | undefined) => {
+    if (projectId === undefined) return doc.text(key);
+    return {
+      value: rules[key],
+      onChange: (event: { target: { value: string } }) =>
+        updateProjectRules(projectId, { [key]: event.target.value }, true),
+      onFocus: () => doc.hold("projectRules"),
+      onBlur: () => doc.release("projectRules"),
+    };
+  };
+
   /** Language, tone and extra rules: the same three fields for every project
-   *  and for one project's own rules. */
-  const rulesFields = (rules: CustomTitleRules, disabled: boolean, change: (patch: Partial<CustomTitleRules>) => void) => {
+   *  and for one project's own rules. `projectId` names the own rules edited;
+   *  without it the shared ones are. */
+  const rulesFields = (rules: CustomTitleRules, disabled: boolean, projectId?: string) => {
     const language = rules.language.trim() || "auto";
     const languageOptions = [
       { value: "auto", label: copy.languageAuto },
@@ -260,27 +248,31 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
             value={language}
             disabled={disabled}
             options={languageOptions}
-            onChange={(value: unknown) => change({ language: String(value) })}
+            onChange={(value: unknown) => {
+              const patch = { language: String(value) };
+              if (projectId === undefined) update(patch);
+              else updateProjectRules(projectId, patch, false);
+            }}
           />
         </Row>
 
         <div className="custom-titles-settings__fields">
           <FormField label={copy.styleLabel} hint={copy.styleHint}>
             <TextInput
-              value={rules.style}
+              {...textField("style", rules, projectId)}
               disabled={disabled}
+              maxLength={240}
               placeholder={DEFAULT_CUSTOM_TITLE_SETTINGS.style}
-              onChange={(event) => change({ style: event.target.value })}
             />
           </FormField>
 
           <FormField label={copy.rulesLabel} hint={copy.rulesHint} optional>
             <Textarea
-              value={rules.rules}
+              {...textField("rules", rules, projectId)}
               disabled={disabled}
+              maxLength={2_000}
               rows={3}
               placeholder={copy.rulesPlaceholder}
-              onChange={(event: { target: { value: string } }) => change({ rules: event.target.value })}
             />
           </FormField>
         </div>
@@ -291,6 +283,7 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
   return (
     <section className="custom-titles-settings">
       <PageHead blurb={copy.pageBlurb} />
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
 
       <Section title={copy.sectionNaming}>
         <Row
@@ -302,7 +295,6 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
             label={copy.itemModeLabel}
             ariaLabel={copy.itemModeLabel}
             value={draft.mode}
-            disabled={busy}
             options={[
               { value: "fallback", label: copy.modeFallback },
               { value: "always", label: copy.modeAlways },
@@ -337,17 +329,17 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
                 }}
               />}
               onPick={onPickModel}
-              className="custom-titles-settings__model-picker"
+              triggerStyle="field"
             />
             {models.length === 0 && routeCatalog.discovery.state !== "pending" ? (
-              <span className="custom-titles-settings__hint">{copy.modelEmpty}</span>
+              <span className="custom-titles-settings__hint ui-meta">{copy.modelEmpty}</span>
             ) : null}
           </div>
         </Row>
       </Section>
 
       <Section title={copy.sectionStyle} hint={copy.styleSectionHint} itemId="custom-titles.rules">
-        {rulesFields(shared, busy, update)}
+        {rulesFields(shared, false)}
       </Section>
 
       {spaceProjects.length > 0 ? (
@@ -364,7 +356,7 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
                   label={(
                     <span className="custom-titles-settings__project">
                       <ProjectGlyph project={project} />
-                      <span className="custom-titles-settings__project-name">{project.name}</span>
+                      <span className="custom-titles-settings__project-name ui-ellipsis">{project.name}</span>
                     </span>
                   )}
                   value={own ? copy.projectValueOwn : copy.projectValueShared}
@@ -372,28 +364,18 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
                   <Row label={copy.projectOwnLabel} hint={copy.projectOwnHint}>
                     <Toggle
                       on={own !== undefined}
-                      disabled={busy}
                       label={copy.projectOwnLabel}
                       onChange={(on) => on ? giveOwnRules(project.id) : dropOwnRules(project.id)}
                     />
                   </Row>
                   {/* Without its own rules a project shows the shared ones it uses, read-only. */}
-                  {rulesFields(own ?? shared, busy || !own, (patch) => updateProjectRules(project.id, patch))}
+                  {rulesFields(own ?? shared, !own, own ? project.id : undefined)}
                 </DisclosureRow>
               );
             })}
           </ItemList>
         </Section>
       ) : null}
-
-      <SaveBar
-        dirty={dirty}
-        saving={busy}
-        status={error ? "error" : saved ? "saved" : "idle"}
-        {...(error ? { error } : {})}
-        onSave={() => void save()}
-        onDiscard={() => { setDraft(snapshot.settings); setError(null); }}
-      />
     </section>
   );
 }

@@ -27,6 +27,10 @@ import type {
   ModelRef,
   MultirunDto,
   NotificationRecord,
+  NotificationKind,
+  NotificationSoundCue,
+  NotificationSoundUpload,
+  NotificationSoundOneShot,
   OpenCodeApplyRestartResponseDto,
   OpenCodePendingResponseDto,
   OpenCodePluginImportRequestDto,
@@ -994,7 +998,7 @@ export interface VoiceSettingsDto {
   stt: { baseUrl: string; model: string; language: string; apiKeyEnv: string };
   tts: {
     /** Absent on older servers, which only speak to an OpenAI-compatible server. */
-    provider?: "openai-compatible" | "openai" | "elevenlabs" | "google" | "polly" | "gradium";
+    provider?: "openai-compatible" | "openai" | "elevenlabs" | "google" | "polly" | "gradium" | "azure" | "cartesia";
     baseUrl: string; model: string; voice: string; apiKeyEnv: string;
     secretKeyEnv?: string; region?: string;
   };
@@ -1341,6 +1345,25 @@ export const api = {
     phones: number; route: "direct" | "service" | "none"; state: "ok" | "failing" | "unknown";
     problem?: "unreachable" | "rate-limited" | "no-credential" | "credential-rejected" | "error"; checkedAt?: number; pending: number;
   }>("/api/native-push/delivery"),
+  /** This person's approved voice cues and uploaded sounds (packages/server/src/notificationSounds.ts). */
+  notificationSounds: () => jfetch<{ cues: NotificationSoundCue[]; uploads: NotificationSoundUpload[]; oneShots?: NotificationSoundOneShot[] }>("/api/notification-sounds"),
+  /** Approves `audio` (a base64 PCM WAV: intro, then phrase) as the cue for
+   *  `kind`, replacing the previous one. `text` may be empty when `intro` is set. */
+  putNotificationSound: (kind: NotificationKind, input: { text: string; intro?: string; audio: string }) =>
+    jfetch<{ cue: NotificationSoundCue }>(`/api/notification-sounds/${encodeURIComponent(kind)}`, json("PUT", input)),
+  deleteNotificationSound: (kind: NotificationKind) =>
+    jfetch<{ ok: true }>(`/api/notification-sounds/${encodeURIComponent(kind)}`, { method: "DELETE" }),
+  /** Keeps one of the person's own sounds (a base64 cue-format WAV) for use as an intro or a cue. */
+  uploadNotificationSound: (input: { label: string; audio: string }) =>
+    jfetch<{ upload: NotificationSoundUpload }>("/api/notification-sounds/uploads", json("POST", input)),
+  deleteNotificationSoundUpload: (sound: string) =>
+    jfetch<{ ok: true }>(`/api/notification-sounds/uploads/${encodeURIComponent(sound)}`, { method: "DELETE" }),
+  /** The WAV bytes of one of this person's cues or uploads, by its opaque name. */
+  notificationSoundAudio: async (sound: string): Promise<ArrayBuffer> => {
+    const res = await fetch(`/api/notification-sounds/audio/${encodeURIComponent(sound)}`);
+    if (!res.ok) throw Object.assign(new Error(errorBodyText(await res.text()) || tr("api.httpStatusValue", { status: res.status })), { status: res.status });
+    return res.arrayBuffer();
+  },
   behaviorPut: (text: string, expectedRevision: string) =>
     jfetch<{ text: string; revision: string; pathLabel: string }>("/api/settings/behavior", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, expectedRevision }) }),
   subagentPolicyGet: () => jfetch<{ enabled: boolean }>("/api/settings/behavior/subagents"),
@@ -1445,8 +1468,10 @@ export const api = {
   listProviders: () => jfetch<ProviderCatalogDto[]>("/api/providers"),
   setProviderEnabled: (id: string, enabled: boolean) =>
     pendingMutation(jfetch<VisibilityStateDto>(`/api/providers/${encodeURIComponent(id)}/enabled`, json("POST", { enabled }))),
-  setModelEnabled: (key: string, enabled: boolean) =>
-    pendingMutation(jfetch<VisibilityStateDto>(`/api/models/enabled`, json("POST", { key, enabled }))),
+  /** `siblings`: the provider's other model keys. Enabling a model of a
+   *  disabled provider re-enables the provider with only this model on. */
+  setModelEnabled: (key: string, enabled: boolean, siblings?: readonly string[]) =>
+    pendingMutation(jfetch<VisibilityStateDto>(`/api/models/enabled`, json("POST", siblings ? { key, enabled, siblings } : { key, enabled }))),
   /** ?refresh=1 busts the server-side model cache — use while polling for a
    *  connect/OAuth flow to finish; prefer listProviders() otherwise. */
   refreshProviders: () => jfetch<ProviderCatalogDto[]>("/api/providers?refresh=1"),
@@ -1727,8 +1752,10 @@ export const api = {
    *  the checkout it works in; merge-back later returns there. */
   isolationIsolate: (sessionId: string) =>
     jfetch<IsolateSessionResultDto>(`/api/isolation/${encodeURIComponent(sessionId)}/isolate`, json("POST", {})),
-  isolationResolve: (sessionId: string) =>
-    jfetch<{ sessionId: string }>(`/api/isolation/${encodeURIComponent(sessionId)}/resolve`, json("POST", {})),
+  /** Ask the session's agent to resolve its isolation conflicts; `model`
+   *  runs that turn (and the chat from then on) on another model. */
+  isolationResolve: (sessionId: string, input: { model?: ModelRef } = {}) =>
+    jfetch<{ sessionId: string }>(`/api/isolation/${encodeURIComponent(sessionId)}/resolve`, json("POST", input)),
   isolationPush: (sessionId: string, input: { remote?: string; branch?: string; message?: string } = {}) =>
     jfetch<IsolationPushResultDto>(`/api/isolation/${encodeURIComponent(sessionId)}/push`, json("POST", input)),
 
@@ -2366,7 +2393,7 @@ export const api = {
     keys?: Record<string, string | null>;
   }) => jfetch<VoiceSettingsDto>(`/api/settings/voice`, json("PUT", next)),
   /** Buffered clip from the configured OpenAI-compatible TTS server. */
-  ttsSpeak: async (text: string, opts: { model?: string; voice?: string } = {}): Promise<ArrayBuffer> => {
+  ttsSpeak: async (text: string, opts: { model?: string; voice?: string; lang?: string } = {}): Promise<ArrayBuffer> => {
     const res = await fetch(`/api/tts/speak`, json("POST", { text, ...opts }));
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as { message?: string };

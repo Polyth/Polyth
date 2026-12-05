@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { ModelRef, MultirunDto, MultirunRunDto } from "@polyth/contracts";
+import type { ModelRef, MultirunRunDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import ModelPicker from "@polyth/models/model-picker";
-import { showSessionChat, useActiveModel, useStore } from "../../../apps/web/src/store.ts";
+import { showSessionChat, useActiveModel, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { fmtCost, fmtDuration, fmtTokens } from "../../../apps/web/src/format.ts";
 import { renderMarkdown } from "../../../apps/web/src/markdown.tsx";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
@@ -148,7 +148,7 @@ function RunDetail({
 
 export default function MultiRunView() {
   const shellMode = useShellMode();
-  const sessionId = useStore((s) => s.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const models = useStore((s) => s.models);
   const textModels = models.filter(modelSupportsTextWorkflow);
   const agents = useStore((s) => s.agents);

@@ -333,15 +333,17 @@ async function personRepo() {
 test("each person reads and writes only their own Git profile", async () => {
   const h = await personRepo();
   try {
-    assert.deepEqual(await h.call("alice", "GET", "/api/git/profile"), { profile: null, usesInstallationFallback: false });
+    assert.deepEqual(await h.call("alice", "GET", "/api/git/profile"), { profile: null, revision: 0, usesInstallationFallback: false });
     const saved = await h.call("alice", "PUT", "/api/git/profile", { name: "  Alice Example ", email: "alice@example.com" }) as { profile: { name: string; email: string } };
     assert.deepEqual({ name: saved.profile.name, email: saved.profile.email }, { name: "Alice Example", email: "alice@example.com" });
-    assert.deepEqual(await h.call("bob", "GET", "/api/git/profile"), { profile: null, usesInstallationFallback: false }, "Bob never sees Alice's profile");
+    assert.deepEqual(await h.call("bob", "GET", "/api/git/profile"), { profile: null, revision: 0, usesInstallationFallback: false }, "Bob never sees Alice's profile");
     assert.equal((await h.call("owner", "GET", "/api/git/profile", {}, true) as { usesInstallationFallback: boolean }).usesInstallationFallback, true);
     await assert.rejects(h.call("bob", "PUT", "/api/git/profile", { name: "Bob", email: "bob" }), { code: "invalid-input", field: "email" });
     await assert.rejects(h.call("bob", "PUT", "/api/git/profile", { name: "Bob\n[core]", email: "bob@example.com" }), { code: "invalid-input", field: "name" });
     await assert.rejects(h.call("system:polyth-runtime", "GET", "/api/git/profile"), { code: "forbidden" });
-    assert.deepEqual(await h.call("alice", "DELETE", "/api/git/profile"), { profile: null, usesInstallationFallback: false });
+    await assert.rejects(h.call("alice", "PUT", "/api/git/profile", { name: "Alice", email: "alice@example.com", expectedRevision: 0 }), { code: "conflict" });
+    assert.deepEqual(await h.call("alice", "DELETE", "/api/git/profile"), { profile: null, revision: 2, usesInstallationFallback: false });
+    await assert.rejects(h.call("alice", "PUT", "/api/git/profile", { name: "Alice", email: "alice@example.com", expectedRevision: 1 }), { code: "conflict" });
   } finally {
     const { rmSync } = await import("node:fs");
     rmSync(h.root, { recursive: true, force: true });
@@ -469,6 +471,35 @@ test("isolation lifecycle routes resolve the session in the requester's Space an
   assert.deepEqual(calls, ["getStatus", "resolveWithAgent", "discard"]);
 });
 
+test("the resolve route hands a well-formed model to the resolve turn and refuses a malformed one", async () => {
+  const received: unknown[] = [];
+  const isolation = {
+    resolveWithAgent: async (_id: string, options: unknown) => { received.push(options); return { sessionId: "own" }; },
+  } as unknown as IsolationService;
+  const route = isolationRoutes({
+    isolation,
+    scopedSessions: () => ({
+      snapshot: async () => ({ id: "own", projectId: "p1", title: "Own", status: "idle", createdAt: 1, updatedAt: 1 }),
+    }) as never,
+  });
+  const post = (body: Record<string, unknown>) => {
+    const url = new URL("http://x/api/isolation/own/resolve");
+    return route({
+      req: {}, res: {}, space: { userId: "u1", spaceId: "s1" }, url, path: url.pathname, method: "POST",
+      body: async () => body,
+      json: () => {},
+    } as never);
+  };
+  await post({ model: { providerID: "anthropic", modelID: "claude-sonnet-5-5", variant: "high", extra: "dropped" } });
+  await post({});
+  for (const model of [null, "sonnet", { providerID: "anthropic" }, { providerID: "", modelID: "m" }, { providerID: "a", modelID: "m", variant: 3 }]) {
+    await assert.rejects(() => post({ model }), { code: "invalid-input" }, JSON.stringify(model));
+  }
+  assert.equal(received.length, 2, "a malformed model never reaches the isolation service");
+  assert.deepEqual((received[0] as { model?: unknown }).model, { providerID: "anthropic", modelID: "claude-sonnet-5-5", variant: "high" });
+  assert.equal("model" in (received[1] as object), false);
+});
+
 test("diff-stats resolves its root exactly as diff does and refuses the same contexts", async () => {
   const diffStats = (h: ReturnType<typeof harness>, q: Record<string, string>) => call(h.routes, q, "GET", "/api/git/diff-stats");
   const ok = harness();
@@ -486,4 +517,30 @@ test("diff-stats resolves its root exactly as diff does and refuses the same con
   await assert.rejects(() => diffStats(harness(), { projectId: "nope" }));
   const foreign = harness({ id: "foreign", projectId: "other", title: "Foreign", status: "idle", createdAt: 1, updatedAt: 1 });
   await assert.rejects(() => diffStats(foreign, { projectId: "p1", sessionId: "foreign", repositoryId: "primary" }), { code: "not-found" });
+});
+
+test("a failed Git profile write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, async () => {
+  const { chmodSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "polyth-person-profile-"));
+  try {
+    const people = fakePeople(root, {});
+    const profiles = createPersonGitProfiles(people);
+    const first = profiles.save("alice", { name: "Alice Example", email: "alice@example.com" }, 0);
+    const directory = people.storage("alice", "git").root;
+    chmodSync(directory, 0o500);
+    try {
+      assert.throws(() => profiles.save("alice", { name: "Next", email: "next@example.com" }, 1));
+      assert.throws(() => profiles.clear("alice"));
+      assert.deepEqual(profiles.read("alice"), first);
+      assert.equal(profiles.revision("alice"), 1);
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+    profiles.save("alice", { name: "Next", email: "next@example.com" }, 1);
+    assert.equal(profiles.revision("alice"), 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

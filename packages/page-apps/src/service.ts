@@ -30,7 +30,7 @@ import {
   type SaveOutcome,
 } from "./apps.ts";
 
-export interface PageAppsDeps {
+interface PageAppsDeps {
   /** A path inside the caller's own storage for this Space; throws when the
    *  caller is not a signed-in person. */
   path(space: SpaceContext, relative: string): string;
@@ -42,6 +42,8 @@ export interface PageAppsService {
   list(space: SpaceContext): Promise<{ apps: AppView[] }>;
   open(space: SpaceContext, id: unknown): Promise<{ app: AppView; html: string; storage: Record<string, string> }>;
   save(space: SpaceContext, raw: Record<string, unknown>): Promise<{ app: AppView; outcome: SaveOutcome }>;
+  /** A new page (and optionally a new name) for one existing app, by id. */
+  replace(space: SpaceContext, id: unknown, raw: { title?: unknown; html: unknown }): Promise<{ app: AppView; outcome: Exclude<SaveOutcome, "created"> }>;
   rename(space: SpaceContext, id: unknown, title: unknown): Promise<{ app: AppView }>;
   remove(space: SpaceContext, id: unknown): Promise<{ removed: AppView }>;
   store(space: SpaceContext, id: unknown, raw: unknown): Promise<{ keys: number }>;
@@ -164,6 +166,24 @@ export function createPageAppsService(deps: PageAppsDeps): PageAppsService {
       write(deps.path(space, pageFile(id)), html);
       writeRecord(space, app);
       return { app, outcome: "created" as const };
+    }),
+
+    replace: (space, id, raw) => serial(space, () => {
+      const current = requireRecord(space, id);
+      const title = raw.title === undefined ? current.title : appTitle(raw.title);
+      const html = appHtml(raw.html);
+      const hash = createHash("sha256").update(html, "utf8").digest("hex");
+      if (hash === current.hash && title === current.title) return { app: current, outcome: "unchanged" as const };
+      const pageChanged = hash !== current.hash;
+      const app: AppView = {
+        ...current,
+        title,
+        ...(pageChanged ? { version: current.version + 1, hash, bytes: pageByteLength(html) } : {}),
+        updatedAt: now(),
+      };
+      if (pageChanged) write(deps.path(space, pageFile(app.id)), html);
+      writeRecord(space, app);
+      return { app, outcome: "updated" as const };
     }),
 
     rename: (space, id, title) => serial(space, () => {

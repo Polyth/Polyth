@@ -19,7 +19,7 @@ interface ChangeMarks {
 const NEUTRAL: EditorChangeTone = { color: "var(--muted)", label: "", attributed: false };
 const EMPTY: ChangeMarks = { key: null, deco: Decoration.none, bars: RangeSet.empty };
 /** Removed blocks longer than this collapse the rest into one summary row. */
-export const MAX_REMOVED_LINES = 60;
+const MAX_REMOVED_LINES = 60;
 
 export const setChangeMarks = StateEffect.define<EditorChangeSet | null>();
 

@@ -18,14 +18,14 @@ export const SIDEBAR_COLLAPSED_WIDTH = 46;
  *  Mirrors `--rail-project-track` in styles.css. */
 export const SIDEBAR_RAIL_WIDTH = 49;
 
-export interface SidebarLayout {
+interface SidebarLayout {
   width: number;
   collapsed: boolean;
   /** Presentation to restore when a collapsed rail is expanded. */
   restoreViewMode: SidebarViewMode | null;
 }
 
-export const SIDEBAR_LAYOUT_DEFAULTS: SidebarLayout = {
+const SIDEBAR_LAYOUT_DEFAULTS: SidebarLayout = {
   width: SIDEBAR_DEFAULT_WIDTH,
   collapsed: false,
   restoreViewMode: null,
@@ -106,7 +106,7 @@ export function subscribeSidebarLayout(listener: () => void): () => void {
 // preference is untouched. Expanding the rail by hand releases the automatic
 // collapse until a source next becomes true.
 
-export type AutomaticSidebarRailSource = "profile" | "split";
+type AutomaticSidebarRailSource = "profile" | "split";
 
 /** Pure: does the active profile's hint collapse the wide sidebar now? */
 export function automaticSidebarRail(input: {
@@ -118,7 +118,7 @@ export function automaticSidebarRail(input: {
   return input.wide && input.sidebarRailBelow !== null && input.viewportBelow;
 }
 
-export interface AutomaticSidebarRail {
+interface AutomaticSidebarRail {
   active: boolean;
   /** The person expanded the rail by hand while the condition held. */
   released: boolean;

@@ -26,8 +26,8 @@ export function ChatAudienceChip({ session }: { session: SessionProjection }) {
   return (
     <button type="button" className="config-chip composer-audience" title={label} aria-label={label} onClick={() => openSessionSharing(session.id)}>
       <Icon icon={SharedIcon} size="sm" />
-      <span className="composer-audience-label">{label}</span>
-      {names && <span className="composer-audience-names">{names}</span>}
+      <span className="composer-audience-label ui-ellipsis">{label}</span>
+      {names && <span className="composer-audience-names ui-ellipsis">{names}</span>}
     </button>
   );
 }

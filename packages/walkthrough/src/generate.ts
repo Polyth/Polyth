@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import type { GeneratedWalkthroughStage, GeneratedWalkthroughStop } from "@polyth/contracts";
 
 export const WALKTHROUGH_PROMPT_VERSION = 2;
-export const DEFAULT_WALKTHROUGH_INPUT_BUDGET = 96_000;
+const DEFAULT_WALKTHROUGH_INPUT_BUDGET = 96_000;
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 

@@ -5,7 +5,7 @@ import { tr } from "./i18n/index.ts";
 import { presentationScopeId } from "./projectInterfaceScope.ts";
 import type { WidgetAvailabilityContext, WidgetDef } from "./widgets/catalog.ts";
 
-export type PanelItemType = "launcher" | "widget" | "header" | "divider" | "labeled-divider";
+type PanelItemType = "launcher" | "widget" | "header" | "divider" | "labeled-divider";
 export type { PanelItemSize } from "@polyth/contracts";
 /** How the Add page files an item: a live widget, an app launcher, or a layout element. */
 export type PanelItemKind = "widget" | "app" | "layout";
@@ -39,7 +39,7 @@ export interface WorkspacePanelLayout {
   items: PanelItemInstance[];
 }
 
-export const WORKSPACE_PANEL_KEY = "polyth.workspacePanel.v1";
+const WORKSPACE_PANEL_KEY = "polyth.workspacePanel.v1";
 /** Resolves to the shared record while every project shares one interface. */
 export const workspacePanelStorageKey = (projectId: string): string => `${WORKSPACE_PANEL_KEY}.${presentationScopeId(projectId)}`;
 

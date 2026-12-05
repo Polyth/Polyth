@@ -1,7 +1,7 @@
 import type { PackageRegistry } from "./packages.ts";
 import type { RouteRegistry } from "./routeRegistry.ts";
 
-export interface PackageLifecycleHooks {
+interface PackageLifecycleHooks {
   onEnable?: () => void | Promise<void>;
   onDisable?: () => void | Promise<void>;
   stopIngress?: () => void | Promise<void>;

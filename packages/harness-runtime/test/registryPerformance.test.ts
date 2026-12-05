@@ -523,3 +523,33 @@ test("catalog snapshots are isolated by Space, project, cwd, remote target, and 
   await registry.snapshots({ ...context, remote: true }, { harnessId: "fast", detail: true });
   assert.equal(calls.length, 7, "local invalidation must not evict the remote target");
 });
+
+test("a discovery that lists a different catalog is announced; a first or identical one is not", async () => {
+  const registry = createHarnessRegistry();
+  let offered = [{ providerID: "bridge", modelID: "old", name: "Old" }];
+  registry.register({
+    ...provider({ probes: 0, discovers: 0 }),
+    async discover() {
+      return { state: "ready", authenticated: true, catalog: { models: offered } };
+    },
+  } as HarnessProvider);
+  const announced: string[] = [];
+  const subscription = registry.onCatalogChange((harnessId) => announced.push(harnessId));
+  const discover = async () => {
+    const [row] = await registry.snapshots(context, { harnessId: "fast", force: true, detail: true });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return row!.catalog!.models!.map((model) => model.modelID);
+  };
+  assert.deepEqual(await discover(), ["old"]);
+  assert.deepEqual(announced, [], "a first discovery is not a change");
+  assert.deepEqual(await discover(), ["old"]);
+  assert.deepEqual(announced, [], "the same catalog again is not a change");
+  // The harness's own configuration lost one provider and gained another.
+  offered = [{ providerID: "anthropic", modelID: "new", name: "New" }];
+  assert.deepEqual(await discover(), ["new"]);
+  assert.deepEqual(announced, ["fast"]);
+  subscription.dispose();
+  offered = [{ providerID: "anthropic", modelID: "newer", name: "Newer" }];
+  assert.deepEqual(await discover(), ["newer"]);
+  assert.deepEqual(announced, ["fast"], "a disposed listener hears nothing");
+});

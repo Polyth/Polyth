@@ -30,7 +30,7 @@ function ProvenanceChip(props: {
       <button
         ref={anchorRef}
         type="button"
-        className="handoff-provenance-chip"
+        className="handoff-provenance-chip ui-meta"
         onClick={() => setOpen((v) => !v)}
       >
         {t("handoff.chip.via", { provider })}

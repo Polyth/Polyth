@@ -4,7 +4,7 @@ import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import { invalidateRuntimeCatalogs, readHarnessSnapshots } from "@polyth/models/runtime-catalog";
 import { AddIcon, ArrowDownIcon, ArrowUpIcon, Badge, Button, CheckIcon, confirmAlert, DeleteIcon, Dialog, EditIcon, IconButton, KeyIcon, Menu, MoreIcon, Notice, SharedIcon, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 import { CheckGroup, EmptyState, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
-import { RelayBadge, RelayCard, RelayReading, useRelay } from "./RelayGroup.tsx";
+import { NO_RELAY, useRelayKit, type RelayKit } from "./relaySeam.ts";
 import { usePickerVisibility } from "./pickerVisibility.ts";
 import { useHarnessSignIn, useSetupProjectId } from "./HarnessSignIn.tsx";
 import { hostTranslate } from "./englishTranslate.ts";
@@ -16,6 +16,7 @@ import {
   accessProblem,
   accessSummary,
   groupAccounts,
+  nextAccountName,
   rowUsable,
   type AccessDraft,
   type AccountList,
@@ -55,7 +56,16 @@ function useAccessChoices(enabled: boolean): { people: Named[]; spaces: Named[] 
  *  terminal, like the harness setup action. Once the person may use two or
  *  more, each row also says whether Relay rotates through it and whether the
  *  picker shows it, and a Relay card above the list sums that up. */
-export default function HarnessAccounts({ host, accounts, projectId }: { host: WebPackageHost; accounts: HarnessAccountsRef; projectId?: string | null }) {
+const useNoRelay = () => NO_RELAY;
+
+/** Remounts when a rotating package arrives or leaves, so the list below may
+ *  call that package's hook unconditionally. */
+export default function HarnessAccounts(props: { host: WebPackageHost; accounts: HarnessAccountsRef; projectId?: string | null }) {
+  const kit = useRelayKit();
+  return <AccountList key={kit ? "relay" : "plain"} {...props} kit={kit} />;
+}
+
+function AccountList({ host, accounts, projectId, kit }: { host: WebPackageHost; accounts: HarnessAccountsRef; projectId?: string | null; kit: RelayKit | undefined }) {
   const t: AccountsTranslate = useCallback((key, values) => host.ui.locale.translate(`harnessruntime.accounts.${key}`, values), [host]);
   const [list, setList] = useState<AccountList>();
   const [busy, setBusy] = useState("");
@@ -91,7 +101,7 @@ export default function HarnessAccounts({ host, accounts, projectId }: { host: W
     invalidateRuntimeCatalogs();
     setRevision((value) => value + 1);
   }, [projectId]);
-  const relay = useRelay({ host, family: accounts.family, onChanged: () => { void refreshCatalogs(); } });
+  const relay = (kit?.useRelay ?? useNoRelay)({ host, family: accounts.family, onChanged: () => { void refreshCatalogs(); } });
   const picker = usePickerVisibility({ host, projectId, enabled: relay.available, revision, label: t("action.picker") });
 
   const run = async (key: string, label: string, action: () => Promise<unknown>): Promise<boolean> => {
@@ -173,16 +183,16 @@ export default function HarnessAccounts({ host, accounts, projectId }: { host: W
         : <span className="pkg-harnesses-accounts-name">
             <span className="pkg-harnesses-accounts-title">
               <strong>{label}</strong>
-              {member && <RelayBadge relay={relay} harnessId={row.harnessId} />}
+              {member && kit && <kit.RelayBadge relay={relay} harnessId={row.harnessId} />}
               {role && <Badge className="pkg-harnesses-accounts-role">{t(`role.${role}`)}</Badge>}
             </span>
             <small>
-              <span className="pkg-harnesses-status" data-state={state}>{usable ? stateLabel(row, t) : t("state.unavailable")}</span>
+              <span className="pkg-harnesses-status ui-meta" data-state={state}>{usable ? stateLabel(row, t) : t("state.unavailable")}</span>
               {detail && <span>{detail}</span>}
               {renew && <span className="pkg-harnesses-expiry" data-level={expiry.level} title={expiry.date}>{expiry.text}</span>}
             </small>
             {row.accessEditable && <small className="pkg-harnesses-accounts-access">{t("accessLine", { summary: accessSummary(row, choices.people, choices.spaces, t) })}</small>}
-            {member && <RelayReading relay={relay} harnessId={row.harnessId} locale={host.ui.locale.get()} />}
+            {member && kit && <kit.RelayReading relay={relay} harnessId={row.harnessId} locale={host.ui.locale.get()} />}
           </span>}
       {renaming?.id !== row.id && <span className="pkg-harnesses-accounts-actions">
         {member && <span className="pkg-harnesses-accounts-use" role="group" aria-label={t("useGroup", { name: label })}>
@@ -239,37 +249,40 @@ export default function HarnessAccounts({ host, accounts, projectId }: { host: W
     <Section title={t("title")} hint={t("hint", { label: list.label })}>
       {failure && !editingAccess && <Notice tone="error" role="alert">{failure}</Notice>}
       {list.unsupported && <Notice>{list.unsupported}</Notice>}
-      <RelayCard host={host} relay={relay} accountName={accountName} />
+      {kit && <kit.RelayCard host={host} relay={relay} accountName={accountName} />}
       {picker.failure && <Notice tone="error" role="alert">{picker.failure}</Notice>}
       <div className="pkg-harnesses-accounts-group">
         {own.length > 0
           ? <ul className="pkg-harnesses-accounts-list" aria-label={t("listLabel", { label: list.label })} data-manual={relay.available && relay.manual ? "true" : undefined}>{own.map((row) => renderRow(row, true))}</ul>
-          : <p className="pkg-harnesses-accounts-empty">{t("empty")}</p>}
-        {relay.available && <p className="pkg-harnesses-accounts-help">{picker.editable ? t("useHint", { relay: relay.name }) : t("useHintRelay", { relay: relay.name })}</p>}
+          : <p className="pkg-harnesses-accounts-empty ui-meta">{t("empty")}</p>}
+        {relay.available && <p className="pkg-harnesses-accounts-help ui-meta">{picker.editable ? t("useHint", { relay: relay.name }) : t("useHintRelay", { relay: relay.name })}</p>}
       </div>
       {groups.others.length > 0 && <section className="pkg-harnesses-accounts-group" aria-labelledby="pkg-harnesses-accounts-others">
         <header className="pkg-harnesses-accounts-group-head">
           <h4 id="pkg-harnesses-accounts-others">{t("group.others")}</h4>
-          <p className="pkg-harnesses-accounts-help">{t("group.othersHint")}</p>
+          <p className="pkg-harnesses-accounts-help ui-meta">{t("group.othersHint")}</p>
         </header>
         <ul className="pkg-harnesses-accounts-list">{groups.others.map((row) => renderRow(row, false))}</ul>
       </section>}
       {list.manageable
         ? <form className="pkg-harnesses-accounts-add" onSubmit={(event) => {
             event.preventDefault();
-            void run("add", t("action.add"), () => api.post(base, { name: newName, ...(list.canAddShared && newPrivate ? { private: true } : {}) })).then((ok) => { if (ok) setNewName(""); });
+            // The name is optional: the row's sign-in details (email, plan)
+            // tell accounts apart, and it can be renamed later.
+            const name = newName.trim() || nextAccountName(list.accounts, t);
+            void run("add", t("action.add"), () => api.post(base, { name, ...(list.canAddShared && newPrivate ? { private: true } : {}) })).then((ok) => { if (ok) setNewName(""); });
           }}>
             <div className="pkg-harnesses-accounts-add-fields">
               <TextInput uiSize="sm" aria-label={t("nameAria")} placeholder={t("namePlaceholder")} value={newName} maxLength={60} onChange={(event) => setNewName(event.target.value)} />
               {list.canAddShared && <Seg label={t("whoGroup")} value={newPrivate ? "private" : "shared"} disabled={Boolean(busy)} options={[["shared", t("scope.shared")], ["private", t("scope.private")]]} onChange={(value) => setNewPrivate(value === "private")} />}
-              <Button size="sm" type="submit" iconStart={AddIcon} busy={busy === "add"} disabled={Boolean(busy) || !newName.trim()}>{t("add")}</Button>
+              <Button size="sm" type="submit" iconStart={AddIcon} busy={busy === "add"} disabled={Boolean(busy)}>{t("add")}</Button>
             </div>
-            <p className="pkg-harnesses-accounts-help">
+            <p className="pkg-harnesses-accounts-help ui-meta">
               {addsPrivate ? t("addPrivateHint") : t("addSharedHint")}
               {relay.view && !relay.available && <> {t("addForRelay")}</>}
             </p>
           </form>
-        : !list.unsupported && <p className="pkg-harnesses-accounts-help">{t("cannotAdd")}</p>}
+        : !list.unsupported && <p className="pkg-harnesses-accounts-help ui-meta">{t("cannotAdd")}</p>}
     </Section>
     {editingAccess && <AccessDialog
       row={editingAccess}
@@ -324,16 +337,16 @@ function AccessDialog({ row, title, people, spaces, busy, failure, t, onClose, o
         <Seg label={t("dialog.peopleGroup")} value={draft.people} options={[["everyone", t("access.everyone")], ["selected", t("dialog.onlySelected")]]} onChange={(value) => setDraft({ ...draft, people: value })} />
         {draft.people === "selected" && (personOptions.length > 0
           ? <CheckGroup label={t("dialog.allowedPeople")} columns={2} value={draft.userIds} options={personOptions.map((person) => ({ id: person.id, label: person.name }))} onChange={(userIds) => setDraft({ ...draft, userIds })} />
-          : <p className="pkg-harnesses-accounts-help">{t("dialog.peopleLoadFailed")}</p>)}
+          : <p className="pkg-harnesses-accounts-help ui-meta">{t("dialog.peopleLoadFailed")}</p>)}
       </fieldset>
       <fieldset className="pkg-harnesses-access-field" disabled={busy}>
         <legend>{t("dialog.spaces")}</legend>
         <Seg label={t("dialog.spacesGroup")} value={draft.spaces} options={[["everyone", t("dialog.everySpace")], ["selected", t("dialog.onlySelected")]]} onChange={(value) => setDraft({ ...draft, spaces: value })} />
         {draft.spaces === "selected" && (spaceOptions.length > 0
           ? <CheckGroup label={t("dialog.allowedSpaces")} columns={2} value={draft.spaceIds} options={spaceOptions.map((space) => ({ id: space.id, label: space.name }))} onChange={(spaceIds) => setDraft({ ...draft, spaceIds })} />
-          : <p className="pkg-harnesses-accounts-help">{t("dialog.spacesLoadFailed")}</p>)}
+          : <p className="pkg-harnesses-accounts-help ui-meta">{t("dialog.spacesLoadFailed")}</p>)}
       </fieldset>
-      <p className="pkg-harnesses-accounts-help">{t("dialog.appliesToYou")}</p>
+      <p className="pkg-harnesses-accounts-help ui-meta">{t("dialog.appliesToYou")}</p>
       {problem && <Notice tone="warning">{problem}</Notice>}
       {failure && <Notice tone="error" role="alert">{failure}</Notice>}
     </div>

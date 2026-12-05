@@ -17,7 +17,7 @@ export interface UsageStatsRequestState {
   lastSuccessfulAt: number | null;
 }
 
-export interface UsageStatsQueryOptions {
+interface UsageStatsQueryOptions {
   enabled?: boolean;
   /**
    * Keep the current state but start no request (a hidden, kept-alive pane).
@@ -274,7 +274,7 @@ export function ensureUsageIdentity(force = false): Promise<UsageStatsIdentity> 
   return request;
 }
 
-export interface UsageStatsRequestGate {
+interface UsageStatsRequestGate {
   readonly generation: number;
   begin(): { generation: number; signal: AbortSignal };
   isCurrent(generation: number): boolean;
@@ -396,11 +396,6 @@ export function peekCachedUsageStats(
     return stored;
   }
   return null;
-}
-
-export function subscribeUsageStatsCache(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
 }
 
 const loadingUsageStatsState = (key: string): UsageStatsRequestState => ({

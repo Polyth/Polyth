@@ -4,12 +4,23 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins";
 import { dirname } from "node:path";
-import type { NotificationKind, NotificationRecord } from "@polyth/contracts";
+import { NOTIFICATION_SOUND_NAME, type NotificationKind, type NotificationRecord } from "@polyth/contracts";
+import { createDeferredAlerts } from "./deferredAlerts.ts";
+import type { DevicePresence } from "./devicePresence.ts";
+import type { NativePushService } from "./nativePush.ts";
+import type { PushPayload, PushService } from "./push.ts";
 
 /** Retain the newest 200 rows independently for each account in each Space. */
 export const NOTIFICATION_CAP = 200;
 
-const KINDS: readonly NotificationKind[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message"];
+const KINDS: readonly NotificationKind[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message", "reminder"];
+
+/** The project id of a reminder that came from no chat. */
+const NO_PROJECT = "";
+/** The projects whose rows a person sees: those they can open, and none at all. */
+export const shownNotificationProjects = (openable: readonly string[]): ReadonlySet<string> => new Set([...openable, NO_PROJECT]);
+/** A reminder may name no chat; every other chat notice names one. */
+const mayLackChat = (kind: unknown): boolean => kind === "reminder";
 
 /** Private routing identity. Never serialize this in NotificationRecord/WS DTOs. */
 export interface NotificationAccount {
@@ -17,10 +28,16 @@ export interface NotificationAccount {
   spaceId: string;
 }
 
-export interface NotificationDelivery {
-  record: NotificationRecord;
-  recipient: NotificationAccount;
-}
+/** A notice relayed from a Space the person joined on another server. It
+ *  belongs to the person, not to one of their Spaces here. */
+export type JoinedNotice = NotificationRecord & { joinedSpace: NonNullable<NotificationRecord["joinedSpace"]> };
+
+/** Storage scope of a person's joined notices; no real Space has this id. Each
+ *  is one row, listed, read and cleared from any Space the person is in. */
+const PERSON_SCOPE = "@person";
+/** Cleared or evicted joined notices remembered per person, so the other
+ *  server still listing one does not bring it back. */
+const DISMISSED_CAP = 500;
 
 export interface NotificationStore {
   list(account: NotificationAccount, after?: number): Promise<{ items: NotificationRecord[]; unread: number }>;
@@ -45,17 +62,27 @@ export interface NotificationStore {
   /** Drop a permanently deleted session's creator bindings in every Space.
    * Inbox items stay; nothing is written when the session had none. */
   forgetSession(sessionId: string): Promise<number>;
+  /** File a joined notice for one person; `record.ts` is the other server's.
+   *  A later notice with the same key replaces the row. Returns the row only
+   *  when there is something new to announce: a read or malformed record, and
+   *  one no newer than what was filed or cleared under its key, return nothing. */
+  deliverPerson(userId: string, record: JoinedNotice): Promise<NotificationRecord | undefined>;
+  /** Remove that person's joined notice; returns how many rows went. */
+  withdrawPerson(userId: string, key: string): Promise<number>;
 }
 
 interface StoredNotification {
   record: NotificationRecord;
   recipient: NotificationAccount;
+  /** Joined notices only: the other server's own timestamp. */
+  sourceTs?: number;
 }
 
 interface NotificationFile {
   version: 2;
   items: StoredNotification[];
   recipients: Array<{ sessionId: string; recipient: NotificationAccount }>;
+  dismissed?: Array<{ userId: string; key: string; sourceTs: number }>;
 }
 
 const isNonEmptyString = (v: unknown): v is string => typeof v === "string" && v.length > 0;
@@ -68,6 +95,10 @@ const accountKey = (account: NotificationAccount): string => `${account.userId}\
 const recipientKey = (sessionId: string, spaceId: string): string => `${spaceId}\0${sessionId}`;
 const sameAccount = (left: NotificationAccount, right: NotificationAccount): boolean =>
   left.userId === right.userId && left.spaceId === right.spaceId;
+const isPersonEntry = (entry: StoredNotification): boolean => entry.recipient.spaceId === PERSON_SCOPE;
+/** An account sees its own Space's rows and its person's joined notices. */
+const visibleTo = (entry: StoredNotification, account: NotificationAccount): boolean =>
+  sameAccount(entry.recipient, account) || (isPersonEntry(entry) && entry.recipient.userId === account.userId);
 const LEGACY_TEST_ACCOUNT: NotificationAccount = { userId: "__isolated_test__", spaceId: "__isolated_test__" };
 
 function validateRecord(raw: unknown): NotificationRecord | null {
@@ -75,7 +106,9 @@ function validateRecord(raw: unknown): NotificationRecord | null {
   const r = raw as Record<string, unknown>;
   if (!isNonEmptyString(r.id) || !isNonEmptyString(r.key)) return null;
   if (!KINDS.includes(r.kind as NotificationKind)) return null;
-  if (!isNonEmptyString(r.sessionId) || !isNonEmptyString(r.projectId)) return null;
+  const settings = settingsOf(r.settings);
+  if (typeof r.sessionId !== "string" || typeof r.projectId !== "string") return null;
+  if (!settings && !mayLackChat(r.kind) && (!isNonEmptyString(r.sessionId) || !isNonEmptyString(r.projectId))) return null;
   if (typeof r.title !== "string" || typeof r.body !== "string") return null;
   if (typeof r.ts !== "number" || !Number.isSafeInteger(r.ts) || r.ts < 0) return null;
   if (typeof r.read !== "boolean") return null;
@@ -84,7 +117,20 @@ function validateRecord(raw: unknown): NotificationRecord | null {
     sessionId: r.sessionId, projectId: r.projectId,
     title: r.title, body: r.body, ts: r.ts, read: r.read,
     ...peopleFields(r),
+    ...(settings ? { settings } : {}),
+    ...soundField(r.sound),
   };
+}
+
+/** The clip to play with a notice, kept only when it is a sound name. */
+const soundField = (raw: unknown): Pick<NotificationRecord, "sound"> =>
+  typeof raw === "string" && NOTIFICATION_SOUND_NAME.test(raw) ? { sound: raw } : {};
+
+/** Where a notice about this server leads, when well formed. */
+function settingsOf(raw: unknown): NotificationRecord["settings"] {
+  const value = raw as { pageId?: unknown; itemId?: unknown } | null | undefined;
+  if (!value || typeof value !== "object" || !isNonEmptyString(value.pageId) || value.pageId.length > 64) return undefined;
+  return { pageId: value.pageId, ...(isNonEmptyString(value.itemId) ? { itemId: value.itemId.slice(0, 128) } : {}) };
 }
 
 /** The optional people fields, kept only when well formed. */
@@ -110,11 +156,41 @@ function peopleFields(r: Record<string, unknown>): Pick<NotificationRecord, "aut
   };
 }
 
+const bounded = (value: unknown, max: number): string => typeof value === "string" ? value.slice(0, max) : "";
+
+function joinedSpaceOf(raw: unknown): JoinedNotice["joinedSpace"] | null {
+  const value = raw as { id?: unknown; name?: unknown; serverLabel?: unknown } | null | undefined;
+  if (!value || typeof value !== "object" || !isNonEmptyString(value.id)) return null;
+  return { id: bounded(value.id, 128), name: bounded(value.name, 200), serverLabel: bounded(value.serverLabel, 200) };
+}
+
 function validateStored(raw: unknown): StoredNotification | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
   const record = validateRecord(value.record);
-  return record && validAccount(value.recipient) ? { record, recipient: value.recipient } : null;
+  if (!record || !validAccount(value.recipient)) return null;
+  const entry = { record, recipient: value.recipient };
+  if (!isPersonEntry(entry)) return entry;
+  const joinedSpace = joinedSpaceOf((value.record as { joinedSpace?: unknown }).joinedSpace);
+  const sourceTs = Number.isSafeInteger(value.sourceTs) ? value.sourceTs as number : 0;
+  return joinedSpace ? { ...entry, record: { ...record, joinedSpace }, sourceTs } : null;
+}
+
+/** Another server's data, rebuilt field by field with bounded text. An access
+ *  request is dropped: it can only be answered on the server that asked. */
+function joinedInput(raw: JoinedNotice): Omit<JoinedNotice, "id" | "ts" | "read"> | null {
+  const joinedSpace = joinedSpaceOf(raw?.joinedSpace);
+  if (!joinedSpace || !KINDS.includes(raw.kind)) return null;
+  const { key, sessionId, projectId } = raw;
+  if (![key, sessionId, projectId].every((id) => isNonEmptyString(id) && id.length <= 512)) return null;
+  const { author, chat } = peopleFields(raw as unknown as Record<string, unknown>);
+  return {
+    key, kind: raw.kind, sessionId, projectId,
+    title: bounded(raw.title, 200), body: bounded(raw.body, 1000),
+    ...(author ? { author: { userId: bounded(author.userId, 128), name: bounded(author.name, 200) } } : {}),
+    ...(chat !== undefined ? { chat: bounded(chat, 200) } : {}),
+    joinedSpace,
+  };
 }
 
 export function createNotificationStore(opts: {
@@ -129,6 +205,16 @@ export function createNotificationStore(opts: {
   const hasAccess = opts.hasAccess ?? (() => true);
   let items: StoredNotification[] = [];
   const recipients = new Map<string, NotificationAccount>();
+  /** userId → joined key → the newest source time that must not come back,
+   *  oldest first. */
+  const dismissed = new Map<string, Map<string, number>>();
+  const dismiss = (userId: string, key: string, sourceTs: number): void => {
+    const keys = dismissed.get(userId) ?? new Map<string, number>();
+    dismissed.set(userId, keys);
+    keys.delete(key);
+    keys.set(key, sourceTs);
+    if (keys.size > DISMISSED_CAP) keys.delete(keys.keys().next().value!);
+  };
   try {
     const raw = JSON.parse(readFileSync(opts.file, "utf8")) as Partial<NotificationFile>;
     // v1 had no trustworthy owner. Never adopt it into any account.
@@ -151,6 +237,11 @@ export function createNotificationStore(opts: {
           recipients.set(recipientKey(candidate.sessionId, candidate.recipient.spaceId), candidate.recipient);
         }
       }
+      for (const candidate of Array.isArray(raw.dismissed) ? raw.dismissed : []) {
+        if (isNonEmptyString(candidate?.userId) && isNonEmptyString(candidate.key) && Number.isSafeInteger(candidate.sourceTs)) {
+          dismiss(candidate.userId, candidate.key, candidate.sourceTs);
+        }
+      }
       const counts = new Map<string, number>();
       items = items.slice().reverse().filter((entry) => {
         const key = accountKey(entry.recipient);
@@ -169,14 +260,18 @@ export function createNotificationStore(opts: {
 
   let lastTs = items.reduce((max, entry) => Math.max(max, entry.record.ts), 0);
   const unreadCount = (account: NotificationAccount): number =>
-    items.reduce((count, entry) => count + (!entry.record.read && sameAccount(entry.recipient, account) ? 1 : 0), 0);
+    items.reduce((count, entry) => count + (!entry.record.read && visibleTo(entry, account) ? 1 : 0), 0);
   const authorized = (account: NotificationAccount): boolean => validAccount(account) && hasAccess(account);
   const snapshotRecipients = () => [...recipients.entries()].map(([key, recipient]) => ({
     sessionId: key.slice(recipient.spaceId.length + 1), recipient,
   }));
   const persist = (nextItems: StoredNotification[]): void => {
     mkdirSync(dirname(opts.file), { recursive: true });
-    const body: NotificationFile = { version: 2, items: nextItems, recipients: snapshotRecipients() };
+    const gone = [...dismissed].flatMap(([userId, keys]) => [...keys].map(([key, sourceTs]) => ({ userId, key, sourceTs })));
+    const body: NotificationFile = {
+      version: 2, items: nextItems, recipients: snapshotRecipients(),
+      ...(gone.length ? { dismissed: gone } : {}),
+    };
     atomicWriteSync(opts.file, `${JSON.stringify(body)}\n`, 0o600);
   };
 
@@ -203,29 +298,38 @@ export function createNotificationStore(opts: {
       const after: number = typeof first === "number" ? first : second;
       if (!authorized(account)) return { items: [], unread: 0 };
       return {
-        items: items.filter((entry) => sameAccount(entry.recipient, account) && entry.record.ts > after).map((entry) => entry.record),
+        items: items.filter((entry) => visibleTo(entry, account) && entry.record.ts > after).map((entry) => entry.record),
         unread: unreadCount(account),
       };
     }),
     get: (account, id) => serialized(() => {
       if (!authorized(account)) return undefined;
-      return items.find((entry) => entry.record.id === id && sameAccount(entry.recipient, account))?.record;
+      return items.find((entry) => entry.record.id === id && visibleTo(entry, account))?.record;
     }),
     add: (first: NotificationAccount | Omit<NotificationRecord, "id" | "ts" | "read">, second?: Omit<NotificationRecord, "id" | "ts" | "read">) => serialized(() => {
       const account = second === undefined ? LEGACY_TEST_ACCOUNT : first as NotificationAccount;
       const input = second === undefined ? first as Omit<NotificationRecord, "id" | "ts" | "read"> : second;
       if (!authorized(account)) return undefined;
-      if (!isNonEmptyString(input.key) || !isNonEmptyString(input.sessionId) || !isNonEmptyString(input.projectId)) {
+      const settings = settingsOf(input.settings);
+      const chatless = Boolean(settings) || (mayLackChat(input.kind)
+        && typeof input.sessionId === "string" && typeof input.projectId === "string");
+      if (!isNonEmptyString(input.key) || (!chatless && (!isNonEmptyString(input.sessionId) || !isNonEmptyString(input.projectId)))) {
         throw Object.assign(new Error("notification needs key, sessionId, and projectId"), { code: "invalid-input" });
       }
       if (!KINDS.includes(input.kind)) throw Object.assign(new Error("unknown notification kind"), { code: "invalid-input" });
       const ts = Math.max(now(), lastTs + 1);
       const record: NotificationRecord = {
-        id: randomUUID(), key: input.key, kind: input.kind, sessionId: input.sessionId, projectId: input.projectId,
+        id: randomUUID(), key: input.key, kind: input.kind,
+        sessionId: settings ? "" : input.sessionId, projectId: settings ? "" : input.projectId,
         title: String(input.title ?? ""), body: String(input.body ?? ""), ts, read: false,
         ...peopleFields(input as unknown as Record<string, unknown>),
+        ...(settings ? { settings } : {}),
+        ...soundField(input.sound),
       };
-      const nextItems = evictFor([...items, { record, recipient: { ...account } }], account);
+      // A later reminder with the same key takes the earlier one's place.
+      const kept = record.kind !== "reminder" ? items : items.filter((entry) =>
+        !(sameAccount(entry.recipient, account) && entry.record.kind === "reminder" && entry.record.key === record.key));
+      const nextItems = evictFor([...kept, { record, recipient: { ...account } }], account);
       persist(nextItems);
       items = nextItems;
       lastTs = ts;
@@ -261,7 +365,7 @@ export function createNotificationStore(opts: {
       const wanted = new Set(ids);
       let updated = 0;
       const nextItems = items.map((entry) => {
-        if (sameAccount(entry.recipient, account) && !entry.record.read && wanted.has(entry.record.id)) {
+        if (visibleTo(entry, account) && !entry.record.read && wanted.has(entry.record.id)) {
           updated++;
           return { ...entry, record: { ...entry.record, read: true } };
         }
@@ -274,7 +378,7 @@ export function createNotificationStore(opts: {
       if (!authorized(account)) return { updated: 0, unread: 0 };
       let updated = 0;
       const nextItems = items.map((entry) => {
-        if (sameAccount(entry.recipient, account) && !entry.record.read) {
+        if (visibleTo(entry, account) && !entry.record.read) {
           updated++;
           return { ...entry, record: { ...entry.record, read: true } };
         }
@@ -285,9 +389,15 @@ export function createNotificationStore(opts: {
     }),
     clear: (account: NotificationAccount = LEGACY_TEST_ACCOUNT) => serialized(() => {
       if (!authorized(account)) return { cleared: 0, unread: 0 };
-      const nextItems = items.filter((entry) => !sameAccount(entry.recipient, account));
+      const nextItems = items.filter((entry) => !visibleTo(entry, account));
       const cleared = items.length - nextItems.length;
-      if (cleared) { persist(nextItems); items = nextItems; }
+      if (cleared) {
+        for (const entry of items) {
+          if (isPersonEntry(entry) && visibleTo(entry, account)) dismiss(account.userId, entry.record.key, entry.sourceTs ?? 0);
+        }
+        persist(nextItems);
+        items = nextItems;
+      }
       return { cleared, unread: 0 };
     }),
     removeAccount: (userId) => serialized(() => {
@@ -301,9 +411,12 @@ export function createNotificationStore(opts: {
         recipientCount++;
       }
       const cleared = items.length - nextItems.length;
-      if (!cleared && !recipientCount) return { cleared: 0, recipients: 0 };
+      const gone = dismissed.get(userId);
+      if (!cleared && !recipientCount && !gone) return { cleared: 0, recipients: 0 };
+      dismissed.delete(userId);
       try { persist(nextItems); }
       catch (error) {
+        if (gone) dismissed.set(userId, gone);
         recipients.clear();
         for (const [key, recipient] of beforeRecipients) recipients.set(key, recipient);
         throw error;
@@ -325,5 +438,97 @@ export function createNotificationStore(opts: {
       }
       return doomed.length;
     }),
+    deliverPerson: (userId, raw) => serialized(() => {
+      const input = isNonEmptyString(userId) ? joinedInput(raw) : null;
+      if (!input || raw.read === true) return undefined;
+      const sourceTs = Number.isSafeInteger(raw.ts) ? raw.ts : 0;
+      if (sourceTs <= (dismissed.get(userId)?.get(input.key) ?? -1)) return undefined;
+      const account = { userId, spaceId: PERSON_SCOPE };
+      const mine = (entry: StoredNotification): boolean => sameAccount(entry.recipient, account) && entry.record.key === input.key;
+      const previous = items.find(mine);
+      if (previous && sourceTs <= (previous.sourceTs ?? 0)) return undefined;
+      const ts = Math.max(now(), lastTs + 1);
+      const record: NotificationRecord = { id: randomUUID(), ...input, ts, read: false };
+      const added = [...items.filter((entry) => !mine(entry)), { record, recipient: account, sourceTs }];
+      const nextItems = evictFor(added, account);
+      if (nextItems !== added) {
+        const kept = new Set(nextItems);
+        for (const entry of added) if (!kept.has(entry)) dismiss(userId, entry.record.key, entry.sourceTs ?? 0);
+      }
+      persist(nextItems);
+      items = nextItems;
+      lastTs = ts;
+      return record;
+    }),
+    withdrawPerson: (userId, key) => serialized(() => {
+      const nextItems = items.filter((entry) =>
+        !(isPersonEntry(entry) && entry.recipient.userId === userId && entry.record.key === key));
+      const removed = items.length - nextItems.length;
+      if (removed) { persist(nextItems); items = nextItems; }
+      return removed;
+    }),
   } as NotificationStore;
+}
+
+/** Files one recipient's notice and alerts them. Resolves once the row is in
+ *  the inbox (nothing when they may not receive it); `sent` settles when the
+ *  device legs do. */
+export type RecipientDelivery = (
+  recipient: NotificationAccount,
+  payload: PushPayload,
+  extra?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "settings" | "sound">,
+) => Promise<{ sent: Promise<unknown> } | undefined>;
+
+/** One recipient's delivery leg: durable inbox row -> recipient-filtered WS
+ *  broadcast -> independent Web/native push. Shared by the turn notifier,
+ *  person messages and voice reminders so none duplicates the ordering. */
+export function createRecipientDelivery(opts: {
+  store: Pick<NotificationStore, "add" | "list">;
+  broadcast(record: NotificationRecord, recipient: NotificationAccount): void;
+  push: Pick<PushService, "send">;
+  nativePush: Pick<NativePushService, "send">;
+  presence: Pick<DevicePresence, "activeUse" | "subscribe">;
+}): { deliver: RecipientDelivery; close(): void } {
+  const alert = (account: NotificationAccount, payload: PushPayload, record: NotificationRecord, exceptDevice?: string) => {
+    const except = exceptDevice === undefined ? undefined : { exceptDevice };
+    // Delivery transports are independent best-effort legs after the durable
+    // row + WS fan-out. A failed or stalled leg cannot suppress the other.
+    return Promise.allSettled([
+      opts.push.send(account, payload, except),
+      opts.nativePush.send({
+        userId: account.userId, spaceId: account.spaceId,
+        notificationId: record.id, kind: record.kind, transitionKey: record.key,
+        title: record.title, body: record.body,
+        ...(record.sound ? { sound: record.sound } : {}),
+        ...except,
+      }),
+    ]);
+  };
+  // What only the device in use was told is sent on to the person's other
+  // devices if it stays unread there (deferredAlerts.ts).
+  const deferred = createDeferredAlerts<{ payload: PushPayload; record: NotificationRecord }>({
+    activeUse: opts.presence.activeUse,
+    unread: async (account, id) => (await opts.store.list(account)).items.some((item) => item.id === id && !item.read),
+    deliver: async (account, { payload, record }, exceptDevice) => { await alert(account, payload, record, exceptDevice); },
+  });
+  opts.presence.subscribe(deferred.presenceChanged);
+
+  const deliver: RecipientDelivery = async (recipient, payload, extra) => {
+    const { key, sessionId, projectId } = payload;
+    if (!key || (!extra?.settings && !mayLackChat(payload.kind) && (!sessionId || !projectId))) {
+      throw Object.assign(new Error("notification payload missing key/session/project"), { code: "invalid-input" });
+    }
+    const record = await opts.store.add(recipient, {
+      key, kind: payload.kind, sessionId, projectId,
+      title: payload.title, body: payload.body,
+      ...extra,
+    });
+    if (!record) return undefined;
+    opts.broadcast(record, recipient);
+    // Held before the sends, so a device going quiet meanwhile is not missed.
+    const inUse = opts.presence.activeUse(recipient);
+    if (inUse) deferred.hold(recipient, record.id, { payload, record }, inUse.device);
+    return { sent: alert(recipient, payload, record) };
+  };
+  return { deliver, close: () => deferred.close() };
 }

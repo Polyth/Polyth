@@ -40,7 +40,17 @@ export const NAVIGATOR_SECTIONS_KEY = "polyth.sidebar.navigatorSections";
  *  project id → repository id; absent = All). */
 export const REPOSITORY_FILTER_KEY = "polyth.sidebar.repositoryFilter";
 
-export type NavigatorStateKey =
+/** How many projects the phone Navigator keeps pinned on each edge while
+ *  its list scrolls ("0" = off). */
+export const PINNED_PROJECTS_KEY = "polyth.sidebar.pinnedProjects";
+
+/** The navigator's Team section is folded ("1"); absent = open. */
+export const TEAM_FOLDED_KEY = "polyth.sidebar.teamFolded";
+/** Team also lists people whose account is disabled ("1"); absent = hidden. */
+export const TEAM_SHOW_DISABLED_KEY = "polyth.sidebar.teamShowDisabled";
+
+type NavigatorStateKey =
+  | typeof PINNED_PROJECTS_KEY
   | typeof EXPANDED_PROJECTS_KEY
   | typeof SHOW_ALL_PROJECTS_KEY
   | typeof SESSION_VISIBLE_COUNTS_KEY
@@ -49,9 +59,12 @@ export type NavigatorStateKey =
   | typeof MOBILE_RAIL_MAP_KEY
   | typeof NAVIGATOR_ACTIONS_KEY
   | typeof NAVIGATOR_SECTIONS_KEY
-  | typeof REPOSITORY_FILTER_KEY;
+  | typeof REPOSITORY_FILTER_KEY
+  | typeof TEAM_FOLDED_KEY
+  | typeof TEAM_SHOW_DISABLED_KEY;
 
 const RECORD_KIND: Record<NavigatorStateKey, string> = {
+  [PINNED_PROJECTS_KEY]: "navigator-pinned-projects",
   [EXPANDED_PROJECTS_KEY]: "navigator-open-projects",
   [SHOW_ALL_PROJECTS_KEY]: "navigator-show-all",
   [SESSION_VISIBLE_COUNTS_KEY]: "navigator-session-counts",
@@ -61,6 +74,8 @@ const RECORD_KIND: Record<NavigatorStateKey, string> = {
   [NAVIGATOR_ACTIONS_KEY]: "navigator-actions",
   [NAVIGATOR_SECTIONS_KEY]: "navigator-sections",
   [REPOSITORY_FILTER_KEY]: "navigator-repository-filter",
+  [TEAM_FOLDED_KEY]: "navigator-team-folded",
+  [TEAM_SHOW_DISABLED_KEY]: "navigator-team-show-disabled",
 };
 const KEYS = Object.keys(RECORD_KIND) as NavigatorStateKey[];
 

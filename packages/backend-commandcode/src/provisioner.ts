@@ -24,13 +24,13 @@ const AGENT_TOOLS_CAPABILITY_ID = "polyth.agent-tools";
 const MAX_TOOL_CAPABILITIES = 256;
 const MAX_TOOL_CAPABILITY_ID = 512;
 
-export interface CommandCodeToolBridge {
+interface CommandCodeToolBridge {
   url: string;
   token: string;
   capabilityIds: string[];
 }
 
-export interface CommandCodeLaunchOverlay {
+interface CommandCodeLaunchOverlay {
   promptModFile?: string;
   promptCapabilityIds: string[];
   skillRoot?: string;

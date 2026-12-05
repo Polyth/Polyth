@@ -133,7 +133,7 @@ export function mergeCustomProvider(
 /** Released OpenCode v2 stores provider transport fields directly on the
  * provider entry. Keep this separate from the legacy `npm/options` writer so
  * a config profile never mixes schemas. */
-export function mergeCustomProviderV2(
+function mergeCustomProviderV2(
   providersRaw: unknown,
   input: CustomProviderApply,
 ): Record<string, unknown> {
@@ -227,7 +227,7 @@ export function addManualModelIntoProvider(
 }
 
 /** Remove one configured model id. Sibling models and unknown fields stay. */
-export function dropConfiguredModelFromProvider(
+function dropConfiguredModelFromProvider(
   providerRaw: unknown,
   id: string,
   modelId: string,

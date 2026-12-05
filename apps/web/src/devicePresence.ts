@@ -30,7 +30,7 @@ export interface PresenceReport {
 }
 
 /** The part of SyncClient presence needs. */
-export interface PresenceTransport {
+interface PresenceTransport {
   sendPresence(report: PresenceReport): boolean;
   onOpen(cb: () => void): () => void;
   onEvent(cb: (msg: { type: string; activeElsewhere?: unknown }) => void): () => void;

@@ -7,7 +7,7 @@ import type {
 import type { PromptPrefixDiagnostics } from "./promptPrefixDiagnostics.ts";
 import { tr } from "./i18n/index.ts";
 
-export interface RuntimeDiagnosticFact {
+interface RuntimeDiagnosticFact {
   label: string;
   value: string;
 }

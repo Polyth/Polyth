@@ -10,8 +10,8 @@ import {
 import type { GitlabInstanceEndpoint } from "./remote.ts";
 import { validateGitlabInstance } from "./remote.ts";
 
-export type GitlabRequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-export interface GitlabRequestOptions { method?: GitlabRequestMethod; body?: unknown; signal?: AbortSignal }
+type GitlabRequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+interface GitlabRequestOptions { method?: GitlabRequestMethod; body?: unknown; signal?: AbortSignal }
 export interface GitlabApiClient {
   request<T>(path: string, options?: GitlabRequestOptions): Promise<T>;
   list<T>(path: string, limit?: number): Promise<T[]>;

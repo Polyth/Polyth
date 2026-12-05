@@ -46,6 +46,16 @@ test("the timeline writes the canonical tail before flipping visible rows", () =
   assert.match(lift, /pkg-harnesses-switch-marker/);
 });
 
+test("the scrollport shrinking under the tail (the composer dock growing) is followed at once, never lifted", () => {
+  const timeline = source("../src/components/Timeline.tsx");
+  // A pending stack opening frame by frame grows the dock 20–30px a frame:
+  // lifted, the rows hung under the stack and caught up afterwards.
+  assert.match(timeline, /height: el\.clientHeight \}/, "the painted layout keeps the scrollport's height");
+  assert.match(timeline, /const portShrink = Math\.max\(0, paintedLayout\.current \? paintedLayout\.current\.height - el\.clientHeight : 0\)/);
+  assert.match(timeline, /timelineLiftDistance\(moved > 0 \? Math\.max\(0, moved - portShrink\) : moved/,
+    "only content that grew glides");
+});
+
 test("ungrouped tools join the same tail lift as messages and tasks, without capturing nested tools twice", () => {
   const dom = new Window();
   const previousElement = globalThis.HTMLElement;

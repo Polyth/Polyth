@@ -12,7 +12,7 @@ import type { UiSettings } from "../../uiPrefs.ts";
 export const CHAT_DETAIL_LEVELS = ["minimal", "balanced", "detailed"] as const;
 export type ChatDetailLevel = typeof CHAT_DETAIL_LEVELS[number];
 
-export type ChatDetailPrefs = Pick<
+type ChatDetailPrefs = Pick<
   UiSettings,
   "actionGrouping" | "activityBlockStyle" | "thinkingDisplayMode" | "promptNavigator" | "userMessageActions" | "assistantMessageActions"
 >;
@@ -99,7 +99,7 @@ export const CHAT_ROW_ITEMS = {
   userActions: ["chat.messageActions"],
   replies: ["chat.responseActions"],
   composer: ["chat.showDictate", "chat.showQuickActions"],
-  navigation: ["chat.promptNavigator", "chat.promptNavigatorSide", "chat.pinLatestPrompt", "chat.promptBookmarkDesktop", "chat.pinLatestPromptPosition"],
+  navigation: ["chat.promptNavigator", "chat.promptNavigatorSide", "chat.pinLatestPrompt", "chat.promptBookmarkDesktop", "chat.promptBookmarkMovable", "chat.pinLatestPromptPosition"],
   header: ["chat.mobileSessionTitle"],
 } as const;
 export type ChatRowId = keyof typeof CHAT_ROW_ITEMS;

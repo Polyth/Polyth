@@ -152,7 +152,7 @@ export const parseRetryAfterSec = (
 };
 
 /** Absolute reset timestamp in ms when parseable from structured fields or message. */
-export const parseResetAt = (
+const parseResetAt = (
   message: string,
   data: Record<string, unknown> | undefined,
 ): number | undefined => {

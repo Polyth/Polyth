@@ -12,7 +12,7 @@ const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 // The host surfaces that choose catalog models. Removable packages assert the
 // same contract in their own tests.
 const MODEL_SELECTION_SURFACES = [
-  "../../../apps/web/src/components/Composer.tsx",
+  "../../../apps/web/src/components/composer/ModelControl.tsx",
   "../../../apps/web/src/components/Timeline.tsx",
   "../../../apps/web/src/components/settings/SessionsPage.tsx",
   "../../../apps/web/src/components/settings/pages.tsx",

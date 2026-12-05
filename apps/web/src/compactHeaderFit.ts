@@ -14,7 +14,7 @@ export function compactTitleMin(headerInline: number): number {
   return Math.round(Math.min(420, Math.max(200, headerInline * 0.5)));
 }
 
-export interface CompactShortcutFitInput {
+interface CompactShortcutFitInput {
   /** Content-box inline size of the header row. */
   headerInline: number;
   /** Fixed controls and gaps outside the title and the shortcut rail. */

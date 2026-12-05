@@ -7,10 +7,10 @@ import {
 } from "../projectPresentationSync.ts";
 import { presentationScopeId, sharesPresentationScope } from "../projectInterfaceScope.ts";
 
-export type WorkspaceMode = "chat" | "widgets" | "edit";
-export type WorkspaceContentMode = "chat" | "widgets";
+type WorkspaceMode = "chat" | "widgets" | "edit";
+type WorkspaceContentMode = "chat" | "widgets";
 
-export const WORKSPACE_MODE_KEY = "polyth.workspaceMode.v1";
+const WORKSPACE_MODE_KEY = "polyth.workspaceMode.v1";
 export const workspaceModeStorageKey = (projectId: string): string =>
   `${WORKSPACE_MODE_KEY}.${projectId}`;
 
@@ -24,7 +24,7 @@ const workspaceEditReturnStorageKey = (projectId: string): string =>
 /** Canvas is opt-in. The project decides whether the Canvas tab is offered at
  * all; which of Chat/Canvas a project is currently showing stays device-local
  * with the rest of the workspace navigation state. */
-export const WORKSPACE_CANVAS_KEY = "polyth.canvasEnabled.v1";
+const WORKSPACE_CANVAS_KEY = "polyth.canvasEnabled.v1";
 export const workspaceCanvasStorageKey = (projectId: string): string =>
   `${WORKSPACE_CANVAS_KEY}.${presentationScopeId(projectId)}`;
 

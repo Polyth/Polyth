@@ -306,12 +306,57 @@ export interface SpaceDto {
   name: string;
   /** Stable url/path-safe identifier. Also the on-disk directory name. */
   slug: string;
+  /** The ink of the Space's glyph: a hex colour (`isSpaceColor`). */
   color?: string;
+  /** The Space's own icon, set by one of its admins and seen by every member
+   *  (`isSpaceIcon`): a short glyph or emoji, a bundled project-icon path, or
+   *  a small SVG / PNG / ICO `data:` URL. It travels inline with the Space, so
+   *  it is capped at `SPACE_ICON_MAX_BYTES`. Absent: the Space shows its
+   *  monogram. */
   icon?: string;
   createdAt: number;
   updatedAt: number;
   /** The default space is the fallback selection and cannot be deleted. */
   isDefault: boolean;
+}
+
+/** The most a Space icon's image may weigh, decoded. A Space's icon is sent
+ *  inline with every Space list, to this server's clients and to servers that
+ *  joined it, so it is far smaller than a project's. */
+export const SPACE_ICON_MAX_BYTES = 64 * 1024;
+
+const SPACE_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+const SPACE_ICON_PATH = /^\/assets\/project-icons\/[a-z0-9]+(?:-[a-z0-9]+)*\.svg$/;
+const SPACE_ICON_IMAGE = /^data:image\/(?:png|svg\+xml|x-icon|vnd\.microsoft\.icon)(?:;charset=utf-8)?;base64,([A-Za-z0-9+/]+={0,2})$/i;
+// A `data:` URL of SPACE_ICON_MAX_BYTES in base64, with room for its prefix.
+const SPACE_ICON_MAX_CHARS = Math.ceil(SPACE_ICON_MAX_BYTES / 3) * 4 + 64;
+
+/** Whether `color` is a colour a Space may carry. */
+export const isSpaceColor = (color: unknown): color is string =>
+  typeof color === "string" && SPACE_COLOR.test(color);
+
+/**
+ * Whether `icon` has a shape a Space icon may have: a glyph or emoji of at
+ * most 16 characters with no control characters, a bundled
+ * `/assets/project-icons/<name>.svg` path, or a base64 SVG / PNG / ICO `data:`
+ * URL of at most `SPACE_ICON_MAX_BYTES`.
+ *
+ * Shape and size only. Every boundary that takes an icon from outside checks
+ * it (the Space store, the list another server sends through Polyth Link, the
+ * glyph that draws it); the HTTP route that accepts one also sanitizes an
+ * SVG's content, and the glyph draws an image as a mask or an `<img>`, where
+ * an SVG can neither run script nor load anything.
+ */
+export function isSpaceIcon(icon: unknown): icon is string {
+  if (typeof icon !== "string" || !icon || icon.length > SPACE_ICON_MAX_CHARS) return false;
+  if (SPACE_ICON_PATH.test(icon)) return true;
+  if (!icon.startsWith("data:")) return icon.length <= 16 && !/[\u0000-\u001f\u007f]/.test(icon);
+  const image = SPACE_ICON_IMAGE.exec(icon);
+  if (!image) return false;
+  const base64 = image[1]!;
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  const bytes = Math.floor(base64.length / 4) * 3 - padding;
+  return bytes > 0 && bytes <= SPACE_ICON_MAX_BYTES;
 }
 
 export interface SpaceMemberDto {
@@ -322,12 +367,49 @@ export interface SpaceMemberDto {
   /** Display name, so members can address each other (mentions, new
    *  conversations). Absent without canonical identity. */
   name?: string;
+  /** The person's account cannot be used (disabled, suspended or
+   *  offboarding): the membership stands, but nobody can write to them.
+   *  Absent for an active account and without canonical identity. */
+  disabled?: true;
 }
 
 /** One Space as seen by the current user, with their own role attached. */
 export interface SpaceSummaryDto extends SpaceDto {
   role: SpaceRole;
   memberCount: number;
+}
+
+/** A Space of another Polyth server that this person joined through Polyth
+ *  Link and opens here as one more Space. Theirs alone: nobody else on this
+ *  server sees it (docs/architecture/polyth-link.md "Joined Spaces"). */
+export interface JoinedSpaceDto {
+  /** Opaque, `rmt_` + 24 hex; fits the Space cookie, names nothing by itself. */
+  id: string;
+  /** The other server's name for the Space. */
+  name: string;
+  /** What this person calls the Space here, the name every switcher shows:
+   *  their own `label` when they set one; else `serverLabel` when that server
+   *  shares a single Space with them; else `name`. A server that predates the
+   *  field omits it: fall back to `name`. */
+  displayName?: string;
+  /** The person's own label for this Space, when they set one. Theirs alone:
+   *  the other server and its members never learn it. */
+  label?: string;
+  /** The Space's colour and icon as the other server sends them, kept only
+   *  when they pass `isSpaceColor` / `isSpaceIcon`. */
+  color?: string;
+  icon?: string;
+  /** The person's role there. */
+  role: SpaceRole;
+  memberCount: number;
+  /** The other server, as the person named it or as it calls itself. */
+  serverLabel: string;
+  connectionId: string;
+  /** Whether the Link connection is up right now. */
+  online: boolean;
+  /** The person's own account id on the other server, which names them as
+   *  an author there ("me" in that Space's chats). Absent until connected. */
+  remoteUserId?: string;
 }
 
 /** `/api/spaces` payload: what the switcher renders. */
@@ -338,6 +420,11 @@ export interface SpacesStateDto {
   deployment: DeploymentProfile;
   /** False when the caller may not create more spaces (quota/profile). */
   canCreate: boolean;
+  /** Spaces of other servers this person joined; `activeSpaceId` may name one. */
+  joined?: JoinedSpaceDto[];
+  /** This server's own name, as its owner chose it. Sent only with `joined`
+   *  and only when chosen: it heads this server's Spaces in the switcher. */
+  serverName?: string;
 }
 
 /** Resolved, validated tenant context for one request, socket, or job.
@@ -892,6 +979,10 @@ export interface UsageRecordedData {
   /** The counters sum several model requests (a turn total or the remainder of
    * one), so they count toward totals but do not describe the live context. */
   aggregate?: boolean;
+  /** Lifetime of the prompt cache this request wrote, when the provider
+   * reports it (Anthropic's 5-minute / 1-hour `cache_creation` split). Absent
+   * when the request wrote no cache or the provider does not say. */
+  cacheTtlMs?: number;
 }
 export interface ContextWindowState {
   limitTokens?: number;
@@ -1986,7 +2077,8 @@ export interface ChatMentionCandidateDto {
 /** A chat reference lives in the message text as `[@Title](polyth://session/<id>)`
  *  so it travels through the queue, steering and retries untouched. The label
  *  is presentation only: the server and the timeline use the live title and
- *  re-check access, never the label. */
+ *  re-check access, never the label. A message may also name a chat by a bare
+ *  `polyth://session/<id>` link or by its id alone (`sessionReferences`). */
 export const SESSION_MENTION_SCHEME = "polyth://session/" as const;
 /** Most chats one message may reference; the rest are ignored. */
 export const MAX_SESSION_MENTIONS = 5;
@@ -2007,6 +2099,116 @@ export function sessionMentionIds(text: string, limit: number = MAX_SESSION_MENT
     if (ids.includes(id)) continue;
     ids.push(id);
     if (ids.length >= limit) break;
+  }
+  return ids;
+}
+
+/** How a text names a chat: the `[@Title](polyth://session/<id>)` token, a bare
+ *  `polyth://session/<id>` link, or the chat's id alone. */
+export type SessionReferenceKind = "mention" | "link" | "id";
+
+/** One chat reference in a text; `[from, to)` is the whole reference. */
+export interface SessionReference {
+  id: string;
+  from: number;
+  to: number;
+  kind: SessionReferenceKind;
+  /** It is a word of its own: only space, the text's edge or the punctuation
+   *  of prose touches it (`(id)`, `"id".`). False for an id inside a path, a
+   *  URL, a query (`?session=id`) or a file name (`id.jsonl`): a surface that
+   *  redraws references leaves those as written. */
+  standalone: boolean;
+}
+
+/** Most distinct ids of one text that are looked up as chats. A pasted log can
+ *  hold many UUIDs that are no chats; the lookup stays bounded. */
+export const MAX_SESSION_REFERENCE_CANDIDATES = 16;
+/** Most references one scan returns, so a huge text costs a bounded list. */
+const MAX_SESSION_REFERENCES_SCANNED = 256;
+
+// Polyth mints chat ids with `randomUUID`. Every quantifier is exact, so both
+// scans are linear.
+const SESSION_UUID = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
+const SESSION_UUID_ONLY = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const SESSION_BARE_LINK = /polyth:\/\/session\/([A-Za-z0-9_-]{1,80})/g;
+
+/** Part of a longer word or id: `a1b2…` glued to letters, digits, `_` or `-`. */
+const idChar = (char: string | undefined): boolean => char !== undefined && /[0-9A-Za-z_-]/.test(char);
+
+const PROSE_OPENERS = "([\"'\u00ab\u201c\u2018*>";
+const PROSE_CLOSERS = ")]\"'\u00bb\u201d\u2019*.,;:!?";
+const blank = (char: string | undefined): boolean => char === undefined || /\s/.test(char);
+
+/** Only the punctuation of prose lies between `[from, to)` and the nearest
+ *  space or edge of the text, on both sides. */
+function standsAlone(text: string, from: number, to: number): boolean {
+  let before = from - 1;
+  for (let steps = 0; steps < 4 && before >= 0 && PROSE_OPENERS.includes(text[before]!); steps += 1) before -= 1;
+  if (!blank(text[before])) return false;
+  let after = to;
+  for (let steps = 0; steps < 6 && after < text.length && PROSE_CLOSERS.includes(text[after]!); steps += 1) after += 1;
+  return blank(text[after]);
+}
+
+/** Whether a string has the shape of a chat id Polyth mints (a UUID). */
+export function isSessionUuid(value: string): boolean {
+  return SESSION_UUID_ONLY.test(value);
+}
+
+/** Every chat reference in a text, in reading order and without overlaps: the
+ *  mention token, a bare `polyth://session/<id>` link, and a bare UUID that
+ *  stands alone (not glued into a longer word). A bare UUID only MAY be a chat:
+ *  the caller looks it up and leaves it as text when it is none. UUIDs come
+ *  back lowercase, as they are stored. Linear in the text. */
+export function sessionReferences(text: string, limit: number = MAX_SESSION_REFERENCES_SCANNED): SessionReference[] {
+  const found: SessionReference[] = [];
+  if (!text || limit < 1) return found;
+  const max = Math.min(limit, MAX_SESSION_REFERENCES_SCANNED);
+  const covered = (from: number, to: number) => found.some((ref) => from < ref.to && to > ref.from);
+  // Cheapest test first: every form holds a hyphenated UUID or the scheme.
+  const hasScheme = text.includes(SESSION_MENTION_SCHEME);
+  if (hasScheme) {
+    for (const match of text.matchAll(SESSION_MENTION_TOKEN)) {
+      found.push({ id: match[1]!, from: match.index, to: match.index + match[0].length, kind: "mention", standalone: true });
+      if (found.length >= max) break;
+    }
+    if (found.length < max) {
+      for (const match of text.matchAll(SESSION_BARE_LINK)) {
+        const from = match.index;
+        const to = from + match[0].length;
+        // An id that runs on past 80 characters is no id of ours.
+        if (idChar(text[to]) || covered(from, to)) continue;
+        const id = match[1]!;
+        found.push({ id: isSessionUuid(id) ? id.toLowerCase() : id, from, to, kind: "link", standalone: standsAlone(text, from, to) });
+        if (found.length >= max) break;
+      }
+    }
+  }
+  if (found.length < max && text.includes("-")) {
+    for (const match of text.matchAll(SESSION_UUID)) {
+      const from = match.index;
+      const to = from + match[0].length;
+      if (idChar(text[from - 1]) || idChar(text[to]) || covered(from, to)) continue;
+      found.push({ id: match[0].toLowerCase(), from, to, kind: "id", standalone: standsAlone(text, from, to) });
+      if (found.length >= max) break;
+    }
+  }
+  return found.sort((a, b) => a.from - b.from);
+}
+
+/** Ids a text may name as chats, without duplicates, at most `limit`: first the
+ *  explicit ones (mention tokens and bare links) in reading order, then bare
+ *  UUIDs, so a pasted log full of ids never crowds out a deliberate mention.
+ *  The caller checks each one; only `MAX_SESSION_MENTIONS` chats are listed. */
+export function sessionReferenceIds(text: string, limit: number = MAX_SESSION_REFERENCE_CANDIDATES): string[] {
+  const refs = sessionReferences(text);
+  const ids: string[] = [];
+  for (const explicit of [true, false]) {
+    for (const ref of refs) {
+      if ((ref.kind !== "id") !== explicit || ids.includes(ref.id)) continue;
+      if (ids.length >= limit) return ids;
+      ids.push(ref.id);
+    }
   }
   return ids;
 }
@@ -2047,7 +2249,14 @@ export interface NewChatPeopleDto extends SessionMentionOutsidersDto {
 export const SESSION_PURPOSE_CONVERSATION = "conversation" as const;
 
 export interface CreateConversationInput {
-  projectId: string;
+  /** The project the conversation belongs to. Absent: it belongs to no project
+   *  and lives in the Space's people room (`Project.people`), which the server
+   *  creates on first use. */
+  projectId?: string;
+  /** The one chat two people share. Needs exactly one participant and no
+   *  `projectId`. If the pair already has one, `text` is posted there and its
+   *  id is returned instead of a second chat. Its audience never changes. */
+  direct?: boolean;
   title?: string;
   /** People invited at start (user ids, the creator excluded). At least one.
    *  Each gets `collaborate` access to the conversation. */
@@ -2069,6 +2278,10 @@ export interface ConversationSessionStartedData {
 }
 
 export interface StartSessionFromConversationInput {
+  /** The project the session works in. Required when the conversation
+   *  belongs to no project (it lives in the people room); otherwise absent
+   *  or the conversation's own project. */
+  projectId?: string;
   /** `person/message` seqs to carry; at least one. */
   sourceSeqs: number[];
   /** Optional instruction appended after the carried messages. */
@@ -3048,6 +3261,10 @@ export interface SessionProjection {
    * and receives that package's per-turn context; forks inherit it. Absent
    * means an ordinary chat. */
   purpose?: string;
+  /** The two people of a direct conversation (`CreateConversationInput.direct`),
+   *  ids sorted. Set once at creation; its audience stays these two. A reader
+   *  finds the other person by dropping their own id. */
+  directPeople?: [string, string];
   /** The automation that started this session without a person. Set once at
    * creation by trusted server code, never accepted over HTTP and never
    * inherited by forks or delegated children. Absent on ordinary chats. */
@@ -3726,7 +3943,7 @@ export interface SessionReplayPage {
  * the correct icon before it is opened: without `resume`, `runtimeControl`
  * and `harnessTransition` a summary row misreads a provider-limit pause as a
  * failure and a dormant owned epoch as an unexpected runtime change. */
-export const SESSION_SUMMARY_FIELDS = ["id", "spaceId", "projectId", "parentId", "forkOf", "purpose", "origin", "title", "titleSource", "status", "createdAt", "updatedAt", "lastTurnAt", "model", "agent", "resolvedHarnessId", "folderId", "labelIds", "pinned", "branch", "worktreeId", "worktreePath", "autoAcceptSetting", "autoAccept", "autoAcceptAll", "attention", "resume", "paused", "waits", "runtimeControl", "harnessTransition", "historyImport", "backgroundWork", "goal", "isolationSummary", "isolationMerge", "sharing", "draftPreview", "repositoryScope"] as const satisfies readonly (keyof SessionProjection)[];
+export const SESSION_SUMMARY_FIELDS = ["id", "spaceId", "projectId", "parentId", "forkOf", "purpose", "directPeople", "origin", "title", "titleSource", "status", "createdAt", "updatedAt", "lastTurnAt", "model", "agent", "resolvedHarnessId", "folderId", "labelIds", "pinned", "branch", "worktreeId", "worktreePath", "autoAcceptSetting", "autoAccept", "autoAcceptAll", "attention", "resume", "paused", "waits", "runtimeControl", "harnessTransition", "historyImport", "backgroundWork", "goal", "isolationSummary", "isolationMerge", "sharing", "draftPreview", "repositoryScope"] as const satisfies readonly (keyof SessionProjection)[];
 
 /** Unread top-level chats per project the rail query returns; enough to show "9+". */
 export const RAIL_STATUS_UNREAD_PER_PROJECT = 10;
@@ -4321,7 +4538,9 @@ export type AuthFieldKind = "text" | "secret" | "url" | "email" | "otp" | "selec
 export type AuthProvenance =
   | "opencode-plugin"
   | "provider-metadata"
-  | "environment";
+  | "environment"
+  /** A method Polyth supplies itself, e.g. the first-party PKCE sign-in. */
+  | "polyth";
 
 export type AuthCapabilityStatus = "loaded" | "empty" | "unavailable" | "failed";
 
@@ -4846,7 +5065,7 @@ export type ResponseIntentSettlement =
   | { kind: "unknown"; code?: string; message: string }
   | { kind: "not-applied"; code?: string; message: string };
 
-export interface ModelDescriptor { /** Present in aggregated/prospective catalogs; runtime-local catalogs may omit it. */ harnessId?: string; providerID: string; modelID: string; /** The concrete model id this row currently routes to when `modelID` is an alias the harness resolves itself (Claude Code `opus` → `claude-opus-5-5`). Turn telemetry reports the concrete id; this maps it back to the row a selection must name. Read live from the harness, never from a static table; absent when the id is already concrete or the harness does not say. */ resolvedModelID?: string; name: string; providerName?: string; context?: number; /** Conflicting native context evidence: omit context and refuse fallback enrichment. Absent preserves legacy missing/known semantics. Serializable across catalogs and caches. */ contextStatus?: "conflict"; cost?: { input: number; output: number }; /** Normalized values include `input:text`, `output:image`, `input:none`, `toolcall`, and `attachment`. */ capabilities?: string[]; /** Named reasoning variants the backend advertises for this model (for example low/medium/high). A selected variant is `ModelRef.variant`; there is no parallel thinking field. */ variants?: string[]; /** The variant the backend applies when `ModelRef.variant` is absent, when it names one. */ defaultVariant?: string; /** Provider has live credentials (backend `connected[]`); undefined = unknown/assume connected. */ connected?: boolean }
+export interface ModelDescriptor { /** Present in aggregated/prospective catalogs; runtime-local catalogs may omit it. */ harnessId?: string; providerID: string; modelID: string; /** The concrete model id this row currently routes to when `modelID` is an alias the harness resolves itself (Claude Code `opus` → `claude-opus-5-5`). Turn telemetry reports the concrete id; this maps it back to the row a selection must name. Read live from the harness, never from a static table; absent when the id is already concrete or the harness does not say. */ resolvedModelID?: string; /** Other names the harness itself resolves to this row, read live from the harness (Mistral Vibe offers `mistral-medium-3.5` before its catalog loads and `mistral-medium-latest` after). A selection saved under an alias names this row; an alias two rows claim names neither. */ aliases?: string[]; name: string; providerName?: string; context?: number; /** Conflicting native context evidence: omit context and refuse fallback enrichment. Absent preserves legacy missing/known semantics. Serializable across catalogs and caches. */ contextStatus?: "conflict"; cost?: { input: number; output: number }; /** Normalized values include `input:text`, `output:image`, `input:none`, `toolcall`, and `attachment`. */ capabilities?: string[]; /** Named reasoning variants the backend advertises for this model (for example low/medium/high). A selected variant is `ModelRef.variant`; there is no parallel thinking field. */ variants?: string[]; /** The variant the backend applies when `ModelRef.variant` is absent, when it names one. */ defaultVariant?: string; /** Provider has live credentials (backend `connected[]`); undefined = unknown/assume connected. */ connected?: boolean }
 export interface AgentDescriptor {
   /** Present in aggregated/prospective catalogs; runtime-local catalogs may omit it. */
   harnessId?: string;
@@ -5136,6 +5355,8 @@ export interface HarnessSnapshot {
     version?: string;
     accountLabel?: string;
     accounts?: HarnessAccountsRef;
+    /** A family's Relay harness; see `HarnessDescriptor.relay`. */
+    relay?: HarnessRelayRef;
     /** The provider can list this harness's own native plugins. */
     nativePlugins?: true;
     /** The provider can list this harness's own skills. */
@@ -5614,7 +5835,16 @@ export interface HarnessProvider {
 export interface HarnessRelayRef {
   /** The account family (`HarnessAccountsRef.family`) whose logins it spends. */
   family: string;
+  /** `relay.policy` of the family's descriptor. */
+  policy?: HarnessRelayVendorPolicy;
 }
+
+/** How a vendor's terms treat one person spending several accounts in turn.
+ *  `prohibited`: several accounts per person are forbidden, so the family gets
+ *  no Relay. `unsupported`: rotation is not a supported use and may get the
+ *  accounts suspended; Relay stays off until someone turns it on knowingly.
+ *  `tolerated`: several accounts are allowed; Relay is on unless turned off. */
+export type HarnessRelayVendorPolicy = "prohibited" | "unsupported" | "tolerated";
 /** Why a Relay chat moved from one member account to another. */
 export type HarnessRelayCause =
   /** The running account fell to the person's hand-over level in a limit window. */
@@ -5647,6 +5877,10 @@ export interface HarnessRelayPolicy {
   /** A member refused a turn for limits: skip it until `until` (or a
    *  conservative default when the provider stated no time). */
   refused(harnessId: string, until?: number): void;
+  /** Whether the harness list and the picker show this Relay to the actor
+   *  (it has enough member accounts they may use). Cheap: no member probes.
+   *  Absent: always listed. */
+  listed?(actor: { userId: string; spaceId: string; allowedHarnesses: readonly string[] | null }): Promise<boolean>;
 }
 export interface HarnessRegistry {
   register(provider: HarnessProvider): Disposable;
@@ -5717,6 +5951,10 @@ export type HarnessTransition = {
   launch?: RuntimeLaunchSelection;
   /** Set when a Relay moved the chat between its member accounts. */
   relay?: HarnessRelayHandover;
+  /** A rewind replacement on the same harness: the target leg may start from
+   *  the released leg's native history before the rewound turn instead of
+   *  canonical continuity. */
+  nativePrefix?: RuntimeNativePrefix;
 } & (
   | { phase: "requested"; attempt?: number; lastAttemptAt?: number }
   | { phase: "released"; released: ExecutionReleaseProof; attempt?: number; lastAttemptAt?: number }
@@ -5827,6 +6065,27 @@ export interface RuntimeBranchRequest {
   sourceSessionId: string;
   target: CreateSessionInput & { sessionId: string; cwd: string };
   history: ModelMessage[];
+}
+
+/** The native history a fresh runtime epoch may start from after a rewind:
+ *  everything the released leg's backend session held before one turn.
+ *  `beforeTurnId` is Polyth's own durable id of the first discarded turn start
+ *  (the operation id the adapter received in `startTurnOperation`), never a
+ *  backend message id. `canonicalThroughSeq` is the canonical dialogue that
+ *  prefix covers. */
+export interface RuntimeNativePrefix {
+  backendSessionId: string;
+  beforeTurnId: string;
+  canonicalThroughSeq: number;
+}
+
+/** Create a backend session on a NEW runtime as an exact native copy of a
+ *  released leg's history before one turn. See
+ *  `AgentRuntime.createSessionFromPrefixOperation`. */
+export interface RuntimePrefixRequest {
+  target: CreateSessionInput & { sessionId: string; cwd: string };
+  sourceBackendSessionId: string;
+  beforeTurnId: string;
 }
 
 // Runtime events the adapter yields; session service translates + persists them.
@@ -5998,6 +6257,18 @@ export interface AgentRuntime {
    * attempt and ambiguity is returned instead of hidden replay. */
   createSessionOperation?(
     canonical: CreateSessionInput & { sessionId: string; cwd: string },
+    operationId: string,
+  ): Promise<MutationOutcome<{ backendSessionId: string; launch?: RuntimeLaunchSelection }>>;
+  /** Fresh-epoch counterpart of `branchSession` for runtimes that own one
+   *  native process per session and so cannot swap history in place: create
+   *  this runtime's backend session holding EXACTLY the source backend
+   *  session's native history before the named turn. Rejects
+   *  `history-mismatch` when that prefix cannot be proven (the turn is not in
+   *  the source, the source is gone) and `unsupported` when the session keeps
+   *  no native history; a rejection applied nothing, and the caller then
+   *  creates an empty session and delivers canonical continuity instead. */
+  createSessionFromPrefixOperation?(
+    request: RuntimePrefixRequest,
     operationId: string,
   ): Promise<MutationOutcome<{ backendSessionId: string; launch?: RuntimeLaunchSelection }>>;
   /** Replace one canonical session's backend history with a fresh backend session. */
@@ -6208,6 +6479,12 @@ export interface Project {
    *  run (`POST /api/projects/personal`). Only its owner can see it. While it
    *  is a person's only project the shell shows no project chrome at all. */
   personal?: true;
+  /** The Space's people room: where conversations that belong to no project
+   *  live (`CreateConversationInput.projectId` absent). Every member can open
+   *  it, each chat in it is open only to its participants. It is created on
+   *  first use, nobody can rename, move or delete it, and `list()` never
+   *  returns it: the shell shows its chats under Team, not as a project. */
+  people?: true;
   /** A person's private room ("Only me") inside this project: owner-only, with
    *  its own folder and chats, shown under the project rather than beside it.
    *  Appearance and composition follow the parent. `list()` never returns it. */
@@ -6225,14 +6502,15 @@ export interface Project {
 }
 
 const rootProjectLists = new WeakMap<readonly object[], readonly object[]>();
-/** The projects a person picks from: never the private rooms the shell's
- *  registry also holds so a chat in one can find its project. The same input
- *  array yields the same output array, so this is safe in a store selector. */
-export function rootProjects<T extends { parentProjectId?: string }>(projects: readonly T[]): readonly T[] {
+/** The projects a person picks from: never the private rooms or the people
+ *  room the shell's registry also holds so a chat in one can find its project.
+ *  The same input array yields the same output array, so this is safe in a
+ *  store selector. */
+export function rootProjects<T extends { parentProjectId?: string; people?: true }>(projects: readonly T[]): readonly T[] {
   const known = rootProjectLists.get(projects);
   if (known) return known as readonly T[];
-  const roots = projects.some((project) => project.parentProjectId !== undefined)
-    ? projects.filter((project) => project.parentProjectId === undefined)
+  const roots = projects.some((project) => project.parentProjectId !== undefined || project.people === true)
+    ? projects.filter((project) => project.parentProjectId === undefined && project.people !== true)
     : projects;
   rootProjectLists.set(projects, roots);
   return roots;
@@ -6375,6 +6653,9 @@ export interface ProjectService {
   /** The caller's private room in a project they can open, created on first
    *  use. Only a person has one; a room or a personal project has none. */
   ensurePrivateRoom?(parentProjectId: string): Promise<Project>;
+  /** The Space's people room (`Project.people`), created on first use. Only a
+   *  person may ask for it. Optional so old fakes remain valid. */
+  ensurePeople?(): Promise<Project>;
   /** Rooms of one project this caller may open: their own, or every room for
    *  trusted server work. Optional so old fakes remain valid. */
   privateRooms?(parentProjectId: string): Promise<Project[]>;
@@ -6982,6 +7263,10 @@ export const UI_SLOTS = [
   // admin's shared ones, and provider facts about the active project.
   "settings.pages", "settings.footer", "settings.integrations", "settings.integrations.space", "settings.integrations.project", "commandPalette.commands",
   "git.repository.identity", "git.repository.identity.provider", "git.change-request.create", "project.repository.options",
+  // Actions on the page a browser surface shows, drawn in its toolbar.
+  // Context: projectId, sessionId (null for an unsaved chat), `page` (a
+  // `WebPageHandle` from @polyth/web-sdk) and `compact` (icons only).
+  "browser.page.actions",
   // Widget definitions enter through the catalog/settings seams. The six
   // workspace slots are first-class placement targets alongside panel and
   // toolbar slots, rather than a canvas-only parallel vocabulary.
@@ -7034,6 +7319,23 @@ export const UI_SLOTS = [
   "settings.packages.content",
   "session.footer",
   "settings.users.invite.notice",
+  // Settings → Users → Add user: more ways for the new person to reach this
+  // server than its web address (the Polyth app over Polyth Link). Data only:
+  // `meta.inviteMethod` (InviteMethodSlotMeta in @polyth/web-sdk); the flow
+  // lists each as a choice and never mounts `render`.
+  "settings.users.invite.methods",
+  // Settings → Spaces: a section below this server's Spaces (Polyth Link: the
+  // other servers joined, and joining one). Mounted with `{ settingsTarget }`;
+  // `meta.joinsServers: true` says it handles the page's `join` target
+  // (joining another server lives on this page, not in the Space menus).
+  "settings.spaces.sections",
+  // Settings → Voice: another package's part of the one Voice destination
+  // (voice mode adds Conversation). `meta.sectionId` and `meta.label` name the
+  // part. Every contribution is mounted for every part, so it draws only when
+  // `context.sectionId` is its own: with `{ part: "line", sectionId, open }`
+  // its line on the landing, with `{ part: "page", sectionId, settingsTarget }`
+  // its own page.
+  "settings.voice.sections",
   // Fresh-session widgets (starters, recents, or a plugin replacement). This
   // is deliberately a slot rather than a SessionHero import: idle-screen
   // information density is user-configurable and plugins can replace it.
@@ -7391,12 +7693,14 @@ export interface ReleaseDownloadsDto {
   update?: { version: string; command: string } | null;
 }
 
-/** `GET`/`PUT /api/system/auto-update`: a packaged server that installs its
- *  own new releases (npm or Homebrew) and restarts through its service once no
- *  chat is working. Absent (404) on older servers. */
+/** `GET`/`PUT /api/system/auto-update`: a server that installs its own
+ *  updates (a packaged npm or Homebrew install, or a source checkout through a
+ *  package's driver) and restarts through its service once no chat is
+ *  working. Absent (404) on older servers. */
 export interface ServerAutoUpdateDto {
-  /** The package manager this server updates through; null when it cannot. */
-  install: "npm" | "homebrew" | null;
+  /** How this server updates (its package manager, or `checkout`: git);
+   *  null when it cannot. */
+  install: "npm" | "homebrew" | "checkout" | null;
   /** Why this server cannot update itself, when it cannot. */
   unavailable: string | null;
   enabled: boolean;
@@ -7412,6 +7716,13 @@ export interface ServerAutoUpdateDto {
   checkedAt: number | null;
   /** The last update attempt, kept across the restart it caused. */
   last: { at: number; from: string; to: string; ok: boolean; message: string } | null;
+  /** Where updates come from (`origin/devel`), for the instance owner.
+   *  Absent from older servers. */
+  source?: string | null;
+  /** Why the last check could not offer an update (local changes, a
+   *  diverged branch); details for the instance owner only. Absent from
+   *  older servers. */
+  problem?: string | null;
 }
 
 const RELEASE_VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -8180,6 +8491,50 @@ export interface BrowserContextArtifactRef {
   localPath?: string;
 }
 
+/** The most elements one page snapshot lists. */
+export const BROWSER_SNAPSHOT_MAX_ELEMENTS = 400;
+
+/** One element of a page snapshot: where it is and how to name it. Every
+ *  string is read from the page: bounded, redacted, and data, never
+ *  instructions. The text a person typed into a field is never included. */
+export interface BrowserSnapshotElement {
+  selector?: string;
+  tag: string;
+  role?: string;
+  name?: string;
+  text?: string;
+  /** CSS pixels in the viewport of the snapshot. */
+  bounds: BrowserContextBounds;
+}
+
+/**
+ * A frozen picture of what a browser tab showed at one moment, with the
+ * elements on it, taken together so a mark made on the picture can name the
+ * element under it without asking the live page again. It is a draft artifact
+ * for a person's own work (a review); nothing here is model-visible until
+ * that person sends something made from it.
+ */
+export interface BrowserPageSnapshot {
+  id: string;
+  browserSessionId: string;
+  projectId: string;
+  sessionId?: string;
+  frameRevision: number;
+  /** Redacted like `BrowserContext.url`: no credentials, query or hash. */
+  url: string;
+  title: string;
+  viewport: { width: number; height: number };
+  /** Scroll offset of the top document, CSS pixels. */
+  scroll: { x: number; y: number };
+  capturedAt: string;
+  /** Absent when the tab may not be captured as pixels (a saved credential
+   *  was used on it). */
+  screenshot?: BrowserContextArtifactRef;
+  /** Visible elements, in document order, at most
+   *  `BROWSER_SNAPSHOT_MAX_ELEMENTS`. */
+  elements: BrowserSnapshotElement[];
+}
+
 /**
  * Durable browser context attached to a composer draft / user message.
  * Keep summaries bounded — never dump full DOM trees.
@@ -8540,8 +8895,62 @@ export interface FileSearchItem {
 // ---------------------------------------------------------------- notifications
 
 /** `mention`: someone mentioned the recipient in a `person/message`.
- *  `message`: a new message in a conversation the recipient takes part in. */
-export type NotificationKind = "completed" | "failed" | "question" | "permission" | "subagent" | "mention" | "message";
+ *  `message`: a new message in a conversation the recipient takes part in.
+ *  `reminder`: something the person asked an agent to tell them, now or at a
+ *  time, usually spoken (`NotificationRecord.sound`). */
+export type NotificationKind = "completed" | "failed" | "question" | "permission" | "subagent" | "mention" | "message" | "reminder";
+
+/** A one-off clip prepared for one person (a scheduled spoken reminder),
+ *  listed by `GET /api/notification-sounds` → `oneShots` until it expires, so
+ *  their phones can install it before the push that names it arrives. */
+export interface NotificationSoundOneShot {
+  /** `NOTIFICATION_SOUND_NAME`; also the audio route's file name. */
+  sound: string;
+  seconds: number;
+  /** Unix ms; after it the clip is gone from the list and the server. */
+  expiresAt: number;
+}
+
+/** Opaque name of an approved notification sound as a phone stores it and a
+ *  push names it: `polyth-cue-` + the first 20 hex digits of the WAV's
+ *  SHA-256 + `.wav`. It says nothing about the phrase; the push service and
+ *  APNs/FCM only ever see this name (docs/mobile/native-push-content.md). */
+export const NOTIFICATION_SOUND_NAME = /^polyth-cue-[0-9a-f]{20}\.wav$/;
+
+/** What a cue plays before its phrase: one of the client's built-in sounds
+ *  (`builtin:<id>`) or one of the person's uploads (its sound name). */
+export const NOTIFICATION_SOUND_INTRO = /^(builtin:[a-z0-9-]{1,32}|polyth-cue-[0-9a-f]{20}\.wav)$/;
+
+/** A sound the person uploaded to use in their cues
+ *  (`GET /api/notification-sounds` → `uploads`). Stored already converted to
+ *  the cue WAV format; reusable by any kind until deleted. */
+export interface NotificationSoundUpload {
+  /** `NOTIFICATION_SOUND_NAME`; also the audio route's file name. */
+  sound: string;
+  /** The person's name for it (by default the file name). */
+  label: string;
+  seconds: number;
+  createdAt: number;
+}
+
+/** One person's approved voice cue for one notification kind
+ *  (`GET /api/notification-sounds`). Only approved cues exist on the server:
+ *  drafts stay in the client until the person chooses one. The clip is the
+ *  intro sound (if any) followed by the spoken phrase (if any), mixed by the
+ *  client into one WAV. */
+export interface NotificationSoundCue {
+  kind: NotificationKind;
+  /** The phrase the clip says, as the person approved it; empty when the cue
+   *  is a sound alone (then `intro` is set). */
+  text: string;
+  /** `NOTIFICATION_SOUND_INTRO`: the sound before the phrase. */
+  intro?: string;
+  /** `NOTIFICATION_SOUND_NAME`; also the audio route's file name. */
+  sound: string;
+  seconds: number;
+  updatedAt: number;
+}
+
 export interface NotificationPrefs {
   enabled: boolean;
   sound: boolean;
@@ -8573,6 +8982,18 @@ export type NotificationRecord = {
   chat?: string;
   /** Someone asks the recipient to open this chat to these people. */
   accessRequest?: { messageSeq: number; people: Array<{ userId: string; name: string }> };
+  /** Set when the notice came from a Space of another Polyth server the
+   *  recipient joined (Polyth Link): `sessionId`/`projectId` are that
+   *  server's, and opening it switches to `id` first. */
+  joinedSpace?: { id: string; name: string; serverLabel: string };
+  /** A notice about this server rather than a chat (a person accepted an
+   *  invitation): `sessionId`/`projectId` are empty and opening it shows this
+   *  Settings page. */
+  settings?: { pageId: string; itemId?: string };
+  /** A clip to play with this notice (`NOTIFICATION_SOUND_NAME`, one of the
+   *  recipient's one-shots): an open Polyth plays it instead of its usual
+   *  sound, and a phone that holds it plays it as the notification sound. */
+  sound?: string;
 };
 
 // Well-known capability keys
@@ -9294,6 +9715,8 @@ export interface PairingOfferDto {
     state: PairingHostState;
   };
   ticket: string;
+  /** The v1 pairing link people copy. The QR code itself (`qrModules`) shows
+   *  the compact v2 form of the same ticket; see docs/protocols/polyth-link-v1.md. */
   qrPayload: string;
 }
 
@@ -9648,8 +10071,14 @@ export const findModelDescriptor = (
   ref: Pick<ModelRef, "providerID" | "modelID">,
   harnessId?: string,
 ): ModelDescriptor | undefined => {
-  return harnessModels(catalog, harnessId).find((descriptor) =>
-    descriptor.providerID === ref.providerID && descriptor.modelID === ref.modelID);
+  const rows = harnessModels(catalog, harnessId).filter((descriptor) => descriptor.providerID === ref.providerID);
+  const exact = rows.find((descriptor) => descriptor.modelID === ref.modelID);
+  if (exact) return exact;
+  // A name the harness resolves itself (a model saved before a rename, or
+  // offered under another name while its catalog loaded) selects the row that
+  // claims it, unless more than one does.
+  const claimed = rows.filter((descriptor) => descriptor.aliases?.includes(ref.modelID));
+  return claimed.length === 1 ? claimed[0] : undefined;
 };
 
 /**

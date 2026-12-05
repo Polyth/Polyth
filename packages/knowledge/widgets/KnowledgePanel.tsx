@@ -3,7 +3,7 @@
 // exact revision to the session event log before it becomes model-visible.
 import { useCallback, useEffect, useState } from "react";
 import { api, type KnowledgeItemDto, type KnowledgeKindDto, type KnowledgeListItemDto } from "@polyth/session/web-api";
-import { useStore } from "../../../apps/web/src/store.ts";
+import { useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { ago } from "../../../apps/web/src/format.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { Button, EmptyState, Select, Tabs, Textarea, TextInput } from "../../../apps/web/src/components/ui/index.ts";
@@ -31,7 +31,7 @@ const EMPTY_EDITOR: EditorState = { id: null, kind: "note", title: "", body: "",
 
 export default function KnowledgePanel() {
   const projectId = useStore((s) => s.activeProjectId);
-  const sessionId = useStore((s) => s.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const [items, setItems] = useState<KnowledgeListItemDto[]>([]);
   const [total, setTotal] = useState(0);
   const [kind, setKind] = useState<KnowledgeKindDto | "">("");
@@ -143,11 +143,11 @@ export default function KnowledgePanel() {
       {items.map((it) => (
         <div key={it.id} className="knowledge-card">
           <div className="knowledge-card-head">
-            <span className={`knowledge-kind kind-${it.kind}`}>{it.kind}</span>
-            <span className="knowledge-title">{it.title}</span>
+            <span className={`knowledge-kind ui-meta kind-${it.kind}`}>{it.kind}</span>
+            <span className="knowledge-title ui-ellipsis">{it.title}</span>
           </div>
-          {it.snippet && <div className="knowledge-snippet">{it.snippet}</div>}
-          <div className="knowledge-meta">
+          {it.snippet && <div className="knowledge-snippet ui-meta">{it.snippet}</div>}
+          <div className="knowledge-meta ui-meta">
             <span>{tr("knowledgepanel.rev")}{" "}{it.revision}</span>
             <span>·</span>
             <span>{ago(it.updatedAt)} {tr("knowledgepanel.ago")}</span>

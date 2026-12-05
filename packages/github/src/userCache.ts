@@ -34,10 +34,10 @@ export interface UserCache {
   clear(): void;
 }
 
-export const USER_FRESH_MS = 10 * 60_000;
-export const USER_MAX_STALE_MS = 24 * 60 * 60_000;
-export const USER_RETRY_MS = 30_000;
-export const USER_COLD_WAIT_MS = 5_000;
+const USER_FRESH_MS = 10 * 60_000;
+const USER_MAX_STALE_MS = 24 * 60 * 60_000;
+const USER_RETRY_MS = 30_000;
+const USER_COLD_WAIT_MS = 5_000;
 
 export function createUserCache(options: UserCacheOptions = {}): UserCache {
   const now = options.now ?? Date.now;

@@ -49,13 +49,13 @@ body[data-dictate="false"] .mic-control .mic-btn {
   display: none;
 }
 
-/* A recording shows no words until it stops, so the mic grows into a capsule
-   carrying its take: a soft recording-hue wash with a hairline, the mic
-   rounded into it, the waveform of what it hears and the recording's length.
+/* While it hears (live or recording) the mic grows into a capsule carrying
+   its take: a soft recording-hue wash with a hairline, the mic rounded into
+   it, the waveform of what it hears and how long the person has dictated.
    The waveform is a canvas (recordingWave.tsx) whose bars take `color` and
    the --mic-wave-* geometry from here. Outside a composer (a header
    placement) the take keeps only its length. */
-.mic-control.mic-recording {
+.mic-control.mic-capturing {
   gap: var(--space-2);
   padding-inline-end: var(--space-3);
   border-radius: var(--radius-round);
@@ -63,7 +63,7 @@ body[data-dictate="false"] .mic-control .mic-btn {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 18%, transparent);
 }
 
-.mic-control.mic-recording .mic-btn {
+.mic-control.mic-capturing .mic-btn {
   border-radius: var(--radius-round);
 }
 
@@ -93,22 +93,25 @@ body[data-dictate="false"] .mic-control .mic-btn {
   display: block;
 }
 
-/* The still sign of a recording where the waveform may not move. */
+/* The sign of a take where no waveform is drawn: browser recognition hands
+   over no audio, so its halo swells with recognized words instead. Reduced
+   motion pins --mic-speech, which keeps the dot still. */
 .mic-control .mic-take-dot {
   flex: none;
   inline-size: 7px;
   block-size: 7px;
   border-radius: var(--radius-circle);
   background: var(--red);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 22%, transparent);
+  box-shadow: 0 0 0 calc(3px + var(--mic-speech) * 3px) color-mix(in srgb, var(--red) 22%, transparent);
+  transition: box-shadow var(--motion-fast) linear;
 }
 
 .mic-control .mic-timer {
   flex: none;
   min-inline-size: 4ch;
-  color: var(--text-dim);
+  color: var(--text);
   font-size: var(--font-meta);
-  font-weight: 500;
+  font-weight: 600;
   line-height: var(--font-meta-lh);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -210,6 +213,8 @@ body[data-dictate="false"] .mic-control .mic-btn {
 }
 
 .pkg-dictation .voice-stack > .picker-select { width: 100%; }
+/* A model name is a choice: it wraps rather than being cut off. */
+.pkg-dictation .voice-stack .picker-select .picker-chip-text { white-space: normal; }
 
 .pkg-dictation .voice-inline,
 .pkg-dictation .voice-confirm {
@@ -295,7 +300,7 @@ body[data-dictate="false"] .mic-control .mic-btn {
 /* The phone composer gives the mic one tap-sized cell, so the take moves
    inside the button instead of standing beside it: a small wave leaving the
    middle above the recording's length, on the button's own wash. */
-:is(.composer-mobile .composer-mobile-extensions, .composer-mobile-grid .mobile-composer-launcher) .mic-control.mic-recording {
+:is(.composer-mobile .composer-mobile-extensions, .composer-mobile-grid .mobile-composer-launcher) .mic-control.mic-capturing {
   display: inline-grid;
   padding: 0;
   border-radius: 0;
@@ -303,15 +308,15 @@ body[data-dictate="false"] .mic-control .mic-btn {
   box-shadow: none;
 }
 
-:is(.composer-mobile .composer-mobile-extensions, .composer-mobile-grid .mobile-composer-launcher) .mic-control.mic-recording > * {
+:is(.composer-mobile .composer-mobile-extensions, .composer-mobile-grid .mobile-composer-launcher) .mic-control.mic-capturing > * {
   grid-area: 1 / 1;
 }
 
-:is(.composer-mobile .composer-mobile-extensions, .composer-mobile-grid .mobile-composer-launcher) .mic-control.mic-recording .mic-btn {
+:is(.composer-mobile .composer-mobile-extensions, .composer-mobile-grid .mobile-composer-launcher) .mic-control.mic-capturing .mic-btn {
   border-radius: var(--radius-control);
 }
 
-:is(.composer-mobile .composer-mobile-extensions, .composer-mobile-grid .mobile-composer-launcher) .mic-control.mic-recording .mic-btn > * {
+:is(.composer-mobile .composer-mobile-extensions, .composer-mobile-grid .mobile-composer-launcher) .mic-control.mic-capturing .mic-btn > * {
   visibility: hidden;
 }
 
@@ -347,6 +352,7 @@ body[data-dictate="false"] .mic-control .mic-btn {
 /* Reduced motion wants the state, not the movement: listening stays at a
    steady bright level instead of tracking the voice. */
 @media (prefers-reduced-motion: reduce) {
+  .pkg-dictation .vp-card { animation: none; }
   .mic-control {
     --mic-speech: 1;
   }
@@ -450,3 +456,332 @@ body[data-dictate="false"] .mic-control .mic-btn {
   .pkg-dictation .voice-local-item { flex-direction: column; align-items: stretch; }
   .pkg-dictation .voice-local-actions { justify-content: flex-start; }
 }
+
+/* ---- the mic's setup popover (a sheet on the phone) --------------------- */
+/* Opened by a press that could not dictate: one heading, one line of why and
+   at most one primary action. The surface itself is the shared overlay. */
+.ui-popover.mic-setup {
+  width: min(340px, calc(100vw - var(--space-5)));
+  padding: var(--space-4);
+}
+
+.mic-setup-content {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mic-setup-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-label);
+  font-weight: 650;
+}
+
+.mic-setup-body,
+.mic-setup-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+
+.mic-setup-note { color: var(--text); font-weight: 600; }
+
+.mic-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .mic-setup .mic-setup-actions .ui-btn { min-height: var(--hit-min); }
+}
+
+/* In the sheet the actions are thumb targets across the whole width. */
+/* The sheet already insets its body; this brings the copy under its title. */
+.mic-setup:not(.ui-popover) .mic-setup-content { padding: 0 var(--space-2) var(--space-3); }
+.mic-setup:not(.ui-popover) .mic-setup-body { font-size: var(--font-body); line-height: var(--font-body-lh); }
+.mic-setup:not(.ui-popover) .mic-setup-actions { flex-direction: column; align-items: stretch; }
+
+/* Settings → Voice: one destination with in-page views. Three type sizes
+   (heading, label/body, meta), weights 400 / 600 / 650, and the accent kept
+   for one primary action and one note or link. */
+.pkg-dictation.vp-page { max-inline-size: 760px; }
+.pkg-dictation .vp-stack { display: flex; flex-direction: column; gap: var(--space-5); min-inline-size: 0; }
+.pkg-dictation .vp-section { display: flex; flex-direction: column; gap: var(--space-2); }
+.pkg-dictation .vp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); }
+.pkg-dictation .vp-h2 { margin: 0; font-size: var(--font-heading); font-weight: 650; color: var(--text); }
+.pkg-dictation .vp-h2:focus:not(:focus-visible) { outline: none; }
+.pkg-dictation .vp-h3 { margin: 0; font-size: var(--font-label); font-weight: 650; color: var(--text); }
+.pkg-dictation .vp-text { margin: 0; max-inline-size: 62ch; color: var(--muted); font-size: var(--font-body); line-height: 1.5; }
+.pkg-dictation .vp-meta { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+
+.pkg-dictation :is(.vp-link, .vp-back, .vp-more, .vp-value) {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  min-block-size: var(--hit-min); max-inline-size: 100%;
+  margin: 0; padding: 0; border: 0; background: none;
+  font: inherit; font-size: var(--font-label); color: var(--text); text-align: start; cursor: pointer;
+}
+.pkg-dictation .vp-link { color: var(--accent-text); }
+.pkg-dictation .vp-link:disabled { cursor: default; color: var(--muted); }
+.pkg-dictation .vp-link--meta { font-size: var(--font-meta); min-block-size: 0; }
+.pkg-dictation .vp-back { align-self: flex-start; margin-block-end: calc(-1 * var(--space-3)); color: var(--muted); font-size: var(--font-meta); }
+.pkg-dictation .vp-more, .pkg-dictation .vp-start { align-self: flex-start; }
+.pkg-dictation :is(.vp-more, .vp-back) .ui-icon, .pkg-dictation .vp-value .ui-icon { flex: none; color: var(--muted); }
+.pkg-dictation .vp-value { min-block-size: max(var(--control-h-sm), var(--hit-min)); }
+.pkg-dictation .vp-value-text { min-inline-size: 0; overflow-wrap: anywhere; }
+
+/* The thread: stations on one hairline (the border-less edge, so it stays
+   visible in Borderless mode). A station is a 24px mark column, a title row
+   with its trailing control, and what the station says under the title. */
+.pkg-dictation .vp-lead { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.pkg-dictation .vp-inline-link {
+  display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--text-dim); cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--borderless-edge); text-underline-offset: 3px;
+}
+.pkg-dictation .vp-thread { display: grid; gap: var(--space-6); }
+.pkg-dictation .vp-contributed { display: contents; }
+.pkg-dictation .vp-st {
+  position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: var(--space-3); align-items: start;
+}
+/* One segment from this mark down to the next station. */
+.pkg-dictation .vp-thread > .vp-st:not(:last-child)::before,
+.pkg-dictation .vp-thread > .vp-contributed > .vp-st::before {
+  content: ""; position: absolute; inset-inline-start: 11.5px; top: 30px; bottom: calc(-1 * var(--space-6) + 4px);
+  inline-size: 1px; background: var(--borderless-edge);
+}
+.pkg-dictation .vp-thread > .vp-contributed:last-child > .vp-st:last-child::before { content: none; }
+.pkg-dictation .vp-thread > .vp-st.is-lit::before { background: color-mix(in srgb, var(--text) 55%, transparent); }
+.pkg-dictation .vp-st-mark { grid-column: 1; grid-row: 1; inline-size: 24px; block-size: 24px; display: grid; place-items: center; color: var(--text-dim); }
+.pkg-dictation .vp-st-mark .ui-icon { inline-size: var(--icon-md); block-size: var(--icon-md); }
+.pkg-dictation .vp-st-mark--dot::before { content: ""; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--text-dim); }
+.pkg-dictation .vp-st-mark--ring::before { content: ""; inline-size: 12px; block-size: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.pkg-dictation .vp-st-mark--on::before {
+  content: ""; inline-size: 12px; block-size: 12px; border-radius: 50%; background: var(--text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 14%, transparent);
+}
+.pkg-dictation .vp-st-title { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; min-inline-size: 0; font-size: var(--font-label); font-weight: 600; line-height: 24px; color: var(--text); overflow-wrap: anywhere; }
+.pkg-dictation .vp-st-aside { margin-inline-start: var(--space-2); font-size: var(--font-meta); font-weight: 400; color: var(--muted); }
+.pkg-dictation .vp-st-trail { grid-column: 3; grid-row: 1; block-size: 24px; display: flex; align-items: center; gap: var(--space-1); }
+/* A ghost button reads by its text: the text, not its padding, meets the row's end. */
+.pkg-dictation .vp-st-trail > .ui-btn--ghost { margin-inline-end: calc(-1 * var(--control-pad-x-sm)); }
+.pkg-dictation .vp-st-in { grid-column: 2 / 4; min-inline-size: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+/* A station whose action is a real button: it sits beside the first lines, centred. */
+.pkg-dictation .vp-st--action .vp-st-trail { grid-row: 1 / span 2; align-self: center; block-size: auto; padding-inline-start: var(--space-2); }
+.pkg-dictation .vp-st--action .vp-st-in { grid-column: 2; }
+.pkg-dictation .vp-role-pick { color: var(--text); font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-st-in .vp-role-pick,
+.pkg-dictation .vp-st-in .vp-offer-name { font-size: var(--font-body); font-weight: 400; margin-block-start: 1px; }
+.pkg-dictation .vp-role-facts { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.pkg-dictation .vp-role-why { color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); max-inline-size: 58ch; }
+.pkg-dictation .vp-role-note { color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-role-error { margin: 0; color: var(--red); font-size: var(--font-meta); }
+.pkg-dictation .vp-role-progress { max-inline-size: 320px; margin-block-start: var(--space-1); }
+/* What a choice cannot do yet: an amber dot and a sentence; the one action is a primary button under it. */
+.pkg-dictation .vp-role-state { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--font-meta); line-height: var(--font-meta-lh); color: var(--text-dim); }
+.pkg-dictation .vp-role-state::before { content: ""; flex: none; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
+.pkg-dictation .vp-st-do { display: flex; margin-block: var(--space-1) 0; }
+.pkg-dictation .vp-heard { margin: var(--space-1) 0 0; font-size: var(--font-body); line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.pkg-dictation .vp-heard.is-empty { color: var(--muted); }
+.pkg-dictation .vp-you-line { display: flex; align-items: center; }
+.pkg-dictation .vp-you-done { align-self: flex-start; font-size: var(--font-meta); }
+/* "In use" is a place, not a state: plain dim words, no accent. */
+.pkg-dictation .vp-ready { color: var(--muted); font-size: var(--font-meta); white-space: nowrap; }
+
+/* The person's own lines: the name left, the value right, one line each. */
+.pkg-dictation .vp-rows { display: flex; flex-direction: column; margin-block-start: var(--space-1); }
+.pkg-dictation.pkg-dictation .vp-rows .set-row { min-block-size: max(36px, var(--hit-min)); padding-block: 0; border: 0; gap: var(--space-3); }
+.pkg-dictation.pkg-dictation .vp-rows .set-row-control { max-width: 62%; }
+.pkg-dictation .vp-st-in > .vp-more { align-self: stretch; justify-content: space-between; }
+.pkg-dictation.pkg-dictation [data-voice-view] .set-row-label { font-weight: 400; }
+.pkg-dictation.pkg-dictation [data-voice-view] .vp-section .set-row { min-block-size: 40px; padding-block: var(--space-1); border: 0; }
+.pkg-dictation.pkg-dictation [data-voice-view] .picker-select { max-width: 100%; }
+.pkg-dictation.pkg-dictation [data-voice-view] .set-row:not(.is-stacked) > .set-row-control > .picker-select { width: auto; min-width: 0; }
+.pkg-dictation.pkg-dictation [data-voice-view] .picker-select .picker-chip {
+  width: auto; background: transparent; border-color: transparent; padding-inline-end: 0; justify-content: flex-end;
+}
+.pkg-dictation.pkg-dictation [data-voice-view] .set-row-control { justify-content: flex-end; }
+
+.pkg-dictation .vp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.pkg-dictation .vp-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4);
+  padding-block-start: var(--space-3); border-block-start: 1px solid var(--surface-divider);
+}
+.pkg-dictation .vp-fresh { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* Refresh ends on the trailing column, like Change above it. */
+.pkg-dictation .vp-fresh > .ui-btn--ghost { margin-inline-end: calc(-1 * var(--control-pad-x-sm)); }
+
+/* Setup: choices are plain rows; the chosen one is raised and checked. */
+.pkg-dictation .vp-setup-head { display: flex; flex-direction: column; gap: var(--space-1); }
+.pkg-dictation .vp-choices { display: flex; flex-direction: column; }
+.pkg-dictation :is(.vp-choice, .vp-alternative) {
+  border: 0; border-radius: var(--radius-control); background: none;
+  color: var(--text); font: inherit; text-align: start; cursor: pointer;
+}
+.pkg-dictation .vp-choice {
+  display: grid; grid-template-columns: minmax(0, 1fr) 20px; gap: var(--space-3); align-items: center;
+  padding: var(--space-3); margin-inline: calc(-1 * var(--space-3));
+}
+.pkg-dictation .vp-choice[aria-checked="true"] { background: var(--raised); }
+.pkg-dictation .vp-choice > .ui-icon { color: var(--accent); }
+.pkg-dictation .vp-choice-title { display: block; font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-choice-desc { display: block; margin-block-start: 2px; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-alternatives { display: flex; flex-direction: column; margin-block-start: var(--space-2); }
+.pkg-dictation .vp-alternative { padding: var(--space-2) var(--space-3); margin-inline: calc(-1 * var(--space-3)); min-block-size: var(--hit-min); }
+@media (hover: hover) {
+  .pkg-dictation :is(.vp-choice, .vp-alternative):where(:not(:disabled)):hover { background: var(--raised); }
+}
+
+.pkg-dictation .vp-key { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); max-inline-size: 420px; margin-block-start: var(--space-2); }
+
+/* An engine's head: its name opens the detail card; the glyph row under it
+   says where it runs, cost, privacy, live or not, languages and what it still
+   needs. Monochrome marks in the muted ink, a word only where the mark alone
+   cannot tell the value. */
+.pkg-dictation .vp-offer { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; }
+.pkg-dictation .vp-offer-name {
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-label); font-weight: 600;
+  color: var(--text); text-align: start; cursor: pointer; overflow-wrap: anywhere;
+  text-decoration: underline dotted transparent; text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .pkg-dictation .vp-offer-name:where(:not(:disabled)):hover { text-decoration-color: var(--muted); }
+}
+.pkg-dictation .vp-offer-name[aria-expanded="true"] { text-decoration-color: var(--muted); }
+.pkg-dictation .vp-glyphs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3);
+  margin-block-start: 2px; margin-inline-start: -4px;
+}
+.pkg-dictation .vp-glyph {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  min-block-size: 24px; padding: 0 4px; border: 0; border-radius: var(--radius-control); background: none;
+  color: var(--muted); font: inherit; font-size: var(--font-meta); line-height: var(--font-meta-lh); cursor: default;
+}
+.pkg-dictation .vp-glyph .ui-icon { flex: none; inline-size: 15px; block-size: 15px; }
+.pkg-dictation .vp-glyph-word { white-space: nowrap; }
+@media (hover: hover) {
+  .pkg-dictation .vp-glyph:where(:not(:disabled)):hover { color: var(--text); }
+}
+.pkg-dictation .vp-glyph:focus-visible { color: var(--text); }
+@media (pointer: coarse) {
+  .pkg-dictation .vp-glyph { min-block-size: var(--hit-min); }
+}
+
+.pkg-dictation .vp-card {
+  position: absolute; inset-block-start: calc(100% + var(--space-1)); inset-inline-start: 0; z-index: var(--z-popover);
+  inline-size: min(380px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3) var(--space-4);
+  background: var(--material-glass); border: 1px solid var(--material-glass-border); border-radius: var(--radius-card);
+  box-shadow: var(--material-glass-highlight), var(--material-glass-shadow);
+  color: var(--text); font-size: var(--font-meta); line-height: var(--font-meta-lh);
+  animation: ui-pop-in var(--motion-fast) var(--motion-ease);
+}
+.pkg-dictation .vp-card-title { margin: 0 0 var(--space-2); font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-card-title .vp-card-meta { font-size: var(--font-meta); font-weight: 400; }
+.pkg-dictation .vp-card-meta { color: var(--muted); }
+.pkg-dictation .vp-card-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.pkg-dictation .vp-card-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.pkg-dictation .vp-card-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin: 0; }
+.pkg-dictation .vp-card-list dt { color: var(--muted); }
+.pkg-dictation .vp-card-list dd { display: flex; flex-direction: column; margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+.pkg-dictation .vp-card-usage { font-weight: 600; }
+.pkg-dictation .vp-card-sources { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); margin: 0; padding-block-start: var(--space-2); border-block-start: 1px solid var(--surface-divider); }
+.pkg-dictation .vp-card-source { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.pkg-dictation .vp-card-source:hover { color: var(--text); }
+.vp-card-sheet .vp-card-body { padding: 0 0 var(--space-4); font-size: var(--font-body); line-height: var(--font-body-lh, 1.45); }
+.vp-card-sheet .vp-card-list dt { font-size: var(--font-meta); }
+
+/* The vendor's steps, the key page, then the field. */
+.pkg-dictation .vp-howto { display: flex; flex-direction: column; gap: var(--space-1); }
+.pkg-dictation .vp-howto-steps {
+  margin: 0; padding-inline-start: 1.4em; color: var(--text);
+  font-size: var(--font-meta); line-height: var(--font-meta-lh);
+}
+.pkg-dictation .vp-howto-steps li + li { margin-block-start: 2px; }
+.pkg-dictation .vp-howto-steps li::marker { color: var(--muted); }
+.pkg-dictation .vp-howto-link { align-self: flex-start; font-size: var(--font-meta); }
+.pkg-dictation .vp-region { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.pkg-dictation.pkg-dictation .vp-region .picker-select { inline-size: auto; }
+.pkg-dictation .vp-engine-howto { max-inline-size: 560px; padding-block: var(--space-2); }
+
+/* The list's own filter, shown only when it is long. */
+.pkg-dictation .vp-filter { inline-size: min(220px, 100%); }
+.pkg-dictation .vp-link--inline { min-block-size: 0; font-size: inherit; }
+
+/* Try your voice */
+.pkg-dictation .vp-try { display: flex; flex-direction: column; gap: var(--space-3); }
+.pkg-dictation .vp-wave { display: inline-flex; color: var(--text-dim); margin-inline-end: var(--space-2); }
+.pkg-dictation .vp-wave .mic-wave { inline-size: 72px; block-size: 16px; }
+.pkg-dictation .vp-engine-panel[hidden] { display: none; }
+
+@container dictation-settings (max-width: 480px) {
+  .pkg-dictation .vp-fresh > .ui-btn--ghost { margin-inline-end: 0; }
+}
+
+/* Models on this computer: what listens now, then one row per model. Type and
+   hairlines carry the structure (design-system §1); a row's action sits on its
+   name line, and its facts and marks are one quiet line each. */
+.pkg-dictation .vp-model-now {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding-block: var(--space-2) var(--space-3); border-block-end: 1px solid var(--surface-divider);
+}
+.pkg-dictation .vp-model-now-dot { flex: none; inline-size: 8px; block-size: 8px; border-radius: var(--radius-circle); background: var(--faint); }
+.pkg-dictation .vp-model-now[data-state="ready"] .vp-model-now-dot { background: var(--success); }
+.pkg-dictation .vp-model-now[data-state="waiting"] .vp-model-now-dot { background: var(--warning); }
+.pkg-dictation .vp-model-now-text { flex: 1 1 auto; display: flex; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
+.pkg-dictation .vp-model-now-name { color: var(--text); font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-model-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.pkg-dictation .vp-model-search { inline-size: 100%; max-inline-size: 420px; }
+.pkg-dictation .vp-model-group { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--space-3); }
+.pkg-dictation .vp-model-list { display: flex; flex-direction: column; }
+/* The action spans the name and summary lines, so a finger-sized button never
+   pushes the summary down; everything after them runs the row's full width. */
+.pkg-dictation .vp-model {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-1) var(--space-3);
+  min-inline-size: 0; overflow-wrap: anywhere; padding-block: var(--space-3) var(--space-4);
+}
+.pkg-dictation .vp-model + .vp-model { border-block-start: 1px solid var(--surface-divider); padding-block-start: var(--space-4); }
+.pkg-dictation :where(.vp-model > *) { grid-column: 1 / -1; }
+.pkg-dictation .vp-model-title { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-block-size: 28px; }
+.pkg-dictation .vp-model-name { color: var(--text); font-size: var(--font-label); font-weight: 600; }
+.pkg-dictation .vp-model-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: var(--space-1); }
+.pkg-dictation .vp-model-actions > .ui-btn { min-inline-size: 6.5em; }
+.pkg-dictation .vp-model-summary { grid-column: 1; margin: 0; color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); max-inline-size: 58ch; text-wrap: pretty; }
+/* Facts run as text, so a line breaks after a dot, never before one. */
+.pkg-dictation .vp-model-facts { margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-model-fact { display: inline; }
+.pkg-dictation .vp-model-fact + .vp-model-fact::before { content: "·\200b"; margin-inline: var(--space-2); color: var(--faint); }
+.pkg-dictation .vp-model-yours { margin-inline-start: var(--space-1); }
+.pkg-dictation .vp-model-strong { color: var(--text-dim); }
+.pkg-dictation .vp-model-langs {
+  display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; vertical-align: bottom;
+  color: var(--text-dim); font: inherit; cursor: pointer;
+}
+.pkg-dictation .vp-model-langs .ui-icon { flex: none; transition: transform var(--motion-fast) var(--motion-ease); }
+.pkg-dictation .vp-model-langs[aria-expanded="true"] { color: var(--text); }
+.pkg-dictation .vp-model-langs[aria-expanded="true"] .ui-icon { transform: rotate(180deg); }
+.pkg-dictation .vp-model-langs:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
+.pkg-dictation .vp-model-langlist { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); max-inline-size: 62ch; }
+.pkg-dictation .vp-model-scores { display: flex; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-meter { display: inline-flex; align-items: center; gap: var(--space-1); }
+.pkg-dictation .vp-meter + .vp-meter::before { content: "·"; margin-inline: var(--space-2); color: var(--faint); }
+.pkg-dictation .vp-meter-dots { display: inline-flex; gap: 3px; }
+.pkg-dictation .vp-meter-dot { inline-size: 6px; block-size: 6px; border-radius: var(--radius-circle); background: var(--surface-overlay-strong); }
+.pkg-dictation .vp-meter-dot[data-on] { background: var(--text-dim); }
+/* The info glyph keeps its finger-sized target without growing the line. */
+.pkg-dictation .vp-model-about { margin-inline-start: var(--space-1); margin-block: -6px; color: var(--muted); }
+.pkg-dictation .vp-model-about-text { max-inline-size: 58ch; }
+.pkg-dictation .vp-model-gap { color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-model-note { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-dictation .vp-model-done { color: var(--accent-text); font-size: var(--font-meta); }
+.pkg-dictation .vp-model-better {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3);
+  margin-block-start: var(--space-1); color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh);
+}
+.pkg-dictation .vp-model-better > span { flex: 1 1 16em; min-inline-size: 0; text-wrap: pretty; }
+.pkg-dictation .vp-model-more { align-self: flex-start; }
+/* A long value wraps onto a second line, end-aligned; no word is hidden. */
+.pkg-dictation .vp-rows .vp-value-text { text-align: end; overflow-wrap: normal; }
+.pkg-dictation .vp-rows .set-row-label { flex: none; }

@@ -38,7 +38,7 @@ const recovery = (): Error => Object.assign(
   { code: "recovery-required" },
 );
 
-export interface StartupSessionSource {
+interface StartupSessionSource {
   projection?(sessionId: string): Promise<SessionProjection | undefined>;
   /** A deletion tombstone proves the domain rows were removed even if a
    * previous process failed before the canonical resource transition. */
@@ -47,7 +47,7 @@ export interface StartupSessionSource {
   hasEventOfType?(sessionId: string, type: string): Promise<boolean>;
 }
 
-export interface ResourceStartupReconciliationResult {
+interface ResourceStartupReconciliationResult {
   provisioningFinalized: number;
   provisioningAborted: number;
   deletionsFinalized: number;

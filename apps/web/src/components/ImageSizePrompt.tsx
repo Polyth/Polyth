@@ -18,7 +18,7 @@ import { getUiSettings, setUiSettings } from "../uiPrefs.ts";
 import { Button, Checkbox, CloseIcon, IconButton } from "./ui/index.ts";
 import "./ImageSizePrompt.css";
 
-export interface ImageUploadRequest {
+interface ImageUploadRequest {
   file: File;
   /** Uploads the copy to keep (`file` itself when nothing was reduced) and
    *  reports its own failure; `false` says it did not attach. */
@@ -29,7 +29,7 @@ interface PendingImage extends Partial<ImageVariants> {
   request: ImageUploadRequest;
 }
 
-export interface ImageSizeChoice {
+interface ImageSizeChoice {
   pending: readonly PendingImage[];
   /** Hands over a batch; each file goes up at once or waits for the question. */
   offer(requests: readonly ImageUploadRequest[]): void;

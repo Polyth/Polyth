@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 
-export interface ValidatedLocalPath {
+interface ValidatedLocalPath {
   path: string;
   directory: boolean;
 }

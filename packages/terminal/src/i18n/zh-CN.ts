@@ -105,5 +105,4 @@ export const zhCN: TerminalMessages = {
   "terminalsettings.missingShell": "{shell}（未安装）",
   "terminalsettings.staleShell": "已保存的 Shell {shell} 已不再安装，新终端将使用“自动”。",
   "terminalsettings.loadFailed": "无法加载终端设置",
-  "terminalsettings.saveShell": "保存 Shell",
 };

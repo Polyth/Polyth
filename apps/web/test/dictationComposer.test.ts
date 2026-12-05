@@ -68,8 +68,10 @@ test("the composer treats an empty update as a release, never as a blank draft",
     handler.indexOf("if (!update.text) return;") < handler.indexOf("applyTranscriptSpan"),
     "a provider reconnect resetting its transcript cannot blank the draft",
   );
-  assert.match(handler, /h\.isComposing\(\) && !update\.final/,
-    "an IME composition is never interrupted by an interim transcript");
+  // A phone keyboard holds a composition on the word at the caret the whole
+  // time it is open; waiting it out showed live words only now and then.
+  assert.match(handler, /h\.isComposing\(\) && !update\.final\) h\.finishComposition\(\{ inPlace: true \}\)/,
+    "a live transcript commits the keyboard's word in place instead of waiting for it");
   assert.match(handler, /replaceText\(next, \{ anchor: next\.length \}\)/,
     "the caret follows the words as they land");
 });

@@ -16,11 +16,11 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 const normalizeTodoItems = (todos: unknown): CursorTodo[] =>
     normalizeSharedTodoItems(todos, { fallbackId: (index, text) => `cursor-todo:${index}:${text}` }) ?? [];
 
-export type CursorClientMethodTranslation =
+type CursorClientMethodTranslation =
     | { handled: false }
     | { handled: true; events: RuntimeEvent[]; requestResult?: unknown };
 
-export type CursorClientTranslator = {
+type CursorClientTranslator = {
     translateClientMethod(method: string, params: unknown): CursorClientMethodTranslation;
 };
 

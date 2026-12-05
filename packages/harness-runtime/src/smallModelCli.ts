@@ -26,7 +26,7 @@ export interface SmallModelCliInvocation {
   parse?(input: { stdout: string; stderr: string; readFile(path: string): string }): string;
 }
 
-export interface SmallModelCliInvocationContext {
+interface SmallModelCliInvocationContext {
   /** Per-call directory, removed after parsing, for CLIs that write output to a file. */
   tempDir: string;
   /** The composed system + user prompt. */

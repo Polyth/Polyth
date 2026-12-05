@@ -1,5 +1,5 @@
 import {
-  ACTIVITY_STATES, PUSH_KINDS, type ActivityInput, type DeliveryInput, type Destination, type ProviderAdapter, type ProviderClass,
+  ACTIVITY_STATES, PUSH_KINDS, PUSH_SOUND_NAME, type ActivityInput, type DeliveryInput, type Destination, type ProviderAdapter, type ProviderClass,
   type RelayLogger, RelayFault,
 } from "./types.ts";
 
@@ -149,9 +149,10 @@ function validateSend(value: unknown, nowSeconds: number): SendRequest {
 }
 
 function validateAlert(value: unknown): DeliveryInput {
-  const object = plainObject(value, ["version", "subscriptionId", "notificationId", "kind", "tag"], ["sealed"]);
+  const object = plainObject(value, ["version", "subscriptionId", "notificationId", "kind", "tag"], ["sealed", "sound"]);
   // Opaque to the relay: shape and size only, never decoded.
   if ("sealed" in object && (typeof object.sealed !== "string" || !SEALED.test(object.sealed))) throw new RelayFault("invalid");
+  if ("sound" in object && (typeof object.sound !== "string" || !PUSH_SOUND_NAME.test(object.sound))) throw new RelayFault("invalid");
   if (object.version !== 1 || typeof object.subscriptionId !== "string" || !SUBSCRIPTION.test(object.subscriptionId)
     || typeof object.notificationId !== "string" || !UUID.test(object.notificationId)
     || typeof object.kind !== "string" || !KINDS.has(object.kind) || typeof object.tag !== "string" || !TAG.test(object.tag)) throw new RelayFault("invalid");
@@ -162,6 +163,7 @@ function validateAlert(value: unknown): DeliveryInput {
     kind: object.kind as DeliveryInput["kind"],
     tag: object.tag,
     ...(typeof object.sealed === "string" ? { sealed: object.sealed } : {}),
+    ...(typeof object.sound === "string" ? { sound: object.sound } : {}),
   };
 }
 

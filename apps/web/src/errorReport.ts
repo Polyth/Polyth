@@ -10,7 +10,7 @@ import { copyText } from "./utils.ts";
 
 declare const __POLYTH_WEB_BUILD_ID__: string;
 
-export interface ErrorReportContext {
+interface ErrorReportContext {
   /** What the person was doing, in plain words ("Start a new chat"). */
   action: string;
   /** The notice they saw, so the report matches the screen. */

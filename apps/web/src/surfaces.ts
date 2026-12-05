@@ -6,7 +6,7 @@
 // content-driven visibility are pure and tested.
 import { useSyncExternalStore } from "react";
 import type { JSX, ReactNode } from "react";
-import { hasSlotRegistration, listSlots } from "./slots.ts";
+import { hasSlotRegistration, listSlots, type SlotItem } from "./slots.ts";
 import { assertOwnerCanReplace } from "./packages/ownership.ts";
 import type { ProjectAffinity } from "@polyth/contracts/project-composition";
 import { isProjectContributionRelevant, subscribeProjectRelevance } from "./packages/projectRelevance.ts";
@@ -164,6 +164,9 @@ export interface RailSurfaceComponentProps {
    *  (store `paneResource`); absent when it was opened without one. */
   resource?: string | null;
   resourceSeq?: number;
+  /** The rail's per-render context; a slot-bridged panel hands it to its
+   *  renderer. The host always supplies it. */
+  railContext?: RailSurfaceContext;
 }
 
 export interface RailSurface {
@@ -267,12 +270,31 @@ export function useSurfaceVersion(): number {
   );
 }
 
+const NO_RAIL_CONTEXT: RailSurfaceContext = { changeCount: 0, eventCount: 0, totalTokens: 0, hasSession: false };
+
+/** One body per slot registration. The rail renders `<s.component>`, so this
+ *  function is the React element type: a fresh one per render would unmount
+ *  and remount the panel on every host re-render (each streamed event moves
+ *  eventCount/totalTokens), and a sandboxed package would lose its iframe and
+ *  state each time. A re-registration is a new item, hence a new body. */
+const slotBodies = new WeakMap<SlotItem, RailSurface["component"]>();
+
+function slotBody(item: SlotItem): RailSurface["component"] {
+  let body = slotBodies.get(item);
+  if (!body) {
+    body = (props) => item.render({ ...(props?.railContext ?? NO_RAIL_CONTEXT) }) as ReactNode;
+    slotBodies.set(item, body);
+  }
+  return body;
+}
+
 /** Slot bridge: "workspace.right.tabs" items become surfaces (meta.title /
  *  meta.description / meta.order / meta.icon optional). Plugins that only know the slot API get a
  *  rail surface without touching the registry. The host's already-derived
- *  RailSurfaceContext is the bounded context every bridged renderer receives
- *  (EXT-SEAMS-V2) so contributed panels never spin up independent fetchers. */
-export function slotSurfaces(ctx: RailSurfaceContext): RailSurface[] {
+ *  RailSurfaceContext (the `railContext` prop) is the bounded context every
+ *  bridged renderer receives (EXT-SEAMS-V2) so contributed panels never spin
+ *  up independent fetchers. */
+export function slotSurfaces(): RailSurface[] {
   return listSlots("workspace.right.tabs").map((item) => {
     const icon = item.meta?.icon;
     const capabilityId = item.meta?.capabilityId;
@@ -284,7 +306,7 @@ export function slotSurfaces(ctx: RailSurfaceContext): RailSurface[] {
       ...(typeof capabilityId === "string" ? { capabilityId } : {}),
       ...(typeof icon === "function" ? { icon: icon as NonNullable<RailSurface["icon"]> } : {}),
       order: 100 + item.order,
-      component: () => item.render({ ...ctx }) as ReactNode,
+      component: slotBody(item),
     };
   });
 }

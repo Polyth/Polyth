@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve, sep } from "node:path";
-import type { SkillFileDto, SkillFileKind } from "@polyth/contracts/capability-installations";
+import type { SkillFileKind } from "@polyth/contracts/capability-installations";
 
 /** The longest instructions a harness accepts directly; longer ones are read from the bundle. */
 export const MAX_DIRECT_INSTRUCTIONS = 64 * 1024;
@@ -62,7 +62,7 @@ const safeRelative = (path: string): boolean => {
   return normal === path && normal !== ".." && !normal.startsWith("../");
 };
 
-export function checkBundleLimits(files: readonly SkillBundleFile[]): void {
+function checkBundleLimits(files: readonly SkillBundleFile[]): void {
   if (files.length > BUNDLE_LIMITS.files) throw failure("invalid-input", `a skill can hold at most ${BUNDLE_LIMITS.files} files`);
   let total = 0;
   for (const file of files) {
@@ -130,9 +130,6 @@ export function readFolderBundle(dir: string): SkillBundleFile[] {
   walk(dir, "");
   return files;
 }
-
-export const fileRows = (files: readonly SkillBundleFile[]): SkillFileDto[] =>
-  files.map((file) => ({ path: file.path, bytes: file.bytes.length, kind: skillFileKind(file.path, file.executable) }));
 
 /** What a reviewer can read of one file, whichever store it came from. */
 export function previewFile(path: string, bytes: Buffer, executable = false) {

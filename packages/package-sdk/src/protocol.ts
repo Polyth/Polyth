@@ -8,7 +8,7 @@ export const REQUEST_TIMEOUT_MS = 20_000;
 export const MAX_REQUESTS_PER_WINDOW = 60;
 export const RATE_WINDOW_MS = 10_000;
 
-export type EnvelopeKind = "request" | "response" | "event";
+type EnvelopeKind = "request" | "response" | "event";
 
 export interface ProtocolEnvelope {
   channel: typeof PROTOCOL_CHANNEL;
@@ -168,7 +168,7 @@ export function eventEnvelope(method: string, payload?: unknown): ProtocolEnvelo
   };
 }
 
-export interface RateLimiter {
+interface RateLimiter {
   take(): boolean;
 }
 
@@ -185,7 +185,7 @@ export function createRateLimiter(limit = MAX_REQUESTS_PER_WINDOW, windowMs = RA
   };
 }
 
-export type HostMethodHandler = (ctx: HostMethodContext, payload: unknown) => unknown | Promise<unknown>;
+type HostMethodHandler = (ctx: HostMethodContext, payload: unknown) => unknown | Promise<unknown>;
 
 export interface HostMethodContext {
   packageId: string;

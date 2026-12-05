@@ -2,7 +2,7 @@
 // and line breaks inside a field), the separator guessed from the first line
 // unless the extension says TSV. Bounded: a huge file previews its head.
 
-export interface CsvTable {
+interface CsvTable {
   delimiter: string;
   /** First row; the preview reads it as the header. */
   header: string[];
@@ -13,10 +13,8 @@ export interface CsvTable {
   truncated: boolean;
 }
 
-export const CSV_MAX_ROWS = 5_000;
+const CSV_MAX_ROWS = 5_000;
 const CANDIDATES = [",", ";", "\t", "|"];
-
-export const isCsvPath = (path: string): boolean => /\.(csv|tsv|tab)$/i.test(path);
 
 /** The separator that splits the first line into the most fields. */
 export function guessDelimiter(text: string, path = ""): string {

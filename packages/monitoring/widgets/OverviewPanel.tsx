@@ -4,11 +4,10 @@ import { diskPercent, HISTORY_RANGES, type HistoryRange, type MetricHistory, typ
 import { agoText, api, bytes, clockText, endpoint, fixed, unitText, whole } from "./format.ts";
 import { bottleneckOf, chartOf, fill, loadTrendOf, minutesOverLimit, vitalsOf, type ChartMetric, type Vital } from "./model.ts";
 import { monitoringWords, type Words } from "./strings.ts";
+import { IncidentCard, whenText } from "./IncidentCard.tsx";
+import { currentProblems, openSince } from "./incidentModel.ts";
 import { usePolling } from "./usePolling.ts";
 
-const SparkleGlyph = () => <svg className="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-  <path d="M12 3l1.9 5.1a2 2 0 0 0 1.2 1.2L20 11l-4.9 1.7a2 2 0 0 0-1.2 1.2L12 19l-1.9-5.1a2 2 0 0 0-1.2-1.2L4 11l4.9-1.7a2 2 0 0 0 1.2-1.2z" />
-</svg>;
 
 interface Reading { value?: MonitoringSnapshot; error?: string; busy: boolean; refresh: () => void }
 
@@ -49,7 +48,7 @@ function VitalRow({ row, reading, stale, locale, t }: { row: Vital; reading: Mon
   </div>;
 }
 
-function HistoryChart({ host, projectId, limits, active, t, locale, metric, setMetric, range, setRange, history }: {
+function HistoryChart({ host, projectId: _projectId, limits, active, t, locale, metric, setMetric, range, setRange, history }: {
   host: WebPackageHost; projectId: string; limits: Record<ChartMetric, number | undefined>; active: boolean; t: Words; locale: string;
   metric: ChartMetric; setMetric: (metric: ChartMetric) => void; range: HistoryRange; setRange: (range: HistoryRange) => void; history: MetricHistory | undefined;
 }) {
@@ -165,9 +164,9 @@ export function OverviewPanel({ host, project, name, policy, snapshot, active, o
   const ask = async () => {
     setAsking(true); setAskError("");
     try {
-      const { sessionId } = await api.post<MonitoringIncident>(endpoint("ask", project.projectId), {}, { signal: AbortSignal.timeout(30_000) });
+      await api.post<MonitoringIncident>(endpoint("ask", project.projectId), {}, { signal: AbortSignal.timeout(30_000) });
+      // The card follows the chat from here; nothing navigates away from Monitoring.
       incident.refresh();
-      await host.conversation.openSession(sessionId);
     } catch (cause) { setAskError(host.errors.friendly(t("Could not start the chat", "Не вдалося почати чат"), cause)); }
     finally { setAsking(false); }
   };
@@ -198,6 +197,8 @@ export function OverviewPanel({ host, project, name, policy, snapshot, active, o
   }
   if (warnings.includes("memory")) sentences.push(fill(t("Memory is {percent}% used.", "Використано {percent}% пам’яті."), { percent: whole((1 - metrics.memoryAvailable / metrics.memoryTotal) * 100, locale) }));
   if (warnings.includes("service")) sentences.push(fill(t("Not running: {units}.", "Не працює: {units}."), { units: down.map((service) => service.unit).join(", ") }));
+  const since = openSince(open);
+  if (warnings.length && since !== undefined) sentences.push(fill(t("Over the limit since {when}.", "Понад межею з {when}."), { when: whenText(since, now, locale, t) }));
   const headline = lost ? reach
     : warnings.length > 1 ? fill(t("{count} things need a look", "Потрібно перевірити: {count}"), { count: warnings.length })
       : warnings[0] === "disk" ? t("Disk is almost full", "Диск майже заповнений")
@@ -217,13 +218,9 @@ export function OverviewPanel({ host, project, name, policy, snapshot, active, o
         {lost ? <p>{fill(t("Last reading was {ago}, so the numbers below may be out of date.", "Останній показник отримано {ago}, тому числа нижче можуть бути застарілими."), { ago: agoText(reading.sampledAt, now, locale) })} {snapshot.error}</p>
           : <p>{warnings.length ? sentences.join(" ") : t("Nothing is over its limit.", "Ніщо не перевищує межу.")}</p>}
         {lost && <Button busy={snapshot.busy} onClick={snapshot.refresh}>{t("Try again", "Спробувати ще раз")}</Button>}
-        {open && !lost && <>
-          <p>{fill(t("An agent has been on this since {time}.", "Агент займається цим від {time}."), { time: clockText(open.openedAt, locale) })}</p>
-          <Button variant={canAsk ? "primary" : "quiet"} onClick={() => void host.conversation.openSession(open.sessionId)}>{t("Open the agent's chat", "Відкрити чат агента")}</Button>
-        </>}
-        {!open && canAsk && (agents?.metrics
-          ? <Button variant="primary" busy={asking} iconStart={SparkleGlyph} onClick={() => void ask()}>{t("Ask an agent to look", "Попросити агента перевірити")}</Button>
-          : agents && project.canEditPolicy && <Button onClick={onOpenRules}>{t("Let agents read this host", "Дозволити агентам читати цей хост")}</Button>)}
+        {!lost && (open || (canAsk && agents?.metrics)) && <IncidentCard host={host} incident={open} current={canAsk ? currentProblems(reading, policy) : []}
+          locale={locale} t={t} now={now} busy={asking} onAsk={() => void ask()} />}
+        {!open && canAsk && !agents?.metrics && agents && project.canEditPolicy && <Button onClick={onOpenRules}>{t("Let agents read this host", "Дозволити агентам читати цей хост")}</Button>}
         {askError && <p className="pkg-monitoring-error" role="alert">{askError}</p>}
       </div>
       <div className="pkg-monitoring-vitals">
@@ -256,6 +253,15 @@ export function OverviewPanel({ host, project, name, policy, snapshot, active, o
             </span>
             <span className="pkg-monitoring-chevron" aria-hidden="true">{host.ui.icons.chevronRight?.()}</span>
           </button>
+          {policy?.onIncident && <button type="button" className="pkg-monitoring-item" onClick={onOpenRules}>
+            <span className="pkg-monitoring-grow pkg-monitoring-two-lines">
+              <span>{t("When something is wrong", "Коли щось не так")}</span>
+              <span className="pkg-monitoring-value">{policy.onIncident.agent && agents?.metrics
+                ? t("An agent starts by itself", "Агент запускається сам")
+                : t("No agent starts by itself", "Агент сам не запускається")}</span>
+            </span>
+            <span className="pkg-monitoring-chevron" aria-hidden="true">{host.ui.icons.chevronRight?.()}</span>
+          </button>}
         </div>
         <p className="pkg-monitoring-note">{t("Totals for the whole machine, shared by every project on it.", "Підсумки для всього комп’ютера, спільні для всіх його проєктів.")}</p>
       </section>

@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { authBootstrapPhase, claimLinkSessionBounce, claimOwnerSessionRenewal } from "./authBootstrap.ts";
-import { desktopBridge, localDesktopBridge } from "./desktopBridge.ts";
+import { localDesktopBridge } from "./desktopBridge.ts";
 import { fetchAuthStatus } from "./authClient.ts";
 import { Button } from "./components/ui/index.ts";
 import { POLYTH_MARK_SRC } from "./brandAsset.ts";
@@ -20,6 +20,9 @@ import { installNativeConnectionCommands, isLinkClientPage, returnToConnectionHu
 import { applySettingsToDom } from "./settings.ts";
 import { applyUiSettings } from "./uiPrefs.ts";
 import { setNativeKeyboardInset, setNativeKeyboardMotion, startMobileViewport } from "./mobileViewport.ts";
+import { setNativeLowPowerMode } from "./lowPowerMode.ts";
+import { applyDeviceTier } from "./deviceTier.ts";
+import { applyLegacyEngine, offerEngineUpdate } from "./legacyEngine.ts";
 import { startViewportProbe } from "./viewportProbe.ts";
 import {
   closePackageWindow,
@@ -49,10 +52,12 @@ import { installRuntimeEpochBanner } from "./components/RuntimeEpochBanner.tsx";
 import { installDesktopIntegration, installDesktopWindowChrome } from "./desktop.tsx";
 import { exposeWidgets } from "./widgets/catalog.ts";
 import { bootPackages } from "./packages/registry.ts";
-import { getLocaleSnapshot, subscribeLocale } from "./i18n/index.ts";
+import { ensureLocale, getLocale, getLocaleSnapshot, subscribeLocale } from "./i18n/index.ts";
 import App from "./App.tsx";
 import LockScreen from "./components/LockScreen.tsx";
 import PasswordChangeScreen from "./components/PasswordChangeScreen.tsx";
+import InvitationScreen from "./components/InvitationScreen.tsx";
+import { forgetInvitationCode, takeInvitationCode } from "./invitationLink.ts";
 import { DesktopServerExit } from "./components/DesktopServerSwitcher.tsx";
 import SetupScreen from "./components/SetupScreen.tsx";
 import { dismissTopEscapeLayer } from "./useEscape.ts";
@@ -63,7 +68,13 @@ import { isNativeMobile, isPolythLinkLoopbackOrigin } from "@polyth/mobile/runti
 import { handleNativeBack } from "./nativeMobile.ts";
 import { applyBackgroundToDom } from "./backgrounds.ts";
 import { restoreCustomWallpaper } from "./customWallpaperMemory.ts";
-import { autoEnableNativePush, openPendingNativePushAfterHydration, reconcileNativePushForeground } from "./nativePush.ts";
+import {
+  autoEnableNativePush,
+  claimNativePushOpenAtBoot,
+  openPendingNativePushAfterHydration,
+  reconcileNativePushForeground,
+  startNativePushOpen,
+} from "./nativePush.ts";
 import { installLiveActivity } from "./nativeLiveActivity.ts";
 import { isClientSettingsSettled, restoreRememberedLook, subscribeClientSettingsSettled } from "./settingsSync.ts";
 import { launchVeil, reloadBehindVeil } from "./launchVeil.ts";
@@ -88,6 +99,14 @@ else {
 }
 
 applySettingsToDom(getState().settings);
+applyDeviceTier();
+// An engine too old for the styles (legacyEngine.ts) is marked before the
+// first paint and offered its update once the shell has settled.
+if (applyLegacyEngine()) {
+  window.setTimeout(() => {
+    void ensureLocale(getLocale()).then(() => offerEngineUpdate());
+  }, 4000);
+}
 applyUiSettings();
 applyBackgroundToDom();
 // The native app's WebView ends at the keyboard, so its frame can be the
@@ -161,6 +180,7 @@ installNativeMobileIntegration({
   },
   setKeyboardInset: setNativeKeyboardInset,
   setKeyboardMotion: setNativeKeyboardMotion,
+  setLowPowerMode: setNativeLowPowerMode,
 });
 installShell();
 installNativeConnectionCommands();
@@ -174,6 +194,9 @@ const bootOnce = (): void => {
   booted = true;
   void bootPackages().catch((error: unknown) =>
     console.error("[polyth] web package boot failed", error)).finally(noteLaunchPackagesSettled);
+  // A tapped notification's chat is looked up while the launch loads, so the
+  // launch lands on it instead of the remembered one.
+  startNativePushOpen();
   const hydrated = init();
   // The veil lifts on the first restored screen, the remembered navigator's
   // included; what follows waits for the server's own answer.
@@ -186,6 +209,9 @@ const bootOnce = (): void => {
     void autoEnableNativePush().catch(() => undefined);
   });
 };
+
+// Taken before anything renders, so the code leaves the address bar at once.
+let invitationCode = takeInvitationCode();
 
 type BootstrapPhase = "checking" | "setup" | "restart" | "locked" | "password-change" | "ready" | "unavailable";
 
@@ -223,7 +249,11 @@ function Root() {
           await hydrateNavigatorState(clientAccountPersistenceScope());
           if (await lookRestored) noteLaunchLookRestored();
           if (cancelled || invalidated) return;
+          // A tap the native app kept for this page is claimed ahead of the
+          // foreground reconcile's round trips: unclaimed, it goes to the hub.
+          const tapClaimed = claimNativePushOpenAtBoot().catch(() => undefined);
           await reconcileNativePushForeground(true).catch(() => undefined);
+          await tapClaimed;
         }
         if (!cancelled && !invalidated) setPhase(nextPhase);
       })
@@ -256,12 +286,17 @@ function Root() {
   useEffect(() => { noteLaunchPhase(phase); }, [phase]);
 
   if (phase === "checking") return null;
+  if (invitationCode && (phase === "locked" || phase === "password-change")) {
+    return <InvitationScreen key={locale} code={invitationCode} onDone={() => { invitationCode = null; reloadBehindVeil(); }} />;
+  }
+  // Someone already signed in here has no use for the link.
+  if (invitationCode && phase === "ready") { forgetInvitationCode(); invitationCode = null; }
   if (phase === "unavailable") return (
     <div className="lock-screen">
       <div className="lock-card">
         <img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" />
         <h1>{tr("lockscreen.polythIsLocked")}</h1>
-        <p className="lock-hint" role="status">{tr("lockscreen.couldnTReachTheServer")}</p>
+        <p className="lock-hint ui-meta" role="status">{tr("lockscreen.couldnTReachTheServer")}</p>
         <Button onClick={reloadBehindVeil}>{tr("common.retry")}</Button>
         <DesktopServerExit />
       </div>

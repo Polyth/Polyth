@@ -37,7 +37,7 @@ export const openCodeProcessIsLocal = (endpoint?: RuntimeEndpoint): boolean => {
   }
 };
 
-export const INTERACTIVE_PROVIDER_AUTH_MESSAGE =
+const INTERACTIVE_PROVIDER_AUTH_MESSAGE =
   "Authentication is managed by this deployment and cannot be changed here.";
 
 export const interactiveProviderAuthUnavailable = () =>

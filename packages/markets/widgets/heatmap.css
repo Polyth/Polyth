@@ -223,8 +223,6 @@
   z-index: 4;
   place-items: center;
   background: color-mix(in srgb, var(--panel) 82%, transparent);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 @container (max-width: 640px) {

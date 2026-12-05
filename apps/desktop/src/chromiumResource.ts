@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { isAbsolute, join, normalize, relative, resolve } from "node:path";
 
-export interface StagedChromiumMetadata {
+interface StagedChromiumMetadata {
   schemaVersion: 1;
   platform: string;
   arch: string;

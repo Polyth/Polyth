@@ -4,11 +4,11 @@ import {
   sessionAccessAtLeast,
   type CreateConversationInput,
   type ForkResult,
+  type Project,
   type ProjectService,
   type SessionMoveHooks,
   type SessionMoveInput,
   type SessionMovePreview,
-  type SessionAccessLevel,
   type SessionMoveResult,
   type SessionPerson,
   type SessionProjection,
@@ -23,6 +23,7 @@ import {
 import type { CanonicalResource } from "@polyth/control-plane/resources";
 import type { SessionCreationAudience, SessionSharingService as SessionServiceSharing } from "./sessionSharing.ts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
+import { directConversationKey } from "./directConversation.ts";
 import { defaultSessionVisibility, projectAudience, sessionAudience, spaceMemberMayWiden } from "./sessionSharing.ts";
 
 const recovery = (): Error => Object.assign(
@@ -260,10 +261,20 @@ export function canonicalSessionService(
     return projection;
   };
 
+  /** The people room is a folder nobody chose: an agent has nothing to work
+   *  on there, and no native session is looked for or brought in. A session
+   *  started from one of its chats names a project. */
+  const refuseAgentIn = (project: Project | undefined): void => {
+    if (project?.people) {
+      throw Object.assign(new Error("a chat with an agent needs a project"), { code: "invalid-input", reason: "project-required" });
+    }
+  };
+
   const create: SessionService["create"] = async (input, admission): Promise<SessionRef> => {
     requireMutation();
     const project = await projects.get(input.projectId);
     if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
+    refuseAgentIn(project);
     // Isolation allocates the session id before creating its managed worktree.
     // Preserve that internal identity so the resource row, projection, marker,
     // and branch all describe the same canonical session.
@@ -302,6 +313,7 @@ export function canonicalSessionService(
     }
     const project = await projects.get(input.projectId);
     if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
+    refuseAgentIn(project);
     const sessionId = input.id?.trim() || randomUUID();
     if (await projectionIfPresent(sessionId)) {
       await requireActive(sessionId);
@@ -470,9 +482,10 @@ export function canonicalSessionService(
       conversationId: string,
       input: StartSessionFromConversationInput,
       admission?: TurnAdmission,
-      options?: { id?: string },
+      options?: { id?: string; projectId?: string },
     ): Promise<StartSessionFromConversationResult>;
     conversationForClientOperation?(clientOperationId: string): Promise<string | undefined>;
+    directConversationForKey?(directKey: string): Promise<string | undefined>;
     conversationSessionStart?(
       conversationId: string,
       clientOperationId: string,
@@ -485,16 +498,60 @@ export function canonicalSessionService(
    *  applied only after activation (the sharing authority refuses provisioning
    *  rows). The opening message is posted last so mention resolution sees the
    *  participant grants. */
-  const createConversation: NonNullable<SessionService["createConversation"]> = async (input, admission) => {
+  const createConversation: NonNullable<SessionService["createConversation"]> = async (rawInput, admission) => {
     requireMutation();
-    const project = await projects.get(input.projectId);
+    const direct = rawInput.direct === true;
+    if (direct && rawInput.projectId !== undefined) {
+      throw Object.assign(new Error("a direct chat belongs to no project"), { code: "invalid-input" });
+    }
+    // No project named: the chat lives in the Space's people room, which the
+    // first such chat brings into being.
+    let project: Project | undefined;
+    if (rawInput.projectId === undefined) {
+      if (!projects.ensurePeople) throw Object.assign(new Error("projectId is required"), { code: "invalid-input" });
+      project = await projects.ensurePeople();
+    } else {
+      project = await projects.get(rawInput.projectId);
+      // The people room is reached by leaving the project out, never by id.
+      if (project?.people) project = undefined;
+    }
     if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
+    const input: CreateConversationInput = { ...rawInput, projectId: project.id };
     const clientOperationId = typeof input.clientOperationId === "string" && input.clientOperationId.trim()
       ? input.clientOperationId.trim()
       : undefined;
     if (clientOperationId) {
       const prior = await conversationBase.conversationForClientOperation?.(clientOperationId);
       if (prior) return { id: prior };
+    }
+    // This request's text joins the pair's chat that already exists. A retry of
+    // the request that is creating that chat posts nothing: the creating call
+    // sends the opening, with its mention, and posting here first would
+    // replace it.
+    const addToDirect = async (sessionId: string): Promise<void> => {
+      if (clientOperationId
+        && await conversationBase.conversationForClientOperation?.(clientOperationId) === sessionId) return;
+      await base.postPersonMessage!(sessionId, {
+        text: rawInput.text,
+        ...(clientOperationId ? { clientOperationId } : {}),
+      }, admission);
+    };
+    if (direct) {
+      // The pair's chat already exists: this is one more message in it. The
+      // key holds the caller's own id, so only one of its two people can ever
+      // reach it here, and posting goes through the caller's access as usual.
+      const others = (Array.isArray(input.participants) ? input.participants : [])
+        .filter((id): id is string => typeof id === "string" && id !== "" && id !== ctx.userId);
+      const other = new Set(others).size === 1 ? others[0] : undefined;
+      // Someone who has left the Space falls through to the ordinary
+      // membership refusal, even though the pair's chat is still there.
+      const existing = other && projectAudience(ctx.spaceId, project.id).some((person) => person.userId === other)
+        ? await conversationBase.directConversationForKey?.(directConversationKey(ctx.spaceId, ctx.userId, other))
+        : undefined;
+      if (existing) {
+        await addToDirect(existing);
+        return { id: existing };
+      }
     }
     const sessionId = randomUUID();
     const operationId = randomUUID();
@@ -517,6 +574,9 @@ export function canonicalSessionService(
         if (raced && (raced.lifecycle === "provisioning" || raced.lifecycle === "quarantined")) {
           try { security.resources.abortMissingDomain(operationId, raced.revision); } catch { /* prior row wins */ }
         }
+        // Lost the race for the pair's chat to the other person's first
+        // message: this text still belongs in the chat that won.
+        if (direct) await addToDirect(result.id);
         return result;
       }
       const projection = await base.snapshot(sessionId);
@@ -585,6 +645,29 @@ export function canonicalSessionService(
       const prior = await conversationBase.conversationSessionStart?.(conversationId, clientOperationId);
       if (prior) return prior;
     }
+    // A conversation in the people room has no project to hand the agent:
+    // the person names one they can open. Anywhere else the session stays in
+    // the conversation's own project.
+    const home = await projects.get(conversation.projectId);
+    let targetProjectId = conversation.projectId;
+    if (home?.people) {
+      // A project closed to this person reads like an unknown one.
+      const chosen = typeof input.projectId === "string" && input.projectId
+        ? await projects.get(input.projectId).catch((cause: unknown) => {
+          if ((cause as { code?: unknown } | null)?.code !== "not-found") throw cause;
+          return undefined;
+        })
+        : undefined;
+      if (typeof input.projectId !== "string" || !input.projectId) {
+        throw Object.assign(new Error("choose a project for the session"), { code: "invalid-input", reason: "project-required" });
+      }
+      if (!chosen || chosen.people || chosen.parentProjectId) {
+        throw Object.assign(new Error("project not found"), { code: "not-found" });
+      }
+      targetProjectId = chosen.id;
+    } else if (input.projectId !== undefined && input.projectId !== conversation.projectId) {
+      throw Object.assign(new Error("this conversation already belongs to a project"), { code: "invalid-input" });
+    }
     const sessionId = randomUUID();
     const operationId = randomUUID();
     const grantById = new Map<string, "view" | "collaborate" | "manage">();
@@ -600,14 +683,14 @@ export function canonicalSessionService(
       kind: "session",
       orgId: org.id,
       spaceId: ctx.spaceId,
-      parentId: conversation.projectId,
+      parentId: targetProjectId,
       ownerPrincipalId: ctx.userId,
       createdBy: ctx.userId,
       visibility: grants.length > 0 ? "restricted" : "private",
     });
     let activated = false;
     try {
-      const result = await conversationBase.startSessionFromConversation!(conversationId, input, admission, { id: sessionId });
+      const result = await conversationBase.startSessionFromConversation!(conversationId, input, admission, { id: sessionId, projectId: targetProjectId });
       if (result.sessionId !== sessionId) {
         const raced = resource(sessionId);
         if (raced && (raced.lifecycle === "provisioning" || raced.lifecycle === "quarantined")) {
@@ -662,6 +745,11 @@ export function canonicalSessionService(
 
   const archive: SessionService["archive"] = async (sessionId): Promise<void> => {
     requireMutation();
+    // A direct chat is where either person's next words go; set aside, it
+    // would refuse them, and only its owner could bring it back.
+    if ((await readProjection(sessionId)).directPeople) {
+      throw Object.assign(new Error("A direct chat stays with its two people. Delete it to start over."), { code: "conflict", reason: "direct-chat" });
+    }
     // Like the base archive this is idempotent: a subtree archive revisits
     // members that were archived earlier and must not fail on them.
     if ((await readProjection(sessionId)).status === "archived" && resource(sessionId)?.lifecycle === "archived") return;
@@ -840,8 +928,15 @@ export function canonicalSessionService(
         };
       }
       if (property === "list") return reconciledList;
+      if (property === "backendSessions" && target.backendSessions) {
+        return async (projectId: string) => {
+          refuseAgentIn(await projects.get(projectId));
+          return target.backendSessions!(projectId);
+        };
+      }
       if (property === "sync") {
         return async (projectId: string) => {
+          refuseAgentIn(await projects.get(projectId));
           await reconcileMissingDeletes();
           return admitAll(await target.sync(projectId));
         };
@@ -849,6 +944,7 @@ export function canonicalSessionService(
       if (property === "importBackendSessions" && target.importBackendSessions) {
         return async (projectId: string, backendIds: string[]) => {
           requireMutation();
+          refuseAgentIn(await projects.get(projectId));
           const rows = await target.importBackendSessions!(projectId, backendIds);
           for (const projection of rows) adoptCreated(projection, ctx.userId, { visibility: defaultSessionVisibility(ctx) });
           return rows;

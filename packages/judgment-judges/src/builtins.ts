@@ -9,11 +9,11 @@ import type { SpaceContext } from "@polyth/contracts";
 import { clipHead, clipTail, type TurnEvidence } from "./evidence.ts";
 import { PACKAGE_ID, type AssessmentData } from "./types.ts";
 
-export const COMPLETION_CHECK_USE = "judges.completion-check";
-export const NEEDS_YOU_USE = "judges.needs-you";
-export const VERIFY_FOLLOW_UP = "Please verify the change you just described: run the relevant tests or checks and show me the output.";
+const COMPLETION_CHECK_USE = "judges.completion-check";
+const NEEDS_YOU_USE = "judges.needs-you";
+const VERIFY_FOLLOW_UP = "Please verify the change you just described: run the relevant tests or checks and show me the output.";
 
-export const COMPLETION_CHECK: JudgmentUseDescriptor = {
+const COMPLETION_CHECK: JudgmentUseDescriptor = {
   id: COMPLETION_CHECK_USE, packageId: PACKAGE_ID, order: 20,
   title: "Completion check",
   description: "After each turn, asks whether the work the assistant says is done was actually verified by commands, tests or file changes in that turn.",
@@ -28,7 +28,7 @@ export const COMPLETION_CHECK: JudgmentUseDescriptor = {
   ],
 };
 
-export const NEEDS_YOU: JudgmentUseDescriptor = {
+const NEEDS_YOU: JudgmentUseDescriptor = {
   id: NEEDS_YOU_USE, packageId: PACKAGE_ID, order: 21,
   title: "Waiting for you",
   description: "After each turn, reads the end of the assistant's last message and asks whether it is waiting for you to answer or decide.",

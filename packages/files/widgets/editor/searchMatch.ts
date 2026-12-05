@@ -2,7 +2,7 @@
 // A contiguous case-insensitive hit wins; otherwise the query's characters
 // in order (the server's fuzzy scorer also accepts subsequences).
 
-export interface MatchSegment { text: string; hit: boolean }
+interface MatchSegment { text: string; hit: boolean }
 
 export function matchSegments(name: string, query: string): MatchSegment[] {
   const needle = query.trim().toLocaleLowerCase();

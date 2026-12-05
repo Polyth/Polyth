@@ -1,7 +1,8 @@
 // Attachment sanitation for /api/sessions/:id/message. Pure shape checks
 // live here (testable without IO); existence checks stay in the session
 // service where the project root is known.
-import { parseBrowserContext, type AttachmentRef, type BrowserContext } from "@polyth/contracts";
+import { resolve } from "node:path";
+import { parseBrowserContext, type AttachmentRef, type BrowserContext, type Project } from "@polyth/contracts";
 
 const MAX_ATTACHMENTS = 50;
 export const MAX_TURN_ATTACHMENTS = MAX_ATTACHMENTS;
@@ -59,6 +60,42 @@ function isSafeRelPath(rel: unknown): rel is string {
   if (rel.includes("\0")) return false;
   if (rel.startsWith("/") || /^[A-Za-z]:[\\/]/.test(rel)) return false;
   return !rel.split(/[/\\]/).some((seg) => seg === "..");
+}
+
+/** The folder of one chat in the people room, whose `_inbox` every chat there
+ *  shares: `_inbox/<sessionId>`. Undefined for an id that is not one plain,
+ *  visible path segment. */
+function chatInboxFolder(sessionId: string): string | undefined {
+  return /^(?!\.)[^/\\\0]+$/.test(sessionId) ? `_inbox/${sessionId}` : undefined;
+}
+
+/** Whether `path` is one of that chat's own files: a visible file directly in
+ *  its folder. */
+export function isChatInboxPath(path: string, sessionId: string): boolean {
+  const folder = chatInboxFolder(sessionId);
+  return folder !== undefined && path.startsWith(`${folder}/`)
+    && /^(?!\.)[^/\\\0]+$/.test(path.slice(folder.length + 1));
+}
+
+/** A chat with no project holds only its own files, in a room whose folder
+ *  every chat there shares. The first ref that names anything else there, for
+ *  a project that is that room; undefined for every other project. */
+export function foreignRoomAttachment(
+  project: Pick<Project, "people"> | undefined, refs: readonly AttachmentRef[], sessionId: string,
+): AttachmentRef | undefined {
+  if (!project?.people) return undefined;
+  // A browser capture is named by an artifact id that no chat owns, so it
+  // cannot be told from another chat's: the room takes none.
+  return refs.find((ref) => ref.kind === "browser-context" || (ref.path !== undefined
+    && (ref.repositoryId !== undefined || !isChatInboxPath(ref.path, sessionId))));
+}
+
+/** The directory holding one people-room chat's own files, under the room's
+ *  real folder (`ProjectRegistry.peopleRoomFolder`: no `Project` carries it).
+ *  Undefined without that folder or for an id that names no folder. */
+export function roomChatDirectory(roomFolder: string | undefined, sessionId: string): string | undefined {
+  const folder = chatInboxFolder(sessionId);
+  return roomFolder === undefined || folder === undefined ? undefined : resolve(roomFolder, folder);
 }
 
 /**

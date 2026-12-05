@@ -9,12 +9,12 @@ import { parseTodoRuleSettings, TODOS_PACKAGE_ID, type TodoRuleSettings } from "
 
 const VERSION = 1;
 
-export interface TodoRuleSettingsState {
+interface TodoRuleSettingsState {
   revision: number;
   settings: TodoRuleSettings;
 }
 
-export interface TodoRuleSettingsStore {
+interface TodoRuleSettingsStore {
   read(): TodoRuleSettingsState;
   save(settings: unknown, expectedRevision: number): TodoRuleSettingsState;
 }

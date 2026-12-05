@@ -6,7 +6,7 @@ import {
   type PersistenceScope,
 } from "./clientPersistence.ts";
 
-export interface ClientReliabilityContext {
+interface ClientReliabilityContext {
   connectionScope: string;
   spaceId: string;
 }

@@ -11,7 +11,6 @@ export interface LimitWindowsCopy {
   unavailableTitle: string;
   unavailableBody: string;
   loadFailed: string;
-  saveFailed: string;
   viewOnly: string;
   staleReading: string;
   private: string;
@@ -98,7 +97,6 @@ const en: LimitWindowsCopy = {
   unavailableTitle: "Not available here",
   unavailableBody: "Limit windows need a trusted local server with Usage turned on.",
   loadFailed: "Limit windows could not be loaded",
-  saveFailed: "This change was not saved.",
   viewOnly: "Only a harness manager can change this account.",
   staleReading: "Usage can't read this account right now, so this may be out of date.",
   private: "Your private login",
@@ -183,7 +181,6 @@ const uk: LimitWindowsCopy = {
   unavailableTitle: "Тут недоступно",
   unavailableBody: "Вікнам лімітів потрібен довірений локальний сервер з увімкненим Usage.",
   loadFailed: "Не вдалося завантажити вікна лімітів",
-  saveFailed: "Цю зміну не збережено.",
   viewOnly: "Змінювати цей акаунт може лише керівник харнесів.",
   staleReading: "Usage зараз не може прочитати цей акаунт, тому дані можуть бути застарілі.",
   private: "Ваш приватний логін",

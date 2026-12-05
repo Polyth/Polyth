@@ -345,9 +345,9 @@ export default function ChatResponseFooter({
           size="regular"
           className="chat-response-logo"
         />
-        <span className="chat-response-model" title={modelName}>{modelName}</span>
+        <span className="chat-response-model ui-ellipsis" title={modelName}>{modelName}</span>
         {viaAccount && (
-          <span className="chat-response-account" title={tr("timeline.viaAccount", { name: viaAccount })}>
+          <span className="chat-response-account ui-ellipsis" title={tr("timeline.viaAccount", { name: viaAccount })}>
             ({viaAccount})
           </span>
         )}

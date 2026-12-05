@@ -10,7 +10,7 @@ export const MAX_THUMB_LOADS = 2;
  *  an `<img>` never retries by itself and the tile would stay broken. */
 export const THUMB_RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000, 12_000];
 
-export interface ThumbQueue {
+interface ThumbQueue {
   /** Calls `grant` once a slot is free. The result gives the slot back, or
    *  leaves the line if none was granted yet; calling it again does nothing. */
   request(grant: () => void): () => void;

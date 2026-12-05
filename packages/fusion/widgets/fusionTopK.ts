@@ -3,7 +3,7 @@
 // confirms the sources. Reads the same use id the Multirun package registers.
 import type { ModelRef, SessionEvent } from "@polyth/contracts";
 
-export interface ScoredSource {
+interface ScoredSource {
   /** `providerID/modelID`, the key Fusion's source picker uses. */
   model: string;
   score: number;

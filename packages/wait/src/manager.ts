@@ -8,13 +8,13 @@ import type { Disposable, JsonObject, SessionWaitChange, SpaceContext, ToolExecu
 import { atomicWriteSync } from "@polyth/plugins/atomic-write";
 import { SESSION_ATTENTION_SERVICE, type ServerPackageHost } from "@polyth/plugins";
 import type { WaitConditionProvider, WaitConditionRegistry } from "./index.ts";
-import { allowedRoots, confineFile, fail, fileAppeared, identifyProcess, processGone, workspaceRoots, type ProcessIdentity } from "./local.ts";
+import { allowedRoots, confineFile, fail, fileAppeared, identifyProcess, nativeBackgroundTaskOf, processGone, workspaceRoots, type ProcessIdentity } from "./local.ts";
 
 /** A wait is the host's `SessionWait`: the chat's projection lists it. */
-export const WAIT_STARTED_EVENT = SESSION_WAIT_ARMED_EVENT;
-export const WAIT_ENDED_EVENT = SESSION_WAIT_ENDED_EVENT;
+const WAIT_STARTED_EVENT = SESSION_WAIT_ARMED_EVENT;
+const WAIT_ENDED_EVENT = SESSION_WAIT_ENDED_EVENT;
 export const MAX_PENDING_PER_CHAT = 8;
-export const MAX_PENDING_PER_SPACE = 200;
+const MAX_PENDING_PER_SPACE = 200;
 const DEFAULT_TIMEOUT_MINUTES = 120;
 const MAX_SEND_ATTEMPTS = 10;
 const BACKOFF_BASE_MS = 10_000;
@@ -22,10 +22,10 @@ const BACKOFF_CAP_MS = 15 * 60_000;
 const PRUNE_AFTER_MS = 24 * 3_600_000;
 const FILE = "waits.json";
 
-export type WaitKind = "pid" | "file" | "seconds" | (string & {});
-export type WaitState = "pending" | "firing" | "done" | "cancelled";
+type WaitKind = "pid" | "file" | "seconds" | (string & {});
+type WaitState = "pending" | "firing" | "done" | "cancelled";
 
-export interface WaitRecord {
+interface WaitRecord {
   id: string;
   spaceId: string;
   projectId: string;
@@ -159,12 +159,13 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     timer.unref?.();
   };
 
-  const chatState = async (record: WaitRecord): Promise<"ok" | "gone"> => {
+  /** "busy" while a turn runs: a wake sent now waits for that turn to end. */
+  const chatState = async (record: WaitRecord): Promise<"ok" | "busy" | "gone"> => {
     const projection = await host.store.projection(record.sessionId).catch(() => null);
     if (!projection || projection.projectId !== record.projectId) return "gone";
     if (projection.spaceId && projection.spaceId !== record.spaceId) return "gone";
     if (projection.status === "archived" || (projection as { archived?: boolean }).archived) return "gone";
-    return "ok";
+    return projection.status === "working" || projection.status === "waiting" ? "busy" : "ok";
   };
 
   const cancelSilently = async (record: WaitRecord): Promise<void> => {
@@ -184,16 +185,22 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
   const withNote = (record: WaitRecord, text: string): string =>
     `${text}${record.note ? `\nYour note: ${record.note}` : ""}\nContinue your task.`;
 
+  /** Said when the chat is mid-turn as the wait fires: the wake reaches it
+   *  only after that turn, which may already have dealt with the same thing. */
+  const lateNote = (at: number): string =>
+    `\nThis happened at ${new Date(at).toISOString().slice(11, 19)} UTC, while you were busy with another turn, so this message waited for that turn to end. If you already dealt with it there, there is nothing more to do.`;
+
   /** Persist "firing", send, persist "done"; a failed send retries later. */
   const fire = async (record: WaitRecord, outcome: string, text: string): Promise<void> => {
+    const state = await chatState(record);
     if (record.state === "pending") {
       record.state = "firing";
       record.outcome = outcome;
-      record.text = withNote(record, text);
+      record.text = withNote(record, state === "busy" && outcome !== "timed-out" ? `${text}${lateNote(now())}` : text);
       record.attempts = 0;
       save(record.spaceId);
     }
-    if (await chatState(record) === "gone") { await cancelSilently(record); return; }
+    if (state === "gone") { await cancelSilently(record); return; }
     const person: SpaceContext | undefined = host.personSpaceContext?.(record.actorUserId, record.spaceId);
     try {
       if (!person) throw fail("forbidden", "The person this wait acts for is no longer a member of this Space.");
@@ -366,6 +373,14 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
       if (project.remote) throw fail("unsupported", `This chat runs on a remote host, so a ${condition} on it cannot be watched from this machine. Use seconds or github_run.`);
       if (condition === "pid") {
         const identity = await identifyProcess(input.pid, platform, workspaceRoots(ctx.cwd, project.path));
+        // The harness already wakes the chat when its own background task
+        // ends; a second wake for the same exit would only arrive late.
+        const nativeTasks = projection.nativeBackgroundTasks?.tasks ?? [];
+        const taskId = nativeBackgroundTaskOf(identity.pid, nativeTasks.map((task) => task.id), platform);
+        if (taskId) {
+          const description = nativeTasks.find((task) => task.id === taskId)?.description;
+          return `No wait was registered: process ${identity.pid} belongs to your background task ${taskId}${description ? ` (${description})` : ""}, and your harness wakes this chat itself when that task ends. End your turn now; do not poll.`;
+        }
         target = { ...identity };
         label = `process ${identity.pid}${identity.label ? ` (${identity.label})` : ""}`;
       } else {

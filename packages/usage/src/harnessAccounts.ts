@@ -7,7 +7,10 @@ import type { QuotaProvider, UsageLimitAccount, UsageLimitService } from "./limi
 import { resolveQuotaRuntime, type QuotaDiscoveryOptions, type QuotaRuntime } from "./opencodeAuth.ts";
 import { createAntigravityProvider } from "./providers/antigravity.ts";
 import { createClaudeProvider } from "./providers/claude.ts";
+import { createCursorProvider } from "./providers/adapters.ts";
 import { createCodexProvider } from "./providers/codex.ts";
+import { createVibeProvider } from "./providers/vibe.ts";
+import { createXaiProvider } from "./providers/xai.ts";
 
 type AccountSourceFactory = (
   runtime: QuotaRuntime,
@@ -19,14 +22,20 @@ const ACCOUNT_SOURCES: Readonly<Record<string, AccountSourceFactory>> = {
   claude: createClaudeProvider,
   codex: createCodexProvider,
   antigravity: createAntigravityProvider,
+  vibe: createVibeProvider,
+  // `configDir` is the account's `XDG_CONFIG_HOME`; its login is `cursor/auth.json`.
+  cursor: createCursorProvider,
+  // Grok Build accounts bill the xAI source; `configDir` is the account's `GROK_HOME`.
+  xai: createXaiProvider,
 };
 
 export interface HarnessAccountLimitsOptions {
   limits: Pick<UsageLimitService, "register" | "unregister">;
   /** Registered harness providers; read on every reconcile. */
   harnesses(): readonly HarnessProvider[];
-  /** Source ids registered by other means; an account never replaces one. */
-  reserved: ReadonlySet<string>;
+  /** Source ids registered by other means; an account never replaces one.
+   *  Read on every reconcile, so a source a package adds later is kept too. */
+  reserved: Pick<ReadonlySet<string>, "has">;
   discovery?: QuotaDiscoveryOptions;
 }
 

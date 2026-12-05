@@ -37,7 +37,7 @@ import {
   prefetchSessionTail,
   refreshSessions,
 } from "../../init.ts";
-import { openSessionSharing, setRailPlugin, setSidebarOpen, setUiError, startFreshSession, useActiveModel, useStore, workspaceProjectId } from "../../store.ts";
+import { openSessionSharing, setUiError, startFreshSession, useActiveModel, useStore, workspaceProjectId } from "../../store.ts";
 import { canManageSession, ownerName } from "../../sessionSharing.ts";
 import { SessionSharingLine } from "../ShareSessionDialog.tsx";
 import { useResolvedCapabilities } from "../../capabilities.ts";
@@ -54,8 +54,9 @@ import SlotHost from "../slots/SlotHost.ts";
 import SessionHeaderStatus from "../SessionHeaderStatus.tsx";
 import Sheet, { SheetRow, SheetSection } from "./Sheet.tsx";
 import { isImeComposing } from "../input/editorCore.ts";
-import { archiveSessionWithPolicy, renameSessionTitle, toggleSessionPin } from "../../sessionActions.ts";
-import { confirmAlert } from "../../alerts.ts";
+import { archiveSessionWithPolicy, confirmSessionDelete, renameSessionTitle, sessionVerbs, toggleSessionPin } from "../../sessionActions.ts";
+import type { AlertOrigin } from "../../alerts.ts";
+import { directPartner, sessionDisplayTitle, teamSelfId, useTeamPerson } from "../../team.ts";
 import { friendlyError } from "../../settings.ts";
 import { useSessionSummaryPages } from "../../useSessionSummaryPages.ts";
 import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
@@ -70,6 +71,7 @@ import { useUiSettings } from "../../uiPrefs.ts";
 import { POLYTH_MARK_SRC } from "../../brandAsset.ts";
 import { MobileStatusIcon } from "./MobileStatusIcon.tsx";
 import MobileSessionMenu from "./MobileSessionMenu.tsx";
+import { openPhoneLayer, openPhoneNavigator } from "./openPhoneLayer.ts";
 import SessionBack from "../SessionBack.tsx";
 import {
   closeSessionStatusPopover,
@@ -284,9 +286,11 @@ function RecentSessionRow({
     }
   };
 
-  const archive = async () => {
+  // `origin`: the chosen menu row's rect, so a confirmation opens there as a
+  // card (as from the Navigator row menu), not as a bottom sheet.
+  const archive = async (origin?: AlertOrigin) => {
     try {
-      if (await archiveSessionWithPolicy(item)) {
+      if (await archiveSessionWithPolicy(item, origin ? { origin } : {})) {
         successFeedback();
         onChanged();
       }
@@ -296,15 +300,8 @@ function RecentSessionRow({
     }
   };
 
-  const remove = async () => {
-    const label = item.title || tr("sidebar.sessionlist.session");
-    const activity = item.isolation
-      ? ` ${tr("sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted")}`
-      : "";
-    if (!await confirmAlert(
-      tr("sidebar.sessionlist.deleteValueValueThisPermanentlyRemovesThe", { label, activity }),
-      { title: tr("sidebar.sessionlist.deleteSession"), confirmLabel: tr("common.delete") },
-    )) return;
+  const remove = async (origin?: AlertOrigin) => {
+    if (!await confirmSessionDelete(item, { origin })) return;
     try {
       await deleteSession(item.id);
       successFeedback();
@@ -336,8 +333,9 @@ function RecentSessionRow({
   };
 
   const manage = canManageSession(item);
+  const verbs = sessionVerbs(item, manage);
   const entries: MenuEntry[] = [
-    ...(manage ? [{
+    ...(verbs.rename ? [{
       id: "rename",
       label: tr("common.rename"),
       onSelect: () => { setTitle(item.title); setRenaming(true); },
@@ -352,23 +350,23 @@ function RecentSessionRow({
       label: item.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),
       onSelect: () => void togglePin(),
     },
-    ...(item.sharing ? [{
+    ...(item.sharing && verbs.share ? [{
       id: "share",
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       onSelect: () => openSessionSharing(item.id),
     } satisfies MenuEntry] : []),
     ...(manage ? [
       "separator",
-      {
+      ...(verbs.archive ? [{
         id: "archive",
         label: tr("common.archive"),
-        onSelect: () => void archive(),
-      },
+        onSelect: (context) => void archive(context?.origin),
+      } satisfies MenuEntry] : []),
       {
         id: "delete",
         label: tr("common.delete"),
         danger: true,
-        onSelect: () => void remove(),
+        onSelect: (context) => void remove(context?.origin),
       },
     ] satisfies MenuEntry[] : []),
   ];
@@ -396,7 +394,7 @@ function RecentSessionRow({
   const time = recentSessionTimestamp(item);
   return (
     <Menu
-      label={tr("sidebar.sessionlist.actionsForValue", { value: item.title || tr("sidebar.sessionlist.session") })}
+      label={tr("sidebar.sessionlist.actionsForValue", { value: sessionDisplayTitle(item) || tr("sidebar.sessionlist.session") })}
       entries={entries}
       align="end"
       phonePresentation="popover"
@@ -507,7 +505,7 @@ export function SessionQuickAccessSheet({
   const recentSection = (
     <SheetSection title={`${tr("mobile.island.recent")} · ${formatNumber(recentTotal ?? recent.length)}${recentTotalIncomplete ? "+" : ""}`}>
       {recent.length === 0 ? (
-        <p className="mobile-island-recent-empty" role="status">{tr("mobile.island.noRecent")}</p>
+        <p className="mobile-island-recent-empty ui-meta" role="status">{tr("mobile.island.noRecent")}</p>
       ) : (
         <div
           className="mobile-island-recent-scroll is-full-screen"
@@ -516,7 +514,7 @@ export function SessionQuickAccessSheet({
         >
           {recentGroups.map((group) => (
             <div className="mobile-island-recent-day" key={group.key}>
-              <h4 className="mobile-island-recent-day-label">{group.label}</h4>
+              <h4 className="mobile-island-recent-day-label ui-meta">{group.label}</h4>
               {group.sessions.map((item) => {
                 const itemStatus = resolveSessionStatus(item);
                 const itemTitle = sessionTitleOf(item, events);
@@ -559,7 +557,7 @@ export function SessionQuickAccessSheet({
               {isLoadingMore ? tr("mobile.island.loadingMore") : tr("mobile.island.loadMore")}
             </button>
           ) : recentTotal > 0 ? (
-            <p className="mobile-island-recent-end" role="status">{tr("mobile.island.allRecentShown")}</p>
+            <p className="mobile-island-recent-end ui-meta" role="status">{tr("mobile.island.allRecentShown")}</p>
           ) : null}
         </div>
       )}
@@ -658,7 +656,7 @@ export function SessionQuickAccessSheet({
       {activeSession && (
         <section className="mobile-island-current-session" aria-label={tr("mobile.sessionmenu.sessionTitle")}>
           <span>{tr("mobile.sessionmenu.sessionTitle")}</span>
-          <h2>{sessionTitle}</h2>
+          <h2 data-private="">{sessionTitle}</h2>
           <SessionSharingLine session={activeSession} onOpen={onClose} />
         </section>
       )}
@@ -692,8 +690,10 @@ export default function MobileSessionHeader() {
   const actionsIslandRef = useRef<HTMLDivElement | null>(null);
   const pages = useSessionSummaryPages({ projectId: projectId ?? undefined, archived: false }, surface === "island" && projectId !== null);
   const [recentVisibleLimit, setRecentVisibleLimit] = useState(ISLAND_RECENT_LIMIT);
+  // Re-reads the title once the other person of a direct chat is known.
+  useTeamPerson(session?.directPeople ? directPartner(session, teamSelfId()) : undefined);
   const title = session
-    ? displaySessionTitle(session.title, session.id, firstUserTextCached(events[session.id]) ?? draftTitleSource(session))
+    ? displaySessionTitle(sessionDisplayTitle(session), session.id, firstUserTextCached(events[session.id]) ?? draftTitleSource(session))
     : tr("mobile.island.newChat");
 
   const active = useMemo(
@@ -836,7 +836,7 @@ export default function MobileSessionHeader() {
     setSurface((current) => current === "island" ? null : "island");
   };
 
-  const openWorkspaceNavigation = () => {
+  const presentWorkspaceNavigation = () => {
     setSurface(null);
     const remembered = workspaceNav.lastPackageId;
     const capability = remembered
@@ -849,17 +849,15 @@ export default function MobileSessionHeader() {
     }
     showMobileWorkspaceHome();
   };
+  // The keyboard goes down before the Workspace (or its package) slides in.
+  const openWorkspaceNavigation = () => openPhoneLayer(presentWorkspaceNavigation);
 
   return <>
     <div className="mobile-session-floats" data-title-mode={mobileSessionTitle} aria-label={tr("mobile.island.workspaceNavigation")}>
       <GlassIsland className="mobile-float-navigation">
         {/* A subagent's Back to its parent chat, an agent's to its page. */}
         {session && <SessionBack sessionId={session.id} presentation="island" />}
-        <IconButton icon={MenuIcon} label={tr("mobile.island.openNavigation")} size="lg" variant="ghost" aria-expanded={sidebarOpen} onClick={() => {
-          hideMobileWorkspaceHome();
-          setRailPlugin(null);
-          setSidebarOpen(true);
-        }} />
+        <IconButton icon={MenuIcon} label={tr("mobile.island.openNavigation")} size="lg" variant="ghost" aria-expanded={sidebarOpen} data-draft-landing="navigator" onClick={openPhoneNavigator} />
       </GlassIsland>
       {mobileSessionTitle !== "hidden" && <TitleContainer
         className={`mobile-session-title-island${attentionCue ? ` attention-${attentionCue.kind}` : ""}`}
@@ -870,6 +868,7 @@ export default function MobileSessionHeader() {
           <button
             type="button"
             className="mobile-session-selector"
+            data-private=""
             data-conversation={conversation ? "" : undefined}
             aria-label={
               conversation
@@ -901,15 +900,21 @@ export default function MobileSessionHeader() {
                   never the part an ellipsis cuts off. */}
               <span className="mobile-island-title-text">
                 {!attentionCue && (
-                  <SessionHeaderStatus context={{ projectId: projectId ?? null, sessionId: session?.id ?? null, workspaceMode: "chat" }} />
+                  <SessionHeaderStatus form="marks" context={{ projectId: projectId ?? null, sessionId: session?.id ?? null, workspaceMode: "chat" }} />
                 )}
                 {activeTitleText}
               </span>
-              {/* Whose chat it is: words, so they get a quiet line of their own. */}
-              {!attentionCue && !conversation && session?.sharing?.owner && (
-                <span className="mobile-island-owner" title={tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) })}>
-                  <span className="sr-only">{tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) })}</span>
-                  <span aria-hidden="true">{ownerName(session.sharing.owner)}</span>
+              {/* What the chat is and whose: words, so they share one quiet line
+                  under the title and never take room from the name. */}
+              {!attentionCue && (
+                <span className="mobile-island-context">
+                  <SessionHeaderStatus form="words" context={{ projectId: projectId ?? null, sessionId: session?.id ?? null, workspaceMode: "chat" }} />
+                  {!conversation && session?.sharing?.owner && (
+                    <span className="mobile-island-owner" title={tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) })}>
+                      <span className="sr-only">{tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) })}</span>
+                      <span aria-hidden="true">{ownerName(session.sharing.owner)}</span>
+                    </span>
+                  )}
                 </span>
               )}
             </span>

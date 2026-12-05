@@ -29,7 +29,7 @@ export interface ProjectCapabilitySeedInput {
   rightRailDestination?: boolean;
 }
 
-export interface ProjectCapabilityPlacement {
+interface ProjectCapabilityPlacement {
   tier: "primary" | "more" | "technical";
   rank: number;
 }
@@ -206,7 +206,7 @@ export function selectInitialWorkbenchProfile(
       || left.profile.id.localeCompare(right.profile.id))[0]?.profile.id ?? null;
 }
 
-export interface ProjectSetupRecovery {
+interface ProjectSetupRecovery {
   canExit: boolean;
   canRetry: boolean;
   exitKind: "open-anyway" | "close" | null;

@@ -2,7 +2,7 @@
 // MCP config service (secret non-disclosure, duplicate names, apply rollback).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RouteRequest, SpaceContext } from "@polyth/contracts";
@@ -25,6 +25,63 @@ const spaceOf = (dir: string, id = "spc_test"): SpaceContext => {
 };
 const mcpOf = (dir: string, extra?: Pick<Parameters<typeof createMcpConfigService>[0], "onChanged" | "inspect">) =>
   createMcpConfigService({ dataDir: dir, deployment: "local-trusted", defaultSpaceId: "spc_test", ...extra });
+
+test("client settings: a failed disk write changes nothing a reader, retry or restart can see", { skip: process.getuid?.() === 0 }, () => {
+  const dir = join(tmp(), "store");
+  const file = join(dir, "client-settings.json");
+  const svc = createClientSettings({ file });
+  const first = svc.put("usr_a", { ui: { fontSize: "m" } }, 0);
+  assert.equal(first.revision, 1);
+
+  chmodSync(dir, 0o500); // the atomic temp file cannot be created
+  try {
+    assert.throws(() => svc.put("usr_a", { ui: { fontSize: "xl" } }, 1));
+    assert.throws(() => svc.patchSection("usr_a", "modelVisibility", { hidden: ["x"] }));
+    // Memory did not adopt the unsaved write: same revision, same value.
+    assert.deepEqual(svc.get("usr_a"), first);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+
+  // The client's retry carries the revision it last saw. It must succeed,
+  // not read back its own unsaved value as a conflict and call it saved.
+  const retried = svc.put("usr_a", { ui: { fontSize: "xl" } }, 1);
+  assert.equal(retried.revision, 2);
+  assert.deepEqual(createClientSettings({ file }).get("usr_a").settings, { ui: { fontSize: "xl" } });
+});
+
+test("behavior: a failed or stale write changes nothing and announces nothing", { skip: process.getuid?.() === 0 }, async () => {
+  const dir = join(tmp(), "store");
+  let changes = 0;
+  const svc = createBehaviorService({
+    file: join(dir, "behavior.md"),
+    policyFile: join(dir, "policy.json"),
+    onChanged: async () => { changes += 1; },
+  });
+  const first = await svc.put("one", behaviorRevision(""));
+
+  chmodSync(dir, 0o500);
+  try {
+    await assert.rejects(() => svc.put("two", first.revision));
+    await assert.rejects(() => svc.putSubagentPolicy(false));
+    assert.deepEqual(await svc.get(), first);
+    assert.deepEqual(await svc.subagentPolicy(), { enabled: true });
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  assert.equal(changes, 1);
+
+  // Two saves from the same revision: one lands, the other is refused.
+  const [a, b] = await Promise.allSettled([svc.put("two", first.revision), svc.put("three", first.revision)]);
+  assert.equal(a.status, "fulfilled");
+  assert.equal(b.status === "rejected" && (b.reason as { code?: string }).code, "conflict");
+  assert.equal((await svc.get()).text, "two");
+
+  // Toggles saved together do not drop each other.
+  await Promise.all([svc.putSubagentPolicy(false), svc.putWorkspaceInstructionsPolicy(true)]);
+  assert.deepEqual(await svc.subagentPolicy(), { enabled: false });
+  assert.deepEqual(await svc.workspaceInstructionsPolicy(), { enabled: true });
+});
 
 test("client settings: opaque blob round-trips with a monotonic revision", () => {
   const file = join(tmp(), "client-settings.json");

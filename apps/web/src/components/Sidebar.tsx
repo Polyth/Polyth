@@ -16,14 +16,18 @@ import { useElementWidth } from "../useElementWidth.ts";
 import { Icon } from "../icons.tsx";
 import SessionList from "./sidebar/SessionList.tsx";
 import PinnedSessions from "./sidebar/PinnedSessions.tsx";
+import TeamSection from "./team/TeamSection.tsx";
+import { homeProjectFor, useShowDisabledPeopleEntry, watchTeam } from "../team.ts";
 import { filterRepositoriesOf, newChatOptions } from "../repositoryFilter.ts";
 import SessionDateFilterControls from "./sidebar/SessionDateFilterControls.tsx";
+import NavigatorListOptions, { type ListOptionToggle } from "./sidebar/NavigatorListOptions.tsx";
 import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
 import { useSessionArrangementEntries } from "./sidebar/sessionArrangementEntries.ts";
 import { useShellMode } from "../responsiveShell.ts";
 import { useLaneSessions, useWorkbenchShellPresentation } from "../workbench/profileNavigation.ts";
-import { projectRailStatus } from "../sessionStatus.ts";
+import { EMPTY_PROJECT_RAIL_STATUS, projectRailStatus, type ProjectRailStatus } from "../sessionStatus.ts";
 import { ProjectRailMarks, ProjectRailStatusLines, projectRailStatusLabel } from "./sidebar/ProjectRailStatus.tsx";
+import { ProjectTreeStatus, ProjectTreeStatusLabel } from "./sidebar/ProjectTreeStatus.tsx";
 import { useModalSurface } from "./a11y/Dialog.tsx";
 import { isImeComposing } from "./input/editorCore.ts";
 import SlotHost, { SlotBoundary, type SlotContext } from "./slots/SlotHost.ts";
@@ -50,19 +54,22 @@ import { useResolvedCapabilities, type CapabilityDescriptor } from "../capabilit
 import { railIconFor } from "../railIcons.ts";
 import { commandHint, listCommands } from "../commands.ts";
 import {
-  permuteManualProjects,
+  GROUPING_DEFAULT, PINNED_PLACEMENT_DEFAULT, PROJECT_SORT_DEFAULT, SESSION_SORT_DEFAULT, SESSION_SORT_MODES,
+  permuteManualProjects, sessionSortLabel, setGroupingMode, setSessionSortMode,
   setProjectOrder, setProjectSortMode,
-  setPinnedPlacement, setSidebarViewMode, usePinnedPlacement, useProjectSortMode,
-  useSidebarViewMode, type SidebarViewMode,
-  type ProjectSortMode,
+  setPinnedPlacement, setSidebarViewMode, useGroupings, usePinnedPlacement, useProjectSortMode,
+  useSessionGrouping, useSessionSortMode, useSidebarViewMode, type SidebarViewMode,
+  type ProjectSortMode, type SessionSortMode,
 } from "../sidebarPrefs.ts";
 import { useOrderedProjects } from "../projectRecency.ts";
 import EmptyState from "./EmptyState.tsx";
 import {
-  ChevronRightIcon, CloseIcon, ComposeIcon, EditIcon, FilterIcon, IconButton, Menu, MoreIcon, PlusIcon,
-  SearchIcon, SelectIcon, SidebarCollapseIcon, SidebarExpandIcon, SortIcon, Tooltip,
+  ChevronRightIcon, CloseIcon, ComposeIcon, EditIcon, FilterIcon, Icon as UiIcon, IconButton, Menu, MoreIcon, PlusIcon,
+  RefreshIcon, ResponsiveOverlay, SearchIcon, SelectIcon, SidebarCollapseIcon, SidebarExpandIcon, SortIcon, Tooltip,
   type MenuEntry,
 } from "./ui/index.ts";
+import RailEditor from "./RailEditor.tsx";
+import type { RailEditorEntry } from "../railEditorModel.ts";
 import {
   SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_RAIL_WIDTH,
   clampSidebarWidth, isAutomaticSidebarRailApplied, releaseAutomaticSidebarRail, setSidebarLayout,
@@ -166,16 +173,26 @@ function sessionsNeedAttention(candidates: readonly SessionProjection[]): boolea
 /** The wide navigator's package action rows: which capabilities are chosen
  *  (device-local, navigatorState.ts) resolved against the capability
  *  registry, which owns each one's label, mark, availability and open(). */
-export interface NavigatorActionsModel {
+interface NavigatorActionsModel {
   /** Drawn as rows, in the chosen order. */
   shown: readonly CapabilityDescriptor[];
   /** Chosen past the visible cap; listed by the More… row. */
   rest: readonly CapabilityDescriptor[];
-  /** Checkbox list for the block's edit menu and the list options. */
+  /** Checkbox list for the list options menu. */
   editEntries: MenuEntry[];
+  /** The block's zone editor (RailEditor): chosen rows in their order, then
+   *  every other launchable capability as a tile to add. */
+  editorEntries: RailEditorEntry[];
+  /** Persist a new order of the chosen rows (editor keys). */
+  reorder: (keys: readonly string[]) => void;
+  reset: () => void;
 }
 
-export function useNavigatorActions(): NavigatorActionsModel {
+/** Editor keys are namespaced so a row can never be taken for a launcher. */
+const NAV_ACTION_KEY_PREFIX = "nav-action:";
+const navActionKey = (id: string) => `${NAV_ACTION_KEY_PREFIX}${id}`;
+
+function useNavigatorActions(): NavigatorActionsModel {
   const resolved = useResolvedCapabilities();
   const chosen = useSyncExternalStore(subscribeNavigatorActions, readNavigatorActions, readNavigatorActions);
   // Chat is what the New chat row above starts; every other launchable
@@ -192,6 +209,34 @@ export function useNavigatorActions(): NavigatorActionsModel {
     ? chosen.filter((candidate) => candidate !== id)
     : [...chosen, id]);
   const choices = [...launchable].sort((a, b) => a.label.localeCompare(b.label));
+  const entryOf = (descriptor: CapabilityDescriptor, shown: boolean): RailEditorEntry => ({
+    key: navActionKey(descriptor.id),
+    kind: "tool",
+    label: descriptor.label,
+    ...(descriptor.plainDescription ? { description: descriptor.plainDescription } : {}),
+    keywords: descriptor.keywords,
+    icon: createElement(railIconFor(descriptor.id)),
+    shown,
+    add: () => writeNavigatorActions([...chosen.filter((id) => id !== descriptor.id), descriptor.id]),
+    remove: () => writeNavigatorActions(chosen.filter((id) => id !== descriptor.id)),
+  });
+  // A chosen row that is unavailable right now stays listed so it can be
+  // removed; one that is not chosen is offered only while it can open.
+  const chosenDescriptors = chosen.flatMap((id) => {
+    const descriptor = byId.get(id);
+    return descriptor ? [descriptor] : [];
+  });
+  const editorEntries = [
+    ...chosenDescriptors.map((descriptor) => entryOf(descriptor, true)),
+    ...choices.filter((descriptor) => !chosen.includes(descriptor.id) && descriptor.available())
+      .map((descriptor) => entryOf(descriptor, false)),
+  ];
+  const reorder = (keys: readonly string[]) => {
+    const ordered = keys.filter((key) => key.startsWith(NAV_ACTION_KEY_PREFIX))
+      .map((key) => key.slice(NAV_ACTION_KEY_PREFIX.length));
+    // Ids the registry does not know right now keep their place at the end.
+    writeNavigatorActions([...ordered, ...chosen.filter((id) => !ordered.includes(id))]);
+  };
   return {
     shown: overflow ? rows.slice(0, NAVIGATOR_ACTIONS_VISIBLE_MAX) : rows,
     rest: overflow ? rows.slice(NAVIGATOR_ACTIONS_VISIBLE_MAX) : [],
@@ -216,6 +261,9 @@ export function useNavigatorActions(): NavigatorActionsModel {
         onSelect: () => writeNavigatorActions(DEFAULT_NAVIGATOR_ACTIONS),
       },
     ],
+    editorEntries,
+    reorder,
+    reset: () => writeNavigatorActions(DEFAULT_NAVIGATOR_ACTIONS),
   };
 }
 
@@ -242,7 +290,7 @@ function NavigatorNewChat({ label, onStart }: { label: string; onStart: () => vo
 
 /** A package section (`meta.navigatorSection`) that unfolds from its
  *  capability's action row instead of sitting in the project's list. */
-export interface AttachedNavigatorSection {
+interface AttachedNavigatorSection {
   section: NavigatorSection;
   folded: boolean;
   /** The project list's own context (projectId, attentionOnly, onNavigate…). */
@@ -302,9 +350,9 @@ function NavigatorSectionItem({ descriptor, attached, onOpen }: {
   );
 }
 
-/** One row per chosen capability (capped, with More…), and the block's edit
- *  menu. Draws nothing when nothing is chosen; the list options keep the same
- *  edit list so the block can always come back. */
+/** One row per chosen capability (capped, with More…). Draws nothing when
+ *  nothing is chosen; the block's zone pencil and the list options can always
+ *  bring rows back. */
 function NavigatorActions({ model, onOpened, attached }: {
   model: NavigatorActionsModel;
   onOpened: () => void;
@@ -362,17 +410,65 @@ function NavigatorActions({ model, onOpened, attached }: {
           )}
         </Menu>
       )}
-      <Menu label={tr("sidebar.editNavigatorActions")} align="end" entries={model.editEntries}>
-        {(trigger) => (
-          <IconButton
-            icon={EditIcon}
-            label={tr("sidebar.editNavigatorActions")}
-            className="sidebar-nav-actions-edit"
-            {...trigger}
-          />
-        )}
-      </Menu>
     </div>
+  );
+}
+
+/** The navigator block's zone pencil: hidden at rest like every zone's,
+ *  revealed by Shift over the block or the workspace Edit mode. It opens the
+ *  shared zone editor — drag to reorder, minus to remove, a tile to add. */
+function NavigatorActionsEditButton({ model }: { model: NavigatorActionsModel }) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  // The editor opens beside the block; keep the block live as its preview.
+  const zoneRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    zoneRef.current = open ? anchorRef.current?.closest<HTMLElement>(".sidebar-nav-block") ?? null : null;
+  }, [open]);
+  const label = tr("sidebar.editNavigatorActions");
+  const title = tr("sidebar.navigatorActions");
+  const sheet = useShellMode() === "phone";
+  return (
+    <>
+      <IconButton
+        ref={anchorRef}
+        icon={EditIcon}
+        size="sm"
+        variant="ghost"
+        label={label}
+        className="zone-customize-trigger sidebar-nav-actions-edit"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      />
+      <ResponsiveOverlay
+        open={open}
+        onClose={() => setOpen(false)}
+        title={label}
+        anchorRef={anchorRef}
+        align="start"
+        side="right"
+        phone="sheet"
+        sheetSize="tall"
+        className="rail-editor-overlay"
+        keepInteractiveRef={zoneRef}
+      >
+        <RailEditor
+          dragId="rail-editor:navigator-actions"
+          title={title}
+          entries={model.editorEntries}
+          reorder={model.reorder}
+          note={tr("sidebar.navigatorActionsNote", { count: NAVIGATOR_ACTIONS_VISIBLE_MAX })}
+          actions={[{
+            id: "navigator-actions-reset",
+            label: tr("sidebar.navigatorActionsReset"),
+            icon: <UiIcon icon={RefreshIcon} size="sm" />,
+            onSelect: () => { model.reset(); setOpen(false); },
+          }]}
+          sheet={sheet}
+        />
+      </ResponsiveOverlay>
+    </>
   );
 }
 
@@ -391,7 +487,10 @@ export default function Sidebar() {
   // On screen, a private room is its project; only its chats differ.
   const workspaceId = useStore(workspaceProjectId);
   const activeRoom = registry.projects.find((candidate) => candidate.id === workspaceId && candidate.parentProjectId !== undefined);
-  const activeProjectId = activeRoom?.parentProjectId ?? workspaceId;
+  // A chat with people belongs to no project: the navigator stays where the
+  // person was, so New chat and the project marks keep their meaning.
+  const activeProjectId = activeRoom?.parentProjectId ?? homeProjectFor(registry.projects, workspaceId);
+  useEffect(watchTeam, []);
   useRoomChatsListed();
   const activeSessionId = useStore((s) => s.activeSessionId);
   const sessionsRaw = useStore((s) => s.sessions);
@@ -402,6 +501,21 @@ export default function Sidebar() {
     // The overlay derives attention from cached events only for the open session.
     [laneSessions, pendingSends, activeSessionId],
   );
+  // One status reading per root project (a private room's chats count for
+  // its parent), shared by the rail tile and the tree row so they agree.
+  const projectStatuses = useMemo(() => {
+    const byProject = new Map<string, SessionProjection[]>();
+    for (const session of sessions) {
+      const root = rootProjectId(registry.projects, session.projectId);
+      if (!root) continue;
+      const list = byProject.get(root);
+      if (list) list.push(session);
+      else byProject.set(root, [session]);
+    }
+    const statuses = new Map<string, ProjectRailStatus>();
+    for (const [projectId, list] of byProject) statuses.set(projectId, projectRailStatus(list));
+    return statuses;
+  }, [sessions, registry.projects]);
   const drawerOpen = useStore((s) => s.sidebarOpen);
   // Honest presentation state for app.nav contributions: on desktop the
   // sidebar is always expanded regardless of the mobile drawer flag.
@@ -418,6 +532,12 @@ export default function Sidebar() {
   const sort = useProjectSortMode();
   const setSort = (mode: ProjectSortMode) => setProjectSortMode(mode);
   const arrangementEntries = useSessionArrangementEntries();
+  const groupings = useGroupings();
+  const grouping = useSessionGrouping();
+  const sessionSort = useSessionSortMode();
+  // Owned here, not by the panel: a choice can move its button (Tree ↔ Rail,
+  // a filter that hides the focused project) and the panel follows it open.
+  const [listOptionsOpen, setListOptionsOpen] = useState(false);
   const [projectMenuOpenId, setProjectMenuOpenId] = useState<string | null>(null);
   const [projectMenuSource, setProjectMenuSource] = useState<"card" | "rail" | null>(null);
   const [appearanceProjectId, setAppearanceProjectId] = useState<string | null>(null);
@@ -441,6 +561,7 @@ export default function Sidebar() {
   const pinnedAbove = usePinnedPlacement() === "top";
   const navActions = useNavigatorActions();
   const navSections = useNavigatorSections();
+  const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const [dateFilter, setDateFilter] = useState<SessionDateFilter>(EMPTY_SESSION_DATE_FILTER);
   // Newest session activity per project, for the shared "recent" ordering.
   const latestProjectActivity = useCallback((projectId: string) => sessions.reduce(
@@ -1018,9 +1139,7 @@ export default function Sidebar() {
   ];
   // Package sections (agents): hidden from the list options, or moved under
   // their capability's action row while that row is shown above the list.
-  const sectionFilterEntries: MenuEntry[] = navSections.sections.length === 0 ? [] : [
-    "separator",
-    { heading: tr("sidebar.showInList") },
+  const showInListEntries: MenuEntry[] = [
     ...navSections.sections.map((section): MenuEntry => {
       const shown = !navSections.state.hidden.includes(section.id);
       return {
@@ -1031,6 +1150,18 @@ export default function Sidebar() {
         onSelect: () => setNavigatorSectionHidden(section.id, shown),
       };
     }),
+    ...(disabledPeopleEntry ? [{
+      id: "team-disabled",
+      label: tr("team.showDisabled"),
+      kind: "checkbox" as const,
+      checked: disabledPeopleEntry.checked,
+      onSelect: disabledPeopleEntry.toggle,
+    }] : []),
+  ];
+  const sectionFilterEntries: MenuEntry[] = showInListEntries.length === 0 ? [] : [
+    "separator",
+    { heading: tr("sidebar.showInList") },
+    ...showInListEntries,
   ];
   // The rows under New chat belong to `project` and only the wide navigator
   // draws them.
@@ -1076,50 +1207,110 @@ export default function Sidebar() {
     ...arrangementEntries,
     ...sectionFilterEntries,
   ];
+  // Desktop list options panel (NavigatorListOptions.tsx): the same settings
+  // as the compact drawer's menus, one segmented row or switch each.
+  const shownInList: ListOptionToggle[] = [
+    ...navSections.sections.map((section): ListOptionToggle => {
+      const shown = !navSections.state.hidden.includes(section.id);
+      return {
+        id: `navigator-section:${section.id}`,
+        label: section.label,
+        checked: shown,
+        onToggle: () => setNavigatorSectionHidden(section.id, shown),
+      };
+    }),
+    ...(disabledPeopleEntry ? [{
+      id: "team-disabled",
+      label: tr("team.showDisabled"),
+      checked: disabledPeopleEntry.checked,
+      onToggle: disabledPeopleEntry.toggle,
+    }] : []),
+  ];
+  const hiddenSections = navSections.sections.filter((section) => navSections.state.hidden.includes(section.id));
+  const listOptionsChanged = sort !== PROJECT_SORT_DEFAULT || grouping.id !== GROUPING_DEFAULT
+    || sessionSort !== SESSION_SORT_DEFAULT || pinnedAbove !== (PINNED_PLACEMENT_DEFAULT === "top")
+    || hiddenSections.length > 0 || Boolean(disabledPeopleEntry?.checked) || listFiltered;
+  /** Back to a fresh install's list; Tree/Rail is the shell's, not the list's. */
+  const resetListOptions = () => {
+    setSort(PROJECT_SORT_DEFAULT);
+    setGroupingMode(GROUPING_DEFAULT);
+    setSessionSortMode(SESSION_SORT_DEFAULT);
+    setPinnedPlacement(PINNED_PLACEMENT_DEFAULT);
+    for (const section of hiddenSections) setNavigatorSectionHidden(section.id, false);
+    if (disabledPeopleEntry?.checked) disabledPeopleEntry.toggle();
+    setAttentionOnly(false);
+    setDateFilter(EMPTY_SESSION_DATE_FILTER);
+  };
   /** Desktop list options (layout, sort, filters), in the toolbar row or the
    *  rail header row. */
   const renderListOptions = (buttonClass: string) => (
-    <div className="sidebar-filter">
-      <Menu
-        label={tr("sidebar.sortProjectsCurrentlyValue", {
-          value: sort === "name"
-            ? tr("sidebar.projectName")
-            : sort === "manual"
-              ? tr("sidebar.manualOrder")
-              : sort === "frequent"
-                ? tr("sidebar.frequentlyUsed")
-                : tr("sidebar.recentActivity"),
-        })}
-        title={tr("sidebar.moreSidebarActions")}
-        align="end"
-        entries={[
-          ...layoutEntries, "separator", ...sortEntries, "separator", ...filterEntries, "separator",
-          // The wide toolbar has no select toggle of its own any more.
-          {
-            id: "select",
-            label: selectMode ? tr("sidebar.cancelSessionSelection") : tr("sidebar.selectSessions"),
-            onSelect: toggleSelectMode,
-          },
-          {
-            id: "navigator-actions",
-            label: tr("sidebar.navigatorActions"),
-            entries: navActions.editEntries,
-            onSelect: () => {},
-          },
-        ]}
-        className="session-filter-menu"
-        footer={<SessionDateFilterControls value={dateFilter} onChange={setDateFilter} />}
-      >
-        {(trigger) => (
-          <IconButton
-            icon={FilterIcon}
-            label={tr("sidebar.moreSidebarActions")}
-            className={`${buttonClass}${listFiltered ? " active" : ""}`}
-            {...trigger}
-          />
-        )}
-      </Menu>
-    </div>
+    <NavigatorListOptions
+      buttonClass={buttonClass}
+      open={listOptionsOpen}
+      onOpenChange={setListOptionsOpen}
+      filtered={listFiltered}
+      layout={railHasIcons || projectsOnly ? {
+        label: tr("shell.sidebar"),
+        value: presentedViewMode,
+        choices: [
+          { value: "tree", label: tr("sidebar.layoutTree"), short: tr("sidebar.layoutTreeShort") },
+          { value: "rail", label: tr("sidebar.projectRail"), short: tr("sidebar.projectRailShort") },
+        ],
+        onChange: (mode) => chooseSidebarViewMode(mode as SidebarViewMode),
+      } : undefined}
+      projectSort={{
+        // The row sits under the panel's Projects heading.
+        label: tr("sidebarprefs.sortBy"),
+        value: sort,
+        choices: [
+          { value: "recent", label: tr("sidebar.recentActivity"), short: tr("sidebar.sortRecentShort") },
+          { value: "frequent", label: tr("sidebar.frequentlyUsed"), short: tr("sidebar.sortFrequentShort") },
+          { value: "name", label: tr("sidebar.projectName"), short: tr("sidebar.sortNameShort") },
+          { value: "manual", label: tr("sidebar.manualOrder"), short: tr("sidebar.sortCustomShort") },
+        ],
+        onChange: (mode) => setSort(mode as ProjectSortMode),
+      }}
+      grouping={{
+        label: tr("sidebarprefs.groupBy"),
+        value: grouping.id,
+        choices: groupings.map((candidate) => ({ value: candidate.id, label: candidate.label })),
+        onChange: setGroupingMode,
+      }}
+      sessionSort={{
+        label: tr("sidebarprefs.sortBy"),
+        value: sessionSort,
+        choices: SESSION_SORT_MODES.map((mode) => ({
+          value: mode,
+          label: sessionSortLabel(mode),
+          ...(mode === "recent" ? { short: tr("sidebar.sortRecentShort") } : {}),
+          ...(mode === "created" ? { short: tr("sidebar.sortCreatedShort") } : {}),
+        })),
+        onChange: (mode) => setSessionSortMode(mode as SessionSortMode),
+      }}
+      toggles={[
+        {
+          id: "attention",
+          label: tr("sidebar.needsAttention"),
+          checked: attentionOnly,
+          onToggle: () => setAttentionOnly((value) => !value),
+        },
+        {
+          id: "pinned-above",
+          label: tr("sidebar.sessionlist.pinnedAboveProjects"),
+          checked: pinnedAbove,
+          onToggle: () => setPinnedPlacement(pinnedAbove ? "project" : "top"),
+        },
+      ]}
+      shown={shownInList}
+      dateFilter={dateFilter}
+      onDateFilterChange={setDateFilter}
+      select={{
+        label: selectMode ? tr("sidebar.cancelSessionSelection") : tr("sidebar.selectSessions"),
+        onSelect: toggleSelectMode,
+      }}
+      quickActions={navActions.editEntries}
+      {...(listOptionsChanged ? { onReset: resetListOptions } : {})}
+    />
   );
   /** The rail header row's list tools, beside the focused project's ⋮: search
    *  and the list options. New chat is the full-width row under it. Toolbar
@@ -1319,6 +1510,8 @@ export default function Sidebar() {
       );
     }
     const listOpen = effectiveViewMode === "tree" ? expandedTrees.has(p.id) : !railCollapsed || peek !== null;
+    // The rail view's header sits beside the rail tile, which already shows it.
+    const treeStatus = effectiveViewMode === "tree" ? projectStatuses.get(p.id) ?? EMPTY_PROJECT_RAIL_STATUS : null;
     return (
       <div
         className="project-card-shell"
@@ -1351,17 +1544,19 @@ export default function Sidebar() {
           <ProjectGlyph project={p} />
           <span className="project-meta">
             <span className="project-name-line">
-              <span className="project-name" title={p.personal ? p.name : p.path}>{p.name || p.path}</span>
+              <span className="project-name" data-private="" title={p.personal ? p.name : p.path}>{p.name || p.path}</span>
               {/* An open project's chip row already lists its repositories
                   (and their paths in its tooltips), so the count shows only
                   while the list is closed or replaced by a search. */}
-              {(p.repositories?.length ?? 0) > 1 && !(listOpen && query.trim() === "" && filterRepositoriesOf(p).length > 0) && <span className="project-repository-count" title={p.repositories!.map((row) => `${row.alias} · ${row.path}`).join("\n")}>{tr("sidebar.repositoryCount", { count: p.repositories!.length })}</span>}
+              {(p.repositories?.length ?? 0) > 1 && !(listOpen && query.trim() === "" && filterRepositoriesOf(p).length > 0) && <span className="project-repository-count ui-meta" title={p.repositories!.map((row) => `${row.alias} · ${row.path}`).join("\n")}>{tr("sidebar.repositoryCount", { count: p.repositories!.length })}</span>}
             </span>
             {/* A personal project's folder is server storage, not a place the
                 person picked; its path would only be noise. */}
             {!p.personal && <span className="project-path">{p.path}</span>}
           </span>
+          {treeStatus && <ProjectTreeStatusLabel status={treeStatus} />}
         </button>
+        {treeStatus && <ProjectTreeStatus status={treeStatus} />}
         <span className="project-actions" data-arrange-control="">
           <button
             className="project-new-session"
@@ -1404,6 +1599,33 @@ export default function Sidebar() {
       </div>
     );
   };
+
+  // Team: a row of the header block beside Agents in the wide navigator, the
+  // first section of the list in the compact drawer (which has no block).
+  const teamSection = (forProject: Project, layout: "desktop" | "action") => (
+    <TeamSection
+      layout={layout}
+      onOpenChat={(id) => { void openSession(id); closeDrawer(); }}
+      onStartChat={() => {
+        if (getState().activeSessionId === null) return;
+        startFreshSession(forProject.id, newChatOptions(forProject));
+        closeDrawer();
+      }}
+      renderChats={(roomId, hidden) => (
+        <SessionList
+          projectId={roomId}
+          hidden={hidden}
+          quietWhenEmpty
+          attentionOnly={attentionOnly}
+          pinnedAbove={pinnedAbove}
+          dateFilter={dateFilter}
+          selectMode={selectMode}
+          selectedSessionIds={selectedSessionIds}
+          onToggleSelected={toggleSelectedSession}
+        />
+      )}
+    />
+  );
 
   return (
     <>
@@ -1497,7 +1719,7 @@ export default function Sidebar() {
               data-arranging={railArrange && arrange.draggingId ? "" : undefined}
             >
               {(soloPersonal ? [] : arrangedOrder(orderedProjects)).map((candidate) => {
-                const railStatus = projectRailStatus(sessions.filter((session) => rootProjectId(registry.projects, session.projectId) === candidate.id));
+                const railStatus = projectStatuses.get(candidate.id) ?? EMPTY_PROJECT_RAIL_STATUS;
                 return (
                   <Menu
                     key={candidate.id}
@@ -1638,7 +1860,7 @@ export default function Sidebar() {
                 {/* Phone entry point: the header collapses on phones, so the
                     drawer carries the Space switcher instead. */}
                 <DesktopServerSwitcher />
-                <SpaceSwitcher />
+                <SpaceSwitcher placement="drawer" />
                 <IconButton
                   icon={SearchIcon}
                   label={tr("sidebar.searchProjectsWorktreesAndSessions")}
@@ -1715,7 +1937,7 @@ export default function Sidebar() {
         )}
         {showServiceBar && (
         <div className="sidebar-service-bar customize-zone" data-rail={railHeader ? "" : undefined}>
-          {searchPages.hasMore && <button className="show-more-sessions" disabled={searchPages.busy} onClick={() => void searchPages.more()}>{tr("sidebar.sessionlist.showMoreSessions")}</button>}
+          {searchPages.hasMore && <button className="show-more-sessions ui-meta ui-ellipsis" disabled={searchPages.busy} onClick={() => void searchPages.more()}>{tr("sidebar.sessionlist.showMoreSessions")}</button>}
           {!compact && !railHeader && (
             <IconButton
               icon={SidebarCollapseIcon}
@@ -1795,9 +2017,11 @@ export default function Sidebar() {
         )}
         {/* Rows under the header row, the same in the tree and the rail: New
             chat, then the chosen package actions. The compact drawer starts
-            chats from its own toolbar. */}
+            chats from its own toolbar. The block is one customization zone:
+            Shift or the Edit mode washes it and shows its pencil, which sits
+            on the New chat row's trailing edge in place of the key hint. */}
         {!compact && project && (
-          <div className="sidebar-nav-block">
+          <div className="sidebar-nav-block customize-zone">
             <NavigatorNewChat
               label={soloPersonal ? tr("sidebar.newChat") : tr("sidebar.newChatInValue", { value: project.name || project.path })}
               onStart={() => {
@@ -1806,6 +2030,8 @@ export default function Sidebar() {
               }}
             />
             <NavigatorActions model={navActions} onOpened={closeDrawer} attached={attachedSection} />
+            {registry.status === "ready" && teamSection(project, "action")}
+            <NavigatorActionsEditButton model={navActions} />
           </div>
         )}
         <div
@@ -1893,6 +2119,7 @@ export default function Sidebar() {
               })}
             </div>
           )}
+          {query.trim() === "" && registry.status === "ready" && compact && project && teamSection(project, "desktop")}
           {query.trim() === "" && pinnedAbove && registry.status === "ready" && (
             <PinnedSessions
               attentionOnly={attentionOnly}

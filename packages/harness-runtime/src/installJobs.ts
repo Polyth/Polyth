@@ -31,7 +31,7 @@ export interface InstallProcess {
     kill(): Promise<void>;
 }
 export type InstallLauncher = (command: string) => Promise<InstallProcess>;
-export type InstallVerification = { installed: boolean; version?: string; state: HarnessAvailabilityState };
+type InstallVerification = { installed: boolean; version?: string; state: HarnessAvailabilityState };
 
 const OUTPUT_LIMIT = 24_000;
 const ACTIVITY_LIMIT = 140;
@@ -345,9 +345,7 @@ type JobEntry = {
 };
 
 const ACTIVE = new Set<HarnessInstallDto["phase"]>(["queued", "running", "verifying"]);
-export const installActive = (job: Pick<HarnessInstallDto, "phase"> | undefined): boolean => Boolean(job && ACTIVE.has(job.phase));
-
-export interface HarnessInstallStart {
+interface HarnessInstallStart {
     /** One install per key (harness + machine) at a time. */
     key: string;
     /** Installs that share a key here run one after another (one machine). */

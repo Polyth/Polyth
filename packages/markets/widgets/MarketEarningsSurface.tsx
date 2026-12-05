@@ -155,8 +155,8 @@ export default function MarketEarningsSurface({
             })}
           </tbody>
         </table>
-        {loading && earnings.length === 0 && <div className="markets-earnings-empty">{tr("markets.earnings.loading")}</div>}
-        {!loading && !error && earnings.length === 0 && <div className="markets-earnings-empty">{tr("markets.earnings.empty")}</div>}
+        {loading && earnings.length === 0 && <div className="markets-earnings-empty ui-meta">{tr("markets.earnings.loading")}</div>}
+        {!loading && !error && earnings.length === 0 && <div className="markets-earnings-empty ui-meta">{tr("markets.earnings.empty")}</div>}
       </div>
       <div className="markets-earnings-source">{tr("markets.earnings.source")}</div>
     </div>

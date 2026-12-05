@@ -72,6 +72,7 @@ export const uk: PermissionsMessages = {
   "permissionbanner.settingsTitle": "Дозволи",
   "permissionbanner.settingsBlurb": "Як агенти питають дозволу, перш ніж діяти.",
   "permissionbanner.fullAccessAlwaysWarning1Title": "Увімкнути повний доступ для кожного чату?",
+  "permissionbanner.fullAccessNotConfirmed": "Не збережено: повний доступ потребує вашого підтвердження.",
   "permissionbanner.fullAccessAlwaysWarning1": "Агенти виконуватимуть кожну дію без запиту, зокрема ризиковані: видалення файлів поза робочим простором, примусове відправлення змін (force push), публікацію, витрату грошей чи читання секретів. Діятимуть лише явні правила заборони.",
   "permissionbanner.fullAccessAlwaysWarning1Label": "Розумію, далі",
   "permissionbanner.fullAccessAlwaysWarning2Title": "Останнє попередження: запитів більше не буде",

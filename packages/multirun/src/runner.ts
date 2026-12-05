@@ -9,7 +9,7 @@ import {
 } from "@polyth/session";
 import type { RunOneFn, RunUpdate } from "./index.ts";
 
-export interface MultirunRunnerOptions {
+interface MultirunRunnerOptions {
   timeoutMs?: number;
   store: RuntimeMutationStore;
 }

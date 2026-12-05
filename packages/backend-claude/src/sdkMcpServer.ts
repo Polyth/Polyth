@@ -5,7 +5,7 @@
 // `instance.connect(transport)`, then JSON-RPC over that transport, so the few
 // methods a tool server needs are answered here from plain JSON Schemas. That
 // keeps zod and the MCP SDK out of this package's own dependencies.
-export interface SdkToolResult {
+interface SdkToolResult {
   text: string;
   isError?: boolean;
 }
@@ -19,7 +19,7 @@ export interface SdkToolDefinition {
 }
 
 /** The part of an MCP transport the SDK hands to `connect`. */
-export interface SdkMcpTransport {
+interface SdkMcpTransport {
   start?(): Promise<void>;
   send(message: unknown): Promise<void>;
   onmessage?: (message: unknown) => void;

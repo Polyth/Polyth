@@ -12,7 +12,7 @@ import { CATEGORY_KEYS, judgeIcon, JudgeTile, whenText } from "./judgeKinds.tsx"
 
 const ORDER: JudgeCategory[] = ["permissions", "actions", "long-work", "quality", "limits"];
 /** A starter in the person's language: its copy comes from the package's own keys. */
-export const buildStarter = (starter: StarterTemplate): JudgeInput => starter.build((key) => tr(key as Parameters<typeof tr>[0]));
+const buildStarter = (starter: StarterTemplate): JudgeInput => starter.build((key) => tr(key as Parameters<typeof tr>[0]));
 
 export default function StarterGallery({ onBlank, onPick, onBack, inList }: {
   onBlank: () => void;

@@ -1,10 +1,7 @@
 import type { RemoteHost, RemoteProcessHandle } from "@polyth/contracts";
-import {
-  DEFAULT_REMOTE_RUNTIME_ROOT_EXPR,
-  REMOTE_STORAGE_MARKERS,
-} from "../src/remoteStorage.ts";
+import { REMOTE_STORAGE_MARKERS } from "../src/remoteStorage.ts";
 
-export type RemotePathKind = "missing" | "file" | "symlink" | "other";
+type RemotePathKind = "missing" | "file" | "symlink" | "other";
 
 export type RemoteIdentityBreak =
   | { kind: "delete-metadata" }
@@ -24,7 +21,7 @@ export type RemoteIdentityBreak =
   | { kind: "missing-db-path" }
   | { kind: "missing-binary" };
 
-export interface FakeRemoteServeIdentity {
+interface FakeRemoteServeIdentity {
   token: string;
   pid: string;
   start: string;
@@ -234,7 +231,7 @@ const recordState = (
   return live ? "live" : "dead";
 };
 
-export const applyRemoteLockAcquire = (
+const applyRemoteLockAcquire = (
   state: FakeRemoteStorageState,
 ): { code: number; stdout: string; stderr: string } => {
   if (!state.processIdentityCapable) {
@@ -361,7 +358,7 @@ const terminateUnpublishedChild = async (
   };
 };
 
-export const applyRemoteStopServe = async (
+const applyRemoteStopServe = async (
   command: string,
   state: FakeRemoteStorageState,
 ): Promise<{ code: number; stdout: string; stderr: string }> => {
@@ -599,7 +596,7 @@ export const applyRemoteStorageCommand = async (
   return undefined;
 };
 
-export interface FakeRemoteHostScript {
+interface FakeRemoteHostScript {
   version?: string;
   missingBinary?: boolean;
   missingDir?: boolean;
@@ -620,11 +617,11 @@ export interface FakeRemoteHostScript {
   lockOutputDelayMs?: number;
 }
 
-export const isRemoteLockGuardianCommand = (command: string): boolean =>
+const isRemoteLockGuardianCommand = (command: string): boolean =>
   command.includes(REMOTE_STORAGE_MARKERS.lockGuardian)
   || command.includes("POLYTH_REMOTE_LOCK_GUARDIAN=1");
 
-export const isRemoteServeCommand = (command: string): boolean =>
+const isRemoteServeCommand = (command: string): boolean =>
   command.includes("opencode serve");
 
 export interface FakeRemoteHost {
@@ -959,5 +956,3 @@ export const createFakeRemoteHost = (script: FakeRemoteHostScript): FakeRemoteHo
   };
 };
 
-export const defaultRemoteXdgRootCommand = (remoteStateKey: string): string =>
-  `${DEFAULT_REMOTE_RUNTIME_ROOT_EXPR}/${remoteStateKey}`;

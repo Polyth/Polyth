@@ -1,4 +1,4 @@
-export type SessionPerformanceMark =
+type SessionPerformanceMark =
   | "session_click"
   | "route_committed"
   | "cached_tail_rendered"

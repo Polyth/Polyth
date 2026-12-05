@@ -347,7 +347,7 @@ export function OrganizationLogin({ onDone }: { onDone: () => void }) {
     <div className="provider-org-login">
       <p className="muted">{tr("settings.modelspage.organizationLoginHint")}</p>
       <label className="provider-auth-field">
-        <span className="provider-auth-label">{tr("settings.modelspage.organizationUrl")}</span>
+        <span className="provider-auth-label ui-meta">{tr("settings.modelspage.organizationUrl")}</span>
         <TextInput
           value={origin}
           onChange={(event) => setOrigin(event.target.value)}
@@ -395,7 +395,7 @@ export function OrganizationLogin({ onDone }: { onDone: () => void }) {
         >
           <p>{tr("settings.modelspage.remoteCommandFrom")} {preview.origin}</p>
           <p className="muted">{preview.env}</p>
-          <pre className="provider-auth-details">{preview.command.map((part) => JSON.stringify(part)).join(" ")}</pre>
+          <pre className="provider-auth-details ui-meta">{preview.command.map((part) => JSON.stringify(part)).join(" ")}</pre>
         </Dialog>
       )}
     </div>

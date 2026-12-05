@@ -68,7 +68,7 @@ export default function SessionMarkersSettingsPage({ host }: { host: WebPackageH
         )}
       >
         {custom.length === 0
-          ? <p className="session-markers-settings__empty">{tr("sessionmarkers.settings.customEmpty")}</p>
+          ? <p className="session-markers-settings__empty ui-meta">{tr("sessionmarkers.settings.customEmpty")}</p>
           : (
             <ItemList>
               {custom.map((marker) => {
@@ -93,7 +93,7 @@ export default function SessionMarkersSettingsPage({ host }: { host: WebPackageH
         {actionError && <p className="session-markers-settings__error" role="alert">{actionError}</p>}
       </Section>
       <Section title={tr("sessionmarkers.settings.agents")} itemId="session-markers.agents">
-        <p className="session-markers-settings__hint">{tr("sessionmarkers.settings.agentsDescription")}</p>
+        <p className="session-markers-settings__hint ui-meta">{tr("sessionmarkers.settings.agentsDescription")}</p>
       </Section>
     </div>
   );

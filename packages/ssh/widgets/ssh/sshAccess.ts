@@ -34,7 +34,7 @@ export const isEditable = (conn: Pick<SshConnectionView, "editable">): boolean =
 export const accessEditable = (conn: Pick<SshConnectionView, "owner" | "allowedUserIds" | "allowedSpaceIds">): boolean =>
   !isPersonal(conn) && Array.isArray(conn.allowedUserIds) && Array.isArray(conn.allowedSpaceIds);
 
-export type SshGroups = { mine: SshConnectionView[]; shared: SshConnectionView[] };
+type SshGroups = { mine: SshConnectionView[]; shared: SshConnectionView[] };
 
 /** Your own connections, then the server's shared ones, each in server order. */
 export function groupConnections(items: readonly SshConnectionView[]): SshGroups {

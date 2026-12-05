@@ -100,7 +100,10 @@ function settledCardHeight(card: HTMLElement): number | null {
  *  editor closes under them, gone before the edge reaches them. The fade runs
  *  on the morph's own timing, its keyframe offsets in the morph's eased
  *  progress — the card's height — and carries the morph's id, so a reported
- *  keyboard curve re-times both alike (keyboardMotion.ts). */
+ *  keyboard curve re-times both alike (keyboardMotion.ts). A row the resting
+ *  row shows as well (`shown`: a people chat's To line) is on screen in both
+ *  states and never fades: hiding it on the first frame only to fade it back
+ *  in blinked it. */
 function holdTopRows(
   card: HTMLElement,
   from: number,
@@ -108,12 +111,15 @@ function holdTopRows(
   timing: KeyframeAnimationOptions,
   engaging: boolean,
   carried: Map<Element, Keyframe>,
+  shown: ReadonlySet<Element>,
 ) {
   const rows = cardRows(card);
   const opening = rows.findIndex((row) => isOpeningRow(row));
   if (opening <= 0) return null;
   const openingRow = rows[opening]!;
-  const top = rows.slice(0, opening).filter((row) => typeof (row as HTMLElement).animate === "function") as HTMLElement[];
+  const top = rows.slice(0, opening)
+    .filter((row) => !shown.has(row) && typeof (row as HTMLElement).animate === "function") as HTMLElement[];
+  if (!top.length) return null;
   // A morph cut short starts from the opacity the rows had: re-engaging
   // half-way through a rest used to blank the model line and fade it in anew.
   const start = Number(carried.get(top[0]!)?.opacity ?? (engaging ? 0 : 1));
@@ -231,11 +237,12 @@ function editorLine(card: HTMLElement): EditorLine | null {
   return { editor, x: rect.left + px(style.paddingLeft) - box.left, y: rect.top + px(style.paddingTop) + line / 2 - box.bottom };
 }
 
-type RestingLayout = { width: number; height: number; controls: Placements; line: EditorLine | null };
+/** `rows`: the rows the resting row shows too (a people chat's To line). */
+type RestingLayout = { width: number; height: number; controls: Placements; line: EditorLine | null; rows: ReadonlySet<Element> };
 
 function measureLayout(card: HTMLElement): RestingLayout {
   const box = card.getBoundingClientRect();
-  return { width: box.width, height: box.height, controls: placements(card), line: editorLine(card) };
+  return { width: box.width, height: box.height, controls: placements(card), line: editorLine(card), rows: new Set(cardRows(card)) };
 }
 
 /** The resting row's height, control placements and editor line. Recorded
@@ -436,7 +443,7 @@ export function useComposerMorph(
     // keyboard's real slide it is retimed to it (keyboardMotion.ts).
     const timing = { duration, easing, id: KEYBOARD_RIDE_ANIMATION_ID };
     const animation = card.animate([{ height: `${from}px` }, { height: `${to}px` }], timing);
-    const held = holdTopRows(card, from, to, timing, engaged, carried.current);
+    const held = holdTopRows(card, from, to, timing, engaged, carried.current, row.rows);
     const travel = editor ? glideEditor(editor, row.line, from, to, timing, engaged, carried.current) : null;
     const glides = glideControls(card, row.controls, timing, engaged, carried.current);
     // A resting row is a fixed height; an engaged card settles at its rows.

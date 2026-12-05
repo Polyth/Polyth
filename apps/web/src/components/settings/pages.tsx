@@ -10,11 +10,13 @@ import {
   useStore,
 } from "../../store.ts";
 import { useOrderedProjects } from "../../projectRecency.ts";
+import { deviceLooksWeak, setDeviceEffects, useDeviceEffects, type DeviceEffects } from "../../deviceTier.ts";
 import { RAIL_SIZE_MAX, RAIL_SIZE_MIN, RAIL_SIZE_STEP, RAIL_SPACING_MAX, RAIL_SPACING_MIN, RAIL_SPACING_STEP, UI_DEFAULTS, setUiSettings, useUiSettings, type GlassEffect, type StatusBarMode, type SwipeNavigationMode } from "../../uiPrefs.ts";
 import { ROW_SWIPE_ACTION_IDS, ROW_SWIPE_MAX_ACTIONS, type RowSwipeActionId } from "../mobile/sessionRowSwipe.ts";
 import { isAppearanceSyncEnabled, setAppearanceSyncEnabled, subscribeAppearanceSync } from "../../settingsSync.ts";
 import { projectIsolatesByDefault, projectIsolationLevel } from "@polyth/contracts";
-import { DEFAULT_SETTINGS, friendlyError, INTERFACE_FONTS, interfaceFontLabel, TEXT_SIZE_MAX, TEXT_SIZE_MIN } from "../../settings.ts";
+import { DEFAULT_SETTINGS, friendlyError, INTERFACE_FONTS, interfaceFontLabel } from "../../settings.ts";
+import { TEXT_SCALE_DEFAULT, TEXT_SCALE_MAX, TEXT_SCALE_MIN, TEXT_SCALE_STEP } from "../../textZoom.ts";
 import { requestNotifyPermission } from "../../notify.ts";
 import { getHapticsMode, hapticsSupported, setHapticsMode, subscribeHapticsMode, tapFeedback, type HapticsMode } from "../../haptics.ts";
 import { DEFAULT_NOTIFY_TEMPLATE, renderTemplate } from "../../notifications.ts";
@@ -24,24 +26,26 @@ import {
 import { api } from "@polyth/session/web-api";
 import { desktopBridge, onServerHostSurface } from "../../desktopBridge.ts";
 import { confirmAlert } from "../../alerts.ts";
-import { CheckGroup, EmptyState, ErrorState, PageHead, ResetLink, Row, SaveBar, Section, Seg, SizeStepper, Toggle } from "./parts.tsx";
+import { CheckGroup, defineSettingsDocument, EmptyState, ErrorState, PageHead, ResetLink, Row, Section, Seg, SettingsConflictNote, SizeStepper, Toggle, useSettingsDocument } from "./parts.tsx";
 import CompactShortcutsEditor, { CompactShortcutsReset } from "./CompactShortcutsEditor.tsx";
+import { VoiceCuesSection } from "./VoiceCuesSection.tsx";
 import AccentColorPicker from "./AccentColorPicker.tsx";
-import { ShellLayoutSection, SHELL_LAYOUT_ITEMS } from "./ShellLayoutSection.tsx";
+import { WindowLayoutRows, WINDOW_LAYOUT_ITEMS, resetWindow, windowIsDefault } from "./WindowLayoutRows.tsx";
 import { blocksOnDevice, OtherDevicesSection, useSettingsDevice, type DeviceBlock } from "./OtherDevicesSection.tsx";
 import {
-  HEADER_SIZE_MAX, HEADER_SIZE_MIN, RAIL_PRESETS, railPresetOf, railPresetSizes, shiftTextSizes,
-  type RailPreset, type TextSizes,
+  DEFAULT_TEXT_SIZES, RAIL_PRESETS, TEXT_PARTS, drawnTextRange, drawnTextSize, railPresetOf, railPresetSizes,
+  storedTextSize, textPartsCustomized, type RailPreset, type TextPart, type TextSizes,
 } from "./appearanceSizes.ts";
+import { TextSizePreview } from "./TextSizePreview.tsx";
 import { COMPACT_SHORTCUTS_SETTINGS_ITEM } from "../../compactHeaderFit.ts";
 import { removeProject, saveProjectDefaultsOptimistic } from "../../init.ts";
 import ProjectCleanupSections from "./ProjectCleanupSections.tsx";
 import ProjectFolderDialog from "../ProjectFolderDialog.tsx";
 import { parseMcpServersJson, type McpImportResult } from "../../mcpImport.ts";
 import {
-  ACCENT_SWATCHES, PRESET_THEMES, THEME_STYLE_CHOICES, accentRoles, addCustomTheme, applyTheme, effectiveThemeStyle, exportThemeJson,
+  ACCENT_SWATCHES, FEATURED_SCHEME_IDS, PRESET_THEMES, accentRoles, addCustomTheme, applyTheme, effectiveThemeStyle, exportThemeJson,
   findPalette, loadCustomThemes, parseThemeJson, termAnsiPalette, themeContrastIssues, reapplyTheme, removeCustomTheme, resolveTheme,
-  type AccentSwatchId, type AppearanceMode, type ThemeLook, type ThemeSpec, type ThemeStyleChoice,
+  type AccentSwatchId, type AppearanceMode, type ThemeLook, type ThemeSpec, type ThemeTokens,
 } from "../../theme.ts";
 import type {
   HarnessSelection,
@@ -68,7 +72,8 @@ import { Badge, Button, IconButton, Popover, ProjectPicker, Select, TextInput, T
 import { useShellMode } from "../../responsiveShell.ts";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, DeleteIcon, EditIcon, PlusIcon, SearchIcon } from "../ui/icons.ts";
 import { BackgroundPicker } from "../BackgroundPicker.tsx";
-import { ShellLookPicker } from "./ShellLookPicker.tsx";
+import { AppearanceThemePicker, useAppearanceThemeId } from "./AppearanceThemePicker.tsx";
+import { APPEARANCE_THEMES } from "../../appearanceThemes.ts";
 import ProjectAppearanceDialogCore from "../ProjectAppearanceDialogCore.tsx";
 import ProjectAppearanceDialog from "../ProjectAppearanceDialog.tsx";
 import { listProjectSettings, subscribeProjectSettings } from "../../projectSettings.ts";
@@ -148,6 +153,29 @@ function ThemeSwatches({ theme }: { theme: ThemeSpec }) {
       <i style={{ background: theme.tokens.panel }} />
       <i style={{ background: theme.tokens.accent }} />
       <i style={{ background: theme.tokens.text }} />
+    </span>
+  );
+}
+
+/** A scheme in miniature: its panel beside its page, two lines of its text
+ *  and its accent. Painted with the scheme's own colours, never the page's,
+ *  so a row of them compares the schemes and nothing else. */
+function SchemeChip({ tokens }: { tokens: ThemeTokens }) {
+  return (
+    <span
+      className="scheme-chip"
+      aria-hidden="true"
+      style={{
+        "--scheme-bg": tokens.bg,
+        "--scheme-panel": tokens.panel,
+        "--scheme-text": tokens.text,
+        "--scheme-muted": tokens.muted,
+        "--scheme-accent": tokens.accent,
+        "--scheme-border": tokens.border,
+      } as CSSProperties}
+    >
+      <i className="scheme-chip-panel" />
+      <span className="scheme-chip-page"><i /><i /><b /></span>
     </span>
   );
 }
@@ -267,27 +295,6 @@ function rowSwipeActionLabel(id: RowSwipeActionId): string {
   return tr("common.delete");
 }
 
-type ThemeStyleId = Exclude<ThemeStyleChoice, "auto">;
-
-/** Style names are product names, kept as is in every language; Classic is
- *  the only descriptive one. */
-function themeStyleName(style: ThemeStyleId): string {
-  if (style === "liquid-glass") return "macOS 27";
-  if (style === "fluent") return "Polyth";
-  if (style === "macos") return "Big Sur";
-  return tr("settings.pages.styleClassic");
-}
-/** The schemes that ship with a style share its name (Polyth, Big Sur,
- *  macOS 27); the note names the style, so the scheme never reads as one. */
-function nativeStyleNote(theme: ThemeSpec): string {
-  return theme.style ? ` · ${tr("settings.pages.nativeToStyle", { style: themeStyleName(theme.style) })}` : "";
-}
-const THEME_STYLE_NOTES = {
-  "liquid-glass": "settings.pages.styleLiquidGlassNote",
-  fluent: "settings.pages.styleFluentNote",
-  macos: "settings.pages.styleMacosNote",
-  classic: "settings.pages.styleClassicNote",
-} as const satisfies Record<ThemeStyleId, string>;
 const ACCENT_NAMES = {
   blue: "settings.pages.accentBlue",
   purple: "settings.pages.accentPurple",
@@ -300,65 +307,10 @@ const ACCENT_NAMES = {
   teal: "settings.pages.accentTeal",
 } as const satisfies Record<AccentSwatchId, string>;
 
-/** A miniature window in one style's geometry, painted with the current
- *  colours: a sidebar with a selected row, two lines of text, and a segmented
- *  control, switch and default button drawn the way that style draws them. */
-function ThemeStyleSpecimen() {
-  return (
-    <span className="theme-style-specimen" aria-hidden="true">
-      <span className="theme-style-specimen-side"><i /><i /><i /></span>
-      <span className="theme-style-specimen-main">
-        <i className="theme-style-specimen-line" />
-        <i className="theme-style-specimen-line is-short" />
-        <span className="theme-style-specimen-controls">
-          <i className="theme-style-specimen-seg"><b /></i>
-          <i className="theme-style-specimen-switch" />
-          <i className="theme-style-specimen-button" />
-        </span>
-      </span>
-    </span>
-  );
-}
-
-/** Platform style (themeStyle): how controls, materials and motion are drawn.
- *  It is independent of the colour scheme and of the look (shellLook), so it
- *  sits under Appearance → Customize. A style applies on click only: its
- *  geometry would move the cards under the pointer. */
-function PlatformStyleCards() {
-  const settings = useStore((s) => s.settings);
-  // Imported skins live in this browser; reread them when the scheme changes
-  // so a just-imported scheme resolves to its own style.
-  const customs = useMemo(() => loadCustomThemes(), [settings.theme]);
-  const currentStyle = effectiveThemeStyle(findPalette(settings.theme, customs), settings.themeStyle);
-  const pickStyle = (themeStyle: ThemeStyleId) => updateSettings({ themeStyle });
-  return (
-    <div className="theme-style-cards" role="group" aria-label={tr("settings.pages.themeStyle")}>
-      {THEME_STYLE_CHOICES.map((style) => (
-        <button
-          key={style}
-          type="button"
-          className="theme-style-card"
-          data-style={style}
-          aria-pressed={currentStyle === style}
-          onClick={() => pickStyle(style)}
-        >
-          <ThemeStyleSpecimen />
-          <span className="theme-style-copy">
-            <strong>{themeStyleName(style)}</strong>
-            <small>{tr(THEME_STYLE_NOTES[style])}</small>
-          </span>
-          {currentStyle === style && <span className="theme-style-check"><CheckIcon aria-hidden="true" /></span>}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-// Style, colour mode, colour scheme and accent are independent choices: any
-// scheme can be drawn in any style, and the accent recolours whichever scheme
-// is chosen. Hovering a scheme or an accent applies it live; leaving
-// re-applies the saved pick. A style is applied on click only: its geometry
-// would move the cards under the pointer.
+// Colour mode, colour scheme and accent are independent of the theme and of
+// each other: any scheme is drawn in any theme, and the accent recolours
+// whichever scheme is chosen. Hovering a scheme or an accent applies it live;
+// leaving re-applies the saved pick.
 function ThemeSection() {
   const settings = useStore((s) => s.settings);
   const [customs, setCustoms] = useState<ThemeSpec[]>(() => loadCustomThemes());
@@ -371,6 +323,8 @@ function ThemeSection() {
   const [accentPickerOpen, setAccentPickerOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const ownId = useId();
   const phone = useShellMode() === "phone";
   const themeTriggerRef = useRef<HTMLButtonElement>(null);
   // Each apply repaints ~35 CSS variables and notifies canvas consumers, so
@@ -450,6 +404,11 @@ function ThemeSection() {
     previewApplied.current = false;
     reapplyTheme();
   };
+  // A draft's preview has its switch inside the fold, so it ends with it.
+  const toggleOwn = () => {
+    if (ownOpen) endJsonPreview();
+    setOwnOpen(!ownOpen);
+  };
   const editJson = (next: string) => {
     endJsonPreview();
     setJson(next); setJsonError(""); setJsonWarning("");
@@ -523,15 +482,19 @@ function ThemeSection() {
     setCustoms(removeCustomTheme(id));
     if (settings.theme === id) updateSettings({ theme: DEFAULT_SETTINGS.theme });
   };
-  // Schemes authored for the current style come first; every other palette
-  // still draws in it.
-  const madeForStyle = (theme: ThemeSpec) => (theme.style ?? "classic") === currentStyle;
-  const styleGroup = tr("settings.pages.schemesForStyle", { style: themeStyleName(currentStyle) });
-  const allGroup = tr("settings.pages.allPalettes");
+  // The row offers the schemes checked in every theme, light and dark
+  // (FEATURED_SCHEME_IDS); the list behind "All schemes" holds every bundled
+  // one and the person's own.
+  const featuredGroup = tr("settings.pages.featuredSchemes");
+  const moreGroup = tr("settings.pages.moreSchemes");
   const customGroup = tr("settings.pages.custom");
-  const presets = [...PRESET_THEMES.filter(madeForStyle), ...PRESET_THEMES.filter((theme) => !madeForStyle(theme))];
+  const isFeatured = (theme: ThemeSpec) => FEATURED_SCHEME_IDS.includes(theme.id);
+  const featured = FEATURED_SCHEME_IDS
+    .map((id) => PRESET_THEMES.find((theme) => theme.id === id))
+    .filter((theme): theme is ThemeSpec => !!theme);
   const choices = [
-    ...presets.map((theme) => ({ group: madeForStyle(theme) ? styleGroup : allGroup, theme })),
+    ...featured.map((theme) => ({ group: featuredGroup, theme })),
+    ...PRESET_THEMES.filter((theme) => !isFeatured(theme)).map((theme) => ({ group: moreGroup, theme })),
     ...customs.map((theme) => ({ group: customGroup, theme })),
   ];
   const normalizedQuery = query.trim().toLowerCase();
@@ -541,11 +504,10 @@ function ThemeSection() {
     : choices;
   const current = choices.find(({ theme }) => theme.id === settings.theme) ?? choices[0]!;
   const currentEffective = effective(current.theme);
-  const appearanceName = (appearance: "dark" | "light") =>
-    appearance === "dark" ? tr("settings.pages.dark") : tr("settings.pages.light");
-  const appearanceLabel = settings.appearanceMode === "system"
-    ? tr("settings.pages.systemValue", { appearance: appearanceName(currentEffective.appearance) })
-    : tr("settings.pages.valueAppearance", { appearance: appearanceName(currentEffective.appearance) });
+  // The scheme in use always has a tile, so the row never shows nothing
+  // chosen. One from the full list takes the last place: the row keeps its
+  // length (one line on a desktop) and no other tile moves.
+  const rowSchemes = isFeatured(current.theme) ? featured : [...featured.slice(0, -1), current.theme];
   const pick = (id: string) => {
     updateSettings({ theme: id, ...pinnedStyle });
     setQuery("");
@@ -594,87 +556,101 @@ function ThemeSection() {
         />
       </Row>
       <Row label={tr("settings.pages.colorScheme")} hint={tr("settings.pages.colorSchemeHint")} itemId="appearance.theme" layout="stacked">
-      <div className="appearance-theme">
-      <div className="theme-picker">
-        <button
-          ref={themeTriggerRef}
-          type="button"
-          className="theme-picker-current"
-          aria-expanded={pickerOpen}
-          aria-controls="theme-picker-list"
-          aria-haspopup="listbox"
-          onClick={() => setPickerOpen((open) => !open)}
-        >
-          <ThemeSwatches theme={currentEffective} />
-          <span><strong>{current.theme.name}</strong><small>{current.group} · {appearanceLabel}</small></span>
-          <b aria-hidden="true">⌄</b>
-        </button>
-        {pickerOpen && (
-          <Popover
-            open
-            onClose={closeThemePicker}
-            anchorRef={themeTriggerRef}
-            side="down"
-            compact={phone}
-            ariaLabel={tr("settings.pages.theme")}
-            className="theme-picker-pop"
-            restoreFocusRef={themeTriggerRef}
+        <div className="scheme-picker">
+          <div className="scheme-row" role="group" aria-label={tr("settings.pages.colorScheme")}>
+            {rowSchemes.map((theme) => (
+              <button
+                key={theme.id}
+                type="button"
+                className="scheme-tile"
+                data-scheme={theme.id}
+                aria-pressed={settings.theme === theme.id}
+                onClick={() => pick(theme.id)}
+                onMouseEnter={() => preview(theme)}
+                onMouseLeave={endPreview}
+                onFocus={() => preview(theme)}
+                onBlur={endPreview}
+              >
+                <SchemeChip tokens={paletteView(theme).tokens} />
+                <span className="scheme-tile-name">{theme.name}</span>
+              </button>
+            ))}
+          </div>
+          <Button
+            ref={themeTriggerRef}
+            variant="ghost"
+            size="sm"
+            className="settings-disclosure-toggle scheme-all"
+            iconEnd={ChevronDownIcon}
+            aria-expanded={pickerOpen}
+            aria-controls="theme-picker-list"
+            aria-haspopup="listbox"
+            onClick={() => setPickerOpen((open) => !open)}
           >
-            <div className="picker-search">
-              <span className="picker-search-icon" aria-hidden="true"><SearchIcon /></span>
-              {/* A plain input, as in Picker: platform styles paint .ui-input as
-                  a field, which would nest a second field in the filter well. */}
-              <input
-                type="text"
-                autoFocus={!phone}
-                role="combobox"
-                aria-expanded="true"
-                aria-controls="theme-picker-list"
-                aria-label={tr("settings.pages.searchThemes")}
-                value={query}
-                placeholder={tr("settings.pages.searchValueThemes", { length: choices.length })}
-                onChange={(event) => setQuery(event.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-            <div className="theme-picker-list" id="theme-picker-list" role="listbox">
-              {[styleGroup, allGroup, customGroup].map((group) => {
-                const groupChoices = filtered.filter((choice) => choice.group === group);
-                if (groupChoices.length === 0) return null;
-                return (
-                  <section key={group}>
-                    <div className="theme-picker-group">{group}</div>
-                    {groupChoices.map(({ theme }) => {
-                      const rendered = paletteView(theme);
-                      return (
-                      <button
-                        key={`${group}:${theme.id}`}
-                        type="button"
-                        role="option"
-                        aria-selected={settings.theme === theme.id}
-                        className={settings.theme === theme.id ? "active" : ""}
-                        onClick={() => pick(theme.id)}
-                        onMouseEnter={() => preview(theme)}
-                        onMouseLeave={endPreview}
-                        onFocus={() => preview(theme)}
-                        onBlur={endPreview}
-                      >
-                        <ThemeSwatches theme={rendered} />
-                        <span><strong>{theme.name}</strong><small>{appearanceName(rendered.appearance)} {tr("settings.pages.palette")}{nativeStyleNote(theme)}</small></span>
-                        <b aria-hidden="true">{settings.theme === theme.id ? "✓" : ""}</b>
-                      </button>
-                      );
-                    })}
-                  </section>
-                );
-              })}
-              {filtered.length === 0 && <div className="theme-picker-empty">{tr("settings.pages.noMatchingThemes")}</div>}
-            </div>
-          </Popover>
-        )}
-      </div>
-      </div>
+            {tr("settings.pages.allSchemes", { count: choices.length })}
+          </Button>
+          {pickerOpen && (
+            <Popover
+              open
+              onClose={closeThemePicker}
+              anchorRef={themeTriggerRef}
+              side="down"
+              compact={phone}
+              ariaLabel={tr("settings.pages.colorScheme")}
+              className="theme-picker-pop"
+              restoreFocusRef={themeTriggerRef}
+            >
+              <div className="picker-search">
+                <span className="picker-search-icon" aria-hidden="true"><SearchIcon /></span>
+                {/* A plain input, as in Picker: platform styles paint .ui-input as
+                    a field, which would nest a second field in the filter well. */}
+                <input
+                  type="text"
+                  autoFocus={!phone}
+                  role="combobox"
+                  aria-expanded="true"
+                  aria-controls="theme-picker-list"
+                  aria-label={tr("settings.pages.searchThemes")}
+                  value={query}
+                  placeholder={tr("settings.pages.searchValueThemes", { length: choices.length })}
+                  onChange={(event) => setQuery(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+              <div className="theme-picker-list" id="theme-picker-list" role="listbox">
+                {[featuredGroup, moreGroup, customGroup].map((group) => {
+                  const groupChoices = filtered.filter((choice) => choice.group === group);
+                  if (groupChoices.length === 0) return null;
+                  return (
+                    <section key={group}>
+                      <div className="theme-picker-group ui-meta">{group}</div>
+                      {groupChoices.map(({ theme }) => (
+                        <button
+                          key={`${group}:${theme.id}`}
+                          type="button"
+                          role="option"
+                          aria-selected={settings.theme === theme.id}
+                          className={settings.theme === theme.id ? "active" : ""}
+                          onClick={() => pick(theme.id)}
+                          onMouseEnter={() => preview(theme)}
+                          onMouseLeave={endPreview}
+                          onFocus={() => preview(theme)}
+                          onBlur={endPreview}
+                        >
+                          <ThemeSwatches theme={paletteView(theme)} />
+                          <span><strong>{theme.name}</strong></span>
+                          <b aria-hidden="true">{settings.theme === theme.id && <CheckIcon />}</b>
+                        </button>
+                      ))}
+                    </section>
+                  );
+                })}
+                {filtered.length === 0 && <div className="theme-picker-empty">{tr("settings.pages.noMatchingThemes")}</div>}
+              </div>
+            </Popover>
+          )}
+        </div>
       </Row>
       <Row label={tr("settings.pages.accentColor")} hint={tr("settings.pages.accentColorHint")} itemId="appearance.accent">
         <div className="theme-accent-swatches" role="group" aria-label={tr("settings.pages.accentColor")}>
@@ -736,56 +712,71 @@ function ThemeSection() {
           </Popover>
         )}
       </Row>
-      {customs.length > 0 && (
-        <div className="theme-custom-list">
-          {customs.map((t) => (
-            <div key={t.id} className="theme-custom-row">
-              <span className="mono">{t.id}</span>
-              <span className="muted">{t.name} {tr("settings.pages.adaptsTo")}{" "}{settings.appearanceMode}</span>
-              <span className="header-spacer" />
-              <Button size="sm" variant="danger" onClick={() => removeCustom(t.id)}>{tr("common.delete")}</Button>
+      <Row label={tr("settings.pages.ownTheme")} hint={tr("settings.pages.ownThemeHint")} itemId="appearance.ownTheme">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="settings-disclosure-toggle"
+          iconEnd={ownOpen ? ChevronUpIcon : ChevronDownIcon}
+          aria-expanded={ownOpen}
+          {...(ownOpen ? { "aria-controls": ownId } : {})}
+          onClick={toggleOwn}
+        >
+          {tr("settings.pages.ownThemeOpen")}
+        </Button>
+      </Row>
+      {ownOpen && (
+        <div id={ownId} className="settings-subrow theme-own">
+          {customs.length > 0 && (
+            <div className="theme-custom-list">
+              {customs.map((t) => (
+                <div key={t.id} className="theme-custom-row">
+                  <ThemeSwatches theme={paletteView(t)} />
+                  <span>{t.name}</span>
+                  <span className="mono muted">{t.id}</span>
+                  <span className="header-spacer" />
+                  <Button size="sm" variant="danger" onClick={() => removeCustom(t.id)}>{tr("common.delete")}</Button>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
+          <div className="theme-import">
+            <Textarea
+              className="theme-import-input"
+              dir="ltr"
+              rows={4}
+              placeholder={tr("settings.pages.pasteThemeJsonExample")}
+              value={json}
+              onChange={(e) => editJson(e.target.value)}
+              aria-label={tr("settings.pages.customThemeJson")}
+              invalid={!!jsonError}
+            />
+            <input
+              ref={skinFileRef}
+              className="sr-only"
+              type="file"
+              accept=".json,application/json"
+              tabIndex={-1}
+              aria-label={tr("settings.pages.loadSkinFile")}
+              onChange={loadSkinFile}
+            />
+            <div className="theme-import-actions">
+              <Button size="sm" onClick={() => skinFileRef.current?.click()}>{tr("settings.pages.loadSkinFile")}</Button>
+              <Button size="sm" disabled={!json.trim()} aria-pressed={jsonPreviewing} onClick={toggleJsonPreview}>
+                {jsonPreviewing ? tr("settings.pages.endPreview") : tr("settings.pages.previewTheme")}
+              </Button>
+              <Button size="sm" variant="primary" disabled={!json.trim()} onClick={importJson}>{tr("settings.pages.importTheme")}</Button>
+            </div>
+            {jsonError && <div className="form-error" role="alert">{jsonError}</div>}
+            {jsonWarning && <div className="form-warning" role="status">{jsonWarning}</div>}
+            {draft && <TerminalPaletteEditor theme={draft} onChange={setDraftPalette} />}
+            <div className="theme-import-actions theme-export-actions">
+              <Button size="sm" variant="ghost" onClick={copyCurrent} title={tr("settings.pages.copyTheActiveThemeAsJsonTo")}>{tr("settings.pages.copyCurrentAsJson")}</Button>
+              <Button size="sm" variant="ghost" onClick={downloadCurrent}>{tr("settings.pages.downloadSkinFile")}</Button>
+            </div>
+          </div>
         </div>
       )}
-      <details className="theme-import-disclosure">
-      <summary>{tr("settings.pages.importExportTheme")}</summary>
-      <div className="theme-import">
-        <Textarea
-          className="theme-import-input"
-          dir="ltr"
-          rows={4}
-          placeholder={tr("settings.pages.pasteThemeJsonExample")}
-          value={json}
-          onChange={(e) => editJson(e.target.value)}
-          aria-label={tr("settings.pages.customThemeJson")}
-          invalid={!!jsonError}
-        />
-        <input
-          ref={skinFileRef}
-          className="sr-only"
-          type="file"
-          accept=".json,application/json"
-          tabIndex={-1}
-          aria-label={tr("settings.pages.loadSkinFile")}
-          onChange={loadSkinFile}
-        />
-        <div className="theme-import-actions">
-          <Button size="sm" onClick={() => skinFileRef.current?.click()}>{tr("settings.pages.loadSkinFile")}</Button>
-          <Button size="sm" disabled={!json.trim()} aria-pressed={jsonPreviewing} onClick={toggleJsonPreview}>
-            {jsonPreviewing ? tr("settings.pages.endPreview") : tr("settings.pages.previewTheme")}
-          </Button>
-          <Button size="sm" variant="primary" disabled={!json.trim()} onClick={importJson}>{tr("settings.pages.importTheme")}</Button>
-        </div>
-        {jsonError && <div className="form-error" role="alert">{jsonError}</div>}
-        {jsonWarning && <div className="form-warning" role="status">{jsonWarning}</div>}
-        {draft && <TerminalPaletteEditor theme={draft} onChange={setDraftPalette} />}
-        <div className="theme-import-actions theme-export-actions">
-          <Button size="sm" variant="ghost" onClick={copyCurrent} title={tr("settings.pages.copyTheActiveThemeAsJsonTo")}>{tr("settings.pages.copyCurrentAsJson")}</Button>
-          <Button size="sm" variant="ghost" onClick={downloadCurrent}>{tr("settings.pages.downloadSkinFile")}</Button>
-        </div>
-      </div>
-      </details>
     </>
   );
 }
@@ -828,11 +819,14 @@ const RAIL_PRESET_NAMES = {
   large: "settings.pages.railSizeLarge",
 } as const satisfies Record<RailPreset, string>;
 
-/** A family's per-part controls, one click under its leading control. */
-function SizeDetails({ open, onToggle, label, children }: {
+/** A family's per-part controls, one click under its leading control. While
+ *  closed, `summary` names what the group holds, so a part is found without
+ *  opening it to look. */
+function SizeDetails({ open, onToggle, label, summary, children }: {
   open: boolean;
   onToggle: () => void;
   label: string;
+  summary?: readonly string[];
   children: ReactNode;
 }) {
   const bodyId = useId();
@@ -849,9 +843,32 @@ function SizeDetails({ open, onToggle, label, children }: {
       >
         {label}
       </Button>
+      {!open && summary && summary.length > 0 && (
+        <p className="settings-size-details-summary">
+          {summary.flatMap((name, index) => [index > 0 ? " " : null, <span key={name}>{name}</span>])}
+        </p>
+      )}
       {open && <div id={bodyId} className="settings-size-details-body">{children}</div>}
     </div>
   );
+}
+
+/** Each text size's row: its name says what it changes on screen. */
+const TEXT_PART_NAMES = {
+  subheaderFontSize: ["settings.pages.subheaderSize", "settings.pages.subheaderSizeHint"],
+  fontSize: ["settings.pages.menuTextSize", "settings.pages.menuTextSizeHint"],
+  chatFontSize: ["settings.pages.chatTextSize", "settings.pages.chatTextSizeHint"],
+  headerFontSize: ["settings.pages.headerSize", "settings.pages.headerSizeHint"],
+  editorFontSize: ["settings.pages.editorFontSize", "settings.pages.editorFontSizeHint"],
+  terminalFontSize: ["settings.pages.terminalFontSize", "settings.pages.terminalFontSizeHint"],
+} as const satisfies Record<keyof TextSizes, readonly [TranslationKey, TranslationKey]>;
+
+/** The part a pointer or focus is on inside the per-size rows, so the
+ *  preview can light the text that row changes. */
+function textPartAt(target: EventTarget | null): string | null {
+  const row = (target as Partial<Element> | null)?.closest?.("[data-settings-item]") as HTMLElement | null | undefined;
+  const item = row?.dataset.settingsItem ?? null;
+  return item && TEXT_SIZE_ITEMS.has(item) ? item : null;
 }
 
 /** Opens a disclosure when the page is routed to one of the rows inside it. */
@@ -865,13 +882,11 @@ function useOpenForTarget(items: ReadonlySet<string>, target: string | undefined
 
 export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNavigationTarget } = {}) {
   const ui = useUiSettings();
+  const deviceEffects = useDeviceEffects();
   const settings = useStore((s) => s.settings);
   const device = useSettingsDevice();
   const target = settingsTarget?.itemId;
   const railPreset = railPresetOf(ui);
-  // Hand-set rails open their own sizes, so the numbers stay in view.
-  const [textOpen, setTextOpen] = useOpenForTarget(TEXT_SIZE_ITEMS, target);
-  const [railOpen, setRailOpen] = useOpenForTarget(RAIL_SIZE_ITEMS, target, railPreset === null);
   const textSizes: TextSizes = {
     fontSize: settings.fontSize,
     chatFontSize: settings.chatFontSize,
@@ -880,42 +895,54 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
     terminalFontSize: ui.terminalFontSize,
     editorFontSize: ui.editorFontSize,
   };
-  // The leading text control shows the chat size and moves every size by the
-  // same step, so the family keeps its proportions.
-  const shiftAllTextSizes = (chatFontSize: number) => {
-    const next = shiftTextSizes(textSizes, chatFontSize - settings.chatFontSize);
-    updateSettings({ fontSize: next.fontSize, chatFontSize: next.chatFontSize });
-    setUiSettings({
-      headerFontSize: next.headerFontSize,
-      subheaderFontSize: next.subheaderFontSize,
-      terminalFontSize: next.terminalFontSize,
-      editorFontSize: next.editorFontSize,
-    });
+  // Sizes set one by one open with their rows, so the numbers stay in view,
+  // as hand-set rails do.
+  const [textOpen, setTextOpen] = useOpenForTarget(TEXT_SIZE_ITEMS, target, textPartsCustomized(textSizes));
+  const [railOpen, setRailOpen] = useOpenForTarget(RAIL_SIZE_ITEMS, target, railPreset === null);
+  // The text a per-size row changes, lit in the preview while that row is
+  // pointed at or focused.
+  const [litTextPart, setLitTextPart] = useState<string | null>(null);
+  const textPartName = (part: TextPart) => tr(TEXT_PART_NAMES[part.key][0]);
+  const textPartNames = Object.fromEntries(TEXT_PARTS.map((part) => [part.item, textPartName(part)]));
+  // A click on a preview sample opens the per-size rows and puts focus on
+  // that sample's own slider, so the text a person sees is the text they set.
+  const [pickedTextPart, setPickedTextPart] = useState<string | null>(null);
+  const pickTextPart = (item: string) => {
+    setTextOpen(true);
+    setPickedTextPart(item);
+  };
+  useEffect(() => {
+    if (!pickedTextPart) return;
+    const row = document.querySelector<HTMLElement>(`[data-settings-item="${pickedTextPart}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    // A size row's one input is its stepper's slider.
+    row?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+    setPickedTextPart(null);
+  }, [pickedTextPart]);
+  // The percentage multiplies every size; a row sets its own part to the
+  // size it shows, at the percentage in force.
+  const textScale = settings.textScale;
+  const setTextPart = (part: TextPart, drawn: number) => {
+    const stored = storedTextSize(part, drawn, textScale);
+    if (part.store === "product") updateSettings({ [part.key]: stored });
+    else setUiSettings({ [part.key]: stored });
   };
   const resetFontSizes = () => {
     updateSettings({
-      fontSize: DEFAULT_SETTINGS.fontSize,
-      chatFontSize: DEFAULT_SETTINGS.chatFontSize,
+      fontSize: DEFAULT_TEXT_SIZES.fontSize,
+      chatFontSize: DEFAULT_TEXT_SIZES.chatFontSize,
+      textScale: TEXT_SCALE_DEFAULT,
     });
     setUiSettings({
       fontSize: UI_DEFAULTS.fontSize,
-      headerFontSize: UI_DEFAULTS.headerFontSize,
-      subheaderFontSize: UI_DEFAULTS.subheaderFontSize,
-      terminalFontSize: UI_DEFAULTS.terminalFontSize,
-      editorFontSize: UI_DEFAULTS.editorFontSize,
+      headerFontSize: DEFAULT_TEXT_SIZES.headerFontSize,
+      subheaderFontSize: DEFAULT_TEXT_SIZES.subheaderFontSize,
+      terminalFontSize: DEFAULT_TEXT_SIZES.terminalFontSize,
+      editorFontSize: DEFAULT_TEXT_SIZES.editorFontSize,
     });
   };
-  const fontSizesAreDefault = settings.fontSize === DEFAULT_SETTINGS.fontSize
-    && settings.chatFontSize === DEFAULT_SETTINGS.chatFontSize
-    && ui.headerFontSize === UI_DEFAULTS.headerFontSize
-    && ui.subheaderFontSize === UI_DEFAULTS.subheaderFontSize
-    && ui.terminalFontSize === UI_DEFAULTS.terminalFontSize
-    && ui.editorFontSize === UI_DEFAULTS.editorFontSize;
+  const fontSizesAreDefault = textScale === TEXT_SCALE_DEFAULT && !textPartsCustomized(textSizes);
   const textSize = tr("settings.pages.textSize");
-  const chatTextSize = tr("settings.pages.chatTextSize");
-  const menuTextSize = tr("settings.pages.menuTextSize");
-  const headerSize = tr("settings.pages.headerSize");
-  const subheaderSize = tr("settings.pages.subheaderSize");
   const railSize = tr("settings.pages.railSizes");
   const leftRailSize = tr("settings.pages.leftRailSize");
   const rightRailSize = tr("settings.pages.rightRailSize");
@@ -927,22 +954,45 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
   // sync with. Only a client of another Polyth shows the choice.
   const showAppearanceSync = !onServerHostSurface();
   const statusBar = tr("settings.pages.statusBar");
-  // Settings of one kind of screen. The window layout and its mirror apply to
-  // the wide shell only (shellLayout.ts, App.tsx); rails and the status bar to
-  // every shell with a Sidebar (Navigation.tsx, App.tsx); the tablet toolbar to
-  // the compact header (compactHeaderFit.ts).
+  const windowGroup = tr("settings.pages.windowGroup");
+  // The columns are a part of the theme, so the Window reset returns them to
+  // the shape the theme in use draws.
+  const themeColumns = APPEARANCE_THEMES[useAppearanceThemeId()].floatingColumns;
+  // Settings of one kind of screen, each a block of loose rows: in its section
+  // on a device it works on, in the closing group of the others elsewhere.
+  // The window's columns, top bar and mirror apply to the wide shell only
+  // (shellLayout.ts, App.tsx); the status bar and the rails to every shell
+  // with a Sidebar (Navigation.tsx, App.tsx); the tablet toolbar to the
+  // compact header (compactHeaderFit.ts).
   const windowLayoutBlock: DeviceBlock = {
     devices: ["desktop"],
-    labels: [tr("settings.shellLayout.title")],
-    items: SHELL_LAYOUT_ITEMS,
-    ownSection: true,
-    // The window's shape: the layout, its top bar and the mirror.
-    render: () => <ShellLayoutSection />,
+    labels: [windowGroup],
+    items: WINDOW_LAYOUT_ITEMS,
+    render: () => <WindowLayoutRows />,
+  };
+  const statusBarBlock: DeviceBlock = {
+    devices: ["desktop", "tablet"],
+    labels: [statusBar],
+    items: ["appearance.statusBar"],
+    render: () => (
+      <Row label={statusBar} hint={tr("settings.pages.statusBarHint")} itemId="appearance.statusBar">
+        <Seg<StatusBarMode>
+          label={statusBar}
+          value={ui.statusBar}
+          options={[
+            ["off", tr("settings.pages.statusBarOff")],
+            ["workflows", tr("settings.pages.statusBarWorkflows")],
+            ["always", tr("settings.pages.statusBarAlways")],
+          ]}
+          onChange={(statusBar) => setUiSettings({ statusBar })}
+        />
+      </Row>
+    ),
   };
   const railsBlock: DeviceBlock = {
     devices: ["desktop", "tablet"],
-    labels: [railSize, statusBar],
-    items: ["appearance.railSizes", ...RAIL_SIZE_ITEMS, "appearance.statusBar"],
+    labels: [railSize],
+    items: ["appearance.railSizes", ...RAIL_SIZE_ITEMS],
     render: () => (
       <>
         <Row label={railSize} hint={tr("settings.pages.railSizeHint")} itemId="appearance.railSizes">
@@ -976,18 +1026,6 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
             />
           </Row>
         </SizeDetails>
-        <Row label={statusBar} hint={tr("settings.pages.statusBarHint")} itemId="appearance.statusBar">
-          <Seg<StatusBarMode>
-            label={statusBar}
-            value={ui.statusBar}
-            options={[
-              ["off", tr("settings.pages.statusBarOff")],
-              ["workflows", tr("settings.pages.statusBarWorkflows")],
-              ["always", tr("settings.pages.statusBarAlways")],
-            ]}
-            onChange={(statusBar) => setUiSettings({ statusBar })}
-          />
-        </Row>
       </>
     ),
   };
@@ -1010,30 +1048,28 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
   return (
     <>
       <PageHead title={tr("settings.pages.appearance")} blurb={tr("settings.pages.visualPreferencesSavedInThisBrowserAnd")} />
-      {showAppearanceSync && (
-        <Section title={tr("settings.account.thisDevice")}>
-          <Row label={tr("settings.pages.syncAppearance")} hint={tr("settings.pages.syncAppearanceHint")} itemId="appearance.sync">
-            <Toggle on={appearanceSyncOn} onChange={setAppearanceSyncEnabled} label={tr("settings.pages.syncAppearance")} />
-          </Row>
-        </Section>
-      )}
       <Section
-        title={tr("settings.pages.shellLook")}
-        hint={tr("settings.pages.shellLookHint")}
+        title={tr("settings.pages.appearanceTheme")}
+        hint={tr("settings.pages.appearanceThemeHint")}
         itemId="appearance.shellLook"
       >
-        <ShellLookPicker />
+        <AppearanceThemePicker />
       </Section>
       <Section title={tr("settings.pages.colorGroup")}>
         <ThemeSection />
       </Section>
-      <Section
-        title={tr("settings.pages.themeStyle")}
-        hint={tr("settings.pages.themeStyleHint")}
-        itemId="appearance.style"
-      >
-        <PlatformStyleCards />
-      </Section>
+      {/* A phone has no columns, top bar or status bar: its group of these
+          rows waits with the other devices' settings at the end of the page. */}
+      {device !== "phone" && (
+        <Section
+          title={windowGroup}
+          {...(device === "desktop"
+            ? { action: <ResetLink disabled={windowIsDefault(ui, themeColumns)} onClick={() => resetWindow(themeColumns)} /> }
+            : {})}
+        >
+          {blocksOnDevice([windowLayoutBlock, statusBarBlock], device)}
+        </Section>
+      )}
       <Section
         title={tr("settings.pages.backgroundSurfaces")}
         hint={tr("settings.pages.workspaceBackgroundHint")}
@@ -1053,19 +1089,51 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
             onChange={(glassEffect) => setUiSettings({ glassEffect })}
           />
         </Row>
+        {/* Per device, never synced (deviceTier.ts). The desktop app has its
+            own low-resource switch. */}
+        {document.documentElement.dataset.desktopApp === undefined && (
+          <Row
+            label={tr("settings.pages.deviceEffects")}
+            hint={deviceEffects === "auto" && deviceLooksWeak()
+              ? tr("settings.pages.deviceEffectsAutoLite")
+              : tr("settings.pages.deviceEffectsHint")}
+            itemId="appearance.deviceEffects"
+          >
+            <Seg<DeviceEffects>
+              value={deviceEffects}
+              options={[
+                ["auto", tr("settings.pages.deviceEffectsAuto")],
+                ["full", tr("settings.pages.deviceEffectsFull")],
+                ["lite", tr("settings.pages.deviceEffectsLite")],
+              ]}
+              onChange={setDeviceEffects}
+            />
+          </Row>
+        )}
+        {/* The stored preference is "hide borders"; the row asks the plain
+            question, so on means the lines are drawn. */}
         <Row
-          label={tr("settings.pages.hideBorders")}
-          hint={tr("settings.pages.hideBordersHint")}
+          label={tr("settings.pages.panelLines")}
+          hint={tr("settings.pages.panelLinesHint")}
           itemId="appearance.hideBorders"
         >
           <Toggle
-            on={ui.hideBorders}
-            onChange={(hideBorders) => setUiSettings({ hideBorders })}
-            label={tr("settings.pages.hideBorders")}
+            on={!ui.hideBorders}
+            onChange={(lines) => setUiSettings({ hideBorders: !lines })}
+            label={tr("settings.pages.panelLines")}
+          />
+        </Row>
+        <Row label={tr("settings.pages.cornerRounding")} hint={tr("settings.pages.cornerRoundingHint")} itemId="appearance.rounding">
+          <SizeStepper
+            value={ui.rounding}
+            min={0}
+            max={10}
+            label={tr("settings.pages.cornerRounding")}
+            unit=""
+            onChange={(rounding) => setUiSettings({ rounding })}
           />
         </Row>
       </Section>
-      {blocksOnDevice([windowLayoutBlock], device)}
       <Section
         title={tr("settings.pages.textGroup")}
         action={<ResetLink disabled={fontSizesAreDefault} onClick={resetFontSizes} />}
@@ -1089,85 +1157,51 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
         </Row>
         <Row label={textSize} hint={tr("settings.pages.textSizeHint")} itemId="appearance.textSize">
           <SizeStepper
-            value={settings.chatFontSize}
-            min={TEXT_SIZE_MIN}
-            max={TEXT_SIZE_MAX}
+            value={textScale}
+            min={TEXT_SCALE_MIN}
+            max={TEXT_SCALE_MAX}
+            step={TEXT_SCALE_STEP}
             label={textSize}
-            unit={tr("settings.pages.px")}
-            specimen={{ text: "Ag" }}
-            onChange={shiftAllTextSizes}
+            unit="%"
+            onChange={(next) => updateSettings({ textScale: next })}
           />
         </Row>
-        <SizeDetails open={textOpen} onToggle={() => setTextOpen(!textOpen)} label={tr("settings.pages.textSizesEach")}>
-          <Row label={chatTextSize} hint={tr("settings.pages.chatTextSizeHint")} itemId="appearance.chatFontSize">
-            <SizeStepper
-              value={settings.chatFontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={chatTextSize}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag" }}
-              onChange={(chatFontSize) => updateSettings({ chatFontSize })}
-            />
-          </Row>
-          <Row label={menuTextSize} hint={tr("settings.pages.menuTextSizeHint")} itemId="appearance.fontSize">
-            <SizeStepper
-              value={settings.fontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={menuTextSize}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag" }}
-              onChange={(fontSize) => updateSettings({ fontSize })}
-            />
-          </Row>
-          <Row label={headerSize} hint={tr("settings.pages.headerSizeHint")} itemId="appearance.headerFontSize">
-            <SizeStepper
-              value={ui.headerFontSize}
-              min={HEADER_SIZE_MIN}
-              max={HEADER_SIZE_MAX}
-              label={headerSize}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag" }}
-              onChange={(headerFontSize) => setUiSettings({ headerFontSize })}
-            />
-          </Row>
-          <Row label={subheaderSize} hint={tr("settings.pages.subheaderSizeHint")} itemId="appearance.subheaderFontSize">
-            <SizeStepper
-              value={ui.subheaderFontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={subheaderSize}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag" }}
-              onChange={(subheaderFontSize) => setUiSettings({ subheaderFontSize })}
-            />
-          </Row>
-          <Row label={tr("settings.pages.terminalFontSize")} hint={tr("settings.pages.terminalFontSizeHint")} itemId="appearance.terminalFontSize">
-            <SizeStepper
-              value={ui.terminalFontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={tr("settings.pages.terminalFontSizeInPixels")}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag", mono: true }}
-              onChange={(terminalFontSize) => setUiSettings({ terminalFontSize })}
-            />
-          </Row>
-          <Row label={tr("settings.pages.editorFontSize")} hint={tr("settings.pages.editorFontSizeHint")} itemId="appearance.editorFontSize">
-            <SizeStepper
-              value={ui.editorFontSize}
-              min={TEXT_SIZE_MIN}
-              max={TEXT_SIZE_MAX}
-              label={tr("settings.pages.editorFontSizeInPixels")}
-              unit={tr("settings.pages.px")}
-              specimen={{ text: "Ag", mono: true }}
-              onChange={(editorFontSize) => setUiSettings({ editorFontSize })}
-            />
-          </Row>
+        <TextSizePreview lit={litTextPart} parts={textPartNames} onLight={setLitTextPart} onPick={pickTextPart} />
+        <SizeDetails
+          open={textOpen}
+          onToggle={() => setTextOpen(!textOpen)}
+          label={tr("settings.pages.textSizesEach")}
+          summary={TEXT_PARTS.map(textPartName)}
+        >
+          <div
+            className="settings-text-parts"
+            onPointerOver={(event) => setLitTextPart(textPartAt(event.target))}
+            onPointerLeave={() => setLitTextPart(null)}
+            onFocus={(event) => setLitTextPart(textPartAt(event.target))}
+            onBlur={() => setLitTextPart(null)}
+          >
+            {TEXT_PARTS.map((part) => {
+              const name = textPartName(part);
+              const range = drawnTextRange(part, textScale);
+              return (
+                <Row key={part.key} label={name} hint={tr(TEXT_PART_NAMES[part.key][1])} itemId={part.item}>
+                  <SizeStepper
+                    value={drawnTextSize(textSizes, part, textScale)}
+                    min={range.min}
+                    max={range.max}
+                    label={name}
+                    unit={tr("settings.pages.px")}
+                    specimen={{ text: "Ag", ...(part.mono ? { mono: true } : {}) }}
+                    onChange={(drawn) => setTextPart(part, drawn)}
+                  />
+                </Row>
+              );
+            })}
+          </div>
         </SizeDetails>
       </Section>
-      <Section title={tr("settings.pages.layoutGroup")}>
+      {/* Rails exist where there is a Sidebar, so a phone's section is the density alone. */}
+      <Section title={tr(device === "phone" ? "settings.pages.density" : "settings.pages.densityRailsGroup")}>
         <Row label={tr("settings.pages.density")} hint={tr("settings.pages.chooseAiryBalancedOrCompactSpacingAcross")} itemId="appearance.density">
           <Seg value={ui.density} options={[
             ["comfortable", tr("settings.pages.comfortable")],
@@ -1175,25 +1209,22 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
             ["compact", tr("settings.pages.compact")],
           ]} onChange={(density) => { setUiSettings({ density }); updateSettings({ density }); }} />
         </Row>
-        <Row label={tr("settings.pages.cornerRounding")} hint={tr("settings.pages.cornerRoundingHint")} itemId="appearance.rounding">
-          <SizeStepper
-            value={ui.rounding}
-            min={0}
-            max={10}
-            label={tr("settings.pages.cornerRounding")}
-            unit=""
-            onChange={(rounding) => setUiSettings({ rounding })}
-          />
-        </Row>
         {blocksOnDevice([railsBlock], device)}
       </Section>
       {blocksOnDevice([tabletBlock], device)}
-      <OtherDevicesSection device={device} blocks={[windowLayoutBlock, railsBlock, tabletBlock]} target={target} />
+      {showAppearanceSync && (
+        <Section title={tr("settings.account.thisDevice")}>
+          <Row label={tr("settings.pages.syncAppearance")} hint={tr("settings.pages.syncAppearanceHint")} itemId="appearance.sync">
+            <Toggle on={appearanceSyncOn} onChange={setAppearanceSyncEnabled} label={tr("settings.pages.syncAppearance")} />
+          </Row>
+        </Section>
+      )}
+      <OtherDevicesSection device={device} blocks={[windowLayoutBlock, statusBarBlock, railsBlock, tabletBlock]} target={target} />
     </>
   );
 }
 
-type NotifyKindId = "completed" | "failed" | "question" | "permission" | "subagent" | "mention" | "message";
+type NotifyKindId = "completed" | "failed" | "question" | "permission" | "subagent" | "mention" | "message" | "reminder";
 
 // Resolved per render: a module-level tr() would freeze the labels in the
 // locale that happened to be loaded when this module was first imported.
@@ -1205,6 +1236,7 @@ const notifyKindLabels = (): Array<[kind: NotifyKindId, label: string]> => [
   ["subagent", tr("settings.pages.delegatedAgentFinished")],
   ["mention", tr("settings.pages.mention")],
   ["message", tr("settings.pages.personMessage")],
+  ["reminder", tr("settings.pages.voiceReminder")],
 ];
 
 export function NotificationsPage() {
@@ -1338,6 +1370,7 @@ export function NotificationsPage() {
           />
         </Row>
       </Section>
+      <VoiceCuesSection />
       <Section title={tr("settings.pages.notificationTextGroup")}>
         <Row
           label={tr("settings.pages.notificationTitle")}
@@ -1519,77 +1552,56 @@ function PushRow() {
   );
 }
 
+interface BehaviorInstructionsRecord {
+  text: string;
+  /** Read-only: where the server keeps the file (shown in the hint). */
+  pathLabel: string;
+}
+
+// Instance-wide instructions file, revisioned by the server: saved when the
+// person leaves the field (or the page/window) — never mid-sentence, since
+// every save re-provisions running harnesses. Changed on another device
+// meanwhile → the person chooses which text to keep (never merged silently).
+const behaviorInstructionsSpec = defineSettingsDocument<BehaviorInstructionsRecord>({
+  id: "core.behavior-instructions",
+  load: async () => {
+    const r = await api.behaviorGet();
+    return { value: { text: r.text, pathLabel: r.pathLabel }, revision: r.revision };
+  },
+  save: async (value, expectedRevision) => {
+    const r = await api.behaviorPut(value.text, String(expectedRevision ?? ""));
+    return { value: { text: r.text, pathLabel: r.pathLabel }, revision: r.revision };
+  },
+  longText: ["text"],
+  labels: () => ({ text: tr("settings.pages.globalInstructions") }),
+  textCommit: "blur",
+});
+
 function BehaviorInstructionsEditor() {
-  const [text, setText] = useState("");
-  const [revision, setRevision] = useState("");
-  const [pathLabel, setPathLabel] = useState("");
-  const [dirty, setDirty] = useState(false);
-  const [state, setState] = useState<"loading" | "ready" | "saving" | "saved" | "conflict" | "error">("loading");
-  const [error, setError] = useState<unknown>(null);
-
-  const load = async () => {
-    try {
-      const r = await api.behaviorGet();
-      setText(r.text);
-      setRevision(r.revision);
-      setPathLabel(r.pathLabel);
-      setDirty(false);
-      setState("ready");
-      setError(null);
-    } catch (e) {
-      setState("error");
-      setError(e);
-    }
-  };
-  useEffect(() => { void load(); }, []);
-
-  const save = async () => {
-    setState("saving");
-    try {
-      const r = await api.behaviorPut(text, revision);
-      setRevision(r.revision);
-      setDirty(false);
-      setState("saved");
-      setError(null);
-    } catch (e) {
-      const status = (e as { status?: number }).status;
-      setState(status === 409 ? "conflict" : "error");
-      setError(e);
-    }
-  };
-
+  const doc = useSettingsDocument(behaviorInstructionsSpec);
+  if (doc.phase === "error") {
+    return (
+      <div className="behavior-editor" data-settings-item="behavior.instructions">
+        <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
+      </div>
+    );
+  }
   return (
     <div className="behavior-editor" data-settings-item="behavior.instructions">
       <Row
         layout="stacked"
         label={tr("settings.pages.globalInstructions")}
-        hint={tr("settings.pages.instructionsHint", { path: pathLabel || "…" })}
+        hint={tr("settings.pages.instructionsHint", { path: doc.value?.pathLabel || "…" })}
       >
         <Textarea
           rows={7}
-          value={text}
+          {...doc.text("text")}
           placeholder={tr("settings.pages.instructionsAppliedToEveryAgentTurnE")}
-          onChange={(e) => { setText(e.target.value); setDirty(true); if (state === "saved") setState("ready"); }}
-          disabled={state === "loading" || state === "saving"}
+          disabled={doc.phase !== "ready"}
           aria-label={tr("settings.pages.globalBehaviorInstructions")}
         />
       </Row>
-      {state === "conflict" && (
-        <div className="revision-conflict" role="alert">
-          <span>{tr("settings.pages.changedElsewhereSinceYouLoadedIt")}</span>
-          <Button size="sm" onClick={() => void load()}>{tr("settings.pages.reloadLatest")}</Button>
-        </div>
-      )}
-      {state === "error" && error !== null && (
-        <ErrorState compact error={error} onRetry={dirty ? () => void save() : () => void load()} />
-      )}
-      <SaveBar
-        dirty={dirty}
-        saving={state === "saving"}
-        status={state === "saved" ? "saved" : "idle"}
-        onSave={() => void save()}
-        saveLabel={tr("settings.pages.saveApply")}
-      />
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </div>
   );
 }
@@ -1905,14 +1917,17 @@ export function ProjectsPage() {
             onPick={setSelectedProjectId}
           />
         )}
+        {/* The path belongs to the picked project: right under the picker on a
+            phone, not under the Add button the picker wraps above. */}
+        {selectedProject && (
+          <p className="projects-settings-path ui-meta ui-ellipsis" title={selectedProject.path}>
+            <bdi className="mono">{selectedProject.path}</bdi>
+          </p>
+        )}
         <Button size="sm" variant="quiet" iconStart={PlusIcon} onClick={() => setPicking(true)}>{tr("settings.pages.addProject")}</Button>
       </div>
       {selectedProject ? (
         <>
-          <p className="projects-settings-path" title={selectedProject.path}>
-            <bdi className="mono">{selectedProject.path}</bdi>
-          </p>
-
           <Section title={tr("projectappearancedialog.projectAppearance")} itemId="projects.appearance">
             <ProjectAppearanceDialogCore key={selectedProject.id} project={selectedProject} inline />
           </Section>
@@ -2287,7 +2302,7 @@ export function McpPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <div className="mcp-page">
       {!embedded && <PageHead title={tr("settings.pages.mcp")} blurb={tr("settings.pages.modelContextProtocolServersAppliedToThe")} />}
-      {embedded && <p className="mcp-page-intro">{tr("settings.pages.mcpEmbeddedHint")}</p>}
+      {embedded && <p className="mcp-page-intro ui-meta">{tr("settings.pages.mcpEmbeddedHint")}</p>}
       <div className="mcp-list" data-settings-item="mcp.servers">
         {servers.length === 0 && !adding && (
           <EmptyState
@@ -2363,11 +2378,14 @@ function autoUpdateHint(state: ServerAutoUpdateDto): string {
     ? tr("settings.pages.autoUpdateWaiting", { version, count: String(state.busy) })
     : state.phase === "installing" && version ? tr("settings.pages.autoUpdateInstalling", { version })
     : state.phase === "restarting" && version ? tr("settings.pages.autoUpdateRestarting", { version })
+    : state.problem ? tr("settings.pages.autoUpdateProblem", { message: state.problem })
     : state.last
       ? state.last.ok
         ? tr("settings.pages.autoUpdateDone", { from: state.last.from, to: state.last.to })
         : tr("settings.pages.autoUpdateFailed", { to: state.last.to, message: state.last.message })
-      : tr("settings.pages.autoUpdateServerHint", { manager: state.install === "homebrew" ? "Homebrew" : "npm" });
+      : state.install === "checkout"
+        ? tr("settings.pages.autoUpdateCheckoutHint", { source: state.source || "git" })
+        : tr("settings.pages.autoUpdateServerHint", { manager: state.install === "homebrew" ? "Homebrew" : "npm" });
   return state.canChange ? now : `${now} ${tr("settings.pages.autoUpdateOwnerOnly")}`;
 }
 

@@ -74,6 +74,7 @@ export const en = {
   "permissionbanner.settingsTitle": "Permissions",
   "permissionbanner.settingsBlurb": "How agents ask before they act.",
   "permissionbanner.fullAccessAlwaysWarning1Title": "Turn on Full access for every chat?",
+  "permissionbanner.fullAccessNotConfirmed": "Not saved: Full access needs your confirmation.",
   "permissionbanner.fullAccessAlwaysWarning1": "Agents will run every action without asking, including high-risk ones such as deleting files outside the workspace, force-pushing, publishing, spending money or reading secrets. Only explicit deny rules still apply.",
   "permissionbanner.fullAccessAlwaysWarning1Label": "I understand, continue",
   "permissionbanner.fullAccessAlwaysWarning2Title": "Last warning: nothing will ask again",

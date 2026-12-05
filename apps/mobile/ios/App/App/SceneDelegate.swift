@@ -144,6 +144,48 @@ final class PolythKeyboardMotionPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+/// Reports whether Low Power Mode is on, so the web shell can drop entrances
+/// that stutter while the phone saves battery. `getState` answers the current
+/// value; `powerStateChange` reports each switch. Carries no user data — one
+/// system flag only.
+@objc(PolythPowerStatePlugin)
+final class PolythPowerStatePlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "PolythPowerStatePlugin"
+    let jsName = "PolythPowerState"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
+    ]
+
+    override public func load() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(powerStateDidChange(_:)),
+            name: .NSProcessInfoPowerStateDidChange,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private func state() -> [String: Any] {
+        ["lowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled]
+    }
+
+    @objc func getState(_ call: CAPPluginCall) {
+        call.resolve(state())
+    }
+
+    @objc private func powerStateDidChange(_ notification: Notification) {
+        // Posted on a background queue.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.notifyListeners("powerStateChange", data: self.state())
+        }
+    }
+}
+
 /// Keeps a page WebKit killed from staying blank. Capacitor answers a killed
 /// web content process with reload() and a failed load with its optional error
 /// page, which this app does not have. When iOS ended the open server's page
@@ -289,6 +331,7 @@ final class PolythRootBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(PolythLinkPlugin())
         bridge?.registerPluginInstance(PolythNavigationPlugin())
         bridge?.registerPluginInstance(PolythKeyboardMotionPlugin())
+        bridge?.registerPluginInstance(PolythPowerStatePlugin())
         bridge?.registerPluginInstance(PolythLiveActivityPlugin())
         bridge?.registerPluginInstance(PolythAudioCapturePlugin())
         bridge?.registerPluginInstance(PolythPushPlugin.shared)

@@ -7,6 +7,31 @@ milestones are named after what shipped.
 
 ---
 
+## Unreleased — a chat's id reads as that chat
+
+### Added
+
+- Paste a chat's id ("Copy session ID"), a `polyth://session/…` link or a
+  chat's address into the composer and it becomes a mention of that chat:
+  `@Title`, drawn as a pill in the field, exactly as if picked from the `@`
+  list. A sentence, a log or a command that merely contains an id is pasted as
+  written.
+- A chat id written out in a message (by a person or an agent) shows as that
+  chat's pill in the conversation and opens it; the pill carries a small light
+  while that chat is working or waiting for an answer. Messages between people
+  draw chat mentions the same way.
+- The agent is told about every chat a message names, by mention, link or bare
+  id: its title, what it is doing, what runs it, how it relates to the current
+  chat, where its files are, its project when that is another one, and the one
+  call that reads it. It no longer has to work out what a pasted id is.
+
+### Fixed
+
+- A chat picked from the `@` list in an empty field and sent at once could
+  leave as plain text instead of a link.
+
+---
+
 ## Unreleased — Mistral Vibe as a harness
 
 ### Added

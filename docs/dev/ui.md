@@ -299,7 +299,10 @@ The ring around Send winds from the top over the chosen length
 (`--send-hold-ms`), on both Send variants. It is a bordered box in Send's own
 shape (`--radius-round` + its 4px offset), not an SVG circle: a circle cut
 across the corners of a rounded-square Send, and the phone's 18px glyph rule
-once shrank it into Send's corner. The press sets `data-send-hold` on the
+once shrank it into Send's corner. The sweep is a `clip-path` polygon keyframe
+(`send-hold-wind`), which every engine animates; the cone mask it replaced
+turned an `@property`-registered number and stood still where that did not
+animate. The press sets `data-send-hold` on the
 control (`arming` → `full` → `release`) without a React render, and starts the
 ring at the press's real age, so it closes exactly when the hold is reached.
 A quick tap ends before the ring fades in. When the hold is reached, the ring
@@ -315,8 +318,24 @@ target, lane, auto-approve), moves the text and attachment pills into that
 chat's scoped draft record, saves the draft to the server at once
 (`saveDraftToServerNow`) and stays on the cleared new chat; no turn, echo or
 spawn surface starts. In an open chat the text stays in the composer and is
-saved at once. Once kept, Send keeps its check for a beat; there is no
-notification, because the result is visible in place.
+saved at once. Once kept, Send keeps its check for a beat.
+What the hold did is shown away from the finger, which covers the ring and the
+check (`composer/draftFlight.ts`). A chip with the message's first line lifts
+off the composer and flies on an arc to where the draft now lives: the chat's
+row in the navigator, or, with no row on screen (a phone, a closed drawer), the
+control that opens the navigator. Landing spots declare themselves with
+`data-draft-landing` (a row with its session id, a navigator toggle with
+`"navigator"`); the composer never names the navigator's markup. A new chat's
+text leaves the composer with the chip; an open chat's stays, so a copy flies,
+and only once the server holds the draft. The spot answers for one beat
+(`data-draft-landed`, 1.2 s): a row's highlight pill lights in the accent wash,
+a navigator button bounces and takes the accent. Then a success notification
+says "Saved as a draft" with the first line, and for a new chat an **Open**
+action (`focusSession`); it is also what assistive tech hears. With motion
+reduced (OS, in-app setting or low-resource desktop) nothing travels: the spot
+holds the same lit frame, still, for the same beat, and the words follow at
+once. With no spot on screen the chip only lifts and fades. A draft the server
+did not take shows the error instead, with no flight.
 An empty composer or a queued-message edit never starts a hold.
 
 **The Send press.** One controller owns a press on Send from the moment it
@@ -371,7 +390,13 @@ device. Why the iPhone drops that release is still **not device-verified**.
 The controller therefore keeps a trace of the last presses (`sendPressTrace`,
 also in `localStorage["polyth.sendPress.trace"]`): event names, millisecond
 offsets, the outcome, and presses that landed beside Send on something else;
-never the message. If Send fails on a device again, read that trace from the
+never the message. Presses Send could not take are traced too, gathered into
+one line while they follow each other within 2 s: `blocked` on a switched-off
+Send, with what switched it off (the composer's `blockedBy`: `admitting 42s`,
+`empty (field has text)`, `model loading`…), and `covered` for a press squarely
+on Send's place that landed on something over it while a text field had focus.
+A tap that still leaves no line at all never reached the page near Send.
+If Send fails on a device again, read that trace from the
 device before changing the press. The person copies it from **Settings > Chat >
 Send with > Send diagnostics** (`SendDiagnosticsButton`, `sendPressReport`): the
 trace with the web build id, the browser's user agent and the viewport, on the
@@ -516,18 +541,100 @@ button sits beside the mode's submit control, so a mode never hides Stop.
 
 ### Conversation prompt bookmark
 
-The host-owned `Timeline` exposes an opt-in conversation prompt history
-bookmark with one switch per side of the 1100px rail breakpoint (Settings →
-Chat → Prompt navigation): `pinLatestPrompt` for phones and narrow windows (the
-persisted field keeps its migration name) and `promptBookmarkDesktop` for wide
-windows; both default off. The component mounts when either is on and carries
-`data-narrow="off"`/`data-wide="off"` so CSS hides it on the disabled side. The
-bookmark sits at the conversation's inline edge below the
-phone menu and remains available while the latest prompt is visible. In a compact
+The host-owned `Timeline` exposes a conversation prompt history bookmark with
+one switch per side of the 1100px rail breakpoint (Settings → Chat → Prompt
+navigation): `pinLatestPrompt` for phones and narrow windows (on by default; the
+persisted field keeps its migration name, and a record saved before
+`promptBookmarkMovable` existed reads as on, because its `false` was the old
+default rather than a choice) and `promptBookmarkDesktop` for wide windows
+(off by default). The component mounts when either is on and carries
+`data-narrow="off"`/`data-wide="off"` so CSS hides it on the disabled side.
+
+By default the bookmark is the prompt island (`PromptBookmark` `mode`
+`island`): each prompt bubble folds into it as it leaves the top of the
+reading area, and it stands in for that prompt until the prompt comes back.
+
+- **The fold.** While the island is on for the current side (`.timeline`
+  `data-prompt-bookmark="island"`, `data-prompt-bookmark-sides` = `narrow`
+  and/or `wide`, matched against the 1100px breakpoint), every
+  `.msg.user > .bubble` runs `prompt-bubble-dock` on its own view timeline
+  (`--prompt-dock`, `view-timeline-inset: auto`, so inset by the scroll
+  padding to the dock line: the top of the reading area, below a floating
+  header). Over `animation-range: exit` the bubble stays pinned to
+  the dock line (`translate` undoes the scroll), its `clip-path` closes in to a
+  pill `--prompt-dock-h` tall at its inline-end edge (whole from 80%), its
+  children fade (2–28%) before an `::after` carrying `data-prompt-words` (the
+  island's own label, via `promptRowLabel`) comes up in the pill (32–60%), so
+  the two texts never overlap; from 92% the pill dissolves. The row lends the
+  bubble's timeline to its meta row (`timeline-scope`), which fades over the
+  first 30% so the answer never carries the time and actions under the pill.
+  Scrolling back replays it in reverse. The cut on the inline-start side is
+  measured per bubble (`--prompt-dock-cut`, written by the component) so the
+  pill is exactly the island's width (`promptDockWidth`: the bubble's width,
+  capped at 232px and 64% of the column). Only `translate`, `clip-path` and
+  opacity move; an entering row's `transform` entrance runs alongside, and no
+  measured row moves. Engines without view timelines, reduced motion and
+  low-resource mode let the bubble scroll away unchanged.
+- **When it shows** (`apps/web/src/promptBookmarkReveal.ts`). `promptReveal`
+  finds the prompt owning the top of the reading area (the last one starting
+  above the dock line; unrendered prompts sit above the rendered suffix) and
+  calls it away once its bubble's bottom has passed the line. Bubble edges come
+  from the untransformed row plus the bubble's offset, never from its folded
+  `translate`. A returning prompt takes the place back only once it is
+  `PROMPT_DOCK_SETTLE_SHARE` (20%) of its height back, while its pill is
+  whole under the island, so the island lifts off a pill of its own shape.
+  `followScrollIntent` tucks the island away after 12px of downward travel
+  (reading on, or a followed tail streaming in) and brings it back after 4px
+  of upward travel; travel restarts at each reversal. The island is out while
+  its prompt is away and the transcript is not going down; open, or focused
+  from the keyboard (`:focus-visible`), it stays; a tap's focus does not hold
+  it. The component measures on scroll and resize, once a frame at most.
+- **The island** (`.prompt-island`) rests on the dock line at the bubble's
+  inline-end edge (`--prompt-island-end`, `--prompt-island-w`, measured), in
+  the user bubble's fill, edge and highlight (glass where Glass is on), with
+  the prompt's opening words on one line; a dot marks package-tab content. It
+  tucks up out of the text (`data-leave="tuck"`), drops back in with
+  `--motion-stack-ease`, and when its prompt returns it only fades where it
+  stands (`data-leave="return"`), because the bubble's pill is under it.
+- **Open and close.** A tap unfolds the island itself into the history: one
+  soft bubble of the island's own material (`.prompt-island-panel`: the user
+  bubble's tint in the theme's glass, a radius of the pill's plus 5px, 300px
+  wide). Themes shape popovers through tokens, so the panel sets
+  `--radius-surface`, `--look-float-radius` and the glass tint
+  (`--material-glass*`, `--sidebar-glass-surface`) locally rather than
+  outranking theme rules. Its first painted frame is clipped to the island's
+  rect and lifted onto it (`clip-path` + `translate`, WAAPI, 460ms), so the
+  pill visibly swells into the bubble. The prompts inside are quiet lines of
+  text (`.prompt-island-row`: no box, muted ink, two lines, a wash on hover),
+  newest last; the prompt that folded in (`data-here`) reads in full ink on a
+  soft wash, up to three lines, and takes focus (`data-focus`, else the
+  newest). The list fades into the bubble's edges where it runs on (a
+  scroll-driven mask). That line grows out of the island to its place (a
+  shared-element move from the island's rect, `pourPaths`) while the
+  island's face (`.prompt-island-seed`, only its edge and words over the
+  bubble's tint) rides along onto it, its words going first; the other lines
+  open out around it like an accordion (14px toward it, 0.94, staggered
+  outward once the own line has mostly arrived), so none crosses another.
+  Closing measures again, writes each line's way back on it
+  (`writeFoldPaths`: `--prompt-island-fold-x/-y/-scale`, the face's
+  `--prompt-island-face-*`) and marks the surface `data-fold="island"`, so
+  its exit ghost plays `prompt-island-fold` (340ms) back onto the island:
+  the own line lands on it and hands over to the face, the others close in
+  and fade. Ghost children cannot animate, so they read registered
+  `--prompt-island-fold` (eased, moves) and `--prompt-island-fold-fade`
+  (linear, fades). The island waits (`data-open`) underneath and takes over
+  without its own fade (`data-landed`) just before the ghost's settled last
+  frame ends. A jump closes with the ordinary popover exit.
+
+`promptBookmarkMovable` (Settings → "Movable bookmark (legacy)") restores the
+earlier bookmark: always on screen, at the conversation's inline edge below the
+phone menu, even while the latest prompt is visible. In a compact
 shell it rests on the conversation frame with the floats' diameter, so its icon
-stands under the last floating action; that frame is also the area it drags within. It opens
-a compact shared `Popover` with the desktop navigator's material, type and rows,
-safe-area/keyboard collision handling, outside dismissal and Escape support.
+stands under the last floating action; that frame is also the area it drags within. It
+opens a compact shared `Popover` beside the icon with the desktop navigator's
+heading, material, type and plain rows, safe-area/keyboard collision handling,
+outside dismissal and Escape support; the island opens the same `Popover`
+under itself.
 Both prompt-history panels use the menu text size. Opening focuses a prompt;
 dismissal restores the bookmark, while a successful jump focuses its message.
 The list is chronological, starts at the newest eight prompts, and has earlier
@@ -625,6 +732,55 @@ chat would sit below the fold). The placement is instant and repeats only for
 ends it, and a fold made while the navigator is open stands until it next
 opens (`mobileNavigatorRelaunch.test.ts`).
 
+While the phone navigator's list scrolls it keeps projects pinned on both
+edges. The projects already passed stack under the toolbar, the current
+project's header last; the projects still ahead wait in a stack on the bottom
+edge, nearest in front. One rhythm: every card is its project's closed header
+at the size the list draws it (same line, type and mark), and a stack steps
+by the list's own section pitch, so a stack reads as a run of closed projects.
+Cards only move with the scroll; nothing folds or scales. A card behind the
+front one is a little quieter, and only a card over a live header shows its
+New chat and ⋯ (they fade with the same scroll that moves the card). Each
+edge holds at most the count chosen under *Pinned while scrolling* in the
+list options (Off, 1–4; default 2, `polyth.sidebar.pinnedProjects`), and the
+farthest card counts the rest (`+k`). The geometry is pure
+(`navigatorPinLayout.ts`, with `navigatorPinLayout.test.ts` holding the
+constant card size, the no-jump and no-step depth rules and the per-edge
+limits). The driver (`navigatorPins.ts`) works outside React renders:
+- Every project header is `position: sticky` on its own dock line, so the
+  header a finger presses, and the menu it opens, stand where the card is drawn.
+- The cards are a picture in `.mobile-nav-pins`, a layer over the list that
+  takes no touch.
+- The list is masked under both stacks, so it vanishes on any material,
+  translucent glass included. On an island look (`--nav-pin-islands: 1`)
+  an island running on under the bottom stack ends one section gap
+  above it, with its own round corners (`pinListEnd`), never straight into the
+  next project's card.
+- `.mobile-nav-pin-shield`, a sticky invisible layer inside the list, covers the
+  stacks. A touch there still scrolls the list and reaches the drawer's swipes,
+  but never presses a hidden chat.
+
+A tap on a card scrolls to its project and opens it. A tap on the pinned
+header's name folds or opens the project in place: the driver first rests it
+on its dock line. Pinning is off during a search, while a project is being
+moved, and for the lone personal project. A look styles the cards through
+`--nav-pin-surface`, `--nav-pin-radius`, `--nav-pin-fade` and
+`--nav-pin-islands`.
+
+*All projects* (`NavigatorAllProjects.tsx`) reaches every project from the
+stacks. A tap on a stack's `+k` opens it as a glass sheet on that stack's
+edge, over the list's box; its rows are the projects' closed headers with
+their status pills, in list order, the project the list is in marked. Holding
+a stack (350 ms without moving) opens it under the finger, which then scrubs
+the rows without lifting: the row under it lights as a press does, with a
+selection haptic on each change, the sheet scrolls when the finger nears its
+edge, and lifting on a row goes to that project (the same jump as a card
+tap). Lifting elsewhere leaves the sheet open for a tap. While a hold is
+engaged the shield cancels the touch's moves (a listener registered up front,
+since iOS only lets one that existed at `touchstart` cancel), and the
+drawer's close swipe stands down. A tap on the scrim, Escape or Back, or a
+swipe on the sheet's title toward its edge closes it.
+
 A browser keeps them in localStorage. The mobile app cannot: it serves the shell
 from a Link loopback port that changes on every launch, so localStorage starts
 empty. `apps/web/src/navigatorState.ts` owns these keys. Every write goes
@@ -714,12 +870,29 @@ leaves those controls on the bare list. It takes the chat pills' extents
 (`--nav-pill-air` before the glyph, `--nav-trailing-inset - --nav-pill-air`
 past the row's end), so a project row is exactly as wide as the chat rows under
 it, and its actions end where the ⋮ glyph centres on the chats' trailing column
-(`--session-trailing-axis`). The rail header row (`[data-tools]`) adds its own
-`--nav-gutter` padding to both extents. A worktree heading follows the same
+(`--nav-trailing-axis`, which `--session-trailing-axis` repeats). The rail
+header row (`[data-tools]`) adds its own `--nav-gutter` padding to both extents
+and reserves the scrollbar's gutter as the chat list does, so its ⋮ stands on
+that same column; the ⋮ box steps 5px under the filter's so the visible air
+between search, filter and ⋮ is even. A worktree heading follows the same
 rule: its highlight is `.session-worktree-head::before` (the whole heading,
 +/− sign through its new-chat and delete actions), not the toggle button's,
 with `--nav-pill-air` before the sign and the same trailing extent, and its
-last action glyph centres on `--session-trailing-axis`.
+last action glyph centres on `--nav-trailing-axis`.
+
+The rows above the list (`.sidebar-nav-block`: New chat, the package actions,
+an unfolded section's agents) are list rows vertically: one
+`--nav-row-session` slot each with no gaps and a pill 2px inside it, so they
+and the chats keep one pitch at every density. A key hint ends on
+`--nav-trailing-inset` like a chat's branch name, and a section's chevron and
+the block's edit pencil centre on `--nav-trailing-axis`. The block's bottom
+padding, its rule and the list's top padding make one section break (10px at
+Balanced), which leaves the same air above the Team heading as below it.
+An unfolded section's rows are the action row's children, not more rows of
+its level: the agents package indents them one column (mark under the row's
+label), sets their names in the row's size at a regular weight, and drops a
+hairline thread in `--borderless-edge` from the row's glyph to the last agent,
+the way a subagent hangs under its chat.
 
 On touch-capable screens (`any-pointer: coarse`) project row actions stay
 hidden at rest, except on the focused project: its new-chat and ⋮ actions stay
@@ -752,10 +925,17 @@ entry points differ only in what they open with:
   files keep their own palette sources.
 - **The sidebar and phone navigator field** stays a filter of the list it
   shows (title, branch, worktree; project name/path). The same query asks the
-  chat search in the background: projects holding a server title/branch hit
-  stay visible, and a *Found in messages: N* row
-  (`ChatSearchMessagesRow`) opens the full search for chats that match only in
-  their messages.
+  chat search in the background (`useChatSearchHits`): projects holding a
+  server title/branch hit stay visible, and chats that match only in their
+  messages are offered too. The sidebar offers them as one *Found in
+  messages: N* row (`ChatSearchMessagesRow`) into the full search. The phone
+  navigator lists them in place under the filtered list
+  (`ChatSearchMessageHits`): a *Found in messages: N* divider, each chat with
+  up to three excerpts in the full search's own rows
+  (`SessionSearchRows.tsx`; a chat row opens it, an excerpt opens it at that
+  message), and *All chats and messages for “…”* into the full search for
+  facets and scope. While the next keystroke is answered the last hits stay,
+  and *No matching sessions* waits for that answer.
 - **The archive view** filters one project's archived chats with the same
   engine (summaries `query` + transcript hits) because it is a management view
   with restore/delete selection.
@@ -997,12 +1177,66 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   device applying a server draft collapses it back to `@Title` plus refs
   (`adoptServerDraft`); local and server text are compared in the token form,
   so an unedited round trip is neither a conflict nor dirty. The send reads the
-  refs from the draft record. An older client shows the raw tokens. The timeline renders it as a chip
+  refs from the draft record (`draftChatLinks`). The record keeps refs only
+  beside a text, and the text is otherwise saved after a short delay, so a link
+  is remembered through `rememberChatLinks`: the text is saved first, and the
+  composer's own list covers a record that could not hold them yet. An older
+  client shows the raw tokens. The timeline renders it as a chip
   (`SessionChatChip`, `markdown/render.tsx`) with the LIVE title when the
   reader's own chat list contains the chat (click opens it; a chat glyph tells
-  it from a person's name and the tooltip says "Open <title>"); anyone else sees a
-  plain "a chat", no title, no link. Accepted trade-off: the label inside the
+  it from a person's name and the tooltip says "Open <title>"); a chat of
+  another project is not in that list, so the chip reads it once as the reader
+  (`useReferencedChat`, `sessionRefs.ts`: `GET /api/sessions/:id`, at most four
+  at a time, the answer kept for the page's life) and opens it in its own
+  project. Anyone who cannot open the chat sees a plain "a chat", no title, no
+  link. While the chat's agent works, or waits for an answer, a small light
+  closes the pill (ink while working, amber while waiting) and the tooltip adds
+  "Working" / "Waiting for you". Accepted trade-off: the label inside the
   token and the raw text still contain the title the author saw at send time.
+- **A chat's id is that chat**: "Copy session ID" gives a bare UUID, and people
+  and agents pass such ids around. One scanner finds every way a text names a
+  chat (`sessionReferences`, `@polyth/contracts`): the mention token, a bare
+  `polyth://session/<id>` link, and a UUID that is not glued into a longer
+  word; `standalone` says whether it is a word of its own or sits inside a
+  path, an address, a query or a file name. Three places act on it:
+  - **Pasting into the composer** (`composer/sessionPaste.ts`,
+    `linkPastedChatsRef` in `Composer.tsx`). A paste that is nothing but
+    references (ids, links, mention tokens, this app's chat addresses
+    `/p/<project>/s/<chat>` or `?session=<chat>`; up to 8, separated by spaces,
+    commas or line breaks) is written as `@Title` and remembered exactly like a
+    chat picked from the `@` list. A sentence, a log line or code that merely
+    contains an id is pasted as written, and so is an id pasted into a shell
+    command, a code fence, inline code, or right against the characters of a
+    path, a query or a quoted string (`pasteLandsInProse`): there it is an
+    argument. Which chats may be linked follows the picker's rule: in a chat
+    other people read, only what the server's own list for that chat offers
+    (same project, open to every reader); in the reader's own chat, anything in
+    their chat list, and a chat of another project after one read of it as the
+    reader. A new chat counts as the reader's own once `GET
+    /api/sharing/new-chat` says nobody else will be in it. What is already
+    known is linked inside the paste event, with no request; anything else is
+    pasted as written and swapped in place when the answer arrives, the caret
+    kept where it was (`confirmPastedChats`). The chat's own id, an id that is
+    no chat, and a chat the rule does not allow stay as pasted.
+  - **The draft shows the link.** The field draws each linked `@Title` as the
+    transcript's pill (accent ink on the accent wash) through the quote-mirror
+    text layer (`mentionSpans` on `AdaptiveTextInput`, `.quote-mirror-mention`):
+    ink and a fill only, because padding, weight or an icon would move the
+    layer's glyphs off the field's own. The spans drawn are the spans the send
+    rewrites (`chatMentionSpans`), so a label edited away loses the pill the
+    moment it loses its link. The expanded editor draws the same.
+  - **The timeline.** A chat id standing alone in a message's prose, or a code
+    span that holds nothing else, becomes that chat's chip (`ChatIdText`,
+    `chatRuns`) when the reader's own list holds the chat and it is not the
+    chat being read. It never asks the server (a UUID may be anything) and an
+    id that is no chat of the reader's stays as written, as does one inside a
+    path, an address, a file name, a longer code span or a code block. Person
+    messages draw the token and a bare id the same way; before, a chat mention
+    in a message to people showed its raw token.
+  The agent gets the same recognition on the server, whatever the composer
+  did: the `<polyth-mentioned-chats>` block
+  ([multi-harness](../architecture/multi-harness.md), "Package turn context")
+  names every chat a message refers to by token, link or bare id.
 - **A typed or pasted path is a path, not a command**: command names cannot
   hold a slash, so a `/` token with a second slash (`/Users/me/a.zip`), and a
   `~/…` token, is a `path` token anywhere in the draft (`parsePromptTokens`,
@@ -1082,7 +1316,8 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   view this chat · Ask {owner} if you need the agent". The placeholder says
   the agent will not see the message (a short "Message people…" on phones).
 - **Timeline**: a person message is a chat bubble in the Messages manner
-  (`--radius-bubble`), prose at the response caliber. The reader's own sit at
+  (`--radius-bubble`, which Paper and Monolith set to the corner of their own
+  prompt bubble), prose at the response caliber. The reader's own sit at
   the inline end on `--accent`/`--accent-ink`; everyone else's at the start
   on `--bubble-person-bg`. Consecutive messages from one author within five
   minutes form a run, 2px apart: the author's name opens its first bubble
@@ -1105,7 +1340,15 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   that same prompt. It is not a prompt: no
   prompt recall, title, queue or activity grouping. Attachment cards stack
   under the bubble in the same read-only form a prompt uses, wrapped inside
-  the bubble's column so they never widen the row.
+  the bubble's column so they never widen the row; one's own keep to the
+  inline end when they wrap, as a prompt's do. A message of attachments and
+  no words draws no bubble (`is-media-only`): the cards are the message, a
+  photo shown large (240px wide, 4:3, 152px each when there are several) in
+  `--radius-bubble`, and the run's last photo squares its tail-side corner to
+  a quarter of it; file cards stay cards. A group's run name stands above
+  them with a bubble's inset, as over a jumbo emoji, and a live arrival rises
+  the cards from the tail corner. An agent prompt of attachments alone likewise
+  shows its cards with no empty bubble (`.msg.user.is-media-only`).
   A message that asks to open the chat to someone carries one quiet note under
   the bubble, for the two people it concerns (`PersonAccessNote`): the asker
   reads "Asked {name} to share this chat", the person asked reads "Asks to
@@ -1170,6 +1413,151 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   default unless picked) and a one-time editable copy of the participants;
   with nobody left the new chat stays private.
 
+### Team in the navigator
+
+Contract and server rules: [Spaces §14.9](../architecture/spaces-and-tenancy.md).
+Owner: `apps/web/src/team.ts`, `components/team/`.
+
+- **Where**: in the wide desktop navigator, a row of the header block
+  (`.sidebar-nav-block`) after the package action rows: a peer of the Agents
+  row, drawn by the same `.sidebar-nav-row` rules with the same trailing
+  chevron, its people hanging one column in under a hairline thread as the
+  agents hang under theirs (`TeamSection layout="action"`). The compact
+  drawer has no header block, so there Team is the first section of
+  `.side-scroll`, above the pinned chats and the projects; the phone list
+  (`MobileNavigator.tsx`) keeps it at the top. It is host shell, not a package
+  contribution. It renders only while the open Space has other people
+  (`useTeam().people`); someone alone in a Space never sees it, the same rule
+  as every other people surface.
+- **Rows**: the other people of the Space by name, each a monogram in their
+  colour (`.person-mark[data-person-tone]`, tones assigned once for the whole
+  Space so a person looks the same in every row). The rows reuse the
+  navigator's project-card and session-row rules, so interface styles,
+  density and hidden borders apply without their own CSS. The trailing zone
+  shows, in this order: a check while the person is addressed, the unread
+  count of the direct chat, or the title of a chat of theirs that is working
+  now and that the reader can already open. Nothing says who is online.
+- **Disabled accounts**: a member whose account is not active (disabled,
+  suspended or offboarding) keeps the membership; the members route marks
+  them `disabled` (`SpaceMemberDto.disabled`, `personAccountDisabled`).
+  Team hides them, with their direct chat, unless the reader turns on
+  *Disabled accounts* under *Show in list* in the navigator's list options
+  (offered only while the Space has one; device-local,
+  `polyth.sidebar.teamShowDisabled`). Shown, the row is gray
+  (`--control-disabled-ink`, gray mark) with a neutral *Disabled* tag; it
+  reopens an existing direct chat and is inert without one. Nobody can
+  address a disabled account: the "To" picker, the new-conversation dialog
+  and Ctrl/Cmd-click skip them (`addressablePeople`), while a direct chat
+  with them still takes their name.
+- **Pressing a person** opens the reader's direct chat with them. Without one
+  it shows the unsent chat addressed to them. While an unsent chat is being
+  addressed, a row adds or removes that person instead; Ctrl/Cmd-click always
+  does. The section folds from its header (`polyth.sidebar.teamFolded`): in
+  the header block the whole Team row is the one toggle (←/→ fold and unfold,
+  as on the Agents chevron) and its chevron only shows the direction; a
+  folded header carries the sum of unread direct messages.
+- **Chats under the people**: conversations that belong to no project (the
+  people room, `Project.people`) other than direct chats, which their person
+  row stands for. Desktop draws them with `SessionList` (`hidden`,
+  `quietWhenEmpty`), the phone with its own rows. The room is never a project
+  in a list, a picker, a move target or the fallback active project
+  (`rootProjects`, `replacementActiveId`).
+- **The workspace stays put**: a chat in the people room has no project, so
+  opening one does not switch the active project (`activateProjectSession`).
+  New chat, the project marks and every pane stay on the project the person
+  was in; `homeProjectFor` covers a boot that lands on the room itself. Panes
+  and project-scoped widgets read the open chat through one host seam,
+  `workspaceSessionId()` (`store.ts`, `@polyth/web-sdk`, `webHost.ts`), which
+  is null while the open chat lives in the people room: they behave as on the
+  new-chat screen of that project. A package that pairs the workspace project
+  with `activeSessionId` directly sends a chat the server refuses for that
+  project.
+- **"To" on a chat not yet started** (`NewChatPeopleRow` on the composer
+  card): the addressed people, each removable, and an Add people menu. With
+  recipients the composer is the people-only conversation composer (no model,
+  no agent controls, no project or worktree chips), the screen names who the
+  chat is with and says who can open it, and Send creates the conversation in
+  no project (`sendToPeople`; one person is `direct: true`) and opens it. The
+  navigator's New chat row clears recipients; so does opening any chat. Typing
+  `@Name` in an ordinary new chat keeps its meaning (a mention in a chat with
+  the agent) and never fills "To".
+- **A direct chat** is titled with the other person's name in its header and
+  wherever it is listed or named (`sessionDisplayTitle`: rows, phone header
+  and island, the delete confirmation); its header has no "With …" line. Its
+  audience cannot change and it cannot be archived, so its menus offer no
+  Archive, Share or Rename (`sessionVerbs`) and mentions offer no sharing.
+- **A person row with a direct chat** has the chat row's trailing menu
+  (`PersonChatMenu`): Mute or Unmute notifications, and Delete chat for whoever
+  may delete it. A person without a direct chat has no menu.
+- **Start session from a project-less conversation** asks for the project the
+  agent will work in (`ConversationStartDialog`, default: the home project);
+  the conversation itself stays in no project.
+- **The Start dialog's Model field** is the composer's picker with the same
+  inputs: the models of the agent the project routes to, the agent tabs in its
+  header (`modelPicker.header`) and, while searching, the models of every other
+  agent that can run there (`useOtherHarnessModels`). Nothing picked starts on
+  the project's route ("Project default"); an agent alone starts on that
+  agent's default model and the field says so ("Pi default"); a model starts
+  on its own agent. Changing the project clears both.
+
+Known limits: the phone layout is source-changed and screenshot-checked in a
+phone-sized browser, not device-verified. People have no presence. A person
+row cannot be reordered, pinned or hidden.
+
+### Team tasks in a chat
+
+Owned by `packages/team-tasks`; the host names none of it. Rules:
+[Spaces and tenancy §14.10](../architecture/spaces-and-tenancy.md). Source-inspected
+and unit-tested; not live-verified.
+
+- **Entry:** while choosing messages of a conversation, **Make task** sits in the
+  selection bar before Continue (disabled with nothing or more than 50 chosen).
+  Person messages have no action bar, so there is no per-message action. The
+  bar wraps on a narrow screen.
+- **New task dialog** (dialog; sheet on phones): Title (first chosen message,
+  one line, ≤80), Brief (the chosen messages, one per line), Builds (the
+  conversation's people and You; default: the first message's author), Reviews
+  (Nobody yet or anyone but the builder; default: You when not the builder),
+  Project only for a conversation of no project (default: the workspace
+  project). One primary button, **Create task**.
+- **Block** (`team-task/created`, folding later updates): the activity-block
+  family, no plate, outline or shadow. Mark in the mark column, "Task · by
+  <name>", title, brief clamped to three lines with Show more, "Builds — …" and
+  "Reviews — …", then `Brief · Plan · Build · Review · Release` (passed stages
+  dim with a check, current in ink, later faint; Done checks all). Actions: the
+  builder's **Start** (the one filled button) while no chat builds it; **Open
+  task chat** for a reader who can open that chat; **Move to…** for the three
+  task people. A reader is named "You"; an unknown person "Someone".
+- **One mention of the title.** Creating a task posts the title as a person
+  message that mentions builder and reviewer (the ordinary mention, unread and
+  notification chain; also what search, the row preview and a client without
+  the package show) and records its seq on the task (`noticeSeq`). The block
+  stands for that message and, once started, for the host's "started a session"
+  link to the task's chat (`meta.covers`, below), so the conversation shows the
+  title once; a jump to the message lands on the block. Without the package
+  both rows are drawn again.
+- **Start** opens the host's start-session dialog over the conversation with the
+  task's messages, title, brief as the instruction and project, and an empty
+  people list: the new chat is private (the dialog adds nobody; share it
+  afterwards). The person still picks the model and confirms. The new chat is
+  then attached to the task. Every Start of one task uses the same operation id,
+  so pressing it again answers the same chat and attaches it.
+- **The task's chat:** `Task · <Stage>` (`session.header.status`, registered
+  as words): beside the title on the desktop, on the quiet line under the title
+  on the phone and in the head of the phone's session menu, which is where it is
+  found while the phone's title is hidden (the default). The stage word, dim,
+  is on its navigator row (`session.list.badges`), desktop and phone. Rows show
+  it for tasks the reader is on or has already loaded.
+- **Host seams** (generic, `@polyth/web-sdk`): `host.conversation.registerSelectionAction`
+  (`ConversationSelectionAction`: the host draws a quiet button and passes
+  `sessionId`, `seqs` and `done`) and `host.conversation.openConversationStart`
+  (`ConversationStartRequest`: `sessionId`, `sourceSeqs`, `title`, `prompt`,
+  `projectId`, `participants` `"conversation"` (default) or `"none"`,
+  `clientOperationId` sent to the start route in place of the dialog's own,
+  `onStarted(sessionId)`; false when the reader may not start from that
+  conversation).
+
+
 ### Long tool calls and incomplete answers in the timeline
 
 Host-owned (`apps/web`), not a package seam.
@@ -1232,7 +1620,22 @@ Host-owned (`apps/web`), not a package seam.
   stays the only toggle and keeps the tail and Stop, and the call shows only its
   details (`ExecutionRow` `headless`). The agent's status line above the
   composer names the running call with the row's own words through
-  `executionSummaryWords` (`execution.ts`), e.g. "Test · Run tests".
+  `executionSummaryWords` (`execution.ts`), e.g. "Running tests · web".
+- **Action wording.** Every step has two names, never an imperative: the
+  in-progress form while it is pending or running ("Searching", "Picking a
+  subagent model") and the finished form once settled ("Searched", "Picked a
+  subagent model"). `ExecutionPresentation.activeLabel`/`label` and
+  `McpCallView.activeTitle`/`title` carry them; each message key `X` used as
+  an action has an `X.active` twin (`ActionKey`/`actionWords` in
+  `toolCallView.ts`, so a missing twin fails typecheck). Translations keep the
+  finished form free of the agent's gender (uk "Прочитано", in progress
+  "Читає"). A collapsed plain shell row shows the agent's `description` or
+  only the program name, never the arguments: they can carry tokens and the
+  words reach the status line and notifications. Harness transport is named
+  by the tool it carries: Grok/Cursor ACP kinds (`other`, `tool`, `think`…)
+  by `variant`/`_toolName`/MCP fields or, failing that, their argument shape;
+  harness bookkeeping (TaskCreate, AskUserQuestion, Skill, ToolSearch) by
+  what it did, never as a file operation or a raw tool id.
   `fmtDuration` drops zero parts ("1m", "2h 5m").
 - **Incomplete answer.** `turn/incomplete { turnId, kind, autoContinued }`
   reduces to a `notice` row with topic `turn-incomplete`
@@ -1343,7 +1746,16 @@ open beside themselves so the rail stays visible); phones get a tall sheet.
 The panel shows "Shown here" as single-line rows in rail order (drag, or
 Alt+↑/↓ on the handle, through the shared `railDrag.ts` engine; minus removes),
 then compact tool and widget tiles. Search appears only past
-`RAIL_EDITOR_SEARCH_THRESHOLD` items.
+`RAIL_EDITOR_SEARCH_THRESHOLD` items. A zone that is not a widget slot (the
+navigator's New chat + quick actions block) omits `slot` and passes its own
+`dragId` and entries.
+
+The pencils are revealed by the workspace Edit mode or by Shift held with a
+mouse (`useShiftArmed.ts`, which raises `body[data-shift-held]`). While a text
+field has focus, Shift is mostly a capital letter or Shift+Enter, so there it
+arms only after `SHIFT_HOLD_IN_TEXT_MS` (500 ms) held alone; any other key
+cancels the hold. Without that, the new chat — whose composer keeps focus —
+could never be customized with Shift (`customizeZones.test.ts`).
 
 One home per icon (`railPlacement.ts`): a capability launcher lives in exactly
 one place — the top rail (primary tier), the right rail (more tier) or one
@@ -1602,6 +2014,16 @@ is on screen. `data-intro-anchor` marks controls whose class is ambiguous —
 keep those attributes when restyling the rail. The card's buttons use the
 normal control size (no `size="sm"`): the footer wraps a long locale's
 buttons onto their own row rather than shrinking them.
+
+Packages add steps for features a new person should meet early with
+`host.onboarding.registerShellIntroStep` (`ShellIntroStepContribution` in
+`@polyth/web-sdk`): an `after` host step, title and body keys from the
+package's own catalog, optional anchors, `prefer` and a `phone` variant or
+`skip`. A package step ranks just past the step it names, so it keeps its place
+when that step is hidden, and leaves with its package; the host never names it.
+Memory adds **Polyth remembers** after the start step: what memory is for and
+that it lives in each project's menu → Project settings… → Memory, pointing at
+the Navigator.
 
 Admission (`decideShellIntroAdmission`, run by `App.tsx`) waits for the first
 account settings snapshot (`isClientSettingsSettled`, 5 s fallback) and a
@@ -1920,7 +2342,8 @@ feature CSS in `settings/UsersPage.css`, list and detail rules in
   state and carries Add user. Once anyone else is listed it leaves the page and
   opens on demand from "How it works" beside Add user (`aria-expanded`). On a
   phone both buttons drop under the section hint as one row, Add user filling it.
-- **Add user** is a three-step dialog in the new-project flow's grammar: step
+- **Add user** is a three-step dialog (two when no invite method is
+  registered) in the new-project flow's grammar: step
   label and X, title, hint, a progress hairline along the head's bottom edge
   (half, full, then green), one scroll region and a pinned footer with the way
   back first and the one primary last. On a desktop all steps share one
@@ -1939,7 +2362,45 @@ feature CSS in `settings/UsersPage.css`, list and detail rules in
      `createAccount` → guardrails (when Protected) → `grantSpaceMember`, in that
      order: if Protected mode can't be set, no Space access is granted and the
      done step says so.
-  3. *Done*: the login, the temporary password (shown for the last time),
+  3. *How will {name} connect?* — only when a package registers an invite
+     method in `settings.users.invite.methods`. Each registered method is one
+     choice with its `label` and `detail`, disabled with the reason its
+     `available` returns, and the built-in Browser choice is always last, its
+     detail naming the shareable address or saying the server opens only on
+     this computer. The default is the first available method whose
+     `preferred` is true, else Browser.
+  4. *Done*. Create user runs the chosen method's `issue` instead of making a
+     web invitation link, and the step shows the method's *Connection link*
+     and message for "Copy invitation" plus its note, with the temporary
+     password behind the existing disclosure. If `issue` fails, a problem
+     notice is shown and the flow falls back to the web invitation link and
+     password. The Browser choice, and any flow without a method, makes the
+     invitation link: Create user also issues a one-time link
+     (`inviteAccount` → `POST /api/auth/accounts/:id/invitation`). When the
+     server's address or this page's is shareable (`invitationUrl`), the step
+     shows the link and the access, "Copy invitation"/"Share…" send a message
+     with the link and its end date, and the login with the temporary password
+     folds under "Sign in with a temporary password instead". The link is
+     `<origin>/#invite=<code>`: the code rides in the fragment, `bootstrap.tsx`
+     takes it out of the address bar before the first render
+     (`invitationLink.ts`, kept in this tab's sessionStorage until used) and a
+     signed-out tab renders `InvitationScreen.tsx` in place of the lock screen:
+     "Welcome, {name}", the login read-only, a new password twice, *Join*. A
+     used, expired or replaced link reads "This link no longer works" with the
+     way to sign in. After joining, a "You're in" card names the three things a
+     newcomer looks for (chats shared with them, @-mentions and people-only
+     conversations, Settings → Notifications) before *Open Polyth*.
+     Without a shareable address or on an older server the step is the one
+     below.
+     Both forms end with *Connect their Polyth app* (`.user-wizard-connect`)
+     when the person joined the current Space and the Polyth Link settings
+     page is registered. Without an `https:` link its note says the address
+     opens only on this network, and the button is the way in from anywhere.
+     It closes the flow and opens the Link page at
+     `openSettingsPage("tunnel", { sectionId: "pair-for", itemId: <accountId> })`,
+     which pairs that person's app into their account
+     ([Pairing for another person](../architecture/polyth-link.md#pairing-for-another-person)).
+     *Done* without a link: the login, the temporary password (shown for the last time),
      the access and — when the page was opened through an address another
      device can reach (`shareableAddress`: not loopback, not a desktop shell) —
      the address, each with its own copy button; "Copy invitation" (and
@@ -1952,9 +2413,9 @@ feature CSS in `settings/UsersPage.css`, list and detail rules in
   status) above three tabs: *Access* (role in the current Space, Protected
   mode), *Limits* (projects, assistants and their permissions, daily limits)
   and *Account* (name, login, sign-in pause, password, private data, disable).
-  Limits and Protected mode are one draft across two tabs: their save bar sits
-  outside the tabs and appears only while there is something to save or a
-  result to report ("Saved" folds away after ~2.4s). On a phone the tabs share
+  Limits and Protected mode are two settings records (`useSettingsDocument`)
+  that autosave like every other page and report through the page's status
+  line and row marks. On a phone the tabs share
   the strip evenly and a stacked Select reads as a field (soft edge under the
   borderless appearance).
 - **List rows** keep one name line: a long name ellipsizes beside its status
@@ -1965,6 +2426,91 @@ feature CSS in `settings/UsersPage.css`, list and detail rules in
 Mounted coverage is in `apps/web/test/addUserWizard.test.ts` and
 `usersPairedDevice.test.ts`; source and CSS guards in `usersSettings.test.ts`;
 presets, addresses and invitation copy in `usersModel.test.ts`.
+
+### 3.7 Space switcher and Settings → Spaces
+
+A Space reads as a project one level up, "like an SSH project". The switcher
+(`SpaceSwitcher.tsx`), the Sidebar drawer and the phone Navigator's title share
+one menu (`spaceMenu.tsx` `spaceMenuEntries`) and one glyph (`SpaceGlyph`):
+
+- **Only with a choice.** Everything appears once there are 2+ Spaces (this
+  server's plus the ones joined on another server); one Space has no chrome.
+- **Names.** A Space is shown under the name the person calls it
+  (`spaceName`): this server's Spaces keep their name; a Space on another
+  server answers with `displayName` — the person's own label for it, else
+  that server's label when it shares a single Space with them, else the other
+  server's name. Every surface that names a Space uses it (title tooltip,
+  menu, phone Navigator, the joined-Space note in Settings, notices).
+- **Glyph.** An outlined monogram — a rounded square stroked in
+  `currentColor`, the initial of the shown name inside — in the project
+  glyph's ink (`.project-glyph`). The stroke is an inset shadow, not a border,
+  so "Hide borders" keeps it. A colour the person chose (`space.color`) fills
+  it. A Space with an icon of its own (`space.icon`, chosen on Settings →
+  Spaces) draws that icon instead, at the monogram's size and with no
+  outline, in the Space's colour when it has one (`.space-icon`). The glyph
+  draws only an icon that passes `isSpaceIcon` (`@polyth/contracts`: a glyph
+  or emoji, a bundled project-icon path, an SVG / PNG / ICO `data:` URL up to
+  64 KiB) and, for an SVG, holds no script and no outside reference
+  (`spaceIcon` in `spaceMenu.tsx`); anything else falls back to the
+  monogram, because a Space on another server sends its own. An image is
+  drawn as a mask or an `<img>`, never as markup. On a roomy row (Settings →
+  Spaces) a Space on another server carries
+  the SSH project's globe (`.project-remote-marker`, "On another server");
+  the chat title and menu rows draw the glyph bare (`SpaceGlyph` `bare`),
+  because at their size the globe would sit on the mark.
+- **Chat title mark.** On desktop the Space is its mark alone, inside the
+  leading edge of the title's capsule: "[S] <chat> ⌄" (`DesktopSessionStatus`
+  `mark`). Its tooltip and accessible name say the Space (and "On another
+  server"); it has no plate, caret or slash of its own — one capsule, one
+  edge. The mark is the trigger's previous sibling (a button cannot hold a
+  button): `.space-crumb--mark` is a square as tall as the capsule that takes
+  its width in the row and gives it back with its margin, and
+  `.space-crumb--mark + .desktop-session-status-trigger` keeps that square
+  clear; that rule must stay after every rule that sets the trigger's inline
+  padding (pinned by `spaces.test.ts`). Geometry is concentric by
+  construction: the glyph sits in the square's centre, so in a capsule it is
+  centred on the cap; the mark takes the capsule's corner, its hover / open
+  wash is that shape inset by `--space-mark-wash-inset`, and its keyboard ring
+  is that shape itself. The capsule's height and corner reach the mark as
+  `--session-title-h` and `--session-title-radius` on
+  `.desktop-session-status-row`, set beside each rule that sizes or reshapes
+  the trigger (`styles.css`, `liquidGlassTheme.css`, `shellLooks.css`): a new
+  rule that changes the trigger's height or radius sets them too. The base
+  `button:hover` fill is switched off on the mark. With no chat open
+  the Space is the title: the same capsule (`placement="lone"`) holds the
+  mark, the name and a caret. Nothing sits beside the brand. The bare layout
+  lets the mark take clicks (`shellLayout.css`).
+- **Menu.** One flat list of one-line rows, no server headings: every Space
+  with its bare glyph and shown name. A Space on another server ends its row
+  with a quiet note (`MenuEntry.trailing`): its server when the name does not
+  already say it, "Offline" while it is unreachable, and the globe. The
+  current Space is its highlighted row (a `Menu` radio row with its own icon
+  reserves no check column). Under a separator, one row of actions: New
+  space… (only with `canCreate`; prompts for a name and switches into it)
+  with a trailing gear for Manage spaces (`MenuAction.secondary`, Settings →
+  Spaces); without `canCreate` the row is Manage spaces… alone. Joining
+  another server lives on Settings → Spaces, not in the menu. The phone adds
+  the app's Switch server.
+
+Settings → Spaces (`settings/SpacesPage.tsx`, System group) lists this
+server's Spaces in Users-list rows: mark, name, a Current badge, role and
+member count. Open switches; the ⋯ menu renames (a name prompt), changes the
+icon (`SpaceIconDialog`: the project icon picker inside a
+`.project-appearance-body`, the scope its grid is styled in; an image over the
+Space cap is refused before the server refuses it; closing hands focus back
+to the row's ⋯ button; admins only) and deletes (a
+destructive confirmation saying nobody can open it or its projects and chats
+any more). Delete stays in the menu disabled with its reason — only the owner,
+never the default Space, never the one in use — and the server refuses the same.
+The packages' sections follow (Polyth Link: the servers joined, rename and
+leave, "Rename for me" for one of their Spaces, then a pairing link to join
+one more). The page stays in a joined
+Space: `/api/spaces` and `/api/tunnel` are this server's.
+
+Coverage: `apps/web/test/spaceMenu.test.ts` (flat list, actions row),
+`spaces.test.ts` (client state, source guards),
+`packages/tunnel/test/linkPageUi.test.ts` (joining, the forwarded `join`
+target), `packages/server/test/joinedSpaceHttp.test.ts` (`serverName`).
 
 ## 4. The seams in detail
 
@@ -2130,8 +2676,9 @@ Accounts tab label carries an amber dot while the person has no commit identity
 and no installation fallback.
 
 - **Accounts** — **Your commit identity** (`PersonGitProfileSection`,
-  `GET/PUT/DELETE /api/git/profile`, any member): a draft form with `SaveBar`
-  and Remove in the section header. Then the `settings.integrations` slot
+  `GET/PUT/DELETE /api/git/profile`, any member): an autosaved form (the
+  identity is sent once name and email are both valid; §4.5) and Remove in the
+  section header. Then the `settings.integrations` slot
   (context `{ projectId?, spaceAdmin }`), where each hosting provider renders
   the person's own accounts as one `Section` through the shared
   `HostingAccounts` (`@polyth/code-hosting/accounts`): an `ItemList` row per
@@ -2156,8 +2703,9 @@ and no installation fallback.
   select of ready-made rules, each with an example title, plus "Your own
   rules"; the Title rule and Details rule fields stay folded while the style is
   Standard; Details When needed/Always/Never; Follow recent commits; a static
-  example for a ready-made style; one `SaveBar` for the whole section because
-  the rules shape every member's next commit; members without Space-admin
+  example for a ready-made style; the section autosaves as one record whose
+  rule texts are `longText`, so an edit made elsewhere is never overwritten
+  silently (§4.5); members without Space-admin
   rights get the same content as `ReadonlyRow`s, decided by the server's
   `canEdit`), Branch names (the template with a live example) and Merge
   conflicts (where the agent resolves them and the prefilled request), each
@@ -2237,7 +2785,15 @@ host.slots.register({
   event types into the timeline and routes each event only to contributions
   that list its type (`acceptsContextEvent` in `SlotHost.ts`); renderers
   should still return `null` for a malformed payload rather than draw
-  placeholder values. A projected activity group is one timeline row spanning
+  placeholder values. Such a contribution may also register `meta.covers`
+  (`TimelineEventCovers`, `@polyth/web-sdk`): the seqs of host rows its block
+  already says. `Timeline.tsx` leaves those rows undrawn (`coveredTimelineSeqs`,
+  `withoutCoveredRows` in `timelineEvents.ts`), and only a person's message or
+  the host's started-session link can be covered, never agent output, an
+  approval or a question; a person's run of messages keeps its name and time
+  divider around the gap. The events stay in history, so unread counts,
+  mentions and notifications are untouched, and the rows return when the
+  contribution is gone. A projected activity group is one timeline row spanning
   its members' seq range, so a fact landing inside that range (compaction,
   harness switch) splits the group around itself (`splitRowsAtEvents` in
   `timelineEvents.ts`, `splitActivityGroup` in `utils.ts`) instead of sorting
@@ -2273,7 +2829,13 @@ host.slots.register({
   `SessionHeaderStatus.tsx` inside the shared session status control's button
   (on the desktop before its chevron; on the phone inline before the title text, like a
   browser address pill's lock, in the same centred line and baseline; marks
-  take a muted ink and a glyph sized from the title, and the title has no
+  take a muted ink and a glyph sized from the title. A contribution is a glyph
+  unless it registers `meta: { form: "words" }`, a short phrase about the chat:
+  the desktop still shows it beside the title, the phone gives words the quiet
+  line under the title, shared with the owner's name (`.mobile-island-context`),
+  so they never take room from the name. `MobileSessionMenu.tsx` mounts the
+  same area, every form, as a quiet line under the title in the menu's head,
+  where it is found while the phone's title is hidden. The title has no
   dropdown arrow and always keeps to one line, cut with an ellipsis at the end, so it sits at
   the same height for every chat). A click on a mark's own control, or in the
   dialog or sheet it portals, stops there and never also opens the session
@@ -2296,7 +2858,15 @@ host.slots.register({
   stays transient — never a second notice system (passing messages go through
   `host.notifications`, §4.8); the
   composer's `ModelPicker` (`@polyth/models/model-picker`) mounts
-  `modelPicker.header` for catalog-routing controls. It uses one anchored
+  `modelPicker.header` for catalog-routing controls. Per-model facts from
+  other packages (data handling, for example `packages/model-privacy`) enter
+  through `@polyth/models/model-annotations`, not a slot: a source registers
+  `{ id, annotate(model) }` in its enable hook and returns plain data (tone,
+  icon, label, detail, dated meta, https source link, `inline`), and the models
+  package draws it after the name in picker rows and Providers & Models rows
+  and as a row in the hover/phone details cards. A source that throws
+  contributes nothing; call `notifyModelAnnotationsChanged()` when answers
+  change. It uses one anchored
   catalog surface on desktop and phone with provider headings; desktop adds a
   compact search field, while the phone surface has none (harness tabs and
   provider groups are its navigation, and a catalog past the render cap pages
@@ -2313,7 +2883,11 @@ host.slots.register({
   Every model row displays and restores its last account-synced thinking effort,
   keyed by harness, provider and model. The shared reactive cache belongs to
   `@polyth/models/web-prefs`; changes from another picker, browser tab or server
-  snapshot refresh open lists and the composer. An explicit current choice or
+  snapshot refresh open lists and the composer. While searching, the composer
+  and the Start dialog also list the models of every other agent that can run
+  there, from the catalogs this page holds (`useOtherHarnessModels`); a
+  catalog the boot preload warms after the picker mounted reaches it at once,
+  without a tab switch. An explicit current choice or
   `ModelRef.variant` takes precedence over the saved effort for the selected
   row. Explicit Auto is saved as an empty string, distinct from an untouched
   preference; unsupported saved efforts fall back to the advertised default
@@ -2354,15 +2928,18 @@ The command palette
   time (deterministic across reloads).
 - **Session-list badges:** desktop `SessionList.tsx` and phone
   `MobileNavigator.tsx` mount `session.list.badges` with `sessionId`,
-  `questions`, and `permissions`. Git owns the isolation lock in this slot,
+  `questions`, and `permissions`. A badge is a glyph: the phone navigator
+  gives each one an icon-sized box so they line up down the list. A badge that
+  is a word (a task's stage) sets `data-mark="word"` on its root and keeps its
+  own width. Git owns the isolation lock in this slot,
   including summary-only sessions and legacy `polyth/isolate/` branches.
   A session whose isolated branch was merged shows a green branch icon
   instead, from the durable `isolationMerge` receipt (a navigator summary
   field) — it outranks the lock while post-merge cleanup is still pending.
   The phone host renders its runtime status, unread mark and resting pin in
   the row's status slot; it must not add a second isolation lock.
-- **Pinned chats above projects:** the desktop navigator's list options menu
-  (Sessions) has a *Pinned chats above projects* checkbox, the account
+- **Pinned chats above projects:** the desktop navigator's list options panel
+  (Sessions) has a *Pinned chats above projects* switch, the account
   preference `pinnedPlacement` (`"project"` by default, `"top"`;
   `apps/web/src/sidebarPrefs.ts`, synced as its own preference id
   `core.sidebar-pinned` so an older client's `core.sidebar` snapshot cannot
@@ -2382,19 +2959,22 @@ The command palette
   folder when it has none; `projectMonogram`) at `--font-meta` on a disc
   washed with the project's colour, or with the default project ink when it
   has none. Symbols and emoji are skipped; a name without a letter or digit
-  keeps the folder. Live state stays on the glyph in the project rail's kind
-  colours (`--status-question`, `--status-permission`, `--status-result` in
-  `tokens.css`): a running or reconciling chat turns a thin ring around it, a
-  reply, an approval or an unread result a corner dot of its kind, a stale
-  epoch or a provider limit an amber one, a failure a red one. The group's
+  keeps the folder. Live state stays on the glyph in the seal tones
+  (`--seal-*` in `tokens.css`, see the rail in `styles.md`): a running or
+  reconciling chat turns a thin ring around it; a reply, an approval, a
+  failure or a runtime to confirm a corner dot of its seal tone, an unread
+  result one in the unread dot's accent and a provider-limit pause one in
+  quiet ink. The group's
   head is a dim caption on the navigator's axes (pin in the glyph column, like
   a server zone's head), with the same air below the group as above it. The
   phone navigator does not offer the option yet.
 - **Desktop session row geometry:** the open button (`.session-btn`) is an
   empty, full-row hit surface; `.session-row-body` paints above it with
   `pointer-events: none` in three fixed columns — a state mark reserved on
-  every row (running, needs reply/approval, failed, unread; a pinned chat at
-  rest shows its pin there; empty when an unpinned chat is idle), the title
+  every row (running; needs reply, needs approval, failed or a runtime to
+  confirm as the project's solid seal disc with its drawn glyph,
+  `StatusSeal.tsx`; a provider-limit pause as a quiet timer; unread; a pinned
+  chat at rest shows its pin there; empty when an unpinned chat is idle), the title
   followed directly by the subagent disclosure (a real button,
   ArrowRight/ArrowLeft on the row also toggles it), then meta: worktree pill,
   running clock, and the identity group (`session.list.badges`) at the
@@ -2441,7 +3021,7 @@ The command palette
   the status mark (or the title when the slot is empty) and after the ⋯
   glyph, reaching `--nav-fill-outset` past the row box (at most 2px short of
   the list edge, so 9px on phones up to 360px wide, and not at all where the
-  grid already gives that air, as in Air's islands); the swipe clip
+  grid already gives that air); the swipe clip
   (`.mobile-nav-session-swipe`) reaches out with it and pads back. Trailing
   marks end on `--nav-trailing-inset` (4px inside the row box), shared with
   the agent rows; the never-scrolling header block (`.sidebar-nav-block`)
@@ -2543,7 +3123,7 @@ it. The Agents package draws its agents here as a foldable group (see
 `docs/dev/architecture.md`, `schedule`).
 A contribution with `meta.navigatorSection` (`NavigatorSectionSlotMeta` in
 `@polyth/web-sdk`: `label`, optional `capability`) is a *section*: the list
-options (desktop filter menu and phone sort/filter menu) list it under "Show in
+options (desktop list options panel and phone sort/filter menu) list it under "Show in
 list" and hide it from every list, and while its capability's row is among the
 wide navigator's header rows it leaves that project's list and unfolds from the
 row instead (a chevron on the row's trailing edge; folded, the row carries the
@@ -2630,10 +3210,12 @@ draft mark or subagent count shares the row, below 14.5rem always (container `se
 phones the aliases are capped at 9ch and drop for a running clock or draft on
 screens up to 380px. Covered by `apps/web/test/repositoryFilter.test.ts`.
 
-Session grouping and order live in the list options' **Sessions** section as
-two drill-in rows, **Group by** and **Sort by**, each naming its current
-choice; selecting one opens its choices in place of the menu, with a Back row
-(ArrowRight/ArrowLeft drill in and back, mirrored in RTL). Built-in groupings
+Session grouping and order live in the list options' **Sessions** section,
+**Group by** and **Sort by**. The desktop list options panel shows each as a
+segmented row (see *List options panel*). The compact drawer's and the phone
+navigator's menus show two drill-in rows, each naming its current choice; selecting one opens its choices
+in place of the menu, with a Back row (ArrowRight/ArrowLeft drill in and back,
+mirrored in RTL). Built-in groupings
 (`apps/web/src/sidebarPrefs.ts`): None, Date (newest day first; today draws no
 heading) and Type — one type per chat, in this order: needs attention, in
 progress, drafts (only a chat that never ran, so typing a draft never moves a
@@ -2644,8 +3226,9 @@ Sort: recent activity
 (the default navigator order), date created, title (natural, case-insensitive)
 or type. `arrangeSessions` groups then sorts before a list is paged, so the
 first page holds the leading groups; pinned chats keep their own section and
-order. The desktop sidebar and the phone navigator share these functions and
-the `useSessionArrangementEntries` menu rows. The choice is account
+order. The desktop sidebar and the phone navigator share these functions; the
+compact drawer's and the phone navigator's menu rows come from
+`useSessionArrangementEntries`. The choice is account
 presentation, synced in `core.sidebar` (`grouping`, `sessionSort`); the former
 "Date groups" switch reads as the Date grouping and `showDateGroups` is still
 written for older clients. Packages contribute groupings with
@@ -2665,6 +3248,37 @@ Quote and Copy in the floating toolbar and the touch dock. It is data only
 runs it on its own copy of the selection (`text`, `markdown`, `eventSeq`,
 `messageRole`, `sessionId`, `projectId`, from `selectionSnapshot.ts`), then clears
 the selection. The contribution's `render` is never mounted.
+
+`settings.users.invite.methods` adds one way of connecting a person to the
+Add user wizard (see *Settings → Users*). It is data only
+(`meta.inviteMethod`, `InviteMethodSlotMeta`): `label`, `detail`, `icon`,
+`available(context)` returning `true` or the reason the choice is disabled,
+`preferred(context)`, and `issue({member, shareableAddress, accountId, name})`
+returning `{url, expiresAt, message, note?}`. The host lists the methods,
+chooses the default and calls `issue` when the wizard creates the person; the
+contribution's `render` is never mounted. An optional `invitations()` returns
+`{pending: [{accountId, expiresAt}], joined: [{accountId, at}]}`; the Users list
+merges every method's answer (`inviteStatuses`, joining wins over a newer link)
+and shows an **Invited** badge with "Invitation link until …" or "Joined …" in a
+person's meta line. A throw shows nothing.
+
+`settings.spaces.sections` adds a section to Settings → Spaces, below this
+server's Spaces (see *Settings → Spaces*). The host mounts `render` with
+`{ settingsTarget }`; a contribution whose `meta.joinsServers` is `true` handles
+the page's `join` target, and only then do the Space menus offer "Join another
+server…". Polyth Link contributes the other servers joined and joining one.
+
+`settings.voice.sections` adds a part to Settings → Voice, the one destination
+for speech (`packages/dictation/widgets/VoicePage.tsx`). The page lists the
+contributions by `meta.sectionId` and `meta.label` and mounts the slot once per
+part, so a contribution draws only when `context.sectionId` is its own:
+`{ part: "line", sectionId, open }` is its line on the landing (use `RoleLine`
+from `@polyth/dictation/voice-runtime`; `open` goes to its page) and
+`{ part: "page", sectionId, settingsTarget }` is its own page under the Voice
+heading and back link. `openSettingsPage("voice", { sectionId })` opens any
+view of the destination: `setup`, `listening`, `models` (the speech models
+the server's computer can run), `voice`, `engines` or a contributed id. A package that used to own a settings page of its own keeps
+the old id addressable with `nav: false` and a `redirect` to its section.
 
 `host.conversation.revealEvent` takes an optional `passage`: text inside the
 message to land on and light for a moment with the CSS Custom Highlight API,
@@ -2805,6 +3419,15 @@ ends, the startup dock stays on an `idle` or `reconciling` chat whose newest
 exchange is that prompt (`admittedPromptAwaitingTurn` in
 `apps/web/src/sessionActivity.ts`). Without it a cold harness left 15 s and
 more with no activity anywhere.
+The dock names the stage the prompt is in (`startupStageOf`, same file), each
+from a fact the client already holds: "Spawning agent…" for a new chat's
+runtime, "Returning the agent to this point…" while a harness transition runs
+under an active rewind, "Restarting the agent…" for any other transition or an
+`epoch-pending` chat, "Preparing the request…" while the prompt is still a
+local echo, and "Starting…" once it is admitted. After `turn/started` the live
+line reads "Waiting for the model…" until the turn's first output
+(`TurnState.firstOutputAt`) in place of the invented activity fallback; a
+task or a running tool the log names still comes first (`liveActionOf`).
 The projection status is no guide while it does (`reconciling`, then `idle`
 until the prompt is admitted), so `sessionStartingFromServer` reads the row and
 only excludes `failed` and `archived`; tying it to `reconciling` flashed the
@@ -2862,11 +3485,16 @@ usable with the main checkout while branch/worktree choices refresh.
 
 **New Chat Customize** (`components/mobile/HeroCustomize.tsx`): the fresh
 chat's Customize panel has two entries, one per input. With a mouse, the
-hero's pencil (top-right corner, accent glyph once anything differs from
-default) is a customization-zone trigger (`zone-customize-trigger`): hidden at
-rest and shown while Shift is held over the screen or the workspace Edit mode
-is on, which also outline the tiles and let them reorder by drag; the screen
-gets no zone wash. On touch, a long press anywhere on the screen
+screen is one customization zone: Shift held over it or the workspace Edit
+mode frames its content column (`.hero-stage`: greeting and widgets) with the
+same accent wash and hairline as every other zone — drawn by a spread shadow and an outline,
+so nothing moves — instead of washing the whole empty screen, outlines the
+tiles and lets them reorder by drag. Centred under the frame hangs the zone
+bar (`.hero-zone-bar`, a `zone-customize-trigger`, absolute so revealing it
+never reflows; hidden, it waits inside the column and adds no scroll height):
+*Add widget* (opens the panel with Add widget folded out) and the labelled
+*Customize new chat* button, whose pencil turns accent once anything differs
+from default. The bar stays up while its panel is open. On touch, a long press anywhere on the screen
 (`HeroEditMode.tsx`, 550 ms, not on text fields, cancelled by a 6 px move)
 enters the **edit mode** (`heroEditing.ts`, UI state only): the click that
 ends the hold is swallowed, the tiles wobble and take no taps, each gets a
@@ -2997,7 +3625,7 @@ disc centred in the 44px tap box, and the split's divider is centred in the
 visible gap between that disc and the chevron instead of sitting flush with
 the disc, so the fill, the gauge and the space around them stay balanced;
 desktop keeps the split's open edge. The contour is a state gauge, so
-*Hide interface borders* keeps it while surface outlines clear ([styles](styles.md)).
+`hideBorders` keeps it while surface outlines clear ([styles](styles.md)).
 `contextLiquid.test.ts` measures glyph alignment and tones through the real
 cascade.
 
@@ -3072,10 +3700,14 @@ animation), or on a resting phone row: a file engages it and
 On phones the editor's cap leaves the tray its room. Once the row has opened
 or closed beside a focused editor, the Composer asks the field to redraw its
 caret (`TextInputHandle.refreshCaret`): iOS WebKit draws the caret above the
-page and re-measures it only on a selection change, so it stayed over the
-files until the next tap or keystroke. The field steps its selection away and
-back in one task (an empty field steps its value), only on an engine that
-supports `-webkit-touch-callout`, only while focused and not composing.
+page and does not measure it again when layout moves the field, so it stayed
+over the files until the next tap or keystroke. Stepping the selection away
+and back did not move it on a phone. WebKit measures the caret again when an
+animation ends on an element that holds the selection
+(`WebPage::animationDidFinishForElement`), so the field runs a 1 ms animation
+with no keyframes. This happens only on an engine that supports
+`-webkit-touch-callout`, only while the field is focused and not composing,
+and the text and selection are never touched.
 `apps/web/test/composerAttachmentTray.test.ts` scrubs the real Composer
 through both changes, removes and restores files in place, and counts the
 caret refresh.
@@ -3108,8 +3740,9 @@ memory. Without a session it falls back to the shared `ContextUsageCard` (also
 used by the session overview). Below the card it says when the agent was asked to
 delegate (the model's `contextPressureLevel`, from the server's context-pressure
 stamp) and mounts the `composer.context.details` slot (Usage fills it with the
-session's cache warmth, the re-write a cooled cache costs and **Keep warm** for
-30 min–8 h; see the Usage README). A manual chat from 75% gets one
+session's cache warmth and the re-write a cooled cache costs; the `keep-warm`
+package adds its own **Keep warm** row, order 11, for 30 min–8 h or the
+automatic period; see the Usage and Keep warm READMEs). A manual chat from 75% gets one
 `ChatMemoryReminder` row above the composer (Compact now, Continue in a new chat),
 never a toast. A turn stopped with code `context-full` opens the same row in any mode
 with its own sentence, and suppresses the generic failure notice, whose Retry could
@@ -3308,24 +3941,37 @@ the session is opened instead of flipping once its full projection loads.
 
 **Waiting chats.** A chat with something armed to wake it
 (`SessionProjection.waits`: a chat it watches with `wake` delivery, a
-`polyth_wait`) resolves to `awaiting`: a calm Lucide `Hourglass` lead mark in
-`--muted` (no disc), drawn at the pin's size in the sidebar and at the running
-ring's 14px on the phone, so it reads quieter than live or attention marks, and
-"Waiting · continues by itself" in the sidebar, phone
-navigator, recent list and phone session header. Attention, live work, a
+`polyth_wait`) resolves to `awaiting`: a calm Lucide `ClockFading` lead mark
+(`AwaitingIcon`) in `--muted` (no disc), drawn at the pin's size in the sidebar
+and at the running ring's 14px on the phone, so it reads quieter than live or
+attention marks and keeps the round footprint of the running ring and the
+limit timer, and "Waiting · continues by itself" in the sidebar, phone
+navigator, recent list, canvas chat tabs and phone session header. Attention, live work, a
 rate-limit resume, a failure and a reconnect outrank it; it outranks an unread
 reply, which the project rail still counts as a result. At rest the pending
 stack above the composer shows one `SessionWaitsLine` under the answer-later
 line, built like the suggestion line on the stack's grid (composer card column,
-hourglass on `--composer-stack-mark`, words from `--composer-stack-text` in
+the waiting clock on `--composer-stack-mark`, words from `--composer-stack-text` in
 `--font-composer-stack`, no plate): "Continues after «Title»" with the title in
 `--text` at weight 550 as the line's one stronger ink, then faint
-"· until 14:30" for a bounded wait and "· +N more" for several (a
-`polyth_wait` reads "Continues after <label>"). The waited-on chat's title
+"· until 2:30 PM" for a bounded wait (the locale's clock without a leading
+zero; "tomorrow", a weekday or the date when it is not today) and "· +N more"
+for several (a `polyth_wait` reads "Continues after <label>"; a file wait names
+only the file, "Continues when merge.done appears", its whole path on the
+tooltip's second line). A `polyth_wait`
+timer (`kind: "seconds"`) never shows its raw label ("14400 seconds"): it reads
+"Continues in 3h 52m · 1:20 PM", the time left in whole minutes rounded up
+(seconds only in the last minute) as the stronger ink, ticking on the shared
+one-second clock, and the time it continues; once due, "Continues now". The waited-on chat's title
 comes only from chats this client already holds, otherwise "another chat";
 when it is held the line hugs its words and is a button that opens it
 (cross-project too), with the suggestion line's hover. The line folds away with the other notice rows
-(`ComposerNoticeRow`) once the wait ends or a turn runs.
+(`ComposerNoticeRow`) once the wait ends or a turn runs. It never runs past
+the dock: the notice row's single grid column is `minmax(0, 1fr)` (an auto
+column grew to the unwrapped words and pushed the end and its time off a
+phone), and the sentence with its trailing time and "+N more" is one run of
+text that wraps onto a second line and then ends in an ellipsis, like the
+suggestion line, with the clock centred on it.
 
 The same pause covers a provider that refuses the request itself (`4xx invalid
 request`, `RateLimitScope: "request"`). That refusal is usually about the one
@@ -3334,9 +3980,9 @@ and stops after `REQUEST_RETRY_MAX_ATTEMPTS` auto-resends: the durable
 `SessionProjection.autoRetry` budget is keyed to the prompt the chain replays,
 so it counts real resends across the hidden auto-resume messages that
 `turn/started` otherwise clears. Its row reads "Auto-retrying", and the
-timeline's inline recovery notice (same quiet-glass surface as a limit stop)
+timeline's inline recovery card (the same dock card as a limit stop)
 names the refusal with the provider's own error text in the heading
-(`{provider} refused this request`, the error on its own meta-size line under
+(`{provider} refused this request`, the error as the first meta line under
 it, the template's separator dropped;
 "retrying" only when the stop carried no error), shows `attempt n of m` and a
 slim progress rail instead of a countdown only. Once the budget is spent the stop settles as an ordinary
@@ -3345,13 +3991,15 @@ persistent rejection can never loop resends. Provider capacity stops keep
 their unbounded wait policy.
 
 When the runtime reports the `compaction` capability, an auto-resumable notice
-also offers **Compact before proceeding**: a quiet whole-pill switch in the
-notice's top-end corner above the recovery buttons, with its explanation in a
-tooltip and as the switch's accessible description. On phones (≤640px) it is a
-full-width settings row (label at the start, switch at the end) above a
-two-column grid: Resume now / Cancel wait share one row, the model picker takes
-the next. There the warning glyph moves to the top-end corner beside the
-heading, so the copy, switch row and buttons share one start edge. The choice is stored on the server
+also offers **Compact before proceeding**: a row of the card in a quiet well
+(label at the start, the canonical switch at the end, the whole row the switch
+target), with its explanation in a tooltip and as the switch's accessible
+description. The notice is a dock card ([design-system.md, Dock
+cards](design-system.md#dock-cards)) like Changes ready under it: warning glyph
+before the title, the countdown as meta, then Cancel wait, the model picker (a
+quiet Button trigger) and **Resume now** as the forward action. On a narrow
+card the first two share a row and Resume now takes the full row under them,
+the same two-plus-one shape as the isolation card. The choice is stored on the server
 plan (`SessionResumeState.compactFirst`, set via `setResumeCompact` /
 `POST /api/sessions/:id/resume/compact`), so the timer honours it with no
 client open. Before the resend (timer or **Resume now**), the server runs the
@@ -3406,7 +4054,10 @@ inherits the blank the previous turn held, so no row drops. Every
 lift starts from the pixels the reader last saw: the follow
 engine records the layout of each write, so content that changed above the
 visible rows before the next refresh (prepended history, late layout, a browser
-clamp) moves nothing by itself. Layout that moves the whole transcript from
+clamp) moves nothing by itself. It records the scrollport's height too: the
+part of a follow that only keeps pace with the scrollport shrinking (the
+composer dock growing, a pending stack opening frame by frame) is written in
+that frame, and only content that grew lifts. Layout that moves the whole transcript from
 above — a long session's suffix window (`timelineWindow.ts`) unmounting its
 oldest row as each new one arrives, history landing above, late layout far up —
 is measured by the reader anchor (the row at the top of the reading area, by
@@ -3559,6 +4210,25 @@ appears, lifted clear of the sticky footer). Sending shows progress on the
 pressed button and a failed send stays in the card as an inline error;
 Cmd/Ctrl+Enter moves to the next step or submits. Choosing "Other" reveals its
 text field; a ticked-but-empty Other is neither a valid answer nor sent.
+
+**Agent request cards:** whatever an agent asks of the person in the chat
+reads as one family. A Credential Vault request (`packages/secure-safe`,
+`CredentialVaultCard` in `session.timeline.after`) is built from the
+question card's own frame classes, so every Look and theme style paints both
+alike with no package-specific Look rule: `.question-card` as the frame,
+`.question-head` with a `.question-badge` (a key instead of the help mark)
+and a `.question-eyebrow` ("Agent needs a key"), and `.question-actions` with
+`.question-reject` at the start and the one primary (Save) in
+`.question-actions-end`. Between them the request stays quiet: the key's name
+in `.question-prompt` (its handle only as the tooltip), the agent's purpose
+in muted meta, one `.ui-field-well` (lock, a bare password input, the reveal
+button only once something is typed) and one sentence, "The agent won't see
+the key · only for you", whose last words are the partition picker for a
+Space admin. Save stays disabled until there is a value; Enter saves, except
+while an IME is composing. It offers no Later. The tool row of
+`polyth_credential_vault_request` is titled "Credential request" with the
+shield glyph (`toolCallView.ts`). These host classes are a shared contract for
+framework packages: renaming one means updating its package users too.
 
 **Answer later:** background work never moves what a person is typing. An
 open question and the chat's approval banner both offer a quiet **Later**
@@ -3714,9 +4384,7 @@ before the name instead of the two columns splitting the shortage
 widths.
 Every look keeps this geometry: the mark starts and the chevron ends on the prose
 edges, the thread hangs from the mark's centre (`--activity-thread-x`), and steps
-start on the title column. A look that draws a rule or a pill on the summary (Line,
-Air) sets `--activity-bleed: 0px` so its edge stands on the frame instead of resetting
-the summary's padding. `chatFrameGeometry.test.ts` measures this in every look.
+start on the title column. `chatFrameGeometry.test.ts` measures this in every look.
 
 **One line, one truncation point.** Every one-line row in the transcript —
 the block summary (title and counts), a step (name and target), the live line,
@@ -3740,7 +4408,7 @@ while `scroll-state(stuck: top)` holds. Elsewhere it stays in flow rather than
 sitting bare on the steps. The inline command Stop is a red outline with no
 fill. Beside a live line it stands before the chevron, which keeps the column
 every block's chevron uses, so nothing on the line moves when Stop arrives; where
-the summary is a pill that hugs its words (chip, Air) the chevron stays in the pill
+the summary is a pill that hugs its words (chip) the chevron stays in the pill
 and Stop follows it.
 
 **The live line:** a block is one row, live or not. While it is the tail of a
@@ -3768,7 +4436,7 @@ the moment it arrives. Everything that describes the line follows the words on
 screen, not the newest event: the block's accessible name always contains the
 visible line, and a command the line names gets its Stop beside the line
 (outside its button; drawn per style as in [styles](styles.md#theme-layers),
-the pill's twin beside a Chip or Air pill) only once it has run for 700 ms, so short steps never
+the pill's twin beside a Chip pill) only once it has run for 700 ms, so short steps never
 flash it; an open block shows the step's own Stop instead, a delegated agent is
 stopped from its session, and a Stop that leaves while focused hands focus to
 the line. Lines are never a touch target. Reduced motion, the low-resource
@@ -3800,16 +4468,137 @@ restyles every block already in the transcript without a re-render.
 
 **The pending stack above the composer:** everything that waits on the composer
 is lines of text, not cards, with the composer card as the one surface. Top to
-bottom: the questions and approvals waiting for later (see "Answer later"), the
-agent's status or the edited files, any subagents hanging from them,
-the queued prompts and the suggested next prompt. No line paints a plate, border,
-shadow or glass in any platform style or look. Everything sits on one grid
-measured from the card's outer edge: marks are centred on the model logo's column
-(`--composer-stack-mark`), labels start at the model name
-(`--composer-stack-text`), trailing glyphs end where the marks start
-(`--composer-stack-end`). The phone's resting row, which shows no model line,
+bottom: the questions and approvals waiting for later (see "Answer later"), what
+the chat waits for, the edited files, the agent's status with any subagents
+hanging from it, the queued prompts and the suggested next prompt. No line paints
+a plate, border, shadow or glass in any platform style or look (the answer-later
+pill's accent wash is the one exception). Everything sits on one grid measured
+from the card's outer edge, in the composer's own column (the floating launcher's
+lane and the compact shell's uncapped frame included): marks are `--icon-sm`,
+centred on the model logo's column (`--composer-stack-mark`) and quiet ones
+`--muted`, labels start at the model name (`--composer-stack-text`), trailing
+glyphs are `--muted`, end where the marks start (`--composer-stack-end`) and so
+centre as far from that edge as the marks do from the other. A subagent row hangs
+one step in: its mark on the labels' column. Every line shares one type
+(`--font-composer-stack` at the chat's font size, line height 1.35,
+weight 400, `--text-dim`; stronger weight only for a line's action or waited-on
+object), trailing words take `--font-meta` in `--faint`. Lines abut, with no
+margin of their own; the stack's one gap, `--space-1`, lies between
+the last line and the card, replacing the composer's density top padding (it
+widens into the fold tab's lane while the card carries one, see "Folding the
+pending stack"). The
+phone's resting row, which shows no model line,
 stands on the same grid: Add centres on the marks' column and the Stop/Send disc
 ends with the trailing column.
+
+**Folding the pending stack.** Two controls fold, and each stands on what it
+folds. The whole stack folds from the composer card's own tab
+(`PendingStackTab`); a line that folds on its own (the subagent list, the edited
+files) keeps its own chevron. No line ever carries the fold-all control, and no
+line's chevron steps aside for it.
+
+*The tab* shows once the stack takes two rows or more. It is a small pill of
+the card itself, never a plate of its own: `border`, `background` and
+`backdrop-filter` inherited from `.composer-card`, with no shadow, so over a
+see-through glass card it is the same glass (a wallpaper shows through both
+alike) and the card's edge is lost under it. A flat look, whose card is no
+slab, backs the tab with the canvas (`--chat-bg`) so the card's rule breaks
+for it; Monolith lays its well's tint and edge over that. It stands
+centred on the card's top edge: half in a lane the card
+leaves above itself (`--composer-stack-gap`, the tab's half height plus
+`--space-1`, replacing the stack's usual gap), half over the card's own top
+padding. It stands in the same place folded and open: open it shows the
+double chevron `FoldAllIcon` (⇊) and folds every line into one spine line right
+above the card (`PendingStackSpine`); folded it shows `UnfoldAllIcon` (⇕) and
+opens them again, named after every hidden line (`aria-expanded` either way).
+On touch its target is a full `--tap` tall without growing: the reach ends at
+the tab's own bottom edge, so the editor below keeps its whole target, and goes
+up through the lane into the line above (the spine there opens the stack too);
+while the stack is open the lane widens to the tab's half height plus
+`--space-4`, so the reach takes only the room below the last line's words
+(the tab keeps its full `--tap`). The lane moves with the stack: while it folds or
+opens, the store sets `--pending-stack-open` (1 open … 0 folded, on the
+motion's clock) on the fold containers it moves, and the lane follows it; at
+rest the tab's state sets it.
+
+*The spine* is a line of the stack: no plate, the first mark on the marks'
+column, no chevron of its own (the tab right below it is its fold glyph), and
+the whole line is one button (`aria-expanded`, named after every hidden line)
+that opens the stack, except a token with its own action
+(`PendingStackToken.use`): a press on the suggested prompt's token takes the
+prompt as an editable draft, as Tab does, and the stack stays folded (Enter on
+the focused spine still opens it); under the pointer it takes the subagent rows' quiet
+`--surface-overlay-hover` band, never the shell's button slab. Each hidden line
+is its own mark plus its shortest value (`3h 26m`, `2`), in stack order; the
+most important line speaks in words instead (the agent's status, else the
+suggested prompt with its `Tab`, else the wait), and in a container ≤480px with
+four lines or more it shows its value too. Questions and approvals waiting for
+later, and a subagent's ask, keep an accent dot on their mark; nothing else is
+tinted.
+
+*A line's own fold* follows one direction rule: the stack grows up from the
+card, so ⌄ always hides a line's body down into its row and ⌃ opens it up
+(`RunSummary` takes `opens="up"` for that). The files line folds from its row
+(folded, the whole row is the button; open, a click on free space or its
+chevron) and the subagent list from the fold at the end of the agent's line.
+Each wires its control through `usePendingStackLineFold(open, setOpen)`
+(`@polyth/web-sdk/pending-stack`): a click folds or opens that line; an
+Alt+click folds or opens every line that folds on its own, all to the state the
+clicked one is headed for (its tip says so: *… · Alt+click: all blocks*). Each
+line remembers its fold on the device (`polyth.composerStack.subagentsCompact.v1`,
+`polyth.git.editedFilesOpen.v1`), and opening the stack from the spine brings
+every line back as it was.
+
+*Before a press, what it folds lights up.* While the tab, or an open line's own
+chevron, is under a mouse or holds the keyboard's focus (never on a tap: it
+would flash just before the fold), the store marks each line it would fold on
+its box on the grid (its outermost shown anchor, else the line) with
+`data-stack-preview` = `start` / `mid` / `end` / `both`, and one neutral
+`--surface-overlay-strong` run (a step above a row's hover band, never the
+accent, which would read as a selection), rounded at its two ends, eases in
+over them on the card's column: every
+foldable line for the tab, the one line for its chevron. Lines that do not fold
+stay as they are, and each line keeps its light as it folds into the spine. A
+folded stack's tab and a folded line's chevron light nothing: they open.
+
+Folding the stack closes the run details the status line opens; a press never
+takes the composer's focus or a phone's keyboard, the keyboard's focus stays on
+the tab across both states, and a keyboard that opens the stack from the spine
+moves on to the tab. `Tab` still takes the suggestion while folded, and a new
+line arriving while folded joins the spine instead of opening the stack. A line
+folds into the spine only if it says what it holds: a line registers a token
+through `usePendingStackToken` (with a ref on the line's own box on the grid),
+and lines that register none (package rows, the cleared-draft and mention
+lines, a queued prompt being edited) stay in sight.
+
+The stack folds and opens in 300ms on one soft-start curve
+(`cubic-bezier(0.4, 0, 0.2, 1)`: no jump at the press), and not at all under
+reduced motion. The store drives every moving box from one clock in its own
+frame loop and writes the press's first frame before anything paints, so no
+engine's animation start-up can show a box at its rest size (WebKit did: the
+spine stood whole under the open lines for a frame). The lines move as one
+sheet: their room shrinks from the bottom (the line nearest the card goes
+first, the first line last) through each line's bottom margin while its own
+layout stays as it was, and each is cut where its room ends behind a 16px
+soft edge (`clip-path` plus a feathered mask that grows in with the cut), so
+every word slides with the stack's top edge and none shifts or squashes inside
+its line; a line also fades as it goes. The spine's box (`moveSpine`) opens
+under them with its words pinned to its bottom edge, and its words ink in over
+the second half of a fold and go over the first half of an opening, never
+beside a line cut halfway. A moving box drops its own CSS transitions for the
+motion (a transition outranks even `!important`, so a notice row's opacity
+fade trailed every frame); the tab stands on the card, so nothing it sits on
+moves. A fold reversed midway turns back from where the stack stands. A line
+back from `display: none` ends the CSS entrances inside it at once (a subagent
+row's rise), so nothing plays a second motion after the stack's. The
+transcript follows the dock in the same frame: `Timeline` lifts (glides) only
+content that grew, never the scrollport shrinking under a growing dock, or the
+rows would hang under an opening stack and catch up after it. The phone card
+clips while it morphs between its resting row and its engaged form, so the tab
+steps out of sight until it settles. The stack's fold is a per-device
+preference (`polyth.composerStack.folded.v1`): a phone starts folded, a desktop
+open. `apps/web/test/pendingStackFold.test.ts` measures all of it in the real
+Composer.
 
 **Previous prompts and the cleared-draft line.** `Ctrl+Up` / `Cmd+Up` in the
 composer (free: plain Up/Down still step through history and ignore Ctrl/Cmd;
@@ -3848,10 +4637,14 @@ it. Every glyph-only item on that line, a package's included, is its glyph plus
 words keep their own padding. On a phone the engaged card keeps the resting row's geometry, so
 Add, the quick launcher and Send hold still while the card opens and closes.
 `apps/web/test/composerIconGrid.test.ts` measures these rules in the real
-Composer across looks, phone, tablet and desktop. In the compact shell's uncapped frame the status line
-spans the composer's full width. A line reads `--composer-stack-row` tall; on touch, a line
-that opens something keeps its full target by reaching up into the timeline's
-bottom space (`--composer-stack-reach`). Their inks follow the wallpaper wash
+Composer across looks, phone, tablet and desktop. A line reads
+`--composer-stack-row` tall (a queued prompt always; a subagent row has two lines
+of text). On touch, a line that opens something keeps its full target: the
+stack's first line reaches up into the timeline's bottom space
+(`--composer-stack-reach`, applied as `--composer-stack-pull`), and a line under
+another stands the whole target tall instead, so it never takes that line's taps.
+`apps/web/test/composerPendingStack.test.ts` measures the rows, gaps, columns,
+type and inks in both directions. Their inks follow the wallpaper wash
 ([styles](styles.md), "Wallpaper wash"), so they keep 4.5:1 on any preset theme and
 wallpaper. The transcript reaches under the dock by `--composer-height` (so a tail
 card's shadow is not cut) and a scroll-driven mask hides that overlap whenever the
@@ -3870,10 +4663,12 @@ rest: at 600 px or less the files tally steps aside.
 
 The edited files (`PendingChangesBar`) share the status line's chat frame, so nothing
 jumps when a turn ends. Folded, they are one summary line whose title carries the
-count. Open, the files hang from the same thread as activity steps, and Undo / Review
-are text actions (Review in the text-safe `--chat-ink-accent`). In a bar 420 px or
-narrower the head keeps one line with its chevron and the actions close the list, on
-the line with "N more".
+count, its chevron pointing up (the list opens up the stack). Open, the files hang
+from the same thread as activity steps, and Undo / Review are text actions (Review in
+the text-safe `--chat-ink-accent`). In a bar 420 px or narrower the head keeps one line
+with its chevron and the actions close the list, on the line with "N more". Open or
+folded is remembered on the device (`polyth.git.editedFilesOpen.v1`); see "Folding
+the pending stack" for its chevron, its light and Alt+click.
 
 **Queued prompts:** a row is the prompt's text on the text column with `↳` on the mark
 column; past two rows the rest fold behind "N more". Where the pointer hovers, a row's
@@ -3948,7 +4743,7 @@ its last upcoming task is paused; folded, it leaves once nothing is upcoming.
 Escape folds the list and returns focus to the line. Line and list enter and
 leave through `ComposerNoticeRow`. Folded, the line is plateless text. Open,
 list and line are one faint tray that fades with the fold: the line closes it
-under an inset-shadow hairline (so *Hide interface borders* keeps the seam)
+under an inset-shadow hairline (so `hideBorders` keeps the seam)
 as the list's own handle, and the rows and closing note start on the line's
 mark column (`--planner-chat-inset`). Inks come from
 the chat frame (wallpaper wash). As an `inline-size` container the line drops
@@ -3982,8 +4777,22 @@ Once the agent ends its turn the island keeps an idle line of its own
 *Waiting for subagents* (*Subagents paused* when only paused ones are left),
 so a parent that handed work off never looks idle.
 
-The branch is the list itself, shown at once: no head row, no fold and no
-*Stop all*. Each active or paused subagent is a row on the thread, waiting
+The branch is the list itself, shown at once: no head row and no *Stop all*.
+The agent's own line ends in the branch's fold (`.subagent-island-fold`): the
+branch mark and count, the spine's token for it, then a `--muted` chevron, its
+glyph ending on the trailing column. It folds the list up into the line and
+back (`aria-expanded`, *Hide subagents* / *Show subagents: n*), the chevron
+turning up as it goes; under a mouse or the keyboard's focus it lights the list
+before it folds, and an Alt+click folds or opens every line of the stack that
+folds on its own (`usePendingStackLineFold`, "Folding the pending stack");
+folded, the rows are `inert` and a subagent's ask keeps
+an accent dot on the mark. The rows roll up into the line in `--motion-surface`
+(grid rows 1fr ⇄ 0fr, fading with it; the container clips, never the track,
+because Chrome sizes a track a second fraction smaller mid-transition). Folded,
+the branch counts no rows of its own in the pending stack. The choice is a
+per-device preference (`polyth.composerStack.subagentsCompact.v1`), open by
+default, pinned in `apps/web/test/subagentBranch.test.ts`. Each active or
+paused subagent is a row on the thread, waiting
 ones first, then the rest in delegation order (a pause keeps its place, so the
 row the person acted on never jumps), with its state mark (running ring, reply
 question, approval shield, or `PausedMark`: the ring at rest with a pause
@@ -4059,7 +4868,11 @@ target in the preview. Expanded, `ToolCallDetail.tsx` shows the carried text
 progress, result lists, a session card that opens the session, plain fields
 or clamped text — then remaining request fields in words. Transport fields
 (`ServerName`, raw ids, bookkeeping such as digests and revisions) never
-render; the raw call stays behind "View raw result". Native todo tools and
+render; the raw call stays behind "View raw result". A result that reports
+more rows than it carries (`total`) heads its list with "shown of total"; where
+a page sits in its list (`older`, `newer`) is bookkeeping and does not render.
+The row of a list call (`session.list`, `agent.list`, `project.list`) counts the
+rows the agent was given, not that total. Native todo tools and
 `polyth_todo` share the `@polyth/todos` normalizer and the same checklist.
 
 **Code Mode rows:** OpenCode's Code Mode runs one JavaScript script
@@ -4237,9 +5050,8 @@ gap (`--conversation-group-gap` = `--timeline-gap`, 12px); touch block rows
 keep a 44px hit box but lay out as 36px (`--activity-row-trim` pulls the
 block into the gaps around it), and consecutive blocks' hit boxes meet
 (`--space-1` apart with a mouse). The trim only reaches into a row's empty
-padding, so a look that draws the summary's box (the Chip outline, Air's pill
-and open island, Line's rule) sets it (and `--activity-row-band`, on the
-timeline) to 0 and keeps the full gap; trimmed, a prompt under Air's pill sat 8px from it. A thought row keeps prose's ink gap (group
+padding, so a look that draws the summary's box (the Chip outline) sets it (and `--activity-row-band`, on the
+timeline) to 0 and keeps the full gap. A thought row keeps prose's ink gap (group
 gap less its header pad). A progress update (an
 interim answer followed by a block) only quiets its ink; new type metrics would
 reflow the lines right above the block that just arrived. The overflowing think
@@ -4465,8 +5277,18 @@ host.surfaces.register({
     the finger 1:1, rubber-bands past the tray and settles with the release
     velocity (a fast flick opens or closes below the distance threshold).
     Dragging past 60% of the row (again from an open tray) commits the first
-    action with a haptic tick at the threshold and on commit; archive slides the
-    row out first, pin/mute snap back. Delete never commits from a swipe: only
+    action with a haptic tick at the threshold and on commit; pin/mute snap
+    back. Archive leaves as one motion, whether swiped, tapped in the tray or
+    picked from the menu: the row carries on off its side (at the release
+    speed, at most 200 ms) with the Archive tile taking the tray, its slot
+    folds shut (height and fill, `--motion-surface`) from 40% into the slide,
+    and the optimistic archive drops the row only once the slot is closed, via
+    `archiveSessionWithPolicy`'s `beforeArchive` hook after any confirmation.
+    That confirmation is Delete's anchored card (`origin`), grown out of the
+    menu row, the tapped tile or the swiped slot; a tap or menu pick asks before
+    anything moves, and declining a tray tap leaves the tray open. A declined
+    or failed archive unfolds the slot and brings the row home. Delete never
+    commits from a swipe: only
     its tray button, behind the usual confirmation. Pure maths and setting
     normalisation: `components/mobile/sessionRowSwipe.ts`. Reduced motion and
     low-resource mode keep the 1:1 tracking and drop every transition.
@@ -4550,7 +5372,19 @@ host.surfaces.register({
     (`exitGhost.ts`): the spring is started again on the ghost with the same
     `startTime` (not `currentTime`, which is a frame old and, after the
     unmount, many frames behind). Dismissing phone Settings by swipe does the
-    same with its own ghost.
+    same with its own ghost. A layer its owner keeps (the ContextRail package
+    window is one keep-alive element for every open) is never hidden under
+    the spring: the switched-off CSS animation is not reduced motion, so the
+    owner holds the layer rendered and inert for `sprungBackHoldMs(layer)`
+    (the spring, then the parked exit of the same length). Hidden at once,
+    it vanished mid-swipe and stayed hidden still carrying the spring, its
+    park and its marks. When such a layer is shown again, `ModuleView` puts
+    it at rest before paint (`restEdgeSwipeLayer`: cancels any settle still
+    held on it, found by the animation id `polyth-swipe-settle`, and drops
+    the park and the marks), so a reopened window never keeps the place a
+    Back swipe sent it to, off-screen with the inert Chat showing instead.
+    The spring's own late clean-up then leaves that layer, and a new drag of
+    it, alone; it still releases the layer beneath from its peek.
   - *CSS hand-off (the tablet drawer; every Back where the Web Animations
     API is missing):* a session without `settle()` commits in the release's
     task and hands its position to a CSS animation of its own: where the
@@ -4651,8 +5485,12 @@ host.surfaces.register({
     that control instead of a bottom sheet: `placeAnchoredAlert` (`alerts.ts`)
     centres it on the control inside the visible band, and it grows out of
     the control (its `transform-origin`) and shrinks back. Menus pass the chosen
-    row's rect to `onSelect({ origin })`, so a menu's Delete forwards it — the
-    phone Navigator's session menu does. The card's scrim tints in on its
+    row's rect to `onSelect({ origin })`, so a menu's Archive and Delete
+    forward it — every phone session menu does (the Navigator row menu, the
+    open chat's island ⋯ and the island quick-access rows;
+    `mobileSessionMenu.test.ts` guards the island ⋯). A phone menu that drops
+    it falls back to the bottom sheet, which lands at the screen's bottom edge
+    and stutters under the full-screen blur. The card's scrim tints in on its
     colour without a backdrop blur: a fading ancestor cuts the card's glass
     off from the page until the fade ends, then it snaps.
   - *Phone Settings* is a full-screen layer of the stack grammar on every
@@ -4889,6 +5727,11 @@ host.surfaces.register({
   registered capability: a panel without one is still drawn in the right rail,
   but the rail editor never lists it, so it cannot be removed or moved (the
   host Notifications panel uses the built-in `notification-centre` capability).
+  Each registration gets one stable panel component, and the rail context reaches
+  the renderer through the `railContext` prop. That way a host re-render (every
+  streamed event moves the counts) never remounts the panel. Only a
+  re-registration, such as an updated package, starts it again. That matters
+  for a sandboxed package, whose iframe and in-memory state a remount discards.
 - In-repo marks: rail launchers and widget pickers resolve by id through
   `RAIL_ICONS` (`railIcons.ts`; unmatched ids get the neutral package glyph),
   and Settings/package tiles resolve the manifest's semantic `descriptor.icon`
@@ -5060,6 +5903,14 @@ live in `apps/web/src/sessionSplit.ts` (pure, tested by
   choosing the companion moves focus; choosing another chat shows it in the
   focused place; a fresh chat keeps the companion beside it. Chats are not
   pruned from the session list (a list page holds only recent chats).
+  Opening a chat of another project (a click in the pane, a deep link, the
+  boot URL restore) switches project and session in one publish
+  (`activateProjectSession` in `store.ts`, used by `openSession`), so the
+  pair survives the transition instead of closing on a transient
+  `activeSessionId` null; a plain project switch still follows null as a
+  fresh chat. The switch lands before the composer draft hydrates (the
+  cached path does not wait for that read), and a newer navigation made
+  during the read wins over the open.
 - **Entry points.** Navigator row menu *Open in split view* (hint
   *Alt+click*), Alt-click a row, drag a row onto the workspace (end half, or
   onto the companion to replace it; `SESSION_MIME` in `dnd.ts`), `Mod+\`
@@ -5327,7 +6178,10 @@ empty or error markup.
   already names it.
   `ReadonlyRow({ label, value, mono?, action? })` for facts. Add/edit forms use
   `FormField({ label, hint?, error?, optional? })` — visible labels, never
-  placeholder-only fields.
+  placeholder-only fields. A model choice is a field like Select: a
+  `ModelPicker` placed directly in a `Row` gets that look from the host; one
+  wrapped in the package's own markup (a `FormField`, a fieldset, a grid of
+  controls) passes `triggerStyle="field"`.
 - **Item lists.** Like items that each have an identity and their own controls
   (packages, servers, accounts) are an `ItemList` of `ItemRow({ icon, title,
   meta?, description?, highlight?, trailing?, onOpen?, openLabel?, selection?,
@@ -5424,11 +6278,99 @@ empty or error markup.
   only for an unavailable action and reads as disabled — the neutral gray
   chip of every variant, with no hover or press — distinct from `quiet` (see
   "Buttons" in [the design system](design-system.md#buttons)).
-- **Save semantics.** Simple values autosave on change; show `SaveStatus`
-  ("Saved") only where the write is remote or slow. Draft-style edits (several
-  fields applied together, long prompts) use `SaveBar` — Save enabled only when
-  dirty (and `canSave`, false while the draft is incomplete), Discard reverts. Never mix autosave and an explicit Save inside one
-  section without saying so.
+- **Save semantics: everything autosaves.** No settings page has a Save,
+  Apply or Discard button; a change is sent as it is made and the Settings
+  window confirms it. Actions (create a new item, delete, revoke, restart,
+  connect) stay buttons, destructive ones with a confirmation; once an item
+  exists its edits autosave; a value that takes effect only after a restart saves at
+  once and says so beside it. The rules, owned by
+  `apps/web/src/settings/autosave.ts` and `settingsSync.ts`:
+  - **Saved means confirmed.** "Saved" appears only when the server answered
+    with the record it stored (and the server writes disk before memory or
+    broadcast). Until then the change is "saving".
+  - **One serial queue per record.** At most one request on the wire; edits
+    made meanwhile go out in the next one, so an older request never lands
+    after a newer one. Discrete controls (toggle, choice, colour, a committed
+    `NumberField`) go out at once, rapid changes coalesce; free text goes out
+    after a typing pause and on blur, Enter, page change and window close.
+    Fields where a half-typed value would act (URL, path, cron, port, key)
+    commit only on blur/Enter, and only when valid. Text an agent consumes
+    (instructions, system prompts, commit rules, judge prompts) uses
+    `textCommit: "blur"`: sent when the person leaves the field, the page or
+    the window — never mid-sentence, and never one harness re-provisioning
+    per typing pause. Secrets (`secretKeys`) are never written to the local
+    outbox.
+  - **Absolute values plus the base revision.** The page sends the whole value
+    with `expectedRevision`, never "toggle". A retry is always safe: if the
+    lost request had been applied, the retry meets a conflict, re-reads and
+    finds its own value.
+  - **Conflicts merge by field.** Three-way (last confirmed / mine / server):
+    untouched fields take the server's value, mine stay. The same short value
+    changed on two devices keeps the newest edit (mine); the same long text
+    (`longText` keys) — and any value both sides changed when an old change is
+    replayed after a reload — is never resolved silently:
+    `SettingsConflictNote` asks which one to keep.
+  - **Nothing is lost.** An unconfirmed change lives in a local outbox keyed
+    by Space + account and record id; a reload, closed window or crash replays
+    it through the same merge. It is only ever sent in the Space/account it was
+    made in. Closing Settings with a change still unconfirmed leaves a notice
+    until it is.
+  - **Failures.** Transient (no answer, 5xx, 429, timeout, signed out): kept and
+    retried with backoff (1 s → 30 s) and at once when the network or socket
+    returns — shown as waiting, not as an error. Permanent (403, 400, 404, 413,
+    422): the rejected fields go back to the confirmed value and the reason shows
+    beside the row. A draft `validate` rejects never leaves the device; the page
+    says what to fix.
+  - **What the person sees (Variant C).** The page header carries one quiet
+    status line (`AutosaveStatus`: Saving… / ✓ Saved · Undo / No connection ·
+    will save… / Not saved) — silent until the first change of a visit — and
+    `Row` shows a mark left of the control that was just changed (✓ fades after
+    1.6 s; a refusal stays with its reason). The mark is a `data-save-mark`
+    attribute the row's CSS draws, never a child element: phone rules key on
+    a lone `.switch:only-child`. Undo restores exactly the fields of
+    the last save for a few seconds; it replaces Discard. A settings page shown
+    outside the Settings window (the project settings dialog's package pages,
+    a package's own page) puts the same `AutosaveStatus` in a place that keeps
+    its height while silent (a footer, or a reserved line), so the first save
+    never moves controls, and calls `useSettingsSurface(selector, active)`
+    from `settings/parts`: the visit starts quiet, closing keeps an unconfirmed
+    change in view, and the row touched inside `selector` gets its mark.
+  - **How a page binds.** Settings in the synced account blob (UiSettings,
+    product settings, `host.preferences`) need nothing: settingsSync reports
+    into the same status. A store-backed record uses
+    `useSettingsDocument(spec)` from `settings/parts` (`defineSettingsDocument`
+    at module level so a reload replays its outbox at boot): `load()` and
+    `save(value, expectedRevision)` against a route that returns a revision and
+    answers a stale one with a `conflict` code / 409; optional `validate`,
+    `longText`, `labels`, `typingDelayMs`, `textCommit`, `secretKeys`,
+    `rereadOnOpen`. Bind text with `doc.text(key)` (or
+    `hold`/`release` for custom inputs) so a remote change never moves text
+    under the cursor. `SaveBar` and `SaveStatus` no longer exist;
+    do not build page-local drafts, busy flags or optimistic reverts.
+  - **One record per item.** A list whose items each own a record (a phone's
+    access, a judge, a Google account, an MCP server's switch, a limit-window
+    plan) builds its spec in a function keyed by the item id
+    (`<package>.<record>.<id>`). Open it only where its controls render, or
+    seed it with `applyRemote` from the list already loaded: never one GET
+    per row. Such an outbox replays when its page opens, not at boot.
+  - **Records that must not show stale.** `rereadOnOpen: true` reads the record
+    again each time an editor opens it (a newer revision merges like a remote
+    change). Use it for who may act or see: approval defaults, the sharing
+    policy, Browser auto-approve, a phone's access, "agents may use the
+    service" policies. A page that learns of a change by event calls
+    `doc.refresh()`.
+  - **Authority is agreed at send time.** A change that hands out more
+    authority and has a confirmation (making Full access a default, a judge
+    that acts as the person) asks inside `save()`, once per page load: the
+    click may ask first and pass the agreement on, but a change replayed after
+    a reload finds none and asks again. Declined, `save` throws a 400 with the
+    reason, so it never leaves the device.
+  - **A write with an effect beyond its record is idempotent.** When the
+    server stores the record and then applies it elsewhere (Polyth Link pushes
+    a phone's grants to the Link host), the same value sent again is not a
+    conflict: nothing is written and the effect is applied again. Otherwise
+    the autosave retry after a partial failure meets a conflict, re-reads its
+    own value and reads as saved while the effect never happened.
 - **Empty / error / loading.** `EmptyState({ title, body?, icon?, action?,
   compact? })` — `compact` inside a Section, the panel only when the page has
   nothing else; put the primary "Add …" action in it. `busy` for loading.
@@ -5553,7 +6495,14 @@ Harnesses list layout: the summary card names who new conversations use (the
 person's usable *My default* first, then Auto), *My default* sits between it and
 the list, and the list is one card of rows that share subgrid columns (drag ·
 identity · hover reorder · action · switch · chevron), so switches and actions
-align whatever a row offers. Logo tiles take a Space's harness color
+align whatever a row offers. The list (`listedHarnesses`) leaves out an extra
+account (`<family>-<account>`) that is switched off, Relay-only included: it is
+turned back on with **In picker** under its family's Accounts, and the summary
+counts only listed rows. A list save still sends each left-out row unchanged
+(`listPreferences`), because the server resets a harness the save omits. The
+family's default harness, its Relay and ordinary harnesses stay listed when
+off, and so does an off account whose family's default harness the caller
+cannot see (there is no Accounts page to open). Logo tiles take a Space's harness color
 (`harnessTint` → `--pkg-harness-color`, `data-tinted`) and resolve the logo
 from `identity.defaultName` when the Space retitled the harness; the detail's
 Overview holds the Appearance section. A row's meta line is status · route ·
@@ -5886,13 +6835,11 @@ The tree marks the active project the way the rail lights its icon: while no
 chat row inside it is lit (its New chat page, or its list closed), the
 project's row wears the current chat row's selection, the base plate
 (`--surface-overlay-strong`, `styles.css`), Fluent's plate and accent pill, a
-look's `--look-select` plate, Paper's start bar, Editorial's accent underline.
+look's `--look-select` plate, Paper's start bar.
 Once one of its chats is current, that chat row is the only mark, since two
 identical plates would leave the current chat ambiguous. The selectors are
 scoped to `.project-tree-node`, so the rail's focused-project header (the same
-card) stays unlit. Editorial gives its underlined names room below their
-clipped line box (a padding returned by an equal negative margin), without
-which the rule under a current chat or project was cut off.
+card) stays unlit.
 Phone project headers are one vertically centred line: the name truncates and
 the status pills keep their own width beside it, expanded or collapsed, so the
 name never moves. Pills run most urgent first (running, waiting, failed,
@@ -5908,8 +6855,7 @@ fades it on release; the button opts out of the system tap highlight and the
 shared button press (the .98 settle and inset washes), which painted only
 the button's own box, a patch between the mark and New chat. The plate's
 material, edge, corner and reach are `--nav-press*`; an interface style sets
-them from its `--look-row-press*` (Air lights the whole island of a closed
-project and the head of an open one, square where its chats begin). The
+them from its `--look-row-press*`. The
 keyboard ring is the same plate.
 The phone Navigator is one grid whose two ends mirror (`MobileNavigator.css`,
 pinned by `mobileNavigatorLayout.test.ts` at 320–430px, every density and
@@ -5927,9 +6873,7 @@ edge columns. The thumb aims at the glyph and a phone's rounded edge and
 case lip make the last few points hard to press, so the axis sits clear of
 the screen's rounded edge while every target still runs out to the edge.
 The toolbar's `--nav-bar-axis` is `--nav-axis` unless an interface style
-floats the rows in from the edge. Air does: its islands stand 8px from the
-screen and both edge columns 21px inside an island (29px from the screen,
-titles from 46px), and the toolbar, Add project and the place title follow.
+floats the rows in from the edge.
 A chat row's ⋯ draws a 28px press circle centred on the axis
 (`--nav-dots-wash`), whatever the axis; a project's New chat and ⋯ use the
 toolbar tools' 32px circle. A row's trailing marks (isolation, merge,
@@ -6048,7 +6992,7 @@ A project icon carries corner marks from `projectRailStatus`
 (`sessionStatus.ts`, drawn by `sidebar/ProjectRailStatus.tsx`), counting chats
 of the project and its nested projects: questions top-start (blue), permission
 requests top-end (amber), unread results of finished top-level chats or forks
-bottom-end (green; a hollow accent ring there while chats only work). One chat
+bottom-end (green; a solid, breathing accent dot there while chats only work). One chat
 shows a glyph or dot, several a count capped at `9+`; bottom-start stays free.
 The tooltip and accessible name carry the breakdown. Subagent requests count,
 their results do not; archived and muted chats never count. Styling:
@@ -6080,18 +7024,58 @@ returns focus to Search. An empty field also closes when focus moves outside
 its row. The toolbar row stays while a query is typed, or while a filter hides
 the focused project, so the list options stay reachable. Selection lives in
 the project's ⋮ menu there. The list-options button lights only for a filter
-(Needs attention or a date filter). The layout, sort and grouping choices in the same menu do not
+(Needs attention or a date filter). The layout, sort and grouping choices in the same panel do not
 light it.
 The compact drawer's sort button lights only for a non-default sort. Covered
 by `apps/web/test/sidebarFolderMode.test.ts`.
+
+**List options panel.** On a wide navigator the list-options button (Filter
+glyph, *More sidebar actions*) opens one panel, not a menu
+(`components/sidebar/NavigatorListOptions.tsx`, a `Popover` with role dialog).
+Choosing in it never closes it; Escape, an outside press or Select sessions
+does, and focus returns to the button. Each one-of choice is a segmented radio
+group (native radios, so arrows move the choice) showing every choice and the
+current one, its label in one column so every group starts at the same edge:
+*Sidebar* Tree | Rail (only while the rail is offered), under *Projects* a
+*Sort by* row Recent | Frequent | Name | Custom (its accessible name joins the
+heading: "Projects Sort by"), then under *Sessions* *Group by*, *Sort by* and
+*Date* All | Day | Range. A segment that would not fit shows a short label and
+keeps the full name as its accessible name and title; past four choices
+(packages add groupings) a group wraps into rows of three. A day or range shows
+its date fields under the Date row. On/off settings are whole-row switches:
+Needs attention and Pinned chats above projects, then *Show in list* (package
+sections, Disabled accounts). Under a separator the actions are stacked menu
+rows: Select sessions, Quick actions (its checklist replaces the panel, at the
+same width, with a Back row) and, only while a list option differs from its
+default (project sort Recent, no grouping, session sort Recent, pinned chats
+under their projects, every section shown, no filter), Reset, which restores
+those defaults. Reset leaves the Tree/Rail choice alone: that is the shell's
+presentation, not a list option. The panel draws only with shared pieces —
+`.seg` (its radio form filling the row, `.seg--fill`, see `styles.css`),
+`.ui-input` date fields, `.ui-menu-item` rows with a switch or chevron,
+`.ui-menu-heading`, `Separator` — so each theme paints it like Settings and its
+menus; labels, headings and the segments' end follow `--menu-item-inset`. It is
+as wide as its content (at least 300px, the grid capped at 372px) and never
+scrolls sideways: a longer locale widens it rather than cutting segments. The
+compact drawer and the phone navigator keep their menus; the date filter at
+the end of each (`SessionDateFilterControls.tsx`) draws with the same pieces —
+a separator, a *Date* heading naming a `.seg--fill` radio group All dates | On
+date | Date range, the panel's `.ui-input` day or from/to fields, and a Clear
+dates menu row — and the from/to pair takes the menu's width rather than
+widening it.
 
 **Navigator header rows.** On a wide navigator the header is two rows, not
 one: `[collapse 28] [search] [filter 32]`, then a full-width New chat row, then
 the chosen package actions, each a full-width row with its icon and label
 (`Quick actions`; capability rows from `useResolvedCapabilities()`, default
-Agents `schedule` then `planner`, capped at four plus a `More…` row, edited from
-the block's pencil or the list options and stored device-locally under
-`polyth.sidebar.navigatorActions`). A row whose capability owns a package
+Agents `schedule` then `planner`, capped at four plus a `More…` row, stored
+device-locally under `polyth.sidebar.navigatorActions`). The New chat row and
+the actions are one customization zone (`.sidebar-nav-block.customize-zone`):
+Shift over it or the Edit mode washes it and shows its pencil on the New chat
+row's trailing edge in place of the key hint; the pencil opens the shared zone
+editor (`RailEditor`) — drag or Alt+Arrow to reorder, minus to remove, a tile
+to add, *Reset to default* in the footer. The list options' Quick actions row
+opens a checklist of the same choices in place of the panel. A row whose capability owns a package
 section (`meta.navigatorSection`, e.g. Agents) unfolds that section under
 itself, so the project's list does not repeat it. The Project rail starts from its project
 row instead and drops the collapse toggle, which lives in the rail. The
@@ -6119,7 +7103,7 @@ Each project tile carries live status marks in its corners (`ProjectRailMarks`,
 `projectRailStatus`, the same resolver as the rows): a question at the top
 start, a permission request at the top end, and at the bottom end the unread
 results — one chat as a dot, several as a count — or, without results, a
-hollow ring while one of the project's sessions works. The bottom start corner
+solid accent dot that breathes while one of the project's sessions works. The bottom start corner
 stays free. The socket keeps active rows from every project current as summary
 projections, so a mark appears and clears without opening that project; after a
 reconnect it also re-reads the rows the client still shows as active, so a turn
@@ -6190,7 +7174,7 @@ panel glyphs turn with their frame (`.sidebar:dir(rtl)`, `.rail:dir(rtl)`),
 toasts take the strip's corner and the header title stays centred over Chat
 (the header itself never mirrors, so the view tabs never jump). The mirror is
 profile-level: closing the work surface keeps the sidebar where it is. The
-account preference Appearance → Window layout → **Mirror layout**
+account preference Appearance → Window → **Mirror layout**
 (`ui.mirrorLayout`, default off) mirrors every profile the same way; IDE mode
 is mirrored either way.
 Rules for frame CSS: write it logically (`inset-inline-*`, `border-inline-*`,
@@ -6207,7 +7191,7 @@ an implicit row grew to the tallest region's content, so a long session list
 pushed Chat's composer below the window.
 
 **Window layout** (`apps/web/src/shellLayout.ts`, Settings → Appearance →
-Window layout). In the wide shell the account can run the side columns the
+Window: the Columns and Top bar rows). In the wide shell the account can run the side columns the
 full window height: `columns` keeps the top bar between them (spread or as an
 island capsule), `bare` removes it. `resolveShellLayout()` gives every
 top-bar group exactly one home — the bar, the navigator column (`start`) or
@@ -6319,9 +7303,11 @@ its revealed chats.
 - `host.conversation.send(sessionId, text, { delivery? })` targets an explicit
   canonical session without changing the visible profile. Use it only for an
   explicit user action such as a cross-profile handoff, or voice mode talking
-  to its pinned conversation; `normal`, `queue` and `interrupt` are the
-  supported delivery modes (`queue`/`interrupt` only change anything while a
-  turn runs). It never dismisses a pending permission/question request.
+  to its pinned conversation; `normal`, `queue`, `interrupt` and `steer` are
+  the supported delivery modes (all but `normal` only change anything while a
+  turn runs: `queue` waits behind it, `interrupt` stops it and sends, `steer`
+  adds the text to the running turn, and a harness that cannot steer stops the
+  turn instead). It never dismisses a pending permission/question request.
 - `host.conversation.dictate?(update)` streams a spoken transcript into the
   mounted composer as a run-scoped span (`{ runId, text, final, discard? }`,
   `text` always cumulative). It edits only the draft — never a canonical turn —
@@ -6341,6 +7327,32 @@ its revealed chats.
   queued for a later composer; a refusal surfaces in that composer. Voice mode
   is the consumer: an automatic send is reserved for an explicit hands-free
   mode the user started.
+- `host.conversation.attachFile?(target, file, { name? })` stores a file in
+  the project's `_inbox/` and adds it to a message draft as an ordinary
+  attachment, through the composer's own store (`attachUpload`): it shows in
+  the tray, the person can remove it, the per-message limit applies, and it
+  leaves with their next Send. It never sends. `target` is `{ projectId,
+  sessionId }`, with `sessionId: null` for the unsent new chat.
+  `detachAttachment?(target, id)` takes one out again (the stored copy
+  stays), and `draftAttachments?(target)` with
+  `subscribeDraftAttachments?(target, listener)` is a `useSyncExternalStore`
+  pair over `{ id, name, mime, size, path?, url? }`: an attachment that is
+  gone was sent or removed (`apps/web/src/packages/draftAttachments.ts`).
+  A package that prepares files for the agent uses this and then
+  `submitDraft` or `revealComposer`, never a send of its own.
+- `host.media?.registerViewerMode(mode)` adds a way to work on the image a
+  host viewer shows (`apps/web/src/mediaViewerModes.ts`). See
+  `docs/dev/package-ui-kit.md`, "Viewer modes".
+- Slot `browser.page.actions`: actions on the page a browser surface shows,
+  drawn in its toolbar. The context is a `WebPageActionsContext`
+  (`{ projectId, sessionId, page, compact }`); `page.snapshot()` freezes the
+  tab into a `WebPageSnapshot` (one picture and the elements on it). A
+  contribution works on that frozen picture, never on the live page: nothing
+  drifts when the page moves on, and everything in the element list is text
+  read from the page, to be shown as text only. Owner and limits:
+  `docs/dev/browser.md`, "Page snapshots and page actions". The Visual review
+  package's page action is the reference: it opens the snapshot in the host
+  media viewer with its comment mode on.
 - `host.execution?.describe(tool, input)` reads a tool call the way the
   timeline cards do (`describeToolActivity`, `apps/web/src/execution.ts`):
   `{ kind, target? }`, where `kind` is the card's classification (`plan` for a
@@ -6558,7 +7570,7 @@ phone shell never mounts it. Off renders nothing and starts no Git scan.
 - Styling is `components/StatusBar.css` and follows the preferences: density
   (`--density-scale`), corner rounding, font size, glass (the `.statusbar` entry
   in the shared glass lists), touch hit size (`--hit-min`) and the bottom safe
-  area. No border is drawn, because "Hide interface borders" is on by default;
+  area. No border is drawn, because `hideBorders` is on by default;
   the workflow package's spinner is a masked arc for the same reason.
 
 ### 4.11 Markdown fence renderers (`host.markdown.registerFence`)
@@ -6632,6 +7644,19 @@ code waits for a click everywhere else (files, issue/PR bodies, prompts).
   block shows (`title`, `content`, `from`, `context`), not the raw fence
   text. A renderer may show no actions, so an action is never the only way
   to a feature.
+- **Layers on blocks.** An action may carry a `Layer` component instead of
+  (or beside) `run`; one with neither is refused. It is then a mode: the
+  renderer keeps its button pressed and mounts the layer over the block's
+  content, and keeps it mounted while the mode is off so what it drew stays
+  visible. The layer gets `{ input, active, exit, inspector }`. `inspector`
+  is how a layer looks into content it cannot touch: on a `page` (a
+  sandboxed frame with an opaque origin) the block asks its own bridge, so
+  `elementAt(x, y)` and `locate(paths)` answer `{ path, tag, role?, text?,
+  rect }` in CSS pixels from the layer's corner and `subscribe` reports
+  scroll, resize and reload. Everything in an answer comes from content an
+  agent wrote: the block validates and clamps it, reduces `role` and `text`
+  to one line each and refuses a `path` with control characters, and a layer
+  renders it as text only. The Visual review package's element comments are the reference.
 
 ### 4.12 Markdown rendering (`MarkdownDoc`)
 
@@ -6805,6 +7830,8 @@ the tile truncated is readable once the picture is open.
   `stackNavigation.test.ts` (real
   Chromium geometry: layer order, RTL, no exposed Chat, tap swallowing),
   `edgeSwipeBack.test.ts` and `mobileGestures.test.ts` (interactive Back),
+  `packageWindowExitMounted.test.ts` (a window a Back swipe springs out stays
+  rendered through the spring),
   `swipeSurface.test.ts` (claiming, yielding, release, hand-off lifetimes),
   `shellSwipe.test.ts` (gates, setting), `phoneShellSwipes.test.ts` (mounted
   Navigator/Workspace peek, open, cancel, close, setting and top-layer gates),
@@ -6817,7 +7844,7 @@ the tile truncated is readable once the picture is open.
   focused split's rail side, reduced motion), `packageWindowExitMounted.test.ts`
   (kept-alive panes stay mounted through an exit), `packageWindow.test.ts`
   (the CSS and `ContextRail` contract), `railLauncherStability.test.ts`
-  (Chromium, every interface style × window layout × Floating columns, plus
+  (Chromium, every interface style × window layout × floating columns, plus
   borders, a mirrored shell and the desktop caption band: no launcher moves
   when a window opens, pins, fills the workspace or leaves; a floating
   window's top and bottom edges are the column's own; the host keeps its

@@ -1,6 +1,6 @@
 import {
   Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore,
-  type ClipboardEvent, type CSSProperties, type Ref, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode,
+  type ClipboardEvent, type CSSProperties, type Ref, type KeyboardEvent, type PointerEvent, type ReactNode,
 } from "react";
 import { reportComposerDraft } from "@polyth/web-sdk/answer-later";
 import {
@@ -50,6 +50,7 @@ import {
   subscribeSyncStatus,
   withOptimisticSessionChange,
   warmSessionRuntime,
+  focusSession,
 } from "../init.ts";
 import {
   api,
@@ -84,7 +85,6 @@ import { dragKind, dropIntoSession } from "../dnd.ts";
 import {
   addAttachment, attachNativeStagedUpload, attachText, attachUpload, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, pendingAttachments, recoverNativeStagedUploads, seedAttachments, usePendingAttachments,
 } from "../attachments.ts";
-import AttachmentPills from "./AttachmentPills.tsx";
 import {
   COMPOSER_DICTATION,
   COMPOSER_SUBMIT,
@@ -179,7 +179,13 @@ import AdaptiveTextInput, { type TextInputHandle } from "./input/AdaptiveTextInp
 import ComposerAddMenu from "./ComposerAddMenu.tsx";
 import ComposerFocusDialog from "./ComposerFocusDialog.tsx";
 import ContextLiquid, { contextLiquidLabel, useActiveContextGauge } from "./ContextLiquid.tsx";
-import ContextPie, { contextPieVisible } from "./ContextPie.tsx";
+import { contextPieVisible } from "./ContextPie.tsx";
+import SuggestionChip from "./composer/SuggestionChip.tsx";
+import RestoreLine from "./composer/RestoreLine.tsx";
+import EffortControl from "./composer/EffortControl.tsx";
+import ModelControl from "./composer/ModelControl.tsx";
+import AttachmentTray from "./composer/AttachmentTray.tsx";
+import ComposerContextPie from "./composer/ComposerContextPie.tsx";
 import ChatMemoryReminder from "./ChatMemoryReminder.tsx";
 import { chatMemoryState, modelSwitchOverflow } from "../chatMemory.ts";
 import { resolveModelContextLimit } from "@polyth/contracts/model-context";
@@ -216,6 +222,8 @@ import { hiddenModelMatcher } from "@polyth/models";
 import { getUiSettings, setUiSettings, useUiSettings } from "../uiPrefs.ts";
 import { sendHoldMs } from "../sendHold.ts";
 import { attachSendPress } from "../composer/sendPress.ts";
+import { captureDraftTakeoff, draftFirstLine, flyDraft } from "../composer/draftFlight.ts";
+import { notify } from "../notify/store.ts";
 import { isResizableImage, shouldAskImageSize } from "../imageUploadSize.ts";
 import ImageSizePrompt, { useImageSizeChoice } from "./ImageSizePrompt.tsx";
 import { migrateFavoritesOnce, profilesLoaded, useProfiles } from "../profiles.ts";
@@ -236,15 +244,18 @@ import type {
   StartSessionResult,
 } from "@polyth/contracts";
 import { friendlyError, isMutationOutcomeUnknown, matchesSendShortcut, modKeyLabel, parseModelRef } from "../settings.ts";
+import NewChatPeopleRow from "./team/NewChatPeopleRow.tsx";
+import { clearNewChatPeople, firstNameOf, openPeopleChat, sendToPeople, useNewChatRecipients } from "../team.ts";
 import { Icon } from "../icons.tsx";
-import ModelPicker from "@polyth/models/model-picker";
 import { modelSupportsThinking, thinkingVariantLabel } from "@polyth/models/model-presentation";
-import { composerRecoveryKind, retryUnavailableRuntimeCatalogs, useCatalogRevision, useOtherHarnessModels, useHarnessColors, useRuntimeCatalog, useVisibleHarnessIds } from "@polyth/models/runtime-catalog";
+import { composerRecoveryKind, recheckRuntimeCatalogs, retryUnavailableRuntimeCatalogs, useCatalogRevision, useOtherHarnessModels, useHarnessColors, useRuntimeCatalog, useVisibleHarnessIds } from "@polyth/models/runtime-catalog";
 import { resolveProjectModelDefault, useSessionDefaults } from "../sessionDefaults.ts";
 import { newChatPersonDefault, newChatRouteChosen, usePersonHarnessDefault } from "../personHarnessDefault.ts";
 import { contextTokensUsed } from "../reduce.ts";
-import { effectiveAttachmentSupport, attachmentModality } from "@polyth/contracts";
+import { effectiveAttachmentSupport } from "@polyth/contracts";
 import { primaryPointerIsFine, useShellMode } from "../responsiveShell.ts";
+import { PENDING_STACK_CONTAINER, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
+import PendingStackSpine, { PendingStackTab } from "./PendingStackSpine.tsx";
 import { focusOnChatOpen } from "./composerOpenFocus.ts";
 import {
   getGuardrails, guardedModelSwitcherVisible, guardedShellAllowed, useGuardrails,
@@ -273,7 +284,7 @@ import { openProjectSettings } from "../projectSettings.ts";
 import { soloPersonalProject } from "../personalProject.ts";
 import { chatAmongOthers, rootProjects } from "../privateRoom.ts";
 import { ChatAudienceChip } from "./ChatAudience.tsx";
-import { AssistIcon, BotIcon, Button, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UndoIcon, UploadIcon, type MenuEntry } from "./ui/index.ts";
+import { AssistIcon, BotIcon, Button, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
 import { canCollaborateSession, ownerName } from "../sessionSharing.ts";
 import { getSendFailure, subscribeSendFailures } from "../sendFailure.ts";
 import { isNativeMobile } from "@polyth/mobile/runtime";
@@ -285,10 +296,12 @@ import { activeLanePurpose } from "../workbench/profileNavigation.ts";
 import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
-import { collapseChatMentions, expandChatMentions, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { chatMentionSpans, collapseChatMentions, expandChatMentions, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
   beginConversationSelection, endConversationSelection, openConversationStart, useConversationSelection,
+  useConversationSelectionActions,
 } from "../conversationSelection.ts";
 import {
   cachedMentionOutsiders, forgetPersonMessageOperation, loadChatMentionCandidates, loadMentionCandidates, loadMentionOutsiders, loadNewChatPeople, personInitials, personMessageOperationId,
@@ -323,6 +336,21 @@ const PROFILE_MISSING_NOTE = tr("composer.profileUnavailableChooseAnother");
 const MODEL_WARNING_DELAY_MS = 8_000;
 /** How long Send shows its "kept as a draft" check after a hold. */
 const SEND_PARKED_MS = 1_400;
+
+/** The words after a held Send's draft has landed (composer/draftFlight.ts):
+ *  that it was kept, its first line, and for a new chat the way to it. They
+ *  come from the notification stack, which also reads them out. */
+function announceDraftKept(sessionId: string, text: string, created: boolean): void {
+  const line = draftFirstLine(text);
+  notify({
+    id: "composer.draft-kept",
+    kind: "success",
+    title: tr("composer.savedAsDraft"),
+    ...(line ? { body: line } : {}),
+    duration: created ? 5_000 : 2_500,
+    ...(created ? { actions: [{ label: tr("composer.openDraft"), primary: true, run: () => focusSession(sessionId) }] } : {}),
+  });
+}
 /** How long a typed host path must hold still before the server is asked. */
 const HOST_PATH_LOOKUP_DELAY_MS = 150;
 
@@ -352,12 +380,20 @@ const subscribeAdmissions = (listener: () => void) => {
   return () => { admissionListeners.delete(listener); };
 };
 const admissionSnapshot = () => admissionVersion;
+/** When each session's admission began: the Send press trace says how long a
+ *  switched-off Send has been waiting on it. */
+const admittingSince = new Map<string, number>();
 const sessionAdmitting = (sessionId: string | null | undefined): boolean =>
   !!sessionId && (admittingSessions.get(sessionId) ?? 0) > 0;
 function markSessionAdmitting(sessionId: string, value: boolean): void {
   const count = (admittingSessions.get(sessionId) ?? 0) + (value ? 1 : -1);
-  if (count > 0) admittingSessions.set(sessionId, count);
-  else admittingSessions.delete(sessionId);
+  if (count > 0) {
+    if (!admittingSessions.has(sessionId)) admittingSince.set(sessionId, Date.now());
+    admittingSessions.set(sessionId, count);
+  } else {
+    admittingSessions.delete(sessionId);
+    admittingSince.delete(sessionId);
+  }
   admissionVersion += 1;
   for (const listener of [...admissionListeners]) listener();
 }
@@ -959,14 +995,52 @@ export default function Composer(props: { variant?: "docked" | "widget" }) {
     const session = s.sessions.find((x) => x.id === s.activeSessionId);
     return session?.purpose === "conversation";
   });
-  return <ComposerBody {...props} peopleOnly={peopleOnly} conversation={conversation} />;
+  // An unsent chat addressed to people (picked in Team) is a conversation
+  // from its first word: no agent, no model, nothing to choose but the words.
+  const noSession = useStore((s) => s.activeSessionId === null);
+  const recipients = useNewChatRecipients();
+  const peopleDraft = noSession && props.variant !== "widget" && recipients.length > 0;
+  return (
+    <ComposerBody
+      {...props}
+      peopleOnly={peopleOnly || peopleDraft}
+      conversation={conversation || peopleDraft}
+      peopleDraft={peopleDraft ? recipients : NO_RECIPIENTS}
+    />
+  );
 }
+
+const NO_RECIPIENTS: readonly { userId: string; name: string }[] = [];
+
+/** Where a file dropped on the composer is kept. A chat with people that
+ *  belongs to no project keeps its files with the chat (the people room), not
+ *  in the project the workspace happens to show: the server would refuse that
+ *  pairing, and it would put a private chat's file in a project folder. */
+const attachmentProjectOf = (sessionId: string | null): string | null => {
+  const current = getState();
+  const own = sessionId ? current.sessions.find((row) => row.id === sessionId)?.projectId : undefined;
+  return own && current.projectRegistry.projects.some((project) => project.id === own && project.people === true)
+    ? own
+    : current.activeProjectId;
+};
+
+/** "Olena", "Olena and Marko", "Olena, Marko and Dana" in the page's language. */
+const namesLine = (names: readonly string[]): string => {
+  try {
+    return new Intl.ListFormat(document.documentElement.lang || undefined, { style: "long", type: "conjunction" }).format(names);
+  } catch {
+    return names.join(", ");
+  }
+};
 
 function ComposerBody({
   variant = "docked",
   peopleOnly = false,
   conversation = false,
+  peopleDraft = NO_RECIPIENTS,
 }: {
+  /** The people an unsent chat is addressed to; empty for any other composer. */
+  peopleDraft?: readonly { userId: string; name: string }[];
   variant?: "docked" | "widget";
   /** A view-only reader: people messages only, never an agent turn. */
   peopleOnly?: boolean;
@@ -1484,11 +1558,20 @@ function ComposerBody({
   // send write their link tokens, and survives a reload with the draft.
   const chatMentionsRef = useRef<ChatMentionRef[]>([]);
   const chatMentionScope = session?.id ?? null;
-  useEffect(() => { chatMentionsRef.current = loadChatMentions(chatMentionScope); }, [chatMentionScope, activeProjectId]);
+  // The field draws each linked `@Title` as a mention (AdaptiveTextInput
+  // `mentionSpans`); a list that changes under an unchanged text redraws it.
+  useEffect(() => {
+    chatMentionsRef.current = loadChatMentions(chatMentionScope);
+    inputRef.current?.redraw();
+  }, [chatMentionScope, activeProjectId]);
   const setDraftChatMentions = useCallback((refs: ChatMentionRef[]) => {
     chatMentionsRef.current = refs;
     saveChatMentions(sessionIdRef.current ?? null, refs);
+    inputRef.current?.redraw();
   }, []);
+  const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current), []);
+  // A pasted chat id is linked by code that reads the `@` list declared below.
+  const linkPastedChatsRef = useRef<(pasted: string) => boolean>(() => false);
   // A recalled prompt (history or palette) arrives with tokens: show `@Title`
   // and remember the links, so sending it again writes the same tokens.
   const applyHistoryDraft = useCallback((draft: { text: string }) => {
@@ -1671,6 +1754,22 @@ function ComposerBody({
     if (!localOnly && flushServerNow) flushDraftToServer(id);
   }, []);
   const flushComposerDraft = useCallback(() => persistComposerDraft(true), [persistComposerDraft]);
+  // Remember the chats just written into the field as `@Title` (picked from
+  // the list, or pasted as an id). The draft record keeps links only beside a
+  // text, and the text is otherwise saved after a short delay: a link made in
+  // an empty field would be dropped before its text arrived. So the text is
+  // saved first.
+  const rememberChatLinks = useCallback((refs: readonly ChatMentionRef[]) => {
+    persistComposerDraft(false);
+    setDraftChatMentions(mergeChatMentions(chatMentionsRef.current, refs));
+  }, [persistComposerDraft, setDraftChatMentions]);
+  // The links the send writes. The record is the authority (it survives a
+  // reload and a composer that is replaced mid-send); the list in memory
+  // covers a record that could not hold them yet.
+  const draftChatLinks = useCallback((): ChatMentionRef[] => {
+    const saved = loadChatMentions(sessionIdRef.current ?? null);
+    return saved.length > 0 ? saved : chatMentionsRef.current;
+  }, []);
 
   useLayoutEffect(() => registerComposerDraftFlusher((targetSessionId) => {
     if (sessionIdRef.current !== targetSessionId) return;
@@ -2036,6 +2135,7 @@ function ComposerBody({
   }, [text]);
 
   const selection = useConversationSelection(conversation ? session?.id ?? null : null);
+  const selectionActions = useConversationSelectionActions();
   const selectingConversation = selection.sessionId !== null;
   const viewOnlyComposer = peopleOnly;
   const peopleMode = peopleModeActive({
@@ -2084,6 +2184,35 @@ function ComposerBody({
     if (primaryPointerIsFine()) mentionAccessPrimaryRef.current?.focus();
     return true;
   }, []);
+
+  const peopleDraftRef = useRef(peopleDraft);
+  peopleDraftRef.current = peopleDraft;
+  /** The first words of a chat with the people picked in Team. The chat is
+   *  made with them, in no project; one person is the pair's direct chat. */
+  const sendPeopleDraft = useCallback((override?: string) => {
+    const people = peopleDraftRef.current.map((person) => person.userId);
+    inputRef.current?.finishComposition();
+    const raw = (override ?? inputRef.current?.getText() ?? text).trim();
+    if (people.length === 0 || raw === "" || peopleSendingRef.current) return;
+    const projectAtSend = getState().activeProjectId;
+    peopleSendingRef.current = true;
+    setPeopleSending(true);
+    void sendToPeople(people, raw).then(async (id) => {
+      // Only the words that travelled go: what was typed meanwhile stays.
+      if ((inputRef.current?.getText() ?? "").trim() === raw) {
+        setText("");
+        inputRef.current?.replaceText("");
+        if (projectAtSend) clearNewSessionDraft(projectAtSend);
+      }
+      clearNewChatPeople();
+      await openPeopleChat(id);
+    }).catch((error) => {
+      setUiError(friendlyError(tr("composer.people.sendFailed"), error));
+    }).finally(() => {
+      peopleSendingRef.current = false;
+      setPeopleSending(false);
+    });
+  }, [text]);
 
   const sendPeopleMessage = useCallback((override?: string) => {
     const target = sessionIdRef.current;
@@ -2206,7 +2335,7 @@ function ComposerBody({
     })));
   }, [offerImages]);
   const attachFiles = useCallback((files: File[]) => {
-    const projectId = getState().activeProjectId;
+    const projectId = attachmentProjectOf(sessionIdRef.current);
     if (projectId && files.length > 0) attachFilesTo(projectId, sessionIdRef.current, files);
   }, [attachFilesTo]);
   const attachPastedText = useCallback((pasted: string, projectId: string, sessionId: string | null) => {
@@ -2241,7 +2370,7 @@ function ComposerBody({
       (source === "photos" ? photoInputRef : fileInputRef).current?.click();
       return;
     }
-    const projectId = getState().activeProjectId;
+    const projectId = attachmentProjectOf(sessionIdRef.current);
     if (!projectId) return;
     const target = sessionIdRef.current;
     const pickerScope = scopedDraftCacheKey(target);
@@ -2283,7 +2412,7 @@ function ComposerBody({
   }, [attachFilesTo]);
 
   const onPaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const projectId = getState().activeProjectId;
+    const projectId = attachmentProjectOf(sessionIdRef.current);
     if (!projectId) return;
     promoteHistoryDraft();
     const files = Array.from(e.clipboardData?.files ?? []);
@@ -2307,6 +2436,11 @@ function ComposerBody({
         projectId,
         sessionId: target,
       });
+      return;
+    }
+    // A pasted chat id, link or address becomes a chat mention (`@Title`).
+    if (linkPastedChatsRef.current(pasted)) {
+      e.preventDefault();
       return;
     }
     const pasteHandler = listComposerPasteHandlers().find((handler) => {
@@ -2423,6 +2557,90 @@ function ComposerBody({
         .catch(() => { /* without it the picker offers files alone */ });
     }
   }, [startedMention, sessionIdForPeople, activeProjectId, refreshMentionPeople]);
+
+  // ---- a pasted chat id becomes a mention ------------------------------------
+  // "Copy session ID" gives a bare UUID. Pasted here it is written as `@Title`
+  // and remembered like a chat picked from the `@` list, so the send carries
+  // the link token (composer/sessionPaste.ts). The server's list for this chat
+  // decides in a chat other people read; in the reader's own chat anything
+  // they can open may be named. What cannot be confirmed at once is pasted as
+  // written and swapped when the answer arrives.
+  const chatCandidatesRef = useRef(chatMentions);
+  chatCandidatesRef.current = chatMentions;
+  // `true`: only the reader opens this chat. `undefined`: a new chat whose
+  // audience has not been read yet.
+  const ownChatRef = useRef<boolean | undefined>(undefined);
+  ownChatRef.current = session
+    ? session.sharing ? !session.sharing.shared : false
+    : mentionOutsiders && "inside" in mentionOutsiders && Array.isArray(mentionOutsiders.inside) ? mentionOutsiders.inside.length === 0 : undefined;
+  const pastedChatLookup = useCallback((
+    own: boolean,
+    confirmed?: ReadonlyMap<string, PasteChat>,
+  ) => (id: string): PasteChat | undefined => {
+    if (id === sessionIdRef.current) return undefined;
+    const offered = chatCandidatesRef.current.find((chat) => chat.sessionId === id) ?? confirmed?.get(id);
+    if (offered) return { sessionId: id, title: offered.title };
+    if (!own) return undefined;
+    const row = getState().sessions.find((candidate) => candidate.id === id);
+    return row && row.status !== "archived" ? { sessionId: row.id, title: row.title } : undefined;
+  }, []);
+  const confirmPastedChats = useCallback((ids: readonly string[]) => {
+    const forSession = sessionIdRef.current;
+    const projectId = getState().activeProjectId;
+    const scopeKey = scopedDraftCacheKey(forSession);
+    const sameDraft = () => sessionIdRef.current === forSession && scopedDraftCacheKey(forSession) === scopeKey;
+    void (async () => {
+      let own = ownChatRef.current;
+      const confirmed = new Map<string, PasteChat>();
+      if (forSession) {
+        const items = await loadChatMentionCandidates(forSession).catch(() => null);
+        for (const item of items ?? []) confirmed.set(item.sessionId, item);
+        if (items && sameDraft()) setChatMentions(items);
+      } else if (own === undefined && projectId) {
+        const people = await loadNewChatPeople(projectId).catch(() => null);
+        // Nobody but the reader will be in the chat it becomes.
+        own = Array.isArray(people?.inside) && people.inside.length === 0;
+        if (people && sameDraft()) setMentionOutsiders(people);
+      }
+      if (own) {
+        // A chat of another project is not in the navigator's list: the
+        // reader's own read says whether they can open it.
+        const sessions = getState().sessions;
+        const unknown = ids.filter((id) => !confirmed.has(id) && !sessions.some((row) => row.id === id)).slice(0, 8);
+        await Promise.all(unknown.map(async (id) => {
+          const row = await api.getSession(id).catch(() => null);
+          if (row?.id === id && row.status !== "archived") confirmed.set(id, { sessionId: id, title: row.title });
+        }));
+      }
+      const input = inputRef.current;
+      if (!input || !sameDraft()) return;
+      const draft = input.getText();
+      const linked = linkChatReferences(draft, swappableChatReferences(draft, new Set(ids)), pastedChatLookup(own === true, confirmed));
+      if (linked.refs.length === 0) return;
+      const selection = input.getSelection();
+      input.replaceText(linked.text, { anchor: linked.caret(selection.start), head: linked.caret(selection.end) });
+      rememberChatLinks(linked.refs);
+    })();
+  }, [pastedChatLookup, rememberChatLinks]);
+  linkPastedChatsRef.current = (pasted: string): boolean => {
+    const input = inputRef.current;
+    if (!input || activeModeRef.current) return false;
+    const refs = pastedChatReferences(pasted);
+    if (!refs) return false;
+    const draft = input.getText();
+    const selection = input.getSelection();
+    if (!pasteLandsInProse(draft, selection.start, selection.end)) return false;
+    const linked = linkChatReferences(pasted, refs, pastedChatLookup(ownChatRef.current === true));
+    if (linked.unresolved.length > 0) confirmPastedChats(linked.unresolved);
+    // Nothing known yet: the browser pastes it as written (and can undo it).
+    if (linked.refs.length === 0) return false;
+    // Like a chat picked from the list, a mention at the end leaves the caret
+    // ready for the next word.
+    const next = draft[selection.end];
+    input.insertText(`${linked.text.trim()}${next === undefined || next === "\n" ? " " : ""}`);
+    rememberChatLinks(linked.refs);
+    return true;
+  };
   const fileSearchSeq = useRef(0);
   const [fileSearch, setFileSearch] = useState<{ query: string; phase: "pending" | "done"; hits: Array<{ path: string; kind: "file" | "dir" }> }>(
     { query: "", phase: "done", hits: [] },
@@ -2509,9 +2727,12 @@ function ComposerBody({
     const dictate = (update: ComposerDictationUpdate) => {
       const h = inputRef.current;
       if (!h) return;
-      // An IME composition owns the text; a deferred replace would apply a
-      // stale transcript later. Skip it — the next cumulative update catches up.
-      if (h.isComposing() && !update.final) return;
+      // An open phone keyboard keeps a composition on the word at the caret,
+      // and a replace waits for it to end. Skipping every live update while
+      // it lasts left the draft showing a word now and then, so that word is
+      // committed in place first (no blur: this is not a tap, and a blur could
+      // take the keyboard away).
+      if (h.isComposing() && !update.final) h.finishComposition({ inPlace: true });
       const run = transcriptSpanRef.current?.runId === update.runId
         ? transcriptSpanRef.current
         : beginTranscriptSpan(update.runId, h.getText());
@@ -2783,6 +3004,9 @@ function ComposerBody({
   const retryModelConnection = useCallback(() => {
     recheckRuntimeCatalog();
     retryUnavailableRuntimeCatalogs();
+    // A successful "set up a provider" answer is not a failed request; this
+    // asks the engine itself again instead of repainting that answer.
+    recheckRuntimeCatalogs();
     reconnectSync();
   }, []);
 
@@ -2812,7 +3036,12 @@ function ComposerBody({
     // People mode never queues behind or steers the agent turn: it records a
     // person message and stops there, even while the agent is working.
     if (peopleModeRef.current && !queueEdit && sessionIdRef.current) {
-      sendPeopleMessage(expandChatMentions((override ?? inputRef.current?.getText() ?? "").trim(), loadChatMentions(sessionIdRef.current ?? null)));
+      sendPeopleMessage(expandChatMentions((override ?? inputRef.current?.getText() ?? "").trim(), draftChatLinks()));
+      return;
+    }
+    // Addressed to people before any chat exists: the chat is made with them.
+    if (peopleDraftRef.current.length > 0 && !sessionIdRef.current && !queueEdit) {
+      if (!parkAsDraft) sendPeopleDraft(override);
       return;
     }
     // The latch is the synchronous witness, not this render's values: a
@@ -2826,7 +3055,7 @@ function ComposerBody({
     if (firstPeopleMessage && (peopleSendingRef.current || peopleSendAwaitsAnswer())) return;
     const noTurn = parkAsDraft || firstPeopleMessage;
     // `@Title` chat mentions leave as their link tokens (chatMentionDraft.ts).
-    const t = expandChatMentions((override ?? inputRef.current?.getText() ?? text).trim(), loadChatMentions(sessionIdRef.current ?? null));
+    const t = expandChatMentions((override ?? inputRef.current?.getText() ?? text).trim(), draftChatLinks());
     const target = sessionIdRef.current;
     // Sending ends any offer to restore a cleared draft; never restore after a send.
     if (!parkAsDraft && clearedDraftRef.current) setClearedDraft(null);
@@ -2834,9 +3063,18 @@ function ComposerBody({
     if (parkAsDraft && target) {
       // An open chat already owns its composer text as its draft: save it to
       // the server now, so every client's navigator marks the chat at once.
-      saveDraft(target, inputRef.current?.getText() ?? text);
-      void saveDraftToServerNow(target).then((saved) => {
-        if (!saved) setUiError(tr("composer.couldNotSaveDraft"));
+      // The text stays; a copy flies to the chat's row once the server holds
+      // it, so the flight is the answer that it was kept (draftFlight.ts).
+      const keptText = inputRef.current?.getText() ?? text;
+      saveDraft(target, keptText);
+      const takeoff = captureDraftTakeoff(inputRef.current?.element(), keptText);
+      void saveDraftToServerNow(target).then(async (saved) => {
+        if (!saved) {
+          setUiError(tr("composer.couldNotSaveDraft"));
+          return;
+        }
+        await flyDraft(takeoff, target).catch(() => null);
+        announceDraftKept(target, keptText, false);
       });
       return;
     }
@@ -3307,10 +3545,16 @@ function ComposerBody({
         // durably, before the new-chat record lets go of them.
         stageTargetDraft(created, scope);
         await flushClientPersistence();
+        // The message leaves the composer as a chip and flies to the new
+        // chat's row (draftFlight.ts), read while the composer still shows it.
+        const takeoffHere = scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend);
+        const keptText = (takeoffHere ? inputRef.current?.getText() : undefined) || t;
+        const takeoff = takeoffHere ? captureDraftTakeoff(inputRef.current?.element(), keptText) : null;
         clearNewSessionDraft(projectId, reliabilityScopeAtSend);
         if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
           clearAttachments(null);
         }
+        const landed = flyDraft(takeoff, created, { waitForRow: true }).catch(() => null);
         clearDraftExecutionConfig(projectId);
         if (newSessionAutoApprove !== "inherit") {
           assertScopeStillCurrent();
@@ -3323,7 +3567,12 @@ function ComposerBody({
           { kind: "patch", patch: preview ? { draftPreview: preview } : {} },
           () => saveDraftToServerNow(created, scope),
         );
-        if (!saved) setUiError(tr("composer.couldNotSaveDraft"));
+        if (!saved) {
+          setUiError(tr("composer.couldNotSaveDraft"));
+          return;
+        }
+        await landed;
+        announceDraftKept(created, keptText, true);
       })()
         .catch((error) => {
           const transport = isTransportFailure(error);
@@ -3617,7 +3866,7 @@ function ComposerBody({
     newSessionAutoApprove, newSessionGoal, newSessionIntent, commandCatalog, compactPending,
     catalogHarnessId, routeCatalog.harnessName, runtimeFeatures?.capabilities.steering,
     draftExecution, draftRoute, profiles, activeProject?.defaults?.harness, newChatPersonHarness,
-    sendPeopleMessage, peopleSendAwaitsAnswer, refreshMentionPeople, submitMode,
+    sendPeopleMessage, sendPeopleDraft, peopleSendAwaitsAnswer, refreshMentionPeople, submitMode,
     imageChoice.waiting, imageChoice.choose,
   ]);
   useEffect(() => { sendRef.current = send; }, [send]);
@@ -3632,6 +3881,7 @@ function ComposerBody({
   // control of the rail. Only a message that can be kept starts a hold;
   // anything else is a plain press.
   const canParkRef = useRef<() => boolean>(() => false);
+  const sendBlockedByRef = useRef<() => string>(() => "");
   // People mode sends a person message, never a draft chat: holding Send there
   // must not announce a saved draft while the message goes out to people. The
   // gesture itself is a setting: its length is the person's, and 0 turns it
@@ -3674,8 +3924,9 @@ function ComposerBody({
       return;
     }
     if (!cued) successFeedback();
+    // What happened is said where the draft lands (announceDraftKept), once
+    // it is kept: a held Send that fails to keep says that instead.
     sendRef.current?.(undefined, undefined, false, true);
-    announce(tr("composer.savedAsDraft"));
     if (parkedTimerRef.current !== null) clearTimeout(parkedTimerRef.current);
     setParked(true);
     parkedTimerRef.current = setTimeout(() => {
@@ -3691,6 +3942,7 @@ function ComposerBody({
       onDraft: keepHeldDraft,
       onCue: showHoldCue,
       onCueDropped: dropHoldCue,
+      blockedBy: () => sendBlockedByRef.current(),
     });
   }, [keepHeldDraft, showHoldCue, dropHoldCue]);
   // A finger that lands on a composer control ends the word the keyboard is
@@ -3740,13 +3992,14 @@ function ComposerBody({
     const cur = h.getText();
     const r = completeToken(cur, token, item.value);
     if (item.person) addPersonMention(item.person);
-    if (item.chat) setDraftChatMentions(mergeChatMentions(chatMentionsRef.current, [{ label: item.value.trim().slice(1), sessionId: item.chat.sessionId }]));
     selectedCommandRef.current = token.kind === "command" ? item.command : undefined;
     // replaceText fires onTextChange, which re-derives the token/popup state.
     h.replaceText(r.text, { anchor: r.caret });
+    // After the text is in the field: the link is saved beside it.
+    if (item.chat) rememberChatLinks([{ label: item.value.trim().slice(1), sessionId: item.chat.sessionId }]);
     h.focus();
     return true;
-  }, [addPersonMention, setDraftChatMentions]);
+  }, [addPersonMention, rememberChatLinks]);
 
   // ---- derived popup view (honest four-state projection) ----------------------
   const acView: AutocompleteViewState | null = (() => {
@@ -3881,12 +4134,26 @@ function ComposerBody({
     working: working || session?.status === "working",
     blocked: shellMode || Boolean(queueEdit) || creatingSession || Boolean(activeMode),
   });
+  // Folded, the stack says the suggestion in words unless the agent works;
+  // Tab still takes it, and so does a press on it in the spine (the rest of
+  // the spine opens the stack). The spine may hold an earlier render's
+  // token: its action reads the current one through a ref.
+  const acceptSuggestionRef = useRef(() => {});
+  const suggestionStackRef = usePendingStackToken(promptSuggestion ? {
+    id: "suggestion",
+    icon: <UiIcon icon={AssistIcon} size="sm" />,
+    accent: true,
+    lead: { text: promptSuggestion, rank: 10, hint: "Tab" },
+    label: `${tr("composer.promptSuggestionLabel")}: ${promptSuggestion}`,
+    use: { run: () => acceptSuggestionRef.current(), label: tr("composer.promptSuggestionAccept") },
+  } : null);
   const acceptPromptSuggestion = () => {
     const input = inputRef.current;
     if (!promptSuggestion || !input) return;
     input.replaceText(promptSuggestion, { anchor: promptSuggestion.length });
     input.focus();
   };
+  acceptSuggestionRef.current = acceptPromptSuggestion;
 
   const restoreClearedDraft = () => {
     const lost = clearedDraftRef.current;
@@ -4439,15 +4706,14 @@ function ComposerBody({
     thinking: selectedThinking,
   };
   const modelControl = activeProjectId && guardedModelSwitcherVisible(guardrails) ? (
-    <ModelPicker
+    <ModelControl
+      executionPickerContext={executionPickerContext}
       models={chatModels}
       harnessId={catalogHarnessId}
       value={cfg.model}
       recommended={recommendedModel}
       pendingModel={pendingRouteModel}
       thinking={pickerThinking}
-      header={<SlotHost slot="modelPicker.header" context={executionPickerContext} />}
-      direction="up"
       usage={model.contextUsage ? contextTokensUsed(model) : undefined}
       catalogLoading={modelCatalog.state === "loading"}
       otherHarnesses={otherHarnessModels}
@@ -4491,27 +4757,7 @@ function ComposerBody({
   // A quiet chip, not a second picker: the choice itself stays in the model's
   // catalog, this only exposes the pending effort beside the model.
   const effortControl = !noModels && modelSupportsThinking(selectedModel) ? (
-    <Menu
-      label={tr("composer.thinking")}
-      title={tr("composer.thinking")}
-      entries={effortEntries}
-      align="end"
-    >
-      {({ ref, onClick, ...triggerProps }) => (
-        <button
-          ref={ref}
-          type="button"
-          className="config-chip composer-effort-trigger"
-          title={tr("composer.thinkingEffortValue", { value: effortLabel })}
-          aria-label={tr("composer.thinkingEffortValue", { value: effortLabel })}
-          {...triggerProps}
-          onClick={onClick}
-        >
-          <span className="config-chip-text">{effortLabel}</span>
-          <span className="config-chip-caret" aria-hidden="true"><Icon.chevronDown /></span>
-        </button>
-      )}
-    </Menu>
+    <EffortControl entries={effortEntries} label={effortLabel} />
   ) : null;
   // The context pie follows effort on the same quiet line. On a resting phone
   // the line itself is hidden and only the pie stays, right after Add.
@@ -4528,7 +4774,7 @@ function ComposerBody({
       })
     : undefined;
   const contextPie = session && contextPieVisible(contextGauge)
-    ? <ContextPie
+    ? <ComposerContextPie
         key={session.id}
         gauge={contextGauge}
         phone={phoneLayout}
@@ -4536,19 +4782,12 @@ function ComposerBody({
         projectId={session.projectId}
         privateChat={chatAmongOthers(session) ? session.sharing?.shared !== true : undefined}
         pressureLevel={model.contextPressureLevel}
-        {...(chatMemory ? {
-          memory: {
-            state: chatMemory,
-            personDefault: compactionDefault,
-          },
-        } : {})}
-        {...(runtimeFeatures ? {
-          compact: {
-            pending: compactionRunning,
-            disabled: session.status !== "idle",
-            run: () => { startCompact(session.id); },
-          },
-        } : {})}
+        memory={chatMemory ? { state: chatMemory, personDefault: compactionDefault } : null}
+        compaction={runtimeFeatures ? {
+          pending: compactionRunning,
+          disabled: session.status !== "idle",
+          run: () => { startCompact(session.id); },
+        } : null}
       />
     : null;
   const readComposerDraft = () => {
@@ -4608,14 +4847,33 @@ function ComposerBody({
     && isCompactCommand(liveText.trim(), commandCatalog.items, selectedCommandRef.current);
   const hostOnlyCommandReady = (isHostOnlyExtensionCommand(draftNativeCommand) || draftCompactCommand)
     && attachments.length === 0;
+  const historyImporting = Boolean(session?.historyImport && session.historyImport.state !== "complete");
+  const nothingToSend = queueEdit ? !liveText.trim() : (!liveText.trim() && attachments.length === 0 && imageChoice.pending.length === 0);
+  const modelBlocksSend = !queueEdit && !shellMode && (modelAbsenceBlocksSend || profileMissing) && !hostOnlyCommandReady;
   const sendDisabled = creatingSession
-    || Boolean(session?.historyImport && session.historyImport.state !== "complete")
+    || historyImporting
     || sendPending
     || compactPending
     || queueEditSaving
     || borrowedEpochPending
-    || (queueEdit ? !liveText.trim() : (!liveText.trim() && attachments.length === 0 && imageChoice.pending.length === 0))
-    || (!queueEdit && !shellMode && (modelAbsenceBlocksSend || profileMissing) && !hostOnlyCommandReady);
+    || nothingToSend
+    || modelBlocksSend;
+  // What a press on a switched-off Send is told it hit (composer/sendPress.ts
+  // trace): names only, never the text.
+  sendBlockedByRef.current = () => {
+    const since = session?.id ? admittingSince.get(session.id) : undefined;
+    return [
+      creatingSession && "creating chat",
+      historyImporting && "importing history",
+      sendPending && `admitting${since === undefined ? "" : ` ${Math.round((Date.now() - since) / 1000)}s`}`,
+      compactPending && "compacting",
+      queueEditSaving && "saving queued",
+      borrowedEpochPending && "runtime pending",
+      // A field that shows text the composer does not hold is its own defect.
+      nothingToSend && (inputRef.current?.getText().trim() ? "empty (field has text)" : "empty"),
+      modelBlocksSend && (profileMissing ? "profile missing" : `model ${modelAbsence}`),
+    ].filter(Boolean).join(", ");
+  };
   const hasDraft = liveText.trim() !== "" || attachments.length > 0 || imageChoice.pending.length > 0;
   // Answer later: a question or approval that arrives while this draft is
   // unsent folds into the waiting line; sending or clearing opens it again.
@@ -4624,7 +4882,10 @@ function ComposerBody({
     reportComposerDraft(answerLaterSessionId, hasDraft);
   }, [answerLaterSessionId, hasDraft]);
   useEffect(() => () => reportComposerDraft(answerLaterSessionId, false), [answerLaterSessionId]);
-  const peopleSendDisabled = peopleSending || (liveText.trim() === "" && attachments.length === 0);
+  // A chat is made from its first words; attachments follow once it exists.
+  const peopleSendDisabled = peopleSending || (peopleDraft.length > 0
+    ? liveText.trim() === ""
+    : liveText.trim() === "" && attachments.length === 0);
   const runningHasSend = !sendDisabled;
   const runningPrimaryLabel = queueEdit
     ? tr("composer.saveQueuedMessageInIts")
@@ -4725,7 +4986,7 @@ function ComposerBody({
     {startSessionEntry}
     <button
       className="send composer-people-send"
-      onClick={() => (sessionIdRef.current ? sendPeopleMessage() : send())}
+      onClick={() => (sessionIdRef.current ? sendPeopleMessage() : peopleDraftRef.current.length > 0 ? sendPeopleDraft() : send())}
       aria-label={peopleLabel}
       title={peopleLabel}
       disabled={peopleSendDisabled}
@@ -4883,43 +5144,36 @@ function ComposerBody({
     removed: new Map(tray.slots.flatMap((slot) => (slot.removed ? [[slot.attachment.id, slot.removed] as const] : []))),
   }), [tray.slots]);
   const attachmentTray = trayPresent && (
-    <div
-      ref={tray.ref}
-      className="composer-tray"
-      data-motion={tray.motion ?? undefined}
-      inert={tray.motion === "close" ? true : undefined}
-      onAnimationEnd={tray.settle}
-    >
-      <AttachmentPills
-        attachments={traySlots.attachments}
-        removed={traySlots.removed}
-        onRemove={(id, width) => {
-          const sid = session?.id ?? null;
-          if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
-          const attachment = pendingAttachments(sid).find((candidate) => candidate.id === id);
-          if (!attachment) return;
-          // A pointer that removed the last file is done with the row: hand
-          // focus to the editor on desktop (a phone would raise its keyboard).
-          // The keyboard's focus stays, on the slot's restore button.
-          const active = document.activeElement;
-          const toEditor = pendingAttachments(sid).length === 1 && !phoneLayout && active !== null
-            && !active.matches(":focus-visible")
-            && rootRef.current?.querySelector(".composer-tray")?.contains(active);
-          tray.remove(attachment, width);
-          detachAttachment(sid, id);
-          if (toEditor) inputRef.current?.focus();
-        }}
-        onRestore={(id) => {
-          const sid = session?.id ?? null;
-          if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
-          tray.restore(id, (attachment, index) => {
-            if (insertAttachment(sid, attachment, index)) return true;
-            setUiError(tr("attachments.atMostValueAttachmentsPerMessage", { count: MAX_PENDING_ATTACHMENTS }), null, undefined, "info");
-            return false;
-          });
-        }}
-      />
-    </div>
+    <AttachmentTray
+      tray={tray}
+      attachments={traySlots.attachments}
+      removed={traySlots.removed}
+      onRemove={(id, width) => {
+        const sid = session?.id ?? null;
+        if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+        const attachment = pendingAttachments(sid).find((candidate) => candidate.id === id);
+        if (!attachment) return;
+        // A pointer that removed the last file is done with the row: hand
+        // focus to the editor on desktop (a phone would raise its keyboard).
+        // The keyboard's focus stays, on the slot's restore button.
+        const active = document.activeElement;
+        const toEditor = pendingAttachments(sid).length === 1 && !phoneLayout && active !== null
+          && !active.matches(":focus-visible")
+          && rootRef.current?.querySelector(".composer-tray")?.contains(active);
+        tray.remove(attachment, width);
+        detachAttachment(sid, id);
+        if (toEditor) inputRef.current?.focus();
+      }}
+      onRestore={(id) => {
+        const sid = session?.id ?? null;
+        if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+        tray.restore(id, (attachment, index) => {
+          if (insertAttachment(sid, attachment, index)) return true;
+          setUiError(tr("attachments.atMostValueAttachmentsPerMessage", { count: MAX_PENDING_ATTACHMENTS }), null, undefined, "info");
+          return false;
+        });
+      }}
+    />
   );
 
   // The suggested next prompt (harness or Session Assist) is never text in the
@@ -4927,54 +5181,17 @@ function ComposerBody({
   // it, Tab is the shortcut. It is a line of the pending stack above the card
   // (styles.css, "The pending stack above the composer").
   const suggestionChip = promptSuggestion ? (
-    <div className="composer-suggestion" role="group" aria-label={tr("composer.promptSuggestionLabel")}>
-      <button
-        type="button"
-        className="composer-suggestion-use"
-        title={tr("composer.promptSuggestionHint")}
-        aria-label={`${tr("composer.promptSuggestionAccept")}: ${promptSuggestion}`}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={acceptPromptSuggestion}
-      >
-        <UiIcon icon={AssistIcon} size="sm" className="composer-suggestion-icon" />
-        <span className="composer-suggestion-text">{promptSuggestion}</span>
-        <kbd className="composer-suggestion-key" aria-hidden="true">Tab</kbd>
-      </button>
-      <IconButton
-        className="composer-suggestion-dismiss"
-        icon={CloseIcon}
-        label={tr("composer.promptSuggestionDismiss")}
-        size="sm"
-        variant="ghost"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setDismissedSuggestion(promptSuggestion)}
-      />
-    </div>
+    <SuggestionChip
+      stackRef={suggestionStackRef}
+      suggestion={promptSuggestion}
+      onAccept={acceptPromptSuggestion}
+      onDismiss={() => setDismissedSuggestion(promptSuggestion)}
+    />
   ) : null;
   // Draft cleared without a send: one quiet line of the pending stack for 10 s,
   // on the suggestion line's grid and look.
   const restoreLine = clearedDraft ? (
-    <div className="composer-suggestion composer-restore" role="group" aria-label={tr("composer.restoreDraft.label")}>
-      <button
-        type="button"
-        className="composer-suggestion-use"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={restoreClearedDraft}
-      >
-        <UiIcon icon={UndoIcon} size="sm" className="composer-suggestion-icon" />
-        <span className="composer-suggestion-text">{tr("composer.restoreDraft.text")}</span>
-        <kbd className="composer-suggestion-key" aria-hidden="true">{restoreDraftKeyLabel()}</kbd>
-      </button>
-      <IconButton
-        className="composer-suggestion-dismiss"
-        icon={CloseIcon}
-        label={tr("composer.restoreDraft.dismiss")}
-        size="sm"
-        variant="ghost"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setClearedDraft(null)}
-      />
-    </div>
+    <RestoreLine onRestore={restoreClearedDraft} onDismiss={() => setClearedDraft(null)} />
   ) : null;
   return (
     <div
@@ -4989,7 +5206,10 @@ function ComposerBody({
       // ridden keyboard has landed.
       style={phoneLayout && bandHeight > 0 ? { "--composer-band": `${bandHeight}px` } as CSSProperties : undefined}
       className={`composer ${widgetMode ? "composer-widget" : "composer-chat"} composer-simple${widgetMode ? "" : " composer-focus-light"}${stateClass}`}
+      {...(peopleDraft.length > 0 ? { "data-people-draft": "" } : {})}
       aria-busy={creatingSession || undefined}
+      // Its stack lines (queue, suggestion) fold with the dock's.
+      {...{ [PENDING_STACK_CONTAINER]: "" }}
     >
       {/* The project/worktree pickers only make sense before a session exists:
           in an open session the location is fixed, and picking here silently
@@ -5053,6 +5273,8 @@ function ComposerBody({
           onLevel={setChosenMentionLevel}
         />
       )}
+      {/* The folded stack's one line, right on the card. */}
+      {!widgetMode && <PendingStackSpine />}
       <GlassDock
         className={`composer-card${selectingConversation ? " is-choosing-messages" : ""}${activeMode ? " is-composer-mode" : ""}${dropHint ? " is-drop-target" : windowDrag && activeProjectId ? " is-drop-ready" : ""}`}
         {...(activeMode ? { "data-composer-mode": activeMode.id } : {})}
@@ -5061,19 +5283,22 @@ function ComposerBody({
         onDrop={(e) => {
           const k = dragKind(e.dataTransfer);
           setDropHint(null);
-          if (!k || !activeProjectId) return;
+          const dropProjectId = attachmentProjectOf(sessionIdRef.current);
+          if (!k || !dropProjectId) return;
           e.preventDefault();
-          void dropIntoSession(e.dataTransfer, activeProjectId, sessionIdRef.current,
+          void dropIntoSession(e.dataTransfer, dropProjectId, sessionIdRef.current,
             (reason) => setUiError(tr("composer.couldNotAttach", { reason })), attachFiles);
         }}
       >
+      {/* The stack's fold-all tab, centred on the card's top edge. */}
+      {!widgetMode && <PendingStackTab />}
       {/* Always mounted so it can fade out as well as in; it never takes the
           pointer, so the drag keeps landing on the card underneath. */}
       <div className="composer-drop-overlay" data-active={dropHint ? "true" : "false"} aria-hidden={dropHint ? undefined : true}>
         <span className="composer-drop-mark" aria-hidden="true"><UploadIcon /></span>
         <span className="composer-drop-copy" role="status">
           {dropHint && <span className="composer-drop-title">{dropHint === "path" ? tr("composer.attachToChat") : tr("composer.dropToAttach")}</span>}
-          {dropHint === "files" && <span className="composer-drop-meta">{tr("composer.dropAnyFormat", { count: MAX_PENDING_ATTACHMENTS })}</span>}
+          {dropHint === "files" && <span className="composer-drop-meta ui-meta">{tr("composer.dropAnyFormat", { count: MAX_PENDING_ATTACHMENTS })}</span>}
         </span>
       </div>
       {pendingLargePaste && (
@@ -5110,6 +5335,7 @@ function ComposerBody({
           and the pie immediately beside it), then the editor, then the rail.
           `composer.config` sits on that same line, so a package can speak about
           the selected route beside the chip that names it. */}
+      {peopleDraft.length > 0 && <NewChatPeopleRow />}
       {!peopleOnly && !peopleMode && (modelControl || effortControl || contextPie || phoneLayout) && (
         <div className="composer-config composer-config-row">
           {modelControl}
@@ -5122,7 +5348,7 @@ function ComposerBody({
       )}
       {attachmentTray}
       {attachments.length > 0 && !noModels && attachNote && (
-        <div className="composer-attach-note">{attachNote}</div>
+        <div className="composer-attach-note ui-meta">{attachNote}</div>
       )}
       {selectingConversation && (
         <div className="composer-selection" role="region" aria-label={tr("conversation.startSession")}>
@@ -5132,18 +5358,29 @@ function ComposerBody({
               : tr("conversation.selectedCount", { count: selection.seqs.length })}
           </span>
           <Button size="sm" variant="quiet" onClick={endConversationSelection}>{tr("common.cancel")}</Button>
+          {session && selectionActions.map((action) => (
+            <Button
+              key={action.id}
+              size="sm"
+              variant="quiet"
+              disabled={selection.seqs.length === 0 || action.enabled?.(selection.seqs) === false}
+              onClick={() => action.run({ sessionId: session.id, seqs: selection.seqs, done: endConversationSelection })}
+            >
+              {action.label()}
+            </Button>
+          ))}
           <Button size="sm" variant="primary" disabled={selection.seqs.length === 0} onClick={openConversationStart}>
             {tr("common.continue")}
           </Button>
         </div>
       )}
       {/* Choosing messages takes the editor's place; the draft stays mounted. */}
-      <div className="composer-input">
+      <div className="composer-input" data-private="">
         {activeMode && (
           <div className="composer-mode-chip-row">
             <span className="composer-mode-chip" data-mode={activeMode.id}>
               {activeMode.icon && <span className="composer-mode-chip-icon" aria-hidden="true">{activeMode.icon()}</span>}
-              <span className="composer-mode-chip-label">{activeModeLabel}</span>
+              <span className="composer-mode-chip-label ui-ellipsis">{activeModeLabel}</span>
               <button
                 type="button"
                 className="composer-mode-chip-leave"
@@ -5162,7 +5399,7 @@ function ComposerBody({
         {!shellMode && !activeMode && ((peopleOnly && !conversation) || (!peopleOnly && personMentions.length > 0)) && (
           <div className="composer-people-mode">
             {peopleOnly && (
-              <span className="composer-view-only" role="status">
+              <span className="composer-view-only ui-meta" role="status">
                 <UiIcon icon={ShowIcon} size="sm" />
                 <span>{tr("sharing.viewOnly")}</span>
                 {session?.sharing?.owner && (
@@ -5203,11 +5440,14 @@ function ComposerBody({
           rows={3}
           className="composer-editor"
           quoteMirror
+          mentionSpans={draftMentionSpans}
           ariaLabel={tr("composer.message")}
           placeholder={activeMode
             ? modeText(activeMode.placeholder) || activeModeLabel
             : shellMode
             ? tr("composer.enterAWorkspaceShellCommand")
+            : peopleDraft.length > 0
+              ? tr("team.draft.placeholder", { names: namesLine(peopleDraft.map((person) => firstNameOf(person.name))) })
             : peopleOnly
               ? tr(shellLayout === "phone" ? "composer.people.placeholderShort" : "composer.people.placeholder")
               : shellLayout === "phone"
@@ -5240,11 +5480,11 @@ function ComposerBody({
             {!acGroups.some((group) => group.id === "people" || group.id === "people-outside" || group.id === "chats") && <div className="ac-header">
               <span className="ac-header-title">{acView.hostPath ? hostPathKindLabel(acView.hostPath) : acView.kind === "cmd" ? tr("composer.discovery.actions") : acView.kind === "snip" ? tr("composer.snippets") : tr("composer.files")}</span>
               {acView.kind === "cmd" && acView.resultCount !== undefined && (
-                <span className="ac-count" aria-label={tr("composer.discovery.valueAvailable", { value: acView.resultCount })}>{acView.resultCount}</span>
+                <span className="ac-count ui-meta" aria-label={tr("composer.discovery.valueAvailable", { value: acView.resultCount })}>{acView.resultCount}</span>
               )}
             </div>}
             {acView.status && (
-              <div className="ac-status" id={acOptions.length === 0 ? "composer-autocomplete-list" : undefined}>
+              <div className="ac-status ui-meta" id={acOptions.length === 0 ? "composer-autocomplete-list" : undefined}>
                 <span>{acView.status.text}</span>
                 {acView.status.createSnippet && (
                   <Button
@@ -5279,7 +5519,7 @@ function ComposerBody({
                 {acGroups.length > 0
                   ? acGroups.map((group) => (
                     <div key={group.id} className="ac-group" role="group" aria-labelledby={`composer-ac-group-${group.id}`}>
-                      <div className="ac-group-label" id={`composer-ac-group-${group.id}`}>{group.label}</div>
+                      <div className="ac-group-label ui-meta" id={`composer-ac-group-${group.id}`}>{group.label}</div>
                       {group.options.map((item) => renderAutocompleteOption(item, acOptionIndex.get(item.id) ?? 0))}
                     </div>
                   ))
@@ -5341,6 +5581,7 @@ function ComposerBody({
       )}
       {focusMode && (
         <ComposerFocusDialog
+          mentionSpans={draftMentionSpans}
           initialText={inputRef.current?.getText() ?? text}
           onCommit={(t) => {
             setText(t);

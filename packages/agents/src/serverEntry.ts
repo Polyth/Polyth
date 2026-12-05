@@ -9,9 +9,11 @@ import {
   type Disposable,
   type HarnessRegistry,
   type RouteHandler,
+  type SessionProjection,
   type SessionService,
   type SpaceContext,
 } from "@polyth/contracts";
+import { sessionCacheFacts } from "@polyth/usage/session-cache";
 import { AGENTS_PACKAGE_ID, agentsSkill, createAgentsTool } from "./agentTool.ts";
 import {
   adoptLegacyPackageData,
@@ -1450,16 +1452,32 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const pinged = task.warmPings?.at(-1);
     return Math.max(finished ?? 0, pinged ?? 0) || undefined;
   };
+  /** Measured cache lifetime per session, re-read only when the session moved. */
+  const measuredTtl = new Map<string, { stamp: number; ttlMs: number | null }>();
+  const sessionTtlMs = async (projection: SessionProjection): Promise<number | null> => {
+    const known = measuredTtl.get(projection.id);
+    if (known && known.stamp === projection.updatedAt) return known.ttlMs;
+    const health = sessionCacheFacts(projection, await host.store.events(projection.id))?.health;
+    const ttlMs = health && health.ttlBasis !== "provider-default" ? health.ttlMs : null;
+    measuredTtl.delete(projection.id);
+    measuredTtl.set(projection.id, { stamp: projection.updatedAt, ttlMs });
+    while (measuredTtl.size > 200) measuredTtl.delete(measuredTtl.keys().next().value!);
+    return ttlMs;
+  };
   const warmPlanOf = async (task: ScheduleTask) => {
     const projection = task.lastSessionId ? await host.store.projection(task.lastSessionId) : undefined;
-    return planWarm({
+    const input = {
       ...(task.keepWarm ? { keepWarm: task.keepWarm } : {}),
       rolling: rolling(task) && !!projection,
       nextRunAt: task.manualOnly ? null : task.nextRunAt,
       lastActivityAt: lastActivity(task),
       providerId: projection?.model?.providerID ?? task.model?.providerID,
       telemetry: cacheTelemetry(task.history),
-    }, Date.now());
+    };
+    const plan = planWarm(input, Date.now());
+    // Only an agent the lifetime matters for pays for reading its session's log.
+    if (!projection || plan.reason === "off" || plan.reason === "not-rolling" || plan.reason === "no-telemetry") return plan;
+    return planWarm({ ...input, ttlMs: await sessionTtlMs(projection) }, Date.now());
   };
   /** Send keep-alives that the plan says pay for themselves. */
   const keepWarm = async (): Promise<void> => {

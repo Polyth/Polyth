@@ -56,6 +56,8 @@ export interface GoogleAccountDto {
   updatedAt: number;
   /** Personal accounts only: turned on in the Space this was read in. */
   enabled?: boolean;
+  /** Personal accounts only: advances with every change of `enabled` in that Space; 0 before the first. */
+  revision?: number;
 }
 
 /** What a member who is not an admin sees of a Space service account. */
@@ -75,9 +77,9 @@ export interface GoogleClientConfigDto {
   capabilities: GoogleCapability[];
 }
 
-export type GooglePeople = Pick<PeopleHost, "storage" | "vault" | "enabled" | "setEnabled" | "servicePolicy" | "setServicePolicy" | "isMember">;
+export type GooglePeople = Pick<PeopleHost, "storage" | "vault" | "enabled" | "setEnabled" | "servicePolicy" | "servicePolicyRevision" | "setServicePolicy" | "isMember">;
 
-export interface GoogleConnectorDeps {
+interface GoogleConnectorDeps {
   storage(spaceId: string): SpaceStorage;
   vault(spaceId: string): GoogleVault | undefined;
   /** Person-owned storage, secrets, enablement and the service policy (`host.people`). */
@@ -105,10 +107,12 @@ export interface GoogleConnector {
   /** Service accounts without email or ids, for members who are not admins. */
   serviceLabels(spaceId: string): GoogleServiceAccountLabelDto[];
   policy(spaceId: string): PackageServicePolicy;
-  /** The calling route enforces Space admin. */
-  setPolicy(spaceId: string, policy: PackageServicePolicy): PackageServicePolicy;
-  /** Turn one of the person's own accounts on or off in a Space. */
-  setEnabled(spaceId: string, userId: string, accountId: string, on: boolean): GoogleAccountDto;
+  /** Advances with every policy write; 0 before the first. */
+  policyRevision(spaceId: string): number;
+  /** The calling route enforces Space admin. An `expectedRevision` that is no longer current is a `conflict`. */
+  setPolicy(spaceId: string, policy: PackageServicePolicy, expectedRevision?: number): PackageServicePolicy;
+  /** Turn one of the person's own accounts on or off in a Space. An `expectedRevision` that is no longer current is a `conflict`. */
+  setEnabled(spaceId: string, userId: string, accountId: string, on: boolean, expectedRevision?: number): GoogleAccountDto;
   /**
    * The account an agent call uses, chosen only among the accounts the acting
    * person may use here (their enabled accounts, else service accounts under
@@ -131,6 +135,10 @@ export interface GoogleConnector {
 
 const ACCOUNTS_FILE = "accounts.json";
 const CLIENT_FILE = "client.json";
+/** Person storage: per Space and account, how often `enabled` changed. Kept
+ *  after a disconnect, so a reconnected account never repeats a revision. */
+const ENABLEMENT_REVISIONS_FILE = "enablement-revisions.json";
+type EnablementRevisions = Record<string, Record<string, number> | undefined>;
 const REFRESH_MARGIN_MS = 60_000;
 const CLIENT_ID = /^[0-9A-Za-z._-]{8,200}\.apps\.googleusercontent\.com$/;
 const CONNECTION_ID = /^g[0-9A-Za-z_-]{8,64}$/;
@@ -232,6 +240,25 @@ export function createGoogleConnector(deps: GoogleConnectorDeps): GoogleConnecto
       vault: () => people.vault(userId, GOOGLE_PACKAGE_ID),
       secretKey: personAccountKey,
     };
+  };
+
+  const enablementRevisions = (userId: string): EnablementRevisions => {
+    const value = readJson(people.storage(userId, GOOGLE_PACKAGE_ID).path(ENABLEMENT_REVISIONS_FILE));
+    return value && typeof value === "object" ? value as EnablementRevisions : {};
+  };
+
+  const enablementRevision = (all: EnablementRevisions, spaceId: string, accountId: string): number => {
+    const revision = all[spaceId]?.[accountId];
+    return Number.isSafeInteger(revision) && revision! > 0 ? revision! : 0;
+  };
+
+  /** Every change of an account's enablement. The revision is written first, so
+   *  a failure between the two writes causes a conflict, never a lost change. */
+  const switchHere = (userId: string, spaceId: string, accountId: string, connection: string, on: boolean): void => {
+    const all = enablementRevisions(userId);
+    writeJsonIn(people.storage(userId, GOOGLE_PACKAGE_ID).root, ENABLEMENT_REVISIONS_FILE,
+      { ...all, [spaceId]: { ...all[spaceId], [accountId]: enablementRevision(all, spaceId, accountId) + 1 } });
+    people.setEnabled(userId, spaceId, GOOGLE_PACKAGE_ID, connection, on);
   };
 
   const requireVault = (store: AccountStore): GoogleVault => store.vault()
@@ -376,10 +403,12 @@ export function createGoogleConnector(deps: GoogleConnectorDeps): GoogleConnecto
     const rows = storeFor(spaceId, owner).load();
     if (owner.kind === "space") return rows.map(dto);
     const enabled = new Set(people.enabled(owner.userId, spaceId, GOOGLE_PACKAGE_ID));
+    const revisions = enablementRevisions(owner.userId);
     return rows.map((row) => ({
       ...dto(row),
       ...(usableHere(row, owner, spaceId) ? {} : { status: "reauthorization-required" as const }),
       enabled: row.connection !== undefined && enabled.has(row.connection),
+      revision: enablementRevision(revisions, spaceId, row.id),
     }));
   };
 
@@ -411,6 +440,14 @@ export function createGoogleConnector(deps: GoogleConnectorDeps): GoogleConnecto
       return { agentsMayUseService: people.servicePolicy(spaceId, GOOGLE_PACKAGE_ID).agentsMayUseService === true };
     } catch {
       return { agentsMayUseService: false };
+    }
+  };
+
+  const policyRevision = (spaceId: string): number => {
+    try {
+      return people.servicePolicyRevision?.(spaceId, GOOGLE_PACKAGE_ID) ?? 0;
+    } catch {
+      return 0;
     }
   };
 
@@ -480,17 +517,24 @@ export function createGoogleConnector(deps: GoogleConnectorDeps): GoogleConnecto
       }));
     },
     policy,
-    setPolicy(spaceId, next) {
+    policyRevision,
+    setPolicy(spaceId, next, expectedRevision) {
       if (typeof next?.agentsMayUseService !== "boolean") return googleError("invalid-request", "agentsMayUseService must be true or false.");
-      people.setServicePolicy(spaceId, GOOGLE_PACKAGE_ID, { agentsMayUseService: next.agentsMayUseService });
+      if (expectedRevision !== undefined && expectedRevision !== policyRevision(spaceId)) {
+        return googleError("conflict", "The service account policy was changed elsewhere. Reload and try again.");
+      }
+      people.setServicePolicy(spaceId, GOOGLE_PACKAGE_ID, { agentsMayUseService: next.agentsMayUseService }, expectedRevision);
       return policy(spaceId);
     },
-    setEnabled(spaceId, userId, accountId, on) {
+    setEnabled(spaceId, userId, accountId, on, expectedRevision) {
       const owner: GoogleAccountOwner = { kind: "person", userId };
       const row = storeFor(spaceId, owner).load().find((item) => item.id === accountId);
       if (!row?.connection) return googleError("not-found", "Google account not found.");
       if (on && !people.isMember(userId, spaceId)) return googleError("permission-denied", "Only members of this Space can use their Google account in it.");
-      people.setEnabled(userId, spaceId, GOOGLE_PACKAGE_ID, row.connection, on);
+      if (expectedRevision !== undefined && expectedRevision !== enablementRevision(enablementRevisions(userId), spaceId, accountId)) {
+        return googleError("conflict", "This Google account's setting was changed elsewhere. Reload and try again.");
+      }
+      switchHere(userId, spaceId, accountId, row.connection, on);
       return listAccounts(spaceId, owner).find((item) => item.id === accountId)!;
     },
     resolveAccount(spaceId, actorUserId, capability, selector) {
@@ -595,7 +639,7 @@ export function createGoogleConnector(deps: GoogleConnectorDeps): GoogleConnecto
       // Connecting from a Space turns the account on there; a reauthorization
       // (adding a service, renewing) keeps whatever the owner chose.
       if (owner.kind === "person" && connection && !completion.accountId) {
-        people.setEnabled(owner.userId, spaceId, GOOGLE_PACKAGE_ID, connection, true);
+        switchHere(owner.userId, spaceId, profile.sub, connection, true);
       }
       tokens.set(`${store.cacheKey}:${profile.sub}`, { accessToken: grant.accessToken, expiresAt: grant.expiresAt });
       return { accountId: profile.sub, email: profile.email };
@@ -618,7 +662,7 @@ export function createGoogleConnector(deps: GoogleConnectorDeps): GoogleConnecto
       // Enablement elsewhere names this connection id, which a reconnection
       // never reuses, so other Spaces do not silently get it back.
       if (owner.kind === "person" && row.connection) {
-        try { people.setEnabled(owner.userId, spaceId, GOOGLE_PACKAGE_ID, row.connection, false); } catch { /* the account is gone either way */ }
+        try { switchHere(owner.userId, spaceId, accountId, row.connection, false); } catch { /* the account is gone either way */ }
       }
       return { removed: true, revoked };
     },

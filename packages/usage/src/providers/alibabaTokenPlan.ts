@@ -23,12 +23,12 @@ const OUTPUT_LIMIT_BYTES = 256 * 1024;
 const FIVE_HOUR_SECONDS = 5 * 3600;
 const WEEKLY_SECONDS = 7 * 86400;
 
-export interface AlibabaTokenPlanWindow {
+interface AlibabaTokenPlanWindow {
   usedPercent: number;
   resetAt: number | null;
 }
 
-export interface AlibabaTokenPlanUsage {
+interface AlibabaTokenPlanUsage {
   fiveHour?: AlibabaTokenPlanWindow;
   weekly?: AlibabaTokenPlanWindow;
 }

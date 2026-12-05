@@ -31,6 +31,8 @@ import { createPortal } from "react-dom";
 import type { ModelDescriptor, ModelRef } from "@polyth/contracts";
 import { resolveModelContextLimit } from "@polyth/contracts/model-context";
 import { chatOverflowsModel } from "./chatFit.ts";
+import { refreshRuntimeCatalogs } from "./runtimeCatalog.ts";
+import { ModelAnnotationMarks } from "./ModelAnnotationMarks.tsx";
 import { hiddenModelMatcher, isFavorite, modelKey, orderProviders, providerPreferenceKey } from "@polyth/models";
 import {
   getLastHarnessModels,
@@ -45,6 +47,7 @@ import { useShellMode } from "@polyth/web/responsive-shell";
 import { dismissKeyboard, getViewportMetrics } from "@polyth/web/mobile-viewport";
 import { tapFeedback } from "@polyth/web/haptics";
 import {
+  buttonClassName,
   FavoriteIcon,
   IconButton,
   Menu,
@@ -284,6 +287,10 @@ interface ModelPickerProps {
   /** Harness profile colors by harness id (`useHarnessColors`): the trigger
    *  tints its logo like the harness tab, so the chip names the profile too. */
   harnessColors?: ReadonlyMap<string, string>;
+  /** `chip` (default): the quiet config chip of the composer. `button`: a
+   *  small quiet Button, for an action row beside other Buttons. `field`: a
+   *  full-width form field, for a settings form beside Selects and inputs. */
+  triggerStyle?: "chip" | "button" | "field";
   className?: string;
 }
 
@@ -305,6 +312,7 @@ export default function ModelPicker({
   maxSelection,
   otherHarnesses,
   harnessColors,
+  triggerStyle = "chip",
   className,
 }: ModelPickerProps) {
   const multi = selection !== undefined && onToggle !== undefined;
@@ -752,6 +760,12 @@ export default function ModelPicker({
     return () => cancelAnimationFrame(frame);
   }, [open]);
 
+  // Opening the list is the moment its content matters: catalogs older than
+  // their freshness window are asked again behind the list already shown.
+  useEffect(() => {
+    if (open) refreshRuntimeCatalogs();
+  }, [open]);
+
   const close = () => {
     openRequestRef.current += 1;
     setOpen(false);
@@ -1072,6 +1086,7 @@ export default function ModelPicker({
         <span className="model-picker-copy">
           <strong>
             {model.name}
+            <ModelAnnotationMarks model={model} />
             {model.connected === false && (
               <em className="model-row-offline">{tr("modelpicker.notConnected")}</em>
             )}
@@ -1092,7 +1107,9 @@ export default function ModelPicker({
     <button
       ref={triggerRef}
       type="button"
-      className={`config-chip model-picker-trigger${className ? ` ${className}` : ""}`}
+      className={triggerStyle === "button"
+        ? buttonClassName({ variant: "quiet", size: "sm", className: `model-picker-trigger${className ? ` ${className}` : ""}` })
+        : `config-chip model-picker-trigger${triggerStyle === "field" ? " model-picker-trigger--field" : ""}${className ? ` ${className}` : ""}`}
       data-pending={chip.pending ? "true" : undefined}
       title={tr("modelpicker.selectModelCurrentValue", { label })}
       aria-label={tr("modelpicker.selectModelCurrentValue", { label })}
@@ -1182,7 +1199,7 @@ export default function ModelPicker({
   );
 
   return (
-    <span className={`picker picker-model model-picker${open ? " open" : ""}`}>
+    <span className={`picker picker-model model-picker${triggerStyle === "field" ? " model-picker--field" : ""}${open ? " open" : ""}`}>
       {trigger}
       <ResponsiveOverlay
         open={open}
@@ -1329,7 +1346,7 @@ export default function ModelPicker({
                     {tr("harnessmodels.showMore", { count: hiddenMatchCount })}
                   </button>
                 ) : (
-                  <div className="picker-more">{hiddenMatchCount} {tr("picker.moreRefineTheFilter")}</div>
+                  <div className="picker-more ui-meta">{hiddenMatchCount} {tr("picker.moreRefineTheFilter")}</div>
                 ))}
               </div>
             </div>

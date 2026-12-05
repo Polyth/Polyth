@@ -22,6 +22,8 @@ Object.defineProperty(globalThis, "location", { value: dom.location, configurabl
 interface Call { method: string; path: string; body: Record<string, unknown> | null }
 let calls: Call[] = [];
 let guardrailsStatus = 200;
+// Off by default: the older-server path, where the wizard hands over a password.
+let invitationUrl: string | null = null;
 const json = (status: number, body: unknown) => ({
   ok: status < 400, status, statusText: "", headers: { get: () => null },
   json: async () => body, text: async () => JSON.stringify(body),
@@ -39,6 +41,9 @@ const json = (status: number, body: unknown) => ({
       : json(guardrailsStatus, { error: "conflict", message: "changed elsewhere" });
   }
   if (path === "/api/spaces/spc_home/members" && method === "POST") return json(200, { userId: body?.userId, spaceId: "spc_home", role: body?.role, createdAt: 1 });
+  if (path === "/api/auth/accounts/usr_new/invitation" && method === "POST") {
+    return invitationUrl ? json(200, { code: "x", url: invitationUrl, expiresAt: Date.UTC(2026, 11, 2) }) : json(404, { error: "not-found" });
+  }
   if (path.startsWith("/api/projects")) return json(200, []);
   return json(404, { error: "not-found" });
 };
@@ -131,6 +136,7 @@ test("a protected teammate gets Protected mode before any Space access, then see
     "POST /api/auth/accounts",
     "POST /api/auth/accounts/usr_new/guardrails",
     "POST /api/spaces/spc_home/members",
+    "POST /api/auth/accounts/usr_new/invitation",
   ]);
   const created = calls.find((call) => call.path === "/api/auth/accounts" && call.method === "POST")!;
   assert.deepEqual(created.body, { login: "iryna", name: "Iryna Petrenko", password });
@@ -150,6 +156,29 @@ test("a protected teammate gets Protected mode before any Space access, then see
   await view.click([...view.panel().querySelectorAll("button")].find((button) => /Fine-tune access/.test(button.textContent ?? ""))!);
   assert.deepEqual(view.events, ["created:usr_new", "open:usr_new"]);
   await view.unmount();
+});
+
+test("a server that issues invitation links hands over the link and folds the password away", async () => {
+  invitationUrl = `http://127.0.0.1:4400/#invite=pinv_${"B".repeat(43)}`;
+  try {
+    const view = await mount();
+    const [name] = [...view.panel().querySelectorAll<HTMLInputElement>(".user-wizard-body input")];
+    await view.type(name!, "Iryna Petrenko");
+    const password = view.panel().querySelectorAll<HTMLInputElement>(".user-wizard-body input")[2]!.value;
+    await view.click(view.submit());
+    await view.click(view.submit());
+
+    const values = [...view.panel().querySelectorAll(".user-wizard-body > .user-wizard-credentials .user-wizard-credential-value")].map((node) => node.textContent);
+    // The server only knew its loopback origin: the link uses the address this page was opened at.
+    assert.equal(values[0], `https://polyth.example.org/#invite=pinv_${"B".repeat(43)}`);
+    assert.match(view.panel().textContent ?? "", /The link works once, until/);
+    const fallback = view.panel().querySelector<HTMLDetailsElement>("details.user-wizard-fallback");
+    assert.ok(fallback && !fallback.open, "the temporary password waits behind a disclosure");
+    assert.ok(fallback.textContent?.includes(password));
+    await view.unmount();
+  } finally {
+    invitationUrl = null;
+  }
 });
 
 test("when Protected mode can't be turned on, the new account gets no Space access", async () => {
@@ -194,4 +223,150 @@ test("Back keeps what was typed, and the X closes from any step", async () => {
   await view.click(view.panel().querySelector('.user-wizard-head button[aria-label="Close"]')!);
   assert.deepEqual(view.events, ["close"]);
   await view.unmount();
+});
+
+test("with Polyth Link on and no internet address, Done offers to pair their Polyth app", async () => {
+  const { registerSlot } = await import("../src/slots.ts");
+  const off = registerSlot("settings.pages", "tunnel", () => null, 42, { label: "Polyth Link", group: "System", pageId: "tunnel" }, "tunnel");
+  const opened: unknown[] = [];
+  const listen = (event: Event) => opened.push((event as CustomEvent).detail);
+  window.addEventListener("polyth:settings-page", listen);
+  try {
+    const view = await mount();
+    const [name] = [...view.panel().querySelectorAll<HTMLInputElement>(".user-wizard-body input")];
+    await view.type(name!, "Iryna Petrenko");
+    await view.click(view.submit());
+    await view.click(view.submit());
+
+    const connect = view.panel().querySelector<HTMLElement>(".user-wizard-connect");
+    assert.ok(connect, "the Link way in is offered to a new Space member");
+    assert.match(connect.textContent ?? "", /opens only on your network/);
+    await view.click(connect.querySelector("button")!);
+    assert.ok(view.events.includes("close"), "the flow closes before the Link page opens");
+    assert.deepEqual(opened, [{ pageId: "tunnel", target: { sectionId: "pair-for", itemId: "usr_new" } }]);
+    await view.unmount();
+  } finally {
+    window.removeEventListener("polyth:settings-page", listen);
+    off();
+  }
+});
+
+test("without Polyth Link, or for an account outside the Space, Done offers no pairing", async () => {
+  const view = await mount();
+  const [name] = [...view.panel().querySelectorAll<HTMLInputElement>(".user-wizard-body input")];
+  await view.type(name!, "Iryna Petrenko");
+  await view.click(view.submit());
+  await view.click(view.submit());
+  assert.equal(view.panel().querySelector(".user-wizard-connect"), null);
+  await view.unmount();
+});
+
+// A package's way in besides the browser (`settings.users.invite.methods`).
+async function withInviteMethod(meta: Record<string, unknown>, run: () => Promise<void>) {
+  const { registerSlot } = await import("../src/slots.ts");
+  const off = registerSlot("settings.users.invite.methods", "test.app", () => null, 10, { inviteMethod: meta }, "test");
+  try { await run(); } finally { off(); }
+}
+
+test("with a way in besides the browser, step 3 asks how they connect and hands over that link", async () => {
+  const issued: unknown[] = [];
+  await withInviteMethod({
+    label: "Polyth app",
+    detail: "Over Polyth Link.",
+    available: ({ member }: { member: boolean }) => member ? true : "Only for Space members.",
+    preferred: () => true,
+    issue: async (input: unknown) => {
+      issued.push(input);
+      return { url: "https://polyth.app/join#v=1&t=abc", expiresAt: Date.UTC(2026, 11, 3), message: "Hi Iryna! Open https://polyth.app/join#v=1&t=abc", note: "Works once." };
+    },
+  }, async () => {
+    const view = await mount();
+    assert.match(view.panel().textContent ?? "", /Step 1 of 3/);
+    const [name] = [...view.panel().querySelectorAll<HTMLInputElement>(".user-wizard-body input")];
+    await view.type(name!, "Iryna Petrenko");
+    await view.click(view.submit());
+    assert.match(view.panel().textContent ?? "", /Step 2 of 3/);
+    await view.click(view.submit());
+
+    assert.match(view.panel().textContent ?? "", /Step 3 of 3/);
+    assert.match(view.panel().textContent ?? "", /How will Iryna connect\?/);
+    const methods = [...view.panel().querySelectorAll<HTMLElement>(".user-wizard-preset")].map((row) => row.dataset.method);
+    assert.deepEqual(methods, ["test.app", "browser"]);
+    // The preferred, available method is chosen; the browser names this address.
+    assert.ok(view.panel().querySelector('.user-wizard-preset[data-method="test.app"][data-selected]'));
+    assert.match(view.panel().querySelector('[data-method="browser"]')?.textContent ?? "", /https:\/\/polyth\.example\.org/);
+    await view.click(view.submit());
+
+    assert.deepEqual(issued, [{ member: true, shareableAddress: "https://polyth.example.org", accountId: "usr_new", name: "Iryna Petrenko" }]);
+    assert.equal(calls.some((call) => call.path === "/api/auth/accounts/usr_new/invitation"), false, "no web link is made beside it");
+    const text = view.panel().textContent ?? "";
+    assert.match(text, /Connection link/);
+    assert.ok(text.includes("https://polyth.app/join#v=1&t=abc"));
+    assert.match(text, /Works once\./);
+    assert.match(text, /Polyth on their device connects to this server/);
+    assert.equal(view.panel().querySelector(".user-wizard-connect"), null, "no second Link offer");
+    await view.unmount();
+  });
+});
+
+test("a way in that doesn't fit the person stays visible but disabled, and the browser is chosen", async () => {
+  await withInviteMethod({
+    label: "Polyth app",
+    detail: "Over Polyth Link.",
+    available: ({ member }: { member: boolean }) => member ? true : "Only for Space members.",
+    preferred: () => true,
+    issue: async () => { throw new Error("must not be asked"); },
+  }, async () => {
+    const view = await mount();
+    const [name] = [...view.panel().querySelectorAll<HTMLInputElement>(".user-wizard-body input")];
+    await view.type(name!, "Iryna Petrenko");
+    await view.click(view.submit());
+    await view.click(view.panel().querySelector('.user-wizard-preset[data-preset="account"] input')!);
+    await view.click(view.submit());
+
+    const app = view.panel().querySelector<HTMLElement>('.user-wizard-preset[data-method="test.app"]')!;
+    assert.equal(app.querySelector<HTMLInputElement>("input")!.disabled, true);
+    assert.match(app.textContent ?? "", /Only for Space members\./);
+    assert.ok(view.panel().querySelector('.user-wizard-preset[data-method="browser"][data-selected]'));
+    await view.click(view.submit());
+    assert.match(view.panel().textContent ?? "", /can sign in now/);
+    await view.unmount();
+  });
+});
+
+test("when the chosen way in fails, the person is still created and gets the password", async () => {
+  await withInviteMethod({
+    label: "Polyth app",
+    detail: "Over Polyth Link.",
+    preferred: () => true,
+    issue: async () => { throw Object.assign(new Error("Polyth Link isn't running on this server."), { code: "unavailable" }); },
+  }, async () => {
+    const view = await mount();
+    const [name] = [...view.panel().querySelectorAll<HTMLInputElement>(".user-wizard-body input")];
+    await view.type(name!, "Iryna Petrenko");
+    const password = view.panel().querySelectorAll<HTMLInputElement>(".user-wizard-body input")[2]!.value;
+    await view.click(view.submit());
+    await view.click(view.submit());
+    await view.click(view.submit());
+
+    const text = view.panel().textContent ?? "";
+    assert.match(text, /the Polyth app invitation couldn’t be made/);
+    assert.ok(text.includes(password), "the temporary password is the way in");
+    assert.ok(calls.some((call) => call.path === "/api/auth/accounts/usr_new/invitation"), "the web link is still tried");
+    await view.unmount();
+  });
+});
+
+test("Users reads who joined and whose link is still open from every invite method", async () => {
+  const { inviteStatuses } = await import("../src/components/settings/inviteMethods.ts");
+  const method = (answer: () => Promise<unknown>) => ({ invitations: answer }) as never;
+  const statuses = await inviteStatuses([
+    method(async () => ({ pending: [{ accountId: "ann", expiresAt: 50 }, { accountId: "bo", expiresAt: 60 }], joined: [{ accountId: "cy", at: 10 }] })),
+    // Joining wins over a newer link (a second device); the newest join counts.
+    method(async () => ({ pending: [], joined: [{ accountId: "bo", at: 20 }, { accountId: "cy", at: 30 }] })),
+    method(async () => { throw new Error("offline"); }),
+    method(async () => ({ pending: "nope", joined: [{ accountId: 7, at: 1 }] })),
+    {} as never,
+  ]);
+  assert.deepEqual([...statuses].sort(), [["ann", { until: 50 }], ["bo", { joined: 20 }], ["cy", { joined: 30 }]]);
 });

@@ -24,13 +24,13 @@ import type {
  */
 
 /** A status the automation may move a task to. */
-export interface AutomationTarget {
+interface AutomationTarget {
   id: string;
   name: string;
   category: TaskTrackerStatusCategory;
 }
 
-export type AutomationResolution =
+type AutomationResolution =
   | { ok: true; target: AutomationTarget }
   | { ok: false; refused: "no-column" | "no-target" };
 
@@ -81,7 +81,7 @@ export function resolveAutomationTarget(
     : { ok: false, refused: "no-column" };
 }
 
-export interface AgentStopInput {
+interface AgentStopInput {
   provider: TaskTrackerProvider;
   taskId: string;
   sessionId: string;

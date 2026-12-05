@@ -17,7 +17,7 @@ export interface ReviewComment {
   createdAt: number;
 }
 
-export type CommentState = "current" | "outdated";
+type CommentState = "current" | "outdated";
 
 /** A comment is current while some hunk in its file still carries its digest. */
 export function commentState(c: ReviewComment, hunks: DiffHunk[]): CommentState {

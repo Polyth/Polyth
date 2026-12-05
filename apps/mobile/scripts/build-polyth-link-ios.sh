@@ -53,3 +53,6 @@ node "$SCRIPT_DIR/configure-ios-notification-service.mjs"
 # Dynamic Island / Lock Screen: add the Live Activity widget extension.
 # POLYTH_IOS_LIVE_ACTIVITY=0 builds the app without it.
 node "$SCRIPT_DIR/configure-ios-live-activity.mjs"
+# Companion Apple Watch app (watchOS target embedded in the iOS app) plus the
+# iPhone-side bridge it talks to. POLYTH_IOS_WATCH=0 builds the app without it.
+node "$SCRIPT_DIR/configure-ios-watch.mjs"

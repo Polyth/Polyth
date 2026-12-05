@@ -44,7 +44,6 @@ import type {
   SessionPersistence,
   SessionPerson,
   SessionProjection,
-  SessionRef,
   SessionStartRequest,
   StartSessionResult,
   SecureSafeService,
@@ -321,6 +320,154 @@ export interface ServerPersonDataVolume {
 
 export const SERVER_PERSON_DATA_VOLUME =
   serverServiceKey<ServerPersonDataVolume>("server.person-data-volume");
+
+/** What one automatic-update install attempt left behind. */
+export interface SelfUpdateResult {
+  ok: boolean;
+  /** What the install holds now (its version or revision), when readable. */
+  installed: string | null;
+  message: string;
+  /** The source does not offer that release yet (a tap behind GitHub). */
+  notYet?: boolean;
+}
+
+/** How this server installs its own updates. The packaged server's host passes
+ *  its npm or Homebrew driver; a package may contribute one for another kind
+ *  of install (a source checkout) through `SERVER_SELF_UPDATE`. The host
+ *  decides when (no chat working) and restarts through its service. */
+export interface ServerSelfUpdater {
+  kind: "npm" | "homebrew" | "checkout";
+  /** Why this install cannot update itself (no service restarts it, the
+   *  install is not writable…), or null. Read again at every check. */
+  readonly unavailable: string | null;
+  /** What runs now, when releases are not named by the server's version (a
+   *  checkout's revision). Also settles the previous update after a restart. */
+  current?(): Promise<string>;
+  /** Where updates come from, for the person (`origin/devel`). */
+  source?(): string | null;
+  /** The newest update this install's source offers. Throws with a plain
+   *  reason when it cannot update now (local changes, a diverged branch). */
+  newest(current: string): Promise<string | null>;
+  /** Whether `candidate` replaces `current`; release order when absent. */
+  isNewer?(candidate: string, current: string): boolean;
+  /** Installs `target` and checks the result. Never restarts anything. */
+  apply(target: string, current: string): Promise<SelfUpdateResult>;
+}
+
+/** Self-update drivers contributed by packages. The host uses one only when a
+ *  service restarts this process after it exits for an update, and never
+ *  over the driver its own host passed. One driver at a time. */
+export interface ServerSelfUpdateDrivers {
+  /** The service that restarts this server on an unsuccessful exit, or null. */
+  readonly restartingService: string | null;
+  contribute(driver: ServerSelfUpdater): Disposable;
+}
+
+export const SERVER_SELF_UPDATE =
+  serverServiceKey<ServerSelfUpdateDrivers>("server.self-update");
+
+/** A Space of another Polyth server that one person on this server joined
+ *  through Polyth Link (docs/architecture/polyth-link.md "Joined Spaces").
+ *  It belongs to that person alone: no one else on this server sees it. */
+export type JoinedSpace = import("@polyth/contracts").JoinedSpaceDto;
+
+/** Where a request goes while a joined Space is active. The host decides
+ *  which paths follow the Space (forwarded) and which stay on this server;
+ *  the service only carries a request it is handed, as the person's paired
+ *  device on the other server, and never forwards this server's cookies,
+ *  authorization or CSRF headers. */
+export interface JoinedSpacesService {
+  /** The joined Spaces of one person (cached lists; never another person's). */
+  list(userId: string): JoinedSpace[];
+  /** The joined Space with this id, only when it is this person's. */
+  get(userId: string, joinedSpaceId: string): JoinedSpace | undefined;
+  /** Sends one HTTP request to the other server in that Space and streams
+   *  the answer back. `path` is the canonical path with its query. */
+  forwardHttp(userId: string, joinedSpaceId: string, input: {
+    method: string;
+    path: string;
+    req: import("node:http").IncomingMessage;
+    res: import("node:http").ServerResponse;
+  }): Promise<void>;
+  /** Hands a WebSocket upgrade (`/ws`) to the other server in that Space. */
+  forwardUpgrade(userId: string, joinedSpaceId: string, input: {
+    path: string;
+    req: import("node:http").IncomingMessage;
+    socket: import("node:stream").Duplex;
+    head: Buffer;
+  }): Promise<void>;
+  /** This server's own name, as its owner chose it; "" when none was chosen.
+   *  The Space switcher heads this server's Spaces with it beside the other
+   *  servers' names. Never the host name. */
+  serverName?(): string;
+}
+
+export const SERVER_JOINED_SPACES =
+  serverServiceKey<JoinedSpacesService>("server.joined-spaces");
+
+/** Notices for one person that no session of this server owns: today, those
+ *  a joined Space's own server raised for the person (a mention, a message,
+ *  an approval or question, a finished turn). The host files them in the
+ *  person's notification list and sends them to the person's devices like
+ *  any other, by the person's notification settings, tagged with
+ *  `record.joinedSpace`; they never enter a session's history. A later
+ *  notice with the same `key` replaces the earlier one. */
+export interface ServerPersonNotices {
+  deliver(userId: string, record: import("@polyth/contracts").NotificationRecord & {
+    joinedSpace: NonNullable<import("@polyth/contracts").NotificationRecord["joinedSpace"]>;
+  }): void;
+  /** The other server cleared it (read there, answered, withdrawn). */
+  withdraw(userId: string, key: string): void;
+  /** A notice about this server for one person in one of their Spaces here
+   *  (someone accepted their invitation): filed in that Space's inbox and
+   *  alerted like a person's message; opening it shows `settings`. Dropped
+   *  when the person cannot read that Space's notifications. */
+  notify(account: { userId: string; spaceId: string }, notice: {
+    key: string;
+    title: string;
+    body: string;
+    /** The person the notice is about, drawn as their monogram. */
+    author?: { userId: string; name: string };
+    settings: { pageId: string; itemId?: string };
+  }): void;
+}
+
+export const SERVER_PERSON_NOTICES =
+  serverServiceKey<ServerPersonNotices>("server.person-notices");
+
+/** Spoken notices for one person (a reminder an agent was asked to say).
+ *  The package that speaks owns the words, the voice and the timing; the host
+ *  owns the clip's storage, the person's inbox and every device delivery
+ *  (packages/server/src/notificationSounds.ts, docs/mobile/native-push-content.md). */
+export interface ServerVoiceNotices {
+  /** Keeps a one-off clip for one person until `expiresAt` and asks that
+   *  person's open apps to install it now (a phone then plays it from a push
+   *  even while closed). `wav` is 16-bit PCM WAV, 8–48 kHz, at most 29.5 s and
+   *  2 MiB. Returns its opaque `NOTIFICATION_SOUND_NAME`. Throws `{code:
+   *  "invalid"}` for a clip outside those limits. */
+  prepare(account: { userId: string; spaceId: string }, clip: { wav: Buffer; expiresAt: number }): string;
+  /** Files a `reminder` notice in the person's inbox and alerts their devices
+   *  by their notification settings. `sound` (from `prepare`) plays on a phone
+   *  that holds it, else the phone's usual sound; an open Polyth plays it
+   *  in-app. `sessionId`/`projectId` name the chat it came from, if any, so
+   *  opening the notice opens that chat. A later notice with the same `key`
+   *  replaces the earlier one. Resolves once filed; device delivery goes on. */
+  deliver(account: { userId: string; spaceId: string }, notice: {
+    key: string;
+    title: string;
+    body: string;
+    sound?: string;
+    sessionId?: string;
+    projectId?: string;
+  }): Promise<void>;
+}
+
+export const SERVER_VOICE_NOTICES =
+  serverServiceKey<ServerVoiceNotices>("server.voice-notices");
+
+/** True for an id shaped like a joined Space's (not proof that it is one). */
+export const isJoinedSpaceId = (value: string | null | undefined): value is string =>
+  typeof value === "string" && /^rmt_[0-9a-f]{24}$/.test(value);
 
 /** An event source a package offers agents (Monitoring, Git, Home Assistant…). */
 export interface AgentEventSourceDescriptor {

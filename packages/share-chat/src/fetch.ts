@@ -18,7 +18,7 @@ export type ShareHttpTransport = (
   init: PinnedHttpRequest,
 ) => Promise<PinnedHttpResult>;
 
-export interface FetchSharePageOptions {
+interface FetchSharePageOptions {
   signal?: AbortSignal;
   resolve?: Resolver;
   transport?: ShareHttpTransport;
@@ -36,9 +36,9 @@ export interface FetchedSharePage {
 }
 
 export const SHARE_FETCH_USER_AGENT = "Mozilla/5.0 (compatible; Polyth/1.0; +https://polyth.app)";
-export const SHARE_FETCH_TIMEOUT_MS = 20_000;
+const SHARE_FETCH_TIMEOUT_MS = 20_000;
 /** Hard cap on the wire and again after decompression. */
-export const SHARE_FETCH_MAX_BYTES = 8 * 1024 * 1024;
+const SHARE_FETCH_MAX_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 

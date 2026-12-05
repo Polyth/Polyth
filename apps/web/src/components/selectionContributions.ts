@@ -8,9 +8,9 @@ import { useSlotVersion } from "./slots/SlotHost.ts";
 import type { LucideIcon } from "./ui/index.ts";
 import { PluginIcon } from "./ui/index.ts";
 
-export const SELECTION_ACTIONS_SLOT = "session.selection.actions";
+const SELECTION_ACTIONS_SLOT = "session.selection.actions";
 
-export interface SelectionActionContribution {
+interface SelectionActionContribution {
   id: string;
   label: string;
   title: string;
@@ -27,7 +27,7 @@ const resolve = (value: unknown): string | undefined => {
   return typeof text === "string" && text.trim() ? text.trim() : undefined;
 };
 
-export function selectionActionContribution(item: SlotItem): SelectionActionContribution | null {
+function selectionActionContribution(item: SlotItem): SelectionActionContribution | null {
   const meta = isRecord(item.meta?.selectionAction) ? item.meta.selectionAction as Partial<SelectionActionSlotMeta> : null;
   const label = resolve(meta?.label);
   if (!meta || !label || typeof meta.run !== "function") return null;

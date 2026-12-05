@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { Window } from "happy-dom";
+import type { WebPackageHost, WebPageHandle } from "@polyth/web-sdk";
 import type { BrowserContext, BrowserSessionDto } from "@polyth/contracts";
 import { setClientReliabilityContext } from "../../../apps/web/src/reliabilityContext.ts";
 
@@ -303,5 +304,34 @@ test("Browser pages follow the app's light/dark appearance by media emulation, n
     await view.unmount();
     await setAppearance(null);
     for (const tab of svc.list()) await svc.close(tab.id);
+  }
+});
+
+test("the toolbar offers the page to browser.page.actions only while there is a frame", async () => {
+  api.browserList = async () => [tab("a", "one")];
+  api.browserGet = async () => tab("a", "one");
+  api.browserCapability = async () => ({ available: true, engine: "fake" });
+  const seen: Array<{ slot: string; context: Record<string, unknown> }> = [];
+  const Slot = ({ slot, context }: { slot: string; context: Record<string, unknown> }) => {
+    seen.push({ slot, context });
+    return createElement("span", { "data-testid": "page-actions" });
+  };
+  const container = document.createElement("div"); document.body.append(container);
+  const root = createRoot(container);
+  const host = { ui: { Slot } } as unknown as WebPackageHost;
+  try {
+    await act(async () => { root.render(createElement(PreviewView, { projectId: "p", sessionId: "one", host })); });
+    assert.equal(seen.length, 0, "no frame yet");
+    await act(async () => latestSocket().frame("first-image"));
+    assert.equal(container.querySelectorAll('[data-testid="page-actions"]').length, 1);
+    const { slot, context: first } = seen.at(-1)!;
+    assert.equal(slot, "browser.page.actions");
+    assert.deepEqual([first.projectId, first.sessionId, typeof first.compact], ["p", "one", "boolean"]);
+    const page = first.page as WebPageHandle;
+    assert.equal(page.id, "a");
+    await act(async () => latestSocket().frame("second-image", 4));
+    assert.equal(seen.at(-1)!.context.page, page, "one handle per browser tab");
+  } finally {
+    await act(async () => root.unmount()); container.remove(); Object.assign(api, original);
   }
 });

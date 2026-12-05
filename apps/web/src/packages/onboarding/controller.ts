@@ -7,14 +7,14 @@ import { isPackageTourAutoShow, markPackageTourSeen, skipAllPackageTours } from 
 
 /** "first-run" = auto-shown on first visit; "preview" = explicit replay from
  * Settings → Packages, shown regardless of skip flags. */
-export type PackageTourMode = "first-run" | "preview";
+type PackageTourMode = "first-run" | "preview";
 
 /** How a tour closed: "dismiss" (Esc / scrim click) persists nothing so the
  * tour returns on the next app session; "skip" and "done" mark the package
  * seen; "skip-all" turns auto-show off for every package. */
-export type PackageTourCloseReason = "dismiss" | "skip" | "skip-all" | "done";
+type PackageTourCloseReason = "dismiss" | "skip" | "skip-all" | "done";
 
-export interface PackageTourState {
+interface PackageTourState {
   tour: PackageOnboardingTour;
   mode: PackageTourMode;
   step: number;

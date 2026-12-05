@@ -76,15 +76,15 @@ export default function InsightCard({
   return (
     <article className="coach-proposal-card coach-insight-card" aria-label={t("coach.insight.aria")}>
       <div className="coach-proposal-head">
-        <span className="coach-proposal-kind">{t("coach.insight.kind")}</span>
-        <span className={`coach-proposal-status is-${status}`} role="status">{statusLabel(status)}</span>
+        <span className="coach-proposal-kind ui-meta">{t("coach.insight.kind")}</span>
+        <span className={`coach-proposal-status ui-meta is-${status}`} role="status">{statusLabel(status)}</span>
       </div>
       <strong className="coach-proposal-title">{statement}</strong>
       <p className="coach-proposal-detail">
         {t("coach.insight.summary", { confidence: confidenceLabel(confidence), count: evidenceCount })}
       </p>
       {error && <p className="coach-proposal-error" role="alert">{error}</p>}
-      {!insight && !error && <span className="coach-proposal-loading" role="status">{t("coach.insight.loading")}</span>}
+      {!insight && !error && <span className="coach-proposal-loading ui-meta" role="status">{t("coach.insight.loading")}</span>}
       {insight?.status === "candidate" && (
         <div className="coach-proposal-actions">
           <Button size="sm" variant="primary" busy={busy === "accept"} disabled={busy !== null} onClick={() => void act("accept")}>{t("coach.insight.status.useful")}</Button>

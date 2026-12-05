@@ -1,11 +1,11 @@
 import type { PlannerCadence, PlannerTarget, PlannerTask, PlannerTaskInput } from "./model.ts";
 
-export type PlannerCadenceLike = {
+type PlannerCadenceLike = {
   kind?: string;
   cadence?: { kind?: string } | null;
 };
 
-export function isOnceCadence(task: PlannerCadenceLike): boolean {
+function isOnceCadence(task: PlannerCadenceLike): boolean {
   if (task.cadence?.kind === "at") return true;
   return task.kind === "at";
 }

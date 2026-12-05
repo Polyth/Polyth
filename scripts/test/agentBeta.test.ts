@@ -2,15 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 const BASE_TYPESCRIPT_FILES = [
   "scripts/agent-beta.ts",
+  "scripts/agentBetaLifecycle.ts",
+  "scripts/agentBetaServerGuard.ts",
   "packages/harness-runtime/src/agentBeta.ts",
   "packages/server/src/index.ts",
   "packages/server/src/sessions.ts",
@@ -73,11 +75,13 @@ const freePort = (): Promise<number> => new Promise((resolvePort, reject) => {
   });
 });
 
-const readyFrom = (child: ChildProcess): Promise<{ url: string; dataDir: string }> => new Promise((resolveReady, rejectReady) => {
+type Ready = { url: string; dataDir: string; pid: number };
+
+const readyFrom = (child: ChildProcess): Promise<Ready> => new Promise((resolveReady, rejectReady) => {
   let stdout = "";
   let stderr = "";
   let settled = false;
-  const finish = (error?: Error, value?: { url: string; dataDir: string }) => {
+  const finish = (error?: Error, value?: Ready) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
@@ -87,9 +91,9 @@ const readyFrom = (child: ChildProcess): Promise<{ url: string; dataDir: string 
     const match = stdout.match(/^POLYTH_AGENT_BETA_READY (\{[^\n]+\})$/m);
     if (!match) return;
     try {
-      const value = JSON.parse(match[1]!) as { url?: unknown; dataDir?: unknown };
+      const value = JSON.parse(match[1]!) as { url?: unknown; dataDir?: unknown; pid?: unknown };
       if (typeof value.url !== "string" || typeof value.dataDir !== "string") throw new Error("invalid ready payload");
-      finish(undefined, { url: value.url, dataDir: value.dataDir });
+      finish(undefined, { url: value.url, dataDir: value.dataDir, pid: typeof value.pid === "number" ? value.pid : 0 });
     } catch (error) {
       finish(error instanceof Error ? error : new Error(String(error)));
     }
@@ -201,4 +205,60 @@ test("agent beta launcher serves no-login UI state, keeps settings writable, blo
   }
   assert.ok(dataDir, "beta data directory was not reported");
   assert.equal(existsSync(dataDir), false, "beta data directory must be removed after launcher exit");
+});
+
+/** Running and not a zombie waiting to be reaped by its new parent. */
+const running = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return !/^[ZX]$/.test(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0] ?? "");
+  } catch {
+    return true;
+  }
+};
+
+test("a SIGKILLed agent beta launcher takes its server and temporary data with it", async () => {
+  const port = await freePort();
+  let child: ChildProcess | undefined;
+  let serverPid = 0;
+  let tempRoot = "";
+  try {
+    child = spawn(process.execPath, [
+      "--experimental-strip-types",
+      "scripts/agent-beta.ts",
+      "--no-build",
+      "--port", String(port),
+      "--project", ROOT,
+    ], {
+      cwd: ROOT,
+      env: process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    const ready = await readyFrom(child);
+    serverPid = ready.pid;
+    tempRoot = dirname(ready.dataDir);
+    assert.ok(serverPid > 0, "beta server pid was not reported");
+    assert.equal(existsSync(join(tempRoot, "owner.json")), true, "beta temp root must record its owner");
+
+    const exited = new Promise<void>((resolveExit) => child!.once("exit", () => resolveExit()));
+    // No handler runs on SIGKILL: only the server-side guard can clean up.
+    child.kill("SIGKILL");
+    await exited;
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline && (running(serverPid) || existsSync(tempRoot))) {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 200));
+    }
+    assert.equal(running(serverPid), false, "beta server must stop once its launcher is gone");
+    assert.equal(existsSync(tempRoot), false, "beta temp root must be removed once its launcher is gone");
+  } finally {
+    if (child) await stopChild(child);
+    if (serverPid && running(serverPid)) process.kill(serverPid, "SIGKILL");
+    if (tempRoot && existsSync(tempRoot)) rmSync(tempRoot, { recursive: true, force: true });
+  }
 });

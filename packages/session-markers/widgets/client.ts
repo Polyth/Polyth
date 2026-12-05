@@ -3,26 +3,19 @@
 // marker tool call lands, when the window comes back, and on a slow timer.
 import { useSyncExternalStore } from "react";
 import { createApiTransport, type Unregister, type WebPackageHost } from "@polyth/web-sdk";
-import {
-  BUILT_IN_MARKERS,
-  type MarkedSession,
-  type MarkerDefinition,
-  type MarkerDefinitionInput,
-  type MarkersSnapshot,
-  type SessionMarker,
-} from "../src/markers.ts";
+import { BUILT_IN_MARKERS, type MarkerDefinition, type MarkerDefinitionInput, type MarkersSnapshot, type SessionMarker } from "../src/markers.ts";
 
 const api = createApiTransport();
 const PATH = "/api/session-markers";
 const TOOL_NAME = "polyth_session_markers";
 const POLL_MS = 60_000;
 
-export interface MarkerAdditionInput {
+interface MarkerAdditionInput {
   marker: string;
   note?: string;
 }
 
-export interface MarkerChangeInput {
+interface MarkerChangeInput {
   sessionIds: readonly string[];
   add?: readonly MarkerAdditionInput[];
   remove?: readonly string[];
@@ -118,8 +111,6 @@ export function useDefinitions(): readonly MarkerDefinition[] {
   // Until the first answer the predefined markers are already known.
   return useSyncExternalStore(subscribe, getDefinitions, () => BUILT_IN_MARKERS);
 }
-
-export const markedSessions = (snapshot: MarkersSnapshot | null): readonly MarkedSession[] => snapshot?.sessions ?? [];
 
 /** Keep the snapshot current while the package is active. */
 export function connectMarkers(host: WebPackageHost): Unregister {

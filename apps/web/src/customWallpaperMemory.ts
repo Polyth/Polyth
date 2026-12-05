@@ -18,7 +18,7 @@ const RECORD_OVERHEAD = 40;
 /** The first edge keeps a phone's cover crop crisp. */
 const STORE_LADDER = { edges: [1600, 1280, 1024, 800, 640], qualities: [0.72, 0.5] };
 
-export interface CustomWallpaper {
+interface CustomWallpaper {
   /** Whether it is the wallpaper, or only offered in the picker. */
   active: boolean;
   image: string;

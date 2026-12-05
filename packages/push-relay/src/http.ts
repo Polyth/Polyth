@@ -6,7 +6,7 @@ import { RelayFault } from "./types.ts";
 const MAX_BODY = 8 * 1024;
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
 
-export interface RelayHttpOptions {
+interface RelayHttpOptions {
   testMode?: boolean;
   /** Explicit only: a reverse proxy is responsible for TLS before this HTTP listener. */
   tlsTerminated?: boolean;
@@ -15,7 +15,7 @@ export interface RelayHttpOptions {
   trustedProxy?: string;
 }
 
-export interface RelayListenOptions extends RelayHttpOptions {
+interface RelayListenOptions extends RelayHttpOptions {
   host: string;
   port: number;
 }

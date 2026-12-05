@@ -71,7 +71,7 @@
 }
 
 .fusion-view .fusion-setup .fusion-preselection {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .fusion-view .fusion-result-status {

@@ -36,9 +36,6 @@ export const assistantTime = (m: AssistantMsg): number => m.completedAt ?? m.tim
 
 export const sentName = (ms: number, locale?: string): string =>
   tr("messageActions.sentAt", { date: timeFull(ms, locale) });
-export const completedName = (ms: number, locale?: string): string =>
-  tr("messageActions.completedAt", { date: timeFull(ms, locale) });
-
 export const revertActionName = (ms: number, locale?: string): string =>
   tr("messageActions.revertSentAt", { date: timeFull(ms, locale) });
 export const forkActionName = (ms: number, locale?: string): string =>
@@ -51,8 +48,6 @@ export function copyActionName(role: "user" | "assistant", format: "markdown" | 
     format: format === "markdown" ? tr("common.markdown") : tr("common.json"),
   });
 }
-
-export const COPY_REASONING_NAME = tr("messageActions.copyReasoning");
 
 export const reasoningToggleName = (open: boolean): string =>
   open ? tr("messageActions.hideReasoning") : tr("messageActions.showReasoning");
@@ -124,7 +119,7 @@ export function copyAnnouncement(kind: "markdown" | "json" | "reasoning" | "fail
 export const copyMarkdown = (m: UserMsg | AssistantMsg): string => m.text;
 
 /** Attachment fields safe to leave the app: no id, url, path, or range. */
-export function sanitizeCopyAttachments(
+function sanitizeCopyAttachments(
   attachments: readonly AttachmentRef[] | undefined,
 ): Array<{ name: string; mime: string; size?: number; kind?: string }> | undefined {
   if (!attachments || attachments.length === 0) return undefined;
@@ -342,7 +337,7 @@ export function shouldApplySeed(record: SeedRecord | null, key: string): boolean
   return record === null || record.key !== key;
 }
 
-export type DraftState = "seed" | "edited" | "cleared" | "none";
+type DraftState = "seed" | "edited" | "cleared" | "none";
 
 /** Untouched seed vs deliberate edit vs deliberate clear, derived from the
  *  stored record and the current draft text. */

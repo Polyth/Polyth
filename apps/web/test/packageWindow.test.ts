@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { transitionPaneWindow, type PaneWindowState } from "../src/workspace/panePrefs.ts";
 import { clampPaneDimension } from "../src/workspace/panePrefs.ts";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 import { pathBelongsToPackageWindow } from "../src/components/ui/PackageWindowContext.ts";
 
 const dynamic: PaneWindowState = { mode: "dynamic", previousMode: "dynamic" };
@@ -250,9 +251,10 @@ test("a docked package window and its launcher strip share one frame and one edg
   // Both the missing edge and the wrong backdrop are asserted here.
   assert.match(
     css,
-    /body\[data-hide-borders="true"\] \.railbar:has\(> \.rail-dynamic\) > \.rail-dynamic \{[^}]*border-block-color: var\(--contour\) !important;[^}]*background-clip: padding-box !important;\s*\}/,
+    /body\[data-hide-borders="true"\] \.railbar:has\(> \.rail-dynamic\) > \.rail-dynamic \{[^}]*border-block-color: var\(--contour\);[^}]*background-clip: padding-box;\s*\}/,
     "the floating window keeps the same block edge its rail host keeps, composited over the same backdrop",
   );
+  assertInAppearanceLayer(css, 'body[data-hide-borders="true"] .railbar:has(> .rail-dynamic) > .rail-dynamic {', "the floating window edge sits in the appearance layer");
 });
 
 test("window motion keeps the frame opaque and the corners continuous", async () => {

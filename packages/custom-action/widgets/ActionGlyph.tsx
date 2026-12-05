@@ -6,7 +6,7 @@ import type { ActionColor } from "../src/actionModel.ts";
 import { glyphFor } from "./icons.ts";
 import type { TileState } from "./tileState.ts";
 
-export type GlyphSize = "bare" | "sm" | "md" | "lg" | "xl";
+type GlyphSize = "bare" | "sm" | "md" | "lg" | "xl";
 
 const ICON_SIZE = { bare: "md", sm: "sm", md: "md", lg: "xl", xl: "xl" } as const;
 

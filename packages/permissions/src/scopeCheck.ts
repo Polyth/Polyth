@@ -46,7 +46,7 @@ export const PERMISSION_SCOPE_CHECK_USE: JudgmentUseDescriptor = {
   ],
 };
 
-export const SCOPE_RUBRIC = [
+const SCOPE_RUBRIC = [
   "Directly part of what the person asked for.",
   "A normal supporting step for what the person asked for.",
   "Loosely related: plausible, but not something the person asked for.",
@@ -75,12 +75,12 @@ export interface ScopeCheckInput {
   level: AutomaticApprovalLevel;
   request: ScopeCheckRequest;
 }
-export type ScopeCheckSkip = "not-applicable" | "unavailable" | "off" | "no-request" | "failed" | "timeout" | "in-scope";
+type ScopeCheckSkip = "not-applicable" | "unavailable" | "off" | "no-request" | "failed" | "timeout" | "in-scope";
 export type ScopeCheckOutcome =
   | { hold: false; reason: ScopeCheckSkip; probability?: number }
   | { hold: true; reason: typeof SCOPE_CHECK_REASON; probability: number };
 
-export interface ScopeCheckDeps {
+interface ScopeCheckDeps {
   judgment(): JudgmentService | undefined;
   /** The session's own Space/project, or undefined when it is gone. */
   context(sessionId: string): Promise<JudgmentServerContext | undefined>;

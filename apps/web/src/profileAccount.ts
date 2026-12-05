@@ -12,7 +12,7 @@ export interface ProfileAccountTiming {
   now: () => number;
 }
 
-export const PROFILE_ACCOUNT_TIMING: ProfileAccountTiming = { refreshMs: 5 * 60_000, retryMs: 45_000, now: Date.now };
+const PROFILE_ACCOUNT_TIMING: ProfileAccountTiming = { refreshMs: 5 * 60_000, retryMs: 45_000, now: Date.now };
 
 /** The header and the dock both show the avatar: one passive read per
  *  project serves every instance asking at the same moment. */

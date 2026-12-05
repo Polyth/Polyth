@@ -4,7 +4,7 @@
 import { tr } from "./i18n/index.ts";
 import { notify } from "./notify/store.ts";
 
-export const WEB_UPDATE_NOTIFICATION_ID = "host.web-update";
+const WEB_UPDATE_NOTIFICATION_ID = "host.web-update";
 
 export function offerWebUpdate(_serverBuildId: string, reload: () => void): void {
   notify({

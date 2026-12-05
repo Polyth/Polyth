@@ -46,10 +46,10 @@ export default function WalkBar({ host, sessionId }: { host: WebPackageHost; ses
     setBookmarkWalk(null);
   };
   return fold(true, (
-    <div className="bm-walk" role="toolbar" aria-label={tr("bookmarks.walk.label")} onKeyDown={onKeyDown}>
+    <div className="bm-walk ui-meta" role="toolbar" aria-label={tr("bookmarks.walk.label")} onKeyDown={onKeyDown}>
       <button type="button" className="bm-walk-open" onClick={() => openBookmarksPane(host)}>
         <span className="bm-walk-at">{tr("bookmarks.walk.position", { index: index + 1, total: places.length })}</span>
-        <bdi className="bm-walk-title">{active.title}</bdi>
+        <bdi className="bm-walk-title ui-ellipsis">{active.title}</bdi>
       </button>
       <IconButton icon={ChevronUpIcon} label={tr("bookmarks.walk.previous")} size="sm" variant="ghost" disabled={index === 0} onClick={() => void step(-1)} />
       <IconButton icon={ChevronDownIcon} label={tr("bookmarks.walk.next")} size="sm" variant="ghost" disabled={index === places.length - 1} onClick={() => void step(1)} />

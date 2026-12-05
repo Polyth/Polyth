@@ -52,7 +52,7 @@ display: flex; gap: 6px; flex-wrap: wrap;
 width: 10px; height: 10px; padding: 0; border-radius: 50%; background: var(--elevated); border-color: var(--border);
 }
 .walkthrough-page .step-dot.current {
-outline: 2px solid var(--accent); outline-offset: 1px;
+outline: 2px solid var(--accent-text); outline-offset: 1px;
 }
 .walkthrough-page .step-dot.approved {
 background: var(--green); border-color: var(--green);
@@ -129,9 +129,6 @@ font-weight: 600; font-size: 14px;
 }
 .walkthrough-stop {
 display: flex; flex-direction: column; gap: 4px;
-}
-.walkthrough-stop-explain {
-font-size: var(--font-meta); color: var(--muted);
 }
 .walkthrough-page {
 width: 100%;
@@ -238,7 +235,7 @@ content: "";
 }
 
 .walkthrough-page .step-dot.current::before {
-outline: 2px solid var(--accent); outline-offset: 2px;
+outline: 2px solid var(--accent-text); outline-offset: 2px;
 }
 
 .walkthrough-page .step-dot.approved::before {
@@ -317,8 +314,8 @@ grid-column: 1;
 .wt-replay-chip-count { flex: none; min-width: 2ch; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (hover: hover) { .wt-replay-chip:hover:where(:not(:disabled)) { border-color: var(--border); color: var(--text); } }
 .wt-replay-chip.active { border-color: var(--accent-line); background: var(--accent-wash); color: var(--text); }
-.wt-replay-chip.active .wt-replay-chip-count { color: var(--accent); }
-.wt-replay-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wt-replay-chip.active .wt-replay-chip-count { color: var(--accent-text); }
+.wt-replay-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .wt-replay-clear { flex: none; }
 .wt-replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .wt-replay-transport { display: flex; flex: none; align-items: center; gap: var(--space-1); }
@@ -356,7 +353,7 @@ grid-column: 1;
 }
 /* Paths stay LTR in RTL locales; the start of the path truncates first so the file name stays visible. */
 .wt-replay-path {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+  flex: 1 1 auto; direction: rtl; text-align: left;
   font-family: var(--mono); font-size: var(--font-meta); font-weight: 600;
 }
 :dir(rtl) .wt-replay-path { text-align: right; }
@@ -366,7 +363,7 @@ grid-column: 1;
 .wt-replay-pane + .wt-replay-pane { border-inline-start: 1px solid var(--border-soft); }
 .wt-replay-pane-title { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-height: var(--control-h-sm); padding: var(--space-1) var(--space-3); font-size: var(--font-meta); color: var(--text-dim); }
 .wt-replay-text { margin: 0; padding: var(--space-2) var(--space-3); max-height: 240px; overflow: auto; font-family: var(--mono); font-size: var(--font-meta); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; border: none; border-radius: 0; direction: ltr; text-align: left; }
-.wt-replay-text:focus-visible, .wt-replay .wt-diff:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wt-replay-text:focus-visible, .wt-replay .wt-diff:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .wt-replay-unknown { padding: var(--space-2) var(--space-3); font-size: var(--font-meta); }
 /* Snippets and diff lines wrap instead of scrolling sideways: touch and
    overlay scrollbars give a clipped line no affordance. Wrapped diff text

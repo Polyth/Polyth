@@ -75,7 +75,7 @@ export default function RewindMarker({
       <Icon icon={UndoIcon} size="sm" className="rewind-marker-icon" />
       <span className="rewind-marker-label">{tr("timeline.rewindMarkerLabel")}</span>
       {files && (
-        <span className="rewind-marker-files" {...(files.detail ? { title: files.detail } : {})}>
+        <span className="rewind-marker-files ui-ellipsis" {...(files.detail ? { title: files.detail } : {})}>
           {files.suffix}
         </span>
       )}

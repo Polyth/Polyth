@@ -26,7 +26,7 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
 /** The totals of a `usage_update`'s `_meta`, when it has them. */
-export const totalsFromUsageUpdate = (update: Record<string, unknown>): Totals | undefined => {
+const totalsFromUsageUpdate = (update: Record<string, unknown>): Totals | undefined => {
     const meta = record(update._meta);
     const input = count(meta?.promptTokens);
     const output = count(meta?.completionTokens);
@@ -35,7 +35,7 @@ export const totalsFromUsageUpdate = (update: Record<string, unknown>): Totals |
 };
 
 /** The totals of a `session/prompt` answer, when it has them. */
-export const totalsFromPromptResult = (result: Record<string, unknown> | undefined): Totals | undefined => {
+const totalsFromPromptResult = (result: Record<string, unknown> | undefined): Totals | undefined => {
     const usage = record(result?.usage);
     const input = count(usage?.inputTokens);
     const output = count(usage?.outputTokens);
@@ -43,7 +43,7 @@ export const totalsFromPromptResult = (result: Record<string, unknown> | undefin
     return { input, output, cached: count(usage?.cachedReadTokens) ?? 0 };
 };
 
-export interface VibeTurnUsageTracker {
+interface VibeTurnUsageTracker {
     /** Every `session/update` of a native session. */
     observe(sessionId: string, update: Record<string, unknown>): void;
     /** When the current turn's prompt echo arrived, if it did. */

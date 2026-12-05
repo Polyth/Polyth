@@ -18,7 +18,7 @@ import { createSessionPeople, peopleDirectory } from "./sessionPeople.ts";
 import { createSpaceGuard, createSpaceServices } from "./spaceScope.ts";
 import type { SpaceGateway, SpaceSessionStore } from "./spaces.ts";
 
-export interface CanonicalSpaceGatewayOptions {
+interface CanonicalSpaceGatewayOptions {
   control: ControlPlane;
   dataDir: string;
   registry: ProjectRegistry;
@@ -118,11 +118,6 @@ export function createCanonicalSpaceGateway(opts: CanonicalSpaceGatewayOptions):
     deployment,
     cookieName: opts.cookieName ?? "polyth_space",
   };
-}
-
-/** Explicit resource-scoped helper for trusted server components. */
-export function canonicalSpaceForResource(gateway: SpaceGateway, userId: string, spaceId: string): SpaceContext {
-  return gateway.resolver.forUser(userId, spaceId);
 }
 
 export { AUDIT };

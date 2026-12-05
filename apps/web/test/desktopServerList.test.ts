@@ -82,9 +82,6 @@ async function mount(servers: ReturnType<typeof fakeServers>["servers"], search 
   return { host, unmount: () => act(async () => { root.unmount(); }) };
 }
 
-const button = (host: Element, text: string) =>
-  [...host.querySelectorAll("button")].find((item) => (item.textContent ?? "").includes(text)) as HTMLButtonElement | undefined;
-
 async function submitAdd(host: Element, value: string): Promise<void> {
   const input = host.querySelector("#desktop-servers-add-input") as HTMLInputElement;
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;
@@ -133,6 +130,24 @@ test("a build without the Link client refuses a pairing link instead of pretendi
   await submitAdd(host, "polyth://pair?v=1&t=abc");
   assert.match(host.querySelector('[role="alert"]')?.textContent ?? "", /can't pair through Polyth Link/);
   assert.equal(calls.some((call) => call.method === "link" && call.args[0] === "pairing.begin"), false);
+  await unmount();
+});
+
+test("an https invitation link pasted with its message pairs with the same canonical link", async () => {
+  const { servers, calls } = fakeServers({
+    link: (method) => method === "pairing.parse"
+      ? { ok: true, result: { hostLabel: "Team box", hostFingerprint: "ab12…cd34", expiresAt: "1" } }
+      : method === "pairing.begin"
+        ? { ok: true, result: { attemptId: "a1", state: "pending", safetyPhrase: ["amber", "river", "stone", "moss"] } }
+        : { ok: false, code: "unavailable" },
+  });
+  const { host, unmount } = await mount(servers);
+  await submitAdd(host, "You are invited. Join here: https://polyth.app/join#v=1&t=abc_DEF-123 It expires in 7 days.");
+  const canonical = "polyth://pair?v=1&t=abc_DEF-123";
+  const parse = calls.find((call) => call.method === "link" && call.args[0] === "pairing.parse");
+  assert.deepEqual((parse?.args[1] as { ticket: string } | undefined)?.ticket, canonical);
+  const begin = calls.find((call) => call.method === "link" && call.args[0] === "pairing.begin");
+  assert.deepEqual((begin?.args[1] as { ticket: string } | undefined)?.ticket, canonical);
   await unmount();
 });
 

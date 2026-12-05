@@ -47,7 +47,7 @@ export function sessionMoveTargets(session: Pick<SessionProjection, "projectId">
 export function canMoveSession(session: MovableSession, projects: readonly Project[]): boolean {
   if (!canMoveSessionAnywhere(session, projects)) return false;
   // Per navigator row, per render: no list built just to ask whether it's empty.
-  return projects.some((project) => !project.parentProjectId && !project.remote && project.id !== session.projectId);
+  return projects.some((project) => !project.parentProjectId && !project.people && !project.remote && project.id !== session.projectId);
 }
 
 /** The chat-level half of {@link canMoveSession}: whether this chat may leave
@@ -64,7 +64,7 @@ export function canMoveSessionAnywhere(session: MovableSession, projects: readon
 // The host only notices the drop; the Git package's `session.checkout.move` slot
 // renders the confirmation, which asks the server and words its answer.
 
-export interface PendingCheckoutMove {
+interface PendingCheckoutMove {
   sessionId: string;
   projectId: string;
   target: SessionCheckoutTarget;

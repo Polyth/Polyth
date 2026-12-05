@@ -10,9 +10,7 @@
 
 .limit-windows-note {
   margin: 0;
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
-  color: var(--muted);
 }
 
 .limit-windows-meter {
@@ -42,9 +40,7 @@
 }
 
 .limit-windows-meter-state {
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
-  color: var(--muted);
 }
 
 .limit-windows-next {
@@ -99,10 +95,8 @@
 .limit-windows-strip-labels {
   position: relative;
   min-height: 1.4em;
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   font-variant-numeric: tabular-nums;
-  color: var(--muted);
 }
 
 .limit-windows-strip-label {

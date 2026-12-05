@@ -80,7 +80,7 @@ export default function PeakPricingSettings(): ReactNode {
             </div>
           ))}
         </div>
-        <p className="peak-pricing-settings-note">{off ? `${text.hidden} ${text.noSchedule}` : text.noSchedule}</p>
+        <p className="peak-pricing-settings-note ui-meta">{off ? `${text.hidden} ${text.noSchedule}` : text.noSchedule}</p>
       </Section>
     </div>
   );

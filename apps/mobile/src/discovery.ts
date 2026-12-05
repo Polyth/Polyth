@@ -9,7 +9,7 @@ export interface DiscoveredPolyth {
   numericPairing: boolean;
 }
 
-export type DiscoveryState = "discovering" | "empty" | "results" | "permission-required" | "error";
+type DiscoveryState = "discovering" | "empty" | "results" | "permission-required" | "error";
 
 export interface DiscoveryUpdate {
   state: DiscoveryState;

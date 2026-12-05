@@ -326,7 +326,7 @@ export default function SshSettings() {
                   options={[["installation", tr("ssh.sshsettings.shared")], ["person", tr("ssh.sshsettings.onlyMe")]]}
                   onChange={(value) => setAddOwner(value)}
                 />
-                <span className="settings-field-hint">{addOwner === "person"
+                <span className="settings-field-hint ui-meta">{addOwner === "person"
                   ? tr("ssh.sshsettings.onlyYouHint")
                   : tr("ssh.sshsettings.sharedHint")}</span>
               </div>

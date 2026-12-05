@@ -13,7 +13,7 @@ import {
 } from "@polyth/mobile/connection-controller";
 import { bootstrapUrlWithNext, LAUNCH_STALL_MS, RESUME_COOLDOWN_MS } from "@polyth/mobile/connection-ui";
 import type { ConnectionMetadata, PolythLinkNative, ProxyLaunch } from "@polyth/mobile/link";
-import { isPairingDeepLink } from "@polyth/mobile/runtime";
+import { isPairingDeepLink, pairingLinkFromText } from "@polyth/mobile/runtime";
 import { applyBackgroundToDom } from "../backgrounds.ts";
 import { POLYTH_MARK_SRC } from "../brandAsset.ts";
 import { installDesktopIntegration } from "../desktop.tsx";
@@ -152,7 +152,7 @@ function ServerRow({ icon, title, detail, current, tone, disabled, busy, onOpen,
         <span className="setup-usage-icon" aria-hidden="true"><Icon icon={icon} size="md" /></span>
         <span className="setup-usage-text">
           <span className="setup-usage-title" dir="auto">{title}</span>
-          <span className="setup-usage-detail" data-tone={tone}>{detail}</span>
+          <span className="setup-usage-detail ui-meta" data-tone={tone}>{detail}</span>
         </span>
         <span className="desktop-servers-trail" aria-hidden="true">
           {busy ? <Spinner size="sm" /> : <Icon icon={current ? CheckIcon : ChevronRightIcon} size="sm" />}
@@ -249,8 +249,9 @@ function DesktopServerList({ servers, query }: { servers: PolythDesktopServersAp
 
   const submitAdd = (event: FormEvent): void => {
     event.preventDefault();
-    const value = input.trim();
-    if (!value) return;
+    const typed = input.trim();
+    if (!typed) return;
+    const value = pairingLinkFromText(typed) ?? typed;
     setOwnError(null);
     if (isPairingDeepLink(value)) {
       if (view?.linkAvailable === false) {
@@ -272,7 +273,7 @@ function DesktopServerList({ servers, query }: { servers: PolythDesktopServersAp
         <img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" />
       </div>
       <h1 id="desktop-servers-title">{title}</h1>
-      {hint && <p className="lock-hint">{hint}</p>}
+      {hint && <p className="lock-hint ui-meta">{hint}</p>}
     </>
   );
 
@@ -467,7 +468,7 @@ function DesktopServerList({ servers, query }: { servers: PolythDesktopServersAp
         <label className="desktop-servers-keep">
           <span className="setup-usage-text">
             <span className="setup-usage-title">{tr("desktop.servers.keepRunning")}</span>
-            <span className="setup-usage-detail">{tr("desktop.servers.keepRunningHint")}</span>
+            <span className="setup-usage-detail ui-meta">{tr("desktop.servers.keepRunningHint")}</span>
           </span>
           <Switch
             checked={view.runLocalServer}

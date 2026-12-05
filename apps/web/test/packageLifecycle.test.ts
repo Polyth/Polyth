@@ -211,8 +211,8 @@ configureWebPackageLoader({
 });
 
 function styleCount(id: string): number {
-  return [...dom.document.querySelectorAll("link[data-polyth-web-package-style]")]
-    .filter((link) => ((link as unknown as HTMLLinkElement).href.includes(`/packages/${id}/`))).length;
+  return [...dom.document.querySelectorAll("style[data-polyth-web-package-style]")]
+    .filter((style) => ((style as unknown as HTMLStyleElement).dataset.polythWebPackageStyle ?? "").includes(`/packages/${id}/`)).length;
 }
 
 test("disabled packages never import, factory, install, style, or register", async () => {

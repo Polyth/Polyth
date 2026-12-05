@@ -13,14 +13,14 @@ import type {
 /** Visible caps. Counts travel beside every list so the UI can say "+N" and
  *  never has to render an endless column to be honest about the total. */
 export const TODAY_VISIBLE = 5;
-export const OVERDUE_VISIBLE = 3;
-export const UPCOMING_VISIBLE = 3;
-export const GOALS_VISIBLE = 3;
-export const ROUTINES_VISIBLE = 5;
+const OVERDUE_VISIBLE = 3;
+const UPCOMING_VISIBLE = 3;
+const GOALS_VISIBLE = 3;
+const ROUTINES_VISIBLE = 5;
 
 /** A routine that falls due on the projected day, with the user's decision for
  *  that day when one exists. Undefined status means "still open". */
-export interface CoachDueRoutine {
+interface CoachDueRoutine {
   routine: CoachRoutine;
   dateKey: string;
   status?: CoachOccurrenceStatus;
@@ -31,7 +31,7 @@ export interface CoachDueRoutine {
  * commitment can never be promoted here, which is the whole point of keeping
  * today, attention and upcoming apart.
  */
-export interface CoachToday {
+interface CoachToday {
   focus?: CoachCommitment;
   actions: CoachCommitment[];
   total: number;
@@ -39,7 +39,7 @@ export interface CoachToday {
 }
 
 /** Work that needs replanning rather than doing. Never merged into Today. */
-export interface CoachAttention {
+interface CoachAttention {
   overdue: CoachCommitment[];
   overdueTotal: number;
   /** More landed on today than the visible cap — a prompt to make room. */
@@ -47,13 +47,13 @@ export interface CoachAttention {
 }
 
 /** Future or deliberately unscheduled work. `next` is a preview, not a task. */
-export interface CoachUpcoming {
+interface CoachUpcoming {
   next?: CoachCommitment;
   items: CoachCommitment[];
   total: number;
 }
 
-export interface CoachHomeProjection {
+interface CoachHomeProjection {
   revision: number;
   /** Local calendar day this projection describes, `YYYY-MM-DD`. */
   date: string;

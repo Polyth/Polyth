@@ -98,11 +98,19 @@ export function createClientSettings(opts: { file: string }): ClientSettingsServ
     // first run, or a hand-mangled file — start from empty account records
   }
 
-  const persist = (): void => {
-    const state: ClientSettingsFileV2 = { version: 2, users };
+  // Durable before visible: the next state reaches disk (atomic temp+rename)
+  // before memory adopts it. A failed write throws and leaves `users` exactly
+  // as it was, so no reader, retry or broadcast can see a value that a restart
+  // would lose. (Adopting first made a retry after a disk error read back its
+  // own unsaved value as a conflict and report it saved.)
+  const commit = (nextUsers: Record<string, ClientSettingsDto>): void => {
+    const state: ClientSettingsFileV2 = { version: 2, users: nextUsers };
     atomicWriteSync(opts.file, JSON.stringify(state));
+    users = nextUsers;
   };
-  if (migratedLegacy) persist();
+  if (migratedLegacy) {
+    try { commit(users); } catch { /* migration is retried by the next write */ }
+  }
 
   const get = (userId?: string): ClientSettingsDto => {
     if (!userId) return empty();
@@ -145,8 +153,7 @@ export function createClientSettings(opts: { file: string }): ClientSettingsServ
     // sends it again on every later change. Shells already installed on
     // phones behave that way, so this cannot be skipped server-side.
     const next = { revision: current.revision + 1, updatedAt: Date.now(), settings: merged };
-    users = { ...users, [userId]: next };
-    persist();
+    commit({ ...users, [userId]: next });
     return { ...next, settings: { ...next.settings } };
   };
 
@@ -170,8 +177,7 @@ export function createClientSettings(opts: { file: string }): ClientSettingsServ
         return { ...current, settings: { ...current.settings } };
       }
       const next = { revision: current.revision + 1, updatedAt: Date.now(), settings };
-      users = { ...users, [userId]: next };
-      persist();
+      commit({ ...users, [userId]: next });
       return { ...next, settings: { ...next.settings } };
     },
   } as ClientSettingsService;

@@ -13,7 +13,7 @@ export interface AlertOrigin {
   height: number;
 }
 
-export type AlertRequest =
+type AlertRequest =
   | {
     kind: "confirm";
     title: string;
@@ -107,7 +107,7 @@ export function promptAlert(
   });
 }
 
-export interface AnchoredAlertPlacement {
+interface AnchoredAlertPlacement {
   /** Card offsets inside the backdrop band, in px. */
   left: number;
   top: number;

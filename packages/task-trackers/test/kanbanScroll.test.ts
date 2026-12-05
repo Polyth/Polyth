@@ -38,7 +38,7 @@ const COLUMNS = [
   { id: "c1", name: "To do 3", category: "todo", statusIds: ["todo"] },
   { id: "c2", name: "Doing", category: "in_progress", statusIds: ["doing"] },
   { id: "c3", name: "Done", category: "done", statusIds: ["done"] },
-] as never;
+];
 
 const card = (id: string, statusId: string) => ({
   provider: "trello",

@@ -1,7 +1,7 @@
 import type { AgentCapabilityContribution } from "@polyth/contracts";
 import { SHARE_CHAT_PACKAGE_ID } from "./agentTool.ts";
 
-export const SHARED_CHAT_SKILL_ID = `${SHARE_CHAT_PACKAGE_ID}.skill.shared-chat`;
+const SHARED_CHAT_SKILL_ID = `${SHARE_CHAT_PACKAGE_ID}.skill.shared-chat`;
 
 export const sharedChatSkill: AgentCapabilityContribution = {
   descriptor: {

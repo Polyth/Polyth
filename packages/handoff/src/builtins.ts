@@ -1,4 +1,4 @@
-import type { JsonObject, SessionEvent, SpaceContext, SessionService } from "@polyth/contracts";
+import type { SessionEvent, SpaceContext, SessionService } from "@polyth/contracts";
 import { estimateTokens } from "./tokens.ts";
 import { hashText } from "./hash.ts";
 import type {ContextSourceProvider} from "./index.ts";
@@ -104,21 +104,6 @@ function summarizeEvent(event: SessionEvent): string {
     return `- assistant: ${text}${text.length >= 200 ? "…" : ""} [digest]`;
   }
   return "";
-}
-
-export interface StoredBundle {
-  id: string;
-  projectId: string;
-  sessionId: string;
-  presetId: string;
-  label: string;
-  instruction: string;
-  sources: Array<{ id: string; params?: JsonObject; tokens: number; fingerprint: string; status: "ok" | "missing" | "error"; error?: string }>;
-  markdown: string;
-  tokens: number;
-  createdAt: number;
-  fingerprints: Record<string, string>;
-  warning?: { tokens: number; largestSources: Array<{ id: string; label: string; tokens: number }> };
 }
 
 export { renderBundleMarkdown } from "./bundleRender.ts";

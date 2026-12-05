@@ -19,13 +19,17 @@ import { finished } from "node:stream/promises";
 import { DictationError } from "./providers.ts";
 import {
   localModelCatalog,
+  localModelFiles,
   type LocalModelDescriptor,
   type LocalModelStatus,
 } from "./localModelCatalog.ts";
 
 export {
   DEFAULT_LOCAL_MODEL_ID,
+  DEFAULT_PARAKEET_MODEL_ID,
   localModelCatalog,
+  localModelFiles,
+  localModelFor,
   type LocalModelDescriptor,
   type LocalModelPreset,
   type LocalModelState,
@@ -34,7 +38,7 @@ export {
 
 /** What a downloadable archive must declare; the rest of a descriptor is
  *  echoed back in its status. */
-export interface LocalArchiveDescriptor {
+interface LocalArchiveDescriptor {
   id: string;
   label: string;
   archiveUrl: string;
@@ -46,11 +50,13 @@ export type LocalArchiveStatus<D extends LocalArchiveDescriptor> = Omit<D, "arch
   state: LocalModelStatus["state"];
   downloadedBytes: number;
   totalBytes: number;
+  /** Bytes the installed files take on disk. */
+  diskBytes?: number;
   path?: string;
   error?: string;
 };
 
-export interface LocalModelManager<D extends LocalArchiveDescriptor = LocalModelDescriptor, S = LocalModelStatus> {
+export interface LocalModelManager<_D extends LocalArchiveDescriptor = LocalModelDescriptor, S = LocalModelStatus> {
   list(): Promise<S[]>;
   status(id: string): Promise<S>;
   download(id: string): Promise<S>;
@@ -58,6 +64,8 @@ export interface LocalModelManager<D extends LocalArchiveDescriptor = LocalModel
   cancelAll(): Promise<void>;
   remove(id: string): Promise<void>;
   path(id: string): Promise<string | null>;
+  /** Free space on the disk holding the downloads. */
+  freeBytes?(): Promise<number>;
 }
 
 interface ActiveDownload<S> {
@@ -103,6 +111,19 @@ const extractTarBz2 = async (archive: string, destination: string): Promise<void
 
 const formatBytes = (bytes: number): string => `${Math.ceil(bytes / (1024 * 1024))} MiB`;
 
+/** Notices and licences stay beside the files a model needs. */
+const KEPT_NOTICE = /^(?:license|licence|notice|readme|model_card)/i;
+
+const treeBytes = async (dir: string): Promise<number> => {
+  let total = 0;
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) total += await treeBytes(full);
+    else if (entry.isFile()) total += (await stat(full)).size;
+  }
+  return total;
+};
+
 export function createLocalModelManager<D extends LocalArchiveDescriptor = LocalModelDescriptor>(options: {
   root: string;
   /** Downloadable archives; defaults to the dictation model catalog. */
@@ -110,9 +131,17 @@ export function createLocalModelManager<D extends LocalArchiveDescriptor = Local
   fetchFn?: typeof fetch;
   /** Test/platform seam; defaults to the filesystem containing root. */
   availableBytes?: () => Promise<number>;
+  /** The entries an unpacked archive must hold. Given, only those (and
+   *  licence notices) are kept; a missing one fails the install. Defaults to
+   *  the recognizer files for the dictation model catalog. */
+  files?: (descriptor: D) => readonly string[] | undefined;
 }): LocalModelManager<D, LocalArchiveStatus<D>> {
   type S = LocalArchiveStatus<D>;
   const catalog = options.catalog ?? (localModelCatalog as unknown as () => readonly D[]);
+  const filesOf = options.files ?? (options.catalog
+    ? undefined
+    : (model: D) => localModelFiles((model as unknown as LocalModelDescriptor).engine));
+  const diskCache = new Map<string, number>();
   const modelOf = (id: string): D => {
     const model = catalog().find((entry) => entry.id === id);
     if (!model) throw new DictationError("local_model_missing", `Unknown local download: ${id}`);
@@ -143,11 +172,17 @@ export function createLocalModelManager<D extends LocalArchiveDescriptor = Local
       return { ...described, state: "downloading", downloadedBytes: running.downloadedBytes, totalBytes: model.archiveBytes } as S;
     }
     if (existsSync(finalDir(id))) {
+      let diskBytes = diskCache.get(id);
+      if (diskBytes === undefined) {
+        diskBytes = await treeBytes(finalDir(id)).catch(() => 0);
+        diskCache.set(id, diskBytes);
+      }
       return {
         ...described,
         state: "installed",
         downloadedBytes: model.archiveBytes,
         totalBytes: model.archiveBytes,
+        diskBytes,
         path: finalDir(id),
       } as S;
     }
@@ -236,8 +271,22 @@ export function createLocalModelManager<D extends LocalArchiveDescriptor = Local
         throw new DictationError("local_model_failed", "Local model archive has an unexpected directory layout");
       }
       const extracted = join(staging, dirs[0]!.name);
+      const wanted = filesOf?.(model);
+      if (wanted?.length) {
+        // Keep what the recognizer loads; drop full-precision copies and test clips.
+        for (const name of wanted) {
+          if (!existsSync(join(extracted, name))) {
+            throw new DictationError("local_model_failed", `Local model archive is missing ${name}`);
+          }
+        }
+        const keep = new Set(wanted);
+        for (const entry of await readdir(extracted)) {
+          if (!keep.has(entry) && !KEPT_NOTICE.test(entry)) await rm(join(extracted, entry), { recursive: true, force: true });
+        }
+      }
       if (existsSync(finalDir(model.id))) await rm(finalDir(model.id), { recursive: true, force: true });
       await rename(extracted, finalDir(model.id));
+      diskCache.delete(model.id);
       await rm(staging, { recursive: true, force: true });
       await rm(partial, { force: true });
       failures.delete(model.id);
@@ -293,6 +342,7 @@ export function createLocalModelManager<D extends LocalArchiveDescriptor = Local
         await running.promise.catch(() => {});
       }
       await rm(finalDir(id), { recursive: true, force: true });
+      diskCache.delete(id);
       await rm(partialFile(id), { force: true });
       await rm(stageDir(id), { recursive: true, force: true });
       failures.delete(id);
@@ -301,5 +351,6 @@ export function createLocalModelManager<D extends LocalArchiveDescriptor = Local
       modelOf(id);
       return existsSync(finalDir(id)) ? finalDir(id) : null;
     },
+    freeBytes: () => availableBytes(),
   };
 }

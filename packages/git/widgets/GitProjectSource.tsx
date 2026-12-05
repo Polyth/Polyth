@@ -374,7 +374,7 @@ function CloneInlinePanel({ ctx, onCancel }: { ctx: HostContext; onCancel: () =>
             </div>
           </div>
           <div className="git-clone-access-foot">
-            <p className="git-clone-access-note" role="status">
+            <p className="git-clone-access-note ui-meta" role="status">
               {hosting.loading && accounts.length === 0 && !sshIdentity
                 ? tr("gitprojectsource.loadingAccounts")
                 : accounts.length === 0 && sshIdentities.length === 0
@@ -413,7 +413,7 @@ function CloneInlinePanel({ ctx, onCancel }: { ctx: HostContext; onCancel: () =>
       {error && <div className="form-error folder-error" role="alert">{error}</div>}
 
       <div className="folder-source-actions git-clone-actions">
-        <p className="git-clone-destination" title={destination}>
+        <p className="git-clone-destination ui-meta" title={destination}>
           <span>{tr("gitprojectsource.destination")}</span>
           <bdi className="mono">{destination || "…"}</bdi>
         </p>

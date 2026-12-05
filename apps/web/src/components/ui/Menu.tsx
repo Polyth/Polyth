@@ -7,7 +7,8 @@
 //
 // Entries can carry selection semantics: `kind: "radio"`/`"checkbox"` maps to
 // menuitemradio/menuitemcheckbox with aria-checked and a leading check glyph
-// rendered from `checked` (never a caller-passed icon). Checkbox entries keep
+// rendered from `checked` (never a caller-passed icon); a radio entry with its
+// own icon is marked by its highlighted row instead. Checkbox entries keep
 // the menu open so several can be toggled in one visit. `kind: "switch"` is an
 // on/off mode toggle: menuitemcheckbox semantics with a trailing switch track
 // instead of the leading check column, and it also keeps the menu open.
@@ -15,6 +16,9 @@
 // An entry with `entries` is a drill-in row: it shows its current `value` and a
 // chevron, and opens its own list in place of the menu (a Back row returns),
 // so a setting with several choices costs the menu one row, not one per choice.
+//
+// `trailing` draws a quiet decoration at a row's end (a status seal);
+// `secondary` adds an icon-only action on the same line, its own menu item.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { usePackageWindowOwner } from "./PackageWindowContext.ts";
@@ -50,6 +54,12 @@ export interface MenuAction {
   entries?: readonly MenuEntry[];
   /** Current choice, shown at the trailing edge of a drill-in row. */
   value?: string;
+  /** Decoration at the row's trailing edge (a status seal). Not interactive. */
+  trailing?: () => ReactNode;
+  /** A second, icon-only action sharing the row ("New space…" + a gear for
+   *  Manage spaces). It is its own menu item: arrow keys reach it after the
+   *  row, and choosing it closes the menu like any action. */
+  secondary?: MenuSecondaryAction;
   /** `origin` is the chosen row's viewport rect, read before the menu closes,
    *  so a follow-up surface (a confirmation) can open where the finger was. */
   onSelect: (context?: MenuSelectContext) => void;
@@ -59,9 +69,19 @@ export interface MenuSelectContext {
   origin: DOMRect;
 }
 
+export interface MenuSecondaryAction {
+  id: string;
+  /** Accessible name and tooltip; the action shows only its icon. */
+  label: string;
+  icon: LucideIcon;
+  onSelect: () => void;
+}
+
 /** Non-interactive section heading inside the entry list. */
 export interface MenuHeading {
   heading: string;
+  /** Quiet trailing note on the heading's line ("This server", "Offline"). */
+  detail?: string;
 }
 
 export type MenuEntry = MenuAction | MenuHeading | "separator";
@@ -210,9 +230,12 @@ export default function Menu({
   };
 
   // Selection reserves a leading check column only when the list carries
-  // selectable entries, so plain action menus stay tight.
+  // selectable entries, so plain action menus stay tight. A radio row that
+  // draws its own icon or mark shows the choice by its highlighted row
+  // (`ui-menu-item--checked`) instead, so it never needs the column.
   const checkable = shownEntries.some((entry) =>
-    typeof entry === "object" && !isHeading(entry) && (entry.kind === "radio" || entry.kind === "checkbox"));
+    typeof entry === "object" && !isHeading(entry)
+    && (entry.kind === "checkbox" || (entry.kind === "radio" && !entry.icon)));
 
   const select = (action: MenuAction, row?: HTMLElement) => {
     if (action.disabled) return;
@@ -251,14 +274,16 @@ export default function Menu({
         <span className="ui-menu-item-check" aria-hidden="true">
           {/* A switch shows its state in its trailing track; beside radio or
               checkbox rows it keeps the column, so labels stay aligned. */}
-          {entry.checked && entry.kind !== "switch" ? <Icon icon={CheckIcon} size={iconSize} /> : null}
+          {entry.checked && entry.kind !== "switch" && !(entry.kind === "radio" && entry.icon)
+            ? <Icon icon={CheckIcon} size={iconSize} />
+            : null}
         </span>
       )}
       {entry.swatch && <span className="ui-menu-item-swatch" style={{ background: entry.swatch }} aria-hidden="true" />}
       {entry.icon && <Icon icon={entry.icon as LucideIcon} size={iconSize} />}
       <span className="ui-menu-item-copy">
         <span className="ui-menu-item-label">{entry.label}</span>
-        {entry.detail && <span className="ui-menu-item-detail">{entry.detail}</span>}
+        {entry.detail && <span className="ui-menu-item-detail ui-meta">{entry.detail}</span>}
       </span>
       {entry.entries && (
         <>
@@ -271,8 +296,16 @@ export default function Menu({
           <span className="switch-track"><i /></span>
         </span>
       )}
+      {entry.trailing && <span className="ui-menu-item-trailing">{entry.trailing()}</span>}
     </>
   );
+
+  const selectSecondary = (action: MenuSecondaryAction) => {
+    if (asSheet) tapFeedback();
+    setOpen(false);
+    if (!asSheet) requestAnimationFrame(() => focusUnlessKeyboardHeld(restoreRef?.current ?? triggerRef.current));
+    action.onSelect();
+  };
 
   const renderEntry = (entry: MenuEntry, index: number, sheet: boolean) => {
     if (entry === "separator") {
@@ -281,10 +314,15 @@ export default function Menu({
         : <div key={`separator-${index}`} className="ui-separator ui-separator--horizontal" role="separator" />;
     }
     if (isHeading(entry)) {
-      return <div key={`heading-${index}`} className="ui-menu-heading" aria-hidden="true">{entry.heading}</div>;
+      return (
+        <div key={`heading-${index}`} className="ui-menu-heading" aria-hidden="true">
+          <span className="ui-menu-heading-label ui-ellipsis">{entry.heading}</span>
+          {entry.detail && <span className="ui-menu-heading-detail">{entry.detail}</span>}
+        </div>
+      );
     }
     const role = roleOf(entry);
-    return (
+    const row = (
       <button
         key={entry.id}
         type="button"
@@ -299,6 +337,25 @@ export default function Menu({
       >
         {itemContent(entry, sheet ? "lg" : "sm")}
       </button>
+    );
+    const secondary = entry.secondary;
+    if (!secondary) return row;
+    // Two items on one line: the row keeps its full hit area up to the icon.
+    return (
+      <div key={entry.id} className="ui-menu-item-pair" role={sheet ? undefined : "none"}>
+        {row}
+        <button
+          type="button"
+          role={sheet ? undefined : "menuitem"}
+          data-menu-entry={secondary.id}
+          className="ui-menu-item-secondary"
+          aria-label={secondary.label}
+          title={secondary.label}
+          onClick={() => selectSecondary(secondary)}
+        >
+          <Icon icon={secondary.icon} size={sheet ? "lg" : "sm"} />
+        </button>
+      </div>
     );
   };
 

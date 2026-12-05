@@ -469,7 +469,7 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
       <div className="lock-card lock-card--setup setup-status" aria-busy={!problem}>
         <SetupMark />
         <h1>{tr("setup.finishing.title")}</h1>
-        <p className="lock-hint" role="status">{tr("setup.finishing.body")}</p>
+        <p className="lock-hint ui-meta" role="status">{tr("setup.finishing.body")}</p>
         {problem ? (
           <div className="lock-actions">
             <Button variant="primary" className="lock-submit" busy={busy} block onClick={() => void finishDesktop()}>
@@ -489,7 +489,7 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
       <div className="lock-card lock-card--setup setup-status">
         <SetupMark />
         <h1>{tr("setup.done.title")}</h1>
-        <p className="lock-hint">{withLogin("setup.done.body", login)}</p>
+        <p className="lock-hint ui-meta">{withLogin("setup.done.body", login)}</p>
         <div className="lock-actions">
           <Button variant="primary" className="lock-submit" block onClick={() => location.reload()}>
             {tr("setup.done.open")}
@@ -522,7 +522,7 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
           {step === "usage" && (
             <>
               <h1 id="setup-title">{tr("setup.usage.title")}</h1>
-              <p className="lock-hint">{tr("setup.usage.intro")}</p>
+              <p className="lock-hint ui-meta">{tr("setup.usage.intro")}</p>
               <div className="setup-usage" role="radiogroup" aria-labelledby="setup-title">
                 {USAGE_OPTIONS.map((option) => {
                   const selected = option.id === usage;
@@ -542,7 +542,7 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
                       <span className="setup-usage-icon" aria-hidden="true"><Icon icon={option.icon} size="md" /></span>
                       <span className="setup-usage-text">
                         <span className="setup-usage-title">{tr(option.title)}</span>
-                        <span className="setup-usage-detail" id={`setup-usage-${option.id}`}>{tr(option.detail)}</span>
+                        <span className="setup-usage-detail ui-meta" id={`setup-usage-${option.id}`}>{tr(option.detail)}</span>
                       </span>
                       <span className="setup-usage-radio" aria-hidden="true">
                         {selected && <Icon icon={CheckIcon} size="sm" />}
@@ -556,9 +556,9 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
                   {usage === "people" ? tr("common.continue") : tr("setup.usage.start")}
                 </Button>
               </div>
-              <p className="setup-signin">{tr(USAGE_OPTIONS.find((option) => option.id === usage)!.foot)}</p>
+              <p className="setup-signin ui-meta">{tr(USAGE_OPTIONS.find((option) => option.id === usage)!.foot)}</p>
               {desktop?.servers && (
-                <p className="setup-signin">
+                <p className="setup-signin ui-meta">
                   <Button variant="ghost" size="sm" disabled={busy} onClick={() => void desktop.servers?.list({ add: true })}>
                     {tr("setup.usage.connectElsewhere")}
                   </Button>
@@ -570,7 +570,7 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
           {step === "claim" && (
             <>
               <h1 id="setup-title">{tr("setup.claim.title")}</h1>
-              <p className="lock-hint">{tr("setup.claim.intro")}</p>
+              <p className="lock-hint ui-meta">{tr("setup.claim.intro")}</p>
               <div className="setup-command">
                 <code>{SETUP_CLAIM_COMMAND}</code>
                 <IconButton
@@ -613,7 +613,7 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
           {step === "account" && (
             <>
               <h1 id="setup-title">{tr("setup.account.title")}</h1>
-              <p className="lock-hint">{tr("setup.account.intro")}</p>
+              <p className="lock-hint ui-meta">{tr("setup.account.intro")}</p>
               <div className="lock-fields">
                 <div className="lock-field">
                   <label className="lock-field-label" htmlFor="setup-name">{tr("setup.account.nameLabel")}</label>
@@ -694,7 +694,7 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
                 </Button>
               </div>
               {loginOverride === null && (
-                <p className="setup-signin">
+                <p className="setup-signin ui-meta">
                   {withLogin("setup.account.signInAs", login)}{" "}
                   <Button variant="ghost" size="sm" className="setup-login-change" type="button" disabled={busy} onClick={() => setLoginOverride(login)}>
                     {tr("setup.account.changeLogin")}
@@ -707,7 +707,7 @@ export default function SetupScreen({ restartRequired = false }: { restartRequir
           {step === "recovery" && recovery && (
             <>
               <h1 id="setup-title" ref={headingRef} tabIndex={-1}>{tr("setup.recovery.title")}</h1>
-              <p className="lock-hint">{tr("setup.recovery.intro")}</p>
+              <p className="lock-hint ui-meta">{tr("setup.recovery.intro")}</p>
               {codesRenewed && (
                 <Notice tone="warning" className="setup-notice" role="alert">{tr("setup.recovery.renewed")}</Notice>
               )}

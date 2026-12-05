@@ -8,6 +8,9 @@ import {
   type DictationProviderId,
   type DictationTransport,
 } from "./providers.ts";
+import { textLanguage } from "./speech.ts";
+import { primaryLanguage } from "./voiceCatalog.ts";
+import { parseVoiceNeeds, type VoiceNeeds } from "./voiceGuide.ts";
 
 export {
   createDictationService, createChunkBuffer, transcribeRecording,
@@ -34,6 +37,7 @@ export {
   type FailoverSttOptions,
 } from "./failover.ts";
 export { providerToSttAdapter } from "./providerBridge.ts";
+export { AZURE_SPEECH_REGIONS, isAzureSpeechRegion } from "./azureRegions.ts";
 export {
   selectDictationAdapter,
   type DictationRoutingInput,
@@ -42,6 +46,8 @@ export * from "./providers.ts";
 export * from "./wire.ts";
 export * from "./speech.ts";
 export * from "./ttsCatalog.ts";
+export * from "./voiceCatalog.ts";
+export * from "./voiceGuide.ts";
 
 export type VoiceEngine = "browser" | "server";
 /** Read aloud: the browser's voices, a built-in voice on the Polyth server
@@ -50,6 +56,17 @@ export type TtsEngine = VoiceEngine | "local";
 /** How the composer mic turns speech into text: words while speaking
  *  ("live"), or one recording sent after the mic stops ("record"). */
 export type DictationMode = "live" | "record";
+
+/** The voice that reads one language. */
+export interface VoiceChoice {
+  engine: TtsEngine;
+  /** Full tag the voice is asked for, e.g. "uk-UA". */
+  lang: string;
+  localVoice?: string;
+  localSpeaker?: number;
+  /** Explicit browser voice name. */
+  voice?: string;
+}
 
 export interface VoicePrefs {
   /** Show the mic button and allow dictation. */
@@ -92,6 +109,16 @@ export interface VoicePrefs {
   /** Live recognition while speaking, or record first and transcribe after
    *  the mic stops. Recording needs the server's recognition engine. */
   dictationMode: DictationMode;
+  /** A voice per language the person reads replies in (primary subtag such
+   *  as "uk"). A reply is read by the voice for the language it is written
+   *  in; a language without an entry uses the settings above. */
+  voiceByLanguage?: Record<string, VoiceChoice>;
+  /** What the person told the voice guide: their languages, where their voice
+   *  may be processed, speed or accuracy. Absent until they answered. */
+  needs?: VoiceNeeds;
+  /** Revision of the voice list the person last chose from; a newer list may
+   *  hold a better choice for them. */
+  guideRevision?: number;
 }
 
 export const VOICE_PREFS_KEY = "polyth.voice";
@@ -100,6 +127,11 @@ export const VOICE_PREFS_KEY = "polyth.voice";
  *  separately bundled packages, so they coordinate through this window event:
  *  the owner that starts capturing announces itself and the others stop. */
 export const MICROPHONE_CLAIM_EVENT = "polyth:microphone-claim";
+
+/** Announced on the window when the listening engine was switched in this
+ *  tab, by whichever package did it. Whoever holds a microphone route re-reads
+ *  it: the person may just have stopped their audio going to a service. */
+export const VOICE_ENGINE_CHANGED_EVENT = "polyth:voice-engine-changed";
 
 export function claimMicrophone(owner: string): void {
   if (typeof window === "undefined") return;
@@ -170,10 +202,58 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
       // Anything but an explicit "record" (older prefs, a newer unknown mode)
       // keeps the live behavior every existing install already has.
       dictationMode: data.dictationMode === "record" ? "record" : d.dictationMode,
+      ...voiceByLanguageOf(data.voiceByLanguage),
+      ...(typeof data.needs === "object" && data.needs !== null ? { needs: parseVoiceNeeds(data.needs) } : {}),
+      ...(typeof data.guideRevision === "number" && Number.isInteger(data.guideRevision) && data.guideRevision > 0
+        ? { guideRevision: data.guideRevision }
+        : {}),
     };
   } catch {
     return d;
   }
+}
+
+const MAX_VOICE_LANGUAGES = 8;
+
+function voiceByLanguageOf(raw: unknown): { voiceByLanguage?: Record<string, VoiceChoice> } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const out: Record<string, VoiceChoice> = {};
+  for (const [tag, value] of Object.entries(raw as Record<string, unknown>).slice(0, MAX_VOICE_LANGUAGES)) {
+    const language = primaryLanguage(tag);
+    const choice = value as Partial<VoiceChoice> | null;
+    if (!language || typeof choice !== "object" || choice === null) continue;
+    const engine = choice.engine === "local" || choice.engine === "server" || choice.engine === "browser" ? choice.engine : null;
+    if (!engine || typeof choice.lang !== "string" || !choice.lang || choice.lang.length > 35) continue;
+    out[language] = {
+      engine,
+      lang: choice.lang,
+      ...(typeof choice.localVoice === "string" && choice.localVoice ? { localVoice: choice.localVoice.slice(0, 80) } : {}),
+      ...(Number.isInteger(choice.localSpeaker) ? { localSpeaker: choice.localSpeaker } : {}),
+      ...(typeof choice.voice === "string" && choice.voice ? { voice: choice.voice.slice(0, 120) } : {}),
+    };
+  }
+  return Object.keys(out).length > 0 ? { voiceByLanguage: out } : {};
+}
+
+/** The voice a text is read with: the one for the language it is written in
+ *  when the person has a voice per language, otherwise their one voice. */
+export function speechChoiceFor(
+  prefs: Pick<VoicePrefs, "ttsEngine" | "lang" | "localVoice" | "localSpeaker" | "voice" | "voiceByLanguage">,
+  text?: string,
+): VoiceChoice {
+  const byLanguage = prefs.voiceByLanguage;
+  if (text && byLanguage) {
+    const language = textLanguage(text, Object.keys(byLanguage));
+    const choice = language ? byLanguage[language] : undefined;
+    if (choice) return choice;
+  }
+  return {
+    engine: prefs.ttsEngine,
+    lang: prefs.lang,
+    ...(prefs.localVoice ? { localVoice: prefs.localVoice } : {}),
+    ...(prefs.localSpeaker !== undefined ? { localSpeaker: prefs.localSpeaker } : {}),
+    ...(prefs.voice ? { voice: prefs.voice } : {}),
+  };
 }
 
 export function serializeVoicePrefs(p: VoicePrefs): string {

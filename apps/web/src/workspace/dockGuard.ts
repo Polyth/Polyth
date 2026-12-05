@@ -13,7 +13,7 @@
 //               user in full-screen, and un-latching on the promotion's own
 //               mode flip is the render loop.
 
-export type DockViability = "viable" | "blocked" | "pending";
+type DockViability = "viable" | "blocked" | "pending";
 
 /** Chat body containers: the message timeline or the fresh-session stage. */
 const TIMELINE_SELECTOR = ".timeline-wrap, .stage";

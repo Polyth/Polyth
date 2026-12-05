@@ -26,10 +26,10 @@
 // the exit animation carries on from where the finger left off, shortened to
 // the rest of the travel and bent to the finger's speed (`--stack-swipe-ease`).
 import { edgeSwipeProgress, type SwipeZone } from "./mobileGestures.ts";
-import { stackMotionDurationMs } from "./motionPresence.ts";
-import { animateSettle, attachSwipeSurface, holdHandoff, parkLeavingLayer, SWIPE_OPT_OUT, type SwipeSettle } from "./swipeSurface.ts";
+import { parseCssDurationMs, stackMotionDurationMs } from "./motionPresence.ts";
+import { animateSettle, attachSwipeSurface, cancelSettles, holdHandoff, parkLeavingLayer, type SwipeSettle } from "./swipeSurface.ts";
 
-export interface EdgeSwipeBackOptions {
+interface EdgeSwipeBackOptions {
   /** The layer that follows the finger; `null` when there is nothing to pull. */
   layer(): HTMLElement | null;
   /** The layer revealed beneath it, which peeks in as the first one leaves. */
@@ -50,9 +50,6 @@ export interface EdgeSwipeBackOptions {
   /** Complete the Back (the state change that starts the exit). */
   onBack(): void;
 }
-
-/** A subtree that owns horizontal gestures at the edge opts out with this attribute. */
-export const EDGE_SWIPE_OPT_OUT = SWIPE_OPT_OUT;
 
 const veilExpression = (remaining: number): string =>
   `calc(var(--stack-dir, 1) * var(--stack-parallax, 28%) * -${remaining.toFixed(4)})`;
@@ -93,15 +90,17 @@ export function attachEdgeSwipeBack(options: EdgeSwipeBackOptions, doc: Document
       /** The spring that is taking both layers to the end of the Back. */
       let spring: { settle: SwipeSettle; lead: Animation } | null = null;
 
+      const clearUnder = (): void => {
+        if (!under) return;
+        under.removeAttribute("data-peek");
+        under.style.removeProperty("--stack-peek-x");
+        under.style.removeProperty("--stack-peek-dim");
+      };
       const clear = (): void => {
         layer.removeAttribute("data-swiping");
         layer.style.removeProperty("transform");
         layer.style.removeProperty("will-change");
-        if (under) {
-          under.removeAttribute("data-peek");
-          under.style.removeProperty("--stack-peek-x");
-          under.style.removeProperty("--stack-peek-dim");
-        }
+        clearUnder();
       };
 
       const paint = (travel: number): void => {
@@ -170,6 +169,12 @@ export function attachEdgeSwipeBack(options: EdgeSwipeBackOptions, doc: Document
             const settled = (): void => {
               win.clearTimeout(parked);
               if (unpark === settled) unpark = null;
+              // A layer shown again meanwhile was already put at rest by its
+              // owner (restEdgeSwipeLayer), and may be under a new finger by now.
+              if (layer.getAttribute("data-swipe-handoff") !== "out") {
+                if (!layer.hasAttribute("data-swiping")) clearUnder();
+                return;
+              }
               layer.removeAttribute("data-swipe-handoff");
               clear();
             };
@@ -216,4 +221,35 @@ export function attachEdgeSwipeBack(options: EdgeSwipeBackOptions, doc: Document
   // animation is about to read `--stack-from`. Its own animationend/timer
   // releases it.
   return detach;
+}
+
+/**
+ * How long the owner of a layer that a Back swipe is carrying out must keep
+ * it rendered: the spring, then the parked exit that starts when the spring
+ * is over (it runs `--stack-out-settle`, the spring's own length). 0 for a
+ * layer no spring is moving. The hand-off switches the layer's CSS animation
+ * off meanwhile, which an owner must not read as reduced motion: hidden at
+ * once, the layer vanishes mid-swipe and keeps the spring's leftovers while
+ * it is hidden.
+ */
+export function sprungBackHoldMs(layer: HTMLElement | null): number {
+  if (!layer || layer.getAttribute("data-swipe-handoff") !== "out") return 0;
+  const settle = parseCssDurationMs(layer.style.getPropertyValue("--stack-out-settle")) ?? stackMotionDurationMs();
+  return settle * 2;
+}
+
+/**
+ * Put a layer that its owner shows again at rest. A keep-alive package window
+ * is the same element every time it opens, so whatever a Back swipe left on
+ * it (a settle still filling forwards, the inline park, the hand-off marks)
+ * would otherwise hold the newly opened window where that swipe sent it:
+ * off-screen, with the inert screen beneath showing in its place.
+ */
+export function restEdgeSwipeLayer(layer: HTMLElement): void {
+  cancelSettles(layer);
+  layer.removeAttribute("data-swipe-handoff");
+  layer.removeAttribute("data-swiping");
+  layer.style.removeProperty("transform");
+  layer.style.removeProperty("will-change");
+  layer.style.removeProperty("--stack-from");
 }

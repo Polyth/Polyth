@@ -71,6 +71,19 @@ test("a hit well past the default lifetime proves the extended one", () => {
   assert.equal(sessionCacheHealth([obs(0, 0, 20_000), obs(8, 20_000, 0)])?.ttlBasis, "provider-default");
 });
 
+test("a reported lifetime wins over inference and follows the latest write", () => {
+  // Claude Code reports a 1-hour write: an hour-long cache from the first answer.
+  const hour = sessionCacheHealth([obs(0, 0, 20_000, { cacheTtlMs: 60 * MIN }), obs(2, 20_000, 0)]);
+  assert.equal(hour?.ttlMs, 60 * MIN);
+  assert.equal(hour?.ttlBasis, "reported");
+  // A miss 20 minutes later is not expiry of an hour-long cache.
+  assert.deepEqual(sessionCacheHealth([obs(0, 0, 20_000, { cacheTtlMs: 60 * MIN }), obs(20, 0, 21_000)])?.burn, { rewrites: 0, tokens: 0 });
+  // Out of its limits it falls back to 5 minutes; the latest write decides.
+  const short = sessionCacheHealth([obs(0, 0, 20_000, { cacheTtlMs: 60 * MIN }), obs(2, 20_000, 500, { cacheTtlMs: 5 * MIN })]);
+  assert.equal(short?.ttlMs, 5 * MIN);
+  assert.equal(short?.ttlBasis, "reported");
+});
+
 test("an unknown lifetime is never invented, but observed misses still count", () => {
   const openai = (minute: number, read: number | null, write: number | null) =>
     obs(minute, read, write, { providerId: "openai", modelId: "gpt", harnessId: "codex" });
@@ -196,4 +209,10 @@ test("health follows canonical usage events collected from a session log", () =>
   ]));
   assert.equal(result?.ttlMs, 5 * MIN);
   assert.deepEqual(result?.burn, { rewrites: 1, tokens: 12_400 });
+  const reported = sessionCacheHealth(collectSessionObservations(projection, [
+    { ...usage(1, 0, 0, 12_000), data: { tokens: { input: 5, output: 20, cacheRead: 0, cacheWrite: 12_000 }, cacheTtlMs: 60 * MIN } as JsonObject },
+    usage(2, 20, 12_000, 400),
+  ]));
+  assert.equal(reported?.ttlMs, 60 * MIN);
+  assert.equal(reported?.ttlBasis, "reported");
 });

@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { defineWebPackage } from "@polyth/web-sdk";
 import { withSurfaceContent } from "@polyth/web-sdk/surface-content";
 import type { SessionEvent } from "@polyth/contracts";
+import type { ProjectAffinity } from "@polyth/contracts/project-composition";
 import type { MessageActionSlotMeta } from "@polyth/web-sdk";
 import { ExternalLinkIcon } from "../../../apps/web/src/components/ui/index.ts";
 import PreviewView from "./PreviewView.tsx";
@@ -15,6 +16,13 @@ import {
   browserRequestKey,
   shouldAutoRevealBrowserRequest,
 } from "./browserReveal.ts";
+
+/** The package is direction-universal so agents get polyth_browser in every
+ * project. Its own chrome (launcher, window, widget, "Open in browser") keeps
+ * its earlier scope: engineering, research and untyped projects, or any project
+ * that includes the package. The Vault-fill approval card stays universal: an
+ * agent anywhere may ask for one, and an unseen card would strand the call. */
+const BROWSER_CHROME_AFFINITY: ProjectAffinity = { directions: ["engineering", "research"], recommended: true };
 
 export default defineWebPackage((host) => () => {
   const seenRequests = new Set<string>();
@@ -54,6 +62,7 @@ export default defineWebPackage((host) => () => {
       slot: "session.message.actions",
       id: "browser.message-links",
       order: 40,
+      projectAffinity: BROWSER_CHROME_AFFINITY,
       render: (context) => createElement(MessageLinksAction, {
         text: messageTextOf(context),
         projectId: typeof context.projectId === "string" ? context.projectId : null,
@@ -89,9 +98,9 @@ export default defineWebPackage((host) => () => {
         { id: "browser.vault-fill-approvals", pageId: "browser", label: translate("browser.settings.vaultFillApprovals"), keywords: ["browser", "credential", "vault", "approval", "origin"], focusTarget: "browser.vault-fill-approvals" },
       ],
     }),
-    host.surfaces.register({ id: "browser", title: translate("previewview.browser"), description: translate("previewview.openTheControlledBrowserSharedWithThe"), shortLabel: translate("previewview.browser"), capabilityId: "browser", order: 4, component: PreviewView, presentation: withSurfaceContent({ kind: "workspace", defaultRatio: 0.45, minWidth: 380, preferredMaxWidth: 760, keepAlive: true, escape: "close" }, "workspace") }),
-    host.capabilities.register({ id: "browser", label: translate("previewview.browser"), plainDescription: translate("previewview.enterAnHttpSAddressAbove"), keywords: ["browser", "element picker", "agent browser", "app"], standardTier: "primary", standardRank: 2, defaultRails: { general: "top", engineering: "top", research: "top" }, open: () => { host.navigation.openWorkspacePane("browser"); }, available: () => true }),
-    host.widgets.registerPlugin({ id: "browser", name: translate("previewview.browser"), widgets: [{ id: "browser.app", title: translate("previewview.browser"), description: translate("previewview.openTheControlledBrowserSharedWithThe"), defaultSlot: "workspace.bottom", supportedSlots: ["workspace.main", "workspace.bottom"], defaultSize: { w: 12, h: 6 }, render: (context) => createElement(PreviewView, { projectId: context.projectId, sessionId: context.sessionId }) }] }),
+    host.surfaces.register({ id: "browser", title: translate("previewview.browser"), description: translate("previewview.openTheControlledBrowserSharedWithThe"), shortLabel: translate("previewview.browser"), capabilityId: "browser", order: 4, projectAffinity: BROWSER_CHROME_AFFINITY, component: (props) => createElement(PreviewView, { ...props, host }), presentation: withSurfaceContent({ kind: "workspace", defaultRatio: 0.45, minWidth: 380, preferredMaxWidth: 760, keepAlive: true, escape: "close" }, "workspace") }),
+    host.capabilities.register({ id: "browser", label: translate("previewview.browser"), plainDescription: translate("previewview.enterAnHttpSAddressAbove"), keywords: ["browser", "element picker", "agent browser", "app"], standardTier: "primary", standardRank: 2, projectAffinity: BROWSER_CHROME_AFFINITY, defaultRails: { general: "top", engineering: "top", research: "top" }, open: () => { host.navigation.openWorkspacePane("browser"); }, available: () => true }),
+    host.widgets.registerPlugin({ id: "browser", name: translate("previewview.browser"), projectAffinity: BROWSER_CHROME_AFFINITY, widgets: [{ id: "browser.app", title: translate("previewview.browser"), description: translate("previewview.openTheControlledBrowserSharedWithThe"), defaultSlot: "workspace.bottom", supportedSlots: ["workspace.main", "workspace.bottom"], defaultSize: { w: 12, h: 6 }, render: (context) => createElement(PreviewView, { projectId: context.projectId, sessionId: context.sessionId, host }) }] }),
   ];
   return () => off.toReversed().forEach((dispose) => dispose());
 });

@@ -1,4 +1,4 @@
-export interface TerminalGridMeasurement {
+interface TerminalGridMeasurement {
   w: number;
   h: number;
   cols: number;

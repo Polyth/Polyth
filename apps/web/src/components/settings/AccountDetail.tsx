@@ -234,7 +234,7 @@ export default function AccountDetail({ account, name, spaceAccess, withReauth, 
               <strong>{name}</strong>
               <Badge tone="accent">{tr("settings.users.you")}</Badge>
             </div>
-            <span className="user-row-meta">
+            <span className="user-row-meta ui-meta">
               {account.login ? `@${account.login}` : localAccess ? tr("settings.account.noPasswordLocal") : tr("settings.users.noPasswordSignIn")}
               {spaceAccess && role ? ` · ${tr("settings.users.roleIn", { role: roleText(role).label, space: spaceAccess.name })}` : ""}
             </span>

@@ -5,13 +5,13 @@ export type UpdateWindowAction = "download" | "install" | "hide" | "retry";
 
 export const UPDATE_WINDOW_ACTIONS: readonly UpdateWindowAction[] = ["download", "install", "hide", "retry"];
 
-export interface UpdateWindowButton {
+interface UpdateWindowButton {
   action: UpdateWindowAction;
   label: string;
   primary?: boolean;
 }
 
-export interface UpdateWindowView {
+interface UpdateWindowView {
   title: string;
   detail: string;
   /** 0..1 fills the bar, null runs it indeterminate, undefined hides it. */
@@ -131,7 +131,7 @@ export const updateWindowBounds = (
 };
 
 /** A pending install written right before the handover, read on the next start. */
-export interface PendingUpdate {
+interface PendingUpdate {
   version: string;
   from: string;
 }

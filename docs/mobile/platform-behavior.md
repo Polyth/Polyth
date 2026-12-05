@@ -116,6 +116,19 @@ Android Back consumes exactly one layer per press:
 It never blindly calls browser history, so the user cannot back into the
 packaged connection origin or out to an unrelated site.
 
+### Battery saving
+
+The `PolythPowerState` plugin (iOS `SceneDelegate.swift`: Low Power Mode;
+Android `PolythPowerStatePlugin.java`: Battery Saver) answers `getState()` and
+sends `powerStateChange` on each switch. The bridge (`nativeBridge.ts`) reads
+it at install and again on every return to the foreground, since a switch made
+while the app was suspended is not reliably reported, and the page marks
+`html[data-low-power="true"]` (`apps/web/src/lowPowerMode.ts`). While it is
+on, the navigation drawer appears at once instead of sliding in with its
+staggered toolbar and list; it still slides out. App builds without the plugin
+and the browser keep the full entrance. See "Motion" in
+`docs/dev/design-system.md`.
+
 ## Launch and reveal
 
 UX-LAUNCH: from the app icon to a usable workspace the user sees one picture,
@@ -408,22 +421,48 @@ APNs/FCM can reach it. Users set up nothing beyond allowing notifications.
 Provider data is strictly limited to version, subscription id, notification
 UUID, kind, and opaque tag. Receipt validates and displays an OS notification
 but never writes navigation state. A user tap persists one bounded trusted
-connection/account/notification mapping, returns to the bundled Connection Hub,
-and reconnects that saved server before the authenticated server looks up the
-canonical notification. It never turns provider data into a URL or assumes a
-session/project. Exact foreground mapping suppresses the OS alert so canonical
-WebSocket/in-app delivery wins; a different trusted server/account retains its
-OS notification.
+connection/account/notification mapping. It never turns provider data into a
+URL or assumes a session/project. Exact foreground mapping suppresses the OS
+alert so canonical WebSocket/in-app delivery wins; a different trusted
+server/account retains its OS notification.
+
+Where a tap goes depends on the page on screen:
+
+- **The workspace page of the tap's own server** keeps running. The native app
+  raises `polythNativePushOpen` on its `window` (the event carries nothing);
+  the page claims the id with its account (`claimPendingOpen`), asks its
+  server for that inbox row and opens the row's chat where it is. A chat that
+  is already the one on screen is brought to the front and not opened again
+  (`focusSession`, `apps/web/src/init.ts`); the live subscription keeps its
+  transcript current. Native hands out the notification id alone, only to the
+  exact active Link proxy of the tap's connection and only for the tap's
+  account, and a claim removes nothing: a page of another server can neither
+  read nor discard the tap. The page releases the tap when it is done
+  (`settlePendingOpen`), so a page that is loaded again in between (its
+  process was ended in the background, the connection was rebuilt) claims it
+  once more while it boots (`claimNativePushOpenAtBoot`).
+- **Everything else** (the app was not running, the hub or another server's
+  page is on screen) returns to the bundled Connection Hub, which consumes the
+  mapping and reconnects that saved server before the authenticated server
+  looks up the canonical notification. So does a page that does not claim
+  within 3 s; on iOS a page that is loading at that moment gets 8 s more.
+
+Sending every tap through the hub replaced a live page with a reconnect and a
+second full page load, to arrive at a chat that was often already open.
 
 The hub hands the id to the workspace in its landing address
 (`/?nativePushOpen=<id>`). The page reads it while it loads
 (`landedNativePushOpen`, `apps/web/src/nativePushOpen.ts`): boot restoration
 rewrites the address to the chat it restored before hydration ends, so a later
-read finds nothing and the tap would open whatever the app showed last. After
-hydration the page asks its server for that inbox row and opens the row's
-chat. The app has only just reconnected at that point, so a registration check
-or inbox read that fails is tried again (after 1, 3 and 6 s) before the tap is
-given up; a row the server refuses ends it at once.
+read finds nothing and the tap would open whatever the app showed last. With
+this device's registration confirmed during the launch, the page asks its
+server for that inbox row while the launch loads, and boot restoration lands
+on the row's chat instead of the remembered one (`startNativePushOpen`; it
+waits at most 1.2 s, and a launch without a tap does not wait). A slower
+answer shows the remembered chat first and moves to the tapped one after
+hydration. The app has only just reconnected at that point, so a registration
+check or inbox read that fails is tried again (after 1, 3 and 6 s) before the
+tap is given up; a row the server refuses ends it at once.
 
 The app uses `polyth_activity` for completed/subagent activity and
 `polyth_attention` for failed/question/permission events. Existing local and
@@ -438,8 +477,12 @@ push row: browser Web Push can never subscribe from the WebView, so its row is
 hidden there. An iOS build without `POLYTH_PUSH_ENVIRONMENT`, an Android build
 without `google-services.json`, or a server with neither the push service nor
 an own APNs key (`POLYTH_NATIVE_PUSH_RELAY_ORIGIN=off`) reports `unavailable`, and the row says local
-alerts still appear while the app is open. APNs/FCM provider delivery, signing, Firebase
-configuration, and device lifecycle behavior remain external-verification work;
+alerts still appear while the app is open. The app's Firebase
+project is `polyth-a1c10` and the push service holds its FCM key (checked
+2026-11-30: health says `android: true` and FCM itself rejects a fake token);
+how builds get `google-services.json` is in
+[releases](../operations/releases.md#android--google-play). Delivery to a real
+phone, signing and device lifecycle behavior remain external-verification work;
 the repository tests do not make provider calls.
 
 ### Only the device in use
@@ -499,6 +542,74 @@ once, as before. A restart forgets presence and what was kept for sending
 on; the inbox rows stay. A phone whose app went to the background counts
 like any hidden page, for as long as its last report lasts (150 s), and a
 device touched later takes over at once.
+
+### Voice cues on the phone
+
+A person's approved voice cues (one short phrase per notification kind, kept
+by their server) and their one-off clips (below) are copied into the app, so a push can name one as its sound.
+The name is opaque (`NOTIFICATION_SOUND_NAME`, a hash of the WAV). It arrives
+as APNs `aps.sound`, or on Android as the `sound` key of a data-only FCM
+message. The native side (`PolythPush.getSounds` / `setSounds`) checks each
+name, a 2 MiB limit and the RIFF/WAVE header, and writes through a temporary
+file.
+
+| | Files | Presented as |
+|---|---|---|
+| iOS | `Library/Sounds/<name>` in the app container | APNs plays the file by name; the Notification Service Extension keeps the push's sound |
+| Android | `filesDir/notification-sounds/<name>`, readable by the system UI through the app's `FileProvider` | one channel per installed cue, `polyth_cue_<20 hex>`; one-shots share `polyth_voice` |
+
+**When they sync** (`apps/web/src/notificationSoundSync.ts`): when the app
+opens, on every return to the foreground, after push is turned on, and after a
+cue changes in Settings, and only while push is confirmed on for the server on
+screen. Only missing clips are downloaded. The phone then keeps exactly that
+person's cues: other `polyth-cue-*` files, and on Android their channels, are
+deleted. The app holds one set, so after opening another server or account it
+holds that one's cues. A change made on another device reaches the phone the
+next time the app is in the foreground.
+
+**Android channels.** A cue's channel is named after the notification kind ("Polyth
+voice: …"), is high importance for failed, question, permission, mention,
+message and reminder and default otherwise, and vibrates. People can change its sound,
+importance or blocking in system settings; those choices, not the kind's
+`polyth_activity` / `polyth_attention` channel, govern a push with a cue. A
+changed phrase is a new clip and so a new channel with default choices; system
+settings may count the removed ones as deleted categories. Android does not let
+the app raise the importance of an existing channel. The system UI's read
+access to a clip ends at reboot and is renewed on each sync and each received
+push. Before Android 8 the notification itself carries the sound.
+
+**One-shots (spoken reminders).** A clip prepared for one notice, such as a
+scheduled reminder, is listed as `oneShots` by `GET /api/notification-sounds`
+until it expires. The sync installs it with the cues (`oneShot: true`); it runs
+on the times above and also when the open app receives the server's
+`notification-sounds/changed` message. So a clip reaches the phone only if the
+app was open, or was opened, between its creation and its push. The phone takes
+64 sounds; when there are more, cues and the one-shots that expire first are
+kept, and the first sync after a clip leaves the list deletes it. A push of kind
+`reminder` is attention, like a question.
+
+- iOS needs nothing further: APNs plays the installed file by name.
+- Android gives a one-shot no channel of its own. A push naming an installed
+  one-shot is posted on the `polyth_voice` channel ("Polyth voice reminders":
+  high importance, no sound, vibration) and the app then plays the file itself
+  as notification speech. It plays only with Do Not Disturb off, the ringer in
+  normal mode, app notifications on and that channel not lowered below default
+  importance or blocked. A failed playback leaves the notification in place.
+  Before Android 8 the notification carries the file, like a cue.
+
+In the open app, a live notification with a `sound` plays that clip in place of
+the completion ding while the page is visible and its kind is chosen under
+"Notify about"; if the clip cannot be loaded or decoded, the ding plays.
+
+**Fallback.** A clip the phone does not have never costs the notification: iOS
+plays the default sound for a missing file, and Android posts on the kind's
+usual channel, with its usual sound. The system's rules still apply: the Silent switch or mode, Focus
+and Do Not Disturb, volume and per-app notification settings can mute a cue.
+iOS plays the default sound instead of a custom one longer than 30 seconds.
+
+Device behaviour (playback, channels, the fallback, one-shots and Android's own
+playback while the app is closed) is not device-verified; the repository tests
+cover the sync logic and pin the native sources.
 
 ### Polyth's push service
 
@@ -690,6 +801,77 @@ extension (shared `PolythActivityAttributes.swift`).
   The Swift sources were not compiled here (no Xcode on Linux), and push is
   device-verified only once a server holds a key.
 
+## Apple Watch app
+
+Polyth for iPhone carries a companion watchOS app (`PolythWatch`, watchOS 10+,
+SwiftUI, bundle id `com.polyth.mobile.watchkitapp`). It is a second, much
+smaller client, not a shrunken shell: see what the agents are doing, read a
+chat, answer by voice, start a chat, allow or deny an agent action.
+
+- **Transport.** The watch has no route of its own. watchOS allows neither the
+  link's QUIC transport nor a device identity there, so every request goes
+  over WatchConnectivity to Polyth on the iPhone
+  (`App/PolythWatchBridge.swift`), which answers through `PolythLinkRuntime`
+  as the paired device it already is (the link client's `http` method, see
+  [Polyth Link](../architecture/polyth-link.md#canonical-api)). The bridge
+  relays only `GET`/`POST` under `/api/watch/` (and the notification read
+  below) and hands the watch nothing else: no identity, token or address. The watch shows the server the phone
+  opened last. `sendMessage` wakes the iPhone app in the background, where no
+  scene and no page exist, which is why the link client is owned by the
+  process (`PolythLinkRuntime`) and no longer by the Capacitor plugin, and why
+  `AppDelegate` starts the bridge at launch. It finds the bridge class by
+  name, because that file is compiled in only together with the watch app.
+- **Server side.** `@polyth/watch` (`packages/watch`) serves `/api/watch/*`:
+  the chat list with one state per chat, a page of a chat's messages, send,
+  create, the reply to a permission request and transcription of one
+  recording. Each route asks for the capability of the core route that does
+  the same (`core.sessions.read`, `.message`, `.create`,
+  `core.requests.respond`, `dictation.use`), so a narrowed device can do no
+  more through the watch than through the phone. "Allow" is offered, and
+  accepted by the route, only for a request that may be allowed once and is
+  not high-risk, manual or relayed from a subagent; everything else is
+  answered on the phone, and denying is always possible. Answers stay under 48 KiB because an
+  interactive WatchConnectivity message is small; long messages are cut and
+  marked to be read on the phone. A server without the package answers 404 and
+  the watch says the server needs an update.
+- **Push to talk.** Hold the microphone and let go, or tap once to start and
+  once to finish (the VoiceOver action does the same). The watch records at
+  most 55 s of 16 kHz mono PCM, sends the file to the phone as a transfer, and
+  the server transcribes it with the dictation engine chosen in Settings →
+  Voice, the same one the phone's microphone uses. The text is shown before it
+  is sent and can be corrected; on watchOS 11 Double Tap sends it. The
+  keyboard button beside the microphone opens the system input (scribble,
+  system dictation, typing) for when the server has no dictation engine.
+- **Sending.** A message carries a key made on the watch, so a retry after a
+  lost answer lands once; it is queued behind a turn in progress and stays
+  marked "Sending…" until the chat itself shows it. A new chat uses the
+  project's default harness and model; the last project is remembered.
+- **Notifications.** Polyth's notifications already reach the watch through
+  the iPhone, with the text the Notification Service extension opened. With
+  the watch app installed a tap opens the chat: the payload carries only the
+  opaque `notificationId`, which the server resolves from the signed-in
+  person's own inbox (`GET /api/notifications/<id>`, the one core route the
+  bridge relays besides `/api/watch/*`).
+  No push is sent to the watch itself and no payload field was added.
+- **Build.** The target is added at build time by
+  `apps/mobile/scripts/configure-ios-watch.mjs` (run from `native:ios` after
+  the Live Activity patch; the three patchers compose in any order). It
+  compiles every Swift file in `ios/App/PolythWatch/`, embeds the app in
+  `Watch/`, and adds `PolythWatchBridge.swift` to the iOS app.
+  `POLYTH_IOS_WATCH=0` builds without all of it. In
+  `scripts/ci/remote-build.mjs` the watch app is the last entry of
+  `IOS_EXTENSIONS`: its signing files are fetched best effort and it is the
+  first thing dropped when the archive fails, so a watch-side compile error
+  cannot break TestFlight. The unsigned simulator build leaves it out.
+- **Not there yet.** A complication or Smart Stack widget, use without the
+  iPhone in range (a watch on cellular alone), choosing among several servers
+  on the watch, and translated strings (the app is English only).
+- **Evidence.** The link client's `http` method, the server package and the
+  Xcode project patch are unit-tested. The Swift sources (watch app, bridge,
+  `PolythLinkRuntime`) were not compiled here (no Xcode on Linux); the watchOS
+  availability of the APIs they use was checked against Apple's documentation.
+  Nothing was run on a watch or a phone.
+
 ## Permissions
 
 Declared permissions are pinned by `apps/mobile/test/nativePermissions.test.ts`.
@@ -710,6 +892,21 @@ add `VIBRATE` (haptics) and `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and
 `SCHEDULE_EXACT_ALARM` (local notifications). There is no storage,
 photo-library, location or contacts permission: files come through the scoped
 system document picker.
+
+## Old and weak Android phones
+
+The app runs on Android 7 and newer (`minSdkVersion` 24), drawn by the system
+WebView: Chrome itself on Android 7–9, the Android System WebView app on 10
+and newer. An unupdated phone may carry an engine older than the styles need
+(Chromium 111). The shell detects that by feature tests, keeps the page
+legible and offers the update in Google Play (`apps/web/src/legacyEngine.ts`;
+"Later" stays quiet until the engine version changes). Google Play still
+ships Chrome 119 to Android 7, so the update always exists there.
+
+Weak hardware (Android 9 and older, under 4 GB of memory or four cores or
+fewer) gets Light effects by default: no backdrop blur, denser tints
+(`apps/web/src/deviceTier.ts`). Settings → Appearance overrides it per device.
+Both are described in `docs/dev/styles.md` next to the glass material rules.
 
 ## Platform identity
 

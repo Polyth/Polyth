@@ -39,7 +39,7 @@ const harnessProviderId = (providerID: string): string => {
 /** `undefined` marks a provider/model pair whose duplicate rows disagree. */
 type ContextByProvider = Map<string, number | undefined>;
 
-export interface ModelContextIndex {
+interface ModelContextIndex {
   readonly byModel: ReadonlyMap<string, ContextByProvider>;
 }
 
@@ -47,7 +47,7 @@ export interface ModelContextCatalog {
   enrich(models: readonly ModelDescriptor[]): Promise<ModelDescriptor[]>;
 }
 
-export interface ModelContextCatalogOptions {
+interface ModelContextCatalogOptions {
   fetchImpl?: typeof fetch;
   now?: () => number;
   ttlMs?: number;

@@ -27,7 +27,7 @@ export interface ActionStore {
   reorder(space: SpaceContext, ids: readonly string[]): Promise<CustomActionDto[]>;
 }
 
-export interface ActionStoreDeps {
+interface ActionStoreDeps {
   storage(space: SpaceContext): SpaceStorage;
   now?: () => number;
   id?: () => string;

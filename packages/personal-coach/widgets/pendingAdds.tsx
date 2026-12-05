@@ -3,7 +3,7 @@ import type { CoachUi } from "./parts.tsx";
 import { t } from "./strings.ts";
 
 /** A title shown before the server created it; `failed` once it refused. */
-export interface PendingAdd {
+interface PendingAdd {
   key: string;
   text: string;
   failed: boolean;

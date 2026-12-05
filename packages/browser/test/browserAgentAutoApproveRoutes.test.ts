@@ -43,10 +43,29 @@ function makeHarness(storageRoot: string) {
 test("browser agent auto-approve routes default to enabled and persist toggles", async () => {
   const root = mkdtempSync(join(tmpdir(), "browser-auto-approve-routes-"));
   const { call } = makeHarness(root);
-  assert.deepEqual((await call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: true });
-  assert.deepEqual((await call("PATCH", "/api/browser/agent-auto-approve", { enabled: false })).payload, { enabled: false });
-  assert.deepEqual((await call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: false });
-  assert.deepEqual((await call("POST", "/api/browser/agent-auto-approve", { enabled: true })).payload, { enabled: true });
+  assert.deepEqual((await call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: true, revision: 0 });
+  assert.deepEqual((await call("PATCH", "/api/browser/agent-auto-approve", { enabled: false })).payload, { enabled: false, revision: 1 });
+  assert.deepEqual((await call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: false, revision: 1 });
+  assert.deepEqual((await call("POST", "/api/browser/agent-auto-approve", { enabled: true })).payload, { enabled: true, revision: 2 });
+});
+
+test("browser agent auto-approve saves against its revision (Settings autosave)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "browser-auto-approve-revision-"));
+  const { call } = makeHarness(root);
+  assert.deepEqual((await call("PATCH", "/api/browser/agent-auto-approve", { enabled: false, expectedRevision: 0 })).payload, { enabled: false, revision: 1 });
+  // Stale: refused, nothing written.
+  const stale = await call("PATCH", "/api/browser/agent-auto-approve", { enabled: true, expectedRevision: 0 });
+  assert.equal(stale.status, 409);
+  assert.equal((stale.payload as { error: string }).error, "conflict");
+  assert.deepEqual((await call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: false, revision: 1 });
+  assert.equal((await call("PATCH", "/api/browser/agent-auto-approve", { enabled: true, expectedRevision: -1 })).status, 400);
+  // Two saves against the same revision: exactly one wins.
+  const [a, b] = await Promise.all([
+    call("PATCH", "/api/browser/agent-auto-approve", { enabled: true, expectedRevision: 1 }),
+    call("PATCH", "/api/browser/agent-auto-approve", { enabled: true, expectedRevision: 1 }),
+  ]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  assert.deepEqual((await call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: true, revision: 2 });
 });
 
 test("browser agent auto-approve routes reject invalid payloads", async () => {
@@ -63,6 +82,6 @@ test("browser agent auto-approve settings remain isolated across Space storages"
   const harnessB = makeHarness(rootB);
   await harnessA.call("PATCH", "/api/browser/agent-auto-approve", { enabled: false });
   await harnessB.call("PATCH", "/api/browser/agent-auto-approve", { enabled: true });
-  assert.deepEqual((await harnessA.call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: false });
-  assert.deepEqual((await harnessB.call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: true });
+  assert.deepEqual((await harnessA.call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: false, revision: 1 });
+  assert.deepEqual((await harnessB.call("GET", "/api/browser/agent-auto-approve")).payload, { enabled: true, revision: 1 });
 });

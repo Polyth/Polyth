@@ -170,7 +170,7 @@ test("desktop: Appearance keeps the window settings and hides the tablet toolbar
   await viewport(1280, 900);
   const page = await mount(AppearancePage);
   try {
-    for (const id of ["appearance.windowLayout", "appearance.mirrorLayout", "appearance.railSizes", "appearance.statusBar"]) {
+    for (const id of ["appearance.floatingColumns", "appearance.windowLayout", "appearance.mirrorLayout", "appearance.railSizes", "appearance.statusBar"]) {
       assert.ok(present(page.item(id)), `${id} in place`);
       assert.equal(page.grouped(id, "tablet"), false);
     }
@@ -192,10 +192,10 @@ test("phone: desktop and tablet settings close up in a group each; gestures show
     assert.equal(appearance.title("desktop"), titled("desktop"));
     assert.equal(appearance.title("tablet"), titled("tablet"));
     assert.equal(appearance.summary("desktop"), [
-      tr("settings.shellLayout.title"), tr("settings.pages.railSizes"), tr("settings.pages.statusBar"),
+      tr("settings.pages.windowGroup"), tr("settings.pages.statusBar"), tr("settings.pages.railSizes"),
     ].join(" · "));
     assert.equal(appearance.summary("tablet"), [
-      tr("settings.pages.railSizes"), tr("settings.pages.statusBar"), tr("settings.pages.compactShortcuts"),
+      tr("settings.pages.statusBar"), tr("settings.pages.railSizes"), tr("settings.pages.compactShortcuts"),
     ].join(" · "));
     for (const id of ["appearance.windowLayout", "appearance.railSizes", "appearance.statusBar", "appearance.compactShortcuts"]) {
       assert.equal(present(appearance.item(id)), false, `${id} starts hidden`);
@@ -204,25 +204,30 @@ test("phone: desktop and tablet settings close up in a group each; gestures show
     const density = appearance.item("appearance.density")!;
     assert.ok(density.compareDocumentPosition(appearance.group("desktop")!) & 4, "this device's settings come first");
     await appearance.open("desktop");
-    for (const id of ["appearance.windowLayout", "appearance.mirrorLayout", "appearance.railSizes", "appearance.statusBar"]) {
+    for (const id of ["appearance.floatingColumns", "appearance.windowLayout", "appearance.mirrorLayout", "appearance.railSizes", "appearance.statusBar"]) {
       assert.ok(appearance.grouped(id, "desktop"), `${id} opens inside the desktop group`);
     }
     assert.equal(appearance.grouped("appearance.compactShortcuts", "desktop"), false, "the tablet toolbar is not a desktop setting");
-    // Loose rows come first under the group's heading, so "Layout" is never
-    // titled twice on the page; whole sections follow a heading level down.
+    // A desktop's window, status bar and rails are loose rows under the
+    // group's heading: a tablet shows a Window section of its own, and the
+    // group must never title one twice on the page.
     const titles = () => [...appearance.host.querySelectorAll(".settings-other-devices-body .settings-section-title")].map((title) => `${title.tagName}:${title.textContent}`);
-    assert.deepEqual(titles(), [`H4:${tr("settings.shellLayout.title")}`]);
-    const body = appearance.group("desktop")!.querySelector(".settings-other-devices-body");
-    const rows = body?.querySelector(".settings-other-devices-rows");
-    assert.ok(rows?.querySelector('[data-settings-item="appearance.railSizes"]'), "rails rows are loose");
-    assert.ok(rows && rows.compareDocumentPosition(body!.querySelector(".settings-section")!) & 4, "loose rows lead");
+    assert.deepEqual(titles(), []);
+    const loose = (device: Device) => appearance.group(device)!.querySelector(".settings-other-devices-body")?.querySelector(".settings-other-devices-rows");
+    for (const id of ["appearance.windowLayout", "appearance.statusBar", "appearance.railSizes"]) {
+      assert.ok(loose("desktop")?.querySelector(`[data-settings-item="${id}"]`), `${id} is a loose row`);
+    }
     await appearance.open("desktop");
     await appearance.open("tablet");
     for (const id of ["appearance.railSizes", "appearance.statusBar", "appearance.compactShortcuts"]) {
       assert.ok(appearance.grouped(id, "tablet"), `${id} opens inside the tablet group`);
     }
     assert.equal(appearance.grouped("appearance.windowLayout", "tablet"), false, "the window layout is not a tablet setting");
+    // Whole sections follow the loose rows, a heading level down.
     assert.deepEqual(titles(), [`H4:${tr("settings.pages.compactShortcuts")}`]);
+    const tabletBody = appearance.group("tablet")!.querySelector(".settings-other-devices-body");
+    const tabletRows = loose("tablet");
+    assert.ok(tabletRows && tabletRows.compareDocumentPosition(tabletBody!.querySelector(".settings-section")!) & 4, "loose rows lead");
     // The tablet editor's own list heading follows its section one level down.
     const listHeading = appearance.host.querySelector(".settings-other-devices-body .compact-shortcuts-heading");
     assert.equal(listHeading?.tagName, "H5");
@@ -245,7 +250,7 @@ test("tablet: only the desktop window layout and phone row swipes wait", async (
   try {
     assert.deepEqual(appearance.devices(), ["desktop"]);
     assert.equal(appearance.title("desktop"), titled("desktop"));
-    assert.equal(appearance.summary("desktop"), tr("settings.shellLayout.title"));
+    assert.equal(appearance.summary("desktop"), tr("settings.pages.windowGroup"));
     for (const id of ["appearance.railSizes", "appearance.statusBar", "appearance.compactShortcuts"]) {
       assert.ok(present(appearance.item(id)), `${id} in place`);
     }

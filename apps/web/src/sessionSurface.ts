@@ -11,13 +11,13 @@ export type SurfaceModel = Pick<
   "messages" | "permissions" | "questions" | "secrets" | "workflowRun"
 >;
 
-export interface PendingCounts {
+interface PendingCounts {
   questions: number;
   permissions: number;
   secrets: number;
 }
 
-export function pendingCounts(model: SurfaceModel): PendingCounts {
+function pendingCounts(model: SurfaceModel): PendingCounts {
   return {
     questions: model.questions.filter((q) => q.status === "pending").length,
     permissions: model.permissions.filter((p) => p.status === "pending").length,
@@ -27,7 +27,7 @@ export function pendingCounts(model: SurfaceModel): PendingCounts {
 
 /** True only when there is genuinely nothing to act on: no messages, workflow
  *  run, unresolved question/permission/secret, and the session is not archived. */
-export function showSessionHero(
+function showSessionHero(
   sessionId: string | null,
   model: SurfaceModel,
   session: Pick<SessionProjection, "status" | "historyImport"> | null,

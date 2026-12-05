@@ -21,16 +21,16 @@ import type { NotificationAccount } from "./notifications.ts";
 
 /** An unread alert is sent on this long after it, and after the person left
  *  the page, when the device in use is only a hidden page. */
-export const DEFERRED_ALERT_UNREAD_MS = 2 * 60_000;
+const DEFERRED_ALERT_UNREAD_MS = 2 * 60_000;
 /** Nobody in use for this long counts as the device having gone quiet; a
  *  reloading page or a reconnecting socket is back sooner. */
-export const DEFERRED_ALERT_QUIET_MS = 20_000;
+const DEFERRED_ALERT_QUIET_MS = 20_000;
 /** An alert older than this is never sent on: it stays an inbox row. */
-export const DEFERRED_ALERT_MAX_MS = 15 * 60_000;
+const DEFERRED_ALERT_MAX_MS = 15 * 60_000;
 /** Held alerts per person and Space; the oldest go first. */
 const PER_ACCOUNT = 20;
 
-export interface DeferredAlerts<T> {
+interface DeferredAlerts<T> {
   /** `device` was alerted alone; keep `alert` for the person's other devices. */
   hold(account: NotificationAccount, id: string, alert: T, device: string): void;
   /** The account's device in use changed (devicePresence `subscribe`). */

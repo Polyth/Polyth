@@ -11,7 +11,7 @@ const decodeQueryPart = (raw: string): string => {
   }
 };
 
-export function collapseLogText(value: string): string {
+function collapseLogText(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, (ch) => {
     if (ch === "\n") return "\\n";
     if (ch === "\r") return "\\r";

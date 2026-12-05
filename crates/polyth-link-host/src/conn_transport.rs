@@ -116,6 +116,36 @@ fn validate_connection_hello(message: ControlMessage, peer: &str) -> Result<(), 
 async fn serve_pairing(
     state: Arc<Mutex<HostState>>,
     connection: Connection,
+    send: SendStream,
+    recv: RecvStream,
+    peer: String,
+    hello: ControlMessage,
+) -> Result<(), LinkError> {
+    let pairing_id = match &hello {
+        ControlMessage::PairingHello { pairing_id, .. } => Some(pairing_id.clone()),
+        _ => None,
+    };
+    let result = serve_pairing_stream(state.clone(), connection, send, recv, peer.clone(), hello).await;
+    // The device's side of an invitation can go away on any path — a dropped
+    // connection, a cancel, a protocol error. Unless the invitation reached
+    // committing, hand the claim back so the person can open the same link
+    // again. Live codes and committed invitations are never released.
+    if let Some(pairing_id) = pairing_id {
+        let mut guard = state.lock().await;
+        if guard.pairing.release_claim(&pairing_id, &peer) {
+            let _ = guard.events.send(json!({
+                "type": "tunnel/pairing-updated",
+                "pairingId": pairing_id,
+                "state": "created",
+            }));
+        }
+    }
+    result
+}
+
+async fn serve_pairing_stream(
+    state: Arc<Mutex<HostState>>,
+    connection: Connection,
     mut send: SendStream,
     mut recv: RecvStream,
     peer: String,
@@ -149,24 +179,38 @@ async fn serve_pairing(
     };
     let (pairing_id, client_nonce, device_label, platform, app_version) = hello;
     let host_endpoint;
-    let server_nonce;
-    {
+    let challenged = {
         let mut guard = state.lock().await;
         host_endpoint = guard.identity.endpoint_id();
-        server_nonce = guard
+        let challenged = guard
             .pairing
-            .challenge(&pairing_id, &peer, client_nonce, Instant::now())
-            .inspect_err(|_| {
+            .challenge(&pairing_id, &peer, client_nonce, Instant::now());
+        match &challenged {
+            Ok(_) => {
+                let _ = guard.pairing.note_device(
+                    &pairing_id,
+                    &peer,
+                    &device_label,
+                    &platform,
+                    &app_version,
+                );
+            }
+            Err(_) => {
                 let _ = guard.events.send(json!({
                     "type": "tunnel/pairing-proof-failed",
                     "pairingId": pairing_id,
                 }));
-            })?;
-        let _ =
-            guard
-                .pairing
-                .note_device(&pairing_id, &peer, &device_label, &platform, &app_version);
-    }
+            }
+        }
+        challenged
+    };
+    let server_nonce = match challenged {
+        Ok(nonce) => nonce,
+        Err(error) => {
+            refuse_pairing(&connection, &mut send, &error).await;
+            return Err(error);
+        }
+    };
     write_control(
         &mut send,
         &ControlMessage::PairingChallenge { server_nonce },
@@ -687,6 +731,25 @@ pub async fn close_device_connections(state: &mut HostState, device_id: &str) {
             }));
         }
     }
+}
+
+/// How long a refused device gets to read why before the connection goes.
+const REFUSAL_LINGER: Duration = Duration::from_secs(3);
+
+/// Tells a pairing device why its link no longer works — expired, closed by
+/// the owner, used by another device — and lets it read that before closing.
+/// A bare close reads on the device as a broken connection, so the person is
+/// told the other server is unreachable instead of asking for a new link.
+async fn refuse_pairing(connection: &Connection, send: &mut SendStream, error: &LinkError) {
+    let refused = ControlMessage::ConnectionRejected {
+        code: error.code().into(),
+    };
+    if write_control(send, &refused).await.is_ok() {
+        let _ = send.finish();
+        // The device closes once it has read the refusal.
+        let _ = tokio::time::timeout(REFUSAL_LINGER, connection.closed()).await;
+    }
+    connection.close(0u32.into(), b"pairing");
 }
 
 async fn write_control_on(

@@ -41,7 +41,7 @@ import {
 import { v2FormAnswerOf, v2FormInfoOf } from "./v2Forms.ts";
 import { OPENCODE_PUBLIC_API_KEY, orderOpenCodeModels } from "./modelOrder.ts";
 
-export interface CreateV2ProtocolAdapterOptions {
+interface CreateV2ProtocolAdapterOptions {
   transport: OpenCodeTransport;
   endpoint: RuntimeEndpoint;
   deadlineMs?: number;
@@ -710,7 +710,7 @@ const sessionCreateBody = (location: RuntimeLocation): JsonObject => ({
 });
 
 /** Optional V2 extra: the full `GET /api/shell` listing for one location. */
-export interface ShellListingAdapter {
+interface ShellListingAdapter {
   shells(location: RuntimeLocation): Promise<unknown[]>;
 }
 

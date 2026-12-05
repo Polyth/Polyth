@@ -43,7 +43,7 @@
 
 .compact-shortcuts-item[data-pinned="true"] .compact-shortcuts-glyph {
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .compact-shortcuts-glyph svg {
@@ -52,13 +52,9 @@
 }
 
 .compact-shortcuts-name {
-  min-width: 0;
-  overflow: hidden;
   color: var(--text);
   font-size: var(--font-label);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .compact-shortcuts-actions {
@@ -69,8 +65,6 @@
 
 .compact-shortcuts-heading {
   margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 650;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -80,6 +74,4 @@
   padding: var(--space-2) var(--space-3);
   border: 1px dashed var(--hair);
   border-radius: var(--radius-control);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { PersonHostingAccountDto } from "@polyth/contracts/source-control";
 import type { HostingResult } from "@polyth/code-hosting/types";
-import HostingAccounts, { hostingAccountDetail, type HostingAccountsCopy } from "@polyth/code-hosting/accounts";
+import HostingAccounts, { type HostingAccountsCopy } from "@polyth/code-hosting/accounts";
 import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import { Badge, Button, IconButton, Menu, MoreIcon, Notice, TextInput, confirmAlert } from "../../../apps/web/src/components/ui/index.ts";
 import { EmptyState, FormField, ItemList, ItemRow, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
@@ -14,8 +14,8 @@ import type { GitlabAccount, GitlabAuthKind } from "../src/auth.ts";
 import { gitlabText, type GitlabMessageKey } from "../src/i18n/index.ts";
 
 const api = createApiTransport();
-export const GITLAB_PERSON_ACCOUNTS_PATH = "/api/gitlab/me/accounts";
-export const GITLAB_SPACE_ACCOUNTS_PATH = "/api/gitlab/accounts";
+const GITLAB_PERSON_ACCOUNTS_PATH = "/api/gitlab/me/accounts";
+const GITLAB_SPACE_ACCOUNTS_PATH = "/api/gitlab/accounts";
 const DEFAULT_INSTANCE = "https://gitlab.com";
 
 type ListResponse = { ok: boolean; data: PersonHostingAccountDto[] };
@@ -44,12 +44,7 @@ function useText(host: WebPackageHost) {
   return (key: GitlabMessageKey, vars?: Record<string, string | number>) => gitlabText(host.ui.locale.get(), key, vars);
 }
 
-/** Another server and whether the account is on in this Space. */
-export function gitlabAccountDetail(row: Pick<PersonHostingAccountDto, "origin" | "enabled">, locale = "en"): string {
-  return hostingAccountDetail(row, DEFAULT_INSTANCE, { onHere: gitlabText(locale, "personOnHere"), offHere: gitlabText(locale, "personOffHere") });
-}
-
-export function GitlabPersonAccounts({ host }: { host: WebPackageHost }) {
+function GitlabPersonAccounts({ host }: { host: WebPackageHost }) {
   const t = useText(host);
   const copy: HostingAccountsCopy = {
     title: t("personTitle"),

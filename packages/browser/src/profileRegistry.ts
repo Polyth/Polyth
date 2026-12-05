@@ -8,7 +8,7 @@ import { checkUrl, isInternalBrowserUrl, originOf, type PrivateNetworkPolicy, ty
 
 const err = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 
-export interface ProfileRegistryOptions {
+interface ProfileRegistryOptions {
   driver: ProfileDriver | null;
   unavailableReason?: string;
   liveTabLimit?: number;

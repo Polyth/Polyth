@@ -19,7 +19,7 @@ export function soloPersonalProject<T extends Pick<Project, "personal">>(project
 }
 
 /** What a Personal project's tablet shortcut rail ends with. */
-export const PERSONAL_TRAILING_SHORTCUTS: readonly string[] = ["notification-centre", "settings"];
+const PERSONAL_TRAILING_SHORTCUTS: readonly string[] = ["notification-centre", "settings"];
 
 /** A Personal project's tablet shortcuts: the launchers its own rails carry,
  *  in `resolved` order (anything it keeps under More stays there), then

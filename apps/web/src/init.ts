@@ -4,8 +4,9 @@ import { SyncClient, type SyncFreshness, type SyncStatus } from "./sync.ts";
 import { installDevicePresence } from "./devicePresence.ts";
 import { adoptPreconnectedSync, adoptedSocketOpenBefore, syncSocketUrl } from "./syncPreconnect.ts";
 import { sessionIdsToRefresh } from "./sessionStatus.ts";
-import { applyRemoteClientSettings, initSettingsSync } from "./settingsSync.ts";
-import { loadSpaces } from "./spaces.ts";
+import { applyRemoteClientSettings, initSettingsSync, retryClientSettingsNow } from "./settingsSync.ts";
+import { initSettingsAutosave, retryWaitingSettingsDocuments } from "./settings/autosave.ts";
+import { loadSpaces, subscribeSpaces } from "./spaces.ts";
 import { displaySessionTitle, isPlaceholderTitle, modelToMarkdown } from "./format.ts";
 import { friendlyError } from "./settings.ts";
 import { formatAppUrl, PACKAGES_LINK_PARAMS, packagesLinkFromSearch, parseAppUrl, settingsPageFromSearch } from "./router.ts";
@@ -21,6 +22,8 @@ import { CONNECTION_RESTORED_EVENT, setConnectionGate } from "@polyth/contracts/
 import type { AttachmentRef, HarnessSelection, JsonObject, ManagedProjectInput, ModelRef, Project, ProjectCloneInput, ProjectDefaults, ProjectPatch, ResumeTurnOptions, SessionDeleteOptions, SessionCreationSharing, SessionEvent, SessionProjection, SessionStartRequest, StartSessionResult, StartWorktreeSessionInput } from "@polyth/contracts";
 import { suggestWorktreeBranch, temporaryWorktreeBranch } from "./worktreeSessions.ts";
 import { installPushDeepLinks, reconcilePushSubscription, registerServiceWorker } from "./push.ts";
+import { openNotifiedSession } from "./notificationTarget.ts";
+import { takeNativePushBootTarget } from "./nativePushOpen.ts";
 import { alertPersonMessage, installNotify } from "./notify.ts";
 import { notificationCentre } from "./notificationCentre.ts";
 import { applyComposerSeed, hydrateComposerDraft } from "./drafts.ts";
@@ -702,7 +705,7 @@ function fetchBranch(projectId: string, sessionId: string | null): void {
     const current = store.getState();
     return branchFetchedFor === key
       && current.activeProjectId === projectId
-      && branchKey(projectId, branchScope(current.activeSessionId)) === key;
+      && branchKey(projectId, branchScope(store.workspaceSessionId(current))) === key;
   };
   // The branch label is part of the first screen: a launch keeps its veil
   // until it is known (bounded by launchReveal's grace) — unless the last
@@ -813,7 +816,7 @@ function startUrlSync(): void {
 }
 
 /** The slice of `SyncClient` the store subscription needs. */
-export interface SyncScopeClient {
+interface SyncScopeClient {
   setSubscription(sessionId: string | undefined, afterSeq: number, projectId?: string): void;
 }
 
@@ -943,13 +946,14 @@ export function init(): Promise<void> {
   // Shared client preferences: pull the server copy, then mirror local edits
   // and apply changes made on other devices.
   initSettingsSync();
+  initSettingsAutosave(subscribeSpaces);
   // Browser/native local notifications are the fallback path when remote Web
   // Push is unavailable. Hidden pages defer to a confirmed Web Push delivery
   // to avoid duplicate OS notifications.
   installNotify();
   // Notification clicks from the service worker land here when a tab
   // already exists (postMessage instead of a second window).
-  installPushDeepLinks(openSession);
+  installPushDeepLinks((sessionId) => openNotifiedSession(sessionId, openSession));
   if (sync) subscribeSyncScope(sync);
   store.subscribeStore(() => {
     const s = store.getState();
@@ -958,19 +962,19 @@ export function init(): Promise<void> {
       if (s.activeProjectId) {
         if (runtimeCatalogPolicy === "project") hydrateRuntimeCatalog();
         void refreshSessions(s.activeProjectId);
-        fetchBranch(s.activeProjectId, s.activeSessionId);
+        fetchBranch(s.activeProjectId, store.workspaceSessionId(s));
       } else {
         branchFetchedFor = null;
         store.setGitBranch("");
       }
     } else if (
       s.activeProjectId
-      && branchFetchedFor !== branchKey(s.activeProjectId, branchScope(s.activeSessionId))
+      && branchFetchedFor !== branchKey(s.activeProjectId, branchScope(store.workspaceSessionId(s)))
     ) {
       // Worktree scope changed (or an earlier fetch failed) — refetch once per
       // (project, worktree) pair. Switches between
       // sessions of the same checkout reuse the label without a request.
-      fetchBranch(s.activeProjectId, s.activeSessionId);
+      fetchBranch(s.activeProjectId, store.workspaceSessionId(s));
     }
   });
   return initialHydration;
@@ -978,7 +982,7 @@ export function init(): Promise<void> {
 
 // ---- project registry hydration -------------------------------------------
 
-export type ProjectRefreshReason = "initial" | "manual" | "reconcile" | "reconnect";
+type ProjectRefreshReason = "initial" | "manual" | "reconcile" | "reconnect";
 
 let bootRestored = false;
 let reconcileRetryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1130,7 +1134,16 @@ async function restoreBootSelection(): Promise<void> {
     localSavedProjectId,
   });
   if (initial && initial !== store.getState().activeProjectId) store.activateProject(initial);
-  if (fromUrl.sessionId) {
+  // The chat of a tapped phone notification, when its inbox row answered in
+  // time, is the one to land on: restoring the remembered chat first showed
+  // that one and then opened the tapped one over it. A chat that cannot be
+  // opened falls back to the remembered one below.
+  const tappedSessionId = fromUrl.sessionId ? undefined : await takeNativePushBootTarget();
+  const tappedOpened = tappedSessionId !== undefined
+    && await openSession(tappedSessionId, { showChat: false }).then(() => true, () => false);
+  if (tappedOpened) {
+    // Landed on the tapped chat; its owning project came with it.
+  } else if (fromUrl.sessionId) {
     // A valid session deep link resolves its owning project and wins.
     // Boot restoration must not close the restored workspace pane.
     try {
@@ -1435,6 +1448,10 @@ function startSync(): void {
     });
     // Re-pull shared settings: a broadcast may have been missed while the
     // socket was down. Immediate — it can change how the screen looks.
+    // Settings changes that waited out the outage go now, not at the next
+    // backoff tick.
+    retryClientSettingsNow();
+    retryWaitingSettingsDocuments();
     if (!coveredByBoot) {
       initSettingsSync();
       initProjectPresentationSync(store.subscribeStore, () => store.workspaceProjectId(store.getState()));
@@ -1758,6 +1775,25 @@ async function loadSessionForOpen(sessionId: string): Promise<SessionProjection>
   }
 }
 
+/** Lands on a chat the way opening it does, without opening it again when it
+ *  is the one already loaded and selected. A notification tapped for the chat
+ *  on screen must not reload it: the live subscription keeps its transcript
+ *  current, and a second open re-read its draft, its record and its replay. */
+export async function focusSession(sessionId: string): Promise<void> {
+  const state = store.getState();
+  const active = state.activeSessionId === null
+    ? undefined
+    : state.sessions.find((session) => session.id === state.activeSessionId);
+  if (active && (active.id === sessionId || active.backendSessionId === sessionId)
+    && state.openingSessionId === null && state.newSessionIntent === null
+    && hydratedSessions.has(active.id) && state.events[active.id] !== undefined) {
+    store.showSessionChat();
+    markActiveSessionRead();
+    return;
+  }
+  await openSession(sessionId);
+}
+
 export async function openSession(
   sessionId: string,
   opts: {
@@ -1796,7 +1832,9 @@ export async function openSession(
     // nothing to replace.
     const projectChanges = cachedSession.projectId !== before.activeProjectId;
     if (projectChanges || before.activeSessionId !== cachedSessionId) store.setOpeningSession(sessionId);
-    if (projectChanges) store.activateProject(cachedSession.projectId);
+    // One publish for the cross-project switch: no transient
+    // activeSessionId=null between the project and session activation.
+    if (projectChanges) store.activateProjectSession(cachedSession.projectId, cachedSessionId);
     const hydrationClaim = store.getState();
     await hydrateComposerDraft(cachedSessionId);
     if (generation !== openSessionGeneration) return;
@@ -1866,7 +1904,9 @@ export async function openSession(
     rememberSessionHint(hydratedSessions, resolvedSessionId);
     maybeSeedFromReplay(resolvedSessionId);
     if (!userNavigatedAway()) {
-      if (session.projectId !== store.getState().activeProjectId) store.activateProject(session.projectId);
+      // One publish for the cross-project switch: no transient
+      // activeSessionId=null between the project and session activation.
+      if (session.projectId !== store.getState().activeProjectId) store.activateProjectSession(session.projectId, resolvedSessionId);
       const hydrationClaim = store.getState();
       await hydrateComposerDraft(resolvedSessionId);
       if (generation !== openSessionGeneration) return;
@@ -2153,7 +2193,7 @@ export async function removeProject(id: string): Promise<void> {
   }
 }
 
-export interface CreateSessionOptions {
+interface CreateSessionOptions {
   repositoryIds?: readonly string[];
   harness?: HarnessSelection;
   title?: string;
@@ -2594,7 +2634,7 @@ export async function deleteSession(sessionId: string, options?: SessionDeleteOp
   if (proj) void refreshSessions(proj);
 }
 
-export interface SendOptions {
+interface SendOptions {
   /** Captured target; falls back to the active session when omitted. */
   targetSessionId?: string | null;
   delivery?: "normal" | "steer" | "queue" | "interrupt";

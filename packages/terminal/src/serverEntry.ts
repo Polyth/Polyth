@@ -38,6 +38,7 @@ import {
   readTerminalShellSetting,
   terminalShellSnapshot,
   writeTerminalShellSetting,
+  type TerminalShellRecord,
   type ShellDiscoveryDeps,
 } from "./shellSettings.ts";
 
@@ -85,19 +86,24 @@ export function terminalRoutes(deps: {
     if (path === "/api/terminals/shell" && (method === "GET" || method === "PUT")) {
       if (!deps.spaceStorage) throw Object.assign(new Error("Space-private terminal storage is unavailable"), { code: "unavailable" });
       const storage = deps.spaceStorage(space);
+      let stored: TerminalShellRecord | undefined;
       if (method === "PUT") {
         const input = await body();
         const shell = typeof input.shell === "string" ? input.shell.trim() : "";
         if (!shell) throw Object.assign(new Error("shell required"), { code: "invalid-input" });
+        const expected = input.expectedRevision;
+        if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 0)) {
+          throw Object.assign(new Error("expectedRevision must be a non-negative integer"), { code: "invalid-input" });
+        }
         if (shell !== AUTO_SHELL) {
           const available = await listAvailableShells(deps.shellDiscovery);
           if (!effectiveShellOverride(shell, available)) {
             throw Object.assign(new Error("shell is not available on this host"), { code: "invalid-input" });
           }
         }
-        await writeTerminalShellSetting(storage, shell);
+        stored = writeTerminalShellSetting(storage, shell, expected as number | undefined);
       }
-      json(200, await terminalShellSnapshot(storage, deps.shellDiscovery));
+      json(200, await terminalShellSnapshot(storage, deps.shellDiscovery, stored));
       return true;
     }
     if (path === "/api/terminals" && method === "GET") {

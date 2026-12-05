@@ -98,7 +98,7 @@ export function commitStagePlan(changes: readonly PhoneChange[], picks: CommitPi
   return { stage, unstage };
 }
 
-export type PhoneOverviewState =
+type PhoneOverviewState =
   /** A checkout stopped mid-merge, or an isolated chat whose landing conflicts. */
   | { kind: "conflict"; source: "merge" | "isolation"; count: number }
   /** Uncommitted work. */
@@ -111,7 +111,7 @@ export type PhoneOverviewState =
   | { kind: "checking" }
   | { kind: "clean" };
 
-export interface BranchDiffSummary {
+interface BranchDiffSummary {
   ahead: number;
   files: readonly { additions?: number; deletions?: number }[];
 }

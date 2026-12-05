@@ -1,0 +1,25 @@
+import type { KeepWarmMessages } from "./en.ts";
+
+export const de: KeepWarmMessages = {
+  "keepWarm.label": "Warm halten",
+  "keepWarm.hint": "Sendet kurz vor Ablauf des Prompt-Caches ein verborgenes Keep-alive – nur solange der Chat inaktiv ist. Jedes davon liest den gecachten Prompt zu rund einem Zehntel des Eingabepreises; ein kalter Cache wird zum 1,25-Fachen neu geschrieben.",
+  "keepWarm.active": "Warm bis {time} · Keep-alives: {count}",
+  "keepWarm.activeAuto": "Warm bis {time} · automatisch · Keep-alives: {count}",
+  "keepWarm.estimate": "≈{count} Keep-alives",
+  "keepWarm.cold": "Cache ist kalt; Keep-alives setzen nach der nächsten Antwort fort",
+  "keepWarm.stop": "Stoppen",
+  "keepWarm.unavailable": "Noch kein Cache mit bekannter Lebensdauer zum Warmhalten verfügbar",
+  "keepWarm.ended": "Bis zum Ende des Zeitraums warm gehalten",
+  "keepWarm.missed": "Gestoppt: Keep-alives erreichten den Cache nicht",
+  "keepWarm.failed": "Gestoppt: Ein Keep-alive konnte nicht gesendet werden.",
+  "keepWarm.error": "Warmhalten konnte nicht geändert werden",
+  "keepWarm.pageBlurb": "Hält den Prompt-Cache eines Chats zwischen deinen Nachrichten warm, damit die nächste Antwort ihn liest, statt ihn neu zu schreiben.",
+  "keepWarm.autoLabel": "Automatisch warm halten",
+  "keepWarm.autoHint": "Nach jedem deiner Züge sendet Polyth kurz vor Ablauf des Caches versteckte Keep-alives – so lange. Claude cached eine Stunde, daher kosten 2 h höchstens ein Keep-alive pro Pause; 5-Minuten-Caches werden höchstens 10 Minuten warm gehalten.",
+  "keepWarm.optionOff": "Aus",
+  "keepWarm.optionMinutes": "{count} Min.",
+  "keepWarm.optionHours": "{count} Std.",
+  "keepWarm.recommended": "empfohlen",
+  "keepWarm.loading": "Wird geladen…",
+  "keepWarm.loadFailed": "Die Einstellungen für „Warm halten“ konnten nicht geladen werden",
+};

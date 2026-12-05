@@ -58,7 +58,7 @@ function AuthField({
   if (field.kind === "select") {
     return (
       <label className="provider-auth-field">
-        <span className="provider-auth-label">{field.label}</span>
+        <span className="provider-auth-label ui-meta">{field.label}</span>
         <Select
           label={field.label}
           value={value}
@@ -93,7 +93,7 @@ function AuthField({
         : "text";
   return (
     <label className="provider-auth-field">
-      <span className="provider-auth-label">{field.label}</span>
+      <span className="provider-auth-label ui-meta">{field.label}</span>
       <span className="provider-auth-input-row">
         <TextInput
           type={inputType}

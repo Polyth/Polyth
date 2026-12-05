@@ -1,7 +1,7 @@
 import { JudgmentExecutionError } from "./errors.ts";
 
 export interface JudgmentConcurrency { acquire(signal: AbortSignal): Promise<() => void> }
-export interface JudgmentConcurrencyController extends JudgmentConcurrency { setLimit(limit: number): void }
+interface JudgmentConcurrencyController extends JudgmentConcurrency { setLimit(limit: number): void }
 /** FIFO. A timed-out adapter retains its slot until its actual promise settles. */
 export function createJudgmentConcurrency(maxConcurrent: number): JudgmentConcurrencyController {
   if (!Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1) throw new TypeError("Invalid Judgment concurrency");

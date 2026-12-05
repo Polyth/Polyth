@@ -161,6 +161,16 @@ New:
 - `POST /api/spaces/:id/activate` (remembers the choice, sets `polyth_space`)
 - `GET|POST /api/spaces/:id/members`, `DELETE /api/spaces/:id/members/:userId`
 
+A Space carries an optional `color` (a hex value) and `icon`, set by a Space
+admin through `POST` / `PATCH /api/spaces`; an empty string clears a field, an
+absent one keeps it. An icon is what a project icon is: a glyph or emoji of at
+most 16 characters, a bundled `/assets/project-icons/<name>.svg` path, or a
+base64 SVG, PNG or ICO `data:` URL (an Iconify name is resolved and inlined
+first, and an SVG is refused when unsafe and sanitized otherwise), but an image
+is capped at 64 KiB decoded (`isSpaceIcon`, `SPACE_ICON_MAX_BYTES` in
+`@polyth/contracts`) because the icon travels inline with every Space list. The
+audit trail records that a Space changed, never its icon.
+
 Active-Space resolution order, each candidate re-checked against membership:
 
 1. `X-Polyth-Space` header (explicit; an unauthorized value is a hard 404)
@@ -245,9 +255,11 @@ packages/server/src/index.ts              composition
 packages/server/src/remotePolicy.ts       paired devices may list/switch Spaces
 packages/server/src/routes/{org,control,context,queue,projects,runtimeEpoch,sessionRetention,agentSessions,browse}.ts
 apps/web/src/spaces.ts                    new — client state
-apps/web/src/components/SpaceSwitcher.tsx new — switcher + manage dialog
+apps/web/src/components/SpaceSwitcher.tsx new — the Space mark in the chat title's capsule (and the drawer's control)
+apps/web/src/components/spaceMenu.tsx     its flat menu and the Space glyph, shared with the phone Navigator
+apps/web/src/components/settings/SpacesPage.tsx  Settings → Spaces (create, rename, delete; `settings.spaces.sections`)
 apps/web/src/components/{Header,Sidebar}.tsx  mount points
-apps/web/src/styles.css, i18n/locales/*   switcher styles and strings
+apps/web/src/styles.css, i18n/locales/*   switcher/glyph styles and strings
 ```
 
 ---
@@ -672,7 +684,7 @@ pre-canonical single `local-user`) and `has|requirePersonalHarnessAuthority`
 
 | Seam | Effect | Owner |
 |---|---|---|
-| Harness on/off and order | `PUT /api/harnesses/preferences` (the calling Space's routing preferences) requires manager authority; `GET /api/harnesses/access` → `{manage, personal}` tells the UI | `harness-runtime` `serverEntry.ts` |
+| Harness on/off and order | `PUT /api/harnesses/preferences` (the calling Space's routing preferences, saved against the list `revision` that `GET` answers; stale → 409) requires manager authority; `GET /api/harnesses/access` → `{manage, personal}` tells the UI | `harness-runtime` `serverEntry.ts` |
 | Harness title and color | `PUT /api/harnesses/<id>/appearance` (the calling Space's presentation preference) requires the same manager authority | `harness-runtime` `serverEntry.ts` |
 | Own private accounts | add/rename/remove (`POST`, `PATCH`/`DELETE /api/<package>/accounts[/:id]`) need personal authority and a `local-trusted` deployment (`allowsInteractiveProviderAuth`); per-user cap 4, family cap 16. An account added by anyone but the instance owner stores `ownerUserId` and is private; the owner adds a shared one unless it sends `private: true`. A holder of only `harnesses.personal` (or a manager) changes only its own private accounts: shared ones answer 403, other people's 404 | `harness-runtime` `accounts.ts` |
 | Shared account allowlists | `PUT /api/<package>/accounts/:id/access` `{allowedUserIds, allowedSpaceIds}` (null/[] = everyone/every Space) by the owner or a manager only, shared accounts only (private → 400), any deployment (it only narrows). Stored on the account record, read live by the descriptor (`accountAllowedUserIds`/`accountAllowedSpaceIds`); a restricted account gets `autoSelect: false`. A malformed stored list hides the account rather than sharing it | `accounts.ts` |
@@ -974,9 +986,11 @@ already denied admins, and no grant or transfer can change that.
 | Size | `GET /api/accounts/:id/private-data` → `{ bytes }`: chat history, room and personal-project folders, and what packages report through `SERVER_PERSON_DATA_VOLUME`. Instance owner only. No titles and no counts | `packages/server/src/routes/privateData.ts` |
 | Erase | `POST /api/accounts/:id/erase-private-data`: instance owner, a recent sign-in (`reauth-required` otherwise), and an account already `disabled`. Audited as `identity.private-data-erased`. If anything couldn't go it answers `erase-incomplete`, audited as `identity.private-data-erase-incomplete`, and can be run again. Unlisted in the remote policy, so a paired device is denied | same |
 | Account removal | Removing an account erases the same data: private chats (archived ones and ones that failed at startup too) with the attachments the person sent to them, rooms, personal project and folders first, then delivery routes, connected accounts, and package data through `SERVER_ACCOUNT_REMOVAL_BUS` (memory purges the person's notes, with history). The account is gone by then, so what can't be erased is logged, not retried | `indexCore.ts` `erasePerson` |
+| Account deletion | `POST /api/accounts/:id/delete` (Settings → Users → Account → *Delete account*): instance owner, a recent sign-in (`reauth-required` otherwise), never an instance owner, yourself or a managed account, and never the only owner of a Space (`409 last-owner` with `spaces`, the names to hand over first). `identity.accounts.deletion.begin` disables the account, `erasePerson` runs, then `deletion.finish` removes credentials, sessions, passkeys, tokens, provider links, invitations, recovery codes, permissions/limits/guardrails, Space and organization memberships and resource grants, and sets `users.deleted_at_ms` (migration v16). The principal and name stay for shared chats and the audit log, but identity treats the account as not found and never lists it; the login is free for a new account. Audited as `identity.account-deleted`. An erase that leaves something answers `erase-incomplete` with the account disabled and listed, so the owner runs it again. Unlisted in the remote policy, so a paired device is denied | `routes/accountDeletion.ts`, `packages/identity/src/accounts.ts` |
 | Data folder | Every person's data sits in the server's data folder, so it can't be opened as a project: `POST /api/projects` refuses a folder inside it (`holdsServerData`, the same answer whether or not it exists); a folder the server picks itself (personal project, room, Polyth-folder project from `POST /api/projects/managed`) is exempt. A project at a parent folder is fine and doesn't show it: the file service's `sealedRoots` cover the tree, lists, search, reads, writes and absolute-path external reads, and the folder picker reads as if it weren't there. Only a folder the server made inside it (room, personal project, Polyth-folder project, package workspace) sees its own files. A shell doesn't go through any of this (§14.7) | `packages/files`, `projects.ts`, `routes/browse.ts` |
 | Password reset | `/api/auth/me` carries `adminPasswordResetAt` while someone else's reset is newer than the person's own change, read from the append-only audit log. The shell shows a sticky notice the person can't dismiss, and the reset dialog tells the administrator it will | `identity/accounts.ts`, `PasswordResetNotice.tsx` |
 | Forced change | A password someone else chose (`identity.local-account-created`, `auth.password-reset`, `auth.break-glass-password-reset`), newer in the audit log than the person's own (`auth.password-changed`, `auth.recovery-used`, `auth.owner-credential-established`, `setup.completed`, `auth.desktop-owner-password-reset`), sets `passwordChangeRequired`. The answer is cached per stored hash, so a password write recomputes it. Until then the canonical gateway treats that account's browser sessions and access tokens as unauthenticated (`gate` answers 403 `password-change-required` to the cookie). Identity HTTP answers the same to every `/api/auth/*` route outside `PASSWORD_CHANGE_ROUTES`: read status/me, reauthenticate, change, sign out, sign in. `/api/auth/status` carries `passwordChangeRequired: true`, and the shell boots into `PasswordChangeScreen` (given password, new one twice) instead of the app, then signs back in with the new password. Paired devices are not gated: the owner granted them explicitly. Accounts created before this rule that never changed their password are held too | `identity/accounts.ts`, `identity/http.ts`, `server/canonicalAuth.ts`, `PasswordChangeScreen.tsx` |
+| Invitation link | Instead of copying a temporary password, the instance owner issues a one-time link for a local account (`POST /api/auth/accounts/:id/invitation` → `{code, url, expiresAt}`; `GET` reads the pending expiry, `DELETE` revokes). The code is `pinv_` + 32 random bytes, valid 7 days by default (1 hour–30 days), and only its hash is stored; a new link revokes the earlier ones, and disabling the account revokes them too. The person opens `/#invite=<code>`: `POST /api/auth/invitation/preview` shows the name and login, `…/accept` takes their own password, consumes the code in one transaction, ends every other session of the account and signs them in. Audited as a self-set password, so no forced change follows. Owners can't be invited. Both routes are public browser HTTP only (rate limited per address, one generic `invalid-invitation` answer) and are not reachable from Link. Besides the add-person wizard, Settings → Users → Account → *Invitation* shows whether a link is waiting (until when), makes a new one (shown once, to copy) and revokes it, for an active local account that isn't an owner or yourself | `identity/invitations.ts`, `identity/http.ts` |
 | Native import | Transcripts sit under the host's one OS account, whoever's chat they were. Only the instance owner may browse them (`ownerOnly` for anyone else), and never one behind a Polyth chat they can't open | `packages/session-import/src/serverEntry.ts` |
 
 **A password reset remains possible**: an instance owner can still set someone's
@@ -1029,7 +1043,7 @@ which is the way to work with other people without that question ever arising.
 | Writing | In a private chat of a project others can open, `memory_remember` and harvest write to the person's notes. Someone working alone keeps writing to the project. `target: "shared"` from such a chat saves an active personal note, so nothing waits on the person. It is also offered for sharing when someone else really works in the project, the text fits in 600 characters and the chat has made no offer yet. Only the person shares it, as a copy of exactly that text, so earlier personal revisions stay personal. Sharing archives their note; Undo (`unpublish`) takes back their own unchanged copy and restores it | same |
 | Who is speaking | Every admitted turn in a Space with two or more members persists `context/people-prepared` before delivery: who speaks, who reads, which memory applies. In a Space with one person a person's turn persists the same event with only the speaker's line, so agents call them by the account name they chose (Settings → Users; the owner can rename others); server work gets none. A retry resends the recorded block. A person joining someone else's running turn (steer) gets a one-line version. Names keep letters, digits, emoji and everyday punctuation (`.,'’()&+!?_-`) up to 80 characters; anything else (`<>"`/`[]{}`…) becomes a space, so a display name can't close the block or start markup. The account name never reaches Git: Polyth commits carry the person's Git profile, the project's identity or the checkout's configuration (`resolveGitCommitIdentity`) | `sessionSharing.ts`, `sessions.ts`, `packages/git/src/actingPerson.ts` |
 | Whose fact | `about` on a record, labelled in the memory block (`· personal`, `· about Оля`). Harvest transcripts name each user line's author | `packages/memory/src/store.ts` |
-| Reach | In a chat others read, `polyth`, `polyth_session_markers` and `memory_search_projects` hide rooms, personal projects and private chats; the last searches only projects every reader can open. `polyth_peer` stays inside one delegated tree | `sessionControlTool.ts`, `session-markers/agentTool.ts`, `service.ts` |
+| Reach | In a chat others read, `polyth`, `polyth_session_markers` and `memory_search_projects` hide rooms, personal projects and private chats; the last searches only projects every reader can open. `polyth_apps` there sees only the apps saved from that chat. `polyth_peer` stays inside one delegated tree | `sessionControlTool.ts`, `session-markers/agentTool.ts`, `page-apps/agentTool.ts`, `service.ts` |
 | Staying private | A record with `layer: person` reaching the model sets `personalContext` on the chat and the chat it follows, before delivery. Once it is set, every *widening* asks the person to confirm what more people will see: a wider audience, a person added or a level raised makes `PUT …/sharing` refuse with `reason: personal-context` unless it carries `acknowledgePersonalContext: true` (the dialog's checkbox) — so one person becoming the whole Space asks again, and a shared chat stays openable. Narrowing never asks. The same move between projects that adds readers needs `acknowledgePersonalContext` and is refused with `reason: personal-context` without it, previewed and asked in the move confirmation. The harness's own context still holds what the agent saw, so a mention never opens such a chat, however wide it is: the Share dialog is the one place that explains it. A chat in a room can only narrow. A fork keeps the mark | `sessionSharing.ts`, `sessionResourceAuthority.ts`, `ShareSessionDialog.tsx` |
 | Old notes | Shared notes that came from a chat only this person could read are listed for them to make personal, moved with their history. Nothing moves by itself | `personalMemoryRoutes` |
 | Attachments | `_inbox` is left out of file listings, search, archives and folder routes however the path is spelled, so a private chat's attachments in a shared project open only by their unguessable name. Erasing a person's data removes the ones they sent (a fork's messages from someone else stay). Rooms have their own folder | `packages/files`, `routes/privateData.ts` |
@@ -1136,6 +1150,26 @@ in its own shell (and Terminal) runs in the one harness process the chat
 shares, with the host's default Git identity, credential helpers, `gh` logins
 and SSH keys. That is a deliberate scope decision, not an enforced boundary.
 
+So an agent that must push uses the git package's `polyth_git_publish` tool
+(`packages/git/src/agentPublish.ts`) instead of `git push`: it pushes the
+chat's checked-out branch through `actingGit` with no `requester`, so the
+credential is the session actor's own account (the turn's person must be that
+actor), never another member's, and the server's own logins only for the
+instance owner of a local-trusted install. Because that git process carries the
+person's credential in its environment and the agent controls the checkout,
+the push runs no hooks (`core.hooksPath=/dev/null`, `--no-verify`), uses an
+explicit non-force `refs/heads/<b>:refs/heads/<b>` refspec, and refuses when any
+config scope or proxy variable could redirect or intercept the transport
+(proxy, TLS verification or CA, `insteadOf`, `pushurl`, `vcs`/`receivepack`).
+Its name says *publish*, so Auto-Approve never answers it and the person is
+asked unless the chat has Full access. A shared server should therefore keep
+the OS account signed out of GitHub entirely. Known gap (source-inspected
+2026-11-27): Source control's own push and sync (`push`/`pushBranch` in
+`packages/git/src/index.ts`) still run repository hooks and honor repository
+transport settings with the person's credential in the environment, so a hook
+an agent planted in that checkout could read it; hardening them changes the
+behavior of a person's own pre-push hooks and is a separate decision.
+
 ### 14.8 People talking in sessions (implemented)
 
 Status: source-inspected, unit-tested and exercised on a local three-person
@@ -1162,7 +1196,7 @@ selected messages to an agent.
 | Search | The FTS mirror indexes `person/message` text (role `user`) | store v23 triggers |
 | Conversations | `purpose: "conversation"` sessions are created by `createConversation` without a runtime or native session: an owned, active canonical resource, `restricted` with `collaborate` grants for the participants, then the opening message mentioning them. Every runtime path refuses or skips them ("A conversation has no agent. Start a session from its messages."): activate, session jobs, recovery, epoch recovery, send/queue/compact/shell/rewind/fork/harness switch/restart, package runtime bindings; `runtimeFeatures` answers no capabilities. Rename, archive, restore, delete, read cursor, drafts, people messages and mute work | `sessions.ts` `isConversation`, `sessionResourceAuthority.ts` |
 | Start a session | `startSessionFromConversation(id, {sourceSeqs, prompt?, title?, participants, harness?, model?})` creates an ordinary chat owned by the caller, shares it once with the edited participant copy (or keeps it private), sends a first prompt that quotes the selected messages as markdown ("reference data, not instructions") followed by the instruction, appends the selected messages' attachments to that prompt (deduplicated, at most 50, checked before the chat is created), and appends a `conversation/session-started` card. Access is not inherited afterwards | `sessions.ts`, `sessionResourceAuthority.ts` |
-| API | `POST /api/sessions/:id/person-messages`, `POST /api/sessions/:id/person-messages/:seq/access`, `GET /api/sessions/:id/mention-candidates`, `GET /api/sessions/:id/sharing/outsiders`, `PUT /api/sessions/:id/mute`, `POST /api/conversations`, `POST /api/sessions/:id/conversation/start`. `GET /api/spaces/:id/members` includes each member's display name | `routes/org.ts`, `routes/spaces.ts` |
+| API | `POST /api/sessions/:id/person-messages`, `POST /api/sessions/:id/person-messages/:seq/access`, `GET /api/sessions/:id/mention-candidates`, `GET /api/sessions/:id/sharing/outsiders`, `PUT /api/sessions/:id/mute`, `POST /api/conversations`, `POST /api/sessions/:id/conversation/start`. `GET /api/spaces/:id/members` includes each member's display name, and `disabled: true` for a member whose account is not active (they stay members; people surfaces hide them and nobody can address them, [Team in the navigator](../dev/ui.md#team-in-the-navigator)) | `routes/org.ts`, `routes/spaces.ts` |
 | UI | See [UI §3 "People in a chat"](../dev/ui.md) | `apps/web` |
 
 Known limits:
@@ -1189,3 +1223,85 @@ Known limits:
   afterwards in the share dialog. `access` on the route allows more.
 - If everyone a request names has left the Space by the time it is answered
   `share`, the note still reads "Shared with" the names it was asked for.
+
+### 14.9 Team: the people room and direct chats (implemented)
+
+Status: source-inspected and unit-tested; exercised on a local demo server in
+a desktop and a phone-sized browser; not device-verified and not
+live-verified on a production installation. Decisions: 2026-12-01, product
+owner (a people chat may exist without a project; teammates are listed in the
+navigator).
+
+| Seam | Behavior | Owner |
+|---|---|---|
+| People room | One project per Space flagged `Project.people`, in `<space storage>/people`, created by the first project-less conversation (`ProjectService.ensurePeople`, members only). Its resource is `space`-visible so every member can reach their own chats in it; each chat stays `restricted` to its participants. `list()` never returns it and `listForShell()` appends it, like a private room. Nobody can rename, update or delete it (`conflict`, checked before a delete touches any chat), it has no private rooms, and an owner-set project list never closes it (`accountMayUseProject`) | `projects.ts`, `projectResourceAuthority.ts`, `spaceScope.ts` `closeRemovesChats`, `accountLimits.ts` |
+| Project-less conversation | `CreateConversationInput.projectId` absent: the conversation is created in the people room. Naming the room by id is `not-found`; it is reached only by leaving the project out | `sessionResourceAuthority.ts` `createConversation`, `routes/org.ts` |
+| Direct chat | `direct: true` with exactly one participant and no project: the pair's one chat. `session/created` carries `directPeople` (both ids, sorted, also on the projection) and `directKey` (a hash of Space and pair); either person asking again gets the same chat and their text is appended as a `person/message` instead of a second chat (`directConversation` store lookup, live chats only, so a deleted one can start again). Two first messages race under one lock on the key. Someone who left the Space gets the ordinary membership refusal | `directConversation.ts`, `sessions.ts` `createConversation`, `packages/session` `directConversation` |
+| Fixed audience | A chat with `directPeople` refuses every visibility or grant change (`conflict`, `reason: "direct-chat"`, before permission checks so both people read the same answer and an outsider still gets `not-found`), refuses archiving, and its mention line offers nothing (`mentionAccess` → `none`) | `sessionSharing.ts`, `sessionResourceAuthority.ts` `archive` |
+| No agent in the room | Creating an agent session in the people room is refused (`invalid-input`, `reason: "project-required"`), and a chat cannot move into or out of it. `startSessionFromConversation` for a conversation in the room requires `StartSessionFromConversationInput.projectId` naming a project the caller can open (not the room, not a private room); the session is created there and the conversation stays where it is. A conversation that has a project refuses a different one | `sessionResourceAuthority.ts`, `sessions.ts` `sessionMoveBlock` |
+| Not a workspace | Every `Project` of the room, from any registry or scoped service, package or HTTP, carries `<space storage>/.people-room/no-workspace` as its `path`: an empty read-only file, alone in a directory beside the room's folder (so not even its parent leads to people's files), created with the room and restored at boot if missing. Neither the folder nor the marker's directory can be registered as a project (the data-folder refusal). Listing it, writing under it, or using it as a working folder fails as for a project whose folder is gone; the files service also answers `not-found` under any root that is a file. `id`, `name`, `spaceId` and `people: true` stay, so what needs only a chat's project identity keeps working. A chat's workspace snapshot is built from that `Project`, so it names the file too. The one way to the real folder is `ProjectRegistry.peopleRoomFolder(spaceId)`, for core code that keeps a chat's own files; its result is never handed to a package or a request. A package needs no knowledge of the room. One exception refuses it by name: the `polyth` control tool, whose chat reads need no folder | `projects.ts` `PEOPLE_ROOM_NO_WORKSPACE`, `files` `index.ts`, `harness-runtime` `sessionControlTool.ts` |
+| No runtime | No harness is probed or launched for the room: the registry refuses it before any probe, discovery, catalog cache entry, provisioning or launch, pool included (`createHarnessRegistry({ refusesProject })`), and `acquireOpenCodeRuntime` refuses it for the direct `opencode.runtime` service, so model-backed helpers get no runtime there either. Explicit because a missing folder is not enough to stop them: harness catalog reads naming it (`GET /api/harnesses`, `/roster`, `/snapshots`, relay `GET`) answer as for no project; other harness catalog, control and relay requests naming it are `not-found`; core MCP tool check and call refuse it | `harness-runtime`, `indexCore.ts`, `harness-relay`, `mcp.ts` |
+| Attachments | Each file belongs to one chat: it lives in `<room>/_inbox/<sessionId>/`. The files package gets that one folder, only from the core service `people-room.files` (`chatFolder(space, sessionId)`): a live chat of this Space's room that the caller can open, otherwise `undefined`; without the service the room has no attachments. `upload`/`upload-part` require such a `sessionId`, store only in that folder (a bare `_inbox/<file>` is placed there), answer with the stored `path` and never overwrite. `raw`/`stat` with that `sessionId` serve only its files; any other path, a flat `_inbox/<file>` included, answers as a missing file. Every other file route sees the masked path. A person message may name only its own chat's files and is refused before it is appended. Starting a session in a project copies the selected files of that conversation into the project's `_inbox/` under new names. Deleting the chat removes its folder (a failed removal is logged, not fatal) | `server` `peopleRoomFiles.ts`, `attachments.ts`, `sessions.ts`; `files` `serverEntry.ts`; client path `apps/web` `attachments.ts` |
+| Guard | The choke point is tested, not a list of callers: no reader is told the folder, nothing works under the masked path, and only the registry and the files service name the folder | `server`, `files`, `git`, `terminal` `test/peopleRoom*.test.ts`; `harness-runtime` `test/peopleRoomRuntime.test.ts` |
+| API | `POST /api/conversations {participants, text, projectId?, direct?, title?, clientOperationId?}`; `POST /api/sessions/:id/conversation/start {…, projectId?}`; `GET /api/projects` carries the room with `people: true` once it exists | `routes/org.ts`, `httpCore.ts` |
+| UI | See [UI "Team in the navigator"](../dev/ui.md) | `apps/web` |
+
+Known limits:
+
+- The room's resource is owned by whoever sent the Space's first project-less
+  message. That person gains nothing by it: every mutation of the room is
+  refused for everyone.
+- A client that predates `Project.people` shows the room as a project named
+  "People" with those chats in it.
+- When two people send their first direct message at the same instant, the
+  later one can be stored before the earlier one's opening message.
+- There is no presence: nothing tells a member who is online.
+- A file uploaded while its chat is being deleted can be left in the removed
+  chat's folder. No request can read it: every read names a chat that exists.
+- Model-backed helpers do not run for a room chat (prompt rewrite and callouts,
+  note distilling, task brief, judge runs, titles): no utility model is run on
+  its behalf.
+- The mask hides a folder, not records kept elsewhere under the room's project
+  id: a package that stores its own per-project data, or reads chats by
+  project, treats the room like any project its caller can open.
+- The room's folder and its marker are both in Space storage, two levels above
+  the masked path, as for any project kept there: code that walked up that far
+  would find Space data.
+- Starting a session in an SSH project with files of a room chat fails: that
+  copy reads both sides on the project's machine.
+
+### 14.10 Team tasks (implemented)
+
+A task is a piece of work made from messages of a conversation between people,
+owned by the removable package `team-tasks` (`packages/team-tasks`). Teammates
+see the task and its stage; the builder's agent chat stays as private as any
+chat. Source-inspected and unit-tested; not live-verified.
+
+| Part | Rule |
+| --- | --- |
+| Store | One `tasks.json` per Space in `spaceStorage(ctx).packageDir("team-tasks")`, written atomically, one writer per Space in the process, read from disk on every request. No session-store table, contracts type or projection field. |
+| Record | `TeamTask`: conversation, 1–50 source `person/message` seqs, title (1–200), brief (≤8000), creator, builder, optional reviewer (never the builder), optional project and chat, stage `brief` · `plan` · `build` · `review` · `release` · `done`, and the newest 50 stage changes. |
+| Access | Every chat and project is read through the caller's scoped services. A task of another Space, or one the caller may not see, answers like a missing one. Its three people (creator, builder, reviewer) always see it; others only through a conversation they can open. |
+| `POST /api/team-tasks` | `collaborate` on an unarchived conversation; sources are its person messages; builder and reviewer are the caller or others who can open it; a named project is one the caller can open, not the people room or a private room. Idempotent per caller on `clientOperationId`. |
+| `GET /api/team-tasks` | Exactly one of `conversationId` (must open it), `sessionId` (must open it; then filtered by the visibility rule) or `mine=1` (creator, builder or reviewer). Answers `{ tasks, me }`. |
+| `POST /api/team-tasks/:id/start` | Builder only. `{ sessionId }` is an unarchived agent chat, no subagent, building no other task, that the builder owns: the task conversation holds a `conversation/session-started` for it stamped with the builder. A reader's `sharing.owner` is absent both for their own chats and for ownerless ones, so it proves nothing; any other chat, an ownerless or system-owned one included, is refused (Space admins too). Sets chat and project; `brief` or `plan` becomes `build`. The same chat again changes nothing; another is a conflict. |
+| `POST /api/team-tasks/:id/stage` | Creator, builder or reviewer; any stage, `brief` only while not started; unchanged is a no-op. |
+| Events | `team-task/created { task }` in the conversation; `team-task/updated { taskId, stage, sessionId?, projectId?, by, task }` in the conversation and, once started, the task's chat. Host package append, `ignorable`, `producerPlugin: "team-tasks"`, never model-visible. A task is never appended to another chat. An append that fails (an archived chat) does not undo the stored change. |
+| Notification | Creation posts one person message from the caller (text: the title; mentions: builder and reviewer except the caller), so the mention and unread chain tells them. It is posted before the task is stored, keyed to the caller and the request's `clientOperationId` so a retry returns the same message, and the task records its seq (`noticeSeq`), which only lets the task's block stand for that message in the interface. If it cannot be posted the task stands, without `noticeSeq`. |
+| Paired devices | The read needs session read, creation session message, start and stage session control. |
+
+Known limits: stages are moved by hand; there is no review or release gate yet;
+a task's text cannot be edited or the task deleted; the mention message
+duplicates the title. A retried creation never re-appends or re-posts, so a
+crash between the store write and the append leaves a task with no card. A chat
+the builder made any other way than from the task's conversation cannot be
+attached. The interface starts under one operation id per task
+(`team-task-start:<id>`), so a repeat answers the chat already started; if that
+chat was deleted, or someone else claimed the id with a hand-made request, the
+task cannot be started this way, and a start that failed before the
+conversation recorded it may leave a chat behind. Events use the host's package
+append, which works for any number of signed-in people under the default
+`local-trusted` profile; with `POLYTH_DEPLOYMENT_PROFILE` set to
+`server-trusted` or `multi-tenant-sandboxed` every package append is refused
+(`packages/plugins/src/systemSessions.ts`), so tasks are stored and mentioned
+but get no card or update events.

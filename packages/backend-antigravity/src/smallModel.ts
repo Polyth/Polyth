@@ -4,7 +4,7 @@
 // the session compatibility path).
 import { createSmallModelCliRunner, type SmallModelCliRunner } from "@polyth/harness-runtime";
 
-export interface AntigravitySmallModelRunnerOptions {
+interface AntigravitySmallModelRunnerOptions {
   command: string;
   cwd: string;
   env?: NodeJS.ProcessEnv;

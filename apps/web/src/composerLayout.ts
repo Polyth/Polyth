@@ -1,4 +1,4 @@
-export type ComposerLayoutState = "desktop" | "phone-resting" | "phone-engaged";
+type ComposerLayoutState = "desktop" | "phone-resting" | "phone-engaged";
 
 export function composerLayoutState(input: {
   phoneLayout: boolean;

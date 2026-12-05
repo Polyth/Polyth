@@ -2,6 +2,7 @@
 // message-selection ordering, and the one-time participant copy from a
 // conversation's current sharing grants. The components only project this.
 import type {
+  ModelRef,
   SessionAccessLevel,
   SessionShareGrantDto,
   StartSessionFromConversationInput,
@@ -106,4 +107,23 @@ export function conversationOperationKey(input: {
     input.text.trim(),
     (input.sourceSeqs ?? []).join(","),
   ].join("\u0000");
+}
+
+/** Which agent and model a started session asks for. A picked model runs on
+ *  its own agent (the one it was listed under, else the shown one); a picked
+ *  agent alone starts on that agent's default model; neither leaves the
+ *  project's route to the server. */
+export function startRoutePayload(choice: {
+  model?: ModelRef & { harnessId?: string };
+  pinnedHarnessId?: string;
+  shownHarnessId?: string;
+}): Pick<StartSessionFromConversationInput, "model" | "harness"> {
+  const { model } = choice;
+  const harnessId = model ? model.harnessId ?? choice.shownHarnessId : choice.pinnedHarnessId;
+  return {
+    ...(model
+      ? { model: { providerID: model.providerID, modelID: model.modelID, ...(model.variant ? { variant: model.variant } : {}) } }
+      : {}),
+    ...(harnessId ? { harness: { mode: "pinned", harnessId } } : {}),
+  };
 }

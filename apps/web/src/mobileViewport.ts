@@ -187,6 +187,16 @@ const listeners = new Set<() => void>();
 let frameSettlePending = false;
 let settlingFrame = false;
 let fieldRevealPending = false;
+let caretRefreshPending = false;
+// When the software keyboard last set off downward: the focused field left
+// while the keyboard covered the frame, or the keyboard state turned closed
+// with no such field (its own dismiss key). 0 until a keyboard has closed.
+let keyboardDismissedAt = 0;
+/** The longest a full-height layer waits for a closing keyboard. */
+export const KEYBOARD_CLOSE_MAX_MS = 1000;
+
+/** Id of the inert animation that makes WebKit re-place a focused field's caret. */
+export const CARET_REFRESH_ANIMATION_ID = "caret-refresh";
 
 /** Run `callback` on the next frame; engines without rAF (fake DOMs) take a timer. */
 function requestFrame(callback: () => void): void {
@@ -309,6 +319,8 @@ function publish(
     scheduleFrameSettle();
     return;
   }
+  // A keyboard closed by its own key (no field left first) sets off now.
+  if (metrics.covering && !state.covering && now() - keyboardDismissedAt > KEYBOARD_CLOSE_MAX_MS) keyboardDismissedAt = now();
   metrics = state;
   publishedSource = source;
   publishedBand = band;
@@ -356,6 +368,9 @@ function publish(
   // Layers fill this frame now, so a focused field may have fallen out of its
   // scroll container; Safari's own pan reveal already ran before this shrink.
   if (!geometryEqual && frame.covering && textEntryFocused) scheduleFieldReveal();
+  // The frame or the keyboard state may have moved the focused field, and
+  // iOS WebKit leaves its caret where the field was (scheduleCaretRefresh).
+  if (textEntryFocused) scheduleCaretRefresh();
   if (metricsEqual) return;
   for (const listener of [...listeners]) listener();
 }
@@ -376,6 +391,31 @@ function scheduleFieldReveal(): void {
     fieldRevealPending = false;
     const active = document.activeElement;
     if (active?.matches?.(TEXT_ENTRY)) revealFieldInScrollers(active);
+  });
+}
+
+/** Make iOS WebKit re-place the focused field's caret once layout has moved
+ *  the field. WebKit places the caret when the selection changes, and a
+ *  layout move alone does not re-place it: it refreshes the caret on a
+ *  selection change, an edit, an overflow scroll, or when an animation on the
+ *  field or an ancestor finishes (WebPage::animationDidFinishForElement,
+ *  since iOS 14). In Safari the keyboard state switches the phone composer
+ *  from its home-indicator clearance to its 4px keyboard gap without an
+ *  animation, so the caret stayed ~30px above the field, where it was focused,
+ *  until the first keystroke. (The native app's composer rides the keyboard
+ *  with animations, and their ends re-place it.) An empty animation on the
+ *  field finishes on the next frame and WebKit re-places the caret from that
+ *  frame's layout. Other engines move the caret with the layout; there it is a
+ *  no-op. Coalesced like the field reveal. */
+function scheduleCaretRefresh(): void {
+  if (caretRefreshPending) return;
+  caretRefreshPending = true;
+  requestFrame(() => {
+    caretRefreshPending = false;
+    const active = document.activeElement;
+    // Fake DOMs (tests, old engines) may lack Web Animations.
+    if (!active?.matches?.(TEXT_ENTRY) || typeof active.animate !== "function") return;
+    active.animate([], { duration: 0, id: CARET_REFRESH_ANIMATION_ID });
   });
 }
 
@@ -574,6 +614,8 @@ export function startMobileViewport(options: MobileViewportOptions = {}): void {
     if (document.visibilityState === "visible") onChange();
   });
   document.addEventListener("focusin", onChange);
+  // Noted before the measurement below can call the keyboard closed.
+  document.addEventListener("focusout", noteKeyboardDismissal);
   document.addEventListener("focusout", onChange);
   const visual = window.visualViewport;
   visual?.addEventListener("resize", onChange);
@@ -823,11 +865,84 @@ export function useKeyboardOpen(): boolean {
  */
 export function dismissKeyboard(): Promise<void> {
   if (typeof document === "undefined" || heldKeyboardEntry()) return Promise.resolve();
-  const active = document.activeElement as HTMLElement | null;
-  if (active && active.matches?.(TEXT_ENTRY)) active.blur();
+  releaseKeyboard();
   const current = getViewportMetrics();
   if (current.keyboardInset === 0 && !current.covering) return Promise.resolve();
   return new Promise((resolve) => {
     requestFrame(() => requestFrame(() => resolve()));
   });
+}
+
+/** Blur the focused text entry, which takes the software keyboard down. Unlike
+ *  dismissKeyboard() it does not yield to a keep-keyboard tap: a gesture that
+ *  started over the composer (a shell swipe) still means leaving it. */
+export function releaseKeyboard(): void {
+  if (typeof document === "undefined") return;
+  const active = document.activeElement as HTMLElement | null;
+  if (active?.matches?.(TEXT_ENTRY)) active.blur();
+}
+
+/** A text entry leaving while the keyboard covers the frame sets it off. */
+function noteKeyboardDismissal(event: FocusEvent): void {
+  if (!metrics.covering && metrics.keyboardInset === 0) return;
+  const target = event.target as Element | null;
+  const next = event.relatedTarget as Element | null;
+  if (!target?.matches?.(TEXT_ENTRY) || next?.matches?.(TEXT_ENTRY)) return;
+  keyboardDismissedAt = now();
+}
+
+/** True while the keyboard is up or still sliding away after it set off. */
+export function keyboardSettling(): boolean {
+  if (metrics.covering || metrics.keyboardInset > 0) return true;
+  return keyboardDismissedAt > 0 && now() - keyboardDismissedAt < keyboardMotion().duration;
+}
+
+/**
+ * Take the keyboard down and run `open` once it is gone: the full-height
+ * layers (the phone Navigator) must not slide in over a keyboard that is
+ * leaving, because the frame they fill and the Chat under their glass both
+ * change size while it goes. Waits for the keyboard state to read closed AND
+ * for the keyboard's own slide to have run out (a native shell reports a
+ * closing keyboard as it sets off), then two frames for layout; never longer
+ * than KEYBOARD_CLOSE_MAX_MS. With no keyboard up, `open` runs at once,
+ * synchronously. Returns a cancel that drops a pending `open`.
+ */
+export function afterKeyboardClosed(open: () => void): () => void {
+  releaseKeyboard();
+  if (!keyboardSettling()) {
+    open();
+    return () => {};
+  }
+  let settled = false;
+  let cancelled = false;
+  let slideTimer: ReturnType<typeof setTimeout> | null = null;
+  const stop = () => {
+    settled = true;
+    unsubscribe();
+    clearTimeout(capTimer);
+    if (slideTimer) clearTimeout(slideTimer);
+  };
+  const finish = () => {
+    if (settled) return;
+    stop();
+    requestFrame(() => requestFrame(() => {
+      if (!cancelled) open();
+    }));
+  };
+  const check = () => {
+    if (settled || metrics.covering || metrics.keyboardInset > 0) return;
+    const remaining = keyboardDismissedAt + keyboardMotion().duration - now();
+    if (remaining <= 0) {
+      finish();
+      return;
+    }
+    if (slideTimer === null) slideTimer = setTimeout(() => { slideTimer = null; check(); }, remaining);
+  };
+  const capTimer = setTimeout(finish, KEYBOARD_CLOSE_MAX_MS);
+  const unsubscribe = subscribeViewport(check);
+  check();
+  return () => {
+    cancelled = true;
+    if (!settled) stop();
+  };
 }

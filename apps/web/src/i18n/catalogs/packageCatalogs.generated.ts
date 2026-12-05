@@ -19,11 +19,13 @@ import type { GithubMessageKey } from "@polyth/github/i18n";
 import type { GoalsMessageKey } from "@polyth/goals/i18n";
 import type { GoogleMessageKey } from "@polyth/google/i18n";
 import type { HandoffMessageKey } from "@polyth/handoff/i18n";
+import type { HarnessRelayMessageKey } from "@polyth/harness-relay/i18n";
 import type { HarnessRuntimeMessageKey } from "@polyth/harness-runtime/i18n";
 import type { HotkeysMessageKey } from "@polyth/hotkeys/i18n";
 import type { IdeModeMessageKey } from "@polyth/ide-mode/i18n";
 import type { JudgmentMessageKey } from "@polyth/judgment/i18n";
 import type { JudgmentJudgesMessageKey } from "@polyth/judgment-judges/i18n";
+import type { KeepWarmMessageKey } from "@polyth/keep-warm/i18n";
 import type { KnowledgeMessageKey } from "@polyth/knowledge/i18n";
 import type { MarketsMessageKey } from "@polyth/markets/i18n";
 import type { MemoryMessageKey } from "@polyth/memory/i18n";
@@ -39,10 +41,12 @@ import type { SecureSafeMessageKey } from "@polyth/credential-vault/i18n";
 import type { SessionMarkersMessageKey } from "@polyth/session-markers/i18n";
 import type { SshMessageKey } from "@polyth/ssh/i18n";
 import type { TaskTrackersMessageKey } from "@polyth/task-trackers/i18n";
+import type { TeamTasksMessageKey } from "@polyth/team-tasks/i18n";
 import type { TerminalMessageKey } from "@polyth/terminal/i18n";
 import type { TerraformMessageKey } from "@polyth/terraform/i18n";
 import type { TunnelMessageKey } from "@polyth/tunnel/i18n";
 import type { UsageMessageKey } from "@polyth/usage/i18n";
+import type { VisualReviewMessageKey } from "@polyth/visual-review/i18n";
 import type { WalkthroughMessageKey } from "@polyth/walkthrough/i18n";
 
 import { en as p_agents } from "@polyth/agents/i18n/en";
@@ -62,11 +66,13 @@ import { en as p_github } from "@polyth/github/i18n/en";
 import { en as p_goals } from "@polyth/goals/i18n/en";
 import { en as p_google } from "@polyth/google/i18n/en";
 import { en as p_handoff } from "@polyth/handoff/i18n/en";
+import { en as p_harness_relay } from "@polyth/harness-relay/i18n/en";
 import { en as p_harness_runtime } from "@polyth/harness-runtime/i18n/en";
 import { en as p_hotkeys } from "@polyth/hotkeys/i18n/en";
 import { en as p_ide_mode } from "@polyth/ide-mode/i18n/en";
 import { en as p_judgment } from "@polyth/judgment/i18n/en";
 import { en as p_judgment_judges } from "@polyth/judgment-judges/i18n/en";
+import { en as p_keep_warm } from "@polyth/keep-warm/i18n/en";
 import { en as p_knowledge } from "@polyth/knowledge/i18n/en";
 import { en as p_markets } from "@polyth/markets/i18n/en";
 import { en as p_memory } from "@polyth/memory/i18n/en";
@@ -82,10 +88,12 @@ import { en as p_secure_safe } from "@polyth/credential-vault/i18n/en";
 import { en as p_session_markers } from "@polyth/session-markers/i18n/en";
 import { en as p_ssh } from "@polyth/ssh/i18n/en";
 import { en as p_task_trackers } from "@polyth/task-trackers/i18n/en";
+import { en as p_team_tasks } from "@polyth/team-tasks/i18n/en";
 import { en as p_terminal } from "@polyth/terminal/i18n/en";
 import { en as p_terraform } from "@polyth/terraform/i18n/en";
 import { en as p_tunnel } from "@polyth/tunnel/i18n/en";
 import { en as p_usage } from "@polyth/usage/i18n/en";
+import { en as p_visual_review } from "@polyth/visual-review/i18n/en";
 import { en as p_walkthrough } from "@polyth/walkthrough/i18n/en";
 
 export type PackageMessageKey =
@@ -106,11 +114,13 @@ export type PackageMessageKey =
   | GoalsMessageKey
   | GoogleMessageKey
   | HandoffMessageKey
+  | HarnessRelayMessageKey
   | HarnessRuntimeMessageKey
   | HotkeysMessageKey
   | IdeModeMessageKey
   | JudgmentMessageKey
   | JudgmentJudgesMessageKey
+  | KeepWarmMessageKey
   | KnowledgeMessageKey
   | MarketsMessageKey
   | MemoryMessageKey
@@ -126,10 +136,12 @@ export type PackageMessageKey =
   | SessionMarkersMessageKey
   | SshMessageKey
   | TaskTrackersMessageKey
+  | TeamTasksMessageKey
   | TerminalMessageKey
   | TerraformMessageKey
   | TunnelMessageKey
   | UsageMessageKey
+  | VisualReviewMessageKey
   | WalkthroughMessageKey;
 
 export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
@@ -150,11 +162,13 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_goals,
   p_google,
   p_handoff,
+  p_harness_relay,
   p_harness_runtime,
   p_hotkeys,
   p_ide_mode,
   p_judgment,
   p_judgment_judges,
+  p_keep_warm,
   p_knowledge,
   p_markets,
   p_memory,
@@ -170,9 +184,11 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_session_markers,
   p_ssh,
   p_task_trackers,
+  p_team_tasks,
   p_terminal,
   p_terraform,
   p_tunnel,
   p_usage,
+  p_visual_review,
   p_walkthrough,
 ];

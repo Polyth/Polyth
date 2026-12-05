@@ -414,7 +414,7 @@ async function failedRequests(
 export type PermissionNotesSlot = ComponentType<{ slot: UiSlot; context?: Record<string, unknown> }>;
 
 /** The session-wide level a card's policy action turns on. */
-export type PermissionPolicyLevel = "routine" | "all";
+type PermissionPolicyLevel = "routine" | "all";
 
 /** What a package's note adds to the card's policy action, while it wants that.
  *  `apply` runs once the session accepted the level and reports its own failure:

@@ -124,13 +124,13 @@
 }
 .browser-add-context[aria-pressed="true"],
 .browser-toolbar .is-active {
-  color: var(--accent); border-color: var(--accent-line); background: var(--accent-wash);
+  color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-wash);
 }
 /* An active tool stays visibly on under the pointer, one wash stronger. */
 @media (hover: hover) {
   .browser-add-context[aria-pressed="true"]:hover:where(:not(:disabled)),
   .browser-toolbar .is-active:hover:where(:not(:disabled)) {
-    color: var(--accent); border-color: var(--accent-line); background: color-mix(in srgb, var(--accent) 20%, transparent);
+    color: var(--accent-text); border-color: var(--accent-line); background: color-mix(in srgb, var(--accent) 20%, transparent);
   }
 }
 
@@ -152,7 +152,7 @@
   outline: 2px solid var(--focus-wash); outline-offset: 0;
 }
 .browser-size-sep {
-  color: var(--muted); font-size: var(--font-meta); line-height: 1;
+line-height: 1;
 }
 .browser-spinner {
   width: 13px; height: 13px; display: inline-block; flex: none;
@@ -161,7 +161,7 @@
   animation: browser-spin calc(var(--motion-surface) * 3) linear infinite;
 }
 .browser-spinner-large {
-  width: 20px; height: 20px; border-width: 2px; color: var(--accent);
+  width: 20px; height: 20px; border-width: 2px; color: var(--accent-text);
 }
 @keyframes browser-spin { to { transform: rotate(360deg); } }
 .browser-alert {
@@ -205,7 +205,7 @@
   color: var(--green-on-wash);
 }
 .browser-frame-mode svg {
-  width: 14px; height: 14px; color: var(--accent);
+  width: 14px; height: 14px; color: var(--accent-text);
 }
 .browser-frame-mode kbd {
   margin-left: 2px; color: var(--faint); font-size: var(--font-meta);
@@ -247,7 +247,7 @@
 }
 .browser-frame-hud-status {
   min-width: 0; flex: 1; display: flex; align-items: center; gap: 6px;
-  color: var(--muted); font-size: var(--font-meta); font-weight: 650; white-space: nowrap;
+font-weight: 650; white-space: nowrap;
 }
 .browser-current-action {
   overflow: hidden; text-overflow: ellipsis;
@@ -383,7 +383,7 @@
 }
 .browser-dialog-mark {
   width: 40px; height: 40px; display: grid; place-items: center;
-  border-radius: var(--radius-card); color: var(--accent); background: var(--accent-wash);
+  border-radius: var(--radius-card); color: var(--accent-text); background: var(--accent-wash);
 }
 .browser-dialog-mark.danger {
   color: var(--red); background: var(--red-wash);
@@ -409,9 +409,6 @@
 .browser-confirm-dialog .ui-dialog-foot {
   gap: 8px;
 }
-.browser-dialog-note {
-  color: var(--muted); font-size: var(--font-meta);
-}
 
 .browser-vault-fill-card {
   display: grid;
@@ -431,11 +428,11 @@
   margin: 2px 0 0; font-size: var(--font-body); line-height: 1.35;
 }
 .browser-vault-fill-card-mark {
-  color: var(--accent); font-size: 18px; line-height: 1;
+  color: var(--accent-text); font-size: 18px; line-height: 1;
 }
 .browser-vault-fill-card-copy,
 .browser-vault-fill-card-note {
-  margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: 1.5;
+  margin: 0; line-height: 1.5;
 }
 .browser-vault-fill-card-target {
   display: flex; align-items: center; gap: var(--space-2); min-width: 0;

@@ -52,6 +52,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         erasePersonMemory(host, service, userId).then(() => undefined));
       dataVolume = host.services.get(SERVER_PERSON_DATA_VOLUME)?.contribute((userId) => personMemoryBytes(host, service, userId));
       service.harvest.start();
+      // Zero-token tidying, once a day per project; a model only by consent.
+      service.upkeep.start();
       // Every Space moves to this store at start, not when someone first opens
       // its memory: the old tables are gone for everyone after one restart.
       void openEverySpace(host, service);
@@ -65,6 +67,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       dataVolume?.dispose(); dataVolume = undefined;
       tool?.dispose(); tool = undefined;
       await service.harvest.stop();
+      await service.upkeep.stop();
       stores.close();
     },
   };

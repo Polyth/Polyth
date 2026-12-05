@@ -1,6 +1,6 @@
 import type { ProjectComposition } from "@polyth/contracts/project-composition";
 
-export interface MissingProjectPackageOverride {
+interface MissingProjectPackageOverride {
   id: string;
   preference: "include" | "exclude";
 }

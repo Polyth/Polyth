@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { browserBuildOptions, uiFontScalePlugin } from "../buildConfig.ts";
+import { browserBuildOptions, hostCssPlugin } from "../buildConfig.ts";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { findChromium } from "./chromium.ts";
 
@@ -49,7 +49,7 @@ async function fixture(): Promise<string> {
     entryPoints: [fileURLToPath(new URL("../src/main.tsx", import.meta.url))],
     outdir: "/tmp/opencode/composer-attachment-tray-build",
     write: false, sourcemap: false, minify: false, logLevel: "silent",
-    plugins: [uiFontScalePlugin],
+    plugins: [hostCssPlugin],
   })).outputFiles.find((file) => file.path.endsWith("/main.css"))!.text;
   const entry = `
     import { createElement } from "react";
@@ -110,15 +110,23 @@ async function open(initial: unknown[] = [], options: { reducedMotion?: "reduce"
   await page.clock.install();
   if (options.reducedMotion) await page.emulateMedia({ reducedMotion: options.reducedMotion });
   // Chromium paints its own caret; iOS WebKit, which draws it above the page,
-  // is the engine that supports -webkit-touch-callout. Every selection change
-  // the editor reports is counted: that is what makes WebKit measure again.
+  // is the engine that supports -webkit-touch-callout. WebKit measures the
+  // caret again when an animation ends on the field, so the editor's empty
+  // animations are counted; selection changes are counted to show the
+  // refresh leaves the selection alone.
   await page.addInitScript((outsideCaret) => {
     const supports = CSS.supports.bind(CSS);
     CSS.supports = ((property: string, value?: string) => property === "-webkit-touch-callout" ? outsideCaret
       : value === undefined ? supports(property) : supports(property, value)) as typeof CSS.supports;
-    const probe = window as unknown as { __selectionChanges: number };
+    const probe = window as unknown as { __selectionChanges: number; __caretRefreshes: number };
     probe.__selectionChanges = 0;
+    probe.__caretRefreshes = 0;
     document.addEventListener("selectionchange", () => { probe.__selectionChanges += 1; }, true);
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, keyframes, timing) {
+      if (this.matches(".composer-editor[data-composer-input]") && Array.isArray(keyframes) && keyframes.length === 0) probe.__caretRefreshes += 1;
+      return animate.call(this, keyframes, timing);
+    } as typeof Element.prototype.animate;
   }, options.outsideCaret ?? false);
   await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: "text/html", body: html }));
   await page.goto(`${ORIGIN}/#${encodeURIComponent(JSON.stringify(initial))}`);
@@ -385,17 +393,19 @@ test("the last file's slot holds the row open, then the row closes over it; a se
   await page.close();
 });
 
-type Caret = { changes: number; start: number; end: number; value: string; focused: boolean };
+type Caret = { refreshes: number; changes: number; start: number; end: number; value: string; focused: boolean };
 
 const caret = (page: Page) => page.evaluate(async (): Promise<Caret> => {
   // Two frames: the refresh waits one, selectionchange is a task after it.
   for (let index = 0; index < 2; index += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
   await new Promise((resolve) => setTimeout(resolve, 0));
   const editor = document.querySelector<HTMLTextAreaElement>(".composer-editor[data-composer-input]")!;
-  const probe = window as unknown as { __selectionChanges: number };
+  const probe = window as unknown as { __selectionChanges: number; __caretRefreshes: number };
   const changes = probe.__selectionChanges;
+  const refreshes = probe.__caretRefreshes;
   probe.__selectionChanges = 0;
-  return { changes, start: editor.selectionStart, end: editor.selectionEnd, value: editor.value, focused: document.activeElement === editor };
+  probe.__caretRefreshes = 0;
+  return { refreshes, changes, start: editor.selectionStart, end: editor.selectionEnd, value: editor.value, focused: document.activeElement === editor };
 });
 
 test("on iOS the focused editor's caret is measured again once the row has opened or closed", { skip: !CHROME }, async () => {
@@ -410,15 +420,15 @@ test("on iOS the focused editor's caret is measured again once the row has opene
   await page.evaluate((ref) => (window as unknown as Probe).__tray.add(ref), TSX);
   await page.waitForSelector(".composer-tray[data-motion=open]");
   await page.evaluate(() => { for (const animation of document.getAnimations()) animation.pause(); });
-  assert.equal((await caret(page)).changes, 0, "nothing is reported while the row moves");
+  assert.equal((await caret(page)).refreshes, 0, "nothing is measured while the row moves");
   await page.evaluate(() => { for (const animation of document.getAnimations()) animation.finish(); });
   await page.waitForFunction(() => !document.querySelector(".composer-tray[data-motion]"));
   const opened = await caret(page);
-  assert.ok(opened.changes >= 1, "the opened row has the platform measure the caret again");
-  assert.deepEqual(opened, { changes: opened.changes, start: 4, end: 4, value: draft.value, focused: true },
-    "and the caret, the text and the focus are where they were");
+  assert.equal(opened.refreshes, 1, "the opened row has the platform measure the caret again");
+  assert.deepEqual(opened, { refreshes: 1, changes: 0, start: 4, end: 4, value: draft.value, focused: true },
+    "and the selection, the text and the focus are left alone");
 
-  // An empty draft has no other caret place: its value steps and comes back.
+  // An empty draft is refreshed the same way and stays empty.
   await editor.evaluate((field: HTMLTextAreaElement) => field.select());
   await page.keyboard.press("Backspace");
   assert.equal((await caret(page)).value, "");
@@ -431,8 +441,8 @@ test("on iOS the focused editor's caret is measured again once the row has opene
   await page.evaluate(() => { for (const animation of document.getAnimations()) animation.finish(); });
   await page.waitForFunction(() => !document.querySelector(".composer-tray"));
   const closed = await caret(page);
-  assert.ok(closed.changes >= 1, "the closed row has the platform measure the caret again");
-  assert.deepEqual(closed, { changes: closed.changes, start: 0, end: 0, value: "", focused: true }, "the empty draft stays empty");
+  assert.deepEqual(closed, { refreshes: 1, changes: 0, start: 0, end: 0, value: "", focused: true },
+    "the closed row has the platform measure the caret again, and the empty draft stays empty");
 
   // An editor without focus shows no caret: nothing is touched.
   await editor.evaluate((field: HTMLTextAreaElement) => field.blur());
@@ -440,7 +450,7 @@ test("on iOS the focused editor's caret is measured again once the row has opene
   await page.evaluate((ref) => (window as unknown as Probe).__tray.add(ref), TSX);
   await page.evaluate(() => { for (const animation of document.getAnimations()) animation.finish(); });
   await page.waitForFunction(() => !document.querySelector(".composer-tray[data-motion]"));
-  assert.equal((await caret(page)).changes, 0, "an unfocused editor is left alone");
+  assert.equal((await caret(page)).refreshes, 0, "an unfocused editor is left alone");
   await page.close();
 });
 
@@ -454,7 +464,8 @@ test("an engine that paints its own caret is left alone when the row opens", { s
   await page.evaluate(() => { for (const animation of document.getAnimations()) animation.finish(); });
   await page.waitForFunction(() => !document.querySelector(".composer-tray[data-motion]"));
   const settled = await caret(page);
-  assert.equal(settled.changes, 0, "no selection step where the page paints the caret");
+  assert.equal(settled.refreshes, 0, "no caret refresh where the page paints the caret");
+  assert.equal(settled.changes, 0);
   assert.deepEqual([settled.start, settled.end, settled.focused], [4, 4, true]);
   await page.close();
 });

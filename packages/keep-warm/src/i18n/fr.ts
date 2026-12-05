@@ -1,0 +1,25 @@
+import type { KeepWarmMessages } from "./en.ts";
+
+export const fr: KeepWarmMessages = {
+  "keepWarm.label": "Garder au chaud",
+  "keepWarm.hint": "Envoie un maintien masqué juste avant l’expiration du cache du prompt, seulement quand le chat est inactif. Chacun lit le cache à environ un dixième du prix d’entrée ; un cache froid est réécrit à 1,25×.",
+  "keepWarm.active": "Au chaud jusqu’à {time} · maintiens : {count}",
+  "keepWarm.activeAuto": "Au chaud jusqu'à {time} · automatique · keep-alive : {count}",
+  "keepWarm.estimate": "≈{count} maintiens",
+  "keepWarm.cold": "Le cache a refroidi ; les maintiens reprennent après la prochaine réponse",
+  "keepWarm.stop": "Arrêter",
+  "keepWarm.unavailable": "Pas encore de cache à durée de vie connue",
+  "keepWarm.ended": "Gardé au chaud jusqu’à la fin de la période",
+  "keepWarm.missed": "Arrêté : les maintiens n’atteignaient pas le cache",
+  "keepWarm.failed": "Arrêté : un maintien n’a pas pu être envoyé",
+  "keepWarm.error": "Impossible de modifier le maintien au chaud",
+  "keepWarm.pageBlurb": "Garde le cache de prompt d'une conversation au chaud entre vos messages, pour que la réponse suivante le lise au lieu de le réécrire.",
+  "keepWarm.autoLabel": "Maintien au chaud automatique",
+  "keepWarm.autoHint": "Après chacun de vos tours, Polyth envoie des keep-alive masqués juste avant l'expiration du cache, pendant cette durée. Claude met en cache pendant une heure : 2 h coûtent au plus un keep-alive par pause ; les caches de 5 minutes sont gardés au chaud 10 minutes au plus.",
+  "keepWarm.optionOff": "Désactivé",
+  "keepWarm.optionMinutes": "{count} min",
+  "keepWarm.optionHours": "{count} h",
+  "keepWarm.recommended": "recommandé",
+  "keepWarm.loading": "Chargement…",
+  "keepWarm.loadFailed": "Impossible de charger les réglages du maintien au chaud",
+};

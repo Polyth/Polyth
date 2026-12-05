@@ -13,13 +13,12 @@ import { mapProviderUsage, usageWindow, type ProviderUsageWindow } from "../ocWi
 import type { UsageLimitAccount } from "../limits.ts";
 import type { DiscoverableProvider } from "./adapters.ts";
 
-export const CODEX_PROVIDER_ID = "codex";
-export const CODEX_PROVIDER_NAME = "Codex";
-export const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
+const CODEX_PROVIDER_ID = "codex";
+const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 export const CODEX_TOKEN_URL = "https://auth.openai.com/oauth/token";
 export const CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 
-export interface CodexCredential {
+interface CodexCredential {
   source: "native" | "opencode" | "env";
   accessToken: string | null;
   refreshToken: string | null;
@@ -74,7 +73,7 @@ const authErrorMessage = (status: number): string =>
     ? "Codex quota feed authentication failed (HTTP 401); this does not indicate that the active Codex session expired. Check the Usage credential."
     : "Codex quota feed access was denied (HTTP 403); this does not indicate that the active Codex session expired. Check the Usage account scope.";
 
-export function loadNativeCodexCredential(runtime: QuotaRuntime): CodexCredential | null {
+function loadNativeCodexCredential(runtime: QuotaRuntime): CodexCredential | null {
   const paths = runtime.paths?.codexAuthFiles
     ?? [join(runtime.home ?? "", ".codex", "auth.json")];
   for (const path of paths) {
@@ -126,7 +125,7 @@ export function loadNativeCodexCredential(runtime: QuotaRuntime): CodexCredentia
   return null;
 }
 
-export function loadOpenCodeCodexCredential(runtime: QuotaRuntime): CodexCredential | null {
+function loadOpenCodeCodexCredential(runtime: QuotaRuntime): CodexCredential | null {
   const aliases = ["openai", "codex", "chatgpt"] as const;
   const auth = runtime.readAuth ? runtime.readAuth() : {};
   const entry = getAuthEntry(auth, aliases);
@@ -165,7 +164,7 @@ export function loadOpenCodeCodexCredential(runtime: QuotaRuntime): CodexCredent
   return null;
 }
 
-export function loadEnvCodexCredential(runtime: QuotaRuntime): CodexCredential | null {
+function loadEnvCodexCredential(runtime: QuotaRuntime): CodexCredential | null {
   const env = runtime.env ?? {};
   const envAccess = stringValue(env.CODEX_ACCESS_TOKEN)
     ?? stringValue(env.CHATGPT_ACCESS_TOKEN)
@@ -223,7 +222,7 @@ export function loadCodexCredential(runtime: QuotaRuntime): CodexCredential | nu
   return candidates[0]!;
 }
 
-export async function refreshCodexToken(
+async function refreshCodexToken(
   runtime: QuotaRuntime,
   refreshToken: string,
   signal?: AbortSignal,
@@ -298,7 +297,7 @@ function persistOpenCodeToken(
   }
 }
 
-export interface CodexAccountSource {
+interface CodexAccountSource {
   /** The account's private `CODEX_HOME`. */
   configDir: string;
   account(): UsageLimitAccount;

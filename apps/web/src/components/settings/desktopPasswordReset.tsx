@@ -12,7 +12,7 @@ import { FormField } from "./parts.tsx";
 import { MIN_PASSWORD_LENGTH } from "./usersModel.ts";
 
 /** Only Polyth Desktop showing its own server can offer it. */
-export const canResetOnThisComputer = (): boolean => typeof localDesktopBridge()?.resetOwnerPassword === "function";
+const canResetOnThisComputer = (): boolean => typeof localDesktopBridge()?.resetOwnerPassword === "function";
 
 /** The quiet "forgot it?" link that opens the dialog below. */
 export function ResetOnThisComputerLink({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {

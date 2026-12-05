@@ -1,5 +1,5 @@
 /** Sentinel owner for host/core contributions that were not package-activated. */
-export const HOST_OWNER_ID = "host";
+const HOST_OWNER_ID = "host";
 
 export function ownerId(ownerPackageId: string | undefined): string {
   return ownerPackageId ?? HOST_OWNER_ID;

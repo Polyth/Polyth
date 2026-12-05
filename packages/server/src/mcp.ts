@@ -30,7 +30,7 @@ import { isSystemContext } from "./sessionPeople.ts";
 export const PERSONAL_MCP_PACKAGE = "mcp";
 const MAX_PERSONAL_SERVERS = 64;
 
-export interface McpProjectorServer {
+interface McpProjectorServer {
   id: string;
   name: string;
   enabled: boolean;
@@ -61,7 +61,7 @@ export interface McpCreateInput {
   raw?: Record<string, unknown>;
 }
 
-export interface McpPatchInput {
+interface McpPatchInput {
   name?: string;
   transport?: McpTransport;
   secrets?: Record<string, string>;
@@ -237,7 +237,7 @@ export function createMcpConfigService(opts: {
   defaultSpaceId?: string;
   /** The host supplies the existing synchronous Space ownership guard. */
   assertProject?: (space: SpaceContext, projectId: string) => void;
-  projectForProbe?: (space: SpaceContext, projectId: string) => Promise<{ path: string; remote?: unknown } | undefined>;
+  projectForProbe?: (space: SpaceContext, projectId: string) => Promise<{ path: string; remote?: unknown; people?: true } | undefined>;
   inspect?: typeof inspectMcpServer;
   invoke?: typeof callMcpTool;
   onChanged?: (space: SpaceContext, projectId?: string) => Promise<void>;
@@ -265,6 +265,12 @@ export function createMcpConfigService(opts: {
     if (write && !roleAtLeast(space.role, "admin")) {
       throw err("forbidden", "Only Space admins can manage Space MCP servers");
     }
+  };
+  /** The project an MCP process is about to run for; never the people room. */
+  const processProject = async (space: SpaceContext, projectId: string) => {
+    const project = await opts.projectForProbe?.(space, projectId);
+    if (project?.people) throw err("not-found", "project not found");
+    return project;
   };
   const assertExecutableTransport = (row: StoredServer): void => {
     if (opts.deployment === "multi-tenant-sandboxed" && row.transport.kind === "stdio") {
@@ -690,7 +696,7 @@ export function createMcpConfigService(opts: {
         if (callsInFlight.has(callKey)) throw err("conflict", "an MCP call is already running for this session and server");
         callsInFlight.add(callKey);
         try {
-          const project = await opts.projectForProbe?.(space, projectId);
+          const project = await processProject(space, projectId);
           if (project?.remote) throw err("unsupported", "the portable MCP bridge cannot execute commands on a remote project");
           // Re-check after the await: the chat may have been shared meanwhile.
           const live = findForSession(space, id, projectId, session);
@@ -712,7 +718,7 @@ export function createMcpConfigService(opts: {
       if (callsInFlight.has(callKey)) throw err("conflict", "an MCP call is already running for this session and server");
       callsInFlight.add(callKey);
       try {
-        const project = await opts.projectForProbe?.(space, projectId);
+        const project = await processProject(space, projectId);
         if (project?.remote) throw err("unsupported", "the portable MCP bridge cannot execute commands on a remote project");
         const live = effectiveRow(space, id, projectId);
         if (!live.enabled || live.revision !== row.revision) throw err("conflict", "MCP configuration changed before execution");
@@ -740,7 +746,7 @@ export function createMcpConfigService(opts: {
       assertScope(space, projectId);
       const found = findForSession(space, id, projectId, session);
       if (found.owner) {
-        const project = projectId ? await opts.projectForProbe?.(space, projectId) : undefined;
+        const project = projectId ? await processProject(space, projectId) : undefined;
         return probePersonal(found.owner, id, {
           ...(projectId !== undefined ? { projectId } : {}),
           ...(project?.path ? { cwd: project.path } : {}),
@@ -755,7 +761,7 @@ export function createMcpConfigService(opts: {
       const pending = inFlight.get(key);
       if (pending) return pending;
       const operation = (async () => {
-        const project = projectId ? await opts.projectForProbe?.(space, projectId) : undefined;
+        const project = projectId ? await processProject(space, projectId) : undefined;
         const secrets = retainReferencedSecrets(row.transport, load(space).secrets[row.id] ?? {});
         const storage = createSpaceStorage(space.storageDir);
         const result = project?.remote ? { ok: false, checkedAt: Date.now(), tools: [], message: "MCP tool inspection is currently available for local projects" } : warnFailedCheck(projectId ? "project" : "space", row.id, await (opts.inspect ?? inspectMcpServer)({

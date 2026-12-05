@@ -41,8 +41,6 @@ export const ptBR: OpencodeMessages = {
   "opencode.runtime.runsOn": "Executa em",
   "opencode.runtime.remoteHost": "Host remoto do projeto",
   "opencode.runtime.thisMachine": "Esta máquina",
-  "opencode.warm.loadError": "Não foi possível carregar as configurações de workspaces aquecidos",
-  "opencode.warm.saveError": "Não foi possível salvar as configurações de workspaces aquecidos",
   "opencode.warm.hintDefault": "Workspaces não utilizados permanecem prontos por 10 minutos.",
   "opencode.warm.hintKeepWarm": "Workspaces não utilizados permanecem prontos até o tempo de inatividade ou o limite abaixo ser atingido.",
   "opencode.warm.hintOff": "Workspaces não utilizados são fechados assim que for seguro.",

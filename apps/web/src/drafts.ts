@@ -35,7 +35,7 @@ export function saveSeedRecord(sessionId: string, record: SeedRecord): void {
   updateScopedDraftRecord(sessionId, { seed: record });
 }
 
-export function clearSeedRecord(sessionId: string): void {
+function clearSeedRecord(sessionId: string): void {
   const record = loadScopedDraftRecord(sessionId);
   updateScopedDraftRecord(sessionId, { seed: undefined, attachments: record.attachments });
 }

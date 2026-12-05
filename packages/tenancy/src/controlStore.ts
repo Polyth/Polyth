@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { digest, type ControlPlane } from "@polyth/control-plane";
 import { executeOnce, type MutationReceipt } from "@polyth/control-plane/operations";
 import {
+  isSpaceColor,
+  isSpaceIcon,
   roleAtLeast,
   type SpaceDto,
   type SpaceMemberDto,
@@ -20,14 +22,15 @@ const text = (value: string, field: string, maximum = 60): string => {
   }
   return normalized;
 };
+const ICON_MESSAGE = "icon must be a short glyph or an SVG, ICO or PNG image under 64 KiB";
 const optionalVisual = (value: string | undefined, field: "color" | "icon"): string | undefined => {
   if (value === undefined) return undefined;
   const normalized = value.trim();
   if (!normalized) return undefined;
   if (field === "color") {
-    if (!/^#[0-9a-fA-F]{3,8}$/.test(normalized)) throw error("invalid-input", "color is invalid");
-  } else if (normalized.length > 16 || /[\u0000-\u001f\u007f]/.test(normalized)) {
-    throw error("invalid-input", "icon is invalid");
+    if (!isSpaceColor(normalized)) throw error("invalid-input", "color is invalid");
+  } else if (!isSpaceIcon(normalized)) {
+    throw error("invalid-input", ICON_MESSAGE);
   }
   return normalized;
 };
@@ -210,7 +213,7 @@ export function createControlTenancyStore(control: ControlPlane, opts: { now?: (
         operationId,
         action: "space.created",
         resourceId: spaceId,
-        request: { name, color: color ?? null, icon: icon ?? null, isDefault: input.isDefault === true },
+        request: { name, color: color ?? null, icon: icon ? digest(icon) : null, isDefault: input.isDefault === true },
         authorize() {
           assertActiveUser(input.ownerId);
           orgId = uniqueOrgFor(input.ownerId);
@@ -254,7 +257,7 @@ export function createControlTenancyStore(control: ControlPlane, opts: { now?: (
         operationId: operation?.operationId,
         action: "space.updated",
         resourceId: spaceId,
-        request: { name: name ?? null, color: color ?? null, icon: icon ?? null },
+        request: { name: name ?? null, color: color ?? null, icon: icon ? digest(icon) : null },
         authorize: () => { assertActiveUser(userId); },
         mutate() {
           requireMembership(userId, spaceId, "admin");

@@ -170,7 +170,7 @@ export type TextProjection =
 
 const NUL = 0;
 
-export type TextMaterialization =
+type TextMaterialization =
   | { ok: true; content: string; truncatedBytes: number }
   | { ok: false; code: TurnRejectionCode; reason: string };
 

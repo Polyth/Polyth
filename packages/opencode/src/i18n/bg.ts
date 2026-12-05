@@ -41,8 +41,6 @@ export const bg: OpencodeMessages = {
   "opencode.runtime.runsOn": "Работи на",
   "opencode.runtime.remoteHost": "Отдалеченият хост на проекта",
   "opencode.runtime.thisMachine": "Тази машина",
-  "opencode.warm.loadError": "Настройките на подготвените работни пространства не можаха да се заредят",
-  "opencode.warm.saveError": "Настройките на подготвените работни пространства не можаха да се запазят",
   "opencode.warm.hintDefault": "Неизползваните работни пространства остават готови 10 минути.",
   "opencode.warm.hintKeepWarm": "Неизползваните работни пространства остават готови, докато изтече времето за неактивност или се достигне лимитът по-долу.",
   "opencode.warm.hintOff": "Неизползваните работни пространства се затварят веднага щом е безопасно.",

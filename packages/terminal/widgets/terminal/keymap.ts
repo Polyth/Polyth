@@ -146,7 +146,7 @@ export function keyEventToBytes(ev: KeyLike, state: KeymapState): string | null 
 
 // ------------------------------------------------------------ mouse encoding
 
-export interface MouseReport {
+interface MouseReport {
   /** 0 left, 1 middle, 2 right, 64 wheel-up, 65 wheel-down. */
   button: number;
   /** 1-based cell coordinates. */

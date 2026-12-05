@@ -8,6 +8,16 @@ import { readWebStyles } from "./webStyles.ts";
 
 const read = (rel: string) => readFile(new URL(rel, import.meta.url), "utf8");
 
+/** Resolve a z-index token from tokens.css (integer or calc(var(--x) + n)). */
+function resolveZ(tokens: string, name: string): number {
+  const value = tokens.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim();
+  assert.ok(value, `${name} is declared in tokens.css`);
+  if (/^\d+$/.test(value)) return Number(value);
+  const calc = value.match(/^calc\(var\((--[\w-]+)\)\s*\+\s*(\d+)\)$/);
+  assert.ok(calc, `${name} is an integer or calc(var(--token) + n): ${value}`);
+  return resolveZ(tokens, calc[1]!) + Number(calc[2]);
+}
+
 test("only a status-column-wide side inset hosts the strip", () => {
   assert.equal(SIDE_STRIP_MIN_INSET, 72);
   // iPhone Duo, either display: 84pt on the trailing side, or leading when
@@ -46,8 +56,11 @@ test("the column sits on the hardware side and clears the status items", async (
   assert.match(css, /\.railbar\[data-side-strip="left"\]:not\(\.railbar-open\):not\(\[data-rail-motion="exiting"\]\) \{[^}]*left: 0;[^}]*width: var\(--safe-left\);/s);
   assert.match(css, /\.railbar\[data-side-strip\] > \.rail-icon-col\.plugin-strip \{[^}]*--rail-icon-size-right: var\(--tap\);[^}]*calc\(var\(--side-strip-head\) - var\(--side-strip-host-top, 0px\)\)/s,
     "touch-sized tiles start below the status items, measured from the screen top");
-  assert.match(css, /\.railbar\[data-side-strip\] > \.rail-icon-col\.plugin-strip \{[^}]*z-index: 121;/s,
+  assert.match(css, /\.railbar\[data-side-strip\] > \.rail-icon-col\.plugin-strip \{[^}]*z-index: var\(--z-rail-strip\);/s,
     "an open window or sheet never hides the column's launchers");
+  const tokens = await read("../src/tokens.css");
+  assert.equal(resolveZ(tokens, "--z-rail-strip"), 121, "the strip token resolves to 121");
+  assert.ok(resolveZ(tokens, "--z-rail-strip") > resolveZ(tokens, "--z-sheet"), "above an open sheet");
   assert.match(css, /@media \(max-width: 480px\), \(max-height: 480px\) and \(pointer: coarse\) \{\s*\.railbar\[data-side-strip\] > \.rail-icon-col\.plugin-strip \{ --side-strip-head: 120px; \}/,
     "folded, the strip also clears the front camera");
 });

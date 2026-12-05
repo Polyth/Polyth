@@ -2,7 +2,7 @@
 // the shared output context so they follow the same unlock and routing.
 import { speechAudioContext } from "@polyth/dictation/voice-runtime";
 
-export type Earcon = "start" | "listen" | "send" | "end" | "error";
+export type Earcon = "start" | "listen" | "send" | "end" | "error" | "wake";
 
 const NOTES: Readonly<Record<Earcon, ReadonlyArray<readonly [number, number]>>> = {
   // [frequency Hz, start offset s]
@@ -11,6 +11,8 @@ const NOTES: Readonly<Record<Earcon, ReadonlyArray<readonly [number, number]>>> 
   send: [[659.25, 0], [987.77, 0.07]],
   end: [[783.99, 0], [523.25, 0.1]],
   error: [[311.13, 0], [261.63, 0.12]],
+  // Standby heard the wake phrase: a rising pair, softer than "start".
+  wake: [[587.33, 0], [880, 0.08]],
 };
 
 export function playEarcon(kind: Earcon, volume = 0.07): void {

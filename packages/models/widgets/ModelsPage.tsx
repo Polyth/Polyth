@@ -30,6 +30,7 @@ import Picker from "../../../apps/web/src/components/Picker.tsx";
 import { confirmAlert } from "../../../apps/web/src/alerts.ts";
 import ProviderConnect, { OrganizationLogin } from "./ProviderConnect.tsx";
 import ProviderLogo from "./ProviderLogo.tsx";
+import { ModelAnnotationMarks } from "./ModelAnnotationMarks.tsx";
 import CustomProviderDialog from "./CustomProviderDialog.tsx";
 import MoveControls from "../../../apps/web/src/components/MoveControls.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -293,14 +294,30 @@ export default function ModelsPage() {
     );
   };
 
+  /** Switching a model on while its provider is off turns the provider back
+   *  on with only that model enabled, so "provider off, then pick the few
+   *  you want" works without re-enabling hundreds of models first. */
   const toggleModel = (providerID: string, modelKey: string, enabled: boolean) => {
+    const owner = providers?.find((provider) => provider.id === providerID);
+    const reviving = enabled && owner !== undefined && !owner.enabled;
+    const siblings = reviving ? owner.models.map((model) => model.key).filter((key) => key !== modelKey) : undefined;
+    if (reviving) {
+      setLocalProviderEnabled(providerID, true);
+      for (const key of siblings ?? []) setLocalModelEnabled(key, false);
+    }
     setLocalModelEnabled(modelKey, enabled);
     return mutate(
       modelKey,
       (catalog) => catalog.map((provider) => provider.id === providerID
-        ? { ...provider, models: provider.models.map((model) => model.key === modelKey ? { ...model, enabled } : model) }
+        ? {
+            ...provider,
+            ...(reviving ? { enabled: true, status: overlayStatus(provider, true) } : {}),
+            models: provider.models.map((model) => model.key === modelKey
+              ? { ...model, enabled }
+              : reviving ? { ...model, enabled: false } : model),
+          }
         : provider),
-      () => api.setModelEnabled(modelKey, enabled),
+      () => api.setModelEnabled(modelKey, enabled, siblings),
     );
   };
 
@@ -327,7 +344,7 @@ export default function ModelsPage() {
     return (
       <div className="models-page" aria-busy="true">
         <header className="models-panel-head"><h3>{tr("settings.modelspage.panelTitle")}</h3><p>{tr("settings.modelspage.panelHint")}</p></header>
-        <p className="models-loading" role="status">
+        <p className="models-loading ui-meta" role="status">
           <Spinner label={tr("settings.modelspage.loadingCatalog")} />
           {catalogSlow ? tr("settings.modelspage.loadingCatalogSlow") : tr("settings.modelspage.loadingCatalog")}
           {catalogSlow && <Button size="sm" variant="ghost" onClick={() => void retryCatalog()}>{tr("common.retry")}</Button>}
@@ -450,7 +467,7 @@ export default function ModelsPage() {
                   <span className="provider-drag" aria-hidden="true">⠿</span>
                   <span className={`provider-chevron ${expanded ? "open" : ""}`} aria-hidden="true">›</span>
                   <ProviderLogo providerID={p.id} providerName={p.name} className="set-provider-logo" />
-                  <span className="provider-name">{p.name}</span>
+                  <span className="provider-name ui-ellipsis">{p.name}</span>
                   {status && (
                     <Badge tone={status.tone} className="provider-status">{status.text}</Badge>
                   )}
@@ -486,10 +503,10 @@ export default function ModelsPage() {
                     />
                   )}
                   {p.models.length === 0 && (
-                    <p className="provider-empty-models">{tr("settings.modelspage.noModelsYet")}</p>
+                    <p className="provider-empty-models ui-meta">{tr("settings.modelspage.noModelsYet")}</p>
                   )}
                   {query.trim() && visibleModels.length === 0 && p.models.length > 0 && (
-                    <p className="provider-empty-models">{tr("settings.modelspage.noMatches")}</p>
+                    <p className="provider-empty-models ui-meta">{tr("settings.modelspage.noMatches")}</p>
                   )}
                   {visibleModels.map((m) => {
                     const favoriteKey = modelKey({ harnessId: "opencode", providerID: m.providerID, modelID: m.modelID });
@@ -506,17 +523,18 @@ export default function ModelsPage() {
                           label={fav ? tr("settings.modelspage.removeFavorite") : tr("settings.modelspage.addFavorite")}
                           onClick={() => toggleModelFavorite(favoriteKey)}
                         />
-                        <span className="set-model-name" title={displayName}>{displayName}</span>
+                        <span className="set-model-title">
+                          <span className="set-model-name ui-ellipsis" title={displayName}>{displayName}</span>
+                          <ModelAnnotationMarks model={{ harnessId: "opencode", providerID: m.providerID, modelID: m.modelID, ...(m.cost ? { cost: m.cost } : {}) }} tooltip />
+                        </span>
                         {m.context !== undefined && <span className="set-model-ctx mono">{fmtContext(m.context)}</span>}
                         <span className="set-model-meta mono">{m.key}</span>
                         <Switch
                           checked={m.enabled}
-                          label={!p.enabled
-                            ? tr("settings.modelspage.enableTheProviderFirst")
-                            : m.enabled
+                          label={m.enabled
                             ? tr("settings.modelspage.disableValue", { value: displayName })
                             : tr("settings.modelspage.enableValue", { value: displayName })}
-                          disabled={busyKey === m.key || !p.enabled}
+                          disabled={busyKey === m.key}
                           onChange={(on) => void toggleModel(p.id, m.key, on)}
                         />
                       </div>
@@ -530,7 +548,7 @@ export default function ModelsPage() {
                     </div>
                   )}
                   {externalCustom && (
-                    <p className="provider-configured-outside">{tr("settings.modelspage.configuredOutsideHint")}</p>
+                    <p className="provider-configured-outside ui-meta">{tr("settings.modelspage.configuredOutsideHint")}</p>
                   )}
                   {(p.origin !== "custom" || externalCustom) && p.models.length === 0 && (
                     <ProviderConnect

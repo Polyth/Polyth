@@ -15,7 +15,7 @@ export interface PlacementOverride {
   rank: number;
 }
 
-export interface CapabilityPlacementInput {
+interface CapabilityPlacementInput {
   id: string;
   standardTier: CapabilityTier;
   standardRank: number;
@@ -60,12 +60,12 @@ export const MAX_VIEW_TABS = 64;
 
 /** The two tier rails whose mixed order is kept here (the header rail's
  * order is its widget placement order). */
-export type TierRailZone = "top" | "right";
-export type RailOrders = Partial<Record<TierRailZone, string[]>>;
-export const MAX_RAIL_ORDER = 256;
+type TierRailZone = "top" | "right";
+type RailOrders = Partial<Record<TierRailZone, string[]>>;
+const MAX_RAIL_ORDER = 256;
 
 /** Bump to re-seed every project that still has no explicit placements. */
-export const DEFAULT_CAPABILITY_LAYOUT_VERSION = 1;
+const DEFAULT_CAPABILITY_LAYOUT_VERSION = 1;
 
 export interface CapabilityArrival {
   id: string;
@@ -79,12 +79,12 @@ export interface CapabilityArrival {
   standardRank?: number;
 }
 
-export const CAPABILITY_LAYOUT_KEY = "polyth.capabilityLayout.v1";
+const CAPABILITY_LAYOUT_KEY = "polyth.capabilityLayout.v1";
 /** Resolves to the shared record while every project shares one interface. */
 export const capabilityLayoutStorageKey = (projectId: string): string =>
   `${CAPABILITY_LAYOUT_KEY}.${presentationScopeId(projectId)}`;
 export const MAX_PLACEMENT_OVERRIDES = 128;
-export const MAX_SEEN_CAPABILITIES = 512;
+const MAX_SEEN_CAPABILITIES = 512;
 
 const EMPTY_LAYOUT: CapabilityLayoutRecord = { version: 1, placements: {} };
 const TIER_ORDER: Record<CapabilityTier, number> = { primary: 0, more: 1, technical: 2 };
@@ -174,15 +174,6 @@ export function resolvePlacements(
     || a.rank - b.rank
     || a.id.localeCompare(b.id));
   return resolved;
-}
-
-export function moveCapabilityBefore(
-  ordered: readonly string[], draggedId: string, targetId: string,
-): string[] {
-  if (draggedId === targetId || !ordered.includes(targetId)) return [...ordered];
-  const next = ordered.filter((id) => id !== draggedId);
-  next.splice(next.indexOf(targetId), 0, draggedId);
-  return next;
 }
 
 function read(projectId: string | null): CapabilityLayoutRecord {
@@ -390,7 +381,7 @@ export function recordCapabilityArrivals(
 }
 
 const NO_RAIL_ORDER: RailOrders = {};
-export function getRailOrders(): RailOrders {
+function getRailOrders(): RailOrders {
   return state.railOrder ?? NO_RAIL_ORDER;
 }
 
@@ -403,7 +394,7 @@ export function useCapabilityPlacements(): Record<string, PlacementOverride> {
 }
 
 const NO_VIEW_TABS: ViewTabLayout = {};
-export function getViewTabLayout(): ViewTabLayout {
+function getViewTabLayout(): ViewTabLayout {
   return state.viewTabs ?? NO_VIEW_TABS;
 }
 

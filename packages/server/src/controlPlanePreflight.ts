@@ -24,7 +24,7 @@ const regularFile = (path: string): boolean => {
   }
 };
 
-export type CanonicalInstallationPreflight =
+type CanonicalInstallationPreflight =
   | { kind: "absent" }
   | { kind: "existing"; id: string; state: InstallationState; accessMode: "accounts" | "local" };
 

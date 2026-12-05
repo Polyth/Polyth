@@ -135,15 +135,18 @@ is always present.
 - gitlab
 - goals
 - handoff
+- harness-relay
 - harness-runtime
 - hotkeys
 - ide-mode
 - judgment
 - judgment-judges
 - judgment-local
+- keep-warm
 - knowledge
 - limit-windows
 - memory
+- model-privacy
 - models
 - multirun
 - opencode
@@ -158,6 +161,7 @@ is always present.
 - terminal
 - todos
 - usage
+- visual-review
 <!-- workstation-packages:end -->
 
 ## Local security

@@ -57,7 +57,7 @@ export const signInEndsSoon = (row: Pick<HarnessSnapshot, "availability">, now: 
   && harnessSignInExpiry(row.availability.authExpiresAt, now).level !== "none";
 
 /** A row whose readiness Settings is still checking natively. */
-export type HarnessCheckState = { checking?: boolean };
+type HarnessCheckState = { checking?: boolean };
 
 /** Rows kept from an earlier answer carry `stale`. That only matters when the
  *  latest check failed; a cached ready row is ready while it revalidates. */
@@ -86,7 +86,7 @@ export const availabilityLabel = (row: HarnessSnapshot, check: HarnessCheckState
 };
 
 /** One status family per state, so color always pairs with the label. */
-export type HarnessStatusTone = "success" | "warning" | "danger" | "neutral";
+type HarnessStatusTone = "success" | "warning" | "danger" | "neutral";
 export const statusTone = (row: HarnessSnapshot): HarnessStatusTone => {
   switch (row.availability.state) {
     case "ready": return "success";
@@ -121,7 +121,7 @@ export function displayVersion(text: string | undefined): string | undefined {
 /** What a person can do next to make a harness usable. `sign-in-again` is
  *  offered on a signed-in harness so switching or refreshing a login is one
  *  click away; it is never the primary call to action. */
-export type HarnessSetupStep =
+type HarnessSetupStep =
   | { kind: "install"; command: string }
   | { kind: "sign-in"; command: string }
   | { kind: "sign-in-again"; command: string }
@@ -165,7 +165,38 @@ export function harnessSummary(rows: HarnessSnapshot[], options: { checking?: Re
   return { ready, attention, signIn, off, missing, checking, unverified, updates, signInEnding };
 }
 
-export const orderedHarnesses = (rows: HarnessSnapshot[]) => rows.toSorted((a, b) => a.policy.priority - b.policy.priority || a.identity.id.localeCompare(b.identity.id));
+const orderedHarnesses = (rows: HarnessSnapshot[]) => rows.toSorted((a, b) => a.policy.priority - b.policy.priority || a.identity.id.localeCompare(b.identity.id));
+/** An extra login of a multi-account family (`<family>-<account>`): not the
+ *  family's default harness, which has no account label, nor its Relay. */
+const extraAccount = (row: HarnessSnapshot) => Boolean(row.identity.accounts && row.identity.accountLabel?.trim());
+/** The Harnesses list, in order, without the extra accounts that are off: one
+ *  runs only for a Relay it is in (or nowhere), and In picker under its
+ *  family's Accounts turns it back on, so its own row would only repeat that.
+ *  Without the family's default harness here there is no Accounts page to
+ *  open, so such an account keeps its row. */
+export const listedHarnesses = (rows: HarnessSnapshot[]) => {
+  const ids = new Set(rows.map((row) => row.identity.id));
+  return orderedHarnesses(rows).filter((row) => row.policy.enabled || !extraAccount(row) || !ids.has(row.identity.accounts!.family));
+};
+/** `order` with the listed rows rearranged as `listed`; a row the list leaves
+ *  out (an extra account that is off) keeps its own place. */
+export function reorderListed(order: readonly string[], listed: readonly string[]): string[] {
+  const moved = new Set(listed);
+  const queue = [...listed];
+  const next = order.map((id) => moved.has(id) ? queue.shift()! : id);
+  return [...next, ...queue];
+}
+/** Rows as the list being edited has them: which may run, and their order. */
+export function withHarnessList(rows: HarnessSnapshot[], list: { enabled: Record<string, boolean>; order: readonly string[] } | undefined): HarnessSnapshot[] {
+  if (!list) return rows;
+  const place = new Map(list.order.map((id, index) => [id, index * 10]));
+  return rows.map((row) => {
+    const enabled = list.enabled[row.identity.id] ?? row.policy.enabled;
+    const priority = place.get(row.identity.id) ?? row.policy.priority;
+    return enabled === row.policy.enabled && priority === row.policy.priority
+      ? row : { ...row, policy: { ...row.policy, enabled, priority } };
+  });
+}
 export const autoCandidates = (rows: HarnessSnapshot[]) => orderedHarnesses(rows).filter((row) => row.policy.enabled && row.policy.autoSelect);
 // Match the prospective Auto route; cheap probes cannot promise successful native discovery.
 export const resolvedAuto = (rows: HarnessSnapshot[]) => autoCandidates(rows).find((row) => row.availability.installed

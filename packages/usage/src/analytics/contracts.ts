@@ -49,6 +49,8 @@ export interface UsageObservation {
   retries?: number;
   status?: UsageObservationStatus;
   quality: UsageQuality;
+  /** Lifetime of the prompt cache this request wrote, as the adapter reported it. */
+  cacheTtlMs?: number;
 }
 
 /** Canonical query used by every scoped total, chart, breakdown and detail. */
@@ -81,7 +83,7 @@ export interface UsageTrend {
  * fixed default for the provider; `observed` is proven by a cache hit after an
  * idle gap longer than that default. Nothing else is guessed.
  */
-export type UsageCacheTtlBasis = "observed" | "provider-default" | "unknown";
+export type UsageCacheTtlBasis = "reported" | "observed" | "provider-default" | "unknown";
 
 /**
  * Prompt prefix re-written after the cache went cold: a request that wrote

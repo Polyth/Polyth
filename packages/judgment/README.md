@@ -138,10 +138,7 @@ Settings → Judgment is one page in four parts, built from shared primitives (o
    integer → number field, boolean → switch, choice → segmented control up to three
    options else a select, text → input/textarea with `maxLength`) with per-value
    reset, plus an optional **Model** override stored in `scopes[descriptor.scope]`
-   (Automatic inherits the route and model below). Edits save the full level config
-   with the current revision; text and slider edits are debounced (600 ms) and flushed
-   on blur, saves queue behind each other, and the server's validation message is
-   shown inline. While Judgment is off the list is dimmed and read-only. With no
+   (Automatic inherits the route and model below). While Judgment is off the list is dimmed and read-only. With no
    registered uses it says so. Settings search targets the section (`judgment.uses`);
    per-use items are not registered because the search registry is static.
 3. **Route** is a radio list: Automatic plus every provider the engine reports, each
@@ -189,6 +186,17 @@ the [Jev adapter](../judgment-jev/README.md) for hosted providers and the
 stores version 1, revision, global config and project overrides. Atomic replacement
 requires the current revision. Missing storage defaults to `{ enabled: true }`;
 corrupt settings fail rather than silently reset. Backend config lives separately.
+
+There is no Save button. Each level is one autosaved settings document
+(`judgment.settings` for all projects, `judgment.settings.project.<projectId>`,
+`docs/dev/ui.md` §4.5) that sends the whole level config with the revision it was
+based on; a `409` re-reads and merges by field. Both levels share the one file
+revision. Choices send at once, a dragged threshold on release and typed
+instructions when the field is left; an instruction changed on two devices is
+asked about, and a refused value is put back with the server's reason in the
+Settings header. *Use settings for all projects* writes the project level as
+`{}`. Choosing a credential handle, refreshing models and *Test connection* are
+actions with their own requests.
 
 All routes are local-only and require an owned `projectId` query parameter:
 

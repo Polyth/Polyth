@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { resolveGitBinary, scrubInheritedEnv } from "@polyth/git";
 import { isBlockedHostPath, resolveHostPath } from "./browse.ts";
 
-export interface RepositoryDiscovery {
+interface RepositoryDiscovery {
   repositories: Array<{ name: string; path: string; linked: boolean }>;
   truncated: boolean;
 }

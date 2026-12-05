@@ -19,7 +19,7 @@ export type LayerStackPhase =
   | "revealed";
 
 /** The slice of store state that says whether a package window is on top. */
-export interface PackageLayerState {
+interface PackageLayerState {
   railPlugin: string | null;
   activeView: string;
 }
@@ -71,7 +71,7 @@ export function workspaceLayerWanted(input: {
 }
 
 /** The layer the phone Back control (and native Back) pops next. */
-export type PhoneBackTarget = "package" | "workspace" | null;
+type PhoneBackTarget = "package" | "workspace" | null;
 
 export function phoneBackTarget(input: {
   phone: boolean;

@@ -5,11 +5,11 @@ import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { agentState } from "./agentModel.ts";
 
 /** One word for the row's leading mark, most urgent first. */
-export type AgentPhase =
+type AgentPhase =
   | "review" | "needs-you" | "stopped" | "working" | "alert" | "unread"
   | "idle" | "paused" | "draft";
 
-export interface AgentWaiting {
+interface AgentWaiting {
   run: ScheduleRunDto;
   request: NonNullable<ScheduleRunDto["waiting"]>[number];
 }
@@ -29,7 +29,7 @@ export interface AgentLive {
 
 /** A run that says something: an update, an alert, a failure, or an older
  *  completed run with an answer. Quiet checks and skips say nothing. */
-export function isReport(run: ScheduleRunDto): boolean {
+function isReport(run: ScheduleRunDto): boolean {
   if (run.stopped && run.status !== "ok") return false;
   if (run.status === "failed") return true;
   if (run.status !== "ok") return false;
@@ -104,53 +104,6 @@ export function agentLive(task: ScheduleTaskDto): AgentLive {
 /** Newest finish time among the reports, for the read mark. */
 export function newestReportAt(task: ScheduleTaskDto): number | undefined {
   return (task.history ?? []).find((run) => isReport(run) && run.finishedAt)?.finishedAt;
-}
-
-export type DiaryItem =
-  | { kind: "entry"; run: ScheduleRunDto }
-  /** Quiet checks and skipped wakes in a row, folded into one line. */
-  | { kind: "quiet"; runs: ScheduleRunDto[] };
-
-export interface DiaryDay {
-  /** Local calendar day, YYYY-MM-DD. */
-  key: string;
-  /** Midnight of that day (local), for its label. */
-  at: number;
-  items: DiaryItem[];
-}
-
-const dayKey = (at: number): string => {
-  const date = new Date(at);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
-
-const quietRun = (run: ScheduleRunDto): boolean =>
-  run.status === "skipped" || (run.status === "ok" && run.signal === "quiet")
-  || (run.status === "ok" && !run.signal && !run.summary?.trim() && !run.headline);
-
-/** Finished runs grouped by day, newest first; quiet ones fold together.
- *  The run in progress is shown on its own, never here. */
-export function diaryDays(history: readonly ScheduleRunDto[] | undefined): DiaryDay[] {
-  const days: DiaryDay[] = [];
-  for (const run of history ?? []) {
-    if (run.status === "running") continue;
-    const key = dayKey(run.startedAt);
-    let day = days.at(-1);
-    if (!day || day.key !== key) {
-      const midnight = new Date(run.startedAt);
-      midnight.setHours(0, 0, 0, 0);
-      day = { key, at: midnight.getTime(), items: [] };
-      days.push(day);
-    }
-    const last = day.items.at(-1);
-    if (quietRun(run)) {
-      if (last?.kind === "quiet") last.runs.push(run);
-      else day.items.push({ kind: "quiet", runs: [run] });
-    } else {
-      day.items.push({ kind: "entry", run });
-    }
-  }
-  return days;
 }
 
 /** "3 min", "2 h 5 min", "45 s". */

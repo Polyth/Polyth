@@ -33,7 +33,7 @@ const QUESTION = "This command has printed nothing for a long time. Is it still 
   + "Waiting for input, an interactive prompt, a password or passphrase, a pager, an editor, or a server that never exits means stuck.";
 
 /** Least time that must remain before the stop for a judge call to be worth making. */
-export const MIN_REMAINING_MS = 10_000;
+const MIN_REMAINING_MS = 10_000;
 const CALL_TIMEOUT_MS = 45_000;
 const STOP_MARGIN_MS = 5_000;
 const INPUT_MAX = 600, ANSWER_MAX = 600;
@@ -57,7 +57,7 @@ export function callInputText(input: unknown): string {
 }
 
 /** The call's input and the assistant's last text before it, from the call's own session. */
-export function quietEvidence(events: readonly SessionEvent[], callId: string) {
+function quietEvidence(events: readonly SessionEvent[], callId: string) {
   const index = events.findIndex((event) => (event.type === "tool/call" || event.type === "tool/started")
     && (event.data as { callId?: unknown }).callId === callId);
   const call = index >= 0 ? events[index] : undefined;
@@ -69,7 +69,7 @@ export function quietEvidence(events: readonly SessionEvent[], callId: string) {
   };
 }
 
-export interface QuietDeps {
+interface QuietDeps {
   judgment: JudgmentService;
   /** The Space's own facade: reads this Space's session and keeps its call. */
   sessions: SessionService;
@@ -77,7 +77,7 @@ export interface QuietDeps {
   signal?: AbortSignal;
   now?: () => number;
 }
-export type QuietOutcome =
+type QuietOutcome =
   | { kept: true; assessment: AssessmentData }
   | { kept: false; reason: "disabled" | "no-space" | "no-time" | "not-working" | "no-answer" | "ended" };
 

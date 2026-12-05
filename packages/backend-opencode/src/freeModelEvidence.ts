@@ -13,7 +13,7 @@ import type { AgentRuntime, ModelRef } from "@polyth/contracts";
 import type { OcEvent } from "./events.ts";
 import { pinnedHttpRequest, resolvePublicHttpsUrl } from "@polyth/outbound";
 
-export interface EvidenceHttpRequest {
+interface EvidenceHttpRequest {
   url: string;
   method: "GET";
   headers?: Record<string, string>;
@@ -23,7 +23,7 @@ export interface EvidenceHttpRequest {
 
 export type EvidenceHttp = (request: EvidenceHttpRequest) => Promise<{ status: number; text: string }>;
 
-export const publicHttps: EvidenceHttp = async (request) => {
+const publicHttps: EvidenceHttp = async (request) => {
   const resolved = await resolvePublicHttpsUrl(request.url, "public");
   const result = await pinnedHttpRequest(resolved.url, resolved.pin, {
     method: request.method,
@@ -46,7 +46,7 @@ export const modelKey = (model: Pick<ModelRef, "providerID" | "modelID">): strin
 export const SPEED_PROBE_PURPOSE = "free-model-speed-probe";
 export const EVAL_PURPOSE = "free-model-evaluation";
 
-export interface FreeModelUtilityTurn {
+interface FreeModelUtilityTurn {
   cwd: string;
   prompt: string;
   model: ModelRef;
@@ -138,7 +138,7 @@ export const createSpeedMeter = (submittedAt: number) => {
 };
 
 /** Seconds a reference answer of this many tokens would take. */
-export const REFERENCE_TOKENS = 500;
+const REFERENCE_TOKENS = 500;
 export const expectedSeconds = (sample: SpeedSample): number =>
   sample.ttftMs / 1000 + REFERENCE_TOKENS / sample.tokensPerSecond;
 
@@ -228,7 +228,7 @@ const arenaKeys = (entry: ArenaEntry): string[] => {
 export const catalogKeys = (model: { modelID: string; name: string }): string[] =>
   [...new Set([model.modelID, model.name].map((value) => normalizeId(value).replace(/-free$/, "")).filter(Boolean))];
 
-export interface ArenaMatch { entry: ArenaEntry; exact: boolean }
+interface ArenaMatch { entry: ArenaEntry; exact: boolean }
 
 /** Exact identity after normalization; never a fuzzy or partial match. */
 export const matchArena = (
@@ -247,7 +247,7 @@ export const matchArena = (
 
 // ------------------------------------------------------------------ own test
 
-export interface EvalTask { prompt: string; answer: string }
+interface EvalTask { prompt: string; answer: string }
 
 /**
  * Verifiable, single-answer tasks; every answer was computed, not recalled.
@@ -357,8 +357,8 @@ const linearFit = (
 
 // ------------------------------------------------------------------ store
 
-export const SPEED_TTL_MS = 6 * 60 * 60_000;
-export const QUALITY_TTL_MS = 24 * 60 * 60_000;
+const SPEED_TTL_MS = 6 * 60 * 60_000;
+const QUALITY_TTL_MS = 24 * 60 * 60_000;
 /** After a failed probe or download, wait this long before trying it again. */
 const RETRY_AFTER_FAILURE_MS = 15 * 60_000;
 /** A failed or timed-out test is expensive to repeat; try again much later. */

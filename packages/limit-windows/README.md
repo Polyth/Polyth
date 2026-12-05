@@ -63,7 +63,7 @@ Responses carry no secrets. CLI errors are cut to their first line and redacted 
 ## Routes
 
 - `GET /api/limit-windows/state?timeZone=` — every account the caller may see, with its plan, windows, forecast, next step, models and recent starts. Reads cached snapshots; never asks a provider.
-- `PUT /api/limit-windows/plans/:sourceId` — saves a plan (`parsePlan`), answers the account's new view.
+- `PUT /api/limit-windows/plans/:sourceId` — saves a whole plan (`parsePlan`), answers the account's new view. Each plan has its own `revision` (0 until saved) in every view; a write naming a stale `expectedRevision` is refused (`409 conflict`) and changes nothing, one without it still saves. The settings page autosaves one document per account (`limit-windows.plan.<sourceId>`); typed times leave on blur or Enter.
 - `POST /api/limit-windows/plans/:sourceId/start {meterId}` — *Start a window now*: the same reading and evidence, without the schedule. Refuses (`409`) a running, used-up or still-settling window.
 
 ## Limits

@@ -19,7 +19,7 @@ ARG POLYTH_LINK=host
 # ---------------------------------------------------------------------------
 # Workspace manifests only, so dependency installation stays cached while
 # source files change.
-FROM node:22-bookworm@sha256:e13726ca604184d7a91fcacab1fc09eefd642dc28e79ac34e85540dd93b78cfb AS manifests
+FROM node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e AS manifests
 WORKDIR /src
 COPY . .
 # scripts/check-node.mjs is the root preinstall hook.
@@ -28,7 +28,7 @@ RUN find . -type f ! -name package.json ! -name package-lock.json \
  && find . -depth -type d -empty -delete
 
 # ---------------------------------------------------------------------------
-FROM node:22-bookworm@sha256:e13726ca604184d7a91fcacab1fc09eefd642dc28e79ac34e85540dd93b78cfb AS build
+FROM node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e AS build
 WORKDIR /opt/polyth
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
@@ -45,7 +45,9 @@ RUN POLYTH_WEB_BUILD_ID="${POLYTH_WEB_BUILD_ID}" npm run build \
  && rm -rf apps/desktop/resources apps/desktop/build
 
 # ---------------------------------------------------------------------------
-# Polyth Link host (remote/mobile access). Selected by POLYTH_LINK.
+# Polyth Link (remote/mobile access, joining other servers). Selected by
+# POLYTH_LINK. The host serves this server's devices; the client lets the
+# people here join another Polyth server.
 FROM rust:1.91.0-bookworm@sha256:e187887ec511b3d93e45c0231d2f0fd59f1347526c58aa86343aa83c74f3e1a9 AS link-host
 WORKDIR /src
 # The image already pins the toolchain; rust-toolchain.toml would only add
@@ -54,8 +56,9 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,sharing=locked \
-    cargo build --locked --release -p polyth-link-host \
- && install -D -m 0755 target/release/polyth-link-host /out/polyth-link-host
+    cargo build --locked --release -p polyth-link-host -p polyth-link-client \
+ && install -D -m 0755 target/release/polyth-link-host /out/polyth-link-host \
+ && install -D -m 0755 target/release/polyth-link-client /out/polyth-link-client
 
 FROM busybox:stable@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662 AS link-none
 RUN mkdir -p /out
@@ -63,7 +66,7 @@ RUN mkdir -p /out
 FROM link-${POLYTH_LINK} AS link
 
 # ---------------------------------------------------------------------------
-FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS runtime
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
 ARG POLYTH_UID=1000
 ARG POLYTH_GID=1000
 ARG GH_CLI=1
@@ -96,6 +99,7 @@ ENV NODE_ENV=production \
     PORT=4400 \
     POLYTH_DATA_DIR=/data \
     POLYTH_LINK_HOST=/usr/local/lib/polyth-link/polyth-link-host \
+    POLYTH_LINK_CLIENT=/usr/local/lib/polyth-link/polyth-link-client \
     HOME=/home/node \
     SHELL=/bin/bash
 WORKDIR /opt/polyth

@@ -65,8 +65,12 @@ test("prompt bookmark opens bounded conversation history using the desktop promp
   const bookmark = read("../src/components/PromptBookmark.tsx");
   const css = read("../src/styles.css");
 
-  assert.match(prefs, /pinLatestPrompt:\s*false/);
-  assert.match(prefs, /pinLatestPrompt:\s*data\.pinLatestPrompt === true/);
+  // On by default since it follows the prompts; an older record's `false` was the old default.
+  assert.match(prefs, /pinLatestPrompt:\s*true/);
+  assert.match(prefs, /pinLatestPrompt:\s*data\.pinLatestPrompt === true \|\| data\.promptBookmarkMovable === undefined/);
+  assert.match(timeline, /mode=\{prefs\.promptBookmarkMovable \? "movable" : "island"\}/);
+  assert.doesNotMatch(settings, /promptBookmarkStyle/, "one island, no look to choose");
+  assert.match(settings, /itemId="chat\.promptBookmarkMovable"/);
   assert.match(settings, /itemId="chat\.pinLatestPrompt"/);
   assert.match(settings, /setUiSettings\(\{ pinLatestPrompt \}\)/);
   assert.match(prefs, /promptBookmarkDesktop:\s*data\.promptBookmarkDesktop === true/);
@@ -92,7 +96,7 @@ test("prompt bookmark opens bounded conversation history using the desktop promp
   assert.doesNotMatch(timeline, /latest-prompt-pinned|pinned=\{prefs\.pinLatestPrompt/);
   assert.doesNotMatch(css, /latest-prompt-pinned/);
   assert.match(css, /\.prompt-bookmark\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?inset-block-start:[\s\S]*?inset-inline-end:\s*0;/);
-  assert.match(bookmark, /className="prompt-nav-panel prompt-bookmark-peek"/);
+  assert.match(bookmark, /className=\{`prompt-nav-panel prompt-bookmark-peek\$\{following \? " prompt-island-panel" : ""\}`\}/);
   assert.match(css, /\.ui-popover\.prompt-bookmark-peek\s*\{[\s\S]*?position:\s*fixed/);
   assert.match(css, /@media \(pointer: coarse\)[\s\S]*?\.prompt-bookmark-toggle\s*\{[^}]*min-inline-size:\s*var\(--tap\)/s);
   assert.match(bookmark, /prompts\.slice\(start, end\)/);

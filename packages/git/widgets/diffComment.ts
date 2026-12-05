@@ -3,9 +3,9 @@
 // fenced diff, then the comment. Pure, so the shape is tested without a DOM.
 import type { DiffLine } from "./diffLines.ts";
 
-export const COMMENT_SNIPPET_LINES = 5;
+const COMMENT_SNIPPET_LINES = 5;
 
-export interface LineComment {
+interface LineComment {
   path: string;
   /** The rows the comment covers, in diff order (already ordered start..end). */
   lines: readonly DiffLine[];

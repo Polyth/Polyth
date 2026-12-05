@@ -21,7 +21,7 @@ const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const DEFAULT_COOLDOWN_MS = 5 * 60_000;
 const MAX_COOLDOWN_MS = 60 * 60_000;
 /** How long an expired access token reads as "renewing" before it is a sign-in problem. */
-export const LOGIN_RENEWAL_WINDOW_MS = 24 * 60 * 60_000;
+const LOGIN_RENEWAL_WINDOW_MS = 24 * 60 * 60_000;
 
 interface ClaudeCredential {
   accessToken: string;
@@ -68,7 +68,7 @@ const readKeychain = (runtime: QuotaRuntime, service = DEFAULT_KEYCHAIN_SERVICE)
   }
 };
 
-export const loadClaudeCredential = (runtime: QuotaRuntime): ClaudeCredential | null => {
+const loadClaudeCredential = (runtime: QuotaRuntime): ClaudeCredential | null => {
   const keychain = readKeychain(runtime);
   if (keychain) return keychain;
   const credentialsFile = parseClaudeCodeBlob(readJson(runtime, runtime.paths.claudeCredentialsFile));
@@ -89,7 +89,7 @@ export const loadClaudeCredential = (runtime: QuotaRuntime): ClaudeCredential | 
 /** One account's own login: its keychain entry or its credentials file. An
  * account never borrows the default login, the OpenCode auth file or an
  * environment token, so its limits can't be another account's. */
-export const loadClaudeAccountCredential = (runtime: QuotaRuntime, configDir: string): ClaudeCredential | null =>
+const loadClaudeAccountCredential = (runtime: QuotaRuntime, configDir: string): ClaudeCredential | null =>
   readKeychain(runtime, claudeKeychainService(configDir))
     ?? parseClaudeCodeBlob(readJson(runtime, join(configDir, ".credentials.json")));
 
@@ -161,7 +161,7 @@ const cooldownMs = (response: Response, now: number): number => {
   return DEFAULT_COOLDOWN_MS;
 };
 
-export interface ClaudeAccountSource {
+interface ClaudeAccountSource {
   /** Configuration directory of the account (its `CLAUDE_CONFIG_DIR`). */
   configDir: string;
   account(): UsageLimitAccount;

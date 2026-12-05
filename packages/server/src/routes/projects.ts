@@ -2,22 +2,12 @@ import type { ProjectComposition, ProjectPatch, ProjectPresentationSettingsDto }
 import { AGENT_BETA_READ_ONLY_MESSAGE, agentBetaEnabled } from "@polyth/harness-runtime";
 import type { RouteHandler } from "../http.ts";
 import type { SpaceServicesFor } from "../spaceScope.ts";
-import { loadAllowlistedIconifySvg, parseAllowlistedIconifyName, type IconifyFetch } from "./iconify.ts";
+import type { IconifyFetch } from "./iconify.ts";
+import { resolveIncomingIconify } from "../iconInput.ts";
 import { managedProjectLocation } from "../managedProjects.ts";
 import { isProjectIconRef, projectIconRef, sendProjectIcon } from "../projectIconRefs.ts";
-import { ensureProjectIconSvgXmlns, sanitizeProjectIconSvg } from "../projects.ts";
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid-input" });
-
-function inlineAllowlistedIcon(name: string, svg: string, _color: string): string {
-  let clean = ensureProjectIconSvgXmlns(sanitizeProjectIconSvg(svg));
-  if (!/^<svg[\s>]/i.test(clean)) {
-    throw Object.assign(new Error("Couldn’t prepare the selected project icon."), { code: "invalid-input" });
-  }
-  const openingEnd = clean.indexOf(">");
-  clean = `${clean.slice(0, openingEnd + 1)}<metadata id="polyth-iconify">${name}</metadata>${clean.slice(openingEnd + 1)}`;
-  return `data:image/svg+xml;base64,${Buffer.from(clean).toString("base64")}`;
-}
 
 /** Project metadata stays a contributed route, keeping the HTTP gateway a
  * transport shell while the project feature owns its writes. Composition-aware
@@ -136,16 +126,7 @@ export function projectRoutes(
       }
       delete patch.icon;
     }
-    if (typeof patch.icon === "string") {
-      const iconifyName = parseAllowlistedIconifyName(
-        patch.icon.startsWith("iconify:") ? patch.icon : (patch.icon.includes("/") ? "" : patch.icon),
-      );
-      if (iconifyName) {
-        const svg = await loadAllowlistedIconifySvg(iconifyName, fetchImpl);
-        const color = typeof patch.color === "string" ? patch.color : "#000000";
-        patch.icon = inlineAllowlistedIcon(iconifyName, svg, color);
-      }
-    }
+    if (typeof patch.icon === "string") patch.icon = await resolveIncomingIconify(patch.icon, fetchImpl);
     json(200, await projects.update(decodeURIComponent(match[1]!), patch));
     return true;
   };

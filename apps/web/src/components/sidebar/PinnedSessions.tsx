@@ -148,7 +148,7 @@ export default function PinnedSessions({
     <div className="session-org session-pinned session-pinned-above" aria-label={tr("sidebar.sessionlist.pinnedChats")}>
       {/* A section head like the server zone's, not a day divider: the group
           sits beside the projects, outside any one list. */}
-      <div className="session-pinned-divider session-pinned-head" role="heading" aria-level={3}>
+      <div className="session-pinned-divider session-pinned-head ui-meta" role="heading" aria-level={3}>
         <Icon.pin />
         <span>{tr("sidebar.sessionlist.pinnedChats")}</span>
       </div>

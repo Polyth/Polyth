@@ -2,7 +2,7 @@ import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import type { CoachProposalStatus } from "./index.ts";
 import type { CoachProposalReviewStore } from "./proposals.ts";
 
-export interface CoachProposalReviewResolver {
+interface CoachProposalReviewResolver {
   proposalReviewForSpace(space: SpaceContext): CoachProposalReviewStore;
 }
 

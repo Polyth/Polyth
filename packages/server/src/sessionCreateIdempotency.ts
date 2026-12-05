@@ -17,7 +17,7 @@ export { sessionIdForCreateOperation };
 /** What a client learns about one create intent. `absent` means no session was
  *  created under the key yet (the request may still be in flight); resending
  *  the same key is safe either way. */
-export interface SessionCreateOperationStatus {
+interface SessionCreateOperationStatus {
   state: "absent" | "created" | "failed";
   sessionId?: string;
 }

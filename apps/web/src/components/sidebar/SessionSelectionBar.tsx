@@ -21,7 +21,7 @@ import {
   type MenuEntry,
 } from "../ui/index.ts";
 
-export interface BulkFailure { id: string; code: string }
+interface BulkFailure { id: string; code: string }
 
 const failureCode = (error: unknown): string => {
   const code = (error as { code?: unknown })?.code;
@@ -31,7 +31,7 @@ const failureCode = (error: unknown): string => {
 };
 
 /** Announce a finished bulk action; failures also surface as an error. */
-export function reportBulkResult(operation: string, succeeded: number, failed: readonly BulkFailure[]): void {
+function reportBulkResult(operation: string, succeeded: number, failed: readonly BulkFailure[]): void {
   const failNote = failed.length
     ? tr("sidebar.failedCountValue", { count: failed.length, codes: [...new Set(failed.map((f) => f.code))].join(", ") })
     : "";
@@ -170,7 +170,7 @@ export default function SessionSelectionBar({ selectedIds, onDone }: {
   ];
 
   return (
-    <div className="session-bulk-actions" role="toolbar" aria-label={tr("sidebar.selectedSessionActions")}>
+    <div className="session-bulk-actions ui-meta" role="toolbar" aria-label={tr("sidebar.selectedSessionActions")}>
       <span className="session-bulk-count" aria-live="polite">
         {count === 0 ? tr("sidebar.bulk.chooseSessions") : tr("sidebar.valueSelected", { size: count })}
       </span>

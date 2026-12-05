@@ -21,7 +21,7 @@ export const isExplicitSessionTitle = (
 };
 
 export const PI_TITLE_MAX_CHARS = 36;
-export const PI_TITLE_TIMEOUT_MS = 30_000;
+const PI_TITLE_TIMEOUT_MS = 30_000;
 const TITLE_PROMPT_MAX_BYTES = 960;
 const TITLE_OUTPUT_MAX_BYTES = 8 * 1024;
 
@@ -38,7 +38,7 @@ const truncateUtf8 = (value: string, maxBytes: number): string => {
 };
 
 /** Constrain the throwaway Pi process to a single-line title and nothing else. */
-export const piTitleInstructions = (): string =>
+const piTitleInstructions = (): string =>
   `You name coding sessions. Respond with a single concise task title of at most ${PI_TITLE_MAX_CHARS} characters and under five words where possible. `
   + "Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, or code terms require otherwise. "
   + "Write in the user's language. Do not use quotes, markdown, or trailing punctuation. Do not answer the request; output only the title.";
@@ -68,7 +68,7 @@ export interface PiTitleRunner {
   generate(input: { prompt: string; model?: ModelRef; signal?: AbortSignal }): Promise<string | undefined>;
 }
 
-export interface PiTitleRunnerOptions {
+interface PiTitleRunnerOptions {
   command: string;
   cwd: string;
   env?: NodeJS.ProcessEnv;

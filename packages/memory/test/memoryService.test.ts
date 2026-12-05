@@ -128,7 +128,7 @@ test("memory_remember invokes the shared scoped capability and returns a receipt
   const stores = new Map<string, TestStore>();
   const contexts = new Map([["space-a", space("space-a")]]);
   const source: ScopedMemorySource = {
-    async prepareProject(ctx, projectId) {
+    async prepareProject(ctx, _projectId) {
       let store = stores.get(ctx.spaceId);
       if (!store) {
         const file = join(mkdtempSync(join(tmpdir(), "memory-tool-")), "memory.db");
@@ -146,7 +146,7 @@ test("memory_remember invokes the shared scoped capability and returns a receipt
     },
   };
   const host = {
-    forSpace(ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
+    forSpace(_ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
     systemSpaceContext(id: string) { return contexts.get(id)!; },
     services: { get(key: { id: string }) { return key.id === "polyth.service.harness.capabilities" ? registry : undefined; } },
   } as never;
@@ -161,6 +161,9 @@ test("memory_remember invokes the shared scoped capability and returns a receipt
   const ctx = { spaceId: "space-a", projectId: "project-a", cwd: "/tmp", sessionId: "session-a" };
   const { store, scope } = await service.scope(contexts.get("space-a")!, "project-a");
   let policy = store.getPolicy(scope);
+  // Memory is on by default; turned off, a write is never auto-approved.
+  assert.equal(policy.mode, "auto");
+  policy = store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { mode: "off" } });
   assert.equal(await contribution!.autoApprove!(ctx), false);
   policy = store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { mode: "auto" } });
   for (const name of ["memory_remember", "memory_search", "memory_get"]) {
@@ -241,7 +244,7 @@ test("runtime recall carries strict policy into every contribution", async () =>
     },
   };
   const host = {
-    forSpace(ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
+    forSpace(_ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
     systemSpaceContext(id: string) { return contexts.get(id)!; },
   } as never;
   const service = createMemoryService(host, source);
@@ -269,7 +272,7 @@ test("turn admission is fail-open when memory delivery is off", async () => {
     },
   };
   const host = {
-    forSpace(ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
+    forSpace(_ctx: SpaceContext) { return { projects: { get: async () => ({ id: "project-a" }) } }; },
     systemSpaceContext(id: string) { return contexts.get(id)!; },
   } as never;
   const service = createMemoryService(host, source);
@@ -392,7 +395,7 @@ const crossProjectFixture = () => {
   };
   const add = (projectId: string, title: string, body: string) => store.create(scopeOf(projectId), { projectId, title, body, lifecycle: "active" }).memoryId!;
   const ctx = { spaceId: "space-a", projectId: "project-a", cwd: "/tmp", sessionId: "session-a", actorUserId: "person-a" };
-  return { knowledge, contributions, store, scopeOf, enable, add, ctx };
+  return { knowledge, contributions, store, scopeOf, enable, add, ctx, host, service, person, system };
 };
 
 test("memory_search_projects asks first, searches only projects the person can open and names them", async () => {
@@ -432,6 +435,45 @@ test("cross-project recall settings: allow skips the prompt, off refuses", async
   assert.equal(await tool.autoApprove!(ctx), false);
   await assert.rejects(() => tool.execute!({ query: "router" }, ctx), /cross-project memory search is off/);
   await assert.rejects(() => contributions.get("memory_get_project")!.execute!({ projectId: "project-b", memoryId: "x" }, ctx), /off/);
+  knowledge.close();
+});
+
+test("cross-project recall limited to chosen projects searches and reads only those", async () => {
+  const { knowledge, contributions, enable, add, ctx } = crossProjectFixture();
+  enable("project-b"); enable("project-private");
+  const beta = add("project-b", "Router admin", "Router admin over ssh as root.");
+  const own = add("project-a", "Router here", "Router in this project.");
+  const tool = contributions.get("memory_search_projects")!;
+  const read = contributions.get("memory_get_project")!;
+  // Chosen: only Beta. This project's own id is never kept in the list.
+  const policy = enable("project-a", { crossProjectScope: "selected", crossProjectIds: ["project-b", "project-a"] });
+  assert.deepEqual(policy.crossProjectIds, ["project-b"]);
+  const found = told(await tool.execute!({ query: "router" }, ctx));
+  assert.deepEqual(found.items.map((item) => item.id), [beta]);
+  assert.deepEqual(found.searchedProjects.map((item) => item.id), ["project-b"]);
+  await assert.rejects(() => read.execute!({ projectId: "project-a", memoryId: own }, ctx), /memory record not found/);
+  assert.equal(told(await read.execute!({ projectId: "project-b", memoryId: beta }, ctx)).memoryId, beta);
+  // A chosen project the person cannot open grants nothing; none left refuses.
+  enable("project-a", { crossProjectIds: ["project-private"] });
+  await assert.rejects(() => tool.execute!({ query: "router" }, ctx), /no other project is chosen/);
+  await assert.rejects(() => read.execute!({ projectId: "project-private", memoryId: beta }, ctx), /no other project is chosen/);
+  // Back to all: the earlier list stays stored but no longer narrows.
+  enable("project-a", { crossProjectScope: "all" });
+  assert.deepEqual(told(await tool.execute!({ query: "router" }, ctx)).searchedProjects.map((item) => item.id), ["project-a", "project-b"]);
+  knowledge.close();
+});
+
+test("other-projects route lists the asking person's own projects except this one", async () => {
+  const { knowledge, host, service, person, system } = crossProjectFixture();
+  const route = memoryRoutes(host, service);
+  const mine = routeRequest({ path: "/api/memory/other-projects", method: "GET", space: person, query: { projectId: "project-a" } });
+  await route(mine);
+  assert.deepEqual(mine.response?.body, { projects: [{ id: "project-b", name: "Beta" }] });
+  // Another member's private project shows only to someone who can open it.
+  const owner = routeRequest({ path: "/api/memory/other-projects", method: "GET", space: system, query: { projectId: "project-a" } });
+  await route(owner);
+  assert.deepEqual((owner.response?.body as { projects: Array<{ id: string }> }).projects.map((item) => item.id), ["project-b", "project-private"]);
+  await assert.rejects(() => route(routeRequest({ path: "/api/memory/other-projects", method: "GET", space: person, query: {} })), /projectId is required/);
   knowledge.close();
 });
 

@@ -25,7 +25,7 @@ import { isImeComposing } from "./input/editorCore.ts";
 import {
   closeAllModules, closePaneFromOutside, closeWorkspacePane, handlePaneEscape, setPaneFullscreen,
   togglePaneFullscreen, togglePanePin,
-  getState, setRailPlugin, setSidebarOpen, setUiError, toggleRailPlugin, useActiveModel, useStore, workspaceProjectId,
+  getState, setRailPlugin, setSidebarOpen, setUiError, toggleRailPlugin, useActiveModel, useStore, workspaceProjectId, workspaceSessionId,
 } from "../store.ts";
 import { openPaneWindow, windowRole } from "../secondWindow.ts";
 import { useGitStatus } from "../../../../packages/git/widgets/gitStatusStore.ts";
@@ -85,6 +85,7 @@ import { PackageWindowContext, pathBelongsToPackageWindow } from "./ui/PackageWi
 import ViewErrorBoundary from "./ViewErrorBoundary.ts";
 import { useActiveWorkbenchHomeSurface } from "../workbench/profileNavigation.ts";
 import { forgetMobileWorkspacePackage } from "../mobileWorkspaceNavigation.ts";
+import { sprungBackHoldMs } from "../edgeSwipeBack.ts";
 
 const NO_EVENTS: never[] = [];
 /** Fallback separator chrome before the real element is measured. */
@@ -114,7 +115,7 @@ const BOTTOM_DOCK_CHAT_FLOOR = 240;
  *  the main window's width (secondWindow.ts). */
 function popOutPane(surfaceId: string): void {
   const state = getState();
-  if (!openPaneWindow(workspaceProjectId(state), state.activeSessionId, surfaceId)) {
+  if (!openPaneWindow(workspaceProjectId(state), workspaceSessionId(state), surfaceId)) {
     setUiError(tr("window.blocked"));
     return;
   }
@@ -192,9 +193,15 @@ interface RailButton {
 export function useRailSurfaceModel(): RailSurfaceModel {
   const rail = useStore((s) => s.railPlugin);
   const projectId = useStore(workspaceProjectId);
-  const session = useStore((s) => s.sessions.find((x) => x.id === s.activeSessionId) ?? null);
+  const session = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return s.sessions.find((x) => x.id === id) ?? null;
+  });
   const model = useActiveModel();
-  const events = useStore((s) => (s.activeSessionId ? s.events[s.activeSessionId] : undefined) ?? NO_EVENTS);
+  const events = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return (id ? s.events[id] : undefined) ?? NO_EVENTS;
+  });
   const resolved = useResolvedCapabilities();
 
   // Sessions without a worktree resolve to the project's primary checkout, so
@@ -208,7 +215,7 @@ export function useRailSurfaceModel(): RailSurfaceModel {
   const ctx: RailSurfaceContext = {
     changeCount: gitStatus ? gitChangedFiles(gitStatus).length : 0,
     eventCount: events.length,
-    totalTokens: model.totals.input + model.totals.output,
+    totalTokens: session ? model.totals.input + model.totals.output : 0,
     hasSession: session !== null,
   };
 
@@ -217,7 +224,7 @@ export function useRailSurfaceModel(): RailSurfaceModel {
   // Project placement ordering: panels whose capability resolves primary come
   // first, then the resolved rank; nothing is removed.
   const positionOf = new Map(resolved.map((c, i) => [c.descriptor.id, i]));
-  const surfaces = visibleSurfaces([...listSurfaces(), ...slotSurfaces(ctx)], ctx)
+  const surfaces = visibleSurfaces([...listSurfaces(), ...slotSurfaces()], ctx)
     .slice()
     .sort((a, b) =>
       (positionOf.get(a.capabilityId ?? a.id) ?? 999) - (positionOf.get(b.capabilityId ?? b.id) ?? 999)
@@ -273,7 +280,7 @@ export default function ContextRail() {
   useSyncExternalStore(subscribePages, pagesVersion);
   useStore((s) => s.activePage);
   const projectId = useStore(workspaceProjectId);
-  const sessionId = useStore((s) => s.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const paneResource = useStore((s) => s.paneResource);
   const paneMode = useStore((s) => s.paneMode);
   const panePreviousMode = useStore((s) => s.panePreviousMode);
@@ -400,7 +407,7 @@ export default function ContextRail() {
   // A registered surface that became invisible (content gone) closes the
   // panel; an id that is merely not registered *yet* (a plugin still loading)
   // is left alone so it opens once the surface arrives.
-  const known = rail !== null && [...listSurfaces(), ...slotSurfaces(ctx)].some((s) => s.id === rail);
+  const known = rail !== null && [...listSurfaces(), ...slotSurfaces()].some((s) => s.id === rail);
   useEffect(() => {
     if (rail !== null && known && open === null) setRailPlugin(null);
   }, [rail, known, open]);
@@ -1281,14 +1288,20 @@ export default function ContextRail() {
       paneMotionRef.current = null;
       setPaneMotionRevision((revision) => revision + 1);
     };
+    // A Back swipe that let go springs the window out itself and switches its
+    // CSS exit off for as long as the spring runs (edgeSwipeBack.ts). That is
+    // not reduced motion: the window stays rendered (inert) until the parked
+    // exit that follows the spring ends. Hidden at once, it vanished mid-swipe
+    // and was hidden still carrying the spring and its park.
+    const sprungHoldMs = sprungBackHoldMs(paneRef.current);
     const reducedMotion = document.documentElement.dataset.reduceAnimations === "true"
       || document.body?.dataset.desktopLowResource === "true"
-      || window.getComputedStyle(paneRef.current ?? document.documentElement).animationName === "none";
+      || (sprungHoldMs === 0 && window.getComputedStyle(paneRef.current ?? document.documentElement).animationName === "none");
     if (reducedMotion) {
       finish();
       return;
     }
-    const timer = window.setTimeout(finish, PANE_EXIT_FALLBACK_MS);
+    const timer = window.setTimeout(finish, PANE_EXIT_FALLBACK_MS + sprungHoldMs);
     return () => window.clearTimeout(timer);
   }, [exitPaneMotion, open]);
 
@@ -1529,6 +1542,7 @@ export default function ContextRail() {
                         active={shown}
                         projectId={projectId}
                         sessionId={sessionId}
+                        railContext={ctx}
                         {...(paneResource?.surfaceId === s.id ? { resource: paneResource.resource, resourceSeq: paneResource.seq } : {})}
                       />
                     </ViewErrorBoundary>

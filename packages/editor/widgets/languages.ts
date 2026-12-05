@@ -1,6 +1,6 @@
 import type { Extension } from "@codemirror/state";
 
-export interface EditorLanguage {
+interface EditorLanguage {
   id: string;
   label: string;
   load: () => Promise<Extension>;

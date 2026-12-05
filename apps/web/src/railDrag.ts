@@ -25,16 +25,16 @@ import { selectionFeedback, tapFeedback } from "./haptics.ts";
 import { tr } from "./i18n/index.ts";
 import { motionIsReduced } from "./motionPresence.ts";
 
-export type RailZoneId = string;
-export type RailAxis = "x" | "y";
+type RailZoneId = string;
+type RailAxis = "x" | "y";
 /** `from` of a launcher lifted outside any rail (the Custom actions window,
  *  a settings list). No zone owns it, so the source rail draws no hole and
  *  nothing has to leave before the icon lands. */
 export const EXTERNAL_RAIL_SOURCE = "__external";
 /** `null` marks the landing slot for an icon arriving from another rail. */
-export type RailOrderEntry = string | null;
+type RailOrderEntry = string | null;
 
-export interface RailZoneSpec {
+interface RailZoneSpec {
   id: RailZoneId;
   axis: RailAxis;
   /** Every rendered launcher id, in visual order. */
@@ -71,7 +71,7 @@ export interface RailDragState {
 /** Mouse/pen movement before a press becomes a drag (a click stays a click). */
 export const DRAG_THRESHOLD_PX = 5;
 /** Touch lifts on a long press so the rail can still scroll and tap. */
-export const TOUCH_LIFT_MS = 320;
+const TOUCH_LIFT_MS = 320;
 const TOUCH_SLOP_PX = 8;
 /** Generous hit area around a rail: a near-miss still targets it. */
 const ZONE_TOLERANCE_PX = 28;
@@ -223,7 +223,7 @@ export function resolveExternalRailDrag(id: string | null): string | null {
 /** The rail under an external HTML5 drag, with its insertion index. Measures
  *  once per rail per drag: the landing slot it opens must not move the slots
  *  the index is counted against. */
-export function externalRailDropTarget(zone: RailZoneId, coordinate: number): { over: RailZoneId; index: number } | null {
+function externalRailDropTarget(zone: RailZoneId, coordinate: number): { over: RailZoneId; index: number } | null {
   const drag = state;
   const entry = zones.get(zone);
   if (!drag || drag.from !== EXTERNAL_RAIL_SOURCE || !entry?.element?.isConnected) return null;
@@ -237,7 +237,7 @@ export function externalRailDropTarget(zone: RailZoneId, coordinate: number): { 
 }
 
 /** Point the external preview at `zone` (or at nothing, on leaving it). */
-export function externalRailDragOver(over: RailZoneId | null, index = 0): void {
+function externalRailDragOver(over: RailZoneId | null, index = 0): void {
   const drag = state;
   if (!drag || drag.from !== EXTERNAL_RAIL_SOURCE) return;
   if (drag.over === over && drag.index === index) return;
@@ -842,7 +842,7 @@ export interface RailDragZone {
   slotKey: string;
 }
 
-export interface RailHtmlDropProps {
+interface RailHtmlDropProps {
   onDragOver?: (event: ReactDragEvent<HTMLElement>) => void;
   onDragLeave?: (event: ReactDragEvent<HTMLElement>) => void;
   onDrop?: (event: ReactDragEvent<HTMLElement>) => void;

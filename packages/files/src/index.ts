@@ -264,6 +264,9 @@ export function createFileService(options: FileServiceOptions = {}): FileService
       && !(folder !== rootReal && within(folder, rootReal) && within(rootReal, real)));
   };
   const reach = async (root: string, rel: string, opts?: { forWrite?: boolean; external?: ExternalReadPolicy }): Promise<string> => {
+    // A project is a folder. Under a path that is a file (the people room's)
+    // there is nothing to read, write, replace or remove, the file included.
+    if ((await statPath(root).catch(() => undefined))?.isFile()) throw notFound(rel);
     const abs = await resolveInside(root, rel, opts);
     if ((await sealedFor(root))?.(abs)) throw notFound(rel);
     return abs;
@@ -1007,7 +1010,7 @@ async function projectRelative(root: string, file: string): Promise<string | nul
   return null;
 }
 
-function notFound(rel: string, kind: "File" | "Directory" = "File"): Error {
+export function notFound(rel: string, kind: "File" | "Directory" = "File"): Error {
   return Object.assign(new Error(`${kind} not found: ${rel || "."}`), { code: "not-found" });
 }
 

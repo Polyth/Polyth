@@ -334,6 +334,34 @@ one it is `aria-hidden` decoration. Do not size icons with raw pixels.
 - `gesturesDisabled` suspends zoom/paging/pull while the person draws; the
   buttons, keys and strip keep working. Arrow keys page, `Escape` closes.
 
+#### Viewer modes
+
+`host.media.registerViewerMode({ id, label, icon, order?, shortcut?,
+isAvailable?, startsOn?, Overlay, Actions? })` adds a mode to the viewers the
+host opens for its own surfaces: chat images, message and draft attachments,
+images in tool rows. A package viewer that passes its own `renderOverlay`
+offers none.
+
+- The host draws one labelled button per mode in the bar (icon only on a
+  phone), keeps one mode on at a time, and while it is on mounts `Overlay`
+  over the image box and each top-level element of `Actions` as a glass
+  island under the stage, with the viewer's gestures suspended and its zoom
+  buttons disabled (a mode works on the picture at the size it is shown).
+  Paging keeps the mode on where it is available.
+- `Overlay` and `Actions` get `{ item, context, exit, closeViewer }`.
+  `context` is `{ projectId, sessionId }` of the chat the viewer was opened
+  in (the active chat when the surface has none of its own).
+- `shortcut` is one lowercase letter that toggles the mode while no field is
+  being typed in. `Escape` leaves the mode first and closes the viewer second;
+  a field inside the mode that wants `Escape` for itself stops the event from
+  a native listener of its own (the dialog and the viewer listen above it).
+- `startsOn(item, context)` opens the viewer with the mode already on, asked
+  once per item; `isAvailable` hides the mode for an item.
+- An image that offers modes is always shown in the measured frame, so
+  turning a mode on neither remounts the picture nor loses its zoom. A mode
+  or callback that throws is dropped for that item and logged; the viewer
+  stays. The Visual review package's comment mode is the reference.
+
 ### MarkdownDoc
 
 `text` (required), `keyBase`, `streaming` (withhold an undecided trailing block),
@@ -363,8 +391,9 @@ there instead of copying values. What matters when writing package CSS:
   another package's prefix, or target generic shell selectors (`styles.md`).
 - **Pick by intent**: `--bg`/`--panel`/`--elevated`/`--raised` for surfaces,
   `--border`/`--border-soft`/`--contour`/`--control-border` for edges, `--text`/
-  `--text-dim`/`--muted`/`--faint` for ink, `--accent`/`--accent-text` for
-  emphasis, `--space-1…6`, `--radius-control/card/surface`, `--font-body/
+  `--text-dim`/`--muted`/`--faint` for ink, `--accent` for an emphasis fill
+  under `--accent-ink` and `--accent-text` for accent text, icons, strokes and
+  outlines (never raw `--accent` as a foreground), `--space-1…6`, `--radius-control/card/surface`, `--font-body/
   heading/label/meta`, `--motion-*`, `--tap`, `--control-h*` for geometry.
 - **Density, text scale and rounding are already in the tokens**
   (`--density-scale`, `--text-scale`, `--corner-radius-scale`). Never hardcode a
@@ -380,7 +409,7 @@ there instead of copying values. What matters when writing package CSS:
 
 ### `hideBorders` removes every border
 
-Appearance → *Hide interface borders* is a stored preference that defaults to on. The
+Appearance → **Lines between panels** is stored as `hideBorders`, which defaults to on (lines hidden). The
 host sets `data-hide-borders="true"` on `<body>`, turns the border tokens
 (`--border`, `--border-soft`, `--border-subtle`, `--hair*`, `--control-border`,
 `--surface-divider`, `--material-glass-border`, `--overlay-border`,
@@ -547,5 +576,5 @@ which a hand-built overlay does not.
 - Dialog/Menu/Tabs state is controlled from package state; no second focus trap
   or Escape handler.
 - `grep` for `border:` in package CSS and confirm the surface still reads with
-  *Hide interface borders* on; no hardcoded px font sizes, radii or durations.
+  `hideBorders` on; no hardcoded px font sizes, radii or durations.
 - Package CSS is scoped under its root and redefines no canonical token.

@@ -21,14 +21,14 @@ import {
 import { atomicWrite } from "@polyth/plugins";
 import { DEFAULT_CLAUDE_LAUNCH_PREFERENCES, type ClaudeLaunchPreferences } from "./index.ts";
 
-export const PROMPT_SUGGESTIONS_CONTROL = "prompt-suggestions";
+const PROMPT_SUGGESTIONS_CONTROL = "prompt-suggestions";
 
 /** On a local single-user Polyth the host's Claude Code skills are the
  * person's own, so a Space that never chose inherits them (muted ones
  * excepted). Shared deployments never inherit (`nativeSkillsUnsupported`). */
 export const INHERIT_SKILLS_BY_DEFAULT = true;
 
-export interface ClaudePreferenceFiles {
+interface ClaudePreferenceFiles {
     /** Directory of this harness's preference files in the request's Space,
      * or undefined when there is no local Space. */
     dir(context: HarnessContext): string | undefined;
@@ -52,7 +52,7 @@ async function readPromptSuggestions(file: string): Promise<boolean> {
     }
 }
 
-export function promptSuggestionsControl(enabled: boolean): HarnessControlDescriptor {
+function promptSuggestionsControl(enabled: boolean): HarnessControlDescriptor {
     return {
         id: PROMPT_SUGGESTIONS_CONTROL,
         label: "Prompt suggestions",

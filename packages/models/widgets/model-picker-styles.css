@@ -5,6 +5,17 @@
 .model-picker-trigger {
 max-width: 310px; min-height: max(30px, var(--hit-min)); gap: 6px;
 }
+/* triggerStyle="field": the same field as a Select or TextInput in a settings
+   form, across its column, with the chevron at the end. */
+.model-picker.model-picker--field { display: flex; width: 100%; }
+.model-picker-trigger.model-picker-trigger--field {
+  width: 100%; max-width: none; min-height: max(var(--control-h-sm), var(--hit-min));
+  padding-inline: var(--control-pad-x-sm); justify-content: flex-start;
+  border: 1px solid var(--control-border); border-radius: var(--radius-control);
+  background: var(--elevated); color: var(--text); font-size: var(--font-label);
+}
+.model-picker-trigger--field > :last-child { margin-inline-start: auto; }
+.model-picker-trigger--field .model-trigger-name { font-weight: 400; }
 .model-trigger-logo {
 flex: none; color: var(--text-dim);
 }
@@ -118,7 +129,7 @@ flex: none; color: var(--text-dim);
  pointer-events: none;
  transition: color var(--motion-fast) var(--motion-ease);
 }
-.model-pop-search:focus-within .model-pop-search-icon { color: var(--accent); }
+.model-pop-search:focus-within .model-pop-search-icon { color: var(--accent-text); }
 .model-pop-search-icon svg { width: var(--icon-sm); height: var(--icon-sm); }
 .model-pop-search-input {
  flex: 1 1 auto;
@@ -129,7 +140,7 @@ flex: none; color: var(--text-dim);
  border: 0;
  background: var(--surface-overlay-hover);
  box-shadow: inset 0 0 0 1px var(--border-soft);
- caret-color: var(--accent);
+ caret-color: var(--accent-text);
  letter-spacing: -0.006em;
  transition: background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
@@ -249,7 +260,7 @@ width: 18px; height: 18px;
   position: absolute;
   inset-inline-end: var(--space-2);
   display: inline-flex;
-  color: var(--accent);
+  color: var(--accent-text);
   pointer-events: none;
 }
 .model-row-selected svg { width: var(--icon-sm); height: var(--icon-sm); }
@@ -363,6 +374,30 @@ flex: none;
 .model-hover-pricing span { display: flex; justify-content: space-between; gap: var(--space-2); }
 .model-hover-pricing b { font-weight: 620; white-space: nowrap; }
 .model-hover-pricing i { color: var(--muted); font-style: normal; font-weight: 400; }
+/* ---- model annotations (modelAnnotations.ts): marks + statements -------- */
+.model-annotation-marks { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 6px; vertical-align: -2px; flex: none; }
+.model-annotation-slot { display: inline-flex; }
+.model-annotation-mark { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--faint); cursor: help; border-radius: 4px; }
+.model-annotation-mark svg { width: 13px; height: 13px; }
+.model-annotation-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.model-annotation-mark.tone-positive, .model-annotation-statement.tone-positive .model-annotation-mark { color: var(--green); }
+.model-annotation-mark.tone-notice, .model-annotation-statement.tone-notice .model-annotation-mark { color: var(--amber); }
+.model-annotation-mark.tone-warning, .model-annotation-statement.tone-warning .model-annotation-mark { color: var(--red); }
+.model-annotation-mark.tone-neutral, .model-annotation-statement.tone-neutral .model-annotation-mark { color: var(--muted); }
+.model-annotation-tip { display: grid; gap: 2px; max-width: 260px; }
+.model-annotation-tip small { color: var(--muted); }
+.model-annotation-statement { display: grid; gap: 2px; min-width: 0; }
+.model-annotation-line { display: flex; align-items: flex-start; gap: 5px; }
+.model-annotation-line .model-annotation-mark { flex: none; margin-top: 1px; }
+.model-annotation-line b { font-weight: 560; }
+.model-annotation-statement .model-annotation-mark { cursor: default; }
+.model-annotation-detail { color: var(--text-dim); }
+.model-annotation-meta { color: var(--muted); }
+.model-annotation-meta a { color: var(--accent-text); text-decoration: none; }
+.model-annotation-meta a:hover { text-decoration: underline; }
+.model-hover-annotations { display: grid; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--radius-card); background: var(--surface-overlay); font-size: var(--font-meta); }
+.model-hover-annotations > div { display: grid; gap: 3px; }
+.model-hover-annotation-heading { color: var(--muted); }
 @keyframes model-details-in { from { opacity: 0; transform: translateX(-2px); } to { opacity: 1; transform: none; } }
 /* ---- model details card (shared by popover and sheet) -------------------- */
 .model-details {
@@ -418,7 +453,6 @@ width: 100%;
 }
 .model-details-current {
 display: inline-flex; align-items: center; gap: 5px; min-height: 28px;
-  color: var(--muted); font-size: var(--font-meta);
 }
 .model-trigger-name {
 /* Column-flex parent with align-items: flex-start sizes children to their
@@ -518,7 +552,7 @@ width: 100%;
     border: 0;
     border-radius: var(--radius-control);
     background: transparent;
-    color: var(--accent-text, var(--accent));
+    color: var(--accent-text);
     font: inherit;
     font-size: var(--font-label);
     text-align: start;

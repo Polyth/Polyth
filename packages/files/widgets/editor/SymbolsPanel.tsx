@@ -12,7 +12,7 @@ const KIND_MARK: Record<SymbolKind, string> = {
   method: "m", variable: "v", module: "M", selector: "{}", key: "k",
 };
 
-export interface SymbolsPanelProps {
+interface SymbolsPanelProps {
   open: boolean;
   anchorRef: RefObject<HTMLElement | null>;
   symbols: readonly FileSymbol[];
@@ -82,7 +82,7 @@ export default function SymbolsPanel({ open, anchorRef, symbols, onPick, onClose
             onClick={() => onPick(symbol)}
           >
             <span className="files-symbol-kind" data-kind={symbol.kind} aria-hidden>{KIND_MARK[symbol.kind]}</span>
-            <span className="files-symbol-name" dir="auto">{symbol.name}</span>
+            <span className="files-symbol-name ui-ellipsis" dir="auto">{symbol.name}</span>
             <span className="files-symbol-line">{symbol.line}</span>
           </button>
         ))}

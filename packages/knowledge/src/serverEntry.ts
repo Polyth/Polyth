@@ -2,8 +2,6 @@ import type {
   JsonObject,
   RouteHandler,
   SessionEvent,
-  TrackCreateInput,
-  TrackDto,
   TrackStepInput,
 } from "@polyth/contracts";
 import {
@@ -75,12 +73,14 @@ export function knowledgeRoutes(deps: {
     }
     let match = path.match(/^\/api\/knowledge\/([^/]+)$/);
     if (match && method === "GET") {
-      const item = await deps.router.run(space, () => deps.knowledge.get(match[1]!));
+      const id = match[1]!;
+      const item = await deps.router.run(space, () => deps.knowledge.get(id));
       if (!item) json(404, { error: "not-found" });
       else json(200, item);
       return true;
     }
     if (match && method === "PATCH") {
+      const id = match[1]!;
       const input = await body();
       const patch: KnowledgePatch = {
         ...(input.title !== undefined ? { title: String(input.title) } : {}),
@@ -92,11 +92,12 @@ export function knowledgeRoutes(deps: {
           : {}),
       };
       json(200, await deps.router.run(space, () => deps.knowledge.update(
-          match[1]!, patch, Number(input.expectedRevision ?? 0))));
+          id, patch, Number(input.expectedRevision ?? 0))));
       return true;
     }
     if (match && method === "DELETE") {
-      json(200, { ok: await deps.router.run(space, () => deps.knowledge.remove(match[1]!)) });
+      const id = match[1]!;
+      json(200, { ok: await deps.router.run(space, () => deps.knowledge.remove(id)) });
       return true;
     }
     match = path.match(/^\/api\/sessions\/([^/]+)\/knowledge$/);

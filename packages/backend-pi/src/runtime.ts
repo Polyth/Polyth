@@ -242,7 +242,7 @@ const mutation = async <T>(operationId: string, action: () => Promise<T>): Promi
   }
 };
 
-export interface PiRuntimeOptions {
+interface PiRuntimeOptions {
   /** `pi` or one of its account harnesses (`pi-<account>`). */
   harnessId?: string;
   /** Reads a project attachment (a path relative to `context.cwd`, or

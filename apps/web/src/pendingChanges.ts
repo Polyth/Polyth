@@ -30,7 +30,7 @@ export function gitChangedFiles(status: GitStatus): string[] {
   return [...paths];
 }
 
-export interface PendingChangeSource {
+interface PendingChangeSource {
   source: "git" | "tools";
   paths: string[];
   dirtyPaths: string[];
@@ -41,7 +41,7 @@ function usableToolPaths(toolPaths: readonly string[]): string[] {
 }
 
 /** Map an OpenCode absolute path onto the git-relative form once it leaves the dirty set. */
-export function relativizeToRepo(path: string, repoRoot: string): string {
+function relativizeToRepo(path: string, repoRoot: string): string {
   const normalized = path.replaceAll("\\", "/");
   const root = repoRoot.replaceAll("\\", "/").replace(/\/+$/, "");
   if (!root) return normalized;

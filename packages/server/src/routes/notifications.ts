@@ -30,7 +30,7 @@ const ACTION_SEGMENTS = new Set(["read", "read-all", "clear"]);
 /** Projects the caller can open now. A row whose project is outside this set
  *  (access revoked, project removed or limited away) is not shown or counted;
  *  it stays retained, so regaining access brings it back. */
-export type VisibleNotificationProjects = (space: RouteRequest["space"]) => Promise<ReadonlySet<string>>;
+type VisibleNotificationProjects = (space: RouteRequest["space"]) => Promise<ReadonlySet<string>>;
 
 export function notificationRoutes(notifications: NotificationStore, visibleProjects?: VisibleNotificationProjects): RouteHandler {
   return async (rc) => {
@@ -39,7 +39,10 @@ export function notificationRoutes(notifications: NotificationStore, visibleProj
     const visible = async (): Promise<((record: NotificationRecord) => boolean) | null> => {
       if (!visibleProjects) return null;
       const projects = await visibleProjects(rc.space);
-      return (record) => projects.has(record.projectId);
+      // A notice from a joined Space names the other server's project; only
+      // the person-notice path sets `joinedSpace` (ordinary adds never carry it).
+      // A notice about this server (`settings`) names no project at all.
+      return (record) => record.joinedSpace !== undefined || record.settings !== undefined || projects.has(record.projectId);
     };
     // The unread counter covers only rows the caller can see.
     const unreadOf = async (shown: (record: NotificationRecord) => boolean): Promise<number> =>

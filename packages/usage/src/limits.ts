@@ -6,6 +6,9 @@ import { computePace, type QuotaSample } from "./pace.ts";
 
 export interface QuotaProvider {
   id: string;
+  /** Card name of a source the client has no name for (a declared or
+   *  package-contributed source). Built-in sources leave it out. */
+  name?: string;
   fetch(signal: AbortSignal): Promise<QuotaSnapshot>;
   /** Present when the source is one account of a multi-account harness. Read
    * on every view so an account rename shows without re-registering. */
@@ -49,6 +52,8 @@ export interface UsageLimitSnapshot extends QuotaSnapshot {
   balances: UsageLimitBalance[];
   pace: Record<string, QuotaPace | null>;
   account?: UsageLimitAccount;
+  /** The source's own card name, when it declared one. */
+  name?: string;
 }
 
 export interface UsageLimitService {
@@ -271,8 +276,17 @@ export function createUsageLimitService(opts: UsageLimitServiceOptions = {}): Us
       .map(balanceFromWindow)
       .filter((balance): balance is UsageLimitBalance => balance !== null);
     const windows = base.windows.filter((window) => balanceFromWindow(window) === null);
-    const account = providers.get(providerId)?.account?.();
-    return { ...base, windows, balances, pace: paceFor(providerId), ...(account ? { account } : {}) };
+    const provider = providers.get(providerId);
+    const account = provider?.account?.();
+    const name = provider?.name?.trim();
+    return {
+      ...base,
+      windows,
+      balances,
+      pace: paceFor(providerId),
+      ...(account ? { account } : {}),
+      ...(name ? { name } : {}),
+    };
   };
 
   const fingerprintOf = (provider: QuotaProvider): string | null => {

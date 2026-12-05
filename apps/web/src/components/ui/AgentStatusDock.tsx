@@ -60,7 +60,7 @@ export default function AgentStatusDock({
           >{status}</span>
         </span>
         {hasSecondary && (
-          <span className="agent-status-dock-secondary">
+          <span className="agent-status-dock-secondary ui-meta">
             {files && <span>{files}</span>}
             {(additions > 0 || deletions > 0) && (
               <span className="agent-status-dock-diff" aria-label={diffLabel}>

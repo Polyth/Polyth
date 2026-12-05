@@ -31,13 +31,13 @@ const transport = createApiTransport();
 const query = (base: string, projectId: string, sessionId: string) =>
   `${base}/pr/watch?${new URLSearchParams({ projectId, sessionId })}`;
 
-export const fetchChangeRequestWatch = (base: string, projectId: string, sessionId: string) =>
+const fetchChangeRequestWatch = (base: string, projectId: string, sessionId: string) =>
   transport.get<HostingResult<ChangeRequestWatchView | null>>(query(base, projectId, sessionId));
 
-export const startChangeRequestWatch = (base: string, input: { projectId: string; sessionId: string; number: number }) =>
+const startChangeRequestWatch = (base: string, input: { projectId: string; sessionId: string; number: number }) =>
   transport.post<HostingResult<ChangeRequestWatchView>>(`${base}/pr/watch`, input);
 
-export const stopChangeRequestWatch = (base: string, input: { projectId: string; sessionId: string }) =>
+const stopChangeRequestWatch = (base: string, input: { projectId: string; sessionId: string }) =>
   transport.post<HostingResult<ChangeRequestWatchView | null>>(`${base}/pr/watch/stop`, input);
 
 const https = (value: unknown): string | undefined => typeof value === "string" && /^https:\/\//i.test(value) ? value : undefined;
@@ -55,7 +55,7 @@ function openChangeRequest(host: WebPackageHost | undefined, p: ChangeRequestWat
 /** The chat's watch, kept fresh: on mount, on every watch event of the chat
  *  and on a slow timer while the page is visible (the server answers from
  *  memory; it never calls the provider for this). */
-export function useChangeRequestWatch(host: WebPackageHost, p: Pick<ChangeRequestWatchPresentation, "provider" | "apiBase">, projectId: string | null, sessionId: string | null) {
+function useChangeRequestWatch(host: WebPackageHost, p: Pick<ChangeRequestWatchPresentation, "provider" | "apiBase">, projectId: string | null, sessionId: string | null) {
   const [view, setView] = useState<ChangeRequestWatchView | null>(null);
   const generation = useRef(0);
   const refresh = useCallback(async () => {
@@ -127,7 +127,7 @@ export function ChangeRequestWatchLine({ host, presentation: p, projectId, sessi
       view.lastError ?? "",
     ].filter(Boolean).join("\n");
     return (
-      <div className="hosting-watch-line" data-tone={state.tone} role="status" aria-label={p.t("prwatch.lineLabel", { ref, state: state.text })}>
+      <div className="hosting-watch-line ui-meta" data-tone={state.tone} role="status" aria-label={p.t("prwatch.lineLabel", { ref, state: state.text })}>
         <span className="hosting-watch-mark" aria-hidden="true">{p.icon()}{live && <i />}</span>
         <button
           type="button"
@@ -219,7 +219,7 @@ export function ChangeRequestWatchEvent({ event, presentation: p, host, projectI
   const mark = <span className="hosting-watch-fact-mark" aria-hidden="true">{p.icon()}</span>;
   if (data.phase === "started") {
     return (
-      <div className="hosting-watch-fact" data-phase="started" data-msg-id={event.id}>
+      <div className="hosting-watch-fact ui-meta" data-phase="started" data-msg-id={event.id}>
         <p className="hosting-watch-fact-line">
           <span className="hosting-watch-fact-copy">
             <span className="hosting-watch-fact-title">{mark}<strong>{p.t("prwatch.startedTitle", { ref })}</strong></span>
@@ -233,7 +233,7 @@ export function ChangeRequestWatchEvent({ event, presentation: p, host, projectI
     const reason = text(data.reason);
     const known = ["merged", "closed", "stopped", "replaced", "wake-limit", "inactive", "unavailable"].includes(reason) ? reason : "stopped";
     return (
-      <div className="hosting-watch-fact" data-phase="ended" data-reason={known} data-msg-id={event.id}>
+      <div className="hosting-watch-fact ui-meta" data-phase="ended" data-reason={known} data-msg-id={event.id}>
         <p className="hosting-watch-fact-line">
           <span className="hosting-watch-fact-copy">
             <span className="hosting-watch-fact-title">{mark}<span>{p.t(`prwatch.ended.${known}`, { ref, count: positive(data.wakes) ?? 0 })}</span></span>
@@ -257,7 +257,7 @@ export function ChangeRequestWatchEvent({ event, presentation: p, host, projectI
   const wake = positive(data.wake);
   const maxWakes = positive(data.maxWakes);
   return (
-    <details className="hosting-watch-fact" data-phase="woke" data-msg-id={event.id}>
+    <details className="hosting-watch-fact ui-meta" data-phase="woke" data-msg-id={event.id}>
       <summary className="hosting-watch-fact-line">
         <span className="hosting-watch-fact-copy">
           <span className="hosting-watch-fact-title">{mark}<strong>{p.t("prwatch.wokeTitle", { ref })}</strong></span>

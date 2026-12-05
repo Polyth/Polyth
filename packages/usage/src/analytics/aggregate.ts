@@ -742,7 +742,7 @@ interface ReportGroup {
   previous: Acc;
 }
 
-export interface UsageReportInput {
+interface UsageReportInput {
   serverInstanceId: string;
   spaceId: string;
   query: UsageStatsQuery;
@@ -751,7 +751,7 @@ export interface UsageReportInput {
   now?: number;
 }
 
-export interface UsageReportBuild {
+interface UsageReportBuild {
   /**
    * Prepare sessions that have no share for this range yet until `expired`
    * says to stop. Returns true once `finish` has nothing left to prepare, so a

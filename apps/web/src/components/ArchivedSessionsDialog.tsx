@@ -342,7 +342,7 @@ export default function ArchivedSessionsDialog() {
 
   const footer = selectionBar || (
     <div className="archived-sessions-footer">
-      <span className="archived-sessions-summary" role="status" aria-live="polite">
+      <span className="archived-sessions-summary ui-meta" role="status" aria-live="polite">
         {searching ? tr("archivedsessions.searching") : filtersActive
           ? tr("archivedsessions.showingOf", { shown: visible.length, total: countLabel })
           : countLabel}
@@ -377,11 +377,11 @@ export default function ArchivedSessionsDialog() {
         />
         <button type="button" className="archived-sessions-open" onClick={() => open(entry)} disabled={busy}>
           <span className="archived-sessions-title"><Highlighted text={title} ranges={highlightRanges(title, terms)} /></span>
-          <span className="archived-sessions-sub">
+          <span className="archived-sessions-sub ui-meta">
             {session.branch && (
               <span className="archived-sessions-branch-tag">
                 <Icon icon={BranchIcon} size="sm" />
-                <span className="archived-sessions-branch-name"><Highlighted text={session.branch} ranges={highlightRanges(session.branch, terms)} /></span>
+                <span className="archived-sessions-branch-name ui-ellipsis"><Highlighted text={session.branch} ranges={highlightRanges(session.branch, terms)} /></span>
               </span>
             )}
             {model && <span className="archived-sessions-model"><span className="archived-sessions-model-dot" style={{ background: model.color }} />{model.label}</span>}
@@ -467,7 +467,7 @@ export default function ArchivedSessionsDialog() {
     }
     if (failed && entries.length === 0) {
       return (
-        <div className="archived-sessions-empty" role="alert">
+        <div className="archived-sessions-empty ui-meta" role="alert">
           <Icon icon={ArchiveIcon} size="xl" />
           <span>{tr("archivedsessions.loadFailed")}</span>
           <Button size="sm" onClick={() => setRetry((value) => value + 1)}>{tr("common.retry")}</Button>
@@ -476,7 +476,7 @@ export default function ArchivedSessionsDialog() {
     }
     if (entries.length === 0 && !filtersActive && !pageState.busy) {
       return (
-        <div className="archived-sessions-empty">
+        <div className="archived-sessions-empty ui-meta">
           <Icon icon={ArchiveIcon} size="xl" />
           <strong>{tr("archivedsessions.emptyTitle")}</strong>
           <span>{tr("archivedsessions.emptyHint")}</span>
@@ -485,7 +485,7 @@ export default function ArchivedSessionsDialog() {
     }
     if (visible.length === 0 && !canLoadMore && !pageState.busy && !contentBusy) {
       return (
-        <div className="archived-sessions-empty">
+        <div className="archived-sessions-empty ui-meta">
           <Icon icon={SearchIcon} size="xl" />
           <span>{text ? tr("sessionsearch.noResults", { query: text }) : tr("archivedsessions.noMatches")}</span>
           <Button size="sm" onClick={() => { setQ(""); setText(""); setPreset("any"); setBranch(ARCHIVED_ANY_BRANCH); }}>
@@ -501,7 +501,7 @@ export default function ArchivedSessionsDialog() {
           const label = raw.charAt(0).toLocaleUpperCase(locale) + raw.slice(1);
           return (
             <section key={group.key} className="archived-sessions-day" aria-label={label}>
-              <div className="archived-sessions-day-head" role="presentation">
+              <div className="archived-sessions-day-head ui-meta" role="presentation">
                 <span>{label}</span>
                 <span className="archived-sessions-day-count">{group.entries.length}</span>
               </div>
@@ -532,7 +532,7 @@ export default function ArchivedSessionsDialog() {
     >
       <div className="archived-sessions-head">
         {project && <ProjectGlyph project={project} className="archived-sessions-glyph" />}
-        <span className="archived-sessions-project">{projectName}</span>
+        <span className="archived-sessions-project ui-ellipsis">{projectName}</span>
         <span className="archived-sessions-total">{countLabel}</span>
         {visible.length > 0 && (
           <button type="button" className="archived-sessions-select-all" onClick={selectAllVisible}>

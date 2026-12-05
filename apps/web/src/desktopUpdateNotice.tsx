@@ -14,9 +14,9 @@ import { dismissNotification, getNotifications, notify, updateNotification } fro
 
 export const DESKTOP_UPDATE_NOTICE_DISMISSED_KEY = "polyth.desktop.updateNotice.dismissed";
 
-export type DesktopUpdateNoticeKind = "available" | "manual" | "downloading" | "downloaded" | "installing";
+type DesktopUpdateNoticeKind = "available" | "manual" | "downloading" | "downloaded" | "installing";
 
-export interface DesktopUpdateNoticeView {
+interface DesktopUpdateNoticeView {
   kind: DesktopUpdateNoticeKind;
   version: string;
   /** 0..1 while downloading, when the updater reported progress. */
@@ -63,7 +63,7 @@ const writeDismissed = (value: string): void => {
   try { localStorage.setItem(DESKTOP_UPDATE_NOTICE_DISMISSED_KEY, value); } catch {}
 };
 
-export const DESKTOP_UPDATE_NOTIFICATION_ID = "host.desktop-update";
+const DESKTOP_UPDATE_NOTIFICATION_ID = "host.desktop-update";
 
 /** Drives the desktop update notification; renders nothing itself. */
 export function DesktopUpdateNotice() {

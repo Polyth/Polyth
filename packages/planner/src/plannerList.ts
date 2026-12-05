@@ -2,15 +2,13 @@
 
 import { isCompletedOnce } from "./plannerTask.ts";
 
-export type PlannerStatusFilter = "all" | "active" | "paused";
+type PlannerStatusFilter = "all" | "active" | "paused";
 
-export interface PlannerFilters {
+interface PlannerFilters {
   /** `null` means every project. */
   projectId: string | null;
   status: PlannerStatusFilter;
 }
-
-export const PLANNER_FILTERS_KEY = "polyth.planner.filters";
 
 export interface PlannerTaskLike {
   id: string;
@@ -26,7 +24,7 @@ export interface PlannerTaskLike {
   updatedAt?: number;
 }
 
-export type PlannerGroupKind = "today" | "tomorrow" | "date" | "paused" | "unscheduled" | "completed";
+type PlannerGroupKind = "today" | "tomorrow" | "date" | "paused" | "unscheduled" | "completed";
 
 export interface PlannerGroup<T extends PlannerTaskLike = PlannerTaskLike> {
   id: string;
@@ -145,7 +143,7 @@ export function groupPlannerTasks<T extends PlannerTaskLike>(
   return groups;
 }
 
-export interface PlannerCounts {
+interface PlannerCounts {
   active: number;
   paused: number;
   nextRunAt: number | null;
@@ -190,7 +188,7 @@ export function serializePlannerFilters(filters: PlannerFilters): string {
 }
 
 /** Keep completed off the future agenda; a short recent slice stays reachable. */
-export const RECENT_COMPLETED_LIMIT = 5;
+const RECENT_COMPLETED_LIMIT = 5;
 
 export function presentPlannerGroups<T extends PlannerTaskLike>(groups: PlannerGroup<T>[]): PlannerGroup<T>[] {
   return groups.map((group) => {

@@ -8,7 +8,7 @@ import ResponsiveOverlay from "./ui/ResponsiveOverlay.tsx";
 import "./resource-link.css";
 import { tr } from "../i18n/index.ts";
 
-export interface ResourceLinkProps {
+interface ResourceLinkProps {
   resource: ResourceRef;
   children?: ReactNode;
   alias?: string;

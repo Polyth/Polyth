@@ -11,7 +11,7 @@ const deflate = promisify(deflateRaw);
 
 /** Uncompressed total a single archive may hold (well under ZIP's 4 GiB). */
 export const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
-export const MAX_ARCHIVE_FILES = LIST_MAX_ENTRIES;
+const MAX_ARCHIVE_FILES = LIST_MAX_ENTRIES;
 
 /** Formats that are compressed already: stored, not deflated again. */
 const STORED_EXT = new Set([
@@ -20,14 +20,14 @@ const STORED_EXT = new Set([
   ".zip", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".rar", ".jar", ".woff", ".woff2",
 ]);
 
-export interface ArchiveOptions {
+interface ArchiveOptions {
   /** Include dot-files and dot-folders (the tree's "Show hidden"). */
   hidden?: boolean;
   /** Leave Git-ignored files out (the tree's "Hide ignored"). */
   skipIgnored?: boolean;
 }
 
-export interface ArchivePlan {
+interface ArchivePlan {
   /** Folder the archive is made of ("" = root). */
   dir: string;
   /** Top-level folder name inside the archive and the download's base name. */

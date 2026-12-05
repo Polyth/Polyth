@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -154,6 +154,25 @@ test("service policy defaults off and is stored in the Space", () => {
 
   writeFileSync(join(spaceRoots[SPACE_B]!, "connected-accounts.json"), "{not json");
   assert.deepEqual(tasks.servicePolicy(SPACE_B, "tasks"), { agentsMayUseService: false });
+});
+
+test("a failed or stale service policy write changes nothing", { skip: process.getuid?.() === 0 }, () => {
+  const { spaceRoots, people } = fixture();
+  const git = people.forPackage("git");
+  assert.equal(git.servicePolicyRevision!(SPACE_A, "git"), 0);
+  git.setServicePolicy(SPACE_A, "git", { agentsMayUseService: true }, 0);
+  chmodSync(spaceRoots[SPACE_A]!, 0o500);
+  try {
+    assert.throws(() => git.setServicePolicy(SPACE_A, "git", { agentsMayUseService: false }, 1));
+    assert.deepEqual(git.servicePolicy(SPACE_A, "git"), { agentsMayUseService: true });
+    assert.equal(git.servicePolicyRevision!(SPACE_A, "git"), 1);
+  } finally {
+    chmodSync(spaceRoots[SPACE_A]!, 0o700);
+  }
+  git.setServicePolicy(SPACE_A, "git", { agentsMayUseService: false }, 1);
+  assert.throws(() => git.setServicePolicy(SPACE_A, "git", { agentsMayUseService: true }, 1), { code: "conflict" });
+  assert.deepEqual(git.servicePolicy(SPACE_A, "git"), { agentsMayUseService: false });
+  assert.equal(git.servicePolicyRevision!(SPACE_A, "git"), 2);
 });
 
 test("removing an account deletes that person's storage, secrets and enablement only", async () => {

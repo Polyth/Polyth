@@ -14,17 +14,17 @@ import type {
 } from "@polyth/plugins";
 import type { UsageObservation } from "./analytics/contracts.ts";
 import type { UsageLimitSnapshot } from "./limits.ts";
-import { currentLimitSources, sourceFamily, windowMetersModel, type LimitSourceRef } from "./limitSources.ts";
+import { currentLimitSources, windowMetersModel } from "./limitSources.ts";
 import { canonicalHarnessId, canonicalProviderId, isPlaceholderProviderId } from "./providerIdentity.ts";
 
 export const DEFAULT_ROUTING_LIMIT = 12;
-export const MAX_ROUTING_LIMIT = 50;
+const MAX_ROUTING_LIMIT = 50;
 export const DEFAULT_ROUTING_WINDOW_DAYS = 30;
 /** Oldest server catalog copy a shortlist may be built from. Harness-level
  *  discovery TTLs still apply beneath it. */
 export const ROUTING_CATALOG_MAX_AGE_MS = 60_000;
 
-export interface ModelRoutingInput {
+interface ModelRoutingInput {
   observations: readonly UsageObservation[];
   snapshots: readonly UsageLimitSnapshot[];
   /** `harness::provider/model` keys in the user's order. */
@@ -486,7 +486,7 @@ export function formatDuration(ms: number): string {
 }
 
 /** One line per candidate and per quota source — the agent-facing form. */
-export function formatModelRouting(report: Omit<ServerModelRoutingReport, "text">): string {
+function formatModelRouting(report: Omit<ServerModelRoutingReport, "text">): string {
   const naming = report.catalogUnavailable ? "" : "; models as each harness's live catalog names them";
   const lines = [
     `Delegation candidates (★=favorite, ${report.windowDays}d use, quota = fullest applicable window used${naming}). Spawn: agent.spawn harnessId=<harness> model={providerID,modelID}.`,

@@ -360,7 +360,7 @@ test("plugin bridge retries a UI module that failed to load, busting the memoise
       if (attempts === 1) throw new Error("network");
       return { modules: { "test-widget": Component } };
     },
-    resolve: (_pluginId, key) => (attempts > 1 ? Component : null),
+    resolve: (_pluginId, _key) => (attempts > 1 ? Component : null),
     recoveryDelaysMs: [5],
   });
   try {

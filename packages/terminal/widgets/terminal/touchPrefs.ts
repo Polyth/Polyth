@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { parseExtraKeys } from "./extraKeys.ts";
 
-export interface TerminalTouchPrefs {
+interface TerminalTouchPrefs {
   /** Pinch-zoom font size in px; null follows Appearance › Terminal font size. */
   fontSize: number | null;
   /** Termux `extra-keys` syntax; null is the Termux default layout. */
@@ -15,8 +15,8 @@ export interface TerminalTouchPrefs {
 }
 
 export const TERMINAL_TOUCH_PREFS_KEY = "polyth.terminal.touch.v1";
-export const MIN_TERMINAL_FONT = 6;
-export const MAX_TERMINAL_FONT = 40;
+const MIN_TERMINAL_FONT = 6;
+const MAX_TERMINAL_FONT = 40;
 
 const DEFAULTS: TerminalTouchPrefs = { fontSize: null, extraKeys: null, extraKeysVisible: "auto", bellVibrate: true };
 

@@ -116,7 +116,7 @@ const mediaKindOf = (path: string): MediaKind | null => {
 };
 
 /** Coordinators (tree, git) listen for this to refresh after file ops. */
-export interface FilesChangedDetail {
+interface FilesChangedDetail {
   projectId?: string;
   sessionId?: string | null;
   repositoryId?: string;
@@ -1010,10 +1010,10 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
             onChange={(value) => { if ((value === "preview") === editing) setPreviewMode(value === "preview"); }}
           />
         )}
-        {live?.kind === "saving" && <span className="editor-save-state">{tr("common.saving")}</span>}
-        {live?.kind === "saved" && <span className="editor-save-state">{tr("common.saved")}</span>}
+        {live?.kind === "saving" && <span className="editor-save-state ui-meta">{tr("common.saving")}</span>}
+        {live?.kind === "saved" && <span className="editor-save-state ui-meta">{tr("common.saved")}</span>}
         {flash && <span className="editor-flash">{flash}</span>}
-        {inlineStatus && <span className="editor-save-state">{inlineStatus}</span>}
+        {inlineStatus && <span className="editor-save-state ui-meta">{inlineStatus}</span>}
         <span className="header-spacer" />
         {gotoOpen && (
           <span className="editor-goto">
@@ -1327,11 +1327,17 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
         <ImageViewer src={svgDataUrl(previewText)} alt={doc.path} />
       ) : mediaKind === "image" ? (
         <ImageViewer src={rawUrl} alt={doc.path} />
+      ) : mediaKind === "pdf" ? (
+        // The browser's PDF viewer brings its own toolbar and page scroll; an
+        // iframe has no intrinsic size (300×150), so it fills the pane. In a
+        // side panel the page reads at full width, thumbnails stay behind ☰.
+        <div className="editor-body editor-pdf">
+          <iframe className="editor-pdf-frame" src={`${rawUrl}#navpanes=0&view=FitH`} title={doc.path} />
+        </div>
       ) : mediaKind ? (
         <div className="editor-body editor-media">
           {mediaKind === "video" && <video className="editor-media-item" src={rawUrl} controls preload="metadata" />}
           {mediaKind === "audio" && <audio className="editor-media-item" src={rawUrl} controls preload="metadata" />}
-          {mediaKind === "pdf" && <iframe className="editor-media-item" src={rawUrl} title={doc.path} />}
         </div>
       ) : snap.binary ? (
         <div className="editor-body editor-media">
@@ -1372,7 +1378,7 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
 
 /** Slice-3 registration: the "file" kind resolves to FilePane. Idempotent by
  *  module identity — importing this file installs the provider once. */
-export function registerFilePaneProvider(): () => void {
+function registerFilePaneProvider(): () => void {
   return registerPaneProvider({
     kind: "file",
     title: baseOf,

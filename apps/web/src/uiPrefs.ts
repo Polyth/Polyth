@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { parseImageUploadPreference, type ImageUploadPreference } from "./imageUploadSize.ts";
 import { parseSendHoldMs, SEND_HOLD_DEFAULT_MS } from "./sendHold.ts";
+import { getTextZoom, scaledTextSize, subscribeTextZoom } from "./textZoom.ts";
 import type { NotificationKind, PromptHistoryScope } from "@polyth/contracts";
 import { clampPromptHistoryLimit, parsePromptHistoryScope, PROMPT_HISTORY_DEFAULT_LIMIT } from "@polyth/contracts";
 import { parseRowSwipeActions, parseRowSwipeFull, ROW_SWIPE_DEFAULTS, type RowSwipeActionId } from "./components/mobile/sessionRowSwipe.ts";
@@ -24,16 +25,16 @@ import {
 export { RESPONSE_ACTION_IDS, USER_MESSAGE_ACTION_IDS };
 export type { ResponseActionId, UserMessageActionId };
 
-export type FollowUpBehavior = "steer" | "queue" | "interrupt";
-export type LargeTextPasteBehavior = "ask" | "attach" | "inline";
-export type NotificationKindPref = NotificationKind;
-export type MessageCopyFormat = "markdown" | "json";
-export type TopRailAlignment = "center" | "left";
+type FollowUpBehavior = "steer" | "queue" | "interrupt";
+type LargeTextPasteBehavior = "ask" | "attach" | "inline";
+type NotificationKindPref = NotificationKind;
+type MessageCopyFormat = "markdown" | "json";
+type TopRailAlignment = "center" | "left";
 export type GlassEffect = "off" | "matte" | "clear";
 /** Chat reading measure (`--chat-measure`): `normal` is the 768px default,
  *  `wide` a 1180px column and `ultrawide` fills the workspace between the
  *  gutters. */
-export type ChatWidth = "normal" | "wide" | "ultrawide";
+type ChatWidth = "normal" | "wide" | "ultrawide";
 export const CHAT_WIDTHS: readonly ChatWidth[] = ["normal", "wide", "ultrawide"];
 /** How the top rail separates from the workspace below it: `shadow` keeps the
  *  bottom edge, `flat` drops the edge but keeps the bar, `floating` drops the
@@ -43,8 +44,24 @@ export const TOP_RAIL_SURFACES: readonly TopRailSurface[] = ["shadow", "flat", "
 /** Whole-shell interface style (`shellLooks.css`). `standard` is the default
  *  glass shell; the others restyle chrome, conversation, cards and overlays
  *  and follow the Wallpaper and Transparency settings. */
-export type ShellLook = "standard" | "paper" | "line" | "air" | "monolith" | "monolith-reverse" | "obsidian" | "editorial";
-export const SHELL_LOOKS: readonly ShellLook[] = ["standard", "paper", "line", "air", "monolith", "monolith-reverse", "obsidian", "editorial"];
+export type ShellLook = "standard" | "paper" | "monolith";
+export const SHELL_LOOKS: readonly ShellLook[] = ["standard", "paper", "monolith"];
+/** Interface styles retired into the nearest theme's (2026-12). A saved
+ *  record that still names one reads as that style, so the window draws the
+ *  theme Settings already showed for it from the first paint. */
+const RETIRED_SHELL_LOOKS: Readonly<Record<string, ShellLook>> = {
+  air: "standard",
+  obsidian: "standard",
+  line: "paper",
+  editorial: "paper",
+  "monolith-reverse": "monolith",
+};
+
+export function parseShellLook(value: unknown): ShellLook {
+  if (SHELL_LOOKS.includes(value as ShellLook)) return value as ShellLook;
+  return (typeof value === "string" && Object.hasOwn(RETIRED_SHELL_LOOKS, value) && RETIRED_SHELL_LOOKS[value])
+    || UI_DEFAULTS.shellLook;
+}
 /** How a wide window shares its height (shellLayout.ts): `classic` keeps the
  *  full-width top bar above the side columns; `columns` runs the side columns
  *  the full height with the bar between them; `bare` drops the bar and moves
@@ -54,14 +71,14 @@ export const SHELL_LAYOUTS: readonly ShellLayout[] = ["classic", "columns", "bar
 /** The `columns` bar: tools, title and actions spread across the gap, or
  *  gathered into one glass island over the chat. */
 export type ShellBarStyle = "spread" | "island";
-export const SHELL_BAR_STYLES: readonly ShellBarStyle[] = ["spread", "island"];
+const SHELL_BAR_STYLES: readonly ShellBarStyle[] = ["spread", "island"];
 /** Where a group of former top-bar controls lives in the `bare` layout: the
  *  navigator's column (`start`), the launcher strip (`end`), or nowhere. */
 export type ShellDockSide = "start" | "end" | "hidden";
-export const SHELL_DOCK_SIDES: readonly ShellDockSide[] = ["start", "end", "hidden"];
+const SHELL_DOCK_SIDES: readonly ShellDockSide[] = ["start", "end", "hidden"];
 /** The `bare` layout's chat title: a quiet line over the chat, or none. */
 export type ShellTitlePlacement = "chat" | "hidden";
-export const SHELL_TITLE_PLACEMENTS: readonly ShellTitlePlacement[] = ["chat", "hidden"];
+const SHELL_TITLE_PLACEMENTS: readonly ShellTitlePlacement[] = ["chat", "hidden"];
 /** When the status bar under the workspace is shown: never, only while a
  *  workflow run is active (progress and approval prompts), or always. */
 export type StatusBarMode = "off" | "workflows" | "always";
@@ -70,19 +87,19 @@ export const STATUS_BAR_MODES: readonly StatusBarMode[] = ["off", "workflows", "
  *  them, or go Back from a package window: anywhere on the screen, only from
  *  its edges, or never. */
 export type SwipeNavigationMode = "surface" | "edge" | "off";
-export const SWIPE_NAVIGATION_MODES: readonly SwipeNavigationMode[] = ["surface", "edge", "off"];
+const SWIPE_NAVIGATION_MODES: readonly SwipeNavigationMode[] = ["surface", "edge", "off"];
 
 /** Rail size is a percentage of the default geometry; 100 keeps today's pixels. */
 export const RAIL_SIZE_MIN = 70;
 export const RAIL_SIZE_MAX = 130;
 export const RAIL_SIZE_STEP = 5;
-export const RAIL_SIZE_DEFAULT = 100;
+const RAIL_SIZE_DEFAULT = 100;
 /** Space between icons in every rail, in px. Touch
  *  pointers never go below an 8px gap so the pitch stays a full tap target. */
 export const RAIL_SPACING_MIN = 0;
 export const RAIL_SPACING_MAX = 20;
 export const RAIL_SPACING_STEP = 2;
-export const RAIL_SPACING_DEFAULT = 6;
+const RAIL_SPACING_DEFAULT = 6;
 /** The spacing of records saved before the setting existed. */
 const RAIL_SPACING_LEGACY = 4;
 // Earlier defaults, read for a saved record that lacks the field.
@@ -93,24 +110,27 @@ const LEGACY_MOBILE_SHORTCUTS = ["files", "git", "terminal", "browser", "notific
  *  the account and actions in the navigator's column became the default. */
 const LEGACY_SHELL_LAYOUT: ShellLayout = "classic";
 const LEGACY_SHELL_ACTIONS_DOCK: ShellDockSide = "end";
+/** A record saved while floating columns were the default did not need to
+ *  store them: it keeps the islands it was drawing. */
+const LEGACY_FLOATING_COLUMNS = true;
 /** Records saved before the title moved off the bare bar keep their line. */
 const LEGACY_SHELL_TITLE: ShellTitlePlacement = "chat";
 export type ActionGrouping = "grouped" | "ungrouped";
 export type ThinkingDisplayMode = "collapsed" | "expanded" | "activity";
-export type SessionActivityDetailsMode = "tabs" | "all";
+type SessionActivityDetailsMode = "tabs" | "all";
 /** How agent activity blocks draw in the transcript (docs/dev/ui.md). */
 export const ACTIVITY_BLOCK_STYLES = ["thread", "ledger", "chip", "margin"] as const;
 export type ActivityBlockStyle = typeof ACTIVITY_BLOCK_STYLES[number];
 /** The lines a folded sent prompt may keep. Four is the original fold; past
  *  twenty a fold stops saving room, so the next step is "never fold". */
 export const PROMPT_FOLD_LINE_STOPS = [4, 6, 8, 12, 20] as const;
-export type PromptFoldLines = typeof PROMPT_FOLD_LINE_STOPS[number];
+type PromptFoldLines = typeof PROMPT_FOLD_LINE_STOPS[number];
 /** A stored line count, snapped to the nearest stop; anything else is the default four. */
 export function parsePromptFoldLines(value: unknown): PromptFoldLines {
   if (typeof value !== "number" || !Number.isFinite(value)) return PROMPT_FOLD_LINE_STOPS[0];
   return PROMPT_FOLD_LINE_STOPS.reduce((best, stop) => (Math.abs(stop - value) < Math.abs(best - value) ? stop : best));
 }
-export type MobileSessionTitleMode = "hidden" | "title" | "button";
+type MobileSessionTitleMode = "hidden" | "title" | "button";
 
 export const MOBILE_SHORTCUT_IDS = [
   "session", "files", "browser", "goals", "git", "terminal",
@@ -124,13 +144,15 @@ export interface UiSettings {
   density: "comfortable" | "balanced" | "compact";
   /** Retained for compatibility with older UI-preference records. */
   fontSize: "s" | "m" | "l";
-  /** Header sizes include page, section, and surface titles. */
+  /** Titles: page, section and panel titles, in px at 100% Text size (the
+   *  product setting `textScale`, textZoom.ts); may carry two decimals. */
   headerFontSize: number;
-  /** Subheaders include project and worktree names in the navigator. */
+  /** Project names: the navigator's project rows and project header, and
+   *  widget titles. Same unit as headerFontSize. */
   subheaderFontSize: number;
-  /** Terminal output and terminal input size in px. */
+  /** Terminal output and input. Same unit as headerFontSize. */
   terminalFontSize: number;
-  /** Editor/composer font size in px (font tokens). */
+  /** Code: the file editor, diffs and code blocks in chat. Same unit. */
   editorFontSize: number;
   /** Shared corner treatment for controls, panels, and overlays (0 = square, 10 = rounded). */
   rounding: number;
@@ -153,7 +175,7 @@ export interface UiSettings {
   notifyKinds: NotificationKindPref[];
   /** Which kinds `notifyKinds` was chosen against. A record from before a
    *  kind existed (older shells drop fields they do not know) gets that kind
-   *  switched on once: `mention` (2), `message` (3). */
+   *  switched on once: `mention` (2), `message` (3), `reminder` (4). */
   notifyKindsVersion: number;
   notifyOnlyWhenHidden: boolean;
   /** Notification body template; allowlisted vars {project} {session} {status} {preview}. */
@@ -191,12 +213,16 @@ export interface UiSettings {
   collapseLongPrompts: boolean;
   /** How many lines a folded prompt keeps: one of `PROMPT_FOLD_LINE_STOPS`. */
   collapsePromptLines: PromptFoldLines;
-  /** Show the opt-in conversation prompt history bookmark on phones and
-   * windows too narrow for the rail. The field keeps its original name so
+  /** Show the conversation prompt history bookmark on phones and windows too
+   * narrow for the rail (on by default). The field keeps its original name so
    * existing account settings migrate in place. */
   pinLatestPrompt: boolean;
   /** Show the same bookmark in wide windows, alongside the rail when that is on. */
   promptBookmarkDesktop: boolean;
+  /** The legacy bookmark: always on screen and dragged anywhere, its place
+   * remembered per device (promptBookmarkPosition.ts). Off, the prompt island
+   * follows the prompts (PromptBookmark.tsx). */
+  promptBookmarkMovable: boolean;
   /** Payload selected by the single message Copy action. */
   messageCopyFormat: MessageCopyFormat;
   /** Visible session-header metrics, in drag-configured order. */
@@ -278,13 +304,13 @@ export interface UiSettings {
 }
 
 export const UI_SETTINGS_KEY = "polyth.uiSettings.v1";
-export const LEGACY_UI_SETTINGS_KEY = "polyth.settings";
+const LEGACY_UI_SETTINGS_KEY = "polyth.settings";
 
 /** A fresh install's settings. A saved record that lacks a field keeps that
  *  field's earlier value (see `parseUiSettings`), so changing a default here
  *  never silently restyles an existing profile. */
 /** Bumped when a notification kind that should default on is added. */
-const NOTIFY_KINDS_VERSION = 3;
+const NOTIFY_KINDS_VERSION = 4;
 /** Bumped when the kept pinned frame became the default. */
 const SHARED_PINNED_WINDOW_VERSION = 2;
 
@@ -298,14 +324,17 @@ export const UI_DEFAULTS: UiSettings = {
   // The theme styles divide the scale by 1.8 (9 / 5) so this default draws
   // their native radii; change both together.
   rounding: 9,
-  glassEffect: "matte",
+  // A fresh install is the Polyth theme (appearanceThemes.ts): flush columns
+  // on the scheme's own colour, no glass and no backdrop. A saved record
+  // that lacks one of these keeps what it drew (the LEGACY_* values below).
+  glassEffect: "off",
   hideBorders: true,
   shellLook: "standard",
   mirrorLayout: false,
   chatWidth: "normal",
   notifyOnComplete: false,
   notifySound: false,
-  notifyKinds: ["completed", "failed", "question", "permission", "mention", "message"],
+  notifyKinds: ["completed", "failed", "question", "permission", "mention", "message", "reminder"],
   notifyKindsVersion: NOTIFY_KINDS_VERSION,
   notifyOnlyWhenHidden: true,
   notifyTemplate: "{session} — {status}",
@@ -325,20 +354,21 @@ export const UI_DEFAULTS: UiSettings = {
   showMessageActions: true,
   collapseLongPrompts: true,
   collapsePromptLines: 4,
-  pinLatestPrompt: false,
+  pinLatestPrompt: true,
   promptBookmarkDesktop: false,
+  promptBookmarkMovable: false,
   messageCopyFormat: "markdown",
   userMessageActions: USER_MESSAGE_ACTIONS_DEFAULT,
   assistantMessageActions: ASSISTANT_MESSAGE_ACTIONS_DEFAULT,
   showAnswerQuickActions: true,
   topRailAlignment: "center",
-  topRailSurface: "floating",
-  // A fresh window is the chat between two floating columns and no top bar:
+  topRailSurface: "flat",
+  // A fresh window is the chat between two flush columns and no top bar:
   // the tools go to the launcher strip; search, notifications, Settings and
   // the account close the navigator's column, so it shows one Settings gear.
   shellLayout: "bare",
   shellBarStyle: "spread",
-  floatingColumns: true,
+  floatingColumns: false,
   shellToolsDock: "end",
   shellActionsDock: "start",
   // A fresh window draws no top bar at all: the active chat is named by its
@@ -373,7 +403,7 @@ export const UI_DEFAULTS: UiSettings = {
   promptHistoryLimit: PROMPT_HISTORY_DEFAULT_LIMIT,
 };
 
-const NOTIFY_KINDS: NotificationKindPref[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message"];
+const NOTIFY_KINDS: NotificationKindPref[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message", "reminder"];
 
 function orderedIds<T extends string>(value: unknown, allowed: readonly T[]): T[] {
   if (!Array.isArray(value)) return [...allowed];
@@ -416,9 +446,11 @@ function parseRailSpacing(value: unknown): number {
   return Math.min(RAIL_SPACING_MAX, Math.max(RAIL_SPACING_MIN, stepped));
 }
 
+/** A stored text size keeps two decimals: a size set under a Text size
+ *  percentage is the drawn size divided by it (textZoom.ts). */
 function parseFontSize(value: unknown, fallback: number, min = 10, max = 32): number {
   const px = Number(value);
-  return Number.isFinite(px) && px >= min && px <= max ? Math.round(px) : fallback;
+  return Number.isFinite(px) && px >= min && px <= max ? Math.round(px * 100) / 100 : fallback;
 }
 
 function parseThinkingDisplayMode(value: unknown, legacyValue: unknown, actionGrouping: ActionGrouping): ThinkingDisplayMode {
@@ -430,10 +462,12 @@ function parseNotifyKinds(value: unknown, version: unknown): NotificationKindPre
   if (!Array.isArray(value)) return [...UI_DEFAULTS.notifyKinds];
   const kinds = value.filter((k): k is NotificationKindPref => NOTIFY_KINDS.includes(k as NotificationKindPref));
   // A list chosen before a kind existed gains it once; after that the
-  // person's opt-out sticks. Version 2 added `mention`, 3 `message`.
+  // person's opt-out sticks. Version 2 added `mention`, 3 `message`,
+  // 4 `reminder`.
   const chosenAt = typeof version === "number" ? version : 1;
   if (chosenAt < 2 && !kinds.includes("mention")) kinds.push("mention");
   if (chosenAt < 3 && !kinds.includes("message")) kinds.push("message");
+  if (chosenAt < 4 && !kinds.includes("reminder")) kinds.push("reminder");
   return kinds;
 }
 
@@ -460,9 +494,11 @@ export function parseUiSettings(raw: string | null): UiSettings {
       terminalFontSize: parseFontSize(data.terminalFontSize, editorFontSize),
       editorFontSize,
       rounding: parseRounding(data.rounding),
+      // A saved record without the field keeps the matte glass it drew; only
+      // a fresh install starts from UI_DEFAULTS.
       glassEffect: data.glassEffect === "off" || data.glassEffect === "clear" ? data.glassEffect : "matte",
       hideBorders: typeof data.hideBorders === "boolean" ? data.hideBorders : UI_DEFAULTS.hideBorders,
-      shellLook: SHELL_LOOKS.includes(data.shellLook as ShellLook) ? data.shellLook as ShellLook : UI_DEFAULTS.shellLook,
+      shellLook: parseShellLook(data.shellLook),
       mirrorLayout: typeof data.mirrorLayout === "boolean" ? data.mirrorLayout : UI_DEFAULTS.mirrorLayout,
       chatWidth: oneOf(data.chatWidth, CHAT_WIDTHS, UI_DEFAULTS.chatWidth),
       notifyOnComplete: data.notifyOnComplete === true,
@@ -495,8 +531,12 @@ export function parseUiSettings(raw: string | null): UiSettings {
       showMessageActions: data.showMessageActions !== false,
       collapseLongPrompts: data.collapseLongPrompts !== false,
       collapsePromptLines: parsePromptFoldLines(data.collapsePromptLines),
-      pinLatestPrompt: data.pinLatestPrompt === true,
+      // The narrow bookmark turned on by default when it learned to follow the
+      // prompts. A record from before that (no `promptBookmarkMovable`) holds
+      // the old default `false`, not a choice, so it reads as on.
+      pinLatestPrompt: data.pinLatestPrompt === true || data.promptBookmarkMovable === undefined,
       promptBookmarkDesktop: data.promptBookmarkDesktop === true,
+      promptBookmarkMovable: data.promptBookmarkMovable === true,
       messageCopyFormat: data.messageCopyFormat === "json" ? "json" : "markdown",
       userMessageActions: parseMessageActionLayout(data.userMessageActions, USER_MESSAGE_ACTION_IDS, UI_DEFAULTS.userMessageActions),
       // `responseActions` (an ordered id list) predates the shared layout and
@@ -514,7 +554,7 @@ export function parseUiSettings(raw: string | null): UiSettings {
       // A saved profile without these keeps the window it was built with.
       shellLayout: oneOf(data.shellLayout, SHELL_LAYOUTS, LEGACY_SHELL_LAYOUT),
       shellBarStyle: oneOf(data.shellBarStyle, SHELL_BAR_STYLES, UI_DEFAULTS.shellBarStyle),
-      floatingColumns: typeof data.floatingColumns === "boolean" ? data.floatingColumns : UI_DEFAULTS.floatingColumns,
+      floatingColumns: typeof data.floatingColumns === "boolean" ? data.floatingColumns : LEGACY_FLOATING_COLUMNS,
       shellToolsDock: oneOf(data.shellToolsDock, SHELL_DOCK_SIDES, UI_DEFAULTS.shellToolsDock),
       shellActionsDock: oneOf(data.shellActionsDock, SHELL_DOCK_SIDES, LEGACY_SHELL_ACTIONS_DOCK),
       shellTitle: oneOf(data.shellTitle, SHELL_TITLE_PLACEMENTS, LEGACY_SHELL_TITLE),
@@ -602,6 +642,21 @@ export function sectionHeadingSize(headerFontSize: number): number {
   return Math.min(headerFontSize, Math.max(15, Math.round(headerFontSize * 0.75)));
 }
 
+/** The four UI-settings text sizes as the window draws them: stored size
+ *  times the Text size percentage, rounded to a whole pixel. */
+function drawnUiTextSizes(s: UiSettings): { header: number; subheader: number; terminal: number; editor: number } {
+  const scale = getTextZoom();
+  return {
+    header: scaledTextSize(s.headerFontSize, scale),
+    subheader: scaledTextSize(s.subheaderFontSize, scale),
+    terminal: scaledTextSize(s.terminalFontSize, scale),
+    editor: scaledTextSize(s.editorFontSize, scale),
+  };
+}
+
+// A new Text size percentage redraws the sizes this store owns.
+subscribeTextZoom(() => applyUiSettings(settings));
+
 /** Reflect visual prefs onto <body> data attributes (CSS reads them). */
 export function applyUiSettings(s: UiSettings = settings): void {
   if (typeof document === "undefined") return;
@@ -620,18 +675,22 @@ export function applyUiSettings(s: UiSettings = settings): void {
   b.dataset.autoApprove = String(s.showAutoApprove);
   b.dataset.goals = String(s.showGoals);
   b.dataset.quickActions = String(s.showQuickActions);
-  b.style?.setProperty("--header-font-size", `${s.headerFontSize}px`);
-  b.style?.setProperty("--subheader-font-size", `${s.subheaderFontSize}px`);
-  b.style?.setProperty("--terminal-font-size", `${s.terminalFontSize}px`);
+  // Stored sizes are at 100%; the window draws them times the Text size
+  // percentage, whole pixels (textZoom.ts), as settings.ts does for the
+  // menu and chat sizes.
+  const drawn = drawnUiTextSizes(s);
+  b.style?.setProperty("--header-font-size", `${drawn.header}px`);
+  b.style?.setProperty("--subheader-font-size", `${drawn.subheader}px`);
+  b.style?.setProperty("--terminal-font-size", `${drawn.terminal}px`);
   // Existing role tokens are consumed by package CSS too. Publish their
   // computed values on body so independently bundled styles follow the same
   // setting without importing shell state.
-  b.style?.setProperty("--font-title", `${s.headerFontSize}px`);
-  b.style?.setProperty("--font-heading", `${sectionHeadingSize(s.headerFontSize)}px`);
-  b.style?.setProperty("--editor-font-size", `${s.editorFontSize}px`);
+  b.style?.setProperty("--font-title", `${drawn.header}px`);
+  b.style?.setProperty("--font-heading", `${sectionHeadingSize(drawn.header)}px`);
+  b.style?.setProperty("--editor-font-size", `${drawn.editor}px`);
   // `--font-code` is declared on :root as var(--editor-font-size). A body-only
   // editor size never reaches that alias, so publish the same value on <html>.
-  document.documentElement.style?.setProperty("--editor-font-size", `${s.editorFontSize}px`);
+  document.documentElement.style?.setProperty("--editor-font-size", `${drawn.editor}px`);
   const topRail = railGeometry(s.topRailSize / 100);
   const rightRail = railGeometry(s.rightRailSize / 100, "--icon-rail");
   const leftRail = railGeometry(s.leftRailSize / 100, "--icon-rail");
@@ -707,10 +766,10 @@ export function subscribeUiSettings(cb: () => void): () => void {
 }
 
 /** Preview-capable editor families (mirrors liveFile.previewKindForPath). */
-export type PreviewableKind = "markdown" | "html" | "json" | "csv" | "svg";
+type PreviewableKind = "markdown" | "html" | "json" | "csv" | "svg";
 const PREVIEWABLE_KINDS: PreviewableKind[] = ["markdown", "html", "json", "csv", "svg"];
 
-export interface EditorPrefs {
+interface EditorPrefs {
   openInPreview: boolean;
   /** The last preview/edit choice per
    *  previewable kind. A kind's entry wins over openInPreview; a missing
@@ -718,9 +777,7 @@ export interface EditorPrefs {
   previewByKind: Partial<Record<PreviewableKind, boolean>>;
 }
 
-export const EDITOR_PREFS_KEY = "polyth.editorPrefs";
-export const EDITOR_PREFS_DEFAULTS: EditorPrefs = { openInPreview: true, previewByKind: {} };
-
+const EDITOR_PREFS_KEY = "polyth.editorPrefs";
 export function parseEditorPrefs(raw: string | null): EditorPrefs {
   try {
     const value = JSON.parse(raw ?? "") as Partial<EditorPrefs>;

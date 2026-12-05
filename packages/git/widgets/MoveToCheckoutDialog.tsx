@@ -1,8 +1,8 @@
 // Move a chat to another checkout (main or a linked worktree) of its project.
 // Mounted by the host through the `session.checkout.move` slot while a drop is
 // pending, and by the session menu's "Move to checkout…" (target Select first).
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errorCodeOf, type Worktree } from "@polyth/session/web-api";
+import { useCallback, useEffect, useState } from "react";
+import { errorCodeOf, type Worktree } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import type {
   SessionCheckoutBranchChoice, SessionCheckoutPreview, SessionCheckoutTarget,
@@ -29,7 +29,7 @@ export function moveTargets(worktrees: readonly Worktree[], currentPath: string 
     .map((tree) => ({ key: tree.isMain ? "main" : tree.path, label: tree.isMain ? tr("gitmove.mainCheckout") : leaf(tree.path) }));
 }
 
-export interface MoveToCheckoutDialogProps {
+interface MoveToCheckoutDialogProps {
   sessionId: string;
   projectId: string;
   /** Fixed target (a drop). Absent: the person picks it in the first field. */
@@ -143,7 +143,7 @@ export default function MoveToCheckoutDialog({ sessionId, projectId: _projectId,
         onChange={() => setMode(value)} />
       <span className="git-move-radio-copy">
         <span className="git-move-radio-label">{label}</span>
-        {opts.hint && <span className="git-move-radio-hint">{opts.hint}</span>}
+        {opts.hint && <span className="git-move-radio-hint ui-meta">{opts.hint}</span>}
         {effective === value && opts.children}
       </span>
     </label>
@@ -157,7 +157,7 @@ export default function MoveToCheckoutDialog({ sessionId, projectId: _projectId,
             onChange={(value) => { setChosen(value); setMode("keep"); setError(null); }} />
         )}
         {loadError && <div role="alert" className="git-move-error">{loadError}</div>}
-        {!preview && !loadError && <p className="git-move-meta">{tr("gitmove.loading")}</p>}
+        {!preview && !loadError && <p className="git-move-meta ui-meta">{tr("gitmove.loading")}</p>}
         {preview && (
           <>
             <p className="git-move-route">{tr("gitmove.fromTo", {
@@ -168,10 +168,10 @@ export default function MoveToCheckoutDialog({ sessionId, projectId: _projectId,
               <Notice tone="warning">{blocked.message}</Notice>
             ) : (
               <>
-                <p className="git-move-meta">{tr("gitmove.body", { target: targetName })}</p>
-                {preview.restartsAgent && <p className="git-move-meta">{tr("gitmove.restart")}</p>}
+                <p className="git-move-meta ui-meta">{tr("gitmove.body", { target: targetName })}</p>
+                {preview.restartsAgent && <p className="git-move-meta ui-meta">{tr("gitmove.restart")}</p>}
                 <div className="git-move-group" role="radiogroup" aria-label={tr("gitmove.branchGroup", { target: targetName })}>
-                  <div className="git-move-group-title">{tr("gitmove.branchGroup", { target: targetName })}</div>
+                  <div className="git-move-group-title ui-meta">{tr("gitmove.branchGroup", { target: targetName })}</div>
                   {row("keep", keepLabel, {})}
                   {sourceBranch && row("switch", tr("gitmove.switch", { branch: sourceBranch }), {
                     disabled: !switchAllowed,

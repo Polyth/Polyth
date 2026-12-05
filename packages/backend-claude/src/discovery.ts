@@ -11,7 +11,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 import type { ModelDescriptor } from "@polyth/contracts";
 import type { ModelInfo, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
-export type ClaudeQueryFactory = (input: {
+type ClaudeQueryFactory = (input: {
   prompt: AsyncIterable<SDKUserMessage>;
   options: Record<string, unknown>;
 }) => Query;
@@ -53,7 +53,7 @@ export const claudeModelDescriptors = (models: readonly ModelInfo[]): ModelDescr
     } satisfies ModelDescriptor;
   });
 
-export interface ClaudeDiscoveryOptions {
+interface ClaudeDiscoveryOptions {
   query: ClaudeQueryFactory;
   cwd: string;
   /** Resolved Claude Code executable — part of the cache identity. */

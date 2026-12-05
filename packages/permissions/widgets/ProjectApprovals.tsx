@@ -1,30 +1,26 @@
 import type { Project } from "@polyth/contracts";
 import { BackIcon, Button } from "../../../apps/web/src/components/ui/index.ts";
-import { EmptyState, ErrorState, SaveStatus } from "../../../apps/web/src/components/settings/parts.tsx";
+import { EmptyState, ErrorState, SettingsConflictNote } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import {
-  confirmFullAccessDefault,
-  saveProjectApprovalLevel,
-  useApprovalSave,
-  useFreshApprovalDefaults,
-  type ApprovalLevel,
-} from "./approvalDefaults.ts";
+import { chooseProjectLevel, useApprovalDefaults, useApprovalDefaultsDocument, type ApprovalLevel } from "./approvalDefaults.ts";
 import { APPROVAL_LEVEL_OPTIONS, ApprovalLevelChoices, ApprovalLevelSummary, approvalLevelOption, approvalLevelTitle as levelTitle } from "./levels.tsx";
 
 /** Project settings → Approvals: the level this project's chats start from,
- *  or the Space's. The same rules as Settings → Permissions apply. */
+ *  or the Space's. The same rules (and the same autosaved document) as
+ *  Settings → Permissions; the dialog's footer shows the save status. */
 export default function ProjectApprovals({ project, onBack }: { project: Project; onBack(): void }) {
-  const { state, loadError, reload } = useFreshApprovalDefaults();
-  const { status, error, busy, save } = useApprovalSave();
+  const doc = useApprovalDefaultsDocument();
+  const facts = useApprovalDefaults(false);
+  const state = doc.value;
 
   const body = () => {
     if (!state) {
-      return loadError !== null
-        ? <ErrorState compact error={loadError} onRetry={reload} />
+      return doc.phase === "error"
+        ? <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
         : <EmptyState compact busy title={tr("common.loading")} />;
     }
-    const own = state.projects[project.id]?.level;
-    if (!state.canEdit) {
+    const own = state.projects[project.id];
+    if (facts?.canEdit !== true) {
       return own
         ? <ApprovalLevelSummary level={own} />
         : (
@@ -35,19 +31,12 @@ export default function ProjectApprovals({ project, onBack }: { project: Project
           />
         );
     }
-    const choose = async (value: ApprovalLevel | "inherit") => {
-      if (busy || value === (own ?? "inherit")) return;
-      const after = value === "inherit" ? state.level : value;
-      if (after === "all" && (own ?? state.level) !== "all" && !(await confirmFullAccessDefault(project.name))) return;
-      await save(() => saveProjectApprovalLevel(project.id, value));
-    };
     const space = approvalLevelOption(state.level);
     return (
       <ApprovalLevelChoices<ApprovalLevel | "inherit">
         label={tr("permissionbanner.projectLevelFor", { project: project.name })}
         value={own ?? "inherit"}
-        busy={busy}
-        onChange={(value) => void choose(value)}
+        onChange={(value) => void chooseProjectLevel(doc, project, value)}
         choices={[
           {
             value: "inherit",
@@ -72,10 +61,10 @@ export default function ProjectApprovals({ project, onBack }: { project: Project
     <div className="approval-project-page">
       <div className="approval-project-intro">
         <Button size="sm" variant="ghost" iconStart={BackIcon} onClick={onBack}>{tr("common.back")}</Button>
-        {state?.canEdit && <SaveStatus state={status} {...(error ? { error } : {})} />}
       </div>
-      <p className="approval-project-hint">{tr("permissionbanner.projectSettingsHint")}</p>
+      <p className="approval-project-hint ui-meta">{tr("permissionbanner.projectSettingsHint")}</p>
       {body()}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </div>
   );
 }

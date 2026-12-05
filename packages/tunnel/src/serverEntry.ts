@@ -12,15 +12,22 @@ import type {
 } from "@polyth/contracts";
 import {
   REMOTE_CAPABILITY,
+  normalizeDeviceGrants,
   requireLocalTunnelAdmin,
 } from "@polyth/contracts";
+import { hasInstanceOwnerAuthority, requireInstanceOwnerAuthority } from "@polyth/contracts/instance-authority";
 import {
   SERVER_ACCOUNT_REMOVAL_BUS,
+  SERVER_JOINED_SPACES,
+  SERVER_PERSON_NOTICES,
+  packageDataDir,
   serverServiceKey,
   type ServerPackage,
   type ServerPackageHost,
+  type ServerPersonNotices,
 } from "@polyth/plugins";
 import { createTunnelStore, grantsForProfile, type TunnelStore } from "./index.ts";
+import { tunnelLocales } from "./i18n/index.ts";
 import { startLinkHost, randomIngressSecret, unpackQrModules, type LinkHostClient } from "./host.ts";
 import { createLinkHostLifecycle } from "./hostLifecycle.ts";
 import { attachTunnelEventsWs, TunnelEventBus } from "./events.ts";
@@ -28,8 +35,16 @@ import { buildTunnelDiagnostics, buildTunnelStatus, type TunnelLiveSnapshot } fr
 import { fallbackServerName, type TunnelServerNameDto } from "./serverName.ts";
 import { deviceBaseLabel, distinctDeviceLabels } from "./deviceLabel.ts";
 import { linkIpcPaths } from "./localIpc.ts";
+import { createJoinedSpaces } from "./joinedSpaces.ts";
+import { joinedRoutes } from "./joinedRoutes.ts";
 
 const OWNER_USER_ID = "usr_owner";
+
+/** A Link invitation lives one hour to seven days; seven by default. */
+const INVITATION_TTL_MIN = 3_600_000;
+const INVITATION_TTL_MAX = 604_800_000;
+const INVITATION_TTL_DEFAULT = INVITATION_TTL_MAX;
+const INVITATION_URL_PREFIX = "https://polyth.app/join#";
 
 const principalUserId = (principal: AuthPrincipal): string | undefined => {
   const userId = (principal as AuthPrincipal & { userId?: unknown }).userId;
@@ -67,7 +82,20 @@ export async function commitPairingDevice(input: {
   store: TunnelStore;
   host: LinkHostClient;
   events: TunnelEventBus;
+  /** Tells the invitation's issuer that it was used (`server.person-notices`). */
+  notify?: ServerPersonNotices["notify"];
 }): Promise<void> {
+  // An invitation is one-time and short-lived: a commit that arrives after it
+  // was cancelled, used or expired stores nothing, exactly like a commit the
+  // store could not persist.
+  const invitation = deps.store.invitation(input.pairingId);
+  if (invitation && (invitation.state !== "pending" || invitation.expiresAt <= Date.now())) {
+    if (invitation.state === "pending") deps.store.finishInvitation(input.pairingId, "expired");
+    try {
+      await deps.host.request("pairing.storage_failed", { id: input.pairingId });
+    } catch { /* the host may already have finalized it */ }
+    return;
+  }
   let device: ReturnType<TunnelStore["prepareDevice"]> | undefined;
   let activated = false;
   try {
@@ -107,6 +135,70 @@ export async function commitPairingDevice(input: {
   }
   if (activated) {
     deps.events.emit("tunnel/device-added", { id: device.id, deviceId: device.id }, device.ownerUserId);
+    if (invitation) {
+      deps.store.finishInvitation(input.pairingId, "used", device.id);
+      deps.store.audit("invitation-used", {
+        metadata: { pairingId: input.pairingId, forUserId: invitation.forUserId, deviceId: device.id },
+      });
+      deps.events.emit("tunnel/invitation-used", {
+        id: input.pairingId,
+        forUserId: invitation.forUserId,
+        deviceId: device.id,
+        label: device.label,
+        platform: device.platform,
+      }, invitation.issuedBy);
+      if (invitation.spaceId) {
+        // In the language the owner invited in: the server knows no other.
+        const messages = (invitation.locale && tunnelLocales[invitation.locale as keyof typeof tunnelLocales]) || tunnelLocales.en;
+        const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
+        const name = invitation.forName || invitation.forUserId;
+        deps.notify?.({ userId: invitation.issuedBy, spaceId: invitation.spaceId }, {
+          key: `tunnel-invitation-used:${input.pairingId}`,
+          title: fill(messages["tunnel.invite.joinedTitle"], { name }),
+          body: fill(messages["tunnel.invite.joinedBody"], { device: device.label }),
+          author: { userId: invitation.forUserId, name },
+          settings: { pageId: "users", itemId: invitation.forUserId },
+        });
+      }
+    }
+  }
+}
+
+/** Wraps restore for the trust sync: a host too old to know
+ *  `pairing.restore` must not fail the sync that already succeeded. */
+export async function syncInvitations(store: TunnelStore, host: LinkHostClient): Promise<void> {
+  try {
+    await restoreInvitations(store, host);
+  } catch (error) {
+    const code = (error as { code?: unknown })?.code;
+    console.warn("[polyth-link] invitation restore skipped", typeof code === "string" ? code : "restore-failed");
+  }
+}
+
+const RESTORE_CHUNK = 64;
+
+/** Hands live invitations back to a host that forgot them on restart. The
+ *  host's answer decides each one: a pairing it no longer honors is dead. */
+export async function restoreInvitations(store: TunnelStore, host: LinkHostClient): Promise<void> {
+  store.sweepInvitations();
+  const pending = store.pendingInvitations();
+  for (let start = 0; start < pending.length; start += RESTORE_CHUNK) {
+    const chunk = pending.slice(start, start + RESTORE_CHUNK);
+    const result = await host.request("pairing.restore", {
+      invitations: chunk.map((invitation) => ({
+        ticket: invitation.ticket,
+        grants: grantsForProfile(invitation.profile as GrantProfileId),
+        label: invitation.label ?? undefined,
+      })),
+    });
+    const rejected = Array.isArray(result.rejected) ? result.rejected : [];
+    for (const entry of rejected) {
+      const item = entry as { index?: unknown; code?: unknown };
+      const index = typeof item.index === "number" ? item.index : -1;
+      const invitation = chunk[index];
+      if (!invitation) continue;
+      store.finishInvitation(invitation.pairingId, item.code === "pairing-expired" ? "expired" : "cancelled");
+    }
   }
 }
 
@@ -142,6 +234,12 @@ export async function revokeAccountDevices(userId: string, deps: {
   return revoked.map((device) => device.id);
 }
 
+/** The same capabilities, in any order. */
+const sameGrantSet = (a: readonly string[], b: readonly string[]): boolean => {
+  const left = new Set(a);
+  return left.size === new Set(b).size && b.every((grant) => left.has(grant));
+};
+
 export function tunnelRoutes(deps: {
   store: TunnelStore;
   events: TunnelEventBus;
@@ -155,13 +253,26 @@ export function tunnelRoutes(deps: {
   fallbackServerName?: string;
   /** Hands a changed server name to the running Link host. */
   publishServerName?: (name: string) => Promise<void>;
+  /** Whether an account belongs to a Space; an invitation for another
+   *  person's app is refused without it. */
+  isSpaceMember?: (userId: string, spaceId: string) => boolean;
 }): RouteHandler {
   const fallbackName = deps.fallbackServerName ?? "Polyth";
-  const serverNameDto = (userId: string): TunnelServerNameDto => ({
+  const serverNameDto = (owner: boolean): TunnelServerNameDto => ({
     name: deps.store.serverName(),
     fallback: fallbackName,
-    editable: userId === OWNER_USER_ID,
+    editable: owner,
+    revision: deps.store.serverNameRevision(),
   });
+  /** An optional `expectedRevision` (Settings autosave): a non-negative integer. */
+  const expectedRevisionOf = (body: Record<string, unknown>): number | undefined => {
+    const value = body.expectedRevision;
+    if (value === undefined) return undefined;
+    if (!Number.isSafeInteger(value) || Number(value) < 0) {
+      throw Object.assign(new Error("expectedRevision must be a non-negative integer"), { code: "invalid-input" });
+    }
+    return Number(value);
+  };
   const connectionCount = (deviceId: string): number => {
     let count = 0;
     for (const principal of deps.connections.values()) {
@@ -182,8 +293,19 @@ export function tunnelRoutes(deps: {
     if (!device) throw notFound("unknown device");
     return device;
   };
+  /** A device of the caller's own, or one the caller, still the instance
+   *  owner, paired for someone else: it can see, revoke and forget it. */
+  const ownedOrIssuedDevice = (id: string, request: Parameters<RouteHandler>[0]) => {
+    const userId = request.space.userId;
+    const own = deps.store.deviceForUser(id, userId);
+    if (own) return own;
+    const device = deps.store.device(id);
+    if (device?.issuedBy === userId && hasInstanceOwnerAuthority(request)) return device;
+    throw notFound("unknown device");
+  };
   const assertPairingOwner = (id: string, userId: string): void => {
-    const owner = deps.store.pairingOwner(id) ?? deps.store.deviceByPairing(id)?.ownerUserId ?? OWNER_USER_ID;
+    const device = deps.store.pairingOwner(id) ? undefined : deps.store.deviceByPairing(id);
+    const owner = deps.store.pairingOwner(id) ?? device?.issuedBy ?? device?.ownerUserId ?? OWNER_USER_ID;
     if (owner !== userId) throw notFound("unknown pairing");
   };
   const dropDevicePrincipals = (deviceId: string): void => {
@@ -209,6 +331,23 @@ export function tunnelRoutes(deps: {
     if (path === "/api/tunnel/pairing" && method === "POST") {
       request.requireCapability(REMOTE_CAPABILITY.tunnelPairingManage);
       const body = await request.body();
+      // An instance owner may pair someone else's app: the device joins that
+      // person's account (full access there means that person's own rights,
+      // never the owner's), and only the owner sees and approves the pairing.
+      const forUserId = typeof body.forUserId === "string" && body.forUserId && body.forUserId !== request.space.userId
+        ? body.forUserId
+        : undefined;
+      if (body.forUserId !== undefined && body.forUserId !== null && typeof body.forUserId !== "string") {
+        json(400, { error: "invalid-input", message: "forUserId must be an account id" });
+        return true;
+      }
+      if (forUserId) {
+        requireInstanceOwnerAuthority(request, "only the instance owner can pair a device for another person");
+        if (!deps.isSpaceMember?.(forUserId, request.space.spaceId)) {
+          json(400, { error: "invalid-input", message: "that person is not a member of this Space" });
+          return true;
+        }
+      }
       // A new phone is trusted like this computer unless the owner narrows it.
       const profile = (body.profile === "observe" || body.profile === "interact" || body.profile === "developer"
         ? body.profile
@@ -241,31 +380,197 @@ export function tunnelRoutes(deps: {
         throw Object.assign(new Error("Polyth Link returned no pairing id"), { code: "invalid-response" });
       }
       try {
-        deps.store.claimPairing(pairingId, request.space.userId);
+        deps.store.claimPairing(pairingId, request.space.userId, forUserId);
       } catch (error) {
         try { await host.request("pairing.cancel", { id: pairingId }); } catch { /* fail closed locally */ }
         throw error;
       }
-      deps.events.emit("tunnel/pairing-created", { id: pairingId }, request.space.userId);
-      json(200, result);
+      deps.events.emit("tunnel/pairing-created", { id: pairingId, ...(forUserId ? { forUserId } : {}) }, request.space.userId);
+      if (forUserId) deps.store.audit("pairing-issued-for-account", { metadata: { pairingId, profile, issuedBy: request.space.userId, forUserId } });
+      json(200, forUserId ? { ...result, forUserId, profile } : result);
       return true;
+    }
+
+    if (path === "/api/tunnel/invitations" && method === "POST") {
+      request.requireCapability(REMOTE_CAPABILITY.tunnelPairingManage);
+      requireInstanceOwnerAuthority(request, "only the instance owner can invite a teammate's app");
+      const body = await request.body();
+      if (typeof body.forUserId !== "string" || !body.forUserId) {
+        json(400, { error: "invalid-input", message: "forUserId must be an account id" });
+        return true;
+      }
+      const forUserId = body.forUserId;
+      if (forUserId === request.space.userId) {
+        json(400, { error: "invalid-input", message: "an invitation is for another person's app; pair your own from this page" });
+        return true;
+      }
+      if (!deps.isSpaceMember?.(forUserId, request.space.spaceId)) {
+        json(400, { error: "invalid-input", message: "that person is not a member of this Space" });
+        return true;
+      }
+      let profile: GrantProfileId = "full-remote";
+      if (body.profile !== undefined) {
+        if (body.profile !== "observe" && body.profile !== "interact" && body.profile !== "developer" && body.profile !== "full-remote") {
+          json(400, { error: "invalid-input", message: "profile must be observe, interact, developer or full-remote" });
+          return true;
+        }
+        profile = body.profile;
+      }
+      let ttlMs = INVITATION_TTL_DEFAULT;
+      if (body.ttlMs !== undefined) {
+        if (typeof body.ttlMs !== "number" || !Number.isInteger(body.ttlMs)
+          || body.ttlMs < INVITATION_TTL_MIN || body.ttlMs > INVITATION_TTL_MAX) {
+          json(400, { error: "invalid-input", message: "ttlMs must be a whole number of milliseconds from one hour to seven days" });
+          return true;
+        }
+        ttlMs = body.ttlMs;
+      }
+      const host = deps.ensureHost ? await deps.ensureHost() : deps.host();
+      if (!host?.available) {
+        json(503, { error: "unavailable", message: "Polyth Link host is not ready. Check host status and try again." });
+        return true;
+      }
+      // One live link per person: an older one must not keep working.
+      for (const earlier of deps.store.invitationsByIssuer(request.space.userId)) {
+        if (earlier.forUserId !== forUserId) continue;
+        try { await host.request("pairing.cancel", { id: earlier.pairingId }); } catch { /* the row is ours to close anyway */ }
+        deps.store.finishInvitation(earlier.pairingId, "cancelled");
+      }
+      const invitationLabel = typeof body.label === "string" && body.label.trim() ? body.label : deps.store.serverName() || fallbackName;
+      const result = await host.request("pairing.create", {
+        profile,
+        mode: "direct-preferred",
+        label: invitationLabel,
+        grants: grantsForProfile(profile),
+        invitation: true,
+        ttlMs,
+      });
+      const shareUrl = typeof result.shareUrl === "string" ? result.shareUrl : "";
+      const pairingId = typeof (result.pairing as { id?: unknown })?.id === "string"
+        ? (result.pairing as { id: string }).id
+        : "";
+      if (result.invitation !== true || !shareUrl.startsWith(INVITATION_URL_PREFIX) || !pairingId) {
+        if (pairingId) {
+          try { await host.request("pairing.cancel", { id: pairingId }); } catch { /* nothing to release locally */ }
+        }
+        json(501, {
+          error: "unsupported",
+          message: "This server's Polyth Link is too old for invitations. Update Polyth.",
+        });
+        return true;
+      }
+      const packedModules = result.qrModulesPacked as { size?: unknown; bits?: unknown } | undefined;
+      delete result.qrModulesPacked;
+      if (typeof packedModules?.size === "number" && typeof packedModules.bits === "string") {
+        result.qrModules = unpackQrModules({ size: packedModules.size, bits: packedModules.bits });
+      }
+      const parsedExpiry = typeof (result.pairing as { expiresAt?: unknown })?.expiresAt === "string"
+        ? Date.parse((result.pairing as { expiresAt: string }).expiresAt)
+        : Number.NaN;
+      const expiresAt = Number.isFinite(parsedExpiry) ? parsedExpiry : Date.now() + ttlMs;
+      try {
+        deps.store.claimPairing(pairingId, request.space.userId, forUserId);
+      } catch (error) {
+        try { await host.request("pairing.cancel", { id: pairingId }); } catch { /* fail closed locally */ }
+        throw error;
+      }
+      deps.store.createInvitation({
+        pairingId,
+        issuedBy: request.space.userId,
+        forUserId,
+        profile,
+        ticket: String(result.ticket ?? ""),
+        shareUrl,
+        label: invitationLabel,
+        expiresAt,
+        spaceId: request.space.spaceId,
+        forName: typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 200) : null,
+        locale: typeof body.locale === "string" && Object.hasOwn(tunnelLocales, body.locale) ? body.locale : null,
+      });
+      // Audit and events carry the identifiers only: never the ticket or the
+      // share URL, which together let whoever holds them join the account.
+      deps.store.audit("invitation-issued", {
+        metadata: { pairingId, forUserId, profile, expiresAt, issuedBy: request.space.userId },
+      });
+      deps.events.emit("tunnel/invitation-created", { id: pairingId, forUserId }, request.space.userId);
+      json(200, {
+        id: pairingId,
+        forUserId,
+        profile,
+        url: shareUrl,
+        link: String(result.ticket ?? ""),
+        expiresAt,
+        qrModules: result.qrModules,
+      });
+      return true;
+    }
+
+    if (path === "/api/tunnel/invitations" && method === "GET") {
+      request.requireCapability(REMOTE_CAPABILITY.tunnelPairingManage);
+      // Only the instance owner can invite, so only the owner has a list; a
+      // 403 also tells the Add user flow not to offer the Polyth app.
+      requireInstanceOwnerAuthority(request, "only the instance owner can invite a teammate's app");
+      deps.store.sweepInvitations();
+      json(200, {
+        invitations: deps.store.invitationsByIssuer(request.space.userId).map((invitation) => ({
+          id: invitation.pairingId,
+          forUserId: invitation.forUserId,
+          profile: invitation.profile,
+          url: invitation.shareUrl,
+          expiresAt: invitation.expiresAt,
+          createdAt: invitation.createdAt,
+        })),
+        // Who already joined through one, newest first: Settings → Users.
+        joined: deps.store.joinedByIssuer(request.space.userId).map((invitation) => ({
+          forUserId: invitation.forUserId,
+          at: invitation.finishedAt,
+        })),
+      });
+      return true;
+    }
+
+    const invitationMatch = path.match(/^\/api\/tunnel\/invitations\/([^/]+)$/);
+    if (invitationMatch) {
+      request.requireCapability(REMOTE_CAPABILITY.tunnelPairingManage);
+      if (method === "DELETE") {
+        deps.store.sweepInvitations();
+        const id = invitationMatch[1]!;
+        // Unknown, someone else's, already used, cancelled or expired: one
+        // answer, so the route never says whether an id exists.
+        const invitation = deps.store.invitation(id);
+        if (!invitation || invitation.issuedBy !== request.space.userId || invitation.state !== "pending") {
+          throw notFound("unknown invitation");
+        }
+        const host = deps.host();
+        if (host?.available) {
+          try { await host.request("pairing.cancel", { id }); } catch { /* the row still closes */ }
+        }
+        deps.store.finishInvitation(id, "cancelled");
+        deps.store.audit("invitation-cancelled", { metadata: { pairingId: id, forUserId: invitation.forUserId } });
+        json(200, { ok: true });
+        return true;
+      }
     }
 
     if (path === "/api/tunnel/server-name" && (method === "GET" || method === "PUT")) {
       request.requireCapability(REMOTE_CAPABILITY.tunnelPairingManage);
       if (method === "PUT") {
         // One name for the whole server: every member's phones show it.
-        if (request.space.userId !== OWNER_USER_ID) {
+        // The instance owner, whatever its account id (canonical installs
+        // do not use the legacy `usr_owner`).
+        if (!hasInstanceOwnerAuthority(request)) {
           throw Object.assign(new Error("not allowed"), { code: "forbidden" });
         }
         const body = await request.body();
-        const name = deps.store.setServerName(body.name);
-        try {
-          await deps.publishServerName?.(name || fallbackName);
-        } catch { /* the host picks it up when it next starts */ }
-        deps.events.emit("tunnel/server-name-changed", { name });
+        const { name, changed } = deps.store.setServerName(body.name, expectedRevisionOf(body));
+        if (changed) {
+          try {
+            await deps.publishServerName?.(name || fallbackName);
+          } catch { /* the host picks it up when it next starts */ }
+          deps.events.emit("tunnel/server-name-changed", { name });
+        }
       }
-      json(200, serverNameDto(request.space.userId));
+      json(200, serverNameDto(hasInstanceOwnerAuthority(request)));
       return true;
     }
 
@@ -315,13 +620,26 @@ export function tunnelRoutes(deps: {
       return true;
     }
 
+    if (path === "/api/tunnel/devices/issued" && method === "GET") {
+      request.requireCapability(REMOTE_CAPABILITY.tunnelDevicesManage);
+      if (!hasInstanceOwnerAuthority(request)) {
+        json(200, []);
+        return true;
+      }
+      json(200, deps.store.listIssuedBy(request.space.userId).map((device) => ({
+        ...dto(device),
+        accountId: device.ownerUserId,
+      })));
+      return true;
+    }
+
     const deviceMatch = path.match(/^\/api\/tunnel\/devices\/([^/]+)(?:\/(revoke|restore|grants))?$/);
     if (deviceMatch) {
       const id = deviceMatch[1]!;
       const action = deviceMatch[2];
       if (method === "GET" && !action) {
         request.requireCapability(REMOTE_CAPABILITY.tunnelDevicesManage);
-        json(200, dto(ownedDevice(id, request.space.userId)));
+        json(200, dto(ownedOrIssuedDevice(id, request)));
         return true;
       }
       if (method === "PATCH" && !action) {
@@ -336,7 +654,7 @@ export function tunnelRoutes(deps: {
       }
       if (method === "POST" && action === "revoke") {
         request.requireCapability(REMOTE_CAPABILITY.tunnelDevicesManage);
-        ownedDevice(id, request.space.userId);
+        ownedOrIssuedDevice(id, request);
         const device = deps.store.revoke(id);
         if (!device) throw notFound("unknown device");
         dropDevicePrincipals(id);
@@ -390,10 +708,18 @@ export function tunnelRoutes(deps: {
       }
       if (method === "PUT" && action === "grants") {
         request.requireCapability(REMOTE_CAPABILITY.tunnelGrantsManage);
-        ownedDevice(id, request.space.userId);
+        const current = ownedDevice(id, request.space.userId);
         const body = await request.body();
         const grants = Array.isArray(body.grants) ? body.grants.map(String) : [];
-        const device = deps.store.setGrants(id, grants);
+        const expectedRevision = expectedRevisionOf(body);
+        // The grants it already has: nothing to write, but they still go to
+        // the Link host below, so a retry after a failed host update (503
+        // "partial") finishes the job instead of reading as saved.
+        const unchanged = sameGrantSet(current.grants, normalizeDeviceGrants(grants));
+        if (!unchanged && expectedRevision !== undefined && expectedRevision !== current.grantRevision) {
+          throw Object.assign(new Error("This phone's access was changed elsewhere; reload it and try again"), { code: "conflict" });
+        }
+        const device = unchanged ? current : deps.store.setGrants(id, grants);
         if (!device) throw notFound("unknown device");
         for (const [connectionId, live] of deps.connections) {
           if (live.kind === "paired-device" && live.deviceId === id) {
@@ -425,7 +751,7 @@ export function tunnelRoutes(deps: {
       }
       if (method === "DELETE" && !action) {
         request.requireCapability(REMOTE_CAPABILITY.tunnelDevicesManage);
-        ownedDevice(id, request.space.userId);
+        ownedOrIssuedDevice(id, request);
         if (!deps.store.forget(id)) throw Object.assign(new Error("revoke the device first"), { code: "conflict" });
         json(200, { ok: true });
         return true;
@@ -441,7 +767,7 @@ export function tunnelRoutes(deps: {
 
     if (path === "/api/tunnel/identity/rotate" && method === "POST") {
       request.requireCapability(REMOTE_CAPABILITY.serverIdentityRotate);
-      if (request.space.userId !== OWNER_USER_ID) {
+      if (!hasInstanceOwnerAuthority(request)) {
         throw Object.assign(new Error("not allowed"), { code: "forbidden" });
       }
       const host = deps.host();
@@ -453,6 +779,12 @@ export function tunnelRoutes(deps: {
       for (const id of revokedIds) dropDevicePrincipals(id);
       try {
         const result = await host.request("identity.rotate");
+        // The host forgets the invitations and their tickets name the old
+        // identity, so every live one is cancelled here. No host call: it has
+        // nothing left to cancel.
+        for (const invitation of deps.store.pendingInvitations()) {
+          deps.store.finishInvitation(invitation.pairingId, "cancelled");
+        }
         deps.events.emit("tunnel/identity-rotated", { revoked: revokedIds.length });
         json(200, result);
       } catch (error) {
@@ -514,6 +846,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
   host.services.provide(serverServiceKey<NativePushAuthorityService>("tunnel.native-push"), nativePushAuthority);
 
+  // Spaces joined on other servers: this server as each person's Link client.
+  const joined = createJoinedSpaces({
+    rootDir: () => join(packageDataDir({ storageDir: host.storageDir, pluginId: host.pluginId ?? "tunnel" }), "joined"),
+    // The chosen server name only: the host name is not the other server's business.
+    deviceLabel: () => store.serverName() || "Polyth server",
+    notices: () => host.services.get(SERVER_PERSON_NOTICES),
+  });
+  host.services.provide(SERVER_JOINED_SPACES, { ...joined.service, serverName: () => store.serverName() });
+
   const syncTrust = async (): Promise<void> => {
     if (!linkHost?.available) return;
     store.recoverIncompletePairings();
@@ -529,6 +870,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       });
     }
     await linkHost.request("trust.sync_finish");
+    // Invitations live only in memory in the host; a restart forgets them.
+    await syncInvitations(store, linkHost);
   };
 
   let eventsEnabled = false;
@@ -702,7 +1045,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             label: String(event.label ?? "Mobile device"),
             platform: event.platform ? String(event.platform) : undefined,
             grants: Array.isArray(event.grants) ? event.grants.map(String) : [],
-          }, { store, host: activeHost, events })
+          }, { store, host: activeHost, events, notify: (account, notice) => host.services.get(SERVER_PERSON_NOTICES)?.notify(account, notice) })
             .catch((error) => {
               console.error("[polyth-link] pairing commit failed", error instanceof Error ? error.message : error);
             })
@@ -791,32 +1134,45 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
   });
 
+  const handleJoined = joinedRoutes(joined);
+  const handleHost = tunnelRoutes({
+    store,
+    events,
+    host: () => lifecycle.ready ? linkHost : null,
+    ensureHost: lifecycle.ensure,
+    connections,
+    status: async (userId) => buildTunnelStatus(await liveSnapshot(userId)),
+    diagnostics: async (userId) => buildTunnelDiagnostics(await liveSnapshot(userId)),
+    closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
+    fallbackServerName: fallbackName,
+    publishServerName: (name) => publishServerName(lifecycle.ready ? linkHost : null, name),
+    isSpaceMember: (userId, spaceId) => host.services
+      .get(serverServiceKey<{ hasAccess(userId: string, spaceId: string): boolean }>("tenancy.membership"))
+      ?.hasAccess(userId, spaceId) === true,
+  });
+
   return {
     remoteAccess: TUNNEL_REMOTE_ACCESS,
-    routes: tunnelRoutes({
-      store,
-      events,
-      host: () => lifecycle.ready ? linkHost : null,
-      ensureHost: lifecycle.ensure,
-      connections,
-      status: async (userId) => buildTunnelStatus(await liveSnapshot(userId)),
-      diagnostics: async (userId) => buildTunnelDiagnostics(await liveSnapshot(userId)),
-      closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
-      fallbackServerName: fallbackName,
-      publishServerName: (name) => publishServerName(lifecycle.ready ? linkHost : null, name),
-    }),
+    routes: async (request) => await handleJoined(request) || handleHost(request),
     async onEnable() {
       eventsEnabled = true;
       for (const ctx of httpContexts) attachEvents(ctx);
       accountRemoval?.dispose();
-      accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(({ userId }) =>
-        revokeAccountDevices(userId, {
-          store,
-          connections,
-          closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
-          host: lifecycle.ready ? linkHost : null,
-          events,
-        }).then(() => undefined));
+      accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(async ({ userId }) => {
+        const joinedGone = joined.removeAccount(userId);
+        try {
+          await revokeAccountDevices(userId, {
+            store,
+            connections,
+            closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
+            host: lifecycle.ready ? linkHost : null,
+            events,
+          });
+        } finally {
+          await joinedGone;
+        }
+      });
+      joined.start();
       await lifecycle.enable();
     },
     async onDisable() {
@@ -825,9 +1181,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       eventsEnabled = false;
       for (const stop of detachers.values()) stop();
       detachers.clear();
+      await joined.stop();
       await lifecycle.disable();
     },
     stopIngress() {
+      void joined.stop();
       lifecycle.stop();
       eventsEnabled = false;
       for (const stop of detachers.values()) stop();

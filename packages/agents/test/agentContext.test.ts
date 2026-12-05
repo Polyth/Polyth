@@ -36,6 +36,18 @@ test("keeping the cache warm is planned only when it is on, measurable and cheap
   assert.equal(planWarm({ ...base, nextRunAt: now + 20 * MIN, lastActivityAt: now }, now + 4 * MIN).reason, "due");
 });
 
+test("a session's reported hour-long cache replaces the provider's 5-minute default", () => {
+  const now = 1_000 * MIN;
+  const hour = { ...base, ttlMs: 60 * MIN };
+  assert.equal(planWarm({ ...hour, nextRunAt: now + 20 * MIN, lastActivityAt: now }, now).reason, "within-ttl",
+    "an hour-long cache bridges a 20-minute gap by itself");
+  const twoHours = planWarm({ ...hour, nextRunAt: now + 2 * 60 * MIN, lastActivityAt: now }, now);
+  assert.equal(twoHours.reason, "wait");
+  assert.equal(twoHours.pings, 2);
+  assert.equal(twoHours.nextPingAt, now + 59 * MIN);
+  assert.ok(twoHours.coldCost! > 1.8, "a cold start re-writes the 1-hour tier at twice the input price");
+});
+
 test("cache share per run counts reads against the whole prompt", () => {
   const history: ScheduleRunRecord[] = [
     { runId: "b", startedAt: 2, status: "ok", tokens: { input: 1_000, output: 50, cacheRead: 8_000, cacheWrite: 1_000 } },

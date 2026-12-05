@@ -232,4 +232,3 @@ export function createPasskeys(control: ControlPlane, sessions: SessionService, 
     methodCount,
   };
 }
-export type PasskeyService = ReturnType<typeof createPasskeys>;

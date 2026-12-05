@@ -63,7 +63,7 @@ function GithubProjectSection({ host, projectId }: { host: WebPackageHost; proje
         <ReadonlyRow label={tr("githubproject.repository")} value={<a className="pkg-github-project-repo" href={status.repo.url} target="_blank" rel="noreferrer">{status.repo.owner}/{status.repo.name}</a>} mono />
       )}
       <ReadonlyRow label={tr("githubproject.cli")} {...(cli.hint ? { hint: cli.hint } : {})} value={cli.value} />
-      {(error || status?.reason) && <p className="pkg-github-project-note" role={error ? "alert" : "status"}>{error || status?.reason}</p>}
+      {(error || status?.reason) && <p className="pkg-github-project-note ui-meta" role={error ? "alert" : "status"}>{error || status?.reason}</p>}
     </Section>
   );
 }

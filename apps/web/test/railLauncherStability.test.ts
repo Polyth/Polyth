@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { findChromium } from "./chromium.ts";
 import { SHELL_LOOKS } from "../src/uiPrefs.ts";
+import { CSS_LAYER_ORDER, hostCssLayer, layerStylesheet } from "../src/cssLayers.ts";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 const CHROME = await findChromium();
@@ -28,12 +29,14 @@ let css = "";
 before(async () => {
   if (!CHROME) return;
   // main.tsx's order for the sheets that shape the shell.
-  const sheets = await Promise.all([
-    "../src/tokens.css", "../src/styles.css", "../src/moduleContent.css", "../src/stackNavigation.css",
-    "../src/fluentTheme.css", "../src/macosTheme.css", "../src/liquidGlassTheme.css",
-    "../src/shellLayout.css", "../src/shellLooks.css",
-  ].map(read));
-  css = sheets.map((sheet) => sheet.replace(/@import[^;]+;/g, "")).join("\n");
+  // Each sheet sits in the layer the build gives it (shellLooks.css in `looks`).
+  const files = [
+    "tokens.css", "styles.css", "moduleContent.css", "stackNavigation.css",
+    "fluentTheme.css", "liquidGlassTheme.css",
+    "shellLayout.css", "shellLooks.css",
+  ];
+  const sheets = await Promise.all(files.map((file) => read(`../src/${file}`)));
+  css = [CSS_LAYER_ORDER, ...sheets.map((sheet, i) => layerStylesheet(sheet.replace(/@import[^;]+;/g, ""), hostCssLayer(files[i]!)))].join("\n");
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   page = await browser.newPage({ viewport: WIDE });
 });
@@ -184,7 +187,7 @@ for (const look of SHELL_LOOKS) {
 // The desktop app steps the workspace down for its caption band, on either side.
 for (const desktop of ["left", "right"] as const) {
   for (const layout of ["columns", "bare"] as const) {
-    for (const look of ["standard", "obsidian"]) SHAPES.push({ look, layout, floating: true, desktop });
+    for (const look of ["standard", "monolith"]) SHAPES.push({ look, layout, floating: true, desktop });
   }
 }
 const name = (shape: Shape) => `${shape.look}/${shape.layout}${shape.floating ? "/floating" : ""}${shape.borderless === false ? "/borders" : ""}${shape.mirror ? "/mirror" : ""}${shape.desktop ? `/desktop-${shape.desktop}` : ""}`;
@@ -226,11 +229,9 @@ test("a floating window's top and bottom edges are the launcher column's own", {
 test("the launcher host keeps its box under a floating window, and an interface style keeps its whole frame", { skip: !CHROME }, async () => {
   const changed: string[] = [];
   for (const shape of SHAPES) {
-    // Air and Obsidian grow their classic island into the column on purpose.
-    const island = shape.layout === "classic" && (shape.look === "air" || shape.look === "obsidian");
     const idle = await load(shape, "idle");
     const open = await load(shape, "floating");
-    if (!island && !sameBox(idle.host, open.host)) changed.push(`${name(shape)}: host box ${JSON.stringify(idle.host)} -> ${JSON.stringify(open.host)}`);
+    if (!sameBox(idle.host, open.host)) changed.push(`${name(shape)}: host box ${JSON.stringify(idle.host)} -> ${JSON.stringify(open.host)}`);
     if (idle.frame.widths !== open.frame.widths) changed.push(`${name(shape)}: border widths ${idle.frame.widths} -> ${open.frame.widths}`);
     if (idle.frame.padding !== open.frame.padding) changed.push(`${name(shape)}: padding ${idle.frame.padding} -> ${open.frame.padding}`);
     if (shape.look === "standard") continue;
@@ -378,7 +379,7 @@ test("in the Monoliths the top rail is chrome like the rest of the frame in ever
   // navigator and strip (shellLooks.css, "a window in the chrome").
   const off: string[] = [];
   try {
-    for (const look of ["monolith", "monolith-reverse"]) {
+    for (const look of ["monolith"]) {
       for (const layout of ["classic", "columns"] as const) {
         for (const light of [false, true]) {
           const shape: Shape = { look, layout, floating: false };

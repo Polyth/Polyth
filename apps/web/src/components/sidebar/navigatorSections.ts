@@ -48,7 +48,7 @@ export function excludedSections(
     .map((section) => section.id);
 }
 
-export interface NavigatorSectionsModel {
+interface NavigatorSectionsModel {
   sections: readonly NavigatorSection[];
   state: NavigatorSectionsState;
 }

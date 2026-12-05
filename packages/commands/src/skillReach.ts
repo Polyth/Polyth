@@ -9,11 +9,10 @@ import type {
   SkillReachDto,
 } from "@polyth/contracts/capability-installations";
 
-export const SKILL_HARNESS_MODES: readonly SkillHarnessMode[] = ["off", "on", "always"];
-export const SKILL_REACH_DEFAULTS: readonly SkillReachDefault[] = ["all", "some", "none"];
+const SKILL_REACH_DEFAULTS: readonly SkillReachDefault[] = ["all", "some", "none"];
 
 /** A harness as reach rules see it. */
-export interface ReachHarness {
+interface ReachHarness {
   id: string;
   family: string;
 }
@@ -34,7 +33,7 @@ const validRules = (value: unknown): boolean => {
   return entries.length <= MAX_RULES && entries.every(([id, mode]) => ID.test(id) && id.length <= 128 && isMode(mode));
 };
 
-export const validHarnessRuleId = (id: unknown): id is string =>
+const validHarnessRuleId = (id: unknown): id is string =>
   typeof id === "string" && id.length <= 128 && ID.test(id);
 
 export function validReach(value: unknown): value is SkillReachDto | undefined {

@@ -9,7 +9,7 @@
 
 .pkg-mcp-panel-head :is(h3, p), .pkg-mcp-help, .pkg-mcp-footnote { margin: 0; }
 .pkg-mcp-panel-head h3 { font-size: var(--font-label); font-weight: 600; }
-.pkg-mcp-help { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-mcp-help { line-height: var(--font-meta-lh); }
 .pkg-mcp .mono, .pkg-mcp-server-meta { font-family: var(--mono); }
 
 /* ── Scope: Global vs Project ─────────────────────────────────────────── */
@@ -60,7 +60,7 @@
   background: var(--surface-overlay);
   color: var(--muted);
 }
-.pkg-mcp-scope-option[aria-checked="true"] .pkg-mcp-scope-icon { background: var(--raised); color: var(--accent); }
+.pkg-mcp-scope-option[aria-checked="true"] .pkg-mcp-scope-icon { background: var(--raised); color: var(--accent-text); }
 .pkg-mcp-scope-text { display: grid; gap: 2px; min-width: 0; }
 .pkg-mcp-scope-title {
   display: flex;
@@ -80,8 +80,6 @@
 }
 .pkg-mcp-scope-detail {
   overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -103,8 +101,6 @@
   flex: 1 1 auto;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
 }
 .pkg-mcp-stats strong { color: var(--text); font-weight: 600; }
@@ -203,8 +199,6 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   overflow-wrap: anywhere;
 }
 
@@ -237,6 +231,10 @@
   align-items: start;
   gap: var(--space-3);
 }
+/* A refused or conflicting on/off change sits under the whole row. */
+.pkg-mcp-server-problem {
+  grid-column: 1 / -1;
+}
 .pkg-mcp-server-icon {
   display: grid;
   place-items: center;
@@ -246,7 +244,7 @@
   background: var(--surface-overlay);
   color: var(--text-dim);
 }
-.pkg-mcp-server-icon[data-kind="http"] { color: var(--accent); }
+.pkg-mcp-server-icon[data-kind="http"] { color: var(--accent-text); }
 .pkg-mcp-server-text { display: grid; gap: 3px; min-width: 0; }
 .pkg-mcp-server-title {
   display: flex;
@@ -268,8 +266,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .pkg-mcp-server-hint > * + *::before { content: "·"; margin-inline-end: var(--space-2); color: var(--faint); }
@@ -357,8 +353,6 @@
   gap: var(--space-1) var(--space-3);
   padding-block: var(--space-2);
   border-block-start: 1px solid var(--hair);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   overflow-wrap: anywhere;
 }

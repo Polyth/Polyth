@@ -63,7 +63,7 @@ export interface AgentGoalService {
   stop(sessionId: string): Promise<void>;
 }
 
-export interface AgentSessionRouteDeps {
+interface AgentSessionRouteDeps {
   /** Tenant-scoped services. The agent API is a full session surface, so it
    *  never receives the unscoped services — a `spaceId` is required to obtain
    *  any of them. */
@@ -91,9 +91,9 @@ const unsupported: (message: string) => never = (message) => {
  * reject a request, or switch Auto-Approve off. Otherwise an agent could
  * approve its own (or a child's) held high-risk action, or grant itself
  * Auto-Approve that no person turned on. */
-export const AGENT_APPROVAL_FORBIDDEN =
+const AGENT_APPROVAL_FORBIDDEN =
   "Approving a permission request is a user decision in the Polyth UI; agents may only reject requests.";
-export const AGENT_AUTO_APPROVE_FORBIDDEN =
+const AGENT_AUTO_APPROVE_FORBIDDEN =
   "Turning Auto-Approve or Full access on is a user decision in the Polyth UI; agents may only turn it off.";
 
 const pathId = (raw: string): string => {

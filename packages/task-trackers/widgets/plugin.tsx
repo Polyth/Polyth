@@ -4,10 +4,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import type {
   TaskTrackerAttachmentDto,
   TaskTrackerAttachmentInput,
@@ -15,7 +13,6 @@ import type {
   TaskTrackerBoardDto,
   TaskTrackerColumnDto,
   TaskTrackerBoardType,
-  TaskTrackerCommentDto,
   TaskTrackerProjectDto,
   TaskTrackerProvider,
   TaskTrackerProviderDto,
@@ -140,8 +137,6 @@ const {
   BoardViewIcon,
   ChatIcon,
   CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CloseIcon,
   EditIcon,
   ExternalLinkIcon,
@@ -262,7 +257,7 @@ function keepIfSame<T>(current: T, next: T): T {
   }
 }
 
-export interface TaskStatusGroup {
+interface TaskStatusGroup {
   id: string;
   name: string;
   category: TaskTrackerStatusCategory;
@@ -338,16 +333,16 @@ function dueLabel(value: string | undefined): string | null {
 }
 
 /** Attachments the board can show as pictures. */
-export const imageAttachments = (task: TaskTrackerTaskDto): TaskTrackerAttachmentDto[] =>
+const imageAttachments = (task: TaskTrackerTaskDto): TaskTrackerAttachmentDto[] =>
   (task.attachments ?? []).filter((item) => item.mimeType.startsWith("image/") && Boolean(item.thumbnailUrl || item.url));
 
 /** List responses carry only a comment total; the detail carries the comments. */
-export const commentCountOf = (task: TaskTrackerTaskDto): number =>
+const commentCountOf = (task: TaskTrackerTaskDto): number =>
   Math.max(task.comments?.length ?? 0, task.commentCount ?? 0);
 
 /** The picture a card and its detail lead with: the tracker's chosen cover
  *  (Trello), else the first image, like Trello's automatic cover. */
-export const coverImageOf = (task: TaskTrackerTaskDto): TaskTrackerAttachmentDto | undefined => {
+const coverImageOf = (task: TaskTrackerTaskDto): TaskTrackerAttachmentDto | undefined => {
   const images = imageAttachments(task);
   return images.find((item) => item.id === task.coverAttachmentId) ?? images[0];
 };
@@ -424,12 +419,12 @@ function MetaBadges({ task }: { task: TaskTrackerTaskDto }) {
   return (
     <>
       {attachmentCount > 0 && (
-        <span className="tt-meta-badge" title={tt("tasktrackers.board.attachmentsCount", { count: attachmentCount })}>
+        <span className="tt-meta-badge ui-meta" title={tt("tasktrackers.board.attachmentsCount", { count: attachmentCount })}>
           <AttachmentIcon size={12} /> {attachmentCount}
         </span>
       )}
       {commentCount > 0 && (
-        <span className="tt-meta-badge" title={tt("tasktrackers.board.commentsCount", { count: commentCount })}>
+        <span className="tt-meta-badge ui-meta" title={tt("tasktrackers.board.commentsCount", { count: commentCount })}>
           <ChatIcon size={12} /> {commentCount}
         </span>
       )}
@@ -466,7 +461,7 @@ function TaskMeta({ task }: { task: TaskTrackerTaskDto }) {
   return (
     <div className="tt-task-meta">
       <PriorityGlyph priority={task.priority} />
-      <span className="tt-task-key">{task.key}</span>
+      <span className="tt-task-key ui-meta">{task.key}</span>
       {due && <time className={`tt-due${late ? " overdue" : ""}`} dateTime={task.dueAt} title={late ? tt("tasktrackers.board.overdueSince", { date: due }) : tt("tasktrackers.board.due", { date: due })}>{due}</time>}
       <MetaBadges task={task} />
       {task.assignees.length > 0 && <span className="tt-assignees"><AvatarStack people={taskPeople(task)} /></span>}
@@ -944,7 +939,7 @@ function TaskDetail({
         } : undefined}
       >
         <header className="tt-detail-header">
-          <span className="tt-eyebrow">
+          <span className="tt-eyebrow ui-meta">
             {providerMark(task.provider)}
             <span>{PROVIDER_LABELS[task.provider]}</span>
             <b>{task.key}</b>
@@ -999,11 +994,11 @@ function TaskDetail({
                   />
                 )}
               </div>
-              <div className="tt-detail-summary">
+              <div className="tt-detail-summary ui-meta">
                 <span className="tt-detail-in">{tt("tasktrackers.board.in")}</span>
                 <StatusPill status={task.status} />
                 {linked && <span className="tt-linked-chip"><Icon.link /> {tt("tasktrackers.board.linkedToSession")}</span>}
-                {loading && <span className="tt-detail-loading" role="status"><Spinner size="sm" /> {tt("tasktrackers.board.refreshing")}</span>}
+                {loading && <span className="tt-detail-loading ui-meta" role="status"><Spinner size="sm" /> {tt("tasktrackers.board.refreshing")}</span>}
               </div>
 
               {(task.assignees.length > 0 || task.labels.length > 0 || due || (task.priority && task.priority.level !== "none")) && (
@@ -1041,7 +1036,7 @@ function TaskDetail({
                 {editing ? (
                   <div className="tt-detail-edit-form">
                     <label className="tt-edit-field">
-                      <span className="tt-field-label">{tt("tasktrackers.board.taskTitle")}</span>
+                      <span className="tt-field-label ui-meta">{tt("tasktrackers.board.taskTitle")}</span>
                       <TextInput
                         value={editTitle}
                         onChange={(event) => setEditTitle(event.target.value)}
@@ -1050,7 +1045,7 @@ function TaskDetail({
                       />
                     </label>
                     <label className="tt-edit-field">
-                      <span className="tt-field-label">{tt("tasktrackers.board.description")}</span>
+                      <span className="tt-field-label ui-meta">{tt("tasktrackers.board.description")}</span>
                       <Textarea
                         value={editDescription}
                         onChange={(event) => setEditDescription(event.target.value)}
@@ -1152,7 +1147,7 @@ function TaskDetail({
                         <span className="tt-file-badge" aria-hidden="true"><FileIcon size={16} /></span>
                         <div className="tt-file-info">
                           <span className="tt-file-name" title={file.name}>{file.name}</span>
-                          <span className="tt-file-meta">
+                          <span className="tt-file-meta ui-meta">
                             {file.size ? <span>{formatBytes(file.size)}</span> : null}
                             {file.createdAt ? <span>{formatRelativeTime(file.createdAt)}</span> : null}
                           </span>
@@ -1239,7 +1234,7 @@ function TaskDetail({
                           <header className="tt-comment-header">
                             <span className="tt-comment-author">{comment.author}</span>
                             {comment.createdAt && (
-                              <time className="tt-comment-time" dateTime={comment.createdAt}>
+                              <time className="tt-comment-time ui-meta" dateTime={comment.createdAt}>
                                 {formatRelativeTime(comment.createdAt)}
                               </time>
                             )}
@@ -1260,7 +1255,7 @@ function TaskDetail({
                         <div className="tt-comment-content">
                           <header className="tt-comment-header">
                             <span className="tt-comment-author">{tt("tasktrackers.board.you")}</span>
-                            <span className="tt-comment-time" role={pending.failed ? undefined : "status"}>
+                            <span className="tt-comment-time ui-meta" role={pending.failed ? undefined : "status"}>
                               {pending.failed ? tt("tasktrackers.board.notSent") : tt("tasktrackers.board.sending")}
                             </span>
                           </header>
@@ -1335,7 +1330,7 @@ function TaskDetail({
                     )}
                   </>
                 ) : (
-                  <p className="tt-inline-hint">{tt("tasktrackers.board.noTransitions")}</p>
+                  <p className="tt-inline-hint ui-meta">{tt("tasktrackers.board.noTransitions")}</p>
                 )}
               </section>}
 
@@ -1409,8 +1404,8 @@ function TaskDetail({
                 {startedSession && (
                   <Button size="sm" variant="quiet" onClick={() => openInSession(startedSession)}>{tt("tasktrackers.board.openNewSession")}</Button>
                 )}
-                {target === "new" && !projectId && preferences.agentHandoff && <small className="tt-inline-hint">{tt("tasktrackers.board.openProjectForAgents")}</small>}
-                {(target === "current" || !preferences.agentHandoff) && !sessionId && <small className="tt-inline-hint">{tt("tasktrackers.board.openSessionToLink")}</small>}
+                {target === "new" && !projectId && preferences.agentHandoff && <small className="tt-inline-hint ui-meta">{tt("tasktrackers.board.openProjectForAgents")}</small>}
+                {(target === "current" || !preferences.agentHandoff) && !sessionId && <small className="tt-inline-hint ui-meta">{tt("tasktrackers.board.openSessionToLink")}</small>}
               </section>}
 
               {links.length > 0 && <section className="tt-detail-section tt-side-section">
@@ -1458,8 +1453,6 @@ const BOARD_TYPE_KEYS = {
   simple: "tasktrackers.board.boardType.simple",
   unknown: "",
 } as const;
-
-const BOARD_TYPE_LABELS: Record<TaskTrackerBoardType, string> = BOARD_TYPE_KEYS;
 
 /** A board's line in the picker: under its project when every project is
  *  shown, with what kind of board it is when that says something. */
@@ -2361,10 +2354,10 @@ function ProjectTaskBoard({
             </span>
             {grouping !== "status" && <StatusPill status={task.status} />}
             {grouping !== "assignee" && (
-              <span className="tt-list-assignee">
+              <span className="tt-list-assignee ui-meta ui-ellipsis">
                 {assigned.length > 0
-                  ? <><AvatarStack people={assigned} max={2} /><span className="tt-list-assignee-name">{task.assignees.join(", ")}</span></>
-                  : <span className="tt-list-assignee-name muted">{tt("tasktrackers.list.unassigned")}</span>}
+                  ? <><AvatarStack people={assigned} max={2} /><span className="tt-list-assignee-name ui-ellipsis">{task.assignees.join(", ")}</span></>
+                  : <span className="tt-list-assignee-name ui-ellipsis muted">{tt("tasktrackers.list.unassigned")}</span>}
               </span>
             )}
           </button>
@@ -2508,7 +2501,7 @@ function ProjectTaskBoard({
         ) : (
           <>
           {demoMode && (
-            <p className="tt-demo-banner" role="note">
+            <p className="tt-demo-banner ui-meta" role="note">
               <strong>{tt("tasktrackers.board.demoSandbox")}</strong>
               <span>{tt("tasktrackers.board.demoData", { provider: PROVIDER_LABELS[provider] })}</span>
             </p>
@@ -2713,7 +2706,7 @@ function ProjectTaskBoard({
                 />
               )}
               {truncated && visibleTasks.length > 0 && (
-                <p className="tt-board-note">
+                <p className="tt-board-note ui-meta">
                   {tt("tasktrackers.board.truncated", { count: TASK_PAGE })}
                   {board?.url ? <> <a href={board.url} target="_blank" rel="noreferrer">{tt("tasktrackers.board.openBoardIn", { provider: PROVIDER_LABELS[provider] })}</a></> : null}
                 </p>
@@ -2943,7 +2936,7 @@ export function LinkedTaskWidget({ sessionId }: Pick<WidgetRenderContext, "sessi
           </a>}
         </div>
       )}
-      {loading && linked && <div className="tt-linked-updating" role="status">
+      {loading && linked && <div className="tt-linked-updating ui-meta" role="status">
         <Spinner size="sm" /> {tt("tasktrackers.board.updatingTracker")}
       </div>}
       {linked.completed && <div className="tt-linked-done">

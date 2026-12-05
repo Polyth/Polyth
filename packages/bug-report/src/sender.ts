@@ -61,11 +61,11 @@ export function dailyInstallId(secretHex: string, now: number): string {
   return createHmac("sha256", Buffer.from(secretHex, "hex")).update(day).digest("hex").slice(0, 32);
 }
 
-export type ServerFeedbackOutcome =
+type ServerFeedbackOutcome =
   | { result: "received"; ref: number }
   | { result: "queued" | "rate" | "invalid" | "unavailable" };
 
-export interface ServerReportState {
+interface ServerReportState {
   available: boolean;
   queued: number;
   /** What the server adds to every feedback; the sheet shows it. */

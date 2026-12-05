@@ -185,7 +185,7 @@ export function createOpenCodePendingService(opts: {
   };
 }
 
-export interface DeferredConfigApplier extends BackendConfigApplier {
+interface DeferredConfigApplier extends BackendConfigApplier {
   enableStaging(): void;
 }
 

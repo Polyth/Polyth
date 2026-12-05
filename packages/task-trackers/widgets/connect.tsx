@@ -57,7 +57,7 @@ function openExternal(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export interface ConnectWizardProps {
+interface ConnectWizardProps {
   provider: TaskTrackerProvider;
   /** `personal` connects the caller's own account; `space` the shared one. */
   scope?: TaskTrackerConnectionScope;
@@ -256,7 +256,7 @@ export function ConnectWizard({ provider, scope = "space", existing, onClose, on
               onChange={(event) => setSecret(event.target.value)}
             />
           </label>
-          <small className="tt-secure-note">{tt("tasktrackers.connect.secureNote")}</small>
+          <small className="tt-secure-note ui-meta">{tt("tasktrackers.connect.secureNote")}</small>
         </div>
       );
     }
@@ -297,7 +297,7 @@ export function ConnectWizard({ provider, scope = "space", existing, onClose, on
           <p className={`tt-site-preview${unusual ? "" : " ok"}`} aria-live="polite">
             {unusual ? tt("tasktrackers.connect.linearKeyHint") : " "}
           </p>
-          <small className="tt-secure-note">{tt("tasktrackers.connect.secureNote")}</small>
+          <small className="tt-secure-note ui-meta">{tt("tasktrackers.connect.secureNote")}</small>
         </div>
       );
     }

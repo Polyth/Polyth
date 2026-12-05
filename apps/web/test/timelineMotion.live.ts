@@ -249,7 +249,6 @@ function installMotionSampler(): void {
   let running = true;
   const frames: MotionFrame[] = [];
   host.__motion = { frames, stop: () => { running = false; } };
-  let lastExtent = -1;
   // Sample what is painted: in the frame's last ResizeObserver delivery, after
   // the app's own observers have written scroll and started lifts. A probe
   // whose size changes every frame keeps this observer due. Reading in rAF
@@ -312,7 +311,6 @@ function installMotionSampler(): void {
           deepest = `${node.tagName.toLowerCase()}.${node.className.toString().split(" ").slice(0, 3).join(".")}@${Math.round(rect.bottom - timeline.getBoundingClientRect().top)}(${getComputedStyle(node).position})`;
         }
       }
-      lastExtent = timeline.scrollHeight;
       frames.push({
         t,
         rows,

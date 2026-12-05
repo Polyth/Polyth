@@ -13,7 +13,7 @@ import { fleetOf } from "./widgetModel.ts";
 
 type UpdateConfig = WidgetRenderContext["updateConfig"];
 
-export interface CommonLookProps {
+interface CommonLookProps {
   host: WebPackageHost;
   rawConfig: WidgetRenderContext["config"];
   config: MonitoringWidgetConfig;
@@ -93,7 +93,7 @@ export function Head({ name, ssh, tone, right }: { name: string; ssh?: string; t
   </div>;
 }
 
-export function QuietSwitch({ label, items, value, onChange }: {
+function QuietSwitch({ label, items, value, onChange }: {
   label: string; items: ReadonlyArray<{ id: string; label: string }>; value: string; onChange: (id: string) => void;
 }) {
   return <span className="pkg-monw-switch" role="tablist" aria-label={label}>
@@ -102,7 +102,7 @@ export function QuietSwitch({ label, items, value, onChange }: {
   </span>;
 }
 
-export interface PlotProps {
+interface PlotProps {
   values: ReadonlyArray<[at: number, value: number]>;
   limit: number;
   floor: number;
@@ -120,7 +120,7 @@ const PLOT_W = 600;
 const PLOT_H = 60;
 
 /** A line chart: area only from zero, amber above the dashed limit, a separate forecast zone. */
-export function Plot({ values, limit, floor, top, forecast, cursor, band, limitLabel, forecastLabel, label, onCursor }: PlotProps) {
+function Plot({ values, limit, floor, top, forecast, cursor, band, limitLabel, forecastLabel, label, onCursor }: PlotProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   if (!values.length) return null;
   const span = top - floor || 1;
@@ -167,7 +167,7 @@ export function Plot({ values, limit, floor, top, forecast, cursor, band, limitL
         <circle className="cursor-dot" cx={cursorPoint[0]} cy={cursorPoint[1]} r="3.5" vectorEffect="non-scaling-stroke" />
       </>}
     </svg>
-    {limitLabel && <span className="pkg-monw-plot-label" style={{ top: `calc(${limitY / PLOT_H * 100}% + 4px)` }}>{limitLabel}</span>}
+    {limitLabel && <span className="pkg-monw-plot-label ui-meta" style={{ top: `calc(${limitY / PLOT_H * 100}% + 4px)` }}>{limitLabel}</span>}
     {hasBand && band === "one" && <span className="pkg-monw-scale" style={{ top: "50%", transform: "translateY(-50%)" }}>{`${floor}–100%`}</span>}
     {hasBand && band === "pair" && <>
       <span className="pkg-monw-scale" style={{ top: 0 }}>100%</span>
@@ -351,7 +351,7 @@ function SummaryChart({ props, subject }: { props: MachineLookProps; subject: Vi
   // A line needs a few readings; an empty frame with only the limit would read as a flat line.
   if (values.length < MIN_CHART_READINGS) return <figure className="pkg-monw-chart">
     <div className="pkg-monw-chart-head"><strong>{vitalLabel(subject, t)}</strong></div>
-    <p className="pkg-monw-note">{t("Not enough readings yet.", "Поки замало показань.")}</p>
+    <p className="pkg-monw-note ui-meta">{t("Not enough readings yet.", "Поки замало показань.")}</p>
   </figure>;
   const limit = limitOf(subject);
   const scale = scaleOf(values.map(([, value]) => value), subject.kind, limit, true);
@@ -380,7 +380,7 @@ function SummaryChart({ props, subject }: { props: MachineLookProps; subject: Vi
 }
 
 export function SummaryLook(props: MachineLookProps) {
-  const { snapshot, policy, config, tone, size, forecast, locale, t, stale, incident, editing, asking, askError, onAsk, host, history } = props;
+  const { snapshot, policy, config, tone, size, locale, t, stale, incident, editing, asking, askError, onAsk, host, history } = props;
   const vitals = widgetVitalsOf(snapshot, policy, config.metrics);
   const subject = vitals[0];
   const others = vitals.slice(1, 4);
@@ -395,8 +395,8 @@ export function SummaryLook(props: MachineLookProps) {
       <h3>{headline}</h3>
       <p>{size === "s" ? short : rich(sentences.join(" "))}</p>
       {tone === "warn" && size !== "s" && !editing && <div className="pkg-monw-actions">
-        {incident
-          ? <Button variant="primary" onClick={() => void host.conversation.openSession(incident.sessionId)}>{t("Open the agent's chat", "Відкрити чат агента")}</Button>
+        {incident?.sessionId
+          ? <Button variant="primary" onClick={() => void host.conversation.openSession(incident.sessionId!)}>{t("Open the agent's chat", "Відкрити чат агента")}</Button>
           : policy?.agentAccess.metrics
             ? <Button variant="primary" busy={asking} onClick={onAsk}>{t("Ask an agent to look", "Розібратися з агентом")}</Button>
             : null}
@@ -447,7 +447,7 @@ export function ScalesLook(props: MachineLookProps) {
           tick={tick} over={vital.over} ariaLabel={`${label}: ${text}${unit}${sub ? ` (${sub})` : ""}`} />;
       })}
     </div>
-    {size !== "s" && <div className="pkg-monw-foot" {...(tone === "warn" ? { "data-warn": "" } : {})}>{footer}</div>}
+    {size !== "s" && <div className="pkg-monw-foot ui-meta" {...(tone === "warn" ? { "data-warn": "" } : {})}>{footer}</div>}
   </>;
 }
 
@@ -526,7 +526,7 @@ export function ChartsLook(props: MachineLookProps) {
       })}
     </div>
     {size !== "s" && <div className="pkg-monw-footbar">
-      {config.metrics.length === 0 && <span className="pkg-monw-foot">{t("Problems first", "Проблемні першими")}</span>}
+      {config.metrics.length === 0 && <span className="pkg-monw-foot ui-meta">{t("Problems first", "Проблемні першими")}</span>}
       <QuietSwitch label={t("Period", "Період")} value={config.range}
         items={[
           { id: "1h", label: unitText(1, "hour", locale, "narrow") },
@@ -585,7 +585,7 @@ export function RhythmLook(props: MachineLookProps) {
     <Head name={props.snapshot.host.name} ssh={props.snapshot.host.kind === "ssh" ? t("SSH", "SSH") : undefined} tone={tone} right={props.stale} />
     {history7d
       ? <div className="pkg-monw-rhythm" role="img" aria-label={plain(insight)}>
-        <div className="pkg-monw-days" aria-hidden="true">
+        <div className="pkg-monw-days ui-meta" aria-hidden="true">
           {model.days.map((day, index) => <span key={day.start}>{index === model.days.length - 1 ? t("Today", "Сьогодні") : weekday(day.start, locale)}</span>)}
         </div>
         <div className="pkg-monw-cells" aria-hidden="true">
@@ -600,7 +600,7 @@ export function RhythmLook(props: MachineLookProps) {
         </div>
         <div className="pkg-monw-hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span></div>
       </div>
-      : <p className="pkg-monw-loading" role="status">{t("Loading readings…", "Завантаження показників…")}</p>}
+      : <p className="pkg-monw-loading ui-meta" role="status">{t("Loading readings…", "Завантаження показників…")}</p>}
     {showInsight && <p className="pkg-monw-insight">{rich(insight)}</p>}
     {showFoot && <div className="pkg-monw-footbar">
       <span className="pkg-monw-legend">
@@ -656,8 +656,8 @@ export function FleetLook({ host, locale, t, now, machines, readings, extra }: {
         <span className="pkg-monw-chev" aria-hidden="true">{host.ui.icons.chevronRight?.()}</span>
       </button>)}
     </div>
-    {extra > 0 && <p className="pkg-monw-foot">{fill(t("+{count} more", "+{count} ще"), { count: extra })}</p>}
-    <div className="pkg-monw-foot">{t("Bars: load · memory · disk", "Стовпчики: навантаження · пам’ять · диск")}</div>
+    {extra > 0 && <p className="pkg-monw-foot ui-meta">{fill(t("+{count} more", "+{count} ще"), { count: extra })}</p>}
+    <div className="pkg-monw-foot ui-meta">{t("Bars: load · memory · disk", "Стовпчики: навантаження · пам’ять · диск")}</div>
   </>;
 }
 

@@ -5,7 +5,7 @@ import { isImeComposing } from "@polyth/web-sdk";
 import { TextField } from "./ui.tsx";
 
 /** Values typed into a list field: commas and line breaks separate them. */
-export const splitList = (value: string): string[] => value.split(/[,\n]/).map((part) => part.trim()).filter(Boolean);
+const splitList = (value: string): string[] => value.split(/[,\n]/).map((part) => part.trim()).filter(Boolean);
 
 /**
  * A list of short values (tags, paths, sources) as removable chips with one
@@ -65,7 +65,7 @@ export function ListField({ id, values, onChange, placeholder, removeLabel, max,
     >
       {values.map((value) => (
         <span key={value} className="memory-list-chip">
-          <span className="memory-list-chip-text">{value}</span>
+          <span className="memory-list-chip-text ui-ellipsis">{value}</span>
           <button type="button" className="memory-list-chip-remove" aria-label={removeLabel(value)} disabled={disabled} onClick={() => { onChange(values.filter((item) => item !== value)); input.current?.focus(); }}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7l-7 7" /></svg>
           </button>

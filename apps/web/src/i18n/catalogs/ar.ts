@@ -20,11 +20,13 @@ import { ar as p_github } from "@polyth/github/i18n/ar";
 import { ar as p_goals } from "@polyth/goals/i18n/ar";
 import { ar as p_google } from "@polyth/google/i18n/ar";
 import { ar as p_handoff } from "@polyth/handoff/i18n/ar";
+import { ar as p_harness_relay } from "@polyth/harness-relay/i18n/ar";
 import { ar as p_harness_runtime } from "@polyth/harness-runtime/i18n/ar";
 import { ar as p_hotkeys } from "@polyth/hotkeys/i18n/ar";
 import { ar as p_ide_mode } from "@polyth/ide-mode/i18n/ar";
 import { ar as p_judgment } from "@polyth/judgment/i18n/ar";
 import { ar as p_judgment_judges } from "@polyth/judgment-judges/i18n/ar";
+import { ar as p_keep_warm } from "@polyth/keep-warm/i18n/ar";
 import { ar as p_knowledge } from "@polyth/knowledge/i18n/ar";
 import { ar as p_markets } from "@polyth/markets/i18n/ar";
 import { ar as p_memory } from "@polyth/memory/i18n/ar";
@@ -40,10 +42,12 @@ import { ar as p_secure_safe } from "@polyth/credential-vault/i18n/ar";
 import { ar as p_session_markers } from "@polyth/session-markers/i18n/ar";
 import { ar as p_ssh } from "@polyth/ssh/i18n/ar";
 import { ar as p_task_trackers } from "@polyth/task-trackers/i18n/ar";
+import { ar as p_team_tasks } from "@polyth/team-tasks/i18n/ar";
 import { ar as p_terminal } from "@polyth/terminal/i18n/ar";
 import { ar as p_terraform } from "@polyth/terraform/i18n/ar";
 import { ar as p_tunnel } from "@polyth/tunnel/i18n/ar";
 import { ar as p_usage } from "@polyth/usage/i18n/ar";
+import { ar as p_visual_review } from "@polyth/visual-review/i18n/ar";
 import { ar as p_walkthrough } from "@polyth/walkthrough/i18n/ar";
 
 const parts: Array<Record<string, string>> = [app,
@@ -64,11 +68,13 @@ const parts: Array<Record<string, string>> = [app,
   p_goals,
   p_google,
   p_handoff,
+  p_harness_relay,
   p_harness_runtime,
   p_hotkeys,
   p_ide_mode,
   p_judgment,
   p_judgment_judges,
+  p_keep_warm,
   p_knowledge,
   p_markets,
   p_memory,
@@ -84,10 +90,12 @@ const parts: Array<Record<string, string>> = [app,
   p_session_markers,
   p_ssh,
   p_task_trackers,
+  p_team_tasks,
   p_terminal,
   p_terraform,
   p_tunnel,
   p_usage,
+  p_visual_review,
   p_walkthrough,
 ];
 

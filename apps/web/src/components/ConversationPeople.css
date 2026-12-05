@@ -16,16 +16,12 @@
   min-width: 0;
 }
 .conversation-field-label {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
 }
 
 .conversation-create-status,
 .conversation-hint {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -60,12 +56,8 @@
 .conversation-person.is-selected { background: var(--surface-overlay); }
 .conversation-person-name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--font-label);
   font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .conversation-person-check { flex: none; }
 .conversation-person.is-selected .conversation-person-check {
@@ -75,8 +67,6 @@
 }
 .conversation-empty {
   padding: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 .conversation-field-head {
   display: flex;
@@ -84,7 +74,6 @@
   align-items: baseline;
   gap: 2px var(--space-2);
 }
-.conversation-field-meta { color: var(--muted); font-size: var(--font-meta); }
 
 /* Start-session participant rows: name + access + remove, one line each. */
 .conversation-start-people { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
@@ -97,14 +86,10 @@
 }
 .conversation-start-person-name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--font-label);
   font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .conversation-start-person-access { flex: 0 0 auto; max-width: 52%; }
-.conversation-start-empty { margin: 0; color: var(--muted); font-size: var(--font-meta); }
+.conversation-start-empty { margin: 0; }
 .conversation-start-dialog-foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .conversation-start-dialog-foot > .ui-btn { flex: 1; }

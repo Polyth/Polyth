@@ -52,6 +52,7 @@ import { useShellMode } from "../../responsiveShell.ts";
 import { useElementWidth } from "../../useElementWidth.ts";
 import { resolveSessionStatus, type SessionStatusKind } from "../../sessionStatus.ts";
 import { displaySessionTitle } from "../../format.ts";
+import { sessionDisplayTitle } from "../../team.ts";
 import { tr } from "../../i18n/index.ts";
 import { motionIsReduced } from "../../motionPresence.ts";
 import { useExitGhost } from "../../exitGhost.ts";
@@ -92,7 +93,7 @@ function statusTone(kind: SessionStatusKind): "working" | "attention" | "failed"
 
 function sessionTitleOf(session: SessionProjection | undefined, sessionId: string | null): string {
   if (!sessionId) return tr("split.newChat");
-  return displaySessionTitle(session?.title ?? "", sessionId);
+  return displaySessionTitle(session ? sessionDisplayTitle(session) : "", sessionId);
 }
 
 /** Focus a chat shown in split view: it becomes the active chat in place. */
@@ -138,7 +139,7 @@ function useCompanionFeed(sessionId: string, session: SessionProjection | undefi
 }
 
 /** Show a split chat in a window of its own; the split closes around it. */
-export function popOutSplitSession(sessionId: string, projectId: string | null, after: () => void): void {
+function popOutSplitSession(sessionId: string, projectId: string | null, after: () => void): void {
   if (!openChatWindow(sessionId, projectId)) {
     setUiError(tr("window.blocked"));
     return;
@@ -177,15 +178,16 @@ function SplitPaneHeader({ sessionId, focused, onClose, onPopOut }: {
         <button
           ref={titleRef}
           type="button"
-          className="session-split-title session-split-title-button"
+          className="session-split-title ui-ellipsis session-split-title-button"
+          data-private=""
           title={title}
           aria-haspopup="dialog"
           aria-expanded={overview.open && overview.anchor === titleRef.current}
           aria-label={status ? tr("sessionStatus.sessionStatusValue", { title, status: status.label }) : title}
           onClick={(event) => { event.stopPropagation(); toggleSessionStatusPopover(titleRef.current, "header"); }}
         >{title}</button>
-      ) : <span className="session-split-title" title={title}>{title}</span>}
-      {projectName && activeProjectId && <span className="session-split-project">{projectName}</span>}
+      ) : <span className="session-split-title ui-ellipsis" data-private="" title={title}>{title}</span>}
+      {projectName && activeProjectId && <span className="session-split-project" data-private="">{projectName}</span>}
       <span className="session-split-actions">
         {onPopOut && sessionId && (
           <IconButton
@@ -286,7 +288,7 @@ function CompanionPane({ sessionId, side, enter: arrival, paneRef }: {
           <div className="conversation-composer-dock session-split-ghost-dock">
             <button type="button" className="session-split-ghost" data-tone={tone}>
               <span className="session-split-ghost-icon" aria-hidden="true"><UiIcon icon={ReplyIcon} size="sm" /></span>
-              <span className="session-split-ghost-text">{tr("split.replyHere")}</span>
+              <span className="session-split-ghost-text ui-ellipsis">{tr("split.replyHere")}</span>
               {status && tone !== "idle"
                 ? <span className="session-split-ghost-status" data-tone={tone}>{status.label}</span>
                 : <span className="session-split-ghost-hint">{tr("split.clickToFocus")}</span>}

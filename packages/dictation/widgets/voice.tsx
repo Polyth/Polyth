@@ -25,6 +25,7 @@ import {
   type OnDeviceSpeechAvailability,
   type SpeechRecognitionLike,
   type VoicePrefs,
+  speechChoiceFor,
 } from "@polyth/dictation";
 import { defineWidgetPlugin } from "../../../apps/web/src/widgets/catalog.ts";
 import type { MessageActionSlotMeta, WebPackageHost } from "@polyth/web-sdk";
@@ -34,12 +35,19 @@ import { api } from "@polyth/session/web-api";
 import { startStreamingDictation, type StreamingDictation } from "./dictationClient.ts";
 import { sendRecording, startRecording, type ActiveRecording, type Recording } from "./recordedDictation.ts";
 import { RecordingWave, WaveHistory, useWaveMotion, waveLevel } from "./recordingWave.tsx";
+import { keepScreenAwake } from "./screenAwake.ts";
 import { createSpeechOutput, primeSpeechOutput, type SpeechOutput, type SpeechOutputSettings } from "./speechOutput.ts";
 import { canStartDirectProvider, startDirectProvider } from "./directProviders.ts";
 import { announce } from "../../../apps/web/src/components/a11y/live.tsx";
-import { tr } from "../../../apps/web/src/i18n/index.ts";
+import { tr, type TranslationKey } from "../../../apps/web/src/i18n/index.ts";
 import ChatActionButton from "../../../apps/web/src/components/ChatActionButton.tsx";
 import { IconButton, MicIcon, PlayIcon, StopIcon } from "@polyth/web/ui";
+import { canConfigureVoice, loadVoiceGuide } from "./voiceGuideClient.ts";
+import {
+  VOICE_ENGINE_CHANGED_EVENT, micBlocker, micSetupContent, readableGuide, type MicSetupAction, type MicSetupContent,
+} from "./micSetup.ts";
+import MicSetupOverlay from "./MicSetupOverlay.tsx";
+import type { VoiceGuideView } from "../src/browser.ts";
 
 const read = (): string | null => {
   try { return localStorage.getItem(VOICE_PREFS_KEY); } catch { return null; }
@@ -78,7 +86,7 @@ export function useVoicePrefs(): VoicePrefs {
   );
 }
 
-export interface SpeechPlayback {
+interface SpeechPlayback {
   key: string | null;
   phase: "idle" | "loading" | "playing" | "error";
   error?: string;
@@ -92,7 +100,7 @@ function setSpeechPlayback(next: SpeechPlayback): void {
   for (const listener of [...speechListeners]) listener();
 }
 
-export function getSpeechPlayback(): SpeechPlayback {
+function getSpeechPlayback(): SpeechPlayback {
   return speechPlayback;
 }
 
@@ -113,12 +121,9 @@ const speechError = (error: unknown): string => {
 
 /** Settings the output reads at each chunk, so a slider moved mid-reply
  *  applies from the next sentence. */
-export const voiceOutputSettings = (): SpeechOutputSettings => ({
-  engine: voicePrefs.ttsEngine,
-  ...(voicePrefs.localVoice ? { localVoice: voicePrefs.localVoice } : {}),
-  ...(voicePrefs.localSpeaker !== undefined ? { localSpeaker: voicePrefs.localSpeaker } : {}),
-  lang: voicePrefs.lang,
-  ...(voicePrefs.voice ? { voice: voicePrefs.voice } : {}),
+const voiceOutputSettings = (text?: string): SpeechOutputSettings => ({
+  // The settings sample plays the voice being chosen, whatever it reads.
+  ...speechChoiceFor(voicePrefs, previewing ? undefined : text),
   rate: voicePrefs.rate,
   pitch: voicePrefs.pitch,
   volume: voicePrefs.volume,
@@ -181,7 +186,7 @@ export function speak(text: string, key = "voice.sample"): void {
   playSpeech(value, beginSpeech(key, true));
 }
 
-export function speakReply(text: string, key = "voice.reply"): void {
+function speakReply(text: string, key = "voice.reply"): void {
   const value = text.trim();
   if (!value) return;
   primeSpeechOutput();
@@ -222,7 +227,7 @@ export function readLastReply(): void {
   }
 }
 
-export function replyTextAt(sessionId: string, eventSeq: number): string {
+function replyTextAt(sessionId: string, eventSeq: number): string {
   return assistantReplyTextAt(getState().events[sessionId] ?? [], eventSeq);
 }
 
@@ -369,6 +374,12 @@ type RuntimeDictationSettings = {
   processingPolicy: DictationProcessingPolicy;
 };
 
+/** The service refused the key: a 401/403 from it, however the error arrived. */
+const refusedKey = (raw: unknown): boolean => {
+  const failed = raw as { code?: unknown; status?: unknown } | null;
+  return failed?.code === "invalid_credentials" || failed?.status === 401 || failed?.status === 403;
+};
+
 const boundedReason = (raw: unknown): string => {
   const s = raw instanceof Error ? raw.message : String(raw ?? tr("voice.microphoneError"));
   return s.length > 120 ? `${s.slice(0, 117)}…` : s;
@@ -423,12 +434,24 @@ export function toggleDictation(): boolean {
 
 let micOwners = 0;
 
+/** How often the open popover re-reads a running download. */
+const DOWNLOAD_POLL_MS = 2_000;
+/** A browser recognizer that ends sooner than this without a word counts as a
+ *  failed restart; after BROWSER_QUICK_END_LIMIT of them in a row the run ends. */
+const BROWSER_QUICK_END_MS = 1_500;
+const BROWSER_QUICK_END_LIMIT = 3;
+
+// Set while the package is installed; the widget itself gets no host.
+let openVoiceSetup: (sectionId?: "setup" | "listening") => void = () => {};
+
 function MicButton() {
   const prefs = useVoicePrefs();
   const composerScope = useSyncExternalStore(subscribeStore, composerScopeKey, composerScopeKey);
   const [phase, setPhase] = useState<MicPhase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [capability, setCapability] = useState<{ available: boolean; engine?: string; reason?: string } | null>(null);
+  const [capability, setCapability] = useState<{ available: boolean; engine?: string; reason?: string; live?: boolean } | null>(null);
+  // A failed key waits for the guide to say so, then opens its explanation once.
+  const [explainIssue, setExplainIssue] = useState(false);
   // undefined means server routing is still loading; null means an older or
   // unreachable settings endpoint, where local prefs remain a compatibility fallback.
   const [serverSelection, setServerSelection] = useState<RuntimeDictationSettings | null | undefined>(undefined);
@@ -447,6 +470,8 @@ function MicButton() {
   const [recordCapability, setRecordCapability] = useState<{ available: boolean; reason?: string } | null>(null);
   const browserTranscriptRef = useRef("");
   const browserCommitRef = useRef(false);
+  /** The person ended this browser dictation; the recognizer's end is final. */
+  const browserStopRef = useRef(false);
   const startGeneration = useRef(0);
   const originScopeRef = useRef<string | null>(null);
   const previousComposerScope = useRef(composerScope);
@@ -458,6 +483,14 @@ function MicButton() {
   if (!ownerRef.current) ownerRef.current = `dictation-mic:${++micOwners}`;
   const onDeviceRef = useRef<OnDeviceSpeechAvailability>("unavailable");
   const pressRef = useRef<{ at: number; started: boolean } | null>(null);
+  /** What the voice guide says about the engine; null until it is readable. */
+  const [guide, setGuide] = useState<{ view: VoiceGuideView; canConfigure: boolean } | null>(null);
+  const guideReads = useRef(0);
+  const engineReadyRef = useRef<boolean | undefined>(undefined);
+  /** Grows when an engine becomes able to hear, so routes are asked again. */
+  const [engineEpoch, setEngineEpoch] = useState(0);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setupFocusRef = useRef<HTMLElement | null>(null);
   const support = speechSupport(typeof window !== "undefined" ? window : undefined);
   const selectionReady = serverSelection !== undefined;
   const provider = serverSelection?.provider ?? prefs.dictationProvider;
@@ -481,8 +514,26 @@ function MicButton() {
     && (transport === "auto" || transport === "direct-browser");
   // Recording needs the server's engine. Until it answers the mic waits; if
   // it cannot take recordings (browser recognition), dictation stays live.
-  const recordPreferred = prefs.dictation && prefs.dictationMode === "record";
+  // An engine that hears only a finished recording shows no words while the
+  // person speaks, so it always records, whatever the preference says.
+  const batchOnly = !directCloud && capability?.available === true && capability.live === false;
+  const recordPreferred = prefs.dictation && (prefs.dictationMode === "record" || batchOnly);
   const recordMode = recordPreferred && recordCapability?.available === true;
+
+  /** An unreadable answer keeps what was known: the mic behaves as before. */
+  const readGuide = () => {
+    const read = ++guideReads.current;
+    void (async () => {
+      const view = readableGuide(await loadVoiceGuide().catch(() => null));
+      if (!view) return;
+      // Only a person who may change the server is offered a button for it.
+      const canConfigure = view.selection.listenReady ? true : await canConfigureVoice();
+      if (read !== guideReads.current) return;
+      if (view.selection.listenReady && engineReadyRef.current === false) setEngineEpoch((epoch) => epoch + 1);
+      engineReadyRef.current = view.selection.listenReady;
+      setGuide({ view, canConfigure });
+    })();
+  };
 
   // The mic is the only dictation indicator, so it carries the speech level
   // itself. The variable is written straight to the DOM: ~25 audio chunks a
@@ -536,6 +587,7 @@ function MicButton() {
   };
 
   useEffect(() => () => {
+    guideReads.current++;
     startGeneration.current++;
     originScopeRef.current = null;
     browserCommitRef.current = false;
@@ -573,6 +625,7 @@ function MicButton() {
     setPendingRecording(false);
     resetLevel();
     setError(null);
+    setSetupOpen(false);
     setPhase("idle");
   }, [composerScope]);
 
@@ -601,16 +654,28 @@ function MicButton() {
         if (!cancelled) setRecordCapability({ available: false, reason: boundedReason(e) });
       });
     return () => { cancelled = true; };
-  }, [recordPreferred, provider, transport, processingPolicy]);
+  }, [recordPreferred, provider, transport, processingPolicy, engineEpoch]);
 
-  // The recording's length, the only sign of progress while no words appear.
+  // How long the person has been dictating. A recording counts the audio it
+  // holds; live dictation counts from the moment the microphone opened.
   useEffect(() => {
-    if (phase !== "recording") return;
-    const tick = () => setElapsedMs(recorderRef.current?.elapsedMs() ?? 0);
+    if (phase !== "recording" && phase !== "listening") return;
+    const since = Date.now();
+    const tick = () => setElapsedMs(phase === "recording"
+      ? recorderRef.current?.elapsedMs() ?? 0
+      : Date.now() - since);
     tick();
     const timer = setInterval(tick, 250);
     return () => clearInterval(timer);
   }, [phase]);
+
+  // The screen stays on while the microphone is open: a phone that dims and
+  // locks mid-sentence hides the page, and a hidden page stops hearing.
+  const holdsScreen = phase === "starting" || phase === "listening" || phase === "recording";
+  useEffect(() => {
+    if (!holdsScreen) return;
+    return keepScreenAwake();
+  }, [holdsScreen]);
 
   useEffect(() => {
     if (!prefs.dictation) {
@@ -640,7 +705,32 @@ function MicButton() {
     prefs.processingPolicy,
     prefs.contextInjection,
     prefs.lang,
+    engineEpoch,
   ]);
+
+  useEffect(() => {
+    if (!prefs.dictation) {
+      guideReads.current++;
+      setGuide(null);
+      return;
+    }
+    readGuide();
+  // readGuide only touches refs/setters; these are the choices that move it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefs.dictation, prefs.guideRevision, prefs.dictationProvider, prefs.processingPolicy]);
+
+  // An engine switched elsewhere must not leave this mic on the old route:
+  // the person may just have stopped their audio going to that service.
+  useEffect(() => {
+    if (!prefs.dictation) return;
+    const changed = () => {
+      setEngineEpoch((epoch) => epoch + 1);
+      readGuide();
+    };
+    window.addEventListener(VOICE_ENGINE_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(VOICE_ENGINE_CHANGED_EVENT, changed);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefs.dictation]);
 
   // Probe once per language whether the browser can recognize on-device.
   // Starting reads only this cached answer, so the mic never waits on it.
@@ -684,7 +774,7 @@ function MicButton() {
       void api.dictationCapability().then((c) => { if (!cancelled) setCapability(c); });
     }
     return () => { cancelled = true; };
-  }, [prefs.dictation, selectionReady, directCloud, provider, transport, processingPolicy]);
+  }, [prefs.dictation, selectionReady, directCloud, provider, transport, processingPolicy, engineEpoch]);
 
   const providerOrBrowserAvailable = Boolean(capability?.available) || browserFallback;
   const availability: { available: boolean; reason?: string } =
@@ -700,6 +790,50 @@ function MicButton() {
         }
       : { available: true };
 
+  // Pressing the mic explains instead of capturing while nothing could come of
+  // it. A running dictation and a recording waiting to be resent keep theirs.
+  const blocker = !prefs.dictation || phase !== "idle" || pendingRecording ? null
+    : micBlocker(guide?.view ?? null, prefs.guideRevision, {
+      engineAvailable: recordMode || capability?.available === true,
+      deviceFallback: browserFallback,
+    });
+  // The server knows a key is missing or was refused: say so plainly, with the
+  // one place to fix it, before any audio is captured for nothing.
+  const issue = guide?.view.selection.listenIssue;
+  const keyIssue = prefs.dictation && phase === "idle" && blocker === null
+    && (issue === "needs-key" || issue === "key-rejected") ? issue : null;
+  const vendor = guide?.view.selection.listenLabel ?? tr("voice.speechService");
+  const issueSetup: MicSetupContent | null = keyIssue === null ? null : {
+    title: tr(keyIssue === "key-rejected" ? "voice.vendorRejectedKey" : "voice.vendorNeedsKey", { vendor }),
+    body: tr("voice.keyIssueBody"),
+    actions: guide?.canConfigure
+      ? [{ id: "key", label: tr("dictation.mic.keyAction") }, ...(browserFallback && support.stt ? [{ id: "start" as const, label: tr("dictation.mic.notSetUpStart") }] : [])]
+      : browserFallback && support.stt ? [{ id: "start", label: tr("dictation.mic.notSetUpStart") }] : [],
+    note: guide?.canConfigure ? null : tr("dictation.mic.askOwner"),
+  };
+  const setup = blocker !== null ? micSetupContent(
+    blocker,
+    { canConfigure: guide?.canConfigure === true, canStartNow: browserFallback },
+    (key, values) => tr(key as TranslationKey, values),
+  ) : issueSetup;
+
+  // A problem that went away takes its popover with it.
+  useEffect(() => {
+    if (setup === null) setSetupOpen(false);
+  }, [setup === null]);
+  useEffect(() => {
+    if (!explainIssue || setup === null) return;
+    setExplainIssue(false);
+    setSetupOpen(true);
+  }, [explainIssue, setup === null]);
+
+  useEffect(() => {
+    if (!setupOpen || blocker?.kind !== "downloading") return;
+    const timer = setInterval(readGuide, DOWNLOAD_POLL_MS);
+    return () => clearInterval(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setupOpen, blocker?.kind]);
+
   // Dictation state is carried by the mic itself, never by text beside it, so
   // this string exists only for the live region screen readers hear.
   const failure = error === null ? null
@@ -711,7 +845,7 @@ function MicButton() {
     : phase === "recording" ? tr("voice.recording")
     : phase === "transcribing" ? tr("voice.transcribing")
     : availability.available ? null
-    : availability.reason ?? null;
+    : setup?.title ?? availability.reason ?? null;
 
   const lastAnnounced = useRef<string | null>(null);
   useEffect(() => {
@@ -739,7 +873,11 @@ function MicButton() {
     recordRunRef.current = null;
     resetLevel();
     setPhase("idle");
-    setError(boundedReason(raw));
+    const refused = refusedKey(raw);
+    setError(refused ? tr("voice.vendorRejectedKey", { vendor: guide?.view.selection.listenLabel ?? tr("voice.speechService") }) : boundedReason(raw));
+    if (refused) setExplainIssue(true);
+    // If the engine turns out to need something, the next press says what.
+    readGuide();
   };
 
   /** Send a finished recording; a failure keeps it for the next press. */
@@ -772,7 +910,12 @@ function MicButton() {
       pendingRef.current = job;
       setPendingRecording(true);
       setPhase("idle");
-      setError(boundedReason(sendError));
+      const refused = refusedKey(sendError);
+      setError(refused ? tr("voice.vendorRejectedKey", { vendor: guide?.view.selection.listenLabel ?? tr("voice.speechService") }) : boundedReason(sendError));
+      if (refused) {
+        setExplainIssue(true);
+        readGuide();
+      }
     } finally {
       if (uploadRef.current === controller) uploadRef.current = null;
     }
@@ -781,6 +924,7 @@ function MicButton() {
   const stop = () => {
     const rec = recRef.current;
     if (rec) {
+      browserStopRef.current = true;
       setPhase("transcribing");
       try { rec.stop(); } catch (stopError) { fail(stopError); }
       return;
@@ -840,48 +984,26 @@ function MicButton() {
       fail(tr("voice.dictationUnsupported"));
       return;
     }
-    const rec = new Ctor();
-    rec.lang = language === "auto" ? navigator.language : language;
-    rec.continuous = true;
-    rec.interimResults = true;
+    const lang = language === "auto" ? navigator.language : language;
     // Prefer the browser's on-device recognizer when it has this language:
     // nothing leaves the machine and words arrive with less network delay.
     const onDevice = prefs.onDeviceSpeech && onDeviceRef.current === "available";
-    if (onDevice) rec.processLocally = true;
     // English browser recognition does not punctuate; spoken commands do.
     // The rewrite is deterministic, so the cumulative span stays consistent.
-    const punctuate = (text: string) => prefs.spokenPunctuation ? applySpokenPunctuation(text, rec.lang) : text;
+    const punctuate = (text: string) => prefs.spokenPunctuation ? applySpokenPunctuation(text, lang) : text;
+    const current = () => startGeneration.current === generation && composerScopeKey() === originScope;
     browserTranscriptRef.current = "";
     browserCommitRef.current = true;
-    rec.onresult = (e) => {
-      if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i]!;
-        if (r.isFinal) browserTranscriptRef.current = mergeTranscript(browserTranscriptRef.current, r[0].transcript);
-        else interim = mergeTranscript(interim, r[0].transcript);
-      }
-      pulseLevel();
-      publish(punctuate(mergeTranscript(browserTranscriptRef.current, interim)), false);
-    };
-    rec.onerror = (e) => {
-      if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
-      // Abort can synchronously trigger `onend` in some WebKit builds. Fence
-      // this recognizer before aborting so an error never commits its partial
-      // transcript through that callback.
-      startGeneration.current++;
-      browserCommitRef.current = false;
-      try { rec.abort(); } catch { /* recognition may already be closed */ }
-      recRef.current = null;
-      // An on-device pack that cannot serve this run is not retried on-device;
-      // the next start uses the browser's ordinary recognizer.
-      if (onDevice && (e.error === "language-not-supported" || e.error === "service-not-allowed")) {
-        onDeviceRef.current = "unavailable";
-      }
-      fail(e.error ?? tr("voice.microphoneError"));
-    };
-    rec.onend = () => {
-      if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
+    browserStopRef.current = false;
+    // Phone recognizers end a "continuous" session on their own: after a
+    // pause, when the audio route changes, when the screen turns. Each such
+    // end listens again on top of the words already heard, so the person
+    // sees one unbroken dictation. A recognizer that keeps ending at once
+    // without hearing anything (no permission outside a tap, a lost service)
+    // stops trying, and the run ends with what it has.
+    let quickEnds = 0;
+
+    const finish = () => {
       const commit = browserCommitRef.current;
       const text = punctuate(browserTranscriptRef.current.trim());
       const runId = runIdRef.current;
@@ -890,6 +1012,7 @@ function MicButton() {
       // keeps that stale callback from mutating a new/idle composer.
       startGeneration.current++;
       browserCommitRef.current = false;
+      browserStopRef.current = false;
       browserTranscriptRef.current = "";
       recRef.current = null;
       originScopeRef.current = null;
@@ -897,20 +1020,84 @@ function MicButton() {
       setPhase("idle");
       if (commit) requestComposerDictation({ runId, text, final: true });
     };
-    recRef.current = rec;
-    try {
-      rec.start();
-    } catch (startError) {
-      if (startGeneration.current === generation && composerScopeKey() === originScope) {
-        fail(startError);
+
+    const listen = (): unknown => {
+      const rec = new Ctor();
+      rec.lang = lang;
+      rec.continuous = true;
+      rec.interimResults = true;
+      if (onDevice) rec.processLocally = true;
+      const openedAt = Date.now();
+      let heard = false;
+      // Words this recognizer showed but never finalized. An end that was not
+      // asked for keeps them: they were on screen and the person said them.
+      let interim = "";
+      const mine = () => current() && recRef.current === rec;
+      rec.onresult = (e) => {
+        if (!mine()) return;
+        heard = true;
+        interim = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i]!;
+          if (r.isFinal) browserTranscriptRef.current = mergeTranscript(browserTranscriptRef.current, r[0].transcript);
+          else interim = mergeTranscript(interim, r[0].transcript);
+        }
+        pulseLevel();
+        publish(punctuate(mergeTranscript(browserTranscriptRef.current, interim)), false);
+      };
+      rec.onerror = (e) => {
+        if (!mine()) return;
+        // Silence and an interruption the person did not ask for end only
+        // this recognizer; `onend` follows and listens again.
+        if (!browserStopRef.current && (e.error === "no-speech" || e.error === "aborted")) return;
+        // Abort can synchronously trigger `onend` in some WebKit builds. Fence
+        // this recognizer before aborting so an error never commits its partial
+        // transcript through that callback.
+        startGeneration.current++;
+        browserCommitRef.current = false;
+        try { rec.abort(); } catch { /* recognition may already be closed */ }
+        recRef.current = null;
+        // An on-device pack that cannot serve this run is not retried on-device;
+        // the next start uses the browser's ordinary recognizer.
+        if (onDevice && (e.error === "language-not-supported" || e.error === "service-not-allowed")) {
+          onDeviceRef.current = "unavailable";
+        }
+        fail(e.error ?? tr("voice.microphoneError"));
+      };
+      rec.onend = () => {
+        if (!mine()) return;
+        if (interim) browserTranscriptRef.current = mergeTranscript(browserTranscriptRef.current, interim);
+        interim = "";
+        if (!browserStopRef.current && browserCommitRef.current) {
+          quickEnds = heard || Date.now() - openedAt >= BROWSER_QUICK_END_MS ? 0 : quickEnds + 1;
+          if (quickEnds < BROWSER_QUICK_END_LIMIT && listen() === null) return;
+        }
+        finish();
+      };
+      recRef.current = rec;
+      try {
+        rec.start();
+      } catch (startError) {
+        // Released before the abort, so its synchronous `onend` is not ours.
+        recRef.current = null;
+        try { rec.abort(); } catch { /* never started */ }
+        return startError;
       }
+      return null;
+    };
+
+    const startError = listen();
+    if (startError !== null) {
+      if (current()) fail(startError);
       return;
     }
-    if (startGeneration.current !== generation || composerScopeKey() !== originScope) {
+    if (!current()) {
+      const rec = recRef.current;
       recRef.current = null;
-      try { rec.abort(); } catch { /* already ended */ }
+      try { rec?.abort(); } catch { /* already ended */ }
       return;
     }
+    waveRef.current = null;
     setPhase("listening");
   };
 
@@ -921,8 +1108,11 @@ function MicButton() {
       const onPartial = (text: string) => {
         if (startGeneration.current === generation && composerScopeKey() === originScope) publish(text, false);
       };
+      const wave = new WaveHistory();
       const onLevel = (rms: number) => {
-        if (startGeneration.current === generation && composerScopeKey() === originScope) reportLevel(rms);
+        if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
+        reportLevel(rms);
+        wave.push(waveLevel(rms));
       };
       const onError = (error: unknown) => {
         if (startGeneration.current === generation && composerScopeKey() === originScope) fail(error);
@@ -959,6 +1149,7 @@ function MicButton() {
         return;
       }
       streamRef.current = stream;
+      waveRef.current = wave;
       setPhase("listening");
     } catch (startError) {
       if (startGeneration.current !== generation || composerScopeKey() !== originScope) return;
@@ -1018,15 +1209,8 @@ function MicButton() {
     }
   };
 
-  const start = () => {
-    const pending = pendingRef.current;
-    if (pending && composerScopeKey() === pending.originScope) {
-      // The press sends the kept recording again rather than starting anew.
-      originScopeRef.current = pending.originScope;
-      startGeneration.current++;
-      void sendRecorded(pending);
-      return;
-    }
+  /** Claim the microphone and fence the new run to this composer. */
+  const beginRun = () => {
     discardPending();
     setError(null);
     resetLevel();
@@ -1038,6 +1222,19 @@ function MicButton() {
     originScopeRef.current = originScope;
     runIdRef.current = `dictation:${++dictationRuns}`;
     const generation = ++startGeneration.current;
+    return { origin, originScope, generation };
+  };
+
+  const start = () => {
+    const pending = pendingRef.current;
+    if (pending && composerScopeKey() === pending.originScope) {
+      // The press sends the kept recording again rather than starting anew.
+      originScopeRef.current = pending.originScope;
+      startGeneration.current++;
+      void sendRecorded(pending);
+      return;
+    }
+    const { origin, originScope, generation } = beginRun();
     if (recordMode) {
       void startRecorder(generation, originScope, origin.activeSessionId);
     } else if (capability?.available) {
@@ -1058,10 +1255,32 @@ function MicButton() {
   };
   const release = () => (recRef.current || streamRef.current || recorderRef.current ? stop() : abandon());
 
+  const explain = () => {
+    setupFocusRef.current = controlRef.current?.querySelector("button") ?? null;
+    setSetupOpen(true);
+    readGuide();
+  };
+  const onSetupAction = (action: MicSetupAction) => {
+    setSetupOpen(false);
+    if (action === "setup" || action === "key") {
+      openVoiceSetup(action === "key" ? "listening" : "setup");
+      return;
+    }
+    // This device's recognizer needs nothing from the server, so it starts the
+    // same way on a device that may not change the server's settings. It runs
+    // inside this click: mobile WebKit only starts it on a tap.
+    const { originScope, generation } = beginRun();
+    startBrowser(generation, originScope);
+    // "Start now" is the person's choice for now: the next press dictates
+    // instead of asking again. Settings still shows what a full setup adds.
+    if (guide && prefs.guideRevision === undefined) setVoicePrefs({ guideRevision: guide.view.catalog.revision });
+  };
+
   const busy = phase === "starting" || phase === "transcribing";
   // Commands and window listeners outlive a render; they read the latest one.
-  const live = useRef({ phase, available: availability.available && !busy, start, release });
-  live.current = { phase, available: availability.available && !busy, start, release };
+  const blocked = setup !== null;
+  const live = useRef({ phase, available: availability.available && !busy, start, release, blocked, explain });
+  live.current = { phase, available: availability.available && !busy, start, release, blocked, explain };
 
   useEffect(() => {
     const controller: MicController = {
@@ -1071,7 +1290,12 @@ function MicButton() {
           current.release();
           return true;
         }
-        if (current.phase !== "idle" || !current.available) return false;
+        if (current.phase !== "idle") return false;
+        if (current.blocked) {
+          current.explain();
+          return true;
+        }
+        if (!current.available) return false;
         current.start();
         return true;
       },
@@ -1113,20 +1337,22 @@ function MicButton() {
   // space in the composer rail: the tooltip carries it on demand and `announce`
   // already delivered it to the live region.
   const detail = failure !== null ? failure
+    : setup !== null ? setup.title
     : availability.available ? null
     : availability.reason ?? null;
   // The mic is the whole control: no status text, no cancel and no retry
   // button beside it. Transcribed words go straight into the composer and the
-  // button brightens with the voice it hears. A recording shows no words until
-  // it stops, so the mic grows into a capsule carrying its take: the waveform
-  // of what it hears (a still dot where motion is reduced or the device runs
-  // in Low resource mode) and its length. A recording that failed to send
-  // stays on the mic, whose next press sends it again.
+  // button brightens with the voice it hears. While it hears, live or
+  // recording, the mic grows into a capsule carrying the take: the waveform
+  // of what it hears (a dot pulsing with recognized words where no audio
+  // level exists, still where motion is reduced or the device runs in Low
+  // resource mode) and how long the person has been dictating. A recording
+  // that failed to send stays on the mic, whose next press sends it again.
   const wave = waveRef.current;
   return (
     <span
       ref={controlRef}
-      className={`mic-control mic-${error ? "failed" : phase}${pendingRecording ? " has-recording" : ""}`}
+      className={`mic-control mic-${error ? "failed" : phase}${capturing ? " mic-capturing" : ""}${pendingRecording ? " has-recording" : ""}`}
     >
       <IconButton
         type="button"
@@ -1138,7 +1364,8 @@ function MicButton() {
         title={detail ?? action}
         pressed={capturing}
         busy={phase === "transcribing" && recordMode}
-        disabled={!availability.available || busy}
+        disabled={busy || (!availability.available && !blocked)}
+        {...(blocked ? { "aria-haspopup": "dialog" as const, "aria-expanded": setupOpen } : {})}
         onKeyDown={(event) => {
           // Esc on the mic drops a recording that is waiting to be resent.
           if (event.key !== "Escape" || phase !== "idle" || !pendingRef.current) return;
@@ -1151,7 +1378,8 @@ function MicButton() {
           // press itself and a long hold works as push-to-talk. Touch keeps
           // tap-to-toggle: mobile WebKit unlocks audio only when a tap ends.
           if (event.button !== 0 || event.pointerType === "touch") return;
-          if (phase !== "idle" || !availability.available || busy) return;
+          // A blocked mic explains on the click that ends the press.
+          if (phase !== "idle" || !availability.available || busy || blocked) return;
           const press = { at: Date.now(), started: true };
           pressRef.current = press;
           // Resending a kept recording is a plain press, never push-to-talk.
@@ -1174,14 +1402,24 @@ function MicButton() {
           // The press already started (and maybe ended) this dictation.
           if (press?.started && event.detail !== 0) return;
           if (capturing) stop();
+          else if (blocked) explain();
           else start();
         }}
       />
-      {phase === "recording" && (
+      {capturing && (
         <span className="mic-take" aria-hidden="true">
           {waveMotion && wave ? <RecordingWave history={wave} /> : <span className="mic-take-dot" />}
           <span className="mic-timer">{formatElapsed(elapsedMs)}</span>
         </span>
+      )}
+      {setupOpen && setup && (
+        <MicSetupOverlay
+          content={setup}
+          anchorRef={controlRef}
+          restoreFocusRef={setupFocusRef}
+          onAction={onSetupAction}
+          onClose={() => setSetupOpen(false)}
+        />
       )}
     </span>
   );
@@ -1215,6 +1453,8 @@ const VOICE_WIDGET_PLUGIN = defineWidgetPlugin({
 
 export function installVoice(host: WebPackageHost): () => void {
   uninstallVoice?.();
+  const openSetup = (sectionId: "setup" | "listening" = "setup") => host.navigation?.openSettingsPage("voice", { sectionId });
+  openVoiceSetup = openSetup;
   const unregisterWidget = host.widgets.registerPlugin(VOICE_WIDGET_PLUGIN);
   const unregisterReadReply = host.slots.register({
     slot: "session.message.actions",
@@ -1234,6 +1474,7 @@ export function installVoice(host: WebPackageHost): () => void {
     stopSpeaking();
     unregisterReadReply();
     unregisterWidget();
+    if (openVoiceSetup === openSetup) openVoiceSetup = () => {};
     if (uninstallVoice === current) uninstallVoice = null;
   };
   uninstallVoice = current;

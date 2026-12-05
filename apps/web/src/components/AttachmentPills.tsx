@@ -186,7 +186,7 @@ function AttachmentThumb({ url }: { url: string }) {
 
 /** A removed card's restore slot: the width the card had, and whether the
  *  slot is already on its way out. */
-export interface RemovedAttachmentSlot {
+interface RemovedAttachmentSlot {
   width: number;
   leaving: boolean;
 }

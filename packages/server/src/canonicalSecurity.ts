@@ -37,7 +37,7 @@ import {
   createCanonicalProviderSecrets,
 } from "./providerHost.ts";
 
-export interface CanonicalSecurityOptions {
+interface CanonicalSecurityOptions {
   dataDir: string;
   /** Canonical browser origin. Never derive this from Host/X-Forwarded-* input. */
   origin: string;

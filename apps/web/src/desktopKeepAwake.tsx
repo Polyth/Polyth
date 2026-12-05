@@ -27,13 +27,13 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export function useKeepAwakeState(): DesktopKeepAwakeState | null {
+function useKeepAwakeState(): DesktopKeepAwakeState | null {
   return useSyncExternalStore(subscribe, () => state, () => null);
 }
 
 type KeepAwakeView = "off" | "armed" | "active";
 
-export function keepAwakeView(current: DesktopKeepAwakeState): KeepAwakeView {
+function keepAwakeView(current: DesktopKeepAwakeState): KeepAwakeView {
   if (current.active) return "active";
   return current.enabled ? "armed" : "off";
 }

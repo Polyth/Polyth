@@ -18,12 +18,13 @@ import type {
 } from "./reduce.ts";
 import { resolveSessionStatus, type SessionRowStatus } from "./sessionStatus.ts";
 import { firstUserTextCached } from "./utils.ts";
+import { sessionDisplayTitle } from "./team.ts";
 
 export const ISLAND_RECENT_LIMIT = 8;
-export const ISLAND_PEER_LIMIT = 2;
-export const ISLAND_PROMPT_EXCERPT = 88;
+const ISLAND_PEER_LIMIT = 2;
+const ISLAND_PROMPT_EXCERPT = 88;
 
-export type IslandKind = "request" | "task" | "peer" | "session";
+type IslandKind = "request" | "task" | "peer" | "session";
 
 export interface IslandItem {
   id: string;
@@ -34,7 +35,7 @@ export interface IslandItem {
   tone?: string;
 }
 
-export interface IslandLabels {
+interface IslandLabels {
   task: string;
   request: string;
   session: string;
@@ -45,7 +46,7 @@ export interface IslandLabels {
 
 export type IslandTask = TaskListState["items"][number];
 
-export interface RecentSessionDayGroup {
+interface RecentSessionDayGroup {
   key: string;
   label: string;
   sessions: SessionProjection[];
@@ -87,7 +88,7 @@ export function groupRecentSessionsByDay(
   return groups;
 }
 
-export type SessionLocation = Pick<SessionProjection, "isolation" | "branch" | "worktreePath">;
+type SessionLocation = Pick<SessionProjection, "isolation" | "branch" | "worktreePath">;
 
 /** A managed isolation is also a worktree-backed session, so callers can
  * render both the branch and lock affordances without inferring from color. */
@@ -100,7 +101,7 @@ export function hasWorktreeSession(session: SessionLocation): boolean {
   return Boolean(session.worktreePath) || isIsolatedSession(session);
 }
 
-export interface ProjectSessionStatusCounts {
+interface ProjectSessionStatusCounts {
   active: number;
   waiting: number;
   unread: number;
@@ -199,7 +200,7 @@ export function requestLabel(permission: PendingPermission): string {
     || "";
 }
 
-export function questionLabel(question: PendingQuestion): string {
+function questionLabel(question: PendingQuestion): string {
   const first = question.questions[0];
   if (!first) return "";
   for (const key of ["prompt", "question", "text", "message", "title"] as const) {
@@ -220,7 +221,7 @@ export function sessionTitleOf(
   session: SessionProjection,
   events: Record<string, readonly SessionEvent[] | undefined>,
 ): string {
-  return displaySessionTitle(session.title, session.id, firstUserTextCached(events[session.id]) ?? draftTitleSource(session));
+  return displaySessionTitle(sessionDisplayTitle(session), session.id, firstUserTextCached(events[session.id]) ?? draftTitleSource(session));
 }
 
 export function notablePeers(

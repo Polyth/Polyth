@@ -23,6 +23,11 @@ type Catalog = {
   harnessName?: string;
   /** Why the model list looks the way it does, for honest composer copy. */
   discovery: RuntimeCatalogDiscovery;
+  /** When the server itself last gave this answer, on this browser's clock.
+   *  Absent on a copy whose age is unknown: the server's own last-known
+   *  catalog, or rows restored from storage. Such a copy is asked again at
+   *  the next sign of interest instead of being trusted for its cache life. */
+  checkedAt?: number;
 };
 /** The reason the composer shows when a route has no ready engine. Paired with
  *  `code: "no-engine"`; callers branch on the code, never on this string. */
@@ -92,6 +97,68 @@ const NETWORK_FAILURE_REASON = "Can't reach Polyth. Retrying…";
  *  without waiting for the user to reconnect; after that the last known
  *  catalog stays on screen and the regular retry signals remain armed. */
 const EMPTY_RETRY_DELAYS_MS = [1_200, 3_000, 7_000, 15_000] as const;
+// A stored catalog paints at once, and is asked again when someone shows
+// interest in it. The caches above decide what may be painted without a
+// request; these ages decide when a painted answer is checked against the
+// server. Without them a catalog changed outside this page (a provider added
+// or removed in the harness's own configuration, a CLI update) stayed on
+// screen for the cache's whole life while Harness settings showed the new one.
+/** Opening the model picker asks again about its own route after this long.
+ *  It matches the server's trust window for one native discovery, so the
+ *  question costs the harness at most one probe per window. */
+const CATALOG_FRESH_MS = 5 * 60_000;
+/** The other harnesses the picker lists are asked less often, one at a time. */
+const OTHER_CATALOG_FRESH_MS = 30 * 60_000;
+/** A mounted route asks again by itself (on mount and on return to the
+ *  foreground) only after this long, so navigation alone starts no probes. */
+const PASSIVE_CATALOG_FRESH_MS = 60 * 60_000;
+/** One question per catalog in this window, whatever the answer was. */
+const CATALOG_ASK_COOLDOWN_MS = 60_000;
+const catalogAskedAt = new Map<string, number>();
+const previewFlights = new Map<string, Promise<void>>();
+const liveFlights = new Map<string, Promise<Catalog>>();
+/** Which harness each cached live-session answer describes. */
+const liveCatalogHarness = new Map<string, string>();
+const catalogAge = (catalog: Catalog | undefined): number =>
+  catalog?.checkedAt === undefined ? Infinity : Math.max(0, Date.now() - catalog.checkedAt);
+const catalogContent = (catalog: Catalog): string =>
+  JSON.stringify([catalog.models, catalog.agents, catalog.nativeDefault, catalog.discovery.state]);
+/** Whether two answers would paint the same picker. */
+const sameCatalog = (left: Catalog, right: Catalog): boolean => left === right
+  || (left.harnessId === right.harnessId
+    && left.harnessName === right.harnessName
+    && left.ready === right.ready
+    && JSON.stringify(left.discovery) === JSON.stringify(right.discovery)
+    && catalogContent(left) === catalogContent(right));
+// A replaced catalog changes what mounted pickers show without emptying every
+// other cache, so it has its own counter beside the invalidation `revision`.
+let contentVersion = 0;
+const contentListeners = new Set<() => void>();
+const notifyCatalogContent = (): void => {
+  contentVersion++;
+  for (const listener of [...contentListeners]) listener();
+};
+const subscribeCatalogContent = (listener: () => void): (() => void) => {
+  contentListeners.add(listener);
+  return () => { contentListeners.delete(listener); };
+};
+const useCatalogContent = (): number => useSyncExternalStore(subscribeCatalogContent, () => contentVersion);
+const interestListeners = new Set<(maxAgeMs: number, reconnect?: boolean) => void>();
+/** Someone is looking at the model list (the picker opened): ask the server
+ *  again about every mounted catalog older than its freshness window. The
+ *  stored list stays on screen meanwhile and is replaced only if it differs. */
+export function refreshRuntimeCatalogs(): void {
+  for (const listener of [...interestListeners]) listener(CATALOG_FRESH_MS);
+}
+/** The composer's Reconnect: the person disputes what the route shows. Every
+ *  mounted route asks again now, past its age and cooldown, and a draft route
+ *  waits for a native check instead of the server's last discovery, which is
+ *  the answer in dispute. A failed request is retried separately
+ *  (`retryUnavailableRuntimeCatalogs`); a successful "set up a provider"
+ *  answer is not a failure, so without this Reconnect could not clear it. */
+export function recheckRuntimeCatalogs(): void {
+  for (const listener of [...interestListeners]) listener(0, true);
+}
 export function subscribeRuntimeCatalogInvalidations(listener: () => void): () => void {
   invalidationListeners.add(listener);
   return () => { invalidationListeners.delete(listener); };
@@ -101,6 +168,8 @@ export function resetRuntimeCatalogMemory(notify = true): void {
   harnessCache.clear();
   rosterCache.clear();
   answeredAt.clear();
+  catalogAskedAt.clear();
+  liveCatalogHarness.clear();
   revision++;
   if (notify) for (const listener of listeners) listener();
 }
@@ -197,7 +266,7 @@ export function readHarnessRoster(options: Pick<SnapshotRequest, "projectId" | "
 }
 /** This project's harness roster, or undefined until it is known. */
 function useHarnessRoster(projectId: string | undefined, spaceId?: string): HarnessRosterItem[] | undefined {
-  const catalogRevision = useCatalogRevision();
+  useCatalogRevision();
   const key = projectId ? rosterKey({ projectId, spaceId }) : "";
   const [result, setResult] = useState<{ key: string; rows: HarnessRosterItem[] }>();
   useEffect(() => {
@@ -221,6 +290,13 @@ export function useVisibleHarnessIds(projectId: string | undefined, spaceId?: st
   return useMemo(() => rows ? new Set(rows.map((row) => row.identity.id)) : undefined, [rows]);
 }
 const NO_HARNESS_COLORS: ReadonlyMap<string, string> = new Map();
+/** A harness's display name from this project's roster (the names its tabs
+ *  show); undefined until the roster is known or when it lists no such harness. */
+export function useHarnessName(projectId: string | undefined, spaceId: string | undefined, harnessId: string | undefined): string | undefined {
+  const rows = useHarnessRoster(projectId, spaceId);
+  return harnessId ? rows?.find((row) => row.identity.id === harnessId)?.identity.name : undefined;
+}
+
 /** Each harness profile's color by harness id (`harnessColor`), so a logo
  *  outside the picker tabs shows the same tint. Empty until the roster is
  *  known; a harness without a color is absent. */
@@ -281,11 +357,19 @@ export function peekLastKnownHarnessSnapshots(options: Pick<SnapshotRequest, "pr
   return lastKnownHarnesses.peek(snapshotPresentationKey({ projectId: options.projectId, spaceId: options.spaceId }))
     ?? (options.spaceId ? lastKnownHarnesses.peek(spaceLastKnownKey(options.spaceId)) : undefined);
 }
-const reusablePersistedSnapshots = (rows: HarnessSnapshot[]): boolean =>
+/** A harness in one of these states cannot send until a native check says
+ *  otherwise, and the person usually acts outside this page to change it. */
+const SEND_BLOCKING_STATES: ReadonlySet<string> = new Set(["setup-required", "auth-required"]);
+const reusablePersistedSnapshots = (rows: HarnessSnapshot[], options: SnapshotRequest): boolean =>
   // Metadata is presentation, not execution authority. An `unknown` native
   // auth state (Antigravity is one example) is still useful to paint instantly;
   // the switch boundary re-verifies readiness before creating a runtime.
-  rows.every((row) => !["starting", "degraded", "offline"].includes(row.availability.state));
+  rows.every((row) => !["starting", "degraded", "offline"].includes(row.availability.state))
+  // A route's own harness that could not send is asked again on every load.
+  // Repainting the stored "set up a provider" kept the composer blocked for
+  // the copy's whole life after one discovery during a cold start, while the
+  // server already answered ready. Rosters keep painting such rows instantly.
+  && !(options.harnessId && rows.some((row) => SEND_BLOCKING_STATES.has(row.availability.state)));
 
 export function readHarnessSnapshots(options: SnapshotRequest): Promise<HarnessSnapshot[]> {
   const requestRevision = revision;
@@ -310,17 +394,27 @@ export function readHarnessSnapshots(options: SnapshotRequest): Promise<HarnessS
         harnessCache.write(key, rows);
         answeredAt.set(key, Date.now());
         rememberHarnessSnapshots(options, rows);
+        // One harness's detail answer is also what the pickers list for it.
+        if (options.harnessId && (options.detail || options.verify) && rows[0]) adoptHarnessCatalog(rows[0]);
+        confirmLastKnownCatalog(options, rows);
       }
       return rows;
     });
   }
-  if (!options.force) return harnessCache.read(snapshotRequestKey(options), async () => {
-    const persisted = persistedHarnesses.peek(snapshotPresentationKey(options));
-    if (persisted && reusablePersistedSnapshots(persisted)) return persisted;
-    const rows = await api.get<HarnessSnapshot[]>(`/api/harnesses/snapshots?${query}`);
-    if (revision === requestRevision) rememberHarnessSnapshots(options, rows);
-    return rows;
-  });
+  if (!options.force) {
+    const key = snapshotRequestKey(options);
+    return harnessCache.read(key, async () => {
+      const persisted = persistedHarnesses.peek(snapshotPresentationKey(options));
+      if (persisted && reusablePersistedSnapshots(persisted, options)) return persisted;
+      const rows = await api.get<HarnessSnapshot[]>(`/api/harnesses/snapshots?${query}`);
+      if (revision === requestRevision) {
+        rememberHarnessSnapshots(options, rows);
+        answeredAt.set(key, Date.now());
+        confirmLastKnownCatalog(options, rows);
+      }
+      return rows;
+    });
+  }
   // Fetch first: invalidating before the forced response arrives lets
   // subscribers immediately refill the old server-side snapshot. Seed the
   // new revision before notifying them so they reuse this authoritative read.
@@ -380,6 +474,177 @@ const catalogFromSnapshot = (snapshot: HarnessSnapshot | undefined, harnessId?: 
   };
 };
 
+const contentByCatalog = new WeakMap<Catalog, string>();
+const catalogContentOf = (catalog: Catalog): string => {
+  let content = contentByCatalog.get(catalog);
+  if (content === undefined) contentByCatalog.set(catalog, content = catalogContent(catalog));
+  return content;
+};
+/** Keep one preview catalog under every scope a picker may ask for it by: the
+ *  returned project with and without its Space and cwd, in memory and in the
+ *  day-long store. A context-free bootstrap request is scoped by the server,
+ *  so its result is aliased under the returned identity and later project/
+ *  Space consumers hit the same value without treating default-context data
+ *  as global truth. `auto` also files it as the project's Auto route.
+ *
+ *  A first read only seeds the memory aliases (`replace: false`). It never
+ *  awaits or overwrites one: an alias can be another scope's read still in
+ *  flight (the composer carries Space + cwd, the project preload neither),
+ *  and that read aliases this key back. Awaiting it deadlocked both reads and
+ *  left the picker on "Loading…" for good. It reports `added` when it seeded
+ *  an alias nobody held. A newer direct answer replaces every alias and
+ *  reports whether the pickers were holding something else. */
+const storePreviewCatalog = (
+  snapshot: HarnessSnapshot,
+  harnessId: string,
+  catalog: Catalog,
+  options: { auto: boolean; replace: boolean; requestKey?: string },
+): "unchanged" | "added" | "replaced" => {
+  const { projectId, spaceId, cwd } = snapshot.context;
+  let outcome: "unchanged" | "added" | "replaced" = "unchanged";
+  const compare = (held: Catalog | undefined) => {
+    if (held === undefined) {
+      if (outcome === "unchanged") outcome = "added";
+    } else if (held !== catalog && catalogContentOf(held) !== catalogContentOf(catalog)) outcome = "replaced";
+  };
+  for (const route of options.auto ? [undefined, harnessId] : [harnessId]) {
+    for (const alias of new Set([
+      previewCatalogKey(projectId, route),
+      previewCatalogKey(projectId, route, spaceId),
+      previewCatalogKey(projectId, route, undefined, cwd),
+      previewCatalogKey(projectId, route, spaceId, cwd),
+    ])) {
+      if (alias === options.requestKey) continue;
+      const held = catalogCache.peek(alias);
+      if (options.replace) {
+        compare(held);
+        catalogCache.write(alias, catalog);
+      } else if (held === undefined) {
+        catalogCache.write(alias, catalog);
+        if (outcome === "unchanged") outcome = "added";
+      }
+    }
+    for (const alias of [
+      previewPresentationKey(projectId, route, spaceId, cwd),
+      previewPresentationKey(projectId, route, spaceId),
+    ]) {
+      if (options.replace) compare(persistedCatalogs.peekStale(alias));
+      persistedCatalogs.write(alias, catalog);
+    }
+  }
+  return outcome;
+};
+
+/** A direct detail answer for one harness is also what the pickers list for
+ *  it. Store it under every preview scope and tell mounted pickers when it
+ *  differs from what they hold, so Harness settings and the model picker
+ *  show the same list without either emptying the other's caches. */
+const adoptHarnessCatalog = (snapshot: HarnessSnapshot, auto = false): void => {
+  // The server's last-known copy is not an answer; `confirmLastKnownCatalog`
+  // waits for the real one.
+  if (snapshot.stale) return;
+  const harnessId = snapshot.identity.id;
+  const catalog: Catalog = { ...catalogFromSnapshot(snapshot, harnessId), checkedAt: Date.now() };
+  // An unreachable harness is not a catalog; the route's own read reports it.
+  if (catalog.discovery.state === "unavailable") return;
+  const outcome = storePreviewCatalog(snapshot, harnessId, catalog, { auto, replace: true });
+  if (outcome === "unchanged") return;
+  // The harness lists something else now, so what its open chats were told
+  // earlier is asked again as well (only by the chats still on screen).
+  if (outcome === "replaced") {
+    for (const [key, id] of liveCatalogHarness) {
+      if (id !== harnessId) continue;
+      liveCatalogHarness.delete(key);
+      catalogCache.delete(key);
+    }
+  }
+  notifyCatalogContent();
+};
+
+/** The server answers a detail read at once with the catalog it discovered
+ *  last (`stale`) and re-discovers behind that answer. Join that discovery
+ *  with a verifying read, which waits for the native answer and starts no
+ *  second probe, so the last-known copy is replaced instead of being kept for
+ *  the cache's whole life. A harness that stays degraded is asked once per
+ *  cooldown. */
+const confirmLastKnownCatalog = (options: SnapshotRequest, rows: HarnessSnapshot[]): void => {
+  if (!options.harnessId || !options.detail || options.verify || rows[0]?.stale !== true) return;
+  const key = `confirm:${snapshotPresentationKey(options)}`;
+  if (Date.now() - (catalogAskedAt.get(key) ?? 0) < CATALOG_ASK_COOLDOWN_MS) return;
+  catalogAskedAt.set(key, Date.now());
+  void readHarnessSnapshots({ ...options, force: false, fresh: false, verify: true }).catch(() => undefined);
+};
+
+const readAutoSnapshots = (projectId: string | undefined): Promise<HarnessSnapshot[]> =>
+  api.get<HarnessSnapshot[]>(`/api/harnesses/snapshots?${new URLSearchParams({
+    ...(projectId ? { projectId } : {}), auto: "1", detail: "1",
+  })}`);
+
+/** Who asks about a preview catalog: interest in another harness's list, the
+ *  route showing the list, or the person pressing Reconnect on that route. */
+type PreviewAsker = "interest" | "route" | "reconnect";
+/** Ask the server again about a preview catalog the pickers already hold once
+ *  it is older than `maxAgeMs`. The held list stays on screen; the answer
+ *  replaces it only when it differs. Nothing held means the route's own first
+ *  read is already asking. */
+const revalidatePreviewCatalog = (
+  projectId: string | undefined,
+  harnessId: string | undefined,
+  spaceId: string | undefined,
+  cwd: string | undefined,
+  maxAgeMs: number,
+  // A route judges only its own preview copies: at mount its first read is
+  // still in flight, and a snapshot row standing in for it has no known age.
+  held: Catalog | undefined = catalogCache.peek(previewCatalogKey(projectId, harnessId, spaceId, cwd))
+    ?? persistedCatalogs.peekStale(previewPresentationKey(projectId, harnessId, spaceId, cwd)),
+  asker: PreviewAsker = "interest",
+): Promise<void> => {
+  const reconnect = asker === "reconnect";
+  // Reconnect asks even with nothing held: an answer that could not send (a
+  // setup or sign-in cause) is shown from the snapshot and never stored here.
+  if (!held && !reconnect) return Promise.resolve();
+  // A route with no usable model cannot send, so its stored answer is never
+  // trusted for its age: one discovery during a cold start or engine update
+  // otherwise stayed on screen past every fix. It waits for a native check
+  // instead of the server's last discovery. Other harnesses keep their windows.
+  const blocked = asker !== "interest" && (!held || held.models.length === 0);
+  if (!blocked && !reconnect && held && catalogAge(held) <= maxAgeMs) return Promise.resolve();
+  const flightKey = previewPresentationKey(projectId, harnessId, spaceId, cwd);
+  const running = previewFlights.get(flightKey);
+  if (running) return running;
+  if (!reconnect && Date.now() - (catalogAskedAt.get(flightKey) ?? 0) < CATALOG_ASK_COOLDOWN_MS) return Promise.resolve();
+  catalogAskedAt.set(flightKey, Date.now());
+  const verify = blocked || reconnect;
+  const requestRevision = revision;
+  const flight = (harnessId
+    // A fresh read adopts its own answer, or confirms a last-known one; a
+    // verifying read adopts the native answer it waited for.
+    ? readHarnessSnapshots({ projectId, harnessId, spaceId, cwd, detail: true, ...(verify ? { verify: true } : { fresh: true }) }).then(() => undefined)
+    : readAutoSnapshots(projectId).then(async (rows) => {
+        const snapshot = rows[0];
+        if (!snapshot || revision !== requestRevision || (cwd && snapshot.context.cwd !== cwd)) return;
+        if (verify) {
+          const [checked] = await readHarnessSnapshots({ projectId, harnessId: snapshot.identity.id, spaceId, cwd, detail: true, verify: true });
+          if (checked && revision === requestRevision) adoptHarnessCatalog(checked, true);
+        } else if (snapshot.stale) confirmLastKnownCatalog({ projectId, harnessId: snapshot.identity.id, spaceId, cwd, detail: true }, rows);
+        else adoptHarnessCatalog(snapshot, true);
+      })
+  ).catch(() => undefined).finally(() => { previewFlights.delete(flightKey); });
+  previewFlights.set(flightKey, flight);
+  return flight;
+};
+
+/** One request per live session route, however many surfaces show it. */
+const readLiveCatalog = (key: string, sessionId: string): Promise<Catalog> => {
+  const running = liveFlights.get(key);
+  if (running) return running;
+  const flight = api.get<Catalog>(`/api/runtime-catalog?sessionId=${encodeURIComponent(sessionId)}`)
+    .then((catalog): Catalog => ({ ...catalog, checkedAt: Date.now() }))
+    .finally(() => { if (liveFlights.get(key) === flight) liveFlights.delete(key); });
+  liveFlights.set(key, flight);
+  return flight;
+};
+
 /** Selected-route metadata may use a bounded native catalog probe, but it does
  * not bind the canonical session, create an execution leg, or send a turn. */
 const readPreviewCatalog = (projectId?: string, harnessId?: string, spaceId?: string, cwd?: string): Promise<Catalog> => {
@@ -388,9 +653,7 @@ const readPreviewCatalog = (projectId?: string, harnessId?: string, spaceId?: st
   const persisted = persistedCatalogs.peek(previewPresentationKey(projectId, harnessId, spaceId, cwd));
   if (persisted) return catalogCache.read(requestKey, async () => persisted);
   return catalogCache.read(requestKey, async () => {
-    const autoSnapshots = () => api.get<HarnessSnapshot[]>(`/api/harnesses/snapshots?${new URLSearchParams({
-      ...(projectId ? { projectId } : {}), auto: "1", detail: "1",
-    })}`);
+    const autoSnapshots = () => readAutoSnapshots(projectId);
     const snapshots = harnessId
       ? await readHarnessSnapshots({ projectId, harnessId, spaceId, cwd, detail: true }).catch((error: unknown) => {
           // The snapshot route's only other 404 is a missing project.
@@ -411,7 +674,22 @@ const readPreviewCatalog = (projectId?: string, harnessId?: string, spaceId?: st
       throw new Error("Project context changed while discovering models");
     }
     const resolvedHarnessId = snapshot?.identity.id ?? harnessId;
-    const catalog = catalogFromSnapshot(snapshot, resolvedHarnessId);
+    // Only an answer the server gave directly carries its time. Its last-known
+    // catalog (`stale`) and rows restored from storage have no known age, so
+    // the next sign of interest asks again.
+    const checkedAt = !snapshot || snapshot.stale
+      ? undefined
+      : harnessId
+        ? answeredAt.get(snapshotRequestKey({ projectId, harnessId, spaceId, cwd, detail: true }))
+        : Date.now();
+    const catalog: Catalog = {
+      ...catalogFromSnapshot(snapshot, resolvedHarnessId),
+      ...(checkedAt !== undefined ? { checkedAt } : {}),
+    };
+    // The Auto route has no harness of its own to confirm a last-known answer by.
+    if (!harnessId && snapshot?.stale && resolvedHarnessId) {
+      confirmLastKnownCatalog({ projectId, harnessId: resolvedHarnessId, spaceId, cwd, detail: true }, snapshots);
+    }
     // A transient discovery failure is not page-lifetime truth. Reject it so
     // createCatalogCache evicts the flight and a later restored-project mount
     // or harness switch can retry instead of preserving "No models found"
@@ -425,35 +703,12 @@ const readPreviewCatalog = (projectId?: string, harnessId?: string, spaceId?: st
         discoveryCode: catalog.discovery.code,
       });
     }
-    // A context-free bootstrap request is scoped by the server. Alias its
-    // result under the returned identity so later project/Space consumers hit
-    // the same value without treating default-context data as global truth.
     if (snapshot && resolvedHarnessId && revision === requestRevision) {
-      const aliases = new Set<string>();
-      for (const aliasHarnessId of harnessId ? [resolvedHarnessId] : [undefined, resolvedHarnessId]) {
-        aliases.add(previewCatalogKey(snapshot.context.projectId, aliasHarnessId));
-        aliases.add(previewCatalogKey(snapshot.context.projectId, aliasHarnessId, snapshot.context.spaceId));
-        aliases.add(previewCatalogKey(snapshot.context.projectId, aliasHarnessId, undefined, snapshot.context.cwd));
-        aliases.add(previewCatalogKey(snapshot.context.projectId, aliasHarnessId, snapshot.context.spaceId, snapshot.context.cwd));
-      }
-      // Seed, never await: an alias can be another scope's read still in
-      // flight (the composer carries Space + cwd, the project preload neither),
-      // and that read aliases this key back. Awaiting it deadlocked both reads
-      // and left the picker on "Loading…" for good. A fresh value is kept.
-      for (const alias of aliases) {
-        if (alias !== requestKey && catalogCache.peek(alias) === undefined) catalogCache.write(alias, catalog);
-      }
-      const persistedAliases = new Set([
-        previewPresentationKey(snapshot.context.projectId, resolvedHarnessId, snapshot.context.spaceId, snapshot.context.cwd),
-        previewPresentationKey(snapshot.context.projectId, resolvedHarnessId, snapshot.context.spaceId),
-        ...(!harnessId
-          ? [
-              previewPresentationKey(snapshot.context.projectId, undefined, snapshot.context.spaceId, snapshot.context.cwd),
-              previewPresentationKey(snapshot.context.projectId, undefined, snapshot.context.spaceId),
-            ]
-          : []),
-      ]);
-      for (const alias of persistedAliases) persistedCatalogs.write(alias, catalog);
+      const outcome = storePreviewCatalog(snapshot, resolvedHarnessId, catalog, { auto: !harnessId, replace: false, requestKey });
+      // A list already on screen reads these copies only when it renders: the
+      // composer's search across agents is built before the boot preload has
+      // warmed the other harnesses, and missed them until a tab was clicked.
+      if (outcome === "added" && catalog.models.length > 0) notifyCatalogContent();
     }
     return catalog;
   });
@@ -580,6 +835,7 @@ export function useRuntimeCatalog(
   prospective?: { projectId?: string; harnessId?: string; spaceId?: string; cwd?: string },
 ): Catalog {
   const catalogRevision = useCatalogRevision();
+  const catalogContentVersion = useCatalogContent();
   const requestedRouteHarnessId = prospective?.harnessId ?? session?.harnessTransition?.targetHarnessId;
   const previewRoute = Boolean(prospective?.projectId
     && (!session?.id || (requestedRouteHarnessId && requestedRouteHarnessId !== session.resolvedHarnessId)));
@@ -598,7 +854,7 @@ export function useRuntimeCatalog(
     () => projectId
       ? peekLastKnownCatalog(projectId, requestedHarness, prospective?.spaceId, prospective?.cwd)
       : undefined,
-    [catalogRevision, projectId, prospective?.cwd, prospective?.spaceId, requestedHarness],
+    [catalogRevision, catalogContentVersion, projectId, prospective?.cwd, prospective?.spaceId, requestedHarness],
   );
   const fallbackModels = useMemo(
     () => pickerCatalogModels(models, requestedHarness),
@@ -633,7 +889,11 @@ export function useRuntimeCatalog(
     attempts: 0,
     bypass: false,
   });
+  // A conversation is between people: it has no agent runtime, and the server
+  // refuses to resolve one for it, so it is never asked about.
+  const conversation = session?.purpose === "conversation";
   useEffect(() => {
+    if (conversation) return;
     // During a switch, the live session route is still the source harness.
     // A preview for the explicit transition target is safe to load and keeps
     // the model picker aligned with the target shown by the harness tabs.
@@ -648,21 +908,33 @@ export function useRuntimeCatalog(
     // A consumer leaving does not abort a shared metadata read; late results
     // can warm their own key but can never publish into the newly chosen one.
     const load = (): Promise<Catalog> => liveRoute
-      ? api.get<Catalog>(`/api/runtime-catalog?sessionId=${encodeURIComponent(session!.id)}`)
+      ? readLiveCatalog(key, session!.id)
       : readPreviewCatalog(prospective!.projectId!, requestedRouteHarnessId, prospective?.spaceId, prospective?.cwd);
     // An empty live answer is a moment in time, not page-lifetime truth: never
     // let it hide a warm catalog from the next mount, and let the retry path
     // ask the server again instead of replaying it.
     const remember = (catalog: Catalog): Catalog => {
-      if (liveRoute) {
-        if (catalog.models.length > 0) catalogCache.write(key, catalog);
-        else catalogCache.delete(key);
+      if (!liveRoute) return catalog;
+      if (catalog.models.length === 0) {
+        catalogCache.delete(key);
+        return catalog;
       }
+      const held = catalogCache.peek(key);
+      catalogCache.write(key, catalog);
+      const harnessId = catalog.harnessId ?? session?.resolvedHarnessId;
+      if (harnessId) {
+        liveCatalogHarness.delete(key);
+        liveCatalogHarness.set(key, harnessId);
+        if (liveCatalogHarness.size > 256) liveCatalogHarness.delete(liveCatalogHarness.keys().next().value!);
+      }
+      // A re-asked route answered differently: every other surface showing
+      // this chat still holds the earlier list.
+      if (held && held !== catalog && catalogContentOf(held) !== catalogContentOf(catalog)) notifyCatalogContent();
       return catalog;
     };
     const request = liveRoute
       ? (bypassCache
-          ? api.get<Catalog>(`/api/runtime-catalog?sessionId=${encodeURIComponent(session!.id)}`).then(remember)
+          ? readLiveCatalog(key, session!.id).then(remember)
           : catalogCache.read(key, load).then(remember))
       : load();
     const normalized = request.then((catalog) => ({
@@ -700,12 +972,14 @@ export function useRuntimeCatalog(
       } else if (retryState.key === key) {
         emptyRetry.current = { key, attempts: 0, bypass: false };
       }
-      setResult({
-        key,
-        catalog: keepWarm
-          ? { ...catalog, models: fallback.models, discovery: { state: "available" }, ready: true }
-          : catalog,
-      });
+      const next: Catalog = keepWarm
+        ? { ...catalog, models: fallback.models, discovery: { state: "available" }, ready: true }
+        : catalog;
+      // An answer that says what is already shown keeps the shown object, so
+      // asking again re-renders no picker and rebuilds no list.
+      setResult((previous) => previous?.key === key && sameCatalog(previous.catalog, next)
+        ? previous
+        : { key, catalog: next });
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
       const network = isNetworkFailure(error);
@@ -734,7 +1008,38 @@ export function useRuntimeCatalog(
       controller.abort();
       stopRetry();
     };
-  }, [key, previewRoute, session?.id, session?.harnessTransition, prospective?.projectId, requestedRouteHarnessId, retryNonce]);
+  }, [key, previewRoute, session?.id, session?.harnessTransition, prospective?.projectId, requestedRouteHarnessId, retryNonce, catalogContentVersion]);
+  // The answer above is kept for the page's life. Ask again when the picker
+  // opens, and by itself only after a much longer while, so a catalog changed
+  // outside this page reaches the list without navigation starting probes.
+  useEffect(() => {
+    if (!key || conversation) return;
+    if (session?.harnessTransition && !previewRoute) return;
+    const liveRoute = Boolean(session?.id && !previewRoute);
+    const doc = (globalThis as { document?: Document }).document;
+    const check = (maxAgeMs: number, reconnect = false) => {
+      if (doc?.visibilityState === "hidden") return;
+      if (!liveRoute) {
+        void revalidatePreviewCatalog(prospective?.projectId, requestedRouteHarnessId, prospective?.spaceId, prospective?.cwd, maxAgeMs, undefined, reconnect ? "reconnect" : "route");
+        return;
+      }
+      const held = catalogCache.peek(key);
+      // Nothing held: the route's own read, or its empty-answer retry, is asking.
+      if (!held || (!reconnect && catalogAge(held) <= maxAgeMs)) return;
+      if (!reconnect && Date.now() - (catalogAskedAt.get(key) ?? 0) < CATALOG_ASK_COOLDOWN_MS) return;
+      catalogAskedAt.set(key, Date.now());
+      emptyRetry.current = { key, attempts: 0, bypass: true };
+      setRetryNonce((value) => value + 1);
+    };
+    const passive = () => check(PASSIVE_CATALOG_FRESH_MS);
+    interestListeners.add(check);
+    doc?.addEventListener("visibilitychange", passive);
+    passive();
+    return () => {
+      interestListeners.delete(check);
+      doc?.removeEventListener("visibilitychange", passive);
+    };
+  }, [key, previewRoute, session?.id, session?.harnessTransition, prospective?.projectId, prospective?.spaceId, prospective?.cwd, requestedRouteHarnessId]);
   return !key
     ? { models, agents, nativeDefault: false, ready: true, discovery: models.length > 0 ? { state: "available" } : { state: "empty" } }
     : result?.key === key ? result.catalog : catalogCache.peek(key) ?? preloaded ?? fallback;
@@ -753,7 +1058,38 @@ export function useOtherHarnessModels(options: {
   enabled?: boolean;
 }): HarnessModelGroup[] {
   const catalogRevision = useCatalogRevision();
+  const catalogContentVersion = useCatalogContent();
   const { projectId, spaceId, cwd, excludeHarnessId, enabled = true } = options;
+  // Painting stays cache-only. When the picker opens, the listed harnesses
+  // whose catalog has grown old are asked again one at a time, so a provider
+  // or model that no longer exists does not stay offered under another
+  // harness until the stored copy ages out.
+  useEffect(() => {
+    if (!enabled || !projectId) return;
+    let live = true;
+    let running = false;
+    const check = async () => {
+      if (running) return;
+      running = true;
+      try {
+        for (const row of peekHarnessRoster({ projectId, spaceId }) ?? []) {
+          if (!live) return;
+          const harnessId = row.identity.id;
+          if (!row.policy.enabled || harnessId === excludeHarnessId) continue;
+          const held = peekLastKnownCatalog(projectId, harnessId, spaceId, cwd);
+          if (held) await revalidatePreviewCatalog(projectId, harnessId, spaceId, cwd, OTHER_CATALOG_FRESH_MS, held);
+        }
+      } finally {
+        running = false;
+      }
+    };
+    const listener = () => { void check(); };
+    interestListeners.add(listener);
+    return () => {
+      live = false;
+      interestListeners.delete(listener);
+    };
+  }, [catalogRevision, cwd, enabled, excludeHarnessId, projectId, spaceId]);
   return useMemo(() => {
     if (!enabled || !projectId) return emptyGroups;
     const snapshots = peekHarnessSnapshots({ projectId, spaceId }) ?? [];
@@ -772,5 +1108,5 @@ export function useOtherHarnessModels(options: {
       });
     }
     return groups.length ? groups : emptyGroups;
-  }, [catalogRevision, cwd, enabled, excludeHarnessId, projectId, spaceId]);
+  }, [catalogRevision, catalogContentVersion, cwd, enabled, excludeHarnessId, projectId, spaceId]);
 }

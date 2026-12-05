@@ -173,7 +173,7 @@ export function placedWidgetItems(
   });
 }
 
-export function placeableSlotHostChildren(
+function placeableSlotHostChildren(
   slot: UiSlot,
   context: SlotContext,
   widgets: readonly WidgetDef[],
@@ -197,7 +197,7 @@ export function useSlotHasContent(slot: UiSlot): boolean {
   return listSlots(slot).length > 0 || placedWidgetItems(slot, {}, widgets, layout).length > 0;
 }
 
-export interface SlotHostProps {
+interface SlotHostProps {
   slot: UiSlot;
   /** Host-owned bounded context passed to every contribution. */
   context?: SlotContext;

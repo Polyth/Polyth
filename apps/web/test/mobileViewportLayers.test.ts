@@ -412,7 +412,7 @@ test("a package window fills the phone screen in every interface look", { skip: 
   const page = await context.newPage();
   try {
     await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width"><style>${css}\n${looks}</style><body>${FAMILIES["fullscreen rail pane"]!.html}</body>`);
-    for (const look of ["standard", "paper", "line", "air", "monolith", "monolith-reverse", "obsidian", "editorial"]) {
+    for (const look of ["standard", "paper", "monolith"]) {
       const rect = await page.evaluate((name) => {
         document.body.dataset.shellLook = name;
         document.getAnimations().forEach((animation) => animation.finish());

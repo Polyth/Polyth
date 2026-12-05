@@ -18,7 +18,7 @@ export const LONG_PRESS_MS = 450;
 /** Travel that makes a press a scroll or drag instead of a long press. */
 export const PRESS_SLOP_PX = 10;
 
-export function comparePoints(a: TermPoint, b: TermPoint): number {
+function comparePoints(a: TermPoint, b: TermPoint): number {
   return a.row - b.row || a.col - b.col;
 }
 

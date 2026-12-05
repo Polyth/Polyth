@@ -35,7 +35,7 @@ const USER_AUTHORITY_REVOCATION_ACTIONS = new Set([
   "identity.disabled",
 ]);
 
-export interface AuthorityOutboxStatus {
+interface AuthorityOutboxStatus {
   running: boolean;
   inFlight: boolean;
   pending: number;
@@ -46,7 +46,7 @@ export interface AuthorityOutboxStatus {
   lastDeliveredAt?: number;
 }
 
-export interface AuthorityOutboxWorker {
+interface AuthorityOutboxWorker {
   start(): void;
   kick(): void;
   flush(maxEvents?: number): Promise<DeliveryResult[]>;
@@ -54,7 +54,7 @@ export interface AuthorityOutboxWorker {
   stop(): Promise<void>;
 }
 
-export interface AuthorityOutboxOptions {
+interface AuthorityOutboxOptions {
   pollMs?: number;
   maxBatch?: number;
   now?: () => number;
@@ -70,7 +70,7 @@ export interface AuthorityOutboxOptions {
  * paired-device grants. Account lifecycle revocation closes both. Ordinary
  * audit/resource events never disconnect clients.
  */
-export function invalidateAuthoritySockets(event: Readonly<OutboxEvent>): number {
+function invalidateAuthoritySockets(event: Readonly<OutboxEvent>): number {
   if (SESSION_REVOCATION_ACTIONS.has(event.action)) {
     return event.resourceId ? closeAuthSessionSockets(event.resourceId) : 0;
   }

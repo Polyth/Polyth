@@ -16,7 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { AttachmentRef } from "@polyth/contracts";
 import { discardBrowserArtifacts } from "../attachments.ts";
 
-export type AttachmentTrayMotion = "open" | "close";
+type AttachmentTrayMotion = "open" | "close";
 
 /** How long a removed file's slot offers to put it back. */
 export const ATTACHMENT_RESTORE_MS = 8000;
@@ -27,7 +27,7 @@ const SLOT_LEAVE_MS = 280;
 const SLOT_HELD_RETRY_MS = 1000;
 
 /** A file the person removed that can still be put back. */
-export interface RemovedAttachment {
+interface RemovedAttachment {
   attachment: AttachmentRef;
   /** Its place among the row's slots, kept slots included. */
   index: number;
@@ -39,13 +39,13 @@ export interface RemovedAttachment {
   leaving: boolean;
 }
 
-export interface AttachmentTraySlot {
+interface AttachmentTraySlot {
   attachment: AttachmentRef;
   /** Present on a removed file's restore slot. */
   removed?: RemovedAttachment;
 }
 
-export interface AttachmentTray {
+interface AttachmentTray {
   /** What the row draws, in order: the draft's files and the removed ones' restore slots. */
   slots: AttachmentTraySlot[];
   motion: AttachmentTrayMotion | null;
@@ -61,14 +61,14 @@ export interface AttachmentTray {
 const NONE: RemovedAttachment[] = [];
 
 /** The row's slots: the draft's files with each removed one back at the place it had. */
-export function attachmentTraySlots(attachments: readonly AttachmentRef[], removed: readonly RemovedAttachment[]): AttachmentTraySlot[] {
+function attachmentTraySlots(attachments: readonly AttachmentRef[], removed: readonly RemovedAttachment[]): AttachmentTraySlot[] {
   const slots: AttachmentTraySlot[] = attachments.map((attachment) => ({ attachment }));
   for (const entry of removed) slots.splice(Math.min(entry.index, slots.length), 0, { attachment: entry.attachment, removed: entry });
   return slots;
 }
 
 /** `removed` without `gone`: the slots after one that left each move up a place. */
-export function withoutRemovedAttachments(removed: readonly RemovedAttachment[], gone: readonly RemovedAttachment[]): RemovedAttachment[] {
+function withoutRemovedAttachments(removed: readonly RemovedAttachment[], gone: readonly RemovedAttachment[]): RemovedAttachment[] {
   if (gone.length === 0) return removed as RemovedAttachment[];
   const kept = removed.filter((entry) => !gone.includes(entry));
   if (kept.length === 0) return NONE;

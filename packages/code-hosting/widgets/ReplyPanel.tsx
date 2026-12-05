@@ -222,7 +222,7 @@ export default function ReplyPanel({
             </div>
           </header>
           {agentState === "working" && !agentText && (
-            <div className="gh-agent-thinking" role="status">
+            <div className="gh-agent-thinking ui-meta" role="status">
               <i /><i /><i /><span>{t("githubreply.draftingResponse")}</span>
             </div>
           )}

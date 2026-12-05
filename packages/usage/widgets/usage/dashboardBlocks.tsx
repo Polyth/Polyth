@@ -226,7 +226,7 @@ export const TokenMix = memo(function TokenMix({ metrics, description }: { metri
   return (
     <Section className="usage-clean-tokens" title={tr("usage.tokenMix")} description={description}>
       {plotted <= 0 ? (
-        <div className="usage-clean-empty">{tr("usage.chartEmpty", { metric: tr("usage.tokens") })}</div>
+        <div className="usage-clean-empty ui-meta">{tr("usage.chartEmpty", { metric: tr("usage.tokens") })}</div>
       ) : (
         <div className="usage-clean-mix">
           <div className="usage-clean-mix-main">
@@ -379,7 +379,7 @@ export function TurnsBlock({ report }: { report: UsageStatsReport }) {
             <Cell label={tr("usage.ttft")}>{formatLatency(turn.metrics.timing?.ttftMs)}</Cell>
           </div>
         ))}
-        {report.turns.length === 0 ? <div className="usage-clean-empty">{tr("usage.noTurnTelemetry")}</div> : null}
+        {report.turns.length === 0 ? <div className="usage-clean-empty ui-meta">{tr("usage.noTurnTelemetry")}</div> : null}
       </div>
       {more}
     </Section>
@@ -425,7 +425,7 @@ function GroupRows({
             <span className="usage-clean-cell usage-clean-row-trend"><TrendChip trend={group.trend} range={range} /></span>
           </div>
         ))}
-        {groups.length === 0 ? <div className="usage-clean-empty">{empty}</div> : null}
+        {groups.length === 0 ? <div className="usage-clean-empty ui-meta">{empty}</div> : null}
       </div>
       {more}
     </>
@@ -490,7 +490,7 @@ export function SessionsBlock({ report }: { report: UsageStatsReport }) {
             <Cell label={tr("usage.turns")}>{formatMetric("turns", session.metrics.turns, session.metrics.turnsComplete)}</Cell>
           </button>
         ))}
-        {report.sessions.length === 0 ? <div className="usage-clean-empty">{tr("usage.noSessions")}</div> : null}
+        {report.sessions.length === 0 ? <div className="usage-clean-empty ui-meta">{tr("usage.noSessions")}</div> : null}
       </div>
       {more}
     </Section>
@@ -584,9 +584,9 @@ export function CacheBurnBlock({ report, scope }: { report: UsageStatsReport; sc
   return (
     <Section className="usage-clean-burn" title={tr("usage.cacheBurn")} description={tr("usage.cacheBurnDescription")} action={tabs}>
       {!total ? (
-        <div className="usage-clean-empty">{tr("usage.cacheBurnNotReported")}</div>
+        <div className="usage-clean-empty ui-meta">{tr("usage.cacheBurnNotReported")}</div>
       ) : total.rewrites === 0 ? (
-        <div className="usage-clean-empty">{tr("usage.cacheBurnNone")}</div>
+        <div className="usage-clean-empty ui-meta">{tr("usage.cacheBurnNone")}</div>
       ) : (
         <>
           <p className="usage-clean-burn-total">
@@ -644,9 +644,9 @@ export function HarnessBreakdown({ harnesses }: { harnesses: UsageGroupSummary[]
       }
     >
       {shares.rows.length === 0 ? (
-        <div className="usage-clean-empty">{tr("usage.noHarnessUsage")}</div>
+        <div className="usage-clean-empty ui-meta">{tr("usage.noHarnessUsage")}</div>
       ) : shares.total === null ? (
-        <div className="usage-clean-empty">{tr("usage.chartEmpty", { metric: metricLabel(metric) })}</div>
+        <div className="usage-clean-empty ui-meta">{tr("usage.chartEmpty", { metric: metricLabel(metric) })}</div>
       ) : (
         <div className="usage-clean-harness-body">
           <div className="usage-clean-harness-donut">

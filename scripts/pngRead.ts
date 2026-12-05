@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 
-export interface PngInfo {
+interface PngInfo {
   width: number;
   height: number;
   bitDepth: number;
@@ -102,26 +102,6 @@ export function readPngRgba(path: string): { width: number; height: number; data
     }
   }
   return { width: info.width, height: info.height, data };
-}
-
-/** Bounding box of opaque pixels (alpha > 8) in an RGBA image, or null. */
-export function opaqueBox(image: { width: number; height: number; data: Uint8Array }) {
-  let top = image.height;
-  let bottom = -1;
-  let left = image.width;
-  let right = -1;
-  for (let y = 0; y < image.height; y += 1) {
-    for (let x = 0; x < image.width; x += 1) {
-      if (image.data[(y * image.width + x) * 4 + 3]! > 8) {
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y);
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-      }
-    }
-  }
-  if (bottom < top || right < left) return null;
-  return { left, top, width: right - left + 1, height: bottom - top + 1, size: image.width };
 }
 
 export function sha256File(path: string): string {

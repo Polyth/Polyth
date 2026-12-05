@@ -14,6 +14,8 @@ export interface TunnelServerNameDto {
   fallback: string;
   /** Only the server owner may change the name. */
   editable: boolean;
+  /** Bumped by every change; a save may send it back as `expectedRevision`. */
+  revision?: number;
 }
 
 /** One printable line of at most `SERVER_NAME_MAX_CHARS` characters, the

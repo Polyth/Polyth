@@ -4,7 +4,7 @@
 // A report that never arrived (timeout, launch failure, unreadable output) is
 // "unknown", not signed out: only the CLI saying `loggedIn: false` is.
 
-export interface ClaudeAuthReport {
+interface ClaudeAuthReport {
     loggedIn: boolean | "unknown";
     email?: string;
     plan?: string;

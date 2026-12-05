@@ -14,7 +14,7 @@ export const UNRENDERED_RELOAD_WINDOW_MS = 60_000;
 /** sessionStorage key: when the bundled hub last reloaded for this reason. */
 export const UNRENDERED_RELOAD_KEY = "polyth.launch.unrendered-reload-at";
 
-export type UnrenderedLaunchFallback = "hub" | "reload" | "lift";
+type UnrenderedLaunchFallback = "hub" | "reload" | "lift";
 
 export function unrenderedLaunchFallback(page: {
   /** The Capacitor phone app (not a phone browser, not the desktop app). */

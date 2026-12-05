@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { domainToASCII } from "node:url";
 import { googleError } from "./http.ts";
 
-export interface GmailHeader { name: string; value: string }
+interface GmailHeader { name: string; value: string }
 
 /** Gmail REST `MessagePart`. */
 export interface GmailMessagePart {
@@ -29,7 +29,7 @@ export interface MimeAttachment {
   contentId?: string;
 }
 
-export interface ComposeMime {
+interface ComposeMime {
   from?: string;
   to: string[];
   cc?: string[];
@@ -58,7 +58,7 @@ export function encodeBase64Url(bytes: Uint8Array | string): string {
 
 // ── text decoding ────────────────────────────────────────────────────────────
 
-export function decodeText(bytes: Uint8Array, charset?: string): string {
+function decodeText(bytes: Uint8Array, charset?: string): string {
   const label = (charset ?? "utf-8").trim().replace(/^["']|["']$/g, "") || "utf-8";
   try {
     return new TextDecoder(label).decode(bytes);

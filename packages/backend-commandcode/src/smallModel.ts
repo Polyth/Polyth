@@ -3,7 +3,7 @@
 // workspace; `--no-session` keeps it off disk.
 import { createSmallModelCliRunner, type SmallModelCliRunner } from "@polyth/harness-runtime";
 
-export interface CommandCodeSmallModelRunnerOptions {
+interface CommandCodeSmallModelRunnerOptions {
   command: string;
   cwd: string;
   env?: NodeJS.ProcessEnv;

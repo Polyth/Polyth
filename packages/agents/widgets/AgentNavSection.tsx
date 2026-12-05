@@ -75,7 +75,7 @@ function writeCollapsed(next: Record<string, true>): void {
 
 /** Fold or unfold one project's agents; `everywhere` applies it to every
  *  project listed in the navigator. */
-export function setAgentsCollapsed(projectIds: readonly string[], collapsed: boolean): void {
+function setAgentsCollapsed(projectIds: readonly string[], collapsed: boolean): void {
   const next: Record<string, true> = { ...readCollapsed() };
   for (const id of projectIds) {
     if (collapsed) next[id] = true;

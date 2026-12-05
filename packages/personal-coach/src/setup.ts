@@ -1,6 +1,6 @@
 import type { CoachStore, CoachTone, CoachInitiative } from "./index.ts";
 
-export interface CoachSetupInput {
+interface CoachSetupInput {
   confirm: true;
   timeZone: string;
   tone: CoachTone;

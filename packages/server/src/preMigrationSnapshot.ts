@@ -16,13 +16,13 @@ export const PRE_MIGRATION_KEEP = 3;
 /** Free space a snapshot must leave behind, beyond the copy itself. */
 const FREE_SPACE_RESERVE = 512 * 1024 * 1024;
 
-export interface MigrationDatabase {
+interface MigrationDatabase {
   label: string;
   file: string;
   pending: (file: string) => number;
 }
 
-export interface SnapshotResult {
+interface SnapshotResult {
   label: string;
   pending: number;
   snapshot?: string;

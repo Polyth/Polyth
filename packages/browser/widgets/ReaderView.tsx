@@ -12,7 +12,7 @@ export interface ReaderState {
   paragraphs: string[];
 }
 
-export type ReaderBlock =
+type ReaderBlock =
   | { kind: "text"; text: string }
   | { kind: "break" }
   | { kind: "table"; rows: string[][] };

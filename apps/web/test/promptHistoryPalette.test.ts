@@ -246,7 +246,8 @@ test("the composer wires the restore: user edits only, send and a new chat dismi
   assert.ok(composer.includes("if (!parkAsDraft && clearedDraftRef.current) setClearedDraft(null)"), "send dismisses");
   assert.ok(composer.includes("isRestoreUndoKey(e)"), "Cmd/Ctrl+Z restores");
   assert.ok(composer.includes("[session?.id, setClearedDraft]"), "another chat drops the offer");
-  assert.ok(composer.includes('className="composer-suggestion composer-restore"'), "one line on the suggestion grid");
+  const restoreLine = await read("../src/components/composer/RestoreLine.tsx");
+  assert.ok(restoreLine.includes('className="composer-suggestion composer-restore"'), "one line on the suggestion grid");
   const input = await read("../src/components/input/AdaptiveTextInput.tsx");
   assert.ok(input.includes('onTextChange?.(el.value, "program")'), "programmatic replaces are labelled");
   assert.equal((input.match(/"user"\)/g) ?? []).length, 3, "typing, composition end and reconcile are the person's");

@@ -24,7 +24,7 @@ import type { AppView } from "../src/apps.ts";
 import { createStorageWriter, isMissing, openApp, refreshApps, useApps, type OpenedApp, type StorageWriter } from "./client.ts";
 import { removeWithConfirm, renameWithPrompt, showAppWindow } from "./commands.ts";
 
-export interface AppsPanelProps extends SurfaceComponentProps {
+interface AppsPanelProps extends SurfaceComponentProps {
   host: WebPackageHost;
 }
 
@@ -69,7 +69,7 @@ function AppList({ host, onOpen }: { host: WebPackageHost; onOpen(id: string): v
   const dates = useMemo(() => dateTimeFormatter(getLocale(), { dateStyle: "medium" }), []);
 
   if (!loaded) {
-    return <div className="pa-panel"><p className="pa-status" role="status"><Spinner size="sm" /> {tr("pageapps.loading")}</p></div>;
+    return <div className="pa-panel"><p className="pa-status ui-meta" role="status"><Spinner size="sm" /> {tr("pageapps.loading")}</p></div>;
   }
   if (error && apps.length === 0) {
     return (
@@ -95,7 +95,7 @@ function AppList({ host, onOpen }: { host: WebPackageHost; onOpen(id: string): v
               <span className="pa-mark" aria-hidden="true">{mark(app.title)}</span>
               <span className="pa-row-text">
                 <span className="pa-row-title">{app.title}</span>
-                <span className="pa-row-meta">
+                <span className="pa-row-meta ui-meta">
                   {tr("pageapps.version", { version: app.version })} · {tr("pageapps.updated", { date: dates.format(new Date(app.updatedAt)) })}
                 </span>
               </span>
@@ -205,14 +205,14 @@ function AppRunner({ host, id, own, onBack }: { host: WebPackageHost; id: string
     );
   }
   if (!opened || !app) {
-    return <div className="pa-panel"><p className="pa-status" role="status"><Spinner size="sm" /> {tr("pageapps.loading")}</p></div>;
+    return <div className="pa-panel"><p className="pa-status ui-meta" role="status"><Spinner size="sm" /> {tr("pageapps.loading")}</p></div>;
   }
   return (
     <div className="pa-run" data-own={own ? "true" : undefined}>
       {!own && (
         <div className="pa-bar">
           {back}
-          <strong className="pa-bar-title">{app.title}</strong>
+          <strong className="pa-bar-title ui-ellipsis">{app.title}</strong>
           <div className="pa-bar-tools">
             <IconButton icon={RefreshIcon} size="sm" label={tr("pageapps.reload")} onClick={() => setLoad((value) => value + 1)} />
             <IconButton icon={NewWindowIcon} size="sm" label={tr("pageapps.openWindow")} onClick={() => showAppWindow(host, app.id)} />

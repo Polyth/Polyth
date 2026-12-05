@@ -21,7 +21,7 @@ export function judgeTarget(judge: Pick<JudgeDefinition, "model">): Required<Jud
   return route ? { engineId: "agent", providerId: route.harnessId, modelId: `${route.providerID}/${route.modelID}` }
     : { engineId: "agent", providerId: "small-model", modelId: "default" };
 }
-export const customUseId = (judgeId: string) => `judges.custom.${judgeId}`;
+const customUseId = (judgeId: string) => `judges.custom.${judgeId}`;
 
 export interface CustomOutcome {
   label?: string;
@@ -40,7 +40,7 @@ export interface CustomOutcome {
 
 /** Answer the request before changing Auto-Approve (which would answer it itself), merge before nudging. */
 const ACTION_ORDER: readonly ActionEffect["kind"][] = ["approve-request", "deny-request", "set-approval", "merge-isolated", "switch-route", "send-message"];
-export const orderActions = (actions: ActionEffect[]): ActionEffect[] =>
+const orderActions = (actions: ActionEffect[]): ActionEffect[] =>
   [...actions].sort((a, b) => ACTION_ORDER.indexOf(a.kind) - ACTION_ORDER.indexOf(b.kind));
 
 function question(judge: JudgeDefinition): JudgmentQuestion {
@@ -133,7 +133,7 @@ export function requestVerdict(judge: JudgeDefinition, outcome: CustomOutcome): 
 }
 
 /** The state a judge sends: its picks, plus anything its trigger always supplies. */
-export function judgeState(judge: JudgeDefinition, turn: TurnEvidence, request?: PermissionEvidence): JudgmentState {
+function judgeState(judge: JudgeDefinition, turn: TurnEvidence, request?: PermissionEvidence): JudgmentState {
   return pickEvidence(turn, judge.evidence, request);
 }
 

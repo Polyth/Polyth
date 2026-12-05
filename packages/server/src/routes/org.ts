@@ -203,6 +203,7 @@ export function orgRoutes(deps: {
         participants,
         ...(typeof b.prompt === "string" ? { prompt: b.prompt } : {}),
         ...(typeof b.title === "string" ? { title: b.title } : {}),
+        ...(typeof b.projectId === "string" ? { projectId: b.projectId } : {}),
         ...(b.harness && typeof b.harness === "object" ? { harness: b.harness as never } : {}),
         ...(b.model && typeof b.model === "object" ? { model: b.model as never } : {}),
         ...(typeof b.clientOperationId === "string" ? { clientOperationId: b.clientOperationId } : {}),
@@ -213,12 +214,15 @@ export function orgRoutes(deps: {
     if (path === "/api/conversations" && method === "POST") {
       if (!sessions.createConversation) { json(501, { error: "unsupported" }); return true; }
       const b = await body();
-      if (!Array.isArray(b.participants) || typeof b.text !== "string" || typeof b.projectId !== "string") {
-        json(400, { error: "invalid-input", message: "projectId, participants[] and text are required" });
+      if (!Array.isArray(b.participants) || typeof b.text !== "string"
+        || (b.projectId !== undefined && typeof b.projectId !== "string")
+        || (b.direct !== undefined && typeof b.direct !== "boolean")) {
+        json(400, { error: "invalid-input", message: "participants[] and text are required" });
         return true;
       }
       const result = await sessions.createConversation({
-        projectId: b.projectId,
+        ...(typeof b.projectId === "string" ? { projectId: b.projectId } : {}),
+        ...(b.direct === true ? { direct: true } : {}),
         participants: b.participants.map(String),
         text: b.text,
         ...(typeof b.title === "string" ? { title: b.title } : {}),

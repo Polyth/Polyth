@@ -7,7 +7,7 @@ type IdentifiedPrincipal = AuthPrincipal & { userId?: string };
 const ANONYMOUS: AuthPrincipal = { kind: "anonymous" };
 const DEBUG_AGENT_SESSION_ID = "debug-agent";
 /** `local-user` session id of the owner-enabled no-token command line. */
-export const TRUSTED_CLI_SESSION_ID = "trusted-cli";
+const TRUSTED_CLI_SESSION_ID = "trusted-cli";
 
 const cookieToken = (header: string | undefined, name: string): string | null => {
   if (!header || header.length > 16_384) return null;
@@ -150,7 +150,9 @@ export function createCanonicalAuthGateway(options: {
     const session = options.identity.sessions.resolve(token);
     if (session && changePending(session.userId)) return { principal: ANONYMOUS, authenticated: false };
     if (session) return { principal: withCeiling(principalForSession(session) as Extract<AuthPrincipal, { kind: "ui-session" }>, session.userId), authenticated: true };
-    const debugPrincipal = ingress.loopback ? debugOwnerPrincipal() : null;
+    // Forwarding headers on a loopback socket mean a relay on this computer
+    // (an unconfigured tunnel) is passing someone else's request along.
+    const debugPrincipal = ingress.loopback && request.forwarded !== true ? debugOwnerPrincipal() : null;
     return debugPrincipal
       ? { principal: debugPrincipal, authenticated: true }
       : { principal: ANONYMOUS, authenticated: false };

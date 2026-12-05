@@ -4,7 +4,7 @@ import type { PendingPermission } from "../../../apps/web/src/reduce.ts";
 /** `tr`-shaped: returns the key itself for a message it does not know. */
 export type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-export interface BlastRadiusLine {
+interface BlastRadiusLine {
   text: string;
   /** `text` split around its target, so the card can set the path, branch or
    * statement apart (monospace, isolated left-to-right inside RTL copy).

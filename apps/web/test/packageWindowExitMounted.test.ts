@@ -117,3 +117,52 @@ test("closing a window keeps every kept-alive pane mounted through its exit", as
     await act(async () => { setRailPlugin(null); });
   }
 });
+
+test("a window that a Back swipe springs out stays rendered until the spring and its parked exit are over", async () => {
+  // The hand-off rule from stackNavigation.css, as a browser computes it (happy-dom
+  // does not cascade `animation`): while the spring runs, the layer's CSS exit is off.
+  const realComputedStyle = window.getComputedStyle;
+  window.getComputedStyle = ((el: Element, pseudo?: string | null) => {
+    const computed = realComputedStyle.call(window, el, pseudo);
+    if (el.getAttribute?.("data-swipe-handoff") !== "out") return computed;
+    return new Proxy(computed, {
+      get: (target, key) => {
+        if (key === "animationName") return "none";
+        const value = Reflect.get(target, key, target) as unknown;
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+  }) as typeof window.getComputedStyle;
+  const unregister = registerSurface({ id: "sprung-panel", title: "Sprung", order: 3, component: probe("sprung-panel") });
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(ContextRail)); });
+    await act(async () => { setRailPlugin("sprung-panel"); });
+    const pane = container.querySelector<HTMLElement>(".railbar > .rail")!;
+    assert.ok(pane !== null);
+    // What edgeSwipeBack's commit leaves on the layer before it calls onBack().
+    pane.setAttribute("data-swipe-handoff", "out");
+    pane.style.setProperty("--stack-out-settle", "300ms");
+    assert.equal(window.getComputedStyle(pane).animationName, "none", "the rule applies (else this test proves nothing)");
+
+    // Read from the live tree: a released pane with nothing kept alive unmounts.
+    const leaving = () => container.querySelector<HTMLElement>(".railbar > .rail.rail-exiting");
+    await act(async () => { setRailPlugin(null); });
+    assert.ok(leaving() === pane, "the switched-off exit is not reduced motion: the window is held");
+    assert.notEqual(pane.style.display, "none", "…and stays rendered under the spring");
+
+    await sleep(PAST_EXIT_MS);
+    assert.ok(leaving() === pane, "held past the plain exit's fallback: spring + parked exit");
+
+    await sleep(700);
+    assert.ok(leaving() === null, "released after the spring and its parked exit");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    window.getComputedStyle = realComputedStyle;
+    unregister();
+    await act(async () => { setRailPlugin(null); });
+  }
+});

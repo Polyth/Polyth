@@ -33,7 +33,7 @@ import SendHoldField from "./SendHoldField.tsx";
 import SendDiagnosticsButton from "./SendDiagnosticsButton.tsx";
 import { blocksOnDevice, onDevice, OtherDevicesSection, useSettingsDevice, type DeviceBlock, type SettingsDevice } from "./OtherDevicesSection.tsx";
 import { DisclosureRow, ItemList, NumberField, ResetLink, Row, Section, Seg, SizeStepper, Toggle } from "./parts.tsx";
-import "./ShellLookPicker.css";
+import "./AppearanceThemePicker.css";
 import "./ChatSettingsPage.css";
 
 const LEVEL_COPY: Record<ChatDetailLevel, readonly [TranslationKey, TranslationKey]> = {
@@ -541,7 +541,7 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
             itemId="chat.detailLevel"
             action={(
               <>
-                {level === null && <span className="chat-level-custom">{tr("settings.chatPage.levelCustom")}</span>}
+                {level === null && <span className="chat-level-custom ui-meta">{tr("settings.chatPage.levelCustom")}</span>}
                 <ResetLink disabled={level === "balanced"} onClick={() => applyLevel("balanced")} />
               </>
             )}
@@ -759,6 +759,15 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
               <DisclosureRow {...rowProps("navigation")} label={tr("settings.pages.promptNavigatorGroup")} value={navigationValue}>
                 {blocksOnDevice([railBlock, narrowBookmarkBlock], screen)}
                 {bookmarkOn && (
+                  <Row label={tr("settings.pages.promptBookmarkMovable")} hint={tr("settings.pages.promptBookmarkMovableHint")} itemId="chat.promptBookmarkMovable">
+                    <Toggle
+                      on={ui.promptBookmarkMovable}
+                      onChange={(promptBookmarkMovable) => setUiSettings({ promptBookmarkMovable })}
+                      label={tr("settings.pages.promptBookmarkMovable")}
+                    />
+                  </Row>
+                )}
+                {bookmarkOn && ui.promptBookmarkMovable && (
                   <Row label={tr("settings.pages.pinLatestPromptPosition")} hint={tr("settings.pages.bookmarkPositionPlainHint")} itemId="chat.pinLatestPromptPosition">
                     <Button
                       size="sm"

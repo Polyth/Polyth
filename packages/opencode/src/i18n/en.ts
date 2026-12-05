@@ -43,8 +43,6 @@ export const en = {
   "opencode.runtime.runsOn": "Runs on",
   "opencode.runtime.remoteHost": "The project’s remote host",
   "opencode.runtime.thisMachine": "This machine",
-  "opencode.warm.loadError": "Couldn’t load warm runtime settings",
-  "opencode.warm.saveError": "Couldn’t save warm runtime settings",
   "opencode.warm.hintDefault": "Unused workspaces stay ready for 10 minutes.",
   "opencode.warm.hintKeepWarm": "Unused workspaces stay ready until the idle time or the limit below is reached.",
   "opencode.warm.hintOff": "Unused workspaces close as soon as it is safe.",

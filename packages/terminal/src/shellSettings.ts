@@ -6,27 +6,33 @@
 // A stored path is honored only while it is still in the host's list of
 // available shells, so a tampered or stale settings file can never turn the
 // terminal into an arbitrary executable launcher — it falls back to auto.
-import { constants } from "node:fs";
-import { access, mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { constants, mkdirSync, readFileSync } from "node:fs";
+import { access, readFile, realpath } from "node:fs/promises";
 import { basename, delimiter, isAbsolute, join, win32 } from "node:path";
 import type { SpaceStorage } from "@polyth/contracts";
+import { atomicWriteSync } from "@polyth/plugins";
 import { resolveLoginShell } from "./index.ts";
 
 export const AUTO_SHELL = "auto";
 
-export interface TerminalShellOption {
+interface TerminalShellOption {
   /** Absolute path that is spawned. */
   path: string;
   /** Short display name (basename without `.exe`). */
   name: string;
 }
 
-export interface TerminalShellSettings {
+interface TerminalShellSettings {
   /** `auto` or the absolute path of an available shell. */
   shell: string;
 }
 
-export interface TerminalShellSnapshot extends TerminalShellSettings {
+export interface TerminalShellRecord extends TerminalShellSettings {
+  /** Advances with every accepted save; 0 until the first one. */
+  revision: number;
+}
+
+interface TerminalShellSnapshot extends TerminalShellRecord {
   /** The shell auto mode resolves to on this host right now. */
   autoShell: string;
   /** What a new local terminal will actually start. */
@@ -122,23 +128,39 @@ const settingsPath = (storage: SpaceStorage): string =>
   join(storage.packageDir("terminal"), SETTINGS_FILE);
 
 /** Missing or corrupt settings mean auto. */
-export async function readTerminalShellSetting(storage: SpaceStorage): Promise<string> {
+function readTerminalShellRecord(storage: SpaceStorage): TerminalShellRecord {
   try {
-    const parsed = JSON.parse(await readFile(settingsPath(storage), "utf8")) as Partial<TerminalShellSettings>;
-    return typeof parsed.shell === "string" && parsed.shell.trim() ? parsed.shell.trim() : AUTO_SHELL;
+    const parsed = JSON.parse(readFileSync(settingsPath(storage), "utf8")) as Partial<TerminalShellRecord>;
+    return {
+      shell: typeof parsed.shell === "string" && parsed.shell.trim() ? parsed.shell.trim() : AUTO_SHELL,
+      revision: Number.isSafeInteger(parsed.revision) && Number(parsed.revision) > 0 ? Number(parsed.revision) : 0,
+    };
   } catch {
-    return AUTO_SHELL;
+    return { shell: AUTO_SHELL, revision: 0 };
   }
 }
 
-export async function writeTerminalShellSetting(storage: SpaceStorage, shell: string): Promise<void> {
-  const dir = storage.packageDir("terminal");
-  await mkdir(dir, { recursive: true });
-  const file = settingsPath(storage);
-  const temp = `${file}.${process.pid}.tmp`;
-  const payload: TerminalShellSettings = { shell };
-  await writeFile(temp, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
-  await rename(temp, file);
+export async function readTerminalShellSetting(storage: SpaceStorage): Promise<string> {
+  return readTerminalShellRecord(storage).shell;
+}
+
+/** Store the choice. With `expectedRevision`, only while the stored revision
+ *  still matches (else a `conflict` error and nothing written). Synchronous on
+ *  purpose: check and write are one step, so two saves cannot both pass the
+ *  same revision. */
+export function writeTerminalShellSetting(
+  storage: SpaceStorage,
+  shell: string,
+  expectedRevision?: number,
+): TerminalShellRecord {
+  const current = readTerminalShellRecord(storage);
+  if (expectedRevision !== undefined && expectedRevision !== current.revision) {
+    throw Object.assign(new Error("the terminal shell was changed elsewhere; refresh and retry"), { code: "conflict" });
+  }
+  const record: TerminalShellRecord = { shell, revision: current.revision + 1 };
+  mkdirSync(storage.packageDir("terminal"), { recursive: true });
+  atomicWriteSync(settingsPath(storage), `${JSON.stringify(record, null, 2)}\n`, 0o600);
+  return record;
 }
 
 /** The explicit shell to spawn for `setting`, or undefined for auto (also when
@@ -149,17 +171,19 @@ export const effectiveShellOverride = (
 ): string | undefined =>
   setting !== AUTO_SHELL && available.some((option) => option.path === setting) ? setting : undefined;
 
+/** `record` is the one a save just stored, so its answer never shows a later
+ *  writer's choice under this caller's request. */
 export async function terminalShellSnapshot(
   storage: SpaceStorage,
   deps: ShellDiscoveryDeps = {},
+  record: TerminalShellRecord = readTerminalShellRecord(storage),
 ): Promise<TerminalShellSnapshot> {
   const autoShell = deps.autoShell ?? resolveLoginShell(deps.platform ?? process.platform, deps.env ?? process.env);
-  const [shell, available] = await Promise.all([
-    readTerminalShellSetting(storage),
-    listAvailableShells({ ...deps, autoShell }),
-  ]);
+  const available = await listAvailableShells({ ...deps, autoShell });
+  const { shell, revision } = record;
   return {
     shell,
+    revision,
     autoShell,
     effectiveShell: effectiveShellOverride(shell, available) ?? autoShell,
     available,

@@ -43,13 +43,16 @@ import "./mobileViewport.css";
 import "./sessionLoad.css";
 // Theme style recipes come next: they re-bind the primitives above.
 import "./fluentTheme.css";
-import "./macosTheme.css";
 import "./liquidGlassTheme.css";
 // Window layout geometry (shellLayout.ts) composes with every theme style.
 import "./shellLayout.css";
 import "./desktopServerList.css";
 // Interface styles restyle every surface above, so they load last.
 import "./shellLooks.css";
+// Light effects on weak devices drop every backdrop blur (deviceTier.ts).
+import "./deviceTier.css";
+// Keeps a page legible on an engine too old for the styles (legacyEngine.ts).
+import "./legacyEngine.css";
 import "./chatMotion.ts";
 
 // Installed before async boot so an iOS standalone PWA that resumes an old

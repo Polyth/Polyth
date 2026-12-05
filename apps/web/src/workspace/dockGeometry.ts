@@ -21,7 +21,7 @@ export interface DockedWidthMemory {
   width: number;
 }
 
-export interface DockAdmissionWidthInput {
+interface DockAdmissionWidthInput {
   /** This measurement: Chat's width plus the in-flow pane width (0 when not docked). */
   measuredWidth: number;
   /** The pane is a side dock in flow (pinned, not narrow, not on the layer). */
@@ -31,7 +31,7 @@ export interface DockAdmissionWidthInput {
   memory: DockedWidthMemory | null;
 }
 
-export interface DockAdmissionWidth {
+interface DockAdmissionWidth {
   /** The width admission and the dock width are judged from. */
   width: number;
   memory: DockedWidthMemory | null;
@@ -69,7 +69,7 @@ export function dockAdmissionWidth(input: DockAdmissionWidthInput): DockAdmissio
 /** Upper bound for a plausible inset; anything larger is a different layout. */
 const MAX_LAYER_INSET = 160;
 
-export interface LayerInsetInput {
+interface LayerInsetInput {
   /** Chat's width (+ in-flow pane width when docked) — the raw reading. */
   measuredWidth: number;
   /** The pane is on the full-screen layer (the reading overstates). */
@@ -102,7 +102,7 @@ export function layerCorrectedWidth(measuredWidth: number, layered: boolean, ins
 /** Re-entry margin above the dock threshold (px). */
 export const DOCK_HYSTERESIS = 24;
 
-export interface DockHysteresisInput {
+interface DockHysteresisInput {
   /** Mode-independent admission width (`dockAdmissionWidth().width`). */
   width: number;
   /** The smallest width that can hold both surfaces at their minimums. */

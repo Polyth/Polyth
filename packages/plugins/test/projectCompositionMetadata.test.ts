@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { discoverServerPackages } from "../src/projectCompositionDiscovery.ts";
-import { resolveProjectComposition, type ProjectDirection } from "@polyth/contracts/project-composition";
+import {
+  PROJECT_DIRECTIONS,
+  isProjectContributionRelevant,
+  resolveProjectComposition,
+  type ProjectDirection,
+} from "@polyth/contracts/project-composition";
 
 function fixture(t: { after(fn: () => void): void }, extra: Record<string, unknown>) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-affinity-"));
@@ -98,4 +103,22 @@ test("current package metadata produces distinct real recommendations for reques
   const home = resolve(["home", "operations"]);
   if (present.has("agents")) assert.ok(home.recommendedPackageIds.includes("agents"));
   if (present.has("markets")) assert.ok(!home.relevantPackageIds.includes("markets"));
+});
+
+// Project relevance also narrows agent tools (capabilityProvisioning.ts), so a
+// direction-scoped web-search or browser hid web_search/web_fetch/polyth_browser
+// from every agent in a wellbeing, home, finance or operations project.
+// Searching the web is for every agent in every project.
+test("web search and the browser reach agents in every project direction", async () => {
+  const packages = (await discoverServerPackages(fileURLToPath(new URL("../../", import.meta.url)))).map((p) => p.descriptor);
+  const present = new Set(packages.map((p) => p.id));
+  assert.ok(present.has("web-search"), "web-search ships in every build");
+  for (const id of ["web-search", "browser"].filter((candidate) => present.has(candidate))) {
+    const pkg = packages.find((p) => p.id === id)!;
+    assert.equal(pkg.projectAffinity?.directions, undefined, `${id} must stay direction-universal`);
+    for (const direction of [...PROJECT_DIRECTIONS, undefined]) {
+      const composition = { version: 1 as const, directions: direction ? [direction] : [], packageOverrides: {} };
+      assert.ok(isProjectContributionRelevant(composition, pkg), `${id} relevant in ${direction ?? "general"}`);
+    }
+  }
 });

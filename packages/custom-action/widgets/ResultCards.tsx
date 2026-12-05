@@ -17,7 +17,7 @@ import { dismissCard, focusRun, startAction, stopRun, useActions } from "./store
 import { useNow } from "./time.ts";
 
 /** How long a finished success stays on screen. */
-export const CARD_SUCCESS_MS = 6_000;
+const CARD_SUCCESS_MS = 6_000;
 /** Output lines the card shows. */
 const TAIL_LINES = 5;
 
@@ -96,7 +96,7 @@ function ResultNotice({ runId }: { runId: string }) {
     };
     const runAgain = () => {
       if (!action) return;
-      void startAction(action, { projectId: run.projectId, sessionId: host?.store.getSnapshot().activeSessionId ?? null }, { card: true })
+      void startAction(action, { projectId: run.projectId, sessionId: host?.store.getSnapshot().workspaceSessionId ?? null }, { card: true })
         .catch((cause) => setError(host?.errors.friendly(tr("customaction.error.start", { name: action.name }), cause) ?? String(cause)));
     };
 

@@ -10,7 +10,7 @@ import { contentHashFor } from "./artifacts.ts";
 import type { DriverPage } from "./driver.ts";
 import { redactObservationText, redactUrl } from "./redact.ts";
 
-const err = (code: string, message: string): Error => Object.assign(new Error(message), { code });
+export const err = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 
 const asElement = (
   raw: Record<string, unknown>,

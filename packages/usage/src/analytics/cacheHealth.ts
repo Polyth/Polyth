@@ -75,6 +75,9 @@ export const scanSession = (observations: readonly UsageObservation[]): SessionC
   const burn: UsageCacheBurn = { rewrites: 0, tokens: 0 };
   // Lifetime proven per provider by a hit after a longer gap than its default.
   const observedTtl = new Map<string, number>();
+  // Lifetime of the latest cache write, as the adapter reported it. It beats
+  // any inference: Claude Code switches between 1 hour and 5 minutes.
+  const reportedTtl = new Map<string, number>();
   let previous: UsageObservation | undefined;
   for (const observation of observations) {
     const { cacheRead, cacheWrite } = observation.tokens;
@@ -83,11 +86,11 @@ export const scanSession = (observations: readonly UsageObservation[]): SessionC
     // A request that used no cache at all (a tiny prompt) leaves the
     // previous prefix's timer untouched.
     if (cached <= 0) continue;
+    const provider = providerOf(observation);
     if (previous && sameCache(previous, observation)) {
       const gap = observation.timestamp - previous.timestamp;
       const previousCached = cachedTokens(previous);
       const read = cacheRead ?? 0;
-      const provider = providerOf(observation);
       const fallback = PROVIDER_DEFAULT_TTL_MS[provider];
       if (read >= previousCached * MISS_READ_SHARE) {
         if (fallback !== undefined && gap > fallback + OBSERVED_TTL_MARGIN_MS) {
@@ -95,7 +98,7 @@ export const scanSession = (observations: readonly UsageObservation[]): SessionC
           if (proven !== undefined && proven > (observedTtl.get(provider) ?? 0)) observedTtl.set(provider, proven);
         }
       } else if (cacheRead !== null && cacheWrite !== null && cacheWrite > 0) {
-        const ttl = observedTtl.get(provider) ?? fallback ?? MIN_DOCUMENTED_CACHE_TTL_MS;
+        const ttl = reportedTtl.get(provider) ?? observedTtl.get(provider) ?? fallback ?? MIN_DOCUMENTED_CACHE_TTL_MS;
         if (gap >= ttl) {
           const tokens = Math.min(cacheWrite, previousCached - read);
           if (tokens > 0) {
@@ -106,21 +109,25 @@ export const scanSession = (observations: readonly UsageObservation[]): SessionC
         }
       }
     }
+    if (observation.cacheTtlMs) reportedTtl.set(provider, observation.cacheTtlMs);
     previous = observation;
   }
   if (!previous) return { health: null, rewrites };
   const provider = providerOf(previous);
+  const reported = reportedTtl.get(provider);
   const observed = observedTtl.get(provider);
   const fallback = PROVIDER_DEFAULT_TTL_MS[provider];
-  const ttlBasis: UsageCacheTtlBasis = observed !== undefined
-    ? "observed"
-    : fallback !== undefined ? "provider-default" : "unknown";
+  const ttlBasis: UsageCacheTtlBasis = reported !== undefined
+    ? "reported"
+    : observed !== undefined
+      ? "observed"
+      : fallback !== undefined ? "provider-default" : "unknown";
   return {
     health: {
       lastActivityAt: previous.timestamp,
       ...(provider ? { providerId: provider } : {}),
       ...(previous.modelId ? { modelId: previous.modelId } : {}),
-      ttlMs: observed ?? fallback ?? null,
+      ttlMs: reported ?? observed ?? fallback ?? null,
       ttlBasis,
       cachedTokens: cachedTokens(previous),
       burn,

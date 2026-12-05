@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  computeNextRun, createPlannerService, describeCron, nextRuns, validateCron,
+  createPlannerService, describeCron, nextRuns, validateCron,
 } from "../src/index.ts";
 
 const tempDirs: string[] = [];

@@ -200,10 +200,28 @@ test("the agent's status line names a running call exactly as its timeline row d
   const { liveActionOf } = await import("../src/liveAction.ts");
   const { executionPresentation, executionSummaryWords } = await import("../src/execution.ts");
   const call = { kind: "tool" as const, id: "c1", callId: "c1", eventSeq: 3, tool: "bash", input: { command: "npm test -- --runInBand", description: "Run the full test suite" }, status: "running" as const, time: 0 };
-  const words = executionSummaryWords(executionPresentation(call));
   const model = { messages: [call], tasks: null, subagents: null } as unknown as Parameters<typeof liveActionOf>[0];
-  assert.equal(liveActionOf(model), `${words.title} · ${words.preview}`);
+  // A test run with no named file has no preview: the line is the action alone.
+  assert.deepEqual(executionSummaryWords(executionPresentation(call), undefined, true), { title: "Running tests", preview: "" });
+  assert.equal(liveActionOf(model), "Running tests");
+  const described = { ...call, input: { command: "ls -la", description: "List files" } };
+  const words = executionSummaryWords(executionPresentation(described), undefined, true);
+  assert.equal(liveActionOf({ ...model, messages: [described] }), `${words.title} · ${words.preview}`);
+  assert.equal(liveActionOf({ ...model, messages: [described] }), "Running · List files");
   assert.doesNotMatch(liveActionOf(model), /Bash/, "never the raw tool name beside the row's kind label");
+});
+
+test("a started turn with no output yet waits for the model instead of inventing an activity", async () => {
+  const { liveActionOf } = await import("../src/liveAction.ts");
+  const model = (turn: Record<string, unknown>, tasks: unknown = null) =>
+    ({ messages: [], tasks, subagents: null, turn }) as unknown as Parameters<typeof liveActionOf>[0];
+  assert.equal(liveActionOf(model({ status: "working", startedAt: 100 })), "Waiting for the model…");
+  // First output arrived, or the turn has no start time (legacy, copied): the activity fallback.
+  assert.equal(liveActionOf(model({ status: "working", startedAt: 100, firstOutputAt: 140 })), "Reading context…");
+  assert.equal(liveActionOf(model({ status: "working" })), "Reading context…");
+  // What the log itself names always comes first.
+  const tasks = { items: [{ id: "t1", text: "Refactor the parser", status: "active" }] };
+  assert.equal(liveActionOf(model({ status: "working", startedAt: 100 }, tasks)), "Refactor the parser");
 });
 
 test("Keep running: the button shows only in the silence countdown, a kept call reads its own line, the ceiling has no button", () => {

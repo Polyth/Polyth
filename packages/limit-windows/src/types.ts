@@ -64,6 +64,8 @@ export interface SourceView {
   plan: WindowPlan;
   /** Whether the person saved a plan yet. */
   saved: boolean;
+  /** The plan's own revision; 0 until the first save. */
+  revision: number;
   fetchedAt: number;
   stale: boolean;
   error?: string;

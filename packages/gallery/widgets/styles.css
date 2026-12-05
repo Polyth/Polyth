@@ -51,8 +51,6 @@
 }
 
 .gallery-count {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -183,14 +181,12 @@ button.gallery-tile-open:focus-visible {
 }
 
 .gallery-tile-select input:focus-visible + .gallery-tile-select-box {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
 .gallery-tile-name {
   overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -198,12 +194,10 @@ button.gallery-tile-open:focus-visible {
 /* ---------------------------------------------------------------- states */
 .gallery-status {
   margin: var(--space-1) 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .gallery-status.is-error { color: var(--red); }
-.gallery-status.is-ok { color: var(--accent); }
+.gallery-status.is-ok { color: var(--accent-text); }
 
 /* ------------------------------------------------------------------- send */
 .gallery-send {
@@ -230,8 +224,6 @@ button.gallery-tile-open:focus-visible {
   flex-direction: column;
   gap: 2px;
   width: 200px;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .gallery-model .picker { width: 100%; }
@@ -246,8 +238,6 @@ button.gallery-tile-open:focus-visible {
 
 .gallery-attach-count {
   margin-inline-start: auto;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
 }
 

@@ -15,7 +15,7 @@ export const NAVIGATOR_SNAPSHOT_MAX_BYTES = 192 * 1024;
 /** Newest rows kept besides pinned ones: the recency page the server sends. */
 export const NAVIGATOR_SNAPSHOT_ROWS = 50;
 
-export interface NavigatorSnapshot {
+interface NavigatorSnapshot {
   v: 1;
   savedAt: number;
   /** The Space the projects belong to when it was taken. */

@@ -63,8 +63,6 @@
   flex: none;
   min-height: var(--control-h-sm);
   padding: 0 var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .workspace-search-error {
@@ -173,17 +171,9 @@
   font: var(--font-technical)/var(--font-technical-lh) var(--mono);
 }
 
-.workspace-search-result-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .workspace-search-result-line {
   flex: none;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .workspace-search-result code {

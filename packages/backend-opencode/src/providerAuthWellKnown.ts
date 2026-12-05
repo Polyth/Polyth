@@ -23,7 +23,7 @@ const MAX_TOKEN_STDOUT_BYTES = 16_384;
 const MAX_DIAGNOSTIC_STDERR_BYTES = 8_192;
 const MAX_REDIRECTS = 3;
 
-export interface WellKnownPin {
+interface WellKnownPin {
   origin: string;
   command: string[];
   env: string;
@@ -50,7 +50,7 @@ const minimalEnv = (): NodeJS.ProcessEnv => {
   return env;
 };
 
-export interface BoundedSpawnResult {
+interface BoundedSpawnResult {
   code: number | null;
   signal: NodeJS.Signals | null;
   stdout: Buffer;

@@ -8,20 +8,20 @@ import type {
   CoachRoutineCadence,
 } from "./index.ts";
 
-export type CoachProposalApplicationType = "goal" | "commitment" | "routine" | "plan";
+type CoachProposalApplicationType = "goal" | "commitment" | "routine" | "plan";
 
-export interface CoachProposalApplication {
+interface CoachProposalApplication {
   type: CoachProposalApplicationType;
   id: string;
   appliedAt: number;
 }
 
-export interface CoachProposalDecision {
+interface CoachProposalDecision {
   proposal: CoachProposal;
   application?: CoachProposalApplication;
 }
 
-export interface CoachPlanRevision {
+interface CoachPlanRevision {
   revision: number;
   summary: string;
   patch: JsonObject;
@@ -29,7 +29,7 @@ export interface CoachPlanRevision {
   createdAt: number;
 }
 
-export interface CoachPlan {
+interface CoachPlan {
   id: string;
   goalId?: string;
   title: string;
@@ -38,7 +38,7 @@ export interface CoachPlan {
   updatedAt: number;
 }
 
-export interface CoachPlanDetail extends CoachPlan {
+interface CoachPlanDetail extends CoachPlan {
   revisions: CoachPlanRevision[];
 }
 

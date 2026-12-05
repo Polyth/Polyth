@@ -9,7 +9,7 @@ export interface HarvestCandidate {
   about?: string;
 }
 
-export interface HarvestSourceEvent {
+interface HarvestSourceEvent {
   seq: number;
   type: string;
   data: unknown;
@@ -20,12 +20,12 @@ const sourceObject = (value: unknown): Record<string, unknown> =>
 
 /** A persisted turn opt-out applies to its user event and following assistant
  * events until the next user event starts a new turn. */
-export function rememberOff(event: HarvestSourceEvent): boolean {
+function rememberOff(event: HarvestSourceEvent): boolean {
   if (event.type !== "user/message") return false;
   return sourceObject(sourceObject(event.data).memory).remember === "off";
 }
 
-export type HarvestSegment = { start: number; end: number; excluded: boolean };
+type HarvestSegment = { start: number; end: number; excluded: boolean };
 
 export function harvestSegments(events: readonly HarvestSourceEvent[], start: number, end: number): HarvestSegment[] {
   const ordered = [...events].sort((a, b) => a.seq - b.seq);

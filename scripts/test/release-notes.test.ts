@@ -48,6 +48,8 @@ test("commits group by conventional type, leading verb and touched paths", () =>
     ["fix(desktop): keep the window on top.", ["apps/desktop/src/main.ts"], "fixes", "Keep the window on top"],
     ["Add a cost-aware delegation skill", [".agents/skills/delegate/SKILL.md"], "maintenance", "Add a cost-aware delegation skill"],
     ["Stop \"Fetch is aborted\" toasts", ["apps/web/src/a.ts", "apps/web/test/a.test.ts"], "fixes", "Stop \"Fetch is aborted\" toasts"],
+    ["[Fix] iOS Safari caret drawn above the composer", ["apps/web/src/a.tsx"], "fixes", "iOS Safari caret drawn above the composer"],
+    ["[Fix] the banner reopens on every reload", ["apps/web/src/a.tsx"], "fixes", "The banner reopens on every reload"],
     ["Make phone motion follow the finger", ["apps/web/src/a.ts"], "improvements", "Make phone motion follow the finger"],
     ["Type the helper result", ["apps/web/src/a.ts"], "maintenance", "Type the helper result"],
     ["Додай перемикач каналу", ["apps/web/src/a.ts"], "features", "Додай перемикач каналу"],
@@ -65,7 +67,12 @@ test("commits group by conventional type, leading verb and touched paths", () =>
     ["[Debug] Polyth app crash after server linking", ["apps/web/src/a.tsx"], "fixes", "Polyth app crash after server linking"],
     ["[Investigate] Auto-stop did not trigger", ["apps/web/src/a.tsx"], "maintenance", "Auto-stop did not trigger"],
     ["[Analysis] Prioritize ideas worth implementing", ["apps/web/src/a.tsx"], "maintenance", "Prioritize ideas worth implementing"],
+    ["[Issue] Mistral Harness lists only one non-Mistral model", ["apps/web/src/a.tsx"], "fixes", "Mistral Harness lists only one non-Mistral model"],
+    ["[Design] Polyth Statistics lockup: rising bars", ["apps/web/src/a.tsx"], "improvements", "Polyth Statistics lockup: rising bars"],
+    ["Iryna — designer: the Top bar island across shell looks", ["apps/web/src/a.tsx"], "improvements", "The Top bar island across shell looks"],
+    ["Settle — not a role: keep the dash", ["apps/web/src/a.tsx"], "improvements", "Settle — not a role: keep the dash"],
     ["Pin the native bridge", ["packages/link/Cargo.lock"], "maintenance", "Pin the native bridge"],
+    ["Run the whole web test list in scripts/run-tests.mjs", ["scripts/run-tests.mjs", "scripts/test-slots.mjs"], "maintenance", "Run the whole web test list in scripts/run-tests.mjs"],
   ];
   for (const [subject, files, section, title] of cases) {
     assert.deepEqual(classifyCommit({ subject, files }), { section, title }, subject);
@@ -162,6 +169,8 @@ test("notes are collected from the marked source range and rendered by section",
     commit("Add view tabs to the header", "apps/web/src/tabs.ts", "Tabs sit in the header. They scroll.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>");
     commit("fix(desktop): keep updates on the chosen channel", "apps/desktop/src/main.ts", "Co-Authored-By: devmaxer <max@polyth.top>", "Ada <ada@example.com>");
     commit("Document the channels", "docs/operations/releases.md");
+    // A squashed local merge reads as a change but means nothing to a reader.
+    commit("Merge isolated session into devel", "apps/web/src/merge.ts");
     commit("WIP checkpoint", "apps/web/src/b.ts");
 
     const base = release("v0.1.137", { body: `old\n${releaseMarker("stable", first)}` });

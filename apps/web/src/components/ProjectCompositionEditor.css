@@ -145,7 +145,7 @@
 .project-direction-card.is-selected .project-direction-icon {
   border-color: color-mix(in srgb, var(--accent-line) 80%, transparent);
   background: color-mix(in srgb, var(--accent) 14%, var(--material-glass));
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .project-direction-card.is-selected .project-direction-copy > span {
@@ -351,8 +351,6 @@
 
 .project-composition-error{
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 

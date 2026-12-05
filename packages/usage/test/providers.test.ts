@@ -155,10 +155,10 @@ test("OpenRouter uses auth.json bearer credentials and maps spent/remaining cred
   });
   assert.deepEqual(providers.map((value) => value.id), ["openrouter"]);
   const snapshot = await provider(providers, "openrouter").fetch(new AbortController().signal);
-  assert.deepEqual(calls, [{
-    url: "https://openrouter.ai/api/v1/credits",
-    authorization: "Bearer or-secret",
-  }]);
+  assert.deepEqual(calls, [
+    { url: "https://openrouter.ai/api/v1/credits", authorization: "Bearer or-secret" },
+    { url: "https://openrouter.ai/api/v1/key", authorization: "Bearer or-secret" },
+  ]);
   assert.equal(snapshot.accountLabel, "OpenRouter");
   assert.equal(snapshot.windows[0]?.id, "credits");
   assert.equal(snapshot.windows[0]?.used, 25);
@@ -485,6 +485,43 @@ test("documented provider environment keys win over a stale auth entry", async (
   });
   await provider(providers, "chutes").fetch(new AbortController().signal);
   assert.deepEqual(seen, ["Bearer fresh-env-key"]);
+});
+
+test("DeepSeek reads the key the DeepSeek harness saved and reports the account balance", async () => {
+  const seen: string[] = [];
+  const files: Record<string, string> = {
+    "/home/test/.dsh/.env": "# saved by Polyth\nDEEPSEEK_API_KEY=old-key\nexport DEEPSEEK_API_KEY=\"dsh-key\" # current\n",
+    "/srv/dsh/.env": "DEEPSEEK_API_KEY='relocated-key'\n",
+  };
+  const options = (env: Record<string, string>): QuotaDiscoveryOptions => ({
+    readAuth: () => ({}),
+    env: { PATH: "", ...env },
+    homedir: "/home/test",
+    readFile: (path) => {
+      const text = files[path];
+      if (text === undefined) throw Object.assign(new Error("missing"), { code: "ENOENT" });
+      return text;
+    },
+    fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+      assert.equal(String(input), "https://api.deepseek.com/user/balance");
+      seen.push(new Headers(init?.headers).get("authorization") ?? "");
+      return jsonResponse({
+        is_available: true,
+        balance_infos: [{ currency: "CNY", total_balance: "42.50", granted_balance: "0.00", topped_up_balance: "42.50" }],
+      });
+    }) as typeof fetch,
+  });
+
+  const snapshot = await provider(discoverQuotaProviders(options({})), "deepseek").fetch(new AbortController().signal);
+  assert.deepEqual(snapshot.windows.map((window) => [window.id, window.limit, window.unit, window.label]), [
+    ["credits_balance", 42.5, "currency", "Credits balance · ¥42.50 available"],
+  ]);
+  await provider(discoverQuotaProviders(options({ DSH_HOME: "/srv/dsh" })), "deepseek").fetch(new AbortController().signal);
+  await provider(discoverQuotaProviders(options({ DEEPSEEK_API_KEY: "server-key" })), "deepseek").fetch(new AbortController().signal);
+  assert.deepEqual(seen, ["Bearer dsh-key", "Bearer relocated-key", "Bearer server-key"]);
+
+  files["/home/test/.dsh/.env"] = "DEEPSEEK_API_KEY=\nOTHER=1\n";
+  assert.equal(listConfiguredQuotaProviders(options({})).includes("deepseek"), false);
 });
 
 test("Synthetic maps the rolling five-hour and weekly credit windows", async () => {
@@ -960,7 +997,7 @@ test("Antigravity handles 429 rate limit cooldown and preserves last-good snapsh
     homedir: "/unused",
     now: () => now,
     readFile: () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }); },
-    fetchImpl: (async (input: string | URL | Request) => {
+    fetchImpl: (async (_input: string | URL | Request) => {
       fetches += 1;
       if (fetches > 2) {
         return new Response("", { status: 429, headers: { "retry-after": "60" } });

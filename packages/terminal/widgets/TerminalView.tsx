@@ -8,7 +8,7 @@ import type { TerminalInfo } from "@polyth/contracts";
 import { resolveWorkspaceContext, workspaceExecutionPath } from "@polyth/contracts/workspace";
 import type { SurfaceComponentProps } from "@polyth/web-sdk";
 import { api } from "@polyth/session/web-api";
-import { useStore, workspacePresentationKey, workspaceProjectId } from "../../../apps/web/src/store.ts";
+import { useStore, workspacePresentationKey, workspaceProjectId, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import {
   markProjectPresentationChanged,
   PROJECT_PRESENTATION_HYDRATED_EVENT,
@@ -103,7 +103,7 @@ export default function TerminalView({
   sessionId: scopedSessionId,
 }: SurfaceComponentProps) {
   const storeProjectId = useStore(workspaceProjectId);
-  const storeSessionId = useStore((s) => s.activeSessionId);
+  const storeSessionId = useStore(workspaceSessionId);
   const projectId = scopedProjectId === undefined ? storeProjectId : scopedProjectId;
   const sessionId = scopedSessionId === undefined ? storeSessionId : scopedSessionId;
   const project = useStore((s) => s.projectRegistry.projects.find((candidate) => candidate.id === projectId) ?? null);
@@ -558,7 +558,7 @@ export default function TerminalView({
                 <button
                   role="tab"
                   aria-selected={t.id === tab?.id}
-                  className={`term-tab ${t.id === tab?.id ? "active" : ""}`}
+                  className={`term-tab ui-meta ${t.id === tab?.id ? "active" : ""}`}
                   title={tr("terminalview.statusDoubleClickToRename", { status: connectionLabel(t.connection) })}
                   onClick={() => setActive(t.id)}
                   onDoubleClick={() => startRename(t)}
@@ -569,7 +569,7 @@ export default function TerminalView({
                     title={connectionLabel(t.connection)}
                   />
                   {t.title}
-                  {!t.running && <span className="term-tab-dead"> {tr("terminalview.exited")}</span>}
+                  {!t.running && <span className="term-tab-dead ui-meta"> {tr("terminalview.exited")}</span>}
                 </button>
               )}
               {/* Touch rename path (desktop double-clicks): CSS shows it only

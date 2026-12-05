@@ -7,7 +7,7 @@ import { openSession, prefetchSessionTail } from "../init.ts";
 import { friendlyError } from "../settings.ts";
 import { displaySessionTitle, isPlaceholderTitle } from "../format.ts";
 import { resolveSessionStatus } from "../sessionStatus.ts";
-import { Button, Icon as UiIcon, ShieldAlertIcon, Tabs } from "../components/ui/index.ts";
+import { AwaitingIcon, Button, Icon as UiIcon, ShieldAlertIcon, Tabs, TimerIcon } from "../components/ui/index.ts";
 import { requestComposerReplace } from "../composerInsert.ts";
 import { getLocale, tr } from "../i18n/index.ts";
 import { defineWidgetPlugin, registerWidgetPlugin, type WidgetDef, type WidgetPlugin } from "./catalog.ts";
@@ -53,15 +53,20 @@ export function ChatSessionTabs({ projectId }: { projectId: string | null }) {
       id: session.id,
       label: <>
         {status.kind !== "regular" && status.kind !== "resume-ready" && (
-          <span className={`widget-chat-tab-status ${status.kind}`} aria-hidden="true">
+          <span className={`widget-chat-tab-status ui-meta ${status.kind}`} aria-hidden="true">
             {status.kind === "working"
               ? <span className="ui-spinner ui-spinner--sm" />
               : status.kind === "needs-approval"
                 ? <UiIcon icon={ShieldAlertIcon} size="sm" />
-                : status.glyph}
+                // The navigator's own marks, not their text glyphs.
+                : status.kind === "awaiting"
+                  ? <UiIcon icon={AwaitingIcon} size="sm" />
+                  : status.kind === "rate-limited"
+                    ? <UiIcon icon={TimerIcon} size="sm" />
+                    : status.glyph}
           </span>
         )}
-        <span className="widget-chat-tab-title">{displaySessionTitle(session.title, session.id, draftTitleSource(session))}</span>
+        <span className="widget-chat-tab-title ui-ellipsis">{displaySessionTitle(session.title, session.id, draftTitleSource(session))}</span>
       </>,
     };
   });
@@ -141,5 +146,5 @@ const BUILTINS: WidgetDef[] = [
 
 export const BUILTIN_WIDGET_PLUGINS: readonly WidgetPlugin[] = [defineWidgetPlugin({ id: "session", name: "Core workspace", widgets: BUILTINS.map(({ pluginId: _pluginId, pluginName: _pluginName, ...widget }) => widget) })];
 let installed = false;
-export function installBuiltinWidgetPlugins(): void { if (installed) return; installed = true; for (const plugin of BUILTIN_WIDGET_PLUGINS) registerWidgetPlugin(plugin); }
+function installBuiltinWidgetPlugins(): void { if (installed) return; installed = true; for (const plugin of BUILTIN_WIDGET_PLUGINS) registerWidgetPlugin(plugin); }
 installBuiltinWidgetPlugins();

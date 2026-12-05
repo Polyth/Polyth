@@ -14,6 +14,7 @@ import {
   narrationDigest,
   parseNarrateRequest,
   scrub,
+  ungrounded,
   type NarrateCompletion,
 } from "../src/narrateRoutes.ts";
 import { VOICE_MODE_REMOTE_ACCESS } from "../src/serverEntry.ts";
@@ -149,4 +150,56 @@ test("a paired phone reaches exactly the two narrator routes with its voice gran
   assert.equal(allowed("GET", "/api/voice-mode/narration"), true);
   assert.equal(allowed("GET", "/api/voice-mode/narrate"), false);
   assert.equal(allowed("POST", "/api/voice-mode/anything"), false);
+});
+
+const digest = narrationDigest(history, "actions");
+
+test("the grounding guard accepts a paraphrase of what the digest holds", () => {
+  for (const remark of [
+    "I'm rerunning the tests after a failure.",
+    "I read clock.ts and ran npm test, which failed.",
+    "I'm looking at /repo/src/clock.ts, i.e. the clock, e.g. its timer.",
+    "I'm reading \u201Cclock.ts\u201D now.",
+    "**Reading the file `clock.ts`.**",
+    "\"I'm checking the agents' work.\"",
+    "Читаю clock.ts і запускаю тести, п'ять хвилин не гаю.",
+    "正在读取clock.ts文件。",
+  ]) assert.deepEqual(ungrounded(remark, digest), [], remark);
+  assert.deepEqual(ungrounded("Fixed 3 of them in 1,5 seconds.", "- Bash: run 3 in 1.5 s (ok)"), [], "a decimal comma");
+  assert.deepEqual(ungrounded("أصلحت ٣ حالات", "3 cases"), []);
+});
+
+test("the grounding guard refuses an invented number, path, identifier, quote and URL", () => {
+  const refused: Array<[string, string]> = [
+    ["All 12 tests passed.", "12"],
+    ["I'm editing src/timer.ts now.", "src/timer.ts"],
+    ["I'm editing timer.ts now.", "timer.ts"],
+    ["I'm fixing parseClock now.", "parseClock"],
+    ["I'm fixing the clock_skew value.", "clock_skew"],
+    ["I'm calling reset() now.", "reset"],
+    ["I'm running it with --force now.", "--force"],
+    ["The error says \u201Cclock drifted\u201D.", "clock drifted"],
+    ["The error says 'clock drifted' again.", "clock drifted"],
+    ["Читаю «таймер».", "таймер"],
+    ["I'm opening https://example.com/docs now.", "https://example.com/docs"],
+  ];
+  for (const [remark, invented] of refused) assert.deepEqual(ungrounded(remark, digest), [invented], remark);
+  assert.deepEqual(ungrounded("Ran 1 test.", "- Bash: sleep 10 (ok)"), ["1"], "part of a longer number does not ground it");
+  assert.deepEqual(ungrounded("Read lock.ts.", digest), ["lock.ts"], "part of a longer name does not ground it");
+});
+
+test("an ungrounded remark is answered as an unusable one, so the client says its phrase", async () => {
+  const h = setup({ complete: async () => "I fixed all 42 tests." });
+  const result = await h.narrate();
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.payload, { text: "" });
+  const quoted = setup({ complete: async () => "\"Reading clock.ts now.\"" });
+  assert.deepEqual((await quoted.narrate()).payload, { text: "Reading clock.ts now." });
+});
+
+test("scrub hides credential assignments in linear time", () => {
+  assert.equal(scrub("API_KEY=abc FOO=bar my_password=x"), "API_KEY=… FOO=bar my_password=…");
+  const started = performance.now();
+  scrub("key".repeat(20_000));
+  assert.ok(performance.now() - started < 500);
 });

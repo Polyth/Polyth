@@ -4,11 +4,11 @@ import { resolveSessionStatus, type SessionStatusKind } from "./sessionStatus.ts
 import { sessionTitleOf } from "./mobileIsland.ts";
 import { tr } from "./i18n/index.ts";
 
-export type AttentionKind = "needs-approval" | "needs-reply" | "failed";
+type AttentionKind = "needs-approval" | "needs-reply" | "failed";
 
-export const ATTENTION_CUE_DURATION_MS = 5_000;
+const ATTENTION_CUE_DURATION_MS = 5_000;
 
-export interface SessionAttentionSnapshot {
+interface SessionAttentionSnapshot {
   id: string;
   status: string;
   resolvedKind: SessionStatusKind;
@@ -16,7 +16,7 @@ export interface SessionAttentionSnapshot {
   permissions: number;
 }
 
-export interface AttentionCue {
+interface AttentionCue {
   sessionId: string;
   sessionTitle: string;
   kind: AttentionKind;

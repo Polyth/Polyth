@@ -64,7 +64,7 @@ import { clientAccountPersistenceScope, clientPersistenceScope, setClientReliabi
 export { workspacePresentationKey } from "./reliabilityContext.ts";
 import { hydrateClientRecord, readClientRecord, removeClientRecord, writeClientRecord, type PersistenceScope } from "./clientPersistence.ts";
 import { MAX_PREVIOUS_NEW_SESSION_DRAFTS, hydrateScopedDraftRecord, loadScopedDraftRecord, scopedDraftCacheKey, updateScopedDraftRecord, type RecoverableNewSessionDraft } from "./draftRecord.ts";
-import { seedAttachments } from "./attachments.ts";
+import { seedAttachments, setChatFolderProjects } from "./attachments.ts";
 import { activeDraftLanePurpose, newSessionLaneDraftId } from "./workbench/lanes.ts";
 import { getMobileWorkspaceNavigationSnapshot } from "./mobileWorkspaceNavigation.ts";
 import { jsonEqual } from "./presentationMerge.ts";
@@ -199,6 +199,13 @@ function saveNavigationHint(key: "polyth.activeProjectId" | "polyth.activeSessio
   // A chat or pane window must not change where the main window reopens.
   if (isSecondaryWindow()) return;
   try { localStorage.setItem(key, value); } catch { /* quota or unavailable storage */ }
+}
+
+/** A Space switch: the remembered project and chat belong to the Space being
+ *  left and name nothing in the next one (here or on another server). */
+export function forgetNavigationHints(): void {
+  saveNavigationHint("polyth.activeProjectId", "");
+  saveNavigationHint("polyth.activeSessionId", "");
 }
 
 export async function hydrateClientNavigation(): Promise<RestoredClientNavigation | null> {
@@ -465,10 +472,20 @@ export function clearNewSessionDraft(projectId: string, capturedScope?: Persiste
  * shelved drafts remain bounded in the same scoped record so a native restart
  * cannot discard recovery data. Ordinary navigation still restores the active
  * draft through startNewSession(). */
+const freshSessionListeners = new Set<() => void>();
+/** Told each time a person asks for a new chat, before it is shown. What
+ *  belonged to the unsent chat they were on (the people it was addressed to)
+ *  ends there. */
+export function onFreshSessionStart(listener: () => void): () => void {
+  freshSessionListeners.add(listener);
+  return () => { freshSessionListeners.delete(listener); };
+}
+
 export function startFreshSession(
   projectId: string,
   options: Omit<NewSessionIntent, "projectId" | "draft"> & { repositoryFilter?: NewChatRepositoryFilter } = {},
 ): void {
+  for (const listener of freshSessionListeners) listener();
   if (state.activeProjectId !== projectId) activateProject(projectId);
   const targetScope = newSessionPersistenceScope(projectId);
   const current = loadScopedDraftRecord(null, targetScope);
@@ -789,6 +806,26 @@ export function workspaceProjectId(
     ?? persistedWorkspaceProjectId(snapshot)
     ?? firstReadyWorkspaceProjectId(snapshot);
 }
+
+/** The chat project-scoped work runs in: the open one, unless it belongs to no
+ * project (a chat with people, kept in the people room). Then there is none,
+ * as on the new-chat screen, so a pane or package never sends that chat's id
+ * together with the workspace's project. The chat itself keeps reading
+ * `activeSessionId`. */
+export function workspaceSessionId(
+  snapshot: WorkspaceProjectSnapshot = state,
+): string | null {
+  const sessionId = snapshot.activeSessionId;
+  if (!sessionId) return null;
+  const ownerId = sessionOwnedProjectId(snapshot.sessions, sessionId);
+  const outside = ownerId !== null && snapshot.projectRegistry?.projects
+    .some((project) => project.id === ownerId && project.people === true) === true;
+  return outside ? null : sessionId;
+}
+
+// An upload for a chat with no project goes into that chat's own folder.
+setChatFolderProjects((projectId) => state.projectRegistry.projects
+  .some((project) => project.id === projectId && project.people === true));
 
 export function subscribeStore(cb: () => void): () => void {
   listeners.add(cb);
@@ -1192,6 +1229,15 @@ export function reconcileWorkspaceProjectFromSession(): void {
 }
 
 export function activateProject(id: string | null, newSessionIntent: NewSessionIntent | null = null): void {
+  // The people room is no place to stand (a deep link or an old client may
+  // name it): stay on the current project, or the first one there is.
+  const projects = state.projectRegistry.projects;
+  if (id !== null && projects.some((project) => project.id === id && project.people === true)) {
+    const stay = normalizedProjectId(state.activeProjectId);
+    id = stay !== null && projects.some((project) => project.id === stay && !project.people)
+      ? stay
+      : projects.find((project) => !project.people && project.parentProjectId === undefined)?.id ?? id;
+  }
   const nextId = normalizedProjectId(id);
   bindReliabilityForProject(nextId);
   // Re-activating the current project must not drop the session or branch.
@@ -1209,6 +1255,40 @@ export function activateProject(id: string | null, newSessionIntent: NewSessionI
     ...projectPanePresentation(nextId),
   });
   persistClientNavigation(nextId, null);
+  setWorkspaceModeProject(nextId);
+  setWorkbenchProject(nextId);
+}
+/** Atomic cross-project chat open (openSession's cached and fetch paths):
+ * switch the project and activate the target chat in ONE publish. Split in
+ * two steps (activateProject() then activateSession()), the intermediate
+ * activeSessionId=null reached split subscribers as a fresh chat and closed
+ * an open split view; keeping the old session instead would render a chat of
+ * the previous project under the new one for the composer-draft await. A
+ * same-project call is exactly activateSession(). */
+export function activateProjectSession(projectId: string, sessionId: string): void {
+  const nextId = normalizedProjectId(projectId);
+  // A chat with people belongs to no project (it lives in the people room):
+  // the workspace, its panes and New chat stay on the project the person is in.
+  const peopleRoom = nextId !== null && state.activeProjectId !== null
+    && state.projectRegistry.projects.some((project) => project.id === nextId && project.people === true);
+  if (peopleRoom || nextId === normalizedProjectId(state.activeProjectId)) {
+    activateSession(sessionId);
+    return;
+  }
+  if (sessionId !== state.activeSessionId && (state.uiError !== null || state.uiErrorAction !== null)) {
+    clearUiError();
+  }
+  bindReliabilityForProject(nextId);
+  closePaneForChatChange(sessionId);
+  touchSessionCache(sessionId);
+  saveNavigationHint("polyth.activeSessionId", sessionId);
+  set({
+    activeProjectId: nextId, activeSessionId: sessionId, activePage: null, gitBranch: "",
+    newSessionIntent: null,
+    events: boundedInactiveHistories(state.events, sessionId),
+    ...projectPanePresentation(nextId),
+  });
+  persistClientNavigation(nextId, sessionId);
   setWorkspaceModeProject(nextId);
   setWorkbenchProject(nextId);
 }
@@ -1593,7 +1673,7 @@ export function openEditorFile(path: string | null, location?: EditorLocation, o
       preview: options.preview !== false,
       ...(options.repositoryId ? { repositoryId: options.repositoryId } : {}),
       projectId: workspaceProjectId(state),
-      sessionId: state.activeSessionId,
+      sessionId: workspaceSessionId(state),
     },
   });
   if (path !== null) openWorkspacePane("files", `file:${path}`);

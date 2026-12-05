@@ -42,6 +42,17 @@ test("reconnect rebuilds replay at recorded grids and returns to the visible siz
   assert.equal(emu.rows(), 24);
 });
 
+test("a URL printed at a desktop grid stays whole when the replay is shown on a phone", () => {
+  const url = "https://example.test/oauth/authorize?client_id=abc123&redirect_uri=https%3A%2F%2Fexample.test%2Fcb&state=xyz789";
+  const replay = createReplayBuffer();
+  replay.resize(160, 40);
+  replay.push(Buffer.from(`Sign in at:\r\n${url}\r\nWaiting for sign-in...`));
+  const phone = createTerminalEmulator({ cols: 38, rows: 20 });
+  restoreTerminalReplay(phone, replay.snapshot(), replay.frames());
+  assert.equal(phone.cols(), 38);
+  assert.equal(text(phone).trim(), `Sign in at:\n${url}\nWaiting for sign-in...`);
+});
+
 test("legacy string replay and invalid optional frames retain compatible rendering", () => {
   const emu = createTerminalEmulator({ cols: 80, rows: 24 });
   for (const frames of [undefined, [], [{ type: "resize", cols: 0, rows: 24 }], [{ type: "data", data: 42 }], new Array(4097).fill({ type: "data", data: "bad" })]) {

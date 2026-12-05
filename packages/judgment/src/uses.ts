@@ -10,11 +10,11 @@ import { record, safeId } from "./validation.ts";
 export type JudgmentUseValue = string | number | boolean;
 interface ParamBase { id: string; label: string; hint?: string }
 /** A probability in [0, 1], shown as a percentage. */
-export interface JudgmentUseProbabilityParam extends ParamBase { kind: "probability"; default: number }
-export interface JudgmentUseIntegerParam extends ParamBase { kind: "integer"; min: number; max: number; default: number; unit?: string }
-export interface JudgmentUseBooleanParam extends ParamBase { kind: "boolean"; default: boolean }
-export interface JudgmentUseChoiceParam extends ParamBase { kind: "choice"; options: Array<{ value: string; label: string }>; default: string }
-export interface JudgmentUseTextParam extends ParamBase { kind: "text"; maxLength: number; default: string; multiline?: boolean }
+interface JudgmentUseProbabilityParam extends ParamBase { kind: "probability"; default: number }
+interface JudgmentUseIntegerParam extends ParamBase { kind: "integer"; min: number; max: number; default: number; unit?: string }
+interface JudgmentUseBooleanParam extends ParamBase { kind: "boolean"; default: boolean }
+interface JudgmentUseChoiceParam extends ParamBase { kind: "choice"; options: Array<{ value: string; label: string }>; default: string }
+interface JudgmentUseTextParam extends ParamBase { kind: "text"; maxLength: number; default: string; multiline?: boolean }
 export type JudgmentUseParam = JudgmentUseProbabilityParam | JudgmentUseIntegerParam | JudgmentUseBooleanParam
   | JudgmentUseChoiceParam | JudgmentUseTextParam;
 
@@ -39,7 +39,7 @@ export interface JudgmentUseDescriptor {
   order?: number;
 }
 export interface JudgmentUseConfig { enabled?: boolean; params?: Record<string, JudgmentUseValue> }
-export type JudgmentUseOffReason = "judgment-off" | "use-off" | "unknown-use";
+type JudgmentUseOffReason = "judgment-off" | "use-off" | "unknown-use";
 export interface JudgmentUseState {
   useId: string;
   scope?: string;

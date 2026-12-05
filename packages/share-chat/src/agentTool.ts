@@ -14,13 +14,13 @@ import {
 } from "./runtime.ts";
 
 export const SHARE_CHAT_PACKAGE_ID = "share-chat";
-export const SHARED_CHAT_TOOL_ID = `${SHARE_CHAT_PACKAGE_ID}.shared-chat`;
+const SHARED_CHAT_TOOL_ID = `${SHARE_CHAT_PACKAGE_ID}.shared-chat`;
 
-export interface SharedChatAgentRuntime {
+interface SharedChatAgentRuntime {
   read(context: ToolExecutionContext, request: SharedChatRequest): Promise<SharedChatResult>;
 }
 
-export const sharedChatInputSchema: JsonObject = {
+const sharedChatInputSchema: JsonObject = {
   type: "object",
   additionalProperties: false,
   required: ["url"],

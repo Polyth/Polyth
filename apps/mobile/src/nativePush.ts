@@ -1,12 +1,12 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { OPAQUE_NATIVE_PUSH_ID, parseNativePushOpen, type NativePushOpen } from "./nativePushPayload.ts";
+import { OPAQUE_NATIVE_PUSH_ID, parseNativePushOpen, parseNativePushOpenId, type NativePushOpen } from "./nativePushPayload.ts";
 
 /** Values which may cross the WebView bridge. The page carries the device's
  * APNs or FCM token to its own server over Polyth Link; that server sends
  * through Polyth's push service. The private content key stays native. The
  * account id is a binding input from the currently authenticated connection;
  * native obtains Link identities and the server independently verifies it. */
-export type NativePushState = "unavailable" | "disabled" | "enabling" | "enabled" | "denied" | "failed";
+type NativePushState = "unavailable" | "disabled" | "enabling" | "enabled" | "denied" | "failed";
 
 export interface NativePushStatus {
   state: NativePushState;
@@ -39,14 +39,45 @@ export interface NativePushContentKey {
   auth: string;
 }
 
-export { parseNativePushOpen, type NativePushOpen } from "./nativePushPayload.ts";
+export { parseNativePushOpen, parseNativePushOpenId, type NativePushOpen } from "./nativePushPayload.ts";
+
+/** Raised on `window` by the native app when a tapped notification belongs to
+ * the server whose page is on screen (iOS `offerToLivePage`, Android
+ * `offerPendingOpenToLivePage`). It carries nothing: the page claims the id. */
+export const NATIVE_PUSH_OPEN_EVENT = "polythNativePushOpen";
+
+/** One voice cue to keep on the phone. `name` is a `NOTIFICATION_SOUND_NAME`
+ * (contracts); native validates it again before touching a file. */
+export interface NativeNotificationSound {
+  name: string;
+  /** Android: the cue's channel interrupts, like the attention channel. */
+  attention: boolean;
+  /** Android: the cue's channel name, as system settings shows it. */
+  label: string;
+  /** Base64 WAV, only for a name the phone does not have yet. */
+  data?: string;
+  /** A one-off clip (a spoken reminder). Android keeps the file without a
+   *  channel of its own and plays it itself; iOS treats it like any clip. */
+  oneShot?: boolean;
+}
+
+export interface NativeNotificationSounds {
+  /** False outside the native app and in an app build without voice cues. */
+  supported: boolean;
+  /** Installed cue names. */
+  sounds: string[];
+}
 
 interface NativePushPlugin {
   getStatus(): Promise<NativePushStatus>;
   enable(options: NativePushEnableInput): Promise<NativePushClaim>;
   disable(options: Pick<NativePushEnableInput, "accountId">): Promise<{ ok: boolean }>;
   consumePendingOpen(): Promise<Partial<NativePushOpen>>;
+  claimPendingOpen(options: Pick<NativePushEnableInput, "accountId">): Promise<{ notificationId?: unknown }>;
+  settlePendingOpen(options: { notificationId: string }): Promise<void>;
   setForeground(options: Pick<NativePushEnableInput, "accountId"> & { active: boolean }): Promise<void>;
+  getSounds(): Promise<NativeNotificationSounds>;
+  setSounds(options: { sounds: NativeNotificationSound[] }): Promise<{ sounds: string[] }>;
 }
 
 const NativePush = registerPlugin<NativePushPlugin>("PolythPush");
@@ -146,10 +177,49 @@ export async function consumeNativePushOpen(): Promise<NativePushOpen | undefine
   return parseNativePushOpen(await NativePush.consumePendingOpen());
 }
 
+/** A workspace page takes the tap meant for its own server and account
+ * without leaving for the hub. Native hands out only the notification id, and
+ * only to the exact active proxy of the tap's connection; anything else gets
+ * `undefined` and the tap stays for the hub. The tap stays stored until
+ * `settleNativePushOpen`, so a page loaded again in between can claim it once more. */
+export async function claimNativePushOpen(input: Pick<NativePushEnableInput, "accountId">): Promise<string | undefined> {
+  if (!nativePushAvailable()) return undefined;
+  assertOpaque(input.accountId, "account id");
+  return parseNativePushOpenId(await NativePush.claimPendingOpen(input));
+}
+
+/** The page is done with the tap it claimed: its chat is open, or the tap was given up. */
+export async function settleNativePushOpen(notificationId: string): Promise<void> {
+  if (!nativePushAvailable()) return;
+  await NativePush.settlePendingOpen({ notificationId });
+}
+
 export async function setNativePushForeground(
   input: Pick<NativePushEnableInput, "accountId"> & { active: boolean },
 ): Promise<void> {
   if (!nativePushAvailable()) return;
   assertOpaque(input.accountId, "account id");
   await NativePush.setForeground(input);
+}
+
+function soundNames(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
+}
+
+export async function getNativeNotificationSounds(): Promise<NativeNotificationSounds> {
+  if (!nativePushAvailable()) return { supported: false, sounds: [] };
+  try {
+    const result = await NativePush.getSounds();
+    return { supported: result.supported === true, sounds: soundNames(result.sounds) };
+  } catch (error) {
+    // An installed app older than the page has no such method.
+    if ((error as { code?: unknown } | null)?.code === "UNIMPLEMENTED") return { supported: false, sounds: [] };
+    throw error;
+  }
+}
+
+/** Replaces the phone's cues with exactly `sounds`; returns the installed names. */
+export async function setNativeNotificationSounds(sounds: NativeNotificationSound[]): Promise<string[]> {
+  if (!nativePushAvailable()) return [];
+  return soundNames((await NativePush.setSounds({ sounds })).sounds);
 }

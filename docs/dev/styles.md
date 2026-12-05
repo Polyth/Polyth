@@ -45,8 +45,8 @@ list — other docs link here instead of restating it.
 | `--app-background-image` | Decorative workspace backdrop selected by the user; preset choice is mirrored by account settings, while an uploaded image stays on its device. |
 | `--border` | Structural boundary. |
 | `--border-soft` | Decorative separator that does not identify a control. |
-| `--contour` | The theme's one contour: the edge every glass surface and shell control draws (both rails, the top rail card, header capsules and glyph buttons, the session title, the composer, menus, popovers, help tags, dialogs, sheets and the sessions peek). Resolved on the root, so *Hide interface borders* cannot thin it; each style recipe sets it to its own stroke, and `--material-glass-border` is this token. |
-| `--borderless-edge` | Subtle 12% ink line for intentional lines inside content that survive *Hide interface borders*: the chat activity thread, the outlines of the activity looks, the lock screen's fields and a file drop target. Not a surface contour; use `--contour` for those. |
+| `--contour` | The theme's one contour: the edge every glass surface and shell control draws (both rails, the top rail card, header capsules and glyph buttons, the session title, the composer, menus, popovers, help tags, dialogs, sheets and the sessions peek). Resolved on the root, so `hideBorders` cannot thin it; each style recipe sets it to its own stroke, and `--material-glass-border` is this token. |
+| `--borderless-edge` | Subtle 12% ink line for intentional lines inside content that survive `hideBorders`: the chat activity thread, the outlines of the activity looks, the lock screen's fields and a file drop target. Not a surface contour; use `--contour` for those. |
 | `--control-border` | Recognizable input, button, and interactive-card boundary; stronger on light themes. |
 | `--surface-divider` | Divider between adjacent surfaces. |
 | `--hair` | Lowest-emphasis hairline. |
@@ -63,9 +63,10 @@ list — other docs link here instead of restating it.
 | `--control-disabled-border` | Edge of a disabled button chip. |
 | `--control-disabled-ink` | Label and glyph of a disabled button: visibly unavailable, still identifiable (about 3:1). See "Buttons" in [the design system](design-system.md#buttons). |
 
-The Appearance page's **Hide interface borders** preference clears component
-border colors throughout the shell and active packages: separators and the
-lines inside a surface go. Contours are not borders: every glass surface and
+The Appearance page's **Lines between panels** switch is stored inverted, as
+`hideBorders`: the switch is off by default, which is `hideBorders: true`.
+With the lines hidden, component border colors clear throughout the shell and
+active packages: separators and the lines inside a surface go. Contours are not borders: every glass surface and
 shell control keeps the theme's `--contour` (the list is in the token table
 above). Both rails keep their block frame and their workspace-facing seam on
 it, and the composer keeps its outline; a style recipe may firm a focused
@@ -97,7 +98,7 @@ gauge described in [ui](ui.md)). Never draw an intentional line from
 without a plate (activity blocks, the agent status and edited files above the
 composer) reads its quiet inks straight off it. `--muted`, `--faint` and the
 diff hues are tuned against `--panel`, so a wallpaper that fights the
-appearance (the dark default *Signal Bloom* under a light theme, *Paper Prism*
+appearance (the dark *Signal Bloom* under a light theme, *Paper Prism*
 under a dark one) pulled them to 2.8–4.2:1 and Solar's `--text-dim` to 3:1.
 The wash rules in `styles.css` move those inks toward `--chat-wash-anchor` by
 per-ink shares: a little under any wallpaper, more under one that fights the
@@ -124,13 +125,31 @@ these inks.
 
 ### Accent, status, and overlays
 
+**Readable foregrounds.** A palette's tokens are authored, but what the shell
+draws are the CSS variables `themeCssVars` derives from them. Palette,
+appearance (authored or generated), style recipe and accent combine freely,
+and custom skins add more, so contrast is enforced at that one apply point
+rather than hoped for per palette. `readableThemeTokens` moves every
+foreground role (`--text`, `--text-dim`, `--muted`, `--faint` and the signals
+`--green`, `--amber`, `--red`, `--blue`, `--purple`, which are set as text)
+in lightness, hue kept, only as far as 4.5:1 on every reading surface needs;
+a role that already holds keeps its authored value byte for byte. The reading
+surfaces (`themeReadingSurfaces`) are the six theme surfaces, the lifted card
+(8% `--text` over `--elevated`: a hovered or pressed row) and
+the selected row (13% accent wash over `--panel`). `--accent-text` adds the
+accent's 18% washes, and a skin's syntax overrides are held to the code
+surfaces. Seals keep their own APCA walk from the authored hues.
+`apps/web/test/theme.test.ts` checks every palette × appearance × style ×
+accent swatch; a new palette should hold the contract with nothing moved
+(Garnet, Reef, Linen and Mint are authored that way in both appearances).
+
 | Token | Purpose |
 | --- | --- |
 | `--accent` | Primary brand/action color. |
 | `--accent-ink` | Text or glyph on a solid accent. |
 | `--accent-hi` | Highlight end of an accent treatment. |
-| `--accent-text` | The accent as small text: `theme.ts` moves its lightness (hue kept) only until it holds 4.5:1 on `--bg`, `--panel` and `--elevated`. `--accent` is tuned as a fill under `--accent-ink` and can be unreadable as text (macOS 27's dark blue is 3.5:1 on its window), and any accent colour can be chosen. |
-| `--accent-on-wash` | Accent text or glyph on its own `--accent-wash` (the navigator's New chat row). `theme.ts` moves its lightness until it holds 4.5:1 on the 18% hover wash over `--bg`, `--panel` and `--elevated`; `--accent-text` is measured on bare surfaces and slips under 4.5:1 once the wash sits behind it. |
+| `--accent-text` | The accent as a foreground: text, icons and glyphs, strokes, carets, indicator marks, non-focus outlines and the focus ring. `theme.ts` (`accentTextColor`) moves its lightness (hue kept) only until it holds 4.5:1 on every reading surface (see "Readable foregrounds" below) and on the accent's own 18% wash over `--bg`, `--panel`, `--elevated` and the lifted card. `--accent` is tuned as a fill under `--accent-ink` and sinks into the surface when drawn as a foreground: a dark-appearance accent deep enough for white ink fell to ~2.3:1 as a launcher glyph on a lifted tile. Never draw `--accent`/`--accent-hi` as `color`, `stroke`, `caret-color`, `text-decoration-color` or `outline`; `apps/web/test/accentForeground.test.ts` scans every host and package stylesheet for it. |
+| `--accent-on-wash` | Kept for callers that name the wash; equal to `--accent-text`, which already holds 4.5:1 on the accent's washes. |
 | `--accent-wash` | Subtle accent background. |
 | `--accent-line` | Accent-tinted boundary. |
 | `--focus-wash` | Outer focus halo. |
@@ -139,6 +158,7 @@ these inks.
 | `--amber` | Warning signal. |
 | `--red` | Danger/error signal. |
 | `--red-ink` | Readable ink on a solid danger surface. |
+| `--green-ink`, `--amber-ink`, `--blue-ink`, `--purple-ink` | Readable ink on a solid signal fill (a badge or count). A signal is light on a dark appearance, so never set a fixed white glyph on it. |
 | `--blue` | Informational signal. |
 | `--purple` | Auxiliary/syntax signal. |
 | `--green-on-wash` | Accessible success text on a success wash. |
@@ -150,6 +170,14 @@ these inks.
 | `--red-wash` | Danger-tinted surface. |
 | `--blue-wash` | Information-tinted surface. |
 | `--purple-wash` | Auxiliary-tinted surface. |
+| `--seal-permission` | Seal tone for a chat that waits for an approval (and a runtime to confirm): the rail tile's corner seal, the tree row's capsule, the session row's disc, the Pinned corner dot and tooltip swatch. `theme.ts` (`sealCssVars`) derives every `--seal-*` tone from the palette's amber/blue/red per appearance: the lightest mark on a dark theme under near-black ink, the deepest on a light one under white ink, walking lightness from the saturated end until the glyph holds APCA Lc 76 (`SEAL_MIN_CONTRAST`); `sealTones.test.ts` checks every preset in both appearances. |
+| `--seal-permission-ink` | Glyph and count ink on `--seal-permission`. |
+| `--seal-question` | Seal tone for a chat that waits for a reply. |
+| `--seal-question-ink` | Glyph and count ink on `--seal-question`. |
+| `--seal-failed` | Seal tone for a failed chat: a deep red under white ink on both schemes, because a pale red reads as pink rather than an error. |
+| `--seal-failed-ink` | Glyph ink on `--seal-failed`. |
+| `--seal-sheen` | A seal's half-pixel inset top highlight. |
+| `--seal-drop` | A seal's soft drop onto the surface it sits on. |
 | `--surface-overlay` | Subtle theme-aware overlay. |
 | `--surface-overlay-hover` | Hover-strength theme-aware overlay. |
 | `--surface-overlay-strong` | Selected/pressed theme-aware overlay. |
@@ -205,6 +233,7 @@ when the locale switches between LTR and RTL.
 | `--control-h` | Standard 40px control visual. |
 | `--control-h-lg` | Large 48px control visual. |
 | `--control-pad-x-sm` | Horizontal padding for compact controls. |
+| `--menu-item-inset` | Where a menu row's text starts (`.ui-menu-item`'s inline padding, the base of the menu's leading column). Defaults to `--control-pad-x-sm`; a controls style with its own row inset sets it (Fluent: 11px). A surface that lines labels up with menu rows reads it (the navigator's list options panel, the session date filter). |
 | `--control-pad-x` | Horizontal padding for standard controls. |
 | `--control-gap` | Gap between a control's glyph and its label. |
 | `--mobile-island-height` | Density-scaled floating mobile navigation height. |
@@ -292,20 +321,54 @@ both lists scroll and would clip an outside ring. Touch widens the gap to 8px
 (project tiles then sit on a `--tap` pitch) and a transparent `::after` reaches
 `--hit-min`.
 
-A project tile carries its status in its corners (`ProjectRailStatus.tsx`,
-counted by `projectRailStatus` in `sessionStatus.ts`), one corner per kind:
-question at the top start (blue), permission at the top end (amber), finished
-unread result at the bottom end (green); the colours are the
-`--status-question`/`--status-permission`/`--status-result` tokens, shared
-with the Pinned group's corner dots, and no other count (the launcher strip's
-neutral `.strip-badge`) uses them. A count is 12px and a dot 8px (times
-`--rail-scale-left`), so the 22px glyph's corners stay mostly clear. The bottom
-start corner is free for a later kind. Marks count chats: one question or permission shows `?` or `!`,
-several show a number up to `9+`; one result is a dot, several a number. A hollow
-accent ring at the bottom end means the project is working and has no result to
-show. Marks stay inside the tile, because the scrolling list clips past it, use
-`--panel` as their cut-out and pick black or white ink from the tone's lightness.
-The tooltip and the button's accessible name list every count.
+A project tile carries its status in three channels that never cover one
+another (`ProjectRailStatus.tsx`, counted by `projectRailStatus` and read by
+`projectStatusSignal` in `sessionStatus.ts`, which the tree row reads too):
+
+- **Seal**, top end corner: every chat that waits on a person (an approval, a
+  reply, a failure, an unplanned runtime change), in the most urgent kind's
+  `--seal-*` tone (approval, then reply, then failure, then runtime). One chat
+  shows its drawn glyph (shield with a punched "!", "?", "!"), several the
+  count up to `9+`. The seal is 15px (times `--rail-scale-left`, snapped to
+  whole pixels) and the icon and halo under it get a real cut-out of its shape
+  plus a 2px gap (a CSS mask; `:dir(rtl)` mirrors it), so it floats over the
+  plain rail, the hover wash, the active tile's glass or a wallpaper alike.
+  Glyph and count centre on the disc as it is painted. The glyph box keeps a
+  whole-pixel margin of the seal's parity. The count is drawn in the seal's own
+  SVG box (`SealCount`), with its baseline half a cap height below the middle.
+  This matters because a rail scaled off 100% puts tiles between pixels: the
+  disc and an SVG snap together, but HTML text snaps on its own and fell up to
+  a pixel off.
+- **Halo**, the tile's contour: a comet of light turns round the tile while a
+  chat works (`rail-halo-turn`, transform only), amber and slower while chats
+  reconnect, held still in quiet ink while they will continue by themselves (a
+  provider-limit pause, an auto-retry, an armed wait). No lit track under it:
+  a whole lit contour reads as the selected tile. It is masks, not borders, so
+  the borderless look keeps it; reduced motion and low-resource mode leave a
+  still arc.
+- **Pip**, the rail's start edge: a reply nobody has read, as a 3×8px capsule
+  in the unread dot's accent. The rail list reaches over the rail's inline
+  padding so the gutter, and the pip in it, are inside the box it clips to.
+
+Subagents' results and failures are their parent's to report and a muted chat
+does not call; a subagent's request still blocks and counts. The tooltip and
+the button's accessible name list every count, most urgent first; a tooltip
+swatch is a 7px dot (the pip's shape for unread) that hangs from the text
+baseline and centres on half the x-height (`0.5ex`), so it sits in the band
+of the word beside it in any interface font (centred on the line box or the
+cap height it hung above the word).
+
+A project's tree row (`ProjectTreeStatus.tsx`) shows the same reading where
+there is room for numbers: at the row's end a quiet counter of running chats
+(the session row's ring, with the count when more than one), a timer when
+everything continues by itself, and the seal as a capsule with its glyph and
+count. The capsule gives back the glyph's empty sides and the figure's end
+side bearing, so the pair centres ink to ink. The pip sits on the navigator's
+start edge. The status shares the
+actions' grid slot: with a fine pointer the actions take its place on hover or
+focus, on touch it stands before them. The rail view's header does not repeat
+it beside the rail tile. Session rows wear the same seal as a solid disc in
+their state column.
 
 | Token | Purpose |
 | --- | --- |
@@ -317,7 +380,7 @@ The tooltip and the button's accessible name list every count.
 
 | Token | Purpose |
 | --- | --- |
-| `--corner-radius-scale` | User-selected multiplier applied to scalable geometry: `cornerRadiusScale(rounding)` in `uiPrefs.ts`. 0 is square; from 1 to 10 every notch multiplies the scale by the same `CORNER_ROUNDING_STEP` (×1.25), with the default 9 at 1.8 and 10 at 2.25. A corner is read against its own size, so even ratios make the top notches as visible as the low ones. A linear scale left 8→9 about 1px apart on a card, and the old last-notch floors (22–32px roles, 999px pills) then doubled cards and menus in one step. Platform styles and interface styles divide the scale by 1.8 (`--lg-round`, `--fluent-round`, `--macos-round`, `--look-round`), so the default draws their native radii and the last notch draws 1.25× them. There is no separate maximum geometry: every style reaches its maximum by the same step. |
+| `--corner-radius-scale` | User-selected multiplier applied to scalable geometry: `cornerRadiusScale(rounding)` in `uiPrefs.ts`. 0 is square; from 1 to 10 every notch multiplies the scale by the same `CORNER_ROUNDING_STEP` (×1.25), with the default 9 at 1.8 and 10 at 2.25. A corner is read against its own size, so even ratios make the top notches as visible as the low ones. A linear scale left 8→9 about 1px apart on a card, and the old last-notch floors (22–32px roles, 999px pills) then doubled cards and menus in one step. Platform styles and interface styles divide the scale by 1.8 (`--lg-round`, `--fluent-round`, `--look-round`), so the default draws their native radii and the last notch draws 1.25× them. There is no separate maximum geometry: every style reaches its maximum by the same step. |
 | `--radius-control` | Buttons, fields, chips, and compact controls. |
 | `--radius-card` | Cards and bounded empty states. |
 | `--radius-surface` | Panels and substantial surfaces. |
@@ -327,10 +390,10 @@ The tooltip and the button's accessible name list every count.
 | `--radius-dock` | Active status docks and floating persistent layers. |
 | `--radius-composer` | Composer-specific radius when its geometry needs an independent role. |
 | `--radius-bubble` | Chat bubbles of people talking in a session. |
-| `--radius-round` | A pill: chips, tags, tracks, capsule and icon buttons. Full at the default rounding on macOS 27, squares with the setting, and each platform style sets its reach (Fluent 8px, Big Sur 12px, macOS 27 25px), so a pill keeps its neighbours' corner. |
+| `--radius-round` | A pill: chips, tags, tracks, capsule and icon buttons. Full at the default rounding on macOS 27, squares with the setting, and each platform style sets its reach (Fluent 8px, macOS 27 25px), so a pill keeps its neighbours' corner. |
 | `--radius-circle` | A shape that carries meaning and stays round at every setting: spinners, avatars, radios, status dots, swatches. Not for anything a person reads as a button. |
 | `--radius-switch` | A switch's track and thumb: full from the default rounding up on every platform style, and they square together as Rounding drops. |
-| `--look-pill-radius` | An interface style's pill (Air, Obsidian). Squares with the setting the same way. |
+| `--look-pill-radius` | An interface style's pill (the selection mark's ends). Squares with the setting the same way. |
 | `--radius` | Deprecated alias of `--radius-control`. |
 | `--radius-sm` | Deprecated alias of `--radius-control`. |
 | `--radius-md` | Deprecated alias of `--radius-card`. |
@@ -356,13 +419,13 @@ interior-facing corners and seams.
 
 | Token | Purpose |
 | --- | --- |
-| `--ui-font-size` | User-selected **menu** text size: navigation, labels, panels, settings, session titles, inputs, and agent activity blocks. |
+| `--ui-font-size` | User-selected **menu** text size (Appearance → Text → *Chats and menus*): navigation, labels, panels, settings, session titles, inputs, and agent activity blocks. |
 | `--ui-font-scale` | Published multiplier of the menu text size (`fontSize / 15`). The build transform falls back to it for a sheet it never processed. |
 | `--chat-font-size` | User-selected **chat** text size: messages and the composer. Independent of the menu size. |
 | `--chat-font-scale` | Published multiplier of the chat text size (`chatFontSize / 15`). |
 | `--text-scale` | Effective multiplier of the *current text surface*: the menu scale on the shell canvas, the chat scale inside a conversation surface. Every size role multiplies by it, and the build transform rewrites fixed-pixel `font-size` declarations to it. |
-| `--header-font-size` | User-selected page, section, and surface heading size. |
-| `--subheader-font-size` | User-selected subheading and navigator project size. |
+| `--header-font-size` | User-selected *Titles* size: page, section, and surface headings. |
+| `--subheader-font-size` | User-selected *Project names* size: navigator project rows and header, widget titles. The project folder mark and the navigator text axis follow it (`--nav-project-glyph`, `--nav-text-inset`). |
 | `--font-input` | Editable-control size; coarse pointers floor it at 16px to prevent mobile zoom. |
 | `--font-body` | Responsive body role. |
 | `--font-title` | Page/title role. |
@@ -398,17 +461,20 @@ interior-facing corners and seams.
 #### Interface fonts
 
 Polyth bundles curated, high-performance variable `.woff2` fonts served locally (`font-src 'self' data:`):
-- **UI Sans:** Open Sans (default), Inter, Montserrat, Roboto, Noto Sans, Geist, Plus Jakarta Sans, Figtree, Outfit, DM Sans, Manrope, Atkinson Hyperlegible, and native System UI.
+- **UI Sans:** Inter (default on Classic), Open Sans, Golos Text, Montserrat, Roboto, Noto Sans, Geist, Outfit, DM Sans, Manrope, Atkinson Hyperlegible, and native System UI.
 - **Serif:** Source Serif 4 (editorial reading typeface).
 - **Programmer Monospace:** JetBrains Mono, Fira Code, Geist Mono, Cascadia Code, and native System Monospace.
 
-All web font files reside in `apps/web/src/assets/fonts/`, are declared in `apps/web/src/fonts.css` with `font-display: swap`, and are copied to `dist/assets/fonts/` during the web build. They are all SIL OFL 1.1 fonts: a new font adds its copyright notice to `OFL.txt` and a row to the [font provenance table](../../apps/web/src/assets/fonts/README.md) in that directory. The files are Latin-only subsets, except that JetBrains Mono adds its Cyrillic and its box drawing and block elements (U+2500–259F) as separate `unicode-range` files, so Cyrillic text, `tree` output and tmux or prompt frames in terminals and code stay in the same face and cell width; other families still render Cyrillic in a system font.
+All web font files reside in `apps/web/src/assets/fonts/`, are declared in `apps/web/src/fonts.css` with `font-display: swap`, and are copied to `dist/assets/fonts/` during the web build. They are all SIL OFL 1.1 fonts: a new font adds its copyright notice to `OFL.txt` and a row to the [font provenance table](../../apps/web/src/assets/fonts/README.md) in that directory.
+
+The files are Latin-only subsets. Inter, Golos Text, JetBrains Mono and Cascadia Code add Cyrillic as separate `unicode-range` files, and JetBrains Mono and Cascadia Code add box drawing and block elements (U+2500–259F) the same way, so Cyrillic text, `tree` output and tmux or prompt frames in terminals and code stay in the chosen face and cell width. Every other family still renders Cyrillic in a system font; a family whose upstream has no Cyrillic at all (Figtree, Plus Jakarta Sans, Public Sans) is not offered in the catalog.
 
 Meaningful metadata uses `--font-meta`; 10–11px literals are only for
 tertiary decorative labels, never instructions or state. Navigator session
-titles use `--ui-font-size`; worktree names follow that size at exactly
-`1px` larger and keep the semibold (600) label weight, independently of
-`--subheader-font-size`.
+titles use `--ui-font-size`; worktree names share that size
+(`--nav-branch-size`) at weight 500, one step over a chat title and below the
+project's, independently of `--subheader-font-size`. A worktree groups chats;
+it is not a heading over the project.
 
 #### Type surfaces
 
@@ -529,12 +595,18 @@ to it during the Phase 1 cleanup.
 | `--z-toast` | Transient toasts and error banners, above modals. |
 | `--z-popover` | Anchored transient surfaces (menus, popovers) above any opener. |
 | `--z-tooltip` | Tooltips, topmost. |
+| `--z-header`, `--z-header-raised` | Desktop `.app > .header` (`--z-shell − 40`, and `− 20` in the raised layout). |
+| `--z-mobile-nav-backdrop`, `--z-mobile-nav` | Phone navigator backdrop and drawer (`--z-shell + 9` / `+ 10`). |
+| `--z-sheet-backdrop`, `--z-sheet` | Scrim and side panel sheet (`--z-shell + 19` / `+ 20`). |
+| `--z-rail-strip` | Plugin side strip over the rail (`--z-shell + 21`). |
+| `--z-tour` | Package tour scrim (`--z-shell + 40`). |
+| `--z-drag` | Rail drag ghost and poof, above everything while a pointer drags. |
 
 ### Focus, elevation, and motion
 
 | Token | Purpose |
 | --- | --- |
-| `--focus-ring` | High-contrast focus outline. |
+| `--focus-ring` | High-contrast focus outline: `--accent-text` (Fluent `--text`; the macOS styles a halo of 80% `--accent-text`, which holds 3:1 on every reading surface). |
 | `--scrim` | Modal backdrop. |
 | `--scrim-media` | Near-opaque dark field behind the full-screen media/attachment viewer, in every theme. |
 | `--shadow-sm` | Small control/card elevation. |
@@ -557,10 +629,11 @@ to it during the Phase 1 cleanup.
 
 #### Top rail surface
 
-Settings → Appearance → Window layout → **Top bar style** chooses how the top
-rail meets the workspace below it. The row shows only for the layouts that
-draw a bar slab (Classic, and Columns with a spread bar); the island and the
-bare title force `floating`. The value is a UI preference (`topRailSurface` in
+How the top rail meets the workspace below it comes with the theme (see
+"Themes" below): Settings has no row for it, and picking a theme writes the
+value. It matters only for the layouts that draw a bar slab (Classic, and
+Columns with a spread bar); the island and the bare title force `floating`.
+The value is still a UI preference (`topRailSurface` in
 `uiPrefs.ts`), published on `<body>` by `applyUiSettings` and rendered by
 `Header` onto the rail element as `data-top-rail-surface`. The rail element
 carries it so the shared glass material rules can skip the rail entirely.
@@ -583,43 +656,113 @@ occupies the same box. The rail's own controls (`.workspace-mode-switch`,
 `.view-switcher-pill`) keep their surfaces in every mode — they are the elements
 that read as floating.
 
+#### Themes
+
+Settings → Appearance → **Theme** is the whole window chosen at once. A theme
+is a preset, not a mode: `APPEARANCE_THEMES` in `apps/web/src/appearanceThemes.ts`
+names, for each of the four, the interface style (`shellLook`), the controls
+drawn with it (`themeStyle`) and the parts that give it its character
+(floating or flush columns, panel transparency, lines between panels, the
+backdrop, and how a top bar meets the workspace).
+
+| Theme | Interface style | Controls | Columns | Transparency | Backdrop |
+| --- | --- | --- | --- | --- | --- |
+| **Polyth** | `standard` | `fluent` | flush | off | none |
+| **Glass** | `standard` | `liquid-glass` | floating | matte | Signal Bloom |
+| **Paper** | `paper` | `classic` | flush | off | none |
+| **Monolith** | `monolith` | `classic` | flush | off | none |
+
+Picking a card (`pickAppearanceTheme` in
+`components/settings/AppearanceThemePicker.tsx`) writes those parts; each of
+them stays an ordinary setting further down the page. The colour scheme, the
+accent, the window's top bar and text are not parts of a theme and are never
+touched by a pick. An image the person added themselves is theirs: a theme
+does not replace it.
+
+Nothing new is stored. The theme a profile is on is read back from its
+interface style and controls (`appearanceThemeOf`), which is total: a
+combination no theme owns (an interface style outside the four, or other
+controls on the standard shell) reads as the nearest theme and keeps drawing
+exactly what it drew. `customizedThemeParts` names the parts that differ, and
+the picker prints them under the cards with **Reset to theme**. So a profile
+saved before themes existed, or by an older client, is never restyled by
+opening Settings; it changes only when the person picks a card.
+
+There is no separate choice of controls and no row for the top bar's
+surface: both belong to the theme (`appearanceThemes.test.ts`).
+
+A fresh install is the Polyth theme as designed: `DEFAULT_SETTINGS` (the
+Polyth scheme and controls), `UI_DEFAULTS` (flush columns, no glass, a flat
+top bar) and `DEFAULT_BACKGROUND_ID` (`none`) state the same parts, and the
+test above holds them together. A saved record that lacks one of those fields
+keeps what it drew through the `LEGACY_*` fallbacks in `settings.ts` and
+`uiPrefs.ts`; a background that was never chosen is not a saved field, so it
+follows the default.
+
 #### Interface styles
 
-Settings → Appearance → **Look** picks a whole-shell look (`shellLook` in
-`uiPrefs.ts`, default `standard`, shown as **Standard**). `applyUiSettings`
-publishes it as `body[data-shell-look]`, so a change restyles the open shell
-at once. The looks live in `apps/web/src/shellLooks.css`, which `main.tsx`
-imports last. The picker in `components/settings/ShellLookPicker.tsx` draws
-each look as a token schematic in the active theme, standing like a window on
-the background in use. A look restyles the shell only: picking one
-(`pickShellLook`) never changes the workspace background the person chose.
+An interface style is the layer a theme draws its window with (`shellLook` in
+`uiPrefs.ts`, default `standard`). `applyUiSettings` publishes it as
+`body[data-shell-look]`, so a change restyles the open shell at once. The
+styles live in `apps/web/src/shellLooks.css`, which `main.tsx` imports last.
+Each theme card draws its style as a token schematic in the active scheme,
+standing like a window on the backdrop the theme brings.
 
-A look's strip geometry (the margins and rim Air and Obsidian give `.railbar`) belongs
+A look's strip geometry (the margins and rim a look gives `.railbar`) belongs
 to the wide shell. A compact shell shows a package window as a full-screen layer and
 floats no strip, so `shellLooks.css` resets those margins and borders there. An idle
 rail host with no strip is `display: none` even while closed windows stay mounted in
 it, so it never takes room from the chat. `chatFrameGeometry.test.ts` measures both.
 
-The Appearance page runs from the whole to the parts: **Look**, **Color**
-(mode, the one searchable scheme picker, accent, skin import), **Controls**
-(`themeStyle`, see "Theme layers"), **Background and surfaces** (the
-workspace background, its **Panel transparency** and **Hide interface
-borders**), **Window layout** (the layout cards with each layout's own
-options, the top bar style and **Mirror layout**), **Text**, **Layout**
-(density, rounding, rail size and spacing, status bar) and the **Tablet
-toolbar**. `shellLooks.test.ts` pins the section order and which section owns
+The Appearance page runs from the whole to the parts: **Theme**, **Color**
+(**Mode**, **Scheme**, **Accent**, **Your own scheme**), **Window**
+(**Columns**: flush or floating islands; **Top bar**: none, between the
+columns or across the window, with the bar's shape or the places of its
+buttons as dependent rows under it; **Mirror layout**; **Status bar**),
+**Background and surfaces** (the workspace background, **Panel
+transparency**, **Lines between panels**, **Corner rounding**), **Text**,
+**Density and rails**, the **Tablet toolbar** and, on a client of another
+Polyth, **This device** (appearance sync). Every choice is a row
+(`WindowLayoutRows.tsx` for the window): the page has cards for the theme
+only. `shellLooks.test.ts` pins the section order and which section owns
 each of those rows. Settings for another kind of screen leave that order and
-wait closed at the page end (ui.md §4.5 "Settings for other devices"): a
-phone hides Window layout, the rail and status bar rows and the Tablet
-toolbar; a tablet hides Window layout; a desktop hides the Tablet toolbar.
+wait closed at the page end as loose rows (ui.md §4.5 "Settings for other
+devices"): a phone hides the Window section, the rail rows and the Tablet
+toolbar; a tablet keeps a Window section with the status bar alone and
+hides the columns, top bar and mirror rows; a desktop hides the Tablet
+toolbar.
+
+**Scheme** is a row of tiles, each drawn in its own colours, and the whole
+list behind **All schemes**. The row holds `FEATURED_SCHEME_IDS`
+(`theme.ts`): schemes that keep their contrast in every theme's controls,
+light and dark (`featuredSchemes.test.ts`). A scheme in use that is not in
+the row takes its last place, so the row always shows the choice, keeps its
+length (one line on a desktop) and no other tile moves.
 
 Each family of sizes leads with one control and keeps its per-part rows one
-click under it (`SizeDetails` in `pages.tsx`): **Text size** moves all six
-text sizes by the same step (`shiftTextSizes`; the number shown is the chat
-size), and the rail presets set all four rail values. A settings-search hit
-or deep link on a collapsed row reaches the page as its `settingsTarget` and
-opens that group. Schemes that ship with a style share its name
-(Polyth, Big Sur, macOS 27), so their rows in the picker add "made for the …
+click under it (`SizeDetails` in `pages.tsx`), and the rail presets set all
+four rail values. **Text size** is a percentage (75–200%, step 5; product
+setting `textScale`) over all six text sizes, so they grow in proportion;
+every published size is the stored one times the percentage, rounded to a
+whole pixel (`textZoom.ts`, read by both `settings.ts` and `uiPrefs.ts`).
+Moving the percentage never rewrites a stored size. The six parts are named
+for what they change, in the order a window reads them (`TEXT_PARTS` in
+`appearanceSizes.ts`): *Project names*, *Chats and menus*, *Messages*,
+*Titles*, *Code*, *Terminal*. A part's row shows and sets the size the window
+draws at the current percentage; it stores that size divided by the
+percentage, to two decimals, so it draws exactly as set. While the rows are
+closed a faint line names them. Between the leading row and the parts sits a
+live preview (`TextSizePreview.tsx`) whose samples read the same published
+variables as their real surfaces; pointing at a row or a sample lights that
+sample, and clicking a sample opens its row with focus on its slider. A
+settings-search hit or deep link on a collapsed row reaches the page as its
+`settingsTarget` and opens that group.
+
+Navigator rows grow with their text: each density's row height (desktop,
+the narrow drawer and the phone navigator) is a floor, and past the default
+sizes a row is its line plus the density's air, so a larger size never eats
+the space around it and a smaller one never shrinks a target. Schemes that ship with a style share its name
+(Polyth, macOS 27), so their rows in the picker add "made for the …
 style". Behaviour rows live with their owners: swipe navigation in General,
 the dictation button and composer quick actions in Chat → Composer
 (`appearanceSimplified.test.ts`).
@@ -634,21 +777,17 @@ paints `--look-overlay-solid` (the look's overlay material, opaque; default
 | --- | --- |
 | `standard` | Today's glass shell. No rule in `shellLooks.css` matches it. |
 | `paper` | One flat sheet with no panels. The composer is a ruled line and the prompt a quoted passage. |
-| `line` | A hairline grid: columns and the composer form are drawn by lines, with 6px corners and mono figures. |
-| `air` | Soft islands with diffuse shadows and pill shapes, and no lines. |
 | `monolith` | Chrome on a deep backdrop; the conversation is one raised sheet with a short, light shadow. Over a wallpaper the backdrop is the tinted image and the sheet frosts as a canvas does (`--look-veil`). |
-| `monolith-reverse` | A lit chrome plane with the conversation recessed into it. Raised pieces (composer, prompt, cards) are made of the plane; navigator selection is carved down to the well. Fields and control strips are a shallower cut (`--look-cut`: halfway to the well in dark, the well's gray in light). In dark mode the plane is `--bg` lit by a tenth of white, so quiet ink keeps 4.5:1 on it. Over a wallpaper the plane and its raised pieces are lit glass on `--look-veil-soft`, and the well and every cut and selection veil as the well does (`--look-veil`), so nothing on the glass is an opaque slot. |
-| `obsidian` | Rimmed glass with gradient edges, an aurora backdrop and a glowing composer. In light mode it reads as pearl. A surface written into the conversation — a prompt, a code block, an in-flow card — keeps the rim and the top highlight and takes a short, quiet drop (`--look-glass-inline-shadow`); the wide drop (`--look-glass-shadow`) belongs to the chrome and to the floating windows that really hover. |
-| `editorial` | Source Serif 4 titles and prompts, a small-caps index navigator and a letter-field composer on warm paper. |
 
-Six workspace backgrounds in `backgrounds.ts` were drawn alongside the looks.
-They are ordinary presets the person picks; no look selects one:
-- Linen Dawn — Paper and Editorial;
-- Drafting Grid — Line;
-- Cloud Drift — Air;
-- Basalt — Monolith;
-- Dusk Ridge — Reverse monolith (inline SVG, allowed by the `img-src data:` CSP);
-- Aurora — Obsidian.
+Five retired values (`air`, `obsidian`, `line`, `editorial`, `monolith-reverse`)
+are still read from storage: `parseShellLook` maps each to its nearest kept
+look (Air and Obsidian to Standard, Line and Editorial to Paper, Monolith
+Reverse to Monolith), so the window draws the theme Settings already showed.
+
+Six workspace backgrounds in `backgrounds.ts` (Linen Dawn, Drafting Grid,
+Cloud Drift, Aurora, Basalt and Dusk Ridge) are ordinary presets the person
+picks; no look selects one. Linen Dawn suits Paper and Basalt suits Monolith.
+Dusk Ridge is inline SVG, allowed by the `img-src data:` CSP.
 
 These six follow the theme. The top-level art belongs to one appearance, and
 the `dark` or `light` variant holds the other's, with its own description, so
@@ -701,19 +840,24 @@ class strength joins a role instead of getting a rule of its own:
 | Section | Role | Members (examples) | Tokens |
 | --- | --- | --- | --- |
 | 1 Flatten | No base glass, fill, shadow or border | columns, composer, the status bar, a kept top-rail slab, quiet icon buttons, a code block's header band, Fluent's dialog footer band | — |
-| 1a Rules | The dividers a look keeps where it flattened a slab; islands and sheets keep none, the ruled looks (Paper, Line, Editorial) draw their line | status bar top, top-rail foot, package pane head, code block header, dialog head and foot | `--look-rule` |
-| 1b Selection | One "you are here", hover, press and segmented language; keyboard focus on a menu row keeps `--look-focus-ring` | session rows, rails, mode switch, host tabs and `.seg` (a package's own tabs inside its window or page keep the package's grammar), menu rows (checked; destructive rows stay red), Settings' current page, the model picker's current model; the base and Fluent accent bars beside a current row are removed. The current project on the left rail is the plate alone, with no ring or carved shadow around its icon (`--look-rail-select-edge: none`); Line, whose plate is clear, keeps its hairline there, and a plate that only read through its edge is deepened in `--look-rail-select` so it still outweighs the hover wash (Monolith Reverse light, Obsidian dark). The icon covers most of a project tile, so its hover is `--look-rail-hover`: the look's hover, deepened to the well in Monolith Reverse light, where the 5% wash was lost round the icon on the near-white plane | `--look-select*`, `--look-rail-select*`, `--look-rail-hover`, `--look-hover`, `--look-segment*`, `--look-control*`, `--look-focus-ring` |
+| 1a Rules | The dividers a look keeps where it flattened a slab; sheets keep none, Paper draws its line | status bar top, top-rail foot, package pane head, code block header, dialog head and foot | `--look-rule` |
+| 1b Selection | One "you are here", hover, press and segmented language; keyboard focus on a menu row keeps `--look-focus-ring` | session rows, rails, mode switch, host tabs and `.seg` (a package's own tabs inside its window or page keep the package's grammar), menu rows (checked; destructive rows stay red), Settings' current page, the model picker's current model; the base and Fluent accent bars beside a current row are removed. The current project on the left rail is the plate alone, with no ring or carved shadow around its icon (`--look-rail-select-edge: none`). The icon covers most of a project tile, so its hover is `--look-rail-hover`, the look's hover | `--look-select*`, `--look-rail-select*`, `--look-rail-hover`, `--look-hover`, `--look-segment*`, `--look-control*`, `--look-focus-ring` |
 | 1c Options and buttons | Quiet chips; the default (quiet) button is an option and the destructive one its red wash; a disabled button keeps the base's neutral look | queue chips, attachments, New-session Shortcuts, prompt suggestion, add-menu tiles, `.ui-btn--quiet`, `.ui-btn--danger` | `--look-option*` |
 | 1f Fields | Every text field and select; a field well is the field and its input stays bare | navigator search, picker filter well, `.ui-field-well`, `.ui-input`, `.ui-textarea`, `.sel select`, the theme picker | `--look-field`, `--look-field-edge`, `--look-field-rule`, `--look-field-radius`, `--look-focus-ring` |
-| 1g Corners | One radius role per control | rows, menu items, icon buttons, segments → `--look-select-radius`; push buttons, chips, wells → `--look-control-radius` | — |
-| 1h Phone layers | The phone navigator and Workspace panel are one full-screen material; the navigator's current chat, titles and date captions speak the look's selection and quiet inks; launchers are the look's tile (Edit mode's tiles too, but not the drag hole or lifted copy); a widget is the look's panel card. Phone Settings is one too: the layer has no window corner, edge or scrim, each group of pages and the search results are the panel card, the ruled looks part its rows with `--look-rule`, and a current row is `--look-list-select` with `--look-select-mark` (the Monolith looks override it, because the navigator's plate is their card's own material) | `.mobile-navigator`, `.mobile-nav-session-row.is-active`, `.mobile-nav-date-divider`, `.mobile-nav-project-head` (its press plate), `.workspace-panel-sheet`, `.workspace-panel-launcher`, `.workspace-editor-item--launcher`, `.workspace-panel-item--widget` (all panel rules sit in the panel's phone media query) | `--look-phone-layer*`, `--look-phone-select*`, `--look-list-select*`, `--look-select-mark`, `--look-row-press*`, `--look-tile*`, `--look-widget*` |
+| 1g Corners | One radius role per control | rows, menu items, icon buttons, segments → `--look-select-radius`; push buttons, chips, wells, attachment cards → `--look-control-radius` (a card's type glyph or thumbnail at half of it); a chat bubble (the person's turn where the look draws one, and people's messages, whose tail still squares its corner) → the look's `--radius-bubble` | `--radius-bubble` |
+| 1h Phone layers | The phone navigator and Workspace panel are one full-screen material; the navigator's current chat, titles and date captions speak the look's selection and quiet inks; launchers are the look's tile (Edit mode's tiles too, but not the drag hole or lifted copy); a widget is the look's panel card. Phone Settings is one too: the layer has no window corner, edge or scrim, each group of pages and the search results are the panel card, Paper parts its rows with `--look-rule`, and a current row is `--look-list-select` with `--look-select-mark` (Monolith overrides it, because the navigator's plate is their card's own material) | `.mobile-navigator`, `.mobile-nav-session-row.is-active`, `.mobile-nav-date-divider`, `.mobile-nav-project-head` (its press plate), `.workspace-panel-sheet`, `.workspace-panel-launcher`, `.workspace-editor-item--launcher`, `.workspace-panel-item--widget` (all panel rules sit in the panel's phone media query) | `--look-phone-layer*`, `--look-phone-select*`, `--look-list-select*`, `--look-select-mark`, `--look-row-press*`, `--look-tile*`, `--look-widget*` |
+| 3c Top bar island | The window layout's island (Columns with the island bar) is a piece of the look's shell, not a float; one shared rule, per-look tokens (see Window layout) | `.app > .header > .shell-island` and the title's separators | `--look-bar`, `--look-bar-blur`, `--look-bar-edge`, `--look-bar-head`, `--look-bar-foot`, `--look-bar-shadow`, `--look-bar-radius`, `--look-bar-seg` |
 
 Role rules use `:is()` where the shared block owns the element; the button
-rules use `:where()` so a look that draws its own button (Line's hairline,
-Editorial's underline) stays in charge. A field draws its ring and underline
+rules use `:where()` so a look that draws its own button (Paper's rule)
+stays in charge. A field draws its ring and underline
 as inset shadows, so it keeps its box; focus adds the `--look-focus-ring`
-ring, and an invalid field keeps a red edge. A floating full-height column takes `--look-column-radius`; a flush one
-rounds its inner corners with `--look-rail-radius` (`shellLayout.css`).
+ring, and an invalid field keeps a red edge. A floating full-height column takes `--look-column-radius`. A flush one
+(`body[data-shell-floating="false"]` under the Columns and No bar layouts) is a
+region of the window, not a card: it keeps one inner hairline and draws no
+line along the window's top or bottom, no rounded corner and no drop
+(`shellLayout.css`). The full contour and the rounding belong to floating
+islands only.
 Package content (a package's own panes and cards inside its window) is the
 package's: it follows the theme tokens, not the look. In the Workspace panel
 that means a look styles the widget's frame and head, never the widget body.
@@ -724,11 +868,7 @@ phone navigator row runs the screen's width, so `--look-phone-select*`
 desktop plate, and `--look-select-mark` adds a bar on its leading edge.
 A pressed project line is `--look-row-press` / `--look-row-press-edge` in
 the look's `--look-select-radius`: by default `--text` at 7% (the
-navigator's own press wash), Line a 6% fill with its strong hairline, Air
-`--accent` at 8% (a step under the current chat's 12–13% accent wash, over
-the island out to its edges), Monolith Reverse the well at half depth with
-its carve (the full well is the current chat), Obsidian `--accent` at 9%
-with an 18% accent ring. Measured on every bundled palette in both
+navigator's own press wash). Measured on every bundled palette in both
 appearances, the press moves the surface by 2.5–9 OKLab ΔE (×100; more only
 on the near-black OLED and High Contrast canvases, where OKLab overstates
 the step) against 8–13 for the old accent tap highlight, and keeps `--text`
@@ -737,12 +877,7 @@ at ≥ 6.6:1.
 | Look | Phone navigator | Workspace panel |
 | --- | --- | --- |
 | `paper` | Sheet; projects parted by a rule; current chat in ink, weight and an ink bar; bare project marks | Bare ink glyphs on the sheet; the widget is a ruled passage |
-| `line` | A ruled column: a hairline over every chat and project, mono dates heading their rule; current chat = accent bar, no box | Hairline cells; the widget is framed, its head a mono label |
-| `air` | Each project is an island, its mark as far in from the island's side as from its top (names, chats and Add project keep those columns); the toolbar steps in with them (title on the marks' edge, close on their ⋮ column); current chat an accent pill; marks are accent discs | Islands with the glyph in an accent disc; the widget is an island |
 | `monolith` | The backdrop; current chat is a raised piece of the sheet; heavier project names | Raised sheet tiles and widget on the backdrop |
-| `monolith-reverse` | The lit plane; current chat and marks carved into it | Keys carved into the plane (a press sinks deeper); the widget a recessed window |
-| `obsidian` | Dark glass (the light canvas in pearl); accent pill; marks are glass in the project's own colour, clear without one, on the composer's project chip too | Glass tiles with the gradient rim; only a pressed tile takes the accent rim and glow |
-| `editorial` | A contents page: a rule under the toolbar and between chapters, serif entries, the open one in italic, small-capital dates | A two-column index in serif with warm glyphs and a rule under each entry; the widget a ruled section |
 
 **Contract:**
 - Look-scoped tokens are `--look-*`. Their shared defaults sit in
@@ -772,17 +907,17 @@ at ≥ 6.6:1.
     range, so the veils thin out (matte 74/46/84/90, clear 52/30/60/78;
     `--look-overlay-a` 94 / 92).
 - With a wallpaper the root paints the raw image and the look paints its own
-  veil. A look that writes the conversation straight on its canvas (Paper,
-  Line, Air, Obsidian, Editorial) veils that canvas with `--look-veil`, never
+  veil. A look that writes the conversation straight on its canvas (Paper)
+  veils that canvas with `--look-veil`, never
   `--look-veil-soft`.
-- The Monoliths' work plane is a window in the chrome, not a layer on it. On
+- Monolith's work plane is a window in the chrome, not a layer on it. On
   the desktop (≥ 961px) `.app` is bare, and the chrome (`--look-chrome`:
-  Monolith's backdrop, Reverse's lit plane, both on `--look-veil-soft`; light
-  Monolith's on `--look-veil`) is the work plane's outer spread
-  (`0 0 0 100vmax`). It fills the window around the sheet or well, follows its
+  Monolith's backdrop, on `--look-veil-soft`; light on `--look-veil`) is the
+  work plane's outer spread
+  (`0 0 0 100vmax`). It fills the window around the sheet, follows its
   corners, and lets the plane's own veil (`--look-veil`) lie straight on the
   image. Painted on `.app`, the chrome lay under the plane too and the two
-  veils stacked, so Reverse's well let only a few percent of the image
+  veils stacked, so the sheet let only a few percent of the image
   through. The navigator and the top rail come before the plane in the tree,
   so they take `z-index: 1` (the launcher column already sits above).
   `.app-shell` clips its overflow, so the spread ends at the shell: Columns and
@@ -795,20 +930,18 @@ at ≥ 6.6:1.
   the spread, so over a wallpaper it shows a little less of the image than the
   conversation does. Guards: `shellLooks.test.ts`,
   `railLauncherStability.test.ts`.
-- A look layers over every **Style** (`html[data-theme-style]`): the macOS 27,
-  Big Sur and Polyth recipes re-bind the same elements with `!important` at
-  class strength (for example the borderless composer ring of
-  `liquidGlassTheme.css`, 0-4-2). So every look rule carries id strength,
-  `body[data-shell-look…]:not(#\#)` (1-1-1 and up), and wins whatever the
-  recipe's selector; the relative order of look rules is unchanged.
-  `shellLooks.test.ts` fails on a look rule without it.
+- A look layers over every **Style** (`html[data-theme-style]`), the glass
+  material and Borderless because `shellLooks.css` is the `looks` cascade
+  layer ([Cascade layers](#cascade-layers)): a look rule wins whatever the
+  recipe's selector, with neither `!important` nor id strength. A handful of
+  look selectors keep one `:not(#\#)` to out-rank another look rule on the
+  same element.
 - Corners follow **Corner rounding**: every look radius is written at the
   default rounding as `calc(<n>px * var(--look-round))` (`--look-round` =
   `--corner-radius-scale / 1.8`, like the platform styles' divisors), never as
   a literal length; square corners (`0`) stay as they are, and pills take `--look-pill-radius`, which follows the setting too.
-- The base glass is set with `!important` and borderless mode clears every
-  border with `!important`, so look overrides are `!important`. Lines a look
-  draws on purpose restate their colour.
+- The glass material and Borderless are the `appearance` layer, under the
+  looks. Lines a look draws on purpose restate their colour.
 - The wallpaper glass keeps its blur on `.sidebar`/`.railbar` with a stronger
   selector, so the reset there uses double id strength. Looks that want those
   panels frosted set `--look-shell-blur`. The navigator takes it itself; the
@@ -860,15 +993,14 @@ at ≥ 6.6:1.
   full-window layer, a compact sheet) is it bare geometry; beside a layer the
   strip paints the launcher card itself (`--look-strip-card`,
   `--look-strip-card-shadow`, and `--look-strip-card-edge` where the idle
-  card is framed all round: Line and Editorial with floating columns), and
+  card is framed all round), and
   the layout restates the card's far corners above the look.
 - A full-window layer is the floating window at another size, so it keeps
   that window's frame: its edge (`--look-rail-edge`; the theme's contour in
   borderless Standard, `--hair-solid` with borders), its free corner
   (`--look-rail-radius`), how the edge composites (`--look-rail-clip`) and
   only the inset highlight the look's rail carries
-  (`--look-shell-highlight`). Obsidian adds its rim (`--look-rim-column`)
-  under the border, over the window's fill made opaque. Only the fill
+  (`--look-shell-highlight`). Only the fill
   differs from the floating window: opaque, since the layer covers the
   conversation. Guard: `railLauncherStability.test.ts` compares the layer
   with the floating window and the card beside it with the idle column.
@@ -883,19 +1015,17 @@ at ≥ 6.6:1.
 - A pinned (docked) window is part of the rail column (shellLooks.css §1e):
   the host, still the idle frame, grows around it, so the window adds no
   material of its own. It sits in the rail's fill, edge and shadow (none by
-  default, so it sits on the canvas as the idle rail does; Line and Editorial
-  keep the rail's hairline down the window's start; Air and Obsidian keep
-  their island around window and strip). A look whose idle rail has no fill
-  of its own — Line, Editorial and Paper draw a line on the page or a bare
+  default, so it sits on the canvas as the idle rail does). A look whose idle
+  rail has no fill of its own — Paper draws a line on the page or a bare
   sheet — paints the look's column material on the docked pane instead
   (`--look-rail`, `--look-rail-clip`, `--look-rail-blur`, the same ladder as
   the floating window), inside the host's frame, so the pane never shows the
   conversation through it. Looks whose host already paints one, or whose
-  window is a plane of its own (the Monoliths), are untouched.
-  The Monoliths are the exception, because there work lies on a plane of its
+  window is a plane of its own (Monolith), are untouched.
+  Monolith is the exception, because there work lies on a plane of its
   own and only chrome on the backdrop: the pane itself is a second plane in
   the conversation's material (`--look-work`, `--look-work-shadow`,
-  `--look-work-blur`: Monolith's sheet, Reverse's well). The host and the
+  `--look-work-blur`: Monolith's sheet). The host and the
   strip stay as they are, so no launcher moves; the plane covers the host's
   1px frame to end on the sheet's foot line, keeps the sheet's gap to the
   strip (the seam line goes), and in flush full-height columns keeps the
@@ -903,9 +1033,9 @@ at ≥ 6.6:1.
   `railLauncherStability.test.ts`.
   A flush column runs square into the header and the window's edge; an island
   closes the frame and rounds. A look that insets the conversation for the idle
-  strip (Monolith, Reverse monolith) drops that inset once a window docks, and
+  strip (Monolith) drops that inset once a window docks, and
   dock admission measures Chat's margin box, so the inset never promotes a pin
-  to the full-screen layer. In the classic layout the Monoliths' launcher
+  to the full-screen layer. In the classic layout Monolith's launcher
   column ends on the sheet's foot line, so a window it opens (floating or
   docked) is a second raised plane level with the sheet, a floating window's
   free foot corner rounded like the sheet's.
@@ -922,13 +1052,13 @@ at ≥ 6.6:1.
   - the import order;
   - token-only colours;
   - the ladder, including the readable rung's 84% floor, the overlay's 92%
-    floor and the conversation canvases of Air and Obsidian;
+    floor;
   - id strength on every look rule.
 
 #### Window layout
 
-Settings → Appearance → Window layout (`ShellLayoutSection`) chooses whether the
-side columns run the full window height. The account preferences live in
+Settings → Appearance → Window (`WindowLayoutRows`: the **Columns** and **Top
+bar** rows) chooses whether the side columns run the full window height. The account preferences live in
 `uiPrefs.ts` (`shellLayout`, `shellBarStyle`, `floatingColumns`,
 `shellToolsDock`, `shellActionsDock`, `shellTitle`); `shellLayout.ts` resolves
 them to the layout in effect, and `App` publishes it on `<body>` **for the wide
@@ -937,7 +1067,7 @@ headers:
 
 | Attribute | Values | Meaning |
 | --- | --- | --- |
-| `data-shell-layout` | `classic` · `columns` · `bare` | `classic` is the composition in `styles.css`; nothing in the layout layer applies to it. A fresh install is `bare` with floating columns; a saved record without the field stays `classic`. |
+| `data-shell-layout` | `classic` · `columns` · `bare` | `classic` is the composition in `styles.css`; nothing in the layout layer applies to it. A fresh install is `bare` with flush columns (the Polyth theme); a saved record without the field stays `classic`. |
 | `data-shell-bar` | `spread` · `island` | `columns`/`bare` only. The bar between the columns as a full-width slab or one centred capsule. |
 | `data-shell-floating` | `true` · `false` | `columns`/`bare` only. Columns inset from the window edges by `--shell-edge` with surface radii. |
 
@@ -962,7 +1092,7 @@ and the absence of colour literals.
   gap that parts it from the navigator; it reserves nothing while a pane is
   open or the strip is hidden, and in the tablet band only holds its
   segments clear of the strip cluster (`StatusBar.css`). A look whose
-  workspace is a sheet that already clears the strip (the Monoliths) spans
+  workspace is a sheet that already clears the strip (Monolith) spans
   the sheet.
 - The island capsule is `div.shell-island.ui-glass-island` — the canonical
   glass primitive — and the header element sets
@@ -1009,31 +1139,45 @@ and the absence of colour literals.
   `:dir()` of `.app-shell` says which column a mirrored shell puts under the
   zone.
 - **The layout owns the columns' geometry, a look owns their material.** The
-  looks shape the classic shell's columns at id strength with `!important`
-  (a flush grid for Line and Editorial, islands for Air and Obsidian, a raised
-  sheet with its own margins for the Monoliths). In `columns` and `bare` a
-  block of `:not(#\#)` + `!important` rules in `shellLayout.css` restates the
+  looks shape the classic shell's columns from the `looks` layer
+  (a raised sheet with its own margins for Monolith; Paper is one flat
+  sheet). In `columns` and `bare` a
+  block of `!important` rules in `shellLayout.css` (in `base`, so they beat
+  every later layer; see [Cascade layers](#cascade-layers)) restates the
   workspace step-down (`--shell-bar-block`), the navigator's margins and
-  height, and the launcher strip's margins and stretch (Air and Obsidian
-  start-align their classic strip as a short cluster, and an absolutely placed
+  height, and the launcher strip's margins and stretch (an absolutely placed
   box honours `align-self`), so the bar never covers the chat, both columns
   run the full height and **Floating columns** does what it says under every
   look. A floating
-  navigator takes `--look-column-radius` (every look sets one: Paper and
-  Editorial their float corner, the Monoliths their rail corner, Line 6px, Air
-  22px, Obsidian 18px, all at default rounding), else `--radius-surface`; a
-  floating launcher strip takes `--look-strip-radius` (Obsidian's
-  pill), then the column radius, then `--radius-surface`, so both floating
+  navigator takes `--look-column-radius` (Paper sets its float corner,
+  Monolith its rail corner, both at default rounding), else `--radius-surface`; a
+  floating launcher strip takes `--look-strip-radius`, then the column radius, then `--radius-surface`, so both floating
   columns share one corner. A flush column squares its window-side corners
-  and rounds both inner ones with `--look-rail-radius` (square in Line and
-  Editorial), the slab bar between the columns with the
-  column radius. Line and Editorial columns have no fill, so when they float the
-  look closes their hairline on every side.
-- Under a look the island is painted by `shellLooks.css` in the look's float
-  material (`--look-float*`, like a menu) as a pill, and the controls
-  inside drop the look's control plates. On any style the controls inside the
-  capsule also drop borderless mode's restored contour, so the capsule is the
-  only surface.
+  and rounds both inner ones with `--look-rail-radius`, the slab bar between the columns with the
+  column radius.
+- Under a look the island is painted by `shellLooks.css` §3c as a piece of
+  that look's shell, not as a float: it holds its place and nothing scrolls
+  under it, so a menu's material, wide drop and pill made it a heavy capsule
+  that belonged to no look. One shared rule reads the look's `--look-bar*`
+  tokens (fill, blur, frame, the line over and under it, drop, corner, and
+  the hairlines that part the title from the groups); a look that states none
+  gets a quiet card of its float material in its column corner with no drop.
+  Standard keeps today's glass capsule. Per look:
+
+  | Look | The bar |
+  | --- | --- |
+  | `paper` | A line of the sheet: no card, blur or drop; one ruled line under the controls (the twin of the composer's ruled line), square ends, hairlines part the title. |
+  | `monolith` | Part of the chrome plane that frames the sheet, like the navigator: no card, edge, drop or separators. |
+
+  The controls inside drop the look's control plates; Paper's lines
+  are the look's own, so they stay under `hideBorders`. On any style
+  the controls inside the capsule also drop borderless mode's restored
+  contour, so the capsule is the only surface. The capsule stays one element
+  (`Header.tsx` is unchanged): what made it heavy was its material, not the
+  groups it holds. In `bare` under a Monolith the title line sits on the
+  chrome above the sheet; that band is the chrome's margin carrying the
+  title, the same plane the Columns bar now sits on, so it keeps no surface
+  of its own and is not drawn as a bar.
 
 ### Chat and syntax
 
@@ -1130,14 +1274,15 @@ the purpose column.
 
 ## Theme layers
 
-Settings → Appearance splits the theme into four independent choices: the
-**Color** section (colour scheme, accent, colour mode) and **Controls**
-(the `themeStyle` layer, formerly "Platform style"). `resolveTheme` in
+What is drawn is built from four layers: the colour scheme, the accent and
+the colour mode, chosen in Settings → Appearance → **Color**, and the
+controls (`themeStyle`), which come with the theme the person picked (see
+"Themes" above; there is no separate choice of controls). `resolveTheme` in
 `theme.ts` combines them into one concrete theme; nothing else reads them.
 
 | Layer | Setting | What it decides |
 | --- | --- | --- |
-| Controls (platform style) | `themeStyle`: `liquid-glass` (**macOS 27**, the default), `fluent` (**Polyth**, Windows 11), `macos` (**Big Sur**), `classic` (Quiet Glass, no recipe) | Geometry, materials, control shapes, elevation, focus and motion: a recipe stylesheet keyed on `html[data-theme-style]` plus that style's derived roles (`--hair`, overlays, shadows, scrim). |
+| Controls (platform style) | `themeStyle`: `liquid-glass` (**macOS 27**), `fluent` (**Polyth**, Windows 11; the default of a fresh install), `classic` (Quiet Glass, no recipe) | Geometry, materials, control shapes, elevation, focus and motion: a recipe stylesheet keyed on `html[data-theme-style]` plus that style's derived roles (`--hair`, overlays, shadows, scrim). |
 | Colour scheme | `theme`: any bundled palette or custom skin | The token roles of both appearances. Every palette draws in every style; the palettes authored for the current style (`ThemeSpec.style`, none for Classic) are listed first as "Made for …". |
 | Accent | `accentColor`: "" (the scheme's own) or a source `#rrggbb` | `accentRoles` derives `accent` / `accentHi` / `accentInk` for the style and appearance: light appearances put white ink on the source, deepened only until it holds 4.5:1; dark ones lift it under near-black ink (Fluent, Classic), while the macOS styles keep white ink as long as the colour moves less than 0.12 in lightness. `withAccent` applies it to both appearances, so an exported skin carries it. Each style offers its platform's swatches (`ACCENT_SWATCHES`: Apple's accent colours for both macOS styles, the Windows accent palette for Fluent) plus any colour. |
 | Colour mode | `appearanceMode` | Light, dark, or the operating system's (`system`, the fresh-install default). |
@@ -1148,6 +1293,11 @@ profile does not change. The first choice made on the Theme section pins the
 style on screen (`auto` → that style), so picking a colour scheme never brings
 a style along. An imported skin is a whole scheme: it applies its own accent
 and its style when it names one.
+
+The Big Sur controls recipe (`macos`) is retired into macOS 27: a stored
+`themeStyle` of `macos`, or an imported palette whose style is `macos`, reads as
+`liquid-glass` (`settings.ts`, `validateTheme`), and the Big Sur colour scheme
+stays, drawn with the macOS 27 recipe.
 
 A style recipe must read the colour roles (`--accent`, `--accent-ink`,
 `--bg`…), never a hard-coded palette colour, so it draws any scheme; neutral
@@ -1162,15 +1312,15 @@ its rule over their push-button plates, bevels and corners, and Fluent's
 Borderless edge rule exempts it), the kit's tinted red capsule without a line
 under Liquid Glass, and the interface style's red wash in its control corner
 under an interface style. Beside a drawn pill (the Chip activity style under
-the Standard interface style, and Air's pill) it takes the pill's full height
+the Standard interface style) it takes the pill's full height
 and side room, so the two read as one strip. A style that draws it its own way
 names `.execution-stop.ui-btn.ui-btn--danger` and sets `--execution-stop-line`
 (the outline Borderless keeps) instead of repainting `.ui-btn--danger`.
 
 ## Liquid Glass theme style
 
-`liquid-glass` (style **macOS 27** — the base style and the default of a fresh
-install, with the bundled **macOS 27** colour scheme, id `liquid-glass` — or any
+`liquid-glass` (style **macOS 27**, the controls of the Glass theme, with the
+bundled **macOS 27** colour scheme, id `liquid-glass` — or any
 skin with `"style": "liquid-glass"`) is the macOS 27 recipe: `theme.ts`
 publishes `html[data-theme-style="liquid-glass"]` plus the macOS 27 derived
 roles, and `apps/web/src/liquidGlassTheme.css` (imported last by `main.tsx`)
@@ -1187,14 +1337,14 @@ Polyth's contrast rules it is adjusted and the source is named:
 | Palette | Both appearances hand-authored (`counterpart`): window / content `--bg` (#ffffff / #1e1e1e), sidebar `--panel` (#f2f2f2 / #2a2a2a), grouped-form card `--raised` (#f7f7f7 / #252525), form row separator `--border-soft`, label ink at 85% (#262626 / #dfdfdf). Secondary ink is darker (lighter) than secondaryLabelColor so it holds 4.5:1 on every surface. `--accent` is the kit's menu and selection highlight #0069f9 in both appearances (the brighter system blue #0088ff holds only 3.5:1 under white), `--accent-hi` its emphasized list selection #0065e2. The signals are the kit's system colours (green #34c759, orange #ff8d28, red #ff383c, blue #0088ff, purple #cb30e0 and their dark values) with the lightness moved just enough to hold 4.5:1 as text on every surface (the dark red a step further, #ff7476, so it also reads over a wallpaper wash); `blue` is the link colour. |
 | Radius | 8px controls, fields and rows; 12px cards and menus; 16px popovers, panels and Settings; 22px alerts, sheets, docks and the composer; 18px chat bubbles; 6px help tags. Push buttons, segmented controls and tabs, search fields and toolbar items are capsules (`--lg-radius-capsule`, 22px, a capsule for every control up to 44px). Menu highlights are concentric (menu radius − 5px inset). *Rounding* scales them by `--lg-round` (scale ÷ 1.8): the default 9 draws these radii, 0 squares everything, the last notch is 1.25×. The switch is a full pill from the default up and squares with the rest as Rounding drops. |
 | Proportions | Push buttons 28px (`--control-h-sm`, the kit's large size), fields and medium controls 32px, large 36px, with capsule side padding (10 / 14px); menu rows 26px with no gap, 5px menu inset, 10px text inset. Check box 16px; switch 40×22 with a 22×18 pill knob. |
-| Strokes | No control outlines: controls are flat fills. Fields keep a 0.5px ring (12% ink). The contour (`--contour`) is the glass stroke, 7% black / 10% white: every glass surface and shell control draws it (both rails, header capsules and glyph buttons, the session title, menus, popovers, help tags, alerts, the composer and the sessions peek), with a specular rim (`--lg-rim`, a bright top edge and a faint inner ring); a focused composer firms it to the strong stroke. Separators are 8% label ink (`--hair`). *Hide interface borders* keeps the contour and the rims. |
+| Strokes | No control outlines: controls are flat fills. Fields keep a 0.5px ring (12% ink). The contour (`--contour`) is the glass stroke, 7% black / 10% white: every glass surface and shell control draws it (both rails, header capsules and glyph buttons, the session title, menus, popovers, help tags, alerts, the composer and the sessions peek), with a specular rim (`--lg-rim`, a bright top edge and a faint inner ring); a focused composer firms it to the strong stroke. Separators are 8% label ink (`--hair`). `hideBorders` keeps the contour and the rims. |
 | Materials | Liquid Glass on transient surfaces: the elevated tint at 82% (Clear 66%) over a 28px blur at 190% saturation, no grain. Chrome (sidebar, header, rail host, status bar): 88% of `--panel` over a 44px blur. Toolbar items (session title, view switcher, header view tabs, header glyphs, sidebar search) are glass capsules and circles with the rim and a small shadow; segments inside a toolbar capsule are capsules too, and the selected view tab is a neutral plate rather than the accent segment. The sidebar's sessions peek is a panel on the contour, the glass highlight and shadow. *Glass: Off* is the solid fallback, as macOS with Reduce transparency. Settings is a window on the sidebar colour. |
 | Elevation | A tight contact shadow under a wide ambient one: `--shadow-sm` (controls), `--shadow-md` (menus, popovers, composer), `--shadow-lg` (alerts and sheets); stronger in dark. Smoke behind modals is 18% / 42% black. |
 | Controls | Push button: a capsule of 7.8% (10%) ink fill, denser on hover and press, no outline; default button: a flat accent capsule, `--accent-hi` on hover, darker when pressed; destructive: a tinted red capsule (red at 14% / 22%) with a red label; toolbar (ghost) button: borderless with a fill under the pointer. Text fields: the content surface on a fine ring; focus adds a 3.5px accent halo (45% / 60%). Check box: accent when checked. Switch: 9% (14%) track, white pill knob on a soft shadow, accent track when on. Segmented control and tabs: a 6% (8%) capsule well whose selected segment is an accent capsule with white ink. |
 | Menus | The highlighted item is an accent plate with white ink, icons, details and checkmarks included; a destructive item highlights in red; a row with a switch keeps a neutral highlight. Key equivalents are plain trailing text. |
 | Selection | Navigation rows (sessions, Settings) take the unemphasized sidebar selection: a rounded 8% (12%) ink plate behind an unchanged label. Settings sidebar glyphs take the accent (lifted toward white in dark) and its section titles are sentence-case. Text selection is the accent at 24% (40%). |
 | Focus | A 3px accent halo at 45% (60%) hugging the control (`--focus-ring`). |
-| Type | San Francisco (`-apple-system`, SF Pro Text) is put in front of the default faces (Open Sans, and Inter for older profiles) where the platform has it, then Inter; an explicitly chosen font is kept. Menus and navigation use regular weight, buttons and segments medium. |
+| Type | San Francisco (`-apple-system`, SF Pro Text) is put in front of the default face where the platform has it, then Inter; an explicitly chosen font is kept. Menus and navigation use regular weight, buttons and segments medium. |
 | Motion | `cubic-bezier(0.32, 0.72, 0, 1)` — a fast attack and a long, soft landing; 120ms state changes, 220ms normal, 300ms surfaces. |
 
 Links in the conversation take `--blue` instead of the accent, as AppKit
@@ -1223,9 +1373,9 @@ variables, so each customization layers on without a second recipe.
   exactly), down to square at 0 and up to 1.25× at 10. Fluent, macOS and the
   interface styles (`--look-round`) use the same divisor.
 - **Interface font** `theme` (the default) draws SF Pro here, Segoe on Fluent
-  and Open Sans on Classic; any other choice, Inter and Open Sans included, is
+  and Inter on Classic; any other choice, Open Sans and Inter included, is
   that exact face on every style.
-- **Glass** (Off / Matte / Clear), **Hide interface borders**, **density**,
+- **Glass** (Off / Matte / Clear), **Lines between panels**, **density**,
   **fonts** and **reduced motion** act through their shared variables; the
   recipe only sets the macOS 27 values they start from.
 
@@ -1258,50 +1408,15 @@ guidance (geometry, materials, acrylic):
 | Controls | Standard button: control fill on the elevation edge; accent button: flat accent, 90% on hover, 80% pressed; subtle button: transparent with a 3.7% / 6% fill. Text fields: strong (or elevation) bottom edge that becomes a 2px accent underline on focus; the composer rests on the surface stroke and takes the same underline on focus. Check box 20px; toggle switch 40×20 with a 12px knob that grows to 14px under the pointer. Segmented control and tabs: a recessed well whose selected segment is a standard-button card with a 16×3px accent pill. |
 | Selection | Navigation rows (sessions, Settings) keep a subtle backplate and a 3×16px accent pill on the inline-start edge; the label stays ink. |
 | Focus | Ink, not accent: a 2px outline 1px off the control with a 1px contrasting inner stroke. |
-| Type | Segoe UI Variable (Text; Display for 20px+ headings) is put in front of the default faces (Open Sans, and Inter for older profiles) where Windows has it; an explicitly chosen font is kept. Buttons, segments and navigation use regular weight; titles semibold. |
+| Type | Segoe UI Variable (Text; Display for 20px+ headings) is put in front of the default face where Windows has it; an explicitly chosen font is kept. Buttons, segments and navigation use regular weight; titles semibold. |
 | Motion | `cubic-bezier(0, 0, 0, 1)`; 83ms control state changes, 167ms normal, 250ms surfaces. |
 
-*Hide interface borders* still clears structural borders and decorative
+`hideBorders` still clears structural borders and decorative
 separators. The Fluent material edges are not decoration — a control's
 elevation edge, a text field's underline, a flyout's or dialog's surface stroke
 and the dividers inside a menu identify the thing itself, as the composer
 outline and the checkbox do — so they stay. A disabled control keeps the shared
 neutral look from `styles.css`.
-
-## macOS theme style
-
-`macos` (style **Big Sur**, with the bundled **Big Sur** colour scheme, or any
-skin with `"style": "macos"`) is the macOS Big Sur recipe, built the same way as Fluent: `theme.ts`
-publishes `html[data-theme-style="macos"]` plus the Big Sur derived roles, and
-`apps/web/src/macosTheme.css` (imported after `fluentTheme.css`) re-binds the
-canonical tokens and the core `.ui-*` primitives.
-
-The numbers come from the macOS Big Sur UI kit styleguide (UI8, Figma
-community file): its 43 AppKit colour styles per appearance, its border,
-shadow, blur and type styles, and its components. Where a styleguide colour
-fails Polyth's contrast rules it is adjusted and the AppKit source is named:
-
-| Aspect | macOS value |
-| --- | --- |
-| Palette | Both appearances hand-authored (`counterpart`): text background `--bg` (#ffffff / #1e1e1e), sidebar `--panel` (#f4f5f5 / #2b2b2b), alert surface `--elevated`, window background `--sunken` (#ececec; dark grid #181818), label ink at 85% (#262626 / #dddddd). Secondary ink is darker (lighter) than secondaryLabelColor so it holds 4.5:1 on every surface. `--accent` is the fill macOS sets white text on: selectedContentBackgroundColor #0063e1 light, the Apple blue #0071e3 dark (the lightest blue under which white still holds 4.5:1). `blue` is linkColor (#0068da / #419cff); the other signals are the Increased Contrast system colours, so they read as text. |
-| Radius | 6px controls, rows, tabs; 6px menus with 4px item highlights; 10px cards, popovers, dialogs and Settings (the window radius); 12px composer, islands and docks; 5px help tags. *Rounding* scales them by `--macos-round` (scale ÷ 1.8): native at the default 9, square at 0, 1.25× at 10. |
-| Proportions | Push buttons 28px (`--control-h-sm`, the kit's large push button), fields and medium controls 32px, large 36px; menu rows 24px with no gap, 5px menu inset, 10px text inset. Check box 16px; switch 38×22 with a 20px knob. |
-| Strokes | Control and field rings are 0.5px shadows, not borders, so *Hide interface borders* leaves them: control 10% black (dark: 25% black under a 15% white top edge), field 15% black / 12% white. The surface stroke, 10% black / 50% black, is the contour (`--contour`) of every glass surface and shell control (both rails, header controls, the session title, menus, popovers, help tags, dialogs, the composer and the sessions peek) and survives *Hide interface borders*; a focused composer firms it to the strong stroke. Separators 10% label ink (`--hair`). |
-| Materials | Vibrancy on transient surfaces: the sidebar tint at 84% (Clear 68%), 30px blur, 180% saturation, no grain. Sidebar vibrancy on chrome (sidebar, header, rail host, status bar): 86% of `--panel` over a 50px blur at 190%. *Glass: Off* is the solid fallback, as macOS with Reduce transparency. Settings sits on the sidebar colour; alerts and the composer stay on the content surface. Dark surfaces carry a 0.5px light top edge (`--inset-hi`). |
-| Elevation | One soft drop shadow per level, measured from the kit: `0 1px 2px` 15% (controls, `--shadow-sm`), `0 6px 8px` 15% (menus and popovers, `--shadow-md`), `0 20px 18px` 24% (alerts and sheets, `--shadow-lg`), the same in both appearances. Smoke behind modals is 20% / 40% black. |
-| Controls | Push button: a white (25% white) plate on its hairline and 1px drop, no hover, darker (lighter) when pressed; default button: the accent plate under a soft top bevel, darkened when pressed; toolbar (ghost) button: borderless with a hover bezel. Text fields: the content surface on a hairline; focus adds the ring instead of recolouring the edge. Check box: white (25% white) box, accent with a bevel when checked. Switch: 9% (14%) track, white knob on a drop, accent track when on. Segmented control and tabs: a 6% (10%) well whose selected segment is a push-button plate; every label in label ink. |
-| Menus | The highlighted item is an accent plate with white ink, icons, details and checkmarks included; a destructive item highlights in red; a row with a switch keeps a neutral highlight. Checkmarks and icons take the label ink; key equivalents are plain trailing text. |
-| Selection | Navigation rows (sessions, Settings) take the unemphasized source-list selection: a rounded 10% (13%) ink plate behind an unchanged label. Text selection is the accent at 30% (45%). |
-| Focus | The macOS focus ring: a 3px accent halo at 50% (65%) hugging the control (`--focus-ring`). |
-| Type | San Francisco (`-apple-system`, SF Pro Text) is put in front of the default faces (Open Sans, and Inter for older profiles) where the platform has it, then Inter, the closest bundled face; an explicitly chosen font is kept. Buttons, segments, menus and navigation use regular weight. |
-| Motion | Core Animation's default curve `cubic-bezier(0.25, 0.1, 0.25, 1)`; 100ms state changes, 200ms normal, 250ms surfaces. |
-
-Links in the conversation take `--blue` (linkColor) instead of the accent, as
-AppKit separates the two. The dark accent is limited by white ink to 3.1:1 on
-the sidebar and 3.6:1 on the conversation, so accent-tinted glyphs stay above
-the 3:1 non-text minimum while accent text uses `blue`. The composer gains no
-accent outline on focus; its hairline firms instead. A disabled control keeps
-the shared neutral look from `styles.css`.
 
 ## Core UI primitives
 
@@ -1369,6 +1484,20 @@ here are whole-app restyles, not the animations themselves. Measured on a
   publish it as a `body[data-viewport-short]` token (`SHORT_VIEWPORT_QUERIES`
   in `mobileViewport.ts`; `keyboardMediaQueries.test.ts` evaluates every media
   list in the CSS on four phones).
+- A sibling combinator (`.row + .row`, `.row ~ .row`) over a list makes every
+  insertion, removal or attribute change of one item restyle all its
+  siblings. Let the list name the position instead (`.mobile-nav-project.
+  is-after-first`, set while rendering). Per-item values a driver measures go
+  on the item that uses them (`--nav-pin-top` on each project header), never
+  on an ancestor every row inherits from.
+- A surface that opens often stays mounted once built: the phone Navigator
+  parks (`.is-parked`: off-screen, `aria-hidden`, focus sent back, its parked
+  React tree reused) instead of unmounting, and is built ahead in an idle
+  moment after launch. Toggling `inert`, `visibility`, `pointer-events` or
+  `content-visibility` on a large subtree restyles all of it (measured), so
+  parking changes only the drawer's own transform and opacity. On a 6×
+  slowed CPU a first open went from 1.5–2.2 s to 0.4 s and a reopen to
+  0.16–0.19 s.
 - Prefer `transform`/`opacity`; motion that has to follow something the main
   thread does not own (the native keyboard) runs as a WAAPI transform on the
   compositor (`keyboardRide.ts`) and commits layout only where nothing moves.
@@ -1394,6 +1523,21 @@ suitable primitive must start with an opaque `--material-glass*` background
 and add its translucent background and paired
 `-webkit-backdrop-filter`/`backdrop-filter`
 only inside a support rule guarded by Glass off and low-resource states.
+**Light effects** (`deviceTier.ts`, Settings → Appearance → Effects on this
+device; Auto picks it on Android 9 and older, under 4 GB of memory or four
+cores or fewer) marks `html[data-device-tier="lite"]`: `deviceTier.css` drops
+every `backdrop-filter` with one `!important` switch and raises the readable
+fills, so the glass keeps its tint over the wallpaper without the blur pass
+(phone Navigator scrolling at 6× CPU: 30 → 60 frames a second). The choice is
+per device and never synced.
+**Old engines** (`legacyEngine.ts`): the styles need `color-mix()`, container
+queries and `:has()` (Chromium 111). Without them `html[data-legacy-engine]`
+is set, the page's stylesheets are rewritten once as text with every
+`color-mix()` replaced by the color that dominates it (a `var()` inside makes
+the engine accept the rule and then compute it to nothing, which outranks
+any fallback), `legacyEngine.css` redoes the dock-card actions with a media
+query, and an `update` notification offers Chrome or Android System WebView
+in Google Play.
 Text-bearing surfaces use the readable
 `--material-glass-readable-*` floors, so Matte and Clear remain visibly
 different without allowing a busy workspace background to erase labels.
@@ -1416,7 +1560,7 @@ default, the specular rim in Liquid Glass, the shadow in Fluent). A theme that
 changes the phone composer's edge changes the islands' in the same rule. The
 attention-state title island keeps the lifted chrome glass.
 `hostGlassAppearance.test.ts` compares the rendered materials across styles,
-glass modes and Hide interface borders.
+glass modes and `hideBorders`.
 The phone session-title control defaults to an unboxed transparent touch region,
 including attention states. Its smaller centered title balances and clamps at
 two lines; the control grows with the menu text scale. Chat settings can hide
@@ -1443,7 +1587,7 @@ peek is its own panel instead: it opens `--space-1` clear of the rail, runs
 along the rail's block edges into the window's bottom edge like the sidebar
 (so only its top corners round, with `--radius-surface`), reuses the selected
 readable material, and draws the theme's `--contour` with the glass highlight
-and shadow (kept under Hide interface borders, as every contour is). While it
+and shadow (kept under `hideBorders`, as every contour is). While it
 can open, the sidebar
 (`.sidebar--rail-collapsed`) paints its glass on a `::before` layer under its
 content and carries no backdrop filter itself: an element with a backdrop
@@ -1479,9 +1623,7 @@ project setup, and Workspace omit the surrounding backdrop because the surface
 fills the viewport. The phone Settings layer is opaque in every Glass mode
 except the user's explicit Clear choice: it is the whole screen rather than a
 sheet over the workspace, so the workspace must not ghost through its rows,
-group cards or page padding (the pane already fills with `--bg`). The Obsidian
-look has no group cards there: categories and search results are plain lists
-on the glass, parted by their headings, with headings and rows on one column.
+group cards or page padding (the pane already fills with `--bg`).
 Workspace
 shares the Navigator's glass material and effect
 preferences without an additional scrim or backdrop filter on its sheet host.
@@ -1528,9 +1670,8 @@ bare `TextInput` and trailing controls (clear, submit). Mark that container
 - The owner styles the well for the classic style: fill, edge, radius and a
   `:focus-within` ring. `.ui-field-well .ui-input` (and `.ui-textarea`) is
   bare in the base.
-- Platform styles (`liquidGlassTheme.css`, `fluentTheme.css`,
-  `macosTheme.css`) paint the well with their own field rule (fill, ring,
-  radius, `:focus-within` focus), so its ring survives Hide interface borders,
+- Platform styles (`liquidGlassTheme.css`, `fluentTheme.css`) paint the well with their own field rule (fill, ring,
+  radius, `:focus-within` focus), so its ring survives `hideBorders`,
   and exclude `:where(.ui-field-well) *` with zero added specificity, so they
   never draw a second field inside it.
 - Looks paint the well as their field (section 1f) and leave its input bare.
@@ -1559,7 +1700,7 @@ controls, but the card is the owner's surface, not a field. Mark it
 `.ui-field-frame`: the base, platform styles and Looks leave both the frame
 and the input inside it unpainted, so the owner's card stays the only surface
 (the Agents, Creative Studio dock, Planner task and Git commit composers, the
-terminal find bar). A Look's field corner may be a pill (Air, Obsidian); text
+terminal find bar). A Look's field corner may be a pill; text
 areas and a well around one (the task-tracker editor) take
 `--look-area-radius`, the field corner capped at a card's, so a multi-line
 field never rounds into an oval. Tested by
@@ -1608,6 +1749,71 @@ restyle across the document.
 - Writes that leave a value unchanged still restyle and still reach
   observers: compare before writing an inline style or attribute on a
   per-keystroke or per-token path (see `apps/web/src/composerAutoGrow.ts`).
+
+## Cascade layers
+
+The window's stylesheets sit in three cascade layers, named once in
+`apps/web/src/cssLayers.ts` (`@layer base, appearance, looks;`). A normal
+declaration in a later layer beats every earlier layer whatever the
+selectors' specificity, so an override is written in the layer it belongs
+to, not with `!important` or an id-strength trick.
+
+- **`base`**, everything by default. The build (`hostCssPlugin` in
+  `apps/web/buildConfig.ts`) wraps every stylesheet bundled into `main.css`
+  in it, and `attachPackageStyles` imports every package stylesheet into it
+  (`@import url(…) layer(base)`), so host and package rules keep among
+  themselves the order and specificity they always had. A package stylesheet
+  outside the layers would beat every host rule, the looks included. The boot
+  veil in `index.html` stays outside; it styles only `.polyth-launch`.
+- **`appearance`**, what repaints a component whatever its own rules say:
+  the window-wide Appearance settings, Transparency (the glass material,
+  `body[data-glass]`) and Borderless (`body[data-hide-borders]`), and the
+  states every control shows alike (a disabled button, the lock screen's
+  waiting primary, the phone's bare floating icon actions). These rules sit
+  in explicit `@layer appearance { }` blocks where they are (`styles.css`,
+  the controls styles, `MobileNavigator.css`); the build keeps such a block
+  at the top level instead of nesting it in `base`. Inside the layer they
+  meet each other by specificity, as they always did. A look sits above
+  them, so a look rule that paints a button leaves `:disabled` out
+  (`:not(:disabled)`).
+- **`looks`**, the interface styles: `shellLooks.css`, mapped whole in
+  `HOST_CSS_LAYERS`, and the column geometry `shellLayout.css` restates for
+  the full-height layouts (its `@layer looks { }` blocks), so a look and the
+  layout still meet by specificity.
+
+`!important` runs the other way: an earlier layer's beats a later one's, and
+any layer's beats an unlayered one's. `!important` in `base` therefore beats
+every override. Keep it for what must win over everything (reduced motion,
+`[hidden]`, an inline style a component writes): an inline style beats every
+normal declaration in a layer. An override that only has to beat other rules
+goes into the layer of the rules it must beat or meet, never further: in a
+later layer it would also beat rules that out-rank it, and in `base` its
+`!important` would beat the later layers. A plain rule that must lose to an
+`appearance` override stays in `base`, in an explicit `@layer base { }` block
+if its file is in another layer. An animation beats every normal declaration,
+so a declaration an animation also drives keeps `!important` in its layer
+(the rail's dock corners and the attachment pill's edge do). `@property` and
+`@font-face` stay outside the layers (the build hoists them). Guards:
+`cssLayers.test.ts` (no rule of the built `main.css` outside a layer),
+`webEntries.test.ts` (package sheets in `base`).
+
+## Style budget
+
+`apps/web/test/styleBudget.test.ts` records three counts for the host's own
+stylesheets (`apps/web/src/**/*.css`), and each only goes down:
+
+- `!important` per file. The count must equal the recorded one: lower the
+  record in the change that removes an override, and give the reason in the
+  change that needs one more. A file not in the record has none.
+- Selectors that name the interface style (`[data-shell-look…]`) outside the
+  look layer. A rule that depends on the interface style belongs to
+  `shellLooks.css`.
+- The look layer's length in lines, as a ceiling.
+
+A rule whose class no component, package or test writes is dead: delete it
+with the markup it styled. A class is alive when it appears as a whole word
+in a `.ts`, `.tsx` or `.html` source, or when a source builds it from a
+written prefix (`` `ui-btn--${variant}` ``).
 
 ## Package additions checklist
 

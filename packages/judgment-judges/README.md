@@ -407,7 +407,8 @@ All routes are local-only (`routeScopes: ["judges"]`) and require an owned
 
 **Settings → Judges** (group Engineering, order 56) is built from the shared
 settings parts (`PageHead`, `Section`, `ItemList`/`ItemRow`, `DisclosureRow`,
-`FormField`, `Row`, `Seg`, `NumberField`, `SaveBar`) and `@polyth/web/ui`. It
+`FormField`, `Row`, `Seg`, `NumberField`, `SettingsConflictNote`) and
+`@polyth/web/ui`. It
 is the one place that lists everything that judges a chat:
 
 - **How judges work** (`widgets/JudgesGuide.tsx`): one row that opens onto the
@@ -435,7 +436,8 @@ is the one place that lists everything that judges a chat:
 judge, the starters disclaimer, then every template grouped by category, marked
 *In your list* when a starter with that id is already there and *Pick models
 first* for the limit template. A template only fills the editor; nothing is
-saved until Save, and a judge added this way is on.
+saved until *Add judge*, and a judge added this way is on. From then on the
+judge autosaves.
 
 A judge opens as a detail view (`widgets/JudgeEditor.tsx`) in place of the
 list, with *All judges* to go back: its tile, name, badges and today's usage;
@@ -451,9 +453,15 @@ other), *How sure it must be* (*Very sure* 90%/lead 40, *Sure* 80/30, *Fairly
 sure* 70/20, or *Custom* with the two numbers; a score judge keeps its
 threshold), *More settings* (closed rows showing their value: *Answered by*,
 *Evidence* with lengths, *Daily limit*), *Try it on past turns* for a saved
-turn judge (backtest size and table; changes must be saved first), the
-`SaveBar` (Save offered only once the draft differs) and a danger section with
-Delete. Renaming or removing an answer carries or drops its actions.
+turn judge (backtest size and table; it waits while a change is unconfirmed)
+and a danger section with Delete. There is no Save button: a saved judge is one
+autosaved settings document (`judgment-judges.judge.<id>`, `docs/dev/ui.md`
+§4.5). The list's switch writes through that same document, so the switch and
+the editor share one queue; a row takes its first read from the list instead of
+fetching. Choices and numbers send at once and typed text when the field is
+left; a change that would make an enabled, acting judge use the person's access
+asks first, as it is sent, and a declined change is not sent (the field goes
+back). Renaming or removing an answer carries or drops its actions.
 
 The package CSS is scoped under `.judges-settings`, `.judges-marker` and
 `.judges-verdict` and lays out by inline-size container queries (the page at
@@ -494,8 +502,8 @@ the approve-or-deny validation; `test/settings.test.ts` renders the card line
 filtering, live update, localized skip reasons) and the editor's
 approve-or-deny guard, the first visit (the starters request in the person's
 language, the disclaimer, off starters claiming nobody's access, the guide open
-and remembered closed), the starter's own view (its notice, Save offered only
-after a change, the sureness steps and *Custom*), the template view (every
+and remembered closed), the starter's own view (its notice, a change saved by
+itself, the sureness steps and *Custom*), the template view (every
 template grouped by category, *In your list*, a template that saves nothing by
 itself) and the built-in rows. `test/server.test.ts` also covers seeding once,
 off and unowned, in the asked language with an English fallback, the denying

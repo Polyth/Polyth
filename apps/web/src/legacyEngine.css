@@ -1,0 +1,13 @@
+/* An engine too old for the styles (legacyEngine.ts marks <html> with
+   data-legacy-engine). The full fix is the engine update the shell offers;
+   until then the page stays legible. legacyEngine.ts gives the tinted tokens
+   plain theme colors, so glass bars and cards are solid instead of clear over
+   the text; this file redoes what container queries do on a phone. */
+
+/* Dock cards (DockCard.css "Narrow card"): on a phone the card is narrow, so
+   the viewport stands in for the card's own width. */
+@media (max-width: 480px) {
+  html[data-legacy-engine] .ui-dock-card-well { margin-inline-start: 0; }
+  html[data-legacy-engine] .ui-dock-card-actions > * { flex: 1 1 calc((100% - var(--space-2)) / 2); min-width: 0; }
+  html[data-legacy-engine] .ui-dock-card-actions > .ui-dock-card-lead { flex-basis: 100%; }
+}

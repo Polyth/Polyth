@@ -14,7 +14,7 @@ import { personKey, taskPeople, type PersonOption } from "./people.ts";
 const { ChevronDownIcon } = hostUi.iconSet;
 
 /** One section of the list: a status (in board order) or an assignee. */
-export interface ListGroup {
+interface ListGroup {
   id: string;
   name: string;
   category?: TaskTrackerStatusCategory;
@@ -81,7 +81,7 @@ export function TaskList({
 }) {
   return (
     <div className={`tt-list group-${grouping}`} aria-label={label}>
-      <div className="tt-list-head" aria-hidden="true">
+      <div className="tt-list-head ui-meta" aria-hidden="true">
         <span>{tt("tasktrackers.list.task")}</span>
         {grouping !== "status" && <span>{tt("tasktrackers.list.status")}</span>}
         {grouping !== "assignee" && <span>{tt("tasktrackers.list.assignee")}</span>}

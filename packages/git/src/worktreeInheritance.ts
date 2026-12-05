@@ -19,10 +19,10 @@ import { resolveGitBinary } from "./gitBinary.ts";
 
 /** Tracked file listing extra ignored paths to inherit, in .gitignore syntax.
  * The same convention as Claude Code's worktrees, but linked, not copied. */
-export const WORKTREE_INCLUDE_FILE = ".worktreeinclude";
+const WORKTREE_INCLUDE_FILE = ".worktreeinclude";
 const MAX_INCLUDED_FILES = 2_000;
 
-export interface InheritanceResult {
+interface InheritanceResult {
   /** Dependency folders rebuilt as per-package link farms (repo-relative). */
   dependencyFolders: string[];
   /** Ignored files linked from `.worktreeinclude` (repo-relative). */
@@ -66,7 +66,7 @@ async function ignoredIn(worktree: string, paths: string[]): Promise<Set<string>
   return new Set(matched.map((path) => path.replace(/\/$/, "")));
 }
 
-function createInheritance(sourceRoot: string, worktree: string) {
+function createInheritance(sourceRoot: string) {
   let links = 0;
 
   /** Link one dependency entry. A relative link that stays inside the source
@@ -116,7 +116,7 @@ function createInheritance(sourceRoot: string, worktree: string) {
 export async function inheritCheckoutEnvironment(source: string, worktree: string): Promise<InheritanceResult> {
   const sourceRoot = await realpath(source);
   const worktreeRoot = await realpath(worktree);
-  const inheritance = createInheritance(sourceRoot, worktreeRoot);
+  const inheritance = createInheritance(sourceRoot);
   const result: InheritanceResult = { dependencyFolders: [], files: [], links: 0 };
 
   const ignoredFolders = await gitLines(sourceRoot, [

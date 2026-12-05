@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import { getState, setPaneFullscreen, useStore } from "../../../apps/web/src/store.ts";
+import { getState, setPaneFullscreen, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { parseDiffLines } from "../../../apps/web/src/utils.ts";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
@@ -19,7 +19,7 @@ import type { ReplayFileState, ReplayRange } from "../src/replay.ts";
 export type ReplayHost = Pick<WebPackageHost, "conversation" | "navigation">;
 
 /** Tab-panel wiring supplied by WalkthroughView (ids from the host Tabs helpers). */
-export interface ReplayPanelProps { id: string; labelledBy: string }
+interface ReplayPanelProps { id: string; labelledBy: string }
 
 const SURFACE_ID = "walkthrough";
 const NOTICE_MS = 6000;
@@ -49,15 +49,18 @@ function StatePane({ title, state, unknown }: { title: string; state: ReplayFile
 }
 
 export default function ReplayTheater({ host, panel }: { host?: ReplayHost; panel?: ReplayPanelProps }) {
-  const sessionId = useStore((s) => s.activeSessionId);
-  const events = useStore((s) => (s.activeSessionId ? s.events[s.activeSessionId] : undefined));
+  const sessionId = useStore(workspaceSessionId);
+  const events = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return id ? s.events[id] : undefined;
+  });
   const shellMode = useShellMode();
   const rootRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   const [notice, setNotice] = useState<string | null>(null);
   // Workspace roots make paths relative: the session checkout, then the project and its repositories.
   const rootKey = useStore((s) => {
-    const session = s.sessions.find((candidate) => candidate.id === s.activeSessionId);
+    const session = s.sessions.find((candidate) => candidate.id === workspaceSessionId(s));
     const project = s.projectRegistry.projects.find((candidate) => candidate.id === (session?.projectId ?? s.activeProjectId));
     return [session?.worktreePath, project?.path, ...(project?.repositories ?? []).map((repository) => repository.path)]
       .filter((root): root is string => !!root).join("\u0000");
@@ -286,7 +289,7 @@ export default function ReplayTheater({ host, panel }: { host?: ReplayHost; pane
 
           <div className="wt-card">
             <div className="wt-replay-file">
-              <span className="wt-replay-path" title={step.file}><bdi dir="ltr">{step.file}</bdi></span>
+              <span className="wt-replay-path ui-ellipsis" title={step.file}><bdi dir="ltr">{step.file}</bdi></span>
               {step.messageSeq !== undefined && (
                 <Button size="sm" variant="ghost" className="wt-replay-jump" onClick={() => void jumpToMessage(step.messageSeq!)}>{tr("walkthroughview.replayJumpToMessage")}</Button>
               )}

@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { Badge, Button, ChevronDownIcon, Notice, Select, Switch, Textarea, TextInput, type BadgeTone } from "@polyth/web/ui";
+import { useId, useState } from "react";
+import { Badge, Button, ChevronDownIcon, Select, Switch, Textarea, TextInput, type BadgeTone } from "@polyth/web/ui";
 import { EmptyState, NumberField, ResetLink, Row, Section, Seg, SizeStepper } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import ModelPicker from "@polyth/models/model-picker";
@@ -7,15 +7,11 @@ import type { JudgmentConfig } from "../src/types.ts";
 import type { JudgmentProviderOption } from "../src/settings.ts";
 import type { JudgmentUseConfig, JudgmentUseDescriptor, JudgmentUseParam, JudgmentUseValue } from "../src/uses.ts";
 
-export type UseCommit = { ok: true } | { ok: false; message: string };
 type Level = "global" | "project";
 type ConfigEdit = (config: Partial<JudgmentConfig>) => Partial<JudgmentConfig>;
 
-/** Text and slider edits wait this long after the last change before they are saved. */
-const DEBOUNCE_MS = 600;
-
 /** Rewrites one use's stored entry; an empty entry (and an empty `uses`) is removed rather than saved. */
-export function editUse(config: Partial<JudgmentConfig>, id: string, patch: (entry: JudgmentUseConfig) => JudgmentUseConfig): Partial<JudgmentConfig> {
+function editUse(config: Partial<JudgmentConfig>, id: string, patch: (entry: JudgmentUseConfig) => JudgmentUseConfig): Partial<JudgmentConfig> {
   const { uses: current, ...rest } = config;
   const uses = { ...current };
   const next = patch({ ...uses[id] });
@@ -50,63 +46,45 @@ interface UsesProps {
   automaticModel?: string;
   /** Whether the page's route runs on this server; long-evidence uses then need their own hosted model. */
   localRoute?: boolean;
-  commit: (level: Level, edit: ConfigEdit) => Promise<UseCommit>;
+  /** Change the edited level's draft; the autosave document sends it. `typing` waits for blur. */
+  commit: (edit: ConfigEdit, options?: { typing?: boolean }) => void;
+  /** A text or slider control took focus: a change from elsewhere waits. */
+  hold: () => void;
+  release: () => void;
+  /** Send a typed or dragged value now. */
+  flush: () => void;
 }
 
-export default function JudgmentUses({ uses, level, config, global, judgmentOn, routes, automaticModel, localRoute = false, commit }: UsesProps) {
-  const [drafts, setDrafts] = useState<Record<string, JudgmentUseValue>>({});
-  const [error, setError] = useState("");
+export default function JudgmentUses({ uses, level, config, global, judgmentOn, routes, automaticModel, localRoute = false, commit, hold, release, flush }: UsesProps) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const edits = useRef(new Map<string, { edit: ConfigEdit; level: Level; value: JudgmentUseValue }>());
   const base = useId();
-  useEffect(() => () => { timers.current.forEach(clearTimeout); timers.current.clear(); edits.current.clear(); }, []);
-  // Drafts belong to one level; a different level shows what that level stores.
-  useEffect(() => { setDrafts({}); setError(""); }, [level]);
-
-  const run = async (levelAtEdit: Level, edit: ConfigEdit) => {
-    const result = await commit(levelAtEdit, edit);
-    setError(result.ok ? "" : result.message);
-    return result.ok;
-  };
-  const flush = async (key: string) => {
-    clearTimeout(timers.current.get(key)); timers.current.delete(key);
-    const pending = edits.current.get(key);
-    if (!pending) return;
-    edits.current.delete(key);
-    if (await run(pending.level, pending.edit)) setDrafts((current) => current[key] === pending.value ? Object.fromEntries(Object.entries(current).filter(([name]) => name !== key)) : current);
-  };
-  const schedule = (key: string, value: JudgmentUseValue, edit: ConfigEdit, delay = DEBOUNCE_MS) => {
-    setDrafts((current) => ({ ...current, [key]: value }));
-    edits.current.set(key, { edit, level, value });
-    clearTimeout(timers.current.get(key));
-    timers.current.set(key, setTimeout(() => void flush(key), delay));
-  };
 
   const modelChoices = routes.filter((entry) => entry.status === "available").flatMap((entry) => entry.models);
   const stored = (id: string): JudgmentUseConfig | undefined => config.uses?.[id];
   const inherited = (id: string): JudgmentUseConfig | undefined => level === "project" ? global.uses?.[id] : undefined;
   const effectiveValue = (use: JudgmentUseDescriptor, param: JudgmentUseParam): JudgmentUseValue =>
-    drafts[`${use.id}\u0000${param.id}`] ?? stored(use.id)?.params?.[param.id] ?? inherited(use.id)?.params?.[param.id] ?? param.default;
+    stored(use.id)?.params?.[param.id] ?? inherited(use.id)?.params?.[param.id] ?? param.default;
 
-  const control = (use: JudgmentUseDescriptor, param: JudgmentUseParam, disabled: boolean) => {
-    const key = `${use.id}\u0000${param.id}`, value = effectiveValue(use, param), label = `${use.title}: ${param.label}`;
-    const put = (next: JudgmentUseValue, delay?: number) => schedule(key, next, setParam(use.id, param.id, next), delay);
+  const control = (use: JudgmentUseDescriptor, param: JudgmentUseParam) => {
+    const value = effectiveValue(use, param), label = `${use.title}: ${param.label}`;
+    const put = (next: JudgmentUseValue, typing = false) => commit(setParam(use.id, param.id, next), { typing });
     switch (param.kind) {
-      case "probability": return <SizeStepper label={label} unit="%" min={0} max={100} step={1} value={Math.round(Number(value) * 100)}
-        onChange={(percent) => put(Math.round(percent) / 100)} />;
-      case "integer": return <NumberField label={label} {...(param.unit ? { unit: param.unit } : {})} min={param.min} max={param.max} value={Number(value)} disabled={disabled}
-        onCommit={(next) => put(next, 0)} />;
-      case "boolean": return <Switch label={label} checked={value === true} disabled={disabled} onChange={(next) => put(next, 0)} />;
+      // A threshold being dragged is not a decision yet: it is sent on release.
+      case "probability": return <div className="judgment-use-stepper" onPointerUp={flush} onKeyUp={flush} onClick={flush} onBlur={flush}>
+        <SizeStepper label={label} unit="%" min={0} max={100} step={1} value={Math.round(Number(value) * 100)}
+          onChange={(percent) => put(Math.round(percent) / 100, true)} />
+      </div>;
+      case "integer": return <NumberField label={label} {...(param.unit ? { unit: param.unit } : {})} min={param.min} max={param.max} value={Number(value)}
+        onCommit={(next) => put(next)} />;
+      case "boolean": return <Switch label={label} checked={value === true} onChange={(next) => put(next)} />;
       case "choice": return param.options.length <= 3
-        ? <Seg<string> label={label} value={String(value)} disabled={disabled} options={param.options.map((option) => [option.value, option.label])} onChange={(next) => put(next, 0)} />
-        : <Select label={label} ariaLabel={label} disabled={disabled} value={String(value)} options={param.options} onChange={(next) => put(next, 0)} />;
+        ? <Seg<string> label={label} value={String(value)} options={param.options.map((option) => [option.value, option.label])} onChange={(next) => put(next)} />
+        : <Select label={label} ariaLabel={label} value={String(value)} options={param.options} onChange={(next) => put(next)} />;
       case "text": {
-        const common = { "aria-label": label, value: String(value), maxLength: param.maxLength, disabled,
-          onBlur: () => void flush(key) };
+        const common = { "aria-label": label, value: String(value), maxLength: param.maxLength, onFocus: hold, onBlur: release };
         return param.multiline
-          ? <Textarea {...common} rows={Math.min(8, Math.max(3, String(value).split("\n").length))} onChange={(event) => put(event.target.value)} />
-          : <TextInput {...common} onChange={(event) => put(event.target.value)} />;
+          ? <Textarea {...common} rows={Math.min(8, Math.max(3, String(value).split("\n").length))} onChange={(event) => put(event.target.value, true)} />
+          : <TextInput {...common} onChange={(event) => put(event.target.value, true)} />;
       }
     }
   };
@@ -126,31 +104,29 @@ export default function JudgmentUses({ uses, level, config, global, judgmentOn, 
       : onLocal ? ["warning", tr("judgment.uses.needsHostedModel")] : undefined;
     const foot = judgmentOn && (on || level === "project");
     return <div key={use.id} className="judgment-use" data-on={on || undefined} data-open={expanded || undefined} data-settings-item={`judgment.use.${use.id}`}>
-      <div className="judgment-use-head">
+      <div className="judgment-use-head" data-autosave-row>
         <div className="judgment-use-text">
           <span className="judgment-use-title"><strong id={`${id}-title`}>{use.title}</strong>
             {evidence && <Badge tone={evidence[0]}>{evidence[1]}</Badge>}</span>
-          <span className="judgment-use-description">{use.description}</span>
-          <span className="judgment-use-effect"><em>{tr("judgment.uses.whatPolythDoes")}</em> {use.effect}</span>
+          <span className="judgment-use-description ui-meta">{use.description}</span>
+          <span className="judgment-use-effect ui-meta"><em>{tr("judgment.uses.whatPolythDoes")}</em> {use.effect}</span>
         </div>
-        <Switch labelledBy={`${id}-title`} checked={on} disabled={!judgmentOn} onChange={(value) => void run(level, setEnabled(use.id, value))} />
+        <Switch labelledBy={`${id}-title`} checked={on} disabled={!judgmentOn} onChange={(value) => commit(setEnabled(use.id, value))} />
       </div>
       {foot && <div className="judgment-use-foot">
         {on && <Button size="sm" variant="ghost" className="judgment-use-toggle" iconEnd={ChevronDownIcon} aria-expanded={expanded} aria-controls={panel}
           aria-label={tr("judgment.uses.optionsFor", { title: use.title })} onClick={() => setOpen((current) => ({ ...current, [use.id]: !current[use.id] }))}>{tr("judgment.uses.options")}</Button>}
-        {level === "project" && <span className="judgment-use-origin" data-overridden={overridden || undefined}>{overridden ? tr("judgment.uses.setForProject") : tr("judgment.uses.sameAsAllProjects")}</span>}
-        {overridden && <ResetLink label={tr("judgment.uses.useAllProjectsSetting")} onClick={() => void run(level, setEnabled(use.id, undefined))} />}
+        {level === "project" && <span className="judgment-use-origin ui-meta" data-overridden={overridden || undefined}>{overridden ? tr("judgment.uses.setForProject") : tr("judgment.uses.sameAsAllProjects")}</span>}
+        {overridden && <ResetLink label={tr("judgment.uses.useAllProjectsSetting")} onClick={() => commit(setEnabled(use.id, undefined))} />}
       </div>}
       {expanded && <div className="judgment-use-options" id={panel}>
         {use.params.map((param) => {
           const hasOwn = own?.params?.[param.id] !== undefined;
           return <Row key={param.id} label={param.label} layout={param.kind === "text" ? "stacked" : "inline"} {...(param.hint ? { hint: param.hint } : {})}>
             <span className="judgment-use-control">
-              {control(use, param, false)}
+              {control(use, param)}
               {hasOwn && <ResetLink label={level === "project" ? tr("judgment.uses.useAllProjectsValue") : tr("judgment.uses.useDefault")}
-                onClick={() => { const key = `${use.id}\u0000${param.id}`; clearTimeout(timers.current.get(key)); edits.current.delete(key);
-                  setDrafts((current) => Object.fromEntries(Object.entries(current).filter(([name]) => name !== key)));
-                  void run(level, setParam(use.id, param.id, undefined)); }} />}
+                onClick={() => commit(setParam(use.id, param.id, undefined))} />}
             </span>
           </Row>;
         })}
@@ -159,9 +135,9 @@ export default function JudgmentUses({ uses, level, config, global, judgmentOn, 
           <span className="judgment-use-control">
             <fieldset aria-label={tr("judgment.uses.modelAria", { title: use.title })} disabled={!modelChoices.length}>
               <ModelPicker models={modelChoices} {...(target?.providerId && target.modelId ? { value: { providerID: target.providerId, modelID: target.modelId } } : {})}
-                onPick={(model) => void run(level, setScope(use.scope, model ? { providerId: model.providerID, modelId: model.modelID } : undefined))} />
+                onPick={(model) => commit(setScope(use.scope, model ? { providerId: model.providerID, modelId: model.modelID } : undefined))} />
             </fieldset>
-            {ownTarget && <ResetLink label={tr("judgment.uses.followModelSetting")} onClick={() => void run(level, setScope(use.scope, undefined))} />}
+            {ownTarget && <ResetLink label={tr("judgment.uses.followModelSetting")} onClick={() => commit(setScope(use.scope, undefined))} />}
           </span>
         </Row>
       </div>}
@@ -171,7 +147,6 @@ export default function JudgmentUses({ uses, level, config, global, judgmentOn, 
   return <Section itemId="judgment.uses" title={tr("judgment.uses.title")}
     hint={tr("judgment.uses.hint")}>
     {!judgmentOn && uses.length > 0 && <p className="judgment-uses-note" role="status">{tr("judgment.uses.offNote")}</p>}
-    {error && <Notice tone="error" className="judgment-uses-error" role="alert" heading={tr("judgment.uses.saveFailed")}>{error}</Notice>}
     {uses.length
       ? <div className="judgment-uses" data-off={!judgmentOn || undefined}>{uses.map(card)}</div>
       : <EmptyState compact icon="circle-check" title={tr("judgment.uses.emptyTitle")} body={tr("judgment.uses.emptyBody")} />}

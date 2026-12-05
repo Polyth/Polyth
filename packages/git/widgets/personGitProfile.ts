@@ -9,7 +9,7 @@ import { sessionFetch } from "@polyth/session/web-api";
 
 export const PERSON_GIT_PROFILE_PATH = "/api/git/profile";
 
-export type PersonGitProfileState =
+type PersonGitProfileState =
   | { status: "loading" }
   | { status: "ready"; dto: PersonGitProfileDto }
   /** The route is missing or refused (an older server, a non-person
@@ -27,9 +27,9 @@ const emit = (next: PersonGitProfileState): PersonGitProfileState => {
   return next;
 };
 
-export const getPersonGitProfileState = (): PersonGitProfileState => state;
+const getPersonGitProfileState = (): PersonGitProfileState => state;
 
-export function subscribePersonGitProfile(listener: () => void): () => void {
+function subscribePersonGitProfile(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }

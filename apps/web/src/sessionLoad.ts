@@ -44,7 +44,7 @@ export const IDLE_SESSION_LOAD: SessionLoadState = {
   nextChangeAt: null,
 };
 
-export interface SessionLoadInput {
+interface SessionLoadInput {
   /** A canonical event load for a not-yet-visible session is in flight. */
   loading: boolean;
   now: number;

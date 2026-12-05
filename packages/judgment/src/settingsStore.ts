@@ -5,7 +5,7 @@ import { record, safeId, boundedJson } from "./validation.ts";
 import { validateUsesConfig } from "./uses.ts";
 
 const invalid = () => Object.assign(new Error("Invalid Judgment settings"), { code: "invalid-input" });
-export function validateConfig(value: unknown, partial = false): asserts value is JudgmentConfig {
+function validateConfig(value: unknown, partial = false): asserts value is JudgmentConfig {
   if (!record(value) || (!partial && typeof value.enabled !== "boolean")) throw invalid();
   boundedJson(value, 96_000);
   for (const [key, entry] of Object.entries(value)) {

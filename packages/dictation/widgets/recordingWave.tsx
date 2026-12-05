@@ -69,7 +69,7 @@ export class WaveHistory {
   }
 }
 
-export interface WaveGeometry {
+interface WaveGeometry {
   width: number;
   height: number;
   /** Bar thickness and the space between bars, CSS px. */
@@ -81,7 +81,7 @@ export interface WaveGeometry {
   rtl: boolean;
 }
 
-export interface WaveBar {
+interface WaveBar {
   /** Bar centre, CSS px from the canvas's left edge. */
   x: number;
   /** Bar length, at least its thickness (a dot). */

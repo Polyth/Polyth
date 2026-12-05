@@ -27,7 +27,7 @@ export interface ProviderBoardScope {
   defaultBoardId: string;
 }
 
-export type BoardScope = Record<TaskTrackerProvider, ProviderBoardScope>;
+type BoardScope = Record<TaskTrackerProvider, ProviderBoardScope>;
 
 export const BOARD_SCOPE_PREFERENCE = "package.task-trackers.boards";
 const STORAGE_KEY = "polyth.task-trackers.boards";
@@ -60,7 +60,7 @@ const isProvider = (value: unknown): value is TaskTrackerProvider =>
 const isTime = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
-export function normalizeProviderScope(value: unknown): ProviderBoardScope {
+function normalizeProviderScope(value: unknown): ProviderBoardScope {
   const input = record(value);
   return {
     hiddenProjects: idList(input.hiddenProjects),
@@ -93,7 +93,7 @@ const isEmpty = (scope: ProviderBoardScope): boolean =>
  * open. So nothing moves until they change it in a project, and from then on
  * that project keeps its own.
  */
-export interface ProjectBoardScope {
+interface ProjectBoardScope {
   /** The tracker this project opens with; empty = the first usable one. */
   provider: TaskTrackerProvider | "";
   trackers: Partial<BoardScope>;
@@ -208,18 +208,18 @@ export function projectChangedAt(projectId: string | null | undefined): number {
   return own(projectId)?.changedAt ?? 0;
 }
 
-export function subscribeBoardScope(listener: () => void): () => void {
+function subscribeBoardScope(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
 /** Authoritative replacement, e.g. the account mirror arriving from the host. */
-export function replaceBoardScope(value: unknown): void {
+function replaceBoardScope(value: unknown): void {
   commit(normalizeBoardScope(value));
 }
 
 /** Authoritative replacement of every project's choice (the account mirror). */
-export function replaceProjectBoardScopes(value: unknown): void {
+function replaceProjectBoardScopes(value: unknown): void {
   commitProjects(normalizeProjectBoardScopes(value));
 }
 
@@ -300,7 +300,7 @@ export function resetBoardScopeForTests(): void {
 export const isProjectVisible = (scope: ProviderBoardScope, projectId: string | undefined): boolean =>
   !projectId || !scope.hiddenProjects.includes(projectId);
 
-export const isBoardVisible = (scope: ProviderBoardScope, board: Pick<TaskTrackerBoardDto, "id" | "projectId">): boolean =>
+const isBoardVisible = (scope: ProviderBoardScope, board: Pick<TaskTrackerBoardDto, "id" | "projectId">): boolean =>
   !scope.hiddenBoards.includes(board.id) && isProjectVisible(scope, board.projectId);
 
 export function visibleProjects<T extends Pick<TaskTrackerProjectDto, "id">>(
@@ -353,7 +353,7 @@ export const projectMemoryKey = (key: string, projectId: string | null | undefin
   projectId ? `${key}:${projectId}` : key;
 
 /** What one board window last showed. Device-local: never synced. */
-export interface BoardMemory {
+interface BoardMemory {
   provider?: TaskTrackerProvider;
   selections: Partial<Record<TaskTrackerProvider, { projectId: string; boardId: string }>>;
   /** The assignee filter per tracker (tokens from `people.ts`); people are
@@ -365,7 +365,7 @@ export interface BoardMemory {
 
 const ASSIGNEES_MAX = 50;
 
-export interface BoardMemoryStore {
+interface BoardMemoryStore {
   read(): BoardMemory;
   /** Merges: a provider patch keeps the other providers' selections. */
   write(patch: Partial<BoardMemory>): void;

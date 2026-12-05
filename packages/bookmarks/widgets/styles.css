@@ -45,8 +45,6 @@
   gap: var(--space-2);
   margin: 0;
   padding: var(--space-3) var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -65,7 +63,7 @@
   font-weight: 600;
   line-height: 1.3;
 }
-.bm-group-state { color: var(--muted); font-size: var(--font-meta); font-weight: 400; }
+.bm-group-state { font-weight: 400; }
 
 .bm-list {
   display: flex;
@@ -122,8 +120,6 @@
   overflow-wrap: anywhere;
 }
 .bm-row-meta {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   font-variant-numeric: tabular-nums;
 }
@@ -146,8 +142,6 @@
 .bm-privacy {
   margin: 0;
   padding-inline: var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -159,7 +153,7 @@
   .bm-form :is(input, textarea) { font-size: max(16px, var(--font-input), 1em); }
 }
 .bm-field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.bm-field-name { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.bm-field-name { line-height: var(--font-meta-lh); }
 .bm-form-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .bm-conflict {
   display: flex;
@@ -191,8 +185,6 @@
 .bm-link:visited .bm-link-label { color: var(--text-dim); }
 .bm-link-host {
   overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -213,8 +205,6 @@
   align-items: center;
   gap: 0;
   padding: 0 var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.2;
 }
 .bm-walk-open {
@@ -245,7 +235,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.bm-walk-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- the chat's popover ---------------------------------------------------- */
 .bm-peek-list { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; min-width: 0; }
@@ -309,8 +298,6 @@
 .bm-peek-group {
   margin: 0;
   padding: var(--space-1) var(--space-1) 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;

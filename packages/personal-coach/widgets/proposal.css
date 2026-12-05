@@ -21,8 +21,6 @@
 .coach-proposal-kind,
 .coach-proposal-status,
 .coach-proposal-loading {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 

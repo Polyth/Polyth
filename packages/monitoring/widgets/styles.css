@@ -32,7 +32,23 @@
 .pkg-monitoring .pkg-monitoring-status { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .pkg-monitoring .pkg-monitoring-status h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--font-title); font-weight: 650; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .pkg-monitoring .pkg-monitoring-status p { margin: 0; max-width: 65ch; color: var(--text-dim); line-height: 1.45; }
-.pkg-monitoring .pkg-monitoring-status .ui-btn { margin-block-start: var(--space-2); }
+.pkg-monitoring .pkg-monitoring-status > .ui-btn { margin-block-start: var(--space-2); }
+
+/* Who is on the incident: a thread under the headline, then the one next step. */
+.pkg-monitoring .pkg-monitoring-incident { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; margin-block-start: var(--space-2); }
+/* The line is painted, not a border: borderless mode clears every border colour. */
+.pkg-monitoring .pkg-monitoring-thread { position: relative; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; padding-inline-start: var(--space-4); }
+.pkg-monitoring .pkg-monitoring-thread::before { content: ""; position: absolute; inset-block: 2px; inset-inline-start: 0; width: 2px; border-radius: var(--radius-round); background: var(--faint); }
+/* Colour only when the chat needs the person. */
+.pkg-monitoring .pkg-monitoring-thread[data-tone="wait"]::before { background: var(--amber); }
+.pkg-monitoring .pkg-monitoring-status .pkg-monitoring-thread p { max-width: 65ch; }
+.pkg-monitoring .pkg-monitoring-thread-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); }
+.pkg-monitoring .pkg-monitoring-thread-head > span:first-child { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); font-size: var(--font-label); font-weight: 600; }
+.pkg-monitoring .pkg-monitoring-status .pkg-monitoring-thread-body { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.pkg-monitoring .pkg-monitoring-status .pkg-monitoring-thread-news { color: var(--text); }
+.pkg-monitoring .pkg-monitoring-thread-news strong { font-weight: 600; }
+.pkg-monitoring .pkg-monitoring-incident-actions { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.pkg-monitoring .pkg-monitoring-incident-quiet { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 .pkg-monitoring .pkg-monitoring-vitals { display: flex; flex-direction: column; min-width: 0; }
 .pkg-monitoring .pkg-monitoring-vital { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--space-3); padding-block: var(--space-2) var(--space-3); border-block-start: 1px solid var(--hair); }
@@ -94,11 +110,12 @@
 .pkg-monitoring .pkg-monitoring-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); min-width: 0; }
 .pkg-monitoring .pkg-monitoring-block { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
 @container (max-width: 719px) {
-  .pkg-monitoring .pkg-monitoring-status .ui-btn { align-self: stretch; }
+  .pkg-monitoring .pkg-monitoring-status > .ui-btn, .pkg-monitoring .pkg-monitoring-incident-actions > .ui-btn { align-self: stretch; }
 }
 @container (min-width: 720px) {
   .pkg-monitoring .pkg-monitoring-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: var(--space-6); }
-  .pkg-monitoring .pkg-monitoring-status .ui-btn { align-self: flex-start; }
+  .pkg-monitoring .pkg-monitoring-status > .ui-btn { align-self: flex-start; }
+  .pkg-monitoring .pkg-monitoring-incident-actions { flex-direction: row; flex-wrap: wrap; align-items: center; }
   .pkg-monitoring .pkg-monitoring-chart { height: 100%; }
 }
 
@@ -118,11 +135,21 @@
 .pkg-monitoring .pkg-monitoring-policy textarea { width: 100%; font-family: var(--mono); font-size: var(--font-code); }
 .pkg-monitoring .pkg-monitoring-found { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-block-start: var(--space-2); color: var(--text-dim); font-size: var(--font-meta); }
 .pkg-monitoring .pkg-monitoring-add-sources { display: flex; flex-direction: column; gap: var(--space-1); margin-block-start: var(--space-3); }
-.pkg-monitoring .pkg-monitoring-found-path { font-family: var(--mono); font-size: var(--font-code); }
+/* A found path wraps inside the window instead of running past it: on a phone
+   /var/log/oracle-cloud-agent/agent.log reached 563px of a 390px screen. */
+.pkg-monitoring .pkg-monitoring-found-path {
+  min-width: 0; max-width: 100%; padding-block: var(--space-1);
+  justify-content: flex-start; text-align: start; white-space: normal; overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: var(--font-code);
+}
+/* Narrow: the group's name heads its own line and the paths follow one a line. */
+@container (max-width: 520px) {
+  .pkg-monitoring .pkg-monitoring-found { flex-direction: column; align-items: flex-start; }
+}
 .pkg-monitoring .pkg-monitoring-rules { color: var(--text-dim); font-size: var(--font-meta); }
 .pkg-monitoring .pkg-monitoring-rules > summary { cursor: pointer; width: fit-content; border-radius: var(--radius-control); padding-block: var(--space-1); }
 .pkg-monitoring .pkg-monitoring-rules > summary:hover { color: var(--text); }
-.pkg-monitoring .pkg-monitoring-rules > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pkg-monitoring .pkg-monitoring-rules > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pkg-monitoring .pkg-monitoring-rules ul { margin-block: var(--space-2) 0; padding-inline-start: var(--space-5); }
 .pkg-monitoring .pkg-monitoring-rules li { margin-block: var(--space-1); line-height: var(--font-meta-lh); }
 .pkg-monitoring.pkg-monitoring-settings { gap: var(--space-2); }

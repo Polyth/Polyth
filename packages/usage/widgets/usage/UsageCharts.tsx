@@ -94,7 +94,7 @@ export function ActivityChart({ report, metric }: { report: UsageStatsReport; me
   const bucket = report.chart.bucket;
 
   if (summary.peak === null || summary.peak <= 0) {
-    return <div className="usage-clean-empty">{tr("usage.chartEmpty", { metric: metricLabel(metric) })}</div>;
+    return <div className="usage-clean-empty ui-meta">{tr("usage.chartEmpty", { metric: metricLabel(metric) })}</div>;
   }
 
   const step = scale.ticks[1] ?? scale.max;

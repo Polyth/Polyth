@@ -10,14 +10,14 @@ import { Button, Notice } from "../../../apps/web/src/components/ui/index.ts";
 export const pinnedHarnessOf = (agent: Pick<ScheduleTaskDto, "harness" | "model">): string | undefined =>
   agent.harness?.mode === "pinned" ? agent.harness.harnessId : agent.model?.harnessId;
 
-export type AgentSignInState =
+type AgentSignInState =
   | { kind: "needed" }
   | { kind: "before-next-run" | "soon"; expiresAt: number };
 
 /** What the agent's pinned login means for its runs: signed out or ended
  *  (runs on it are refused), ending before the next scheduled run, or ending
  *  within 10 days. Nothing when the CLI reports no end. */
-export function agentSignInState(
+function agentSignInState(
   agent: Pick<ScheduleTaskDto, "enabled" | "nextRunAt">,
   row: Pick<HarnessSnapshot, "availability">,
   now: number,

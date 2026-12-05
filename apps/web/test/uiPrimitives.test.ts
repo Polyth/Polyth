@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { readdir, readFile } from "node:fs/promises";
 import { Window } from "happy-dom";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 
@@ -134,7 +135,8 @@ test("token contract: calm radius scale, overlay/icon/z/density tokens exist onc
   const hideBorders = styles.indexOf('body[data-hide-borders="true"] *,');
   const spinnerOverride = styles.indexOf('body[data-hide-borders="true"] .ui-spinner {');
   assert.ok(hideBorders >= 0 && spinnerOverride > hideBorders, "borderless spinner override follows the global border reset");
-  assert.match(styles.slice(spinnerOverride), /border-color:\s*var\(--accent-line\)\s*!important;\s*border-top-color:\s*var\(--accent\)\s*!important;/);
+  assertInAppearanceLayer(styles, 'body[data-hide-borders="true"] .ui-spinner {', "the spinner override sits in the appearance layer, as the reset does");
+  assert.match(styles.slice(spinnerOverride), /border-color:\s*var\(--accent-line\);\s*border-top-color:\s*var\(--accent\);/);
   // Primitives are defined once — no wave-layered duplicates.
   for (const selector of [".ui-btn {", ".ui-icon-btn {", ".ui-popover {", ".ui-menu-item {", ".ui-tabs {"]) {
     const exactSelector = new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "gm");
@@ -200,7 +202,8 @@ test("Button: variants, sizes, busy state", async () => {
   assert.match(styles, /\.ui-btn-mark--sm \{ width: var\(--icon-sm\); height: var\(--icon-sm\); \}/);
   assert.match(styles, /\.ui-btn-mark--md \{ width: var\(--icon-md\); height: var\(--icon-md\); \}/);
   assert.match(styles, /body \.ui-btn \.ui-spinner \{\n  border-color: color-mix\(in srgb, currentColor 28%, transparent\);\n  border-top-color: currentColor;/);
-  assert.match(styles, /body\[data-hide-borders="true"\] \.ui-btn \.ui-spinner \{[\s\S]*?border-top-color: currentColor !important;/);
+  assert.match(styles, /body\[data-hide-borders="true"\] \.ui-btn \.ui-spinner \{[\s\S]*?border-top-color: currentColor;/);
+  assertInAppearanceLayer(styles, 'body[data-hide-borders="true"] .ui-btn .ui-spinner {', "the button spinner keeps its ring in the appearance layer");
 });
 
 test("TextInput: every password field carries a show/hide eye", async () => {
@@ -502,6 +505,64 @@ test("Menu switch entries: trailing track, no reserved check column, stay open",
     assert.equal(toggled.getAttribute("aria-checked"), "true");
     assert.equal(toggled.querySelector(".ui-menu-item-switch")!.getAttribute("data-checked"), "true");
     assert.equal(toggled.classList.contains("ui-menu-item--checked"), false);
+  } finally { await view.unmount(); }
+});
+
+test("Menu radio rows with their own icon are marked by the row, not a check column", async () => {
+  media.compact = false;
+  media.phone = false;
+  const view = await mount(createElement(ui.Menu, {
+    label: "Space",
+    entries: [
+      { id: "a", label: "Personal", kind: "radio", checked: true, icon: ui.PlusIcon, onSelect: () => {} },
+      { id: "b", label: "Work", kind: "radio", checked: false, icon: ui.PlusIcon, onSelect: () => {} },
+      "separator",
+      { id: "manage", label: "Manage", icon: ui.SettingsIcon, onSelect: () => {} },
+    ],
+    children: (trigger: object) => createElement("button", { ...trigger, className: "menu-trigger" }, "Space"),
+  }));
+  try {
+    await act(async () => { view.container.querySelector<HTMLButtonElement>(".menu-trigger")!.click(); });
+    const menu = document.body.querySelector<HTMLElement>('[role="menu"]')!;
+    assert.equal(menu.querySelector(".ui-menu-item-check"), null, "no leading check column");
+    const radios = [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    assert.deepEqual(radios.map((r) => r.getAttribute("aria-checked")), ["true", "false"]);
+    assert.deepEqual(radios.map((r) => r.classList.contains("ui-menu-item--checked")), [true, false]);
+  } finally { await view.unmount(); }
+});
+
+test("Menu rows: a trailing decoration, and an icon-only second action that is its own menu item", async () => {
+  media.compact = false;
+  media.phone = false;
+  const chosen: string[] = [];
+  const view = await mount(createElement(ui.Menu, {
+    label: "Space",
+    entries: [
+      { id: "a", label: "Personal", onSelect: () => chosen.push("a"), trailing: () => createElement("span", { className: "seal-probe" }) },
+      "separator",
+      {
+        id: "new", label: "New space…", icon: ui.PlusIcon, onSelect: () => chosen.push("new"),
+        secondary: { id: "manage", label: "Manage spaces", icon: ui.SettingsIcon, onSelect: () => chosen.push("manage") },
+      },
+    ],
+    children: (trigger: object) => createElement("button", { ...trigger, className: "menu-trigger" }, "Space"),
+  }));
+  try {
+    await act(async () => { view.container.querySelector<HTMLButtonElement>(".menu-trigger")!.click(); });
+    const menu = document.body.querySelector<HTMLElement>('[role="menu"]')!;
+    assert.ok(menu.querySelector('[data-menu-entry="a"] > .ui-menu-item-trailing > .seal-probe'), "the decoration trails its row");
+    const pair = menu.querySelector<HTMLElement>(".ui-menu-item-pair")!;
+    assert.equal(pair.getAttribute("role"), "none");
+    const gear = pair.querySelector<HTMLButtonElement>('[data-menu-entry="manage"]')!;
+    assert.equal(gear.getAttribute("role"), "menuitem");
+    assert.equal(gear.getAttribute("aria-label"), "Manage spaces");
+    assert.equal(pair.querySelector('[data-menu-entry="new"] button'), null, "no button nested in the row");
+    // Arrow keys reach the second action after its row.
+    const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((item) => item.getAttribute("data-menu-entry"));
+    assert.deepEqual(items, ["a", "new", "manage"]);
+    await act(async () => { gear.click(); });
+    assert.deepEqual(chosen, ["manage"]);
+    assert.equal(document.body.querySelector('[role="menu"]'), null, "choosing it closes the menu");
   } finally { await view.unmount(); }
 });
 

@@ -1,11 +1,11 @@
-export type ReviewScope = "working" | "branch";
+type ReviewScope = "working" | "branch";
 /** What the Changes tab shows. Conflicts is offered only while the session's
  *  isolation is in conflict and is never remembered as a preference. */
 export type ReviewView = ReviewScope | "conflicts";
 export const defaultReviewScope = (isolated: boolean, preference?: ReviewScope): ReviewScope =>
   preference ?? (isolated ? "branch" : "working");
 
-export interface ReviewIdentity {
+interface ReviewIdentity {
   project: string;
   repository: string;
   workspace: string;

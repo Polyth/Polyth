@@ -655,7 +655,7 @@
   white-space: nowrap;
 }
 .custom-actions .ca-run-row-status { font-size: var(--font-meta); font-weight: 600; color: var(--muted); white-space: nowrap; }
-.custom-actions .ca-run-row-status[data-status="running"] { color: var(--accent); }
+.custom-actions .ca-run-row-status[data-status="running"] { color: var(--accent-text); }
 .custom-actions .ca-run-row-status[data-status="succeeded"] { color: var(--green-on-wash); }
 .custom-actions .ca-run-row-status:is([data-status="failed"], [data-status="error"]) { color: var(--red); }
 .custom-actions .ca-run-row-status[data-status="timed-out"] { color: var(--amber-on-wash); }
@@ -847,7 +847,7 @@
   z-index: 1;
   inset-inline-start: var(--control-pad-x-sm);
   inset-block-start: calc(var(--space-2) + 1px);
-  color: var(--accent);
+  color: var(--accent-text);
   font-family: var(--mono);
   font-size: var(--font-input);
   font-weight: 600;
@@ -1160,7 +1160,7 @@ button.ca-swatch {
   animation: ca-fade var(--motion-normal) var(--motion-ease) both;
 }
 :is(.ca-run, .ca-result-meta) .ca-pill .ui-spinner { inline-size: 12px; block-size: 12px; }
-:is(.ca-run, .ca-result-meta) .ca-pill[data-tone="running"] { background: var(--accent-wash); color: var(--accent); }
+:is(.ca-run, .ca-result-meta) .ca-pill[data-tone="running"] { background: var(--accent-wash); color: var(--accent-text); }
 :is(.ca-run, .ca-result-meta) .ca-pill[data-tone="success"] { background: var(--green-wash); color: var(--green-on-wash); }
 :is(.ca-run, .ca-result-meta) .ca-pill[data-tone="warning"] { background: var(--amber-wash); color: var(--amber-on-wash); }
 :is(.ca-run, .ca-result-meta) .ca-pill[data-tone="danger"] { background: var(--red-wash); color: var(--red); }

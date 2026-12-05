@@ -92,7 +92,7 @@ export default function CredentialFillApprovalCard({
         </div>
         <span className="browser-vault-fill-card-mark" aria-hidden="true">●</span>
       </div>
-      <p className="browser-vault-fill-card-copy">
+      <p className="browser-vault-fill-card-copy ui-meta">
         {tr("browser.vaultFill.allow", { label: request.label || request.handle, origin: request.origin })}
       </p>
       <div className="browser-vault-fill-card-target">
@@ -107,7 +107,7 @@ export default function CredentialFillApprovalCard({
         label={tr("browser.vaultFill.alwaysAllow")}
         description={tr("browser.vaultFill.alwaysAllowDescription")}
       />
-      <p className="browser-vault-fill-card-note">{tr("browser.vaultFill.serverSideNote")}</p>
+      <p className="browser-vault-fill-card-note ui-meta">{tr("browser.vaultFill.serverSideNote")}</p>
       {error && <div className="form-error" role="alert">{error}</div>}
       <div className="browser-vault-fill-card-actions">
         <Button size="sm" disabled={busy !== null} busy={busy === "deny"} onClick={() => void reply("deny")}>

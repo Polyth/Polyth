@@ -187,15 +187,35 @@ type ReadinessEvidence = {
 /** Account presentation fields; a descriptor may compute them on read. */
 const accountIdentity = (descriptor: HarnessDescriptor): Pick<HarnessDescriptor, "accountLabel" | "accounts" | "relay"> => ({
     ...(descriptor.accountLabel ? { accountLabel: descriptor.accountLabel } : {}),
-    ...(descriptor.relay ? { relay: { family: descriptor.relay.family } } : {}),
+    ...(descriptor.relay ? { relay: { family: descriptor.relay.family, ...(descriptor.relay.policy ? { policy: descriptor.relay.policy } : {}) } } : {}),
     ...(descriptor.accounts ? { accounts: { family: descriptor.accounts.family, endpoint: descriptor.accounts.endpoint } } : {}),
 });
-export function createHarnessRegistry() {
+export function createHarnessRegistry(options: {
+    /** A project no harness may probe, discover or run in (the people room). */
+    refusesProject?: (projectId: string) => boolean;
+} = {}) {
+    /** Runs before any probe, discovery, cache entry or runtime. */
+    const admit = (context: HarnessContext): void => {
+        if (options.refusesProject?.(context.projectId)) throw harnessError("not-found", "project not found");
+    };
     let policy: (context: HarnessContext) => Promise<HarnessPreferences> = async () => ({});
     const providers = new Map<string, HarnessProvider>();
     const unregistering = new Set<HarnessProvider>();
     const unregistrationListeners = new Set<(provider: HarnessProvider) => void | Promise<void>>();
     const unregistrationFlights = new WeakMap<HarnessProvider, Promise<void>>();
+    const catalogChangeListeners = new Set<(harnessId: string) => void>();
+    /** What a catalog offers, for telling one discovery from the next. Only
+     *  the fields a list is built from: an adapter's volatile detail must not
+     *  read as a change on every discovery. */
+    const catalogIdentity = (snapshot: HarnessSnapshot | undefined): string | undefined => {
+        const catalog = snapshot?.catalog;
+        if (!catalog?.models)
+            return undefined;
+        return JSON.stringify([
+            catalog.models.map((model) => [model.providerID, model.modelID, model.name ?? null, model.variants ?? null]),
+            (catalog.agents ?? catalog.roles ?? []).map((agent) => agent.name),
+        ]);
+    };
     const snapshots = new Map<string, {
         current?: HarnessSnapshot;
         lastGood?: HarnessSnapshot;
@@ -257,6 +277,7 @@ export function createHarnessRegistry() {
     };
     return {
         configurePolicy(read: typeof policy) { policy = read; },
+        admit,
         register(provider: HarnessProvider) {
             const id = provider.descriptor.id;
             if (!/^[a-z][a-z0-9-]*$/.test(id) || providers.has(id))
@@ -292,13 +313,24 @@ export function createHarnessRegistry() {
             unregistrationListeners.add(listener);
             return { dispose() { unregistrationListeners.delete(listener); } };
         },
+        /** Called with a harness id when a native discovery lists a different
+         *  catalog than the previous one known for the same context. A first
+         *  discovery is not a change. */
+        onCatalogChange(listener: (harnessId: string) => void) {
+            catalogChangeListeners.add(listener);
+            return { dispose() { catalogChangeListeners.delete(listener); } };
+        },
         providers: list,
         get(id: string) {
             const provider = providers.get(id);
             return provider && !unregistering.has(provider) ? provider : undefined;
         },
-        probe: (context: HarnessContext) => Promise.all(list().map((provider) => probeOne(provider, context))),
+        probe: async (context: HarnessContext) => {
+            admit(context);
+            return Promise.all(list().map((provider) => probeOne(provider, context)));
+        },
         async roster(context: HarnessContext): Promise<HarnessRosterItem[]> {
+            admit(context);
             const preferences = await policy(context);
             return list().map((provider) => ({
                 identity: {
@@ -315,6 +347,7 @@ export function createHarnessRegistry() {
             }));
         },
         async snapshots(context: HarnessContext, options: { harnessId?: string; force?: boolean; detail?: boolean; verify?: boolean } = {}) {
+            admit(context);
             const preferences = await policy(context);
             const selected = options.harnessId
                 ? list().filter((provider) => provider.descriptor.id === options.harnessId)
@@ -510,6 +543,22 @@ export function createHarnessRegistry() {
                             : retained?.native !== undefined ? { native: retained.native } : {}),
                     };
                     if (entry.generation === generation && snapshots.get(key) === entry) {
+                        // A native discovery that lists something else than
+                        // the one before it outdates every list built from the
+                        // earlier catalog. Tell the owners of such lists after
+                        // this entry is settled; they may invalidate it.
+                        const before = detail && discoveredCatalog ? catalogIdentity(currentAtStart ?? lastGoodAtStart) : undefined;
+                        if (before !== undefined && before !== catalogIdentity(snapshot)) {
+                            const harnessId = provider.descriptor.id;
+                            queueMicrotask(() => {
+                                for (const listener of [...catalogChangeListeners]) {
+                                    try {
+                                        listener(harnessId);
+                                    }
+                                    catch { /* one owner's failure is not the registry's */ }
+                                }
+                            });
+                        }
                         entry.current = snapshot;
                         if (detail && provider.discover && discoveryError === undefined)
                             entry.detailedAt = checkedAt;
@@ -612,11 +661,13 @@ export function createHarnessRegistry() {
             }
         },
         async privateSessions(context: HarnessContext, harnessId: string) {
+            admit(context);
             const provider = providers.get(harnessId);
             if (!provider || unregistering.has(provider)) return false;
             return privateSessionsOn(provider.descriptor, (await policy(context))[harnessId]);
         },
         async resolve(context: HarnessContext, selection: HarnessSelection, stickyId?: string) {
+            admit(context);
             const id = selection.mode === "pinned" ? selection.harnessId : stickyId;
             const preferences = await policy(context);
             const ordered = list().filter((p) => preferences[p.descriptor.id]?.enabled !== false).sort((a, b) => (preferences[a.descriptor.id]?.priority ?? a.descriptor.priority) - (preferences[b.descriptor.id]?.priority ?? b.descriptor.priority) || a.descriptor.id.localeCompare(b.descriptor.id));
@@ -779,7 +830,8 @@ const harnessCacheKey = (
 ): string => JSON.stringify([spaceId, projectId, cwd, sessionId, harnessId]);
 
 export function createHarnessPool(options: {
-    registry: HarnessRegistry;
+    /** `admit` is `createHarnessRegistry`'s refusal of a project no harness runs in. */
+    registry: HarnessRegistry & { admit?(context: HarnessContext): void };
     context(projectId: string, cwd?: string, sessionId?: string): Promise<HarnessContext>;
     legacyHarnessId: string;
     /** Runs before a new runtime is constructed. Provisioning uses this hook;
@@ -848,6 +900,8 @@ export function createHarnessPool(options: {
         return runtime;
     };
     const get = async (context: HarnessContext, provider: HarnessProvider) => {
+        // Pinned and persisted routes reach a factory without a registry read.
+        options.registry.admit?.(context);
         // Resolution can await native probes. Its result must still name the
         // registered provider when the runtime lease is acquired.
         if (options.registry.get(provider.descriptor.id) !== provider)

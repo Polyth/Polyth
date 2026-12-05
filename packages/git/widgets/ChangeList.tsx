@@ -47,7 +47,7 @@ interface RowHandlers {
   onDiscard: (file: GitFileEntry) => void;
 }
 
-export function GitFileRow({ file, selected, busy, stats, lineStats = "numbers", depth, resource, ResourceLink, onOpen, onDragStart, onStage, onDiscard }: {
+function GitFileRow({ file, selected, busy, stats, lineStats = "numbers", depth, resource, ResourceLink, onOpen, onDragStart, onStage, onDiscard }: {
   file: GitFileEntry;
   selected: boolean;
   busy: boolean;

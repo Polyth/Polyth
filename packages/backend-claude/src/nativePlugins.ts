@@ -21,7 +21,7 @@ import type {
 } from "@polyth/contracts/capability-installations";
 import { nativePluginRefError, readNativePluginCli, runNativePluginCli } from "@polyth/harness-runtime/native-plugins";
 
-export interface ClaudeNativePluginsOptions {
+interface ClaudeNativePluginsOptions {
     harnessId: string;
     /** The executable and its environment, including the account's `CLAUDE_CONFIG_DIR`. */
     resolveBinary(): Promise<{ command: string; env: NodeJS.ProcessEnv }>;
@@ -237,7 +237,7 @@ const sourceFor = (marketplace: string | undefined, scope: NativePluginScope): N
     return { kind: "marketplace", ref: marketplace };
 };
 
-export async function parseClaudePluginList(
+async function parseClaudePluginList(
     harnessId: string,
     stdout: string,
     context: Pick<HarnessContext, "cwd">,
@@ -294,7 +294,7 @@ export async function parseClaudePluginList(
     return { plugins, warnings, roots };
 }
 
-export function parseClaudeMarketplaces(stdout: string): NativePluginMarketplaceDto[] {
+function parseClaudeMarketplaces(stdout: string): NativePluginMarketplaceDto[] {
     return parseArray(stdout, "marketplace list").flatMap((row) => {
         const entry = record(row);
         const name = text(entry?.name);

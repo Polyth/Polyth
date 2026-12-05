@@ -112,12 +112,18 @@ export interface TaskTrackerConnectionDto {
 export interface TaskTrackerPersonalConnectionDto extends TaskTrackerConnectionDto {
   /** Stable id of this connection in the person's account list. */
   id?: string;
+  /** Advances with every change of `enabled` in that Space. */
+  enabledRevision?: number;
   /** Turned on in the Space this snapshot was read in. Absent on older servers (on). */
   enabled?: boolean;
 }
 
 export interface TaskTrackerManagementDto {
   preferences: TaskTrackerPreferences;
+  /** Revision of `preferences`; absent on older servers. */
+  revision?: number;
+  /** Revision of the service-account policy; sent with `agentsMayUseService`. */
+  policyRevision?: number;
   /** The Space's shared service accounts. */
   connections: TaskTrackerConnectionDto[];
   /** All of the caller's own accounts, each with its enablement here. Absent on older servers. */
@@ -192,9 +198,6 @@ export const DEFAULT_TASK_TRACKER_PREFERENCES: TaskTrackerPreferences = Object.f
 
 const flag = (value: unknown, fallback: boolean): boolean =>
   typeof value === "boolean" ? value : fallback;
-
-const isAgentStop = (value: unknown): value is TaskTrackerAgentStop =>
-  typeof value === "string" && (TASK_TRACKER_AGENT_STOPS as readonly string[]).includes(value);
 
 /** A column name as typed: trimmed, one line, bounded. Empty keeps the default. */
 export function normalizeAutomationColumn(value: unknown, fallback: string): string {

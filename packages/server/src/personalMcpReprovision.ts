@@ -16,7 +16,7 @@ import { privateSessionOwner } from "./sessionSharing.ts";
 
 export const REPROVISIONING_MESSAGE = "this chat is being re-provisioned after sharing; try again in a moment";
 
-export interface PersonalMcpReprovisionDeps {
+interface PersonalMcpReprovisionDeps {
   /** May this chat's live runtime carry personal MCP servers? */
   personalMcpLoaded(spaceId: string, sessionId: string): boolean;
   /** The runtime that could carry them is gone. */
@@ -42,7 +42,7 @@ export interface PersonalMcpReprovisioner {
 let installed: PersonalMcpReprovisioner | undefined;
 
 /** The owner of a chat that is waiting to drop personal MCP servers. */
-export function reprovisioningOwner(sessionId: string): string | undefined {
+function reprovisioningOwner(sessionId: string): string | undefined {
   return installed?.pendingOwner(sessionId);
 }
 

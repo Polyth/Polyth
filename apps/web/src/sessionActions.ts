@@ -1,8 +1,10 @@
 import { api } from "@polyth/session/web-api";
+import type { SessionProjection } from "@polyth/contracts";
 import { archiveSession, withOptimisticSessionChange } from "./init.ts";
-import { confirmAlert } from "./alerts.ts";
+import { confirmAlert, type AlertOrigin } from "./alerts.ts";
 import { getUiSettings } from "./uiPrefs.ts";
 import { tr } from "./i18n/index.ts";
+import { sessionDisplayTitle } from "./team.ts";
 
 export interface SessionActionTarget {
   id: string;
@@ -21,11 +23,58 @@ export function needsDestructiveConfirm(session: SessionActionTarget): boolean {
     || (session.attention?.permissions ?? 0) > 0;
 }
 
+/** Which management verbs one chat offers a reader. A direct chat between two
+ *  people is named after the other one, its audience is fixed and it is never
+ *  archived, so Rename, Share and Archive do not exist for it. `share` only
+ *  says the verb applies; the caller still needs the chat's sharing state. */
+export function sessionVerbs(
+  session: Pick<SessionProjection, "directPeople">,
+  manage: boolean,
+): { rename: boolean; share: boolean; archive: boolean; delete: boolean } {
+  const direct = session.directPeople !== undefined;
+  return { rename: manage && !direct, share: !direct, archive: manage && !direct, delete: manage };
+}
+
+/** What the Delete confirmation says, the same from every menu. `warnRunning`
+ *  adds the live-work warning where the caller has always shown it. */
+export function sessionDeleteConfirmation(
+  session: SessionActionTarget & Pick<SessionProjection, "directPeople" | "isolation">,
+  { warnRunning = false }: { warnRunning?: boolean } = {},
+): { message: string; title: string; confirmLabel: string } {
+  const label = sessionDisplayTitle(session) || tr("sidebar.sessionlist.session");
+  const activity = [
+    session.isolation ? tr("sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted") : "",
+    warnRunning && needsDestructiveConfirm(session) ? tr("sidebar.sessionlist.theAgentIsStillRunningOr") : "",
+  ].filter(Boolean).join(" ");
+  return {
+    message: tr("sidebar.sessionlist.deleteValueValueThisPermanentlyRemovesThe", { label, activity: activity ? ` ${activity}` : "" }),
+    title: tr("sidebar.sessionlist.deleteSession"),
+    confirmLabel: tr("common.delete"),
+  };
+}
+
+/** Ask before deleting a chat; true when the person confirmed. */
+export function confirmSessionDelete(
+  session: Parameters<typeof sessionDeleteConfirmation>[0],
+  { warnRunning, origin }: { warnRunning?: boolean; origin?: AlertOrigin } = {},
+): Promise<boolean> {
+  const { message, ...options } = sessionDeleteConfirmation(session, { warnRunning });
+  return confirmAlert(message, { ...options, ...(origin ? { origin } : {}) });
+}
+
 export interface ArchiveSessionOptions {
   /** A deliberate action (Shift-hover quick button): skip the soft
    * `confirmSessionArchive` preference prompt, which exists for accidental
    * menu clicks. Live agent activity still confirms in every mode. */
   deliberate?: boolean;
+  /** The control the archive was asked from (a menu row, a swipe-tray
+   * button): on a phone the confirmation opens as a card grown out of that
+   * spot, the way Delete's does, instead of a bottom sheet. */
+  origin?: AlertOrigin;
+  /** Runs once the archive is confirmed, before it applies (the row leaves
+   * the list then): the phone row folds its slot shut here, so the rows below
+   * rise with that motion instead of jumping when the row disappears. */
+  beforeArchive?: () => Promise<void>;
 }
 
 /** Archive through the canonical session action after applying the same user
@@ -42,6 +91,7 @@ export async function archiveSessionWithPolicy(
       {
         title: tr("sidebar.sessionlist.archiveActiveSession"),
         confirmLabel: tr("common.archive"),
+        ...(options.origin ? { origin: options.origin } : {}),
       },
     )
   ) return false;
@@ -54,9 +104,11 @@ export async function archiveSessionWithPolicy(
       {
         title: tr("sidebar.sessionlist.archiveSession"),
         confirmLabel: tr("common.archive"),
+        ...(options.origin ? { origin: options.origin } : {}),
       },
     )
   ) return false;
+  await options.beforeArchive?.();
   await archiveSession(session.id);
   return true;
 }

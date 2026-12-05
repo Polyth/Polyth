@@ -1,9 +1,9 @@
-export interface WeightedLayoutItem<T> {
+interface WeightedLayoutItem<T> {
   weight: number;
   data: T;
 }
 
-export interface WeightedLayoutRect<T> {
+interface WeightedLayoutRect<T> {
   x: number;
   y: number;
   width: number;

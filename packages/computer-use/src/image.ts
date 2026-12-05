@@ -3,7 +3,7 @@ import { ComputerUseError } from "./errors.ts";
 import type { Rect, Size } from "./types.ts";
 
 /** Tightly packed 8-bit RGB pixels, row-major. */
-export interface RgbImage extends Size {
+interface RgbImage extends Size {
   data: Uint8Array;
 }
 

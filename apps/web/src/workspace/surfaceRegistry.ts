@@ -12,13 +12,13 @@ import type { ReactNode } from "react";
 /** What must be active before a surface can render its component. The host
  *  renders the standard project/session empty state when the requirement is
  *  absent — surfaces never invent their own "open a project first" screens. */
-export type WorkspaceSurfaceRequirement = "none" | "project" | "session";
+type WorkspaceSurfaceRequirement = "none" | "project" | "session";
 
 /** Canonical ids the host derives from shared stores and passes to every
  *  surface component as props (EXT-SEAMS-S2-V1). Surfaces receive these and
  *  read shared stores; they never receive an arbitrary cwd — worktree
  *  resolution stays server-owned. */
-export interface WorkspaceSurfaceContext {
+interface WorkspaceSurfaceContext {
   projectId: string | null;
   sessionId: string | null;
 }
@@ -109,7 +109,7 @@ export function resolveWorkspaceSurface(
   );
 }
 
-export type WorkspaceSurfaceGate = "ok" | "needs-project" | "needs-session";
+type WorkspaceSurfaceGate = "ok" | "needs-project" | "needs-session";
 
 /** Pure requirement gate. Needing a session implies needing its project, so a
  *  missing project reports "needs-project" first. */

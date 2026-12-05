@@ -10,7 +10,7 @@ import { MarkerGlyph, markerLabel } from "./visuals.tsx";
 
 const ALL = "";
 
-export function groupMarkedChats(
+function groupMarkedChats(
   sessions: readonly MarkedSession[],
   definitions: readonly MarkerDefinition[],
   filter: string,
@@ -58,7 +58,7 @@ export default function MarkedChats({ host }: { host: WebPackageHost }) {
           <h3 className="session-markers-panel__heading">
             <MarkerGlyph definition={definition} />
             <span>{markerLabel(definition)}</span>
-            <span className="session-markers-panel__count">{chats.length}</span>
+            <span className="session-markers-panel__count ui-meta">{chats.length}</span>
           </h3>
           <ul className="session-markers-panel__list">
             {chats.map((session) => {
@@ -72,8 +72,8 @@ export default function MarkedChats({ host }: { host: WebPackageHost }) {
                     aria-label={tr("sessionmarkers.widget.open", { title })}
                     onClick={() => void host.conversation.openSession(session.sessionId)}
                   >
-                    <span className="session-markers-panel__title">{title}</span>
-                    {note && <span className="session-markers-panel__note">{note}</span>}
+                    <span className="session-markers-panel__title ui-ellipsis">{title}</span>
+                    {note && <span className="session-markers-panel__note ui-meta ui-ellipsis">{note}</span>}
                   </button>
                 </li>
               );

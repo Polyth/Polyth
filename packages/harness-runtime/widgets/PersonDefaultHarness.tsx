@@ -43,7 +43,7 @@ export function usePersonDefaultHarness(host: WebPackageHost) {
 /** Harnesses a person may choose as their default: the ones listed for them
  *  (the server already hides what they can't use, including other people's
  *  private accounts) that are turned on here. */
-export const personDefaultChoices = (rows: readonly HarnessSnapshot[]): HarnessSnapshot[] =>
+const personDefaultChoices = (rows: readonly HarnessSnapshot[]): HarnessSnapshot[] =>
   rows.filter((row) => row.policy.enabled);
 
 export function PersonDefaultHarnessSection({ host, rows, state }: {

@@ -6,7 +6,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type K
 import { commandHint, filterPalette, listCommands } from "../commands.ts";
 import { api, type FileSearchHitDto, type SessionSearchResult, type WorkspaceSearchItemDto } from "@polyth/session/web-api";
 import { searchHighlightRanges, searchTerms } from "@polyth/session/search-text";
-import { activateProject, openEditorFile, openSessionSearch, setOverlay, setUiError, useStore } from "../store.ts";
+import { activateProject, openEditorFile, openSessionSearch, setOverlay, setUiError, useStore, workspaceSessionId } from "../store.ts";
 import { openSession, refreshSessions } from "../init.ts";
 import { tr } from "../i18n/index.ts";
 import { useShellMode } from "../responsiveShell.ts";
@@ -18,9 +18,11 @@ import { promptAlert } from "../alerts.ts";
 import {
   archiveSessionWithPolicy,
   renameSessionTitle,
+  sessionVerbs,
   toggleSessionPin,
   type SessionActionTarget,
 } from "../sessionActions.ts";
+import { sessionDisplayTitle } from "../team.ts";
 import { friendlyError } from "../settings.ts";
 import { compactResourcePath } from "@polyth/web-sdk";
 import { resolveWorkspaceContext } from "@polyth/contracts/workspace";
@@ -119,7 +121,7 @@ export default function CommandPalette() {
   const phone = shellMode === "phone";
   const projectId = useStore((s) => s.activeProjectId);
   // File search resolves against the active session's worktree (P0).
-  const sessionId = useStore((s) => s.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const sessions = useStore((s) => s.sessions);
   const projects = useStore((s) => s.projectRegistry.projects);
   const project = projects.find((candidate) => candidate.id === projectId);
@@ -195,15 +197,22 @@ export default function CommandPalette() {
   const projectName = useMemo(() => new Map(projects.map((p) => [p.id, p.name] as const)), [projects]);
   const sessionBranch = useMemo(() => new Map(sessions.flatMap((s) => s.branch ? [[s.id, s.branch] as const] : [])), [sessions]);
   const terms = useMemo(() => searchTerms(text), [text]);
+  // A direct chat reads as the other person, not its stored title.
+  const directTitles = useMemo(() => new Map(sessions.flatMap((s) =>
+    s.directPeople ? [[s.id, sessionDisplayTitle(s)] as const] : [])), [sessions]);
   const entries = useMemo<PaletteEntry[]>(
     () => orderEntries([
       ...cmds.map((c): PaletteEntry => ({ kind: "cmd", id: c.id, cmd: c })),
       ...workspaces.map((w): PaletteEntry => ({
         kind: "workspace",
         id: `${w.kind}:${w.id}`,
-        item: w,
+        item: w.kind === "session" ? { ...w, title: directTitles.get(w.id) ?? w.title } : w,
       })),
-      ...chats.map((chat) => chatPaletteEntry(chat, projectName.get(chat.projectId), sessionBranch.get(chat.sessionId))),
+      ...chats.map((chat) => chatPaletteEntry(
+        { ...chat, title: directTitles.get(chat.sessionId) ?? chat.title },
+        projectName.get(chat.projectId),
+        sessionBranch.get(chat.sessionId),
+      )),
       // Every typed query can continue in the full chat search; the phone
       // keeps the row on an empty query too, as its way into that search.
       ...(!filesMode && (phone || text.length >= 2)
@@ -211,7 +220,7 @@ export default function CommandPalette() {
         : []),
       ...files.map((f): PaletteEntry => ({ kind: "file", id: JSON.stringify(["file", f.repositoryId, f.path]), hit: f })),
     ], shellMode),
-    [cmds, workspaces, chats, projectName, sessionBranch, files, filesMode, phone, text, shellMode],
+    [cmds, workspaces, chats, directTitles, projectName, sessionBranch, files, filesMode, phone, text, shellMode],
   );
   const found = activeId === null ? -1 : entries.findIndex((entry) => entry.id === activeId);
   const i = Math.max(found, 0);
@@ -302,7 +311,8 @@ export default function CommandPalette() {
   };
   const sessionMenuEntries = (entry: Extract<PaletteEntry, { kind: "workspace" }>): MenuEntry[] => {
     const pinned = sessionTarget(entry).pinned;
-    return SESSION_PALETTE_VERBS.map((verb) => ({
+    const verbs = sessionVerbs(sessions.find((session) => session.id === entry.item.id) ?? {}, true);
+    return SESSION_PALETTE_VERBS.filter((verb) => verb === "pin" || verbs[verb]).map((verb) => ({
       id: verb,
       label: verb === "archive"
         ? tr("common.archive")
@@ -365,7 +375,7 @@ export default function CommandPalette() {
     : tr("commandpalette.searchCommandsProjectsSessionsFilesIsArchived");
   const footer = (
     <div className="palette-footer" id="palette-close-hint">
-      <span className="palette-footer-status" role="status" aria-live="polite">
+      <span className="palette-footer-status ui-ellipsis" role="status" aria-live="polite">
         {loading ? tr("commandpalette.searching") : ""}
       </span>
       <span className="palette-keys">
@@ -381,12 +391,12 @@ export default function CommandPalette() {
       {entry.kind === "cmd" && (
         <>
           <RowIcon glyph={commandIcon(entry.cmd.icon)} />
-          <span className="palette-label">
+          <span className="palette-label ui-ellipsis">
             <Highlight text={entry.cmd.label} query={text} />
             {entry.cmd.checked?.() && <span className="sr-only"> {tr("commandpalette.current")}</span>}
           </span>
           {entry.cmd.checked?.() && <span className="palette-check" aria-hidden="true">✓</span>}
-          {commandHint(entry.cmd) && <kbd className="palette-kbd">{commandHint(entry.cmd)}</kbd>}
+          {commandHint(entry.cmd) && <kbd className="palette-kbd ui-meta">{commandHint(entry.cmd)}</kbd>}
         </>
       )}
       {entry.kind === "workspace" && (
@@ -394,7 +404,7 @@ export default function CommandPalette() {
           <RowIcon glyph={entry.item.kind === "project" ? FolderIcon : ChatIcon} />
           <span className="palette-col">
             <span className="palette-title-line">
-              <span className="palette-label">
+              <span className="palette-label ui-ellipsis">
                 <TermHighlight text={entry.item.title} ranges={searchHighlightRanges(entry.item.title, terms)} />
               </span>
               {entry.item.archived && <span className="palette-status archived"><span className="sr-only">, </span>{tr("commandpalette.archived")}</span>}
@@ -409,7 +419,7 @@ export default function CommandPalette() {
       {entry.kind === "session-search" && (
         <>
           <RowIcon glyph={SearchIcon} />
-          <span className="palette-label">{text ? tr("commandpalette.allChatResults", { query: text }) : tr("commandpalette.searchInsideConversations")}</span>
+          <span className="palette-label ui-ellipsis">{text ? tr("commandpalette.allChatResults", { query: text }) : tr("commandpalette.searchInsideConversations")}</span>
           {!phone && <span className="palette-meta">{tr("shell.searchSessions")}</span>}
         </>
       )}
@@ -417,7 +427,7 @@ export default function CommandPalette() {
         <>
           <RowIcon glyph={entry.hit.kind === "dir" ? FolderIcon : FileIcon} />
           <span className="palette-col">
-            <span className="palette-label mono"><Highlight text={baseOf(entry.hit.path)} query={text} /></span>
+            <span className="palette-label ui-ellipsis mono"><Highlight text={baseOf(entry.hit.path)} query={text} /></span>
             {(dirOf(entry.hit.path) || repositories.length > 1) && <span className="palette-sub mono" title={entry.hit.path}>{repositories.length > 1 ? `${entry.hit.repositoryAlias} · ` : ""}{compactResourcePath(dirOf(entry.hit.path), phone ? 38 : 80)}</span>}
           </span>
           <span className="palette-meta">{entry.hit.kind === "dir" ? tr("commandpalette.folder") : tr("commandpalette.openInEditor")}</span>

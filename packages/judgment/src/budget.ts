@@ -1,7 +1,7 @@
 import type { JudgmentBudget } from "./types.ts";
 import { JudgmentExecutionError } from "./errors.ts";
 
-export interface JudgmentBudgetReservation { release(elapsedMs: number): void; cancel(): void }
+interface JudgmentBudgetReservation { release(elapsedMs: number): void; cancel(): void }
 export interface JudgmentBudgetPool {
   reserve(inputBytes: number, wallClockMs: number): JudgmentBudgetReservation;
   snapshot(): { calls: number; inputBytes: number; wallClockMs: number; reservedWallClockMs: number };

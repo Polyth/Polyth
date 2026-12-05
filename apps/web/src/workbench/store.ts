@@ -6,44 +6,10 @@
 // dispatch into. Never imports the app store: store.ts subscribes here and
 // mirrors the focal surface into its legacy railPlugin/paneMode fields.
 import { useSyncExternalStore } from "react";
-import type {
-  OpenSurfaceOptions,
-  WorkbenchLayoutTemplate,
-  WorkbenchPresentation,
-  WorkbenchProfileSummary,
-  WorkbenchRegion,
-  WorkbenchRegionSnapshot,
-  WorkbenchSnapshot,
-} from "@polyth/web-sdk";
+import type { OpenSurfaceOptions, WorkbenchLayoutTemplate, WorkbenchPresentation, WorkbenchRegion, WorkbenchRegionSnapshot, WorkbenchSnapshot } from "@polyth/web-sdk";
 import { isWorkspaceSurface, listSurfaces, type RailSurface } from "../surfaces.ts";
 import { isSecondaryWindow } from "../secondWindow.ts";
-import {
-  ANY_REGION,
-  CHAT_SURFACE_ID,
-  WORKBENCH_REGIONS,
-  activateSurface,
-  closeSurface,
-  closeTransient,
-  exitFullscreen,
-  focalSurface,
-  isCompanionShaped,
-  layoutFromTemplate,
-  makePrimary,
-  moveSurface,
-  openSurface,
-  placementOf,
-  reorderSurface,
-  resetSurfacePosition,
-  resizeRegion,
-  resizeSurface,
-  setActive,
-  setCollapsed,
-  setPresentation,
-  swapSurfaces,
-  type SurfaceConstraints,
-  type SurfaceSize,
-  type WorkbenchLayout,
-} from "./layout.ts";
+import { ANY_REGION, CHAT_SURFACE_ID, WORKBENCH_REGIONS, closeSurface, exitFullscreen, focalSurface, isCompanionShaped, layoutFromTemplate, moveSurface, openSurface, placementOf, resetSurfacePosition, setPresentation, swapSurfaces, type SurfaceConstraints, type WorkbenchLayout } from "./layout.ts";
 import {
   CONVERSATION_PROFILE_ID,
   getWorkbenchProfile,
@@ -87,10 +53,6 @@ function notify(): void {
 export function subscribeWorkbench(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
-}
-
-export function useWorkbench<T>(selector: (state: WorkbenchRuntime) => T): T {
-  return useSyncExternalStore(subscribeWorkbench, () => selector(runtime), () => selector(runtime));
 }
 
 /** Subscribe to the active profile's layout without coupling callers to runtime prefs. */
@@ -160,11 +122,6 @@ export function getActiveProfileId(): string {
   return runtime.prefs.activeProfile;
 }
 
-export function getActiveProfileSummary(): WorkbenchProfileSummary {
-  const definition = getWorkbenchProfile(runtime.prefs.activeProfile) ?? getWorkbenchProfile(CONVERSATION_PROFILE_ID)!;
-  return profileSummary(definition);
-}
-
 export function getWorkbenchLayout(): WorkbenchLayout {
   return activeRecord().layout;
 }
@@ -193,16 +150,6 @@ export function rememberWorkbenchProfileSession(profileId: string, sessionId: st
 
 export function isLayoutCustomized(): boolean {
   return activeRecord().customized;
-}
-
-export function getPhoneFocus(): WorkbenchRegion | null {
-  return runtime.phoneFocus;
-}
-
-export function setPhoneFocus(region: WorkbenchRegion | null): void {
-  if (runtime.phoneFocus === region) return;
-  runtime = { ...runtime, phoneFocus: region };
-  notify();
 }
 
 export function workbenchSnapshot(): WorkbenchSnapshot {
@@ -301,7 +248,7 @@ export function activateWorkbenchProfile(profileId: string): boolean {
 
 /** When the package owning the active profile unloads, fall back to
  *  conversation without deleting the profile's persisted layout. */
-export function reconcileActiveProfile(): void {
+function reconcileActiveProfile(): void {
   const resolved = resolveProfile(runtime.prefs.activeProfile);
   if (resolved === runtime.prefs.activeProfile) return;
   activateWorkbenchProfile(resolved);
@@ -352,7 +299,7 @@ function surfaceOf(surfaceId: string): RailSurface | undefined {
   return listSurfaces().find((surface) => surface.id === surfaceId);
 }
 
-export function constraintsFor(surfaceId: string): SurfaceConstraints {
+function constraintsFor(surfaceId: string): SurfaceConstraints {
   if (surfaceId === CHAT_SURFACE_ID) return { allowedRegions: WORKBENCH_REGIONS, preferredRegion: "primary" };
   const surface = surfaceOf(surfaceId);
   const placement = surface?.placement;
@@ -365,7 +312,7 @@ export function constraintsFor(surfaceId: string): SurfaceConstraints {
   };
 }
 
-export function surfaceAllowsRegion(surfaceId: string, region: WorkbenchRegion): boolean {
+function surfaceAllowsRegion(surfaceId: string, region: WorkbenchRegion): boolean {
   return constraintsFor(surfaceId).allowedRegions.includes(region);
 }
 
@@ -421,18 +368,9 @@ export function workbenchCloseSurface(surfaceId: string): boolean {
   return updateLayout((layout) => closeSurface(layout, surfaceId));
 }
 
-export function workbenchActivateSurface(surfaceId: string): boolean {
-  return updateLayout((layout) => activateSurface(layout, surfaceId));
-}
-
 export function workbenchMoveSurface(surfaceId: string, region: WorkbenchRegion): boolean {
   if (!surfaceAllowsRegion(surfaceId, region)) return false;
   return updateLayout((layout) => moveSurface(layout, surfaceId, region, constraintsFor(surfaceId)), { customized: true });
-}
-
-export function workbenchMakePrimary(surfaceId: string): boolean {
-  if (!surfaceAllowsRegion(surfaceId, "primary")) return false;
-  return updateLayout((layout) => makePrimary(layout, surfaceId, constraintsFor(surfaceId)), { customized: true });
 }
 
 export function workbenchSwapSurfaces(a: string, b: string): boolean {
@@ -448,59 +386,14 @@ export function workbenchSetPresentation(surfaceId: string, presentation: Workbe
   return updateLayout((layout) => setPresentation(layout, surfaceId, presentation, constraintsFor(surfaceId)));
 }
 
-export function workbenchSetActive(region: WorkbenchRegion, surfaceId: string): boolean {
-  return updateLayout((layout) => setActive(layout, region, surfaceId));
-}
-
-export function workbenchSetCollapsed(region: WorkbenchRegion, collapsed: boolean): boolean {
-  return updateLayout((layout) => setCollapsed(layout, region, collapsed), { customized: true });
-}
-
-export function workbenchToggleCollapsed(region: WorkbenchRegion): boolean {
-  return workbenchSetCollapsed(region, !getWorkbenchLayout().collapsed[region]);
-}
-
-export function workbenchResizeRegion(region: WorkbenchRegion, size: number | null): boolean {
-  return updateLayout((layout) => resizeRegion(layout, region, size), { customized: true });
-}
-
-export function workbenchResizeSurface(surfaceId: string, patch: SurfaceSize): boolean {
-  return updateLayout((layout) => resizeSurface(layout, surfaceId, patch));
-}
-
-export function workbenchReorderSurface(surfaceId: string, index: number): boolean {
-  return updateLayout((layout) => reorderSurface(layout, surfaceId, index), { customized: true });
-}
-
-export function workbenchExitFullscreen(): boolean {
+function workbenchExitFullscreen(): boolean {
   return updateLayout((layout) => exitFullscreen(layout));
-}
-
-/** Session/project boundary: floating windows close, fullscreen returns home. */
-export function workbenchCloseTransient(keep: (surfaceId: string) => boolean = () => false): boolean {
-  return updateLayout((layout) => closeTransient(layout, keep));
-}
-
-export function workbenchResetSurfacePosition(surfaceId: string): boolean {
-  const template = getWorkbenchProfile(runtime.prefs.activeProfile)?.defaultLayout;
-  if (!template) return false;
-  return updateLayout((layout) => resetSurfacePosition(layout, surfaceId, template));
-}
-
-/** Compatibility memory: the last provider resource a surface showed. */
-export function getWorkbenchLastResource(surfaceId: string): string | undefined {
-  return runtime.prefs.lastResource[surfaceId];
-}
-
-export function setWorkbenchLastResource(surfaceId: string, resource: string): void {
-  if (runtime.prefs.lastResource[surfaceId] === resource) return;
-  commit({ ...runtime.prefs, lastResource: { ...runtime.prefs.lastResource, [surfaceId]: resource } });
 }
 
 // ---- legacy package-window transitions (companion host) -----------------------------
 
 /** The surface the compatibility layer treats as "the package window". */
-export function workbenchFocalSurface(): string | null {
+function workbenchFocalSurface(): string | null {
   return focalSurface(getWorkbenchLayout());
 }
 

@@ -73,7 +73,7 @@ const attachmentInstruction = (attachment: AttachmentRef, path: string): string 
   return `- ${read} when needed.`;
 };
 
-export type PreparedCommandCodeTurn =
+type PreparedCommandCodeTurn =
   | { ok: true; request: CanonicalTurnRequest }
   | { ok: false; code: "unsupported" | "invalid-attachment"; message: string };
 

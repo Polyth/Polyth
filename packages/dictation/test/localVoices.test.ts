@@ -3,8 +3,10 @@
 // sherpa configuration each Kokoro language needs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KOKORO_VOICE_ID, defaultSpeaker, localVoice, localVoiceCatalog } from "../src/localVoiceCatalog.ts";
-import { localVoiceConfig, type LocalTts } from "../src/localTts.ts";
+import { EventEmitter } from "node:events";
+import type { ChildProcess } from "node:child_process";
+import { KOKORO_VOICE_ID, SUPERTONIC_VOICE_ID, defaultSpeaker, localVoice, localVoiceCatalog } from "../src/localVoiceCatalog.ts";
+import { createLocalTts, localVoiceConfig, type LocalTts } from "../src/localTts.ts";
 import { localVoiceRoutes } from "../src/localVoiceRoutes.ts";
 import type { LocalRuntimeManager, LocalRuntimeStatus } from "../src/localRuntime.ts";
 
@@ -35,6 +37,80 @@ test("Kokoro gets one configuration per language, Piper one per voice", () => {
   assert.match(String((chinese.config as { ruleFsts?: string }).ruleFsts), /number-zh\.fst/);
   const lada = localVoiceConfig(localVoice("piper-uk_UA-lada-x_low")!, "/v/lada", 0, 2);
   assert.equal((lada.config.model as { vits: { model: string } }).vits.model, "/v/lada/uk_UA-lada-x_low.onnx");
+});
+
+test("Supertonic is a natural multilingual voice with ten speakers per verified language", () => {
+  const voice = localVoice(SUPERTONIC_VOICE_ID)!;
+  assert.equal(voice.engine, "supertonic");
+  assert.equal(voice.quality, "natural");
+  assert.equal(voice.archiveUrl, "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2");
+  assert.equal(voice.archiveBytes, 128_774_318);
+  assert.equal(voice.sha256, "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427");
+  assert.deepEqual(voice.languages, ["uk-UA", "en-US", "ar-SA", "de-DE", "es-ES", "fr-FR", "hi-IN", "it-IT", "ja-JP", "ko-KR", "nl-NL", "pl-PL", "pt-BR", "ru-RU", "sv-SE", "tr-TR", "vi-VN"]);
+  for (const lang of voice.languages) {
+    assert.deepEqual(voice.speakers!.filter((speaker) => speaker.lang === lang).map((speaker) => `${speaker.id}:${speaker.name}`),
+      ["0:F1", "1:F2", "2:F3", "3:F4", "4:F5", "5:M1", "6:M2", "7:M3", "8:M4", "9:M5"], lang);
+  }
+  assert.equal(defaultSpeaker(voice, "uk-UA"), 0);
+  assert.equal(defaultSpeaker(voice, "en-GB"), 0, "speaker ids stay inside the model for every language");
+});
+
+test("Supertonic loads once and takes the text's language with each request", () => {
+  const voice = localVoice(SUPERTONIC_VOICE_ID)!;
+  const ukrainian = localVoiceConfig(voice, "/v/s", 0, 4, "uk-UA");
+  const english = localVoiceConfig(voice, "/v/s", 7, 4, "en-GB");
+  assert.equal(ukrainian.key, english.key, "one loaded model serves every language");
+  assert.deepEqual(ukrainian.config, english.config);
+  assert.deepEqual(ukrainian.config, {
+    model: {
+      supertonic: {
+        durationPredictor: "/v/s/duration_predictor.int8.onnx",
+        textEncoder: "/v/s/text_encoder.int8.onnx",
+        vectorEstimator: "/v/s/vector_estimator.int8.onnx",
+        vocoder: "/v/s/vocoder.int8.onnx",
+        ttsJson: "/v/s/tts.json",
+        unicodeIndexer: "/v/s/unicode_indexer.bin",
+        voiceStyle: "/v/s/voice.bin",
+      },
+      numThreads: 4,
+      provider: "cpu",
+      debug: 0,
+    },
+    maxNumSentences: 1,
+  });
+  assert.deepEqual(ukrainian.generation, { numSteps: 5, extra: { lang: "uk" } });
+  assert.equal(english.generation?.extra.lang, "en");
+  assert.equal(localVoiceConfig(voice, "/v/s", 0, 4, "PT_br").generation?.extra.lang, "pt");
+  // The runtime returns no audio for a tag it does not know.
+  assert.equal(localVoiceConfig(voice, "/v/s", 0, 4, "zh-CN").generation?.extra.lang, "uk");
+  assert.equal(localVoiceConfig(voice, "/v/s", 0, 4).generation?.extra.lang, "uk");
+});
+
+test("only Supertonic sends the voice process a generation config", async () => {
+  const sent: Array<Record<string, unknown>> = [];
+  const child = Object.assign(new EventEmitter(), {
+    kill: () => true,
+    send(message: Record<string, unknown>) {
+      sent.push(message);
+      queueMicrotask(() => child.emit("message", message.type === "init"
+        ? { type: "ready" }
+        : { id: message.id, ok: true, wav: new Uint8Array(4), seconds: 1, genMs: 1 }));
+      return true;
+    },
+  });
+  const tts = createLocalTts({ runtimeDir: () => "/runtime", processFactory: () => child as unknown as ChildProcess });
+  try {
+    await tts.synthesize(localVoice(SUPERTONIC_VOICE_ID)!, "/v/s", { text: "Hello.", lang: "en-US", speaker: 6 });
+    await tts.synthesize(localVoice("piper-uk_UA-lada-x_low")!, "/v/lada", { text: "Привіт.", lang: "uk-UA" });
+    await tts.synthesize(localVoice(KOKORO_VOICE_ID)!, "/v/k", { text: "Hola.", lang: "es-ES" });
+  } finally {
+    tts.dispose();
+  }
+  const [, supertonic, lada, kokoro] = sent;
+  assert.deepEqual(supertonic!.generation, { numSteps: 5, extra: { lang: "en" } });
+  assert.equal(supertonic!.sid, 6);
+  assert.equal(lada!.generation, undefined);
+  assert.equal(kokoro!.generation, undefined);
 });
 
 const runtime = (state: LocalRuntimeStatus["state"]) => {

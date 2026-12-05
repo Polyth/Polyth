@@ -46,12 +46,14 @@ function rig(t: TestContext, options: { holdMs?: number } = {}) {
   doc.visibilityState = "visible";
   doc.activeElement = elsewhere;
   doc.elementFromPoint = (x: number, y: number) => (x >= RECT.left && x <= RECT.right && y >= RECT.top && y <= RECT.bottom ? control : elsewhere);
+  let blockedBy = "admitting 3s";
   const detach = attachSendPress(control as unknown as HTMLElement, {
     holdMs: () => holdMs,
     onSend: () => calls.push("send"),
     onDraft: () => calls.push("draft"),
     onCue: () => calls.push("cue"),
     onCueDropped: () => calls.push("cue-dropped"),
+    blockedBy: () => blockedBy,
   }, { now: () => clock });
 
   /** Dispatches one event as the page would hear it, stamped `stamp` (the
@@ -72,6 +74,7 @@ function rig(t: TestContext, options: { holdMs?: number } = {}) {
     detach,
     doc,
     setHold: (ms: number) => { holdMs = ms; },
+    setBlockedBy: (why: string) => { blockedBy = why; },
     /** Time passes and the page runs its timers. */
     wait: (ms: number) => {
       // One millisecond at a time, so a timer started by another is due when
@@ -351,6 +354,65 @@ test("a press that lands beside Send on something else is traced as a near miss"
   r.fire("pointerdown", { pointerId: 3, pointerType: "touch", button: 0, target: r.elsewhere, clientX: 118, clientY: 90 });
   assert.match(sendPressTrace().split("\n").at(-1) ?? "", /near .* > on textarea\.editor 0,-10$/);
   assert.deepEqual(r.calls, []);
+});
+
+test("a press on a sheet that covers Send is not traced as a near miss", (t) => {
+  const r = rig(t);
+  const before = sendPressTrace();
+  r.doc.elementFromPoint = () => r.elsewhere;
+  r.fire("pointerdown", { pointerId: 3, pointerType: "touch", button: 0, target: r.elsewhere, clientX: 118, clientY: 90 });
+  assert.equal(sendPressTrace(), before);
+  assert.deepEqual(r.calls, []);
+});
+
+test("presses on a switched-off Send do nothing, and are traced as one line with the reason", (t) => {
+  const r = rig(t);
+  r.control.disabled = true;
+  r.down(); r.touchStart();
+  r.wait(80);
+  r.up(); r.touchEnd(); r.click();
+  r.wait(600);
+  r.setBlockedBy("admitting 4s");
+  r.down(); r.touchStart();
+  assert.deepEqual(r.calls, []);
+  const lines = sendPressTrace().split("\n");
+  assert.match(lines.at(-1) ?? "", /blocked focus=textarea\.editor pointerdown@0 touchstart@0 pointerdown@680 touchstart@680 > off: admitting 4s$/);
+  assert.doesNotMatch(lines.at(-2) ?? "", /blocked/, "the taps share one line");
+});
+
+test("a switched-off Send tapped again after a pause, or for another reason, starts a new line", (t) => {
+  const r = rig(t);
+  r.control.disabled = true;
+  r.down();
+  r.wait(2_500);
+  r.down();
+  r.setBlockedBy("empty (field has text)");
+  r.wait(100);
+  r.down();
+  const lines = sendPressTrace().split("\n").slice(-3);
+  assert.match(lines[0] ?? "", /blocked .*pointerdown@0 > off: admitting 3s$/);
+  assert.match(lines[1] ?? "", /blocked .*pointerdown@0 > off: admitting 3s$/);
+  assert.match(lines[2] ?? "", /blocked .*pointerdown@0 > off: empty \(field has text\)$/);
+});
+
+test("a press squarely on Send's place while something covers it and the person types is traced as covered", (t) => {
+  const r = rig(t);
+  const cover = { tagName: "DIV", classList: { item: () => "toast-region" } };
+  r.doc.elementFromPoint = () => cover;
+  r.fire("pointerdown", { pointerId: 3, pointerType: "touch", button: 0, target: cover, ...ON });
+  r.wait(300);
+  r.fire("pointerdown", { pointerId: 4, pointerType: "touch", button: 0, target: cover, ...ON });
+  assert.match(sendPressTrace().split("\n").at(-1) ?? "", /covered focus=textarea\.editor pointerdown@0 pointerdown@300 > by div\.toast-region$/);
+  assert.deepEqual(r.calls, []);
+});
+
+test("a press on a cover over Send while nobody types is not traced", (t) => {
+  const r = rig(t);
+  const before = sendPressTrace();
+  r.doc.activeElement = { tagName: "BODY", classList: { item: () => null } };
+  r.doc.elementFromPoint = () => r.elsewhere;
+  r.fire("pointerdown", { pointerId: 3, pointerType: "touch", button: 0, target: r.elsewhere, ...ON });
+  assert.equal(sendPressTrace(), before);
 });
 
 test("the report a person copies names the build context and lists the presses, oldest first", (t) => {

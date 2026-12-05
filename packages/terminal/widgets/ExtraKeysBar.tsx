@@ -7,9 +7,9 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import type { ExtraKey, ExtraKeyAction, ExtraKeysLayout, ModifierName, Modifiers, SpokenKey } from "./terminal/extraKeys.ts";
 
 /** Upward travel (px) that selects a key's popup alternate. */
-export const POPUP_SWIPE_PX = 22;
+const POPUP_SWIPE_PX = 22;
 /** Sideways travel (px) that turns a key press into a bar swipe. */
-export const BAR_SWIPE_PX = 56;
+const BAR_SWIPE_PX = 56;
 export const HOLD_MS = 420;
 export const REPEAT_MS = 60;
 const DOUBLE_TAP_MS = 320;
@@ -28,7 +28,7 @@ interface Press {
   interval?: ReturnType<typeof setInterval>;
 }
 
-export interface ExtraKeysBarProps {
+interface ExtraKeysBarProps {
   layout: ExtraKeysLayout;
   modifiers: Modifiers;
   label: string;

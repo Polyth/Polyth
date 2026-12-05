@@ -12,8 +12,8 @@ const api = createApiTransport();
 const PENDING_KEY = "polyth.harnesses.pending-sign-in";
 const PENDING_TTL_MS = 30 * 60_000;
 
-export type SignInKind = "install" | "sign-in" | "sign-in-again";
-export interface SignInRequest {
+type SignInKind = "install" | "sign-in" | "sign-in-again";
+interface SignInRequest {
   harnessId: string;
   harnessName: string;
   command: string;
@@ -22,7 +22,7 @@ export interface SignInRequest {
 }
 type PendingSignIn = { harnessId: string; harnessName: string; kind: SignInKind; startedAt: number };
 
-export function readPendingSignIn(): PendingSignIn | undefined {
+function readPendingSignIn(): PendingSignIn | undefined {
   try {
     const value = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null") as PendingSignIn | null;
     if (!value || typeof value.harnessId !== "string" || Date.now() - value.startedAt > PENDING_TTL_MS) return undefined;
@@ -31,7 +31,7 @@ export function readPendingSignIn(): PendingSignIn | undefined {
     return undefined;
   }
 }
-export function clearPendingSignIn(): void {
+function clearPendingSignIn(): void {
   try { sessionStorage.removeItem(PENDING_KEY); } catch { /* storage unavailable */ }
 }
 const writePendingSignIn = (value: PendingSignIn) => {
@@ -149,7 +149,7 @@ export function useHarnessSignIn({ host, projectId }: { host: WebPackageHost; pr
           <summary><span>{host.ui.locale.translate("harnessruntime.install.details.summary")}</span></summary>
           <div className="pkg-harnesses-install-details-body">
             <div className="pkg-harnesses-install-block" aria-busy={!preview && !previewFailure}>
-              <span className="pkg-harnesses-install-block-label">{host.ui.locale.translate("harnessruntime.install.details.command")}</span>
+              <span className="pkg-harnesses-install-block-label ui-meta">{host.ui.locale.translate("harnessruntime.install.details.command")}</span>
               <div className="pkg-harnesses-install-log" data-kind="command">
                 <pre>{command}</pre>
                 <CopyButton text={command} label={host.ui.locale.translate("harnessruntime.install.action.copyCommand")} />

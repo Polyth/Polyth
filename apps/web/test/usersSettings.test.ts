@@ -60,10 +60,21 @@ test("a person's page is three tabs, and its save bar shows only with something 
   assert.match(access, /settings\.users\.accessTo/);
   assert.match(access, /title=\{tr\("settings\.users\.protectedMode"\)\}/);
   for (const key of ["projects", "assistants", "dailyLimits"]) assert.match(limits, new RegExp(`title=\\{tr\\("settings\\.users\\.${key}"\\)`));
-  for (const key of ["profile", "password", "disableAccount"]) assert.match(account, new RegExp(`title=\\{tr\\("settings\\.users\\.${key}"\\)`));
-  // Drafts span two tabs: one save bar outside them, only while dirty or reporting.
-  assert.match(detail, /\{limitsDraft && guardDraft && \(dirty \|\| saveStatus !== "idle"\) && \(\s*<div className="user-detail-savebar">/);
-  assert.match(detail, /if \(saveStatus !== "saved"\) return;\s*const timer = setTimeout\(\(\) => setSaveStatus\("idle"\), 2400\);/);
+  for (const key of ["profile", "invite\\.section", "password"]) assert.match(account, new RegExp(`title=\\{tr\\("settings\\.users\\.${key}"\\)`));
+  // One danger section: disable, erase once disabled, and delete for good,
+  // which never shows for an owner, yourself or a managed account.
+  assert.match(account, /"settings\.users\.removeAccount"/);
+  assert.match(account, /onClick=\{\(\) => void remove\(\)\}>\{tr\("settings\.users\.deleteAccount"\)\}/);
+  assert.match(detail, /const canDelete = !account\.managed && !account\.current && !account\.instanceOwner;/);
+  // Someone who never opened their invitation gets a new link from here.
+  assert.match(detail, /withReauth\(\(\) => inviteAccount\(account\.id\)\)/);
+  assert.match(detail, /withReauth\(\(\) => revokeInvitation\(account\.id\)\)/);
+  // Restrictions span two tabs and save as they change: no Save button, and
+  // what still needs the owner shows outside the tabs, only while it does.
+  assert.doesNotMatch(detail, /<SaveBar|saveStatus/);
+  assert.match(detail, /\(limitsDoc\.invalid \|\| limitsDoc\.conflicts\.length > 0 \|\| guardDoc\.conflicts\.length > 0\) && \(\s*<div className="user-detail-pending">/);
+  assert.match(detail, /<SettingsConflictNote conflicts=\{limitsDoc\.conflicts\}/);
+  assert.match(detail, /<SettingsConflictNote conflicts=\{guardDoc\.conflicts\}/);
 });
 
 test("anyone renames themselves and the owner renames others, bounded like the server, and the hint says Git stays", async () => {
@@ -118,7 +129,7 @@ test("the management view covers access, projects, assistants, daily limits and 
     dailyLimits: "Daily limits",
     protectedMode: "Protected mode",
     password: "Password",
-    disableAccount: "Disable account",
+    "invite.section": "Invitation",
   } as const;
   for (const [key, title] of Object.entries(titles)) {
     assert.match(detail, new RegExp(`title=\\{tr\\("settings\\.users\\.${key}"\\)\\}`), title);
@@ -147,7 +158,6 @@ test("the management view covers access, projects, assistants, daily limits and 
   assert.match(en["settings.users.canAddOwnHarnessHint"], /every agent runs as the same system user/);
   assert.match(detail, /disabled=\{busy \|\| isDisabled \|\| !!guardDto\?\.guardrails \|\| canManageHarnesses\}/);
   assert.match(detail, /resetAccountPassword\(/);
-  assert.match(detail, /<SaveBar/);
 });
 
 test("a full-access paired phone reads Users and sends changes to a signed-in browser", async () => {
@@ -174,7 +184,7 @@ test("Users page has a hairline list and a phone layout", async () => {
   assert.match(styles, /\.users-self-card\s*\{/);
   assert.match(styles, /\.users-list > li \+ li\s*\{[^}]*border-top/s);
   assert.match(styles, /\.user-row\s*\{[^}]*min-height:\s*max\(56px, var\(--hit-min\)\)/s);
-  assert.match(styles, /\.user-detail-savebar\s*\{[^}]*position:\s*sticky/s);
+  assert.match(styles, /\.user-detail-pending\s*\{[^}]*position:\s*sticky/s);
   assert.match(styles, /@media \(max-width: 700px\)[\s\S]*?\.user-detail-inline\s*\{[^}]*width:\s*100%/s);
   // A long name gives way to its badges instead of pushing them to a new line.
   assert.match(styles, /\.user-row-name strong\s*\{[^}]*flex:\s*0 1 auto[^}]*text-overflow:\s*ellipsis/s);

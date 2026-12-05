@@ -594,3 +594,51 @@ oracle and compares on the fuzz corpus, hand-picked malformed inputs and
 The three tests that recorded these as known findings (`{ todo }`) now run as
 ordinary tests. The sanitizer's outer loop still repeats until nothing
 changes, so deeply nested openers (`<scr<scr<scr…`) cost one pass per level.
+
+## Child processes from a large server: the command helper (2026-12-04)
+
+Node starts a child with `fork()`, which copies the caller's page tables on
+the calling thread. The cost grows with the server's memory and the event loop
+stands still for all of it: every chat's stream and every socket wait.
+Measured on this host (arm64, Node 22, `git --version` ×20):
+
+| Parent process | One `execFile` |
+|---|---|
+| 48 MB | 2.4 ms |
+| 1.35 GB (the live server's size that day) | 72 ms p50, 142 ms max |
+
+The live server started about 0.7–2.5 short children a second (mostly
+`git status`), and each turn brackets itself with two workspace checkpoints of
+about ten git commands in a row. In the event log of the three days before the
+change (381 Claude turns) the `before` checkpoint held the prompt back 0.50 s
+p50, 1.29 s p90, 3.1 s p99, out of 0.80 / 1.70 / 3.70 s from `user/message` to
+the confirmed `turn-submit`.
+
+`execFileBuffered` (`@polyth/kernel/buffered-exec`) sends such commands to one
+small helper process over IPC. The helper runs Node's own `execFile`, so
+timeout, `maxBuffer`, abort and the error fields are the same as a direct
+call. Synthetic check, a 1.35 GB process taking eight snapshots of this
+repository (7,398 tracked files):
+
+| | Snapshot | Longest event-loop stall |
+|---|---|---|
+| Direct `execFile` | 535–576 ms | 72 ms |
+| Through the helper | 121–128 ms (243 ms the first time, while it starts) | 4 ms |
+
+Rules:
+
+- Use it for commands whose whole output is collected. Harness runtimes,
+  terminals and anything streamed keep their own owners.
+- A command runs directly while the helper starts, when it cannot start, when
+  a request cannot be written to it, and with `POLYTH_EXEC_HELPER=0`. A helper
+  that fails young is not retried for 30 s.
+- A command whose helper died rejects with `code: "EXEC_HELPER_LOST"`. Whether
+  it ran is unknown, like any killed child: never repeat a mutation on it.
+- The helper exits when its parent's channel closes and stops the commands it
+  still runs.
+
+Using it today: the git service's `run`, workspace checkpoints
+(`packages/git/src/checkpoints.ts`) and `continuityWorkspace`. Other
+`execFile` call sites still fork from the server; move one when a measurement
+shows it on a hot path. Not measured: the live server after deployment, the
+Desktop app (the helper starts there through `ELECTRON_RUN_AS_NODE`), Windows.

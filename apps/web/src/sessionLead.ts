@@ -17,7 +17,7 @@ export type SessionLeadMark =
   | "unread"
   | "pin";
 
-export interface SessionLeadInput {
+interface SessionLeadInput {
   status: SessionRowStatus;
   /** The chat is being opened (the row shows a loading spinner). */
   opening: boolean;

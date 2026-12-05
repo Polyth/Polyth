@@ -13,7 +13,7 @@ export const mcpText = (key: string, values?: Record<string, string | number>): 
   tr(`harnessruntime.mcp.${key}` as TranslationKey, values);
 
 export const RESERVED_MCP_NAME = "polyth-agent-tools";
-export const MCP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const MCP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
 export interface McpImportEntry {
   name: string;
@@ -27,7 +27,7 @@ export interface McpImportResult {
   errors: string[];
 }
 
-export interface McpImportPreview {
+interface McpImportPreview {
   name: string;
   kind: "stdio" | "http";
   summary: string;
@@ -36,14 +36,14 @@ export interface McpImportPreview {
   issue?: string;
 }
 
-export interface McpImportServerBody {
+interface McpImportServerBody {
   name: string;
   transport: McpTransport;
   enabled?: boolean;
   secrets?: Record<string, string>;
 }
 
-export interface NativeMcpStatus {
+interface NativeMcpStatus {
   harnessId: string;
   count: number;
   status: CapabilityProvisionStatus;
@@ -254,7 +254,7 @@ export function toImportRequestBody(entries: readonly McpImportEntry[]): { serve
   };
 }
 
-export type InspectionStatus = "disabled" | "unchecked" | "checked" | "failed";
+type InspectionStatus = "disabled" | "unchecked" | "checked" | "failed";
 
 export function inspectionStatus(input: {
   enabled: boolean;

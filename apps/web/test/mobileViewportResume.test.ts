@@ -738,3 +738,57 @@ test("an unchanged measurement does not reveal again, so the user's own scrollin
     assert.equal(scroller.scrollTop, 0, "identical geometry publishes nothing, so nothing is pulled back");
   });
 });
+
+test("a keyboard change that moves the focused field re-places its caret a frame later, once per burst", async () => {
+  // iOS WebKit leaves the caret where the field was when it took focus; the
+  // end of an animation on the field makes it re-place the caret.
+  await withViewport(async ({ viewport, win, doc, api }) => {
+    const { field } = scrollerWithField();
+    const animations: Array<{ keyframes: unknown; options: KeyframeAnimationOptions }> = [];
+    const animated = Object.assign(field, {
+      animate: (keyframes: unknown, options: KeyframeAnimationOptions) => { animations.push({ keyframes, options }); return {}; },
+    });
+    doc.activeElement = animated;
+    win.innerHeight = 844;
+    viewport.height = 440;
+    api.startMobileViewport();
+    assert.equal(doc.body.dataset.keyboard, "open");
+    assert.equal(animations.length, 0, "the caret is re-placed after layout has applied the frame, not now");
+
+    // Safari's pan arrives as a burst of offset updates; one refresh covers them.
+    viewport.offsetTop = 40;
+    viewport.dispatchEvent(new Event("scroll"));
+    viewport.offsetTop = 80;
+    viewport.dispatchEvent(new Event("scroll"));
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    assert.equal(animations.length, 1, "the burst is coalesced into one refresh");
+    assert.deepEqual(animations[0], { keyframes: [], options: { duration: 0, id: api.CARET_REFRESH_ANIMATION_ID } }, "an inert animation on the field itself");
+
+    // Nothing moved: no refresh.
+    viewport.dispatchEvent(new Event("resize"));
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    assert.equal(animations.length, 1, "identical geometry publishes nothing, so nothing is refreshed");
+
+    // The keyboard closes while the field keeps focus (a hardware keyboard): the field moves back.
+    viewport.height = 844;
+    viewport.offsetTop = 0;
+    viewport.dispatchEvent(new Event("resize"));
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    assert.equal(doc.body.dataset.keyboard, "closed");
+    assert.equal(animations.length, 2);
+  });
+});
+
+test("a keyboard change with no focused text entry animates nothing", async () => {
+  await withViewport(async ({ viewport, doc, api }) => {
+    const { field } = scrollerWithField();
+    let animated = 0;
+    const button = Object.assign(field, { matches: () => false, animate: () => { animated += 1; return {}; } });
+    doc.activeElement = button;
+    viewport.height = 440;
+    api.startMobileViewport();
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    assert.equal(doc.body.dataset.keyboard, "open");
+    assert.equal(animated, 0);
+  });
+});

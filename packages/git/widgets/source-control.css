@@ -44,13 +44,11 @@
   padding: 0 var(--space-1);
   border-radius: var(--radius-round);
   background: var(--surface-overlay-strong);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-.source-count--accent { background: var(--accent-wash); color: var(--accent); }
+.source-count--accent { background: var(--accent-wash); color: var(--accent-text); }
 .source-count--danger { background: var(--red-wash); color: var(--red); }
 
 .source-branch {
@@ -61,7 +59,7 @@
   color: var(--text);
   font-size: var(--font-meta);
 }
-.source-branch > svg { flex: none; color: var(--accent); }
+.source-branch > svg { flex: none; color: var(--accent-text); }
 .source-branch .mono {
   overflow: hidden;
   font-weight: 600;
@@ -134,7 +132,7 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
   cursor: pointer;
@@ -190,7 +188,7 @@
 .git-branch-review-prefs .ui-btn[aria-pressed="true"] {
   border-color: var(--accent-line);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ── Page frame ──────────────────────────────────────────────────────────── */
@@ -1228,7 +1226,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
   overflow: hidden;
   border-radius: var(--radius-round);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1375,7 +1373,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
 .git-page .graph-svg { flex: none; height: 100%; overflow: visible; }
 .git-page .graph-line { stroke-width: 1.75; }
 .git-page .graph-dot { stroke-width: 2; }
-.git-page .graph-lane-0 { stroke: var(--accent); fill: var(--accent); }
+.git-page .graph-lane-0 { stroke: var(--accent-text); fill: var(--accent); }
 .git-page .graph-lane-1 { stroke: var(--purple); fill: var(--purple); }
 .git-page .graph-lane-2 { stroke: var(--green); fill: var(--green); }
 .git-page .graph-lane-3 { stroke: var(--amber); fill: var(--amber); }
@@ -1401,7 +1399,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
 .git-page .git-graph-meta { display: flex; gap: var(--space-1); min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--font-meta); white-space: nowrap; }
 .git-page .git-graph-author { overflow: hidden; text-overflow: ellipsis; }
 .git-page .git-graph-sha { flex: none; color: var(--faint); font-size: var(--font-meta); }
-.git-page .git-graph-row.selected .git-graph-sha { color: var(--accent); }
+.git-page .git-graph-row.selected .git-graph-sha { color: var(--accent-text); }
 .git-page .git-load-more { align-self: center; margin: var(--space-2) 0 var(--space-3); }
 
 .graph-ref {
@@ -1417,7 +1415,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.graph-ref--head { border-color: var(--accent-line); background: var(--accent-wash); color: var(--accent); }
+.graph-ref--head { border-color: var(--accent-line); background: var(--accent-wash); color: var(--accent-text); }
 .graph-ref--remote { border-color: var(--hair-strong); background: transparent; color: var(--muted); }
 .graph-ref--tag { background: var(--green-wash); color: var(--green-on-wash); }
 .graph-ref--more { background: transparent; color: var(--faint); }
@@ -1491,7 +1489,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
 .git-page .git-resource-head h2 { margin: 0; color: var(--text); font-size: var(--font-label); font-weight: 650; }
 .git-page .git-resource-head p { margin: 0; color: var(--muted); font-size: var(--font-meta); }
 .git-page .git-resource-head-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.git-page .git-resource-head-actions .ui-btn[aria-pressed="true"]:not(.ui-btn--primary) { border-color: var(--accent-line); background: var(--accent-wash); color: var(--accent); }
+.git-page .git-resource-head-actions .ui-btn[aria-pressed="true"]:not(.ui-btn--primary) { border-color: var(--accent-line); background: var(--accent-wash); color: var(--accent-text); }
 
 .git-page .source-inline-form {
   display: flex;
@@ -1502,7 +1500,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-card);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .git-page .source-inline-form .ui-input { flex: 1; min-width: 8rem; }
 
@@ -1580,7 +1578,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
   flex: none;
   padding: 2px var(--space-2);
   border-radius: var(--radius-round);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
   opacity: 0;
@@ -1719,7 +1717,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
 .git-page .git-repository-overview-stats .is-dirty { color: var(--amber); }
 .git-page .git-repository-overview-stats .ahead { color: var(--green); }
 .git-page .git-repository-overview-stats .behind { color: var(--amber); }
-.git-page .git-repository-overview-open { color: var(--accent); font-size: var(--font-meta); font-weight: 600; }
+.git-page .git-repository-overview-open { color: var(--accent-text); font-size: var(--font-meta); font-weight: 600; }
 
 /* ── Container breakpoints ──────────────────────────────────────────────── */
 
@@ -1974,7 +1972,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
 .git-page .git-diff-line:hover .git-diff-comment-btn.ui-icon-btn,
 .git-page .git-diff-line:focus-within .git-diff-comment-btn.ui-icon-btn { background: var(--sc-diff-bg, var(--surface)); }
 .git-page .git-diff-comment-btn.ui-icon-btn:hover { background: color-mix(in srgb, var(--text) 10%, var(--sc-diff-bg, var(--surface))); color: var(--text); }
-.git-page .git-diff-comment-btn.ui-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.git-page .git-diff-comment-btn.ui-icon-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .git-page .git-diff-line--commented { box-shadow: inset 2px 0 0 var(--accent); }
 .git-page .git-diff-comment-editor {
   border-color: transparent;
@@ -2016,7 +2014,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
     padding-inline: var(--space-3);
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--accent-text);
     text-align: start;
     cursor: pointer;
   }
@@ -2045,7 +2043,7 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
 /* Match case reads as on: the accent wash a pressed toggle carries. */
 .git-page .git-find-case[aria-pressed="true"] {
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 .git-page .git-find-count { flex: none; min-width: 7ch; text-align: end; font-variant-numeric: tabular-nums; }

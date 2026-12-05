@@ -7,7 +7,7 @@ export interface GesturePoint {
 }
 
 export const SESSION_SWIPE_REVEAL = 64;
-export const BACK_SWIPE_EDGE = 32;
+const BACK_SWIPE_EDGE = 32;
 export const PULL_REFRESH_DISTANCE = 68;
 
 export function horizontalDistance(
@@ -60,7 +60,7 @@ export function isEdgeSwipeStart(x: number, viewportWidth: number, rtl: boolean)
   return rtl ? x >= viewportWidth - EDGE_SWIPE_ZONE : x <= EDGE_SWIPE_ZONE;
 }
 
-export type EdgeSwipeIntent = "pending" | "swipe" | "scroll";
+type EdgeSwipeIntent = "pending" | "swipe" | "scroll";
 
 /**
  * Decide what an edge touch is doing. Vertical movement hands the touch back to
@@ -117,9 +117,9 @@ export type SwipeZone = "edge" | "surface";
 /** Away from an edge a swipe must clear more travel before it claims the touch. */
 export const SURFACE_SWIPE_SLOP = 12;
 /** …and be clearly horizontal, so a diagonal scroll through the chat is never stolen. */
-export const SURFACE_SWIPE_RATIO = 1.6;
+const SURFACE_SWIPE_RATIO = 1.6;
 /** Undecided movement past this distance is not a swipe. */
-export const SURFACE_SWIPE_GIVE_UP = 30;
+const SURFACE_SWIPE_GIVE_UP = 30;
 
 /** Travel along `direction`: positive while the finger moves that way. */
 export function directedTravel(startX: number, currentX: number, rtl: boolean, direction: InlineDirection): number {
@@ -357,7 +357,7 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t:
  */
 export const stackEase = cubicBezier(0.32, 0.72, 0, 1);
 
-export interface InlineScrollBox {
+interface InlineScrollBox {
   scrollLeft: number;
   scrollWidth: number;
   clientWidth: number;

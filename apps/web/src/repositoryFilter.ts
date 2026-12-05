@@ -137,7 +137,7 @@ export function repositoryMarkParts(
 
 /** What a project's New chat starts under: the active chip, or All. Undefined
  *  for a project without chips, which keeps New chat exactly as it was. */
-export function newChatRepositoryFilter(project: (ProjectRepositories & { id: string }) | null | undefined): NewChatRepositoryFilter | undefined {
+function newChatRepositoryFilter(project: (ProjectRepositories & { id: string }) | null | undefined): NewChatRepositoryFilter | undefined {
   if (!project || filterRepositoriesOf(project).length === 0) return undefined;
   const active = activeRepositoryFilter(project, getRepositoryFilter(project.id));
   return { ids: active ? [active] : undefined };

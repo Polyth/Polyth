@@ -1,9 +1,11 @@
 // Voice mode turn-taking. The microphone stays open for the whole
 // conversation — while the agent thinks and works too — so the user can always
-// talk: an utterance while the agent is idle is sent, one while it works is
-// queued behind the running turn, and spoken commands ("stop", "send now")
-// act at once instead of being sent. Only the agent's own spoken reply closes
-// the microphone (it would hear itself); talking over it interrupts.
+// talk: an utterance while the agent is idle is sent; one while it works
+// joins the running turn when it corrects that work and is otherwise queued
+// behind it (the account's small model decides, and every doubt queues); and
+// spoken commands ("stop", "send now") act at once instead of being sent.
+// Only the agent's own spoken reply closes the microphone (it would hear
+// itself); talking over it interrupts.
 //
 // Voice mode is pinned to the conversation it started in. When that
 // conversation's composer is on screen, idle turns stream into its draft and
@@ -33,11 +35,23 @@
 // microphone itself never closes, so a turn does not wait for it to open and
 // words spoken over a reply are replayed to the recognizer instead of lost.
 //
+// With standby on, a conversation that stays idle for a while stops listening
+// for messages and only waits for the person's own wake phrase, on a route
+// that keeps the audio on their computer or device (`src/standby.ts`). What
+// standby hears is compared and dropped: never shown, sent or kept.
+//
+// A pending permission request or question is read aloud from the event
+// (`src/approvals.ts`). With approvals by voice, an ordinary permission request
+// read in full may be answered by a whole-utterance "allow" (once) or "deny";
+// every guard for that lives in `answerApproval`.
+//
 // Audio, recognition and the host are injected so the state machine is tested
 // without a microphone.
 import type { DictationError } from "@polyth/dictation";
 import type { SpeechOutput, SpeechOutputEvents, SpeechOutputSettings } from "@polyth/dictation/voice-runtime";
 import { matchVoiceCommand, type VoiceCommandId, type VoiceCommandPhrases } from "../src/commands.ts";
+import { classifyRequest, cutForReading, matchApprovalPhrase, type ApprovalPhrases, type VoiceRequest } from "../src/approvals.ts";
+import { matchWakePhrase, standbyPlace, type StandbyPlace } from "../src/standby.ts";
 import {
   actionPhrase,
   createNarrationTracker,
@@ -50,12 +64,20 @@ import { createReplyTracker, sameUtterance, type ReplyActivity, type TrackedEven
 import { endpointPauseMs } from "../src/endpoint.ts";
 import { createLatencyTracker, type VoiceTurnLatency } from "../src/latency.ts";
 import { PAUSE_MS, type VoiceModePrefs, type VoiceRecognitionChoice } from "../src/prefs.ts";
-import type { VoiceModeStrings } from "../src/strings.ts";
+import { formatVoiceString, type VoiceModeStrings } from "../src/strings.ts";
+import type { BriefOutcome, BriefRequest } from "./briefClient.ts";
 import type { Listener, ListenerEvents, ListenerOptions, RecognitionRoute } from "./listener.ts";
 import type { MicMonitor, MicMonitorEvents } from "./micMonitor.ts";
 import type { Earcon } from "./earcons.ts";
 import type { NarrateOutcome } from "./narrateClient.ts";
 import type { NarrateRequest } from "../src/narrateRoutes.ts";
+import type { CorrectionOutcome } from "./correctionClient.ts";
+import {
+  CORRECTION_MAX_UTTERANCE_CHARS,
+  CORRECTION_SESSION_INTERVAL_MS,
+  type CorrectionDelivery,
+  type CorrectionRequest,
+} from "../src/correctionRoutes.ts";
 import type { RouteResolution } from "./route.ts";
 import type { SharedCapture } from "./sharedCapture.ts";
 
@@ -68,10 +90,12 @@ export type VoicePhase =
   | "sending"
   | "speaking"
   | "paused"
-  | "error";
+  | "error"
+  /** Idle: listening only for the wake phrase, on a private route. */
+  | "standby";
 
 /** What the pinned conversation's agent is doing. */
-export type VoiceAgentState = "idle" | "working" | "needs-input";
+type VoiceAgentState = "idle" | "working" | "needs-input";
 
 export interface VoiceModeSnapshot {
   phase: VoicePhase;
@@ -87,16 +111,24 @@ export interface VoiceModeSnapshot {
   error: string | null;
   /** A short-lived outcome: queued, stopped, not sent… */
   notice: string | null;
+  /** Words spoken while the agent works are waiting to be routed. */
+  deciding?: boolean;
+  /** This conversation can still ask where such words belong. */
+  routing?: boolean;
   muted: boolean;
   /** Explicit layout for this conversation; null follows the preference. */
   immersive: boolean | null;
   /** The browser recognizer is in use (no audio-level meter is available). */
   route: RecognitionRoute["kind"] | null;
+  /** That browser route asked the recognizer to stay on this device. */
+  routeOnDevice?: boolean;
   /** The conversation voice mode talks to (null until a New chat is sent). */
   sessionId: string | null;
+  /** In standby: where the audio stays and the phrase that wakes it. */
+  standby?: { place: StandbyPlace; phrase: string } | null;
 }
 
-export interface VoiceLevels {
+interface VoiceLevels {
   input: number;
   output: number;
 }
@@ -110,7 +142,7 @@ export interface VoiceHost {
   conversation: {
     dictate?(update: { runId: string; text: string; final: boolean; discard?: boolean }): boolean;
     submitDraft?(options?: { delivery?: "queue" | "steer" | "interrupt" }): boolean;
-    send?(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" }): Promise<boolean>;
+    send?(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" | "steer" }): Promise<boolean>;
   };
   navigation: { setActiveView(view: string): void };
   execution?: { describe: DescribeTool };
@@ -129,6 +161,12 @@ export interface VoiceModeDeps {
   /** Ask the account's small model to word a remark. Optional: without it
    *  every remark uses the phrases. */
   narrate?(request: NarrateRequest, signal: AbortSignal): Promise<NarrateOutcome>;
+  /** Ask whether words spoken while the agent works correct that work.
+   *  Optional: without it they always wait for it to finish. */
+  routeUtterance?(request: CorrectionRequest, signal: AbortSignal): Promise<CorrectionOutcome>;
+  /** How long an answer is waited for, and the pause between two questions. */
+  routeWaitMs?: number;
+  routeGapMs?: number;
   /** Resolved command phrases (custom or the language defaults). */
   commandPhrases(): VoiceCommandPhrases;
   outputSettings(): SpeechOutputSettings;
@@ -161,6 +199,15 @@ export interface VoiceModeDeps {
   announceLive?(state: { sessionId: string | null; live: boolean }): void;
   /** How often the announcement is renewed. */
   liveRenewMs?: number;
+  /** Allow, deny and repeat phrases for spoken approvals. Absent: no
+   *  request is answered by voice. */
+  approvalPhrases?(): ApprovalPhrases;
+  /** Answer a permission request. Voice only ever allows once or denies. */
+  replyPermission?(sessionId: string, requestId: string, reply: "once" | "reject"): Promise<unknown>;
+  /** The server's brief of the conversation, for the spoken "status". */
+  requestBrief?(request: BriefRequest, signal: AbortSignal): Promise<BriefOutcome>;
+  /** Quiet before standby; absent: the preference's seconds. */
+  standbyAfterMs?(): number;
   /** Measured turns kept on this device (times only, no words). */
   latencyStore?: { load(): readonly VoiceTurnLatency[]; save(list: readonly VoiceTurnLatency[]): void };
   now(): number;
@@ -185,6 +232,11 @@ export interface VoiceModeController {
   setImmersive(immersive: boolean): void;
   /** Apply a Replies change (spoken ↔ silent) to the running conversation. */
   applyFeedback(): void;
+  /** The recognition engine changed: the next utterance is heard by the new
+   *  one. Words already being spoken finish on the old one. */
+  refreshRoutes(): void;
+  /** Show a short-lived outcome in the voice window. */
+  notice(text: string): void;
   dispose(): void;
 }
 
@@ -197,10 +249,14 @@ const OFF: VoiceModeSnapshot = {
   action: null,
   error: null,
   notice: null,
+  deciding: false,
+  routing: false,
   muted: false,
   immersive: null,
   route: null,
+  routeOnDevice: false,
   sessionId: null,
+  standby: null,
 };
 
 /** A composer send that never shows up as a canonical message or queue entry
@@ -215,6 +271,13 @@ const NOTICE_MS = 3_500;
 const ASIDE_FRESH_MS = 6_000;
 /** Failed small-model remarks in a row before the conversation keeps to phrases. */
 const NARRATOR_FAILURES = 2;
+/** A routing answer later than this is not waited for: the words queue. The
+ *  server gives its model less, so its own answer normally arrives first. */
+const ROUTE_WAIT_MS = 5_500;
+/** Between two questions: the server's minimum, and room for network jitter. */
+const ROUTE_GAP_MS = CORRECTION_SESSION_INTERVAL_MS + 100;
+/** Failed routing answers in a row before the conversation just queues. */
+const ROUTER_FAILURES = 2;
 /** A turn that starts this long after the words were sent is not answered
  *  with an acknowledgement: it would come out of nowhere. */
 const ACK_WINDOW_MS = 8_000;
@@ -226,6 +289,14 @@ const ACK_FRESH_MS = 2_500;
 /** Audio replayed to the recognizer that starts after a barge-in: the onset
  *  that was needed to notice it, and the breath before. */
 const BARGE_PREROLL_MS = 700;
+/** An utterance standby hears that runs longer than this is not a wake
+ *  phrase: it is dropped unheard and standby listens again. */
+const STANDBY_UTTERANCE_MS = 8_000;
+/** A spoken answer must begin at least this long after the request was read:
+ *  the reading's own tail can never answer it. */
+const ANSWER_GUARD_MS = 250;
+/** The action named in a request read aloud; the target gets the rest. */
+const READ_ACTION_CHARS = 80;
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
 
@@ -292,6 +363,17 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
   let narratorFailures = 0;
   /** The small model is out for this conversation: phrases only. */
   let narratorOff = false;
+  /** Words spoken while the agent works, waiting to be routed. */
+  let deciding: {
+    target: string;
+    text: string;
+    abort: AbortController | null;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+  let askedAt = Number.NEGATIVE_INFINITY;
+  let routerFailures = 0;
+  /** Routing is out for this conversation: everything queues. */
+  let routerOff = false;
   /** When this conversation's last utterance went to an agent that will
    *  answer it next (not queued behind a running turn). */
   let sentAt: number | null = null;
@@ -302,6 +384,27 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
   let announced: string | null | undefined;
   /** This turn's reply has reached the speaker. */
   let replyBegun = false;
+  let standbyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Drops a standby utterance that runs too long to be a wake phrase. */
+  let standbyCap: ReturnType<typeof setTimeout> | null = null;
+  /** When the person began the utterance being heard (null: not yet). */
+  let utteranceAt: number | null = null;
+  /** Pending requests of the pinned conversation, oldest first. */
+  let requests: VoiceRequest[] = [];
+  /** The request being read aloud, or read and waiting for a spoken answer.
+   *  `key` is the set of pending requests when the reading began. */
+  let approval: {
+    sessionId: string;
+    requestId: string;
+    key: string;
+    answerable: boolean;
+    state: "reading" | "read" | "unheard";
+    readEnd: number | null;
+    /** "Only allow or deny is taken here" was said for it. */
+    told: boolean;
+  } | null = null;
+  /** The "status" brief being fetched. */
+  let briefing: AbortController | null = null;
   const latencyListeners = new Set<() => void>();
   const latency = createLatencyTracker({
     now: () => deps.now(),
@@ -329,6 +432,7 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
 
   const set = (patch: Partial<VoiceModeSnapshot>) => {
     snapshot = { ...snapshot, ...patch };
+    syncStandbyTimer();
     for (const listener of [...listeners]) listener();
   };
 
@@ -476,8 +580,9 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     cancelListener();
     releaseSpan();
     retryTimer = clear(retryTimer);
+    standbyCap = clear(standbyCap);
     if (snapshot.phase !== "error") sound("error");
-    set({ phase: "error", error: message });
+    set({ phase: "error", error: message, standby: null });
     // A denied microphone needs the user; it is retried when the page is
     // shown again or on a tap, never in a prompt loop.
     if (denied) return;
@@ -517,6 +622,341 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
       });
   }
 
+  let routeRefresh = 0;
+  function refreshRoutes(): void {
+    if (snapshot.phase === "off") return;
+    const currentEpoch = epoch;
+    const refresh = ++routeRefresh;
+    void deps.resolveRoutes(deps.prefs().recognition, targetSessionId ?? deps.host.store.getSnapshot().activeSessionId)
+      .then((resolution) => {
+        if (currentEpoch !== epoch || refresh !== routeRefresh || !resolution.routes.length) return;
+        routes = resolution.routes;
+        routeIndex = 0;
+        routeFailure = null;
+        // Standby follows the engine at once: on a route that is not private
+        // it ends, and the conversation is simply open again.
+        if (snapshot.phase === "standby") {
+          if (!enterStandby()) {
+            cancelListener();
+            set({ standby: null });
+            void listen();
+          }
+          return;
+        }
+        // Nothing has been said into the open microphone yet: reopen it now.
+        const waiting = snapshot.phase === "listening" && !snapshot.userText;
+        if (snapshot.phase !== "hearing" && snapshot.phase !== "sending") set({ route: null });
+        if (waiting) void listen();
+        else if (snapshot.phase === "error") recover();
+      })
+      // The routes in use keep working; the next failure resolves them again.
+      .catch(() => {});
+  }
+
+  // ── Standby ─────────────────────────────────────────────────────────────
+
+  /** Nothing is happening in the conversation: no words, no work, nothing
+   *  waiting to be said, sent or answered. */
+  function idleForStandby(): boolean {
+    const prefs = deps.prefs();
+    return prefs.standby === "wake" && prefs.wakePhrases.length > 0
+      && snapshot.phase === "listening" && !snapshot.userText && !snapshot.muted
+      && snapshot.agent === "idle" && !busy && !deciding && !pending && !held.length
+      && !requests.length && !briefing && replyWaiting === 0 && playing === null;
+  }
+
+  /** Runs on every state change: an idle spell that lasts `standbyAfter`
+   *  goes to standby; anything that happens starts the spell over. */
+  function syncStandbyTimer(): void {
+    if (!idleForStandby()) {
+      standbyTimer = clear(standbyTimer);
+      return;
+    }
+    if (standbyTimer) return;
+    const currentEpoch = epoch;
+    standbyTimer = setTimeout(() => {
+      standbyTimer = null;
+      if (currentEpoch === epoch && idleForStandby()) enterStandby();
+    }, deps.standbyAfterMs?.() ?? deps.prefs().standbyAfter * 1_000);
+  }
+
+  /** The routes standby may use: only those that keep the audio on the
+   *  person's computer or device. */
+  const privateRoutes = (): RecognitionRoute[] => routes.filter((route) => standbyPlace(route) !== null);
+
+  /** Stop listening for messages and wait for the wake phrase. Refused (the
+   *  conversation stays open) when no route keeps the audio private. */
+  function enterStandby(): boolean {
+    const phrase = deps.prefs().wakePhrases[0];
+    const route = privateRoutes()[0];
+    const place = route ? standbyPlace(route) : null;
+    if (!phrase || !route || !place) return false;
+    stopMonitor();
+    cancelListener();
+    releaseSpan();
+    retryTimer = clear(retryTimer);
+    set({ phase: "standby", standby: { place, phrase }, userText: "", error: null });
+    void standbyListen();
+    return true;
+  }
+
+  /** Hear one short utterance on a private route. Nothing it hears is shown:
+   *  no captions, no draft, no level meter. */
+  async function standbyListen(from = 0): Promise<void> {
+    if (snapshot.phase !== "standby") return;
+    cancelListener();
+    standbyCap = clear(standbyCap);
+    const currentEpoch = epoch;
+    const token = ++listenerToken;
+    const stale = () => currentEpoch !== epoch || token !== listenerToken || snapshot.phase !== "standby";
+    const candidates = privateRoutes();
+    const cap = () => {
+      if (standbyCap) return;
+      standbyCap = setTimeout(() => {
+        standbyCap = null;
+        // Too long for a wake phrase: drop it unheard and listen again.
+        if (!stale()) void standbyListen();
+      }, STANDBY_UTTERANCE_MS);
+    };
+    const events: ListenerEvents = {
+      onPartial: () => { if (!stale()) cap(); },
+      onLevel: () => {},
+      onSpeechStart: () => { if (!stale()) cap(); },
+      onEndOfTurn: () => { if (!stale()) void hearStandby(); },
+      onError: (error) => {
+        if (stale()) return;
+        listener = null;
+        standbyCap = clear(standbyCap);
+        if (isMicDenied(error)) {
+          retryLater(deps.strings().micDenied, true);
+          return;
+        }
+        if (from + 1 < candidates.length) void standbyListen(from + 1);
+        else retryLater(error.message || deps.strings().unavailable);
+      },
+    };
+    for (let index = from; index < candidates.length; index++) {
+      try {
+        // Not tied to the conversation: what standby hears is nobody's message.
+        const original = candidates[index]!;
+        const route: RecognitionRoute = original.kind === "server"
+          ? { kind: "server", language: original.language, ...(original.provider ? { provider: original.provider } : {}) }
+          : original;
+        const opening = openShared(route);
+        const capture = opening instanceof Promise ? await opening : opening;
+        if (stale()) return;
+        const started = await deps.startListener(route, events, {
+          pauseMs: PAUSE_MS.quick,
+          autoEndpoint: true,
+          ...(capture ? { capture: capture.factory(0) } : {}),
+        });
+        if (stale()) {
+          started.cancel();
+          return;
+        }
+        listener = started;
+        set({ route: route.kind, routeOnDevice: route.kind === "browser" && route.onDevice });
+        return;
+      } catch (error) {
+        if (stale()) return;
+        if (isMicDenied(error)) {
+          retryLater(deps.strings().micDenied, true);
+          return;
+        }
+      }
+    }
+    // No private route would start: standby does not fall back to another.
+    retryLater(deps.strings().unavailable);
+  }
+
+  /** Compare what standby heard with the wake phrase, then forget it. */
+  async function hearStandby(): Promise<void> {
+    const current = listener;
+    if (!current) return;
+    listener = null;
+    listenerToken++;
+    standbyCap = clear(standbyCap);
+    const currentEpoch = epoch;
+    let heard = "";
+    try {
+      heard = await current.stop();
+    } catch {
+      heard = "";
+    }
+    if (currentEpoch !== epoch || snapshot.phase !== "standby") return;
+    const match = matchWakePhrase(heard, deps.prefs().wakePhrases);
+    heard = "";
+    if (!match) {
+      void standbyListen();
+      return;
+    }
+    wake(match.rest);
+  }
+
+  /** Back to the open conversation. `rest`: words said after the phrase,
+   *  delivered as the first message the normal way. `quiet`: the agent woke
+   *  it (a turn started elsewhere), so no earcon. */
+  function wake(rest = "", quiet = false): void {
+    if (snapshot.phase !== "standby") return;
+    cancelListener();
+    standbyCap = clear(standbyCap);
+    if (!quiet) sound("wake");
+    set({ standby: null });
+    if (rest) {
+      runId = `${deps.owner}:${++runs}`;
+      streamToComposer = !busy;
+      spanLive = dictate(rest, false);
+      deliver(rest, busy ? "queue" : "normal");
+    }
+    void listen();
+  }
+
+  // ── Requests read aloud, and answered by voice ───────────────────────────
+
+  const requestKey = (): string => requests.map((request) => request.requestId).join("\n");
+
+  /** Read the first pending request (and how many wait) from its event. */
+  function readRequests(): void {
+    const strings = deps.strings();
+    const first = requests[0];
+    const target = targetSessionId;
+    approval = null;
+    if (!first || !target) {
+      speak([strings.needsInputSpoken]);
+      return;
+    }
+    const chunks: string[] = [];
+    if (requests.length > 1) chunks.push(formatVoiceString(strings.approvalMany, { count: String(requests.length) }));
+    let answerable = false;
+    switch (first.kind) {
+      case "screen":
+        // A credential, a secret or something unclassifiable: never read.
+        chunks.push(strings.needsInputSpoken);
+        break;
+      case "question": {
+        const { text, cut } = cutForReading(first.text);
+        chunks.push(formatVoiceString(strings.approvalQuestion, { text }));
+        if (cut) chunks.push(strings.approvalRestOnScreen);
+        chunks.push(strings.needsInputSpoken);
+        break;
+      }
+      case "permission": {
+        const action = cutForReading(first.action, READ_ACTION_CHARS);
+        const target = first.target ? cutForReading(first.target) : { text: "", cut: false };
+        const cut = action.cut || target.cut;
+        chunks.push(target.text
+          ? formatVoiceString(strings.approvalPermissionTarget, { action: action.text, target: target.text })
+          : formatVoiceString(strings.approvalPermission, { action: action.text }));
+        if (cut) chunks.push(strings.approvalRestOnScreen);
+        const phrases = deps.approvalPhrases?.();
+        const allow = phrases?.allow[0];
+        const deny = phrases?.deny[0];
+        // Only a request heard in full, with both answers available.
+        answerable = first.voiceAnswerable && !cut && deps.prefs().approvals === "voice"
+          && !!deps.replyPermission && !!allow && !!deny;
+        chunks.push(answerable
+          ? formatVoiceString(strings.approvalSayAnswer, { allow: allow!, deny: deny! })
+          : strings.needsInputSpoken);
+        break;
+      }
+    }
+    approval = {
+      sessionId: target,
+      requestId: first.requestId,
+      key: requestKey(),
+      answerable,
+      state: "reading",
+      readEnd: null,
+      told: false,
+    };
+    speak(chunks);
+  }
+
+  /** An utterance while a request waits. True when it was taken as an answer
+   *  or a "repeat" (and must not go anywhere else). Every guard is here:
+   *  approvals by voice on, replies spoken, the pinned conversation, the
+   *  request read in full, the utterance begun after the reading ended, the
+   *  same set of pending requests, and the very request that was read. */
+  function answerApproval(text: string, startedAt: number | null): boolean {
+    const current = approval;
+    if (!current || !deps.approvalPhrases || deps.prefs().approvals !== "voice" || silent()) return false;
+    const answer = matchApprovalPhrase(text, deps.approvalPhrases());
+    if (!answer) return false;
+    latency.discard();
+    discardSpan();
+    void listen();
+    if (answer === "repeat") {
+      readRequests();
+      return true;
+    }
+    if (!current.answerable) {
+      // Read, but not one voice may answer (high risk, cut short, a
+      // composer confirmation): the answer is on screen.
+      speak([deps.strings().needsInputSpoken]);
+      return true;
+    }
+    const heard = current.state === "read" && current.readEnd !== null
+      && startedAt !== null && startedAt >= current.readEnd + ANSWER_GUARD_MS;
+    const same = current.sessionId === targetSessionId && requestKey() === current.key
+      && requests[0]?.requestId === current.requestId;
+    if (!heard || !same) {
+      // Said over the reading, before it was heard in full, or about a set
+      // of requests that has changed since: read it again, answer nothing.
+      readRequests();
+      return true;
+    }
+    const reply = answer === "allow" ? "once" : "reject";
+    approval = null;
+    requests = requests.filter((request) => request.requestId !== current.requestId);
+    deps.haptic?.();
+    const strings = deps.strings();
+    const currentEpoch = epoch;
+    void deps.replyPermission!(current.sessionId, current.requestId, reply).then(() => {
+      if (currentEpoch !== epoch || silent()) return;
+      speak([reply === "once" ? strings.approvalAllowed : strings.approvalDenied]);
+      // One at a time: the next one is read after this answer.
+      if (requests.length) readRequests();
+    }, () => {
+      if (currentEpoch === epoch && !silent()) speak([strings.approvalFailed]);
+    });
+    return true;
+  }
+
+  /** Words that are not an answer while one is awaited: said once per request. */
+  function onlyAnswersHere(): string | null {
+    const current = approval;
+    if (!current?.answerable || current.state !== "read" || current.told) return null;
+    if (deps.prefs().approvals !== "voice" || silent()) return null;
+    current.told = true;
+    return deps.strings().approvalOnlyAnswers;
+  }
+
+  // ── The spoken "status" ──────────────────────────────────────────────────
+
+  /** Ask the server for the conversation's brief and say its sentences. */
+  async function readStatus(): Promise<void> {
+    const strings = deps.strings();
+    briefing?.abort();
+    briefing = null;
+    const target = targetSessionId;
+    const say = (lines: string[]) => {
+      if (silent()) notify(lines.join(" "));
+      else speak(lines);
+    };
+    if (!target || !deps.requestBrief) {
+      say([strings.statusFailed]);
+      return;
+    }
+    const abort = new AbortController();
+    briefing = abort;
+    const currentEpoch = epoch;
+    const outcome = await deps.requestBrief({ sessionId: target, lang: deps.spokenLang() }, abort.signal)
+      .catch((): BriefOutcome => ({ kind: "failed" }));
+    if (abort.signal.aborted || currentEpoch !== epoch) return;
+    briefing = null;
+    say(outcome.kind === "brief" && outcome.sentences.length ? outcome.sentences : [strings.statusFailed]);
+  }
+
   const armCommand = (text: string) => {
     commandTimer = clear(commandTimer);
     if (!deps.prefs().commands || !matchVoiceCommand(text, deps.commandPhrases())) return;
@@ -548,7 +988,9 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     runId = `${deps.owner}:${++runs}`;
     streamToComposer = false;
     spanLive = false;
-    set({ phase: "listening", userText: "", error: null });
+    // A barge-in's words began before this microphone opened.
+    utteranceAt = prerollMs > 0 ? deps.now() - prerollMs : null;
+    set({ phase: "listening", userText: "", error: null, standby: null });
     const prefs = deps.prefs();
     const stale = () => currentEpoch !== epoch || token !== listenerToken;
     const events: ListenerEvents = {
@@ -559,6 +1001,7 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
         // words in its draft; a busy one gets them sent directly.
         if (!snapshot.userText) {
           streamToComposer = !busy;
+          utteranceAt ??= deps.now();
           dropAsides();
         }
         set({ phase: "hearing", userText: text });
@@ -570,6 +1013,7 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
       onLevel: (level) => { if (!stale()) setLevels({ input: level }); },
       onSpeechStart: () => {
         if (stale() || snapshot.phase !== "listening") return;
+        utteranceAt ??= deps.now();
         dropAsides();
         set({ phase: "hearing" });
       },
@@ -619,7 +1063,8 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
         }
         listener = started;
         routeIndex = index;
-        set({ route: routes[index]!.kind });
+        const opened = routes[index]!;
+        set({ route: opened.kind, routeOnDevice: opened.kind === "browser" && opened.onDevice });
         sound("listen");
         flushHeld();
         return;
@@ -645,6 +1090,7 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     listenerToken++;
     commandTimer = clear(commandTimer);
     const currentEpoch = epoch;
+    const startedAt = utteranceAt;
     set({ phase: "sending" });
     setLevels({ input: 0 });
     latency.endOfTurn(waitedMs);
@@ -656,6 +1102,8 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     }
     if (currentEpoch !== epoch) return;
     latency.transcript();
+    // A pending request's answer (or "repeat") goes nowhere else.
+    if (answerApproval(text, startedAt)) return;
     const command = deps.prefs().commands ? matchVoiceCommand(text, deps.commandPhrases()) : null;
     if (command) {
       latency.discard();
@@ -668,8 +1116,117 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
       void listen();
       return;
     }
-    deliver(text, busy ? "queue" : "normal");
+    // Words that are not an answer while one is awaited: handled as always,
+    // and told once that only allow or deny is taken here.
+    const told = onlyAnswersHere();
+    if (routable()) {
+      decide(text);
+    } else {
+      void settle("queue");
+      deliver(text, busy ? "queue" : "normal");
+    }
     void listen();
+    if (told) speak([told]);
+  }
+
+  /** The agent is working (not waiting for the person), and the person chose
+   *  to have what they say routed by what it says. */
+  function routable(): boolean {
+    return busy && snapshot.agent !== "needs-input" && deps.prefs().corrections === "auto" && !routerOff
+      && !!deps.routeUtterance && !!targetSessionId && !!deps.host.conversation.send;
+  }
+
+  /** Hold the words until it is known where they belong. Words that follow
+   *  before the answer join them and are decided together. */
+  function decide(text: string): void {
+    sound("send");
+    deps.haptic?.();
+    latency.discard();
+    sentAt = null;
+    // The words leave the draft (an utterance begun while idle was in it).
+    discardSpan();
+    if (deciding) {
+      deciding.text = `${deciding.text} ${text}`;
+      // The question on its way is about the first words only: its answer is
+      // dropped and the whole is asked once.
+      if (deciding.text.length > CORRECTION_MAX_UTTERANCE_CHARS) void settle("queue");
+      return;
+    }
+    deciding = { target: targetSessionId!, text, abort: null, timer: null };
+    set({ deciding: true });
+    ask();
+  }
+
+  function ask(): void {
+    const current = deciding;
+    if (!current) return;
+    current.timer = clear(current.timer);
+    if (current.text.length > CORRECTION_MAX_UTTERANCE_CHARS) {
+      void settle("queue");
+      return;
+    }
+    const wait = askedAt + (deps.routeGapMs ?? ROUTE_GAP_MS) - deps.now();
+    if (wait > 0) {
+      current.timer = setTimeout(ask, wait);
+      return;
+    }
+    askedAt = deps.now();
+    const asked = current.text;
+    const abort = new AbortController();
+    current.abort = abort;
+    const answered = (outcome: CorrectionOutcome) => {
+      if (deciding !== current || current.abort !== abort) return;
+      current.abort = null;
+      current.timer = clear(current.timer);
+      let fellBack = false;
+      if (outcome.kind === "delivery") routerFailures = 0;
+      else if (outcome.kind === "unconfigured") routerOff = true;
+      else if (outcome.kind === "failed" && ++routerFailures >= ROUTER_FAILURES) fellBack = routerOff = true;
+      if (routerOff) set({ routing: false });
+      if (current.text !== asked && !routerOff) {
+        ask();
+        return;
+      }
+      void settle(outcome.kind === "delivery" && current.text === asked ? outcome.delivery : "queue",
+        fellBack ? { notice: deps.strings().routerFellBack } : {});
+    };
+    current.timer = setTimeout(() => {
+      answered({ kind: "failed" });
+      abort.abort();
+    }, deps.routeWaitMs ?? ROUTE_WAIT_MS);
+    void deps.routeUtterance!({ sessionId: current.target, text: asked, lang: deps.spokenLang() }, abort.signal)
+      .then(answered, () => answered({ kind: "failed" }));
+  }
+
+  /** Deliver the words being decided, if any, and say on screen what happened
+   *  to them (`quiet`: something else is being said there). Anything that
+   *  cannot wait for the answer settles them as `queue`. Resolves once the
+   *  conversation has them. */
+  function settle(delivery: CorrectionDelivery, say: { notice?: string; quiet?: boolean } = {}): Promise<void> {
+    const current = deciding;
+    if (!current) return Promise.resolve();
+    deciding = null;
+    current.timer = clear(current.timer);
+    current.abort?.abort();
+    set({ deciding: false });
+    const refused = () => notify(deps.strings().notSent);
+    const send = deps.host.conversation.send;
+    if (!send) {
+      refused();
+      return Promise.resolve();
+    }
+    busy = true;
+    const currentEpoch = epoch;
+    return send(current.target, current.text, { delivery }).then((ok) => {
+      if (currentEpoch !== epoch) return;
+      if (!ok) refused();
+      else if (say.quiet) return;
+      else if (say.notice) notify(say.notice);
+      else if (delivery === "steer") notify(deps.strings().routedSteer);
+      else if (snapshot.agent !== "idle") notify(deps.strings().routedQueue);
+    }).catch(() => {
+      if (currentEpoch === epoch) refused();
+    });
   }
 
   /** Send one utterance: through the composer when it shows the idle
@@ -742,6 +1299,15 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
   async function runCommand(command: VoiceCommandId, rest: string): Promise<void> {
     const strings = deps.strings();
     deps.haptic?.();
+    // Words still being decided were said first and keep their place: they
+    // queue, as they would have, before the command acts.
+    const earlier = deciding ? settle("queue", { quiet: true }) : null;
+    // "Stop" never waits; what sends after those words waits until they left.
+    if (earlier && (command === "sendNow" || (command === "send" && rest))) {
+      const currentEpoch = epoch;
+      await earlier;
+      if (currentEpoch !== epoch) return;
+    }
     switch (command) {
       case "cancel":
         discardSpan();
@@ -767,6 +1333,11 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
         discardSpan();
         void listen();
         stopAgent();
+        return;
+      case "status":
+        discardSpan();
+        void listen();
+        await readStatus();
         return;
     }
   }
@@ -796,6 +1367,8 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
 
   /** Stop the spoken reply and the rest of this turn's speech. */
   function dropReply(): void {
+    // A request whose reading was cut off was not heard in full.
+    if (approval?.state === "reading") approval.state = "unheard";
     speakTurn = false;
     held = [];
     idleTimer = clear(idleTimer);
@@ -823,6 +1396,8 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
   function stopAgent(): void {
     if (snapshot.phase === "off") return;
     const strings = deps.strings();
+    // Words still being decided were said before the stop: they leave first.
+    void settle("queue", { quiet: true });
     const wasSpeaking = speaking();
     dropReply();
     if (wasSpeaking) void listen();
@@ -1050,12 +1625,20 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
       case "needs-input":
         busy = true;
         set({ agent: "needs-input" });
-        if (speakTurn && !silent()) speak([deps.strings().needsInputSpoken]);
+        // Nothing is steered into a turn that waits for the person.
+        void settle("queue");
+        // What it asks is read from the event; nothing is read in silent mode.
+        if (speakTurn && !silent()) readRequests();
         return;
       case "done":
         busy = false;
+        // Requests do not outlive the turn that asked them.
+        requests = [];
+        approval = null;
         ackTimer = clear(ackTimer);
         set({ agent: "idle", tool: null, action: null });
+        // There is no work left to correct: the words go as the next message.
+        void settle("queue");
         if (value.reason === "error" && speakTurn && !silent()) speak([deps.strings().turnFailed]);
         output?.end();
         return;
@@ -1079,6 +1662,15 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
       return;
     }
     if (!targetSessionId || event.sessionId !== targetSessionId) return;
+    const request = classifyRequest(event.type, event.data);
+    if (request && !requests.some((known) => known.requestId === request.requestId)) requests = [...requests, request];
+    if (REQUEST_SETTLED.has(event.type)) {
+      const data = event.data && typeof event.data === "object" ? event.data as { requestId?: unknown } : {};
+      requests = requests.filter((known) => known.requestId !== data.requestId);
+      if (approval?.requestId === data.requestId) approval = null;
+    }
+    // Work began here or elsewhere: standby gives the conversation back.
+    if (snapshot.phase === "standby" && (event.type === "turn/started" || request)) wake("", true);
     if (event.type === "turn/started") {
       busy = true;
       tracker.reset();
@@ -1090,7 +1682,7 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
       latency.turnStarted();
       scheduleAcknowledgement();
     }
-    if (REQUEST_SETTLED.has(event.type) && snapshot.agent === "needs-input") set({ agent: "working" });
+    if (REQUEST_SETTLED.has(event.type) && snapshot.agent === "needs-input" && !requests.length) set({ agent: "working" });
     const update = tracker.accept(event);
     if (speakTurn && !silent() && update.speak.length) speak(update.speak);
     if (update.activity) activity(update.activity);
@@ -1109,6 +1701,11 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
   const afterSpeech = () => {
     idleTimer = clear(idleTimer);
     stopMonitor();
+    // The request was heard in full: an answer may begin from now on.
+    if (approval?.state === "reading" && speaking()) {
+      approval.state = "read";
+      approval.readEnd = deps.now();
+    }
     if (speaking()) void listen();
     else flushHeld();
   };
@@ -1121,6 +1718,7 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     onClaimed: () => {
       // Someone else took the speaker (Read aloud on a message). Listening
       // now would transcribe it, so the microphone pauses until the user taps.
+      if (approval?.state === "reading") approval.state = "unheard";
       speakTurn = false;
       held = [];
       replyWaiting = 0;
@@ -1172,7 +1770,8 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
       recover();
       return;
     }
-    if (LISTEN_PHASES.has(snapshot.phase) && !listener) void listen();
+    if (snapshot.phase === "standby" && !listener) void standbyListen();
+    else if (LISTEN_PHASES.has(snapshot.phase) && !listener) void listen();
   };
 
   function acquireWakeLock(): void {
@@ -1210,14 +1809,21 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     playing = null;
     narratorFailures = 0;
     narratorOff = false;
+    askedAt = Number.NEGATIVE_INFINITY;
+    routerFailures = 0;
+    routerOff = false;
     sentAt = null;
     replyBegun = false;
+    requests = [];
+    approval = null;
+    utteranceAt = null;
     latency.discard();
     set({
       ...OFF,
       phase: "starting",
       immersive: snapshot.immersive,
       sessionId: targetSessionId,
+      routing: !!deps.routeUtterance,
       agent: busy ? (status === "waiting" ? "needs-input" : "working") : "idle",
     });
     output = deps.createOutput(deps.outputSettings, outputEvents);
@@ -1228,11 +1834,12 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
         if (owner === deps.owner || snapshot.phase === "off") return;
         stopMonitor();
         releaseShared();
-        if (LISTEN_PHASES.has(snapshot.phase) || snapshot.phase === "error") {
+        standbyCap = clear(standbyCap);
+        if (LISTEN_PHASES.has(snapshot.phase) || snapshot.phase === "error" || snapshot.phase === "standby") {
           cancelListener();
           releaseSpan();
           retryTimer = clear(retryTimer);
-          set({ phase: "paused", muted: true, error: null });
+          set({ phase: "paused", muted: true, error: null, standby: null });
         } else {
           set({ muted: true });
         }
@@ -1253,6 +1860,8 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
 
   function stop(): void {
     if (snapshot.phase === "off") return;
+    // Ending the conversation never loses words already said.
+    void settle("queue", { quiet: true });
     epoch++;
     cancelListener();
     releaseSpan();
@@ -1271,6 +1880,12 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     noticeTimer = clear(noticeTimer);
     narrationTimer = clear(narrationTimer);
     ackTimer = clear(ackTimer);
+    standbyTimer = clear(standbyTimer);
+    standbyCap = clear(standbyCap);
+    briefing?.abort();
+    briefing = null;
+    requests = [];
+    approval = null;
     sentAt = null;
     latency.discard();
     cancelNarrating();
@@ -1306,6 +1921,8 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     stop,
     toggle() {
       if (snapshot.phase === "off") start();
+      // The voice button wakes standby; End and Escape end the conversation.
+      else if (snapshot.phase === "standby") wake();
       else stop();
     },
     primary() {
@@ -1328,6 +1945,9 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
           retryDelay = RETRY_MIN_MS;
           recover();
           return;
+        case "standby":
+          wake();
+          return;
         case "sending":
         case "starting":
           return;
@@ -1342,11 +1962,12 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
         stopMonitor();
         // Muted means the microphone is closed, not merely unused.
         releaseShared();
-        if (LISTEN_PHASES.has(snapshot.phase) || snapshot.phase === "error") {
+        standbyCap = clear(standbyCap);
+        if (LISTEN_PHASES.has(snapshot.phase) || snapshot.phase === "error" || snapshot.phase === "standby") {
           cancelListener();
           releaseSpan();
           retryTimer = clear(retryTimer);
-          set({ phase: "paused", error: null });
+          set({ phase: "paused", error: null, standby: null });
         }
         return;
       }
@@ -1357,6 +1978,8 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
       set({ immersive });
     },
     applyFeedback,
+    refreshRoutes,
+    notice: notify,
     dispose() {
       stop();
       listeners.clear();

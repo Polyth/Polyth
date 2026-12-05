@@ -16,7 +16,7 @@ interface SettingsDocument {
   settings: CustomTitleSettings;
 }
 
-export interface CustomTitleSettingsState {
+interface CustomTitleSettingsState {
   revision: number;
   settings: CustomTitleSettings;
 }
@@ -51,7 +51,7 @@ const parseDocument = (value: unknown): SettingsDocument => {
   };
 };
 
-export interface CustomTitleSettingsStore {
+interface CustomTitleSettingsStore {
   read(space: SpaceContext): CustomTitleSettingsState;
   save(space: SpaceContext, settings: unknown, expectedRevision: number): CustomTitleSettingsState;
 }

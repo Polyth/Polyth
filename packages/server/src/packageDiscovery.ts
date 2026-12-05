@@ -16,7 +16,7 @@ import { governPackageHost } from "./packageHostAuthority.ts";
 import { governPackageRuntimeHost } from "./packageRuntimeAuthority.ts";
 import type { RouteRegistry } from "./routeRegistry.ts";
 
-export interface PackageDiscoveryDeps {
+interface PackageDiscoveryDeps {
   /** The workspace packages/ directory to scan. */
   packagesDir: string;
   /** Pre-discovered manifests when the registry already scanned at boot. */

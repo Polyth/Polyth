@@ -1,0 +1,25 @@
+import type { KeepWarmMessages } from "./en.ts";
+
+export const ptBR: KeepWarmMessages = {
+  "keepWarm.label": "Manter aquecido",
+  "keepWarm.hint": "Envia um keep-alive oculto pouco antes de o cache do prompt expirar, só enquanto o chat está ocioso. Cada um lê o cache por cerca de um décimo do preço de entrada; um cache frio é regravado a 1,25×.",
+  "keepWarm.active": "Aquecido até {time} · keep-alives: {count}",
+  "keepWarm.activeAuto": "Aquecido até {time} · automático · keep-alives: {count}",
+  "keepWarm.estimate": "≈{count} keep-alives",
+  "keepWarm.cold": "O cache esfriou; os keep-alives voltam após a próxima resposta",
+  "keepWarm.stop": "Parar",
+  "keepWarm.unavailable": "Ainda não há cache com duração conhecida",
+  "keepWarm.ended": "Mantido aquecido até o fim do período",
+  "keepWarm.missed": "Parado: os keep-alives não atingiram o cache",
+  "keepWarm.failed": "Parado: não foi possível enviar um keep-alive",
+  "keepWarm.error": "Não foi possível alterar o aquecimento",
+  "keepWarm.pageBlurb": "Mantém o cache de prompt de um chat aquecido entre as suas mensagens, para que a próxima resposta o leia em vez de regravá-lo.",
+  "keepWarm.autoLabel": "Manter aquecido automaticamente",
+  "keepWarm.autoHint": "Após cada um dos seus turnos, o Polyth envia keep-alives ocultos pouco antes de o cache expirar, por este tempo. O Claude faz cache por uma hora, então 2 h custam no máximo um keep-alive por pausa; caches de 5 minutos ficam aquecidos por no máximo 10 minutos.",
+  "keepWarm.optionOff": "Desligado",
+  "keepWarm.optionMinutes": "{count} min",
+  "keepWarm.optionHours": "{count} h",
+  "keepWarm.recommended": "recomendado",
+  "keepWarm.loading": "Carregando…",
+  "keepWarm.loadFailed": "Não foi possível carregar as configurações de manter aquecido",
+};

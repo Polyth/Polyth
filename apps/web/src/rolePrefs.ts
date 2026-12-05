@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import type { AgentDescriptor } from "@polyth/contracts";
 import { accountStorageGet, accountStorageSet } from "./accountStorage.ts";
 
-export type RoleKind = "main" | "subagent";
-export const ROLE_PREFS_KEY = "polyth.rolePrefs";
+type RoleKind = "main" | "subagent";
+const ROLE_PREFS_KEY = "polyth.rolePrefs";
 
 function parse(raw: string | null): Record<string, RoleKind> {
   try {

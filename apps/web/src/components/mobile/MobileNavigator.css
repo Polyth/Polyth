@@ -29,7 +29,7 @@
 }
 
 .mobile-nav-backdrop {
-  z-index: 109;
+  z-index: var(--z-mobile-nav-backdrop);
   background: transparent;
   pointer-events: none;
 }
@@ -126,14 +126,15 @@
   --nav-select-end: calc(var(--nav-unit) * (2 - var(--nav-action-stroke) / 2));
   --nav-lens-end: calc(var(--nav-unit) * (3 - var(--nav-action-stroke) / 2));
   /* Default keeps the phone tap floor. A denser list is the user's explicit
-     Interface density choice, never a silently shrunk touch target. */
-  --nav-row-session: var(--tap);
+     Interface density choice, never a silently shrunk touch target; a
+     larger chat text size grows the row past the floor. */
+  --nav-row-session: max(var(--tap), calc(var(--nav-session-lh) + 23px));
   /* Size of a session's state mark (or unread dot), centred in the leading
      column and reserved even when empty. */
   --nav-status-slot: var(--icon-md);
   --nav-status-pill: calc(var(--icon-sm) + 6px);
 
-  z-index: 110;
+  z-index: var(--z-mobile-nav);
   display: flex;
   flex-direction: column;
   width: 100vw;
@@ -200,8 +201,43 @@ html[data-appearance="light"] .mobile-navigator {
   animation: mobile-nav-toolbar-in var(--motion-normal) var(--motion-ease) 36ms both;
 }
 
-.mobile-navigator:not(.is-closing) > .mobile-nav-scroll {
+.mobile-navigator:not(.is-closing) > :is(.mobile-nav-scroll, .mobile-nav-pins) {
   animation: mobile-nav-scroll-in var(--motion-surface) var(--motion-ease) 68ms both;
+}
+
+/* Parked (MobileNavigator.tsx): closed, the drawer stays mounted, off-screen
+   and transparent, with the styles and layout it had. The next opening drops
+   the class and plays the entrance above over a list that is already built.
+   Only properties that are not inherited may change here: `visibility`,
+   `pointer-events`, `content-visibility` or `inert` on the drawer restyled
+   every row of it again on the opening (measured, 6x CPU: 0.5 s against
+   0.2 s). Off-screen it takes no tap; aria-hidden and a focus guard keep
+   assistive technology and the keyboard out. */
+:is(html, html[dir="rtl"]) .mobile-navigator.is-parked {
+  animation: none;
+  transform: translate3d(calc(var(--stack-dir, 1) * -100%), 0, 0);
+  opacity: 0;
+}
+
+.mobile-navigator.is-parked > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins) {
+  animation: none;
+}
+
+.mobile-nav-backdrop.is-parked {
+  display: none;
+}
+
+/* Battery saving (data-low-power, lowPowerMode.ts): the drawer appears whole
+   at once. Under a throttled CPU the staggered entrance showed the toolbar
+   alone for a moment before the list caught up. The exit, already painted,
+   still slides out, so the exit timer keeps its full length. */
+html[data-low-power="true"] :is(
+  .mobile-navigator:not(.is-closing),
+  .mobile-nav-backdrop:not(.is-closing),
+  .mobile-navigator:not(.is-closing) > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins),
+  .mobile-navigator:not(.is-closing) .mobile-nav-project-body
+) {
+  animation: none;
 }
 
 /* ---- swipe ----------------------------------------------------------------
@@ -245,7 +281,7 @@ html[data-appearance="light"] .mobile-navigator {
 }
 
 /* The content is already there while it is dragged; it never re-enters. */
-.mobile-navigator:is(.is-peeking, [data-swiping], [data-swipe-handoff]) > :is(.mobile-nav-toolbar, .mobile-nav-scroll) {
+.mobile-navigator:is(.is-peeking, [data-swiping], [data-swipe-handoff]) > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins) {
   animation: none;
 }
 
@@ -806,6 +842,39 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   font-size: var(--font-body);
 }
 
+/* Chats found by their messages, in the full search's rows set on the
+   navigator's columns: the state dot in the lead column, the title where a
+   chat title starts, and the excerpts hanging from the dot like a thread. */
+.mobile-nav-search-hits {
+  display: flex;
+  flex-direction: column;
+  padding-block-end: var(--space-2);
+}
+.mobile-nav-search-hits .session-search-row {
+  min-block-size: var(--nav-row-session);
+  padding-inline: var(--nav-row-inset);
+  border-radius: var(--radius-control);
+}
+.mobile-nav-search-hits .session-search-row--session {
+  gap: var(--nav-lead-gap);
+  margin-block-start: var(--space-1);
+}
+.mobile-nav-search-hits .session-search-row--session > .dot {
+  margin-inline: calc((var(--nav-lead-col) - 7px) / 2);
+}
+.mobile-nav-search-hits .session-search-title {
+  font-size: var(--nav-session-size);
+  font-weight: 500;
+  line-height: var(--nav-session-lh);
+}
+.mobile-nav-search-hits .session-search-row--message {
+  inline-size: auto;
+  margin-inline-start: calc(var(--nav-row-inset) + var(--nav-lead-col) / 2);
+  padding-inline-start: calc(var(--nav-lead-col) / 2 + var(--nav-lead-gap));
+}
+.mobile-nav-search-hits .session-search-snippet { font-size: var(--font-label); line-height: 1.35; }
+.mobile-nav-search-hits > .mobile-nav-messages-row { margin-block-start: var(--space-1); }
+
 .mobile-nav-empty {
   padding: var(--space-6) var(--space-4);
   color: var(--muted);
@@ -1062,7 +1131,9 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   gap: var(--space-2);
   flex: 1 1 auto;
   min-width: 0;
-  min-height: var(--tap);
+  /* The tap floor, or the name's line and 6px of air each side when the
+     Project names size outgrows it. */
+  min-height: max(var(--tap), calc(var(--nav-project-size) * 1.25 + 12px));
   padding-block: 0;
   /* New chat's box carries the cluster gap before its bubble, so the name
      or pills end where that box starts. */
@@ -1195,7 +1266,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 }
 
 .mobile-nav-project-status.is-running {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-wash);
 }
 
@@ -1308,6 +1379,244 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   line-height: var(--font-meta-lh);
 }
 
+/* ---- pinned projects -----------------------------------------------------
+ * While the list scrolls, the projects passed stack under the toolbar and
+ * the ones ahead wait in a stack on the bottom edge (navigatorPinLayout.ts,
+ * drawn by navigatorPins.ts). One rhythm: a card is a picture of its
+ * project's closed header, the size the list draws it, on the look's own
+ * project material: plain looks draw it straight on the sheet (the list is
+ * masked under the stacks, so translucent glass stays clean), island looks
+ * set the values below. A card only moves. One behind the front is a little
+ * quieter, never smaller, and its header's actions give way to "+k". */
+.mobile-navigator {
+  --nav-pin-surface: transparent;
+  --nav-pin-radius: var(--radius-control);
+  /* Soft edge where the list runs under a stack; islands cut clean. */
+  --nav-pin-fade: var(--space-2);
+  /* 1 where the sections are islands: one running on under the bottom stack
+     ends a gap above it in its own round corners (navigatorPins.ts). */
+  --nav-pin-islands: 0;
+}
+
+/* Each header stops on its own dock line (set per section by the driver),
+   so the header a finger presses, and the menu it opens, sit exactly under
+   the pinned card. */
+.mobile-nav-scroll[data-pins] > .mobile-nav-project > .mobile-nav-project-head {
+  position: sticky;
+  top: var(--nav-pin-top, 0px);
+  z-index: 1;
+}
+
+/* Invisible, over the two stacks, inside the list: a touch there scrolls the
+   list as anywhere else, but never presses a hidden chat. */
+.mobile-nav-pin-shield {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 0;
+  pointer-events: none;
+}
+
+.mobile-nav-pin-shield-hits {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 0;
+}
+
+.mobile-nav-pin-shield-zone {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 0;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  /* A hold opens All projects: no selection, callout or magnifier. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mobile-nav-pins {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mobile-nav-pin {
+  position: absolute;
+  top: 0;
+  display: none;
+  overflow: hidden;
+  background: var(--nav-pin-surface);
+  border-radius:
+    var(--nav-pin-radius) var(--nav-pin-radius)
+    calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)))
+    calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)));
+  will-change: transform;
+}
+
+.mobile-nav-pin.is-on {
+  display: block;
+}
+
+/* The header row where the section draws it; deeper cards are quieter. */
+.mobile-nav-pin-head {
+  position: absolute;
+  inset-inline: 0;
+  top: var(--nav-pin-pad, 0px);
+  height: var(--nav-pin-row, var(--tap));
+  opacity: calc(1 - min(var(--pin-depth, 0), 3) * .14);
+}
+
+/* Only a card over a live header shows its actions (taps land on them). */
+.mobile-nav-pin .mobile-nav-project-actions {
+  opacity: var(--pin-actions, 0);
+}
+
+/* "+k": the projects beyond the card, where ⋯ stands on a header. A tap on
+   it opens All projects (MobileNavigator.tsx). */
+.mobile-nav-pin-more {
+  position: absolute;
+  inset-inline-end: calc(var(--nav-axis) - var(--nav-edge) - var(--space-3));
+  top: 50%;
+  translate: 0 -50%;
+  padding: 1px var(--space-2);
+  font-weight: 600;
+  line-height: var(--font-meta-lh);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  border-radius: 999px;
+  opacity: calc(1 - var(--pin-actions, 0));
+}
+
+.mobile-nav-pin-more[hidden] {
+  display: none;
+}
+
+/* ---- all projects ----------------------------------------------------------
+ * Grows out of a pinned stack (NavigatorAllProjects.tsx) over the list's own
+ * box: a glass sheet on that stack's edge, its rows the projects' closed
+ * headers. A scrim over the rest closes it. */
+.mobile-nav-all {
+  position: absolute;
+  z-index: 4;
+  --all-gap: var(--space-2);
+}
+
+.mobile-nav-all-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  animation: mobile-nav-all-fade var(--motion-normal) var(--motion-ease) both;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-nav-all-sheet {
+  position: absolute;
+  inset-inline: var(--all-gap);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - var(--all-pad-top) - var(--all-pad-bottom) - var(--tap) - 2 * var(--all-gap));
+  overflow: hidden;
+  animation: mobile-nav-all-in var(--motion-normal) var(--motion-ease) both;
+}
+
+.mobile-nav-all[data-edge="bottom"] .mobile-nav-all-sheet {
+  bottom: calc(var(--all-pad-bottom) + var(--all-gap));
+  --all-from: var(--space-3);
+}
+
+.mobile-nav-all[data-edge="top"] .mobile-nav-all-sheet {
+  top: calc(var(--all-pad-top) + var(--all-gap));
+  --all-from: calc(var(--space-3) * -1);
+}
+
+.mobile-nav-all.is-closing {
+  pointer-events: none;
+}
+
+.mobile-nav-all.is-closing :is(.mobile-nav-all-scrim, .mobile-nav-all-sheet) {
+  animation-direction: reverse;
+  animation-name: mobile-nav-all-out;
+}
+
+.mobile-nav-all.is-closing .mobile-nav-all-scrim {
+  animation-name: mobile-nav-all-fade-out;
+}
+
+@keyframes mobile-nav-all-in {
+  from { opacity: 0; transform: translate3d(0, var(--all-from), 0); }
+}
+
+@keyframes mobile-nav-all-out {
+  from { opacity: 0; transform: translate3d(0, var(--all-from), 0); }
+}
+
+@keyframes mobile-nav-all-fade {
+  from { opacity: 0; }
+}
+
+@keyframes mobile-nav-all-fade-out {
+  from { opacity: 0; }
+}
+
+/* The title doubles as the grip: a swipe on it toward the sheet's edge
+   closes it. */
+.mobile-nav-all-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  font-weight: 600;
+  line-height: var(--font-meta-lh);
+  touch-action: none;
+}
+
+.mobile-nav-all-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.mobile-nav-all-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) 0;
+}
+
+/* Each row is a closed project's header: the same line, mark and name. */
+.mobile-nav-all-row {
+  margin-inline: var(--space-1);
+  padding-inline-end: var(--space-3);
+}
+
+.mobile-nav-all-row > .project-glyph {
+  pointer-events: none;
+}
+
+/* The scrubbing finger's row lights as a press does. */
+.mobile-nav-all-row[data-active] > .mobile-nav-project-main::before {
+  background-color: var(--nav-press);
+  box-shadow: var(--nav-press-edge);
+  transition-duration: 0s;
+}
+
+/* The project the list is in. */
+.mobile-nav-all-row[aria-current="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 30%;
+  bottom: 30%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 /* ---- chat lanes ----------------------------------------------------------
  * Shown only while a purpose lane (Playground, Monitoring…) narrows the list.
  * The header's lane switch is hidden on a phone; this is the way back. */
@@ -1328,18 +1637,14 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 
 .mobile-nav-lane {
   flex: 1 1 0;
-  min-width: 0;
   min-height: var(--control-h);
   padding: 0 var(--space-2);
-  overflow: hidden;
   color: var(--muted);
   background: transparent;
   border: 0;
   border-radius: calc(var(--radius-control) - 2px);
   font-size: var(--font-label);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -1434,19 +1739,31 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 }
 
 /* Past the commit threshold the side's first action takes the whole revealed
-   area (the others fold away) and deepens: releasing now runs it. */
+   area (the others fold away) and deepens: releasing now runs it. While a row
+   leaves (archive), the action being run takes it the same way. */
 .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action {
   transition: flex-grow var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease);
 }
-.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action:not(.is-first) {
+.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action:not(.is-taking) {
   flex-grow: 0;
 }
-.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action.is-first {
+.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action.is-taking {
   background: color-mix(in srgb, var(--swipe-tone) 30%, color-mix(in srgb, var(--material-glass) var(--material-glass-readable-control-fill), transparent));
 }
-.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action.is-first > .ui-icon {
+.mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action.is-taking > .ui-icon {
   transform: scale(1.2);
   transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+/* A row leaving (archive) is one motion: the tray widens with the row's slide
+   on the same clock and curve, so its glyph glides to the middle instead of
+   jumping there, and then the slot folds shut under it (foldSlot in
+   MobileNavigator.tsx). Nothing in it takes a tap meanwhile. */
+.mobile-nav-session-swipe.is-leaving {
+  pointer-events: none;
+}
+.mobile-nav-session-swipe.is-leaving .mobile-nav-swipe-tray {
+  transition: inline-size var(--swipe-settle, 200ms) cubic-bezier(.2,.75,.2,1);
 }
 
 .mobile-nav-session-row {
@@ -1499,12 +1816,14 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
    lands where it is going, with nothing animated in between. */
 @media (prefers-reduced-motion: reduce) {
   .mobile-nav-session-swipe > .mobile-nav-session-row,
+  .mobile-nav-session-swipe.is-leaving .mobile-nav-swipe-tray,
   .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action,
   .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action > .ui-icon {
     transition: none;
   }
 }
 body[data-desktop-low-resource="true"] .mobile-nav-session-swipe > .mobile-nav-session-row,
+body[data-desktop-low-resource="true"] .mobile-nav-session-swipe.is-leaving .mobile-nav-swipe-tray,
 body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action,
 body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .mobile-nav-swipe-action > .ui-icon {
   transition: none;
@@ -1565,7 +1884,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
 }
 
 .mobile-nav-subagent-toggle[aria-expanded="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
@@ -1580,7 +1899,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
 /* Live disclosure, as on desktop (styles.css owns the state dot): accent
    while subagents work, amber while one waits for a person, folded or open. */
 .mobile-nav-subagent-toggle[data-activity="working"] {
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
@@ -1678,7 +1997,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
 }
 .mobile-nav-select-mark .ui-icon { width: 12px; height: 12px; stroke-width: 2.6; }
 .mobile-nav-session-row.is-selected { --mobile-nav-fill: var(--accent-wash); }
-.mobile-nav-select-toggle.is-active { color: var(--accent); }
+.mobile-nav-select-toggle.is-active { color: var(--accent-text); }
 .mobile-nav-select-toggle.is-active::before { background-color: var(--accent-wash); }
 .mobile-navigator .session-bulk-actions { padding: 2px var(--space-3) var(--space-2); }
 .mobile-navigator .session-bulk-actions :is(.ui-btn, .ui-icon-btn) { min-height: var(--tap); }
@@ -1692,7 +2011,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
   place-items: center;
   width: var(--icon-sm);
   height: var(--icon-sm);
-  color: color-mix(in oklab, var(--accent) 65%, var(--muted));
+  color: color-mix(in oklab, var(--accent-text) 65%, var(--muted));
 }
 .mobile-nav-lead-pin svg { width: 100%; height: 100%; }
 
@@ -1742,6 +2061,16 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
   opacity: var(--nav-quiet-mark);
 }
 
+/* A mark that is a word (a task's stage) declares `data-mark="word"` and keeps
+   its own width, so it ends on the marks' column instead of spilling out of
+   an icon box into the ⋯ control. */
+.mobile-navigator .mobile-nav-session-flags > [data-mark="word"] {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+}
+
 /* Someone else can open this chat: a quiet mark. */
 .mobile-nav-shared-icon {
   display: inline-grid;
@@ -1759,7 +2088,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
   width: var(--icon-sm);
   height: var(--icon-sm);
   place-items: center;
-  color: var(--session-blue, var(--accent));
+  color: var(--session-blue, var(--accent-text));
 }
 
 /* Host marks (sharing, mention) take the package badges' glyph size and weight,
@@ -1816,7 +2145,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
 .mobile-nav-session-trailing:empty { display: none; }
 
 .mobile-nav-duration {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
   line-height: 1.4;
@@ -1882,7 +2211,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
 .mobile-nav-date-divider.is-pinned svg {
   width: 12px;
   height: 12px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .mobile-nav-session-state {
@@ -1890,8 +2219,6 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
   align-items: center;
   gap: var(--space-1);
   min-height: 20px;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: 1.4;
 }
@@ -1915,9 +2242,11 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
 
 /* The ring is an activity signal, not an outline: borderless (the default
    look, styles.css) must not erase it. */
+@layer appearance { /* cascade layers: docs/dev/styles.md */
 body[data-hide-borders="true"] .mobile-nav-running-ring {
-  border-color: color-mix(in srgb, var(--accent) 24%, transparent) !important;
-  border-top-color: var(--accent) !important;
+  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-top-color: var(--accent);
+}
 }
 
 @keyframes mobile-nav-spin {
@@ -1926,6 +2255,12 @@ body[data-hide-borders="true"] .mobile-nav-running-ring {
 
 .mobile-nav-session-state.is-attention {
   color: var(--amber);
+}
+
+/* A question to answer wears the question's blue, as the desktop row's seal
+   and the session header's island do; amber stays for approvals and runtimes. */
+.mobile-nav-session-state.is-question {
+  color: var(--blue);
 }
 
 .mobile-nav-session-state.is-failed {
@@ -1954,7 +2289,7 @@ body[data-hide-borders="true"] .mobile-nav-running-ring {
   height: 6px;
   border-radius: var(--radius-circle);
   background: currentColor;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Row-height follower: a 44px control here would hold the whole row open and
@@ -2067,9 +2402,15 @@ body[data-hide-borders="true"] .mobile-nav-running-ring {
 .mobile-nav-more-sessions:disabled { opacity: .5; }
 .mobile-nav-more-sessions:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-/* Interface density: the same preference the desktop navigator honours. */
-:is(html, body)[data-density="balanced"] .mobile-navigator { --nav-row-session: 38px; }
-:is(html, body)[data-density="compact"] .mobile-navigator { --nav-row-session: 34px; }
+/* Interface density: the same preference the desktop navigator honours.
+   Each height is a floor: past the default text size a row grows with its
+   line, so larger chat titles keep the air the density gives them. */
+:is(html, body)[data-density="balanced"] .mobile-navigator { --nav-row-session: max(38px, calc(var(--nav-session-lh) + 17px)); }
+:is(html, body)[data-density="compact"] .mobile-navigator { --nav-row-session: max(30px, calc(var(--nav-session-lh) + 9px)); }
+/* Compact day captions keep their air above, but less of it. */
+:is(html, body)[data-density="compact"] .mobile-nav-date-divider {
+  padding-block: var(--space-2) 2px;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .mobile-nav-running-ring,

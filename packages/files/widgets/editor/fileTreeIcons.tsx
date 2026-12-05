@@ -5,7 +5,7 @@
 import type { JSX } from "react";
 
 /** Broad visual family for a file name (drives the icon shape and tint). */
-export type FileTypeKey =
+type FileTypeKey =
   | "code" | "markup" | "doc" | "data" | "style" | "image" | "shell" | "config" | "file";
 
 const EXT_TYPES: Record<string, FileTypeKey> = {

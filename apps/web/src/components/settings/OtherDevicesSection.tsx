@@ -152,7 +152,7 @@ function OtherDeviceGroup({ device, blocks, targeted, target, revision }: {
           {/* What a closed group holds; open, its settings say it. A narrow
               screen wraps between labels, never inside one. */}
           {!open && (
-            <span className="settings-section-hint">
+            <span className="settings-section-hint ui-meta">
               {blocks.flatMap((block) => block.labels).map((label, index) => (
                 <Fragment key={index}>{index > 0 && " · "}<span className="settings-other-devices-label">{label}</span></Fragment>
               ))}

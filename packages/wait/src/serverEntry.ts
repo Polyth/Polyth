@@ -13,9 +13,9 @@ export const waitInstruction = {
     kind: "instruction" as const,
     owner: "wait",
     scope: "deployment" as const,
-    revision: "1",
+    revision: "2",
     title: "Waiting for background work",
-    text: "If you end your turn while something you started keeps running (a backgrounded command, a build, a CI run) and you intend to continue when it finishes, register polyth_wait before ending the turn. Never end a turn promising to wait or to check back without it: nothing else will wake you.",
+    text: "If you end your turn while something you started keeps running (a backgrounded command, a build, a CI run) and you intend to continue when it finishes, register polyth_wait before ending the turn. Never end a turn promising to wait or to check back without it: nothing else will wake you. The one exception is a background task your harness runs and has promised to notify you about when it completes (Claude Code's run_in_background): that notice already wakes you, so do not add a wait for it.",
   },
 } satisfies AgentCapabilityContribution;
 
@@ -25,7 +25,7 @@ export const waitSkill = {
     kind: "skill" as const,
     owner: "wait",
     scope: "deployment" as const,
-    revision: "1",
+    revision: "2",
     name: "polyth-wait",
     title: "Wait for background work",
     description: "End your turn while a command, build or CI run keeps going; Polyth wakes this chat when it finishes.",
@@ -38,7 +38,8 @@ export const waitSkill = {
 2. For a GitHub Actions run use \`polyth_wait {github_run: {id}}\`; get the id with \`gh run list --branch <b> --limit 1 --json databaseId\`. For pull requests, \`watch_pull_request\` covers failing checks and reviews.
 3. \`seconds\` is a plain timer. Every wait ends by itself after \`timeoutMinutes\` (default 120), so nothing waits forever.
 4. Always set \`note\` to what you plan to do on wake. Do not sleep-poll. Then end your turn.
-5. \`polyth_wait {action: "list"}\` shows this chat's waits; \`{action: "cancel", id}\` cancels one you no longer need.`,
+5. \`polyth_wait {action: "list"}\` shows this chat's waits; \`{action: "cancel", id}\` cancels one you no longer need.
+6. Do not wait on your harness's own background task (Claude Code's \`run_in_background\`, whose result says you will be notified): it already wakes you when it completes, and a second wake for it would only arrive late. A \`pid\` wait on such a task is not registered.`,
   },
 } satisfies AgentCapabilityContribution;
 

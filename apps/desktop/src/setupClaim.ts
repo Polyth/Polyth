@@ -7,7 +7,7 @@
 // the server refused the current claim; issuing rotates out the old one.
 import type { DesktopSetupClaim, DesktopSetupClaimRequest } from "./types.ts";
 
-export interface IssuedSetupClaim {
+interface IssuedSetupClaim {
   token: string;
   expiresAt: number;
 }

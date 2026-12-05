@@ -1163,7 +1163,7 @@ export function createPluginRegistry(opts: PluginRegistryOptions): PluginRegistr
       });
     },
 
-    remove(id: string, storage?: SpaceStorage): Promise<boolean> {
+    remove(id: string, _storage?: SpaceStorage): Promise<boolean> {
       return withLock(id, async () => {
         const pkg = plugins.get(id);
         if (!pkg) return false;

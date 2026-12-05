@@ -72,6 +72,7 @@ export const zhCN: PermissionsMessages = {
   "permissionbanner.settingsTitle": "权限",
   "permissionbanner.settingsBlurb": "代理在行动前如何询问。",
   "permissionbanner.fullAccessAlwaysWarning1Title": "要为每个聊天开启完全访问吗？",
+  "permissionbanner.fullAccessNotConfirmed": "未保存：完全访问权限需要你的确认。",
   "permissionbanner.fullAccessAlwaysWarning1": "代理将无需询问即可运行所有操作，包括高风险操作，例如删除工作区外的文件、强制推送、发布、花钱或读取密钥。只有明确的禁止规则仍然有效。",
   "permissionbanner.fullAccessAlwaysWarning1Label": "我已了解，继续",
   "permissionbanner.fullAccessAlwaysWarning2Title": "最后警告：之后将不再有任何询问",

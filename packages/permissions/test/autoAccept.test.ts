@@ -286,6 +286,64 @@ test("approval defaults route: a project's level is the Space's own project, rai
   assert.deepEqual(Object.keys((read.sent.body as { projects: Record<string, unknown> }).projects), ["p1"]);
 });
 
+test("approval defaults route: the whole record saves against its revision (Settings autosave)", async () => {
+  const service = freshService();
+  const routes = approvalDefaultsRoutes(service, spaceProjects(["p1", "p2"]));
+  const whole = (body: Record<string, unknown>, opts: Partial<Parameters<typeof routeRequest>[0]> = {}) =>
+    routeRequest({ method: "PUT", body, ...opts });
+  const revisionOf = (sent: { body?: unknown }) => (sent.body as { revision: number }).revision;
+
+  const first = routeRequest({ method: "GET" });
+  await routes(first.request);
+  assert.equal(revisionOf(first.sent), 0, "a Space that never changed its defaults is at revision 0");
+
+  const saved = whole({ level: "routine", projects: { p1: "all" }, expectedRevision: 0 });
+  await routes(saved.request);
+  assert.equal(revisionOf(saved.sent), 1);
+  assert.equal(service.level("a"), "routine");
+  assert.equal(service.level("a", "p1"), "all");
+
+  // A stale revision writes nothing.
+  await assert.rejects(routes(whole({ level: "off", projects: {}, expectedRevision: 0 }).request), { code: "conflict" });
+  assert.equal(service.level("a", "p1"), "all");
+  assert.equal(service.revision("a"), 1);
+  await assert.rejects(routes(whole({ level: "off", projects: {}, expectedRevision: -1 }).request), { code: "invalid-input" });
+
+  // Each single-field write moves the same revision; none is required.
+  const legacySpace = routeRequest({ method: "PUT", body: { level: "off" } });
+  await routes(legacySpace.request);
+  assert.equal(revisionOf(legacySpace.sent), 2);
+  await assert.rejects(
+    routes(routeRequest({ method: "PUT", path: `${APPROVAL_DEFAULTS_PATH}/projects/p2`, body: { level: "routine", expectedRevision: 1 } }).request),
+    { code: "conflict" },
+  );
+
+  // A project left out inherits; an entry of a project outside the Space is kept.
+  service.setProjectLevel("a", "gone", "routine", "u1");
+  await routes(whole({ level: "off", projects: { p2: "inherit" }, expectedRevision: service.revision("a") }).request);
+  assert.equal(service.get("a").projects.p1, undefined);
+  assert.equal(service.get("a").projects.gone?.level, "routine", "other ids are left untouched");
+  await assert.rejects(routes(whole({ level: "off", projects: { foreign: "off" } }).request), { code: "not-found" });
+
+  // The same authority as the single-field writes: owner only, and a raise
+  // anywhere (the Space, or one project) needs a person.
+  await assert.rejects(routes(whole({ level: "off", projects: {} }, { owner: false }).request), { code: "forbidden" });
+  await assert.rejects(routes(whole({ level: "routine", projects: {} }, { ingress: "internal" }).request), { code: "forbidden" });
+  await assert.rejects(routes(whole({ level: "off", projects: { p2: "all" } }, { ingress: "internal" }).request), { code: "forbidden" });
+  await routes(whole({ level: "all", projects: { p1: "off" } }).request);
+  // Lowering the Space while a project inherits it is not a raise; making an
+  // inheriting project follow a broader Space level is one.
+  await assert.rejects(routes(whole({ level: "all", projects: {} }, { ingress: "internal" }).request), { code: "forbidden" });
+  await routes(whole({ level: "routine", projects: { p1: "off" } }, { ingress: "internal" }).request);
+  assert.equal(service.level("a"), "routine");
+  assert.equal(service.level("a", "p1"), "off");
+
+  // An unchanged record is not rewritten.
+  const before = service.revision("a");
+  await routes(whole({ level: "routine", projects: { p1: "off" }, expectedRevision: before }).request);
+  assert.equal(service.revision("a"), before);
+});
+
 test("Full access default route keeps working for older clients", async () => {
   const service = freshService();
   const routes = approvalDefaultsRoutes(service, spaceProjects([]));

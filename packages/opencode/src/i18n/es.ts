@@ -41,8 +41,6 @@ export const es: OpencodeMessages = {
   "opencode.runtime.runsOn": "Se ejecuta en",
   "opencode.runtime.remoteHost": "El host remoto del proyecto",
   "opencode.runtime.thisMachine": "Esta máquina",
-  "opencode.warm.loadError": "No se pudieron cargar los ajustes de los espacios de trabajo precalentados",
-  "opencode.warm.saveError": "No se pudieron guardar los ajustes de los espacios de trabajo precalentados",
   "opencode.warm.hintDefault": "Los espacios de trabajo sin usar permanecen listos durante 10 minutos.",
   "opencode.warm.hintKeepWarm": "Los espacios de trabajo sin usar permanecen listos hasta que se alcance el tiempo de inactividad o el límite de abajo.",
   "opencode.warm.hintOff": "Los espacios de trabajo sin usar se cierran en cuanto es seguro.",

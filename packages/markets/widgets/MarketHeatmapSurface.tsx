@@ -238,8 +238,8 @@ export default function MarketHeatmapSurface({
             </button>
           );
         })}
-        {loading && !snapshot && <div className="markets-heatmap-empty">{tr("markets.heatmap.loading")}</div>}
-        {!loading && !error && snapshot?.cells.length === 0 && <div className="markets-heatmap-empty">{tr("markets.heatmap.empty")}</div>}
+        {loading && !snapshot && <div className="markets-heatmap-empty ui-meta">{tr("markets.heatmap.loading")}</div>}
+        {!loading && !error && snapshot?.cells.length === 0 && <div className="markets-heatmap-empty ui-meta">{tr("markets.heatmap.empty")}</div>}
       </div>
     </div>
   );

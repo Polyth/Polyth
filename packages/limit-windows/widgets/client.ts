@@ -14,11 +14,11 @@ export const readState = (signal?: AbortSignal): Promise<LimitWindowsState> =>
 
 const sourcePath = (sourceId: string): string => `/api/limit-windows/plans/${encodeURIComponent(sourceId)}`;
 
-export const savePlan = (sourceId: string, plan: WindowPlan): Promise<SourceView> =>
+export const savePlan = (sourceId: string, plan: WindowPlan, expectedRevision?: number): Promise<SourceView> =>
   sessionFetch<SourceView>(sourcePath(sourceId), {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(plan),
+    body: JSON.stringify({ ...plan, ...(expectedRevision !== undefined ? { expectedRevision } : {}) }),
   });
 
 export const startWindow = (sourceId: string, meterId: string): Promise<{ record: PingRecord }> =>

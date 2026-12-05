@@ -2,9 +2,9 @@
 // is a one-time copy of the conversation's current grants: remove people or
 // change their access here without changing the conversation itself.
 import { useEffect, useMemo, useState } from "react";
-import { SESSION_ACCESS_LEVELS, type ModelRef, type SessionAccessLevel } from "@polyth/contracts";
+import { rootProjects, SESSION_ACCESS_LEVELS, type HarnessSelection, type ModelRef, type SessionAccessLevel } from "@polyth/contracts";
 import ModelPicker from "@polyth/models/model-picker";
-import { useRuntimeCatalog } from "@polyth/models/runtime-catalog";
+import { useHarnessColors, useHarnessName, useOtherHarnessModels, useRuntimeCatalog } from "@polyth/models/runtime-catalog";
 import { useStore } from "../store.ts";
 import { useSpaces } from "../spaces.ts";
 import { loadSessionSharing, accessLabel } from "../sessionSharing.ts";
@@ -16,6 +16,7 @@ import {
 import {
   conversationOperationKey,
   participantsFromGrants,
+  startRoutePayload,
   startSessionPayload,
   type ConversationParticipantDraft,
 } from "../conversationModel.ts";
@@ -26,6 +27,8 @@ import { tr } from "../i18n/index.ts";
 import { Button, IconButton, Notice, ResponsiveOverlay, Select, TextInput, Textarea } from "./ui/index.ts";
 import { CloseIcon } from "./ui/icons.ts";
 import { personInitials } from "../sessionPeople.ts";
+import { homeProjectFor } from "../team.ts";
+import SlotHost from "./slots/SlotHost.ts";
 import "./ConversationPeople.css";
 
 export default function ConversationStartDialog({
@@ -33,6 +36,10 @@ export default function ConversationStartDialog({
   sessionId,
   sourceSeqs,
   defaultTitle,
+  defaultPrompt = "",
+  defaultProjectId,
+  startingParticipants = "conversation",
+  clientOperationId,
   sources = [],
   onClose,
   onStarted,
@@ -41,19 +48,72 @@ export default function ConversationStartDialog({
   sessionId: string;
   sourceSeqs: readonly number[];
   defaultTitle: string;
+  defaultPrompt?: string;
+  /** Preselected where the conversation belongs to no project. */
+  defaultProjectId?: string;
+  /** "none" starts with an empty people list: a private chat. */
+  startingParticipants?: "conversation" | "none";
+  /** A caller's own idempotency key for this start. */
+  clientOperationId?: string;
   /** The chosen messages, in order, so the person sees what the agent gets. */
   sources?: ReadonlyArray<{ seq: number; author: string; text: string }>;
   onClose: () => void;
   /** The session exists; the caller leaves its selection mode. */
-  onStarted?: () => void;
+  onStarted?: (sessionId: string) => void;
 }) {
-  const projectId = useStore((state) => state.sessions.find((row) => row.id === sessionId)?.projectId ?? undefined);
+  const ownProjectId = useStore((state) => state.sessions.find((row) => row.id === sessionId)?.projectId ?? undefined);
+  // A conversation that belongs to no project lives in the people room, where
+  // an agent has nothing to work on: the person says which project it is for.
+  const registryProjects = useStore((state) => state.projectRegistry.projects);
+  const projectless = registryProjects.find((project) => project.id === ownProjectId)?.people === true;
+  const targets = useMemo(() => rootProjects(registryProjects), [registryProjects]);
+  const [chosenProjectId, setChosenProjectId] = useState<string | undefined>(undefined);
+  const targetProjectId = projectless
+    ? chosenProjectId
+      ?? targets.find((project) => project.id === defaultProjectId)?.id
+      ?? homeProjectFor(registryProjects, ownProjectId ?? null) ?? targets[0]?.id
+    : undefined;
+  const projectId = projectless ? targetProjectId : ownProjectId;
   const storeModels = useStore((state) => state.models);
   const storeAgents = useStore((state) => state.agents);
   const spaceId = useSpaces().activeSpaceId ?? undefined;
-  // The new chat runs on the project's route unless the person picks a model.
-  const catalog = useRuntimeCatalog(null, storeModels, storeAgents, { ...(projectId ? { projectId } : {}), ...(spaceId ? { spaceId } : {}) });
+  // The new chat runs on the project's route unless the person picks a model
+  // or another agent. The picker offers what the composer's does: the routed
+  // agent's models, the agent tabs in its header and, while searching, the
+  // models of every other agent that can run here.
+  const [harness, setHarness] = useState<HarnessSelection>({ mode: "auto" });
   const [model, setModel] = useState<(ModelRef & { harnessId?: string }) | undefined>(undefined);
+  const pinnedHarnessId = harness.mode === "pinned" ? harness.harnessId : undefined;
+  const cwd = registryProjects.find((project) => project.id === projectId)?.path;
+  const catalog = useRuntimeCatalog(null, storeModels, storeAgents, {
+    ...(projectId ? { projectId } : {}),
+    ...(spaceId ? { spaceId } : {}),
+    ...(cwd ? { cwd } : {}),
+    ...(pinnedHarnessId ? { harnessId: pinnedHarnessId } : {}),
+  });
+  const catalogHarnessId = pinnedHarnessId ?? catalog.harnessId;
+  const models = useMemo(
+    () => catalogHarnessId
+      ? catalog.models.filter((candidate) => !candidate.harnessId || candidate.harnessId === catalogHarnessId)
+      : catalog.models,
+    [catalog.models, catalogHarnessId],
+  );
+  const otherHarnesses = useOtherHarnessModels({
+    ...(projectId ? { projectId } : {}),
+    ...(spaceId ? { spaceId } : {}),
+    ...(cwd ? { cwd } : {}),
+    ...(catalogHarnessId ? { excludeHarnessId: catalogHarnessId } : {}),
+    enabled: open,
+  });
+  // The field says where the chat will run when no model is picked: the
+  // project's route, or the default of the agent the person switched to,
+  // under the name its tab shows.
+  const rosterName = useHarnessName(projectId, spaceId, pinnedHarnessId);
+  const pinnedAgentName = pinnedHarnessId ? rosterName ?? pinnedHarnessId : undefined;
+  const defaultLabel = pinnedAgentName
+    ? tr("conversation.startModelAgentDefault", { agent: pinnedAgentName })
+    : tr("conversation.startModelDefault");
+  const harnessColors = useHarnessColors(projectId, spaceId);
   const [participants, setParticipants] = useState<ConversationParticipantDraft[]>([]);
   const [title, setTitle] = useState(defaultTitle);
   const [prompt, setPrompt] = useState("");
@@ -65,12 +125,16 @@ export default function ConversationStartDialog({
   useEffect(() => {
     if (!open) return;
     setTitle(defaultTitle);
-    setPrompt("");
+    setPrompt(defaultPrompt);
     setModel(undefined);
+    setHarness({ mode: "auto" });
+    setChosenProjectId(undefined);
     setError(null);
     setLoadError(null);
-    setLoading(true);
     setParticipants([]);
+    const copy = startingParticipants === "conversation";
+    setLoading(copy);
+    if (!copy) return;
     let live = true;
     const selfId = activeBrowserAccountId() ?? "";
     void loadSessionSharing(sessionId).then((sharing) => {
@@ -81,14 +145,14 @@ export default function ConversationStartDialog({
       if (live) setLoading(false);
     });
     return () => { live = false; };
-  }, [open, sessionId, defaultTitle]);
+  }, [open, sessionId, defaultTitle, defaultPrompt, startingParticipants]);
 
   const accessOptions = useMemo(
     () => SESSION_ACCESS_LEVELS.map((level) => ({ value: level, label: accessLabel(level) })),
     [],
   );
   // Nobody left to share with simply keeps the new chat private.
-  const canSubmit = !busy && !loading;
+  const canSubmit = !busy && !loading && (!projectless || targetProjectId !== undefined);
 
   if (!open) return null;
 
@@ -104,17 +168,18 @@ export default function ConversationStartDialog({
       text: prompt,
       sourceSeqs,
     });
-    const operationId = conversationOperationId(operationKey);
-    const harnessId = model?.harnessId ?? catalog.harnessId;
+    const operationId = clientOperationId ?? conversationOperationId(operationKey);
     void startSessionFromConversation(sessionId, {
       ...startSessionPayload({ sourceSeqs, title, prompt, participants, operationId }),
-      ...(model ? {
-        model: { providerID: model.providerID, modelID: model.modelID, ...(model.variant ? { variant: model.variant } : {}) },
-        ...(harnessId ? { harness: { mode: "pinned" as const, harnessId } } : {}),
-      } : {}),
+      ...(projectless && targetProjectId ? { projectId: targetProjectId } : {}),
+      ...startRoutePayload({
+        ...(model ? { model } : {}),
+        ...(pinnedHarnessId ? { pinnedHarnessId } : {}),
+        ...(catalogHarnessId ? { shownHarnessId: catalogHarnessId } : {}),
+      }),
     }).then((result) => {
       forgetConversationOperation(operationKey);
-      onStarted?.();
+      onStarted?.(result.sessionId);
       onClose();
       void openSession(result.sessionId);
     }).catch((cause) => {
@@ -125,7 +190,7 @@ export default function ConversationStartDialog({
 
   const body = (
     <div className="conversation-create">
-      {loading && <p className="conversation-create-status">{tr("common.loading")}</p>}
+      {loading && <p className="conversation-create-status ui-meta">{tr("common.loading")}</p>}
       {!loading && loadError !== null && (
         <Notice tone="error" role="alert">{friendlyError(tr("conversation.peopleFailed"), loadError)}</Notice>
       )}
@@ -140,7 +205,7 @@ export default function ConversationStartDialog({
         </section>
       )}
       <label className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.startInstruction")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.startInstruction")}</span>
         <Textarea
           value={prompt}
           rows={3}
@@ -149,31 +214,65 @@ export default function ConversationStartDialog({
         />
       </label>
       <label className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.titleLabel")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.titleLabel")}</span>
         <TextInput value={title} onChange={(event) => setTitle(event.target.value)} />
       </label>
+      {projectless && (
+        <div className="conversation-field">
+          <span className="conversation-field-label ui-meta">{tr("conversation.startProject")}</span>
+          <Select
+            label={tr("conversation.startProject")}
+            value={targetProjectId ?? ""}
+            options={targets.map((project) => ({ value: project.id, label: project.name || project.path }))}
+            onChange={(value) => { setChosenProjectId(value); setModel(undefined); setHarness({ mode: "auto" }); }}
+          />
+        </div>
+      )}
       <div className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.startModel")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.startModel")}</span>
         <ModelPicker
           className="conversation-start-model"
-          models={catalog.models}
-          {...(catalog.harnessId ? { harnessId: catalog.harnessId } : {})}
+          models={models}
+          {...(catalogHarnessId ? { harnessId: catalogHarnessId } : {})}
           {...(model ? { value: model } : {})}
           catalogLoading={!catalog.ready}
-          emptyLabel={tr("conversation.startModelDefault")}
-          onPick={setModel}
+          emptyLabel={defaultLabel}
+          otherHarnesses={otherHarnesses}
+          harnessColors={harnessColors}
+          header={<SlotHost
+            slot="modelPicker.header"
+            context={{
+              ...(spaceId ? { spaceId } : {}),
+              ...(projectId ? { projectId } : {}),
+              harnessSelection: harness,
+              ...(catalogHarnessId ? { resolvedHarnessId: catalogHarnessId } : {}),
+              pendingHarnessSelection: harness,
+              onSelectHarness: (next: HarnessSelection) => {
+                // A model belongs to its agent; a different agent starts on its default.
+                if (!(next.mode === "pinned" && next.harnessId === pinnedHarnessId)) setModel(undefined);
+                setHarness(next);
+              },
+            }}
+          />}
+          onPick={(picked) => {
+            setModel(picked);
+            // A model found under another agent brings that agent with it.
+            if (picked?.harnessId && picked.harnessId !== catalogHarnessId) {
+              setHarness({ mode: "pinned", harnessId: picked.harnessId });
+            }
+          }}
         />
       </div>
       <div className="conversation-field">
-        <span className="conversation-field-label">{tr("conversation.startPeople")}</span>
+        <span className="conversation-field-label ui-meta">{tr("conversation.startPeople")}</span>
         {!loading && participants.length === 0 && (
-          <p className="conversation-start-empty">{tr("conversation.noParticipants")}</p>
+          <p className="conversation-start-empty ui-meta">{tr("conversation.noParticipants")}</p>
         )}
         <ul className="conversation-start-people">
           {participants.map((participant) => (
             <li className="conversation-start-person" key={participant.userId}>
               <span className="person-mark" aria-hidden="true">{personInitials(participant.name || participant.userId)}</span>
-              <span className="conversation-start-person-name" dir="auto">
+              <span className="conversation-start-person-name ui-ellipsis" dir="auto">
                 {participant.name || participant.userId}
               </span>
               <Select

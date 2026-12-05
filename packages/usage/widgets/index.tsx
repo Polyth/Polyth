@@ -30,7 +30,7 @@ import {
 } from "./usage/alertsPrefs.ts";
 import { startUsageAlerts } from "./usage/alertsController.ts";
 import { loadAlertLedgers, saveAlertLedgers } from "./usage/alertLedgerClient.ts";
-import { loadKeepWarm, setKeepWarm } from "./usage/keepWarmClient.ts";
+import { cacheKeepWarmProvider } from "./usage/keepWarmProvider.ts";
 import { requestUsageView } from "./usage/viewRequest.ts";
 import { queryFor, viewerTimezone } from "./usage/UsageDashboard.tsx";
 import { ensureUsageIdentity, prefetchUsageStats } from "./usage/usageStatsClient.ts";
@@ -46,11 +46,11 @@ const PREFETCH_DELAY_MS = 1_500;
  * on the first visit of a fresh tab. Hidden documents never pay for this.
  */
 function scheduleUsagePrefetch(
-  snapshot: () => { activeSessionId: string | null; activeProjectId: string | null },
+  snapshot: () => { workspaceSessionId: string | null; activeProjectId: string | null },
 ): () => void {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return () => undefined;
   const timer = setTimeout(() => {
-    const { activeSessionId, activeProjectId } = snapshot();
+    const { workspaceSessionId: activeSessionId, activeProjectId } = snapshot();
     const prefs = getUsageDashboardPrefs();
     const view = effectiveUsageView(prefs.view, activeSessionId);
     const query = queryFor(view, activeSessionId, activeProjectId, prefs.range, viewerTimezone());
@@ -95,7 +95,7 @@ export default defineWebPackage((host) => () => {
         },
         openSettings: () => host.navigation.openSettingsPage("usage", { itemId: "usage.limits.sources" }),
         openSession: (sessionId) => void host.conversation.openSession(sessionId).catch(() => undefined),
-        keepWarm: { status: (sessionId) => loadKeepWarm(sessionId), start: setKeepWarm },
+        keepWarm: cacheKeepWarmProvider,
         loadLimits: () => loadUsageLimits(),
         refreshLimitSource: (providerId) => refreshUsageLimitSource(providerId),
         cachedLimits: cachedUsageLimits,
@@ -178,7 +178,7 @@ export default defineWebPackage((host) => () => {
         pageId: "usage",
         label: translate("usage.limitSources"),
         description: translate("usage.limitSourcesDescription"),
-        keywords: ["usage", "limits", "provider", "harness", "balance"],
+        keywords: ["usage", "limits", "provider", "harness", "balance", "relay", "accounts"],
         focusTarget: "usage.limits.sources",
       },
     ]),

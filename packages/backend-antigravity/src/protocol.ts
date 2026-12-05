@@ -42,7 +42,7 @@ export const ANTIGRAVITY_CAPABILITIES = {
  * the final authority (it refuses a binary type the selected model cannot
  * read); this conservative family table only decides which attachments Polyth
  * offers. An unrecognized model family is text-only. */
-export const agyModelInputs = (modelID: string): string[] =>
+const agyModelInputs = (modelID: string): string[] =>
   /^gemini-/i.test(modelID) ? ["input:image", "input:pdf", "input:audio"]
     : /^claude-/i.test(modelID) ? ["input:image", "input:pdf"]
       : [];
@@ -88,15 +88,15 @@ export function createAgyDecoder(onFrame: (frame: Record<string, unknown>) => vo
 
 const AGY_EFFORTS = ["low", "medium", "high"];
 
-export const agyModelEffort = (modelID: string): string | undefined =>
+const agyModelEffort = (modelID: string): string | undefined =>
   /-(low|medium|high)$/i.exec(modelID)?.[1]?.toLowerCase();
 
-export const agyBaseModel = (modelID: string): string => {
+const agyBaseModel = (modelID: string): string => {
   const effort = agyModelEffort(modelID);
   return effort ? modelID.slice(0, -(effort.length + 1)) : modelID;
 };
 
-export const agyBaseName = (name: string): string =>
+const agyBaseName = (name: string): string =>
   name.replace(/\s*\((?:low|medium|high)\)$/i, "").trim();
 
 /** `agy models`: slug followed by a human label separated by two spaces or a tab.

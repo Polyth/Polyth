@@ -21,7 +21,7 @@ export interface OwnedRuntimeIncarnation {
   generation: number;
 }
 
-export interface DurableOwnedRuntimeState {
+interface DurableOwnedRuntimeState {
   nextIncarnation(): Promise<OwnedRuntimeIncarnation>;
 }
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -112,4 +112,21 @@ test("package routes use validated request Space and publish only successful pre
   const finalCount = changes.length;
   await pkg.onDisable?.();
   assert.equal(changes.length, finalCount);
+});
+
+test("a failed policy write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-warm-settings-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const space = context("space-a", root);
+  const store = createOpenCodeRuntimePolicyStore((value) => createSpaceStorage(value.storageDir));
+  const first = store.save(space, kept, 0);
+  const directory = join(space.storageDir, "packages/opencode");
+  chmodSync(directory, 0o500);
+  try {
+    assert.throws(() => store.save(space, { ...kept, mode: "off" }, 1), hasCode("storage-unavailable"));
+    assert.deepEqual(store.read(space), first);
+  } finally {
+    chmodSync(directory, 0o700);
+  }
+  assert.equal(store.save(space, { ...kept, mode: "off" }, 1).revision, 2);
 });

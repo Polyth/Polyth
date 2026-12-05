@@ -12,7 +12,7 @@
  *  threshold, past which the gesture is cancelled rather than released. */
 export const SEND_TAP_SLOP_PX = 10;
 
-export interface SendRelease {
+interface SendRelease {
   /** Where the press began, when known. */
   down: { x: number; y: number } | null;
   up: { x: number; y: number };

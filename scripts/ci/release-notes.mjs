@@ -65,15 +65,27 @@ const BRACKET_SECTIONS = {
   debug: "fixes", investigate: "maintenance", investigation: "maintenance",
   analysis: "maintenance", analyse: "maintenance", analyze: "maintenance",
   research: "maintenance", question: "maintenance", idea: "maintenance",
+  // A reported problem and a design write-up name a change, not a tool: an
+  // issue is a bug, a design note ships as an improvement.
+  issue: "fixes", bugreport: "fixes", design: "improvements", mockup: "improvements",
 };
+/**
+ * A session's own commit title often starts with who wrote it —
+ * `Iryna — designer: the top bar island reads the same`. That prefix names a
+ * person and a role, not the change, so it never reaches the public notes.
+ * Only a short name followed by a known role word (designer, developer,
+ * agent…) is stripped, so prose that happens to contain an em dash stays.
+ */
+const SESSION_PREFIX = /^[\p{Lu}][\p{L}'’.-]*(?:\s+[\p{Lu}][\p{L}'’.-]*)?\s+—\s+(?:design|designer|dev|developer|engineer|agent|captain|reviewer|tester|researcher|writer|analyst)s?\s*:\s+(?=\S)/u;
 const VERB_SECTIONS = [
   ["features", /^(add|adds|added|introduce|introduces|support|supports|implement|implements|create|creates|enable|enables|offer|offers|ship|ships|launch|new|дода\S*|додай)$/i],
   ["fixes", /^(fix|fixes|fixed|stop|stops|prevent|prevents|repair|restore|restores|resolve|resolves|correct|avoid|recover|unblock|guard|keep|keeps|don't|never|handle|виправ\S*)$/i],
   ["maintenance", /^(document|documents|docs|test|tests|type|types|refactor|rename|move|extract|bump|pin|upgrade|lint|format|tidy|revert|clean|cleanup|перевір\S*|ci|chore)$/i],
 ];
 /** A commit touching only these paths is maintenance whatever its subject says. */
-const MAINTENANCE_PATH = /(^|\/)(docs?|tests?|__tests__|\.agents|\.github|\.claude|\.pi)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.md$|^AGENTS\.md$|^scripts\/test\/|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|Cargo\.lock)$/;
-const NOISE_SUBJECT = /^(wip\b|fixup!|squash!|amend!|merge (branch|remote-tracking|pull request|origin))/i;
+const MAINTENANCE_PATH = /(^|\/)(docs?|tests?|__tests__|\.agents|\.github|\.claude|\.pi)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.md$|^AGENTS\.md$|^scripts\/|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|Cargo\.lock)$/;
+// "Merge X into Y" is a squashed local merge, not a change a reader can act on.
+const NOISE_SUBJECT = /^(wip\b|fixup!|squash!|amend!|merge (branch|remote-tracking|pull request|origin)\b|merge\b.*\binto\b)/i;
 
 const NOREPLY_LOGIN = /^(?:\d+\+)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))@users\.noreply\.github\.com$/i;
 
@@ -191,7 +203,7 @@ export function commitSummary(body) {
 
 /** { section, title } for a commit: conventional type, then leading verb, then the paths it touched. */
 export function classifyCommit(commit) {
-  let subject = commit.subject.trim();
+  let subject = commit.subject.trim().replace(SESSION_PREFIX, "");
   let section = null;
   const bracketed = BRACKET.exec(subject);
   const bracketSection = bracketed && BRACKET_SECTIONS[bracketed[1].trim().toLowerCase()];
@@ -211,7 +223,11 @@ export function classifyCommit(commit) {
   }
   const files = commit.files ?? [];
   if (files.length > 0 && files.every((file) => MAINTENANCE_PATH.test(file))) section = "maintenance";
-  const title = subject.charAt(0).toUpperCase() + subject.slice(1).replace(/\.$/, "");
+  // A leading word that already carries its own casing (iOS, macOS, eBay, PDF)
+  // keeps it; only an ordinary lowercase or capitalised word is normalised.
+  const firstWord = subject.split(/\s+/)[0] ?? "";
+  const mixedCase = /^\p{Ll}[\p{Lu}]/u.test(firstWord);
+  const title = (mixedCase ? subject : subject.charAt(0).toUpperCase() + subject.slice(1)).replace(/\.$/, "");
   return { section, title };
 }
 

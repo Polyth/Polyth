@@ -53,6 +53,14 @@ export interface ComposerDraftContext extends ComposerDraftSnapshot {
   harnessSuggests?: boolean;
 }
 
+/** `meta.covers` of a `session.timeline.event` contribution that also names
+ *  its `meta.eventTypes`: the seqs of host rows the block for `event` already
+ *  says (the person message that announced it, the link to a chat it
+ *  started). The host leaves those rows undrawn while the contribution is
+ *  registered; it only ever hides a person's message or its own
+ *  started-session link, never agent output, an approval or a question. */
+export type TimelineEventCovers = (event: SessionEvent, events: readonly SessionEvent[]) => readonly number[] | undefined;
+
 export interface SlotRegistration {
   slot: UiSlot;
   id: string;
@@ -186,6 +194,67 @@ export interface CodeBlockActionSlotMeta {
   languages?: readonly string[];
 }
 
+/** What the Add user flow knows when it asks an invite method about the new
+ *  person. The account does not exist yet when `available` and `preferred`
+ *  are asked; it does when `issue` is. */
+export interface InviteMethodContext {
+  /** The person will be a member of the current Space (their preset gives a
+   *  Space role). */
+  member: boolean;
+  /** This server's address as others can open it in a browser, or null when
+   *  the page was opened through an address that only works here
+   *  (`localhost`, a desktop shell). */
+  shareableAddress: string | null;
+}
+
+/** The invitation an invite method made for a new account. */
+export interface InviteMethodInvitation {
+  /** The link to send; the flow shows it with Copy. */
+  url: string;
+  /** When the link stops working, epoch milliseconds. */
+  expiresAt: number;
+  /** The whole message to send, link included, in the viewer's language. */
+  message: string;
+  /** One short line under the link: how it works and when it ends. */
+  note?: string;
+}
+
+/** `meta.inviteMethod` on a `settings.users.invite.methods` contribution: one
+ *  more way for a new person to reach this server besides its web address.
+ *  The Add user flow lists it as a choice ("How will Maria connect?") beside
+ *  the browser, and on Create asks it for the invitation instead of a web
+ *  link. The contribution's `render` is never mounted. */
+export interface InviteMethodSlotMeta {
+  label: string | (() => string);
+  /** One line under the label. */
+  detail: string | (() => string);
+  /** Glyph beside the choice (a host `ui` icon). */
+  icon?: ComponentType<{ className?: string; strokeWidth?: number }>;
+  /** Whether the method can be offered for this person: true, or a short
+   *  sentence saying why not (shown under the disabled choice). Asked when the
+   *  choice step opens; a throw counts as unavailable. */
+  available?: (context: InviteMethodContext) => true | string | Promise<true | string>;
+  /** Choose this method before the browser, e.g. because it works where the
+   *  server's address does not. */
+  preferred?: (context: InviteMethodContext) => boolean;
+  /** Make the invitation for the account just created. A throw is shown as a
+   *  problem and the flow falls back to the temporary password. */
+  issue: (input: InviteMethodContext & {
+    accountId: string;
+    /** The name the person was added with. */
+    name: string;
+  }) => Promise<InviteMethodInvitation>;
+  /** What became of the invitations it made, for the people list in
+   *  Settings → Users: whose link is still unopened and who joined through
+   *  one. Asked when the page loads; a throw shows nothing. */
+  invitations?: () => Promise<InviteMethodInvitations>;
+}
+
+export interface InviteMethodInvitations {
+  pending: Array<{ accountId: string; expiresAt: number }>;
+  joined: Array<{ accountId: string; at: number }>;
+}
+
 /** Context the host gives every `session.code.actions` contribution. Render a
  *  small ghost `Button` (size "sm"), or nothing when the action does not apply.
  *  `sessionId` is absent when the block is shown outside a chat. The host never
@@ -283,6 +352,38 @@ export type {
   PackageOnboardingStep,
   PackageOnboardingTour,
 } from "@polyth/contracts";
+
+/** The interface tour's own steps a package step can follow. */
+export type ShellIntroHostStep =
+  | "welcome"
+  | "start"
+  | "projects"
+  | "add-project"
+  | "top-rail"
+  | "right-rail"
+  | "drag"
+  | "customize"
+  | "appearance";
+
+/** A step a package adds to the first-open interface tour, for a feature a
+ *  new person should know about from the start. The step leaves with the
+ *  package. Copy is translation keys from the package's own catalog. */
+export interface ShellIntroStepContribution {
+  /** Unique and package-qualified, e.g. `memory.where`. */
+  id: string;
+  /** The tour step this one comes after. When that step is not shown, the
+   *  step keeps its place among the ones that are. */
+  after: ShellIntroHostStep;
+  title: string;
+  body: string;
+  /** CSS selectors tried in order; the first visible element gets the arrow.
+   *  None (or none visible) centres the card. */
+  anchors?: readonly string[];
+  /** Side of the target the card prefers. Defaults to `bottom`. */
+  prefer?: "right" | "left" | "bottom" | "top";
+  /** The phone shell's copy and targets, or `skip` to leave the step out there. */
+  phone?: "skip" | { title?: string; body?: string; anchors?: readonly string[] };
+}
 
 export interface WidgetDefinition {
   id: string;
@@ -863,6 +964,10 @@ export interface SettingsPageDefinition {
 export interface WebStoreSnapshot {
   activeProjectId: string | null;
   activeSessionId: string | null;
+  /** The chat project-scoped work runs in. Null on a new chat, and while the
+   * open chat belongs to no project (a chat between people): send this, never
+   * `activeSessionId`, together with `activeProjectId`. */
+  workspaceSessionId: string | null;
   activeView: string;
   overlay: string | null;
   railPlugin: string | null;
@@ -1367,6 +1472,134 @@ export interface WebMediaViewerProps {
   className?: string;
 }
 
+/** Where a media viewer was opened from: the chat whose message or draft
+ *  holds the item, or the active chat when the surface has none of its own. */
+export interface MediaViewerContext {
+  projectId: string | null;
+  sessionId: string | null;
+}
+
+export interface MediaViewerModeProps {
+  /** The image on screen. */
+  item: WebMediaItem;
+  context: MediaViewerContext;
+  /** Leave the mode and stay in the viewer. */
+  exit(): void;
+  /** Close the whole viewer. */
+  closeViewer(): void;
+}
+
+/**
+ * A way to work on the image a host media viewer shows, added by a package:
+ * the viewer draws one button per mode in its bar and, while a mode is on,
+ * mounts the mode's `Overlay` over the image box and its `Actions` under the
+ * stage, and suspends its own zoom, paging and pull-to-dismiss gestures. The
+ * host owns the button, the pressed state and the keys; one mode is on at a
+ * time and paging to another item keeps it on where it is available.
+ * Offered for images only, in every viewer the host opens for its own
+ * surfaces (chat images, message and draft attachments); a package viewer
+ * that draws its own overlay (`MediaViewer renderOverlay`) offers none.
+ */
+export interface MediaViewerMode {
+  /** Unique among modes; a second registration of the id is refused. */
+  id: string;
+  /** Button label, read at render time so it follows the language. */
+  label(): string;
+  icon: WebIconComponent;
+  order?: number;
+  /** One letter that toggles the mode while the viewer has the keyboard and
+   *  no field is being typed in, e.g. `"c"`. */
+  shortcut?: string;
+  /** False hides the mode for this item. */
+  isAvailable?(item: WebMediaItem, context: MediaViewerContext): boolean;
+  /** True opens the viewer with the mode already on for this item, e.g. an
+   *  image the person has unfinished work on. */
+  startsOn?(item: WebMediaItem, context: MediaViewerContext): boolean;
+  /** Drawn over the image, inside the zoomed frame and sized to the rendered
+   *  image box, so percentage coordinates land on image pixels. */
+  Overlay: ComponentType<MediaViewerModeProps>;
+  /** Controls in the row under the stage while the mode is on. */
+  Actions?: ComponentType<MediaViewerModeProps>;
+  ownerPackageId?: string;
+}
+
+/** The message draft a package adds files to: a chat's, or the unsent new
+ *  chat's (`sessionId: null`). */
+export interface ConversationDraftTarget {
+  projectId: string;
+  sessionId: string | null;
+}
+
+/** One file waiting in a message draft. */
+export interface ConversationDraftAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** Project-relative path of the stored copy, which is what the agent reads. */
+  path?: string;
+  url?: string;
+}
+
+export type ConversationAttachResult =
+  | { ok: true; attachment: ConversationDraftAttachment }
+  | { ok: false; reason: string };
+
+/** One element of a page snapshot. Every string comes from the page: treat it
+ *  as data and render it as text only. */
+export interface WebPageElement {
+  selector?: string;
+  /** Lowercase tag name. */
+  tag: string;
+  role?: string;
+  /** Accessible name, shortened. */
+  name?: string;
+  /** Visible text, shortened; never what a person typed into a field. */
+  text?: string;
+  /** The element's box in CSS pixels of the snapshot's viewport. */
+  rect: { x: number; y: number; width: number; height: number };
+}
+
+/** A frozen picture of what a page showed at one moment, with the elements
+ *  on it. Marks made on the picture name elements from this list, so nothing
+ *  drifts when the live page moves on. */
+export interface WebPageSnapshot {
+  id: string;
+  /** Null when the page may not be captured as pixels; `elements` is then
+   *  all there is. `url` is fetched with the person's own session. */
+  image: { url: string; width: number; height: number } | null;
+  title: string;
+  /** Without credentials, query or hash. */
+  url: string;
+  viewport: { width: number; height: number };
+  scroll: { x: number; y: number };
+  capturedAt: string;
+  /** In document order. */
+  elements: readonly WebPageElement[];
+  /** The tab, as the agent's browser tool names it. */
+  tabId: string;
+}
+
+/** The page a browser surface shows, as the `browser.page.actions` slot hands
+ *  it to a contribution. */
+export interface WebPageHandle {
+  /** The tab; stable while it lives. */
+  id: string;
+  /** Freeze what the tab shows now. Rejects with a message for the person
+   *  when there is no page or it cannot be read. */
+  snapshot(): Promise<WebPageSnapshot>;
+}
+
+/** Context of the `browser.page.actions` slot. */
+export interface WebPageActionsContext {
+  projectId: string;
+  /** Null for a chat that has not been saved yet. */
+  sessionId: string | null;
+  page: WebPageHandle;
+  /** The toolbar has room for icons only. */
+  compact: boolean;
+}
+
 export interface ConversationSeed {
   title?: string;
   draft?: string;
@@ -1375,6 +1608,47 @@ export interface ConversationSeed {
   repositoryIds?: string[];
   /** Preselect a managed isolated workspace, created only on first send. */
   isolate?: boolean;
+}
+
+/** An extra action beside Continue while a person chooses messages of a
+ *  conversation between people. The host draws the button. */
+export interface ConversationSelectionAction {
+  /** Unique within the shell; prefix it with the package id. */
+  id: string;
+  label(): string;
+  order?: number;
+  /** Whether the current choice suits it. The host already disables it while
+   *  nothing is chosen. */
+  enabled?(seqs: readonly number[]): boolean;
+  run(selection: {
+    sessionId: string;
+    /** Chosen `person/message` seqs in conversation order. */
+    seqs: readonly number[];
+    /** Leaves the selection mode, once the action no longer needs it. */
+    done(): void;
+  }): void;
+}
+
+/** The host's "start a session from this conversation" dialog, prefilled. The
+ *  person still reviews it, picks the model and confirms. */
+export interface ConversationStartRequest {
+  /** The conversation. */
+  sessionId: string;
+  sourceSeqs: readonly number[];
+  title?: string;
+  /** Prefills the instruction. */
+  prompt?: string;
+  /** Preselects the project of a conversation that belongs to none. */
+  projectId?: string;
+  /** Whom the new chat starts shared with: the conversation's people (the
+   *  default, as the person's own Start session) or nobody, a private chat. */
+  participants?: "conversation" | "none";
+  /** The start's idempotency key. A repeat with the same key in the same
+   *  conversation answers the session already started instead of making
+   *  another. Absent: the dialog makes one per request intent. */
+  clientOperationId?: string;
+  /** The new session exists. */
+  onStarted?(sessionId: string): void;
 }
 
 export interface WebErrorAction {
@@ -1535,8 +1809,55 @@ export interface MarkdownFenceAction {
   label(): string;
   icon: WebIconComponent;
   order?: number;
-  run(input: MarkdownFenceActionInput): void | Promise<void>;
+  /** A one-shot action. An action has `run`, `Layer`, or both; one with
+   *  neither is refused. */
+  run?(input: MarkdownFenceActionInput): void | Promise<void>;
+  /** A mode instead of a one-shot: the renderer keeps the button pressed
+   *  while the mode is on and mounts `Layer` over the block's content. The
+   *  layer stays mounted while the mode is off, so what it drew stays visible;
+   *  `run`, when also given, is not called for the toggle. A renderer that
+   *  cannot mount layers shows no button for a layer-only action. */
+  Layer?: ComponentType<MarkdownFenceLayerProps>;
   ownerPackageId?: string;
+}
+
+/** An element of a block's content, as the renderer reports it to a layer.
+ *  Text comes from content an agent wrote: treat it as data. */
+export interface MarkdownFenceElement {
+  /** Locator inside the block's document, good for `locate` while the
+   *  content does not change. */
+  path: string;
+  /** Lowercase tag name. */
+  tag: string;
+  role?: string;
+  /** Visible text or accessible name, shortened. */
+  text?: string;
+  /** The element's box in CSS pixels from the layer's top-left corner. */
+  rect: { x: number; y: number; width: number; height: number };
+}
+
+/** How a layer looks into content it cannot touch (a sandboxed frame). */
+export interface MarkdownFenceInspector {
+  /** The element under a point given in CSS pixels from the layer's top-left
+   *  corner; null when there is none or the content does not answer. */
+  elementAt(x: number, y: number): Promise<MarkdownFenceElement | null>;
+  /** Where elements found earlier are now, in the order asked; null for one
+   *  that is gone. */
+  locate(paths: readonly string[]): Promise<readonly (MarkdownFenceElement | null)[]>;
+  /** The content moved or changed size (scroll, resize, reload): boxes a
+   *  layer holds may be stale. */
+  subscribe(listener: () => void): Unregister;
+}
+
+export interface MarkdownFenceLayerProps {
+  input: MarkdownFenceActionInput;
+  /** True while the person has the mode on. */
+  active: boolean;
+  /** Turn the mode off. */
+  exit(): void;
+  /** Null when the renderer cannot look into the content right now (the
+   *  block shows its source, or has not started). */
+  inspector: MarkdownFenceInspector | null;
 }
 
 /** A package's way to group the session lists. Pure functions of a session
@@ -1619,6 +1940,9 @@ export interface WebPackageHost {
    *  for older hosts; package entries should feature-detect it. */
   onboarding?: {
     registerTour(tour: PackageOnboardingTour): Unregister;
+    /** Adds a step to the first-open interface tour. Optional for older
+     *  hosts; feature-detect it. */
+    registerShellIntroStep?(step: ShellIntroStepContribution): Unregister;
   };
   projectSettings: {
     register(contribution: ProjectSettingsContribution): Unregister;
@@ -1678,6 +2002,13 @@ export interface WebPackageHost {
     revealComposer?(): void;
     startNewSession(projectId: string, seed?: ConversationSeed): void;
     openSession(sessionId: string): Promise<void>;
+    /** Add an action to the conversation message selection bar. Optional for
+     * older hosts. */
+    registerSelectionAction?(action: ConversationSelectionAction): Unregister;
+    /** Open the start-session dialog over the conversation on screen. False
+     * when it cannot be opened (not a conversation the reader may work in, or
+     * no messages). Optional for older hosts. */
+    openConversationStart?(request: ConversationStartRequest): boolean;
     /** Reveal a visible canonical message, paging older history if needed.
      * False means the target could not be displayed. Optional for older hosts. */
     revealEvent?(sessionId: string, eventSeq: number, options?: {
@@ -1687,7 +2018,12 @@ export interface WebPackageHost {
        *  alone is shown when the text is no longer in it. */
       passage?: string;
     }): Promise<boolean>;
-    send(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" }): Promise<boolean>;
+    /** Send text to a conversation without the composer. While a turn runs,
+     * `queue` waits behind it, `interrupt` stops it and sends, and `steer`
+     * adds the text to the running turn (a harness that cannot steer stops
+     * the turn and sends it instead). `steer` is absent on older hosts, which
+     * treat it as a plain send. */
+    send(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" | "steer" }): Promise<boolean>;
     /** Stream a spoken transcript into the mounted composer as a run-scoped
      * span (a draft, never a canonical turn). False when no composer took it.
      * Optional for older hosts. */
@@ -1699,6 +2035,28 @@ export interface WebPackageHost {
      * later composer. `delivery` chooses the follow-up mode while a turn runs
      * (the user's setting otherwise). Optional for older hosts. */
     submitDraft?(options?: { delivery?: "queue" | "steer" | "interrupt" }): boolean;
+    /** Store a file in the project's inbox and add it to a message draft as
+     * an ordinary attachment: it shows in the composer's tray, the person can
+     * remove it, and it leaves with their next Send. Never sends. Refused
+     * past the per-message limit. Optional for older hosts. */
+    attachFile?(target: ConversationDraftTarget, file: File, options?: { name?: string }): Promise<ConversationAttachResult>;
+    /** Take one attachment out of a draft (the stored copy stays). A no-op
+     * for an id that is not there. Optional for older hosts. */
+    detachAttachment?(target: ConversationDraftTarget, id: string): void;
+    /** The files waiting in a draft. The same array until the draft changes,
+     * so it can be a `useSyncExternalStore` snapshot; pair it with
+     * `subscribeDraftAttachments`. An attachment that is gone was sent or
+     * removed. Optional for older hosts. */
+    draftAttachments?(target: ConversationDraftTarget): readonly ConversationDraftAttachment[];
+    subscribeDraftAttachments?(target: ConversationDraftTarget, listener: () => void): Unregister;
+  };
+  /** Host media viewer extension seams. Optional for older hosts. */
+  media?: {
+    /** Add a mode to the host's image viewers. */
+    registerViewerMode(mode: MediaViewerMode): Unregister;
+    /** The registered modes, ordered. The same array until the list changes. */
+    viewerModes(): readonly MediaViewerMode[];
+    subscribeViewerModes(listener: () => void): Unregister;
   };
   navigation: {
     setActiveView(view: string): void;

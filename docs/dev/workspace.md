@@ -146,9 +146,14 @@ a return rather than a discard. The Git package contributes the matching
 session-menu entry through `sidebar.session.actions` (desktop row menu and the
 phone Navigator's and overview Recent rows' hold menus): it reads isolation status when the menu
 opens and offers **Return to {branch}** with nothing to integrate,
-**Integrate into {branch}** (confirm, then the full merge-back) when the card's
-merge is allowed, or opens the session so the isolation card can explain a
-conflict, delegated work or an unavailable destination.
+**Integrate into {branch}** (confirm, then the full merge-back) whenever there
+are changes. The entry always merges, even when the status read predicted a
+refusal (conflict, overlapping edits in the destination, delegated work, an
+unavailable destination): the server re-checks. While the request runs the
+row's `IsolationListBadge` swaps its lock for a spinner, then lands as the
+green merged mark (`isolationIntegrating.ts`); a refusal shows the server's
+reason with **Open chat**, which opens the session as a row tap does so its
+isolation card can offer the way forward.
 
 An existing ordinary chat can move into isolation:
 `POST /api/isolation/:sessionId/isolate` (`isolateSession`). The session menu
@@ -376,6 +381,24 @@ resolve action for both kinds of conflict. Once pressed, the conflict card
 hides while the agent's resolve turn runs. When that turn ends, the card retries
 the merge on its own. If the merge conflicts again, the card comes back.
 
+The conflict card lists the conflicted files as rows of one dock-card well:
+the file's name, then its folder (dropped on a narrow card), each row opening
+the Conflicts view at that file. Past five files it shows four and a
+**+N more** row that opens the view at the first file left out. Pending
+delegated agents use the same rows and open the agent's chat.
+
+The model that runs the resolve turn is one more row under the files
+(**Model · Same as the chat · [model ⌄]**). Only the conflict card shows it,
+and only while the AI resolve is on offer: a plain merge is Git work and has no
+model to choose. The row's control is the composer's model chip for the
+session's own harness (no other harness's models: the resolve turn never
+switches the route), so picking opens a popover and nothing unfolds inside the
+card. A pick goes to `POST /api/isolation/:sessionId/resolve` as
+`{ model: { providerID, modelID, variant? } }`; the route checks its shape and
+the session service validates it against the harness catalog when the turn is
+admitted. Like a model picked in the composer, it stays the chat's model after
+the resolve, and the row says so (**The chat continues on it**).
+
 ### Package-started isolated sessions
 
 `SERVER_SESSION_ISOLATION.createIsolatedSession` is the server form of the new
@@ -474,9 +497,11 @@ push outcome as a notification because the landing leaves with the isolation.
 With no default target the primary is **Choose a branch**; a recorded
 conflict makes it **Review conflicts**.
 
-The isolation card keeps its two-plus-one shape (Review / Commit and push over
-one full-width primary). Where the work goes is a quiet **Destination {branch} ·
-Change** row under the title, collapsed by default. Expanding it lists
+The isolation card is a dock card ([design-system.md, Dock
+cards](design-system.md#dock-cards)) and keeps its two-plus-one shape (Review /
+Commit and push over one full-width primary on a narrow card). Where the work
+goes is a **Destination {branch} · Change** row in the card's quiet well under
+the title, collapsed by default. Expanding it lists
 "Checked out" branches first (the recorded target, the origin checkout marked
 "Started here", each with its path), then "Other branches" from
 `status.branches` ("A checkout opens first"); a filter appears above eight
@@ -505,6 +530,18 @@ the agent having resolved the conflict, so the card does not flicker between
 `canMerge` is offered again (merge-back accepts the `conflict` state). The card
 shows a conflict the projection records at once, never an earlier "Changes
 ready" answer; its actions still wait for the server's status read.
+
+When the target's history was rewritten under the isolation (a `pull
+--rebase`, as Pull does, or any force-move), the commits the isolation started
+from exist on the target only under new ids, so Git's merge base falls back to
+an older shared commit and a plain merge would re-apply all of them against
+their rewritten copies: every later target edit to them reads as a false
+conflict, and a clean merge can resurrect what the target removed. Merge-back
+and the conflict preview then merge from the isolation's `baseCommit` instead
+(`mergeSquash`/`mergeConflicts` `base`, a cherry-pick of `baseCommit` →
+snapshot), so only the session's own work is applied. This holds only while
+`baseCommit` is not reachable from the target, the snapshot still descends from
+it and never took in newer target history; otherwise Git's merge base is used.
 
 The merge runs in a throwaway integration checkout, so the session's working
 tree never shows conflict markers. `GET /api/isolation/:sessionId/conflicts`
@@ -1013,8 +1050,15 @@ runtime test does not establish native process release or device behavior.
 
 ### Isolated integration commit messages
 
-Git generates the integration commit message from the staged squash diff before
-publishing the target ref. The Space's commit settings
+When exactly one ordinary (non-merge) commit sits between the target head and
+the isolated snapshot — the session committed once and left nothing uncommitted —
+the squash reuses that commit's full message and the generator is not called
+(`singleCommitMessage`, logged as `isolation commit-message-carried`). Several
+commits, a merge commit, or uncommitted work (which adds the snapshot commit)
+take the generated message below.
+
+Otherwise Git generates the integration commit message from the staged squash
+diff before publishing the target ref. The Space's commit settings
 (`packages/git/src/commitSettings.ts`, `/api/git/commit-settings`, revision-checked;
 GET also returns `canEdit`, PUT is Space-admin only because every member's
 integrations run with them) hold two things:

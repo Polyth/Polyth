@@ -14,7 +14,7 @@ import { resolveModelSelection } from "@polyth/contracts";
 import type { RuntimeMutationStore } from "@polyth/session";
 import { oneShot } from "./oneshot.ts";
 
-export interface SmallModelCompleteOptions {
+interface SmallModelCompleteOptions {
   cwd: string;
   prompt: string;
   systemPrompt?: string;
@@ -39,7 +39,7 @@ const FALLBACK_CONTEXT_TOKENS = 32_000;
 const PROMPT_OVERHEAD_TOKENS = 256;
 const CHARS_PER_TOKEN = 3.6;
 
-export type SmallModelRef = ModelRef & { harnessId?: string };
+type SmallModelRef = ModelRef & { harnessId?: string };
 
 /** Read the browser-owned small-model preference from an account settings blob. */
 export function smallModelPreference(settings: unknown): SmallModelRef | undefined {
@@ -232,7 +232,7 @@ const fail: SmallModelFailure = (options, stage, error) => {
   throw error;
 };
 
-export interface SmallModelServiceOptions {
+interface SmallModelServiceOptions {
   /** The configured small model is not (or no longer) offered by its provider;
    * the shared model catalog that offered it is stale. Advisory only. */
   modelCatalogStale?(signal: { harnessId?: string; reason: "small-model-invalid-model" }): void;

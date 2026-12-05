@@ -29,12 +29,12 @@ export interface AgyStagedAttachments {
   urls: string[];
 }
 
-export type AgyAttachmentResult =
+type AgyAttachmentResult =
   | { ok: true; text: string; staged: AgyStagedAttachments }
   | { ok: false; code: "invalid-attachment" | "unsupported"; message: string };
 
 export const AGY_ATTACHMENT_MAX_BYTES = 64 * 1024 * 1024;
-export const AGY_ATTACHMENT_TURN_MAX_BYTES = 128 * 1024 * 1024;
+const AGY_ATTACHMENT_TURN_MAX_BYTES = 128 * 1024 * 1024;
 export const AGY_ATTACHMENT_MAX_COUNT = 50;
 /** Turn directories kept so a later turn can reopen an earlier attachment. */
 const RETAINED_TURNS = 24;
@@ -121,7 +121,7 @@ const prune = async (root: string): Promise<void> => {
     .map((entry) => rm(join(root, entry.name), { recursive: true, force: true })));
 };
 
-export interface StageAttachmentsInput {
+interface StageAttachmentsInput {
   /** Private per-runtime directory; the CLI is launched with it as `--add-dir`. */
   root: string;
   turnId: string;

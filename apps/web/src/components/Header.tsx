@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { formatCombo } from "@polyth/hotkeys";
 import {
-  getState, useOpenPage, useStore, workspaceProjectId,
+  getState, useOpenPage, useStore, workspaceProjectId, workspaceSessionId,
   openSettingsPage, setOverlay, setRailPlugin, setSidebarOpen,
   toggleWorkspacePane,
 } from "../store.ts";
@@ -21,8 +21,9 @@ import {
   useWorkspaceMode,
 } from "../widgets/workspaceMode.ts";
 import {
-  CompassIcon, EditIcon, IconButton, InfoIcon, LinkIcon, Menu, MenuIcon, ServerIcon, SessionIcon, SettingsIcon,
+  CompassIcon, EditIcon, GlobeIcon, IconButton, InfoIcon, LinkIcon, Menu, MenuIcon, ServerIcon, SessionIcon, SettingsIcon,
 } from "./ui/index.ts";
+import { SPACES_SECTIONS_SLOT, SPACES_SETTINGS_PAGE } from "./spaceMenu.tsx";
 import { onRemoteDesktopSurface } from "../desktopBridge.ts";
 import { canSwitchDesktopServer, switchDesktopServer } from "../nativeConnections.ts";
 import DesktopServerSwitcher from "./DesktopServerSwitcher.tsx";
@@ -182,6 +183,7 @@ function DrawerTrigger() {
       label={tr("header.openProjectsAndSessions")}
       size="lg"
       className="header-drawer-btn"
+      data-draft-landing="navigator"
       aria-controls="polyth-session-drawer"
       aria-expanded={open}
       onClick={() => {
@@ -452,7 +454,7 @@ export function HeaderActionsRail({ projectId, sessionId, workspaceMode, orienta
 
 /** The Polyth mark: Home. The full-height layouts have no mark in their
  *  navigator columns, so the rail starts with its own controls. */
-export function ShellBrand({ className = "header-brand" }: { className?: string }) {
+function ShellBrand({ className = "header-brand" }: { className?: string }) {
   return (
     <button className={className} aria-label={tr("header.polythHome")} onClick={() => switchWorkspaceMode("chat")}>
       <img className="polyth-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" />
@@ -466,6 +468,7 @@ export function UserMenu({ account, editing, className = "" }: {
   editing: boolean;
   className?: string;
 }) {
+  const canJoinServer = useSlotHasContent(SPACES_SECTIONS_SLOT);
   return (
     <div className={`header-user-menu${className ? ` ${className}` : ""}`}>
       <Menu
@@ -476,6 +479,11 @@ export function UserMenu({ account, editing, className = "" }: {
           "separator",
           { id: "account", label: tr("header.yourAccount"), icon: SessionIcon, onSelect: () => openSettingsPage("users", { itemId: OWN_ACCOUNT_TARGET }) },
           { id: "polyth-link", label: tr("header.polythLink"), icon: LinkIcon, onSelect: () => openSettingsPage("tunnel") },
+          // Joining another server's Spaces is a package section of Settings →
+          // Spaces; the deep link lands on its pairing-link field.
+          ...(canJoinServer
+            ? [{ id: "join-server", label: tr("header.joinServer"), icon: GlobeIcon, onSelect: () => openSettingsPage(SPACES_SETTINGS_PAGE, { sectionId: "join" }) }]
+            : []),
           ...(canSwitchDesktopServer()
             ? [{ id: "switch-server", label: tr("sidebar.switchServer"), icon: ServerIcon, onSelect: () => switchDesktopServer() }]
             : []),
@@ -508,6 +516,7 @@ export default function Header() {
   const pageOpen = useOpenPage() !== null;
   const activeSession = useStore((s) => s.sessions.find((x) => x.id === s.activeSessionId) ?? null);
   const session = pageOpen ? null : activeSession;
+  const scopedSessionId = useStore(workspaceSessionId);
   const project = useStore((s) => s.projectRegistry.projects.find((p) => p.id === workspaceProjectId(s)) ?? null);
   // A lone Personal project is not shown as a project (personalProject.ts).
   const soloPersonal = useStore((s) => soloPersonalProject(s.projectRegistry.projects) !== null);
@@ -528,15 +537,15 @@ export default function Header() {
   const fullHeight = shell.layout !== "classic";
   const chatSurface = workspaceContentMode === "chat" && view === "session";
   const occupancy = useHeaderOccupancy(mode === "wide" && session !== null);
-  // The bare layout keeps only the chat title over the conversation (and the
-  // Space switcher, when there is a Space to switch to); its tools, actions
+  // The bare layout keeps only the chat title over the conversation (with the
+  // Space mark in it, when there is a Space to switch to); its tools, actions
   // and account live in the columns (ShellDock.tsx).
   const spaces = useSpaces();
-  // SpaceSwitcher loads the list when it mounts; the bare bar has to know
-  // whether there is a choice before it can mount one.
-  const bareLayout = shell.layout === "bare";
-  useEffect(() => { if (bareLayout) void loadSpaces(); }, [bareLayout]);
-  const multiSpace = spaces.status === "ready" && spaces.spaces.length > 1;
+  // The Space mark sits in the chat title, and the Space is the title without
+  // a chat: the bar has to know whether there is a choice before it can mount one.
+  useEffect(() => { void loadSpaces(); }, []);
+  // Another server's Space the person joined is a choice too.
+  const multiSpace = spaces.status === "ready" && spaces.spaces.length + spaces.joined.length > 1;
   const showTitle = session !== null && shell.title;
   // Two chats side by side: each pane names its own chat (SessionSplitView),
   // so the bar keeps only the overview, opened from the focused pane's title.
@@ -566,15 +575,11 @@ export default function Header() {
       {shell.layout === "bare" && (
         <div ref={occupancy.leadingRef} className="header-left-cluster">
           <DesktopServerSwitcher />
-          <SpaceSwitcher />
         </div>
       )}
       {shell.layout !== "bare" && !(compact && chatSurface) && <div ref={occupancy.leadingRef} className="header-left-cluster">
         {shell.layout === "classic" && <ShellBrand />}
         <DesktopServerSwitcher />
-        {/* Quiet by design: it renders only when more than one Space
-            exists, and reads as a caption beside the brand. */}
-        <SpaceSwitcher />
         {/* Chat, Canvas and the workbench profiles, in the person's order;
             each can be hidden (HeaderViewTabs.tsx, viewTabs.ts). */}
         {(!compact || !chatSurface || workspaceMode === "edit") && <HeaderViewTabs editing={workspaceMode === "edit"} />}
@@ -587,6 +592,9 @@ export default function Header() {
         <DesktopSessionStatus
           showTrigger={showSessionStatus}
           leading={<SessionBack sessionId={session.id} presentation="bar" />}
+          // The Space is the mark inside the title's capsule. It renders
+          // only when there is more than one Space to choose from.
+          mark={<SpaceSwitcher />}
           trailing={sessionStatusContribution}
           caption={[
             compact ? projectName : undefined,
@@ -594,6 +602,12 @@ export default function Header() {
             session.sharing?.owner ? tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) }) : undefined,
           ].filter(Boolean).join(" · ") || undefined}
         />
+      )}
+      {/* With no chat open the Space is the title: its capsule stands where the chat's goes. */}
+      {!showTitle && multiSpace && !(compact && chatSurface) && (
+        <div className="desktop-session-status desktop-session-status--space">
+          <div className="desktop-session-status-row"><SpaceSwitcher placement="lone" /></div>
+        </div>
       )}
       {compact && chatSurface && !session && (
         <div className="header-compact-title">
@@ -603,7 +617,7 @@ export default function Header() {
       <span className="header-spacer" />
       {shell.layout !== "bare" && <div ref={occupancy.trailingRef} className="header-trailing-cluster">
         {(!compact || !chatSurface) && shell.actions === "bar" && (
-          <HeaderActionsRail projectId={project?.id ?? null} sessionId={session?.id ?? null} workspaceMode={workspaceMode} />
+          <HeaderActionsRail projectId={project?.id ?? null} sessionId={pageOpen ? null : scopedSessionId} workspaceMode={workspaceMode} />
         )}
         {compact && <MobileNavigationRail />}
         {(!compact || !chatSurface) && shell.account === "bar" && <UserMenu account={account} editing={workspaceMode === "edit"} />}

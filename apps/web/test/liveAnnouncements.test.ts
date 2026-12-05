@@ -4,7 +4,6 @@
 // value (null clears); the shared region owns the clearing.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { register } from "node:module";
 import { Window } from "happy-dom";
 
@@ -22,7 +21,6 @@ Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configura
 
 register("./tsxHooks.mjs", import.meta.url);
 
-const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 
 test("a resolved status clears the polite live region instead of stranding text", async () => {
   const { act, createElement } = await import("react");

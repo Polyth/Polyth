@@ -19,7 +19,7 @@ const MODIFIER_VK: Record<Modifier, number> = { ctrl: 0x11, alt: 0x12, shift: 0x
 /** Keys that need KEYEVENTF_EXTENDEDKEY, or Windows reads them as the numpad. */
 const EXTENDED = new Set([0x2d, 0x2e, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x5b]);
 
-export interface WindowsKeyPress { vk: number; modifiers: number[]; extended: number[] }
+interface WindowsKeyPress { vk: number; modifiers: number[]; extended: number[] }
 
 export const windowsKeyPress = (chord: KeyChord): WindowsKeyPress => {
   const modifiers = new Set(chord.modifiers);
@@ -231,7 +231,7 @@ try {
 
 const ENCODED = Buffer.from(POWERSHELL, "utf16le").toString("base64");
 
-export const windowsRequestStep = (step: InputStep): Record<string, unknown> => {
+const windowsRequestStep = (step: InputStep): Record<string, unknown> => {
   const modifierKeys = (modifiers: readonly Modifier[]) => modifiers.map((modifier) => MODIFIER_VK[modifier]);
   switch (step.kind) {
     case "key":
@@ -245,7 +245,7 @@ export const windowsRequestStep = (step: InputStep): Record<string, unknown> => 
   }
 };
 
-export interface WindowsDriverOptions {
+interface WindowsDriverOptions {
   env?: NodeJS.ProcessEnv;
   run?: CommandRunner;
 }

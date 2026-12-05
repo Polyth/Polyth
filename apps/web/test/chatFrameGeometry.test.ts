@@ -18,7 +18,7 @@ if (!CHROME && process.env.POLYTH_REQUIRE_CHROMIUM === "1") {
   throw new Error("This layout test requires an installed Chromium (set POLYTH_CHROMIUM_PATH).");
 }
 
-const LOOKS = ["standard", "paper", "line", "air", "monolith", "monolith-reverse", "obsidian", "editorial"];
+const LOOKS = ["standard", "paper", "monolith"];
 const VIEWPORTS = [{ width: 430, height: 932 }, { width: 320, height: 568 }, { width: 932, height: 430 }];
 const read = (path: string) => readFileSync(resolve(import.meta.dirname, `../src/${path}`), "utf8");
 // main.tsx's order; component sheets arrive with the app graph, after the core.
@@ -225,17 +225,12 @@ for (const viewport of VIEWPORTS) {
     test(`${name}: activity blocks stand on the frame`, { skip: !CHROME }, async () => {
       const page = await fixture(look, viewport, CLOSED_WINDOW);
       const m = await measure(page);
-      if (look === "air") {
-        // Air's summary is a pill that hugs its words: its edge is on the frame.
-        near(m.pillLeft, m.prose.left, "the pill starts on the prose edge");
-      } else {
-        near(m.markLeft, m.prose.left, "the mark starts on the prose edge");
-        near(m.chevronRight, m.prose.right, "the chevron ends on the prose edge");
-        near(m.liveChevronRight, m.chevronRight, "Stop does not move a live block's chevron");
-        assert.ok(m.stopRight <= m.liveChevronLeft, `Stop stands before the chevron: ${m.stopRight} vs ${m.liveChevronLeft}`);
-        near(m.stepIconLeft, m.openTitleLeft, "steps start on the title column");
-        near(m.stepChevronRight, m.chevronRight, "step chevrons share the block's column");
-      }
+      near(m.markLeft, m.prose.left, "the mark starts on the prose edge");
+      near(m.chevronRight, m.prose.right, "the chevron ends on the prose edge");
+      near(m.liveChevronRight, m.chevronRight, "Stop does not move a live block's chevron");
+      assert.ok(m.stopRight <= m.liveChevronLeft, `Stop stands before the chevron: ${m.stopRight} vs ${m.liveChevronLeft}`);
+      near(m.stepIconLeft, m.openTitleLeft, "steps start on the title column");
+      near(m.stepChevronRight, m.chevronRight, "step chevrons share the block's column");
       near(m.threadX, m.openMarkCentre, "the thread hangs from the mark's centre", 1);
       await page.context().close();
     });

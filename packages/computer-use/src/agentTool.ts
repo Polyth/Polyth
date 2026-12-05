@@ -13,7 +13,7 @@ export const COMPUTER_USE_PACKAGE_ID = "computer-use";
 export const COMPUTER_TOOL_ID = `${COMPUTER_USE_PACKAGE_ID}.computer`;
 export const COMPUTER_TOOL_NAME = "polyth_computer";
 
-export interface ComputerAgentRuntime {
+interface ComputerAgentRuntime {
   execute(context: ToolExecutionContext, request: ComputerRequest): Promise<ComputerResult>;
 }
 

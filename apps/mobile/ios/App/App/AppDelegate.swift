@@ -159,6 +159,7 @@ private final class PolythQRScannerViewController: UIViewController, AVCaptureMe
             throw PolythLinkFailure(code: "camera-unavailable")
         }
         session.addInput(input)
+        tuneForCloseCodes(camera)
 
         let output = AVCaptureMetadataOutput()
         guard session.canAddOutput(output) else {
@@ -176,6 +177,36 @@ private final class PolythQRScannerViewController: UIViewController, AVCaptureMe
         preview.frame = view.bounds
         view.layer.insertSublayer(preview, at: 0)
         previewLayer = preview
+    }
+
+    /// A pairing code on a computer screen is a few centimetres wide, and the
+    /// main camera of a recent iPhone Pro cannot focus closer than about 20 cm,
+    /// where such a code is too small to read. As Apple's barcode-scanning
+    /// sample does, zoom in just enough that a code of `codeWidth` fills
+    /// `fill` of the frame at the closest distance the camera can focus, and
+    /// keep autofocus on the near range. Cameras that focus close stay at 1×.
+    private func tuneForCloseCodes(_ camera: AVCaptureDevice) {
+        let codeWidth: Float = 40 // millimetres
+        let fill: Float = 0.6
+        do {
+            try camera.lockForConfiguration()
+        } catch {
+            return
+        }
+        defer { camera.unlockForConfiguration() }
+        if camera.isFocusModeSupported(.continuousAutoFocus) {
+            camera.focusMode = .continuousAutoFocus
+        }
+        if camera.isAutoFocusRangeRestrictionSupported {
+            camera.autoFocusRangeRestriction = .near
+        }
+        let closest = Float(camera.minimumFocusDistance) // millimetres, -1 if unknown
+        guard closest > 0 else { return }
+        let halfAngle = camera.activeFormat.videoFieldOfView / 2 * .pi / 180
+        let distanceForCode = codeWidth / fill / tan(halfAngle)
+        guard distanceForCode > 0, distanceForCode < closest else { return }
+        let zoom = CGFloat(closest / distanceForCode)
+        camera.videoZoomFactor = max(1, min(zoom, camera.activeFormat.videoMaxZoomFactor, 4))
     }
 
     @objc private func cancelScan() {
@@ -632,6 +663,123 @@ private final class PolythServerMenuViewController: UIViewController, UIGestureR
     }
 }
 
+/// What a native HTTP exchange over Polyth Link failed with; `code` is one of
+/// the link's own error codes (`transport-unavailable`, `device-revoked`, ...)
+/// or `needs-pairing` when this phone has no server to talk to.
+struct PolythLinkRequestError: Error {
+    let code: String
+}
+
+/// The one native Polyth Link client of this process. The Capacitor plugin and
+/// the Apple Watch relay (`PolythWatchBridge`, compiled in only when the watch
+/// app ships with the build) share it: two clients over one data directory
+/// would dial the host twice under the same device identity. It lives for the
+/// whole process, so a background launch without a page can use the link too.
+final class PolythLinkRuntime {
+    static let shared = PolythLinkRuntime()
+    static let lastConnectionKey = "polyth-link.last-connection-id"
+
+    private let lock = NSLock()
+    private var handle: UInt64 = 0
+    private let keychain = PolythLinkKeychain()
+
+    private init() {}
+
+    fileprivate func ensureClient() throws -> UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        if handle != 0 { return handle }
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("PolythLink", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: root,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
+        guard let publicRoot = Bundle.main.resourceURL?.appendingPathComponent("public", isDirectory: true),
+              FileManager.default.fileExists(atPath: publicRoot.path) else {
+            throw PolythLinkFailure(code: "transport-unavailable")
+        }
+        let created = root.path.withCString { dataDir in
+            publicRoot.path.withCString { webDist in polythLinkClientNew(dataDir, webDist) }
+        }
+        guard created != 0 else { throw PolythLinkFailure(code: "transport-unavailable") }
+        handle = created
+        return created
+    }
+
+    fileprivate func invoke(_ method: String, _ params: [String: Any], secret originalSecret: Data? = nil) throws -> Any {
+        let handle = try ensureClient()
+        let encoded = try JSONSerialization.data(withJSONObject: params)
+        guard let paramsJSON = String(data: encoded, encoding: .utf8) else {
+            throw PolythLinkFailure(code: "pairing-invalid")
+        }
+        var secret = originalSecret
+        defer {
+            if secret != nil { secret!.resetBytes(in: 0..<secret!.count) }
+        }
+        let pointer = method.withCString { methodCString in
+            paramsJSON.withCString { paramsCString in
+                guard let secret else {
+                    return polythLinkInvoke(handle, methodCString, paramsCString, nil, 0)
+                }
+                return secret.withUnsafeBytes { raw in
+                    let bytes = raw.bindMemory(to: UInt8.self)
+                    return polythLinkInvoke(handle, methodCString, paramsCString, bytes.baseAddress, bytes.count)
+                }
+            }
+        }
+        guard let pointer else { throw PolythLinkFailure(code: "transport-protocol-error") }
+        defer { polythLinkStringFree(pointer) }
+        let data = Data(String(cString: pointer).utf8)
+        guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ok = envelope["ok"] as? Bool else {
+            throw PolythLinkFailure(code: "transport-protocol-error")
+        }
+        if !ok { throw PolythLinkFailure(code: envelope["error"] as? String ?? "transport-protocol-error") }
+        return envelope["result"] ?? NSNull()
+    }
+
+    /// The server this phone opened last, which is the one the watch shows.
+    var currentConnectionID: String? {
+        guard let id = UserDefaults.standard.string(forKey: Self.lastConnectionKey), !id.isEmpty else { return nil }
+        return id
+    }
+
+    /// One HTTP exchange with the current server over the live link, as the
+    /// paired device: the host applies the same route policy as for the page.
+    /// Blocks its caller, so never call it on the main thread. It opens the
+    /// link when this launch has none yet (the watch woke the app in the
+    /// background) and leaves a live one alone.
+    func request(method: String, path: String, contentType: String? = nil, body: Data? = nil) throws -> (status: Int, body: Data) {
+        do {
+            guard let connectionID = currentConnectionID else { throw PolythLinkFailure(code: "needs-pairing") }
+            let status = try invoke("status", ["connectionId": connectionID]) as? [String: Any]
+            if status?["state"] as? String != "connected" {
+                guard var secret = try keychain.load(connectionID) else {
+                    throw PolythLinkFailure(code: "needs-pairing")
+                }
+                defer { secret.resetBytes(in: 0..<secret.count) }
+                _ = try invoke("connect", ["connectionId": connectionID], secret: secret)
+            }
+            var params: [String: Any] = ["connectionId": connectionID, "method": method, "path": path]
+            if let contentType { params["headers"] = ["content-type": contentType] }
+            if let body { params["bodyBase64"] = body.base64EncodedString() }
+            guard let result = try invoke("http", params) as? [String: Any],
+                  let code = result["status"] as? Int,
+                  let encoded = result["bodyBase64"] as? String,
+                  let data = Data(base64Encoded: encoded) else {
+                throw PolythLinkFailure(code: "transport-protocol-error")
+            }
+            return (code, data)
+        } catch let failure as PolythLinkFailure {
+            throw PolythLinkRequestError(code: failure.code)
+        } catch {
+            throw PolythLinkRequestError(code: "transport-protocol-error")
+        }
+    }
+}
+
 @objc(PolythLinkPlugin)
 final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "PolythLinkPlugin"
@@ -663,10 +811,8 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     private let controlQueue = DispatchQueue(label: "com.polyth.mobile.polyth-link.control", qos: .userInitiated)
     private let keychain = PolythLinkKeychain()
     private let attemptsLock = NSLock()
-    private let clientLock = NSLock()
     private var attempts: [String: PairingSecretRecord] = [:]
-    private var clientHandle: UInt64 = 0
-    private let lastConnectionKey = "polyth-link.last-connection-id"
+    private let lastConnectionKey = PolythLinkRuntime.lastConnectionKey
     private let activeProxyOriginKey = "polyth-link.active-proxy-origin"
     private let proxyRecoveryAttemptsKey = "polyth-link.proxy-recovery-attempts"
     private let maximumAutomaticProxyRecoveries = 2
@@ -696,12 +842,8 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     deinit {
+        // The client belongs to `PolythLinkRuntime`, which outlives the plugin.
         NotificationCenter.default.removeObserver(self)
-        clientLock.lock()
-        let handle = clientHandle
-        clientHandle = 0
-        clientLock.unlock()
-        if handle != 0 { polythLinkClientFree(handle) }
     }
 
     private func trusted(_ call: CAPPluginCall) -> Bool {
@@ -744,26 +886,7 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func ensureClient() throws -> UInt64 {
-        clientLock.lock()
-        defer { clientLock.unlock() }
-        if clientHandle != 0 { return clientHandle }
-        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("PolythLink", isDirectory: true)
-        try FileManager.default.createDirectory(
-            at: root,
-            withIntermediateDirectories: true,
-            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-        )
-        guard let publicRoot = Bundle.main.resourceURL?.appendingPathComponent("public", isDirectory: true),
-              FileManager.default.fileExists(atPath: publicRoot.path) else {
-            throw PolythLinkFailure(code: "transport-unavailable")
-        }
-        let handle = root.path.withCString { dataDir in
-            publicRoot.path.withCString { webDist in polythLinkClientNew(dataDir, webDist) }
-        }
-        guard handle != 0 else { throw PolythLinkFailure(code: "transport-unavailable") }
-        clientHandle = handle
-        return handle
+        try PolythLinkRuntime.shared.ensureClient()
     }
 
     private func hostID(_ ticket: String) throws -> String {
@@ -808,35 +931,7 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func invoke(_ method: String, _ params: [String: Any], secret originalSecret: Data? = nil) throws -> Any {
-        let handle = try ensureClient()
-        let encoded = try JSONSerialization.data(withJSONObject: params)
-        guard let paramsJSON = String(data: encoded, encoding: .utf8) else {
-            throw PolythLinkFailure(code: "pairing-invalid")
-        }
-        var secret = originalSecret
-        defer {
-            if secret != nil { secret!.resetBytes(in: 0..<secret!.count) }
-        }
-        let pointer = method.withCString { methodCString in
-            paramsJSON.withCString { paramsCString in
-                guard let secret else {
-                    return polythLinkInvoke(handle, methodCString, paramsCString, nil, 0)
-                }
-                return secret.withUnsafeBytes { raw in
-                    let bytes = raw.bindMemory(to: UInt8.self)
-                    return polythLinkInvoke(handle, methodCString, paramsCString, bytes.baseAddress, bytes.count)
-                }
-            }
-        }
-        guard let pointer else { throw PolythLinkFailure(code: "transport-protocol-error") }
-        defer { polythLinkStringFree(pointer) }
-        let data = Data(String(cString: pointer).utf8)
-        guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let ok = envelope["ok"] as? Bool else {
-            throw PolythLinkFailure(code: "transport-protocol-error")
-        }
-        if !ok { throw PolythLinkFailure(code: envelope["error"] as? String ?? "transport-protocol-error") }
-        return envelope["result"] ?? NSNull()
+        try PolythLinkRuntime.shared.invoke(method, params, secret: originalSecret)
     }
 
     private func object(_ value: Any) throws -> [String: Any] {
@@ -1463,6 +1558,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         PolythPushPlugin.shared.installNotificationDelegate()
+        // The Apple Watch relay is compiled in only when the watch app ships
+        // with this build (scripts/configure-ios-watch.mjs), so it is found by
+        // name instead of being referenced. It must listen from launch: the
+        // watch wakes this app in the background, where no scene connects.
+        if let relay = NSClassFromString("PolythWatchBridge") {
+            let start = NSSelectorFromString("start")
+            if (relay as AnyObject).responds(to: start) {
+                _ = (relay as AnyObject).perform(start)
+            }
+        }
         if let payload = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
             // This launch option is supplied for a user notification action;
             // Polyth does not rely on silent pushes. Persist only this tapped
@@ -1507,10 +1612,22 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
         CAPPluginMethod(name: "enable", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disable", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "consumePendingOpen", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "claimPendingOpen", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "settlePendingOpen", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setForeground", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getSounds", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setSounds", returnType: CAPPluginReturnPromise),
     ]
 
     private static let service = "com.polyth.mobile.native-push"
+    /** Voice cues: approved phrases a push names as `aps.sound`. APNs looks
+     * them up in `Library/Sounds` of the app container and plays the default
+     * sound for a name that is not there. */
+    private static let soundPrefix = "polyth-cue-"
+    private static let soundPattern = "^polyth-cue-[0-9a-f]{20}\\.wav$"
+    private static let maxSoundBytes = 2 * 1024 * 1024
+    private static let maxSounds = 64
+    private let soundQueue = DispatchQueue(label: "com.polyth.mobile.notification-sounds", qos: .utility)
     /** Sealed-content key shared with the Notification Service Extension:
      * a generic password, account = subscription id, value = 32-byte raw P-256
      * private key followed by the 16-byte auth secret (docs/mobile/native-push-content.md). */
@@ -1518,6 +1635,12 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
     private static let contentGroupSuffix = "com.polyth.mobile.push-content"
     private static let mappingIndex = "polyth-native-push.mapping-index"
     private static let pendingKey = "pending-open"
+    /** Raised on the page's `window` when a tap is its to claim. It carries nothing. */
+    private static let pendingOpenEvent = "polythNativePushOpen"
+    /** How long the page on screen has to claim a tap before the hub takes it. */
+    private static let livePageClaimWindow: TimeInterval = 3
+    /** One longer wait for a page that is being loaded again as the tap lands. */
+    private static let livePageReloadWindow: TimeInterval = 8
     private static let seenKey = "polyth-native-push.seen-notifications"
     private static let installMarker = "polyth-native-push.install-v1"
     private static let bindingDomain = "polyth-native-push-binding-v1\u{0}"
@@ -1525,6 +1648,8 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
     private var pendingEnable: (call: CAPPluginCall, input: PushInput)?
     private var latestProviderToken: String?
     private var foregroundMapping: String?
+    /** The tapped notification a workspace page has claimed and not yet settled. */
+    private var claimedOpen: String?
     private weak var forwardedNotificationDelegate: UNUserNotificationCenterDelegate?
 
     private struct PushInput: Codable {
@@ -1622,7 +1747,7 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
 
     private func payloadKind(_ value: String?) -> Bool {
         switch value {
-        case "completed", "failed", "question", "permission", "subagent", "mention", "message": return true
+        case "completed", "failed", "question", "permission", "subagent", "mention", "message", "reminder": return true
         default: return false
         }
     }
@@ -1910,6 +2035,46 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
         }
     }
 
+    /** The workspace page of the tapped notification's own server reads the id
+     * where it is, with no trip through the hub. Only the id leaves, and only
+     * to the exact active proxy of the connection the tap belongs to, for the
+     * account it names: any other page gets nothing and cannot discard the
+     * tap, which stays for the hub. The tap stays stored until the page
+     * settles it, so a page that is loaded again meanwhile can ask once more. */
+    @objc func claimPendingOpen(_ call: CAPPluginCall) {
+        guard let account = call.getString("accountId"), opaque(account) else { call.reject("push-binding-invalid", "push-binding-invalid"); return }
+        DispatchQueue.main.async {
+            guard PolythLinkPlugin.ownsCurrentProxy(self.webView?.url),
+                  let connectionId = UserDefaults.standard.string(forKey: "polyth-link.last-connection-id") else { call.resolve([:]); return }
+            self.queue.async {
+                guard let data = try? self.secureGet(Self.pendingKey),
+                      let pending = try? JSONDecoder().decode(PendingOpen.self, from: data),
+                      pending.connectionId == connectionId, pending.accountId == account,
+                      self.notificationID(pending.notificationId) != nil else { call.resolve([:]); return }
+                self.claimedOpen = pending.notificationId.lowercased()
+                call.resolve(["notificationId": pending.notificationId.lowercased()])
+            }
+        }
+    }
+
+    /** The page is done with the tap it claimed (its chat is open, or the
+     * server refused the row). Only that tap is forgotten: one stored since,
+     * or one this page was never handed, stays. */
+    @objc func settlePendingOpen(_ call: CAPPluginCall) {
+        guard requireSemanticReader(call) else { return }
+        guard let settled = notificationID(call.getString("notificationId"))?.uuidString.lowercased() else { call.reject("push-binding-invalid", "push-binding-invalid"); return }
+        queue.async {
+            if self.claimedOpen == settled {
+                self.claimedOpen = nil
+                if let data = try? self.secureGet(Self.pendingKey),
+                   let pending = try? JSONDecoder().decode(PendingOpen.self, from: data), pending.notificationId.lowercased() == settled {
+                    self.secureRemove(Self.pendingKey)
+                }
+            }
+            call.resolve()
+        }
+    }
+
     @objc func setForeground(_ call: CAPPluginCall) {
         guard requireSemanticReader(call), let account = call.getString("accountId"), opaque(account) else {
             if opaque(call.getString("accountId")) == false { call.reject("push-binding-invalid", "push-binding-invalid") }
@@ -1922,6 +2087,73 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
             self.foregroundMapping = call.getBool("active", false) ? key : (self.foregroundMapping == key ? nil : self.foregroundMapping)
             call.resolve()
         }
+    }
+
+    @objc func getSounds(_ call: CAPPluginCall) {
+        guard requireSemanticReader(call) else { return }
+        soundQueue.async { call.resolve(["supported": true, "sounds": self.installedSounds()]) }
+    }
+
+    /** Makes the installed cues exactly the listed ones: new clips are written,
+     * listed ones are kept, every other `polyth-cue-*` file is deleted. The
+     * whole list is validated before anything on disk changes. */
+    @objc func setSounds(_ call: CAPPluginCall) {
+        guard requireSemanticReader(call) else { return }
+        guard let entries = call.getArray("sounds"), entries.count <= Self.maxSounds else {
+            call.reject("push-sound-invalid", "push-sound-invalid"); return
+        }
+        soundQueue.async {
+            var listed = Set<String>()
+            var clips: [String: Data] = [:]
+            for value in entries {
+                guard let entry = value as? JSObject, let name = entry["name"] as? String, self.soundName(name) else {
+                    call.reject("push-sound-invalid", "push-sound-invalid"); return
+                }
+                listed.insert(name)
+                guard let encoded = entry["data"] as? String else { continue }
+                guard let clip = self.soundClip(encoded) else { call.reject("push-sound-invalid", "push-sound-invalid"); return }
+                clips[name] = clip
+            }
+            do {
+                let directory = try self.soundDirectory()
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let installed = Set(self.installedSounds())
+                for (name, clip) in clips where !installed.contains(name) {
+                    // `.atomic` writes a temporary file and renames it. The
+                    // system must be able to read it while the phone is locked.
+                    try clip.write(to: directory.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                }
+                for file in try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                where file.hasPrefix(Self.soundPrefix) && !listed.contains(file) {
+                    try FileManager.default.removeItem(at: directory.appendingPathComponent(file))
+                }
+                call.resolve(["sounds": self.installedSounds()])
+            } catch { call.reject("push-sound-failed", "push-sound-failed") }
+        }
+    }
+
+    private func soundName(_ value: String) -> Bool {
+        // The whole string: `$` alone would also accept a trailing newline.
+        value.range(of: Self.soundPattern, options: .regularExpression) == value.startIndex..<value.endIndex
+    }
+
+    /** A decoded RIFF/WAVE clip within the size limit, or nil. */
+    private func soundClip(_ encoded: String) -> Data? {
+        guard encoded.utf8.count <= (Self.maxSoundBytes + 2) / 3 * 4,
+              let clip = Data(base64Encoded: encoded), clip.count >= 12, clip.count <= Self.maxSoundBytes,
+              clip.prefix(4).elementsEqual("RIFF".utf8), clip.dropFirst(8).prefix(4).elementsEqual("WAVE".utf8) else { return nil }
+        return clip
+    }
+
+    private func soundDirectory() throws -> URL {
+        try FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            .appendingPathComponent("Sounds", isDirectory: true)
+    }
+
+    private func installedSounds() -> [String] {
+        guard let directory = try? soundDirectory(),
+              let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
+        return files.filter { soundName($0) }.sorted()
     }
 
     func providerToken(_ token: Data) {
@@ -2051,7 +2283,43 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
             guard !self.seen(push.notificationId), let item = try? self.mappings().first(where: { $0.subscriptionId == push.subscriptionId }) else { return }
             let pending = PendingOpen(connectionId: item.connectionId, accountId: item.accountId, notificationId: push.notificationId)
             try? self.secureSet(JSONEncoder().encode(pending), account: Self.pendingKey)
-            self.returnToConnectionHub()
+            self.claimedOpen = nil
+            self.offerToLivePage(pending)
+        }
+    }
+
+    /** A tap for the server whose workspace page is on screen is offered to
+     * that page, which claims the id and opens the chat in place. Replacing a
+     * live page with the hub cost a reconnect and a second full page load to
+     * arrive at the same chat. Any other page, and a page that does not claim
+     * in time, goes to the hub as before. */
+    private func offerToLivePage(_ pending: PendingOpen) {
+        DispatchQueue.main.async {
+            guard PolythLinkPlugin.ownsCurrentProxy(self.webView?.url),
+                  UserDefaults.standard.string(forKey: "polyth-link.last-connection-id") == pending.connectionId else {
+                self.returnToConnectionHub(); return
+            }
+            self.bridge?.triggerWindowJSEvent(eventName: Self.pendingOpenEvent)
+            self.returnToHubUnlessClaimed(pending.notificationId.lowercased(), after: Self.livePageClaimWindow, mayExtend: true)
+        }
+    }
+
+    private func returnToHubUnlessClaimed(_ notificationId: String, after delay: TimeInterval, mayExtend: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            // A page whose process the system ended in the background is being
+            // loaded again and claims while it boots: that one load gets longer.
+            let reloading = mayExtend && self.webView?.isLoading == true && PolythLinkPlugin.ownsCurrentProxy(self.webView?.url)
+            self.queue.async {
+                guard self.claimedOpen != notificationId,
+                      let data = try? self.secureGet(Self.pendingKey),
+                      let pending = try? JSONDecoder().decode(PendingOpen.self, from: data),
+                      pending.notificationId.lowercased() == notificationId else { return }
+                if reloading {
+                    self.returnToHubUnlessClaimed(notificationId, after: Self.livePageReloadWindow, mayExtend: false)
+                } else {
+                    self.returnToConnectionHub()
+                }
+            }
         }
     }
 

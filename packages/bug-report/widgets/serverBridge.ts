@@ -49,7 +49,7 @@ const dataUrlOf = (blob: Blob) => new Promise<string>((resolve, reject) => {
 });
 
 /** Downscale to the wire's longest edge and re-encode as JPEG until it fits. */
-export async function encodeImage(source: CanvasImageSource, width: number, height: number): Promise<Shot | null> {
+async function encodeImage(source: CanvasImageSource, width: number, height: number): Promise<Shot | null> {
   if (width < 1 || height < 1) return null;
   let edge: number = BUG_REPORT_LIMITS.screenshotEdge;
   for (let attempt = 0; attempt < 3; attempt += 1) {

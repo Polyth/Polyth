@@ -10,7 +10,7 @@ import { createSpaceStorage } from "@polyth/tenancy";
 import type { GooglePeople, GoogleVault } from "../src/accounts.ts";
 import type { FetchLike } from "../src/http.ts";
 
-export interface FakeUser { sub: string; email: string; name?: string }
+interface FakeUser { sub: string; email: string; name?: string }
 
 export function fakeGoogle(options: { user?: FakeUser; grantedScopes?: (requested: string[]) => string[] } = {}) {
   let user: FakeUser = options.user ?? { sub: "1001", email: "ada@example.com", name: "Ada" };
@@ -137,6 +137,7 @@ export function people(members: Record<string, string[]> = {}): GooglePeople & {
   const vaults = new Map<string, ReturnType<typeof memoryVault>>();
   const enablement = new Map<string, string[]>();
   const policies = new Map<string, PackageServicePolicy>();
+  const policyRevisions = new Map<string, number>();
   const isMember = (userId: string, spaceId: string) => membership.get(spaceId)?.has(userId) === true;
   const own = (packageId: string) => { if (packageId !== "google") throw Object.assign(new Error("forbidden"), { code: "forbidden" }); };
   return {
@@ -165,7 +166,14 @@ export function people(members: Record<string, string[]> = {}): GooglePeople & {
       enablement.set(`${userId}|${spaceId}`, current);
     },
     servicePolicy: (spaceId, packageId) => { own(packageId); return policies.get(spaceId) ?? { agentsMayUseService: false }; },
-    setServicePolicy: (spaceId, packageId, policy) => { own(packageId); policies.set(spaceId, { ...policy }); },
+    servicePolicyRevision: (spaceId, packageId) => { own(packageId); return policyRevisions.get(spaceId) ?? 0; },
+    setServicePolicy: (spaceId, packageId, policy, expectedRevision) => {
+      own(packageId);
+      const revision = policyRevisions.get(spaceId) ?? 0;
+      if (expectedRevision !== undefined && expectedRevision !== revision) throw Object.assign(new Error("policy changed"), { code: "conflict" });
+      policies.set(spaceId, { ...policy });
+      policyRevisions.set(spaceId, revision + 1);
+    },
     isMember,
   };
 }

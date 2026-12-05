@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { createApiTransport, type SettingsNavigationTarget, type WebPackageHost } from "@polyth/web-sdk";
-import { EmptyState, ErrorState, FormField, PageHead, Row, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { EmptyState, ErrorState, FormField, PageHead, Row, Section, SettingsConflictNote } from "../../../apps/web/src/components/settings/parts.tsx";
 import { Badge, Button, ExternalLinkIcon, Notice, Switch, TextInput, UploadIcon } from "../../../apps/web/src/components/ui/index.ts";
 import type { GoogleAccountDto, GoogleClientConfigDto, GoogleServiceAccountLabelDto } from "../src/accounts.ts";
 import type { GoogleMessageKey } from "../src/i18n/en.ts";
 import type { OAuthFlowOwner, OAuthFlowView } from "../src/oauth.ts";
 import type { GoogleCapability, GoogleService } from "../src/scopes.ts";
+import { accountRecord, accountSpec, policyRecord, policySpec, useListedDocument, type PolicyRecord } from "./documents.ts";
 import { createTranslate, type Translate } from "./i18n.ts";
 
 interface Snapshot {
@@ -14,7 +15,7 @@ interface Snapshot {
   accounts: GoogleAccountDto[];
   /** Space service accounts: full for admins, a label for everyone else. */
   service: Array<GoogleAccountDto | GoogleServiceAccountLabelDto>;
-  policy: { agentsMayUseService: boolean };
+  policy: PolicyRecord;
   canManage: boolean;
 }
 
@@ -216,16 +217,6 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
     await load();
   });
 
-  const setEnabled = (account: GoogleAccountDto, enabled: boolean) => run(async () => {
-    await api.put(`/api/google/accounts/${encodeURIComponent(account.id)}`, { enabled });
-    await load();
-  });
-
-  const setPolicy = (agentsMayUseService: boolean) => run(async () => {
-    await api.put("/api/google/policy", { agentsMayUseService });
-    await load();
-  });
-
   const saveClient = (input: { clientId: string; clientSecret?: string }) => run(async () => {
     await api.put("/api/google/client", { clientId: input.clientId.trim(), ...(input.clientSecret ? { clientSecret: input.clientSecret.trim() } : {}) });
     setEditingClient(false);
@@ -274,7 +265,7 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
               <p>{t("google.notice.pending")} <a href={flow.url} target="_blank" rel="noopener noreferrer">{t("google.notice.openAgain")}</a></p>
               {remote || pasteOpen ? (
                 <>
-                  <p className="google-settings-muted">{t("google.notice.otherDevice")}</p>
+                  <p className="google-settings-muted ui-meta">{t("google.notice.otherDevice")}</p>
                   <div className="google-settings-paste">
                     <TextInput value={pasted} disabled={busy} aria-label={t("google.notice.pasteAria")} placeholder="http://127.0.0.1:…" onPaste={onPasteAddress} onChange={(event: ChangeEvent<HTMLInputElement>) => setPasted(event.target.value)} />
                     {typeof navigator.clipboard?.readText === "function" && !pasted.trim() && (
@@ -309,7 +300,7 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
         {client.configured && !accounts.length && !pending && (
           <div className="google-signin">
             <Button variant="primary" size="lg" disabled={busy} busy={busy} onClick={signIn}>{t("google.accounts.signIn")}</Button>
-            <p className="google-settings-muted">{t("google.accounts.signInHint")}</p>
+            <p className="google-settings-muted ui-meta">{t("google.accounts.signInHint")}</p>
           </div>
         )}
         {accounts.map((account) => (
@@ -324,12 +315,10 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
             onConnect={(capabilities) => connect({ capabilities, accountId: account.id, owner: "person" })}
             onDisconnect={() => void disconnect(account, "person")}
           >
-            <Row label={t("google.accounts.useInSpace")} hint={account.enabled ? t("google.accounts.useHintOn") : t("google.accounts.useHintOff")}>
-              <Switch label={t("google.accounts.useSwitch", { email: account.email })} checked={account.enabled === true} disabled={busy} onChange={(on) => void setEnabled(account, on)} />
-            </Row>
+            <UseInSpace api={api} t={t} account={account} />
           </AccountCard>
         ))}
-        {accounts.length > 0 && <p className="google-settings-muted">{t("google.accounts.reduce")}</p>}
+        {accounts.length > 0 && <p className="google-settings-muted ui-meta">{t("google.accounts.reduce")}</p>}
       </Section>
 
       <Section
@@ -370,11 +359,11 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
           hint={canManage ? t("google.service.hintAdmin") : t("google.service.hintMember")}
           action={canManage && client.configured ? <Button size="sm" variant="quiet" disabled={busy || pending} onClick={() => connect({ capabilities: client.capabilities, owner: "space" })}>{t("google.service.connect")}</Button> : undefined}
         >
-          <Row label={t("google.service.agentsMayUse")} hint={service.length ? undefined : t("google.service.noAccount")}>
-            {canManage
-              ? <Switch label={t("google.service.agentsMayUse")} checked={policy.agentsMayUseService} disabled={busy} onChange={(on) => void setPolicy(on)} />
-              : <Badge tone={policy.agentsMayUseService ? "success" : "neutral"}>{policy.agentsMayUseService ? t("google.service.allowed") : t("google.service.notAllowed")}</Badge>}
-          </Row>
+          {canManage
+            ? <ServicePolicy api={api} t={t} policy={policy} hint={service.length ? undefined : t("google.service.noAccount")} />
+            : <Row label={t("google.service.agentsMayUse")} hint={service.length ? undefined : t("google.service.noAccount")}>
+              <Badge tone={policy.agentsMayUseService ? "success" : "neutral"}>{policy.agentsMayUseService ? t("google.service.allowed") : t("google.service.notAllowed")}</Badge>
+            </Row>}
           {service.map((account, index) => isFullAccount(account) ? (
             <AccountCard
               key={account.id}
@@ -393,6 +382,36 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
         </Section>
       )}
     </div>
+  );
+}
+
+type Api = ReturnType<typeof createApiTransport>;
+
+/** One own account's switch for this Space. */
+function UseInSpace({ api, t, account }: { api: Api; t: Translate; account: GoogleAccountDto }) {
+  const doc = useListedDocument(accountSpec(api, t, account.id), accountRecord(account));
+  const enabled = doc.value?.enabled ?? account.enabled === true;
+  return (
+    <>
+      <Row label={t("google.accounts.useInSpace")} hint={enabled ? t("google.accounts.useHintOn") : t("google.accounts.useHintOff")}>
+        <Switch label={t("google.accounts.useSwitch", { email: account.email })} checked={enabled} onChange={(on) => doc.set({ enabled: on })} />
+      </Row>
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    </>
+  );
+}
+
+/** Space admins: whether agents may use the Space's service accounts. */
+function ServicePolicy({ api, t, policy, hint }: { api: Api; t: Translate; policy: PolicyRecord; hint: string | undefined }) {
+  const doc = useListedDocument(policySpec(api, t), policyRecord(policy));
+  const allowed = doc.value?.agentsMayUseService ?? policy.agentsMayUseService;
+  return (
+    <>
+      <Row label={t("google.service.agentsMayUse")} hint={hint}>
+        <Switch label={t("google.service.agentsMayUse")} checked={allowed} onChange={(on) => doc.set({ agentsMayUseService: on })} />
+      </Row>
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    </>
   );
 }
 
@@ -443,7 +462,7 @@ function SetupGuide({ t, busy, onFile, onSave }: {
     <div className="google-setup">
       <div className="google-setup-head">
         <strong>{t("google.setup.title")}</strong>
-        <p className="google-settings-muted">{t("google.setup.intro")}</p>
+        <p className="google-settings-muted ui-meta">{t("google.setup.intro")}</p>
       </div>
       <ol className="google-setup-steps">
         {steps.map((step, index) => (

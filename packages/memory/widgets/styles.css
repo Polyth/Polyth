@@ -136,7 +136,7 @@
 @media (hover: hover) {
   .pkg-memory .memory-chip:hover:where(:not(:disabled, [aria-checked="true"])) { background: var(--surface-overlay-hover); color: var(--text); }
 }
-.memory-summary { color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
+.memory-summary { font-variant-numeric: tabular-nums; }
 .memory-mark { padding-inline: 1px; border-radius: calc(var(--radius-control) / 3); background: var(--accent-wash); color: inherit; box-shadow: inset 0 -1px 0 var(--accent-line); }
 
 .memory-list { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -182,8 +182,6 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -214,7 +212,7 @@
 .memory-import-copy { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .memory-import-copy span { color: var(--muted); font-size: var(--font-meta); }
 
-.memory-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
+.memory-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);font-variant-numeric: tabular-nums; }
 .memory-empty { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-4); text-align: center; }
 .memory-skeleton { display: grid; }
 .memory-skeleton-row { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--surface-divider); }
@@ -244,12 +242,31 @@
 /* A hinted row needs the width for its sentence: its control drops under it
    in a narrow container instead of squeezing the hint into a column. */
 .memory-setting--hinted > .memory-setting-copy { flex-basis: 16rem; }
-.memory-setting-hint { max-width: 60ch; color: var(--muted); font-size: var(--font-meta); line-height: 1.45; }
+.memory-setting-hint { max-width: 60ch; line-height: 1.45; }
 .memory-setting-control { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; max-width: 100%; }
 /* The field fills its slot; the slot is what stays narrow beside the label. */
 .memory-setting-control--narrow { flex: 0 0 6.5rem; width: 6.5rem; }
 .memory-setting-check { min-height: 0; }
 .memory-settings > .memory-help { padding-block-start: var(--space-2); }
+/* A group inside one settings list (Upkeep's model passes): a divider and a
+   label, then the line that says which model it uses. */
+.memory-settings > .memory-subheading {
+  padding-block: var(--space-4) 0;
+  border-block-start: 1px solid var(--surface-divider);
+  color: var(--text);
+  font-size: var(--font-label);
+  font-weight: 600;
+}
+.memory-settings > .memory-subheading + .memory-help { padding-block: var(--space-1) var(--space-2); max-width: 68ch; }
+/* Upkeep: what the last run did, then Run now / Undo. */
+.memory-upkeep-status { display: grid; gap: var(--space-2); min-width: 0; padding-block-start: var(--space-1); }
+.memory-upkeep-status > .memory-help { max-width: 68ch; }
+/* The chosen projects sit under their "Which projects" row, indented like a
+   sub-list of it; a long list scrolls instead of pushing the page away. */
+.memory-other-projects { display: grid; gap: var(--space-2); min-width: 0; padding-block: 0 var(--space-3); padding-inline-start: var(--space-3); }
+.memory-other-projects-list { display: grid; gap: var(--space-1); max-height: 16rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.memory-other-projects-list > li { min-width: 0; }
+.memory-other-projects-empty { color: var(--muted); }
 .memory-model-picker { border: 0; margin: 0; padding: 0; min-width: 0; }
 
 /* ---- Forms: the record editor and the inline editors */
@@ -262,7 +279,7 @@
 /* The open record: head, a title that wraps, then the fields. */
 .memory-editor { display: grid; gap: var(--space-4); min-width: 0; align-content: start; outline: 0; }
 .memory-editor-head-end { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: var(--space-1); }
-.memory-editor-head-end > :not(.memory-unsaved) { flex: none; }
+.memory-editor-head-end > * { flex: none; }
 .memory-editor-title { display: grid; gap: var(--space-1); min-width: 0; }
 /* The title reads as the page's heading and still is a field: it keeps the
    field's well, with heading type (never under the input size, so focusing
@@ -275,22 +292,9 @@
 }
 .pkg-memory .memory-body-input { line-height: 1.5; resize: none; }
 .memory-editor-facts { margin-block-start: var(--space-1); }
-.memory-unsaved {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  white-space: nowrap;
-}
-.memory-unsaved > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.memory-unsaved::before { flex: none; content: ""; inline-size: .5em; block-size: .5em; border-radius: var(--radius-round); background: var(--accent); }
 .memory-editor-head-end { min-width: 0; }
 .memory-editor-head { flex-wrap: nowrap; }
 .memory-editor-head > :first-child { flex: none; }
-.memory-editor-head .memory-unsaved { flex: 0 1 auto; margin-inline-end: var(--space-1); }
 .memory-editor-more { display: grid; gap: var(--space-3); min-width: 0; }
 .memory-editor-more > summary {
   display: inline-flex;
@@ -344,7 +348,6 @@
   font-size: var(--font-meta);
   line-height: 1.2;
 }
-.memory-list-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pkg-memory .memory-list-chip-remove {
   position: relative;
   display: inline-grid;
@@ -478,15 +481,13 @@
   margin: var(--space-3) var(--space-2) var(--space-2);
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--surface-divider);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.45;
 }
 .memory-chat-scope-notes {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   cursor: pointer;
 }
@@ -496,10 +497,6 @@
 }
 
 /* An offer to share: type on the chat, no plate, one line until asked. */
-.memory-share-offer {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 .memory-share-offer > summary {
   display: flex;
   align-items: center;
@@ -513,22 +510,18 @@
 .memory-share-offer > summary:focus-visible,
 .memory-share-text:focus-visible {
   border-radius: var(--radius-control);
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .memory-share-saved {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .memory-share-offer[open] .memory-share-saved { white-space: normal; overflow-wrap: anywhere; }
 .memory-share-offer[open] .memory-share-action { display: none; }
 .memory-share-action,
 .memory-share-confirm {
   flex: none;
-  color: var(--chat-ink-accent, var(--accent));
+  color: var(--chat-ink-accent, var(--accent-text));
   font-weight: 500;
 }
 /* A note keeps its author's line breaks: most of them are lists. */
@@ -538,7 +531,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.memory-share-who { margin: 0; color: var(--muted); font-size: var(--font-meta); }
+.memory-share-who { margin: 0; }
 .memory-mine-sharing { display: grid; gap: var(--space-2); }
 .memory-mine-sharing .memory-share-text { margin: 0; }
 .memory-share-confirm {
@@ -551,7 +544,7 @@
   cursor: pointer;
 }
 .memory-share-confirm:disabled { opacity: .5; cursor: default; }
-.memory-share-confirm:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.memory-share-confirm:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (hover: hover) {
   .memory-share-offer > summary:hover > .memory-share-saved { color: var(--text-dim); }
   .memory-share-offer > summary:hover > .memory-share-action,

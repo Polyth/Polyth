@@ -1,0 +1,129 @@
+/* Team tasks. The block is text on the chat surface in the activity-block
+   family: no plate, outline or shadow, a mark in the mark column, everything
+   else on the text column, a hairline thread from the mark down. */
+.team-task {
+  --tt-mark: var(--icon-md);
+  --tt-gap: var(--space-2);
+  --tt-thread-x: calc(var(--tt-mark) / 2 - .5px);
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.team-task::before {
+  content: "";
+  position: absolute;
+  inset-block: calc(max(36px, var(--hit-min)) - var(--space-1)) var(--space-2);
+  inset-inline-start: var(--tt-thread-x);
+  width: 1px;
+  background: var(--borderless-edge);
+  pointer-events: none;
+}
+.team-task__head {
+  display: flex;
+  align-items: center;
+  gap: var(--tt-gap);
+  min-width: 0;
+  min-height: max(36px, var(--hit-min));
+  font-size: var(--font-meta);
+}
+.team-task__mark {
+  width: var(--tt-mark);
+  height: var(--tt-mark);
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.team-task__kind { color: var(--text-dim); font-weight: 550; }
+.team-task__by {
+  color: var(--muted);
+}
+.team-task__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-inline-start: calc(var(--tt-mark) + var(--tt-gap));
+  padding-block-end: var(--space-1);
+}
+.team-task__title {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-weight: 650;
+}
+.team-task__brief {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  margin: 0;
+  max-width: 65ch;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text-dim);
+}
+.team-task__brief.is-open { display: block; }
+.team-task__more {
+  min-height: var(--hit-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--font-meta);
+  font-weight: 550;
+  cursor: pointer;
+}
+.team-task__more:hover { color: var(--text); }
+.team-task__more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.team-task__people {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  margin: 0;
+}
+.team-task__stages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--faint);
+  font-size: var(--font-meta);
+}
+.team-task__stages > li { display: inline-flex; align-items: center; gap: var(--space-1); }
+.team-task__stages > li + li::before { content: "·"; margin-inline-start: var(--space-1); color: var(--faint); }
+.team-task__stages > li[data-state="done"] { color: var(--muted); }
+.team-task__stages > li[data-state="current"] { color: var(--text); font-weight: 550; }
+.team-task__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+}
+.team-task__actions > .ui-btn { min-height: max(var(--control-h-sm), var(--hit-min)); }
+.team-task__error { margin: 0; color: var(--red-on-wash); font-size: var(--font-meta); }
+
+.team-task-form { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.sheet .team-task-form { padding: var(--space-2) var(--space-2) var(--space-3); }
+.team-task-form__field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.team-task-form__label { font-weight: 550; }
+.team-task-form__field > .ui-select,
+.team-task-form__field > button { min-height: max(var(--control-h), var(--hit-min)); }
+.team-task-form__status { margin: 0; }
+.team-task-form__foot { display: flex; justify-content: flex-end; gap: var(--space-2); width: 100%; }
+.team-task-form__foot > .ui-btn { flex: 1; min-height: max(var(--control-h), var(--hit-min)); }
+
+.team-task-line,
+.team-task-row {
+  font-weight: 400;
+  white-space: nowrap;
+}

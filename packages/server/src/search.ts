@@ -4,7 +4,7 @@
 import type { Project, SessionProjection, WorkspaceLabel, WorkspaceSearchItem } from "@polyth/contracts";
 import { matchesSearchTerms, searchTerms } from "@polyth/session/search-text";
 
-export interface MatchWorkspacesInput {
+interface MatchWorkspacesInput {
   projects: Project[];
   sessions: SessionProjection[];
   labels?: WorkspaceLabel[];

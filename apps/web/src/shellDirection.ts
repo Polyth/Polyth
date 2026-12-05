@@ -13,7 +13,7 @@ import { isRtl, subscribeLocale } from "./i18n/index.ts";
 
 export type InlineDirection = "ltr" | "rtl";
 
-export const flipDirection = (direction: InlineDirection): InlineDirection =>
+const flipDirection = (direction: InlineDirection): InlineDirection =>
   direction === "rtl" ? "ltr" : "rtl";
 
 const documentDirection = (): InlineDirection => (isRtl() ? "rtl" : "ltr");
@@ -34,7 +34,7 @@ export function setShellMirrored(next: boolean): void {
   for (const listener of [...listeners]) listener();
 }
 
-export function isShellMirrored(): boolean {
+function isShellMirrored(): boolean {
   return mirrored;
 }
 
@@ -43,7 +43,7 @@ function subscribeShellMirrored(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export interface ShellDirection {
+interface ShellDirection {
   mirrored: boolean;
   /** The direction shell frames lay out in. */
   shell: InlineDirection;

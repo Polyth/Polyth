@@ -28,7 +28,7 @@ export default function Checkbox({ checked, onChange, label, description, disabl
       </span>
       <span className="ui-checkbox-text">
         <span className="ui-checkbox-label">{label}</span>
-        {description && <span className="ui-checkbox-desc">{description}</span>}
+        {description && <span className="ui-checkbox-desc ui-meta">{description}</span>}
       </span>
     </label>
   );

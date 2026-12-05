@@ -23,6 +23,15 @@ The concrete contract for building Polyth UI. Use it with `docs/dev/styles.md` f
    disables them globally (core already enforces this with a wildcard rule).
 6. **One implementation per pattern.** A second bespoke button/menu/dialog is
    a bug. Compose the primitives; if they can't express a need, extend them.
+7. **Quiet chrome.** The shell's own chrome is monochrome ink: navigator rows,
+   section captions, launcher glyphs, the greeting and the composer's frame
+   take `--text` / `--text-dim` / `--muted` / `--faint`, never accent. Colour
+   in chrome means a state that needs the person (failed, waiting for an
+   answer, unread) or the one primary action on screen (Send, once there is
+   something to send). A row is a row, not a plate: New chat, starters and
+   branch names are text with a neutral hover wash. A section caption is dim
+   text on the titles' axis, without rules or an icon. A place is not a state:
+   a pin or a branch name never takes accent.
 
 ## 2. Token roles (quick map)
 
@@ -33,7 +42,7 @@ Full catalog in `docs/dev/styles.md`. The roles new UI reaches for:
 | Surfaces | `--bg` (canvas) → `--panel` → `--elevated` → `--raised` (hover/selected); `--sunken`/`--input-bg` (wells, editors); `--overlay-bg/-border/-shadow` (floating surfaces) |
 | Selection/hover washes | `--surface-overlay`, `--surface-overlay-hover`, `--surface-overlay-strong` |
 | Borders | `--border` (structural) · `--border-soft` (subtle) · `--control-border` (controls) · `--surface-divider` (separator) · `--hair`/`--hair-strong` (hairlines) · `--focus-ring` + `--focus-wash` (focus) |
-| Ink | `--text` → `--text-dim` → `--muted` → `--faint`; `--accent-text` for accent-coloured small text (`--accent` is a fill) |
+| Ink | `--text` → `--text-dim` → `--muted` → `--faint`; `--accent-text` for every accent-coloured foreground — text, icons, strokes, marks, outlines (`--accent` is a fill under `--accent-ink`). All hold 4.5:1 on every reading surface in every palette, style and accent ([styles](styles.md), "Readable foregrounds") |
 | Signals | `--green/--amber/--red/--blue/--purple` + `--*-wash` surfaces + `--green-on-wash`/`--amber-on-wash`/`--red-on-wash` ink |
 | Spacing | `--space-1..6` (4/8/12/16/24/32), `--gutter`, `--screen-gutter` |
 | Control geometry | `--control-h-sm/-h/-h-lg` (32/40/48), `--control-pad-x(-sm)`, `--control-gap`, `--tap`, `--hit-min` |
@@ -45,7 +54,7 @@ Full catalog in `docs/dev/styles.md`. The roles new UI reaches for:
 | Layers | `--z-shell/overlay/toast/popover/tooltip` |
 
 A theme style (`liquid-glass`, macOS 27 — the base style; `fluent`, Windows 11
-— the Polyth style; `macos`, macOS Big Sur; `classic`, no recipe) re-binds these
+— the Polyth style; `classic`, no recipe) re-binds these
 same roles and the `.ui-*` primitives; it adds no vocabulary for new UI, so
 code written against the roles above renders correctly in every style. The
 style, the colour scheme and the accent are chosen independently, so a style
@@ -93,6 +102,21 @@ canvas and a **chat** size for a conversation surface (`.focus-conversation`,
 against `--text-scale`, so a transcript can be enlarged without growing every
 label around it. New type roles go in that block, never bound to one surface's
 scale — see "Type surfaces" in `docs/dev/styles.md`.
+
+Two text primitives (host `styles.css`, `base` layer, one class each) replace
+the declarations hosts and packages used to copy per element:
+
+| Situation | Primitive | Declares |
+| --- | --- | --- |
+| One line that truncates with an ellipsis (a flex/grid child included) | `.ui-ellipsis` | `min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap` |
+| Quiet secondary text (hint, caption, count, path) | `.ui-meta` | `color: var(--muted); font-size: var(--font-meta)` |
+
+Add the class in markup; keep only what is specific (`line-height:
+var(--font-meta-lh)`, weight, margins) in the component rule. The primitives
+sit at one-class specificity in `base`, so a component rule that must change
+the ink or size on the same element declares it itself (state, media or theme
+variant), and a rule at the same specificity that sets those properties on a
+co-class of the element makes the swap unsafe: check before migrating a site.
 
 ## 4. Spacing, radius, elevation
 
@@ -152,6 +176,12 @@ rail's side, `--motion-window`/`--motion-window-ease`); a dock ⇄ layer change
 caused by the window rather than the person does not animate at all (`ui.md`
 §4.2). Reduced motion is handled globally; do not add per-component
 `animation: none` blocks unless you need a non-zero fallback.
+Battery saving on the phone apps (iOS Low Power Mode, Android Battery Saver)
+is narrower: the native `PolythPowerState` plugin sets `html[data-low-power]`
+(`apps/web/src/lowPowerMode.ts`), and only entrances that stutter under a
+throttled CPU opt out with it — today the phone Navigator's staggered
+entrance, which otherwise showed its toolbar alone before the list. Its exit
+and every other motion keep playing. Browsers have no such signal.
 
 ## 6. Icons
 
@@ -375,7 +405,46 @@ All from `apps/web/src/components/ui` (see `index.ts`):
 - `Spinner` (`label` → status role), `Progress` (`value` 0..1, `label`),
   `Skeleton` (`shape: text | block | circle`).
 - `EmptyState` — `variant: page(default) | panel | compact`; one per surface.
+- `DockCard` — the one card for a decision in the chat column; see
+  [Dock cards](#dock-cards).
 - `Separator`, `VisuallyHidden`, `Icon`.
+
+### Dock cards
+
+`DockCard` (`components/ui/DockCard.tsx`, styles in `DockCard.css`) is the
+card a session puts in the chat column when it needs the person: the provider
+limit (`RateLimitNotice` in `Timeline.tsx`), Changes ready
+(`packages/git/widgets/IsolationCard.tsx`) and a changed runtime
+(`RuntimeEpochBanner.tsx`). A compact status line with at most one action stays
+a `Notice`; a line of the pending stack stays plateless (`AgentStatusDock`).
+
+- **Props**: `tone` (`info` default, `warning`, `success`, `danger`) tints the
+  glyph and the edge only; `glyph`, `title` (`titleKey` re-keys it so a new
+  title cross-fades in), `meta` (quiet lines under the title; an icon-led line
+  is a `.ui-dock-card-meta-line`), `trailing` (an overflow `Menu`), children
+  (the body), `actions`. Role classes (`isolation-card`, `turn-rate-limit`)
+  carry only what is the card's own (progress steps, a retry rail).
+- **Material**: it always wears `.ui-glass-dock`, so glass-off, low-resource
+  and every interface look (`shellLooks.css` targets `.ui-dock-card`) dress
+  all of them alike. Its corner is `--radius-card`.
+- **Measure**: the chat column's (`--conversation-chrome-inset`, then
+  `--chat-measure`); a host frame sets `--dock-card-width` instead (the
+  composer dock lines up with the composer card).
+- **Body**: `.ui-dock-card-note` for copy; a choice is a
+  `.ui-dock-card-row` (label at the start, `-row-value`, `-row-end` for the
+  control) in a `.ui-dock-card-well` — a button row is its own target (the
+  Compact before proceeding switch, the Destination picker). A quiet second
+  phrase in the value is a `.ui-dock-card-row-hint` (it gives way first, and a
+  narrow card drops it beside a value that says enough alone). A short list of
+  things the card points at (conflicted files, delegated agents) is rows of one
+  well with hairlines between them, not bare text. Notes and wells hang under
+  the title (`--dock-card-indent`).
+- **Actions**: Buttons and a picker with a Button trigger
+  (`ModelPicker triggerStyle="button"`), the forward verb last and marked
+  `.ui-dock-card-lead`. Wide, they sit at the end. Narrow (the card's own
+  container ≤420px), wells span the card, the other actions share rows two by
+  two at equal widths and the lead takes the full last row.
+- Guarded by `apps/web/test/dockCard.test.ts`.
 - Hooks: `useAnchoredPosition`, `useModalSurface`, `useModalScrollLock`,
   `useDismissibleMenu`.
 
@@ -535,9 +604,21 @@ a tab cut at the border with nothing hinting at more. Strips that opt into
   (bar, fill, dim ink, `>` marks hidden) through the `quoteMirror` text layer
   under the textarea. That is presentation only: the draft string is
   unchanged. The textarea's own glyphs turn transparent only while the draft
-  holds a quote. Line boxes are fixed, so the band takes its vertical padding
+  holds a quote or a mention. Line boxes are fixed, so the band takes its vertical padding
   from a blank line beside it, which also reads as the gap before the reply,
-  and a wrapped quote line continues at the field's text start.
+  except while the caret stands on that blank line (the band would cover the
+  caret there), and a wrapped quote line continues at the field's text start.
+- The same layer draws a draft's linked chat mentions (`mentionSpans` on
+  `AdaptiveTextInput`, `.quote-mirror-mention`) as the transcript's chat pill:
+  accent ink on the accent wash. A mark in this layer may change ink and fill
+  only. Padding, a border, a different weight or an inline icon would move its
+  glyphs off the textarea's own, and the caret would stand beside the wrong
+  letter; the fill reaches a little past the text through a shadow of its own
+  colour, which takes no room. The host says which ranges are mentions (the
+  text alone does not) and calls `redraw()` when that answer changes under an
+  unchanged text. A word the browser's spelling check marks is otherwise
+  repainted in the field's own ink over the layer, so the mirrored field hides
+  it through `::spelling-error` / `::grammar-error` and keeps the wavy line.
 - Package/panel content adapts with container queries; viewport media queries
   are shell-only.
 - Narrow phones (320–375px) are first-class: check every surface at 320, 360

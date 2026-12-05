@@ -72,6 +72,7 @@ export const pt: PermissionsMessages = {
   "permissionbanner.settingsTitle": "Permissões",
   "permissionbanner.settingsBlurb": "Como os agentes perguntam antes de agir.",
   "permissionbanner.fullAccessAlwaysWarning1Title": "Ativar o acesso total em todos os chats?",
+  "permissionbanner.fullAccessNotConfirmed": "Não guardado: o acesso total precisa da sua confirmação.",
   "permissionbanner.fullAccessAlwaysWarning1": "Os agentes executarão cada ação sem perguntar, incluindo as de risco, como eliminar ficheiros fora do espaço de trabalho, forçar push, publicar, gastar dinheiro ou ler segredos. Apenas as regras explícitas de bloqueio continuam a aplicar-se.",
   "permissionbanner.fullAccessAlwaysWarning1Label": "Compreendo, continuar",
   "permissionbanner.fullAccessAlwaysWarning2Title": "Último aviso: nada voltará a perguntar",

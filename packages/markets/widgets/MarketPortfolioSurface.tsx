@@ -222,7 +222,7 @@ export default function MarketPortfolioSurface({
         <button type="submit" disabled={!portfolio || saving}>{tr("markets.portfolio.addUpdate")}</button>
       </form>
 
-      {handoffStatus && <div className="markets-portfolio-status" role="status">{handoffStatus}</div>}
+      {handoffStatus && <div className="markets-portfolio-status ui-meta" role="status">{handoffStatus}</div>}
       {error && <div className="markets-portfolio-notice" role="status">{error}</div>}
 
       <div className="markets-portfolio-body">
@@ -285,7 +285,7 @@ export default function MarketPortfolioSurface({
             </tbody>
           </table>
           {!loading && (portfolio?.holdings.length ?? 0) === 0 && (
-            <div className="markets-portfolio-empty">{tr("markets.portfolio.empty")}</div>
+            <div className="markets-portfolio-empty ui-meta">{tr("markets.portfolio.empty")}</div>
           )}
         </div>
       </div>

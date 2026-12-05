@@ -197,7 +197,7 @@ test("a pinned phone row at rest shows its pin in the status slot", async () => 
   }
 });
 
-test("phone navigator keeps its closing frame, a reopen cancels the exit, then it unmounts", async () => {
+test("phone navigator keeps its closing frame, a reopen cancels the exit, then it parks", async () => {
   seed();
   store.setSidebarOpen(true);
   const container = document.createElement("div");
@@ -220,7 +220,11 @@ test("phone navigator keeps its closing frame, a reopen cancels the exit, then i
     assert.equal(nav()?.getAttribute("data-drawer-state"), "open", "reopening cancelled the pending unmount");
 
     await act(async () => { store.setSidebarOpen(false); });
-    await waitFor(() => nav() === null, "the drawer unmounts once its exit finishes");
+    await waitFor(() => nav()?.getAttribute("data-drawer-state") === "parked", "the drawer parks once its exit finishes");
+    assert.ok(nav()!.classList.contains("is-parked"), "parked off-screen, still built for the next opening");
+    assert.equal(nav()!.getAttribute("aria-hidden"), "true", "a parked drawer is hidden from assistive technology");
+    assert.equal(nav()!.getAttribute("role"), null, "and is no open dialog to the open-surface checks");
+    assert.equal(container.querySelector(".mobile-nav-backdrop.is-parked") !== null, true);
     assert.deepEqual(thrown(), []);
   } finally {
     await act(async () => { root.unmount(); });

@@ -14,7 +14,7 @@ const writes = createApiTransport({ readRetry: false });
 const BASE = "/api/custom-action";
 const id = (value: string) => encodeURIComponent(value);
 
-export type ActionListResponse = CustomActionListDto & { blocked: string | null };
+type ActionListResponse = CustomActionListDto & { blocked: string | null };
 
 export const actionApi = {
   list: () => reads.get<ActionListResponse>(`${BASE}/actions`),

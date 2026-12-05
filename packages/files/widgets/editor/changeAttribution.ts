@@ -12,13 +12,13 @@
 import { hunkDigest, splitHunks } from "@polyth/git/hunks";
 import type { FileEditRecord } from "./checkoutEdits.ts";
 
-export interface AttributedLine {
+interface AttributedLine {
   line: number;
   /** Session id, or null when no chat's edit explains the line. */
   owner: string | null;
 }
 
-export interface AttributedRemoval {
+interface AttributedRemoval {
   /** The removed text sat before this line (line count + 1 = end of file). */
   line: number;
   text: string[];
@@ -37,7 +37,7 @@ export interface AttributedHunk {
   history?: true;
 }
 
-export interface AttributionInput {
+interface AttributionInput {
   /** Current file text the diff's new side must match. */
   text: string;
   /** `git diff -- <path>` (working tree against the index). */
@@ -235,7 +235,7 @@ export function attributeChanges(input: AttributionInput): AttributedHunk[] | nu
   return result;
 }
 
-export interface HistoryInput {
+interface HistoryInput {
   text: string;
   /** `git diff <base> -- <path>`: the working tree against the commit the
    *  file's first chat edit started from (committed + staged + unstaged). */

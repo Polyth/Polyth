@@ -1,7 +1,7 @@
 // Pure decisions behind composer modes (web-sdk `ComposerMode`): trigger
 // detection and the leave gestures. Composer.tsx owns state and rendering.
 
-export interface ModeTriggerSource {
+interface ModeTriggerSource {
   id: string;
   trigger?: string;
 }
@@ -26,7 +26,7 @@ export function detectModeTrigger(
   return null;
 }
 
-export interface ModeLeaveKeyInput {
+interface ModeLeaveKeyInput {
   key: string;
   text: string;
   selectionStart: number;

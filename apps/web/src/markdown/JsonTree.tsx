@@ -40,7 +40,7 @@ function Node({ name, value, depth, defaultDepth }: { name?: string; value: Json
         <span className="jt-chevron">{open ? "▾" : "▸"}</span>
         {label}
         <span className="jt-brace">{brackets[0]}</span>
-        {!open && <span className="jt-count">{entries.length} {isArr ? tr("markdown.jsontree.items") : tr("markdown.jsontree.keys")}</span>}
+        {!open && <span className="jt-count ui-meta">{entries.length} {isArr ? tr("markdown.jsontree.items") : tr("markdown.jsontree.keys")}</span>}
         {!open && <span className="jt-brace">{brackets[1]}</span>}
       </div>
       {open && entries.map(([k, v]) => (

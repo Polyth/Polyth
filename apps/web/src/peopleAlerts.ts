@@ -9,7 +9,7 @@
 //   covers a hidden page from the service worker instead).
 import type { NotificationKind, NotificationRecord } from "@polyth/contracts";
 
-export type PeopleKind = Extract<NotificationKind, "mention" | "message">;
+type PeopleKind = Extract<NotificationKind, "mention" | "message">;
 
 export const isPeopleKind = (kind: string): kind is PeopleKind => kind === "mention" || kind === "message";
 
@@ -29,7 +29,7 @@ export interface PeopleAlertContext {
   sound: boolean;
 }
 
-export type PeopleAlertPlan =
+type PeopleAlertPlan =
   | { seen: true }
   | { seen: false; banner: boolean; os: boolean; sound: boolean };
 
@@ -51,7 +51,7 @@ export function planPeopleAlert(
 /** The newest lines a conversation card shows. */
 export const THREAD_LINES = 3;
 
-export interface PeopleThreadLine {
+interface PeopleThreadLine {
   id: string;
   author: { userId: string; name: string } | null;
   text: string;
@@ -70,7 +70,7 @@ export interface PeopleThread {
   accessRequest?: PeopleAccessRequest;
 }
 
-export interface PeopleAccessRequest {
+interface PeopleAccessRequest {
   messageSeq: number;
   people: Array<{ userId: string; name: string }>;
 }

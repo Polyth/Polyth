@@ -33,7 +33,7 @@ export interface NativeKeyboardMotion {
   sentAt?: number;
 }
 
-export interface KeyboardMotionTiming {
+interface KeyboardMotionTiming {
   duration: number;
   easing: string;
 }

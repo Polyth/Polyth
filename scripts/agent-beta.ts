@@ -1,12 +1,20 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { rm, mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { createCanonicalSecurity } from "../packages/server/src/canonicalSecurity.ts";
+import {
+  AGENT_BETA_DIR_PREFIX,
+  newAgentBetaOwner,
+  processIdentity,
+  sweepStaleAgentBetaDirs,
+  writeAgentBetaOwner,
+  type AgentBetaOwner,
+} from "./agentBetaLifecycle.ts";
 
 const exec = promisify(execFile);
 const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -15,6 +23,8 @@ type Options = {
   port?: number;
   project: string;
   build: boolean;
+  pidFile?: string;
+  sweepOnly: boolean;
 };
 
 const invalid = (message: string): never => {
@@ -22,7 +32,7 @@ const invalid = (message: string): never => {
 };
 
 const args = process.argv.slice(2);
-const options: Options = { project: process.cwd(), build: true };
+const options: Options = { project: process.cwd(), build: true, sweepOnly: false };
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]!;
   if (arg === "--port") {
@@ -35,14 +45,23 @@ for (let i = 0; i < args.length; i++) {
     options.project = resolve(value);
   } else if (arg === "--help" || arg === "-h") {
     console.log([
-      "Usage: node --experimental-strip-types scripts/agent-beta.ts [--port N] [--project PATH] [--no-build]",
+      "Usage: node --experimental-strip-types scripts/agent-beta.ts [--port N] [--project PATH] [--no-build] [--pid-file PATH]",
+      "       node --experimental-strip-types scripts/agent-beta.ts --sweep-stale",
       "Starts an isolated read-only agent-beta server.",
+      "--pid-file writes the launcher's own pid (removed on exit); stop the beta with SIGTERM to that pid.",
+      "Every launch first removes abandoned beta temp directories; --sweep-stale only does that and exits.",
       "Model turns are OFF: every provider turn (sends, queue drains, continuations, wakes) is refused.",
       "Set POLYTH_AGENT_BETA_MODEL_TURNS=1 in the environment to allow paid model turns.",
     ].join("\n"));
     process.exit(0);
   } else if (arg === "--no-build") {
     options.build = false;
+  } else if (arg === "--pid-file") {
+    const value = args[++i];
+    if (!value) invalid("--pid-file requires a path");
+    options.pidFile = resolve(value);
+  } else if (arg === "--sweep-stale") {
+    options.sweepOnly = true;
   } else {
     invalid(`unknown option: ${arg}`);
   }
@@ -133,6 +152,20 @@ let tempRoot = "";
 let server: ChildProcess | undefined;
 let shuttingDown = false;
 
+const sweepStale = async (): Promise<void> => {
+  const sweep = await sweepStaleAgentBetaDirs();
+  for (const path of sweep.removed) console.log(`[agent-beta] removed abandoned beta directory ${path}`);
+  for (const { path, reason } of sweep.kept) {
+    if (!reason.startsWith("launcher ")) console.log(`[agent-beta] kept ${path}: ${reason}`);
+  }
+};
+
+const removePidFile = async (): Promise<void> => {
+  if (!options.pidFile) return;
+  const recorded = await readFile(options.pidFile, "utf8").catch(() => "");
+  if (recorded.trim() === String(process.pid)) await rm(options.pidFile, { force: true }).catch(() => undefined);
+};
+
 const cleanup = async (): Promise<void> => {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -146,9 +179,13 @@ const cleanup = async (): Promise<void> => {
     if (server.exitCode === null && !server.signalCode) server.kill("SIGKILL");
   }
   if (tempRoot) await rm(tempRoot, { recursive: true, force: true }).catch(() => undefined);
+  await removePidFile();
 };
 
 const main = async (): Promise<void> => {
+  if (options.pidFile) await writeFile(options.pidFile, `${process.pid}\n`);
+  await sweepStale();
+  if (options.sweepOnly) return;
   const requestedProject = resolve(options.project);
   const gitRoot = await exec("git", ["-C", requestedProject, "rev-parse", "--show-toplevel"], {
     timeout: 10_000,
@@ -162,7 +199,10 @@ const main = async (): Promise<void> => {
 
   const port = options.port ?? await freePort();
   const origin = `http://127.0.0.1:${port}`;
-  tempRoot = await mkdtemp(join(tmpdir(), "polyth-agent-beta-"));
+  tempRoot = await mkdtemp(join(tmpdir(), AGENT_BETA_DIR_PREFIX));
+  // Recorded first, so a sweep from another launch can tell this directory is owned.
+  const owner: AgentBetaOwner = newAgentBetaOwner();
+  await writeAgentBetaOwner(tempRoot, owner);
   const dataDir = join(tempRoot, "data");
   await initialize(dataDir, origin);
 
@@ -171,6 +211,7 @@ const main = async (): Promise<void> => {
     HOST: "127.0.0.1",
     PORT: String(port),
     POLYTH_AGENT_BETA: "1",
+    POLYTH_AGENT_BETA_TEMP_ROOT: tempRoot,
     POLYTH_DATA_DIR: dataDir,
     POLYTH_DEPLOYMENT_PROFILE: "local-trusted",
   };
@@ -181,17 +222,27 @@ const main = async (): Promise<void> => {
 
   server = spawn(
     process.execPath,
-    ["--experimental-strip-types", "packages/server/src/index.ts"],
+    [
+      "--experimental-strip-types",
+      // Stops the server when this launcher dies without running cleanup.
+      "--import", pathToFileURL(join(sourceRoot, "scripts/agentBetaServerGuard.ts")).href,
+      "packages/server/src/index.ts",
+    ],
     {
       cwd: sourceRoot,
       env,
-      stdio: ["ignore", "inherit", "inherit"],
+      // stdin is the launcher-liveness pipe: never written, closed by the kernel when this process dies.
+      stdio: ["pipe", "inherit", "inherit"],
       windowsHide: true,
     },
   );
   server.once("error", (error) => {
     console.error("[agent-beta] server error", error);
   });
+  server.stdin?.on("error", () => undefined);
+  if (server.pid) {
+    await writeAgentBetaOwner(tempRoot, { ...owner, server: processIdentity(server.pid) });
+  }
 
   const modelTurns = process.env.POLYTH_AGENT_BETA_MODEL_TURNS === "1";
   console.log(modelTurns
@@ -205,6 +256,7 @@ const main = async (): Promise<void> => {
     dataDir,
     modelTurns,
     pid: server.pid ?? null,
+    launcherPid: process.pid,
   })}`);
 
   await new Promise<void>((resolveExit, rejectExit) => {
@@ -215,7 +267,7 @@ const main = async (): Promise<void> => {
   });
 };
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.once(signal, () => {
     void cleanup().finally(() => process.exit(0));
   });
@@ -223,6 +275,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 try {
   await main();
+} catch (error) {
+  // One line the start recipe can wait for instead of guessing from a pid.
+  console.log(`POLYTH_AGENT_BETA_FAILED ${(error as Error).message ?? String(error)}`);
+  throw error;
 } finally {
   await cleanup();
 }

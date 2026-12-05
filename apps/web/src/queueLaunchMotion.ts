@@ -13,8 +13,8 @@
 const LAUNCH_TTL_MS = 900;
 /** The chip fades fast — the prompt row is the object that keeps moving —
  *  while its slot closes slightly slower so the composer glides, not jumps. */
-export const QUEUE_CHIP_EXIT_FADE_MS = 120;
-export const QUEUE_CHIP_EXIT_MS = 220;
+const QUEUE_CHIP_EXIT_FADE_MS = 120;
+const QUEUE_CHIP_EXIT_MS = 220;
 const EXIT_EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 let launch: { top: number; at: number } | null = null;
@@ -23,7 +23,7 @@ function now(): number {
   return typeof performance === "undefined" ? Date.now() : performance.now();
 }
 
-export function queueMotionDisabled(): boolean {
+function queueMotionDisabled(): boolean {
   if (typeof document === "undefined") return true;
   if (document.hidden) return true;
   if (document.documentElement.dataset.reduceAnimations === "true") return true;

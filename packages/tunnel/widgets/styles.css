@@ -34,7 +34,7 @@
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-control);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pkg-tunnel-hero-copy {
@@ -165,6 +165,36 @@
   min-width: 0;
 }
 
+/* A joined server: the dot sits on the name's line, the Spaces hang under it. */
+.pkg-tunnel-server .pkg-tunnel-device-copy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.pkg-tunnel-server .pkg-tunnel-device-copy > .pkg-tunnel-server-spaces {
+  grid-column: 2;
+}
+
+.pkg-tunnel-server > .pkg-tunnel-device-head {
+  align-items: start;
+}
+
+/* The name's line is as tall as the actions beside it, so the name, the
+   state and the actions share one centre line above the Spaces. */
+.pkg-tunnel-server .pkg-tunnel-device-copy > strong {
+  line-height: var(--control-h-sm);
+}
+
+.pkg-tunnel-server-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-h-sm);
+}
+
 .pkg-tunnel-device-copy strong {
   overflow: hidden;
   font-size: var(--font-label);
@@ -247,14 +277,34 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
   background: var(--sunken);
-  color: var(--muted);
   font-family: var(--mono);
-  font-size: var(--font-meta);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 /* Pairing dialog */
+
+.pkg-tunnel-for {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+/* Who the device will act as: stated before the code, in full-strength text. */
+.pkg-tunnel-for-notice {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+  color: var(--text);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 
 .pkg-tunnel-pair {
   display: flex;
@@ -288,34 +338,101 @@
   letter-spacing: 0.06em;
 }
 
+/* The box carries the size: a percentage width on the svg alone resolves
+   against the svg's 300px default, leaving the code off-centre. LinkPage sets
+   the side to a whole number of px per module; pressing the code doubles it. */
+.pkg-tunnel-qr {
+  width: min(100%, var(--pkg-tunnel-qr-side, 240px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  cursor: zoom-in;
+}
+
+.pkg-tunnel-qr[aria-pressed="true"] {
+  cursor: zoom-out;
+}
+
+.pkg-tunnel-qr:disabled {
+  cursor: default;
+}
+
+.pkg-tunnel-qr:focus-visible {
+  outline-offset: 3px;
+}
+
 .pkg-tunnel-qr svg {
   display: block;
-  width: min(100%, 240px);
+  width: 100%;
   height: auto;
   border-radius: var(--radius-card);
   /* QR stays dark-on-light in every theme so phone cameras read it. */
   background: #fff;
   fill: #111;
   box-shadow: 0 0 0 1px var(--border-soft), var(--shadow-sm);
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+
+/* An expired code must not look scannable: it fades back until "New code". */
+.pkg-tunnel-qr.is-expired svg {
+  opacity: 0.22;
 }
 
 .pkg-tunnel-access {
   width: 100%;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .pkg-tunnel-access > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   width: fit-content;
   margin-inline: auto;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  list-style: none;
   cursor: pointer;
 }
 
-.pkg-tunnel-access[open] {
+.pkg-tunnel-access > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pkg-tunnel-access > summary svg {
+  flex: none;
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+.pkg-tunnel-access[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .pkg-tunnel-access > summary:hover {
+    color: var(--text);
+  }
+}
+
+.pkg-tunnel-access-body {
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+/* Four presets in a 420px dialog: an even 2×2 grid in every locale, never
+   the settings row's right-aligned wrap that left 3 + 1 with a hole. */
+.pkg-tunnel-access .seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+}
+
+.pkg-tunnel-access .seg button {
+  min-width: 0;
+  justify-content: center;
 }
 
 .pkg-tunnel-access .pkg-tunnel-meta {
@@ -341,7 +458,70 @@
   font-weight: 650;
 }
 
+/* Other Polyth servers (Settings → Spaces): the servers joined, then a
+   pairing link to join one more. */
+
+.pkg-tunnel-join {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+.pkg-tunnel-join > label,
+.pkg-tunnel-rename > label {
+  color: var(--muted);
+  font-size: var(--font-meta);
+}
+
+.pkg-tunnel-join-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pkg-tunnel-join-row > input {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.pkg-tunnel-join .pkg-tunnel-meta {
+  margin: 0;
+}
+
+.pkg-tunnel-joined-done {
+  margin: 0 0 var(--space-2);
+  text-align: start;
+}
+
+.pkg-tunnel-rename {
+  padding-top: var(--space-3);
+}
+
+/* Every Space name stays readable: long lists wrap. */
+.pkg-tunnel-device-copy .pkg-tunnel-server-spaces {
+  overflow-wrap: anywhere;
+}
+
+.pkg-tunnel-join-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.pkg-tunnel-pair .pkg-tunnel-join-fingerprint {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 @container tunnel-page (max-width: 30rem) {
+  /* The name keeps its line; status and actions wrap under it. */
+  .pkg-tunnel-server .pkg-tunnel-device-copy {
+    flex-basis: calc(100% - var(--space-6));
+  }
+
   .pkg-tunnel-device-head {
     flex-wrap: wrap;
   }
@@ -383,7 +563,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pkg-tunnel-device,
-  .pkg-tunnel-disclose svg {
+  .pkg-tunnel-disclose svg,
+  .pkg-tunnel-qr svg,
+  .pkg-tunnel-access > summary svg {
     transition: none;
   }
 }
@@ -395,7 +577,13 @@
   justify-content: center;
   gap: var(--space-2);
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
+}
+
+/* A joined Space under its server's name: its name, then a quiet rename. */
+.pkg-tunnel-server-space {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }

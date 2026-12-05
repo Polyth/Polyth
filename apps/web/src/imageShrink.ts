@@ -2,7 +2,7 @@
 // because iOS canvases cannot encode WebP and silently hand back a PNG. JPEG has
 // no alpha, so transparency lands on what the page currently sits over.
 
-export interface ShrinkLadder {
+interface ShrinkLadder {
   /** Longest edge in px, tried from sharpest down. An image is never scaled up. */
   edges: readonly number[];
   qualities: readonly number[];

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -412,6 +412,26 @@ test("projects.json is compact and an identical persist does not rewrite the fil
   await projects.update!(project.id, { name: "Changed" });
   assert.notEqual(ino(), first, "a changed registry is written");
   assert.match(readFileSync(file, "utf8"), /Changed/);
+});
+
+test("a failed presentation write changes nothing and the old revision still saves", { skip: process.getuid?.() === 0 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-projects-"));
+  const root = join(dir, "workspace");
+  mkdirSync(root);
+  const projects = createProjectService(dir);
+  const { id } = await projects.add(root, "A");
+  const first = await projects.putPresentationSettings!(id, { workspaceMode: "widgets" }, 0);
+
+  chmodSync(dir, 0o500);
+  try {
+    await assert.rejects(async () => projects.putPresentationSettings!(id, { workspaceMode: "edit" }, 1));
+    assert.deepEqual(await projects.getPresentationSettings!(id), first);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+
+  assert.equal((await projects.putPresentationSettings!(id, { workspaceMode: "edit" }, 1)).revision, 2);
+  assert.equal((await createProjectService(dir).getPresentationSettings!(id)).settings.workspaceMode, "edit");
 });
 
 test("an unchanged presentation PUT keeps the revision and does not touch the file", async () => {

@@ -9,7 +9,7 @@ const COLLAPSED_KEY = "polyth.recap.calloutsCollapsed.v1";
 const MAX_SESSIONS = 100;
 
 interface Entry { atSeq: number; ids: string[]; done?: string[] }
-export interface DismissedCallouts { atSeq: number; ids: ReadonlySet<string>; done: ReadonlySet<string>; key: string }
+interface DismissedCallouts { atSeq: number; ids: ReadonlySet<string>; done: ReadonlySet<string>; key: string }
 
 let cache: Map<string, Entry> | null = null;
 let collapsed: boolean | null = null;

@@ -6,12 +6,12 @@ import {
 } from "@polyth/package-sdk";
 import { attachUpload } from "../../attachments.ts";
 
-export interface ContributionResultScope {
+interface ContributionResultScope {
   sessionId?: string | null;
   projectId?: string | null;
 }
 
-export interface ContributionApplyResult {
+interface ContributionApplyResult {
   attached: number;
   failed: string[];
 }

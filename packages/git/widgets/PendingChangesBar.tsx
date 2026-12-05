@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { noteGitActivity, useGitStatus, refreshGitStatus } from "./gitStatusStore.ts";
 import { selectPendingChanges, sessionEditedPaths } from "../../../apps/web/src/pendingChanges.ts";
 import {
@@ -8,10 +8,12 @@ import {
   usePendingSends,
   useStore,
   workspaceProjectId,
+  workspaceSessionId,
 } from "../../../apps/web/src/store.ts";
 import { resolveSessionActivity } from "../../../apps/web/src/sessionActivity.ts";
 import { reportGitError } from "./gitRefusal.ts";
 import { api } from "@polyth/session/web-api";
+import { usePendingStackLineFold, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import AgentLiveStatusDock from "../../../apps/web/src/components/AgentLiveStatusDock.tsx";
 import {
@@ -37,6 +39,14 @@ const DIFF_STAT_SETTLE_MS = 300;
 const DIFF_STAT_TURN_GAP_MS = 5_000;
 
 const EMPTY_STATS: DiffLineStats = { additions: 0, deletions: 0 };
+
+/** The edited-files list stays open or folded on this device, as the
+ *  subagent list does: a person who opened it keeps it open. */
+const FILES_OPEN_KEY = "polyth.git.editedFilesOpen.v1";
+
+function readFilesOpen(): boolean {
+  try { return localStorage.getItem(FILES_OPEN_KEY) === "true"; } catch { return false; }
+}
 
 interface DiffStatsSnapshot {
   changeKey: string;
@@ -104,7 +114,7 @@ function DiffTotals({ stats }: { stats: DiffLineStats }) {
 export default function PendingChangesBar() {
   const model = useActiveModel();
   const sessionRecord = useStore((state) =>
-    state.sessions.find((candidate) => candidate.id === state.activeSessionId) ?? null);
+    state.sessions.find((candidate) => candidate.id === workspaceSessionId(state)) ?? null);
   const pendingSends = usePendingSends(sessionRecord?.id ?? null);
   const spawning = useStore(isActiveSessionSpawning);
   const activity = resolveSessionActivity(sessionRecord, model.turn, pendingSends);
@@ -118,7 +128,7 @@ export default function PendingChangesBar() {
   // scope status/diff reads to the project entry so spawning or switching such
   // sessions never triggers an extra git fetch (worktree sessions stay scoped).
   const sessionId = useStore((state) => {
-    const session = state.sessions.find((candidate) => candidate.id === state.activeSessionId);
+    const session = state.sessions.find((candidate) => candidate.id === workspaceSessionId(state));
     return session?.worktreePath ? session.id : null;
   });
   const working = activity.working;
@@ -140,7 +150,14 @@ export default function PendingChangesBar() {
   );
   const changeKey = [...selected.paths].sort().join("\0");
   const [diffStats, setDiffStats] = useState<DiffStatsSnapshot | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpenState] = useState(readFilesOpen);
+  const setDetailsOpen = useCallback((open: boolean) => {
+    setDetailsOpenState(open);
+    try { localStorage.setItem(FILES_OPEN_KEY, String(open)); } catch { /* private mode */ }
+  }, []);
+  // The line's own fold (a click on its row or chevron): lights the list
+  // before it folds; an Alt+click folds or opens every line of the stack.
+  const lineFold = usePendingStackLineFold(detailsOpen, setDetailsOpen);
   const [filesExpanded, setFilesExpanded] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const statRound = useRef({ at: 0, tookMs: 0 });
@@ -250,6 +267,17 @@ export default function PendingChangesBar() {
     ? tr("pendingchangesbar.showLess")
     : tr("pendingchangesbar.moreValue", { count: overflow });
 
+  // Folded, the edited files are their count (the running turn's own line
+  // says it while the agent works).
+  const settled = !working && !spawning && !awaitingTurn && count > 0;
+  const stackRef = usePendingStackToken(settled ? {
+    id: "files",
+    icon: <Icon icon={FileDiffIcon} size="sm" />,
+    value: String(count),
+    label: title,
+    rows: detailsOpen ? 1 + visible.length + (overflow > 0 ? 1 : 0) : 1,
+  } : null);
+
   if (working) {
     return (
       <AgentLiveStatusDock
@@ -295,11 +323,12 @@ export default function PendingChangesBar() {
 
   if (!detailsOpen) {
     return (
-      <section className="pending-changes-bar pending-changes-bar--collapsed">
+      <section ref={stackRef} className="pending-changes-bar pending-changes-bar--collapsed">
         <RunSummary
           title={title}
           state="completed"
           expanded={false}
+          opens="up"
           additions={totals?.additions}
           deletions={totals?.deletions}
           label={title}
@@ -307,15 +336,25 @@ export default function PendingChangesBar() {
             additions: totals?.additions ?? 0,
             deletions: totals?.deletions ?? 0,
           })}
-          onToggle={() => setDetailsOpen(true)}
+          onToggle={lineFold.onClick}
         />
       </section>
     );
   }
 
   return (
-    <section className="pending-changes-bar" aria-label={title}>
-      <div className="pending-changes-body">
+    <section ref={stackRef} className="pending-changes-bar" aria-label={title}>
+      {/* Free space folds the card as the folded line unfolds it; the controls
+          keep their own clicks, a text selection is not a click, and the
+          chevron stays the keyboard's fold. */}
+      <div
+        className="pending-changes-body"
+        onClick={(event) => {
+          if ((event.target as Element).closest("button, a, input, select, textarea, [role='button']")) return;
+          if (window.getSelection()?.toString()) return;
+          lineFold.onClick(event);
+        }}
+      >
         <div className="pending-changes-lead">
           <span className="pending-changes-icon" aria-hidden="true">
             <Icon icon={FileDiffIcon} size="sm" />
@@ -354,7 +393,9 @@ export default function PendingChangesBar() {
           size="sm"
           icon={ChevronDownIcon}
           label={tr("pendingchangesbar.collapse")}
-          onClick={() => setDetailsOpen(false)}
+          title={tr("composer.stack.lineFoldHint", { action: tr("pendingchangesbar.collapse") })}
+          aria-expanded
+          {...lineFold}
         />
         <div className="pending-changes-list">
           {visible.map((path) => (

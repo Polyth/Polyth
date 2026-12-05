@@ -1,8 +1,8 @@
 import type { IslandTask } from "./mobileIsland.ts";
 
-export type TaskProgressStatus = IslandTask["status"];
+type TaskProgressStatus = IslandTask["status"];
 
-export interface TaskProgressSnapshotItem {
+interface TaskProgressSnapshotItem {
   id: string;
   text: string;
   status: TaskProgressStatus;

@@ -3,6 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
+import { claudeConfigDir } from "./preferences.ts";
 import type { SourceRecord, SourceSession } from "@polyth/contracts";
 
 /** Claude Code writes one JSONL transcript per session under a project
@@ -149,4 +150,63 @@ export async function listClaudeSessions(cwd: string, projectsDir = claudeProjec
         sessions.push({ ref: item.file, title: meta.title, updatedAt: item.mtime });
     }
     return sessions;
+}
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_FORK_DEPTH = 16;
+
+interface ChainEntry { uuid: string; parentUuid?: string; forkedFrom?: { sessionId: string; messageUuid: string } }
+
+/** The chain entries of one transcript (sidechain entries excluded), plus the
+ * session it was forked from. Streamed: a transcript can be tens of MB. */
+async function readChain(file: string): Promise<{ entries: ChainEntry[]; parent?: string } | undefined> {
+    if (!existsSync(file)) return undefined;
+    const entries: ChainEntry[] = [];
+    let parent: string | undefined;
+    const lines = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
+    for await (const line of lines) {
+        if (!line.includes('"uuid"')) continue;
+        let row: Record<string, unknown>;
+        try { row = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+        if (!row || typeof row !== "object" || row.isSidechain === true || typeof row.uuid !== "string") continue;
+        const from = row.forkedFrom as { sessionId?: unknown; messageUuid?: unknown } | undefined;
+        const forkedFrom = typeof from?.sessionId === "string" && typeof from.messageUuid === "string"
+            ? { sessionId: from.sessionId, messageUuid: from.messageUuid } : undefined;
+        if (forkedFrom && !parent) parent = forkedFrom.sessionId;
+        entries.push({ uuid: row.uuid, ...(typeof row.parentUuid === "string" ? { parentUuid: row.parentUuid } : {}), ...(forkedFrom ? { forkedFrom } : {}) });
+    }
+    return { entries, parent };
+}
+
+/**
+ * The uuid at which a native fork must be cut so the copy holds exactly the
+ * history before the turn `beforeTurnId`. The adapter sends each prompt with
+ * the operation id as its uuid, so that prompt's entry carries it; its
+ * `parentUuid` is the last entry of the preceding history, and
+ * `forkSession({ upToMessageId })` keeps everything up to and including it.
+ * A fork remaps every uuid (each copy names its source in `forkedFrom`), so a
+ * turn from an earlier generation is found by walking the lineage files.
+ * Undefined when the transcript, the turn or the chain cannot be proven
+ * (including the session's first prompt, which has no predecessor).
+ */
+export async function claudeForkPoint(input: { cwd: string; sessionId: string; beforeTurnId: string; projectsDir?: string }): Promise<string | undefined> {
+    const dir = claudeProjectDir(input.cwd, input.projectsDir ?? join(claudeConfigDir(), "projects"));
+    const visited = new Set<string>();
+    const locate = async (sessionId: string, turnId: string, depth: number): Promise<{ entries: ChainEntry[]; uuid: string } | undefined> => {
+        if (depth > MAX_FORK_DEPTH || !SESSION_ID.test(sessionId) || visited.has(sessionId)) return undefined;
+        visited.add(sessionId);
+        const chain = await readChain(join(dir, `${sessionId}.jsonl`));
+        if (!chain) return undefined;
+        if (chain.entries.some(entry => entry.uuid === turnId)) return { entries: chain.entries, uuid: turnId };
+        if (!chain.parent) return undefined;
+        const upstream = await locate(chain.parent, turnId, depth + 1);
+        if (!upstream) return undefined;
+        const copy = chain.entries.find(entry => entry.forkedFrom?.sessionId === chain.parent && entry.forkedFrom?.messageUuid === upstream.uuid);
+        return copy ? { entries: chain.entries, uuid: copy.uuid } : undefined;
+    };
+    const found = await locate(input.sessionId, input.beforeTurnId, 0);
+    if (!found) return undefined;
+    const target = found.entries.find(entry => entry.uuid === found.uuid);
+    const cut = target?.parentUuid;
+    return cut && found.entries.some(entry => entry.uuid === cut) ? cut : undefined;
 }

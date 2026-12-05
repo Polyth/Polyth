@@ -12,7 +12,7 @@ import { workspacePresentationKey } from "../../../../apps/web/src/store.ts";
 import { tr } from "../../../../apps/web/src/i18n/index.ts";
 import { sessionToneColor, type CheckoutEdits, type CheckoutFile, type CheckoutSession } from "./checkoutEdits.ts";
 
-export interface PublishedCheckout {
+interface PublishedCheckout {
   edits: CheckoutEdits;
   /** The viewing chat's edited files (existing, oldest edit first): IDE tabs. */
   viewerFiles: readonly string[];
@@ -51,10 +51,6 @@ export function publishCheckoutEdits(keys: readonly string[], value: PublishedCh
   if (changed) notify();
 }
 
-export function peekCheckout(key: string): PublishedCheckout | undefined {
-  return checkouts.get(key);
-}
-
 export function resetCheckoutEditsForTest(): void {
   checkouts.clear();
   kept.clear();
@@ -70,19 +66,13 @@ export function changedByLabel(sessions: readonly Pick<CheckoutSession, "viewer"
   return tr("files.changes.changedBy", { names: sessions.map(sessionLabel).join(", ") });
 }
 
-export interface CheckoutFileView {
+interface CheckoutFileView {
   file: CheckoutFile | undefined;
   sessions: readonly CheckoutSession[];
   viewerFiles: readonly string[];
 }
 
 const EMPTY_VIEW: CheckoutFileView = { file: undefined, sessions: [], viewerFiles: [] };
-
-export function checkoutFileView(key: string, path: string): CheckoutFileView {
-  const published = checkouts.get(key);
-  if (!published) return EMPTY_VIEW;
-  return { file: published.edits.files.get(path), sessions: published.edits.sessions, viewerFiles: published.viewerFiles };
-}
 
 /** The file's entry plus the checkout's chats; stable while nothing changed. */
 export function useCheckoutFile(key: string, path: string): CheckoutFileView {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createWindowController, type PingTarget } from "../src/controller.ts";
@@ -352,6 +352,13 @@ test("the store survives a restart and drops what it cannot read", (t) => {
   const second = createPlanStore(dir);
   assert.deepEqual(second.plan("claude")?.plan, resetPlan);
   assert.equal(second.plan("claude")?.ownerUserId, "o");
+  assert.equal(second.plan("claude")?.revision, 1);
+  assert.throws(() => second.savePlan("claude", { plan: resetPlan, spaceId: "s", updatedBy: "u", updatedAt: 6 }, 0), { code: "conflict" });
+  assert.equal(createPlanStore(dir).plan("claude")?.updatedAt, 5, "a refused save writes nothing");
+  // A plan stored before revisions existed reads as revision 0.
+  writeFileSync(join(dir, "plans-v1.json"), JSON.stringify({ version: 1, plans: { claude: { plan: resetPlan, spaceId: "s", updatedBy: "u", updatedAt: 5 } } }));
+  assert.equal(createPlanStore(dir).plan("claude")?.revision, 0);
+  assert.equal(createPlanStore(dir).savePlan("claude", { plan: resetPlan, spaceId: "s", updatedBy: "u", updatedAt: 7 }, 0).revision, 1);
   assert.equal(second.records("claude", "all").length, 1);
   assert.equal(second.records("claude", "all")[0]!.outcome, "sent");
   assert.equal(second.records("claude", "other").length, 40);

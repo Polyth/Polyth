@@ -12,7 +12,7 @@ import { createECDH, createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { atomicWriteSync } from "@polyth/plugins";
-import type { NotificationKind, SessionProjection } from "@polyth/contracts";
+import { NOTIFICATION_SOUND_NAME, type NotificationKind, type SessionProjection } from "@polyth/contracts";
 import type { ActivityInput, DeliveryInput, Destination, Environment, Platform, ProviderClass } from "@polyth/push-relay";
 import type { RouteHandler } from "./http.ts";
 import { b64u, encryptWebPush } from "./push.ts";
@@ -60,7 +60,7 @@ export interface PushSender {
 export interface PushProbe { reach: "ok" | "unsent" | "transient"; credentials?: Partial<Record<Platform, boolean>> }
 
 /** Why native push is not reaching phones, as Settings names it. */
-export type DeliveryProblem = "unreachable" | "rate-limited" | "no-credential" | "credential-rejected" | "error";
+type DeliveryProblem = "unreachable" | "rate-limited" | "no-credential" | "credential-rejected" | "error";
 /** How native push reaches this person's phones (`GET /api/native-push/delivery`). */
 export interface NativePushDelivery {
   /** This person's phones registered in this Space that may receive push. */
@@ -94,14 +94,14 @@ interface NativeSubscription {
   contentKey?: NativeContentKey;
 }
 
-export interface NativeContentKey { p256dh: string; auth: string }
+interface NativeContentKey { p256dh: string; auth: string }
 
 /** The iOS Live Activity's states (`PolythActivityAttributes.ContentState`). */
 export type LiveActivityState = "needs-approval" | "needs-reply" | "working" | "failed" | "done";
 /** What a pushed Live Activity says: no words, only the state, the work's
  *  start and how many other chats wait or work. The device draws the chat's
  *  title and question from its own copy (docs/mobile/platform-behavior.md). */
-export interface LiveActivityContent { state: LiveActivityState; startedAt?: number; waiting: number; working: number }
+interface LiveActivityContent { state: LiveActivityState; startedAt?: number; waiting: number; working: number }
 /** The fields of a chat its island state derives from, as this reader sees it. */
 export type LiveActivityView = Pick<SessionProjection, "status" | "backgroundWork" | "resume" | "lastTurnAt" | "updatedAt">
   & { attention?: { questions: number; permissions: number } };
@@ -160,7 +160,7 @@ export function liveActivityState(view: LiveActivityView | undefined): LiveActiv
   return view.status === "failed" && !view.resume ? "failed" : "done";
 }
 
-export function liveActivityContent(focus: LiveActivityView | undefined, others: ReadonlyArray<LiveActivityView | undefined>): LiveActivityContent {
+function liveActivityContent(focus: LiveActivityView | undefined, others: ReadonlyArray<LiveActivityView | undefined>): LiveActivityContent {
   const state = liveActivityState(focus);
   let waiting = 0;
   let working = 0;
@@ -300,12 +300,17 @@ const errorCode = (error: unknown): string | undefined => {
   return undefined;
 };
 
-export interface RelaySenderOptions {
+interface RelaySenderOptions {
   /** One line when the service's health changes; never a token or payload. */
   log?: (line: string) => void;
   /** Pause before the single retry of a send that provably never arrived. */
   retryDelayMs?: number;
+  now?: () => number;
 }
+
+/** How long a push service that refused a notification sound gets alerts
+ *  without one, before a sound is offered to it again. */
+const SOUND_REFUSAL_MS = 6 * 60 * 60 * 1_000;
 
 /** The hosted push service (`packages/push-relay`): it receives the device
  *  token and a payload of enums, counts, times and device-sealed text. Unset
@@ -316,6 +321,7 @@ export function relaySender(origin: string | undefined, fetchFn: typeof fetch = 
   if (!url) return undefined;
   const log = options.log ?? ((line: string) => console.warn(line));
   const retryDelayMs = options.retryDelayMs ?? RETRY_DELAY_MS;
+  const now = options.now ?? Date.now;
   // A failing push service is otherwise silent: every alert just vanishes.
   // Report each change of its health once, not every send.
   let health = "ok";
@@ -327,7 +333,8 @@ export function relaySender(origin: string | undefined, fetchFn: typeof fetch = 
       ? `[native-push] push service ${url.host} delivers again (was: ${previous})`
       : `[native-push] push service ${url.host} is not delivering: ${next}`);
   };
-  type Attempt = { result: ProviderClass; unsent: boolean; problem?: string };
+  /** `status`: the service's HTTP answer; absent when none arrived. */
+  type Attempt = { result: ProviderClass; unsent: boolean; problem?: string; status?: number };
   const attempt = async (body: string, platform: Platform): Promise<Attempt> => {
     let response: Response;
     try {
@@ -339,19 +346,20 @@ export function relaySender(origin: string | undefined, fetchFn: typeof fetch = 
       const code = errorCode(error);
       return { result: "transient", unsent: Boolean(code && UNSENT_CODES.has(code)), problem: code ? `network ${code}` : "network error" };
     }
-    if (response.status === 429) return { result: "rate", unsent: false, problem: "rate limited" };
-    if (response.status === 400) return { result: "invalid", unsent: false };
+    const { status } = response;
+    if (status === 429) return { result: "rate", unsent: false, problem: "rate limited", status };
+    if (status === 400) return { result: "invalid", unsent: false, status };
     // The service answers 503 only when it refused before calling a provider.
-    if (response.status === 503) return { result: "transient", unsent: true, problem: "overloaded (503)" };
+    if (status === 503) return { result: "transient", unsent: true, problem: "overloaded (503)", status };
     let result: unknown;
     try { result = response.ok ? (await response.json() as { result?: unknown }).result : undefined; } catch { result = undefined; }
-    if (typeof result !== "string" || !PROVIDER_CLASSES.has(result)) return { result: "transient", unsent: false, problem: `answer ${response.status}` };
+    if (typeof result !== "string" || !PROVIDER_CLASSES.has(result)) return { result: "transient", unsent: false, problem: `answer ${status}`, status };
     const classified = result as ProviderClass;
-    if (classified === "config") return { result: classified, unsent: false, problem: `no ${platform === "ios" ? "APNs" : "FCM"} credential` };
-    if (classified === "auth") return { result: classified, unsent: false, problem: `${platform === "ios" ? "APNs" : "FCM"} rejected its credential` };
-    return { result: classified, unsent: false };
+    if (classified === "config") return { result: classified, unsent: false, problem: `no ${platform === "ios" ? "APNs" : "FCM"} credential`, status };
+    if (classified === "auth") return { result: classified, unsent: false, problem: `${platform === "ios" ? "APNs" : "FCM"} rejected its credential`, status };
+    return { result: classified, unsent: false, status };
   };
-  const post = async (payload: unknown, platform: Platform): Promise<SendResult> => {
+  const post = async (payload: unknown, platform: Platform): Promise<{ result: SendResult; status?: number }> => {
     const body = JSON.stringify(payload);
     let outcome = await attempt(body, platform);
     if (outcome.unsent) {
@@ -362,7 +370,7 @@ export function relaySender(origin: string | undefined, fetchFn: typeof fetch = 
     if (outcome.problem) report(outcome.problem);
     else if (outcome.result === "success" || outcome.result === "permanent") report("ok");
     // Still unsent: the caller may queue it for later without risking a duplicate.
-    return outcome.unsent ? "unsent" : outcome.result;
+    return { result: outcome.unsent ? "unsent" : outcome.result, ...(outcome.status !== undefined ? { status: outcome.status } : {}) };
   };
   const probe = async (): Promise<PushProbe> => {
     try {
@@ -385,9 +393,35 @@ export function relaySender(origin: string | undefined, fetchFn: typeof fetch = 
     platform: destination.platform, token: destination.providerToken,
     ...(destination.platform === "ios" ? { environment: destination.environment } : {}),
   });
+  // An older push service refuses a notification sound (an unknown field) and
+  // the `reminder` kind: such an alert goes again without the sound, and a
+  // reminder as a message.
+  let soundsRefusedUntil = 0;
+  let soundRefusalLogged = false;
+  const deliver = async (destination: Destination, input: DeliveryInput): Promise<SendResult> => {
+    const { sound, ...plain } = input;
+    const alert: DeliveryInput = plain.kind === "reminder" ? { ...plain, kind: "message" } : plain;
+    const offered = (sound !== undefined || input.kind === "reminder") && now() >= soundsRefusedUntil;
+    if (offered) {
+      const first = await post({ to: to(destination), alert: input }, destination.platform);
+      // 400 is refused at validation: nothing reached a phone, so it may go again.
+      if (first.status !== 400) return first.result;
+    }
+    const sent = await post({ to: to(destination), alert }, destination.platform);
+    // Only an answer that accepts the alert without them blames the sound or the
+    // kind: a second 400 is about this request, not about those.
+    if (offered && sent.status !== undefined && sent.status !== 400) {
+      soundsRefusedUntil = now() + SOUND_REFUSAL_MS;
+      if (!soundRefusalLogged) {
+        soundRefusalLogged = true;
+        log(`[native-push] push service ${url.host} does not accept notification sounds or reminders yet; phones get the default sound and reminders arrive as messages`);
+      }
+    }
+    return sent.result;
+  };
   return {
-    deliver: (destination, alert) => post({ to: to(destination), alert }, destination.platform),
-    deliverActivity: (destination, activity) => post({ to: to(destination), activity }, destination.platform),
+    deliver,
+    deliverActivity: async (destination, activity) => (await post({ to: to(destination), activity }, destination.platform)).result,
     probe,
   };
 }
@@ -402,8 +436,10 @@ export interface NativePushService {
   /** Internal account-deletion hook: its devices stop receiving at once. */
   removeAccount(userId: string): Promise<number>;
   /** `exceptDevice` (a devicePresence.ts device key): that device already has
-   *  the alert (deferredAlerts.ts); the person's other phones get it now. */
-  send(input: { userId: string; spaceId: string; notificationId: string; kind: NotificationKind; transitionKey: string; title?: string; body?: string; exceptDevice?: string }): Promise<{ sent: number }>;
+   *  the alert (deferredAlerts.ts); the person's other phones get it now.
+   *  `sound` (`NOTIFICATION_SOUND_NAME`) is this notice's own clip, played
+   *  instead of the person's cue for the kind. */
+  send(input: { userId: string; spaceId: string; notificationId: string; kind: NotificationKind; transitionKey: string; title?: string; body?: string; sound?: string; exceptDevice?: string }): Promise<{ sent: number }>;
   /** Live Activity push (docs/mobile/platform-behavior.md): the activity's
    *  push token, the chat it shows, and pushes of state changes while the app
    *  is suspended. */
@@ -478,6 +514,9 @@ export function createNativePushService(opts: {
   /** The device this person is using in that Space (devicePresence.ts). While
    *  there is one, a phone that is not it gets no alert and no island. */
   activeDevice?: (account: { userId: string; spaceId: string }) => string | undefined;
+  /** The person's approved voice cue for a kind (notificationSounds.ts), by
+   *  its opaque name; absent means the phone's default sound. */
+  soundFor?: (account: { userId: string; spaceId: string }, kind: NotificationKind) => string | undefined;
 }): NativePushService {
   const pick = (platform: Platform): { route: Route; sender: PushSender } | undefined => {
     const apns = platform === "ios" ? opts.apns?.() : undefined;
@@ -829,6 +868,9 @@ export function createNativePushService(opts: {
       // inbox row reaches every device either way.
       const devices = state.subscriptions.filter((row) => row.userId === input.userId && row.spaceId === input.spaceId && !elsewhere(row)
         && (input.exceptDevice === undefined || pairedDeviceKey(row.deviceEndpointId) !== input.exceptDevice));
+      const sound = !devices.length ? undefined
+        : input.sound && NOTIFICATION_SOUND_NAME.test(input.sound) ? input.sound
+        : opts.soundFor?.({ userId: input.userId, spaceId: input.spaceId }, input.kind);
       await Promise.all(devices.map(async (entry) => {
         let sealed: string | undefined;
         if (entry.contentKey && typeof input.title === "string" && typeof input.body === "string") {
@@ -837,6 +879,7 @@ export function createNativePushService(opts: {
         const alert: DeliveryInput = {
           version: 1, subscriptionId: entry.subscriptionId, notificationId: input.notificationId, kind: input.kind, tag: nativePushTag(input.transitionKey),
           ...(sealed ? { sealed } : {}),
+          ...(sound ? { sound } : {}),
         };
         const result = await deliverTo(entry, alert);
         if (result === "success") sent++;

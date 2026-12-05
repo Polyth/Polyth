@@ -11,7 +11,7 @@
 // import this file to test gating, fallback, empty states, and failure
 // isolation through a real React root.
 import { createElement, useSyncExternalStore, type ReactNode } from "react";
-import { closeAllModules, useStore, workspaceProjectId } from "../../store.ts";
+import { closeAllModules, useStore, workspaceProjectId, workspaceSessionId } from "../../store.ts";
 import ViewErrorBoundary from "../ViewErrorBoundary.ts";
 import ModuleView from "../ui/ModuleView.ts";
 import ProjectEmptyState from "./ProjectEmptyState.ts";
@@ -27,7 +27,7 @@ import { tr } from "../../i18n/index.ts";
 import { getPage, pagesVersion, subscribePages } from "../../pages.ts";
 
 /** Re-render whenever any surface registers, replaces, or disposes. */
-export function useWorkspaceSurfaceVersion(): number {
+function useWorkspaceSurfaceVersion(): number {
   return useSyncExternalStore(subscribeWorkspaceSurfaces, workspaceSurfaceVersion);
 }
 
@@ -103,7 +103,8 @@ export default function WorkspaceHost(): ReactNode {
   useWorkspaceSurfaceVersion();
   useSyncExternalStore(subscribePages, pagesVersion);
   const projectId = useStore(workspaceProjectId);
-  const sessionId = useStore((s) => s.activeSessionId);
+  const activeSessionId = useStore((s) => s.activeSessionId);
+  const scopedSessionId = useStore(workspaceSessionId);
   const view = useStore((s) => s.activeView);
   const registry = useStore((s) => s.projectRegistry);
   const activePage = useStore((s) => s.activePage);
@@ -115,6 +116,9 @@ export default function WorkspaceHost(): ReactNode {
   const surface = resolveWorkspaceSurface(view, listWorkspaceSurfaces(), []);
   if (!surface) return createElement(NoSurfaceEmptyState);
 
+  // The session surface shows the open chat, whatever it belongs to; every
+  // other surface works in the workspace project.
+  const sessionId = surface.id === "session" ? activeSessionId : scopedSessionId;
   const gate = workspaceSurfaceGate(surface, { projectId, sessionId });
   if (gate === "needs-project") return createElement(ProjectEmptyState, { registry });
   if (gate === "needs-session") return createElement(SessionEmptyState, { title: surface.title });

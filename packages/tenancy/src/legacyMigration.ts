@@ -15,7 +15,7 @@ export type LegacySourceKind =
   | "sessions"
   | "profile-owners";
 
-export type LegacyIssueSeverity = "blocking" | "review";
+type LegacyIssueSeverity = "blocking" | "review";
 
 export interface LegacyMigrationIssue {
   code: string;
@@ -37,7 +37,7 @@ export interface LegacySourceEvidence {
   sidecars?: Record<string, LegacyFileDigest>;
 }
 
-export type LegacyOwnershipProofKind =
+type LegacyOwnershipProofKind =
   | "explicit-space-owner"
   | "explicit-profile-owner"
   | "verified-legacy-owner"

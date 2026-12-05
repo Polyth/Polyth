@@ -1,9 +1,4 @@
-import {
-  iconifyProjectIconName,
-  iconifySearchUrl,
-  iconifySvgUrl,
-  isSupportedIconifyName,
-} from "./projectIconPicker.ts";
+import { iconifySearchUrl, iconifySvgUrl, isSupportedIconifyName } from "./projectIconPicker.ts";
 
 const MAX_ATTEMPTS = 4;
 const BASE_DELAY_MS = 250;
@@ -215,11 +210,6 @@ export function projectIconMaskBlobUrl(name: string, svg: string): string {
   const url = URL.createObjectURL(blob);
   blobUrlCache.set(key, url);
   return url;
-}
-
-export function projectIconMaskBlobUrlForValue(value: string, svg: string): string {
-  const remoteName = iconifyProjectIconName(value);
-  return remoteName ? projectIconMaskBlobUrl(remoteName, svg) : "";
 }
 
 export function revokeProjectIconMaskBlobUrls(): void {

@@ -218,7 +218,7 @@ export function HarnessTabs({
     const name = harnessProfileName(row.identity);
     const mark = <span className="pkg-harnesses-tab-mark" data-tinted={row.identity.color || row.identity.accountLabel ? "true" : undefined} style={tint(row.identity)}>
       <ProviderLogo providerID={row.identity.id} providerName={row.identity.defaultName ?? row.identity.name} size="compact" />
-      <span className={namedTabs ? "pkg-harnesses-tab-name" : "sr-only"}>{name}</span>
+      <span className={namedTabs ? "pkg-harnesses-tab-name ui-ellipsis" : "sr-only"}>{name}</span>
     </span>;
     return {
       id: row.identity.id,
@@ -245,22 +245,22 @@ export function HarnessTabs({
       <Tabs tabs={tabs} value={activeTab} onChange={chooseTab} label={t("runtime.ariaPicker")} size="sm" className="pkg-harnesses-tablist" />
     </div>
     <>
-        {transition?.phase === "requested" && <div className="pkg-harnesses-transition" role="status">
+        {transition?.phase === "requested" && <div className="pkg-harnesses-transition ui-meta" role="status">
           <span>{withNodes(t, "runtime.waiting", {}, { target: <><ProviderLogo providerID={target?.identity.id ?? transition.targetHarnessId} providerName={target?.identity.defaultName ?? target?.identity.name} size="compact" />{target?.identity.name ?? transition.targetHarnessId}</> })}</span>
           <Button size="sm" busy={busy} onClick={() => void perform(transition.selection, "stop-now")}>{t("runtime.switchNow")}</Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void cancel()}>{t("runtime.cancel")}</Button>
         </div>}
-        {transition?.phase === "released" && <div className="pkg-harnesses-transition" role="status"><ProviderLogo providerID={target?.identity.id ?? transition.targetHarnessId} providerName={target?.identity.defaultName ?? target?.identity.name} size="compact" />{t("runtime.starting", { target: target?.identity.name ?? transition.targetHarnessId })}</div>}
+        {transition?.phase === "released" && <div className="pkg-harnesses-transition ui-meta" role="status"><ProviderLogo providerID={target?.identity.id ?? transition.targetHarnessId} providerName={target?.identity.defaultName ?? target?.identity.name} size="compact" />{t("runtime.starting", { target: target?.identity.name ?? transition.targetHarnessId })}</div>}
         {transition?.phase === "failed" && !host.errors.show && <Notice tone="error" role="alert" heading={t("runtime.couldntStart", { name: target?.identity.name ?? transition.targetHarnessId })} actions={<Button size="sm" busy={busy} onClick={() => void perform(transition.selection, "after-turn")}>{t("runtime.retry")}</Button>}>
           {t("runtime.previousStopped", { message: transition.error?.message ?? t("runtime.chooseAnotherTab") })}
         </Notice>}
         {transition?.phase === "failed" && host.errors.show && (
-          <div className="pkg-harnesses-transition">
+          <div className="pkg-harnesses-transition ui-meta">
             <Button size="sm" busy={busy} onClick={() => void perform(transition.selection, "after-turn")}>{t("runtime.retryNamed", { name: target?.identity.name ?? transition.targetHarnessId })}</Button>
           </div>
         )}
-        {boundHidden && <p className="pkg-harnesses-picker-state" role="status">{t("runtime.boundHidden")}</p>}
-        {unreachable && tabs.length === 0 && <p className="pkg-harnesses-picker-state pkg-harnesses-picker-retry" role="status">
+        {boundHidden && <p className="pkg-harnesses-picker-state ui-meta" role="status">{t("runtime.boundHidden")}</p>}
+        {unreachable && tabs.length === 0 && <p className="pkg-harnesses-picker-state ui-meta pkg-harnesses-picker-retry" role="status">
           <span>{host.ui.locale.translate("harnessruntime.picker.unreachable")}</span>
           <Button size="sm" variant="ghost" onClick={retry}>{host.ui.locale.translate("common.retry")}</Button>
         </p>}
@@ -337,7 +337,7 @@ export function HarnessTransitionStatus({
 
   const target = harnessDisplayName(transition.targetHarnessId) || transition.targetHarnessId;
   return <ComposerNoticeRow open><div className="pkg-harnesses pkg-harnesses-transition-status">
-    {transition.phase === "requested" && <div className="pkg-harnesses-transition" role="status">
+    {transition.phase === "requested" && <div className="pkg-harnesses-transition ui-meta" role="status">
       <span>{withNodes(t, "runtime.afterResponse", {}, {
         from: <><ProviderLogo providerID={resolvedHarnessId} size="compact" />{harnessDisplayName(resolvedHarnessId ?? "") || resolvedHarnessId || t("runtime.current")}</>,
         to: <><ProviderLogo providerID={transition.targetHarnessId} size="compact" />{target}</>,
@@ -395,13 +395,13 @@ export function relayDividerReason(
     : t(`harnessruntime.relay.divider.${base}Unknown`, { from });
 }
 
-export function RelayDivider({ host, event, relay, memberLabel, fromLabel }: { host: WebPackageHost; event: SessionEvent; relay: NonNullable<ReturnType<typeof relayHandover>>; memberLabel: string; fromLabel: string }) {
+function RelayDivider({ host, event, relay, memberLabel, fromLabel }: { host: WebPackageHost; event: SessionEvent; relay: NonNullable<ReturnType<typeof relayHandover>>; memberLabel: string; fromLabel: string }) {
   const translate = host.ui.locale.translate;
   const locale = host.ui.locale.get();
   const refills = relay.refillsAt !== undefined && relay.refillsAt > event.time ? relay.refillsAt : undefined;
   const time = refills === undefined ? undefined : refillTime(refills, event.time, locale);
   const reason = relayDividerReason(relay, fromLabel, time, translate);
-  return <div className="pkg-harnesses-relay-divider" role="separator" aria-label={translate("harnessruntime.relay.divider.aria")}>
+  return <div className="pkg-harnesses-relay-divider ui-meta" role="separator" aria-label={translate("harnessruntime.relay.divider.aria")}>
     <span className="pkg-harnesses-relay-divider-text">
       <strong>{translate("harnessruntime.relay.divider.moved", { member: memberLabel })}</strong>
       <span>{reason}</span>
@@ -427,7 +427,7 @@ export function SwitchMarker({ event, host }: { event: SessionEvent; host: WebPa
   if (relay) return <RelayDivider host={host} event={event} relay={relay} memberLabel={toLabel} fromLabel={fromLabel} />;
   const closed = event.data.closedLeg as Record<string, unknown> | undefined;
   const leg = event.data.leg as Record<string, unknown> | undefined;
-  return <details className="pkg-harnesses-switch-marker">
+  return <details className="pkg-harnesses-switch-marker ui-meta">
     <summary aria-label={t("runtime.switchedAria", { from: fromLabel, to: toLabel })}>
       <span className="pkg-harnesses-switch-marker-label">
         <span className="pkg-harnesses-switch-marker-leg"><ProviderLogo providerID={from} providerName={fromLabel} size="compact" /><span className="pkg-harnesses-switch-marker-name">{fromLabel}</span></span>
@@ -447,7 +447,7 @@ export function SwitchMarker({ event, host }: { event: SessionEvent; host: WebPa
  * The expanded body mounts only while open. */
 /** How full the chat's memory was when it was compacted, for a marker that
  *  says why. Older markers and unmeasured windows have no such figure. */
-export function compactionAtPercent(event: Pick<SessionEvent, "data">): number | undefined {
+function compactionAtPercent(event: Pick<SessionEvent, "data">): number | undefined {
   const fraction = (event.data as { contextFraction?: unknown } | undefined)?.contextFraction;
   return typeof fraction === "number" && Number.isFinite(fraction) && fraction > 0
     ? Math.min(100, Math.round(fraction * 100))
@@ -493,7 +493,7 @@ export function CompactionMarker({ event, host, sessionId, projectId }: { event:
             <strong>{atPercent === undefined ? translate("harnessruntime.compaction.heading") : translate("harnessruntime.compaction.headingAt", { percent: `${atPercent}%` })}</strong>
             <time dateTime={time.toISOString()}>{formatDate(time, { timeStyle: "short" })}</time>
           </span>
-          <span className="pkg-harnesses-compaction-description">{translate("harnessruntime.compaction.description")}</span>
+          <span className="pkg-harnesses-compaction-description ui-meta">{translate("harnessruntime.compaction.description")}</span>
         </span>
         <span className="pkg-harnesses-compaction-chevron" aria-hidden="true"><Icon icon={ChevronRightIcon} size="sm" /></span>
       </button>
@@ -503,12 +503,12 @@ export function CompactionMarker({ event, host, sessionId, projectId }: { event:
               <h4>{translate("harnessruntime.compaction.summaryHeading")}</h4>
               <div className="pkg-harnesses-compaction-summary"><host.ui.components.MarkdownDoc text={context.summary} keyBase={`compaction-${event.seq}`} /></div>
             </section>
-          : <p className="pkg-harnesses-compaction-note">{translate("harnessruntime.compaction.noSummary")}</p>}
+          : <p className="pkg-harnesses-compaction-note ui-meta">{translate("harnessruntime.compaction.noSummary")}</p>}
         {context.recent.length > 0 && <section className="pkg-harnesses-compaction-section">
           <h4>{translate("harnessruntime.compaction.recentHeading")}</h4>
           <ol className="pkg-harnesses-compaction-recent">
             {context.recent.map((message, index) => <li key={index} data-role={message.role}>
-              <span className="pkg-harnesses-compaction-role">{roleLabel(message)}</span>
+              <span className="pkg-harnesses-compaction-role ui-meta">{roleLabel(message)}</span>
               <span className="pkg-harnesses-compaction-excerpt">{message.text}</span>
             </li>)}
           </ol>
@@ -544,8 +544,8 @@ export function CompactionProgress({ event, host, sessionId }: { event: SessionE
           <span className="pkg-harnesses-compaction-heading">
             <strong>{translate(failed ? "harnessruntime.compaction.failedHeading" : "harnessruntime.compaction.pendingHeading")}</strong>
           </span>
-          {failed && state.error && <span className="pkg-harnesses-compaction-description">{state.error}</span>}
-          <span className="pkg-harnesses-compaction-description">
+          {failed && state.error && <span className="pkg-harnesses-compaction-description ui-meta">{state.error}</span>}
+          <span className="pkg-harnesses-compaction-description ui-meta">
             {translate(failed ? "harnessruntime.compaction.failedDescription" : "harnessruntime.compaction.pendingDescription")}
           </span>
         </span>

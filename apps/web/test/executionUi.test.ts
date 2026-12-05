@@ -26,6 +26,7 @@ import { mcpResultBodies, mcpResultValue } from "../src/toolCallView.ts";
 import type { TaskActivityMsg, ToolMsg } from "../src/reduce.ts";
 import { api } from "@polyth/session/web-api";
 import { en } from "../src/i18n/locales/en.ts";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const tool = (patch: Partial<ToolMsg> = {}): ToolMsg => ({
   kind: "tool",
@@ -79,40 +80,47 @@ test("shell previews remove setup noise and keep raw commands in details only", 
   );
   assert.equal(
     executionPresentation(tool()).preview,
-    "Review changes",
+    "apps/web/src/components/Timeline.tsx",
   );
+  assert.equal(executionPresentation(tool()).label, "Reviewed changes");
   assert.equal(executionPresentation(tool()).kind, "git");
-  assert.equal(executionPresentation(tool({ input: { command: "command -v chromium || true" } })).preview, "Check command availability");
+  const available = executionPresentation(tool({ input: { command: "command -v chromium || true" } }));
+  assert.equal(available.label, "Checked a command is installed");
+  assert.equal(available.preview, "chromium");
 });
 
 test("browser helper and native tools show actions without IDs or typed values", () => {
   const helper = "node ~/.config/opencode/skills/polyth-browser/scripts/polyth-browser.mjs";
   const cases = [
-    ["open proj-1 https://example.com?token=private chat-1", "Open page · example.com"],
-    ["navigate browser-1 https://example.com/help", "Go to · example.com/help"],
-    ["snapshot browser-1", "Read page"],
-    ["snapshot browser-1 '#main'", "Read page · #main"],
-    ["click browser-1 'a[href*=\"iana.org\"]'", 'Click · a[href*="iana.org"]'],
-    ["type browser-1 '#search' 'private typed value' submit", "Type · #search"],
-    ["scroll browser-1 down", "Scroll · down"],
-    ["capture browser-1 /tmp/page.png", "Screenshot"],
-    ["close browser-1", "Close page"],
-    ["capability", "Check browser capability"],
-    ["projects", "List projects"],
-    ["sessions proj-1", "List browser sessions"],
+    ["open proj-1 https://example.com?token=private chat-1", "Opened a page", "example.com"],
+    ["navigate browser-1 https://example.com/help", "Went to a page", "example.com/help"],
+    ["snapshot browser-1", "Read the page", ""],
+    ["snapshot browser-1 '#main'", "Read the page", "#main"],
+    ["click browser-1 'a[href*=\"iana.org\"]'", "Clicked", 'a[href*="iana.org"]'],
+    ["type browser-1 '#search' 'private typed value' submit", "Typed", "#search"],
+    ["scroll browser-1 down", "Scrolled", "down"],
+    ["capture browser-1 /tmp/page.png", "Took a screenshot", ""],
+    ["close browser-1", "Closed the page", ""],
+    ["capability", "Checked the browser", ""],
+    ["projects", "Listed browser projects", ""],
+    ["sessions proj-1", "Listed browser sessions", ""],
   ];
-  for (const [args, expected] of cases) {
+  for (const [args, label, expected] of cases) {
     const command = `${helper} ${args}`;
     const presentation = executionPresentation(tool({ input: { command } }));
     assert.equal(presentation.kind, "browser", args);
-    assert.equal(presentation.label, "Browser", args);
+    assert.equal(presentation.label, label, args);
     assert.equal(presentation.preview, expected, args);
     assert.equal(presentation.command, command, "keep original command in details");
   }
+  const words = (command: string) => {
+    const { label, preview } = executionPresentation(tool({ input: { command } }));
+    return { label, preview };
+  };
   const compound = `${helper} click browser-1 '#more' && ${helper} snapshot browser-1`;
-  assert.equal(executionPresentation(tool({ input: { command: compound } })).preview, "Click · #more; Read page");
-  assert.equal(executionPresentation(tool({ input: { command: `/bin/bash -lc '${helper} snapshot browser-1'` } })).preview, "Read page");
-  assert.equal(executionPresentation(tool({ input: { command: `POLYTH_URL=http://localhost:4400 ${helper} snapshot browser-1` } })).preview, "Read page");
+  assert.deepEqual(words(compound), { label: "Clicked", preview: "#more" });
+  assert.deepEqual(words(`/bin/bash -lc '${helper} snapshot browser-1'`), { label: "Read the page", preview: "" });
+  assert.deepEqual(words(`POLYTH_URL=http://localhost:4400 ${helper} snapshot browser-1`), { label: "Read the page", preview: "" });
   for (const command of [
     `echo ${helper} snapshot browser-1`,
     "node unrelated-polyth-browser.mjs snapshot browser-1",
@@ -125,11 +133,14 @@ test("browser helper and native tools show actions without IDs or typed values",
       tool: name, input: { action: "browser.open", parameters: { url: "https://example.com?private=value" } },
     }));
     assert.equal(presentation.kind, "browser", name);
-    assert.equal(presentation.preview, "Open page · example.com", name);
+    assert.equal(presentation.label, "Opened a page", name);
+    assert.equal(presentation.preview, "example.com", name);
   }
-  assert.equal(executionPresentation(tool({
+  const typed = executionPresentation(tool({
     tool: "polyth_browser", input: { action: "browser.type", parameters: { selector: "#search", value: "private typed value" } },
-  })).preview, "Type · #search");
+  }));
+  assert.equal(typed.label, "Typed");
+  assert.equal(typed.preview, "#search");
 });
 
 test("shell-backed repository inspection is presented by semantic action", () => {
@@ -138,7 +149,7 @@ test("shell-backed repository inspection is presented by semantic action", () =>
   });
   const search = executionPresentation(searchTool);
   assert.equal(search.kind, "search");
-  assert.equal(search.label, "Search");
+  assert.equal(search.label, "Searched");
   assert.equal(search.preview, "“harnessTransition” · …/harnessSwitch.test.ts");
 
   const readTool = tool({
@@ -156,15 +167,15 @@ test("shell-backed repository inspection is presented by semantic action", () =>
     input: { command: "/bin/bash -lc \"printf '%s\\\\n' '--- files ---'; rg --files -g '!!!node_modules!!!' | sed -n '1,20p'\"" },
   }));
   assert.equal(compound.kind, "search");
-  assert.equal(compound.label, "Search");
-  assert.equal(compound.preview, "Workspace files");
+  assert.equal(compound.label, "Searched");
+  assert.equal(compound.preview, "project files");
 
   const inventory = executionPresentation(tool({
     input: { command: "/bin/bash -lc \"printf '%s\\\\n' '--- repo top ---'; find ../polyth -maxdepth 2 -type d -print | sort\"" },
   }));
   assert.equal(inventory.kind, "search");
-  assert.equal(inventory.label, "Search");
-  assert.equal(inventory.preview, "Workspace items · ../polyth");
+  assert.equal(inventory.label, "Searched");
+  assert.equal(inventory.preview, "../polyth");
   assert.equal(executionPresentation(tool({ input: { command: "find . -exec rm {} \\;" } })).kind, "shell");
 
   const acpSearch = executionPresentation(tool({
@@ -190,16 +201,17 @@ test("ACP tool kinds read as what the call did, not as the kind's name", () => {
   // Copilot CLI reports its shell tools under ACP's `execute` kind.
   const command = executionPresentation(tool({ tool: "execute", input: { command: "ls -la", description: "List files" } }));
   assert.equal(command.kind, "shell");
-  assert.equal(command.label, "Shell");
-  assert.equal(command.preview, executionPresentation(tool({ tool: "bash", input: { command: "ls -la" } })).preview);
+  assert.equal(command.label, "Ran");
+  assert.equal(command.preview, "List files");
+  assert.equal(command.preview, executionPresentation(tool({ tool: "bash", input: { command: "ls -la", description: "List files" } })).preview);
   assert.equal(executionPresentation(tool({ tool: "execute", input: { command: "git status --short" } })).kind, "git");
 
   const stop = executionPresentation(tool({ tool: "execute", input: { shellId: "0", description: "Stopping shell session" } }));
-  assert.equal(stop.label, "Shell");
+  assert.equal(stop.label, "Ran");
   assert.equal(stop.preview, "Stopping shell session");
 
   const other = executionPresentation(tool({ tool: "other", input: { skill: "review", description: "Using skill: review" } }));
-  assert.equal(other.label, "Tool");
+  assert.equal(other.label, "Used a tool");
   assert.equal(other.preview, "Using skill: review");
 });
 
@@ -214,8 +226,8 @@ test("an OpenCode Code Mode script reads as Code with the tools it calls, not as
   // OpenCode's `execute {code}` runs JavaScript; ACP's `execute` above carries a command.
   const script = executionPresentation(tool({ tool: "execute", input: { code: codeModeScript }, output: "{}" }));
   assert.equal(script.kind, "tool");
-  assert.equal(script.label, "Code");
-  assert.equal(script.preview, "polyth_todo · polyth_session_markers");
+  assert.equal(script.label, "Ran code");
+  assert.equal(script.preview, "Polyth todo · Polyth session markers");
   assert.equal(script.code, codeModeScript);
   assert.equal(script.command, undefined);
   assert.deepEqual(codeModeToolCalls("const r = await fetch(url);\nreturn r.status;"), []);
@@ -239,11 +251,13 @@ test("shell-backed tests use human summaries across harness command shapes", () 
 
   const build = executionPresentation(tool({ input: { command: "npm run build:web" } }));
   assert.equal(build.kind, "test");
-  assert.equal(build.preview, "Build web");
+  assert.equal(build.label, "Built");
+  assert.equal(build.preview, "web");
 
   const whitespace = executionPresentation(tool({ input: { command: "git diff --check" } }));
   assert.equal(whitespace.kind, "git");
-  assert.equal(whitespace.preview, "Check diff whitespace");
+  assert.equal(whitespace.label, "Checked diff whitespace");
+  assert.equal(whitespace.preview, "");
 });
 
 test("file, URL, edit, search, MCP, and subagent previews are semantic", () => {
@@ -259,7 +273,7 @@ test("file, URL, edit, search, MCP, and subagent previews are semantic", () => {
     tool: "edit",
     input: { filePath: "apps/web/src/components/Composer.tsx", oldString: "one\ntwo", newString: "one\nthree\nfour" },
   }));
-  assert.equal(edit.label, "Edit");
+  assert.equal(edit.label, "Edited");
   assert.equal(edit.preview, "apps/web/src/components/Composer.tsx");
   assert.deepEqual(edit.stats, { add: 2, del: 1 });
   assert.equal(edit.files?.length, 1);
@@ -375,20 +389,20 @@ test("file, URL, edit, search, MCP, and subagent previews are semantic", () => {
     input: { pattern: "visualViewport" },
     output: "a.ts:1\nb.ts:2\nc.ts:3",
   }));
-  assert.equal(search.preview, '"visualViewport" · 3 matches');
+  assert.equal(search.preview, '“visualViewport” · 3 matches');
 
   const mcp = executionPresentation(tool({
     tool: "mcp__github__get_pull_request",
     input: { description: "Read pull request #2693", owner: "otto-assistant", repo: "polyth" },
   }));
-  assert.equal(mcp.label, "GitHub");
+  assert.equal(mcp.label, "Used GitHub");
   assert.equal(mcp.preview, "Read pull request #2693");
 
   const subagent = executionPresentation(tool({
     tool: "task",
     input: { description: "Review mobile UX implementation", subagent_type: "general" },
   }));
-  assert.equal(subagent.label, "Subagent");
+  assert.equal(subagent.label, "Delegated");
   assert.equal(subagent.preview, "Review mobile UX implementation");
 
   const canonicalSpawn = executionPresentation(tool({
@@ -401,7 +415,7 @@ test("file, URL, edit, search, MCP, and subagent previews are semantic", () => {
     metadata: { childSessionId: "child-1", childTitle: "Responsive UI reviewer" },
   }));
   assert.equal(canonicalSpawn.kind, "subagent");
-  assert.equal(canonicalSpawn.label, "Subagent");
+  assert.equal(canonicalSpawn.label, "Delegated");
   assert.equal(canonicalSpawn.preview, "Responsive UI reviewer");
 
   const packageTool = executionPresentation(tool({
@@ -409,8 +423,8 @@ test("file, URL, edit, search, MCP, and subagent previews are semantic", () => {
     input: { title: "Build strength" },
   }));
   assert.equal(packageTool.kind, "mcp");
-  assert.equal(packageTool.label, "Coach propose goal");
-  assert.equal(packageTool.preview, "Personal coach");
+  assert.equal(packageTool.label, "Used Personal coach");
+  assert.equal(packageTool.preview, "Coach propose goal");
   assert.equal(classifyTool(
     "mcp__polyth-agent-tools__personal-coach_coach-propose-goal-af6bc22515351df5",
     {},
@@ -541,7 +555,8 @@ test("the inline stop action is a red outline with no fill and a preserved hit a
   // Press stays red under every style (Fluent's press would grey it).
   assert.match(css, /\.execution-stop\.ui-btn\.ui-btn--danger:active:not\(:disabled\)\s*\{[^}]*color: var\(--red\)/);
   // Borderless appearance clears every border; the Stop outline is kept.
-  assert.match(css, /body\[data-hide-borders="true"\] \.execution-stop\.ui-btn \{\s*border-color: var\(--execution-stop-line\) !important;/);
+  assert.match(css, /body\[data-hide-borders="true"\] \.execution-stop\.ui-btn \{\s*border-color: var\(--execution-stop-line\);/);
+  assertInAppearanceLayer(css, 'body[data-hide-borders="true"] .execution-stop.ui-btn {', "the Stop outline sits in the appearance layer");
   assert.match(css, /\.execution-stop\.ui-btn::after\s*\{[^}]*var\(--hit-min\)[^}]*var\(--control-h-sm\)/s);
   // Beside the chip pill it takes the pill's height.
   assert.match(css, /body\[data-activity-style="chip"\]:is\(:not\(\[data-shell-look\]\), \[data-shell-look="standard"\]\) \.activity-group\.has-live-stop > \.activity-live-stop \{ align-self: stretch; \}/);
@@ -688,10 +703,10 @@ test("browser activity rows expose readable summaries and retain command details
   try {
     await act(async () => root.render(createElement(ExecutionRow, { message: tool({ input: { command } }) })));
     assert.equal(container.querySelector(".execution-row")?.getAttribute("data-execution-kind"), "browser");
-    assert.equal(container.querySelector(".tool-name")?.textContent, "Browser");
-    assert.equal(container.querySelector(".tool-preview")?.textContent, "Read page");
+    assert.equal(container.querySelector(".tool-name")?.textContent, "Read the page");
+    assert.equal(container.querySelector(".tool-preview")?.textContent, "");
     const disclosure = container.querySelector<HTMLButtonElement>(".execution-summary")!;
-    assert.equal(disclosure.getAttribute("aria-label"), "Expand Browser: Read page");
+    assert.equal(disclosure.getAttribute("aria-label"), "Expand Read the page");
     await act(async () => disclosure.click());
     assert.ok(container.querySelector(".execution-details")?.textContent?.includes("polyth-browser.mjs"));
     assert.ok(container.querySelector('button[aria-label="View execution details"]'), "browser helper commands keep raw details behind the terminal action");
@@ -708,7 +723,7 @@ test("a Code Mode row shows its script as code, not as a shell command", async (
   try {
     await act(async () => root.render(createElement(ExecutionRow, { message: tool({ tool: "execute", input: { code: codeModeScript }, output: "{}", metadata: {} }) })));
     assert.equal(container.querySelector(".execution-row")?.getAttribute("data-execution-kind"), "tool");
-    assert.equal(container.querySelector(".tool-name")?.textContent, "Code");
+    assert.equal(container.querySelector(".tool-name")?.textContent, "Ran code");
     assert.equal(container.querySelector(".tool-preview")?.classList.contains("command"), false);
     await act(async () => container.querySelector<HTMLButtonElement>(".execution-summary")!.click());
     assert.equal(container.querySelector(".execution-terminal") === null, true, "a script is not a terminal command");
@@ -739,7 +754,7 @@ test("execution row renders collapsed value first, expands inline, and opens lev
     // Historical rows render immediately; the accessible name follows the
     // same human summary while the raw command stays inside the disclosure.
     assert.ok((disclosure.getAttribute("aria-label") ?? "")
-      .includes("Expand Git: Review changes"));
+      .includes("Expand Reviewed changes: apps/web/src/components/Timeline.tsx"));
     assert.equal(container.querySelector(".execution-details"), null, "raw details do not clutter the collapsed row");
 
     await act(async () => disclosure.click());
@@ -800,7 +815,7 @@ test("execution row renders collapsed value first, expands inline, and opens lev
     });
     assert.equal(container.querySelector(".execution-details"), null, "details unmount after the motion-normal collapse");
     // The summary is semantic; the full command remains in the details above.
-    assert.match(disclosure.textContent ?? "", /Git.*Review changes.*420ms.*✓/s);
+    assert.match(disclosure.textContent ?? "", /Reviewed changes.*apps\/web\/src\/components\/Timeline\.tsx.*420ms.*✓/s);
   } finally {
     await act(async () => root.unmount());
     timeline.remove();
@@ -931,11 +946,11 @@ test("a live block names its newest step in its own line; nothing mounts outside
     })));
     const line = () => viewport.querySelector<HTMLElement>(".ui-run-summary .activity-ticker")!;
     assert.equal(line().dataset.tickerEntry, "call-latest", "the line names the newest step at once");
-    assert.match(line().textContent ?? "", /Run tests/);
+    assert.match(line().textContent ?? "", /Running tests/);
     assert.equal(host.children.length, 1, "the block is one row: no live row is mounted beside it");
     assert.equal(viewport.querySelectorAll(".execution-row").length, 0, "a folded block shows no step rows");
     const toggle = viewport.querySelector<HTMLButtonElement>(".ui-run-summary")!;
-    assert.match(toggle.getAttribute("aria-label") ?? "", /Run tests/, "the visible line is part of the block's name");
+    assert.match(toggle.getAttribute("aria-label") ?? "", /Running tests/, "the visible line is part of the block's name");
 
     // A burst does not queue: within the dwell the line holds, then it skips
     // straight to the newest step, in place.
@@ -1710,7 +1725,7 @@ test("long edit previews provide a full diff viewer", async () => {
     assert.ok(fullDiff);
     await act(async () => fullDiff.click());
     const viewer = document.body.querySelector<HTMLElement>(".execution-viewer");
-    assert.match(viewer?.textContent ?? "", /Create .*generated\.ts/);
+    assert.match(viewer?.textContent ?? "", /Created .*generated\.ts/);
     assert.match(viewer?.querySelector(".git-diff-line.diff-add:last-child")?.textContent ?? "", /line 130/);
     await act(async () => viewer?.querySelector<HTMLButtonElement>(".execution-viewer-close")?.click());
   } finally {
@@ -2580,7 +2595,7 @@ test("a burst of steps never queues: the line skips straight to the newest one",
     assert.equal(entry(), settled.id, "the line on screen keeps its dwell");
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 950)); });
     assert.equal(entry(), next.id, "a stale step is never narrated after the agent moved past it");
-    assert.match(viewport.querySelector(".activity-ticker-line:not(.leaving)")?.textContent ?? "", /Run tests/);
+    assert.match(viewport.querySelector(".activity-ticker-line:not(.leaving)")?.textContent ?? "", /Ran tests/);
     assert.equal(viewport.querySelector(".ui-run-summary")?.getAttribute("aria-expanded"), "false",
       "the block stays folded while its line names the steps");
   } finally {
@@ -2732,7 +2747,7 @@ test("a wrapped todo call renders as a plan checklist, not as transport fields",
       }),
     })));
     const summary = container.querySelector<HTMLButtonElement>(".execution-summary")!;
-    assert.equal(summary.querySelector(".tool-name")?.textContent, "Plan updated");
+    assert.equal(summary.querySelector(".tool-name")?.textContent, "Updated the plan");
     assert.equal(summary.querySelector(".tool-preview")?.textContent, "Done · Investigate session failure");
     if (summary.getAttribute("aria-expanded") !== "true") await act(async () => summary.click());
     const plan = container.querySelector(".execution-todo")!;
@@ -3559,13 +3574,13 @@ test("native full-list todo tools read as a plan update, not a file write", () =
   for (const name of ["todo_write", "TodoWrite", "todowrite", "update_plan"]) {
     const presentation = executionPresentation(tool({ tool: name, input: { todos } }));
     assert.equal(classifyTool(name, { todos }), "tool", name);
-    assert.equal(presentation.label, "Plan", name);
-    assert.equal(presentation.preview, "1/3 done · Group by area", name);
+    assert.equal(presentation.label, "Updated the plan", name);
+    assert.equal(presentation.preview, "1 of 3 done · Group by area", name);
     assert.equal(presentation.files, undefined, name);
   }
   // An ordinary write tool keeps its file presentation.
   assert.equal(classifyTool("write", { file_path: "notes.md", content: "x" }), "write");
-  assert.equal(executionPresentation(tool({ tool: "todo_write", input: {} })).preview, "todo_write");
+  assert.equal(executionPresentation(tool({ tool: "todo_write", input: {} })).preview, "");
 });
 
 test("with motion off the live line still keeps its dwell; it only changes in place", async () => {
@@ -3631,4 +3646,12 @@ test("a tool row announces its changed files once, when it finishes, never from 
       setSessions("files-announce-test", []);
     });
   }
+});
+
+test("ToolSearch preview drops MCP server prefixes in linear time", () => {
+  const preview = (query: string) => executionPresentation({ tool: "ToolSearch", input: { query }, output: "", title: "" }).preview;
+  assert.equal(preview("select:mcp__claude_ai_Claude_Docs__batch,mcp__polyth-agent-tools__polyth_wait,Read"), "batch, polyth_wait, Read");
+  const started = performance.now();
+  preview(`mcp__${"^-".repeat(5_000)}`);
+  assert.ok(performance.now() - started < 500);
 });

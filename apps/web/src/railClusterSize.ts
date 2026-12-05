@@ -11,7 +11,7 @@
  * measured from its first to its last item instead; an overflowing list
  * reports its scroll height and the stylesheet clamps the cluster anyway.
  */
-export const RAIL_CLUSTER_HOST_BORDERS = 2;
+const RAIL_CLUSTER_HOST_BORDERS = 2;
 
 export function railClusterBlockSize(strip: HTMLElement): number {
   const style = getComputedStyle(strip);

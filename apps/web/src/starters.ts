@@ -23,7 +23,7 @@ export type StarterIconId =
   | "pencil" | "search" | "commit" | "check" | "chat" | "puzzle" | "sync"
   | "fileEdit" | "list" | "bookmark";
 
-export type StarterSource = "builtin" | "custom" | "command" | "skill" | "package";
+type StarterSource = "builtin" | "custom" | "command" | "skill" | "package";
 
 export interface Starter {
   /** Stable id: `builtin:*`, `custom:*`, `command:*`, `skill:*`, `package:*`. */
@@ -335,7 +335,7 @@ export function starterSessionContext(session: {
 
 // ---- preferences ------------------------------------------------------------
 
-export interface CustomStarter {
+interface CustomStarter {
   id: string;
   label: string;
   prompt: string;
@@ -356,7 +356,7 @@ export interface StarterPrefs {
 
 export const STARTER_PREFS_KEY = "polyth.starters.v1";
 export const STARTER_RECENTS_MAX = 8;
-export const STARTER_CUSTOM_MAX = 64;
+const STARTER_CUSTOM_MAX = 64;
 
 export const STARTER_PREFS_DEFAULTS: StarterPrefs = { shared: false, pinned: [], hidden: [], recents: [], custom: [] };
 
@@ -370,7 +370,7 @@ const ICON_IDS: readonly StarterIconId[] = [
   "fileEdit", "list", "bookmark",
 ];
 
-export function isStarterIcon(value: unknown): value is StarterIconId {
+function isStarterIcon(value: unknown): value is StarterIconId {
   return typeof value === "string" && ICON_IDS.includes(value as StarterIconId);
 }
 
@@ -459,7 +459,7 @@ export function withoutCustomStarter(prefs: StarterPrefs, id: string): StarterPr
 
 // ---- catalog + visible chips ------------------------------------------------
 
-export interface StarterCatalogInput {
+interface StarterCatalogInput {
   /** Project slash commands discovered for the composer. */
   commands?: Array<{ name: string; description?: string }>;
   /** Skills/snippets available in the workspace. */
@@ -475,7 +475,7 @@ export interface StarterPackage {
   description?: string;
 }
 
-export function commandStarter(command: { name: string; description?: string }): Starter {
+function commandStarter(command: { name: string; description?: string }): Starter {
   return {
     id: `command:${command.name}`,
     label: `/${command.name}`,
@@ -486,7 +486,7 @@ export function commandStarter(command: { name: string; description?: string }):
   };
 }
 
-export function skillStarter(skill: { name: string; description?: string }): Starter {
+function skillStarter(skill: { name: string; description?: string }): Starter {
   return {
     id: `skill:${skill.name}`,
     label: skill.name,
@@ -497,9 +497,9 @@ export function skillStarter(skill: { name: string; description?: string }): Sta
   };
 }
 
-export const PACKAGE_STARTER_PREFIX = "package:";
+const PACKAGE_STARTER_PREFIX = "package:";
 
-export function packageStarter(pkg: StarterPackage): Starter {
+function packageStarter(pkg: StarterPackage): Starter {
   return {
     id: `${PACKAGE_STARTER_PREFIX}${pkg.id}`,
     label: pkg.label,
@@ -511,14 +511,14 @@ export function packageStarter(pkg: StarterPackage): Starter {
   };
 }
 
-export function customToStarter(custom: CustomStarter): Starter {
+function customToStarter(custom: CustomStarter): Starter {
   return { id: custom.id, label: custom.label, prompt: custom.prompt, icon: custom.icon, source: "custom" };
 }
 
 /** Everything selectable, by id — built-ins, customs, commands, skills,
  *  package windows. A pinned id whose source is absent right now (a package
  *  not loaded or not relevant to this project) simply does not resolve. */
-export function starterIndex(prefs: StarterPrefs, input: StarterCatalogInput = {}): Map<string, Starter> {
+function starterIndex(prefs: StarterPrefs, input: StarterCatalogInput = {}): Map<string, Starter> {
   const index = new Map<string, Starter>(BUILTIN_BY_ID);
   for (const custom of prefs.custom) index.set(custom.id, customToStarter(custom));
   for (const command of input.commands ?? []) index.set(`command:${command.name}`, commandStarter(command));

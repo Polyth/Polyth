@@ -12,7 +12,7 @@ export {
   isProjectIconSvgDataUrl,
 } from "./projectIconPicker.ts";
 
-export type ProjectIconMaskStyle = {
+type ProjectIconMaskStyle = {
   WebkitMaskImage: string;
   maskImage: string;
 };

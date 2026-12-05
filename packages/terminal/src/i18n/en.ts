@@ -107,7 +107,6 @@ export const en = {
   "terminalsettings.missingShell": "{shell} (not installed)",
   "terminalsettings.staleShell": "The saved shell {shell} is no longer installed, so new terminals use Auto.",
   "terminalsettings.loadFailed": "Couldn't load terminal settings",
-  "terminalsettings.saveShell": "Save shell",
 } as const;
 
 export type TerminalMessageKey = keyof typeof en;

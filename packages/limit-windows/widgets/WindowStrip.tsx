@@ -6,7 +6,7 @@ import type { MeterView } from "../src/types.ts";
 import { fill, type LimitWindowsCopy } from "./copy.ts";
 import { formatClock } from "./format.ts";
 
-export const STRIP_SPAN_MS = 26 * 60 * 60_000;
+const STRIP_SPAN_MS = 26 * 60 * 60_000;
 /** What separates two windows: the moment one ends and the next opens. */
 const WINDOW_GAP = "2px";
 
@@ -65,7 +65,7 @@ export default function WindowStrip({ meter, now, locale, timeZone, copy }: {
           <span key={at} className="limit-windows-strip-hour" style={{ insetInlineStart: `${percent(at, now)}%` }} />
         ))}
       </div>
-      <div className="limit-windows-strip-labels" aria-hidden="true">
+      <div className="limit-windows-strip-labels ui-meta" aria-hidden="true">
         {firstStart >= MIN_LABEL_GAP && <span className="limit-windows-strip-label" style={{ insetInlineStart: "0%" }}>{copy.stripNow}</span>}
         {starts.map(({ at, left }) => (
           <span key={at} className="limit-windows-strip-label" style={{ insetInlineStart: `${left}%` }}>{clockOf(at)}</span>

@@ -1,4 +1,4 @@
-export interface SessionTreeItem {
+interface SessionTreeItem {
   id: string;
   parentId?: string;
   /** A forked chat: `parentId` is lineage only, never delegated nesting. */

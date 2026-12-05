@@ -5,7 +5,7 @@ import { api } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import {
-  Button, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, Icon, IconButton, Menu, MoreIcon, Notice, PauseIcon,
+  Button, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, IconButton, Menu, MoreIcon, Notice, PauseIcon,
   PlayIcon, promptAlert, StopIcon, SuccessIcon, Tabs, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { AgentMark } from "./AgentGlyph.tsx";

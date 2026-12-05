@@ -13,7 +13,7 @@ export function autoDeleteFailedStartupPreference(settings: unknown): boolean {
   return product?.autoDeleteFailedStartupSessions !== false;
 }
 
-export type FailedStartupCleanupPolicy = (projection: SessionProjection) => Promise<boolean>;
+type FailedStartupCleanupPolicy = (projection: SessionProjection) => Promise<boolean>;
 
 export interface SessionAccountDeps {
   /** The Space a session belongs to (projection.spaceId or its project's Space). */

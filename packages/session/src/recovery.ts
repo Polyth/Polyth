@@ -42,8 +42,8 @@ export const COMPACTION_RECOVERY_NOTE_LINES = [
 
 /** Read only what the next step needs: a fresh runtime that re-reads everything
  *  repeats work the state above already records, and pays for it in context. */
-export const WORKSPACE_AUTHORITY_NOTE = "The workspace is authoritative. Check a file before relying on it, and read only what the next step needs; the work state above says where to look.";
-export const HARNESS_SWITCH_NOTE = "This conversation continues from another agent harness; tool names in its history may differ from yours.";
+const WORKSPACE_AUTHORITY_NOTE = "The workspace is authoritative. Check a file before relying on it, and read only what the next step needs; the work state above says where to look.";
+const HARNESS_SWITCH_NOTE = "This conversation continues from another agent harness; tool names in its history may differ from yours.";
 
 export interface RuntimeEpochRecoveryAttachment {
   name: string;
@@ -69,7 +69,7 @@ export interface RuntimeEpochRecoveryKnowledge {
 
 /** What the session did, beyond what was said. Facts from confirmed history;
  *  no file contents and no tool output except a failure's own message. */
-export interface RuntimeEpochRecoveryWork {
+interface RuntimeEpochRecoveryWork {
   /** The session's first request, kept when it has left the recent dialogue. */
   firstRequest?: string;
   plan?: ReadonlyArray<{ text: string; status: string }>;
@@ -101,7 +101,7 @@ export interface RuntimeEpochRecoveryInput {
   work?: RuntimeEpochRecoveryWork;
 }
 
-export interface RuntimeEpochRecoveryOptions {
+interface RuntimeEpochRecoveryOptions {
   /** Removes secrets the host knows about, applied to all that can reach the
    *  output. Runs here, on the small selected input, not on the whole log. */
   sanitize?: (text: string) => string;
@@ -397,7 +397,7 @@ export function formatRecoveryDialogueLine(line: RuntimeEpochRecoveryDialogueLin
   return chunks.join("\n");
 }
 
-export function formatAttachmentRef(ref: RuntimeEpochRecoveryAttachment): string {
+function formatAttachmentRef(ref: RuntimeEpochRecoveryAttachment): string {
   return ref.mime ? `${ref.name} (${ref.mime})` : ref.name;
 }
 

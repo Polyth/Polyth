@@ -28,6 +28,7 @@ import ViewErrorBoundary from "./ViewErrorBoundary.ts";
 import { ChatPage } from "./settings/ChatSettingsPage.tsx";
 import SessionsPage from "./settings/SessionsPage.tsx";
 import UsersPage from "./settings/UsersPage.tsx";
+import SpacesPage from "./settings/SpacesPage.tsx";
 import CommandLinePage from "./settings/CommandLinePage.tsx";
 import PackagesPage from "./settings/PackagesPage.tsx";
 import { PackageGlyph } from "./settings/packageIcons.tsx";
@@ -48,6 +49,12 @@ import { Button, Icon, IconButton, TextInput } from "./ui/index.ts";
 import { BackIcon, ChevronRightIcon, CloseIcon, HelpIcon, SearchIcon } from "./ui/icons.ts";
 import type { SettingsNavigationTarget } from "@polyth/web-sdk";
 import { guardedSettingsPageVisible, useGuardrails } from "../guardrails.ts";
+import { joinedSpaceSettingsPageVisible } from "../joinedSpaceSettings.ts";
+import { activeJoinedSpace, useSpaces } from "../spaces.ts";
+import { spaceName } from "./spaceMenu.tsx";
+import { SettingsSubpageContext, type SettingsSubpage } from "./settings/subpage.tsx";
+import { AutosaveStatus, noteSettingsClosed, noteSettingsOpened } from "./settings/autosaveUi.tsx";
+import { noteSettingsInteraction } from "../settings/saveTracker.ts";
 
 type DeclaredGroup = "Workspace" | "Engineering" | "Customize" | "System";
 type NavGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Customize" | "System";
@@ -133,7 +140,7 @@ const NAV_LAYOUT: Readonly<Record<NavGroup, readonly string[]>> = {
   Code: ["projects", "files", "git", "ssh", "task-trackers", "monitoring"],
   Integrations: ["browser", "web-search", "secure-safe", "home-assistant"],
   Customize: ["shortcuts", "packages"],
-  System: ["users", "command-line", "tunnel", "about"],
+  System: ["users", "spaces", "command-line", "tunnel", "about"],
 };
 
 const PAGE_PLACEMENT: ReadonlyMap<string, { group: NavGroup; order: number }> = new Map(
@@ -157,6 +164,7 @@ const BUILTIN: PageDef[] = ([
   { id: "behavior", label: tr("settingsview.behavior"), declared: "Engineering", render: (target) => <BehaviorPage {...(target ? { settingsTarget: target } : {})} /> },
   { id: "packages", label: tr("settingsview.packages"), declared: "Customize", render: (target) => <PackagesPage {...(target?.itemId ? { targetPackageId: target.itemId } : {})} /> },
   { id: "users", label: tr("settingsview.users"), declared: "System", render: (target) => <UsersPage {...(target ? { settingsTarget: target } : {})} /> },
+  { id: "spaces", label: tr("spaces.title"), declared: "System", render: (target) => <SpacesPage {...(target ? { settingsTarget: target } : {})} /> },
   { id: "command-line", label: tr("settingsview.commandLine"), declared: "System", render: () => <CommandLinePage /> },
   { id: "about", label: tr("settingsview.about"), declared: "System", render: () => <AboutPage /> },
 ] as (Omit<PageDef, "group" | "order"> & { declared: DeclaredGroup })[]).map(({ declared, ...page }) => ({
@@ -210,6 +218,7 @@ const SETTINGS_ICON_BY_PAGE: Readonly<Record<string, string>> = {
   shortcuts: "keyboard",
   packages: "package",
   users: "user",
+  spaces: "layout-grid",
   "command-line": "terminal",
   tunnel: "qr",
   about: "info",
@@ -271,9 +280,24 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   // The edge phone Settings arrived from (settingsPresentation.ts): it leaves
   // that way, and a swipe toward that edge dismisses it.
   const [origin] = useState<SettingsOrigin>(() => takeSettingsOrigin());
+  const [subpage, setSubpage] = useState<SettingsSubpage | null>(null);
   const [filter, setFilter] = useState("");
   const [cursor, setCursor] = useState(0);
   const paneRef = useRef<HTMLDivElement>(null);
+  // Autosave: attribute each change to the row the person touched (capture
+  // phase runs before the page's own handler), start every visit quiet, and
+  // keep anything still unconfirmed visible after the window closes.
+  useEffect(() => {
+    const pane = paneRef.current;
+    noteSettingsOpened();
+    const onInteraction = (event: Event) => noteSettingsInteraction(event.target);
+    const kinds = ["pointerdown", "keydown", "input", "change", "click", "focusout"] as const;
+    for (const kind of kinds) pane?.addEventListener(kind, onInteraction, true);
+    return () => {
+      for (const kind of kinds) pane?.removeEventListener(kind, onInteraction, true);
+      noteSettingsClosed();
+    };
+  }, []);
   const modalRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   // Closing unmounts Settings at once; its last frame still leaves toward the
@@ -529,6 +553,10 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
     [packagesAt, slotItems],
   );
   const guardrails = useGuardrails();
+  // In another server's Space only the person's own settings and the Space's
+  // projects show; this computer's settings wait for one of its Spaces.
+  const joinedSpace = activeJoinedSpace(useSpaces());
+  const inJoinedSpace = !!joinedSpace;
   const pages = useMemo<PageDef[]>(() => {
     // Built-in and workspace pages claim their ids first; a managed package page that asks
     // for a taken id keeps its slot id instead of shadowing the other page.
@@ -570,12 +598,14 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
         render: (settingsTarget) => <>{item.render({ prefs, settingsTarget })}</>,
       };
     });
-    return [...BUILTIN, ...extra].filter((page) => guardedSettingsPageVisible(guardrails, page.id)).sort(
+    return [...BUILTIN, ...extra]
+      .filter((page) => guardedSettingsPageVisible(guardrails, page.id) && joinedSpaceSettingsPageVisible(inJoinedSpace, page.id))
+      .sort(
       (a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)
         || a.order - b.order
         || a.label.localeCompare(b.label),
     );
-  }, [prefs, visibleSlotItems, guardrails]);
+  }, [prefs, visibleSlotItems, guardrails, inJoinedSpace]);
 
   useEffect(() => {
     const redirect = pages.find((page) => page.id === active)?.redirect;
@@ -680,6 +710,14 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   const resultCount = searchEntries.length;
 
   const current = pages.find((p) => p.id === active) ?? pages[0]!;
+  // A sub-view belongs to the page that registered it.
+  const subpageOf = useRef(current.id);
+  if (subpageOf.current !== current.id) {
+    subpageOf.current = current.id;
+    if (subpage) setSubpage(null);
+  }
+  const subpageHost = useMemo(() => ({ shown: mobile, set: setSubpage }), [mobile]);
+  const mobileSub = mobile ? subpage : null;
   const navPages = pages.filter((page) => page.nav !== false);
   const tourId = settingsPageToPackageId(current.id, visibleSlotItems);
   const tour = useSyncExternalStore(subscribePackageOnboardings, () => tourId ? getPackageOnboarding(tourId) : undefined, () => undefined);
@@ -822,6 +860,11 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
               </div>
               {mobile && <IconButton icon={CloseIcon} label={tr("common.close")} onClick={closeSettings} />}
             </div>
+            {joinedSpace && (
+              <p className="settings-joined-note ui-meta">
+                {tr("settingsview.joinedSpaceNote", { space: spaceName(joinedSpace), server: joinedSpace.serverLabel })}
+              </p>
+            )}
             {q ? (
               <div className="settings-results" id="settings-search-results" role="listbox" aria-label={tr("settingsview.settingsSearchResults")}>
                 {searchEntries.map((entry, i) => entry.kind === "page" ? (
@@ -859,7 +902,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                   </button>
                 ))}
                 {resultCount === 0 && (
-                  <div className="settings-results-empty" role="status">
+                  <div className="settings-results-empty ui-meta" role="status">
                     <strong>{tr("settingsview.noMatchesFor", { query: q })}</strong>
                     <span>{tr("settingsview.noMatchesHint")}</span>
                     <Button type="button" size="sm" variant="ghost" onClick={clearSearch}>{tr("settingsview.clearSearch")}</Button>
@@ -908,6 +951,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
         <div className="modal-main settings-pane">
           <div className="modal-head settings-pane-head">
             {mobile ? (
+              <>
               <div className="settings-pane-head-bar">
                 <Button
                   type="button"
@@ -915,17 +959,19 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                   variant="ghost"
                   iconStart={BackIcon}
                   className="settings-mobile-back"
-                  onClick={() => setMobileStage("nav")}
-                  aria-label={tr("settingsview.backToSettings")}
+                  onClick={mobileSub ? mobileSub.onBack : () => setMobileStage("nav")}
+                  aria-label={mobileSub ? tr("settingsview.backTo", { name: mobileSub.backLabel }) : tr("settingsview.backToSettings")}
                 >
-                  {tr("common.back")}
+                  {mobileSub ? mobileSub.backLabel : tr("common.back")}
                 </Button>
-                <h1 className="settings-mobile-title" tabIndex={-1}>{current.label}</h1>
+                <h1 className="settings-mobile-title" tabIndex={-1}>{mobileSub ? mobileSub.title : current.label}</h1>
                 <div className="settings-pane-head-actions">
                   <span className="settings-head-help-slot">{tourHelp}</span>
                   <IconButton icon={CloseIcon} label={tr("common.close")} onClick={closeSettings} />
                 </div>
               </div>
+              <div className="settings-mobile-save-status"><AutosaveStatus /></div>
+              </>
             ) : (
               <>
                 <div className="settings-pane-head-copy">
@@ -934,7 +980,8 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                   </h1>
                 </div>
                 <div className="settings-pane-head-actions">
-                  <span className="dialog-hint" id="settings-close-hint"><kbd>{tr("settingsview.esc")}</kbd> {tr("settingsview.close")}</span>
+                  <AutosaveStatus />
+                  <span className="dialog-hint ui-meta" id="settings-close-hint"><kbd>{tr("settingsview.esc")}</kbd> {tr("settingsview.close")}</span>
                   {/* Fixed-width slot: the close button never shifts between
                       pages with and without a package tour. */}
                   <span className="settings-head-help-slot">{tourHelp}</span>
@@ -947,7 +994,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
             {/* A page that throws must not white-screen the whole app —
                 Settings renders outside App's main view boundary. */}
             <div className="settings-page-stage" key={current.id}>
-              <ViewErrorBoundary resetKey={`${current.id}:${settingsTarget?.itemId ?? ""}:${settingsTarget?.sectionId ?? ""}`} inline>{current.render(settingsTarget)}</ViewErrorBoundary>
+              <ViewErrorBoundary resetKey={`${current.id}:${settingsTarget?.itemId ?? ""}:${settingsTarget?.sectionId ?? ""}`} inline><SettingsSubpageContext.Provider value={subpageHost}>{current.render(settingsTarget)}</SettingsSubpageContext.Provider></ViewErrorBoundary>
             </div>
           </div>
         </div>

@@ -76,7 +76,7 @@ interface CodeMask {
 
 /** Replace code (fenced blocks and inline spans) with placeholders so tag
  *  conversion cannot rewrite examples that live inside code. */
-export function createCodeMask(): CodeMask {
+function createCodeMask(): CodeMask {
   const saved: string[] = [];
   const keep = (text: string) => {
     const token = `\u0000${saved.length}\u0000`;

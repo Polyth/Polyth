@@ -1,7 +1,8 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type { ModelDescriptor, ModelRef, Project } from "@polyth/contracts";
 import ModelPicker from "@polyth/models/model-picker";
 import { readHarnessSnapshots } from "@polyth/models/runtime-catalog";
+import { ErrorState, SettingsConflictNote, useSettingsDocument } from "../../../apps/web/src/components/settings/parts.tsx";
 import {
   memoryApi,
   memoryError,
@@ -9,14 +10,18 @@ import {
   type MemoryListItem,
   type MemoryPolicy,
 } from "../src/client.ts";
-import type { MemorySourceRef } from "../src/contracts.ts";
 import MyNotes, { type Notify } from "./MyNotes.tsx";
 import ReflectPanel from "./ReflectPanel.tsx";
+import OtherProjects from "./OtherProjects.tsx";
 import { reflectStrings } from "./reflectStrings.ts";
 import { englishTranslate, enumLabel, type Translate } from "./i18n.ts";
 import { MemoryEditor, type EditorDraft } from "./MemoryEditor.tsx";
+import { SavedMemoryEditor } from "./SavedMemoryEditor.tsx";
+import { patchOf, policySnapshot, policySpec, type PolicyValue } from "./documents.ts";
 import { ageOf, Highlight, searchWords } from "./fields.tsx";
-import { ActionMenu, Btn, BusyMark, Check, Chips, Choice, Glyph, IconBtn, TabPane, TabStrip, TextField, Toggle, useConfirm, type MenuItem } from "./ui.tsx";
+import { ActionMenu, Btn, BusyMark, Check, Chips, Choice, Glyph, IconBtn, TabPane, TabStrip, TextField, useConfirm, type MenuItem } from "./ui.tsx";
+import { NumberSetting, Setting, ToggleSetting } from "./settingRows.tsx";
+import UpkeepSection from "./UpkeepSection.tsx";
 
 type Context = {
   projectId: string;
@@ -49,52 +54,12 @@ const MAX_LIST = 200;
 const MAX_BULK = 50;
 const RECALL_BYTES = 6144;
 const SEARCH_DELAY = 150;
-const sourceLabel = (source: MemorySourceRef): string => source.document ?? source.commit ?? source.sessionId ?? source.kind;
-const editorOf = (memory: MemoryDto): EditorDraft => ({
-  id: memory.id,
-  revision: memory.revision,
-  title: memory.title,
-  body: memory.body,
-  category: memory.category,
-  tags: [...memory.tags],
-  aliases: [...memory.aliases],
-  applicability: [
-    ...(memory.applicability.paths ?? []),
-    ...(memory.applicability.modules ?? []),
-    ...(memory.applicability.workingContext ?? []),
-  ],
-  sources: memory.sources.map(sourceLabel),
-});
 /** What a row already knows, shown at once while the whole record loads. */
 const editorOfItem = (item: MemoryListItem): EditorDraft => ({
   id: item.id, revision: item.revision, title: item.title, body: item.snippet, category: item.category,
   tags: [...item.tags], aliases: [...item.aliases], applicability: [], sources: [],
 });
-const editorKey = (editor: EditorDraft): string => JSON.stringify(editor);
 const filterKeyOf = (projectId: string, query: string, lifecycle: string): string => `${projectId}\u0000${query.trim()}\u0000${lifecycle}`;
-
-/**
- * The patch a manual save sends. A value that was already on the record keeps
- * its original form: a session source stays a session source and a module
- * stays a module; only what was typed in is new (a manual source, a path).
- */
-function patchOf(draft: EditorDraft, original: MemoryDto | null) {
-  const before = original?.applicability ?? {};
-  const modules = draft.applicability.filter((value) => before.modules?.includes(value) && !before.paths?.includes(value));
-  const workingContext = draft.applicability.filter((value) => before.workingContext?.includes(value) && !before.paths?.includes(value) && !modules.includes(value));
-  const paths = draft.applicability.filter((value) => !modules.includes(value) && !workingContext.includes(value));
-  return {
-    title: draft.title.trim(),
-    body: draft.body,
-    category: draft.category,
-    tags: draft.tags,
-    aliases: draft.aliases,
-    applicability: { paths, ...(modules.length ? { modules } : {}), ...(workingContext.length ? { workingContext } : {}) },
-    sources: draft.sources.map((label): MemorySourceRef => original?.sources.find((source) => sourceLabel(source) === label) ?? { kind: "manual", document: label }),
-    // Every manual save becomes user-locked, as required by the memory policy.
-    userLocked: true,
-  } satisfies Partial<MemoryDto>;
-}
 
 /** The element that scrolls the page (the dialog body), if any. */
 function scrollerOf(element: HTMLElement | null): HTMLElement | null {
@@ -123,48 +88,6 @@ function WithProject({ template, name }: { template: string; name: string }) {
   return <>{parts.map((part, index) => index === 0 ? part : <Fragment key={index}><strong>{name}</strong>{part}</Fragment>)}</>;
 }
 
-/** One settings line: what it is on the left, its control on the right; the
- *  control drops under the text in a narrow container. */
-function Setting({ label, hint, children, plain, narrow, labelId }: { label: string; hint?: string; children: ReactNode; plain?: boolean; narrow?: boolean; labelId?: string }) {
-  const Tag = plain ? "div" : "label";
-  return (
-    <Tag className={hint ? "memory-setting memory-setting--hinted" : "memory-setting"}>
-      <span className="memory-setting-copy">
-        <span className="memory-setting-label" {...(labelId ? { id: labelId } : {})}>{label}</span>
-        {hint && <span className="memory-setting-hint">{hint}</span>}
-      </span>
-      <span className={narrow ? "memory-setting-control memory-setting-control--narrow" : "memory-setting-control"}>{children}</span>
-    </Tag>
-  );
-}
-
-/** A number that is saved once: on Enter or when the field is left, not on
- *  every digit typed. */
-function NumberSetting({ label, value, min, max, disabled, onCommit }: { label: string; value: number; min: number; max: number; disabled?: boolean; onCommit(value: number): void }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  const commit = () => {
-    const next = Math.max(min, Math.min(max, Math.round(Number(draft)) || min));
-    setDraft(String(next));
-    if (next !== value) onCommit(next);
-  };
-  return (
-    <Setting label={label} narrow>
-      <TextField type="number" inputMode="numeric" className="memory-number" value={draft} onChange={setDraft} onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") commit(); }} {...(disabled ? { disabled } : {})} />
-    </Setting>
-  );
-}
-
-/** An immediate on/off setting: the row names it, the switch carries it. */
-function ToggleSetting({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange(next: boolean): void }) {
-  const id = useId();
-  return (
-    <Setting plain label={label} labelId={id} {...(hint ? { hint } : {})}>
-      <Toggle checked={checked} onChange={onChange} label={label} labelledBy={id} {...(disabled ? { disabled } : {})} />
-    </Setting>
-  );
-}
-
 type Tab = "records" | "rules" | "settings";
 
 export default function MemorySettings({ projectId, project, locale, translate, notify, onBack }: Context) {
@@ -172,13 +95,12 @@ export default function MemorySettings({ projectId, project, locale, translate, 
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
   const [lifecycle, setLifecycle] = useState("");
+  /** The open record: a new draft, or what its row showed when it was opened. */
   const [selected, setSelected] = useState<EditorDraft | null>(null);
-  const [editorBaseline, setEditorBaseline] = useState("");
   /** The row an open record came from (its facts while the record loads). */
   const [editorItem, setEditorItem] = useState<MemoryListItem | null>(null);
-  /** The whole record as loaded: what a save keeps unchanged values from. */
+  /** The newest whole record of the open one. */
   const [editorRecord, setEditorRecord] = useState<MemoryDto | null>(null);
-  const [editorLoading, setEditorLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkRecords, setBulkRecords] = useState<MemoryListItem[]>([]);
   const [selectionFilter, setSelectionFilter] = useState("");
@@ -203,6 +125,11 @@ export default function MemorySettings({ projectId, project, locale, translate, 
   const searchRef = useRef<HTMLInputElement>(null);
   /** Whole records read ahead of a tap, by id (a stale revision is ignored). */
   const records = useRef(new Map<string, Promise<MemoryDto>>());
+  /** A new record left before it was created, kept for the next "New memory". */
+  const newDraft = useRef<EditorDraft | null>(null);
+  /** The project and record on screen, for answers that arrive later. */
+  const onScreen = useRef<{ projectId: string; id: string | null }>({ projectId, id: null });
+  onScreen.current = { projectId, id: selected?.id ?? null };
   /** Where the list was when a record opened, to come back to it. */
   const returnTo = useRef<{ id: string | null; scrollTop: number } | null>(null);
   const confirm = useConfirm();
@@ -229,7 +156,13 @@ export default function MemorySettings({ projectId, project, locale, translate, 
     return () => { live = false; };
   }, [projectId]);
 
-  const dirty = selected !== null && editorKey(selected) !== editorBaseline;
+  /** A policy the server sent; never an older one over a newer one. */
+  const adoptPolicy = (next: MemoryPolicy) => {
+    if (onScreen.current.projectId !== projectId) return;
+    setPolicy((current) => current && Number(next.settingsRevision) < Number(current.settingsRevision) ? current : next);
+  };
+  const policyDoc = useSettingsDocument(policySpec(projectId, adoptPolicy, t));
+  const settings = policyDoc.value;
   const writesBlocked = error?.kind === "forbidden";
   const shown = items.length;
   /**
@@ -250,7 +183,8 @@ export default function MemorySettings({ projectId, project, locale, translate, 
       if (current !== generation.current) return;
       setItems(list.items);
       setTotal(list.total);
-      setPolicy(nextPolicy);
+      adoptPolicy(nextPolicy);
+      policyDoc.applyRemote(policySnapshot(nextPolicy));
     } catch (cause) {
       if (current !== generation.current || abort.signal.aborted) return;
       setError(errorOf(cause));
@@ -281,6 +215,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
   useEffect(() => {
     filterEpoch.current++;
     records.current.clear();
+    newDraft.current = null;
     setItems([]); setTotal(0); setSelected(null); setEditorItem(null); setEditorRecord(null); setSelectedIds([]); setBulkRecords([]); setSelectionFilter(""); setImportStage(null); setPolicy(null);
     void load(PAGE);
     return () => { generation.current++; controller.current?.abort(); };
@@ -335,35 +270,22 @@ export default function MemorySettings({ projectId, project, locale, translate, 
 
   const open = (item: MemoryListItem) => {
     remember(item.id);
-    const requestGeneration = generation.current;
-    const placeholder = editorOfItem(item);
     setError(null);
     setEditorItem(item); setEditorRecord(null);
-    setSelected(placeholder); setEditorBaseline(editorKey(placeholder)); setEditorLoading(true);
-    void fetchRecord(item).then((full) => {
-      if (requestGeneration !== generation.current || full.projectId !== projectId) return;
-      const next = editorOf(full);
-      // Only fill a draft that is still the untouched placeholder of this row.
-      setSelected((current) => current && current.id === item.id && editorKey(current) === editorKey(placeholder) ? next : current);
-      setEditorBaseline((current) => current === editorKey(placeholder) ? editorKey(next) : current);
-      setEditorRecord(full);
-    }).catch((cause) => {
-      if (requestGeneration === generation.current) setError(errorOf(cause));
-    }).finally(() => setEditorLoading(false));
+    setSelected(editorOfItem(item));
   };
 
   const startNew = () => {
     remember(null);
-    const next = { ...EMPTY };
     setError(null);
-    setEditorItem(null); setEditorRecord(null); setEditorLoading(false);
-    setSelected(next); setEditorBaseline(editorKey(next));
+    setEditorItem(null); setEditorRecord(null);
+    setSelected(newDraft.current ?? { ...EMPTY });
   };
 
   /** Back on the list where it was left, focus on the row that was opened. */
   const closeEditor = () => {
     const back = returnTo.current;
-    setSelected(null); setEditorItem(null); setEditorRecord(null); setEditorLoading(false);
+    setSelected(null); setEditorItem(null); setEditorRecord(null);
     returnTo.current = null;
     const frame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (next: () => void) => setTimeout(next, 0);
     frame(() => {
@@ -375,19 +297,25 @@ export default function MemorySettings({ projectId, project, locale, translate, 
     });
   };
 
+  /** A whole record the server sent: its row and the open page show it. */
+  const adoptRecord = (full: MemoryDto) => {
+    if (onScreen.current.projectId !== projectId || full.projectId !== projectId) return;
+    records.current.delete(full.id);
+    const newer = <T extends MemoryListItem>(item: T): T => item.id !== full.id || full.revision <= item.revision ? item : {
+      ...item, title: full.title, snippet: full.body.replace(/\s+/g, " ").trim().slice(0, 240), category: full.category, tags: full.tags, aliases: full.aliases,
+      pinned: full.pinned, userLocked: full.userLocked, lifecycle: full.lifecycle, freshness: full.freshness, revision: full.revision, updatedAt: full.updatedAt,
+    };
+    setItems((list) => list.map(newer));
+    setEditorItem((current) => current && newer(current));
+    if (onScreen.current.id === full.id) setEditorRecord((current) => current?.id === full.id && full.revision < current.revision ? current : full);
+  };
+  const readError = (cause: unknown) => { if (onScreen.current.projectId === projectId) setError(errorOf(cause)); };
+
   /** The open record read again after an action changed it (pin, archive…):
    *  the page stays on it, showing what it is now. */
   const reloadOpen = (id: string) => {
     records.current.delete(id);
-    const requestGeneration = generation.current;
-    void memoryApi.get(projectId, id).then((full) => {
-      if (requestGeneration !== generation.current || full.projectId !== projectId) return;
-      const next = editorOf(full);
-      setSelected((current) => current?.id === id ? next : current);
-      setEditorBaseline(editorKey(next));
-      setEditorRecord(full);
-      setEditorItem((current) => current && current.id === id ? { ...current, pinned: full.pinned, userLocked: full.userLocked, lifecycle: full.lifecycle, freshness: full.freshness, revision: full.revision, updatedAt: full.updatedAt } : current);
-    }).catch((cause) => { if (requestGeneration === generation.current) setError(errorOf(cause)); });
+    void memoryApi.get(projectId, id).then(adoptRecord, readError);
   };
 
   // An opened record starts at the top of the page.
@@ -397,20 +325,12 @@ export default function MemorySettings({ projectId, project, locale, translate, 
     if (scroller) scroller.scrollTop = 0;
   }, [selected === null]);
 
-  const save = () => {
-    if (!selected || !selected.title.trim() || !selected.body.trim()) return;
-    const draft = selected;
-    const patch = patchOf(draft, editorRecord);
+  const create = () => {
+    if (!selected || selected.id || !selected.title.trim() || !selected.body.trim()) return;
+    const patch = patchOf(selected);
     void run(async () => {
-      if (draft.id) await memoryApi.update(projectId, draft.id, draft.revision, patch);
-      else await memoryApi.create({ projectId, ...patch, lifecycle: "active", evidence: "user-stated", freshness: "current", pinned: false, userLocked: true });
-      if (draft.id) {
-        records.current.delete(draft.id);
-        // The row reads as saved at once; the refresh that follows confirms it.
-        setItems((list) => list.map((item) => item.id === draft.id
-          ? { ...item, title: patch.title, snippet: patch.body.replace(/\s+/g, " ").trim().slice(0, 240), category: patch.category, tags: patch.tags, aliases: patch.aliases, userLocked: true }
-          : item));
-      }
+      await memoryApi.create({ projectId, ...patch, lifecycle: "active", evidence: "user-stated", freshness: "current", pinned: false, userLocked: true });
+      newDraft.current = null;
       closeEditor();
     }, t("memory.notice.saved"));
   };
@@ -488,46 +408,36 @@ export default function MemorySettings({ projectId, project, locale, translate, 
     });
   };
 
-  /** Leaves the editor; an unsaved draft is only dropped after asking. */
-  const leave = async () => {
-    if (dirty && !await confirm(t("memory.confirm.discardDraft"), { confirmLabel: t("memory.editor.discard"), destructive: true })) return;
+  /** Leaves the editor. A new record that was not created waits for next time;
+   *  a saved one has nothing to lose. */
+  const leave = () => {
+    if (selected && !selected.id) newDraft.current = selected.title || selected.body || selected.tags.length ? selected : null;
     closeEditor();
   };
   const stopSelecting = () => { setSelecting(false); setSelectedIds([]); setBulkRecords([]); setSelectionFilter(""); };
 
-  const updatePolicy = (patch: Partial<Omit<MemoryPolicy, "utilityBudget">> & { utilityBudget?: { maxCalls: number } }) => {
-    if (!policy) return;
-    const next = { ...policy, ...patch, contextBudget: { ...policy.contextBudget, ...(patch.contextBudget ?? {}) } };
-    void run(() => memoryApi.updatePolicy(projectId, {
-      ...patch,
-      ...(patch.contextBudget ? { contextBudget: next.contextBudget } : {}),
-      expectedSettingsRevision: policy.settingsRevision,
-    }), t("memory.notice.policyUpdated"));
-  };
+  const updatePolicy = (patch: Partial<PolicyValue>) => policyDoc.set(patch);
 
   const setUtilityEnabled = (enabled: boolean) => {
-    if (!policy) return;
+    if (!settings) return;
     if (!enabled) {
-      updatePolicy({ utilityModelAllowed: false, consentRequired: true, utilityStatus: "disabled" });
+      updatePolicy({ utilityModelAllowed: false, consentRequired: true });
       return;
     }
-    const model = policy.utilityModel;
+    const model = settings.utilityModel;
     if (!model?.providerID.trim() || !model.modelID.trim()) {
       setError({ kind: "conflict", message: t("memory.error.chooseUtilityModel") });
       return;
     }
-    updatePolicy({
-      utilityModel: { providerID: model.providerID.trim(), modelID: model.modelID.trim() },
-      utilityAllowlist: [{ providerID: model.providerID.trim(), modelID: model.modelID.trim() }],
-      utilityModelAllowed: true,
-      consentRequired: false,
-    });
+    setError(null);
+    const chosen = { providerID: model.providerID.trim(), modelID: model.modelID.trim() };
+    updatePolicy({ utilityAllowlist: [chosen], utilityModelAllowed: true, consentRequired: false, utilityModel: chosen });
   };
 
   const configureUtilityModel = (model: ModelRef | undefined) => {
-    if (!policy || !model) return;
+    if (!model) return;
     const next = { providerID: model.providerID, modelID: model.modelID };
-    updatePolicy({ utilityModel: next, utilityAllowlist: [next], utilityModelAllowed: false, consentRequired: true });
+    updatePolicy({ utilityAllowlist: [next], utilityModelAllowed: false, consentRequired: true, utilityModel: next });
   };
 
   const downloadPayload = (payload: unknown, filename: string) => {
@@ -596,8 +506,9 @@ export default function MemorySettings({ projectId, project, locale, translate, 
     );
   };
 
-  const budgetRecords = Math.max(1, Math.min(8, policy?.contextBudget.maxRecords ?? 6));
-  const budgetBytes = Math.max(512, Math.min(RECALL_BYTES, policy?.contextBudget.maxBytes ?? RECALL_BYTES));
+  const budgetRecords = Math.max(1, Math.min(8, settings?.contextBudget.maxRecords ?? 6));
+  const budgetBytes = Math.max(512, Math.min(RECALL_BYTES, settings?.contextBudget.maxBytes ?? RECALL_BYTES));
+  const policyLocked = writesBlocked || policyDoc.phase !== "ready";
   const modeLabel = (mode: "merge" | "replace"): string =>
     t(mode === "merge" ? "memory.import.modeMerge" : "memory.import.modeReplace");
   const retryable = error && ["offline", "unavailable", "busy", "corrupt"].includes(error.kind);
@@ -663,22 +574,26 @@ export default function MemorySettings({ projectId, project, locale, translate, 
   }, []);
 
   const source = editorRecord ?? editorItem;
-  const editor = selected && (
-    <MemoryEditor
-      draft={selected}
-      onChange={setSelected}
-      loading={editorLoading && !editorRecord}
-      dirty={dirty}
-      busy={busy}
-      writesBlocked={writesBlocked}
-      facts={source ? [...facts(source, false), { key: "age", text: t("memory.editor.updated", { age: ageOf(source.updatedAt, now, relative) }) }] : []}
-      menu={editorItem ? actionsOf(editorItem, { changed: () => reloadOpen(editorItem.id), forgotten: closeEditor }) : null}
-      notices={errorBlock}
-      number={number}
-      onSave={save}
-      onBack={() => void leave()}
-      t={t}
-    />
+  const editorProps = {
+    busy,
+    writesBlocked: writesBlocked || source?.lifecycle === "forgotten",
+    facts: source ? [...facts(source, false), { key: "age", text: t("memory.editor.updated", { age: ageOf(source.updatedAt, now, relative) }) }] : [],
+    menu: editorItem ? actionsOf(editorItem, { changed: () => reloadOpen(editorItem.id), forgotten: closeEditor }) : null,
+    notices: errorBlock,
+    number,
+    onBack: leave,
+    t,
+  };
+  const editor = selected && (selected.id === null
+    ? <MemoryEditor {...editorProps} draft={selected} onChange={setSelected} loading={false} onCreate={create} />
+    : <SavedMemoryEditor {...editorProps} key={`${projectId}:${selected.id}`} projectId={projectId} id={selected.id} placeholder={selected} record={editorRecord}
+        read={() => {
+          const id = selected.id!;
+          const ahead = records.current.get(id) ?? memoryApi.get(projectId, id);
+          records.current.delete(id);
+          return ahead;
+        }}
+        onRecord={adoptRecord} onReadError={readError} />
   );
 
   return (
@@ -793,7 +708,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
               </div>
             )}
             {(items.length > 0 || filtered) && !(loading && items.length === 0) && (
-              <p className="memory-summary" role="status" aria-live="polite">
+              <p className="memory-summary ui-meta" role="status" aria-live="polite">
                 {t(filtered ? "memory.list.found" : "memory.list.total", { count: count(total) })}
               </p>
             )}
@@ -828,7 +743,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
                           onFocus={() => prefetch(item)}
                         >
                           <span className="memory-row-title"><Highlight text={item.title} words={words} /></span>
-                          <span className="memory-row-snippet"><Highlight text={item.snippet} words={words} /></span>
+                          <span className="memory-row-snippet ui-meta"><Highlight text={item.snippet} words={words} /></span>
                           <span className="memory-meta">
                             {facts(item).map((fact) => <span key={fact.key} className={fact.strong ? "memory-meta-strong" : undefined}>{fact.text}</span>)}
                             <span className="memory-meta-age">{ageOf(item.updatedAt, now, relative)}</span>
@@ -841,7 +756,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
                 </ul>
               )}
             {total > items.length && items.length > 0 && (
-              <div className="memory-more">
+              <div className="memory-more ui-meta">
                 <span>{t("memory.pagination.range", { from: count(1), to: count(items.length), total: count(total) })}</span>
                 <Btn onClick={() => void more()} busy={loadingMore} disabled={loading}>{t("memory.list.more")}</Btn>
               </div>
@@ -861,38 +776,52 @@ export default function MemorySettings({ projectId, project, locale, translate, 
         <TabPane idBase={tabsId} id="settings" active={tab === "settings"}>
           <section className="memory-section" aria-labelledby="memory-policy-heading">
             <div className="memory-section-head"><div><h3 id="memory-policy-heading">{t("memory.policy.heading")}</h3><p className="memory-section-copy">{t("memory.policy.description")}</p></div></div>
-            {policy ? (
+            {policyDoc.rejected && <ErrorNotice message={policyDoc.rejected} />}
+            <SettingsConflictNote conflicts={policyDoc.conflicts} onResolve={policyDoc.resolve} />
+            {settings ? (
               <div className="memory-settings" aria-disabled={writesBlocked}>
                 {writesBlocked && <p className="memory-help">{t("memory.policy.readOnly")}</p>}
                 <Setting label={t("memory.policy.mode")}>
-                  <Choice label={t("memory.policy.mode")} value={policy.mode} disabled={busy || writesBlocked} align="end" onChange={(mode) => updatePolicy({ mode: mode as MemoryPolicy["mode"] })} options={[{ value: "auto", label: t("memory.policy.modeAuto") }, { value: "read-only", label: t("memory.policy.modeReadOnly") }, { value: "off", label: t("memory.policy.modeOff") }]} />
+                  <Choice label={t("memory.policy.mode")} value={settings.mode} disabled={policyLocked} align="end" onChange={(mode) => updatePolicy({ mode: mode as MemoryPolicy["mode"] })} options={[{ value: "auto", label: t("memory.policy.modeAuto") }, { value: "read-only", label: t("memory.policy.modeReadOnly") }, { value: "off", label: t("memory.policy.modeOff") }]} />
                 </Setting>
-                <NumberSetting label={t("memory.policy.maxRecords")} value={budgetRecords} min={1} max={8} disabled={busy || writesBlocked} onCommit={(maxRecords) => updatePolicy({ contextBudget: { ...policy.contextBudget, maxRecords } })} />
-                <NumberSetting label={t("memory.policy.maxBytes")} value={budgetBytes} min={512} max={RECALL_BYTES} disabled={busy || writesBlocked} onCommit={(maxBytes) => updatePolicy({ contextBudget: { ...policy.contextBudget, maxBytes } })} />
+                <NumberSetting label={t("memory.policy.maxRecords")} value={budgetRecords} min={1} max={8} disabled={policyLocked} onCommit={(maxRecords) => updatePolicy({ contextBudget: { ...settings.contextBudget, maxRecords } })} />
+                <NumberSetting label={t("memory.policy.maxBytes")} value={budgetBytes} min={512} max={RECALL_BYTES} disabled={policyLocked} onCommit={(maxBytes) => updatePolicy({ contextBudget: { ...settings.contextBudget, maxBytes } })} />
                 <Setting label={t("memory.policy.otherProjects")} hint={t("memory.policy.crossHelp", { project: project.name })}>
-                  <Choice label={t("memory.policy.otherProjects")} value={policy.crossProjectRecall ?? "ask"} disabled={busy || writesBlocked} align="end" onChange={(value) => updatePolicy({ crossProjectRecall: value as NonNullable<MemoryPolicy["crossProjectRecall"]> })} options={[{ value: "ask", label: t("memory.policy.crossAsk") }, { value: "allow", label: t("memory.policy.crossAllow") }, { value: "off", label: t("memory.policy.crossOff") }]} />
+                  <Choice label={t("memory.policy.otherProjects")} value={settings.crossProjectRecall ?? "ask"} disabled={policyLocked} align="end" onChange={(value) => updatePolicy({ crossProjectRecall: value as NonNullable<MemoryPolicy["crossProjectRecall"]> })} options={[{ value: "ask", label: t("memory.policy.crossAsk") }, { value: "allow", label: t("memory.policy.crossAllow") }, { value: "off", label: t("memory.policy.crossOff") }]} />
                 </Setting>
-                <ToggleSetting label={t("memory.policy.blockWithoutMemory")} checked={policy.blockWithoutMemory} disabled={busy || writesBlocked} onChange={(blockWithoutMemory) => updatePolicy({ blockWithoutMemory })} />
+                {settings.crossProjectRecall !== "off" && (
+                  <Setting label={t("memory.policy.crossWhich")}>
+                    <Choice label={t("memory.policy.crossWhich")} value={settings.crossProjectScope ?? "all"} disabled={policyLocked} align="end" onChange={(value) => updatePolicy({ crossProjectScope: value as NonNullable<MemoryPolicy["crossProjectScope"]> })} options={[{ value: "all", label: t("memory.policy.crossAll") }, { value: "selected", label: t("memory.policy.crossSelected") }]} />
+                  </Setting>
+                )}
+                {settings.crossProjectRecall !== "off" && settings.crossProjectScope === "selected" && (
+                  <OtherProjects projectId={projectId} chosen={settings.crossProjectIds ?? []} disabled={policyLocked} translate={t} onChange={(crossProjectIds) => updatePolicy({ crossProjectIds })} />
+                )}
+                <ToggleSetting label={t("memory.policy.blockWithoutMemory")} checked={settings.blockWithoutMemory} disabled={policyLocked} onChange={(blockWithoutMemory) => updatePolicy({ blockWithoutMemory })} />
               </div>
-            ) : <p className="memory-help">{t("memory.policy.unavailable")}</p>}
+            ) : policyDoc.phase === "error"
+              ? <ErrorState compact title={t("memory.policy.unavailable")} error={policyDoc.loadFailure} onRetry={policyDoc.reload} />
+              : <p className="memory-help" role="status">{t("memory.loading")}</p>}
           </section>
 
-          {policy && (
+          {settings && policy && (
             <section className="memory-section" aria-labelledby="memory-harvest-heading">
               <div className="memory-section-head"><div><h3 id="memory-harvest-heading">{t("memory.policy.harvesting")}</h3><p className="memory-section-copy">{t("memory.policy.reviewHelp")}</p></div></div>
               <div className="memory-settings" aria-disabled={writesBlocked}>
                 <Setting label={t("memory.policy.harvestReview")}>
-                  <Choice label={t("memory.policy.harvestReview")} value={policy.reviewPolicy} disabled={busy || writesBlocked} align="end" onChange={(value) => updatePolicy({ reviewPolicy: value as MemoryPolicy["reviewPolicy"] })} options={[{ value: "low-risk-auto-active", label: t("memory.policy.reviewAuto") }, { value: "manual", label: t("memory.policy.reviewManual") }]} />
+                  <Choice label={t("memory.policy.harvestReview")} value={settings.reviewPolicy} disabled={policyLocked} align="end" onChange={(value) => updatePolicy({ reviewPolicy: value as MemoryPolicy["reviewPolicy"] })} options={[{ value: "low-risk-auto-active", label: t("memory.policy.reviewAuto") }, { value: "manual", label: t("memory.policy.reviewManual") }]} />
                 </Setting>
                 <Setting plain label={t("memory.policy.utilityModel")}>
-                  <fieldset className="memory-model-picker" disabled={busy || writesBlocked} aria-label={t("memory.policy.utilityModel")}><ModelPicker models={utilityModels} {...(policy.utilityModel ? { value: policy.utilityModel } : { emptyLabel: t("memory.policy.chooseUtilityModel") })} catalogLoading={utilityModelsLoading} onPick={configureUtilityModel} /></fieldset>
+                  <fieldset className="memory-model-picker" disabled={policyLocked} aria-label={t("memory.policy.utilityModel")}><ModelPicker models={utilityModels} {...(settings.utilityModel ? { value: settings.utilityModel } : { emptyLabel: t("memory.policy.chooseUtilityModel") })} catalogLoading={utilityModelsLoading} onPick={configureUtilityModel} /></fieldset>
                 </Setting>
-                <NumberSetting label={t("memory.policy.utilityBudget")} value={policy.utilityBudget.maxCalls} min={0} max={10000} disabled={busy || writesBlocked} onCommit={(maxCalls) => updatePolicy({ utilityBudget: { maxCalls } })} />
-                <ToggleSetting label={t("memory.policy.utilityConsent")} checked={policy.utilityModelAllowed} disabled={busy || writesBlocked} onChange={setUtilityEnabled} />
+                <NumberSetting label={t("memory.policy.utilityBudget")} value={settings.utilityBudget.maxCalls} min={0} max={10000} disabled={policyLocked} onCommit={(maxCalls) => updatePolicy({ utilityBudget: { maxCalls } })} />
+                <ToggleSetting label={t("memory.policy.utilityConsent")} checked={settings.utilityModelAllowed} disabled={policyLocked} onChange={setUtilityEnabled} />
                 <p className="memory-help">{t("memory.policy.readiness", { status: policy.utilityStatus, used: count(policy.utilityBudget.usedCalls), max: count(policy.utilityBudget.maxCalls) })}</p>
               </div>
             </section>
           )}
+
+          <UpkeepSection projectId={projectId} t={t} {...(locale ? { locale } : {})} readOnly={writesBlocked} memoryOff={policy?.mode === "off"} announce={announce} onRecordsChanged={() => void refresh()} />
 
           <section className="memory-section" aria-labelledby="memory-maintenance-heading">
             <div className="memory-section-head"><div>

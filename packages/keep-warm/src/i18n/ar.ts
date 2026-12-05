@@ -1,0 +1,25 @@
+import type { KeepWarmMessages } from "./en.ts";
+
+export const ar: KeepWarmMessages = {
+  "keepWarm.label": "إبقاء دافئًا",
+  "keepWarm.hint": "يرسل رسالة إبقاء مخفية قبل انتهاء ذاكرة التخزين المؤقت للموجّه بقليل، فقط أثناء خمول المحادثة. كل رسالة تقرأ الذاكرة بنحو عُشر سعر الإدخال؛ والذاكرة الباردة تُعاد كتابتها بـ 1.25×.",
+  "keepWarm.active": "دافئ حتى {time} · رسائل الإبقاء: {count}",
+  "keepWarm.activeAuto": "دافئ حتى {time} · تلقائي · عمليات الإبقاء: {count}",
+  "keepWarm.estimate": "≈{count} رسائل إبقاء",
+  "keepWarm.cold": "بردت الذاكرة؛ تُستأنف رسائل الإبقاء بعد الرد التالي",
+  "keepWarm.stop": "إيقاف",
+  "keepWarm.unavailable": "لا توجد بعد ذاكرة معروفة المدة",
+  "keepWarm.ended": "بقيت دافئة حتى نهاية المدة",
+  "keepWarm.missed": "توقف: لم تصل رسائل الإبقاء إلى الذاكرة",
+  "keepWarm.failed": "توقف: تعذر إرسال رسالة إبقاء",
+  "keepWarm.error": "تعذر تغيير الإبقاء دافئًا",
+  "keepWarm.pageBlurb": "يُبقي ذاكرة الموجّهات المؤقتة للمحادثة دافئة بين رسائلك، ليقرأها الرد التالي بدلاً من إعادة كتابتها.",
+  "keepWarm.autoLabel": "الإبقاء الدافئ تلقائيًا",
+  "keepWarm.autoHint": "بعد كل دور لك، يرسل Polyth رسائل إبقاء مخفية قبل انتهاء الذاكرة المؤقتة مباشرة، لهذه المدة. يخزّن Claude مؤقتًا لمدة ساعة، لذا تكلّف ساعتان إبقاءً واحدًا على الأكثر لكل توقف؛ وتُبقى الذاكرات المؤقتة لخمس دقائق دافئة 10 دقائق على الأكثر.",
+  "keepWarm.optionOff": "إيقاف",
+  "keepWarm.optionMinutes": "{count} د",
+  "keepWarm.optionHours": "{count} س",
+  "keepWarm.recommended": "موصى به",
+  "keepWarm.loading": "جارٍ التحميل…",
+  "keepWarm.loadFailed": "تعذّر تحميل إعدادات الإبقاء الدافئ",
+};

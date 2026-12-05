@@ -36,7 +36,7 @@ interface WireSource {
   calls: WireCall[];
 }
 
-export interface CheckoutSourcesResult {
+interface CheckoutSourcesResult {
   /** Chats reported for the checkout, viewer first. */
   sources: EditSource[];
   /** A chat still has history beyond this response's budget. */
@@ -127,12 +127,6 @@ export function fetchCheckoutSources(
   });
   inFlight.set(flight, request);
   return request;
-}
-
-/** Last fetched sources for a chat set without a request (first paint). */
-export function cachedSource(sessionId: string, viewer: boolean): EditSource | null {
-  const cached = cache.get(sessionId);
-  return cached ? toSource(cached, viewer) : null;
 }
 
 export function resetSessionEditsCacheForTest(): void {

@@ -10,6 +10,7 @@ import type {
     AgentCapabilityDescriptor,
     Disposable,
     HarnessContext,
+    HarnessControlDescriptor,
     HarnessDescriptor,
     HarnessProvider,
     HarnessProvisioningQuery,
@@ -32,9 +33,7 @@ import {
     requireHarnessManagerAuthority,
     requireInstanceOwnerAuthority,
 } from "@polyth/contracts/instance-authority";
-import { relayFamilies } from "./accounts.ts";
-import { relayHost, type RelayLimitsSource } from "./relay.ts";
-import { localOnlyRemoteAccess, packageDataDir, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
+import { atomicWrite, localOnlyRemoteAccess, packageDataDir, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { discoverHarnessExecutable, harnessExecutableChildEnv, windowsCmdShimFile, windowsCmdWrapperTarget } from "./executableDiscovery.ts";
 import { createHarnessRegistry, type HarnessPreferences, harnessError } from "./index.ts";
 import { createNativePluginRoutes } from "./nativePluginRoutes.ts";
@@ -48,24 +47,27 @@ import { createHarnessAutoUpdater, type AutoUpdateRelease, type HarnessAutoUpdat
 import { editionUnavailable, workstationEdition } from "./edition.ts";
 import { pruneHarnessVersions, type HarnessVersionPrune } from "./versionStore.ts";
 
-/** Paired devices may read the person's Relays (Settings group, Usage pool):
- *  member account names and limit headroom only, the same names a chat reader
- *  already sees under each answer. Every other harness route stays local-only. */
-export const HARNESS_REMOTE_ACCESS = {
-    ...localOnlyRemoteAccess(["harnesses"]),
-    http: [{ methods: ["GET"] as const, path: "/api/harnesses/relays", capability: "core.sessions.read", mutation: false }],
-};
+const HARNESS_REMOTE_ACCESS = localOnlyRemoteAccess(["harnesses"]);
 
 const MAX_HARNESS_SYSTEM_PROMPT = 64 * 1024;
 type StoredHarnessPreference = {
     enabled?: boolean;
     priority?: number;
     systemPrompt?: string;
+    /** Advances with every accepted system-prompt save, including a cleared one. */
+    systemPromptRevision?: number;
     title?: string;
     color?: string;
     privateSessions?: boolean;
+    /** Only on the reserved `LIST_KEY` entry. */
+    listRevision?: number;
 };
 type StoredHarnessPreferences = Record<string, StoredHarnessPreference>;
+/** Reserved entry beside the harness ones (an id never starts with "$"). Its
+ *  revision advances with every write of the list's enabled flags and order;
+ *  system prompts keep their own counter, because the two never write the
+ *  same field. */
+const LIST_KEY = "$list";
 /** The account's OpenCode provider/model toggles ("Providers & Models").
  *  Applied to the catalog a picker receives, never to native discovery: the
  *  full list is still what validates existing routes and presets. */
@@ -81,7 +83,7 @@ type HarnessProvisioningDiagnostics = HarnessProvisioningQuery & {
     reconcileSpace?(space: { spaceId: string }): Promise<unknown>;
 };
 
-export function readHarnessSelection(value: unknown): HarnessSelection {
+function readHarnessSelection(value: unknown): HarnessSelection {
     if (value && typeof value === "object") {
         const input = value as Record<string, unknown>;
         if (input.mode === "auto")
@@ -93,7 +95,7 @@ export function readHarnessSelection(value: unknown): HarnessSelection {
 }
 export const MAX_HARNESS_TITLE = 48;
 /** Validate one harness's title and color; an empty value clears it. */
-export function readHarnessAppearance(value: unknown): { title?: string; color?: string } {
+function readHarnessAppearance(value: unknown): { title?: string; color?: string } {
     const input = value && typeof value === "object" ? value as Record<string, unknown> : {};
     if (input.title !== undefined && input.title !== null && typeof input.title !== "string")
         throw harnessError("invalid-input", "Harness title must be text");
@@ -127,11 +129,71 @@ function readPreferencesSync(file: string): StoredHarnessPreferences {
         throw error;
     }
 }
-async function writePreferences(file: string, preferences: StoredHarnessPreferences): Promise<void> {
-    await mkdir(dirname(file), { recursive: true });
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    await writeFile(temporary, JSON.stringify(preferences), { mode: 0o600 });
-    await rename(temporary, file);
+/** `preferences` with one harness replaced; an empty entry is removed. */
+function withPreference(preferences: StoredHarnessPreferences, harnessId: string, entry: StoredHarnessPreference): StoredHarnessPreferences {
+    const { [harnessId]: _previous, ...others } = preferences;
+    return Object.keys(entry).length ? { ...others, [harnessId]: entry } : others;
+}
+const writeQueues = new Map<string, Promise<unknown>>();
+/** Run `task` after every earlier task queued under `key` has settled. */
+function serialize<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const result = (writeQueues.get(key) ?? Promise.resolve()).then(task, task);
+    const tail = result.catch(() => undefined);
+    writeQueues.set(key, tail);
+    void tail.then(() => { if (writeQueues.get(key) === tail) writeQueues.delete(key); });
+    return result;
+}
+/** The `expectedRevision` of a write body; absent means an older client. */
+function readExpectedRevision(value: unknown): number | undefined {
+    if (value !== undefined && (!Number.isSafeInteger(value) || Number(value) < 0))
+        throw harnessError("invalid-input", "expectedRevision must be a non-negative integer");
+    return value as number | undefined;
+}
+/** Revisions of the generic harness controls, one per harness (and project for
+ *  a project-scoped control). The values themselves belong to each provider. */
+async function readControlRevisions(file: string): Promise<Record<string, number>> {
+    try {
+        return JSON.parse(await readFile(file, "utf8")) as Record<string, number>;
+    }
+    catch (error) {
+        if ((error as { code?: string }).code === "ENOENT")
+            return {};
+        throw error;
+    }
+}
+function bumpControlRevision(file: string, key: string): Promise<number> {
+    return serialize(file, async () => {
+        const revisions = await readControlRevisions(file);
+        const next = (revisions[key] ?? 0) + 1;
+        await mkdir(dirname(file), { recursive: true });
+        await atomicWrite(file, JSON.stringify({ ...revisions, [key]: next }), 0o600);
+        return next;
+    });
+}
+type ControlGroup = "harness" | "project";
+const controlGroup = (control: Pick<HarnessControlDescriptor, "scope">): ControlGroup =>
+    control.scope === "project" ? "project" : "harness";
+/** A control holding a persisted value, as opposed to an action or a fact. */
+const isValueControl = (control: HarnessControlDescriptor): boolean =>
+    control.kind !== "action" && control.applySemantics !== "read-only";
+/** A provider refusing a value is the caller's to fix, never a server fault
+ *  that a client would retry. */
+const controlRefusal = (error: unknown): unknown => {
+    const code = (error as { code?: string } | undefined)?.code;
+    return code === "invalid-control" || code === "unsupported"
+        ? harnessError("invalid-input", (error as Error).message)
+        : error;
+};
+/** One read-modify-write of a preference file at a time, so concurrent saves
+ *  neither drop each other's change nor pass the same revision check. A
+ *  throwing `change` writes nothing. Resolves to what reached the disk. */
+function updatePreferences(file: string, change: (current: StoredHarnessPreferences) => StoredHarnessPreferences): Promise<StoredHarnessPreferences> {
+    return serialize(file, async () => {
+        const next = change(await readPreferences(file));
+        await mkdir(dirname(file), { recursive: true });
+        await atomicWrite(file, JSON.stringify(next), 0o600);
+        return next;
+    });
 }
 const UPDATE_TIMEOUT_MS = 10 * 60_000;
 const UPDATE_OUTPUT_TAIL = 4_000;
@@ -203,7 +265,7 @@ async function withExternalCopy(status: HarnessUpdateStatus, descriptor: Harness
 /** The package's automatic updater: machine-wide settings in the package data
  *  directory, this machine's status as the owner sees it, and the same update
  *  path as Settings (Windows first frees the CLI of every harness on it). */
-export function harnessAutoUpdater(host: ServerPackageHost, checker: HarnessUpdateChecker, launcher?: InstallLauncher): HarnessAutoUpdater {
+function harnessAutoUpdater(host: ServerPackageHost, checker: HarnessUpdateChecker, launcher?: InstallLauncher): HarnessAutoUpdater {
     const registry = () => host.services.require(serverServiceKey<HarnessRegistry>("harnesses"));
     return createHarnessAutoUpdater({
         file: () => join(packageDataDir(host), "auto-update.json"),
@@ -221,11 +283,11 @@ export function harnessAutoUpdater(host: ServerPackageHost, checker: HarnessUpda
         release: () => host.services.get(serverServiceKey<AutoUpdateRelease>("harness.runtime.releaseIdle")),
     });
 }
-export type HarnessUpdateResult = { ok: boolean; exitCode: number | null; output: string; versions?: HarnessVersionPrune };
+type HarnessUpdateResult = { ok: boolean; exitCode: number | null; output: string; versions?: HarnessVersionPrune };
 
 /** The npm package a harness CLI was installed from, and the command it
  *  installs when the update argv runs a package manager (default: `[0]`). */
-export type HarnessUpdateNpmTarget = {
+type HarnessUpdateNpmTarget = {
     npmPackage?: string;
     npmBin?: string;
     npmDistTag?: string;
@@ -555,8 +617,9 @@ export function harnessRoutes(
         const unlisted = () => unlistedRelays ??= (async () => {
             const actor = { userId: request.space.userId, spaceId: request.space.spaceId, allowedHarnesses };
             const hidden = new Set<string>();
-            await Promise.all([...relayFamilies.values()].map(async (handle) => {
-                if (!await handle.listed(actor).catch(() => false)) hidden.add(handle.id);
+            await Promise.all(registry.providers().map(async (provider) => {
+                const listed = provider.descriptor.relay && provider.relay?.listed;
+                if (listed && !await listed(actor).catch(() => false)) hidden.add(provider.descriptor.id);
             }));
             return hidden;
         })();
@@ -601,81 +664,67 @@ export function harnessRoutes(
             request.json(200, await defaults.read(request.space) satisfies PersonHarnessDefaultDto);
             return true;
         }
-        if (request.path === "/api/harnesses/preferences" && request.method === "PUT") {
-            requireHarnessManagerAuthority(request);
-            const input = await request.body();
-            const existing = await readPreferences(preferenceFile);
-            const preferences: StoredHarnessPreferences = {};
-            const hidden = await unlisted();
-            for (const provider of registry.providers()) {
-                // Keep what the caller cannot see exactly as it was, including
-                // a Relay their lists leave out (its name and colour survive a
-                // reorder made while it was out of sight).
-                if (!visible(provider.descriptor) || hidden.has(provider.descriptor.id)) {
-                    if (existing[provider.descriptor.id]) preferences[provider.descriptor.id] = existing[provider.descriptor.id]!;
-                    continue;
-                }
-                const value = (input.preferences as HarnessPreferences | undefined)?.[provider.descriptor.id];
-                if (!value)
-                    continue;
-                if (typeof value.enabled !== "boolean" || !Number.isInteger(value.priority) || Math.abs(value.priority!) > 10000)
-                    throw harnessError("invalid-input", "Invalid harness preferences");
-                const { systemPrompt, title, color, privateSessions } = existing[provider.descriptor.id] ?? {};
-                preferences[provider.descriptor.id] = {
-                    enabled: value.enabled,
-                    priority: value.priority,
-                    ...(typeof systemPrompt === "string" && systemPrompt.trim() ? { systemPrompt } : {}),
-                    ...(typeof title === "string" && title.trim() ? { title } : {}),
-                    ...(typeof color === "string" && color ? { color } : {}),
-                    ...(privateSessions === true ? { privateSessions } : {}),
-                };
-            }
-            await writePreferences(preferenceFile, preferences);
-            registry.invalidate({ spaceId: request.space.spaceId });
-            request.json(200, preferences);
-            return true;
-        }
-        const contextForRequest = async () => {
-            const projectId = request.url.searchParams.get("projectId");
-            const project = projectId ? await scoped.projects.get(projectId) : (await scoped.projects.list())[0];
-            if (projectId && !project)
-                throw harnessError("not-found", "project not found");
-            return { space: request.space, spaceId: request.space.spaceId, projectId: project?.id ?? "__default__", cwd: project?.path ?? process.cwd(), remote: Boolean(project?.remote) };
-        };
-        // Relay settings are per person: the actor is the gateway-validated
-        // `request.space`, never the body. A paired device may only read them
-        // (`HARNESS_REMOTE_ACCESS`); saving stays local or full access.
-        if (request.path === "/api/harnesses/relays" || request.path.startsWith("/api/harnesses/relays/")) {
-            const actor = { userId: request.space.userId, spaceId: request.space.spaceId, allowedHarnesses: allowedHarnessesFor(request) };
-            const context = await contextForRequest();
-            const handles = [...relayFamilies.values()].filter((handle) => visibleId(handle.id));
-            try {
-                if (request.path === "/api/harnesses/relays" && request.method === "GET") {
-                    request.json(200, { relays: await Promise.all(handles.map((handle) => handle.view(actor, context))) });
-                    return true;
-                }
-                const relayId = request.path.slice("/api/harnesses/relays/".length);
-                if (request.method === "PUT" && relayId && !relayId.includes("/")) {
-                    const handle = handles.find((candidate) => candidate.id === relayId);
-                    if (!handle) { request.json(404, { error: "Relay not found" }); return true; }
-                    request.json(200, await handle.save(actor, await request.body(), context));
-                    return true;
-                }
-            } catch (error) {
-                const code = (error as { code?: unknown }).code;
-                request.json(code === "invalid-input" ? 400 : code === "not-found" ? 404 : 500, { error: error instanceof Error ? error.message : String(error) });
+        if (request.path === "/api/harnesses/preferences" && (request.method === "GET" || request.method === "PUT")) {
+            /** The list as it applies to this caller, defaults filled in. */
+            const listState = (preferences: StoredHarnessPreferences, hidden: ReadonlySet<string>) => ({
+                revision: preferences[LIST_KEY]?.listRevision ?? 0,
+                harnesses: Object.fromEntries(providers()
+                    .filter((provider) => !hidden.has(provider.descriptor.id))
+                    .map(({ descriptor }) => [descriptor.id, {
+                        enabled: preferences[descriptor.id]?.enabled ?? true,
+                        priority: preferences[descriptor.id]?.priority ?? descriptor.priority,
+                    }])),
+            });
+            if (request.method === "GET") {
+                request.json(200, listState(await readPreferences(preferenceFile), await unlisted()));
                 return true;
             }
-            request.json(404, { error: "Not found" });
+            requireHarnessManagerAuthority(request);
+            const input = await request.body();
+            const expected = readExpectedRevision(input.expectedRevision);
+            const hidden = await unlisted();
+            const preferences = await updatePreferences(preferenceFile, (existing) => {
+                const revision = existing[LIST_KEY]?.listRevision ?? 0;
+                if (expected !== undefined && expected !== revision)
+                    throw harnessError("conflict", "harness list changed elsewhere; refresh and retry");
+                // Whatever this write does not name stays as stored: a harness
+                // the caller cannot see (or a Relay their lists leave out), one
+                // not registered right now, and every other field of a named one.
+                const next: StoredHarnessPreferences = { ...existing, [LIST_KEY]: { listRevision: revision + 1 } };
+                for (const { descriptor } of providers()) {
+                    if (hidden.has(descriptor.id))
+                        continue;
+                    const value = (input.preferences as HarnessPreferences | undefined)?.[descriptor.id];
+                    if (!value)
+                        continue;
+                    if (typeof value.enabled !== "boolean" || !Number.isInteger(value.priority) || Math.abs(value.priority!) > 10000)
+                        throw harnessError("invalid-input", "Invalid harness preferences");
+                    next[descriptor.id] = { ...existing[descriptor.id], enabled: value.enabled, priority: value.priority };
+                }
+                return next;
+            });
+            registry.invalidate({ spaceId: request.space.spaceId });
+            const { [LIST_KEY]: _list, ...entries } = preferences;
+            request.json(200, { ...entries, ...listState(preferences, hidden) });
             return true;
         }
+        // Only a harness catalog read passes `catalog`: it answers for the
+        // people room as for no project. Everything else refuses to name it.
+        const contextForRequest = async (catalog = false) => {
+            const projectId = request.url.searchParams.get("projectId");
+            const named = projectId ? await scoped.projects.get(projectId) : (await scoped.projects.list())[0];
+            if (projectId && (!named || (named.people && !catalog)))
+                throw harnessError("not-found", "project not found");
+            const project = named?.people ? undefined : named;
+            return { space: request.space, spaceId: request.space.spaceId, projectId: project?.id ?? "__default__", cwd: project?.path ?? process.cwd(), remote: Boolean(project?.remote) };
+        };
         if (request.path === "/api/harnesses/roster" && request.method === "GET") {
-            const roster = await registry.roster(await contextForRequest());
+            const roster = await registry.roster(await contextForRequest(true));
             request.json(200, await listed(roster.filter((row) => visibleId(row.identity.id)), (row) => row.identity.id));
             return true;
         }
         if (request.path === "/api/harnesses/snapshots" && request.method === "GET") {
-            const context = await contextForRequest();
+            const context = await contextForRequest(true);
             const requested = request.url.searchParams.get("harnessId") ?? undefined;
             let harnessId = requested;
             if (harnessId && !providers().some((provider) => provider.descriptor.id === harnessId))
@@ -705,7 +754,7 @@ export function harnessRoutes(
             return true;
         }
         if (request.path === "/api/harnesses" && request.method === "GET") {
-            const context = await contextForRequest();
+            const context = await contextForRequest(true);
             const [probes, preferences] = await Promise.all([registry.probe(context), readPreferences(preferenceFile)]);
             request.json(200, (await listed(providers(), (provider) => provider.descriptor.id)).map((provider) => ({ ...provider.descriptor, enabled: preferences[provider.descriptor.id]?.enabled ?? true, priority: preferences[provider.descriptor.id]?.priority ?? provider.descriptor.priority, ...probes.find((p) => p.harnessId === provider.descriptor.id) })));
             return true;
@@ -765,28 +814,30 @@ export function harnessRoutes(
             const harnessId = systemPrompt[1]!;
             if (!providers().some((provider) => provider.descriptor.id === harnessId))
                 throw harnessError("not-found", "harness not found");
+            const state = (preferences: StoredHarnessPreferences) => ({
+                systemPrompt: preferences[harnessId]?.systemPrompt ?? "",
+                revision: preferences[harnessId]?.systemPromptRevision ?? 0,
+            });
             if (request.method === "GET") {
-                const preferences = await readPreferences(preferenceFile);
-                request.json(200, { systemPrompt: preferences[harnessId]?.systemPrompt ?? "" });
+                request.json(200, state(await readPreferences(preferenceFile)));
                 return true;
             }
             requireHarnessManagerAuthority(request);
             const input = await request.body();
-            if (typeof input.systemPrompt !== "string" || input.systemPrompt.length > MAX_HARNESS_SYSTEM_PROMPT || input.systemPrompt.includes("\0"))
+            const text = input.systemPrompt;
+            if (typeof text !== "string" || text.length > MAX_HARNESS_SYSTEM_PROMPT || text.includes("\0"))
                 throw harnessError("invalid-input", `System prompt must be text up to ${MAX_HARNESS_SYSTEM_PROMPT} characters`);
-            const preferences = await readPreferences(preferenceFile);
-            const current = preferences[harnessId] ?? {};
-            if (input.systemPrompt.trim()) {
-                preferences[harnessId] = { ...current, systemPrompt: input.systemPrompt };
-            }
-            else {
-                const { systemPrompt: _systemPrompt, ...rest } = current;
-                if (Object.keys(rest).length)
-                    preferences[harnessId] = rest;
-                else
-                    delete preferences[harnessId];
-            }
-            await writePreferences(preferenceFile, preferences);
+            const expected = readExpectedRevision(input.expectedRevision);
+            const saved = state(await updatePreferences(preferenceFile, (preferences) => {
+                const { systemPrompt: _systemPrompt, ...rest } = preferences[harnessId] ?? {};
+                const revision = rest.systemPromptRevision ?? 0;
+                if (expected !== undefined && expected !== revision)
+                    throw harnessError("conflict", "harness system prompt changed; refresh and retry");
+                return {
+                    ...preferences,
+                    [harnessId]: { ...rest, ...(text.trim() ? { systemPrompt: text } : {}), systemPromptRevision: revision + 1 },
+                };
+            }));
             registry.invalidate({ spaceId: request.space.spaceId, harnessId });
             const provisioning = host.services.get(
                 serverServiceKey<HarnessProvisioningDiagnostics>("harness.provisioning"),
@@ -799,7 +850,7 @@ export function harnessRoutes(
                     console.warn("[polyth] harness system prompt live reconcile failed", error);
                 }
             }
-            request.json(200, { systemPrompt: preferences[harnessId]?.systemPrompt ?? "" });
+            request.json(200, saved);
             return true;
         }
         const appearance = request.path.match(/^\/api\/harnesses\/([a-z][a-z0-9-]*)\/appearance$/);
@@ -809,14 +860,10 @@ export function harnessRoutes(
             if (!providers().some((provider) => provider.descriptor.id === harnessId))
                 throw harnessError("not-found", "harness not found");
             const next = readHarnessAppearance(await request.body());
-            const preferences = await readPreferences(preferenceFile);
-            const { title: _title, color: _color, ...rest } = preferences[harnessId] ?? {};
-            const merged = { ...rest, ...next };
-            if (Object.keys(merged).length)
-                preferences[harnessId] = merged;
-            else
-                delete preferences[harnessId];
-            await writePreferences(preferenceFile, preferences);
+            await updatePreferences(preferenceFile, (preferences) => {
+                const { title: _title, color: _color, ...rest } = preferences[harnessId] ?? {};
+                return withPreference(preferences, harnessId, { ...rest, ...next });
+            });
             // Presentation only: snapshots take it on read, no re-probe.
             request.json(200, next);
             return true;
@@ -836,14 +883,11 @@ export function harnessRoutes(
             const input = await request.body();
             if (typeof input.enabled !== "boolean")
                 throw harnessError("invalid-input", "Private sessions must be on or off");
-            const preferences = await readPreferences(preferenceFile);
-            const { privateSessions: _privateSessions, ...rest } = preferences[harnessId] ?? {};
-            const merged = input.enabled ? { ...rest, privateSessions: true } : rest;
-            if (Object.keys(merged).length)
-                preferences[harnessId] = merged;
-            else
-                delete preferences[harnessId];
-            await writePreferences(preferenceFile, preferences);
+            const enabled = input.enabled;
+            await updatePreferences(preferenceFile, (preferences) => {
+                const { privateSessions: _privateSessions, ...rest } = preferences[harnessId] ?? {};
+                return withPreference(preferences, harnessId, enabled ? { ...rest, privateSessions: true } : rest);
+            });
             // Read when a conversation starts and overlaid on snapshots: no re-probe.
             request.json(200, { enabled: input.enabled });
             return true;
@@ -1143,25 +1187,113 @@ export function harnessRoutes(
             registry.invalidate({ harnessId: provider.descriptor.id });
             return true;
         }
+        const controlSet = request.path.match(/^\/api\/harnesses\/([a-z][a-z0-9-]*)\/controls$/);
         const control = request.path.match(/^\/api\/harnesses\/([a-z][a-z0-9-]*)\/controls\/([^/]+)$/);
-        if (control && request.method === "POST") {
-            requireHarnessManagerAuthority(request);
-            const provider = providers().find((candidate) => candidate.descriptor.id === control[1]);
+        if ((controlSet && (request.method === "GET" || request.method === "PUT")) || (control && request.method === "POST")) {
+            if (request.method !== "GET")
+                requireHarnessManagerAuthority(request);
+            const harnessId = (controlSet ?? control)![1]!;
+            const provider = providers().find((candidate) => candidate.descriptor.id === harnessId);
             if (!provider)
                 throw harnessError("not-found", "harness not found");
-            if (!provider.applyControl)
+            if (request.method !== "GET" && !provider.applyControl)
                 throw harnessError("unsupported", "this harness has no editable generic controls");
             const context = await contextForRequest();
-            const [snapshot] = await registry.snapshots(context, { harnessId: provider.descriptor.id, detail: true });
-            const descriptor = snapshot?.configuration?.controls.find((candidate) => candidate.id === decodeURIComponent(control[2]!));
+            const revisionFile = host.spaceStorage(request.space).path("harnesses/control-revisions.json");
+            const revisionKey = (group: ControlGroup) => group === "project" ? `${harnessId}:${context.projectId}` : harnessId;
+            const snapshot = async (force = false) => (await registry.snapshots(context, { harnessId, detail: true, ...(force ? { force } : {}) }))[0];
+            const declared = async (force = false): Promise<HarnessControlDescriptor[]> => {
+                const configuration = (await snapshot(force))?.configuration;
+                // An unreadable harness is not an empty one: a client merging
+                // against "no values" would drop what it holds.
+                if (!configuration)
+                    throw harnessError("runtime-unavailable", "harness settings are unavailable right now");
+                return configuration.controls;
+            };
+            // One compare-and-apply (or read) at a time per revision, so a
+            // revision always describes the values returned with it.
+            const exclusive = <T>(group: ControlGroup, task: () => Promise<T>) =>
+                serialize(`${revisionFile}#${revisionKey(group)}`, task);
+            // A harness-wide value is cached under every project that read it.
+            const invalidate = () => registry.invalidate({ spaceId: context.spaceId, harnessId });
+            const apply = async (controlId: string, value: JsonValue) => {
+                try {
+                    await provider.applyControl!(context, controlId, value);
+                }
+                catch (error) {
+                    throw controlRefusal(error);
+                }
+            };
+            if (controlSet) {
+                const group: ControlGroup = request.url.searchParams.get("scope") === "project" ? "project" : "harness";
+                const values = (controls: HarnessControlDescriptor[]) => Object.fromEntries(controls
+                    .filter((item) => controlGroup(item) === group && isValueControl(item) && item.value !== undefined)
+                    .map((item) => [item.id, item.value!]));
+                if (request.method === "GET") {
+                    request.json(200, await exclusive(group, async () => ({
+                        values: values(await declared()),
+                        revision: (await readControlRevisions(revisionFile))[revisionKey(group)] ?? 0,
+                    })));
+                    return true;
+                }
+                const input = await request.body();
+                const expected = readExpectedRevision(input.expectedRevision);
+                const wanted = input.values;
+                if (!wanted || typeof wanted !== "object" || Array.isArray(wanted))
+                    throw harnessError("invalid-input", "values must map control ids to their values");
+                request.json(200, await exclusive(group, async () => {
+                    let revision = (await readControlRevisions(revisionFile))[revisionKey(group)] ?? 0;
+                    if (expected !== undefined && expected !== revision)
+                        throw harnessError("conflict", "harness settings changed elsewhere; refresh and retry");
+                    const controls = await declared();
+                    // Check every change before applying the first.
+                    const changes = Object.entries(wanted as Record<string, JsonValue>).filter(([id, value]) => {
+                        const item = controls.find((candidate) => candidate.id === id && controlGroup(candidate) === group);
+                        // A control the harness no longer declares here is
+                        // dropped, so a client still holding it can save.
+                        if (!item || JSON.stringify(item.value) === JSON.stringify(value))
+                            return false;
+                        if (!isValueControl(item) || item.available === false)
+                            throw harnessError("invalid-input", item.unavailableReason ?? "harness control is read-only");
+                        return true;
+                    });
+                    if (!changes.length)
+                        return { values: values(controls), revision };
+                    // The revision reaches disk first: a crash in between costs
+                    // a spare conflict, never a stale writer passing.
+                    revision = await bumpControlRevision(revisionFile, revisionKey(group));
+                    try {
+                        for (const [id, value] of changes)
+                            await apply(id, value);
+                    }
+                    finally {
+                        invalidate();
+                    }
+                    return { values: values(await declared(true)), revision };
+                }));
+                return true;
+            }
+            const descriptor = (await snapshot())?.configuration?.controls.find((candidate) => candidate.id === decodeURIComponent(control![2]!));
             if (!descriptor)
                 throw harnessError("not-found", "harness control not found");
             if (descriptor.applySemantics === "read-only" || descriptor.available === false)
                 throw harnessError("conflict", descriptor.unavailableReason ?? "harness control is read-only");
             const input = await request.body();
-            await provider.applyControl(context, descriptor.id, input.value as JsonValue);
-            registry.invalidate({ spaceId: context.spaceId, projectId: context.projectId, cwd: context.cwd, harnessId: provider.descriptor.id });
-            request.json(200, (await registry.snapshots(context, { harnessId: provider.descriptor.id, detail: true, force: true }))[0]);
+            const expected = readExpectedRevision(input.expectedRevision);
+            const group = controlGroup(descriptor);
+            request.json(200, await exclusive(group, async () => {
+                const current = (await readControlRevisions(revisionFile))[revisionKey(group)] ?? 0;
+                if (expected !== undefined && expected !== current)
+                    throw harnessError("conflict", "harness settings changed elsewhere; refresh and retry");
+                const revision = await bumpControlRevision(revisionFile, revisionKey(group));
+                try {
+                    await apply(descriptor.id, input.value as JsonValue);
+                }
+                finally {
+                    invalidate();
+                }
+                return { ...await snapshot(true), revision };
+            }));
             return true;
         }
         if (request.path === "/api/harnesses/sessions" && request.method === "POST") {
@@ -1268,7 +1400,6 @@ export default function registerPackage(host: ServerPackageHost) {
         remoteAccess: HARNESS_REMOTE_ACCESS,
         onEnable() {
             active = true;
-            relayHost.limits = () => host.services.get(serverServiceKey<RelayLimitsSource>("usage-limits"));
             // The workstation edition runs no updater, so it schedules none.
             if (!workstationEdition()) autoUpdates.start();
             // An installer a crashed Polyth left running is released, never adopted.
@@ -1283,7 +1414,6 @@ export default function registerPackage(host: ServerPackageHost) {
         },
         async onDisable() {
             active = false;
-            relayHost.limits = () => undefined;
             autoUpdates.stop();
             // No installer outlives the package that started it.
             await installs.interruptAll();

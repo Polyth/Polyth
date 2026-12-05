@@ -180,7 +180,7 @@ export interface RemoteRuntimeAdoption {
   legacyMigrated?: boolean;
 }
 
-export interface RemoteRuntimeLockHandle {
+interface RemoteRuntimeLockHandle {
   adoption?: RemoteRuntimeAdoption;
   /** True while this controller still holds the flock. */
   held(): boolean;

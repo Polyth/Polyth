@@ -33,7 +33,7 @@ import { MESSAGE_ACTION_ICONS, messageActionName } from "./messageActionCatalog.
 /** Only an answered question of this session's own can be rewound: a
  *  declined one has nothing to edit, and a subagent's mirror was answered for
  *  the child. The server applies the same rule. */
-export function questionAnswerRewindable(m: QuestionMsg): boolean {
+function questionAnswerRewindable(m: QuestionMsg): boolean {
   return m.status === "answered"
     && m.answeredSeq !== undefined
     && m.answers !== undefined
@@ -87,7 +87,7 @@ function AnswerActions({ m, answerTime, markdown, json, announce, onRevert, reve
   }
   return (
     <div className="msg-meta">
-      <time className="msg-time" dateTime={timeIso(answerTime)} aria-label={tr("questioncards.answeredAt", { date: timeFull(answerTime) })}>
+      <time className="msg-time ui-meta" dateTime={timeIso(answerTime)} aria-label={tr("questioncards.answeredAt", { date: timeFull(answerTime) })}>
         {timeShort(answerTime)}
       </time>
       {prefs.showMessageActions && (
@@ -141,7 +141,7 @@ export default function QuestionRecord({ m, entering = false, leaving = false, a
     <>
       <section className={`msg assistant question-record${motion}`} data-message-seq={m.eventSeq} aria-label={tr("questioncards.questionFromTheAgent")}>
         <div className="question-record-card">
-          <div className="question-record-label">{tr("questioncards.questionFromTheAgent")}</div>
+          <div className="question-record-label ui-meta">{tr("questioncards.questionFromTheAgent")}</div>
           {items.map((item, index) => {
             // Several questions are numbered so each answer below finds its own.
             const number = items.length > 1 ? `${index + 1}. ` : "";
@@ -152,7 +152,7 @@ export default function QuestionRecord({ m, entering = false, leaving = false, a
               </div>
             );
           })}
-          {status && <div className="question-record-status">{status}</div>}
+          {status && <div className="question-record-status ui-meta">{status}</div>}
         </div>
       </section>
       {showAnswer && (
@@ -168,7 +168,7 @@ export default function QuestionRecord({ m, entering = false, leaving = false, a
               return items.length > 1
                 ? (
                     <div key={item.id} className="question-answer-line">
-                      <span className="question-answer-prompt">{index + 1}. {item.title ?? item.prompt}</span>
+                      <span className="question-answer-prompt ui-meta">{index + 1}. {item.title ?? item.prompt}</span>
                       <span className="question-answer-text">{text}</span>
                     </div>
                   )

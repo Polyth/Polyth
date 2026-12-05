@@ -87,7 +87,7 @@ function TaskRow({ host, task, now, locale }: { host: WebPackageHost; task: Plan
           : <span className="planner-chat-task-day">{task.enabled ? t("list.noNextRun") : t("list.paused")}</span>}
       </span>
       <button type="button" className="planner-chat-task-main" title={task.prompt} onClick={() => openPlannerTask(host, task.id)}>
-        <bdi className="planner-chat-task-title">{title}</bdi>
+        <bdi className="planner-chat-task-title ui-ellipsis">{title}</bdi>
         <span className="planner-chat-task-meta">
           {running && <span className="planner-chat-live"><i aria-hidden="true" />{t("list.running")}</span>}
           {/* The time stands in its own column: the cadence names only the rhythm. */}
@@ -156,7 +156,7 @@ export function ChatScheduleLine({ host, sessionId }: { host: WebPackageHost; se
     </section>
   );
   const line = (
-    <div className="planner-chat" data-open={open || undefined} onKeyDown={onKeyDown}>
+    <div className="planner-chat ui-meta" data-open={open || undefined} onKeyDown={onKeyDown}>
       {fold(open && showing, panel)}
       <div className="planner-chat-line" data-running={running || undefined}>
         <button
@@ -172,13 +172,13 @@ export function ChatScheduleLine({ host, sessionId }: { host: WebPackageHost; se
             <>
               <span className="sr-only">{t("chat.next")} </span>
               <strong className="planner-chat-when">{formatRunWhen(next.nextRunAt!, now, locale)}</strong>
-              <bdi className="planner-chat-title">{taskDisplayTitle(next)}</bdi>
-              <span className="planner-chat-cadence">{cadenceSummary(cadenceOfTask(next), locale, true)}</span>
+              <bdi className="planner-chat-title ui-ellipsis">{taskDisplayTitle(next)}</bdi>
+              <span className="planner-chat-cadence ui-ellipsis">{cadenceSummary(cadenceOfTask(next), locale, true)}</span>
             </>
           ) : (
             <>
               <strong className="planner-chat-when">{t("chat.nothingUpcoming")}</strong>
-              <span className="planner-chat-cadence">{t("chat.pausedCount", { count: schedule.idle })}</span>
+              <span className="planner-chat-cadence ui-ellipsis">{t("chat.pausedCount", { count: schedule.idle })}</span>
             </>
           )}
           {next && more > 0 && (
@@ -212,7 +212,7 @@ export function PlannedRunFact({ host, event }: { host: WebPackageHost; event: S
   const kind = data.manual === true ? "manual" : data.late === true ? "late" : "planned";
   const label = kind === "manual" ? t("chat.runManual") : kind === "late" ? t("chat.runLate") : t("chat.runPlanned");
   return (
-    <div className="planner-run-fact" data-kind={kind} data-msg-id={event.id}>
+    <div className="planner-run-fact ui-meta" data-kind={kind} data-msg-id={event.id}>
       <p className="planner-run-fact-line">
         <span className="planner-run-fact-copy" {...(kind === "late" ? { title: t("chat.runLateHint") } : {})}>
           <span className="planner-run-fact-head">

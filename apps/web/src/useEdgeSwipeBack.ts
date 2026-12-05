@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { attachEdgeSwipeBack } from "./edgeSwipeBack.ts";
 import type { SwipeZone } from "./mobileGestures.ts";
 
-export interface UseEdgeSwipeBackOptions {
+interface UseEdgeSwipeBackOptions {
   /** Whether this layer can be popped right now (also gates the listeners). */
   enabled: boolean;
   /** The layer that follows the finger. */

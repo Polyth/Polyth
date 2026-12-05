@@ -13,12 +13,13 @@
 // createElement-based (a .ts file, not .tsx) so the DOM-free node:test suite
 // and the createElement-only WorkspaceHost can import it without the tsx
 // loader — the same rule ViewErrorBoundary.ts follows.
-import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { surfaceContentMode, type SurfaceContentMode } from "@polyth/web-sdk/surface-content";
 import { listSurfaces } from "../../surfaces.ts";
 import { tr } from "../../i18n/index.ts";
 import { useShellMode } from "../../responsiveShell.ts";
 import { useEdgeSwipeBack } from "../../useEdgeSwipeBack.ts";
+import { restEdgeSwipeLayer } from "../../edgeSwipeBack.ts";
 import { swipeZoneInHost } from "../../shellSwipe.ts";
 import { useUiSettings } from "../../uiPrefs.ts";
 import {
@@ -29,9 +30,9 @@ import {
 import { WindowBackContext, type WindowBackSeam } from "./windowBack.ts";
 import { BackIcon, CloseIcon, CollapseIcon, DockBottomIcon, DockSideIcon, ExpandIcon, NewWindowIcon, PinIcon } from "./icons.ts";
 
-export type ModuleViewVariant = "main" | "rail";
-export type ModuleContentMode = SurfaceContentMode;
-export type ModuleDockEdge = "side" | "bottom";
+type ModuleViewVariant = "main" | "rail";
+type ModuleContentMode = SurfaceContentMode;
+type ModuleDockEdge = "side" | "bottom";
 
 export interface ModuleDockAction {
   edge: ModuleDockEdge;
@@ -40,7 +41,7 @@ export interface ModuleDockAction {
   selected?: boolean;
 }
 
-export interface ModuleViewProps {
+interface ModuleViewProps {
   /** Stable module id (workspace surface id / rail surface id). */
   id: string;
   /** Active registered surface when this frame represents a workbench region. */
@@ -197,12 +198,22 @@ export default function ModuleView(props: ModuleViewProps): ReactNode {
   // release hands over to the exit. Content that scrolls or drags
   // horizontally keeps its own touches (swipeSurface.ts).
   const swipeZone = swipeZoneInHost(useUiSettings().swipeNavigation);
+  const swipeLayer = () => rootRef.current?.closest<HTMLElement>(".rail-fullscreen, .panel-sheet, .module-view--main") ?? rootRef.current;
+  // The host keeps a package window's layer between opens (keep-alive), so a
+  // window shown again starts from rest whatever its last Back swipe left on
+  // that element. Before paint: its entrance must start from the edge.
+  useLayoutEffect(() => {
+    if (!phone || !presented) return;
+    const layer = swipeLayer();
+    if (layer) restEdgeSwipeLayer(layer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone, presented, id]);
   useEdgeSwipeBack({
     // The swipe moves the whole layer away, so it stays the window's pop and
     // rests while the Back button steps inside the content.
     enabled: phone && presented && swipeZone !== null && !innerBackClaimed,
     ...(swipeZone ? { zone: swipeZone } : {}),
-    layer: () => rootRef.current?.closest<HTMLElement>(".rail-fullscreen, .panel-sheet, .module-view--main") ?? rootRef.current,
+    layer: swipeLayer,
     under: () => document.querySelector<HTMLElement>('.sheet-backdrop[data-stack="covered"]'),
     onBack: phoneBack,
   });

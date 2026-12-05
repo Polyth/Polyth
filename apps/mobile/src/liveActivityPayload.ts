@@ -22,7 +22,7 @@ export interface LiveActivitySnapshot {
   total: number;
 }
 
-export const LIVE_ACTIVITY_LIMITS = { title: 120, detail: 240, label: 48, summary: 80, staleHint: 80 } as const;
+const LIVE_ACTIVITY_LIMITS = { title: 120, detail: 240, label: 48, summary: 80, staleHint: 80 } as const;
 const SESSION_ID = /^[A-Za-z0-9._:-]{1,160}$/u;
 const STATES: ReadonlySet<string> = new Set(["needs-approval", "needs-reply", "working", "failed", "done"]);
 

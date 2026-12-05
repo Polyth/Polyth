@@ -8,7 +8,7 @@ type Entry = {
 
 const registry = new Map<string, Entry>();
 const listeners = new Set<() => void>();
-export interface ProjectSettingsNavigation { projectId: string; contributionId?: string }
+interface ProjectSettingsNavigation { projectId: string; contributionId?: string }
 const navigationListeners = new Set<(request: ProjectSettingsNavigation) => void>();
 
 export function openProjectSettings(projectId: string, contributionId?: string): void {

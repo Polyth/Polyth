@@ -3,12 +3,12 @@ import { isPristineSessionLog } from "@polyth/session";
 
 /** A session that never held a prompt is disposable after this grace period.
  *  The window protects a draft the client has not finished syncing. */
-export const PRISTINE_SESSION_GRACE_MS = 60 * 60_000;
+const PRISTINE_SESSION_GRACE_MS = 60 * 60_000;
 
 /** Background cadence for pristine sessions created after boot. */
 export const PRISTINE_SESSION_SWEEP_INTERVAL_MS = 60 * 60_000;
 
-export interface PristineSweepResult {
+interface PristineSweepResult {
   scanned: number;
   eligible: number;
   deleted: string[];

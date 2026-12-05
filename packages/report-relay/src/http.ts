@@ -4,10 +4,11 @@ import { BUG_REPORT_LIMITS, bugReportStatus } from "@polyth/contracts/bug-report
 import { FEEDBACK_LIMITS, feedbackStatus } from "@polyth/contracts/feedback";
 
 import type { ReportRelay } from "./index.ts";
+import { INBOX_PAGE, INBOX_PAGE_HEADERS } from "./inboxPage.ts";
 
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
 
-export interface ReportRelayHttpOptions {
+interface ReportRelayHttpOptions {
   testMode?: boolean;
   /** Explicit only: a reverse proxy is responsible for TLS before this HTTP listener. */
   tlsTerminated?: boolean;
@@ -16,7 +17,7 @@ export interface ReportRelayHttpOptions {
   trustedProxy?: string;
 }
 
-export interface ReportRelayListenOptions extends ReportRelayHttpOptions {
+interface ReportRelayListenOptions extends ReportRelayHttpOptions {
   host: string;
   port: number;
 }
@@ -25,7 +26,7 @@ function guard(options: ReportRelayHttpOptions): void {
   if (!options.testMode && !options.tlsTerminated) throw new Error("relay requires TLS termination");
 }
 
-export function createReportRelayHttpServer(relay: ReportRelay, options: ReportRelayHttpOptions = {}): Server {
+function createReportRelayHttpServer(relay: ReportRelay, options: ReportRelayHttpOptions = {}): Server {
   guard(options);
   const server = createServer((request, response) => { void route(relay, options, request, response); });
   server.headersTimeout = 5_000;
@@ -67,6 +68,15 @@ async function route(relay: ReportRelay, options: ReportRelayHttpOptions, reques
     if (request.method === "GET" && path === "/v1/health") {
       respond(response, 200, relay.health());
       relay.logRequest("health", "ok", 200, elapsed());
+      return;
+    }
+    if (request.method === "GET" && path === "/inbox") {
+      // The page itself is public and holds nothing; every read it makes needs the token.
+      for (const [name, value] of Object.entries(INBOX_PAGE_HEADERS)) response.setHeader(name, value);
+      response.statusCode = 200;
+      response.setHeader("content-length", INBOX_PAGE.length);
+      response.end(INBOX_PAGE);
+      relay.logRequest("inbox", "page", 200, elapsed());
       return;
     }
     if (path === "/v1/feedback" || path === "/v1/feedback/forget") {
@@ -151,6 +161,7 @@ async function routeFeedback(
 }
 
 const INBOX_REF = /^\/v1\/inbox\/(\d{1,9})(\/screenshot|\/github)?$/;
+const INBOX_KEY = /^\/v1\/inbox\/keys(?:\/([a-z0-9][a-z0-9-]{0,31})\/revoke)?$/;
 
 /** The team's read side: every route needs the inbox token. The public proxy
  *  does not forward these paths; the team server reaches the relay on its
@@ -171,6 +182,25 @@ async function routeInbox(
   if (auth === "unavailable") { request.resume(); return finish(503, { result: "unavailable" }, "unavailable"); }
 
   const path = url.pathname;
+  if (request.method === "GET" && path === "/v1/inbox/me") return finish(200, auth, "ok");
+  const keyRoute = INBOX_KEY.exec(path);
+  if (keyRoute) {
+    if (!auth.admin) { request.resume(); return finish(403, { result: "admin" }, "admin"); }
+    if (request.method === "GET" && path === "/v1/inbox/keys") return finish(200, intake.keys(), "ok");
+    if (request.method === "POST" && path === "/v1/inbox/keys") {
+      const body = await readJsonBody(request, response, 1_024);
+      if (body === null) { relay.logRequest("inbox", "invalid", 400, elapsed()); return; }
+      const created = intake.createKey(body);
+      if (created.ok) return finish(200, { id: created.id, token: created.token }, "ok");
+      return finish(created.reason === "taken" ? 409 : 400, { result: created.reason }, created.reason);
+    }
+    if (request.method === "POST" && keyRoute[1]) {
+      request.resume();
+      return intake.revokeKey(keyRoute[1]) ? finish(200, { result: "revoked" }, "ok") : finish(404, { error: "not-found" }, "not-found");
+    }
+    request.resume();
+    return finish(404, { error: "not-found" }, "not-found");
+  }
   if (request.method === "GET" && path === "/v1/inbox") {
     const page = intake.list(url.searchParams);
     return page ? finish(200, page, "ok") : finish(400, { result: "invalid" }, "invalid");

@@ -12,7 +12,7 @@ import {
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { startPcm16Capture, type Pcm16Capture, type Pcm16CaptureOptions } from "./audioCapture.ts";
 
-export interface DictationTransportMetrics {
+interface DictationTransportMetrics {
   startedAt: number;
   capturedFrames: number;
   reconnects: number;
@@ -32,10 +32,11 @@ export interface StreamingDictation {
 export async function sessionJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
-    if (response.status === 401 && typeof window !== "undefined") {
+    const body = await response.json().catch(() => ({})) as { error?: unknown; message?: unknown };
+    // The speech service refusing its key is no sign that this person signed out.
+    if (response.status === 401 && body.error !== "invalid_credentials" && typeof window !== "undefined") {
       window.dispatchEvent(new Event("polyth:auth-required"));
     }
-    const body = await response.json().catch(() => ({})) as { error?: unknown; message?: unknown };
     throw Object.assign(
       new Error(typeof body.message === "string" ? body.message : tr("dictation.error.requestFailed", { status: response.status })),
       {

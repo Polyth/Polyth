@@ -6,13 +6,13 @@ import { dirname } from "node:path";
  *  A JSON file rewritten atomically; entries expire after 30 days and each map
  *  keeps at most 20 000 entries, dropping the oldest. A corrupt file is moved
  *  aside and the relay starts empty. */
-export interface ReportRecord {
+interface ReportRecord {
   issue: number;
   result: "created" | "added";
   at: number;
 }
 
-export interface FingerprintRecord {
+interface FingerprintRecord {
   issue: number;
   at: number;
 }

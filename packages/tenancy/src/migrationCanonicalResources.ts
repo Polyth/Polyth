@@ -111,7 +111,7 @@ function ownerProofs(manifest: MigrationStageManifest): Map<string, string> {
   return result;
 }
 
-export interface CanonicalResourceImportResult {
+interface CanonicalResourceImportResult {
   projectsImported: number;
   sessionsImported: number;
 }

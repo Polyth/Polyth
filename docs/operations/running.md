@@ -31,7 +31,8 @@ everything in `POLYTH_DATA_DIR`.
 | `POLYTH_PUBLIC_ORIGIN` | none | HTTPS origin when published behind a TLS proxy (requires `POLYTH_TRUSTED_PROXIES`) |
 | `POLYTH_TRUSTED_PROXIES` | none | Comma-separated exact proxy addresses allowed to report forwarded TLS |
 | `POLYTH_CHROMIUM_PATH` | auto | Chromium executable for the built-in browser |
-| `POLYTH_LINK_HOST` | auto | `polyth-link-host` executable (otherwise `target/release` after `npm run build:link`) |
+| `POLYTH_LINK_HOST` | auto | `polyth-link-host` executable (otherwise the newer of `target/release` and `target/debug`, release on a tie; `npm run build:link` makes debug builds) |
+| `POLYTH_LINK_CLIENT` | auto | `polyth-link-client` executable for joining other Polyth servers (otherwise the newer of `target/release` and `target/debug`) |
 | `POLYTH_DEBUG_AGENT_ACCESS` | none | `1` allows loopback API access without sign-in, see [debug modes](#debug-and-disposable-modes) |
 
 ## Packaged server
@@ -135,13 +136,19 @@ with the command for this install: `polyth update`, Homebrew's
 `brew upgrade polyth && brew services restart polyth`, `docker compose pull` in a
 container, or the checkout's `git pull` sequence.
 
-### Automatic updates (npm and Homebrew)
+### Automatic updates (npm, Homebrew and source checkouts)
 
 Settings → About → **Update automatically** lets the instance owner have an npm or
-Homebrew install update itself (off by default; other accounts see the state, and
-release-archive, Docker and checkout servers do not show the row). The server owns
-it (`packages/server/src/serverAutoUpdate.ts`, drivers in
-`apps/server/src/selfUpdate.ts`, setting in `<data>/server-auto-update.json`):
+Homebrew install, or a source checkout, update itself (off by default; other
+accounts see the state, and release-archive and Docker servers do not show the
+row). The server owns when it happens (`packages/server/src/serverAutoUpdate.ts`,
+setting in `<data>/server-auto-update.json`); a driver says how. The packaged
+server passes its npm or Homebrew driver (`apps/server/src/selfUpdate.ts`); a
+package may contribute one for another kind of install through the
+`SERVER_SELF_UPDATE` service (`@polyth/plugins`), and the source checkout's
+comes from the removable `checkout-update` package
+([below](#source-checkouts-checkout-update-package)). The host's own driver wins,
+and a contributed one is used only when a service restarts the server:
 
 1. Every six hours it asks for the newest release of its channel: npm reads
    `npm view polyth@latest` (`@nightly` for a nightly install), Homebrew reads the
@@ -171,7 +178,43 @@ account cannot write the npm install, or when it runs as root under Homebrew. A
 failed release is retried after a day; a Homebrew tap that does not offer the new
 version yet is asked again at the next check. There is no automatic rollback after
 the restart: a release that does not start needs `polyth update --version <old>`
-(npm) or the previous keg (Homebrew), and the pre-migration copies below.
+(npm) or the previous keg (Homebrew), and the pre-migration copies below; a
+checkout goes back with `git reset --hard <commit>` and a rebuild.
+
+#### Source checkouts (`checkout-update` package)
+
+A server started from a git checkout (`node --experimental-strip-types
+packages/server/src/index.ts` under a systemd unit named `polyth.service` with
+`Restart=on-failure`, or with `POLYTH_SUPERVISED=1`) gets the driver from
+`packages/checkout-update` when its own script lives in the checkout the package
+was loaded from. It follows the checked-out branch's upstream (`origin/devel`
+follows the development branch, `origin/master` the release branch) and names
+what runs by its commit (12 characters). The package is beta and ships
+disabled: turn on **Checkout updates** in Settings → Packages, then About →
+**Update automatically**.
+
+1. Every six hours it fetches that one branch and offers its head when it
+   fast-forwards `HEAD`. It never moves a checkout with commits of its own or with
+   changed tracked files (untracked builds and `node_modules` do not count); About
+   then says why (*Cannot update now. …*). Make changes in another clone (a
+   project), push them, and let this checkout follow the remote.
+2. It waits for no working chat like the npm driver, then `git merge --ff-only`,
+   `npm install --no-save --include=dev` (in place, so `node_modules` is never
+   wiped under the running server and the committed lockfile stays as it is),
+   `npm run build`, `cargo build --release -p polyth-link-host -p
+   polyth-link-client` when the Rust sources changed and a Link host was built
+   before (cargo from `PATH`, `CARGO_HOME` or `~/.cargo/bin`), and loads the new
+   server's module graph once without starting it.
+3. Any failing step resets the checkout to the previous commit (it was clean, so
+   only the update's changes go) and rebuilds it, so the next restart starts what
+   runs now. Then the same exit 75 and restart as above.
+
+The server's environment reaches every step, so put build-only settings the host
+needs (for example `CC=` for the runtime supervisor) in the unit's
+`EnvironmentFile`. The fetch uses the checkout's own remote configuration; keep a
+deployment checkout on a public HTTPS remote rather than signing the server's OS
+account in to GitHub, because every agent and terminal on the server runs as that
+account ([tenancy §14.7](../architecture/spaces-and-tenancy.md#147-the-execution-boundary)).
 
 Every server, however it was installed, copies a canonical database before it
 migrates its schema: the control plane (`control-plane/control.sqlite`) and the
@@ -248,6 +291,41 @@ expose plain HTTP on a public interface. The first-run setup page does not accep
 proxy-terminated TLS, so create the owner account once over loopback (plain
 `npm start`, or an SSH tunnel), then start with the public origin.
 
+### Through a tunnel to work with people outside your network
+
+A tunnel (Tailscale Funnel, Cloudflare Tunnel, or a proxy on another machine)
+is the same setup: something terminates TLS and forwards plain HTTP to Polyth.
+What changes is where TLS ends and which address Polyth sees:
+
+- **The tunnel daemon runs on this computer** and forwards to `127.0.0.1:4400`:
+  keep `HOST` on loopback and set `POLYTH_TRUSTED_PROXIES=127.0.0.1`. It must
+  forward the public `Host` and send `X-Forwarded-Proto: https`; check with a
+  sign-in from another network before inviting anyone. **It cannot be
+  combined with `POLYTH_DEBUG_AGENT_ACCESS=1`**: that flag runs every
+  direct-loopback request as the owner, and a same-host tunnel delivers every
+  internet request over loopback, so the server refuses to start with the
+  flag and a loopback entry in `POLYTH_TRUSTED_PROXIES`. A loopback request
+  carrying forwarding headers (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`,
+  `Via`) never gets the flag's owner access either, which covers a tunnel
+  started without any proxy configuration.
+- **Where TLS ends is who can read the traffic.** A tunnel that terminates TLS
+  at its provider's edge (Cloudflare Tunnel) lets that provider see sign-ins
+  and chats; one that terminates on this computer (Tailscale Funnel, your own
+  proxy with your certificate) does not.
+- **Sign-in throttling counts the proxy's address**, not the visitor's: the
+  identity limiter (`packages/identity/src/rateLimit.ts`: 10 attempts a minute
+  per login, 40 per address, 200 for the installation) keys on the socket
+  peer, so behind a proxy every outside visitor shares one address bucket. A
+  burst of wrong passwords from anyone slows sign-in for everyone for a
+  minute; it does not lock accounts.
+
+Then add people in Settings → Users: the wizard gives a one-time invitation
+link at the public address (see
+[Spaces §14.5](../architecture/spaces-and-tenancy.md)). Before inviting anyone,
+check from a phone on mobile data: the link opens, sign-in works, your private
+chats stay invisible to the new account, and disabling the account in
+Settings → Users ends its open session.
+
 ## Desktop app
 
 Polyth Desktop (Electron) runs its own loopback server with bundled OpenCode and
@@ -280,7 +358,9 @@ with `npm run build:mobile`, then `npm run mobile:open:android` or
   data is removed on exit.
 - `POLYTH_DEBUG_AGENT_ACCESS=1 npm start` lets direct loopback HTTP and WebSocket
   requests act as the active owner without signing in. It never applies to Polyth Link
-  ingress, and identity and setup endpoints keep their CSRF and origin checks.
+  ingress or to a loopback request carrying forwarding headers, the server refuses to
+  start with it when `POLYTH_TRUSTED_PROXIES` lists a loopback address, and identity
+  and setup endpoints keep their CSRF and origin checks.
 - `npm run auth:break-glass -- --help` is offline owner password recovery for a stopped
   server. `inspect` lists the installation ID and the local logins (read-only);
   run with only `--data-dir DIR` on a terminal, it asks for the login, a typed

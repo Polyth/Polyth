@@ -69,7 +69,7 @@ packages/session (node:sqlite WAL: events + projections + queue/org/profiles)
 | `goals` | [Session goals](goals.md): objective audits (`keep`/`done`/`stuck`), canonical descendant waits and reports, bounded continuation, pause/resume and durable admission recovery. |
 | `recap` | Optional idle-session recap + grounded next-step suggestion, plus key callouts (`src/callouts.ts`): heuristic must-know items from the last completed turn quoted verbatim from their source, with an explicit, verbatim-checked model pass at `/api/sessions/:id/assist/callouts`. Dismissed callouts are a browser-local preference (latest turn per session, `widgets/calloutDismissals.ts`), never written to history. Disabled by default; owns its generation lifecycle, quiet-time settings, freshness-checked read route, and timeline/settings UI. |
 | `personal-coach` | Optional durable goals, commitments, routines, and coaching state. Disabled by default. |
-| `files` | Path-jailed file service: tree/stat/read (revision = mtime+size), revision-guarded `write` (stale `baseRevision` → `conflict`), binary-overwrite refusal, mkdir/rename/delete/upload, scored file search (shared with palette + mentions). Explorer + file `ResourceProvider`; does not own CodeMirror. The raw-content route `/api/files/raw` answers single byte ranges (`Range: bytes=start-end`) with `206` + `content-range` and `accept-ranges: bytes`, or `416` when unsatisfiable, so browsers can seek media without refetching the file. Read-only views (`read`, `stat`, `readRaw`, local and SSH) also accept an absolute path: inside the project it is an ordinary jailed path; outside it only the folders and file types of the installation-wide policy open (`src/externalReads.ts`, `GET`/`PUT /api/files/external-reads`, instance owner only; default the temp folder plus the inline-safe media/PDF/text types). The request is checked before the disk is touched and again after symlinks resolve (SSH: lexical only); a refusal is `403`. Writes never leave the project. Settings → File editor → *Files outside the project*. |
+| `files` | Path-jailed file service: tree/stat/read (revision = mtime+size), revision-guarded `write` (stale `baseRevision` → `conflict`), binary-overwrite refusal, mkdir/rename/delete/upload, scored file search (shared with palette + mentions). Explorer + file `ResourceProvider`; does not own CodeMirror. The raw-content route `/api/files/raw` answers single byte ranges (`Range: bytes=start-end`) with `206` + `content-range` and `accept-ranges: bytes`, or `416` when unsatisfiable, so browsers can seek media without refetching the file. Read-only views (`read`, `stat`, `readRaw`, local and SSH) also accept an absolute path: inside the project it is an ordinary jailed path; outside it only the folders and file types of the installation-wide policy open (`src/externalReads.ts`, `GET`/`PUT /api/files/external-reads`, instance owner only; default the temp folder plus the inline-safe media/PDF/text types; a `revision` advances with each save and a stale `expectedRevision` is `409`, written to disk before readers see it; the Settings section autosaves it on blur). The request is checked before the disk is touched and again after symlinks resolve (SSH: lexical only); a refusal is `403`. Writes never leave the project. Settings → File editor → *Files outside the project*. |
 | `editor` | Sole CodeMirror 6 owner: one `EditorView` per visible group, `EditorState` retained per tab, honest language grammars (JS/JSX/TS/TSX/JSON/YAML/Markdown, plus an owned Python stream mode in `widgets/python.ts`), word/language completions and bracket closing. Its scoped TypeScript language workspace (`/api/editor/language`) answers definition, references, rename, completion, hover and diagnostics. Packages add language smarts through the data-only `editor.intelligence` slot (`widgets/intelligence.ts`); the optional `code-intelligence` package registers the TypeScript/JavaScript provider. Registers Authoring and Development workbench profiles. |
 | `git` | Porcelain wrapper: status/diff/show/stage/unstage/discard/commit/log/graph/branches/checkout/stash/fetch/pull/push/worktrees, diffHead/diffRange for review flows. Session-scoped Git routes resolve an owned worktree cwd server-side. A running turn reads status when a tool finishes and on a slow fallback (`noteGitActivity`, `useGitStatus(…, "turn")`), an open view every 2.5 s; a slow read spaces out the next one, an unchanged answer keeps its object so no effect re-runs, and readers of one checkout share a read on the server. |
 | `commands` | Slash commands + `#alias` snippets: project (`.polyth/commands`, snippets in `.polyth/snippets`) and user scopes, `$ARGUMENTS`/`@file`/`!cmd` template expansion, CRUD for the settings UI. |
@@ -82,12 +82,13 @@ packages/session (node:sqlite WAL: events + projections + queue/org/profiles)
 | `planner` | **Planner**: plain scheduled prompts, separate from Agents (`schedule`). A task = title + prompt + cadence (once / daily / weekly / monthly / interval / custom cron, IANA zone) + target (`new-session-per-run`, `dedicated-session`, `existing-session`) + overlap/catch-up policies. Runs send as the task's owner (`plannerTurnAdmission`), stay `running` until the admitted turn's `turn/stopped` after the run's own `planner/run-started` event, and become `unknown` (never replayed) when the outcome cannot be confirmed; history is capped at 50. Agents schedule into their own session through the auto-approved `polyth_planner` package tool (`packages/planner/src/agentTool.ts`; `create`/`list`/`cancel`): it only ever creates an `existing-session` task for the calling session in the grant Space, owned by the turn's person (`ToolExecutionContext.actorUserId`, none for system work), resolves `HH:MM` / wall-clock / RFC 3339 times in an IANA zone (default: the server's), allows at most 10 active tasks per session and repeats no faster than 5 minutes; list/cancel see only that session's tasks. No charters, journals, budgets, event wakes or `.agents/loops` (those stay in `schedule`, so a repository file never fires twice). Tasks persist only per Space in `packages/planner/planner.json`; a task whose project has no Space is refused, so the package writes nothing into the shared data root and is removable as one folder. In the chat it posts into, a task shows on a line above the composer (next run, its actions, the chat's other planned tasks) and each run as a timeline fact before its prompt (`widgets/ChatSchedule.tsx`; see [UI](ui.md), "A chat's planned runs above the composer"). UI: a mobile-first list scoped to the shell's current project by default (following project switches; the person can pick another project or All projects for the browser session), with a Next up card, upcoming runs grouped by day, Paused/Done filters and templates, and a task page with a cadence editor and live next-run preview; layout adapts through container queries. Enabled by default and direction-universal (`projectAffinity` has no `directions`), so its launcher arrives in every project's rails: top for operations/home/wellbeing/finance, right otherwise. |
 | `knowledge` | Space-owned notes, specs and plans in SQLite under `spaceStorage(space).packageDir("knowledge")`, with revisions, tags and search; attaching logs `knowledge/attached` (exact revision + digest) before the model sees it. Project memory is the `memory` package's own store, see [Memory](memory.md). |
 | `github` | `gh`-CLI-backed repo/issues/PR list, PR detail/files/diff/comments, failure-first checks aggregation, guarded review submit + risk/confidence labels. No tokens stored. The shared `code-hosting` list view debounces search (350 ms), caches each project/query result in the browser (fresh for 60 s, then shown and revalidated in the background), drops a project's cached lists after any write, and its Refresh button bypasses the cache. **Pull request watch** (`@polyth/code-hosting/watch` engine, GitHub source and wiring in `packages/github/src/prWatch.ts`): a chat watches one of its pull requests (`POST /api/github/pr/watch`, `/stop`, `GET …?sessionId=`; the agent's `watch_pull_request` tool and `polyth-watch-pull-request` skill; *Watch in this chat* in the PR view). Polyth polls as the person who started it (their account, resolved on every poll like their own request; the installation `gh` only for the instance owner) — 60 s while checks run, 3 min when quiet, backing off on errors — and wakes the chat with one hidden turn (`hiddenUserMessage`, the person's facade, `via: "schedule"`) carrying the failed checks of the head commit (annotations and the failed-step log tail of GitHub Actions jobs) and new comments with file and line. Only repository members (OWNER/MEMBER/COLLABORATOR), the acting account and review bots can wake the agent; strangers' comments are counted (`heldComments`), never sent, and bots' plain comments are ignored. Nothing is sent while the chat is busy; each failure (`sha:check`) and comment wakes once; the wake text and its operation id are persisted before the send, so a retry after a restart replays the same admission. A watch ends on merge/close, Stop, a new watch in the same chat, 8 wake-ups, 72 h without change, 6 h of failing polls, or when its person leaves the Space or its chat is gone. Watches persist per Space in `packages/github/change-request-watches.json`; timeline facts are `github/pr-watch` events (`phase: started|woke|ended`); the person is notified (`SESSION_ATTENTION_SERVICE.notify`, one key per watch) once per commit when all checks pass, and when the watch ends on merge/close, the wake limit or an outage. |
-| `usage` | One canonical event-log analytics pipeline with Session, Project, and Global scopes. Prompt-cache health (`src/analytics/cacheHealth.ts`): last cache activity, provider TTL only when known, and cache burn (tokens re-written after expiry) with a countdown on the session card, and a person-requested **Keep warm** for a chosen period from the composer context card (`src/keepWarm.ts`: just-in-time, verified keep-alives sent as `keepAlive` turns that the host hides and keeps silent; see `packages/usage/README.md`). `usage/recorded` events become normalized observations; server aggregation owns accurate range totals, cache/cost/token accounting, turn timing, TTFT, steps/retries, throughput, project/model/harness breakdowns, and bounded drill-down. Unknown telemetry remains unknown; provider identity is only an attribution dimension. Opening is cached end to end: the browser persists reports, identity and the limits snapshot in `localStorage` and warms them at activation, the runtime id is stable per storage root so a restart keeps them valid, and the server re-reads a session log only when its tail advanced or a collector-relevant field changed (not on status ticks), relabelling cached reports on title/status changes instead of rebuilding them. Limits pace status uses projected consumption at reset when an observed rate is available; otherwise it compares consumption to the steady window budget after five minutes have elapsed. Forecasts require two observations spanning at least five minutes in the current reset window, after the latest counter decrease. The UI labels projected capacity as remaining at reset at the current rate; budget differences use unsigned percentage points above/below budget and are hidden when a forecast exists. A placeable Limits widget shows the current harness/model's limits, chosen sources, or all sources in one of seven display styles from the same limits service and shared limit preferences; it adds no second quota path. |
+| `usage` | One canonical event-log analytics pipeline with Session, Project, and Global scopes. Prompt-cache health (`src/analytics/cacheHealth.ts`): last cache activity, provider TTL only when known, and cache burn (tokens re-written after expiry) with a countdown on the session card, and the shared cache facts (`@polyth/usage/session-cache`); keeping a cache warm moved to `keep-warm`. `usage/recorded` events become normalized observations; server aggregation owns accurate range totals, cache/cost/token accounting, turn timing, TTFT, steps/retries, throughput, project/model/harness breakdowns, and bounded drill-down. Unknown telemetry remains unknown; provider identity is only an attribution dimension. Opening is cached end to end: the browser persists reports, identity and the limits snapshot in `localStorage` and warms them at activation, the runtime id is stable per storage root so a restart keeps them valid, and the server re-reads a session log only when its tail advanced or a collector-relevant field changed (not on status ticks), relabelling cached reports on title/status changes instead of rebuilding them. Limits pace status uses projected consumption at reset when an observed rate is available; otherwise it compares consumption to the steady window budget after five minutes have elapsed. Forecasts require two observations spanning at least five minutes in the current reset window, after the latest counter decrease. The UI labels projected capacity as remaining at reset at the current rate; budget differences use unsigned percentage points above/below budget and are hidden when a forecast exists. A placeable Limits widget shows the current harness/model's limits, chosen sources, or all sources in one of seven display styles from the same limits service and shared limit preferences; it adds no second quota path. |
 | `browser` | Shared user/agent Chromium context per canonical session, generic package-tool permissions, background activity, optional workspace reveal, user takeover, paced CDP frames, Space-scoped access and redacted durable audit. See [Browser](browser.md). |
-| `dictation` | Server streaming dictation protocol: lifecycle via REST, PCM chunks via `/ws` with acks + `(id,seq)` dedupe + replay-from-last-ack, `SttAdapter` seam plus `createWhisperSttAdapter` (finalize-once WAV upload to any OpenAI-compatible `/audio/transcriptions` endpoint); the service takes an adapter *provider* so capability follows live settings. |
+| `dictation` | Server streaming dictation protocol: lifecycle via REST, PCM chunks via `/ws` with acks + `(id,seq)` dedupe + replay-from-last-ack, `SttAdapter` seam plus `createWhisperSttAdapter` (finalize-once WAV upload to any OpenAI-compatible `/audio/transcriptions` endpoint); the service takes an adapter *provider* so capability follows live settings. Agents set spoken reminders through the auto-approved `polyth_say` package tool (`packages/dictation/src/sayTool.ts`; `create`/`list`/`cancel`, text ≤300 characters, now or via `inMinutes`/`at`/`timeZone` up to 7 days ahead, ≤20 pending per person per Space): the only recipient is the person the calling turn acts for (`ToolExecutionContext.actorUserId`; refused without one). The sentence is synthesized at once (a PCM-streaming server voice, else an installed built-in voice, else text only; ≤29 s WAV) and handed to the host's `server.voice-notices` (`prepare`, then `deliver` at the time); pending reminders persist per Space in `packages/dictation/spoken-reminders.json`, are re-armed at boot from the Spaces of the project list, delivered if at most 6 h late and dropped otherwise. A phone plays the clip only if the app installed it before the push (open Polyth when scheduling); otherwise it uses its usual sound. Work that must happen at the time is a `polyth_planner` prompt that calls `polyth_say` from that turn. |
 | `models` | Model preference logic: favorites, provider/name/recent sort, search, and per-harness picker visibility (`hiddenProviders` as a bulk switch, with `hiddenModels`/`shownModels` as single-model exceptions, edited in Settings → Harnesses → *harness* → Models), shared by picker + settings. The complete account preference object is server-backed through `/api/settings/client`; browser storage is only a synchronous cache/migration seed. |
 | `judgment` | Provider-neutral typed semantic evidence, bounded execution, budgets, observations and Space/project settings. See [Judgment](../../packages/judgment/README.md) and its [architecture decision](../architecture/adr-judgment.md). |
 | `judgment-jev` | Recommended Judgment backend; owns the TypeSafe SDK, Vault callback, supported provider/model catalog and native normalization. |
+| `keep-warm` | Removable package that keeps a chat's prompt cache warm between messages: just-in-time, verified keep-alives sent as `keepAlive` turns that the host hides and keeps silent. A person picks a period in the composer context card (`composer.context.details`, order 11); a per-Space automatic policy (default 2 h, `src/autoPolicy.ts`) arms after each completed turn from `SERVER_TURN_COMPLETION_BUS`. In-memory state; see its README. |
 | `judgment-judges` | Built-in Judgment uses (completion check, waiting for you, keep warm, quiet commands on `SERVER_TOOL_QUIET_BUS`) and person-defined judges that ask after a turn, on a waiting permission request (`SERVER_PERMISSION_WAITING_BUS`) or at a usage limit, mark the chat and, when the person chose actions, act with that person's access: send a fixed message, merge an isolated chat, approve or deny the request, change Auto-Approve, switch the model. A new Space starts with starter judges, switched off and presented as basic settings, not recommendations. See [Judges](../../packages/judgment-judges/README.md). |
 | `hotkeys` | Keymap model: default bindings, user overrides, conflict detection, sequence matching. |
 | `plugins` | Installed-plugin registry (install/enable/disable from dir sources, trust classes, contribution manifests). |
@@ -215,7 +216,16 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
     hold is applied after the session is admitted to its own Space, holds and
     releases keep their call order, and a refused session gets no hold.
   - An always-on instruction tells every agent never to end a turn promising
-    to wait without one.
+    to wait without one. The exception is a harness's own background task
+    (Claude Code `run_in_background`), which wakes the chat by itself.
+  - A wait must not duplicate that wake. On Linux, a `pid` wait whose
+    process, or one of up to 4 of its parents, writes stdout/stderr to a file
+    named after a live task in the chat's `nativeBackgroundTasks` is not
+    registered. The tool answers that the harness will wake the chat.
+  - A wake that fires while the chat is mid-turn reaches it only after that
+    turn ends. Its text then gives the UTC time of the event and says that,
+    if the turn already dealt with it, there is nothing more to do. Timeouts
+    get no such note.
   - The chat shows what it waits for: a started wait is recorded through
     `SessionService.recordWait` (`session/wait-armed`, its end
     `session/wait-ended`) into `SessionProjection.waits`, the same list wake
@@ -404,8 +414,16 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   instance-owner only, resolve the project through the caller's Space (another
   Space's id is not found), and refuse any raise that does not come from a
   person (public listener or full-access paired device), so the agent control
-  socket can only lower them. The UI asks through two separate warnings before
-  Full access becomes a Space or project default; lower levels save at once.
+  socket can only lower them. Every response carries the record's `revision`
+  (kept in the defaults file; every write bumps it) and every `PUT` takes an
+  optional `expectedRevision` (stale → 409). Settings autosaves the whole
+  record: `PUT /api/permissions/defaults` `{level, projects, expectedRevision}`
+  sets the Space level and every own level of the caller's projects (a project
+  left out inherits; entries of ids outside the caller's Space stay as stored),
+  with the same owner and raise rules applied to the Space and to each project.
+  The UI asks through two separate warnings before Full access becomes a Space
+  or project default, and asks again at send time for a change replayed after
+  a reload; lower levels save at once.
   `GET/PUT /api/permissions/full-access` remains for older clients as a switch
   over the Space level (`enabled: false` returns a Full access default to
   `off`). `AutoAcceptDto.inherited` reports the level clearing a choice would
@@ -772,7 +790,10 @@ Session lifecycle: `session/created`, `session/forked`, `session/archived`,
 `session/history-imported`, `session/rewound`, `session/rewind-cleared`, `workspace/checkpoint`,
 `session/project-moved` (see [Moving a chat](#moving-a-chat-to-another-project)). Rewind
 markers soft-splice model history in `deriveMessages`; replacement sends reset
-the backend session before appending a new tail. A rewind targets a visible
+the backend session before appending a new tail (prepared right after the
+rewind on an idle chat, and an exact native copy where the harness can make
+one: [multi-harness](../architecture/multi-harness.md), "Rewind replacement on
+a process-per-session harness"). A rewind targets a visible
 `user/message` or a non-declined `question/answered` of the session's own
 question (never a subagent mirror); the latter keeps the question and cuts from
 the answer onward. A runtime that branches natively (OpenCode) may keep the
@@ -1038,7 +1059,12 @@ ignored by the web reducer (never crash).
   rail plugin, editor file + location.
 - `reduce.ts` — event log → `RenderModel` (messages, pending permissions/questions,
   task deltas, edit-tool changed paths, subagents, lifetime usage plus the latest
-  turn input sample for the context estimate) — pure and testable.
+  turn input sample for the context estimate) — pure and testable. `reduceEvent`
+  keeps the prelude/epilogue and dispatches each event type to a family reducer
+  in `reduce/` (`messages`, `assistant`, `tools`, `interaction`, `turn`, `runs`,
+  …); shared helpers live in `reduce/helpers.ts` and the model types in
+  `reduce/types.ts`. `apps/web/test/reduceEventGolden.test.ts` pins the output
+  for every case label (regenerate only on purpose with `UPDATE_GOLDEN=1`).
 - `sync.ts` — reconnect-safe WS client (see above).
 - `api.ts` — typed fetch wrappers over the REST surface.
 - `slots.ts` — client slot registry mirroring the `UiSlot` union; the
@@ -1122,11 +1148,11 @@ and user aborts remain recoverable.
 
 - Theming (F15): `theme.ts` — JSON token schema (surface/line/ink/brand/signal/
   syntax roles) resolved to CSS custom properties at one apply point
-  (`applyTheme`); 34 bundled palettes. New installations start from the
-  curated appearance in `DEFAULT_SETTINGS`/`UI_DEFAULTS` (the Glass look, the
-  macOS 27 theme — id `liquid-glass`, the Liquid Glass style — following the
-  system's light/dark mode, compact density, Open Sans 14px menus / 15px chat,
-  rounding 9, the bare window layout with floating columns); a
+  (`applyTheme`); 38 bundled palettes. New installations start from the
+  Polyth theme in `DEFAULT_SETTINGS`/`UI_DEFAULTS` (the Polyth scheme — id
+  `fluent` — drawn with its own controls, following the system's light/dark
+  mode, compact density, Inter 14px menus / 15px chat, rounding 9, the bare
+  window layout with flush columns, no glass and no backdrop); a
   saved record that lacks one of those fields keeps its earlier value
   (`midnight`/`Midnight`, `appearanceMode: "system"` following
   `prefers-color-scheme` live, …), so changing a default never restyles an
@@ -1145,7 +1171,7 @@ and user aborts remain recoverable.
   (`exportThemeJson`). Four settings are independent and meet only in
   `resolveTheme`: the **style** (`themeStyle`: `liquid-glass`, the macOS 27
   recipe in `liquidGlassTheme.css`; `fluent`, the Windows 11 recipe named
-  Polyth in `fluentTheme.css`; `macos`, the Big Sur recipe in `macosTheme.css`;
+  Polyth in `fluentTheme.css`;
   `classic`, Quiet Glass with no recipe; published as `html[data-theme-style]`),
   the **colour scheme** (`theme`, any palette, drawn in any style), the
   **accent** (`accentColor`, a source colour `accentRoles` turns into
@@ -1285,7 +1311,17 @@ the widget placement slots (`workspace.header/left/main/right/bottom/floating`,
 (`app.header.leading/center`, `app.statusbar.leading/trailing`,
 `workspace.rail`, `sidebar.toolbar`,
 `composer.meta/pending`, `composer.config`, `composer.context.details`, `session.footer`, `session.empty.widgets`,
-`project.create.options`, `settings.users.invite.notice`).
+`project.create.options`, `settings.users.invite.notice`,
+`settings.spaces.sections`).
+`settings.users.invite.methods` is a data-only slot for ways of connecting a
+person in the Add user wizard: a contribution gives a label and detail, an
+`available`/`preferred` check and an `issue` that returns the connection link
+for the chosen person, and optionally `invitations()` so the Users list can show
+who joined and whose link is still open.
+A server package files a notice about this server rather than a chat (someone
+accepted an invitation) with `server.person-notices` `notify(account, notice)`:
+the row has empty `sessionId`/`projectId` and a `settings: {pageId, itemId?}`
+target, is never hidden by project visibility, and opens that Settings page.
 
 Feature web UI registers through the **web-sdk host**
 (`@polyth/web-sdk`: `defineWebPackage` + `WebPackageHost` — slots, widgets,
@@ -1338,10 +1374,14 @@ checks.
 
 `POLYTH_DEBUG_AGENT_ACCESS=1` is an explicit development-only exception for local
 agent/API inspection. Direct loopback public HTTP/WS may be projected to the active
-owner without a browser session. Startup rejects this mode if the listener is not
-loopback-only, if `POLYTH_PUBLIC_ORIGIN` is configured, or if the deployment profile
-is not `local-trusted`. The exception is evaluated from server-created ingress, never
-client headers, so it does not apply to Polyth Link. Canonical `/api/auth/*` setup,
+owner without a browser session. Startup refuses this mode when
+`POLYTH_TRUSTED_PROXIES` lists a loopback address (a tunnel or proxy on the same
+computer delivers internet requests over loopback). A non-loopback listener, a
+configured `POLYTH_PUBLIC_ORIGIN` or a non-`local-trusted` profile only logs an
+operator override (`packages/server/src/index.ts`); that deviates from the startup
+refusal [agent security](../agents/security.md) asks for. The exception is evaluated
+from server-created ingress, never client headers, so it does not apply to Polyth
+Link, and a loopback request that carries forwarding headers never receives it. Canonical `/api/auth/*` setup,
 same-origin and CSRF handling stay unchanged. In that local-only profile a
 direct-loopback `GET /api/auth/status` also mints one reusable owner session, because
 reporting `authorized` while every other identity read still demanded a cookie left

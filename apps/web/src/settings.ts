@@ -1,25 +1,27 @@
 // Product-level preferences have their own versioned storage record. Older
 // builds shared `polyth.settings` with UI preferences, so load performs a
 // one-time copy without ever writing the legacy key again.
-import { THEME_STYLE_CHOICES, applyThemeSetting, type AppearanceMode, type ThemeStyleChoice } from "./theme.ts";
+import { RETIRED_THEME_STYLE, THEME_STYLE_CHOICES, applyThemeSetting, type AppearanceMode, type ThemeStyleChoice } from "./theme.ts";
 import { readErrorDiagnostics } from "@polyth/contracts";
 import { COMPACTION_AUTO, parseCompactionPreference, type CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { isRequestAbort, isTransportFailure, shortMessage } from "./errorPresentation.ts";
 import { tr } from "./i18n/index.ts";
+import { parseTextScale, scaledTextSize, setTextZoom, TEXT_SCALE_DEFAULT } from "./textZoom.ts";
 
 // `theme` is the face the theme style draws in (SF Pro on macOS and Liquid
-// Glass, Segoe on Fluent, Open Sans on Classic); every other id is that exact
-// face on every style. The stack here is Classic's — styles override it in CSS.
+// Glass, Segoe on Fluent, Inter on Classic); every other id is that exact face
+// on every style. The stack here is Classic's — styles override it in CSS.
+// Families whose upstream has no Cyrillic (Figtree, Plus Jakarta Sans, Public
+// Sans) are not offered: their text would silently fall back to a system face.
 export const INTERFACE_FONTS = [
-  { id: "theme", label: "Theme font", stack: '"Open Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', mono: false },
+  { id: "theme", label: "Theme font", stack: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', mono: false },
   { id: "inter", label: "Inter", stack: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', mono: false },
   { id: "opensans", label: "Open Sans", stack: '"Open Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', mono: false },
+  { id: "golos-text", label: "Golos Text", stack: '"Golos Text", Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "montserrat", label: "Montserrat", stack: 'Montserrat, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "roboto", label: "Roboto", stack: 'Roboto, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "noto-sans", label: "Noto Sans", stack: '"Noto Sans", Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "geist", label: "Geist", stack: 'Geist, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
-  { id: "plus-jakarta-sans", label: "Plus Jakarta Sans", stack: '"Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
-  { id: "figtree", label: "Figtree", stack: 'Figtree, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "outfit", label: "Outfit", stack: 'Outfit, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "dm-sans", label: "DM Sans", stack: '"DM Sans", Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
   { id: "manrope", label: "Manrope", stack: 'Manrope, Inter, ui-sans-serif, system-ui, sans-serif', mono: false },
@@ -33,7 +35,7 @@ export const INTERFACE_FONTS = [
   { id: "mono", label: "System Monospace", stack: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace', mono: true },
 ] as const;
 
-export type InterfaceFont = (typeof INTERFACE_FONTS)[number]["id"];
+type InterfaceFont = (typeof INTERFACE_FONTS)[number]["id"];
 
 /** Visible name of an interface font: the generic choices read in the active
  *  language, named faces stay as their foundries publish them. */
@@ -51,6 +53,11 @@ const LEGACY_FONT_ALIASES: Record<string, InterfaceFont> = {
   "open-sans": "theme",
   "ibm-plex-sans": "theme",
   "source-sans": "theme",
+  // Their upstream has no Cyrillic, so they left the catalog: Inter is the
+  // closest bundled face with the same neutral, Latin-only-era look.
+  "plus-jakarta-sans": "inter",
+  "figtree": "inter",
+  "public-sans": "inter",
   "berkeley-mono": "jetbrains-mono",
   "commit-mono": "jetbrains-mono",
   "iosevka": "fira-code",
@@ -65,7 +72,7 @@ const LEGACY_FONT_ALIASES: Record<string, InterfaceFont> = {
   "deja-vu-sans-mono": "mono",
 };
 
-export function isInterfaceFont(value: unknown): value is InterfaceFont {
+function isInterfaceFont(value: unknown): value is InterfaceFont {
   return typeof value === "string" && INTERFACE_FONTS.some((font) => font.id === value);
 }
 
@@ -73,7 +80,7 @@ function interfaceFont(value: InterfaceFont) {
   return INTERFACE_FONTS.find((font) => font.id === value) ?? INTERFACE_FONTS[0];
 }
 
-export const DEFAULT_VISIBLE_SESSION_COUNT = 6;
+const DEFAULT_VISIBLE_SESSION_COUNT = 6;
 /** Large values remain available; the settings UI asks for confirmation first. */
 export const VISIBLE_SESSION_WARNING_THRESHOLD = 20;
 export const MAX_VISIBLE_SESSION_COUNT = 1_000;
@@ -89,10 +96,14 @@ export interface PolythSettings {
   /** Accent source colour (#rrggbb) over any palette; "" keeps the palette's. */
   accentColor: string;
   density: "comfortable" | "balanced" | "compact";
-  /** Menu and shell text size in px: navigation, labels, settings, panels. */
+  /** Menu and shell text size in px at 100% (`textScale`): the chat list,
+   *  labels, settings, panels. May carry two decimals (textZoom.ts). */
   fontSize: number;
-  /** Conversation text size in px: messages, composer, and chat activity. */
+  /** Conversation text size in px at 100%: messages and the composer. */
   chatFontSize: number;
+  /** Appearance → Text → Text size: a percentage over every text size, so
+   *  one control grows all text in proportion (textZoom.ts). */
+  textScale: number;
   fontFamily: InterfaceFont;
   productName: string; // brand label in the sidebar + document title
   relativeTime: boolean; // "2m ago" vs absolute times in the session list
@@ -119,7 +130,7 @@ export interface PolythSettings {
 }
 
 export const SETTINGS_KEY = "polyth.productSettings.v1";
-export const LEGACY_SETTINGS_KEY = "polyth.settings";
+const LEGACY_SETTINGS_KEY = "polyth.settings";
 
 /** Bounds for both text-size controls. Shared so the sliders and the stored
  *  record cannot disagree about what a legal size is. */
@@ -130,14 +141,17 @@ export const TEXT_SIZE_MAX = 32;
 export const TEXT_SCALE_BASE = 15;
 
 export const DEFAULT_SETTINGS: PolythSettings = {
-  theme: "liquid-glass",
+  // A fresh install is the Polyth theme (appearanceThemes.ts): the Polyth
+  // scheme drawn with its own controls.
+  theme: "fluent",
   // Light or dark follows the operating system until the person picks one.
   appearanceMode: "system",
-  themeStyle: "liquid-glass",
+  themeStyle: "fluent",
   accentColor: "",
   density: "compact",
   fontSize: 14,
   chatFontSize: 15,
+  textScale: TEXT_SCALE_DEFAULT,
   fontFamily: "theme",
   productName: "Polyth",
   relativeTime: true,
@@ -161,6 +175,12 @@ const ACCENT_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 function pickNumber(v: unknown, fallback: number, min: number, max: number): number {
   if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
   return Math.min(max, Math.max(min, Math.round(v)));
+}
+/** A text size: like pickNumber, but keeps the two decimals a size set under
+ *  a Text size percentage carries (textZoom.ts `unscaledTextSize`). */
+function pickTextSize(v: unknown, fallback: number): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
+  return Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, Math.round(v * 100) / 100));
 }
 function pickBool(v: unknown, fallback: boolean): boolean {
   return typeof v === "boolean" ? v : fallback;
@@ -200,22 +220,21 @@ export function normalizeSettings(raw: unknown): PolythSettings {
     theme: legacySystemTheme ? "midnight" : oldTheme,
     appearanceMode,
     // A record from before style and colours split keeps drawing its palette
-    // in the palette's own style until the user picks a style.
-    themeStyle: r.themeStyle === "auto" || THEME_STYLE_CHOICES.includes(r.themeStyle as Exclude<ThemeStyleChoice, "auto">)
+    // in the palette's own style until the user picks a style. The retired
+    // Big Sur style reads as macOS 27's, the Glass theme's controls.
+    themeStyle: r.themeStyle === RETIRED_THEME_STYLE ? "liquid-glass"
+      : r.themeStyle === "auto" || THEME_STYLE_CHOICES.includes(r.themeStyle as Exclude<ThemeStyleChoice, "auto">)
       ? r.themeStyle as ThemeStyleChoice
       : d.themeStyle,
     accentColor: typeof r.accentColor === "string" && ACCENT_COLOR_RE.test(r.accentColor) ? r.accentColor.toLowerCase() : "",
     density: r.density === "compact" || r.density === "balanced" ? r.density : "comfortable",
-    fontSize: pickNumber(r.fontSize, d.fontSize, TEXT_SIZE_MIN, TEXT_SIZE_MAX),
+    fontSize: pickTextSize(r.fontSize, d.fontSize),
     // Chat and menu text were one control until they split. A record written
     // before the split carries no chat size, so it keeps the caliber that
     // record already had instead of resetting a transcript to the default.
-    chatFontSize: pickNumber(
-      r.chatFontSize,
-      pickNumber(r.fontSize, d.chatFontSize, TEXT_SIZE_MIN, TEXT_SIZE_MAX),
-      TEXT_SIZE_MIN,
-      TEXT_SIZE_MAX,
-    ),
+    chatFontSize: pickTextSize(r.chatFontSize, pickTextSize(r.fontSize, d.chatFontSize)),
+    // Records from before the percentage drew their sizes as stored: 100%.
+    textScale: parseTextScale(r.textScale),
     fontFamily: isInterfaceFont(r.fontFamily)
       ? r.fontFamily
       : (typeof r.fontFamily === "string" && LEGACY_FONT_ALIASES[r.fontFamily]) || d.fontFamily,
@@ -269,7 +288,7 @@ export function parseSettings(json: string | null | undefined): PolythSettings {
   }
 }
 
-export function serializeSettings(s: PolythSettings): string {
+function serializeSettings(s: PolythSettings): string {
   return JSON.stringify(s);
 }
 
@@ -302,19 +321,24 @@ export function applySettingsToDom(s: PolythSettings): void {
   const html = document.documentElement;
   applyThemeSetting(s.theme, s.appearanceMode, { style: s.themeStyle, accent: s.accentColor });
   html.dataset.density = s.density;
-  html.dataset.interfaceSize = interfaceSizeBucket(s.fontSize);
+  // Every published size is the stored one times the Text size percentage;
+  // the UI-settings sizes (uiPrefs.ts) follow through the same zoom.
+  setTextZoom(s.textScale);
+  const menuSize = scaledTextSize(s.fontSize, s.textScale);
+  const chatSize = scaledTextSize(s.chatFontSize, s.textScale);
+  html.dataset.interfaceSize = interfaceSizeBucket(menuSize);
   html.dataset.font = s.fontFamily;
   const font = interfaceFont(s.fontFamily);
   html.dataset.fontKind = font.mono ? "mono" : "prose";
   html.style.setProperty("--ui-font-family", font.stack);
   // Menu text size: published as the size and as the multiplier that
   // `--text-scale` reads everywhere outside a conversation.
-  html.style.setProperty("--ui-font-size", `${s.fontSize}px`);
-  html.style.setProperty("--ui-font-scale", String(s.fontSize / TEXT_SCALE_BASE));
+  html.style.setProperty("--ui-font-size", `${menuSize}px`);
+  html.style.setProperty("--ui-font-scale", String(menuSize / TEXT_SCALE_BASE));
   // Chat text size: the same pair, bound to the conversation surfaces in
   // tokens.css so a transcript can be resized without the menus around it.
-  html.style.setProperty("--chat-font-size", `${s.chatFontSize}px`);
-  html.style.setProperty("--chat-font-scale", String(s.chatFontSize / TEXT_SCALE_BASE));
+  html.style.setProperty("--chat-font-size", `${chatSize}px`);
+  html.style.setProperty("--chat-font-scale", String(chatSize / TEXT_SCALE_BASE));
 }
 
 // ---- model ref preference ---------------------------------------------------

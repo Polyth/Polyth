@@ -5,7 +5,7 @@ import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { openNeeds, type OpenNeed } from "../src/agentReport.ts";
 import { agentState } from "./agentModel.ts";
 
-export type RunCause = NonNullable<ScheduleRunDto["cause"]> | "unsaid";
+type RunCause = NonNullable<ScheduleRunDto["cause"]> | "unsaid";
 
 const SIGN_IN = /\b(401|403|unauthori[sz]ed|authentication|api key|sign[- ]?in|log ?in again|expired)\b/i;
 

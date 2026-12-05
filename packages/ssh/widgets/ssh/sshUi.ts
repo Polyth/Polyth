@@ -75,7 +75,7 @@ export function connectionTarget(conn: Pick<SshConnectionDto, "host" | "user" | 
   return conn.port !== undefined && conn.port !== 22 ? `${dest}:${conn.port}` : dest;
 }
 
-export interface StateBadge { text: string; tone: "ok" | "muted" | "err" }
+interface StateBadge { text: string; tone: "ok" | "muted" | "err" }
 
 export function runtimeNeedsInstall(runtime?: { ok: boolean; installable?: boolean }): boolean {
   return runtime?.ok === false && runtime.installable === true;

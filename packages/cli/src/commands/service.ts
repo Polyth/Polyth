@@ -11,12 +11,12 @@ import { bundleBuild, serverBundleRoot, serverDataDir } from "../target.ts";
 // under systemd or launchd. The unit starts `<node> <bundle>/bin/polyth.mjs
 // server start`, which becomes the server and handles the stop signal itself.
 
-export type ServiceScope = "user" | "system";
+type ServiceScope = "user" | "system";
 
 export const LAUNCHD_LABEL = "app.polyth.server";
 export const SYSTEMD_UNIT = "polyth.service";
 
-export interface ServiceOptions {
+interface ServiceOptions {
   node: string;
   bundle: string;
   dataDir: string;
@@ -29,7 +29,7 @@ export interface ServiceOptions {
   logDir?: string | undefined;
 }
 
-export interface ServicePaths {
+interface ServicePaths {
   file: string;
   logDir?: string;
 }
@@ -93,7 +93,7 @@ export function systemdUnit(o: ServiceOptions): string {
   return lines.join("\n");
 }
 
-export function xmlEscape(value: string): string {
+function xmlEscape(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
@@ -163,7 +163,7 @@ export function uninstallCommands(os: NodeJS.Platform, scope: ServiceScope, uid:
   return [ctl(os, scope, "disable", "--now", SYSTEMD_UNIT)];
 }
 
-export function statusCommand(os: NodeJS.Platform, scope: ServiceScope, uid: number): CommandLine {
+function statusCommand(os: NodeJS.Platform, scope: ServiceScope, uid: number): CommandLine {
   return os === "darwin" ? ["launchctl", "print", `${launchdDomain(scope, uid)}/${LAUNCHD_LABEL}`] : ctl(os, scope, "is-active", SYSTEMD_UNIT);
 }
 
@@ -177,7 +177,7 @@ function run(line: CommandLine): Ran {
 const show = (line: CommandLine): string => line.map((part) => (/^[\w@%+=:,./-]+$/.test(part) ? part : JSON.stringify(part))).join(" ");
 
 /** Home directory of another account (a system service's --run-as). */
-export function accountHome(os: NodeJS.Platform, user: string): string | undefined {
+function accountHome(os: NodeJS.Platform, user: string): string | undefined {
   const ran = os === "darwin"
     ? spawnSync("dscl", [".", "-read", `/Users/${user}`, "NFSHomeDirectory"], { encoding: "utf8" })
     : spawnSync("getent", ["passwd", user], { encoding: "utf8" });

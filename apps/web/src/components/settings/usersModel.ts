@@ -135,7 +135,7 @@ export function roleText(role: SpaceRole): { label: string; detail: string } {
  *  fine-tuned on the person's page afterwards. */
 export type UserPreset = "teammate" | "protected" | "viewer" | "admin" | "account";
 
-export interface PresetPlan {
+interface PresetPlan {
   /** Space role to grant; null creates the account without Space access. */
   role: SpaceRole | null;
   /** Turn on Protected mode (guardrails with the default grants). */
@@ -214,6 +214,12 @@ export function invitationText({ name, login, password, address }: {
   return address
     ? tr("settings.users.invitationWithAddress", { name: first, login, password, address })
     : tr("settings.users.invitation", { name: first, login, password });
+}
+
+/** The message to send with a one-time invitation link. */
+export function invitationLinkText({ name, url, until }: { name: string; url: string; until: string }): string {
+  const first = name.trim().split(/\s+/)[0] || name.trim();
+  return tr("settings.users.invitationLink", { name: first, url, date: until });
 }
 
 /** Settings target that opens the signed-in person's own account:

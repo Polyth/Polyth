@@ -8,7 +8,7 @@ import path from "node:path";
 import type { FileService } from "./index.ts";
 
 export const INBOX_DIR = "_inbox";
-export const INBOX_GITIGNORE_PATH = `${INBOX_DIR}/.gitignore`;
+const INBOX_GITIGNORE_PATH = `${INBOX_DIR}/.gitignore`;
 export const INBOX_GITIGNORE = "# Polyth chat attachments: kept out of source control.\n*\n";
 
 /** Whether a root-relative path is the attachment inbox or inside it, however

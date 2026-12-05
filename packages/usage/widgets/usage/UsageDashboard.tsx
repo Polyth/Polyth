@@ -14,7 +14,7 @@ import { flushSync } from "react-dom";
 import type { SurfaceComponentProps } from "@polyth/web-sdk";
 import { useShellMode } from "../../../../apps/web/src/responsiveShell.ts";
 import { tr } from "../../../../apps/web/src/i18n/index.ts";
-import { subscribeSessionEvents, useStore } from "../../../../apps/web/src/store.ts";
+import { subscribeSessionEvents, useStore, workspaceSessionId } from "../../../../apps/web/src/store.ts";
 import {
   Button,
   CheckIcon,
@@ -423,7 +423,7 @@ function ArrangePanel({ scope, layout, onDone }: { scope: UsageLayoutScope; layo
 }
 
 export function UsageDashboard({ active = true, projectId: shellProjectId, sessionId: shellSessionId }: SurfaceComponentProps = {}): ReactNode {
-  const storeSessionId = useStore((state) => state.activeSessionId);
+  const storeSessionId = useStore(workspaceSessionId);
   const storeProjectId = useStore((state) => state.activeProjectId);
   const activeSessionId = shellSessionId === undefined ? storeSessionId : shellSessionId;
   const activeProjectId = shellProjectId === undefined ? storeProjectId : shellProjectId;

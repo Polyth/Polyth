@@ -196,5 +196,5 @@ test("the wash moves the inks only inside the transcript and the lines above the
   for (const [token, ink] of [["--text-dim", "dim"], ["--muted", "muted"], ["--faint", "faint"], ["--green", "green"], ["--red", "red"]]) {
     assert.match(scope, new RegExp(`${token}: var\\(--chat-ink-${ink}\\);`));
   }
-  assert.match(gitStyles, /\.pending-changes-review \{ color: var\(--chat-ink-accent, var\(--accent\)\); \}/);
+  assert.match(gitStyles, /\.pending-changes-review \{ color: var\(--chat-ink-accent, var\(--accent-text\)\); \}/);
 });

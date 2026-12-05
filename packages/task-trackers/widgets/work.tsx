@@ -58,7 +58,7 @@ function executionFor(projectId: string): Pick<TaskTrackerDispatchInput, "harnes
 }
 
 /** The agent and model a task's session starts with. */
-export interface TaskStartAgent {
+interface TaskStartAgent {
   harness?: HarnessSelection;
   model?: ModelRef;
 }
@@ -68,7 +68,7 @@ export interface TaskStartAgent {
  *  the background, and, per project, an agent and model chosen for tasks. A
  *  project without a choice follows the composer. A device preference,
  *  remembered for the next start. */
-export interface TaskStartOptions {
+interface TaskStartOptions {
   isolated: boolean;
   open: boolean;
   agents?: Readonly<Record<string, TaskStartAgent>>;
@@ -157,7 +157,7 @@ const subscribeStart = (listener: () => void) => {
   return () => { startListeners.delete(listener); };
 };
 
-export function useTaskStartOptions(): TaskStartOptions {
+function useTaskStartOptions(): TaskStartOptions {
   return useSyncExternalStore(subscribeStart, taskStartOptions, () => DEFAULT_START_OPTIONS);
 }
 
@@ -185,7 +185,7 @@ export async function dispatchTasks(
 /** The composer's own agent tabs and model picker, choosing what a task
  *  started in this project runs on. Until something is picked here it shows,
  *  and starts with, the composer's current choice. */
-export function TaskModelPicker({ projectId, labelledBy }: { projectId: string; labelledBy?: string }) {
+function TaskModelPicker({ projectId, labelledBy }: { projectId: string; labelledBy?: string }) {
   const host = taskTrackerHost();
   const options = useTaskStartOptions();
   // The composer's choice as a string, so an unchanged draft is a stable snapshot.
@@ -618,7 +618,7 @@ export function TaskComposer({
       }}
     >
       <header className="tt-compose-head">
-        <span className="tt-compose-context">
+        <span className="tt-compose-context ui-meta">
           <ProviderMark provider={provider} size="sm" />
           <span>{PROVIDER_LABELS[provider]}</span>
           <i aria-hidden="true">/</i>

@@ -10,7 +10,7 @@
 }
 
 .voice-mode-launch .voice-mode-btn { color: var(--muted); }
-.voice-mode-launch[data-active] .voice-mode-btn { color: var(--accent); }
+.voice-mode-launch[data-active] .voice-mode-btn { color: var(--accent-text); }
 
 @media (pointer: coarse) {
   .voice-mode-launch .voice-mode-btn {
@@ -46,10 +46,29 @@
   display: flex;
   box-sizing: border-box;
   width: 100%;
-  max-width: 720px;
   margin: 0 auto var(--space-2);
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* Above the composer the dock stands in the composer's own column, so both
+   inline edges end on the card's. Inside the composer (New chat) the column
+   is already inset. */
+.voice-dock[data-placement="above"] {
+  width: min(
+    var(--chat-measure),
+    calc(100% - var(--conversation-frame-inline-start, var(--gutter)) - var(--conversation-frame-inline-end, var(--gutter)))
+  );
+  margin-inline: var(--conversation-frame-inline-start, auto) var(--conversation-frame-inline-end, auto);
+}
+
+/* Compact chat is not capped by the reading measure, and neither is the card. */
+@media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
+  .voice-dock[data-placement="above"] {
+    width: calc(100% - var(--conversation-frame-inline-start, var(--gutter)) - var(--conversation-frame-inline-end, var(--gutter)));
+  }
 }
 
 .voice-dock-text {
@@ -80,16 +99,12 @@
 
 .voice-agent,
 .voice-target {
-  overflow: hidden;
-  min-width: 0;
   color: var(--muted);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.voice-agent { color: var(--accent); }
+.voice-agent { color: var(--accent-text); }
 .voice-agent[data-agent="needs-input"] { color: var(--amber); }
 
 .voice-agent-line {
@@ -110,8 +125,6 @@
 .voice-hint {
   overflow: hidden;
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -132,6 +145,71 @@
   align-items: center;
   gap: var(--space-1);
 }
+
+/* Fingers get the full floor on every control of the dock. */
+@media (pointer: coarse) {
+  .voice-dock .voice-dock-actions .ui-icon-btn,
+  .voice-dock .voice-replies .voice-replies-option,
+  .voice-immersive-head .ui-icon-btn {
+    min-width: var(--hit-min);
+    min-height: var(--hit-min);
+  }
+}
+
+/* ---- who listens, and where the audio goes ------------------------------ */
+.voice-engine {
+  max-width: 100%;
+  font-weight: 400;
+  line-height: var(--font-meta-lh);
+}
+
+/* One quiet line of text, whether or not it opens a menu. */
+.ui-btn.voice-engine {
+  justify-self: start;
+  min-height: max(var(--hit-min), var(--space-5));
+  height: auto;
+  padding-inline: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.ui-btn.voice-engine .ui-btn-label {
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .ui-btn.voice-engine:hover:not(:disabled) {
+    background: none;
+    color: var(--text);
+  }
+}
+
+.voice-engine--text {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.voice-engine-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-engine > .ui-icon { flex: none; }
+
+/* In the full layer the line may wrap instead of losing where audio goes. */
+.voice-immersive-stage .voice-engine { height: auto; }
+.voice-immersive-stage .voice-engine .ui-btn-label,
+.voice-immersive-stage .voice-engine-text { white-space: normal; }
 
 .voice-control--end { color: var(--muted); }
 .voice-control--stop { color: var(--text); }
@@ -202,7 +280,7 @@
 }
 
 .voice-replies .voice-replies-option[aria-pressed="true"] { color: var(--text); }
-.voice-replies[data-value="voice"] .voice-replies-option[aria-pressed="true"] { color: var(--accent-hi); }
+.voice-replies[data-value="voice"] .voice-replies-option[aria-pressed="true"] { color: var(--accent-text); }
 
 .voice-replies .voice-replies-option:focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -229,10 +307,15 @@
   .voice-replies .voice-replies-option { padding-inline: var(--space-2); }
 }
 
-@container voice-dock (max-width: 360px) {
-  .voice-dock-text .voice-hint,
-  .voice-dock-text .voice-caption,
-  .voice-dock-text .voice-target { display: none; }
+/* A phone dock takes two rows: the state, the person's words and the engine
+   keep the full width, and the controls get their own touch-sized row. */
+@container voice-dock (max-width: 480px) {
+  .voice-dock > .voice-orb { align-self: start; margin-block-start: var(--space-1); }
+  .voice-dock > .voice-dock-text { flex: 1 1 0; padding-block-start: var(--space-1); }
+  .voice-dock > .voice-dock-actions { flex: 1 0 100%; justify-content: flex-end; }
+  .voice-dock-actions > .voice-replies { margin-inline-end: auto; }
+  .voice-dock-text .ui-btn.voice-engine .ui-btn-label,
+  .voice-dock-text .voice-engine-text { white-space: normal; text-align: start; }
 }
 
 /* ---- captions ------------------------------------------------------------ */
@@ -245,8 +328,6 @@
 
 .voice-caption-who {
   margin-inline-end: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
 }
 
@@ -424,3 +505,103 @@
   .voice-immersive-controls { padding-block: var(--space-1); }
   .voice-keys { display: none; }
 }
+
+/* ---- standby ------------------------------------------------------------- */
+/* Waiting for the wake phrase: the orb rests, the words say how to wake it
+   and where the audio stays. One quiet line, no box. */
+.voice-standby-privacy {
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-immersive-stage .voice-standby-privacy {
+  max-width: 40ch;
+  margin-top: var(--space-2);
+  white-space: normal;
+}
+
+[data-phase="standby"] > .voice-orb,
+[data-phase="standby"] .voice-immersive-stage > .voice-orb { opacity: 0.78; }
+
+@container voice-dock (max-width: 480px) {
+  .voice-dock .voice-standby-privacy,
+  .voice-dock[data-phase="standby"] .voice-hint { white-space: normal; }
+}
+
+/* ---- Settings → Voice → Conversation -------------------------------------- */
+/* One turn on the shared Voice thread (`.vp-thread` / `.vp-st`, dictation's
+   CSS). Rows are one line: the name left, the value right as a quiet button.
+   A hint is a consequence; the rest show under the help toggle. */
+.pkg-voice-mode.voice-cv { display: flex; flex-direction: column; gap: var(--space-5); min-inline-size: 0; }
+
+.pkg-voice-mode .voice-cv-lead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.pkg-voice-mode .voice-cv-lede { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.pkg-voice-mode .voice-cv-lead .ui-icon-btn { flex: none; margin-block-start: -4px; margin-inline-end: calc(-1 * var(--space-2)); }
+
+.pkg-voice-mode .voice-cv-facts { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.pkg-voice-mode .voice-cv-rows { display: grid; grid-template-columns: minmax(0, 1fr); margin-block-start: var(--space-1); }
+.pkg-voice-mode .vp-st-in > .voice-cv-facts + .voice-cv-facts { margin-block-start: 2px; }
+.pkg-voice-mode .vp-st-in > .voice-cv-facts + .voice-cv-rows { margin-block-start: var(--space-2); }
+
+.pkg-voice-mode .voice-cv-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  min-block-size: max(36px, var(--hit-min));
+}
+.pkg-voice-mode .voice-cv-row.is-stack { align-items: flex-start; padding-block: var(--space-2); }
+.pkg-voice-mode .voice-cv-label { min-inline-size: 0; font-size: var(--font-label); font-weight: 400; color: var(--text); }
+.pkg-voice-mode .voice-cv-hint { display: block; margin-block-start: 1px; font-size: var(--font-meta); line-height: var(--font-meta-lh); color: var(--muted); text-wrap: pretty; }
+.pkg-voice-mode .voice-cv-row.is-off :is(.voice-cv-label, .voice-cv-value, .picker-chip) { color: var(--faint); }
+
+.pkg-voice-mode .voice-cv-link {
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--text-dim);
+  text-decoration: underline; text-decoration-color: var(--borderless-edge); text-underline-offset: 3px; cursor: pointer;
+}
+
+/* The value: quiet text and a glyph, no box. */
+.pkg-voice-mode .voice-cv-value {
+  display: inline-flex; align-items: center; gap: var(--space-1); flex: none; max-inline-size: 62%;
+  min-block-size: max(var(--control-h-sm), var(--hit-min));
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-label);
+  color: var(--text-dim); text-align: end; cursor: pointer;
+}
+.pkg-voice-mode .voice-cv-value:disabled { cursor: default; }
+.pkg-voice-mode .voice-cv-value .ui-icon { flex: none; color: var(--muted); }
+.pkg-voice-mode .voice-cv-phrase { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pkg-voice-mode .voice-cv-select { flex: none; max-inline-size: 62%; }
+.pkg-voice-mode .voice-cv-select .picker-chip {
+  inline-size: auto; gap: var(--space-1); padding-inline: 0; border: 0; background: none; box-shadow: none;
+  font-size: var(--font-label); color: var(--text-dim);
+}
+@media (hover: hover) {
+  .pkg-voice-mode .voice-cv-select .picker-chip:hover:not(:disabled) { background: none; color: var(--text); }
+}
+
+/* The foot: response time, then where it went. */
+.pkg-voice-mode .voice-cv-foot { display: grid; gap: 2px; margin-block-start: var(--space-3); }
+.pkg-voice-mode .voice-cv-fresh { color: var(--text-dim); font-size: var(--font-meta); }
+
+/* An editor replaces the page: a way back, a heading, the phrases. */
+.pkg-voice-mode .voice-cv-editor { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-inline-size: 0; }
+.pkg-voice-mode .voice-cv-editor > .ui-input, .pkg-voice-mode .voice-cv-editor > .voice-cv-phrases { align-self: stretch; }
+.pkg-voice-mode .voice-cv-back {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: var(--hit-min);
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-meta); color: var(--muted); cursor: pointer;
+}
+.pkg-voice-mode .voice-cv-heading { margin: 0; font-size: var(--font-label); font-weight: 600; color: var(--text); }
+.pkg-voice-mode .voice-cv-reset { margin-inline-start: calc(-1 * var(--control-pad-x-sm)); }
+.pkg-voice-mode .voice-cv-phrases { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.pkg-voice-mode .voice-cv-phrase-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  min-block-size: max(36px, var(--hit-min)); box-shadow: 0 1px 0 var(--borderless-edge);
+}
+.pkg-voice-mode .voice-cv-phrase-item:last-child { box-shadow: none; }
+.pkg-voice-mode .voice-cv-phrase-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+.pkg-voice-mode .voice-cv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pkg-voice-mode .voice-cv-status { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-voice-mode .voice-cv-status[data-error="true"] { color: var(--amber); }

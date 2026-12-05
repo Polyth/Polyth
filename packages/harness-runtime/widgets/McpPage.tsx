@@ -37,7 +37,7 @@ import {
   TerminalIcon,
   UploadIcon,
 } from "../../../apps/web/src/components/ui/icons.ts";
-import { EmptyState, PageHead, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
+import { EmptyState, PageHead, Section, Seg, SettingsConflictNote, useSettingsDocument, type SettingsDocumentSpec } from "../../../apps/web/src/components/settings/parts.tsx";
 import { getLocaleSnapshot, subscribeLocale } from "../../../apps/web/src/i18n/index.ts";
 import { harnessDisplayName } from "./presentation.ts";
 import {
@@ -111,7 +111,7 @@ const LEGACY_ACCESS: McpAccessDto = { canManageSpace: true, canManagePersonal: f
 type SelectionRef = { current: string };
 type InstallMode = "http" | "stdio" | "import";
 type SecretRow = { key: string; value: string };
-type RowBusy = "probe" | "toggle" | "remove" | "override" | "tools";
+type RowBusy = "probe" | "remove" | "override" | "tools";
 
 function useFormActivity(selectionRef: SelectionRef, selectionKey: string) {
   const mounted = useRef(false);
@@ -162,7 +162,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   return <div className="pkg-mcp-field">
     <span className="pkg-mcp-field-label" aria-hidden="true">{label}</span>
     {children}
-    {hint && <span className="pkg-mcp-help">{hint}</span>}
+    {hint && <span className="pkg-mcp-help ui-meta">{hint}</span>}
   </div>;
 }
 
@@ -246,7 +246,7 @@ function McpSecretFields({
     <div className="pkg-mcp-secrets-label">
       <Icon icon={KeyIcon} size="sm" />
       <span className="pkg-mcp-field-label">{kind === "stdio" ? mcpText("secrets.env") : mcpText("secrets.header")}</span>
-      <span className="pkg-mcp-help">{mcpText("secrets.note")}</span>
+      <span className="pkg-mcp-help ui-meta">{mcpText("secrets.note")}</span>
     </div>
     {rows.map((row, index) => <div key={`secret-${index}`} className="pkg-mcp-secret-row">
       <TextInput
@@ -589,7 +589,7 @@ function McpInstallPanel({
       />
       <McpSecretFields kind={mode} rows={secretRows} onChange={setSecretRows} />
     </> : <div className="pkg-mcp-import" data-settings-item="mcp.import">
-      <p className="pkg-mcp-help">
+      <p className="pkg-mcp-help ui-meta">
         {richText("import.help", {
           standard: <code>mcpServers</code>,
           codex: <code>mcp_servers</code>,
@@ -616,8 +616,8 @@ function McpInstallPanel({
             <span className="pkg-mcp-preview-text">
               <strong>{entry.name}</strong>
               <span className="pkg-mcp-preview-summary">{entry.summary}</span>
-              {entry.secretKeys.length > 0 && <span className="pkg-mcp-secret-keys">{mcpText("import.secrets", { keys: entry.secretKeys.join(", ") })}</span>}
-              {entry.enabled === false && <span className="pkg-mcp-secret-keys">{mcpText("import.disabled")}</span>}
+              {entry.secretKeys.length > 0 && <span className="pkg-mcp-secret-keys ui-meta">{mcpText("import.secrets", { keys: entry.secretKeys.join(", ") })}</span>}
+              {entry.enabled === false && <span className="pkg-mcp-secret-keys ui-meta">{mcpText("import.disabled")}</span>}
               {entry.issue && <span className="pkg-mcp-preview-issue">{entry.issue}</span>}
             </span>
           </li>
@@ -669,15 +669,15 @@ function McpToolsPanel({
   return <div className="pkg-mcp-tools" data-settings-item="mcp.tools">
     <div className="pkg-mcp-tools-head">
       <Badge tone={statusTone(status)} dot>{mcpText(`status.${status}`)}</Badge>
-      <span className="pkg-mcp-server-hint">
+      <span className="pkg-mcp-server-hint ui-meta">
         {loading ? mcpText("tools.checking") : mcpText("tools.count", { count: tools.length })}
         {checked ? ` · ${mcpText("tools.lastCheck", { time: checked })}` : ""}
         {inspection?.serverInfo ? ` · ${inspection.serverInfo.name} ${inspection.serverInfo.version}` : ""}
       </span>
     </div>
     {error && <div className="form-error" role="alert">{error}</div>}
-    {status === "unchecked" && !loading && <p className="pkg-mcp-help">{mcpText("tools.notChecked")}</p>}
-    {inspection && !inspection.ok && inspection.checkedAt > 0 && <p className="pkg-mcp-help">{inspection.message}</p>}
+    {status === "unchecked" && !loading && <p className="pkg-mcp-help ui-meta">{mcpText("tools.notChecked")}</p>}
+    {inspection && !inspection.ok && inspection.checkedAt > 0 && <p className="pkg-mcp-help ui-meta">{inspection.message}</p>}
     {tools.length > 0 && <TextInput
       uiSize="sm"
       type="search"
@@ -711,9 +711,62 @@ function McpToolDetails({ tool }: { tool: McpToolDto }) {
     >
       <span className="pkg-mcp-tool-name">{tool.name}</span>
     </Button>
-    {tool.description && <p className="pkg-mcp-help pkg-mcp-tool-desc">{tool.description}</p>}
+    {tool.description && <p className="pkg-mcp-help ui-meta pkg-mcp-tool-desc">{tool.description}</p>}
     {open && <pre className="pkg-mcp-schema">{JSON.stringify(tool.inputSchema, null, 2)}</pre>}
   </li>;
+}
+
+/** One server's on/off switch, autosaved against that record's revision. The
+ *  record is seeded from the list the page holds, so a row costs no read of its
+ *  own; only a conflict reads the server again. */
+function McpEnabledSwitch({ server, personal, projectId, disabled, onStored }: {
+  server: McpInstallationDto;
+  personal: boolean;
+  projectId?: string;
+  disabled: boolean;
+  onStored: (stored: McpInstallationDto) => void;
+}) {
+  const record = (row: McpInstallationDto) => ({ value: { enabled: row.enabled }, revision: row.revision });
+  const opened = useRef(false);
+  const spec: SettingsDocumentSpec<{ enabled: boolean }> = {
+    id: `harness-runtime.mcp.${personal ? "personal" : projectId ?? "space"}.${server.id}`,
+    load: async () => {
+      if (!opened.current) return record(server);
+      const rows = await api.get<McpInstallationDto[]>(serversPath(personal, projectId));
+      const row = rows.find((candidate) => candidate.id === server.id);
+      if (!row) throw Object.assign(new Error("MCP server not found"), { status: 404, code: "not-found" });
+      return record(row);
+    },
+    save: async ({ enabled }, expectedRevision) => {
+      const stored = await api.patch<McpInstallationDto>(
+        serversPath(personal, projectId, `/${encodeURIComponent(server.id)}`),
+        { enabled, expectedRevision },
+      );
+      onStored(stored);
+      return record(stored);
+    },
+  };
+  const doc = useSettingsDocument(spec);
+  // Once open, a read means a conflict: it must come from the server.
+  opened.current = doc.phase === "ready";
+  // A newer list (an edit, another device) moves the switch too.
+  useEffect(() => {
+    if (doc.phase === "ready") doc.applyRemote(record(server));
+  }, [spec.id, doc.phase, server.revision]);
+  const enabled = doc.value?.enabled ?? server.enabled;
+  return <>
+    <Switch
+      className="pkg-mcp-server-switch"
+      checked={enabled}
+      disabled={disabled || doc.phase !== "ready"}
+      label={mcpText(enabled ? "server.disable" : "server.enable", { name: server.name })}
+      onChange={(next) => doc.set({ enabled: next })}
+    />
+    {doc.rejected && <div className="form-error pkg-mcp-server-problem" role="alert">{doc.rejected}</div>}
+    {doc.conflicts.length > 0 && <div className="pkg-mcp-server-problem">
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    </div>}
+  </>;
 }
 
 export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
@@ -964,23 +1017,6 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
     }
   };
 
-  const toggle = async (server: McpInstallationDto) => {
-    if (!ownsSelectedScope(server) || !markBusy(server.id, "toggle")) return;
-    const operationKey = selectionKey;
-    setError("");
-    try {
-      await api.patch<McpInstallationDto>(
-        serversPath(personal, projectId, `/${encodeURIComponent(server.id)}`),
-        { enabled: !server.enabled, expectedRevision: server.revision },
-      );
-      if (stillCurrent(operationKey)) await refresh();
-    } catch (cause) {
-      if (stillCurrent(operationKey)) setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (stillCurrent(operationKey)) clearBusy(server.id);
-    }
-  };
-
   const override = async (server: McpInstallationDto, enabled: boolean, edit = false) => {
     if (scope !== "project" || !projectId || !markBusy(server.id, "override")) return;
     const operationKey = selectionKey;
@@ -1099,6 +1135,7 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
       key={server.id}
       className="pkg-mcp-server"
       data-mcp-server={server.id}
+      data-autosave-row=""
       data-enabled={server.enabled ? "true" : "false"}
       data-expanded={expanded ? "true" : undefined}
     >
@@ -1117,24 +1154,35 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
           <div className="pkg-mcp-server-meta" title={describeTransport(server.transport)}>
             {describeTransport(server.transport)}
           </div>
-          <div className="pkg-mcp-server-hint">
+          <div className="pkg-mcp-server-hint ui-meta">
             <span>{origin}</span>
             <span>{server.transport.kind === "http" ? "HTTP" : mcpText("transport.stdio")}</span>
             {toolCount > 0 && <span>{mcpText("tools.count", { count: toolCount })}</span>}
           </div>
-          {keys.length > 0 && <div className="pkg-mcp-secret-keys">
+          {keys.length > 0 && <div className="pkg-mcp-secret-keys ui-meta">
             <Icon icon={KeyIcon} size="sm" />
             {mcpText(server.transport.kind === "stdio" ? "secrets.envList" : "secrets.headerList", { keys: keys.join(", ") })}
           </div>}
         </div>
-        {(editable || (inherited && canWrite)) && <Switch
+        {editable && <McpEnabledSwitch
+          key={`${selectionKey}:${server.id}`}
+          server={server}
+          personal={personal}
+          projectId={projectId}
+          disabled={!!rowBusy}
+          onStored={(stored) => {
+            if (!stillCurrent(selectionKey)) return;
+            setServers((rows) => rows.map((row) => row.id === stored.id ? { ...row, ...stored } : row));
+            void refresh();
+          }}
+        />}
+        {/* Turning an inherited server off or on here creates the project's own entry. */}
+        {inherited && canWrite && <Switch
           className="pkg-mcp-server-switch"
           checked={server.enabled}
           disabled={!!rowBusy}
-          label={inherited
-            ? mcpText(server.enabled ? "server.turnOffForProject" : "server.turnOnForProject", { name: server.name })
-            : mcpText(server.enabled ? "server.disable" : "server.enable", { name: server.name })}
-          onChange={(next) => void (inherited ? override(server, next) : toggle(server))}
+          label={mcpText(server.enabled ? "server.turnOffForProject" : "server.turnOnForProject", { name: server.name })}
+          onChange={(next) => void override(server, next)}
         />}
       </div>
       <div className="pkg-mcp-server-actions">
@@ -1225,7 +1273,7 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
           {isProject ? mcpText("scope.project") : isPerson ? mcpText("scope.person") : mcpText("scope.global")}
           {showCount && <span className="pkg-mcp-scope-count">{count}</span>}
         </span>
-        <span className="pkg-mcp-scope-detail">
+        <span className="pkg-mcp-scope-detail ui-meta">
           {isProject ? mcpText("scope.projectDetail") : isPerson ? mcpText("scope.personDetail") : mcpText("scope.globalDetail")}
         </span>
       </span>
@@ -1266,23 +1314,23 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
           placeholder={mcpText("page.selectProject")}
           emptyMessage={mcpText("page.noProjects")}
         />
-        <p className="pkg-mcp-help">
+        <p className="pkg-mcp-help ui-meta">
           {mcpText("page.projectHelp")}
         </p>
       </div>}
-      {scope === "space" && <p className="pkg-mcp-help">
+      {scope === "space" && <p className="pkg-mcp-help ui-meta">
         {mcpText("page.spaceHelp")}
       </p>}
-      {personal && <p className="pkg-mcp-help">
+      {personal && <p className="pkg-mcp-help ui-meta">
         {mcpText("page.personHelp")}
       </p>}
-      {!personal && access && !access.canManageSpace && <p className="pkg-mcp-help" data-mcp-readonly="true">
+      {!personal && access && !access.canManageSpace && <p className="pkg-mcp-help ui-meta" data-mcp-readonly="true">
         {mcpText("page.readonlyHelp")}
       </p>}
     </section>
 
     {canManage && <div className="pkg-mcp-toolbar">
-      <div className="pkg-mcp-stats" aria-live="polite">
+      <div className="pkg-mcp-stats ui-meta" aria-live="polite">
         {loading ? mcpText("page.loading") : <>
           <span>{richText("stats.servers", { count: <strong>{servers.length}</strong> })}</span>
           {servers.length > 0 && <span>{richText("stats.enabled", { count: <strong>{statusCounts.enabled}</strong> })}</span>}
@@ -1362,7 +1410,7 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
                     {canWrite && <Button size="sm" iconStart={TerminalIcon} onClick={() => openInstall("stdio")}>{mcpText("quick.stdio")}</Button>}
                     {canWrite && !personal && <Button size="sm" iconStart={UploadIcon} onClick={() => openInstall("import")}>{mcpText("quick.import")}</Button>}
                   </div>}
-                  {catalogAvailable && <p className="pkg-mcp-help pkg-mcp-catalog-hint">{mcpText("catalog.body")}</p>}
+                  {catalogAvailable && <p className="pkg-mcp-help ui-meta pkg-mcp-catalog-hint">{mcpText("catalog.body")}</p>}
                 </div>
               : null}
 
@@ -1376,7 +1424,7 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
         {ownRows.length > 0
           ? <ul className="pkg-mcp-list">{ownRows.map(renderServer)}</ul>
           : needle
-            ? <p className="pkg-mcp-help">{mcpText("filter.noMatch", { query: serverQuery.trim() })}</p>
+            ? <p className="pkg-mcp-help ui-meta">{mcpText("filter.noMatch", { query: serverQuery.trim() })}</p>
             : <EmptyState
                 compact
                 icon="server"
@@ -1392,7 +1440,7 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
         <ul className="pkg-mcp-list">{inheritedRows.map(renderServer)}</ul>
       </Section>}
       {needle && ownRows.length === 0 && inheritedRows.length === 0 && scope === "project" && (
-        <p className="pkg-mcp-help">{mcpText("filter.noMatch", { query: serverQuery.trim() })}</p>
+        <p className="pkg-mcp-help ui-meta">{mcpText("filter.noMatch", { query: serverQuery.trim() })}</p>
       )}
     </div>}
 
@@ -1403,7 +1451,7 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
     >
       <ul className="pkg-mcp-native-list">
         {nativeGroups.map((group) => (
-          <li key={group.harnessId} className="pkg-mcp-native-row">
+          <li key={group.harnessId} className="pkg-mcp-native-row ui-meta">
             <span className="pkg-mcp-native-name">{harnessDisplayName(group.harnessId)}</span>
             <span className="pkg-mcp-native-states">
               {group.rows.map((row) => (

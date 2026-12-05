@@ -68,8 +68,9 @@ async function mount() {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
+  // Dragging belongs to the legacy movable bookmark (Settings → Chat → Movable bookmark).
   await act(async () => root.render(createElement(PromptBookmark, {
-    sessionId: "s", spaceId: "sp", revision: "v1", prompt: { id: "p1", preview: "Prompt 1" },
+    sessionId: "s", spaceId: "sp", revision: "v1", prompt: { id: "p1", preview: "Prompt 1" }, mode: "movable",
     onJump: async () => {}, onCancelJump: () => {},
   })));
   return { cleanup: async () => { await act(async () => root.unmount()); host.remove(); } };

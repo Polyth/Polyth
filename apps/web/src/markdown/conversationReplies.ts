@@ -7,12 +7,12 @@
 // just the blocks whose reply changed, never every answer in the chat.
 import { createContext, useContext, useSyncExternalStore } from "react";
 
-export interface ConversationReplies {
+interface ConversationReplies {
   get(messageId: string): string | undefined;
   subscribe(listener: () => void): () => void;
 }
 
-export interface ConversationRepliesStore extends ConversationReplies {
+interface ConversationRepliesStore extends ConversationReplies {
   /** Swap in the map during render, so children rendered in the same pass
    *  read it at once; `notify` (from an effect) reaches the rest. */
   replace(next: ReadonlyMap<string, string>): void;

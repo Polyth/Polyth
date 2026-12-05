@@ -13,7 +13,7 @@ const STORE_DELAY_MS = 400;
 /** A request that must outlive the page can only carry this much. */
 const KEEPALIVE_MAX_BYTES = 48 * 1024;
 
-export interface AppsState {
+interface AppsState {
   loaded: boolean;
   apps: readonly AppView[];
   error: unknown;
@@ -61,7 +61,7 @@ const changed = (apps: AppView[]): void => {
   set({ loaded: true, apps, error: null });
 };
 
-export function getApps(): AppsState {
+function getApps(): AppsState {
   return state;
 }
 
@@ -108,7 +108,7 @@ export const isMissing = (cause: unknown): boolean => (cause as { status?: unkno
 
 // ---- what a running app stores ---------------------------------------------
 
-export type StorageChange =
+type StorageChange =
   | { op: "set"; key: string; value: string }
   | { op: "remove"; key: string }
   | { op: "clear" };

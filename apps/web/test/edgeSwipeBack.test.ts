@@ -30,7 +30,8 @@ Object.defineProperty(dom, "requestAnimationFrame", {
 });
 Object.defineProperty(dom, "cancelAnimationFrame", { configurable: true, value: (id: number) => clearTimeout(id) });
 
-const { attachEdgeSwipeBack } = await import("../src/edgeSwipeBack.ts");
+const { attachEdgeSwipeBack, restEdgeSwipeLayer, sprungBackHoldMs } = await import("../src/edgeSwipeBack.ts");
+const { SWIPE_SETTLE_ANIMATION_ID } = await import("../src/swipeSurface.ts");
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const doc = dom.document as unknown as Document;
@@ -64,12 +65,18 @@ function fixture(overrides: { enabled?: boolean; withUnder?: boolean; springs?: 
         const animation = new dom.EventTarget() as unknown as Spring & EventTarget;
         Object.assign(animation, {
           el: el.id, pseudo: timing.pseudoElement, frames, cancelled: false, currentTime: 0,
+          id: timing.id, effect: { target: el, pseudoElement: timing.pseudoElement ?? null },
           cancel() { animation.cancelled = true; },
           finish() { animation.dispatchEvent(new dom.Event("finish") as never); },
         });
         overrides.springs!.push(animation);
         return animation;
       }),
+    });
+    // What the element (and its pseudo-elements) still carries: the springs not taken back.
+    Object.defineProperty(el, "getAnimations", {
+      configurable: true,
+      value: overrides.springs && (() => overrides.springs!.filter((spring) => spring.el === el.id && !spring.cancelled)),
     });
   }
   state.detach = attachEdgeSwipeBack({
@@ -183,6 +190,80 @@ test("with Web Animations a release springs both layers at once and completes th
     assert.equal(f.layer.hasAttribute("data-swipe-handoff"), false, "the marks go when the spring is over");
     assert.equal(f.layer.style.transform, "");
     assert.equal(f.under.hasAttribute("data-peek"), false);
+    assert.equal(f.under.style.getPropertyValue("--stack-peek-x"), "");
+  } finally {
+    f.detach();
+  }
+});
+
+test("a sprung Back tells the layer's owner how long to keep it rendered", async () => {
+  const springs: Spring[] = [];
+  const f = fixture({ springs });
+  try {
+    assert.equal(sprungBackHoldMs(f.layer), 0, "a layer no spring moves needs no hold");
+    drag(f.inner, 600, { steps: 8, stepMs: 40 });
+    touch("touchend", f.inner);
+    await sleep(40);
+    assert.equal(f.backs, 1);
+    // An owner reads this while onBack() runs: the CSS exit is switched off
+    // for the spring, which must not look like reduced motion to it.
+    const settle = Number.parseFloat(f.layer.style.getPropertyValue("--stack-out-settle"));
+    assert.ok(settle > 0, "the spring's length is on the layer");
+    assert.equal(sprungBackHoldMs(f.layer), settle * 2, "the spring, then the parked exit of the same length");
+  } finally {
+    f.detach();
+  }
+});
+
+test("a keep-alive layer shown again before its spring is over starts at rest, and the spring's late clean-up leaves the next drag alone", async () => {
+  const springs: Spring[] = [];
+  const f = fixture({ springs });
+  let second: (() => void) | null = null;
+  try {
+    drag(f.inner, 600, { steps: 8, stepMs: 40 });
+    touch("touchend", f.inner);
+    await sleep(40);
+    assert.equal(f.layer.getAttribute("data-swipe-handoff"), "out");
+    assert.equal(springs[0]!.cancelled, false, "the spring is still holding the layer off-screen");
+    assert.equal((springs[0] as unknown as { id?: string }).id, SWIPE_SETTLE_ANIMATION_ID, "settles are tagged for their owners");
+    // The Back disabled this layer's swipe; the owner shows the same element
+    // again (a keep-alive package window reopened) and puts it at rest.
+    f.detach();
+    restEdgeSwipeLayer(f.layer);
+    assert.equal(springs[0]!.cancelled, true, "the layer's held settle is taken back");
+    assert.equal(springs.slice(1).some((spring) => spring.cancelled), false, "the layer beneath keeps its own");
+    assert.equal(f.layer.hasAttribute("data-swipe-handoff"), false, "its entrance may play");
+    assert.equal(f.layer.style.transform, "", "no park keeps it off-screen");
+    assert.equal(f.layer.style.getPropertyValue("--stack-from"), "");
+    // The reopened window is swiped again before the first spring's timers ran.
+    second = attachEdgeSwipeBack({ layer: () => f.layer, under: () => f.under, enabled: () => true, onBack: () => {} }, doc);
+    drag(f.inner, 300, { steps: 4, stepMs: 20 });
+    assert.equal(f.layer.getAttribute("data-swiping"), "true");
+    assert.match(f.layer.style.transform, /^translate3d\([1-9]/);
+    await sleep(500);
+    // (The layer has meanwhile closed its gap to the finger, so only where it is matters.)
+    assert.match(f.layer.style.transform, /^translate3d\([1-9]/, "the old spring's clean-up does not take the new drag's position");
+    assert.equal(f.layer.getAttribute("data-swiping"), "true");
+    assert.equal(f.under.getAttribute("data-peek"), "true", "…nor the peek of the layer beneath");
+    touch("touchcancel", f.inner);
+  } finally {
+    second?.();
+    f.detach();
+  }
+});
+
+test("the spring's clean-up still releases the layer beneath when its layer was put at rest", async () => {
+  const springs: Spring[] = [];
+  const f = fixture({ springs });
+  try {
+    drag(f.inner, 600, { steps: 8, stepMs: 40 });
+    touch("touchend", f.inner);
+    await sleep(40);
+    f.detach();
+    restEdgeSwipeLayer(f.layer);
+    assert.equal(f.under.getAttribute("data-peek"), "true");
+    await sleep(500);
+    assert.equal(f.under.hasAttribute("data-peek"), false, "the layer beneath stops peeking (its veil would swallow every tap)");
     assert.equal(f.under.style.getPropertyValue("--stack-peek-x"), "");
   } finally {
     f.detach();

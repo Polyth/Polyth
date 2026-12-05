@@ -98,11 +98,11 @@ export function parseFileRef(token: string): EditorLocation | null {
 // ---------------------------------------------------------------- link hrefs
 
 /** A workspace checkout an absolute link path may live in. */
-export interface FileLinkRoot { repositoryId: string; path: string }
+interface FileLinkRoot { repositoryId: string; path: string }
 
 /** Where a local markdown link points: a workspace-relative file locator
  *  (`repositoryId` when an absolute path named its checkout). */
-export type FileLinkTarget = EditorLocation & { repositoryId?: string };
+type FileLinkTarget = EditorLocation & { repositoryId?: string };
 
 const LINK_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):/;
 

@@ -85,5 +85,5 @@ test("native aliases replace portable skill fallbacks and preserve native invoca
     kind: "skill",
     skillScope: "project",
   }]);
-  assert.equal(nativeSkill.kind, undefined, "catalog projection must not mutate runtime-owned descriptors");
+  assert.equal((nativeSkill as { kind?: unknown }).kind, undefined, "catalog projection must not mutate runtime-owned descriptors");
 });

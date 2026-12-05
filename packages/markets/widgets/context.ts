@@ -7,7 +7,7 @@ import type {
 } from "../src/types.ts";
 import { untrustedMarketDataBlock } from "./untrusted.ts";
 
-export interface MarketHandoffSnapshot {
+interface MarketHandoffSnapshot {
   symbol: string;
   range: MarketRange;
   quote?: MarketQuote;

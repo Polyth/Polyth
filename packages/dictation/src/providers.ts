@@ -8,6 +8,8 @@ export type DictationProviderId =
   | "openai-transcribe"
   | "deepgram"
   | "speechmatics"
+  | "soniox"
+  | "azure"
   | "openai-compatible"
   | "local-nemotron"
   | "local-parakeet"
@@ -41,11 +43,14 @@ export type DictationErrorCode =
 export class DictationError extends Error {
   readonly code: DictationErrorCode;
   readonly retryAfterMs?: number;
-  constructor(code: DictationErrorCode, message: string, options: { retryAfterMs?: number; cause?: unknown } = {}) {
+  /** The HTTP status the provider answered with, when it answered. */
+  readonly status?: number;
+  constructor(code: DictationErrorCode, message: string, options: { retryAfterMs?: number; cause?: unknown; status?: number } = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "DictationError";
     this.code = code;
     this.retryAfterMs = options.retryAfterMs;
+    if (options.status !== undefined) this.status = options.status;
   }
 }
 
@@ -221,6 +226,27 @@ const CATALOG: readonly ProviderCapabilities[] = [
     localModelDownloadRequired: false, ephemeralClientAuth: false, publicApi: true,
   },
   {
+    // https://docs.soniox.com/api-reference/stt/websocket-api and
+    // https://docs.soniox.com/stt/models
+    id: "soniox", label: "Soniox", streaming: true,
+    partials: true, commits: true, finalOnly: false, manualCommit: true, vadCommit: false,
+    languageAutoDetection: true, languageHints: true, contextualPrompting: true, vocabulary: true,
+    timestamps: true, transports: ["auto", "server-proxy"],
+    languages: ["*"], audioFormats: RAW_16K, defaultModel: "stt-rt-v6", recordingModel: "stt-async-v6", context: true, local: false,
+    localModelDownloadRequired: false, ephemeralClientAuth: false, publicApi: true,
+  },
+  {
+    // REST only: final text, no partials, no model choice. Language detection
+    // needs fast transcription (some regions, not the free tier) and without
+    // hints covers 15 locales, not Ukrainian; see azureSpeech.ts.
+    id: "azure", label: "Azure Speech", streaming: false,
+    partials: false, commits: false, finalOnly: true, manualCommit: false, vadCommit: false,
+    languageAutoDetection: true, languageHints: true, contextualPrompting: false, vocabulary: true,
+    timestamps: false, transports: ["auto", "server-proxy"],
+    languages: ["*"], audioFormats: WAV_16K, context: true, local: false,
+    localModelDownloadRequired: false, ephemeralClientAuth: false, publicApi: true,
+  },
+  {
     id: "openai-compatible", label: "OpenAI-compatible STT", streaming: false,
     partials: false, commits: false, finalOnly: true, manualCommit: false, vadCommit: false,
     languageAutoDetection: true, languageHints: true, contextualPrompting: true, vocabulary: false,
@@ -237,15 +263,16 @@ const CATALOG: readonly ProviderCapabilities[] = [
     localModelDownloadRequired: true, ephemeralClientAuth: false, publicApi: true,
   },
   {
-    id: "local-parakeet", label: "Parakeet (English, optional)", streaming: true,
-    partials: true, commits: true, finalOnly: false, manualCommit: true, vadCommit: true,
-    languageAutoDetection: false, languageHints: false, contextualPrompting: false, vocabulary: false,
+    // Any offline model on this computer (the id is historical: Parakeet was the
+    // first). Partial text comes from decoding the audio so far again; the
+    // model's catalog entry says which languages it reads and whether it takes
+    // a language hint (Whisper, Canary) or finds the language itself.
+    id: "local-parakeet", label: "Local model on this computer", streaming: false,
+    partials: true, commits: false, finalOnly: false, manualCommit: true, vadCommit: false,
+    languageAutoDetection: true, languageHints: true, contextualPrompting: false, vocabulary: false,
     timestamps: false, transports: ["auto"],
-    languages: ["en", "en-US"], audioFormats: RAW_16K, context: false, local: true,
-    localModelDownloadRequired: true, ephemeralClientAuth: false,
-    // Not shipped: Nemotron already covers English and Ukrainian with the same
-    // runtime class, so another ~0.5 GB English-only model is not justified yet.
-    publicApi: false,
+    languages: ["*"], audioFormats: RAW_16K, context: false, local: true,
+    localModelDownloadRequired: true, ephemeralClientAuth: false, publicApi: true,
   },
   {
     id: "web-speech", label: "Browser Web Speech", streaming: true,
@@ -269,6 +296,7 @@ export function recordingModelFor(id: DictationProviderId, configured?: string):
   const model = configured?.trim() ?? "";
   if (!capability?.recordingModel) return model || undefined;
   if (!model || model === capability.defaultModel) return capability.recordingModel;
+  if (id === "soniox") return /^stt-rt/i.test(model) ? capability.recordingModel : model;
   if (id === "elevenlabs") return model.replace(/_realtime$/, "") || capability.recordingModel;
   if (id === "openai-live" || id === "openai-transcribe") {
     return /live|realtime/i.test(model) ? capability.recordingModel : model;

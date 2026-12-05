@@ -95,7 +95,7 @@ function CheckRow({ check, t }: { check: PrCheck; t: Translator }) {
         <strong className="check-name">{check.name}</strong>
         {check.workflow && <span className="muted">{check.workflow}</span>}
       </div>
-      <span className="check-status">{check.status.replace(/_/g, " ")}</span>
+      <span className="check-status ui-meta">{check.status.replace(/_/g, " ")}</span>
       {check.url && <a className="ui-btn ui-btn--quiet ui-btn--sm" href={check.url} target="_blank" rel="noreferrer">{t("pullrequestview.viewLogs")}</a>}
     </article>
   );
@@ -146,7 +146,7 @@ function ChangeRequestDetailView({ number, onClose }: { number: number; onClose:
   const friendlyError = host.errors.friendly;
   const snapshot = useCodeHostingStore();
   const projectId = snapshot.activeProjectId;
-  const sessionId = snapshot.activeSessionId;
+  const sessionId = snapshot.workspaceSessionId;
   const settings = snapshot.settings;
   const [tab, setTab] = useState<Tab>("overview");
   const [detail, setDetail] = useState<ChangeRequestDetail | null>(null);

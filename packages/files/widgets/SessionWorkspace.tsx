@@ -2,7 +2,7 @@ import { useState } from "react";
 import { projectRepositories, resolveWorkspaceContext } from "@polyth/contracts/workspace";
 import { api } from "@polyth/session/web-api";
 import { Button, Checkbox, RepositoriesIcon, ResponsiveOverlay, WarningIcon } from "../../../apps/web/src/components/ui/index.ts";
-import { getState, openSettingsPage, upsertSession, useStore, workspaceProjectId } from "../../../apps/web/src/store.ts";
+import { getState, openSettingsPage, upsertSession, useStore, workspaceProjectId, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import "./session-workspace.css";
@@ -11,7 +11,7 @@ import "./session-workspace.css";
  * A new chat chooses its repositories in the composer's location row. */
 export default function SessionWorkspace({ openRepositories }: { placement?: "header"; openRepositories?: (projectId: string) => void }) {
   const projectId = useStore(workspaceProjectId);
-  const sessionId = useStore((state) => state.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   if (!projectId || sessionId === null) return null;
   return <WorkspaceControl key={`${projectId}:${sessionId}`} projectId={projectId} sessionId={sessionId} openRepositories={openRepositories} />;
 }

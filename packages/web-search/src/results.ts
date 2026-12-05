@@ -51,7 +51,7 @@ const bounded = (value: string, maximum: number): string => {
   return normalized.length <= maximum ? normalized : `${normalized.slice(0, Math.max(0, maximum - 1)).trimEnd()}…`;
 };
 
-export function normalizeResultUrl(value: unknown): string | null {
+function normalizeResultUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim() || value.length > 4_096) return null;
   let url: URL;
   try {
@@ -67,7 +67,7 @@ export function normalizeResultUrl(value: unknown): string | null {
   return url.toString();
 }
 
-export function normalizePublishedAt(value: unknown): string | null {
+function normalizePublishedAt(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   const time = Date.parse(value);
   return Number.isFinite(time) ? new Date(time).toISOString() : null;

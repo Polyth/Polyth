@@ -278,7 +278,7 @@ export default function CredentialVaultPage() {
               }))}
               onChange={(next) => setApproval(next === "safe" || next === "auto" || next === "always" ? next : "full")}
             />
-            <span className="settings-field-hint">{tr("settings.securesafepage.approvalHint")}</span>
+            <span className="settings-field-hint ui-meta">{tr("settings.securesafepage.approvalHint")}</span>
           </div>
           <FormField
             label={tr("settings.securesafepage.credentialValue")}

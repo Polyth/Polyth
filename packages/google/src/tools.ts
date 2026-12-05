@@ -21,7 +21,7 @@ import type { GoogleCapability } from "./scopes.ts";
 
 type ToolDescriptor = Extract<AgentCapabilityDescriptor, { kind: "tool" }>;
 
-export interface GoogleToolContribution extends AgentCapabilityContribution {
+interface GoogleToolContribution extends AgentCapabilityContribution {
   descriptor: ToolDescriptor;
   resolveCapabilities(context: HarnessContext): readonly AgentCapabilityDescriptor[];
 }
@@ -695,7 +695,7 @@ const driveDelete: ToolSpec = {
   },
 };
 
-export const GOOGLE_TOOL_SPECS: readonly ToolSpec[] = [
+const GOOGLE_TOOL_SPECS: readonly ToolSpec[] = [
   gmailRead, gmailSend, gmailManage,
   calendarRead, calendarWrite, calendarSend, calendarDelete,
   driveRead, driveWrite, driveUpload, driveShare, driveDelete,

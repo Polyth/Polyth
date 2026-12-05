@@ -107,10 +107,6 @@ body:not(.desktop-app)[data-shell-layout="bare"] .app:not(:has(> .header[data-sh
 }
 
 .session-split-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--font-label);
   font-weight: 600;
   letter-spacing: -0.005em;
@@ -257,10 +253,6 @@ body:not(.desktop-app)[data-shell-layout="bare"] .app:not(:has(> .header[data-sh
 .session-split-ghost-icon { flex: none; display: inline-flex; color: var(--faint); }
 .session-split-ghost-text {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .session-split-ghost-hint,
 .session-split-ghost-status {

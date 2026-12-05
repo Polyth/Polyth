@@ -1,6 +1,6 @@
 // Recovery of a draft that vanished without a send. The composer keeps the
 // text for a short window and offers it back; a send always wins.
-export const CLEARED_DRAFT_MIN_CHARS = 20;
+const CLEARED_DRAFT_MIN_CHARS = 20;
 export const CLEARED_DRAFT_WINDOW_MS = 10_000;
 
 export interface ClearedDraft {

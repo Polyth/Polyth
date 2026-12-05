@@ -355,11 +355,11 @@ export default function ProjectIconPickerField({
             {resultsLoading && <small role="status">{tr("common.loading")}</small>}
             {!resultsLoading && results.length === 0 && <small role="status">{emptyMessage}</small>}
           </div>
-          {remoteUnavailable && localFallback.length > 0 && <small className="project-icon-fallback-note">{tr("projectappearancedialog.iconifyUnavailable")}</small>}
+          {remoteUnavailable && localFallback.length > 0 && <small className="project-icon-fallback-note ui-meta">{tr("projectappearancedialog.iconifyUnavailable")}</small>}
 
           {icon && !uploadedIcon(icon) && selectedLabel && (
-            <div className="project-icon-selection" aria-live="polite">
-              <span className="project-icon-selection-copy">
+            <div className="project-icon-selection ui-meta" aria-live="polite">
+              <span className="project-icon-selection-copy ui-ellipsis">
                 <strong>{selectedLabel}</strong>
                 {selectedProvider ? ` · ${selectedProvider}` : ""}
               </span>

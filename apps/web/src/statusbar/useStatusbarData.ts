@@ -5,7 +5,7 @@
 // not part of this model.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { resolveWorkspaceContext } from "@polyth/contracts/workspace";
-import { useStore } from "../store.ts";
+import { useStore, workspaceSessionId } from "../store.ts";
 import { isWorkspaceSurface, listSurfaces } from "../surfaces.ts";
 import { api } from "@polyth/session/web-api";
 import { subscribeGitStatus } from "../../../../packages/git/widgets/gitStatusStore.ts";
@@ -34,7 +34,7 @@ interface GitScanRequest {
   generation: number;
 }
 
-export interface StatusbarDataOptions {
+interface StatusbarDataOptions {
   /** Probe Git for the branch and the changed-file count. Only the full bar
    *  shows them, so the workflow-only strip leaves Git alone. */
   git: boolean;
@@ -43,7 +43,10 @@ export interface StatusbarDataOptions {
 export function useStatusbarData({ git }: StatusbarDataOptions): StatusbarModel {
   const storeBranch = useStore((s) => s.gitBranch);
   const project = useStore((s) => s.projectRegistry.projects.find((p) => p.id === s.activeProjectId) ?? null);
-  const session = useStore((s) => s.sessions.find((x) => x.id === s.activeSessionId) ?? null);
+  const session = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return s.sessions.find((x) => x.id === id) ?? null;
+  });
   const focusedRepositoryId = useStore((s) => s.editorRepositoryId);
   const editorFile = useStore((s) => s.editorFile);
   const editorLocation = useStore((s) => s.editorLocation);

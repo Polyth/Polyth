@@ -173,7 +173,7 @@ export default function MarketCalendarSurface({
 
       {tab === "economic" ? (
         <>
-          <div className="markets-calendar-toolbar">
+          <div className="markets-calendar-toolbar ui-meta">
             <div role="group" aria-label={tr("markets.calendar.impactFilterAria")}>
               <button type="button" aria-pressed={impactFilter === "medium"} onClick={() => setImpactFilter("medium")}>{tr("markets.calendar.highMedium")}</button>
               <button type="button" aria-pressed={impactFilter === "all"} onClick={() => setImpactFilter("all")}>{tr("markets.common.all")}</button>
@@ -203,7 +203,7 @@ export default function MarketCalendarSurface({
                   <tr key={`${event.date}:${event.currency}:${event.title}:${index}`}>
                     <td>{eventDate.format(new Date(event.date))}</td>
                     <td><strong>{event.currency}</strong></td>
-                    <td><span className={`markets-calendar-impact ${event.impact.toLowerCase()}`}>{impactLabel(event.impact)}</span></td>
+                    <td><span className={`markets-calendar-impact ui-meta ${event.impact.toLowerCase()}`}>{impactLabel(event.impact)}</span></td>
                     <td>{event.title}</td>
                     <td>{event.forecast ?? "—"}</td>
                     <td>{event.previous ?? "—"}</td>
@@ -218,7 +218,7 @@ export default function MarketCalendarSurface({
         </>
       ) : (
         <>
-          <div className="markets-calendar-toolbar">
+          <div className="markets-calendar-toolbar ui-meta">
             <span>{activeWatchlist ? activeWatchlist.name : tr("markets.calendar.activeWatchlist")}</span>
             <span>{tr("markets.calendar.supportedSymbols", { count: supportedSymbols.length })}{unsupportedCount > 0 ? ` ${tr("markets.calendar.skipped", { count: unsupportedCount })}` : ""}</span>
             <span className="markets-calendar-cache">{earnings ? `${cacheLabel(earnings.cache)} · ${formatMarketTime(earnings.cachedAt)}` : tr("markets.calendar.watchlistEarnings")}</span>

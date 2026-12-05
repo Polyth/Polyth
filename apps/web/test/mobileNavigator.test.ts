@@ -22,7 +22,8 @@ test("the native app's server menu opens from the navigator's title, not a separ
   assert.match(place, /const servers = canSwitchMobileServer\(\);/);
   assert.match(place, /aria-haspopup="menu"[\s\S]*?switchMobileServer\(event\.currentTarget\)[\s\S]*?tr\("sidebar\.switchServer"\)/,
     "with one Space the title itself opens the native menu and still names the action");
-  assert.match(place, /\.\.\.\(servers \? \["separator" as const, \{[\s\S]*?label: tr\("sidebar\.switchServer"\)[\s\S]*?switchMobileServer\(buttonRef\.current\)/,
+  // spaceMenuEntries puts the extra actions after a separator, last in the menu.
+  assert.match(place, /spaceMenuEntries\(spaces, servers \? \[\{[\s\S]*?label: tr\("sidebar\.switchServer"\)[\s\S]*?switchMobileServer\(buttonRef\.current\)/,
     "with several Spaces the server menu is the last entry of the Space menu, opened at the title");
   const toolbar = source.slice(source.indexOf('className="mobile-nav-tools"'), source.indexOf('id="mobile-nav-search"'));
   assert.doesNotMatch(toolbar, /ServerIcon|switchServer|sidebar\.addProject/, "the toolbar keeps four tools: search, select, settings, close");
@@ -136,12 +137,13 @@ test("phone navigator keeps the tap floor while compacting its rhythm", async ()
     "\\.mobile-nav-project-head",
     "\\.mobile-nav-project-main",
   ]) {
-    assert.match(css, new RegExp(`${control}[^{]*\\{[^}]*min-height:\\s*var\\(--tap\\);`, "s"), `${control} keeps the tap floor`);
+    assert.match(css, new RegExp(`${control}[^{]*\\{[^}]*min-height:\\s*(?:var\\(--tap\\)|max\\(var\\(--tap\\),[^;]*\\));`, "s"), `${control} keeps the tap floor`);
   }
   // Session rows are only denser when the user asks for it: the default value
   // of the row variable is the tap floor, and the smaller values live behind
   // the shared interface-density preference.
-  assert.match(css, /\.mobile-navigator\s*\{[^}]*--nav-row-session:\s*var\(--tap\);/s);
+  // A larger chat text size grows a row past the floor, never below it.
+  assert.match(css, /\.mobile-navigator\s*\{[^}]*--nav-row-session:\s*max\(var\(--tap\), calc\(var\(--nav-session-lh\) \+ 23px\)\);/s);
   for (const control of ["\\.mobile-nav-session-swipe", "\\.mobile-nav-session-row", "\\.mobile-nav-session-main"]) {
     assert.match(css, new RegExp(`${control}[^{]*\\{[^}]*min-height:\\s*var\\(--nav-row-session\\);`, "s"), `${control} follows the density row height`);
   }
@@ -244,7 +246,7 @@ test("the pin lives in the status slot while package identity badges use the sha
   assert.match(css, /\.mobile-nav-session-body\s*\{[^}]*grid-template-columns:\s*var\(--nav-lead-col\) minmax\(0, 1fr\) max-content;[^}]*pointer-events:\s*none;/s);
   assert.match(css, /\.mobile-nav-subagent-toggle\s*\{[^}]*pointer-events:\s*auto;/s);
   assert.match(css, /\.mobile-nav-session-flags\s*\{[^}]*display:\s*inline-flex;/s);
-  assert.match(css, /\.mobile-nav-lead-pin\s*\{[^}]*width:\s*var\(--icon-sm\);[^}]*height:\s*var\(--icon-sm\);[^}]*color:\s*color-mix\(in oklab, var\(--accent\) 65%, var\(--muted\)\);[^}]*\}\s*\.mobile-nav-lead-pin svg\s*\{\s*width:\s*100%;\s*height:\s*100%;\s*\}/s);
+  assert.match(css, /\.mobile-nav-lead-pin\s*\{[^}]*width:\s*var\(--icon-sm\);[^}]*height:\s*var\(--icon-sm\);[^}]*color:\s*color-mix\(in oklab, var\(--accent-text\) 65%, var\(--muted\)\);[^}]*\}\s*\.mobile-nav-lead-pin svg\s*\{\s*width:\s*100%;\s*height:\s*100%;\s*\}/s);
   assert.doesNotMatch(css, /mobile-nav-pin-icon/);
   // The fill is a ::before layer whose start hugs the title when the slot is empty.
   // The fill reaches --nav-pill-air past the row box, 2px short of the list
@@ -268,7 +270,10 @@ test("session actions stay a nested menu and can copy the session id", async () 
   assert.match(source, /id:\s*"delete"[\s\S]*?onSelect:\s*\(context\) => void remove\(context\?\.origin\)/);
   assert.doesNotMatch(source, /if \(session\.isolation\) return;/,
     "explicit hard-delete stays available while isolation recovery is pending");
-  assert.match(source, /session\.isolation[\s\S]*?theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted/,
+  // Delete asks through the confirmation every chat menu shares.
+  assert.match(source, /confirmSessionDelete\(session, \{ origin \}\)/);
+  const actions = await read("../src/sessionActions.ts");
+  assert.match(actions, /session\.isolation[\s\S]*?theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted/,
     "mobile confirmation names the isolation workspace that will be removed");
   assert.match(source, /<Menu[\s\S]*?phonePresentation="popover"[\s\S]*?open=\{menuOpen\}/);
 });
@@ -302,7 +307,7 @@ test("phone chats are pinned-first, date-filtered, and grouped without row ages"
   assert.match(css, /\.mobile-nav-date-divider::before,\s*\.mobile-nav-date-divider::after\s*\{[\s\S]*?flex:\s*0 1 [^;]+;[\s\S]*?linear-gradient\(to right, transparent, var\(--date-rule\)\)/);
   assert.match(css, /\.mobile-nav-date-divider::after\s*\{[\s\S]*?linear-gradient\(to left, transparent, var\(--date-rule\)\)/);
   assert.doesNotMatch(css, /\.mobile-nav-date-divider\.is-pinned\s*\{[^}]*(?:--date-rule|color):/);
-  assert.match(css, /\.mobile-nav-date-divider\.is-pinned svg\s*\{[^}]*color:\s*var\(--accent\);/s);
+  assert.match(css, /\.mobile-nav-date-divider\.is-pinned svg\s*\{[^}]*color:\s*var\(--accent-text\);/s);
 });
 
 test("phone navigator shares project sorting and moves projects from the project row", async () => {

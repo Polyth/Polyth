@@ -47,7 +47,7 @@ export function readAgentDraft(agentId: string): string {
   return typeof text === "string" ? text : "";
 }
 
-export function writeAgentDraft(agentId: string, text: string): void {
+function writeAgentDraft(agentId: string, text: string): void {
   const drafts = readDrafts();
   if (text.trim()) drafts[agentId] = text.slice(0, AGENT_INPUT_LIMIT);
   else delete drafts[agentId];
@@ -57,7 +57,7 @@ export function writeAgentDraft(agentId: string, text: string): void {
 // ---- where the message goes ------------------------------------------------------
 
 /** "13:40" today, "Yesterday 13:40", else "Mon 13:40". */
-export function exchangeLabel(at: number, now = Date.now()): string {
+function exchangeLabel(at: number, now = Date.now()): string {
   const locale = getLocale();
   const time = new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   const today = new Date(now);
@@ -71,7 +71,7 @@ export function exchangeLabel(at: number, now = Date.now()): string {
   return `${new Date(at).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" })} ${time}`;
 }
 
-export interface ThreadChoice {
+interface ThreadChoice {
   /** Where the message lands as things stand. */
   target: "continue" | "new";
   /** The person may choose the other way. */

@@ -6,7 +6,7 @@
 // dragged node, which would drop a pointer capture held by it mid-gesture.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-export interface SortableRect {
+interface SortableRect {
   id: string;
   left: number;
   top: number;

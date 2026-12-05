@@ -70,7 +70,7 @@ export default function PasswordChangeScreen({ onChanged }: { onChanged: () => v
           <img className="welcome-mark" src={POLYTH_MARK_SRC} alt="" aria-hidden="true" />
         </div>
         <h1 id="password-change-title">{tr("lockscreen.passwordChange.title")}</h1>
-        <p className="lock-hint">{tr("lockscreen.passwordChange.body")}</p>
+        <p className="lock-hint ui-meta">{tr("lockscreen.passwordChange.body")}</p>
         <div className="lock-fields">
           {/* Lets a password manager file the new password under this login. */}
           {me?.login && <input type="text" name="username" autoComplete="username" value={me.login} readOnly hidden />}
@@ -121,7 +121,7 @@ export default function PasswordChangeScreen({ onChanged }: { onChanged: () => v
                 : tr("lockscreen.passwordChange.mismatch"))}
             </p>
           )
-          : <p className="lock-hint">{tr("settings.account.newPasswordHint", { count: MIN_PASSWORD_LENGTH })}</p>}
+          : <p className="lock-hint ui-meta">{tr("settings.account.newPasswordHint", { count: MIN_PASSWORD_LENGTH })}</p>}
         <div className="lock-actions">
           <Button variant="primary" className="lock-submit" type="submit" busy={busy} disabled={!ready} block>
             {busy ? tr("lockscreen.checking") : tr("lockscreen.passwordChange.submit")}

@@ -24,7 +24,7 @@ const authorOf = (profile: SourceControlProfile): string =>
   profile.commitAuthor ? `${profile.commitAuthor.name} · ${profile.commitAuthor.email}` : tr("gitidentity.noAuthor");
 
 /** Short facts about how an identity commits and signs in. */
-export function identityFacts(profile: SourceControlProfile): string[] {
+function identityFacts(profile: SourceControlProfile): string[] {
   const auth = authChoiceOf(profile.authentication.mode);
   return [
     auth === "account" && profile.hostingAccount ? tr("gitidentity.factAccount", { account: `@${profile.hostingAccount.login}` })
@@ -72,7 +72,7 @@ export function ProjectIdentityRows({ projectId, identity, label }: {
           ]}
         />
       </Row>
-      <div className="git-identity-status" role="status" aria-live="polite">
+      <div className="git-identity-status ui-meta" role="status" aria-live="polite">
         {!resolution.ok
           ? <span className="form-error">{tr("gitidentity.unavailable")}</span>
           : syncing ? <span>{tr("gitsettings.applyingIdentity")}</span>
@@ -181,7 +181,7 @@ export function RepositoryIdentities() {
             );
           })}
         </ItemList>
-        {stored.profiles.length === 0 && <p className="git-identity-empty">{tr("gitidentity.empty")}</p>}
+        {stored.profiles.length === 0 && <p className="git-identity-empty ui-meta">{tr("gitidentity.empty")}</p>}
       </Section>
       {editing && (
         <SourceControlIdentityDialog

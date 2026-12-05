@@ -3,7 +3,7 @@
 import { oneLine, style, truncate, type Output } from "./output.ts";
 import type { SessionEvent } from "./api.ts";
 
-export interface RenderOptions {
+interface RenderOptions {
   reasoning?: boolean;
   /** Show user messages (off in chat, where the person just typed them). */
   userMessages?: boolean;

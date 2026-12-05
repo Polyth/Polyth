@@ -10,7 +10,7 @@ export interface CoachProfileDto {
   onboardingCompletedAt?: number;
 }
 
-export interface CoachSettingsDto {
+interface CoachSettingsDto {
   revision: number;
   profile: CoachProfileDto;
 }
@@ -20,13 +20,13 @@ export type CoachSettingsPatch = Partial<Pick<
   "tone" | "initiative" | "timeZone" | "challengeAssumptions"
 >>;
 
-export interface CoachResetDto {
+interface CoachResetDto {
   revision: number;
   resetAt: number;
   profile: CoachProfileDto;
 }
 
-export interface CoachReminderSettingsDto {
+interface CoachReminderSettingsDto {
   dailyCheckIn: { enabled: boolean; minuteOfDay: number };
   weeklyReview: { enabled: boolean; day: number; minuteOfDay: number };
   timeZone: string;
@@ -79,7 +79,7 @@ export interface CoachRoutineDto {
   status: "active" | "paused" | "archived";
 }
 
-export interface CoachCheckInDto {
+interface CoachCheckInDto {
   id: string;
   energy: number;
   focus: number;
@@ -114,26 +114,18 @@ export interface CoachProposalApplicationDto {
   appliedAt: number;
 }
 
-export interface CoachProposalDecisionDto {
+interface CoachProposalDecisionDto {
   proposal: CoachProposalDto;
   application?: CoachProposalApplicationDto;
 }
 
-export type CoachOccurrenceStatusDto = "done" | "skipped";
+type CoachOccurrenceStatusDto = "done" | "skipped";
 
 export interface CoachDueRoutineDto {
   routine: CoachRoutineDto;
   dateKey: string;
   /** Absent means the day is still open. */
   status?: CoachOccurrenceStatusDto;
-}
-
-export interface CoachRoutineOccurrenceDto {
-  routineId: string;
-  dateKey: string;
-  status: CoachOccurrenceStatusDto;
-  reason?: string;
-  createdAt: number;
 }
 
 /**

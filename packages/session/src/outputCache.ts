@@ -4,7 +4,8 @@
 // model whole: hard truncation is what loses the error line in the middle of a
 // 50k-line test log. The full text stays in a bounded per-session in-memory
 // cache under a virtual URI, and the model receives a head/tail preview plus
-// the URI so it can page to the region it actually needs.
+// the URI so it can page to the region it actually needs: by line range, or by
+// character window when a line is itself too long to page (single-line JSON).
 //
 // This module is deliberately dependency-free (no node imports): the cache is
 // plain process memory, never a persistence boundary. Cache content is derived
@@ -50,7 +51,24 @@ export interface OutputCacheSlice {
   endLine: number;
   totalLines: number;
   totalChars: number;
+  /** 0-based offset of the first returned line in the cached text. */
+  startChar: number;
   lines: string[];
+}
+
+/** A character window of a cached output. */
+export interface OutputCacheCharSlice {
+  uri: string;
+  /** 0-based offset of the first returned character. */
+  startChar: number;
+  /** 0-based offset just past the last returned character; the next window starts here. */
+  endChar: number;
+  totalChars: number;
+  /** 1-based inclusive lines the window touches. */
+  startLine: number;
+  endLine: number;
+  totalLines: number;
+  text: string;
 }
 
 export interface OutputCacheOptions {
@@ -69,6 +87,7 @@ interface StoredEntry {
   sessionId: string;
   lines: string[];
   totalChars: number;
+  longestLine: number;
   bytes: number;
   turnsLeft: number;
   meta?: OutputCacheEntryMeta;
@@ -99,6 +118,55 @@ const defaultNewId = (): string => {
 // Accounted as in-memory UTF-16 size; encoding a multi-megabyte copy just to
 // measure it would double the peak the budget exists to cap.
 const byteLength = (text: string): number => text.length * 2;
+
+const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+/**
+ * Where to cut `text` so that at most `limit` characters remain and no
+ * surrogate pair is split: half an emoji is not valid text for a model. A cut
+ * that would leave nothing keeps the whole pair instead, so a reader always
+ * moves forward.
+ */
+export function clipEnd(text: string, limit: number): number {
+  if (limit >= text.length) return text.length;
+  if (limit <= 0) return 0;
+  if (!isHighSurrogate(text.charCodeAt(limit - 1)) || !isLowSurrogate(text.charCodeAt(limit))) return limit;
+  return limit > 1 ? limit - 1 : limit + 1;
+}
+
+/**
+ * The characters `[from, to)` of the text these lines were split from, plus
+ * the 1-based lines they touch. A newline counts as the last character of its
+ * line. Walks the lines instead of re-joining them: the entry may be megabytes.
+ */
+function charWindow(
+  lines: readonly string[],
+  from: number,
+  to: number,
+): { text: string; startLine: number; endLine: number } {
+  const last = lines.length - 1;
+  const parts: string[] = [];
+  let cursor = 0;
+  let startLine = 0;
+  let endLine = 0;
+  let index = 0;
+  for (; index <= last && cursor < to; index += 1) {
+    const line = lines[index]!;
+    const next = cursor + line.length + (index < last ? 1 : 0);
+    if (next > from) {
+      const begin = Math.max(from - cursor, 0);
+      const end = Math.min(to, next) - cursor;
+      parts.push(end > line.length ? `${line.slice(begin)}\n` : line.slice(begin, end));
+      if (!startLine) startLine = index + 1;
+      endLine = index + 1;
+    }
+    cursor = next;
+  }
+  // An empty window still names the line its offset falls on.
+  if (!startLine) startLine = endLine = Math.min(index + 1, lines.length);
+  return { text: parts.join(""), startLine, endLine };
+}
 
 /**
  * Per-session bounded store of oversized tool output.
@@ -138,20 +206,23 @@ export class SessionOutputCache {
     sessionId: string,
     text: string,
     meta?: OutputCacheEntryMeta,
-  ): { uri: string; totalLines: number; totalChars: number } {
+  ): { uri: string; totalLines: number; totalChars: number; longestLine: number } {
     const uri = `${OUTPUT_CACHE_SCHEME}tool_${this.newId()}`;
     const lines = text.split("\n");
+    let longestLine = 0;
+    for (const line of lines) if (line.length > longestLine) longestLine = line.length;
     const entry: StoredEntry = {
       uri,
       sessionId,
       lines,
       totalChars: text.length,
+      longestLine,
       bytes: byteLength(text),
       turnsLeft: this.ttlTurns,
       ...(meta ? { meta } : {}),
     };
     this.insert(sessionId, entry);
-    return { uri, totalLines: lines.length, totalChars: text.length };
+    return { uri, totalLines: lines.length, totalChars: text.length, longestLine };
   }
 
   /**
@@ -167,10 +238,21 @@ export class SessionOutputCache {
     const stored = this.store(sessionId, text, meta);
     const head = text.slice(0, this.headChars);
     const tail = text.slice(Math.max(this.headChars, text.length - this.tailChars));
+    // The note has to name a way of reading that works for this text. A line
+    // range cannot narrow a line that is itself over the paging budget, and a
+    // tool that answers with one line of JSON has nothing but that line.
+    const tool = `Polyth's ${READ_FILE_TOOL_NAME} tool (its harness may prefix the name)`;
+    const byLine = `Inspect specific lines using ${tool} with start_line and end_line.`;
+    const how = stored.totalLines === 1
+      ? `It is one line, so read it in character windows using ${tool} with char_offset and max_chars. `
+        + `This preview is characters 0-${head.length - 1} and the last ${tail.length}.`
+      : stored.longestLine > this.maxChars
+        ? `${byLine} Its longest line has ${stored.longestLine} characters: read such a line in character windows with char_offset and max_chars.`
+        : byLine;
     const note = [
       "",
-      `Output truncated. Full output (${stored.totalLines} lines) cached at ${stored.uri}.`,
-      `You can inspect specific lines using ${READ_FILE_TOOL_NAME} with start_line and end_line.`,
+      `Output truncated. Full output (${stored.totalLines} ${stored.totalLines === 1 ? "line" : "lines"}, ${stored.totalChars} characters) cached at ${stored.uri}.`,
+      how,
     ].join("\n");
     return {
       paged: true,
@@ -199,13 +281,57 @@ export class SessionOutputCache {
     // An unbounded request reads the whole entry; a bounded one is clamped to it,
     // and a reversed range still yields at least the requested start line.
     const endLine = Math.max(startLine, clampLine(range.endLine, totalLines, totalLines));
+    let startChar = 0;
+    for (let index = 0; index < startLine - 1; index += 1) startChar += entry.lines[index]!.length + 1;
     return {
       uri: entry.uri,
       startLine,
       endLine,
       totalLines,
       totalChars: entry.totalChars,
+      startChar,
       lines: entry.lines.slice(startLine - 1, endLine),
+    };
+  }
+
+  /**
+   * Resolve a virtual URI to a character window: `offset` is 0-based and the
+   * window holds at most `maxChars` characters (the rest of the entry when
+   * unbounded). This is the way through text a line range cannot narrow. The
+   * window never splits a surrogate pair, so `endChar` is always a safe place
+   * to continue from. An offset at or past the end yields an empty window,
+   * which the caller can tell from a missing entry (`undefined`).
+   */
+  readChars(
+    sessionId: string,
+    uri: string,
+    range: { offset?: number; maxChars?: number } = {},
+  ): OutputCacheCharSlice | undefined {
+    const entry = this.entries.get(sessionId)?.get(uri);
+    if (!entry) return undefined;
+    const totalChars = entry.totalChars;
+    const offset = Number.isSafeInteger(range.offset) && (range.offset as number) > 0 ? range.offset as number : 0;
+    const budget = Number.isSafeInteger(range.maxChars) && (range.maxChars as number) > 0
+      ? range.maxChars as number
+      : totalChars;
+    let startChar = Math.min(offset, totalChars);
+    // Read one character either side of the window to see the pairs it would cut.
+    const probeStart = Math.max(0, startChar - 1);
+    const probe = charWindow(entry.lines, probeStart, Math.min(totalChars, startChar + budget + 1)).text;
+    if (startChar > probeStart && isLowSurrogate(probe.charCodeAt(1)) && isHighSurrogate(probe.charCodeAt(0))) {
+      startChar -= 1;
+    }
+    const body = probe.slice(startChar - probeStart);
+    const window = charWindow(entry.lines, startChar, startChar + clipEnd(body, budget));
+    return {
+      uri: entry.uri,
+      startChar,
+      endChar: startChar + window.text.length,
+      totalChars,
+      startLine: window.startLine,
+      endLine: window.endLine,
+      totalLines: entry.lines.length,
+      text: window.text,
     };
   }
 

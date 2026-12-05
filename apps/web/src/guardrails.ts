@@ -22,7 +22,7 @@ export const getGuardrails = (): AccountGuardrails | null => current;
 export const getAccountLimits = (): AccountLimits | null => currentLimits;
 
 /** Load once; later calls are no-ops until `resetGuardrails`. */
-export function loadGuardrails(): Promise<void> {
+function loadGuardrails(): Promise<void> {
   if (loaded) return Promise.resolve();
   if (inflight) return inflight;
   const mine = epoch;

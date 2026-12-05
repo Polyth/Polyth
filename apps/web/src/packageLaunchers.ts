@@ -1,4 +1,4 @@
-export interface PackageLauncher {
+interface PackageLauncher {
   id: string;
   ownerPackageId?: string;
   /** `command` launchers (one per action) never share their package's slot. */

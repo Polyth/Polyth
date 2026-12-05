@@ -18,7 +18,7 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 
-export interface CopilotPreinstallOptions {
+interface CopilotPreinstallOptions {
     env?: NodeJS.ProcessEnv;
     platform?: NodeJS.Platform;
     home?: string;

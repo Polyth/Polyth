@@ -73,7 +73,7 @@ export type ListPublishOutcome =
    *  the captured data and start one reconciliation list request. */
   | "superseded-by-mutation";
 
-export interface ListPublishResult {
+interface ListPublishResult {
   outcome: ListPublishOutcome;
   state: ProjectRegistryState;
 }
@@ -173,7 +173,7 @@ export function removeProject(state: ProjectRegistryState, id: string): ProjectR
 
 // ---- active-project resolution ------------------------------------------------
 
-export interface ActiveProjectCandidates {
+interface ActiveProjectCandidates {
   /** Project owning a valid session deep link (resolved by the caller). */
   sessionProjectId?: string | null;
   /** Project id from a /p/:projectId URL. */
@@ -225,19 +225,10 @@ export function replacementActiveId(
   projects: readonly Project[],
   currentActiveId: string | null,
 ): string | null {
-  if (currentActiveId && projects.some((p) => p.id === currentActiveId)) return currentActiveId;
-  // Never a private room: its project is what a person lands on.
-  return projects.find((p) => p.parentProjectId === undefined)?.id ?? projects[0]?.id ?? null;
+  // The people room is never where a person stands: a link that names it lands
+  // on a project, and the chat it points to still opens.
+  if (currentActiveId && projects.some((p) => p.id === currentActiveId && !p.people)) return currentActiveId;
+  // Never a private room or the people room: a project is what a person lands on.
+  return projects.find((p) => p.parentProjectId === undefined && !p.people)?.id ?? projects[0]?.id ?? null;
 }
 
-/** True only when the id names a project in a ready registry. */
-export function hasValidActiveProject(
-  state: ProjectRegistryState,
-  activeProjectId: string | null,
-): boolean {
-  return (
-    state.status === "ready"
-    && activeProjectId !== null
-    && state.projects.some((p) => p.id === activeProjectId)
-  );
-}

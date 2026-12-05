@@ -169,9 +169,9 @@ function QuickEditor({ editing, snapshot, controller, onClose }: {
   const head = (caption: string, htmlFor?: string) => (
     <div className="focus-timer-edit-head">
       {htmlFor ? (
-        <label className="focus-timer-edit-caption" id={`${id}-caption`} htmlFor={htmlFor}>{caption}</label>
+        <label className="focus-timer-edit-caption ui-meta" id={`${id}-caption`} htmlFor={htmlFor}>{caption}</label>
       ) : (
-        <span className="focus-timer-edit-caption" id={`${id}-caption`}>{caption}</span>
+        <span className="focus-timer-edit-caption ui-meta" id={`${id}-caption`}>{caption}</span>
       )}
       <button type="button" className="focus-timer-edit-done" onClick={onClose}>{tr("focustimer.edit.done")}</button>
     </div>
@@ -502,7 +502,7 @@ function TimerCard({ snapshot, controller }: { snapshot: TimerSnapshot; controll
           <span className="focus-timer-head-meta">
             {timer.today.count > 0 && (
               <span
-                className="focus-timer-today"
+                className="focus-timer-today ui-meta"
                 role="img"
                 aria-label={tr("focustimer.todayHint", { count: timer.today.count, minutes: todayMinutes })}
                 title={tr("focustimer.todayHint", { count: timer.today.count, minutes: todayMinutes })}
@@ -557,7 +557,7 @@ function TimerCard({ snapshot, controller }: { snapshot: TimerSnapshot; controll
                 </span>
               </button>
               <span className="focus-timer-time" aria-hidden="true">{formatClock(left)}</span>
-              <span className="focus-timer-status">{status}</span>
+              <span className="focus-timer-status ui-meta">{status}</span>
               {timer.mode === "pomodoro" && (
                 <StepDots
                   cycle={cycle}

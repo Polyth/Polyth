@@ -9,6 +9,7 @@ test("CI owns the repository quality contract and app builds stay manual", () =>
   for (const file of [
     "scripts/test/release-version.test.ts",
     "scripts/test/releaseQuality.test.ts",
+    "scripts/test/typecheck.test.ts",
     "scripts/test/release-quality-gates.test.ts",
     "scripts/test/agentBeta.test.ts",
     "apps/desktop/test/configuration.test.ts",
@@ -21,6 +22,7 @@ test("CI owns the repository quality contract and app builds stay manual", () =>
   ]) {
     assert.ok(script.includes(`"${file}"`), `quality gate must include ${file}`);
   }
+  assert.match(script, /scripts\/ci\/typecheck\.mjs/);
   assert.match(script, /polyth-link-core", "--bin", "polyth-link-ws-echo"/);
 
   const ci = text(".github/workflows/ci.yml");

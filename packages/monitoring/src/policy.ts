@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins";
 import type { SpaceStorage } from "@polyth/contracts";
-import type { MonitoringOperation, MonitoringPolicy } from "./contracts.ts";
+import type { IncidentRules, MonitoringOperation, MonitoringPolicy } from "./contracts.ts";
 
 export const failure = (code: string, message: string): Error => Object.assign(new Error(message), { code });
-export const DEFAULT_DISK_WARNING_PERCENT = 90;
+const DEFAULT_DISK_WARNING_PERCENT = 90;
 export const defaultPolicy = (): MonitoringPolicy => ({
   revision: 0,
   agentAccess: { metrics: false, services: false, logs: false, processes: false },
   serviceUnits: [], logPaths: [], memoryWarningPercent: 85, loadWarningRatio: 1, diskWarningPercent: DEFAULT_DISK_WARNING_PERCENT,
+  onIncident: { agent: false },
 });
 export const validUnit = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,119}\.service$/.test(value);
@@ -32,10 +33,34 @@ export const validJournalSource = (value: unknown): value is string =>
   value === "journal" || value === "kernel" || (typeof value === "string" && value.startsWith("journal:") && validUnit(value.slice("journal:".length)));
 export const validLogSource = (value: unknown): value is string =>
   validLogPath(value) || validHostLogPath(value) || validJournalSource(value);
-export const LOG_SOURCE_LIMIT = 24;
+const LOG_SOURCE_LIMIT = 24;
 
 /** `keepDisk` answers a writer that predates the disk limit, so it cannot reset it. */
-export function parsePolicy(value: unknown, revision: number, keepDisk = DEFAULT_DISK_WARNING_PERCENT): MonitoringPolicy {
+/** Whether an incident starts an agent: an explicit rule, else (a policy stored before the rule) the metrics grant. */
+export const incidentAgent = (policy: Pick<MonitoringPolicy, "agentAccess" | "onIncident">): boolean =>
+  policy.onIncident?.agent ?? policy.agentAccess.metrics;
+
+/** The browser's view: `notifyUserId` is server-owned and never leaves the server. */
+export const publicPolicy = (policy: MonitoringPolicy): MonitoringPolicy => {
+  if (!policy.onIncident) return policy;
+  const { notifyUserId: _hidden, ...rules } = policy.onIncident;
+  return { ...policy, onIncident: rules };
+};
+
+/** The rule as stored; unknown shapes read as absent. */
+const storedRules = (value: unknown): IncidentRules | undefined => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { agent, notifyUserId } = value as Record<string, unknown>;
+  if (typeof agent !== "boolean") return undefined;
+  return { agent, ...(typeof notifyUserId === "string" && notifyUserId && notifyUserId.length <= 200 ? { notifyUserId } : {}) };
+};
+
+/**
+ * `keepDisk` answers a writer that predates the disk limit, so it cannot reset
+ * it. `keepRules` is what is stored: the rule survives a writer that omits it,
+ * and `notifyUserId` always comes from there, never from `value`.
+ */
+export function parsePolicy(value: unknown, revision: number, keepDisk = DEFAULT_DISK_WARNING_PERCENT, keepRules?: IncidentRules): MonitoringPolicy {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw failure("invalid-input", "Monitoring policy must be an object");
   const input = value as Record<string, unknown>;
   const access = input.agentAccess as Record<string, unknown> | undefined;
@@ -57,11 +82,15 @@ export function parsePolicy(value: unknown, revision: number, keepDisk = DEFAULT
     || typeof disk !== "number" || !Number.isFinite(disk) || disk < 1 || disk > 100) {
     throw failure("invalid-input", "Invalid warning thresholds");
   }
+  const metrics = access.metrics as boolean;
+  const sent = storedRules(input.onIncident);
+  const agent = sent?.agent ?? keepRules?.agent ?? metrics;
   return {
     revision,
-    agentAccess: { metrics: access.metrics as boolean, services: access.services as boolean, logs: access.logs as boolean, processes: access.processes === true },
+    agentAccess: { metrics, services: access.services as boolean, logs: access.logs as boolean, processes: access.processes === true },
     serviceUnits: list("serviceUnits", validUnit), logPaths: list("logPaths", validLogSource, LOG_SOURCE_LIMIT),
     memoryWarningPercent: memory, loadWarningRatio: load, diskWarningPercent: disk,
+    onIncident: { agent, ...(keepRules?.notifyUserId ? { notifyUserId: keepRules.notifyUserId } : {}) },
   };
 }
 
@@ -84,14 +113,17 @@ export function policyStore(storage: SpaceStorage) {
     if (!Object.hasOwn(records, projectId)) return defaultPolicy();
     const stored = records[projectId]!;
     if (!Number.isSafeInteger(stored.revision) || stored.revision < 1) throw failure("unavailable", "Monitoring policy revision is invalid");
-    return parsePolicy(stored, stored.revision);
+    return parsePolicy(stored, stored.revision, undefined, storedRules(stored.onIncident));
   };
   return {
     get,
-    put(projectId: string, value: unknown, expectedRevision: unknown): MonitoringPolicy {
+    /** `saver` is the signed-in person: they are notified when this save leaves the incident agent on without a recipient. */
+    put(projectId: string, value: unknown, expectedRevision: unknown, saver?: string): MonitoringPolicy {
       const current = get(projectId);
       if (expectedRevision !== current.revision) throw failure("conflict", "Monitoring policy changed; reload before saving");
-      const next = parsePolicy(value, current.revision + 1, current.diskWarningPercent);
+      const next = parsePolicy(value, current.revision + 1, current.diskWarningPercent, current.onIncident);
+      const turnedOn = next.onIncident!.agent && !incidentAgent(current);
+      if (next.onIncident!.agent && saver && (turnedOn || !next.onIncident!.notifyUserId)) next.onIncident!.notifyUserId = saver;
       const records = read();
       Object.defineProperty(records, projectId, { value: next, enumerable: true, configurable: true, writable: true });
       atomicWriteSync(path(), `${JSON.stringify(records, null, 2)}\n`);

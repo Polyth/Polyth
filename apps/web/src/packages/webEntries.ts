@@ -3,6 +3,7 @@ import type {
   WebPackageHost,
   WebPackageInstaller,
 } from "@polyth/web-sdk";
+import { CSS_LAYER_ORDER } from "../cssLayers.ts";
 
 export interface WebPackageAsset {
   id: string;
@@ -23,11 +24,11 @@ export interface WebEntryLoaderOptions {
   document?: Document;
 }
 
-export interface PackageActivationHandle {
+interface PackageActivationHandle {
   dispose(): void;
 }
 
-export interface ActivateWebPackageOptions extends WebEntryLoaderOptions {
+interface ActivateWebPackageOptions extends WebEntryLoaderOptions {
   createActivation: (ownerPackageId: string) => {
     host: WebPackageHost;
     dispose(): void;
@@ -88,7 +89,7 @@ async function fetchManifest(fetchImpl: typeof fetch, url: string): Promise<WebP
 /** Bundled packages keep their bundled URLs; packages only the host lists load
  *  through the mirror. A failed mirror (an older host) or a failed bundled
  *  manifest never empties the catalog while the other is available. */
-export function mergePackageCatalogs(
+function mergePackageCatalogs(
   bundled: WebPackageAsset[] | Error,
   mirrored: WebPackageAsset[] | Error,
 ): WebPackageAsset[] {
@@ -118,18 +119,20 @@ export async function loadWebPackageCatalog(
   return mergePackageCatalogs(bundled, mirrored);
 }
 
-/** Attach stylesheet links owned by this activation. The disposer removes
- *  exactly those link elements, never another activation's. */
+/** Attach the stylesheets owned by this activation, each imported into the
+ *  `base` cascade layer with the host's own (src/cssLayers.ts): a package
+ *  stylesheet outside the layers would beat every host rule, the looks
+ *  included. The disposer removes exactly those elements, never another
+ *  activation's. */
 export function attachPackageStyles(
   asset: WebPackageAsset,
   documentRef: Document | undefined,
 ): () => void {
   if (!documentRef) return () => undefined;
-  const links: HTMLLinkElement[] = [];
+  const links: HTMLStyleElement[] = [];
   for (const href of asset.styles) {
-    const link = documentRef.createElement("link");
-    link.rel = "stylesheet";
-    link.href = href;
+    const link = documentRef.createElement("style");
+    link.textContent = `${CSS_LAYER_ORDER}\n@import url("${href.replace(/[\\"]/g, "\\$&")}") layer(base);`;
     link.dataset.polythWebPackageStyle = `${asset.id}:${href}`;
     documentRef.head.appendChild(link);
     links.push(link);

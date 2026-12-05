@@ -97,7 +97,6 @@ export const ptBR: JudgmentMessages = {
   "judgment.uses.title": "Usos",
   "judgment.uses.hint": "Recursos que podem consultar o Judgment. O Judgment apenas aconselha; cada recurso decide o que fazer com a resposta.",
   "judgment.uses.offNote": "O Judgment está desativado, então esses recursos usam seus padrões seguros. Ative “Usar o Judgment” acima para alterá-los.",
-  "judgment.uses.saveFailed": "Não foi possível salvar essa alteração",
   "judgment.uses.emptyTitle": "Nenhum recurso usa o Judgment ainda",
   "judgment.uses.emptyBody": "Os recursos que podem usar o Judgment aparecem aqui quando seus pacotes são ativados.",
   "judgment.uses.fitsLocalModel": "Compatível com modelo local",

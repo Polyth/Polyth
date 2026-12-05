@@ -203,7 +203,8 @@ docker run -d --name polyth-reports --restart unless-stopped \
 The production deployment (`reports.polyth.app`) follows this shape: the bundle in
 `/opt/polyth-reports/app`, keys in `/opt/polyth-reports/keys`, state in
 `/opt/polyth-reports/data`, container `polyth-reports` on `127.0.0.1:8788`, and an
-Apache vhost that forwards only `/v1/report` and `/v1/health` (body limit
+Apache vhost that forwards only `/v1/report`, `/v1/health`, `/v1/feedback`,
+`/v1/feedback/forget`, the inbox page `/inbox` and `/v1/inbox/*` (body limit
 2 400 000 bytes, 40 s timeout, no client addresses in its access log). Root-owned
 helpers place the secrets from stdin only, never from arguments, and print only
 `saved` or a validation error; the relay re-reads them without a restart:
@@ -239,16 +240,31 @@ result. Answers: `received` 200 with the `ref` shown to the person, `invalid` 40
   user. Stage 2 (per-install quotas, proof of work, verified contact) is not built.
 - **Forget.** `POST /v1/feedback/forget` with `{version: 1, install}` deletes everything
   stored under that pseudonym and answers `forgotten` with the count.
-- **Inbox.** The team reads with an inbox token (the scrypt record `inbox.scrypt` in the
-  keys folder; written like the tester password with `hash-password`; more than the
-  failure limit per address in 10 minutes answers `429`): `GET /v1/inbox` (filter by `kind`, `status`, `role`, `days`;
+- **Inbox.** The team reads with an inbox key. The admin key is the scrypt record
+  `inbox.scrypt` in the keys folder (written like the tester password with
+  `hash-password`; rotated only by rewriting that file). Team keys live in `feedback.db`
+  table `inbox_keys` (id, label, scrypt record, created/revoked; a revoked row stays for
+  its history and its id is never reused). Only the admin key may `GET /v1/inbox/keys`
+  (every key with the addresses it was used from), `POST /v1/inbox/keys` (`{id, label}`;
+  answers the token `<id>.<43 random chars>` once, stores only its scrypt record) and
+  `POST /v1/inbox/keys/<id>/revoke`; a team key gets `403` there. `GET /v1/inbox/me` names
+  the key in use. Every accepted request updates table `inbox_access` (key, address,
+  first/last seen, hits); `report-relay.mjs inbox-access --data <dir>` prints it. More than
+  the failure limit per address in 10 minutes answers `429`. Routes: `GET /v1/inbox` (filter by `kind`, `status`, `role`, `days`;
   paged), `GET /v1/inbox/summary` (counts by kind, status and role, for
   the PM), `GET /v1/inbox/<ref>`, `GET /v1/inbox/<ref>/screenshot`, `POST /v1/inbox/<ref>`
   (status `new|seen|planned|done|dropped|keep` and a team note) and
   `POST /v1/inbox/<ref>/github` (files that feedback as an issue in the private reports
   repository; the text is quoted and `@`/`#` neutralised as for bug reports). The proxy
-  must forward `/v1/feedback`, `/v1/feedback/forget` and `/v1/inbox/*` in addition to
-  `/v1/report` and `/v1/health`; the inbox should be reachable only by the team.
+  must forward `/v1/feedback`, `/v1/feedback/forget`, `/inbox` and `/v1/inbox/*` in
+  addition to `/v1/report` and `/v1/health`; the token is the only lock on the inbox.
+- **Inbox page.** `GET /inbox` (`src/inboxPage.ts`) is one self-contained page over that
+  API: totals, filters, the list, a detail with the screenshot, status, note and "File to
+  GitHub", and for the admin key a "Keys" view (create a key, shown once; revoke; every
+  key's addresses). It holds no data; the token is typed on the page and kept in the tab's
+  `sessionStorage` only. Feedback text is untrusted, so the page builds every node with
+  `textContent`, and its CSP allows only its own script and style (by hash), same-origin
+  fetches and `blob:` images, with no framing (`test/feedback.test.ts` checks both).
 - **Privacy.** The intake logs `{route, result, status, latencyMs}` only: never text,
   contact, profile, screenshot, pseudonym or source address.
 

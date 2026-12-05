@@ -5,19 +5,21 @@
   "description": "Release-only tooling kept out of the root install: installer packaging, Capacitor CLI and icon rasterizing. Install with `npm run release-tools:install`.",
   "license": "Apache-2.0",
   "dependencies": {
-    "@capacitor/cli": "8.6.2",
+    "@capacitor/cli": "8.6.3",
     "electron-builder": "26.18.0",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "tar": "file:./tar-compat"
   },
   "overrides": {
+    "tar": "$tar",
     "js-yaml": "4.3.2",
     "xcode": {
       "uuid": "11.1.1"
     },
-    "minimatch@^10.2.5": "11.0.5",
+    "minimatch@^10.2.5": "11.0.10",
     "rimraf@^6.0.1": "6.1.4",
     "@electron/universal": {
-      "minimatch": "11.0.5"
+      "minimatch": "11.0.10"
     }
   }
 }

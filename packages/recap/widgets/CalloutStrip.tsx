@@ -173,7 +173,7 @@ export default function CalloutStrip({ host, sessionId }: { host: WebPackageHost
           <span className="callout-title">{tr("callouts.title")}</span>
           {!collapsed && open.length > 0 ? <span className="callout-total">{open.length}</span> : null}
           {collapsed ? (
-            <span className="callout-tally">
+            <span className="callout-tally ui-meta">
               {tally.map(([kind, count]) => (
                 <span key={kind} className={`callout-count callout-${kind}`} data-urgent={URGENT.has(kind) || undefined}>
                   {tr(`callouts.kind.${kind}`)} <span className="callout-count-n">{count}</span>

@@ -59,7 +59,7 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
 }
@@ -242,7 +242,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 650;
   line-height: var(--font-meta-lh);
@@ -494,7 +494,7 @@
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-surface);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: var(--inset-hi);
 }
 .planner .planner-welcome-title {
@@ -932,7 +932,7 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
   white-space: nowrap;
@@ -1089,8 +1089,6 @@
   margin-inline-start: var(--conversation-frame-inline-start, 0px);
   margin-inline-end: var(--conversation-frame-inline-end, 0px);
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.2;
 }
 .planner-chat[data-open] { background-color: var(--planner-chat-tray); }
@@ -1152,10 +1150,6 @@
 }
 .planner-chat-title,
 .planner-chat-cadence {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   /* The ellipsis clips: give descenders their ink back without growing the row. */
   padding-block: 0.12em;
   margin-block: -0.12em;
@@ -1249,15 +1243,11 @@
 }
 .planner-chat-task-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .planner-chat-task-title {
-  min-width: 0;
-  overflow: hidden;
   /* A title in another script still lines up with the list's own edge. */
   text-align: match-parent;
   color: var(--text);
   font-size: var(--font-label);
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .planner-chat-task[data-state="idle"] .planner-chat-task-title { color: var(--text-dim); }
 .planner-chat-task-meta {
@@ -1323,8 +1313,6 @@ button.planner-chat-foot-open:focus-visible { outline: 2px solid var(--focus-rin
 .planner-run-fact {
   container: planner-run-fact / inline-size;
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .planner-run-fact-line {

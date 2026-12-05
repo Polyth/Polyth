@@ -11,10 +11,10 @@ import {
   widgetZoneFromSlot,
 } from "./widgetLayout.ts";
 
-export type WidgetSizeFilter = "all" | "small" | "medium" | "large";
-export type WidgetLibraryTab = "all" | "recommended" | "plugin" | "recent";
+type WidgetSizeFilter = "all" | "small" | "medium" | "large";
+type WidgetLibraryTab = "all" | "recommended" | "plugin" | "recent";
 
-export interface WidgetLibraryFilters {
+interface WidgetLibraryFilters {
   query: string;
   pluginId: string;
   size: WidgetSizeFilter;
@@ -26,7 +26,7 @@ export interface WidgetLibraryFilters {
   recommendedIds?: readonly string[];
 }
 
-export interface MissingWidgetPlaceholder {
+interface MissingWidgetPlaceholder {
   instanceId: string;
   definitionId: string;
   pluginId: string;
@@ -59,14 +59,14 @@ export function mergeRecommendedWidgetIds(
   return ids;
 }
 
-export function widgetSizeLabel(
+function widgetSizeLabel(
   widget: Pick<WidgetDef, "recommendedSize" | "defaultSize">,
 ): Exclude<WidgetSizeFilter, "all"> {
   const width = widget.recommendedSize?.w ?? widget.defaultSize?.w ?? 6;
   return width >= 9 ? "large" : width >= 5 ? "medium" : "small";
 }
 
-export function pluginDisplayName(widget: Pick<WidgetDef, "pluginId" | "pluginName">): string {
+function pluginDisplayName(widget: Pick<WidgetDef, "pluginId" | "pluginName">): string {
   if (widget.pluginName) return widget.pluginName;
   const special: Record<string, string> = {
     session: tr("widgets.widgetlibrary.coreWorkspace"),
@@ -86,7 +86,7 @@ export function pluginDisplayName(widget: Pick<WidgetDef, "pluginId" | "pluginNa
     ?? widget.pluginId.replace(/[-_]/g, " ").replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
-export interface WidgetPluginOption {
+interface WidgetPluginOption {
   id: string;
   label: string;
 }
@@ -229,36 +229,3 @@ export function missingWidgetPlaceholders(
   return missing;
 }
 
-const RECENT_WIDGETS_KEY = "polyth.recentWidgets";
-const recentWidgetListeners = new Set<() => void>();
-
-export function readRecentWidgets(): string[] {
-  try {
-    const value = JSON.parse(localStorage.getItem(RECENT_WIDGETS_KEY) ?? "[]") as unknown;
-    return Array.isArray(value)
-      ? [...new Set(value.filter((item): item is string => typeof item === "string"))].slice(0, 12)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-export function noteWidgetUsed(id: string): string[] {
-  const next = [id, ...readRecentWidgets().filter((item) => item !== id)].slice(0, 12);
-  try { localStorage.setItem(RECENT_WIDGETS_KEY, JSON.stringify(next)); } catch { /* private mode */ }
-  for (const listener of [...recentWidgetListeners]) listener();
-  return next;
-}
-
-export function replaceRecentWidgets(value: unknown): void {
-  const next = Array.isArray(value)
-    ? [...new Set(value.filter((item): item is string => typeof item === "string"))].slice(0, 12)
-    : [];
-  try { localStorage.setItem(RECENT_WIDGETS_KEY, JSON.stringify(next)); } catch { /* private mode */ }
-  for (const listener of [...recentWidgetListeners]) listener();
-}
-
-export function subscribeRecentWidgets(listener: () => void): () => void {
-  recentWidgetListeners.add(listener);
-  return () => { recentWidgetListeners.delete(listener); };
-}

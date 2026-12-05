@@ -20,7 +20,7 @@ export type ActivityBlockId =
   | "request"
   | "plan";
 
-export interface ActivityBlockDefinition {
+interface ActivityBlockDefinition {
   id: ActivityBlockId;
   /** The tab that shows the block when details open as tabs. */
   tab: ActivityTab;
@@ -52,12 +52,12 @@ export function activityBlock(id: ActivityBlockId): ActivityBlockDefinition {
   return DEFINITIONS.get(id)!;
 }
 
-export interface ActivityLayout {
+interface ActivityLayout {
   tab: ActivityTab;
   order: ActivityBlockId[];
 }
 
-export const DEFAULT_ACTIVITY_LAYOUT: ActivityLayout = { tab: "stats", order: [...DEFAULT_ACTIVITY_ORDER] };
+const DEFAULT_ACTIVITY_LAYOUT: ActivityLayout = { tab: "stats", order: [...DEFAULT_ACTIVITY_ORDER] };
 
 /** Every known block exactly once. Unknown and repeated ids are dropped; a
  *  block the record predates joins right after its nearest default

@@ -8,13 +8,13 @@ import { tr } from "../../../../apps/web/src/i18n/index.ts";
 /** Uploads travel base64 inside JSON: stay well under the 25 MiB body limit. */
 export const MAX_UPLOAD_BYTES = 18 * 1024 * 1024;
 
-export interface UploadOutcome {
+interface UploadOutcome {
   uploaded: string[];
   skipped: string[];
   failed: Array<{ name: string; reason: string }>;
 }
 
-export interface UploadRequest {
+interface UploadRequest {
   projectId: string;
   sessionId: string | null;
   repositoryId: string;
@@ -78,7 +78,7 @@ export function downloadUrl(projectId: string, path: string, sessionId: string |
   return `${api.filesRawUrl(projectId, path, sessionId ?? undefined, repositoryId)}&download=1`;
 }
 
-export interface ArchiveScope {
+interface ArchiveScope {
   projectId: string;
   sessionId: string | null;
   repositoryId: string | undefined;
@@ -90,7 +90,7 @@ export interface ArchiveScope {
 
 export type ArchiveRefusal = "empty" | "too-many" | "too-large" | "file-too-large";
 
-export interface ArchiveCheck {
+interface ArchiveCheck {
   name: string;
   files: number;
   bytes: number;
@@ -119,7 +119,7 @@ export async function checkArchive(scope: ArchiveScope, fetcher: typeof fetch = 
   return body;
 }
 
-export interface FlatListing { entries: FileEntry[]; truncated: boolean }
+interface FlatListing { entries: FileEntry[]; truncated: boolean }
 
 /** Every file under a folder in one request (the flat list view). */
 export async function listFiles(

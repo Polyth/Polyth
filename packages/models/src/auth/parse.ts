@@ -1,7 +1,7 @@
 import { authError } from "./errors.ts";
 import { safeHttpUrl } from "./url.ts";
 
-export type ParsedAuthorizationCode =
+type ParsedAuthorizationCode =
   | { ok: true; code: string }
   | { ok: false; error: ReturnType<typeof authError> };
 
@@ -43,7 +43,7 @@ export const parseAuthorizationCode = (input: string): ParsedAuthorizationCode =
   return { ok: true, code: trimmed };
 };
 
-export interface ExtractedDeviceFlow {
+interface ExtractedDeviceFlow {
   userCode?: string;
   verificationUri?: string;
   verificationUriComplete?: string;

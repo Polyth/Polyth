@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { resolveWorkspaceContext, type WorkspaceRepository } from "@polyth/contracts/workspace";
 import { api, type FileContentSearchHit } from "@polyth/session/web-api";
 import type { SurfaceComponentProps, WebResourceLinkProps, WebUiComponent } from "@polyth/web-sdk";
-import { openEditorFile, useStore, workspaceProjectId } from "../../../apps/web/src/store.ts";
+import { openEditorFile, useStore, workspaceProjectId, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import EmptyState, { ProjectRequiredEmpty } from "../../../apps/web/src/components/EmptyState.tsx";
 import { RepositoryScopePicker, Spinner, TextInput, WorkspaceSurfaceHeader } from "../../../apps/web/src/components/ui/index.ts";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
@@ -14,7 +14,7 @@ const safeSearchPath = (value: string): boolean => Boolean(value)
   && !value.includes("\0") && !value.includes("\\") && !value.startsWith("/")
   && !/^[A-Za-z]:/.test(value) && !value.split("/").some((segment) => !segment || segment === "..");
 
-export interface WorkspaceSearchGroup {
+interface WorkspaceSearchGroup {
   repository: WorkspaceRepository;
   hits: FileContentSearchHit[];
   truncated: boolean;
@@ -26,7 +26,7 @@ const errorMessage = (error: unknown): string =>
 
 /** Keep one result/error row per repository so a partial workspace failure is
  * visible and cannot be mistaken for an empty search. */
-export async function fetchWorkspaceSearch(
+async function fetchWorkspaceSearch(
   projectId: string,
   sessionId: string | null,
   repositories: readonly WorkspaceRepository[],
@@ -63,7 +63,7 @@ export default function WorkspaceSearch({
   resourceLink: ResourceLink,
 }: SurfaceComponentProps & { resourceLink?: WebUiComponent<WebResourceLinkProps> }) {
   const storeProjectId = useStore(workspaceProjectId);
-  const storeSessionId = useStore((state) => state.activeSessionId);
+  const storeSessionId = useStore(workspaceSessionId);
   const projectId = scopedProjectId === undefined ? storeProjectId : scopedProjectId;
   const sessionId = scopedSessionId === undefined ? storeSessionId : scopedSessionId;
   const project = useStore((state) => state.projectRegistry.projects.find((candidate) => candidate.id === projectId));
@@ -197,7 +197,7 @@ export default function WorkspaceSearch({
           </div>
         </div>}
       />
-      <div className="workspace-search-state" aria-live="polite">
+      <div className="workspace-search-state ui-meta" aria-live="polite">
         {loading && <><Spinner /> <span>{tr("wsearch.searching")}</span></>}
         {!loading && requestError && <span className="workspace-search-error" role="alert">{requestError}</span>}
         {!loading && !requestError && scopeError && <span className="workspace-search-error" role="alert">{scopeError}</span>}
@@ -229,8 +229,8 @@ export default function WorkspaceSearch({
                     mode="range"
                   >
                     <span className="workspace-search-result-location">
-                      <span className="workspace-search-result-path">{hit.path}</span>
-                      <span className="workspace-search-result-line">{hit.line}:{hit.column}</span>
+                      <span className="workspace-search-result-path ui-ellipsis">{hit.path}</span>
+                      <span className="workspace-search-result-line ui-meta">{hit.line}:{hit.column}</span>
                     </span>
                     <code>{hit.preview}</code>
                   </ResourceLink>
@@ -250,8 +250,8 @@ export default function WorkspaceSearch({
                   title={tr("wsearch.openAt", { path: hit.path, line: hit.line })}
                 >
                   <span className="workspace-search-result-location">
-                    <span className="workspace-search-result-path">{hit.path}</span>
-                    <span className="workspace-search-result-line">{hit.line}:{hit.column}</span>
+                    <span className="workspace-search-result-path ui-ellipsis">{hit.path}</span>
+                    <span className="workspace-search-result-line ui-meta">{hit.line}:{hit.column}</span>
                   </span>
                   <code>{hit.preview}</code>
                 </button>

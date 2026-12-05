@@ -2,6 +2,7 @@
 // `extra-keys` syntax) and the URL picker (Termux "Select URL").
 import { useMemo, useState } from "react";
 import { parseExtraKeys, TERMUX_DEFAULT_EXTRA_KEYS } from "./terminal/extraKeys.ts";
+import { openTerminalUrl } from "./terminal/openLink.ts";
 import { copyText } from "../../../apps/web/src/utils.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
@@ -14,7 +15,7 @@ import {
   Textarea,
 } from "../../../apps/web/src/components/ui/index.ts";
 
-export interface ExtraKeysEditorProps {
+interface ExtraKeysEditorProps {
   value: string | null;
   onSave: (value: string | null) => void;
   onClose: () => void;
@@ -43,7 +44,7 @@ export function ExtraKeysEditor({ value, onSave, onClose }: ExtraKeysEditorProps
         </>
       }
     >
-      <p className="term-dialog-note">{tr("terminalview.extraKeysHelp")}</p>
+      <p className="term-dialog-note ui-meta">{tr("terminalview.extraKeysHelp")}</p>
       <Textarea
         className="term-extra-keys-source"
         value={draft}
@@ -58,7 +59,7 @@ export function ExtraKeysEditor({ value, onSave, onClose }: ExtraKeysEditorProps
         onChange={(event) => setDraft(event.target.value)}
       />
       {parsed.ok ? (
-        <p className="term-dialog-note" role="status">
+        <p className="term-dialog-note ui-meta" role="status">
           {tr("terminalview.extraKeysSummary", { rows: parsed.layout.length, keys: parsed.layout.reduce((n, row) => n + row.length, 0) })}
         </p>
       ) : (
@@ -71,7 +72,7 @@ export function ExtraKeysEditor({ value, onSave, onClose }: ExtraKeysEditorProps
   );
 }
 
-export interface UrlSheetProps {
+interface UrlSheetProps {
   urls: readonly string[];
   onClose: () => void;
 }
@@ -80,7 +81,7 @@ export function UrlSheet({ urls, onClose }: UrlSheetProps) {
   return (
     <ResponsiveOverlay open onClose={onClose} title={tr("terminalview.selectUrl")} phone="sheet" desktop="dialog" className="term-url-sheet">
       {urls.length === 0 ? (
-        <p className="term-dialog-note">{tr("terminalview.noUrls")}</p>
+        <p className="term-dialog-note ui-meta">{tr("terminalview.noUrls")}</p>
       ) : (
         <ul className="term-url-list">
           {urls.map((url) => (
@@ -98,7 +99,7 @@ export function UrlSheet({ urls, onClose }: UrlSheetProps) {
                 size="sm"
                 variant="ghost"
                 label={tr("terminalview.openValue", { value: url })}
-                onClick={() => { window.open(url, "_blank", "noopener,noreferrer"); onClose(); }}
+                onClick={() => { openTerminalUrl(url); onClose(); }}
               />
             </li>
           ))}

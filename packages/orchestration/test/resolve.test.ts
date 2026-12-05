@@ -17,7 +17,6 @@ const flash = m("antigravity", "antigravity", "gemini-3.8-flash", { maxConcurren
 const sonnet = m("claude", "anthropic", "sonnet");
 const ds = m("pi", "opencode-go", "deepseek-v4.1-flash");
 const opus = m("claude", "anthropic", "opus");
-const grok = m("cursor", "cursor", "grok-4.7");
 
 const policy = (): RoutingPolicy => parsePolicy({
   ...DEFAULT_POLICY,

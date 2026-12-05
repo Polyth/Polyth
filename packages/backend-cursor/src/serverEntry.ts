@@ -268,6 +268,7 @@ export default function registerPackage(host: ServerPackageHost) {
     const accounts = createHarnessAccountFamily({
         family: "cursor",
         label: "Cursor",
+        relay: { policy: "tolerated" },
         packageId: "backend-cursor",
         storageDir: host.storageDir,
         deployment: host.deployment,
@@ -284,6 +285,8 @@ export default function registerPackage(host: ServerPackageHost) {
                     bundled: [join(homedir(), ".cursor", "skills-cursor")],
                 }),
             });
+            // Usage reads this account's own login, `<XDG_CONFIG_HOME>/cursor/auth.json`.
+            if (account) provider.limitsAccount = () => ({ family: "cursor", configDir: accountConfigRoot(account) });
             return provider;
         },
         status: cursorAccountStatus,

@@ -14,7 +14,7 @@ import { createSmallModelCliRunner, type SmallModelCliRunner } from "@polyth/har
 // itself stays in the user message.
 const UTILITY_SYSTEM_PROMPT = "You are a text utility, not a coding agent. You have no tools and cannot read files or run commands, so never explore or plan. Follow the instructions in the user message and reply with only the requested text.";
 
-export interface PiSmallModelRunnerOptions {
+interface PiSmallModelRunnerOptions {
   command: string;
   cwd: string;
   env?: NodeJS.ProcessEnv;
@@ -22,7 +22,7 @@ export interface PiSmallModelRunnerOptions {
   spawnProcess?: Parameters<typeof createSmallModelCliRunner>[0]["spawnProcess"];
 }
 
-export type PiSmallModelRunner = SmallModelCliRunner;
+type PiSmallModelRunner = SmallModelCliRunner;
 
 export function createPiSmallModelRunner(options: PiSmallModelRunnerOptions): PiSmallModelRunner {
   return createSmallModelCliRunner({

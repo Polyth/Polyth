@@ -94,6 +94,9 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "components/ProjectGlyph.tsx",
   "components/mobile/sheetTrigger.ts",
   "components/mobile/Sheet.tsx",
+  // A page that replaces Chat on a phone (an agent's) opens the Navigator the
+  // way Chat's menu does: the keyboard goes down before it slides in.
+  "components/mobile/openPhoneLayer.ts",
   "components/MoveControls.tsx",
   "components/Picker.tsx",
   "components/settings/parts.tsx",
@@ -308,6 +311,8 @@ const GENERIC_PACKAGE_IMPORTS = new Map<string, ReadonlySet<string>>([
   ["packages/sandbox/extensionCommands.tsx", new Set(["@polyth/commands/catalog"])],
   // Settings pages render the composer's shared model picker; the primitive
   // stays one implementation instead of a settings-only fork.
+  // The composer's model picker, split out of Composer.tsx.
+  ["components/composer/ModelControl.tsx", new Set(["@polyth/models/model-picker"])],
   ["components/settings/SessionsPage.tsx", new Set(["@polyth/models/model-picker", "@polyth/models/runtime-catalog"])],
   ["components/settings/pages.tsx", new Set(["@polyth/models/model-picker"])],
   ["components/settings/UserDetail.tsx", new Set(["@polyth/models/model-picker"])],

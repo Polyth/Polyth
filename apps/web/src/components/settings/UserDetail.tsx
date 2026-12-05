@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   GUARDRAIL_DEFAULT_GRANTS,
   GUARDRAIL_GRANTABLE,
@@ -13,7 +13,7 @@ import {
   type Project,
   type SpaceRole,
 } from "@polyth/contracts";
-import { api } from "@polyth/session/web-api";
+import { api, errorCodeOf, httpStatusOf } from "@polyth/session/web-api";
 import ModelPicker from "@polyth/models/model-picker";
 import {
   ACCOUNT_LOGIN_MAX,
@@ -24,8 +24,12 @@ import {
   accountGuardrails,
   accountLimits,
   accountPermissions,
+  deleteAccount,
   disableAccount,
+  inviteAccount,
+  pendingInvitation,
   renameAccount,
+  revokeInvitation,
   resetAccountPassword,
   setAccountGuardrails,
   setAccountLimits,
@@ -37,6 +41,7 @@ import {
 } from "../../accounts.ts";
 import { grantSpaceMember, revokeSpaceMember, type CurrentSpaceAccess } from "../../spaceAccess.ts";
 import { confirmAlert } from "../../alerts.ts";
+import { invitationUrl } from "../../invitationLink.ts";
 import {
   Badge,
   Button,
@@ -48,7 +53,7 @@ import {
   TextInput,
 } from "../ui/index.ts";
 import { isImeComposing } from "../input/editorCore.ts";
-import { BackIcon, CopyIcon, RefreshIcon } from "../ui/icons.ts";
+import { BackIcon, CopiedIcon, CopyIcon, RefreshIcon } from "../ui/icons.ts";
 import {
   CheckGroup,
   EmptyState,
@@ -57,17 +62,16 @@ import {
   NumberField,
   ReadonlyRow,
   Row,
-  SaveBar,
   Section,
   Seg,
+  SettingsConflictNote,
   SettingsTabs,
   Toggle,
-  type SaveStatusState,
+  useSettingsDocument,
 } from "./parts.tsx";
 import {
   addModel,
   buildGuardrails,
-  draftChanged,
   draftFrom,
   extraGrantChoices,
   grantLabel,
@@ -85,12 +89,12 @@ import {
   DEFAULT_MESSAGES_PER_DAY,
   generatePassphrase,
   initials,
-  limitsChanged,
   limitsDraftFrom,
   limitsProblem,
   makeFirst,
   MIN_PASSWORD_LENGTH,
   roleText,
+  shareableAddress,
   toggleId,
   usageLine,
   type LimitsDraft,
@@ -117,11 +121,14 @@ interface Props {
   onBack: () => void;
   /** Re-read accounts and memberships after a change. */
   onChanged: () => Promise<void>;
-  /** The account is gone from management (disabled); return to the list. */
+  /** The account is gone from management (disabled or deleted); return to the list. */
   onRemoved: (message: string) => void;
   /** A result from the list (e.g. "created") to show until the next action. */
   welcome?: string | undefined;
 }
+
+const formatDay = (at: number): string =>
+  new Date(at).toLocaleDateString(getLocale(), { day: "numeric", month: "long" });
 
 const formatPrivateSize = (bytes: number): string => {
   const [value, unit] = bytes >= 1024 ** 3 ? [bytes / 1024 ** 3, "gigabyte"]
@@ -135,10 +142,6 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
   const [limitsDto, setLimitsDto] = useState<AccountLimitsDto | null>(null);
   const [guardDto, setGuardDto] = useState<AccountGuardrailsDto | null>(null);
   const [permissionsDto, setPermissionsDto] = useState<AccountPermissionsDto | null>(null);
-  const [limitsInitial, setLimitsInitial] = useState<LimitsDraft | null>(null);
-  const [limitsDraft, setLimitsDraft] = useState<LimitsDraft | null>(null);
-  const [guardInitial, setGuardInitial] = useState<GuardrailDraft | null>(null);
-  const [guardDraft, setGuardDraft] = useState<GuardrailDraft | null>(null);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [harnesses, setHarnesses] = useState<HarnessChoice[] | null>(null);
   const [catalog, setCatalog] = useState<ModelDescriptor[] | null>(null);
@@ -153,21 +156,56 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(
     welcome ? { tone: "success", text: welcome } : null,
   );
-  const [saveStatus, setSaveStatus] = useState<SaveStatusState>("idle");
-  const [saveError, setSaveError] = useState<string | undefined>(undefined);
   const [nameDraft, setNameDraft] = useState(name);
   const [loginDraft, setLoginDraft] = useState(account.login ?? "");
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [tab, setTab] = useState<DetailTab>("access");
 
   useEffect(() => { setNameDraft(name); }, [name]);
-  // "Saved" is a moment, not a state: the bar folds away once it has been read.
-  useEffect(() => {
-    if (saveStatus !== "saved") return;
-    const timer = setTimeout(() => setSaveStatus("idle"), 2400);
-    return () => clearTimeout(timer);
-  }, [saveStatus]);
   useEffect(() => { setLoginDraft(account.login ?? ""); }, [account.login]);
+
+  // Restrictions autosave (docs/dev/ui.md §4.5): limits and guardrails are
+  // two revisioned records, each with its own queue. A required re-auth that
+  // the owner cancels puts the change back and says so.
+  const reauthSave = async <T,>(action: () => Promise<T>): Promise<T> => {
+    try {
+      return await withReauth(action);
+    } catch (cause) {
+      if (isReauthCancelled(cause)) throw Object.assign(new Error(tr("settings.autosave.reauthCancelled")), { status: 400 });
+      throw Object.assign(new Error(accountErrorText(cause)), { status: httpStatusOf(cause), code: errorCodeOf(cause) });
+    }
+  };
+  const limitsDoc = useSettingsDocument<LimitsDraft>({
+    id: `core.account-limits.${account.id}`,
+    load: async () => {
+      const dto = await accountLimits(account.id);
+      return { value: limitsDraftFrom(dto.limits), revision: dto.revision };
+    },
+    save: async (draft, revision) => {
+      const saved = await reauthSave(() => setAccountLimits(account.id, buildLimits(draft), Number(revision)));
+      setLimitsDto(saved);
+      void onChanged();
+      return { value: limitsDraftFrom(saved.limits), revision: saved.revision };
+    },
+    validate: (draft) => limitsProblem(draft),
+  });
+  const guardDoc = useSettingsDocument<GuardrailDraft>({
+    id: `core.account-guardrails.${account.id}`,
+    load: async () => {
+      const dto = await accountGuardrails(account.id);
+      return { value: draftFrom(dto.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS), revision: dto.revision };
+    },
+    save: async (draft, revision) => {
+      const saved = await reauthSave(() => setAccountGuardrails(account.id, buildGuardrails(draft, GUARDRAIL_DEFAULT_GRANTS), Number(revision)));
+      setGuardDto(saved);
+      void onChanged();
+      return { value: draftFrom(saved.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS), revision: saved.revision };
+    },
+  });
+  const limitsDraft = limitsDoc.value ?? null;
+  const guardDraft = guardDoc.value ?? null;
+  const docsRef = useRef({ limitsDoc, guardDoc });
+  docsRef.current = { limitsDoc, guardDoc };
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -181,12 +219,10 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       setLimitsDto(limits);
       setGuardDto(guard);
       setPermissionsDto(permissions);
-      const nextLimits = limitsDraftFrom(limits.limits);
-      setLimitsInitial(nextLimits);
-      setLimitsDraft(nextLimits);
-      const nextGuard = draftFrom(guard.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS);
-      setGuardInitial(nextGuard);
-      setGuardDraft(nextGuard);
+      // A fresh read also refreshes a record kept from an earlier visit;
+      // unconfirmed edits stay on top of it.
+      docsRef.current.limitsDoc.applyRemote({ value: limitsDraftFrom(limits.limits), revision: limits.revision });
+      docsRef.current.guardDoc.applyRemote({ value: draftFrom(guard.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS), revision: guard.revision });
     } catch (cause) {
       setLoadError(cause);
     }
@@ -215,6 +251,31 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
   const canEditMembership = !!spaceAccess?.canManageMembers && !isDisabled
     && (spaceAccess.role === "owner" || membership?.role !== "owner");
   const accessValue: AccessChoice = membership?.role ?? "none";
+  /** Someone else can be invited or deleted here; the owner and you can't. */
+  const canDelete = !account.managed && !account.current && !account.instanceOwner;
+  const canInvite = canDelete && !!account.login && !isDisabled && !isSuspended;
+
+  // The account's one-time invitation link: when it stops working, and the
+  // link itself only right after it was made (the server keeps just a hash).
+  const [inviteUntil, setInviteUntil] = useState<number | null>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copiedTimer.current) clearTimeout(copiedTimer.current); }, []);
+  useEffect(() => {
+    setInviteUntil(null);
+    setInviteLink(null);
+    if (!canInvite) return;
+    let live = true;
+    void pendingInvitation(account.id).then((until) => { if (live) setInviteUntil(until); }, () => undefined);
+    return () => { live = false; };
+  }, [account.id, canInvite]);
+
+  const failed = (cause: unknown) => {
+    setNotice({ tone: "error", text: accountErrorText(cause) });
+    // Changed somewhere else: read it again so the next try uses it.
+    if (errorCodeOf(cause) === "conflict" || httpStatusOf(cause) === 409) void onChanged();
+  };
 
   const run = async (action: () => Promise<void>, success: string) => {
     setBusy(true);
@@ -224,7 +285,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       setNotice({ tone: "success", text: success });
       await onChanged();
     } catch (cause) {
-      if (!isReauthCancelled(cause)) setNotice({ tone: "error", text: accountErrorText(cause) });
+      if (!isReauthCancelled(cause)) failed(cause);
     } finally {
       setBusy(false);
     }
@@ -319,9 +380,75 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       await withReauth(() => disableAccount(account));
       onRemoved(tr("settings.users.disabledDone", { name }));
     } catch (cause) {
-      if (!isReauthCancelled(cause)) setNotice({ tone: "error", text: accountErrorText(cause) });
+      if (!isReauthCancelled(cause)) failed(cause);
       setBusy(false);
     }
+  };
+
+  const remove = async () => {
+    const ok = await confirmAlert(
+      tr("settings.users.deleteBody", { name }),
+      { title: tr("settings.users.deleteTitle", { name }), confirmLabel: tr("settings.users.deleteAccount"), destructive: true },
+    );
+    if (!ok) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await withReauth(() => deleteAccount(account.id));
+      onRemoved(tr("settings.users.deletedDone", { name }));
+    } catch (cause) {
+      if (!isReauthCancelled(cause)) {
+        const spaces = (cause as { spaces?: unknown } | null)?.spaces;
+        setNotice({
+          tone: "error",
+          text: Array.isArray(spaces) && spaces.length > 0
+            ? tr("settings.users.deleteSoleOwner", { name, spaces: spaces.join(", ") })
+            : accountErrorText(cause),
+        });
+        // An erase that stopped half-way leaves the account disabled.
+        void onChanged();
+      }
+      setBusy(false);
+    }
+  };
+
+  const issueInvitation = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const issued = await withReauth(() => inviteAccount(account.id));
+      const pageOrigin = typeof location === "undefined" ? "" : location.origin;
+      setInviteLink(invitationUrl(issued.url, pageOrigin, shareableAddress) ?? issued.url);
+      setInviteUntil(issued.expiresAt);
+      setLinkCopied(false);
+    } catch (cause) {
+      if (!isReauthCancelled(cause)) failed(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revokeInvite = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await withReauth(() => revokeInvitation(account.id));
+      setInviteUntil(null);
+      setInviteLink(null);
+      setNotice({ tone: "success", text: tr("settings.users.invite.revoked", { name }) });
+    } catch (cause) {
+      if (!isReauthCancelled(cause)) failed(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyInvite = (link: string) => {
+    void navigator.clipboard?.writeText(link).then(() => {
+      setLinkCopied(true);
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setLinkCopied(false), 2400);
+    }, () => undefined);
   };
 
   const erasePrivate = async () => {
@@ -337,7 +464,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       setNotice({ tone: "success", text: tr("settings.users.privateDataErased", { name }) });
       setPrivateBytes(await privateDataBytes(account.id));
     } catch (cause) {
-      if (!isReauthCancelled(cause)) setNotice({ tone: "error", text: accountErrorText(cause) });
+      if (!isReauthCancelled(cause)) failed(cause);
     } finally {
       setBusy(false);
     }
@@ -345,64 +472,8 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
 
   // ------------------------------------------------------------- restrictions
 
-  const dirtyLimits = !!limitsDraft && !!limitsInitial && limitsChanged(limitsDraft, limitsInitial);
-  const dirtyGuard = !!guardDraft && !!guardInitial && draftChanged(guardDraft, guardInitial);
-  const dirty = dirtyLimits || dirtyGuard;
-  const problem = limitsDraft ? limitsProblem(limitsDraft) : null;
-
-  const saveRestrictions = async () => {
-    if (!limitsDraft || !guardDraft || !limitsDto || !guardDto || !dirty) return;
-    if (problem) { setSaveStatus("error"); setSaveError(problem); return; }
-    setBusy(true);
-    setSaveStatus("saving");
-    setSaveError(undefined);
-    setNotice(null);
-    try {
-      // Each write is its own revisioned request; a later failure keeps the
-      // earlier one saved and only the rest stays dirty.
-      if (dirtyLimits) {
-        const saved = await withReauth(() => setAccountLimits(account.id, buildLimits(limitsDraft), limitsDto.revision));
-        setLimitsDto(saved);
-        const next = limitsDraftFrom(saved.limits);
-        setLimitsInitial(next);
-        setLimitsDraft(next);
-      }
-      if (dirtyGuard) {
-        const saved = await withReauth(() => setAccountGuardrails(
-          account.id, buildGuardrails(guardDraft, GUARDRAIL_DEFAULT_GRANTS), guardDto.revision,
-        ));
-        setGuardDto(saved);
-        const next = draftFrom(saved.guardrails, GUARDRAIL_GRANTABLE, GUARDRAIL_DEFAULT_GRANTS);
-        setGuardInitial(next);
-        setGuardDraft(next);
-      }
-      setSaveStatus("saved");
-      await onChanged();
-    } catch (cause) {
-      if (isReauthCancelled(cause)) setSaveStatus("idle");
-      else { setSaveStatus("error"); setSaveError(accountErrorText(cause)); }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const discard = () => {
-    setLimitsDraft(limitsInitial);
-    setGuardDraft(guardInitial);
-    setSaveStatus("idle");
-    setSaveError(undefined);
-  };
-
-  const updateLimits = (patch: Partial<LimitsDraft>) => {
-    if (!limitsDraft) return;
-    setLimitsDraft({ ...limitsDraft, ...patch });
-    setSaveStatus("idle");
-  };
-  const updateGuard = (patch: Partial<GuardrailDraft>) => {
-    if (!guardDraft) return;
-    setGuardDraft({ ...guardDraft, ...patch });
-    setSaveStatus("idle");
-  };
+  const updateLimits = (patch: Partial<LimitsDraft>) => limitsDoc.set(patch);
+  const updateGuard = (patch: Partial<GuardrailDraft>) => guardDoc.set(patch);
 
   // Saved ids that are not projects of this Space (another Space, or removed).
   const otherProjectIds = useMemo(() => {
@@ -500,7 +571,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                 </Row>
               )}
               {guardDto?.guardrails && (accessValue === "admin" || accessValue === "owner") && (
-                <p className="user-detail-note">{tr("settings.users.protectedAdminNote")}</p>
+                <p className="user-detail-note ui-meta">{tr("settings.users.protectedAdminNote")}</p>
               )}
             </Section>
             {!guardDraft || !limitsDraft ? (
@@ -647,7 +718,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                       onChange={(next) => updateLimits({ projects: [...next, ...otherProjectIds] })}
                     />
                     {otherProjectIds.length > 0 && (
-                      <p className="user-detail-note">
+                      <p className="user-detail-note ui-meta">
                         {tr(
                           new Intl.PluralRules(getLocale()).select(otherProjectIds.length) === "one"
                             ? "settings.users.otherSpaceProjectsOne"
@@ -659,7 +730,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                         </Button>
                       </p>
                     )}
-                    <p className="user-detail-note">{tr("settings.users.projectsLockedNote")}</p>
+                    <p className="user-detail-note ui-meta">{tr("settings.users.projectsLockedNote")}</p>
                   </div>
                 )
               )}
@@ -735,7 +806,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                         );
                       })}
                     </ul>
-                    <p className="user-detail-note">{tr("settings.users.assistantsDefaultNote")}</p>
+                    <p className="user-detail-note ui-meta">{tr("settings.users.assistantsDefaultNote")}</p>
                   </div>
                 )
               )}
@@ -761,7 +832,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                 onChange={(chatsPerDay) => updateLimits({ chatsPerDay })}
               />
               {limitsDto && !limitsDto.limits && (
-                <p className="user-detail-note">{tr("settings.users.usageCountedNote")}</p>
+                <p className="user-detail-note ui-meta">{tr("settings.users.usageCountedNote")}</p>
               )}
             </Section>
           </>
@@ -828,6 +899,45 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
               ) : null}
             </Section>
 
+            {canInvite && (
+              <Section title={tr("settings.users.invite.section")}>
+                <Row
+                  label={tr("settings.users.invite.link")}
+                  hint={inviteUntil !== null
+                    ? tr("settings.users.invite.pendingHint", { until: formatDay(inviteUntil) })
+                    : tr("settings.users.invite.hint", { name })}
+                >
+                  <span className="user-detail-inline">
+                    {inviteUntil !== null && (
+                      <Button size="sm" variant="quiet" disabled={busy} onClick={() => void revokeInvite()}>{tr("settings.users.invite.revoke")}</Button>
+                    )}
+                    <Button size="sm" variant="quiet" disabled={busy} onClick={() => void issueInvitation()}>
+                      {tr(inviteUntil !== null ? "settings.users.invite.renew" : "settings.users.invite.create")}
+                    </Button>
+                  </span>
+                </Row>
+                {inviteLink && (
+                  <Row layout="stacked" label={tr("settings.users.invite.send")} hint={tr("settings.users.invite.sendHint", { name })}>
+                    <span className="user-detail-inline user-detail-link">
+                      <TextInput
+                        uiSize="sm"
+                        readOnly
+                        dir="ltr"
+                        value={inviteLink}
+                        aria-label={tr("settings.users.invite.link")}
+                        onFocus={(event) => event.currentTarget.select()}
+                      />
+                      <IconButton
+                        icon={linkCopied ? CopiedIcon : CopyIcon}
+                        label={tr(linkCopied ? "settings.users.wizard.copied" : "settings.users.wizard.copyLink")}
+                        onClick={() => copyInvite(inviteLink)}
+                      />
+                    </span>
+                  </Row>
+                )}
+              </Section>
+            )}
+
             {!account.managed && !isDisabled && account.login && (
               <Section title={tr("settings.users.password")}>
                 <Row label={tr("settings.users.setNewPassword")} hint={tr("settings.users.setNewPasswordHint", { name })}>
@@ -836,11 +946,28 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
               </Section>
             )}
 
-            {!account.managed && !isDisabled && (
-              <Section title={tr("settings.users.disableAccount")} tone="danger">
-                <Row label={tr("settings.users.disablePermanently")} hint={tr("settings.users.disablePermanentlyHint")}>
-                  <Button size="sm" variant="danger" disabled={busy} onClick={() => void disable()}>{tr("settings.users.disableAccount")}</Button>
-                </Row>
+            {(canDelete || (!account.managed && !isDisabled) || account.status === "disabled") && (
+              <Section
+                title={tr(canDelete
+                  ? "settings.users.removeAccount"
+                  : account.status === "disabled" ? "settings.users.privateDataErase" : "settings.users.disableAccount")}
+                tone="danger"
+              >
+                {!account.managed && !isDisabled && (
+                  <Row label={tr("settings.users.disablePermanently")} hint={tr("settings.users.disablePermanentlyHint")}>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => void disable()}>{tr("settings.users.disableAccount")}</Button>
+                  </Row>
+                )}
+                {account.status === "disabled" && (
+                  <Row label={tr("settings.users.privateDataErase")} hint={tr("settings.users.privateDataHint", { name })}>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => void erasePrivate()}>{tr("settings.users.privateDataErase")}</Button>
+                  </Row>
+                )}
+                {canDelete && (
+                  <Row label={tr("settings.users.deleteForGood")} hint={tr("settings.users.deleteHint", { name })}>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{tr("settings.users.deleteAccount")}</Button>
+                  </Row>
+                )}
               </Section>
             )}
 
@@ -851,32 +978,17 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                 </Row>
               </Section>
             )}
-
-            {account.status === "disabled" && (
-              <Section title={tr("settings.users.privateDataErase")} tone="danger">
-                <Row label={tr("settings.users.privateDataErase")} hint={tr("settings.users.privateDataHint", { name })}>
-                  <Button size="sm" variant="danger" disabled={busy} onClick={() => void erasePrivate()}>{tr("settings.users.privateDataErase")}</Button>
-                </Row>
-              </Section>
-            )}
           </>
         )}
       </SettingsTabs>
 
-      {/* Drafts span the Access and Limits tabs; their save follows you to any
-          tab and shows only while there is something to save or report. */}
-      {limitsDraft && guardDraft && (dirty || saveStatus !== "idle") && (
-        <div className="user-detail-savebar">
-          {problem && dirty && <Notice tone="warning">{problem}</Notice>}
-          <SaveBar
-            dirty={dirty}
-            saving={saveStatus === "saving"}
-            status={saveStatus}
-            {...(saveError ? { error: saveError } : {})}
-            saveLabel={tr("settings.pages.saveChanges")}
-            onSave={() => void saveRestrictions()}
-            onDiscard={discard}
-          />
+      {/* Restrictions span the Access and Limits tabs and save as they
+          change; what still needs the owner shows here on any tab. */}
+      {(limitsDoc.invalid || limitsDoc.conflicts.length > 0 || guardDoc.conflicts.length > 0) && (
+        <div className="user-detail-pending">
+          {limitsDoc.invalid && <Notice tone="warning">{tr("settings.autosave.invalid", { reason: limitsDoc.invalid })}</Notice>}
+          <SettingsConflictNote conflicts={limitsDoc.conflicts} onResolve={limitsDoc.resolve} />
+          <SettingsConflictNote conflicts={guardDoc.conflicts} onResolve={guardDoc.resolve} />
         </div>
       )}
 
@@ -916,7 +1028,7 @@ function DetailHeader({ name, account, accessValue, onBack, limited = false, gua
             {account.status === "suspended" && <Badge tone="warning">{tr("settings.users.paused")}</Badge>}
             {(account.status === "disabled" || account.status === "offboarding") && <Badge tone="danger">{tr("settings.users.disabled")}</Badge>}
           </div>
-          <span className="user-row-meta">
+          <span className="user-row-meta ui-meta">
             {account.login ? `@${account.login}` : tr("settings.users.noPasswordSignIn")}
             {" · "}
             {accessValue === "none" ? tr("settings.users.noAccessToSpace") : roleText(accessValue).label}
@@ -958,7 +1070,7 @@ function LimitRow({ label, toggleLabel, hint, value, fallback, disabled, onChang
 
 /** Owner sets a new password for someone else, with a generator for an
  *  easy-to-type passphrase. */
-export function PasswordDialog({ name, onClose, onSave, title, intro }: {
+function PasswordDialog({ name, onClose, onSave, title, intro }: {
   name: string;
   onClose: () => void;
   onSave: (password: string) => Promise<void>;

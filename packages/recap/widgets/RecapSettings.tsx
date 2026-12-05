@@ -1,55 +1,67 @@
-import { useEffect, useState } from "react";
-import { createApiTransport, isImeComposing, type WebPackageHost } from "@polyth/web-sdk";
+import { useEffect } from "react";
+import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import { Select, Switch } from "../../../apps/web/src/components/ui/index.ts";
-import { rememberAssistSettings, type AssistSettings as RecapSettings, type RecapLength, type SuggestionPriority } from "./assistSettings.ts";
+import {
+  defineSettingsDocument,
+  ErrorState,
+  NumberField,
+  SettingsConflictNote,
+  useSettingsDocument,
+} from "../../../apps/web/src/components/settings/parts.tsx";
+import { tr as hostText } from "../../../apps/web/src/i18n/index.ts";
+import {
+  normalizeAssistSettings,
+  rememberAssistSettings,
+  type AssistSettings,
+  type AssistSettingsAnswer,
+  type RecapLength,
+  type SuggestionPriority,
+} from "./assistSettings.ts";
 
 const api = createApiTransport();
+const SETTINGS_PATH = "/api/settings/assist";
+
+function assistRecord(answer: AssistSettingsAnswer) {
+  rememberAssistSettings(answer);
+  return { value: normalizeAssistSettings(answer), revision: answer.revision ?? 0 };
+}
+
+const assistDocument = defineSettingsDocument<AssistSettings>({
+  id: "recap.assist",
+  load: async () => assistRecord(await api.get<AssistSettingsAnswer>(SETTINGS_PATH)),
+  save: async (value, expectedRevision) => assistRecord(await api.put<AssistSettingsAnswer>(SETTINGS_PATH, {
+    ...value,
+    ...(typeof expectedRevision === "number" ? { expectedRevision } : {}),
+  })),
+  labels: () => ({
+    idleSeconds: hostText("settings.pages.quietTime"),
+    suggestNextPrompt: hostText("settings.pages.suggestNextPrompt"),
+    suggestionPriority: hostText("settings.pages.suggestionPriority"),
+    showCallouts: hostText("callouts.title"),
+    showRecap: hostText("settings.pages.showRecap"),
+    recapLength: hostText("settings.pages.recapLength"),
+  }),
+});
 
 export default function RecapSettings({ host }: { host: WebPackageHost }) {
-  const [settings, setSettings] = useState<RecapSettings | null>(null);
-  const [value, setValue] = useState("120");
   const tr = host.ui.locale.translate;
-  const TextInput = host.ui.components.TextInput;
+  const doc = useSettingsDocument(assistDocument);
+  const settings = doc.value;
+  const patch = (change: Partial<AssistSettings>) => doc.set(change);
 
+  // The document loads once; reopening the page picks up a change made elsewhere.
   useEffect(() => {
-    let live = true;
-    void api.get<RecapSettings>("/api/settings/assist")
-      .then((next) => {
-        if (!live) return;
-        rememberAssistSettings(next);
-        setSettings(next);
-        setValue(String(next.idleSeconds));
-      })
-      .catch(() => {});
-    return () => { live = false; };
+    if (doc.phase === "ready") void assistDocument.load().then(doc.applyRemote, () => {});
   }, []);
 
-  const save = () => {
-    if (!settings) return;
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed)) {
-      setValue(String(settings.idleSeconds));
-      return;
-    }
-    void api.put<RecapSettings>("/api/settings/assist", { idleSeconds: parsed })
-      .then((next) => {
-        rememberAssistSettings(next);
-        setSettings(next);
-        setValue(String(next.idleSeconds));
-      })
-      .catch(() => setValue(String(settings.idleSeconds)));
-  };
+  if (doc.phase === "error") {
+    return (
+      <section className="recap-settings">
+        <ErrorState error={doc.loadFailure} onRetry={doc.reload} />
+      </section>
+    );
+  }
 
-  const patch = (change: Partial<Pick<RecapSettings, "suggestNextPrompt" | "suggestionPriority" | "showCallouts" | "showRecap" | "recapLength">>) => {
-    if (!settings) return;
-    setSettings({ ...settings, ...change });
-    void api.put<RecapSettings>("/api/settings/assist", change)
-      .then((next) => {
-        rememberAssistSettings(next);
-        setSettings(next);
-      })
-      .catch(() => setSettings(settings));
-  };
   const priority: SuggestionPriority = settings?.suggestionPriority === "assist" ? "assist" : "harness";
   const priorityOptions = [
     { value: "harness", label: tr("settings.pages.suggestionPriorityHarness") },
@@ -69,7 +81,7 @@ export default function RecapSettings({ host }: { host: WebPackageHost }) {
         <h2>{tr("settings.pages.callouts")}</h2>
         <p>{tr("settings.pages.calloutsHint")}</p>
       </header>
-      <div className="recap-setting-row">
+      <div className="recap-setting-row" data-autosave-row>
         <div>
           <strong id="recap-show-callouts">{tr("callouts.title")}</strong>
           <span className="recap-setting-hint">{tr("settings.pages.showCalloutsHint")}</span>
@@ -84,7 +96,7 @@ export default function RecapSettings({ host }: { host: WebPackageHost }) {
       <header className="recap-settings-head">
         <h2>{tr("settings.pages.nextPrompt")}</h2>
       </header>
-      <div className="recap-setting-row">
+      <div className="recap-setting-row" data-autosave-row>
         <div>
           <strong id="recap-suggest-next-prompt">{tr("settings.pages.suggestNextPrompt")}</strong>
           <span className="recap-setting-hint">{tr("settings.pages.suggestNextPromptHint")}</span>
@@ -96,7 +108,7 @@ export default function RecapSettings({ host }: { host: WebPackageHost }) {
           onChange={(suggestNextPrompt: boolean) => patch({ suggestNextPrompt })}
         />
       </div>
-      <div className="recap-setting-row recap-setting-row-control">
+      <div className="recap-setting-row recap-setting-row-control" data-autosave-row>
         <div>
           <strong>{tr("settings.pages.suggestionPriority")}</strong>
           <span className="recap-setting-hint">{tr("settings.pages.suggestionPriorityHint")}</span>
@@ -116,7 +128,7 @@ export default function RecapSettings({ host }: { host: WebPackageHost }) {
         <h2>{tr("assiststrip.recap")}</h2>
         <p>{tr("settings.pages.afterASessionGoesQuietTheSmall")}</p>
       </header>
-      <div className="recap-setting-row">
+      <div className="recap-setting-row" data-autosave-row>
         <div>
           <strong id="recap-show-recap">{tr("settings.pages.showRecap")}</strong>
           <span className="recap-setting-hint">{tr("settings.pages.showRecapHint")}</span>
@@ -130,7 +142,7 @@ export default function RecapSettings({ host }: { host: WebPackageHost }) {
       </div>
       {recapOn ? (
       <>
-      <div className="recap-setting-row recap-setting-row-control">
+      <div className="recap-setting-row recap-setting-row-control" data-autosave-row>
         <div>
           <strong>{tr("settings.pages.recapLength")}</strong>
         </div>
@@ -145,28 +157,26 @@ export default function RecapSettings({ host }: { host: WebPackageHost }) {
           />
         </div>
       </div>
-      <div className="recap-setting-row recap-setting-row-control">
+      <div className="recap-setting-row recap-setting-row-control" data-autosave-row>
         <div>
           <strong>{tr("settings.pages.quietTime")}</strong>
           <span className="recap-setting-hint">{tr("settings.pages.secondsOfInactivityAfterAReplyBefore")}</span>
         </div>
-        <div className="recap-setting-control">
-          <TextInput
-            type="number"
-            value={value}
-            aria-label={tr("settings.pages.assistQuietTimeInSeconds")}
-            onChange={(event) => setValue(event.target.value)}
-            onKeyDown={(event) => {
-              if (isImeComposing(event)) return;
-              if (event.key === "Enter") save();
-            }}
-            onBlur={save}
+        <div className="recap-setting-control recap-setting-choice">
+          <NumberField
+            label={tr("settings.pages.quietTime")}
+            unit={tr("settings.pages.s")}
+            value={settings?.idleSeconds ?? 120}
+            min={10}
+            max={3600}
+            disabled={!settings}
+            onCommit={(idleSeconds) => patch({ idleSeconds })}
           />
-          <span>{tr("settings.pages.s")}</span>
         </div>
       </div>
       </>
       ) : null}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </section>
   );
 }

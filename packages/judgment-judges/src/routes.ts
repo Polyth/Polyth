@@ -9,7 +9,7 @@ import type { ServerModelRoutingCandidate, ServerModelRoutingReport } from "@pol
 import { clipHead, clipTail, type TurnEvidence } from "./evidence.ts";
 import { MAX_ROUTES, parseRouteKey, routeKey, type JudgeDefinition } from "./types.ts";
 
-export const WAIT = "wait";
+const WAIT = "wait";
 
 export interface RouteOption {
   /** Answer label: `route_1`…; never a model name the answer could smuggle. */
@@ -56,7 +56,7 @@ export function routeOptions(judge: JudgeDefinition, report: ServerModelRoutingR
       name: name(row), favorite: row.favorite, ...(row.quotaUsed !== undefined ? { quotaUsed: row.quotaUsed } : {}) }));
 }
 
-export interface RouteAsk { question: JudgmentQuestion; state: JudgmentState }
+interface RouteAsk { question: JudgmentQuestion; state: JudgmentState }
 
 /** The question and state for one limit stop. Facts only; the person's instructions lead. */
 export function routeAsk(judge: JudgeDefinition, options: readonly RouteOption[], input: {
@@ -108,7 +108,7 @@ export function routeAsk(judge: JudgeDefinition, options: readonly RouteOption[]
   return { question, state };
 }
 
-export interface RouteOutcome { label?: string; probability?: number; probabilities?: Record<string, number>; margin?: number; option?: RouteOption; failure?: string }
+interface RouteOutcome { label?: string; probability?: number; probabilities?: Record<string, number>; margin?: number; option?: RouteOption; failure?: string }
 
 /** The option to switch to: only a confident top answer that names one; `wait` and close calls switch nothing. */
 export function routeDecision(judge: JudgeDefinition, options: readonly RouteOption[], result: JudgmentResult<{ route: JudgmentQuestion }>): RouteOutcome {

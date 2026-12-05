@@ -1,0 +1,11 @@
+{
+  "name": "tar-compat",
+  "version": "7.99.0",
+  "private": true,
+  "description": "tar 7 API on top of tar 8 for release tooling whose dependencies still pin tar 7 (app-builder-lib, node-gyp, @capacitor/cli). Installed as `tar` through overrides in ../package.json. Remove once they accept tar 8.",
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "dependencies": {
+    "tar8": "npm:tar@8.1.2"
+  }
+}

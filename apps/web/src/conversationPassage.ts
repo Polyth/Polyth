@@ -4,7 +4,7 @@
 const HIGHLIGHT_NAME = "polyth-reveal";
 const HIGHLIGHT_MS = 2_400;
 
-export interface PassageLocation {
+interface PassageLocation {
   startSegment: number;
   startOffset: number;
   endSegment: number;

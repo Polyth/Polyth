@@ -25,9 +25,7 @@
   align-items: center;
   min-width: 0;
   max-width: 100%;
-  color: var(--muted);
   font-family: inherit;
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: var(--font-meta-lh);
 }
@@ -36,12 +34,6 @@
 .server-zone-ask > .ui-icon {
   flex: none;
   margin-inline-end: calc(var(--nav-text-inset) - var(--nav-glyph-inset) - var(--icon-sm));
-}
-.server-zone-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .server-zone-toggle {
@@ -116,12 +108,6 @@
   justify-items: start;
   /* An emoji or letter icon follows the row's text, not a project title's. */
   font-size: var(--nav-session-size);
-}
-.server-zone-row-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 /* Rows that are not projects: "Show 4 more", the way into a server not seen
    yet, and the row that asks. They start on the text axis. */

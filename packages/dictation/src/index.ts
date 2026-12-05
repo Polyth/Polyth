@@ -25,6 +25,14 @@ export {
   type SpeechmaticsSttOptions,
 } from "./speechmatics.ts";
 export {
+  createSonioxSttAdapter,
+  type SonioxSttOptions,
+} from "./soniox.ts";
+export {
+  createAzureSttAdapter,
+  type AzureSttOptions,
+} from "./azureSpeech.ts";
+export {
   createLocalModelManager,
   type LocalModelManager,
 } from "./localModels.ts";

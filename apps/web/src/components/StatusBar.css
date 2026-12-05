@@ -141,7 +141,7 @@ body { --statusbar-h: max(24px, calc(30px * var(--density-scale))); }
   .sb.sb-action:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); color: var(--text); }
   .sb.sb-action:hover:where(:not(:disabled)) .ui-icon { color: var(--text-dim); }
   /* Tone is state, not decoration: hover keeps it. */
-  .sb.sb-reconnect:hover:where(:not(:disabled)) { color: var(--accent-hi); }
+  .sb.sb-reconnect:hover:where(:not(:disabled)) { color: var(--accent-text); }
 }
 .sb.sb-action:not(:disabled):active {
   background: var(--surface-overlay-strong);
@@ -169,7 +169,7 @@ body { --statusbar-h: max(24px, calc(30px * var(--density-scale))); }
   box-shadow: 0 0 0 3px var(--red-wash);
 }
 @keyframes statusbar-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
-.sb-reconnect { color: var(--accent); font-weight: 600; }
+.sb-reconnect { color: var(--accent-text); font-weight: 600; }
 
 /* Git: branch with the unpublished/unmerged counts, and the change summary. */
 .sb-delta { color: var(--faint); font-size: .92em; direction: ltr; unicode-bidi: isolate; }

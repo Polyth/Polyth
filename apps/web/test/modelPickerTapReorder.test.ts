@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { browserBuildOptions, uiFontScalePlugin } from "../buildConfig.ts";
+import { browserBuildOptions, hostCssPlugin } from "../buildConfig.ts";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { findChromium } from "./chromium.ts";
 
@@ -27,7 +27,7 @@ before(async () => {
     ...browserBuildOptions,
     entryPoints: [fileURLToPath(new URL("../src/main.tsx", import.meta.url))],
     outdir: "/tmp/model-picker-tap-css", write: false, sourcemap: false, minify: false, logLevel: "silent",
-    plugins: [uiFontScalePlugin],
+    plugins: [hostCssPlugin],
   })).outputFiles.find((f) => f.path.endsWith("/main.css"))!.text;
   // The picker stylesheet travels with the component, not the shell bundle.
   const pickerCss = (await build({

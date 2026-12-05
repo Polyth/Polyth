@@ -27,13 +27,23 @@ export type {
 } from "./limits.ts";
 export { computePace, usableSamples } from "./pace.ts";
 export type { PaceOptions, QuotaSample } from "./pace.ts";
-export { createHttpQuotaProvider, parseQuotaProviderSpecs } from "./http.ts";
-export type { HttpQuotaProviderOptions, HttpQuotaProviderSpec } from "./http.ts";
+export { createHttpQuotaProvider, mapRecipeAnswer, parseQuotaProviderSpec, parseQuotaProviderSpecs } from "./http.ts";
+export type {
+  DeclaredQuotaProvider,
+  HttpQuotaProviderOptions,
+  HttpQuotaProviderSpec,
+  LimitRecipeBalance,
+  LimitRecipeCredential,
+  LimitRecipeWindow,
+} from "./http.ts";
+export { createLimitSourceRegistry } from "./limitSourceRegistry.ts";
+export type { UsageLimitSourceRegistry } from "./limitSourceRegistry.ts";
 export {
   createAntigravityProvider,
   createAlibabaTokenPlanProvider,
   createCodexProvider,
   createOpenCodeZenProvider,
+  builtInQuotaProviderIds,
   discoverQuotaProviders,
   listConfiguredQuotaProviders,
   loadCodexCredential,

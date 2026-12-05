@@ -684,7 +684,7 @@ const waitForLocalHealth = async (options: {
   );
 };
 
-export const enforcePolythDelegationPermissions = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+const enforcePolythDelegationPermissions = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
   let existing: Record<string, unknown> = {};
   const raw = env.OPENCODE_PERMISSION;
   if (raw) {
@@ -1061,7 +1061,7 @@ export interface OwnedSshStorageIdentity {
   storageId: string;
 }
 
-export type OwnedSshRuntimeIdentity =
+type OwnedSshRuntimeIdentity =
   | string
   | OwnedSshStorageIdentity
   | (() => string | OwnedSshStorageIdentity);

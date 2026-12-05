@@ -19,7 +19,7 @@ let rememberedBranch: { projectId: string; scope: string; label: string; until: 
 const BRANCH_MEMORY_MS = 10_000;
 
 /** Whose label `store.gitBranch` is, as told by the git reads that set it. */
-export type BranchLabelOwner = () => { projectId: string; scope: string } | null;
+type BranchLabelOwner = () => { projectId: string; scope: string } | null;
 
 /** The label the last launch showed for this checkout, until its first git
  *  answer (forgetRememberedBranch) or shortly after boot. Another checkout

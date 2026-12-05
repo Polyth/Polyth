@@ -228,7 +228,7 @@ pub fn ws_idle() -> Duration {
 pub async fn proxy_tungstenite_to_link<S, LinkSend, LinkRecv>(
     mut ws: WebSocketStream<S>,
     mut link_send: LinkSend,
-    mut link_recv: LinkRecv,
+    link_recv: LinkRecv,
     deflate: bool,
 ) -> Result<(), LinkError>
 where
@@ -237,9 +237,12 @@ where
     LinkRecv: tokio::io::AsyncRead + Unpin,
 {
     use crate::protocol::{deflate_ws_payload, encode_ws_frame, inflate_ws_payload};
-    use crate::wire::{read_link_ws_frame, write_all};
+    use crate::wire::{write_all, WsFrameReader};
     use futures_util::{SinkExt, StreamExt};
 
+    // Both branches below are raced every turn, so each must keep what it
+    // has read when the other wins: `ws.next()` does, and so does this reader.
+    let mut link_recv = WsFrameReader::new(link_recv);
     loop {
         tokio::select! {
             incoming = ws.next() => {
@@ -253,7 +256,7 @@ where
                     break;
                 }
             }
-            frame = read_link_ws_frame(&mut link_recv) => {
+            frame = link_recv.read() => {
                 let (kind, payload) = frame?;
                 let (kind, payload) = inflate_ws_payload(kind, payload, deflate)?;
                 ws.send(link_to_message(kind, payload)?).await.map_err(|_| LinkError::TransportProtocolError)?;
@@ -397,6 +400,58 @@ mod tests {
             "host put {sent} bytes on the link for {} of history",
             history.len()
         );
+    }
+
+    /// A link frame that arrives in pieces while the browser keeps sending (a
+    /// microphone sends one every 40 ms) must still reach the browser whole:
+    /// the pump may not lose the part it already read when the browser side
+    /// wins the race. It did: the rest of the stream was misparsed and the
+    /// socket reset, over and over while dictation streamed, so the
+    /// microphone's ACKs fell behind and stopping timed out.
+    #[tokio::test]
+    async fn link_frames_split_by_browser_traffic_arrive_whole() {
+        use crate::protocol::encode_ws_frame;
+        use crate::wire::WsFrameReader;
+        use futures_util::{SinkExt, StreamExt};
+        use tokio::io::{duplex, AsyncWriteExt};
+        use tokio_tungstenite::tungstenite::protocol::Role;
+        use tokio_tungstenite::tungstenite::Message;
+
+        let (browser_io, proxy_io) = duplex(1 << 16);
+        let (link_proxy, link_peer) = duplex(1 << 16);
+        let (proxy_read, proxy_write) = tokio::io::split(link_proxy);
+        let (peer_read, mut peer_write) = tokio::io::split(link_peer);
+        let mut peer_read = WsFrameReader::new(peer_read);
+        let proxy_ws = WebSocketStream::from_raw_socket(proxy_io, Role::Server, None).await;
+        tokio::spawn(proxy_tungstenite_to_link(
+            proxy_ws,
+            proxy_write,
+            proxy_read,
+            false,
+        ));
+        let mut browser = WebSocketStream::from_raw_socket(browser_io, Role::Client, None).await;
+
+        // Cut inside the 5-byte header and inside the payload.
+        for (seq, cut) in [(1u8, 3usize), (2, 9), (3, 1), (4, 20)] {
+            let ack = format!("{{\"type\":\"dictation/ack\",\"seq\":{seq}}}");
+            let frame = encode_ws_frame(WsFrameType::Text, ack.as_bytes()).unwrap();
+            peer_write.write_all(&frame[..cut]).await.unwrap();
+            // Let the pump take the first part, then make the browser win.
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            browser
+                .send(Message::binary(vec![seq; 1280]))
+                .await
+                .unwrap();
+            let (kind, audio) = peer_read.read().await.unwrap();
+            assert_eq!((kind, audio.len()), (WsFrameType::Binary, 1280));
+            peer_write.write_all(&frame[cut..]).await.unwrap();
+            let delivered = tokio::time::timeout(Duration::from_secs(1), browser.next())
+                .await
+                .unwrap_or_else(|_| panic!("ack {seq} never reached the browser"))
+                .unwrap_or_else(|| panic!("proxy closed the socket before ack {seq}"))
+                .unwrap_or_else(|error| panic!("socket failed before ack {seq}: {error}"));
+            assert_eq!(delivered.into_text().unwrap().as_str(), ack);
+        }
     }
 
     #[tokio::test]

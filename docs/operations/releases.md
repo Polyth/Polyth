@@ -102,7 +102,7 @@ Application packaging never runs merely because code was pushed to `devel` or `m
 - **Smoke**, on every push and pull request: production web build and the
   streaming/sync tests.
 - **Full verification**: agent/repository guidance validation, the deterministic
-  `release-quality.mjs` gate (web build, owned TypeScript projects,
+  `release-quality.mjs` gate (web build, every tracked TypeScript project (`scripts/ci/typecheck.mjs`),
   release/workflow contract tests, Polyth Link tests), Rust formatting, Clippy
   and workspace tests. It runs on manual dispatch with `full=true` and, once the
   repository is public, on every push and pull request; while the repository is
@@ -114,7 +114,7 @@ Release packaging remains separate so ordinary pushes do not spend macOS/Windows
 
 ## Release tools
 
-`electron-builder`, the Capacitor CLI (`cap`) and `sharp` are release-only tools. They are not in the root `package.json`: `tools/release/` is a separate private npm tree with its own lockfile (Dependabot watches it, and it carries the root `overrides` that patch their transitive advisories). Ordinary `npm ci`, the Docker image and CI tests never install them.
+`electron-builder`, the Capacitor CLI (`cap`) and `sharp` are release-only tools. They are not in the root `package.json`: `tools/release/` is a separate private npm tree with its own lockfile (Dependabot watches it, and it carries the root `overrides` that patch their transitive advisories). Ordinary `npm ci`, the Docker image and CI tests never install them. `tools/release/tar-compat/` is installed as `tar` there: app-builder-lib, node-gyp and the Capacitor CLI still pin tar 7, whose advisories are fixed only in tar 8, so this small owned shim gives them the tar 7 `extract`/`create` calls on top of tar 8. Check it with `node tools/release/tar-compat/test.js` after a release-tools install, and delete it (dependency, override and folder) once all three accept tar 8.
 
 Every release job runs `npm ci` and then `npm run release-tools:install`, and invokes `node ../../tools/release/node_modules/electron-builder/cli.js` from `apps/desktop` (the same pattern is used by `scripts/ci/remote-build.mjs` and the `dist*` scripts; `cap` is run from `tools/release/node_modules/@capacitor/cli/bin/capacitor` by the `apps/mobile` scripts). App icons and Android/iOS branding are generated once by `npm --workspace @polyth/desktop run icons` and `npm --workspace @polyth/mobile run assets` (they need sharp) and committed; builds do not regenerate them, and the `appIcon` / `assets` tests fail when a source changed without regenerating.
 
@@ -240,8 +240,10 @@ Required secrets:
 
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
+
+and the repository **variable** `ANDROID_KEY_ALIAS` (the upload key alias is not
+a secret; as a secret GitHub would mask every occurrence of the word in logs).
 
 `play_track` controls optional Google Play publication:
 
@@ -322,6 +324,71 @@ and test information must already be filled in App Store Connect, or the
 submission fails with Apple's error in the job log. Production App Store review
 stays explicit.
 
+### Android / Google Play
+
+`buildAndroid()` in `scripts/ci/remote-build.mjs` always builds the debug APK
+(the release's side-load `Polyth-<version>-android.apk`). Its application id is
+`com.polyth.mobile.dev` (`versionName` suffix `-dev`), so it installs beside the
+Play app instead of clashing with its signature. Moving from an older debug
+install (`com.polyth.mobile`) to either app is a fresh install: the old one must
+be removed first, and its app data does not carry over. The debug build gets
+Firebase only when `google-services.json` also registers the `.dev` id.
+
+`google-services.json` is gitignored. CI passes it as the
+`GOOGLE_SERVICES_JSON_BASE64` secret (`base64 -w0` of the file; Firebase project
+`polyth-a1c10`, registering both ids) to the Android jobs of `nightly.yml`,
+`release.yml` and `build-apps.yml`, and `app/build.gradle` writes it when the file
+is absent. Without the secret the build succeeds without push. The external
+builder does not pass it, so its APKs have no push. A local build reads
+`apps/mobile/android/app/google-services.json`.
+
+When all four upload-key values are present (secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD` and the variable
+`ANDROID_KEY_ALIAS`; a partial set fails the build), the job also builds `:app:bundleRelease`, signed
+with the **upload key**. The keystore is written to a 0600 temp directory and
+removed after Gradle returns, and the secrets are removed from the environment
+before npm, cargo or the debug build run. Google re-signs the bundle with the app
+signing key it holds (Play App Signing), so a lost upload key can be reset in
+Play Console instead of ending the app. The bundle is not a release asset; it
+stays in the job's `products-android-apk` workflow artifact as
+`Polyth-<version>-android.aab` for a manual Play Console upload.
+
+With `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` as well, `scripts/ci/play-upload.mjs`
+uploads the bundle through the Play Developer API (zero-dependency service-account
+JWT → `edits.insert` → `bundles.upload` → `tracks.update` → `edits.commit`):
+
+| Channel | Track | Release status |
+|---|---|---|
+| `nightly` | `internal` | `completed` |
+| `test` | `alpha` (closed testing) | `completed` |
+| `stable` | `production` | `draft`, released by hand in Play Console |
+
+Repository variables `POLYTH_ANDROID_PLAY_TRACK` and `POLYTH_ANDROID_PLAY_STATUS`
+(`draft` | `completed`) override the mapping. Until Play has approved the app's
+first release, the app is a *draft app* that accepts only `draft` releases, so
+set `POLYTH_ANDROID_PLAY_STATUS=draft` until then. An API error fails the
+`android-apk` job, and Google's message appears in the log. The versionCode comes
+from the shared build number (`X.Y.N`, see `POLYTH_BUILD_NUMBER`), so every
+channel's upload is newer than the last.
+
+Native libraries (Rust `polyth_link_uniffi` and the JNI shim) link with
+`-z max-page-size=16384`, because Play requires 16 KB page alignment.
+
+First-time setup, in order:
+
+1. Create the app in Play Console. Keep Play App Signing on.
+2. Generate the upload key and store the four secrets in `Polyth/Polyth`. Keep an
+   offline copy of the keystore and its password.
+3. Upload the first signed `.aab` **by hand** to Internal testing. The API cannot
+   create an app's first release.
+4. Create a Google Cloud service account with the *Google Play Android Developer
+   API* enabled, invite its email in Play Console → Users and permissions with
+   release rights for the app, and store its JSON key as
+   `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
+5. A **personal** developer account created after 13 November 2023 must run a
+   closed test with at least 12 opted-in testers for 14 continuous days before it
+   can apply for production access. Organization accounts are exempt.
+
 ## Nightly builds from devel
 
 `nightly.yml` builds `devel` and publishes it as a `vX.Y.N-nightly` prerelease of this repository,
@@ -382,7 +449,8 @@ own runners; no deploy key or second repository is involved.
 - **Signing.** The same secrets as the builder sign macOS (`CSC_LINK`, `CSC_KEY_PASSWORD`,
   `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) and iOS/TestFlight (the five App
   Store Connect secrets under [iOS / TestFlight](#ios--testflight)); without them the builds are
-  ad-hoc signed and the iOS job produces a simulator archive.
+  ad-hoc signed and the iOS job produces a simulator archive. The Android upload key and the Play
+  service account work the same way ([Android / Google Play](#android--google-play)).
 - **Packaged server.** Target `server` (remote-build.mjs) runs on `linux-x64`, `linux-arm64`,
   `darwin-arm64` and `darwin-x64` runners: `npm run build:server` with the release version, then
   `apps/server/smoke.ts` on the archive and on the npm packages (first run, setup, full server,
@@ -470,7 +538,7 @@ With both variables unset, `remote-build.mjs` produces the same plain smoke arti
 
 ### Web download section
 
-The running server also reads `POLYTH_UPDATE_REPOSITORY` (runtime environment, not only at build time). When it is `owner/repo`, `GET /api/system/releases` asks the GitHub API for `releases/latest`, filters the payload to the installer assets the feed publishes (`-win-x64.exe`, `-mac-<arch>.dmg`, `-linux-<arch>.AppImage`, `-android.apk`; update metadata and blockmaps are excluded), caches the successful result for ten minutes, and returns it as a bounded DTO. The Settings → About page shows the per-platform links and hides the section entirely when the variable is unset, the lookup fails, or the client is the packaged desktop app. When that release is newer than the server (`compareReleaseVersions` in `@polyth/contracts`), the DTO's `update` names it with the command for this install (`BootOptions.updateCommand`: the packaged server passes `polyth update` or Homebrew's; otherwise a container's or a checkout's) and About shows it above the downloads. The same repository is used by every channel — the section follows whatever GitHub marks Latest, so it lists stable downloads while desktop clients keep their own channel updater. An npm or Homebrew server can also install new releases by itself (`GET`/`PUT /api/system/auto-update`, About → *Update automatically*; [running](running.md#automatic-updates-npm-and-homebrew)).
+The running server also reads `POLYTH_UPDATE_REPOSITORY` (runtime environment, not only at build time). When it is `owner/repo`, `GET /api/system/releases` asks the GitHub API for `releases/latest`, filters the payload to the installer assets the feed publishes (`-win-x64.exe`, `-mac-<arch>.dmg`, `-linux-<arch>.AppImage`, `-android.apk`; update metadata and blockmaps are excluded), caches the successful result for ten minutes, and returns it as a bounded DTO. The Settings → About page shows the per-platform links and hides the section entirely when the variable is unset, the lookup fails, or the client is the packaged desktop app. When that release is newer than the server (`compareReleaseVersions` in `@polyth/contracts`), the DTO's `update` names it with the command for this install (`BootOptions.updateCommand`: the packaged server passes `polyth update` or Homebrew's; otherwise a container's or a checkout's) and About shows it above the downloads. The same repository is used by every channel — the section follows whatever GitHub marks Latest, so it lists stable downloads while desktop clients keep their own channel updater. An npm or Homebrew server, or a source checkout with the `checkout-update` package, can also update itself (`GET`/`PUT /api/system/auto-update`, About → *Update automatically*; [running](running.md#automatic-updates-npm-homebrew-and-source-checkouts)).
 
 After a full (`target=all`) build, the builder's `publish` job runs `node scripts/ci/update-feed.mjs assemble <products> <feed>`. That command merges the two macOS partials into one `latest-mac.yml`, copies only the files the metadata references (plus their blockmaps) and the Android debug APK as `Polyth-<version>-android.apk` (left out, without blocking, when the Android job failed), adds the channel copies of the metadata (below), adds the [macOS 12 build](../dev/desktop.md#macos-12-build)'s `legacy-mac.yml` and its files when the `mac-dmg-legacy` job produced them (no channel copies; a missing one is a workflow warning, never a blocker, and macOS 12 clients then wait for a later stable release), and refuses an incomplete desktop set, mismatched versions, or a version that does not belong to the run's channel. The job writes the [release notes](#release-notes), uploads into a draft release, publishes it, and keeps the three newest releases **of each channel**. A failed non-desktop target (Android/iOS/npm) does not block publication. A missing desktop platform does block it.
 
@@ -515,7 +583,7 @@ Create it from **Agents → Templates → Nightly release captain** (or start em
 `node scripts/ci/release-notes.mjs` writes each release's body (and `title=Polyth X.Y.N · <Channel>` to `$GITHUB_OUTPUT`); the publish job fetches the source with full blob-less history for it.
 
 - **Range**: from the previous release of the channel (nightly → nightly; stable → stable; retired `-beta` releases are never a base; a channel's first release → the newest older release of any channel) up to the built commit. Each body ends with a hidden `<!-- polyth-release: channel=… source=<sha> -->` marker, which gives the next release its exact range. Without a usable marker it falls back to the previous release's publication date, then to the newest 50 commits.
-- **Sections**: ✨ New, 🚀 Improvements, 🐛 Fixes and a collapsed 🧰 Under the hood, from a leading bracketed type (`[Feature]`, `[Fix]`, `[Improvement]`, `[Performance]`, `[Docs]`, `[Chore]`… — this repository's own title style, stripped from the shown title), else the conventional-commit type (`feat`, `fix`, `perf`, `docs`, `ci`…), else the subject's leading verb (`Add`, `Fix`/`Stop`/`Keep`, `Document`/`Type`…, Ukrainian `Додай`/`Виправ…` too), else Improvements. A commit that touches only docs, tests, `.agents`, `.github`, Markdown or a lockfile (`package-lock.json`, `Cargo.lock`) is Under the hood. Each entry carries the first sentence of the commit body's first prose paragraph; a squash-merged body's leading bullet list of commit subjects (the pull request's commit titles) and heading lines are navigation, not prose, so they are skipped, and an entry whose body has no prose paragraph carries no summary. A sentence longer than 220 characters is cut at a word boundary and ends in `…`, and a cut that would land on a connector word (`…, so…`, `… and…`) drops it too. Merge, WIP and `fixup!` commits and repeated subjects are dropped.
+- **Sections**: ✨ New, 🚀 Improvements, 🐛 Fixes and a collapsed 🧰 Under the hood, from a leading bracketed type (`[Feature]`, `[Fix]`, `[Improvement]`, `[Performance]`, `[Docs]`, `[Chore]`, `[Issue]` as a fix, `[Design]` as an improvement… — this repository's own title style, stripped from the shown title; so is a session title's `Name — role:` prefix), else the conventional-commit type (`feat`, `fix`, `perf`, `docs`, `ci`…), else the subject's leading verb (`Add`, `Fix`/`Stop`/`Keep`, `Document`/`Type`…, Ukrainian `Додай`/`Виправ…` too), else Improvements. A commit that touches only docs, tests, `.agents`, `.github`, Markdown, the repository's own `scripts/` tooling or a lockfile (`package-lock.json`, `Cargo.lock`) is Under the hood. Each entry carries the first sentence of the commit body's first prose paragraph; a squash-merged body's leading bullet list of commit subjects (the pull request's commit titles) and heading lines are navigation, not prose, so they are skipped, and an entry whose body has no prose paragraph carries no summary. A sentence longer than 220 characters is cut at a word boundary and ends in `…`, and a cut that would land on a connector word (`…, so…`, `… and…`) drops it too. Merge, WIP and `fixup!` commits and repeated subjects are dropped.
 - **Contributors**: every human author and `Co-authored-by` trailer, merged by email or exact name through the repository `.mailmap`, counted once per commit, most active first. A `users.noreply.github.com` address becomes an @-mention. Bot identities and AI agents (Claude, Cursor, Codex, OpenCode, Gemini, Copilot…) are skipped, including any trailer naming a model or harness, so a release credits people only. Add new contributor addresses to `.mailmap` to merge identities or get an @-mention.
 
 The builder only sees **pushed** source: `devel` for nightlies, `master` for stable runs. Push the source changes before relying on a new builder workflow: an older source has no `update-feed.mjs`, so its publish job fails.
@@ -525,7 +593,7 @@ Platform behaviour of feed builds:
 - **Windows** (unsigned NSIS) and **Linux** (AppImage) download and install in place, as with official releases.
 - **macOS** builds are Developer ID signed and notarized when the builder has all of `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (a partial set fails the build). Notarization runs in `scripts/ci/mac-notarize.mjs` (an `afterSign` hook, not electron-builder's `mac.notarize`): it submits without `notarytool --wait` and polls `notarytool info`, so a dropped connection to Apple retries instead of failing a submission Apple later accepts — only an `Invalid`/`Rejected` verdict, or about ten minutes without a verdict, fails the build (and a rejection prints Apple's log). Stapling retries for about seven minutes and then ships the notarized app unstapled with a workflow warning, because the Intel runners intermittently cannot reach Apple's ticket service. Such builds install in place. Without those secrets the builds are ad-hoc signed and cannot be installed in place: the app reports the new version, and **Download** opens the release page (see [Desktop](../dev/desktop.md#release-and-updates)). A running ad-hoc build stays in that manual mode, so moving to signed builds needs one manual reinstall.
 - Installs that predate the feed (version `0.1.0`) look for updates in `Polyth/Polyth`, whose releases were private then and hold none of the feed builds; they need one manual reinstall from the feed.
-- Android and iOS have no in-app update path from this feed. The release's `Polyth-<version>-android.apk` is a debug build, installed by hand; iOS ships through TestFlight.
+- Android and iOS have no in-app update path from this feed. The release's `Polyth-<version>-android.apk` is a debug build (`com.polyth.mobile.dev`), installed by hand. The store app ships through Google Play ([Android / Google Play](#android--google-play)), and iOS through TestFlight.
 
 ## Version metadata
 

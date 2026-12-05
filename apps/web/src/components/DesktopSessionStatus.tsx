@@ -28,6 +28,7 @@ import { SessionSharingLine } from "./ShareSessionDialog.tsx";
 import { candidateName, useSessionPeople } from "../sessionPeople.ts";
 import { assignPersonTones } from "../personIdentity.ts";
 import { activeBrowserAccountId } from "../accountStorage.ts";
+import { directPartner, teamSelfId } from "../team.ts";
 import { Popover } from "./ui/index.ts";
 import {
   contextGaugeForTelemetry,
@@ -145,12 +146,17 @@ function useOpenerColumnWidth(open: boolean, anchor: HTMLElement | null): number
 export default function DesktopSessionStatus({
   showTrigger = true,
   leading,
+  mark,
   trailing,
   caption,
 }: {
   showTrigger?: boolean;
   /** Before the title, outside its button: the way back (SessionBack.tsx). */
   leading?: ReactNode;
+  /** A control drawn inside the title capsule's leading edge (the Space
+   *  mark). It is the trigger's previous sibling, since a button cannot hold
+   *  a button; the styles lay it over the room the trigger keeps for it. */
+  mark?: ReactNode;
   trailing?: ReactNode;
   /** Small context line above the title (the project on tablet widths). */
   caption?: string | undefined;
@@ -227,14 +233,31 @@ export default function DesktopSessionStatus({
   // list that would only describe work this session cannot do.
   if (session.purpose === "conversation") {
     if (!showTrigger) return null;
+    // A direct chat is named after the other person; "With …" would repeat it.
+    const partnerId = directPartner(session, teamSelfId() || activeBrowserAccountId());
+    const partner = partnerId ? conversationPeople.find((person) => person.userId === partnerId) : undefined;
+    if (partner) {
+      return <div className="desktop-session-status desktop-session-status--conversation">
+        <div className="desktop-session-status-row">
+          {leading}
+          {mark}
+          <div className="desktop-session-status-trigger">
+            <span className="desktop-session-status-mask">
+              <span className="desktop-session-status-copy"><span data-private="">{candidateName(partner)}</span></span>
+            </span>
+          </div>
+        </div>
+      </div>;
+    }
     return <div className="desktop-session-status desktop-session-status--conversation">
       <div className="desktop-session-status-row">
         {leading}
+        {mark}
         <div className="desktop-session-status-trigger">
           <span className="desktop-session-status-mask">
             {conversationPeople.length > 0
-              ? <span className="desktop-session-status-caption"><PeopleCaption people={conversationPeople} tones={peopleTones} /></span>
-              : caption && <span className="desktop-session-status-caption">{caption}</span>}
+              ? <span className="desktop-session-status-caption ui-ellipsis"><PeopleCaption people={conversationPeople} tones={peopleTones} /></span>
+              : caption && <span className="desktop-session-status-caption ui-ellipsis">{caption}</span>}
             <span className="desktop-session-status-copy"><span>{title}</span></span>
           </span>
         </div>
@@ -330,6 +353,7 @@ export default function DesktopSessionStatus({
   return <div className="desktop-session-status">
     <div className="desktop-session-status-row">
       {leading}
+      {mark}
       <button
         ref={headerRef}
         type="button"
@@ -341,7 +365,7 @@ export default function DesktopSessionStatus({
         onClick={() => toggleSessionStatusPopover(headerRef.current, "header")}
       >
         <span className="desktop-session-status-mask">
-          {caption && <span className="desktop-session-status-caption">{caption}</span>}
+          {caption && <span className="desktop-session-status-caption ui-ellipsis">{caption}</span>}
           <span
             key={taskProgressTitle?.key ?? `title:${session.id}`}
             className={`desktop-session-status-copy${taskProgressTitle ? ` task-progress ${taskProgressTitle.tone}` : ""}`}

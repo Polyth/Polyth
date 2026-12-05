@@ -11,8 +11,8 @@ import type { GitService } from "./index.ts";
 import { inheritCheckoutEnvironment } from "./worktreeInheritance.ts";
 
 export const MANAGED_BRANCH_PREFIX = "polyth/isolate/";
-export const INTEGRATE_DIR_SUFFIX = "-polyth-integrate";
-export const ISOLATE_DIR_SUFFIX = "-polyth-isolate";
+const INTEGRATE_DIR_SUFFIX = "-polyth-integrate";
+const ISOLATE_DIR_SUFFIX = "-polyth-isolate";
 const MARKER = "polyth-managed.json";
 const RECEIPTS = "polyth/creation-receipts";
 const CREATION_TOKEN = "polyth-creation-token";
@@ -33,7 +33,7 @@ type CreationReceipt = {
   gitDir?: string;
 };
 
-export interface ManagedWorktreeMeta {
+interface ManagedWorktreeMeta {
   kind?: "isolate";
   sessionId: string;
   createdAt: string;
@@ -47,13 +47,13 @@ export interface ManagedWorktreeMeta {
   worktreeBranch: string;
 }
 
-export interface IntegrationMarker {
+interface IntegrationMarker {
   kind: "integration";
   sessionId: string;
   createdAt: string;
 }
 
-export type ManagedMarker = ManagedWorktreeMeta | IntegrationMarker;
+type ManagedMarker = ManagedWorktreeMeta | IntegrationMarker;
 
 export interface ManagedWorktree {
   path: string;
@@ -62,12 +62,12 @@ export interface ManagedWorktree {
   meta: ManagedWorktreeMeta;
 }
 
-export type RemoveOwnedResult =
+type RemoveOwnedResult =
   | { status: "removed" }
   | { status: "already-gone" }
   | { status: "unowned"; reason: OwnershipFailureReason };
 
-export type OwnershipFailureReason =
+type OwnershipFailureReason =
   | "not-listed"
   | "marker-missing"
   | "marker-corrupt"
@@ -78,7 +78,7 @@ export type OwnershipFailureReason =
   | "target-mismatch"
   | "base-mismatch";
 
-export type OwnedWorktreeInspection =
+type OwnedWorktreeInspection =
   | { status: "owned"; worktree: ManagedWorktree }
   | { status: "missing" }
   | { status: "unowned"; reason: OwnershipFailureReason };
@@ -126,7 +126,7 @@ const preservedBranchName = (sessionId: string): string => {
  * cannot hold the `<repo>-polyth-isolate` sibling (for example `/data/swarm`
  * under a root-owned `/data`). Canonicalized so ownership checks compare the
  * same real path that Git records. */
-export function managedWorktreeFallbackBase(): string {
+function managedWorktreeFallbackBase(): string {
   const configured = process.env.POLYTH_MANAGED_WORKTREES_DIR?.trim();
   const base = configured
     ? resolve(configured)
@@ -185,7 +185,7 @@ const integrationFolders = (repoRoot: string, anchor = repoRoot): string[] =>
  * that worktree's repository, so placing them next to a subdirectory would
  * nest a whole copy of the repository inside the user's working tree. A Git
  * error keeps the repository path itself, the placement used before. */
-export async function placementAnchor(git: Pick<GitService, "worktrees">, repoRoot: string): Promise<string> {
+async function placementAnchor(git: Pick<GitService, "worktrees">, repoRoot: string): Promise<string> {
   const root = resolve(repoRoot);
   const listed = await git.worktrees.list(root).catch(() => []);
   let anchor: string | undefined;
@@ -198,7 +198,7 @@ export async function placementAnchor(git: Pick<GitService, "worktrees">, repoRo
   return anchor ?? root;
 }
 
-export function integrationWorktreePath(repoRoot: string, sessionId: string, folder = integrationFolders(repoRoot)[0]!): string {
+function integrationWorktreePath(repoRoot: string, sessionId: string, folder = integrationFolders(repoRoot)[0]!): string {
   return join(folder, `${shortId(sessionId)}-${randomUUID()}`);
 }
 
@@ -355,7 +355,7 @@ export async function readManagedMarker(git: GitService, worktreePath: string): 
   };
 }
 
-export async function readManagedMeta(git: GitService, worktreePath: string): Promise<ManagedWorktreeMeta | null> {
+async function readManagedMeta(git: GitService, worktreePath: string): Promise<ManagedWorktreeMeta | null> {
   const marker = await readManagedMarker(git, worktreePath);
   if (!marker || marker === "corrupt" || marker.kind === "integration") return null;
   return marker;

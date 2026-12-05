@@ -1,8 +1,8 @@
 // Settings → Limit windows: one row per account that has a time window. Open, it
-// shows what will happen next and the plan behind it. Every control saves at once;
-// the server answers with the plan's new forecast.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, CloseIcon, IconButton, Notice, PlusIcon, Select, TextInput } from "@polyth/web/ui";
+// shows what will happen next and the plan behind it. Each account's plan
+// autosaves as one document; the server answers with the plan's new forecast.
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Button, CloseIcon, IconButton, PlusIcon, Select, TextInput } from "@polyth/web/ui";
 import {
   DisclosureRow,
   EmptyState,
@@ -12,20 +12,21 @@ import {
   Row,
   Section,
   Seg,
+  SettingsConflictNote,
   Toggle,
+  useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { MAX_LEAD, MAX_TIMES, type PlanMode, type WindowPlan } from "../src/plan.ts";
 import type { LimitWindowsState, MeterView, PingRecord, SourceView } from "../src/types.ts";
-import { deviceTimeZone, readState, savePlan, startWindow } from "./client.ts";
+import { deviceTimeZone, readState, startWindow } from "./client.ts";
 import { createCopy, fill, type LimitWindowsCopy } from "./copy.ts";
 import { formatClock, formatMoment } from "./format.ts";
 import { useDocumentLocale } from "./locale.ts";
+import { planSpec, subscribeSourceViews } from "./planDocument.ts";
 import WindowStrip from "./WindowStrip.tsx";
 
 /** Often enough to catch a window a person's turn just started. */
 const REFRESH_MS = 30_000;
-/** A typed time settles before it is saved. */
-const SAVE_DELAY_MS = 500;
 /** The server reads a start back after this, so the page asks again then. */
 const AFTER_START_MS = [4_000, 155_000];
 const HISTORY_ROWS = 5;
@@ -122,7 +123,7 @@ function MeterSection({ source, meter, copy, moments, multiple, onStarted }: {
     <div className="limit-windows-meter">
       <div className="limit-windows-meter-head">
         {multiple && meter.label && <span className="limit-windows-meter-name">{copy.meterNames[meter.id] ?? meter.label}</span>}
-        <span className="limit-windows-meter-state">
+        <span className="limit-windows-meter-state ui-meta">
           {meter.running
             ? fill(copy.runningUntil, { at: momentOf(moments, meter.running.to) })
             : copy.notStarted}
@@ -163,16 +164,26 @@ function MeterSection({ source, meter, copy, moments, multiple, onStarted }: {
   );
 }
 
-function TimeList({ times, disabled, copy, onChange }: {
+/** What a typed time needs to leave with its field: on blur or Enter. */
+type TypedField = (key: "times" | "activeFrom" | "activeUntil") => {
+  onFocus: () => void;
+  onBlur: () => void;
+  onKeyDown: (event: KeyboardEvent) => void;
+};
+
+type PlanChange = (patch: Partial<WindowPlan>, typing?: boolean) => void;
+
+function TimeList({ times, disabled, copy, field, onChange }: {
   times: readonly string[];
   disabled: boolean;
   copy: LimitWindowsCopy;
-  onChange: (times: string[]) => void;
+  field: TypedField;
+  onChange: (times: string[], typing?: boolean) => void;
 }): ReactNode {
   // Keeps a half-typed value out of the plan: only a whole HH:MM reaches it.
   const replace = (index: number, value: string) => {
     if (!/^\d\d:\d\d$/.test(value)) return;
-    onChange(times.map((time, at) => (at === index ? value : time)));
+    onChange(times.map((time, at) => (at === index ? value : time)), true);
   };
   return (
     <div className="limit-windows-times">
@@ -185,6 +196,7 @@ function TimeList({ times, disabled, copy, onChange }: {
             value={time}
             disabled={disabled}
             onChange={(event) => replace(index, event.target.value)}
+            {...field("times")}
           />
           {times.length > 1 && (
             <IconButton
@@ -212,13 +224,14 @@ function TimeList({ times, disabled, copy, onChange }: {
   );
 }
 
-function PlanControls({ source, plan, copy, onChange }: {
+function PlanControls({ source, plan, disabled, copy, field, onChange }: {
   source: SourceView;
   plan: WindowPlan;
+  disabled: boolean;
   copy: LimitWindowsCopy;
-  onChange: (patch: Partial<WindowPlan>) => void;
+  field: TypedField;
+  onChange: PlanChange;
 }): ReactNode {
-  const disabled = source.access !== "edit";
   const modes: Array<[PlanMode, string]> = [["off", copy.modeOff], ["hour", copy.modeHour], ["reset", copy.modeReset]];
   const leads: Array<[number, string]> = Array.from({ length: MAX_LEAD + 1 }, (_, count) => [count, count === 0 ? copy.leadNone : String(count)]);
   const toggleDay = (day: number) => onChange({
@@ -238,7 +251,13 @@ function PlanControls({ source, plan, copy, onChange }: {
       {plan.mode === "hour" && (
         <>
           <Row label={copy.hours} hint={fill(copy.hoursHint, { zone: plan.timeZone })}>
-            <TimeList times={plan.times.length ? plan.times : ["09:00"]} disabled={disabled} copy={copy} onChange={(times) => onChange({ times })} />
+            <TimeList
+              times={plan.times.length ? plan.times : ["09:00"]}
+              disabled={disabled}
+              copy={copy}
+              field={field}
+              onChange={(times, typing) => onChange({ times }, typing)}
+            />
           </Row>
           <Row label={copy.days} hint={copy.daysHint}>
             <div className="seg limit-windows-days" role="group" aria-label={copy.days}>
@@ -272,24 +291,23 @@ function PlanControls({ source, plan, copy, onChange }: {
               on={plan.activeFrom !== undefined}
               label={copy.activeHours}
               disabled={disabled}
-              onChange={(on) => {
-                const { activeFrom: _from, activeUntil: _until, ...rest } = plan;
-                onChange(on ? { activeFrom: "08:00", activeUntil: "23:00" } : { ...rest, activeFrom: undefined, activeUntil: undefined });
-              }}
+              onChange={(on) => onChange(on
+                ? { activeFrom: "08:00", activeUntil: "23:00" }
+                : { activeFrom: undefined, activeUntil: undefined })}
             />
           </Row>
           {plan.activeFrom !== undefined && plan.activeUntil !== undefined && (
-            <div className="limit-windows-range">
+            <div className="limit-windows-range" data-autosave-row>
               <label>
                 <span>{copy.activeFrom}</span>
-                <TextInput type="time" value={plan.activeFrom} disabled={disabled} onChange={(event) => {
-                  if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ activeFrom: event.target.value });
+                <TextInput type="time" value={plan.activeFrom} disabled={disabled} {...field("activeFrom")} onChange={(event) => {
+                  if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ activeFrom: event.target.value }, true);
                 }} />
               </label>
               <label>
                 <span>{copy.activeUntil}</span>
-                <TextInput type="time" value={plan.activeUntil} disabled={disabled} onChange={(event) => {
-                  if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ activeUntil: event.target.value });
+                <TextInput type="time" value={plan.activeUntil} disabled={disabled} {...field("activeUntil")} onChange={(event) => {
+                  if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ activeUntil: event.target.value }, true);
                 }} />
               </label>
             </div>
@@ -341,27 +359,64 @@ function PlanControls({ source, plan, copy, onChange }: {
   );
 }
 
+/** The plan as edited here. The server's forecast follows the saved one. */
+const planWith = (plan: WindowPlan, patch: Partial<WindowPlan>): WindowPlan => {
+  // An `undefined` field is removed: the document drops it.
+  const next = { ...plan, ...patch, timeZone: deviceTimeZone() };
+  // The hours mode needs an hour, and an empty list already reads as 09:00.
+  return next.mode === "hour" && next.times.length === 0 ? { ...next, times: ["09:00"] } : next;
+};
+
+function EditablePlan({ source, copy }: { source: SourceView; copy: LimitWindowsCopy }): ReactNode {
+  const doc = useSettingsDocument(planSpec(source.id));
+  // A newer plan the page's own reading found: another device saved it.
+  useEffect(() => {
+    doc.applyRemote({ value: source.plan, revision: source.revision });
+  }, [source.revision, doc.phase]);
+  if (doc.phase === "error") return <ErrorState title={copy.loadFailed} error={doc.loadFailure} onRetry={doc.reload} />;
+  return (
+    <>
+      <PlanControls
+        source={source}
+        plan={doc.value ?? source.plan}
+        disabled={!doc.value}
+        copy={copy}
+        field={(key) => ({
+          onFocus: () => doc.hold(key),
+          onBlur: () => doc.release(key),
+          onKeyDown: (event) => { if (event.key === "Enter") doc.flush(); },
+        })}
+        onChange={(patch, typing) => doc.set((current) => planWith(current, patch), { typing: typing === true })}
+      />
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    </>
+  );
+}
+
+const readOnlyField: TypedField = () => ({ onFocus: () => {}, onBlur: () => {}, onKeyDown: () => {} });
+
 export default function LimitWindowsSettings(): ReactNode {
   const locale = useDocumentLocale();
   const copy = useMemo(() => createCopy(locale), [locale]);
   const [state, setState] = useState<LimitWindowsState>();
   const [loadError, setLoadError] = useState<unknown>();
   const [openId, setOpenId] = useState<string>();
-  const [saveFailed, setSaveFailed] = useState<string>();
   const live = useRef(true);
-  const pending = useRef(new Map<string, { plan: WindowPlan; timer: ReturnType<typeof setTimeout> }>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
       const next = await readState(signal);
       if (!live.current) return;
-      // An edit on its way must not be painted over by the older answer.
+      for (const source of next.sources) if (source.access === "edit") planSpec(source.id);
+      // A reading that left before a save landed must not take its plan back.
       setState((current) => ({
         ...next,
         sources: next.sources.map((source) => {
-          const queued = pending.current.get(source.id);
-          return queued ? { ...source, plan: queued.plan } : source;
+          const held = current?.sources.find((row) => row.id === source.id);
+          return held && held.revision > source.revision
+            ? { ...source, plan: held.plan, saved: held.saved, revision: held.revision }
+            : source;
         }),
       }));
       setLoadError(undefined);
@@ -370,6 +425,14 @@ export default function LimitWindowsSettings(): ReactNode {
       setLoadError(error);
     }
   }, []);
+
+  useEffect(() => subscribeSourceViews((view, saved) => {
+    setState((current) => current && {
+      ...current,
+      ...(saved ? { now: Date.now() } : {}),
+      sources: current.sources.map((source) => (source.id === view.id && view.revision >= source.revision ? view : source)),
+    });
+  }), []);
 
   useEffect(() => {
     live.current = true;
@@ -383,46 +446,8 @@ export default function LimitWindowsSettings(): ReactNode {
       controller.abort();
       clearInterval(timer);
       for (const held of timers.current) clearTimeout(held);
-      for (const queued of pending.current.values()) clearTimeout(queued.timer);
     };
   }, [refresh]);
-
-  const flush = useCallback(async (sourceId: string) => {
-    const queued = pending.current.get(sourceId);
-    if (!queued) return;
-    pending.current.delete(sourceId);
-    try {
-      const saved = await savePlan(sourceId, queued.plan);
-      if (!live.current) return;
-      setSaveFailed(undefined);
-      setState((current) => current && {
-        ...current,
-        now: Date.now(),
-        sources: current.sources.map((source) => {
-          if (source.id !== sourceId) return source;
-          // Only the newest edit may land; a newer one is already queued.
-          return pending.current.has(sourceId) ? { ...saved, plan: source.plan } : saved;
-        }),
-      });
-    } catch {
-      if (!live.current) return;
-      setSaveFailed(sourceId);
-      void refresh();
-    }
-  }, [refresh]);
-
-  const change = useCallback((source: SourceView, patch: Partial<WindowPlan>) => {
-    const merged = { ...source.plan, timeZone: deviceTimeZone(), ...patch };
-    // `undefined` removes an optional field; JSON would drop it anyway.
-    const plan = Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== undefined)) as unknown as WindowPlan;
-    setState((current) => current && {
-      ...current,
-      sources: current.sources.map((row) => (row.id === source.id ? { ...row, plan } : row)),
-    });
-    const queued = pending.current.get(source.id);
-    if (queued) clearTimeout(queued.timer);
-    pending.current.set(source.id, { plan, timer: setTimeout(() => { void flush(source.id); }, SAVE_DELAY_MS) });
-  }, [flush]);
 
   const afterStart = useCallback(() => {
     void refresh();
@@ -462,10 +487,9 @@ export default function LimitWindowsSettings(): ReactNode {
               onToggle={() => setOpenId((current) => (current === source.id ? undefined : source.id))}
             >
               <div className="limit-windows-account">
-                {source.access !== "edit" && <p className="limit-windows-note">{copy.viewOnly}</p>}
-                {source.private && <p className="limit-windows-note">{copy.private}</p>}
-                {source.stale && <p className="limit-windows-note">{copy.staleReading}</p>}
-                {saveFailed === source.id && <Notice tone="error">{copy.saveFailed}</Notice>}
+                {source.access !== "edit" && <p className="limit-windows-note ui-meta">{copy.viewOnly}</p>}
+                {source.private && <p className="limit-windows-note ui-meta">{copy.private}</p>}
+                {source.stale && <p className="limit-windows-note ui-meta">{copy.staleReading}</p>}
                 {source.meters.map((meter) => (
                   <MeterSection
                     key={meter.id}
@@ -477,7 +501,9 @@ export default function LimitWindowsSettings(): ReactNode {
                     onStarted={afterStart}
                   />
                 ))}
-                <PlanControls source={source} plan={source.plan} copy={copy} onChange={(patch) => change(source, patch)} />
+                {source.access === "edit"
+                  ? <EditablePlan source={source} copy={copy} />
+                  : <PlanControls source={source} plan={source.plan} disabled copy={copy} field={readOnlyField} onChange={() => {}} />}
               </div>
             </DisclosureRow>
           ))}

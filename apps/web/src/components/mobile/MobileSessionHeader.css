@@ -96,7 +96,7 @@
 }
 
 .mobile-island-recent-scroll:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: var(--space-1);
 }
 
@@ -108,8 +108,6 @@
 
 .mobile-island-recent-day-label {
   margin: 0 0 var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 650;
   line-height: var(--font-meta-lh);
 }
@@ -117,8 +115,6 @@
 .mobile-island-recent-empty,
 .mobile-island-recent-end {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -133,7 +129,7 @@
   border: 1px solid var(--control-border);
   border-radius: var(--radius-control);
   background: var(--surface-overlay);
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-size: var(--font-label);
   font-weight: 650;
@@ -142,7 +138,7 @@
 }
 
 .mobile-island-load-more:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -232,7 +228,7 @@
 }
 
 .mobile-island-sheet .mobile-island-live.working {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .mobile-island-sheet .mobile-island-live.working .mobile-nav-state-icon {
@@ -451,7 +447,7 @@
 }
 
 .mobile-island-rename-input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

@@ -27,7 +27,7 @@ import {
   workbenchSnapshot,
 } from "./store.ts";
 import { CONVERSATION_PROFILE_ID, listWorkbenchProfileSummaries, ownerOfSessionPurpose } from "./profiles.ts";
-import { bindLanePurposeReader, lanePurposeOf, laneProfileFor, sessionsInLane, type LanePurposePredicate, type LaneSession } from "./lanes.ts";
+import { bindLanePurposeReader, lanePurposeOf, laneProfileFor, sessionsInLane, type LaneSession } from "./lanes.ts";
 import { claimedListingPurposes, subscribeSessionListing } from "../sessionListing.ts";
 import {
   isWorkbenchProfileOffered,
@@ -39,9 +39,9 @@ import { normalizeCompanionWidth, type CompanionWidth } from "../surfaces.ts";
 import { COMPACT_MAX_WIDTH } from "../responsiveShell.ts";
 import { compareSessionNavigation } from "../sessionDates.ts";
 
-export type WorkbenchNavigationTarget = "chat" | "canvas" | { profileId: string };
+type WorkbenchNavigationTarget = "chat" | "canvas" | { profileId: string };
 
-export interface WorkbenchShellPresentation {
+interface WorkbenchShellPresentation {
   focused: boolean;
   projectsOnly: boolean;
   /** `presentation.mirrored` (legacy `sidebarSide: "end"`): the wide shell
@@ -94,13 +94,13 @@ export function resolveWorkbenchShellPresentation(
 }
 
 /** `presentation.optional: true`: the tab is opt-in per project, like Canvas. */
-export const isOptionalWorkbenchProfile = (profile: WorkbenchProfileSummary): boolean =>
+const isOptionalWorkbenchProfile = (profile: WorkbenchProfileSummary): boolean =>
   profile.presentation.optional === true;
 
 /** `presentation.homeSurface`: the profile IS that surface. Entering it
  *  presents the surface over the whole workspace (as Canvas replaces Chat),
  *  and closing the surface leaves the profile for Chat. */
-export const workbenchHomeSurfaceOf = (profile: WorkbenchProfileSummary | undefined): string | null =>
+const workbenchHomeSurfaceOf = (profile: WorkbenchProfileSummary | undefined): string | null =>
   typeof profile?.presentation.homeSurface === "string" && profile.presentation.homeSurface
     ? profile.presentation.homeSurface
     : null;
@@ -122,7 +122,7 @@ export function listWorkbenchNavigationProfiles(): readonly WorkbenchProfileSumm
   return navigationProfiles(listWorkbenchProfileSummaries());
 }
 
-export interface OptionalWorkbenchProfile {
+interface OptionalWorkbenchProfile {
   profile: WorkbenchProfileSummary;
   offered: boolean;
 }
@@ -694,7 +694,7 @@ export function activateWorkbenchNavigationProfile(profileId: string): boolean {
   return switchWorkbenchNavigation({ profileId });
 }
 
-export function sendToConversation(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" }): Promise<boolean> {
+export function sendToConversation(sessionId: string, text: string, options?: { delivery?: "normal" | "queue" | "interrupt" | "steer" }): Promise<boolean> {
   return sendMessage(text, undefined, undefined, { targetSessionId: sessionId, delivery: options?.delivery });
 }
 

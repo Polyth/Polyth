@@ -1,6 +1,6 @@
 // Browser side of the Orchestration routes. No polling: callers refetch on
 // mount, on Refresh, after a save and when the window regains focus.
-import { ApiError, createApiTransport } from "@polyth/web-sdk";
+import { createApiTransport } from "@polyth/web-sdk";
 import {
   ORCHESTRATION_API,
   type ModelOptionsResponse,
@@ -33,8 +33,6 @@ export async function subagentRuleEnabled(): Promise<boolean> {
     return true;
   }
 }
-
-export const isConflict = (error: unknown): boolean => error instanceof ApiError && error.status === 409;
 
 let modelsCache: Promise<ModelOptionsResponse> | null = null;
 

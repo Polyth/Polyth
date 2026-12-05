@@ -1,9 +1,11 @@
 // One memory record, open for editing: the page the list hands over to when a
 // row is tapped or "New memory" is pressed. Phone first: the title wraps and
 // grows, the body grows with its text, short lists are chips, and the rarely
-// used fields wait behind one disclosure.
+// used fields wait behind one disclosure. A saved record saves itself
+// (`SavedMemoryEditor`); a new one exists only after "Create".
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { isImeComposing } from "@polyth/web-sdk";
+import { tr } from "../../../apps/web/src/i18n/index.ts";
 import type { MemoryCategory } from "../src/client.ts";
 import type { Translate } from "./i18n.ts";
 import { ListField } from "./fields.tsx";
@@ -33,13 +35,15 @@ const kib = (bytes: number, format: Intl.NumberFormat): string => format.format(
 const appleKeys = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export function MemoryEditor({
-  draft, onChange, loading, dirty, busy, writesBlocked, facts, menu, notices, number, onSave, onBack, t,
+  draft, onChange, loading, unsaved = false, busy, writesBlocked, facts, menu, notices, number, field, onCommit, onCreate, onBack, t,
 }: {
   draft: EditorDraft;
-  onChange(next: EditorDraft): void;
+  /** `typing`: free text, sent only once the person leaves the field. */
+  onChange(next: EditorDraft, typing?: boolean): void;
   /** The full record is still on its way: fields stay read-only. */
   loading: boolean;
-  dirty: boolean;
+  /** A change the server has not confirmed yet: actions wait for it. */
+  unsaved?: boolean;
   busy: boolean;
   writesBlocked: boolean;
   /** What sets the record apart, as the list row says it, plus its age. */
@@ -48,7 +52,12 @@ export function MemoryEditor({
   /** Errors and their recovery actions, shown under the head. */
   notices: ReactNode;
   number: Intl.NumberFormat;
-  onSave(): void;
+  /** Focus props of a saved record's title and body. */
+  field?(key: "title" | "body"): { onFocus(): void; onBlur(): void };
+  /** Ctrl/⌘+Enter on a saved record: send what is still in a field. */
+  onCommit?(): void;
+  /** A new record is added by one explicit button. */
+  onCreate?(): void;
   onBack(): void;
   t: Translate;
 }) {
@@ -58,11 +67,12 @@ export function MemoryEditor({
   const body = useRef<HTMLTextAreaElement>(null);
   const bytes = byteLength(draft.body);
   const tooLong = bytes > LIMITS.bodyBytes;
-  const canSave = !busy && !loading && !writesBlocked && dirty && !!draft.title.trim() && !!draft.body.trim() && !tooLong;
+  const canCreate = !!onCreate && !busy && !writesBlocked && !!draft.title.trim() && !!draft.body.trim() && !tooLong;
   const keys = appleKeys() ? "⌘↵" : "Ctrl+Enter";
-  const latest = useRef({ canSave, onSave, onBack });
-  latest.current = { canSave, onSave, onBack };
-  const set = <K extends keyof EditorDraft>(key: K, value: EditorDraft[K]) => onChange({ ...draft, [key]: value });
+  const commit = () => { if (!onCreate) onCommit?.(); else if (canCreate) onCreate(); };
+  const latest = useRef({ commit, onBack });
+  latest.current = { commit, onBack };
+  const set = <K extends keyof EditorDraft>(key: K, value: EditorDraft[K], typing?: boolean) => onChange({ ...draft, [key]: value }, typing);
   const extras = [draft.aliases, draft.applicability, draft.sources].reduce((sum, list) => sum + list.length, 0);
 
   // A new record starts at its title; an opened one lets the page be read
@@ -73,8 +83,8 @@ export function MemoryEditor({
   }, []);
 
   // Keys on the editor itself, before the dialog around it sees them: Escape
-  // steps back to the list (the draft is guarded there) instead of closing
-  // the whole dialog, and Ctrl/⌘+Enter saves from any field.
+  // steps back to the list instead of closing the whole dialog, and
+  // Ctrl/⌘+Enter creates (or sends) from any field.
   useEffect(() => {
     const element = root.current;
     if (!element) return;
@@ -91,7 +101,7 @@ export function MemoryEditor({
       }
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        if (latest.current.canSave) latest.current.onSave();
+        latest.current.commit();
       }
     };
     element.addEventListener("keydown", onKey);
@@ -104,10 +114,9 @@ export function MemoryEditor({
       <div className="memory-page-head memory-editor-head">
         <Btn variant="ghost" icon="back" onClick={onBack} disabled={busy}>{t("memory.back")}</Btn>
         <span className="memory-editor-head-end">
-          {dirty && <span className="memory-unsaved" role="status"><span>{t("memory.editor.unsaved")}</span></span>}
-          {/* An action changes the record's revision: save or drop a draft first. */}
-          {menu && <ActionMenu label={t("memory.action.more")} entries={menu} disabled={busy || loading || dirty} />}
-          <Btn variant="primary" onClick={onSave} disabled={!busy && !canSave} busy={busy} title={`${t("memory.save")} (${keys})`} aria-keyshortcuts="Control+Enter Meta+Enter">{t("memory.save")}</Btn>
+          {/* An action changes the record's revision: it waits for a change on its way. */}
+          {menu && <ActionMenu label={t("memory.action.more")} entries={menu} disabled={busy || loading || unsaved} />}
+          {onCreate && <Btn variant="primary" onClick={onCreate} disabled={!busy && !canCreate} busy={busy} title={`${tr("common.create")} (${keys})`} aria-keyshortcuts="Control+Enter Meta+Enter">{tr("common.create")}</Btn>}
         </span>
       </div>
       {notices}
@@ -119,7 +128,8 @@ export function MemoryEditor({
           textareaRef={title}
           className="memory-title-input"
           value={draft.title}
-          onChange={(value) => set("title", value.replace(/\s*\n\s*/g, " "))}
+          onChange={(value) => set("title", value.replace(/\s*\n\s*/g, " "), true)}
+          {...field?.("title")}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.metaKey || event.ctrlKey || isImeComposing(event)) return;
             event.preventDefault();
@@ -164,7 +174,8 @@ export function MemoryEditor({
           textareaRef={body}
           className="memory-body-input"
           value={draft.body}
-          onChange={(value) => set("body", value)}
+          onChange={(value) => set("body", value, true)}
+          {...field?.("body")}
           placeholder={t("memory.editor.bodyPlaceholder")}
           autoGrow
           minRows={5}

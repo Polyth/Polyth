@@ -50,7 +50,9 @@ export interface DriverPage {
   inspect(selector: string): Promise<JsonObject>;
   /** Return viewport bounds for a semantic target without mutating the page. */
   targetRect?(target: BrowserTarget): Promise<{ x: number; y: number; width: number; height: number } | null>;
-  screenshot(): Promise<{ data: Uint8Array; mime: string }>;
+  /** The viewport as an image. `quality` (JPEG, 1-100) is a wish a driver may
+   *  ignore; the default suits pictures a model reads. */
+  screenshot(options?: { quality?: number }): Promise<{ data: Uint8Array; mime: string }>;
   /** Start/stop a live CDP screencast. Frames are acknowledged by the driver
    *  and delivered through this callback; the service applies its own pacing
    *  and newest-only retention. */
@@ -72,6 +74,9 @@ export interface DriverPage {
     }>;
     text: string;
   }>;
+  /** Scroll offset and visible elements of the top document, for page
+   *  snapshots. At most `max` elements; `0` reads the scroll offset alone. */
+  elements?(max: number): Promise<{ scroll: { x: number; y: number }; elements: JsonObject[] }>;
   observe(selector?: string): Promise<DriverObservation>;
   current(): DriverNav;
   onEvent(cb: (ev: DriverPageEvent) => void): () => void;

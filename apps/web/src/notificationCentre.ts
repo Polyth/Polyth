@@ -12,7 +12,7 @@ import { dateTimeFormatter, getLocale, tr } from "./i18n/index.ts";
 /** Mirror of the server's retention cap (newest 200 FIFO). */
 export const NOTIFICATION_CENTRE_CAP = 200;
 
-export interface NotificationCentreState {
+interface NotificationCentreState {
   /** Oldest-to-newest, one merge direction with REST and WS; UIs reverse. */
   items: NotificationRecord[];
   unread: number;
@@ -60,7 +60,10 @@ export function createNotificationCentre(remote: NotificationCentreRemote): Noti
   const mergeRows = (incoming: NotificationRecord[]): NotificationRecord[] => {
     const byId = new Map(state.items.map((r) => [r.id, r]));
     for (const r of incoming) byId.set(r.id, r);
-    return [...byId.values()].sort((a, b) => a.ts - b.ts).slice(-NOTIFICATION_CENTRE_CAP);
+    const rows = [...byId.values()].sort((a, b) => a.ts - b.ts);
+    // Another server's notice is one row per key: a later one replaces it.
+    const latest = new Map(rows.flatMap((r) => r.joinedSpace ? [[r.key, r.id] as const] : []));
+    return rows.filter((r) => !r.joinedSpace || latest.get(r.key) === r.id).slice(-NOTIFICATION_CENTRE_CAP);
   };
 
   const fetchMerge = async (after: number | undefined, showLoading: boolean): Promise<void> => {
@@ -98,9 +101,12 @@ export function createNotificationCentre(remote: NotificationCentreRemote): Noti
 
     append(record) {
       if (state.items.some((r) => r.id === record.id)) return; // WS/REST race
+      const replaced = record.joinedSpace
+        ? state.items.filter((r) => r.joinedSpace && r.key === record.key && !r.read).length
+        : 0;
       set({
         items: mergeRows([record]),
-        unread: state.unread + (record.read ? 0 : 1),
+        unread: state.unread + (record.read ? 0 : 1) - replaced,
       });
     },
 
@@ -200,16 +206,18 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
   get subagent() { return tr("notificationcentre.delegatedAgent"); },
   get mention() { return tr("notificationcentre.mention"); },
   get message() { return tr("notificationcentre.message"); },
+  get reminder() { return tr("notificationcentre.reminder"); },
 };
 
 /** The server keys a provider-limit notice by its limit window (`limitEpisode`
  *  in push.ts), not by the chat's turn. Such a row is a limit that was reached,
  *  not a broken run. */
-export function isLimitNotice(record: Pick<NotificationRecord, "kind" | "key">): boolean {
+function isLimitNotice(record: Pick<NotificationRecord, "kind" | "key">): boolean {
   return record.kind === "failed" && record.key.startsWith("limit:");
 }
 
-export function notificationKindLabel(record: Pick<NotificationRecord, "kind" | "key">): string {
+export function notificationKindLabel(record: Pick<NotificationRecord, "kind" | "key" | "settings">): string {
+  if (record.settings?.pageId === "users") return tr("settingsview.users");
   return isLimitNotice(record) ? tr("notificationcentre.limitReached") : NOTIFICATION_KIND_LABELS[record.kind];
 }
 
@@ -261,10 +269,11 @@ export function centreRows(items: NotificationRecord[], historyOn: boolean): Not
 /** A row navigates only when the session registry still contains the target
  *  session AND its project matches the record. Deleted or project-mismatched
  *  sessions stay visible but disabled ("Session no longer available");
- *  archived sessions remain in the registry and stay openable. */
+ *  archived sessions remain in the registry and stay openable. A joined
+ *  Space's session lives on another server, so its row always navigates. */
 export function canOpenNotification(
-  record: Pick<NotificationRecord, "sessionId" | "projectId">,
+  record: Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings">,
   sessions: ReadonlyArray<{ id: string; projectId: string }>,
 ): boolean {
-  return sessions.some((s) => s.id === record.sessionId && s.projectId === record.projectId);
+  return record.joinedSpace !== undefined || record.settings !== undefined || sessions.some((s) => s.id === record.sessionId && s.projectId === record.projectId);
 }

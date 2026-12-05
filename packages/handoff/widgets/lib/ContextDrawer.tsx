@@ -144,7 +144,7 @@ export function ContextDrawer(props: {
 
   const footer = (
     <>
-      <span className="handoff-drawer-estimate">{t("handoff.drawer.estimate", { tokens: formatTokenEstimate(estimated) })}</span>
+      <span className="handoff-drawer-estimate ui-meta">{t("handoff.drawer.estimate", { tokens: formatTokenEstimate(estimated) })}</span>
       <div className="handoff-actions">
         <Button size="sm" onClick={() => void build("preview")} disabled={busy}>{t("handoff.drawer.preview")}</Button>
         <Button size="sm" onClick={() => void build("copy")} disabled={busy}>{t("handoff.drawer.copy")}</Button>
@@ -158,7 +158,7 @@ export function ContextDrawer(props: {
     const omissionText = omissionSummary(preview, t);
     const previewFooter = (
       <>
-        <span className="handoff-drawer-estimate">{t("handoff.drawer.previewTokens", { tokens: formatTokenEstimate(preview.tokens) })}</span>
+        <span className="handoff-drawer-estimate ui-meta">{t("handoff.drawer.previewTokens", { tokens: formatTokenEstimate(preview.tokens) })}</span>
         <div className="handoff-actions">
           <Button variant="ghost" onClick={() => { setPreview(null); setRemovedSectionIds(new Set()); }}>{t("handoff.drawer.edit")}</Button>
           <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(copyText)}>{t("handoff.drawer.copy")}</Button>
@@ -217,9 +217,9 @@ export function ContextDrawer(props: {
             <div className="handoff-source-copy">
               <div className="handoff-source-line">
                 <strong>{sourceCopy(source, t).label}</strong>
-                <span className="handoff-source-tokens">{formatTokenEstimate(source.tokens)}</span>
+                <span className="handoff-source-tokens ui-meta">{formatTokenEstimate(source.tokens)}</span>
               </div>
-              {source.description ? <p className="handoff-source-desc">{sourceCopy(source, t).description}</p> : null}
+              {source.description ? <p className="handoff-source-desc ui-meta">{sourceCopy(source, t).description}</p> : null}
             </div>
             {source.id === CUSTOM_NOTE_SOURCE_ID && noteEnabled ? (
               <Textarea

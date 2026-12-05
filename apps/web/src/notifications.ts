@@ -22,6 +22,7 @@ export const EVENT_HAPTIC: Record<NotifyKind, HapticKind> = {
   subagent: "selection",
   mention: "tap",
   message: "tap",
+  reminder: "tap",
 };
 
 export interface SessionSnapshot {
@@ -87,7 +88,7 @@ export function renderTemplate(template: string, vars: Record<string, string>): 
 
 export const DEFAULT_NOTIFY_TEMPLATE = "{session} — {status}";
 
-export interface DiffOptions {
+interface DiffOptions {
   kinds: Set<NotifyKind>;
   template?: string;
   /** projectId → display name for the {project} variable. */

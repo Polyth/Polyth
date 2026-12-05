@@ -41,14 +41,14 @@ import "./SessionActivityPanel.css";
 
 // ------------------------------------------------------------------ geometry
 
-export interface ActivityPanelBox {
+interface ActivityPanelBox {
   left: number;
   top: number;
   right: number;
   bottom: number;
 }
 
-export interface ActivityPanelGeometry {
+interface ActivityPanelGeometry {
   left: number;
   width: number;
   /** Distance from the layer's bottom edge to the panel's bottom edge. */

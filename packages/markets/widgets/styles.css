@@ -152,11 +152,6 @@
   white-space: nowrap;
 }
 
-.markets-search-exchange,
-.markets-search-state {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 
 .markets-search-state {
   padding: var(--space-3);
@@ -276,8 +271,6 @@
   display: grid;
   height: 100%;
   place-items: center;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .markets-chart-scale {

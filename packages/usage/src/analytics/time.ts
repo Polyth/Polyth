@@ -36,7 +36,7 @@ function partsFormatter(timezone: string): Intl.DateTimeFormat {
   return formatter;
 }
 
-export interface ZonedDateParts {
+interface ZonedDateParts {
   year: number;
   month: number;
   day: number;
@@ -200,7 +200,7 @@ function namedRangeDays(range: Exclude<UsageRangePreset, "all" | "custom">): num
   return range === "7d" ? 7 : range === "30d" ? 30 : 90;
 }
 
-export function presetDays(range: UsageRangePreset): number | null {
+function presetDays(range: UsageRangePreset): number | null {
   if (range === "7d" || range === "30d" || range === "90d") return namedRangeDays(range);
   return null;
 }

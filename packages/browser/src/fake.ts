@@ -17,6 +17,9 @@ export interface FakePage {
   consoleOnLoad?: string[];
   /** Actual focused editable metadata for click/press — never a generic hit-test. */
   focused?: JsonObject;
+  /** What a page snapshot lists, as a real driver's page script would. */
+  elements?: JsonObject[];
+  scroll?: { x: number; y: number };
 }
 
 export interface FakeWeb {
@@ -200,6 +203,13 @@ export function createFakeDriver(web: FakeWeb): BrowserDriver {
             `clip:${nav().url}:${Math.round(clip.x)},${Math.round(clip.y)},${Math.round(clip.width)}x${Math.round(clip.height)}`,
           );
           return { data, mime: "image/webp" };
+        },
+        async elements(max) {
+          const current = pageOf(nav().url);
+          return {
+            scroll: { ...(current.scroll ?? { x: 0, y: 0 }) },
+            elements: structuredClone((current.elements ?? []).slice(0, Math.max(0, max))),
+          };
         },
         async queryRegion(region) {
           const p = pageOf(nav().url);

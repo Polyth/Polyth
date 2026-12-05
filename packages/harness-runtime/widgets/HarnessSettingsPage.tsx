@@ -7,11 +7,13 @@ import { useModelPrefs } from "@polyth/models/web-prefs";
 import { createApiTransport, type SettingsNavigationTarget, type WebPackageHost } from "@polyth/web-sdk";
 import { BackIcon, Button, ChevronRightIcon, ClockIcon, Dialog, DownloadIcon, DragHandleIcon, ExternalLinkIcon, Icon, IconButton, KeyIcon, NewChatIcon, Notice, RefreshIcon, Select, SessionIcon, Spinner, Switch, Tabs, TabPanel, TextInput, Tooltip } from "../../../apps/web/src/components/ui/index.ts";
 import MoveControls from "../../../apps/web/src/components/MoveControls.tsx";
-import { EmptyState, ErrorState, ReadonlyRow, Row, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { EmptyState, ErrorState, ReadonlyRow, Row, Section, SettingsConflictNote, useSettingsDocument, type SettingsDocumentBinding } from "../../../apps/web/src/components/settings/parts.tsx";
+import { controlGroup, harnessControlsDocument, harnessListDocument, isValueControl, type ControlGroup, type ControlValues } from "./harnessDocuments.ts";
 import ProviderLogo from "@polyth/models/provider-logo";
+import { RelayPolicyNotice } from "./RelayPolicyNotice.tsx";
 import { canExecute, useHarnesses } from "./harnessData.ts";
 import {
-  attachmentFacts, autoCandidates, availabilityLabel, configurationSections, displayVersion, harnessProfileName, harnessSummary, harnessTint as tint, integrationLabel, orderedHarnesses,
+  attachmentFacts, autoCandidates, availabilityLabel, configurationSections, displayVersion, harnessProfileName, harnessSummary, harnessTint as tint, integrationLabel, listedHarnesses, reorderListed, withHarnessList,
   pendingLabel, projectionFacts, resolvedAuto, routingLabel, runtimeFacts, setupStep, signInEndsSoon, signInExpiryNote, statusTone, supportLabel, type CapabilityFact,
 } from "./presentation.ts";
 import { hostTranslate } from "./englishTranslate.ts";
@@ -47,7 +49,21 @@ function countText(text: string, count: number) {
   return <>{before}<b>{count}</b>{after}</>;
 }
 
-function GenericControl({
+/** One control's row: its copy, the editor and anything that went wrong. */
+function ControlRow({ t, control, error, children }: { t: SettingsTranslate; control: HarnessControlDescriptor; error?: string; children: ReactNode }) {
+  return <div className="pkg-harnesses-control" data-autosave-row="">
+    <div className="pkg-harnesses-control-copy">
+      <strong>{control.label}</strong>
+      {control.description && <span>{control.description}</span>}
+      <small>{[t(APPLIES[control.applySemantics]), control.unavailableReason].filter(Boolean).join(" · ")}</small>
+    </div>
+    <div className="pkg-harnesses-control-value">{children}</div>
+    {error && <Notice tone="error" role="alert">{error}</Notice>}
+  </div>;
+}
+
+/** A button the harness runs once, and a value it only reports. */
+function ActionControl({
   t,
   control,
   harnessId,
@@ -62,14 +78,12 @@ function GenericControl({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [textValue, setTextValue] = useState(typeof control.value === "string" ? control.value : "");
-  useEffect(() => setTextValue(typeof control.value === "string" ? control.value : ""), [control.id, control.value]);
-  const apply = async (value: unknown) => {
+  const apply = async () => {
     setBusy(true);
     setError("");
     try {
       const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
-      await api.post(`/api/harnesses/${encodeURIComponent(harnessId)}/controls/${encodeURIComponent(control.id)}${query}`, { value });
+      await api.post(`/api/harnesses/${encodeURIComponent(harnessId)}/controls/${encodeURIComponent(control.id)}${query}`, { value: true });
       await refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -77,22 +91,52 @@ function GenericControl({
       setBusy(false);
     }
   };
-  const disabled = busy || control.available === false || control.applySemantics === "read-only";
-  return <div className="pkg-harnesses-control">
-    <div className="pkg-harnesses-control-copy">
-      <strong>{control.label}</strong>
-      {control.description && <span>{control.description}</span>}
-      <small>{[t(APPLIES[control.applySemantics]), control.unavailableReason].filter(Boolean).join(" · ")}</small>
-    </div>
-    <div className="pkg-harnesses-control-value">
-      {control.applySemantics === "read-only" ? <code>{String(control.value ?? "—")}</code>
-        : control.kind === "toggle" ? <Switch label={control.label} checked={control.value === true} disabled={disabled} onChange={(value) => void apply(value)} />
-          : control.kind === "select" ? <Select label={control.label} value={String(control.value ?? "")} options={(control.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label }))} disabled={disabled} onChange={(value) => void apply(value)} />
-            : control.kind === "text" ? <TextInput uiSize="sm" aria-label={control.label} value={textValue} disabled={disabled} onChange={(event) => setTextValue(event.target.value)} onBlur={() => { if (textValue !== control.value) void apply(textValue); }} />
-              : <Button size="sm" busy={busy} disabled={disabled} onClick={() => void apply(true)}>{control.label}</Button>}
-    </div>
-    {error && <Notice tone="error" role="alert">{error}</Notice>}
-  </div>;
+  return <ControlRow t={t} control={control} error={error}>
+    {control.applySemantics === "read-only" ? <code>{String(control.value ?? "—")}</code>
+      : <Button size="sm" busy={busy} disabled={busy || control.available === false} onClick={() => void apply()}>{control.label}</Button>}
+  </ControlRow>;
+}
+
+function ValueControl({ t, control, doc, canManage }: {
+  t: SettingsTranslate;
+  control: HarnessControlDescriptor;
+  doc: SettingsDocumentBinding<ControlValues>;
+  canManage: boolean;
+}) {
+  const value = doc.value?.[control.id] ?? control.value;
+  const disabled = !canManage || doc.phase !== "ready" || control.available === false;
+  const set = (next: string | boolean) => doc.set({ [control.id]: next });
+  return <ControlRow t={t} control={control}>
+    {control.kind === "toggle" ? <Switch label={control.label} checked={value === true} disabled={disabled} onChange={set} />
+      : control.kind === "select" ? <Select label={control.label} value={String(value ?? "")} options={(control.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label }))} disabled={disabled} onChange={set} />
+        : <TextInput uiSize="sm" aria-label={control.label} {...doc.text(control.id)} {...(doc.value ? {} : { value: String(value ?? "") })} disabled={disabled} />}
+  </ControlRow>;
+}
+
+/** The stored values of one harness's controls that share a scope. */
+function ControlValuesGroup({ t, controls, group, harnessId, projectId, canManage }: {
+  t: SettingsTranslate;
+  controls: HarnessControlDescriptor[];
+  group: ControlGroup;
+  harnessId: string;
+  projectId?: string;
+  canManage: boolean;
+}) {
+  const spec = harnessControlsDocument(harnessId, group, projectId,
+    () => Object.fromEntries(controls.map((control) => [control.id, control.label])));
+  const doc = useSettingsDocument(spec);
+  // A first load is the document's own; later reads follow the harness rows,
+  // so a change made elsewhere shows up here.
+  const reported = JSON.stringify(controls.map((control) => [control.id, control.value]));
+  useEffect(() => {
+    if (doc.phase === "ready") void spec.load().then(doc.applyRemote, () => {});
+  }, [spec.id, reported]);
+  if (doc.phase === "error") return <ErrorState compact title={t("checkFailed")} error={doc.loadFailure} onRetry={doc.reload} />;
+  return <>
+    {controls.map((control) => <ValueControl t={t} key={control.id} control={control} doc={doc} canManage={canManage} />)}
+    {doc.rejected && <Notice tone="error" role="alert">{doc.rejected}</Notice>}
+    <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+  </>;
 }
 
 /** Installed version, and the newer release when one is published. */
@@ -166,8 +210,6 @@ const restartRuntime = async (harnessId: string, t: SettingsTranslate) => {
 
 export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost; settingsTarget?: SettingsNavigationTarget }) {
   const projectId = host.store.select((state) => state.activeProjectId);
-  const [failure, setFailure] = useState("");
-  const [busy, setBusy] = useState(false);
   const [dragged, setDragged] = useState<string>();
   const [reordering, setReordering] = useState(false);
   const [detailId, setDetailId] = useState(settingsTarget?.itemId);
@@ -175,7 +217,14 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
   useEffect(() => { setDetailId(settingsTarget?.itemId); setSectionId(settingsTarget?.sectionId ?? "overview"); }, [settingsTarget]);
   const { rows: summaryRows, error, loading, refresh } = useHarnesses(projectId, undefined, detailId, { settings: true });
   const readiness = useReadinessChecks(summaryRows, { projectId, enabled: true });
-  const rows = readiness.rows;
+  // The list the person edits; rows show it before the harness check answers.
+  const list = useSettingsDocument(harnessListDocument);
+  const rows = useMemo(() => withHarnessList(readiness.rows, list.value), [readiness.rows, list.value]);
+  // A change made elsewhere reaches the page with the harness rows.
+  const reported = JSON.stringify(readiness.rows.map((row) => [row.identity.id, row.policy.enabled, row.policy.priority]));
+  useEffect(() => {
+    if (list.phase === "ready") void harnessListDocument.load().then(list.applyRemote, () => {});
+  }, [reported]);
   const updates = useHarnessUpdates(projectId);
   const tabsId = useId();
   const [explanation, setExplanation] = useState<CapabilityFact>();
@@ -187,7 +236,7 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
     void api.get<{ manage: boolean }>("/api/harnesses/access").then((access) => { if (live) setCanManage(access.manage); }, () => {});
     return () => { live = false; };
   }, []);
-  const locked = busy || !canManage;
+  const locked = !canManage || list.phase !== "ready";
   const personDefault = usePersonDefaultHarness(host);
   const signIn = useHarnessSignIn({ host, projectId: useSetupProjectId(host) });
   const recheck = readiness.recheck;
@@ -224,29 +273,29 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
     && pendingRow.availability.authenticated !== false && pendingRow.availability.state !== "auth-required"
     && pendingRow.availability.state !== "not-installed");
 
-  const ordered = orderedHarnesses(rows);
-  const saveOrder = async (next: HarnessSnapshot[]) => {
-    setBusy(true);
-    setFailure("");
-    try {
-      await api.put("/api/harnesses/preferences", { preferences: Object.fromEntries(next.map((row, index) => [row.identity.id, { enabled: row.policy.enabled, priority: index * 10 }])) });
-      await refresh(true);
-    } catch (cause) {
-      setFailure(host.errors.friendly(s("savePreferences"), cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+  // An extra account that is off is managed under its family's Accounts.
+  const ordered = listedHarnesses(rows);
+  /** Apply one edit to the list. A harness that appeared after the list was
+   *  read joins it as its row has it. */
+  const editList = (enabled: Record<string, boolean>, listed?: string[]) => list.set((current) => ({
+    enabled: { ...Object.fromEntries(ordered.map((row) => [row.identity.id, row.policy.enabled])), ...current.enabled, ...enabled },
+    order: reorderListed(current.order, listed ?? [...current.order, ...ordered.map((row) => row.identity.id).filter((id) => !current.order.includes(id))]),
+  }));
   const move = (id: string, index: number) => {
     if (locked) return;
     const from = ordered.findIndex((row) => row.identity.id === id);
     if (from < 0 || index < 0 || index >= ordered.length || from === index) return;
-    const next = [...ordered];
-    const [item] = next.splice(from, 1);
-    next.splice(index, 0, item!);
-    void saveOrder(next);
+    const next = ordered.map((row) => row.identity.id);
+    next.splice(from, 1);
+    next.splice(index, 0, id);
+    editList({}, next);
   };
-  const toggle = (id: string, enabled: boolean) => void saveOrder(ordered.map((row) => row.identity.id === id ? { ...row, policy: { ...row.policy, enabled } } : row));
+  const toggle = (id: string, enabled: boolean) => editList({ [id]: enabled });
+  const listProblems = <>
+    {list.phase === "error" && <ErrorState compact title={s("checkFailed")} error={list.loadFailure} onRetry={list.reload} />}
+    {list.rejected && <Notice tone="error" role="alert">{list.rejected}</Notice>}
+    <SettingsConflictNote conflicts={list.conflicts} onResolve={list.resolve} />
+  </>;
   const openDetail = (id: string, section = "overview") => { setReordering(false); setDetailId(id); setSectionId(section); };
   const detail = rows.find((row) => row.identity.id === detailId);
   const sectionsFor = (row: HarnessSnapshot) => configurationSections(host.slots.list("settings.harness.detail"), row.identity.id, row.identity);
@@ -316,7 +365,6 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
       loading={loading}
       checking={readiness.checking.has(detail.identity.id)}
       error={error}
-      failure={failure}
       canManage={canManage}
       locked={locked}
       target={target}
@@ -334,13 +382,14 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
       onExplain={setExplanation}
       stepAction={stepAction}
       installStatus={installStatus(detail)}
-      banner={<>{pendingBanner}{outcome(detail)}</>}
+      banner={<>{pendingBanner}{outcome(detail)}{listProblems}</>}
       dialogs={dialogs}
     />;
   }
 
   const updateIds = new Set([...updates.statuses.values()].filter((status) => status.available).map((status) => status.harnessId));
-  const summary = harnessSummary(rows, { checking: readiness.checking, updates: updateIds });
+  // Counts only what the list shows, so "n off" never counts a hidden account.
+  const summary = harnessSummary(ordered, { checking: readiness.checking, updates: updateIds });
   const checkingAny = summary.checking > 0;
   const installing = rows.filter((row) => !row.availability.installed && installIsActive(installs.jobs.get(row.identity.id))).length;
   const outcomes = ordered.map(outcome).filter(Boolean);
@@ -389,7 +438,7 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
       action={canManage && ordered.length > 1
         ? <Button size="sm" variant="ghost" className="pkg-harnesses-reorder-toggle" aria-pressed={reordering} onClick={() => setReordering((value) => !value)}>{reordering ? t("action.done") : s("reorder")}</Button>
         : undefined}>
-    {failure && <Notice tone="error" role="alert">{failure}</Notice>}
+    {listProblems}
     {!canManage && <Notice>{s("manageOwnerOnly")}</Notice>}
     {error && rows.length === 0 ? <ErrorState compact title={s("checkFailed")} error={error} onRetry={() => void checkAgain()} />
       : error ? <Notice tone="error" role="alert">{error}</Notice> : null}
@@ -414,16 +463,16 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
               {run?.state === "running" ? s("updating") : updateLabel(targetVersion)}
             </Button>
             : null);
-        return <article className={`pkg-harnesses-row${dragged === row.identity.id ? " dragging" : ""}`} data-enabled={row.policy.enabled} data-tone={statusTone(row)} data-checking={checking ? "true" : undefined} key={row.identity.id} onClick={(event) => { if (!reordering && !(event.target as HTMLElement).closest("button, a, input, label, [role=switch]")) openDetail(row.identity.id); }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData("text/plain") || dragged; if (id) move(id, index); setDragged(undefined); }}>
+        return <article className={`pkg-harnesses-row${dragged === row.identity.id ? " dragging" : ""}`} data-autosave-row="" data-enabled={row.policy.enabled} data-tone={statusTone(row)} data-checking={checking ? "true" : undefined} key={row.identity.id} onClick={(event) => { if (!reordering && !(event.target as HTMLElement).closest("button, a, input, label, [role=switch]")) openDetail(row.identity.id); }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData("text/plain") || dragged; if (id) move(id, index); setDragged(undefined); }}>
           <span className="pkg-harnesses-drag" aria-hidden="true" title={canManage ? s("dragToReorder") : undefined} data-locked={canManage ? undefined : "true"} draggable={!locked} onDragStart={(event: DragEvent<HTMLElement>) => { setDragged(row.identity.id); event.dataTransfer.setData("text/plain", row.identity.id); }} onDragEnd={() => setDragged(undefined)}><Icon icon={DragHandleIcon} size="sm" /></span>
           <button type="button" className="pkg-harnesses-row-main" aria-label={s("settingsOf", { name: harnessProfileName(row.identity) })} onClick={() => { if (!reordering) openDetail(row.identity.id); }}>
             <span className="pkg-harnesses-logo-tile" data-tinted={row.identity.color || row.identity.accountLabel ? "true" : undefined} style={tint(row.identity)}><ProviderLogo providerID={row.identity.id} providerName={row.identity.defaultName ?? row.identity.name} size="regular" /></span>
             <span className="pkg-harnesses-row-copy">
               <strong>{harnessProfileName(row.identity)}</strong>
-              <small className="pkg-harnesses-row-meta">
+              <small className="pkg-harnesses-row-meta ui-meta">
                 {install
-                  ? <span className="pkg-harnesses-status" data-state={install.failed ? "install-failed" : "installing"} data-checking={install.busy ? "true" : undefined}>{install.busy && <Spinner size="sm" />}{install.label}</span>
-                  : <span className="pkg-harnesses-status" data-state={row.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(row, { checking })}</span>}
+                  ? <span className="pkg-harnesses-status ui-meta" data-state={install.failed ? "install-failed" : "installing"} data-checking={install.busy ? "true" : undefined}>{install.busy && <Spinner size="sm" />}{install.label}</span>
+                  : <span className="pkg-harnesses-status ui-meta" data-state={row.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(row, { checking })}</span>}
                 {(() => {
                   // Only a sign-in that needs renewing earns room in the list.
                   const expiry = row.policy.enabled && signInEndsSoon(row) ? signInExpiryNote(row.availability.authExpiresAt, hostTranslate(host.ui.locale.translate), host.ui.locale.get()) : undefined;
@@ -482,7 +531,7 @@ function useTabStripOverflow(activeSection: string) {
 }
 
 function HarnessDetail({
-  host, t, detail, rows, projectId, loading, checking, error, failure, canManage, locked, target, tabsId, contributed, pendingSection,
+  host, t, detail, rows, projectId, loading, checking, error, canManage, locked, target, tabsId, contributed, pendingSection,
   activeSection, update, updateRun, onUpdate, onSection, onBack, onRefresh, onToggle, onExplain, stepAction, installStatus, banner, dialogs,
 }: {
   host: WebPackageHost;
@@ -493,7 +542,6 @@ function HarnessDetail({
   loading: boolean;
   checking: boolean;
   error: string;
-  failure: string;
   canManage: boolean;
   locked: boolean;
   target: string;
@@ -562,20 +610,20 @@ function HarnessDetail({
       <span className="pkg-harnesses-logo-tile pkg-harnesses-logo-tile--lg" data-tinted={detail.identity.color || detail.identity.accountLabel ? "true" : undefined} style={tint(detail.identity)}><ProviderLogo providerID={detail.identity.id} providerName={detail.identity.defaultName ?? detail.identity.name} size="regular" /></span>
       <div className="pkg-harnesses-hero-text">
         <h2>{detail.identity.name}</h2>
-        {detail.identity.defaultName && <p className="pkg-harnesses-hero-default">{detail.identity.defaultName}</p>}
-        <p className="pkg-harnesses-hero-meta">
+        {detail.identity.defaultName && <p className="pkg-harnesses-hero-default ui-meta">{detail.identity.defaultName}</p>}
+        <p className="pkg-harnesses-hero-meta ui-meta">
           {installStatus
-            ? <span className="pkg-harnesses-status" data-state={installStatus.failed ? "install-failed" : "installing"} data-checking={installStatus.busy ? "true" : undefined}>{installStatus.busy && <Spinner size="sm" />}{installStatus.label}</span>
-            : <span className="pkg-harnesses-status" data-state={detail.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(detail, { checking })}</span>}
+            ? <span className="pkg-harnesses-status ui-meta" data-state={installStatus.failed ? "install-failed" : "installing"} data-checking={installStatus.busy ? "true" : undefined}>{installStatus.busy && <Spinner size="sm" />}{installStatus.label}</span>
+            : <span className="pkg-harnesses-status ui-meta" data-state={detail.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(detail, { checking })}</span>}
           <VersionText t={t} row={detail} {...(update ? { update } : {})} />
           <span>{detail.identity.integration}</span>
         </p>
-        {accountLine && <p className="pkg-harnesses-hero-account" data-signed-in={account?.loggedIn === true ? "true" : "false"} title={[accountLine, account?.email ? accountPlan : ""].filter(Boolean).join(" · ")}>
+        {accountLine && <p className="pkg-harnesses-hero-account ui-ellipsis" data-signed-in={account?.loggedIn === true ? "true" : "false"} title={[accountLine, account?.email ? accountPlan : ""].filter(Boolean).join(" · ")}>
           <Icon icon={SessionIcon} size="sm" /><span>{accountLine}</span>{account?.email && accountPlan && <span className="pkg-harnesses-hero-account-plan">{accountPlan}</span>}
         </p>}
         {expiry && <p className="pkg-harnesses-hero-expiry" data-level={expiry.level} title={expiry.date}><Icon icon={ClockIcon} size="sm" /><span>{expiry.text}</span></p>}
-        {update?.available && !update.canUpdate && update.latest && <p className="pkg-harnesses-hero-message">{t(update.reason === "remote" ? "versionAvailableRemote" : "versionAvailableOwner", { version: displayVersion(update.latest) ?? "" })}</p>}
-        {detail.message && detail.availability.state !== "ready" && !checking && <p className="pkg-harnesses-hero-message">{detail.message}</p>}
+        {update?.available && !update.canUpdate && update.latest && <p className="pkg-harnesses-hero-message ui-meta">{t(update.reason === "remote" ? "versionAvailableRemote" : "versionAvailableOwner", { version: displayVersion(update.latest) ?? "" })}</p>}
+        {detail.message && detail.availability.state !== "ready" && !checking && <p className="pkg-harnesses-hero-message ui-meta">{detail.message}</p>}
       </div>
       <div className="pkg-harnesses-hero-actions">
         {(needsSetup || installableUpdate(update) || running || howToUpdate) && <div className="pkg-harnesses-hero-primary">
@@ -590,9 +638,11 @@ function HarnessDetail({
       </div>
     </header>
     {banner}
-    {(error || failure) && <Notice tone="error" role="alert">{failure || error}</Notice>}
+    {error && <Notice tone="error" role="alert">{error}</Notice>}
     {pending && <Notice actions={pendingSection && <Button size="sm" onClick={() => onSection(pendingSection.id)}>{t("reviewChanges")}</Button>}>{pending}</Notice>}
     {detail.stale && (detail.availability.state === "offline" || detail.availability.state === "degraded") && <Notice tone="warning">{t("staleNotice")}</Notice>}
+    {/* A Relay harness is named `<vendor> · Relay`; its Accounts tab shows the same notice in the Relay card. */}
+    {detail.identity.relay?.policy && activeSection !== "accounts" && <RelayPolicyNotice host={host} policy={detail.identity.relay.policy} name={detail.identity.name.split(" · ")[0]!} />}
     <div className="pkg-harnesses-tabstrip" ref={strip}>
       <Tabs className="pkg-harnesses-tabs" tabs={[{ id: "overview", label: t("overview") }, ...contributed]} value={activeSection} onChange={onSection} label={t("settingsOf", { name: detail.identity.name })} size="sm" idBase={tabsId} />
     </div>
@@ -609,7 +659,11 @@ function HarnessDetail({
       <HarnessAppearance host={host} detail={detail} canManage={canManage} />
       {controls.length > 0 && <Section title={t("features.title")} hint={t("features.hint")}>
         <div className="pkg-harnesses-configuration">
-          {controls.map((control) => <GenericControl t={t} key={control.id} control={control} harnessId={detail.identity.id} projectId={projectId ?? undefined} refresh={async () => onRefresh()} />)}
+          {(["harness", "project"] as const).map((group) => {
+            const stored = controls.filter((control) => isValueControl(control) && controlGroup(control) === group);
+            return stored.length > 0 && <ControlValuesGroup t={t} key={`${detail.identity.id}:${group}:${projectId ?? ""}`} controls={stored} group={group} harnessId={detail.identity.id} projectId={projectId ?? undefined} canManage={canManage} />;
+          })}
+          {controls.filter((control) => !isValueControl(control)).map((control) => <ActionControl t={t} key={control.id} control={control} harnessId={detail.identity.id} projectId={projectId ?? undefined} refresh={async () => onRefresh()} />)}
         </div>
       </Section>}
       {detail.catalog && <Section title={t("models.title")} hint={t("models.hint")}

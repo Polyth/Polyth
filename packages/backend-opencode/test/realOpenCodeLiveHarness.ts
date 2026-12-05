@@ -25,14 +25,14 @@ import {
   type LocalIdentityBreak,
 } from "./localRuntimeFailure.ts";
 
-export interface FileIdentity {
+interface FileIdentity {
   exists: boolean;
   ino: number;
   mtimeMs: number;
   size: number;
 }
 
-export const globalOpenCodeDbPath = (): string =>
+const globalOpenCodeDbPath = (): string =>
   join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "opencode", "opencode.db");
 
 export const snapshotPath = (path: string): FileIdentity => {
@@ -44,13 +44,13 @@ export const snapshotPath = (path: string): FileIdentity => {
   }
 };
 
-export const fileIdentitiesEqual = (left: FileIdentity, right: FileIdentity): boolean =>
+const fileIdentitiesEqual = (left: FileIdentity, right: FileIdentity): boolean =>
   left.exists === right.exists
   && left.ino === right.ino
   && left.mtimeMs === right.mtimeMs
   && left.size === right.size;
 
-export interface LiveOpenCodeBinary {
+interface LiveOpenCodeBinary {
   bin: string;
   version: string;
 }
@@ -84,7 +84,7 @@ export const inspectLiveOpenCodeEngine = async (): Promise<OpenCodeEngineIdentit
   return cachedEngine;
 };
 
-export const readOwnedChildPid = async (pidFile: string): Promise<number | undefined> => {
+const readOwnedChildPid = async (pidFile: string): Promise<number | undefined> => {
   try {
     const record = JSON.parse(await readFile(pidFile, "utf8")) as { child?: { pid?: unknown } };
     return typeof record.child?.pid === "number" && record.child.pid > 0
@@ -123,7 +123,7 @@ const readdirSyncOrEmpty = (path: string): string[] => {
   }
 };
 
-export interface RealOwnedLiveBoot {
+interface RealOwnedLiveBoot {
   lease: Awaited<ReturnType<typeof createOwnedLocalEndpointLease>>;
   lifecycle: RuntimeLifecycle;
   runtime: AgentRuntime;

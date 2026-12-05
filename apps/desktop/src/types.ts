@@ -55,7 +55,7 @@ export interface DesktopCaptionGeometry {
   height: number;
 }
 
-export type DesktopUpdatePhase =
+type DesktopUpdatePhase =
   | "idle"
   | "checking"
   | "available"
@@ -211,7 +211,7 @@ export interface DesktopBugReportCapture {
 /** The renderer's part of a feedback. The desktop adds build, pseudonym and
  *  `desktop.*` settings itself and validates the whole feedback. A part the
  *  person left out is null: it is sent exactly when it is present. */
-export interface DesktopBugReportDraft {
+interface DesktopBugReportDraft {
   kind: FeedbackKind;
   text: string;
   /** "" for none. */
@@ -412,7 +412,7 @@ export interface PolythDesktopApi {
 /** A place in the window, in CSS px of the page asking. */
 export interface DesktopWebViewRect { x: number; y: number; width: number; height: number }
 
-export interface PolythDesktopWebViewsApi {
+interface PolythDesktopWebViewsApi {
   /** Show the page `id` (a browser session's `nativeViewId`) at `rect`, or
    *  stop showing it with `null`. Rejects for unknown ids. */
   place(id: string, rect: DesktopWebViewRect | null): Promise<void>;

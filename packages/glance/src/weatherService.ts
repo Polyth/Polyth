@@ -23,7 +23,7 @@ const CACHE_LIMIT = 256;
 
 export type WeatherTransport = (url: URL, pin: { address: string; family: 4 | 6 }, init: PinnedHttpRequest) => Promise<PinnedHttpResult>;
 
-export interface WeatherServiceOptions {
+interface WeatherServiceOptions {
   transport?: WeatherTransport;
   resolve?: Resolver;
   now?: () => number;

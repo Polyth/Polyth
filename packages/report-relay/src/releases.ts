@@ -4,7 +4,7 @@ import type { RelayLogger } from "./types.ts";
  *  Fetched at most once per hour (unauthenticated unless a token is
  *  configured); a relay that could never read the list answers `unavailable`
  *  instead of accepting every version. */
-export interface ReleaseCacheOptions {
+interface ReleaseCacheOptions {
   repo: string;
   fetchFn: typeof fetch;
   apiBase?: string;

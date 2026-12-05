@@ -116,7 +116,7 @@ export default function Mermaid({ code }: { code: string }) {
     <div className="mermaid-wrap">
       <div className="mermaid-toolbar">
         <IconButton icon={ZoomOutIcon} size="sm" label={tr("markdown.mermaid.zoomOut")} disabled={zoomIdx === 0} onClick={() => setZoomIdx((i) => Math.max(0, i - 1))} />
-        <span className="mermaid-zoom">{Math.round(zoom * 100)}%</span>
+        <span className="mermaid-zoom ui-meta">{Math.round(zoom * 100)}%</span>
         <IconButton icon={ZoomInIcon} size="sm" label={tr("markdown.mermaid.zoomIn")} disabled={zoomIdx === ZOOMS.length - 1} onClick={() => setZoomIdx((i) => Math.min(ZOOMS.length - 1, i + 1))} />
         <IconButton icon={ExpandIcon} size="sm" label={tr("markdown.mermaid.fullscreen")} onClick={() => setFull(true)} />
       </div>
@@ -125,7 +125,7 @@ export default function Mermaid({ code }: { code: string }) {
         <Dialog title={tr("markdown.mermaid.diagram")} size="full" onClose={() => setFull(false)}>
           <div className="mermaid-toolbar mermaid-toolbar--dialog">
             <IconButton icon={ZoomOutIcon} size="sm" label={tr("markdown.mermaid.zoomOut")} disabled={zoomIdx === 0} onClick={() => setZoomIdx((i) => Math.max(0, i - 1))} />
-            <span className="mermaid-zoom">{Math.round(zoom * 100)}%</span>
+            <span className="mermaid-zoom ui-meta">{Math.round(zoom * 100)}%</span>
             <IconButton icon={ZoomInIcon} size="sm" label={tr("markdown.mermaid.zoomIn")} disabled={zoomIdx === ZOOMS.length - 1} onClick={() => setZoomIdx((i) => Math.min(ZOOMS.length - 1, i + 1))} />
           </div>
           <SvgPane svg={svg} zoom={zoom} />

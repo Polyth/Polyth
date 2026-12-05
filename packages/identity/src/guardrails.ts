@@ -45,7 +45,7 @@ export function createGuardrails(
     get(token: string, userId: string): StoredGuardrails {
       const actor = sessions.require(token);
       if (actor.userId !== userId && !isInstanceOwner(actor.userId)) throw controlError('not-found', 'Account not found');
-      if (!control.get("SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user'", userId)) {
+      if (!control.get("SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user' AND u.deleted_at_ms IS NULL", userId)) {
         throw controlError('not-found', 'Account not found');
       }
       return forUser(userId);
@@ -59,7 +59,7 @@ export function createGuardrails(
       return control.transaction(() => {
         const actor = sessions.require(token, true);
         if (!isInstanceOwner(actor.userId)) throw controlError('forbidden', 'Instance owner access required');
-        if (!control.get("SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user'", userId)) {
+        if (!control.get("SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user' AND u.deleted_at_ms IS NULL", userId)) {
           throw controlError('not-found', 'Account not found');
         }
         // An instance owner is the authority guardrails answer to; guarding

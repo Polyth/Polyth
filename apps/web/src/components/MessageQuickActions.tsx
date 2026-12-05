@@ -121,7 +121,7 @@ export default function MessageQuickActions({
 
   return (
     <div className="msg-meta">
-      <time className="msg-time" dateTime={timeIso(message.time)} aria-label={sentName(message.time)}>
+      <time className="msg-time ui-meta" dateTime={timeIso(message.time)} aria-label={sentName(message.time)}>
         {timeShort(message.time)}
       </time>
       {prefs.showMessageActions && (

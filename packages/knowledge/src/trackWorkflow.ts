@@ -78,7 +78,7 @@ interface TerminalServiceLike {
   ): Promise<{ output: string; exitCode: number | null; timedOut: boolean; truncated: boolean }>;
 }
 
-export interface TrackWorkflowDeps {
+interface TrackWorkflowDeps {
   tracks: TrackStore;
   goals: GoalServiceLike;
   schedule: ScheduleServiceLike;

@@ -1,6 +1,6 @@
 import type { UsageChartMetric, UsageStatsReport } from "../../src/analytics/contracts.ts";
 
-export interface UsageSeriesPoint {
+interface UsageSeriesPoint {
   start: number;
   end: number;
   /** Null when nothing reported this metric in the bucket; never coerced to zero. */
@@ -22,7 +22,7 @@ export function usageSeries(report: UsageStatsReport, metric: UsageChartMetric):
   }));
 }
 
-export interface UsageScale {
+interface UsageScale {
   /** Top of the axis: a 1/2/2.5/5 × 10ⁿ multiple at or above the data peak. */
   max: number;
   ticks: number[];
@@ -50,7 +50,7 @@ export function axisLabelIndices(count: number, maxLabels: number): number[] {
   return [...indices].sort((a, b) => a - b);
 }
 
-export interface UsageSeriesSummary {
+interface UsageSeriesSummary {
   peakIndex: number | null;
   peak: number | null;
   /** Mean over buckets that reported the metric. */
@@ -82,7 +82,7 @@ export function summarizeSeries(points: readonly UsageSeriesPoint[]): UsageSerie
   };
 }
 
-export interface SparklineGeometry {
+interface SparklineGeometry {
   line: string;
   area: string;
   /** Coordinates of the last reported point, for the end marker. */

@@ -47,6 +47,8 @@ html[data-theme-style="liquid-glass"] {
   --motion-surface: 300ms;
   --motion-ease: cubic-bezier(0.32, 0.72, 0, 1);
 
+  /* One ring for both schemes: the accent text ink is readable on either. */
+  --lg-focus-ring: color-mix(in srgb, var(--accent-text) 80%, transparent);
   --focus-ring: var(--lg-focus-ring);
 
   /* Materials. Glass tints with the elevated surface; chrome with the
@@ -77,9 +79,8 @@ html[data-theme-style="liquid-glass"][data-appearance="light"] {
   --lg-track: rgba(0, 0, 0, 0.09);
   --lg-knob: #ffffff;
   --lg-press: linear-gradient(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.14));
-  --lg-focus-ring: color-mix(in srgb, var(--accent) 45%, transparent);
   --lg-selection: color-mix(in srgb, var(--accent) 24%, transparent);
-  --lg-glyph: var(--accent);
+  --lg-glyph: var(--accent-text);
   --lg-tint: 14%;
 }
 html[data-theme-style="liquid-glass"][data-appearance="dark"] {
@@ -95,17 +96,13 @@ html[data-theme-style="liquid-glass"][data-appearance="dark"] {
   --lg-track: rgba(255, 255, 255, 0.14);
   --lg-knob: #ffffff;
   --lg-press: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14));
-  --lg-focus-ring: color-mix(in srgb, var(--accent) 60%, transparent);
   --lg-selection: color-mix(in srgb, var(--accent) 40%, transparent);
-  /* A sidebar glyph on the dark sidebar lifts the accent toward white, as
-     the kit's brighter dark blue does. */
-  --lg-glyph: color-mix(in srgb, var(--accent) 72%, #ffffff);
   --lg-tint: 22%;
 }
 
 /* Interface font: San Francisco where the platform has it, Inter (the closest
-   bundled face) elsewhere. Only the default faces (Open Sans now, Inter for
-   older profiles) yield to it; an explicitly chosen font keeps its place. The
+   bundled face) elsewhere. Only the default face yields to it; an explicitly
+   chosen font keeps its place. The
    setting is an inline style on <html>, so html keeps a copy and body prepends
    the system face to it (a property cannot reference itself). */
 html[data-theme-style="liquid-glass"] { --lg-font-chosen: var(--ui-font-family); }
@@ -154,6 +151,8 @@ html[data-theme-style="liquid-glass"] :is(.sidebar, .app > .header, .railbar, .s
 html[data-theme-style="liquid-glass"] :is(.view-switcher-pill, .workspace-mode-switch, .desktop-session-status-trigger) {
   border-radius: var(--lg-radius-capsule);
 }
+/* The Space mark in the title capsule's cap follows the capsule's corner. */
+html[data-theme-style="liquid-glass"] .desktop-session-status-row { --session-title-radius: var(--lg-radius-capsule); }
 /* The navigator search is a field in the navigator's row grid, not a toolbar
    capsule: it keeps --radius-card so Settings → corner rounding applies. */
 html[data-theme-style="liquid-glass"] .sidebar-search { border-radius: var(--radius-card); }
@@ -192,11 +191,11 @@ html[data-theme-style="liquid-glass"] :is(.ui-popover.ui-menu, .menu-popup) {
   padding: 5px;
   border-radius: var(--lg-radius-menu);
 }
-html[data-theme-style="liquid-glass"] .ui-menu { --menu-row-gap: 0px; --menu-leading-column: calc(10px + var(--icon-sm) + 8px); }
+html[data-theme-style="liquid-glass"] .ui-menu { --menu-row-gap: 0px; --menu-leading-column: calc(var(--menu-item-inset) + var(--icon-sm) + 8px); }
 html[data-theme-style="liquid-glass"] .ui-menu-item {
   gap: 8px;
   min-height: max(26px, var(--hit-min));
-  padding: 3px 10px;
+  padding: 3px var(--menu-item-inset);
   border-radius: max(0px, calc(var(--lg-radius-menu) - 5px));
   font-weight: 400;
 }
@@ -233,19 +232,12 @@ html[data-theme-style="liquid-glass"] .ui-menu-item:has(> .ui-menu-item-switch):
 /* Menu separators group commands, so they stay even when interface borders
    are hidden: an 8% line inset to the text column, 5px clear of each row. */
 html[data-theme-style="liquid-glass"] .ui-menu .ui-separator--horizontal { margin: 5px 10px; background: var(--lg-separator); }
-html[data-theme-style="liquid-glass"] .menu-sep { margin: 5px 10px; background: var(--lg-separator); }
 html[data-theme-style="liquid-glass"] .menu-popup button {
   min-height: max(26px, var(--hit-min)); padding: 0 10px; gap: 8px;
   border-radius: max(0px, calc(var(--lg-radius-menu) - 5px)); color: var(--text);
 }
 @media (hover: hover) {
   html[data-theme-style="liquid-glass"] .menu-popup button:hover:where(:not(:disabled)) { background: var(--accent); color: var(--accent-ink); }
-  html[data-theme-style="liquid-glass"] .menu-popup button:hover:where(:not(:disabled)) .menu-kbd { color: currentColor; }
-}
-/* Key equivalents are plain glyphs at the trailing edge, not keycaps. */
-html[data-theme-style="liquid-glass"] .menu-kbd {
-  padding: 0; border: 0; background: none;
-  color: var(--faint); font: 400 var(--font-meta)/1 var(--ui-font-family);
 }
 
 /* Help tag: a small plate on the glass stroke. */
@@ -434,21 +426,21 @@ html[data-theme-style="liquid-glass"] :is(.seg, .ui-tabs) {
   border-radius: var(--lg-radius-capsule);
   background: var(--lg-well);
 }
-html[data-theme-style="liquid-glass"] :is(.seg button, .ui-tab) {
+html[data-theme-style="liquid-glass"] :is(.seg button, .seg label, .ui-tab) {
   border-radius: var(--lg-radius-capsule);
   color: var(--text);
   font-weight: 500;
 }
-html[data-theme-style="liquid-glass"] :is(.seg button.active, .seg button.on, .ui-tab--selected) {
+html[data-theme-style="liquid-glass"] :is(.seg button.active, .seg button.on, .seg label.on, .ui-tab--selected) {
   color: var(--accent-ink);
   background: var(--accent);
   box-shadow: var(--shadow-sm);
 }
 @media (hover: hover) {
-  html[data-theme-style="liquid-glass"] :is(.seg button, .ui-tab):not(.active):not(.on):not(.ui-tab--selected):hover:where(:not(:disabled)) {
+  html[data-theme-style="liquid-glass"] :is(.seg button, .seg label, .ui-tab):not(.active):not(.on):not(.ui-tab--selected):hover:where(:not(:disabled)) {
     background: var(--surface-overlay-hover);
   }
-  html[data-theme-style="liquid-glass"] :is(.seg button.active, .seg button.on, .ui-tab--selected):hover:where(:not(:disabled)) {
+  html[data-theme-style="liquid-glass"] :is(.seg button.active, .seg button.on, .seg label.on, .ui-tab--selected):hover:where(:not(:disabled)) {
     color: var(--accent-ink);
     background: var(--accent);
     box-shadow: var(--shadow-sm);
@@ -531,22 +523,24 @@ html[data-theme-style="liquid-glass"] ::selection { background: var(--lg-selecti
    which it leaves alone; the stroke of a menu, popover, help tag or alert
    identifies the surface, and focus is the halo alone, so those keep their
    look. */
+@layer appearance { /* cascade layers: docs/dev/styles.md */
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ui-tooltip, .dialog-panel) {
-  border-color: var(--lg-stroke-glass) !important;
+  border-color: var(--lg-stroke-glass);
 }
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] :is(.ui-input, .ui-textarea, .sel select):not(:where(.ui-field-well, .ui-field-frame) *):focus-visible {
-  border-color: transparent !important;
+  border-color: transparent;
 }
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] .ui-checkbox-box {
-  border-color: var(--lg-stroke-field) !important;
+  border-color: var(--lg-stroke-field);
 }
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] .ui-checkbox input:checked + .ui-checkbox-box {
-  border-color: var(--accent) !important;
+  border-color: var(--accent);
 }
 /* The composer keeps the style's contour (styles.css); focus firms it rather
    than drawing the shared accent edge. */
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] .composer-card:focus-within {
-  border-color: var(--lg-stroke-strong) !important;
+  border-color: var(--lg-stroke-strong);
+}
 }
 
 /* Disabled controls keep the shared neutral look (styles.css, !important). */

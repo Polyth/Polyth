@@ -1,8 +1,11 @@
+import { join, resolve } from "node:path";
 import type { QuotaProvider } from "../index.ts";
+import type { UsageLimitAccount } from "../limits.ts";
 import {
   numberValue,
   objectValue,
   stringValue,
+  timestampValue,
   type OpenCodeAuth,
   type QuotaRuntime,
 } from "../opencodeAuth.ts";
@@ -203,49 +206,139 @@ const freshAccess = async (
   return nextAccess;
 };
 
-export const createXaiProvider = (runtime: QuotaRuntime): DiscoverableProvider => {
-  const provider: QuotaProvider = {
-    id: "xai",
-    async fetch(signal) {
-      const entry = xaiEntry(runtime);
-      if (!entry) throw new Error("xAI is not configured");
-      const access = await freshAccess(runtime, entry, signal);
-      let response: Response;
-      try {
-        response = await runtime.fetchImpl(USAGE_URL, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${access}`,
-            Origin: "https://grok.com",
-            Referer: "https://grok.com/?_s=usage",
-            Accept: "*/*",
-            "Content-Type": "application/grpc-web+proto",
-            "x-grpc-web": "1",
-            "x-user-agent": "connect-es/2.1.1",
-            "User-Agent": "Polyth",
-          },
-          body: EMPTY_GRPC_BODY,
-          signal,
-        });
-      } catch {
-        throw new Error("xAI billing request failed");
-      }
-      const grpcStatus = response.headers.get("grpc-status");
-      if (grpcStatus && grpcStatus !== "0") throw new Error(`xAI billing RPC failed with status ${grpcStatus}`);
-      if (!response.ok) throw new Error(`xAI billing request failed with HTTP ${response.status}`);
-      const usage = parseUsage(new Uint8Array(await response.arrayBuffer()), runtime.now());
-      return {
-        providerId: "xai",
-        accountLabel: "xAI",
-        windows: mapProviderUsage({
-          windows: {
-            billing_cycle: usageWindow({ usedPercent: usage.usedPercent, resetAt: usage.resetAt }),
-          },
-        }),
-        fetchedAt: runtime.now(),
-        stale: false,
-      };
-    },
+const XAI_ISSUER = "https://auth.x.ai";
+
+/** A Grok Build sign-in. Grok keeps one login per `GROK_HOME`
+ *  (`~/.grok` by default) in `auth.json`, keyed `<issuer>::<client id>`; the
+ *  access token is the entry's `key`. */
+interface GrokCliLogin {
+  access: string;
+  expiresAt: number | null;
+}
+
+export const grokHome = (runtime: QuotaRuntime): string => {
+  const configured = runtime.env.GROK_HOME?.trim();
+  return configured ? resolve(configured.replace(/^~(?=\/|$)/, runtime.home)) : join(runtime.home, ".grok");
+};
+
+/** The Grok CLI's own xAI sign-ins under `home`. The file belongs to the CLI,
+ *  which rotates its tokens under its own locks, so it is only ever read: an
+ *  expired token waits for Grok's next run to renew it. An API-key entry is
+ *  not a billing credential and is skipped. */
+const readGrokCliLogins = (runtime: QuotaRuntime, home: string): GrokCliLogin[] => {
+  let store: Record<string, unknown> | null;
+  try {
+    store = objectValue(JSON.parse(runtime.readFile(join(home, "auth.json"))));
+  } catch {
+    return [];
+  }
+  return Object.entries(store ?? {}).flatMap(([key, value]) => {
+    const entry = objectValue(value);
+    const issuer = stringValue(entry?.oidc_issuer) ?? key.split("::")[0];
+    const access = stringValue(entry?.key);
+    if (issuer !== XAI_ISSUER || !access || access.split(".").length !== 3) return [];
+    const expiry = jwtExpiry(access);
+    return [{ access, expiresAt: expiry !== null ? expiry * 1000 : timestampValue(entry?.expires_at) }];
+  });
+};
+
+type XaiLogin = { kind: "opencode"; entry: XaiEntry } | { kind: "grok"; login: GrokCliLogin };
+
+class XaiAuthRejected extends Error {}
+
+const fetchBilling = async (runtime: QuotaRuntime, access: string, signal: AbortSignal) => {
+  let response: Response;
+  try {
+    response = await runtime.fetchImpl(USAGE_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${access}`,
+        Origin: "https://grok.com",
+        Referer: "https://grok.com/?_s=usage",
+        Accept: "*/*",
+        "Content-Type": "application/grpc-web+proto",
+        "x-grpc-web": "1",
+        "x-user-agent": "connect-es/2.1.1",
+        "User-Agent": "Polyth",
+      },
+      body: EMPTY_GRPC_BODY,
+      signal,
+    });
+  } catch {
+    throw new Error("xAI billing request failed");
+  }
+  const grpcStatus = response.headers.get("grpc-status");
+  // 16 UNAUTHENTICATED, 7 PERMISSION_DENIED: this login is refused, another may not be.
+  if (response.status === 401 || response.status === 403 || grpcStatus === "16" || grpcStatus === "7") {
+    throw new XaiAuthRejected("xAI sign-in rejected — sign in to Grok again");
+  }
+  if (grpcStatus && grpcStatus !== "0") throw new Error(`xAI billing RPC failed with status ${grpcStatus}`);
+  if (!response.ok) throw new Error(`xAI billing request failed with HTTP ${response.status}`);
+  return parseUsage(new Uint8Array(await response.arrayBuffer()), runtime.now());
+};
+
+/**
+ * The Grok Build / SuperGrok credit window. Without `source` it is the default
+ * `xai` source: OpenCode's `xai` sign-in (refreshed in OpenCode's store as
+ * before), then the Grok CLI's own login, trying the next one when xAI refuses
+ * a login. With `source` it is one extra Grok account and reads only that
+ * account's `<configDir>/auth.json` (its `GROK_HOME`).
+ */
+export const createXaiProvider = (
+  runtime: QuotaRuntime,
+  source?: { configDir: string; account(): UsageLimitAccount },
+): DiscoverableProvider => {
+  const logins = (): XaiLogin[] => {
+    const grok = readGrokCliLogins(runtime, source ? source.configDir : grokHome(runtime))
+      .map((login): XaiLogin => ({ kind: "grok", login }));
+    if (source) return grok;
+    const entry = xaiEntry(runtime);
+    return [...(entry ? [{ kind: "opencode", entry } as const] : []), ...grok];
   };
-  return { ...provider, isConfigured: () => Boolean(xaiEntry(runtime)) };
+  const id = source?.account().harnessId ?? "xai";
+  const provider: QuotaProvider = {
+    id,
+    async fetch(signal) {
+      const available = logins();
+      if (available.length === 0) throw new Error(source ? "Not signed in to Grok" : "xAI is not configured");
+      let firstError: Error | null = null;
+      for (const candidate of available) {
+        try {
+          let access: string;
+          if (candidate.kind === "opencode") {
+            // A refresh that fails leaves this login unusable, not the account.
+            access = await freshAccess(runtime, candidate.entry, signal).catch((error: unknown) => {
+              if (signal.aborted) throw error;
+              throw new XaiAuthRejected(error instanceof Error ? error.message : String(error));
+            });
+          } else {
+            const { expiresAt } = candidate.login;
+            if (expiresAt !== null && expiresAt <= runtime.now() + 60_000) {
+              throw new XaiAuthRejected("Grok sign-in expired — it renews on Grok's next run");
+            }
+            access = candidate.login.access;
+          }
+          const usage = await fetchBilling(runtime, access, signal);
+          return {
+            providerId: id,
+            accountLabel: "xAI",
+            windows: mapProviderUsage({
+              windows: {
+                billing_cycle: usageWindow({ usedPercent: usage.usedPercent, resetAt: usage.resetAt }),
+              },
+            }),
+            fetchedAt: runtime.now(),
+            stale: false,
+          };
+        } catch (error) {
+          // Only an authentication failure says another login may still work.
+          if (signal.aborted || !(error instanceof XaiAuthRejected)) throw error;
+          firstError ??= error;
+        }
+      }
+      throw firstError ?? new Error("xAI is not configured");
+    },
+    ...(source ? { account: source.account } : {}),
+  };
+  return { ...provider, isConfigured: () => logins().length > 0 };
 };

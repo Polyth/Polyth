@@ -97,7 +97,6 @@ export const bg: JudgmentMessages = {
   "judgment.uses.title": "Употреби",
   "judgment.uses.hint": "Функции, които могат да питат Judgment. Judgment само съветва; всяка функция решава какво да прави с отговора.",
   "judgment.uses.offNote": "Judgment е изключен, затова тези функции използват безопасните си стойности по подразбиране. Включете „Използване на Judgment“ по-горе, за да ги промените.",
-  "judgment.uses.saveFailed": "Тази промяна не можа да се запази",
   "judgment.uses.emptyTitle": "Все още няма функции, които използват Judgment",
   "judgment.uses.emptyBody": "Функциите, които могат да използват Judgment, се появяват тук, когато пакетите им бъдат включени.",
   "judgment.uses.fitsLocalModel": "Подходящо за локален модел",

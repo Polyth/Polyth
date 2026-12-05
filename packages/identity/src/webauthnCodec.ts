@@ -69,7 +69,7 @@ export function decodeCbor(bytes: Buffer): CborValue {
     return decoded.value;
   } catch { throw controlError('invalid-credentials', 'Passkey response is invalid'); }
 }
-export function decodeCborPrefix(bytes: Buffer): CborResult {
+function decodeCborPrefix(bytes: Buffer): CborResult {
   try { return item(bytes); }
   catch { throw controlError('invalid-credentials', 'Passkey response is invalid'); }
 }
@@ -107,7 +107,7 @@ export function coseToSpki(cose: Buffer): { algorithm: -257 | -8 | -7; pem: stri
   } catch { throw controlError('invalid-credentials', 'Passkey key is invalid'); }
 }
 
-export interface ClientData { type: 'webauthn.create' | 'webauthn.get'; challenge: string; origin: string }
+interface ClientData { type: 'webauthn.create' | 'webauthn.get'; challenge: string; origin: string }
 export function parseClientData(encoded: unknown, expected: ClientData['type'], origin: string): { raw: Buffer; data: ClientData } {
   const raw = decodeBase64url(encoded);
   let parsed: unknown;
@@ -120,7 +120,7 @@ export function parseClientData(encoded: unknown, expected: ClientData['type'], 
   return { raw, data: { type: expected, challenge: data.challenge, origin } };
 }
 
-export interface AuthenticatorData { rpHash: Buffer; flags: number; signCount: number; credentialId?: Buffer; coseKey?: Buffer }
+interface AuthenticatorData { rpHash: Buffer; flags: number; signCount: number; credentialId?: Buffer; coseKey?: Buffer }
 export function parseAuthenticatorData(bytes: Buffer, registration: boolean): AuthenticatorData {
   if (bytes.length < 37) throw controlError('invalid-credentials', 'Passkey response is invalid');
   const rpHash = bytes.subarray(0, 32), flags = bytes[32]!, signCount = bytes.readUInt32BE(33);

@@ -41,8 +41,6 @@ export const fr: OpencodeMessages = {
   "opencode.runtime.runsOn": "Exécuté sur",
   "opencode.runtime.remoteHost": "L’hôte distant du projet",
   "opencode.runtime.thisMachine": "Cette machine",
-  "opencode.warm.loadError": "Impossible de charger les réglages des espaces de travail préchauffés",
-  "opencode.warm.saveError": "Impossible d’enregistrer les réglages des espaces de travail préchauffés",
   "opencode.warm.hintDefault": "Les espaces de travail inutilisés restent prêts pendant 10 minutes.",
   "opencode.warm.hintKeepWarm": "Les espaces de travail inutilisés restent prêts jusqu’à expiration du délai d’inactivité ou de la limite ci-dessous.",
   "opencode.warm.hintOff": "Les espaces de travail inutilisés se ferment dès que cela ne présente aucun risque.",

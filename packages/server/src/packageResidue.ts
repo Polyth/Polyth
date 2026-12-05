@@ -25,7 +25,7 @@ export interface PackageResidueRoot {
   dir: string;
 }
 
-export interface PackageResidueOptions {
+interface PackageResidueOptions {
   roots(): readonly PackageResidueRoot[];
   /** Every id an installed package (workspace, bundled or managed) owns. */
   installedIds(): ReadonlySet<string>;

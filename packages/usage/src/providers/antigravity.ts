@@ -15,8 +15,8 @@ import { mapProviderUsage, usageWindow, type ProviderUsage } from "../ocWindows.
 import { antigravityClientHeaders, warnIfGeminiGroupMissing } from "./antigravityClient.ts";
 import type { DiscoverableProvider } from "./adapters.ts";
 
-export const ANTIGRAVITY_PROVIDER_ID = "antigravity";
-export const ANTIGRAVITY_PROVIDER_NAME = "Antigravity";
+const ANTIGRAVITY_PROVIDER_ID = "antigravity";
+const ANTIGRAVITY_PROVIDER_NAME = "Antigravity";
 
 const GOOGLE_PRIMARY = "https://cloudcode-pa.googleapis.com";
 /** The host `agy` itself talks to (every `v1internal` call in its log, quota
@@ -30,7 +30,7 @@ const DEFAULT_PROJECT = "rising-fact-p41fc";
 const DEFAULT_COOLDOWN_MS = 5 * 60_000;
 const MAX_COOLDOWN_MS = 60 * 60_000;
 
-export interface AntigravityCredential {
+interface AntigravityCredential {
   /** `agy` refreshes its own login; an OpenCode plugin login needs the
    *  plugin's installed OAuth client. */
   origin: "agy" | "opencode";
@@ -52,7 +52,7 @@ const readTokenFile = (runtime: QuotaRuntime, path: string): AntigravityCredenti
   return accessToken || refreshToken ? { origin: "agy", accessToken, refreshToken, projectId, expires } : null;
 };
 
-export function loadAntigravityCredential(runtime: QuotaRuntime): AntigravityCredential | null {
+function loadAntigravityCredential(runtime: QuotaRuntime): AntigravityCredential | null {
   for (const path of runtime.paths.antigravityTokenFiles ?? []) {
     const credential = readTokenFile(runtime, path);
     if (credential) return credential;
@@ -102,7 +102,7 @@ export function loadAntigravityCredential(runtime: QuotaRuntime): AntigravityCre
  * account directory, so its sign-in lands in `<configDir>/.gemini/antigravity-cli`.
  * It never borrows the default login, `GEMINI_CLI_HOME`, the OpenCode plugin's
  * accounts file or the OpenCode auth file, so its limits can't be another account's. */
-export const loadAntigravityAccountCredential = (runtime: QuotaRuntime, configDir: string): AntigravityCredential | null =>
+const loadAntigravityAccountCredential = (runtime: QuotaRuntime, configDir: string): AntigravityCredential | null =>
   readTokenFile(runtime, join(configDir, ".gemini", "antigravity-cli", "antigravity-oauth-token"));
 
 const bearer =(secret: string): Record<string, string> => ({
@@ -428,7 +428,7 @@ const cooldownMs = (retryAfter: string | undefined, now: number): number => {
   return DEFAULT_COOLDOWN_MS;
 };
 
-export interface AntigravityAccountSource {
+interface AntigravityAccountSource {
   /** The account's private `HOME`, which holds its own `.gemini`. */
   configDir: string;
   account(): UsageLimitAccount;

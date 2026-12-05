@@ -639,7 +639,7 @@ export default function PackagesPage({ targetPackageId }: {
               hint={tr("settings.packagespage.optionalPackagesHint")}
               action={(
                 <>
-                  <span className="packages-section-meta">{tr("settings.packagespage.optionalOnCount", { on: optionalOn, total: optionalTotal })}</span>
+                  <span className="packages-section-meta ui-meta">{tr("settings.packagespage.optionalOnCount", { on: optionalOn, total: optionalTotal })}</span>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -670,7 +670,7 @@ export default function PackagesPage({ targetPackageId }: {
                 onChange={selectAllVisible}
                 label={tr("settings.packagespage.selectAllShown", { count: selectableVisible.length })}
               />
-              <span className="packages-bulk-count">{tr("settings.packagespage.selectedCount", { count: selectedDescriptors.length })}</span>
+              <span className="packages-bulk-count ui-meta">{tr("settings.packagespage.selectedCount", { count: selectedDescriptors.length })}</span>
               <div className="packages-bulk-actions">
                 <Button size="sm" variant="quiet" disabled={toEnable.length === 0} onClick={() => { void runBulk(toEnable, true); }}>
                   {toEnable.length > 0 ? tr("settings.packagespage.enableCount", { count: toEnable.length }) : tr("settings.pages.enable")}
@@ -710,7 +710,7 @@ export default function PackagesPage({ targetPackageId }: {
               count: ownedSessions.owner.sessions.length,
             })}
           </Notice>
-          <p className="package-sessions-hint">
+          <p className="package-sessions-hint ui-meta">
             {ownedSessions.owner.archivedCount > 0
               ? tr("settings.packagespage.ownedSessionsHintArchived", { count: ownedSessions.owner.archivedCount })
               : tr("settings.packagespage.ownedSessionsHint")}

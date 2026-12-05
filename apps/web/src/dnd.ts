@@ -58,7 +58,7 @@ export function getDragSessionMove(dt: Pick<DataLike, "getData">): string | null
   return raw && raw.length <= 128 && /^[A-Za-z0-9_.:-]+$/.test(raw) ? raw : null;
 }
 
-export type DragResource = ResourceRef & ResourceDragOptions;
+type DragResource = ResourceRef & ResourceDragOptions;
 
 export function setDragResource(dt: DataLike, resource: ResourceRef, selection?: OpenResourceOptions["selection"], context?: ResourceDragContext): void {
   dt.setData(RESOURCE_MIME, JSON.stringify({ ...resource, ...(selection ? { selection } : {}), ...(context ? { context } : {}) }));
@@ -139,7 +139,7 @@ export function setDragCapability(dt: DataLike, id: string): void {
   dt.setData("text/plain", id);
 }
 
-export function getDragCapability(dt: Pick<DataLike, "getData">): string | null {
+function getDragCapability(dt: Pick<DataLike, "getData">): string | null {
   return dt.getData(CAPABILITY_MIME) || null;
 }
 

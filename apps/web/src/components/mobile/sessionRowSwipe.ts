@@ -9,7 +9,7 @@
 export type RowSwipeActionId = "pin" | "archive" | "mute" | "delete";
 export const ROW_SWIPE_ACTION_IDS: readonly RowSwipeActionId[] = ["pin", "archive", "mute", "delete"];
 
-export interface RowSwipeSettings {
+interface RowSwipeSettings {
   /** Actions revealed by a swipe toward the inline end; the first one is the full-swipe action. */
   leading: RowSwipeActionId[];
   /** Actions revealed by a swipe toward the inline start. */
@@ -41,16 +41,19 @@ export function parseRowSwipeFull(value: unknown): boolean {
   return typeof value === "boolean" ? value : ROW_SWIPE_DEFAULTS.fullSwipe;
 }
 
-export interface RowSwipeContext {
+interface RowSwipeContext {
   conversation: boolean;
   manage: boolean;
+  /** A direct chat between two people, which is never archived. */
+  direct?: boolean;
 }
 
 /** What a row can offer: mute only on conversations, archive and delete only with manage access. */
 export function availableRowSwipeActions(ids: readonly RowSwipeActionId[], ctx: RowSwipeContext): RowSwipeActionId[] {
   return ids.filter((id) => {
     if (id === "mute") return ctx.conversation;
-    if (id === "archive" || id === "delete") return ctx.manage;
+    if (id === "archive") return ctx.manage && !ctx.direct;
+    if (id === "delete") return ctx.manage;
     return true;
   });
 }
@@ -76,13 +79,13 @@ export function swipeOwnership(
   return undefined;
 }
 
-export const ROW_SWIPE_BUTTON_PX = 64;
+const ROW_SWIPE_BUTTON_PX = 64;
 /** Share of the row's width a drag has to cover to commit. */
-export const ROW_SWIPE_COMMIT_RATIO = 0.6;
+const ROW_SWIPE_COMMIT_RATIO = 0.6;
 /** px/ms: a flick at least this fast decides the release by itself. */
-export const ROW_SWIPE_FLICK_VELOCITY = 0.45;
+const ROW_SWIPE_FLICK_VELOCITY = 0.45;
 /** px/ms: a flick this fast from an open tray commits the full-swipe action. */
-export const ROW_SWIPE_COMMIT_VELOCITY = 1.3;
+const ROW_SWIPE_COMMIT_VELOCITY = 1.3;
 
 export function trayWidth(count: number): number {
   return Math.max(0, count) * ROW_SWIPE_BUTTON_PX;
@@ -120,9 +123,9 @@ export function isCommitting(raw: number, canCommit: boolean, rowWidth: number):
   return canCommit && Math.abs(raw) >= commitDistance(rowWidth);
 }
 
-export type RowSwipeSettle = "commit" | "open" | "close";
+type RowSwipeSettle = "commit" | "open" | "close";
 
-export interface RowSwipeRelease {
+interface RowSwipeRelease {
   /** Raw (un-banded) offset at release, signed. */
   raw: number;
   /** Signed finger velocity, px/ms, same axis as `raw`. */

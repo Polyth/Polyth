@@ -2,7 +2,7 @@
 // source finds its harness, and what a request runs on.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CatalogModel } from "../src/models.ts";
@@ -194,6 +194,37 @@ test("a hosted deployment does not touch host logins", async (t) => {
   assert.deepEqual((state.payload as LimitWindowsState).sources, []);
   assert.equal((await call(pkg, OWNER, "POST", "/api/limit-windows/plans/claude/start", { meterId: "all" })).status, 403);
   assert.equal(utility.length, 0);
+});
+
+test("each plan has its own revision; a stale save writes nothing and an unversioned one still saves", async (t) => {
+  const { host } = setup(t);
+  const pkg = registerPackage(host as never);
+  const file = join(host.storageDir, "packages", "limit-windows", "plans-v1.json");
+  const put = (id: string, patch: Record<string, unknown>, who = OWNER) => call(pkg, who, "PUT", `/api/limit-windows/plans/${id}`, { ...planBody, ...patch });
+  const viewOf = async (id: string) => ((await call(pkg, OWNER, "GET", "/api/limit-windows/state")).payload as LimitWindowsState).sources.find((row) => row.id === id)!;
+  assert.equal((await viewOf("claude")).revision, 0);
+
+  const saved = await put("claude", { expectedRevision: 0 });
+  assert.equal(saved.status, 200);
+  assert.equal((saved.payload as SourceView).revision, 1);
+  assert.equal("expectedRevision" in (saved.payload as SourceView).plan, false);
+
+  const before = readFileSync(file, "utf8");
+  const stale = await put("claude", { mode: "off", expectedRevision: 0 });
+  assert.equal(stale.status, 409);
+  assert.equal((stale.payload as { error: string }).error, "conflict");
+  assert.equal(readFileSync(file, "utf8"), before);
+  assert.equal((await viewOf("claude")).plan.mode, "reset");
+
+  for (const expectedRevision of [-1, 1.5, "1", null]) assert.equal((await put("claude", { expectedRevision })).status, 400);
+  assert.equal(((await put("claude", {})).payload as SourceView).revision, 2);
+  // Another account's revision is untouched.
+  assert.equal(((await put("opencode-go", { expectedRevision: 0 })).payload as SourceView).revision, 1);
+  assert.equal((await viewOf("claude")).revision, 2);
+  assert.equal(((await call(registerPackage(host as never), OWNER, "GET", "/api/limit-windows/state")).payload as LimitWindowsState).sources[0]!.revision, 2);
+  // Naming the right revision grants nothing: who may save is unchanged.
+  assert.equal((await put("claude", { expectedRevision: 2 }, ALICE)).status, 403);
+  assert.equal((await put("claude-mine", { expectedRevision: 0 })).status, 404);
 });
 
 test("other paths are not this package's", async (t) => {

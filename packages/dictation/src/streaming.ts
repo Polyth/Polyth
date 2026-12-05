@@ -87,6 +87,9 @@ export interface SttTranscribeInput {
 
 export interface SttAdapter {
   engine: string;
+  /** True for an engine that only hears a finished recording: it shows no
+   *  words while the person speaks. */
+  batchOnly?: boolean;
   createStream(opts: { format: DictationFormat; language?: string; context?: DictationContext }): SttStream;
   /** Transcribe a finished recording in one provider request. An adapter
    *  without it still serves recordings: `transcribeRecording` feeds the audio
@@ -148,6 +151,9 @@ export interface DictationServiceOptions {
   batchIdleTimeoutMs?: number;
   /** Deadline for the provider to transcribe a recording. Default 5 min. */
   batchTimeoutMs?: number;
+  /** Told of every provider failure, for the server's own log. Carries the
+   *  engine, the phase and the code or HTTP status; never audio, text or a key. */
+  onFailure?: (info: { engine: string; phase: "push" | "finalize"; code?: string; status?: number }) => void;
   /** Server-side privacy/policy gate applied after normalization and before any provider sees context. */
   contextFilter?: (context: DictationContext) => DictationContext;
   /** Maximum simultaneously recording/finalizing sessions. Completed results do not consume this budget. */
@@ -169,7 +175,7 @@ export interface DictationService {
   /** Binary hot-path decoding stays package-owned; the core WS gateway only
    * consumes this structural method and never imports @polyth/dictation. */
   decodeAudioFrame(value: ArrayBuffer | ArrayBufferView): DictationAudioFrame | null;
-  capability(mode?: DictationSessionMode): { available: boolean; engine?: string; reason?: string };
+  capability(mode?: DictationSessionMode): { available: boolean; engine?: string; reason?: string; live?: boolean };
   create(input: {
     sessionId?: string;
     language?: string;
@@ -300,7 +306,20 @@ export function createDictationService(opts: DictationServiceOptions = {}): Dict
     throw err(code, message);
   };
 
+  const reported = (s: SessionState, phase: "push" | "finalize", error: unknown): void => {
+    const failed = error as { code?: unknown; status?: unknown } | null;
+    try {
+      opts.onFailure?.({
+        engine: s.adapter.engine,
+        phase,
+        ...(typeof failed?.code === "string" ? { code: failed.code } : {}),
+        ...(typeof failed?.status === "number" ? { status: failed.status } : {}),
+      });
+    } catch { /* a log line never changes the run */ }
+  };
+
   const failWith = (s: SessionState, error: unknown): never => {
+    reported(s, "push", error);
     s.dto.metrics.providerErrors++;
     s.dto.status = "failed";
     s.acceptingAudio = false;
@@ -425,7 +444,7 @@ export function createDictationService(opts: DictationServiceOptions = {}): Dict
     capability(mode = "stream") {
       const adapter = mode === "batch" ? batchAdapterOf() : adapterOf();
       if (!adapter) return { available: false, reason: opts.unavailableReason ?? "no speech-to-text engine configured" };
-      return { available: true, engine: adapter.engine };
+      return { available: true, engine: adapter.engine, live: mode !== "batch" && adapter.batchOnly !== true };
     },
 
     create(input) {
@@ -558,6 +577,7 @@ export function createDictationService(opts: DictationServiceOptions = {}): Dict
           try {
             text = await transcribeRecorded(s);
           } catch (error) {
+            reported(s, "finalize", error);
             s.dto.metrics.providerErrors++;
             s.dto.status = "failed";
             s.acceptingAudio = false;
@@ -576,6 +596,7 @@ export function createDictationService(opts: DictationServiceOptions = {}): Dict
           try {
             text = await s.stream!.finalize();
           } catch (error) {
+            reported(s, "finalize", error);
             s.dto.metrics.providerErrors++;
             s.dto.status = "failed";
             s.acceptingAudio = false;

@@ -17,13 +17,9 @@
 .archived-sessions-glyph { flex: none; display: inline-grid; place-items: center; width: var(--icon-md); height: var(--icon-md); }
 .archived-sessions-glyph :is(svg, img) { width: 100%; height: 100%; }
 .archived-sessions-project {
-  min-width: 0;
-  overflow: hidden;
   color: var(--text);
   font-size: var(--font-label);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .archived-sessions-total { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .archived-sessions-select-all {
@@ -56,7 +52,7 @@
 }
 .archived-sessions-field:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 3px var(--focus-wash); }
 .archived-sessions-field-icon { flex: none; color: var(--muted); }
-.archived-sessions-field:focus-within .archived-sessions-field-icon { color: var(--accent); }
+.archived-sessions-field:focus-within .archived-sessions-field-icon { color: var(--accent-text); }
 .archived-sessions-input {
   flex: 1;
   min-width: 0;
@@ -114,7 +110,7 @@
   cursor: pointer;
   transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
-.archived-sessions-chip.active { background: var(--accent-wash); color: var(--accent); }
+.archived-sessions-chip.active { background: var(--accent-wash); color: var(--accent-text); }
 .archived-sessions-branch { flex: none; margin-inline-start: auto; max-width: 220px; }
 
 .archived-sessions-list {
@@ -130,8 +126,6 @@
   align-items: baseline;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-3) var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   letter-spacing: .01em;
 }
@@ -181,8 +175,6 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .archived-sessions-sub > span { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -192,7 +184,6 @@
 /* The branch keeps a readable stub and ellipsizes; the creation date gives
    way first, and a narrow row drops date and model so the branch survives. */
 .archived-sessions-sub > .archived-sessions-branch-tag { min-width: min(12ch, 100%); }
-.archived-sessions-branch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .archived-sessions-sub > .archived-sessions-created { flex: 0 1 auto; min-width: 0; }
 @container archived-row (max-width: 420px) {
   .archived-sessions-sub > :is(.archived-sessions-created, .archived-sessions-model) { display: none; }
@@ -267,8 +258,6 @@
   max-width: 42ch;
   margin: 0 auto;
   padding: var(--space-6) var(--space-4);
-  color: var(--muted);
-  font-size: var(--font-meta);
   text-align: center;
 }
 .archived-sessions-empty strong { color: var(--text); font-size: var(--font-label); font-weight: 600; }
@@ -276,7 +265,7 @@
 .archived-sessions-more-row { display: flex; justify-content: center; padding: var(--space-3) 0 var(--space-1); }
 
 .archived-sessions-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; }
-.archived-sessions-summary { color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
+.archived-sessions-summary { font-variant-numeric: tabular-nums; }
 .archived-sessions-keys { color: var(--faint); font-size: var(--font-meta); white-space: nowrap; }
 .archived-sessions-selection { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
 .archived-sessions-selection-count { font-size: var(--font-label); font-weight: 600; font-variant-numeric: tabular-nums; }

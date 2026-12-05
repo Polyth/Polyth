@@ -22,6 +22,8 @@ const { AppearancePage, ansiSlotName } = await import("../src/components/setting
 const { PRESET_THEMES, accentRoles, applyThemeSetting, replaceCustomThemes, resolveTheme } = await import("../src/theme.ts");
 const { getState, updateSettings } = await import("../src/store.ts");
 const { DEFAULT_SETTINGS } = await import("../src/settings.ts");
+const { UI_DEFAULTS, setUiSettings } = await import("../src/uiPrefs.ts");
+const { DEFAULT_BACKGROUND_ID, setBackground } = await import("../src/backgrounds.ts");
 const { tr } = await import("../src/i18n/index.ts");
 
 const base = PRESET_THEMES[0]!;
@@ -40,6 +42,13 @@ async function mount() {
   await act(async () => root.render(createElement(AppearancePage)));
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
   await flush();
+  // Import and export wait behind the "Your own scheme" row until it is opened.
+  const fold = () => host.querySelector('[data-settings-item="appearance.ownTheme"] button') as unknown as HTMLButtonElement;
+  assert.equal(present(host.querySelector(".theme-import")), false, "the import form starts closed");
+  assert.equal(fold().getAttribute("aria-expanded"), "false");
+  await act(async () => fold().click());
+  await flush();
+  assert.equal(fold().getAttribute("aria-expanded"), "true");
   const button = (key: Parameters<typeof tr>[0]) => {
     const found = [...host.querySelectorAll(".theme-import button")].find((item) => item.textContent?.trim() === tr(key));
     assert.ok(found, key);
@@ -144,10 +153,11 @@ test("a styled theme publishes its style on <html>; a plain palette clears it", 
   assert.equal(html.dataset.appearance, "dark");
   assert.equal(html.style.getPropertyValue("--panel"), "#202020");
   assert.equal(html.style.getPropertyValue("--scrim"), "rgba(0, 0, 0, 0.3)");
+  // Big Sur keeps its colours and is drawn in macOS 27's recipe.
   applyThemeSetting("big-sur", "dark");
-  assert.equal(html.dataset.themeStyle, "macos");
+  assert.equal(html.dataset.themeStyle, "liquid-glass");
   assert.equal(html.style.getPropertyValue("--panel"), "#2b2b2b");
-  assert.equal(html.style.getPropertyValue("--hair"), "rgba(255, 255, 255, 0.1)");
+  assert.equal(html.style.getPropertyValue("--hair"), "rgba(255, 255, 255, 0.08)");
   applyThemeSetting("liquid-glass", "dark");
   assert.equal(html.dataset.themeStyle, "liquid-glass");
   assert.equal(html.style.getPropertyValue("--panel"), "#2a2a2a");
@@ -197,14 +207,15 @@ test("style, colour scheme and accent are separate choices in Appearance", async
   // A record from before the split: the Polyth palette in its own style.
   updateSettings({ theme: "fluent", themeStyle: "auto", accentColor: "", appearanceMode: "light" });
   const page = await mount();
-  const card = (style: string) => page.host.querySelector(`.theme-style-card[data-style="${style}"]`) as unknown as HTMLButtonElement;
+  const card = (theme: string) => page.host.querySelector(`[data-appearance-theme-option="${theme}"]`) as unknown as HTMLButtonElement;
   const swatch = (label: string) => [...page.host.querySelectorAll("button.theme-accent-swatch")]
     .find((button) => button.getAttribute("aria-label") === label) as unknown as HTMLButtonElement;
   try {
     assert.equal(html.dataset.themeStyle, "fluent");
-    assert.equal(card("fluent").getAttribute("aria-pressed"), "true");
+    // The standard shell with its own controls is the Polyth theme.
+    assert.equal(card("polyth").getAttribute("aria-pressed"), "true");
     // Picking a scheme pins the style it shows: colours never bring a style.
-    await page.click(page.host.querySelector(".theme-picker-current") as unknown as HTMLButtonElement);
+    await page.click(page.host.querySelector(".scheme-all") as unknown as HTMLButtonElement);
     const midnight = [...dom.document.querySelectorAll('.theme-picker-list [role="option"]')]
       .find((option) => option.querySelector("strong")?.textContent === "Midnight");
     assert.ok(present(midnight));
@@ -212,22 +223,22 @@ test("style, colour scheme and accent are separate choices in Appearance", async
     assert.equal(html.dataset.theme, "midnight");
     assert.equal(html.dataset.themeStyle, "fluent");
     assert.equal(getState().settings.themeStyle, "fluent");
-    // A style card restyles and keeps the scheme.
-    await page.click(card("macos"));
-    assert.equal(html.dataset.themeStyle, "macos");
+    // A theme brings its controls and keeps the scheme.
+    await page.click(card("glass"));
+    assert.equal(html.dataset.themeStyle, "liquid-glass");
     assert.equal(html.dataset.theme, "midnight");
-    assert.equal(card("macos").getAttribute("aria-pressed"), "true");
-    assert.equal(card("fluent").getAttribute("aria-pressed"), "false");
-    // The macOS styles offer Apple's accents; one recolours the accent only.
+    assert.equal(card("glass").getAttribute("aria-pressed"), "true");
+    assert.equal(card("polyth").getAttribute("aria-pressed"), "false");
+    // Glass draws the macOS controls, which offer Apple's accents; one recolours the accent only.
     const panel = html.style.getPropertyValue("--panel");
     const purple = swatch(tr("settings.pages.accentPurple"));
     assert.ok(present(purple));
     await page.click(purple);
     assert.equal(purple.getAttribute("aria-pressed"), "true");
-    assert.equal(html.style.getPropertyValue("--accent"), accentRoles("#a550a7", "light", "macos").accent);
+    assert.equal(html.style.getPropertyValue("--accent"), accentRoles("#a550a7", "light", "liquid-glass").accent);
     assert.equal(html.style.getPropertyValue("--panel"), panel);
-    // Classic draws the scheme without a recipe; the scheme accent returns.
-    await page.click(card("classic"));
+    // Paper draws the scheme without a controls recipe; the scheme accent returns.
+    await page.click(card("paper"));
     assert.equal(html.dataset.themeStyle, undefined);
     await page.click(page.host.querySelector("button.theme-accent-swatch.is-scheme") as unknown as HTMLButtonElement);
     assert.equal(getState().settings.accentColor, "");
@@ -240,12 +251,15 @@ test("style, colour scheme and accent are separate choices in Appearance", async
   } finally {
     await page.unmount();
     updateSettings({ theme: DEFAULT_SETTINGS.theme, themeStyle: DEFAULT_SETTINGS.themeStyle, accentColor: "" });
+    // A theme writes its parts too: put the window and the backdrop back.
+    setUiSettings({ shellLook: UI_DEFAULTS.shellLook, floatingColumns: UI_DEFAULTS.floatingColumns, glassEffect: UI_DEFAULTS.glassEffect, hideBorders: UI_DEFAULTS.hideBorders, topRailSurface: UI_DEFAULTS.topRailSurface });
+    setBackground(DEFAULT_BACKGROUND_ID);
   }
 });
 
 test("a custom accent previews while edited and is saved by the picker's Select button", async () => {
   const html = dom.document.documentElement;
-  updateSettings({ theme: "midnight", themeStyle: "macos", accentColor: "", appearanceMode: "light" });
+  updateSettings({ theme: "midnight", themeStyle: "liquid-glass", accentColor: "", appearanceMode: "light" });
   const page = await mount();
   const custom = () => page.host.querySelector("button.theme-accent-swatch.is-custom") as unknown as HTMLButtonElement;
   const picker = () => dom.document.querySelector(".accent-picker");
@@ -271,7 +285,7 @@ test("a custom accent previews while edited and is saved by the picker's Select 
     await typeChannel("settings.pages.accentGreen", "135");
     await typeChannel("settings.pages.accentBlue", "26");
     await settle();
-    const drawn = accentRoles(ochre, "light", "macos");
+    const drawn = accentRoles(ochre, "light", "liquid-glass");
     assert.equal(html.style.getPropertyValue("--accent"), drawn.accent, "the edit previews live");
     assert.equal(getState().settings.accentColor, "", "an edit alone saves nothing");
     // Select sits below the RGB fields and wears the accent it will apply.

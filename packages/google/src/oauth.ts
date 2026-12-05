@@ -9,10 +9,10 @@ import { createServer, type Server } from "node:http";
 import { GoogleError, googleError, type FetchLike } from "./http.ts";
 import { parseScopes } from "./scopes.ts";
 
-export const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
-export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
-export const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
-export const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
+const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
+const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 
 export interface OAuthClient {
   clientId: string;
@@ -21,14 +21,14 @@ export interface OAuthClient {
   clientSecret?: string;
 }
 
-export interface TokenGrant {
+interface TokenGrant {
   accessToken: string;
   expiresAt: number;
   refreshToken?: string;
   scopes: string[];
 }
 
-export interface GoogleUserInfo {
+interface GoogleUserInfo {
   sub: string;
   email: string;
   name?: string;

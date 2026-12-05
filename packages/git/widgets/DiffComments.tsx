@@ -10,7 +10,7 @@ import type { DiffLine } from "./diffLines.ts";
 /** Present only where a composer can take the block (a host and a session). */
 const DiffCommentsContext = createContext<WebPackageHost | null>(null);
 export const DiffCommentsProvider = DiffCommentsContext.Provider;
-export const useDiffCommentsHost = (): WebPackageHost | null => useContext(DiffCommentsContext);
+const useDiffCommentsHost = (): WebPackageHost | null => useContext(DiffCommentsContext);
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 const translator = (host: WebPackageHost): Translate => (key, values) => host.ui.locale.translate(key, values);

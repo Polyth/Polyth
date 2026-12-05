@@ -62,6 +62,18 @@ truth. Electron retains its original frame and transparent-window handling.
   `apps/web/test/mobileFoundation.test.ts` rejects `100%`/`vh`/`dvh` and any
   `position: fixed` in the measured chain block; `mobileViewportFrame.test.ts`
   asserts a `static` chain and `scrollHeight <= innerHeight`.
+- **Until `mobileViewport.ts` measures, the chain resolves the `tokens.css`
+  defaults (`100dvh`).** The Connection Hub never runs `mobileViewport.ts`,
+  so it lives on those defaults. An engine without dynamic viewport units
+  (Android System WebView before Chromium 108, still possible on our
+  minSdk 24) drops `100dvh` at computed-value time. The chain then became
+  `auto` and grew to its content under `overflow: clip`, so nothing scrolled
+  and the pairing check's Confirm button stayed below a small screen.
+  `tokens.css` therefore re-declares the frame defaults as `100vh` under
+  `@supports not (height: 100dvh)`. That is the WebView's own height in the
+  native app. In an old browser it is the large viewport, which is still
+  bounded where `auto` was not. Measured pixels override both as soon as
+  `mobileViewport.ts` runs. Guarded by `mobileFoundation.test.ts`.
 - The installed iOS web app fills the large viewport while the keyboard is
   closed. `@supports (-webkit-touch-callout: none)` +
   `@media (display-mode: standalone)` gives unused `body`/`#root`
@@ -72,8 +84,14 @@ truth. Electron retains its original frame and transparent-window handling.
   that band, while `100vh` (the layout viewport) has historically painted it
   correctly. Android Chrome is deliberately excluded: there `100vh` can exceed
   the WebView, and a clipped (`overflow: clip`) shell could not reach its
-  composer. `mobileViewportFrame.test.ts` runs this rule through the existing
-  standalone-cascade fixture.
+  composer. The short viewport belongs to installs whose page runs under the
+  status bar (the old `black-translucent` tag). Since 2026-12-03 `index.html`
+  ships the opaque bar (see *No blur in the installed web app* below): its page
+  starts below the clock with no top inset, and `100vh` is reported to include
+  the bar (WebKit bug 316008), so the fill is
+  `min(100vh, env(safe-area-inset-top) × 10000)`: `100vh` under the bar, 0
+  below it. `mobileViewportFrame.test.ts` runs both installs through the
+  standalone-cascade fixture; not device-verified.
 - Safari 26 and Chrome honour `interactive-widget=resizes-content`, so the
   layout viewport is already the visible band there and the measured frame
   collapses to a no-op. The frame exists for engines and standalone modes that
@@ -168,7 +186,19 @@ truth. Electron retains its original frame and transparent-window handling.
     older chat scrolled up from its end; pixel-sampled: the text kept full
     brightness on the glass card). The column now ends at the composer on
     every frame of the ride, the landing and the closing glide, so that
-    order is never on screen. A finished ride still holds its end (`fill`),
+    order is never on screen. On the new-chat screen the hero body
+    (`.hero > .hero-body`) rides with its dock: the keyboard state moves its
+    content column from the middle of the screen to the top (the empty state
+    yields, `styles.css`), which used to land on the keyboard's first frame
+    (~260px). The body rides rather than the column because it scrolls and
+    clipped a column carried past its edge. Its end is the dock's
+    not-yet-reflected move times the share of a frame move its alignment
+    passes to the column (`justify-content: center` ½, top 0), so a dynamic
+    frame's growth back after a close is taken out of it like a dock's
+    (`holdRidesAcrossFrame`) and leaves no residual. The body is never primed
+    as a layer: `will-change: transform` would hold while the editor has
+    focus and make it the containing block of the fixed panels inside it
+    (the phone's Add widget sheet). A finished ride still holds its end (`fill`),
     and the landing's commit reads it as such: read as unmoved, the
     children holding a reader's rows made the commit jump them up by the
     keyboard's height and glide them back over 180 ms (Chromium, every
@@ -243,17 +273,40 @@ truth. Electron retains its original frame and transparent-window handling.
     controller hides all four edge effects of the WebView's scroll view; the
     page paints its own chrome behind the bars. Source-checked in the same
     test; device-verified 2026-11-10 (1.2.327).
+  - **No blur in the installed web app.** Device report 2026-12-03, with a
+    screenshot showing no Safari bars: the Home Screen web app blurred the
+    top half of the floating islands, as in the 2026-11-15 report below,
+    which the Safari-tab strip never fixed. With
+    `apple-mobile-web-app-status-bar-style: black-translucent` the page runs
+    under the clock, and newer iOS lays a system blur over roughly the top
+    110px of such an app (measured by others on iOS 27.0; iOS 26.6 still
+    showed a clear bar). No page content removes it, neither a solid fixed
+    strip nor an opaque header; `default` has no blur. Polyth's tag had been
+    `black-translucent` since 2026-09 and the island geometry was unchanged
+    since 2026-10-01, so the blur came with iOS. `index.html` now ships
+    `default`: the status bar is opaque, above the page, in the
+    `theme-color` that the inline script seeds and `backgrounds.ts` keeps on
+    the wallpaper's system-bar colour, and the page's top inset is 0, as in a
+    Safari tab. `theme.ts` no longer rewrites the tag, because iOS reads it
+    only when the app is added to the Home Screen: an older install keeps the
+    blur until it is removed and added again. Guarded by
+    `backgrounds.test.ts`; not device-verified.
   - **Safari has no switch for that band.** iOS Safari draws the same soft
     band under the status bar, and it reaches into the page: report
     2026-11-15, the floating islands' icons blurred in their top half in the
-    browser only. WebKit's top-edge hit test (middle of the edge, 4px down,
-    `pointer-events` ignored) looks for a fixed or sticky box at least 90% of
-    the viewport wide (`LocalFrameView::fixedContainerEdges`); Safari drops
-    the band and paints the status bar in one colour only when that box hands
-    it a colour (`_sampledTopFixedPositionContentColor`). A solid fill over
-    10px tall does; a backdrop filter does not (the edge becomes "multiple
-    colours", the colour is nil). Device report 2026-11-16: an
-    identity-filter strip left the band in place. So in the iOS browser only
+    browser only (most likely the Home Screen app, above). WebKit's top-edge
+    hit test (middle of the edge, 4px down, `pointer-events` ignored) looks
+    for a fixed or sticky box at least 90% of the viewport wide
+    (`LocalFrameView::fixedContainerEdges`). In a Safari tab, WebKit hides the
+    band when it shows a top colour extension, which needs that fixed edge and
+    an obscured top inset (`_shouldHideTopScrollPocket`,
+    `_updateFixedColorExtensionViews` in WebKit main, read 2026-12-03). The
+    2026-11-16 reasoning that a backdrop filter fails because its "multiple
+    colours" edge has no colour does not match that source: such an edge
+    still gets an extension in the under-page colour. Both strips were
+    probably judged in the Home Screen app, where neither can act. Device
+    report 2026-11-16: an identity-filter strip left the band in place. So in
+    the iOS browser only
     (`@supports (-webkit-touch-callout: none)`, not standalone, no
     `body[data-native-platform]`) the phone header's `.phone-top-edge` is a
     solid strip from the top down to the islands, filled with the canvas
@@ -310,6 +363,15 @@ truth. Electron retains its original frame and transparent-window handling.
   its box; the model line stays transparent while the card is too short to
   hold it at the top and fades in in place, on an opacity animation with the
   morph's id and timing so a reported keyboard curve re-times both alike.
+  A row the resting row shows as well (a people chat's To line) is on screen
+  in both states and never fades, and it keeps one box in both: it stands out
+  of the resting row's insets (`--composer-row-inset-start/end`) and takes a
+  whole line by `inline-size: 100%`, never by `flex-basis: 100%`. In the
+  engaged card, a column, a 100% basis was the card's height: the To line
+  took all of it, the morph's settled height grew by the other rows, the line
+  grew with the card, and on every frame the card grew past the top of the
+  screen with the editor under the keyboard (device report 2026-12-03, a new
+  chat with a person; `composerPeopleDraftKeyboard.test.ts`).
   Resting runs the same morph backwards on the engaged rows (the row is
   presented only in the morph's `finish` frame; see `docs/dev/ui.md`), so the
   rest morph's opacity, control and editor glides carry the same id and
@@ -506,6 +568,24 @@ open after it resolves. `approvalLevelPhone.test.ts` pins the deferred open.
 first motivated this turned out to be the pan-offset anchor bug described
 under *Anchor coordinates under a pan* below.)
 
+The phone's full-height glass layers (the Navigator, the Workspace and the
+package it remembers) need more than two frames: drawn over a keyboard that
+is still leaving, the layer was laid out in the keyboard-short frame and Chat
+re-laid itself out under its glass while it arrived (iPhone report,
+2026-12-05). Their buttons (Chat's island, a view's header, an agent's page)
+open them through `openPhoneLayer()` / `openPhoneNavigator()`
+(`components/mobile/openPhoneLayer.ts`), which use `afterKeyboardClosed()`:
+blur the field, then open once the keyboard state reads closed **and** the
+keyboard's own slide (`keyboardMotion()`) has run out since it set off (a
+native shell reports a closing keyboard as it starts), plus two frames; at
+most `KEYBOARD_CLOSE_MAX_MS` (1 s). With no keyboard up the layer opens
+synchronously; a newer request while the keyboard is leaving replaces a
+pending one. A chat swipe cannot wait for the finger, so `PhoneShellSwipes`
+calls `releaseKeyboard()` as either swipe claims the touch, while the peek is
+still at the edge; an abandoned pull therefore leaves the keyboard down.
+`phoneLayerKeyboard.test.ts` and `phoneShellSwipes.test.ts` pin this; it has
+not been checked on a device keyboard yet.
+
 **Keep-keyboard surfaces.** A surface marked `data-keep-keyboard` (the
 composer; the terminal's touch chrome and hidden input, see
 [terminal.md](terminal.md)) keeps the keyboard open instead. A touch/pen tap
@@ -601,6 +681,18 @@ The frame variables are correct in both models, so the contract is:
   scrolling is never pulled back. Only `overflow-y: auto | scroll` boxes move;
   `hidden`/`clip` boxes are layout clips, and shifting one is how a shell ends
   up permanently offset.
+- The caret has to be re-placed too. iOS WebKit places a focused field's caret
+  when the selection changes. A layout move alone does not re-place it; an
+  edit, an overflow scroll or the end of an animation on the field or an
+  ancestor does (`WebPage::animationDidFinishForElement`, iOS 14+). In
+  Safari the keyboard state drops the phone composer's home-indicator
+  clearance with no animation, so the caret stayed ~30px above the editor
+  until the first keystroke. Every publish with a text entry focused runs an
+  empty zero-length animation (id `caret-refresh`) on the field one frame
+  later, coalesced like the reveal. Its end makes WebKit re-place the caret
+  from the new layout; other engines move the caret with layout anyway. Pinned
+  in `mobileViewportResume.test.ts`. Chromium cannot show the iOS caret, so
+  only a device confirms it.
 - A new full-viewport `position: fixed` layer must pick a side.
   `mobileViewportLayers.test.ts` lists every shell rule that pins a box to the
   whole viewport height; add the layer to the band block and to `BAND_ANCHORED`,

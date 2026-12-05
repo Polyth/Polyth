@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rowsForReader } from "../src/sessionSharing.ts";
+import { personAccountDisabled, rowsForReader } from "../src/sessionSharing.ts";
 import { canonicalSessionService } from "../src/sessionResourceAuthority.ts";
 import { sharingFixture as fixture } from "./support/sharingFixture.ts";
 
@@ -359,4 +359,14 @@ test("a Space with one person names only the speaker, so agents call them by the
 
   // Server work names nobody.
   assert.equal(turnPeopleBlock("spc_work", lonely.id, undefined), undefined);
+});
+
+test("a member whose account is not active reads as disabled; an active or unknown one does not", t => {
+  const f = fixture(t);
+  assert.equal(personAccountDisabled("usr_member"), false);
+  f.security.control.transaction(() => f.security.control.run("UPDATE principals SET status='disabled' WHERE id='usr_member'"));
+  assert.equal(personAccountDisabled("usr_member"), true);
+  f.security.control.transaction(() => f.security.control.run("UPDATE principals SET status='suspended' WHERE id='usr_other'"));
+  assert.equal(personAccountDisabled("usr_other"), true);
+  assert.equal(personAccountDisabled("usr_nobody"), false);
 });

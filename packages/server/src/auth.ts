@@ -44,7 +44,7 @@ export function verifyPassword(password: string, stored: string): boolean {
 
 // ---- login rate limiter (pure, clock-injected) ------------------------------
 
-export interface RateLimiterOptions {
+interface RateLimiterOptions {
   /** Failures inside the window before the key locks (default 10). */
   maxAttempts?: number;
   /** Sliding failure window in ms (default 10 minutes). */
@@ -54,9 +54,9 @@ export interface RateLimiterOptions {
   now?: () => number;
 }
 
-export type RateCheck = { allowed: true } | { allowed: false; retryAfterSec: number };
+type RateCheck = { allowed: true } | { allowed: false; retryAfterSec: number };
 
-export interface LoginRateLimiter {
+interface LoginRateLimiter {
   check(key: string): RateCheck;
   fail(key: string): void;
   succeed(key: string): void;
@@ -183,7 +183,7 @@ export interface AuthDeviceDto {
 
 export type GateDenial = { status: number; body: { error: string; message: string } };
 
-export type LoginResult =
+type LoginResult =
   | { ok: true; token: string }
   | { ok: false; status: number; error: string; message: string; retryAfterSec?: number };
 
@@ -191,7 +191,7 @@ export type PairedDeviceResolver = (
   ingress: Extract<RequestIngress, { kind: "polyth-link" }>,
 ) => AuthPrincipal | null;
 
-export interface AuthServiceOptions {
+interface AuthServiceOptions {
   /** Persistence file (data/auth.json): password hashes + remembered sessions. */
   file: string;
   /** Stable bootstrap owner used to adopt legacy password/session state. */
@@ -246,7 +246,7 @@ export interface AuthService {
   statusDto(resolution: AuthResolution): AuthStatusDto;
 }
 
-export const AUTH_COOKIE = "polyth_auth";
+const AUTH_COOKIE = "polyth_auth";
 
 export const UNTRUSTED_INGRESS_HEADERS = [
   "authorization",

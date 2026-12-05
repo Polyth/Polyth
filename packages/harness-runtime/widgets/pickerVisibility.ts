@@ -9,7 +9,7 @@ import { pickerPreferences } from "./accountsModel.ts";
 
 const api = createApiTransport();
 
-export interface PickerVisibility {
+interface PickerVisibility {
   /** The caller may change it (harness manager) and the roster is known. */
   editable: boolean;
   /** `undefined` while unknown, or for a harness the roster does not list. */

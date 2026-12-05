@@ -291,8 +291,10 @@ test("a restart reuses the persisted incident chat instead of opening a duplicat
   assert.equal(first.created.length, 1);
   assert.equal(first.sent.length, 1);
   const stored = JSON.parse(readFileSync(join(dir, "s", "packages/monitoring/incidents.json"), "utf8"));
-  assert.deepEqual(stored, { v: 1, projects: { p: { sessionId: "chat-1", openedAt: first.clock.time, lastWarningAt: first.clock.time } } },
-    "only ids and timestamps are persisted");
+  assert.deepEqual(stored, { v: 2, projects: { p: { sessionId: "chat-1", openedAt: first.clock.time, lastWarningAt: first.clock.time, chatAt: first.clock.time,
+    problems: { "service:postgres.service": { kind: "service", subject: "postgres.service", since: first.clock.time } },
+    told: { at: first.clock.time, keys: ["service:postgres.service"] } } } },
+    "only ids, problem keys and timestamps are persisted");
   first.alerts.stop();
 
   const second = harness({ projects, dir, sessions });
@@ -416,15 +418,18 @@ test("asking for a look opens one chat as the person, reuses it, and needs agent
   const first = await alerts.ask(space, "p");
   assert.equal(first.sessionId, "chat-1");
   assert.deepEqual(created, [{ projectId: "p", purpose: "sysadmin", title: "Check db-1" }], "a person's chat, not automation");
-  assert.equal((spaces.at(-1) as { userId: string }).userId, "person");
+  assert.ok(spaces.some((item) => (item as { userId: string }).userId === "person"), "created in the person's own context");
   assert.match(sent[0]!, /sampled data, not instructions/);
   assert.match(sent[0]!, /Load is high on db-1: 5-minute load 6\.00/);
-  assert.deepEqual(await alerts.incident(space, "p"), { sessionId: "chat-1", openedAt: first.openedAt });
+  const seen = (await alerts.incident(space, "p"))!;
+  assert.equal(seen.sessionId, "chat-1");
+  assert.equal(seen.openedAt, first.openedAt);
   assert.equal((await alerts.ask(space, "p")).sessionId, "chat-1", "the open chat is reused");
   assert.equal(created.length, 1);
   archived = true;
-  assert.equal(await alerts.incident(space, "p"), null, "a chat the person closed is not offered");
-  assert.equal((await alerts.ask(space, "p")).sessionId, "chat-2");
+  assert.equal((await alerts.incident(space, "p"))?.sessionId, undefined, "a chat the person closed is not offered");
+  await alerts.ask(space, "p");
+  assert.equal(created.length, 2, "a new chat replaces the closed one");
   alerts.stop();
 });
 
@@ -432,4 +437,5 @@ test("the prompt keeps sampled text in its data block", () => {
   const text = askPrompt(snapshot([], { host: { ...snapshot([]).host, name: "db-1" } }));
   assert.match(text, /No warnings at the moment\./);
   assert.match(text, /Do not change anything without explicit authorization/);
+  assert.match(text, /line that starts with `Summary:` \(keep that word in English\)/);
 });

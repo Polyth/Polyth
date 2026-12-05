@@ -10,7 +10,7 @@ import ImageLightbox, { type MarkdownImage } from "../../../apps/web/src/markdow
 import { sanitizeImageSrc, sanitizeLinkHref } from "../../../apps/web/src/markdown.tsx";
 import { fill, type ChatBlockStrings } from "./strings.ts";
 
-export interface BlockTools {
+interface BlockTools {
   markdown: string;
   t: ChatBlockStrings;
   toggleText(): void;
@@ -59,8 +59,6 @@ export function imageUrl(
     repositoryId: context.repositoryId,
   });
 }
-
-export const resolveSafeMediaSrc = imageUrl;
 
 export const safeLink = (link: string | undefined): string | null => {
   if (!link) return null;

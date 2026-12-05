@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FusionDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
-import { showSessionChat, useActiveModel, useStore } from "../../../apps/web/src/store.ts";
+import { showSessionChat, useActiveModel, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import { renderMarkdown } from "../../../apps/web/src/markdown.tsx";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
 import { modelSupportsTextWorkflow } from "../../../apps/web/src/composer/discovery.ts";
@@ -23,7 +23,7 @@ const providerIdFromModel = (model: string): string => {
 };
 
 export default function FusionView() {
-  const sessionId = useStore((s) => s.activeSessionId);
+  const sessionId = useStore(workspaceSessionId);
   const models = useStore((s) => s.models);
   const textModels = models.filter(modelSupportsTextWorkflow);
   const reduced = useActiveModel();

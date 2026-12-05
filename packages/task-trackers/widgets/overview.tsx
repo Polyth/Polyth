@@ -14,7 +14,7 @@ import { TASK_TRACKER_PROVIDERS } from "../src/types.ts";
 
 const { Button, Spinner } = hostUi.components;
 
-export interface ProgressSummary {
+interface ProgressSummary {
   total: number;
   counts: Record<Exclude<TaskTrackerStatusCategory, "unknown">, number>;
   /** 0..1 share of done tasks. */
@@ -66,13 +66,13 @@ function ProviderProgress({ provider, projectId }: { provider: TaskTrackerProvid
     };
   }, [provider, scope]);
 
-  if (error) return <small className="tt-overview-muted">{tt("tasktrackers.overview.unavailable")}</small>;
+  if (error) return <small className="tt-overview-muted ui-meta">{tt("tasktrackers.overview.unavailable")}</small>;
   if (!row) return <span className="tt-overview-bar loading" aria-hidden="true" />;
   const { counts, total } = row.summary;
   const share = (value: number) => `${total ? (value / total) * 100 : 0}%`;
   return (
     <div className="tt-overview-progress">
-      <span className="tt-overview-board">{row.board}</span>
+      <span className="tt-overview-board ui-meta">{row.board}</span>
       <span
         className="tt-overview-bar"
         role="img"
@@ -82,7 +82,7 @@ function ProviderProgress({ provider, projectId }: { provider: TaskTrackerProvid
         <i className="in_progress" style={{ width: share(counts.in_progress) }} />
         <i className="todo" style={{ width: share(counts.todo) }} />
       </span>
-      <span className="tt-overview-counts" aria-hidden="true">
+      <span className="tt-overview-counts ui-meta" aria-hidden="true">
         <b>{tt("tasktrackers.overview.counts", { done: counts.done, total, active: counts.in_progress })}</b>
       </span>
     </div>

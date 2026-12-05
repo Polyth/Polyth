@@ -55,11 +55,11 @@ const KNOWN_REFERENCES: Readonly<Record<string, Readonly<Record<string, string>>
   // Gate lists name packages but drop entries whose package is absent.
   "scripts/ci/release-quality.mjs": {
     "backend-commandcode": "presence-filtered gate test",
-    "custom-titles": "presence-filtered typecheck project and gate test",
-    "judgment-jev": "presence-filtered typecheck project and gate test",
-    "judgment-local": "presence-filtered typecheck project and gate test",
-    "peak-pricing": "presence-filtered typecheck project and gate tests",
-    "web-search": "presence-filtered typecheck project and gate tests",
+    "custom-titles": "presence-filtered gate test",
+    "judgment-jev": "presence-filtered gate test",
+    "judgment-local": "presence-filtered gate test",
+    "peak-pricing": "presence-filtered gate tests",
+    "web-search": "presence-filtered gate tests",
   },
   // A glob exclusion of a missing file is a no-op.
   "scripts/ci/select-tests.mjs": { workflow: "baseline-red exclusion entry" },

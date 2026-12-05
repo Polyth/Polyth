@@ -1,5 +1,5 @@
 /* Web Search settings compose the shared settings primitives (Section, Row,
-   Seg, SaveBar); only package-specific details live here. */
+   Seg, autosave); only package-specific details live here. */
 .pkg-web-search-settings__warning {
   color: var(--amber);
 }

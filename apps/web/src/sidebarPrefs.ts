@@ -6,6 +6,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { SessionProjection } from "@polyth/contracts";
 import { tr } from "./i18n/index.ts";
 import {
+  PINNED_PROJECTS_KEY,
   PROJECT_ORDER_KEY,
   PROJECT_SORT_KEY,
   readNavigatorState,
@@ -20,10 +21,10 @@ import { resolveSessionStatus } from "./sessionStatus.ts";
 
 export { PROJECT_ORDER_KEY, PROJECT_SORT_KEY, REPOSITORY_FILTER_KEY, SESSION_VISIBLE_COUNTS_KEY };
 
-export const GROUPING_KEY = "polyth.sidebar.groupingMode";
+const GROUPING_KEY = "polyth.sidebar.groupingMode";
 
 /** What a heading label may depend on besides its key. */
-export interface GroupLabelContext {
+interface GroupLabelContext {
   relativeTime: boolean;
   locale: string;
   now: number;
@@ -54,8 +55,8 @@ export const isIsolatedSession = (session: Pick<SessionProjection, "isolation" |
 /** Session types, in the order their groups appear. Each chat has exactly one:
  *  what needs the person first, then live work, unsent drafts, and finally
  *  where the rest of the chats work. */
-export const SESSION_TYPES = ["attention", "progress", "draft", "shared", "isolated", "workspace"] as const;
-export type SessionType = typeof SESSION_TYPES[number];
+const SESSION_TYPES = ["attention", "progress", "draft", "shared", "isolated", "workspace"] as const;
+type SessionType = typeof SESSION_TYPES[number];
 
 export function sessionTypeOf(session: SessionProjection): SessionType {
   const status = resolveSessionStatus(session);
@@ -183,11 +184,6 @@ export function setGroupingMode(mode: string): void {
   notify();
 }
 
-export function getGrouping(): GroupingDescriptor {
-  const mode = getGroupingMode();
-  return listGroupings().find((g) => g.id === mode) ?? BUILTIN_GROUPINGS[0]!;
-}
-
 // Bumped when a package's grouping data changes, so the list re-sorts.
 let groupingDataRevision = 0;
 
@@ -215,12 +211,13 @@ export function useSessionGrouping(): GroupingDescriptor {
 // "recent" is the chronological navigator order; the others reorder the
 // loaded chats (pages keep loading newest first).
 
-export const SESSION_SORT_KEY = "polyth.sidebar.sessionSort";
+const SESSION_SORT_KEY = "polyth.sidebar.sessionSort";
 export const SESSION_SORT_MODES = ["recent", "created", "title", "type"] as const;
 export type SessionSortMode = typeof SESSION_SORT_MODES[number];
+export const SESSION_SORT_DEFAULT: SessionSortMode = "recent";
 
 export function parseSessionSortMode(raw: string | null): SessionSortMode {
-  return SESSION_SORT_MODES.includes(raw as SessionSortMode) ? raw as SessionSortMode : "recent";
+  return SESSION_SORT_MODES.includes(raw as SessionSortMode) ? raw as SessionSortMode : SESSION_SORT_DEFAULT;
 }
 
 export const sessionSortLabel = (mode: SessionSortMode): string => ({
@@ -268,7 +265,7 @@ const byActivity = (a: SessionProjection, b: SessionProjection): number =>
   sessionActivityAt(b) - sessionActivityAt(a) || a.id.localeCompare(b.id);
 
 /** Order inside a group (or the whole list when ungrouped). */
-export function compareSessions(sort: SessionSortMode): (a: SessionProjection, b: SessionProjection) => number {
+function compareSessions(sort: SessionSortMode): (a: SessionProjection, b: SessionProjection) => number {
   if (sort === "created") return (a, b) => b.createdAt - a.createdAt || byActivity(a, b);
   if (sort === "title") return (a, b) => titleCollator.compare(sortTitle(a), sortTitle(b)) || byActivity(a, b);
   if (sort === "type") {
@@ -297,7 +294,7 @@ export function arrangeSessions<T extends SessionProjection>(
     .map((entry) => entry.session);
 }
 
-export interface ArrangedGroup<T> {
+interface ArrangedGroup<T> {
   key: string;
   /** Heading text; null when the group draws none. */
   label: string | null;
@@ -458,7 +455,9 @@ export function setVisibleSessionCount(
 export const DATE_GROUPS_KEY = "polyth.sidebar.showDateGroups";
 
 /** A fresh install lists chats without date headings. */
-export const SHOW_DATE_GROUPS_DEFAULT = false;
+const SHOW_DATE_GROUPS_DEFAULT = false;
+/** The grouping of a fresh install (the former date switch's default). */
+export const GROUPING_DEFAULT: string = SHOW_DATE_GROUPS_DEFAULT ? "date" : "none";
 
 export function parseShowDateGroups(raw: string | null): boolean {
   if (raw === null) return SHOW_DATE_GROUPS_DEFAULT;
@@ -491,11 +490,12 @@ export function setShowDateGroups(show: boolean): void {
 // Account presentation, synced as its own preference id (`core.sidebar-pinned`)
 // so a client that predates it never drops the choice from `core.sidebar`.
 
-export const PINNED_PLACEMENT_KEY = "polyth.sidebar.pinnedPlacement";
-export type PinnedPlacement = "project" | "top";
+const PINNED_PLACEMENT_KEY = "polyth.sidebar.pinnedPlacement";
+type PinnedPlacement = "project" | "top";
+export const PINNED_PLACEMENT_DEFAULT: PinnedPlacement = "project";
 
 export function parsePinnedPlacement(raw: unknown): PinnedPlacement {
-  return raw === "top" ? "top" : "project";
+  return raw === "top" ? "top" : PINNED_PLACEMENT_DEFAULT;
 }
 
 const readPinnedPlacement = (): string | null => {
@@ -538,9 +538,10 @@ export function usePinnedPlacement(): PinnedPlacement {
 // app-owned store, across mobile app launches.
 
 export type ProjectSortMode = "recent" | "frequent" | "name" | "manual";
+export const PROJECT_SORT_DEFAULT: ProjectSortMode = "recent";
 
 export function parseProjectSortMode(raw: string | null): ProjectSortMode {
-  return raw === "frequent" || raw === "name" || raw === "manual" ? raw : "recent";
+  return raw === "frequent" || raw === "name" || raw === "manual" ? raw : PROJECT_SORT_DEFAULT;
 }
 
 let storedProjectSort: ProjectSortMode = parseProjectSortMode(readNavigatorState(PROJECT_SORT_KEY));
@@ -568,6 +569,41 @@ export function useProjectSortMode(): ProjectSortMode {
   );
 }
 
+/** Projects the phone Navigator keeps pinned on each edge while its list
+ *  scrolls (navigatorPinLayout.ts); 0 turns pinning off. */
+export const PINNED_PROJECTS_CHOICES = [0, 1, 2, 3, 4] as const;
+const DEFAULT_PINNED_PROJECTS = 2;
+
+function parsePinnedProjects(raw: string | null): number {
+  const value = raw === null || raw.trim() === "" ? Number.NaN : Number(raw);
+  return (PINNED_PROJECTS_CHOICES as readonly number[]).includes(value) ? value : DEFAULT_PINNED_PROJECTS;
+}
+
+let storedPinnedProjects = parsePinnedProjects(readNavigatorState(PINNED_PROJECTS_KEY));
+const pinnedProjectsListeners = new Set<() => void>();
+
+function getPinnedProjects(): number {
+  return storedPinnedProjects;
+}
+
+export function setPinnedProjects(count: number): void {
+  storedPinnedProjects = parsePinnedProjects(String(count));
+  writeNavigatorState(PINNED_PROJECTS_KEY, String(storedPinnedProjects));
+  for (const l of [...pinnedProjectsListeners]) l();
+  for (const l of [...aggregateListeners]) l();
+}
+
+export function usePinnedProjects(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      pinnedProjectsListeners.add(cb);
+      return () => { pinnedProjectsListeners.delete(cb); };
+    },
+    getPinnedProjects,
+    () => DEFAULT_PINNED_PROJECTS,
+  );
+}
+
 function parseProjectOrder(raw: string | null): string[] {
   try {
     const value = JSON.parse(raw ?? "[]") as unknown;
@@ -584,8 +620,10 @@ const projectOrderListeners = new Set<() => void>();
 subscribeNavigatorStateHydrated(() => {
   storedProjectSort = parseProjectSortMode(readNavigatorState(PROJECT_SORT_KEY));
   storedProjectOrder = parseProjectOrder(readNavigatorState(PROJECT_ORDER_KEY));
+  storedPinnedProjects = parsePinnedProjects(readNavigatorState(PINNED_PROJECTS_KEY));
   for (const l of [...projectSortListeners]) l();
   for (const l of [...projectOrderListeners]) l();
+  for (const l of [...pinnedProjectsListeners]) l();
 });
 
 export function getProjectOrder(): string[] {
@@ -739,7 +777,7 @@ export function useStoredRepositoryFilter(projectId: string): string | undefined
 // Project ids and per-project pagination stay on this device (see
 // navigatorState.ts); only account-wide sidebar presentation is mirrored in
 // client settings.
-export interface SidebarPrefsSnapshot {
+interface SidebarPrefsSnapshot {
   grouping: string;
   viewMode: SidebarViewMode;
   /** Mirrors grouping === "date" for clients that predate the grouping menu. */

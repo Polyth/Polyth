@@ -107,7 +107,7 @@ export const PENDING_COLUMN_PREFIX = "pending-column:";
 export const isPendingColumn = (column: TaskTrackerColumnDto): boolean =>
   column.id.startsWith(PENDING_COLUMN_PREFIX);
 
-export interface KanbanBoardProps {
+interface KanbanBoardProps {
   label: string;
   provider: TaskTrackerProvider;
   lanes: readonly KanbanLane[];

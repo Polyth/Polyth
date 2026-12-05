@@ -73,7 +73,7 @@ function stateLabel(row: HarnessAvailability, blocked: boolean): string {
 }
 
 /** What one change to a managed skill's reach says. */
-export type ReachChange = Pick<SkillReachInput, "default" | "family" | "harness">;
+type ReachChange = Pick<SkillReachInput, "default" | "family" | "harness">;
 
 const MODE_LABEL: Record<SkillHarnessMode, () => string> = {
   off: () => tr("settings.skills.reach.modeOff"),
@@ -139,7 +139,7 @@ function ReachPanel({ entry, harnesses, instructions, canWrite, busy, onReach }:
             {row.harness.color && <span className="skills-harness-dot" style={harnessStyle(row.harness)} aria-hidden="true" />}
             {name}
           </span>
-          <span className="skills-harness-state">{stateLabel(row, blocked)}</span>
+          <span className="skills-harness-state ui-meta">{stateLabel(row, blocked)}</span>
           <span className="skills-harness-control">
             {row.native?.locked && row.state === "own" ? <span className="skills-harness-locked">{tr("settings.skills.state.locked")}</span> : null}
           </span>
@@ -158,7 +158,7 @@ function ReachPanel({ entry, harnesses, instructions, canWrite, busy, onReach }:
           {row.harness.color && <span className="skills-harness-dot" style={harnessStyle(row.harness)} aria-hidden="true" />}
           {name}
         </span>
-        <span className="skills-harness-state">
+        <span className="skills-harness-state ui-meta">
           {delivery}
           {differs && (
             <span className="skills-reach-differs">
@@ -196,7 +196,7 @@ function ReachPanel({ entry, harnesses, instructions, canWrite, busy, onReach }:
           disabled={locked}
           onChange={(next) => { if (next !== reach.default) onReach({ default: next }); }}
         />
-        <p className="skills-tab-hint">{REACH_HINT[reach.default]()}</p>
+        <p className="skills-tab-hint ui-meta">{REACH_HINT[reach.default]()}</p>
       </div>
       <ul className={`skills-harnesses is-reach${nowhere ? " is-nowhere" : ""}`}>
         {groups.map((group) => {
@@ -206,7 +206,7 @@ function ReachPanel({ entry, harnesses, instructions, canWrite, busy, onReach }:
             <Fragment key={group.family}>
               <li className={`skills-harness is-family${nowhere ? " is-quiet" : ""}`}>
                 <span className="skills-harness-name">{group.name}</span>
-                <span className="skills-harness-state">{tr("settings.skills.reach.accounts", { count: group.rows.length })}</span>
+                <span className="skills-harness-state ui-meta">{tr("settings.skills.reach.accounts", { count: group.rows.length })}</span>
                 <span className="skills-harness-control">
                   {controllable.length > 0 && modeSelect(
                     tr("settings.skills.detail.harnessSwitch", { skill: entry.title, harness: group.name }),
@@ -221,7 +221,7 @@ function ReachPanel({ entry, harnesses, instructions, canWrite, busy, onReach }:
         })}
       </ul>
       {deliverable.length > 0 && (
-        <p className="skills-reach-summary">{tr("settings.skills.reach.summary", { count: nowhere ? 0 : working, total: deliverable.length })}</p>
+        <p className="skills-reach-summary ui-meta">{tr("settings.skills.reach.summary", { count: nowhere ? 0 : working, total: deliverable.length })}</p>
       )}
     </>
   );
@@ -262,7 +262,7 @@ function AvailabilityList({ entry, harnesses, canControlNative, busy, onNative }
               {row.harness.color && <span className="skills-harness-dot" style={harnessStyle(row.harness)} aria-hidden="true" />}
               {row.harness.name}
             </span>
-            <span className="skills-harness-state">{stateLabel(row, blocked)}</span>
+            <span className="skills-harness-state ui-meta">{stateLabel(row, blocked)}</span>
             <span className="skills-harness-control">{control}</span>
           </li>
         );
@@ -308,7 +308,7 @@ function FilesPanel({ files, load }: {
             <button type="button" className="skills-file-head" aria-expanded={open === file.path} onClick={() => void toggle(file.path)}>
               <span className="skills-file-path">{file.path}</span>
               {file.kind === "script" && <Badge tone="warning">{tr("settings.skills.detail.canRunBadge")}</Badge>}
-              <span className="skills-file-size">{formatBytes(file.bytes)}</span>
+              <span className="skills-file-size ui-meta">{formatBytes(file.bytes)}</span>
             </button>
             {open === file.path && (
               <div className="skills-file-body">
@@ -317,11 +317,11 @@ function FilesPanel({ files, load }: {
                   : !preview
                     ? <Spinner label={tr("settings.skills.detail.loading")} />
                     : preview.text === undefined
-                      ? <p className="skills-file-note">{tr("settings.skills.detail.binaryFile")}</p>
+                      ? <p className="skills-file-note ui-meta">{tr("settings.skills.detail.binaryFile")}</p>
                       : (
                         <>
                           <pre className="skills-file-text">{preview.text}</pre>
-                          {preview.truncated && <p className="skills-file-note">{tr("settings.skills.detail.truncated")}</p>}
+                          {preview.truncated && <p className="skills-file-note ui-meta">{tr("settings.skills.detail.truncated")}</p>}
                         </>
                       )}
               </div>
@@ -497,7 +497,7 @@ function SkillDetailBody({ target, library, projectId, projectName, onBack, onCh
     }
     return (
       <>
-        <p className="skills-tab-hint">{ownHint}</p>
+        <p className="skills-tab-hint ui-meta">{ownHint}</p>
         <AvailabilityList
           entry={shownEntry}
           harnesses={library.harnesses}
@@ -586,7 +586,7 @@ function SkillDetailBody({ target, library, projectId, projectName, onBack, onCh
           <span className="skills-detail-mark"><SkillMark avatar={source.avatar} /></span>
           <div className="skills-detail-titles">
             <h2 className="skills-detail-title">{skill.title}</h2>
-            <p className="skills-detail-by">{[source.label, skill.collection].filter(Boolean).join(" · ")}</p>
+            <p className="skills-detail-by ui-meta">{[source.label, skill.collection].filter(Boolean).join(" · ")}</p>
           </div>
           <div className="skills-detail-actions">
             {installed
@@ -674,7 +674,7 @@ function SkillDetailBody({ target, library, projectId, projectName, onBack, onCh
           </div>
         </dl>
 
-        <p className="skills-trust"><Icon icon={ShieldIcon} size="sm" />{tr("settings.skills.detail.trust")}</p>
+        <p className="skills-trust ui-meta"><Icon icon={ShieldIcon} size="sm" />{tr("settings.skills.detail.trust")}</p>
 
         <SettingsTabs
           idBase="skill-detail"
@@ -724,7 +724,7 @@ function SkillDetailBody({ target, library, projectId, projectName, onBack, onCh
         <span className="skills-detail-mark"><SkillMark avatar={shown.avatar ?? (origin?.kind === "catalog" ? avatarOf(origin.sourceId) : undefined)} /></span>
         <div className="skills-detail-titles">
           <h2 className="skills-detail-title">{shown.title}</h2>
-          {by && <p className="skills-detail-by">{by}</p>}
+          {by && <p className="skills-detail-by ui-meta">{by}</p>}
         </div>
         <div className="skills-detail-actions">
           {installedPanel}
@@ -784,7 +784,7 @@ function SkillDetailBody({ target, library, projectId, projectName, onBack, onCh
         {tab === "harnesses" && harnessesTab(shown, detail.instructions, tr("settings.skills.detail.availableHintOwn"))}
         {tab === "instructions" && (detail.instructions
           ? <div className="skills-reading"><MarkdownDoc text={detail.instructions} keyBase={`skill-${shown.name}`} /></div>
-          : <p className="skills-file-note">{tr("settings.skills.detail.noInstructions")}</p>)}
+          : <p className="skills-file-note ui-meta">{tr("settings.skills.detail.noInstructions")}</p>)}
         {tab === "files" && <FilesPanel files={detail.files} load={(path) => skillsApi.libraryFile(shown.name, path, projectId)} />}
       </SettingsTabs>
     </article>

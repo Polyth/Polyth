@@ -4,7 +4,7 @@ import { SystemBarsStyle } from "@capacitor-community/safe-area";
 /** The Capacitor config fields this app uses. Declared here so the app does
  * not need `@capacitor/cli` (a release-only tool, tools/release) to typecheck;
  * `cap` itself validates the file at sync time. */
-export interface CapacitorConfig {
+interface CapacitorConfig {
   appId: string;
   appName: string;
   webDir: string;

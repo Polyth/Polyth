@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { createConnection, createServer as createNetServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import { chmodSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCapabilityContributionRegistry, createHarnessPool, createHarnessRegistry, releaseProcessExecution, type RuntimeAcquisitionInfo } from "@polyth/harness-runtime";
@@ -75,7 +75,12 @@ import {
   SERVER_PERMISSION_WAITING_BUS,
   SERVER_TOOL_QUIET_BUS,
   SERVER_ACCOUNT_REMOVAL_BUS,
+  SERVER_JOINED_SPACES,
+  isJoinedSpaceId,
   SERVER_PERSON_DATA_VOLUME,
+  SERVER_PERSON_NOTICES,
+  SERVER_VOICE_NOTICES,
+  SERVER_SELF_UPDATE,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
   SESSION_START_STEPS,
@@ -88,6 +93,7 @@ import {
   type ServerPackageHost,
 } from "@polyth/plugins";
 import { createProjectService } from "./projects.ts";
+import { createPeopleRoomFiles, PEOPLE_ROOM_FILES_SERVICE } from "./peopleRoomFiles.ts";
 import { bindGitDiscoveryToDataDir } from "./gitDiscoveryBoundary.ts";
 import { createPermissionWaitingBus } from "./permissionWaiting.ts";
 import { createToolQuietBus } from "./toolQuiet.ts";
@@ -95,6 +101,7 @@ import { defaultStallReport, watchEventLoopStalls, type EventLoopStall } from ".
 import {
   createSpaceGateway,
   spaceCookieHeader,
+  parseSpaceCookie,
   type SpaceGateway,
 } from "./spaces.ts";
 import { spaceRoutes } from "./routes/spaces.ts";
@@ -137,11 +144,17 @@ import { createServerApplicationSurface } from "./applicationSurface.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { createLimitAnnouncements, createPushNotifier, createPushService, plainTextExcerpt, type PushPayload } from "./push.ts";
 import { pushRoutes } from "./routes/push.ts";
-import { createNotificationStore, type NotificationAccount } from "./notifications.ts";
+import {
+  createNotificationStore, createRecipientDelivery, shownNotificationProjects,
+  type RecipientDelivery,
+} from "./notifications.ts";
+import { createPersonNotices } from "./notificationsPersonNotices.ts";
 import { createPackageNotify } from "./packageNotify.ts";
 import { resolveSessionAccount } from "./sessionAccount.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { apnsFromDir, createNativePushService, nativePushRoutes, relaySender } from "./nativePush.ts";
+import { createNotificationSounds, notificationSoundRoutes } from "./notificationSounds.ts";
+import { createVoiceNotices } from "./voiceNotices.ts";
 import { workstationPushDisabled } from "./workstationPolicy.ts";
 import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
 import { queueRoutes } from "./routes/queue.ts";
@@ -169,12 +182,20 @@ import { promptHistoryRoutes } from "./routes/promptHistory.ts";
 import { sharingRoutes } from "./routes/sharing.ts";
 import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
-import { projectVisibleToUser, setPrivateRoomParentLookup } from "./accountLimits.ts";
+import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
+import { projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
 import { createPersonalMcpReprovisioner, type PersonalMcpReprovisioner } from "./personalMcpReprovision.ts";
 import { assertRemoteOpenCodeUsable, type RemoteOpenCodeAccessDeps } from "./remoteOpenCodeAccess.ts";
 import { canonicalSecurity, isSourceEntrypoint } from "./runtimeSecurity.ts";
 import { serverVersion, updateCommand } from "./version.ts";
-import { createServerAutoUpdater, EXIT_FOR_UPDATE, serverAutoUpdateRoutes, type ServerSelfUpdater } from "./serverAutoUpdate.ts";
+import {
+  createSelfUpdateDrivers,
+  createServerAutoUpdater,
+  EXIT_FOR_UPDATE,
+  restartingService,
+  serverAutoUpdateRoutes,
+  type ServerSelfUpdater,
+} from "./serverAutoUpdate.ts";
 import { snapshotBeforeMigrations } from "./preMigrationSnapshot.ts";
 import { oneShot } from "./oneshot.ts";
 import {
@@ -186,7 +207,6 @@ import {
 } from "./smallModel.ts";
 import { createWsGateway, type WsGateway } from "./ws.ts";
 import { createDevicePresence } from "./devicePresence.ts";
-import { createDeferredAlerts } from "./deferredAlerts.ts";
 import { createRouteRegistry } from "./routeRegistry.ts";
 import { createPackageLifecycle } from "./packageLifecycle.ts";
 import {
@@ -218,6 +238,15 @@ import {
 import { createRuntimeStorageMaintenance } from "./runtimeStorageMaintenance.ts";
 
 /** POLYTH_SMALL_MODEL="provider/model-id" — cheap model for auditors/commit messages. */
+/** /proc/self/cgroup: which systemd unit runs this server, on Linux. */
+const readProcCgroup = (): string => {
+  try {
+    return readFileSync("/proc/self/cgroup", "utf8");
+  } catch {
+    return "";
+  }
+};
+
 const smallModel = (): { providerID: string; modelID: string } | undefined => {
   const raw = process.env.POLYTH_SMALL_MODEL;
   if (!raw || !raw.includes("/")) return undefined;
@@ -248,7 +277,9 @@ export interface BootOptions {
    *  it a container or a checkout is assumed (version.ts). */
   updateCommand?: string;
   /** A packaged install that can install its own releases (npm, Homebrew)
-   *  and is restarted by a service when it exits (serverAutoUpdate.ts). */
+   *  and is restarted by a service when it exits (serverAutoUpdate.ts). A
+   *  package may contribute a driver for another kind of install through
+   *  `SERVER_SELF_UPDATE`; this one wins over it. */
   selfUpdate?: ServerSelfUpdater;
   /** Why this host cannot update itself, shown in Settings → About when
    *  `selfUpdate` is absent. */
@@ -819,6 +850,7 @@ export async function boot(opts: BootOptions = {}) {
   });
   root.provide(CAP.projects, projects);
   setPrivateRoomParentLookup((projectId) => projects.parentOfRoom(projectId));
+  setPeopleRoomLookup((projectId) => projects.isPeopleRoom(projectId));
 
   // --- tenancy boundary. Built as early as possible so that package hosts,
   // route wiring, and the WS gateway can only ever be handed SCOPED services.
@@ -894,7 +926,8 @@ export async function boot(opts: BootOptions = {}) {
     canonicalOrigin: opts.canonicalOrigin ?? null,
   }));
   if (opts.nativeWebViews) services.provide(SERVER_NATIVE_WEB_VIEWS, opts.nativeWebViews);
-  const harnesses = createHarnessRegistry();
+  // The people room is no workspace: no harness probes, discovers or runs there.
+  const harnesses = createHarnessRegistry({ refusesProject: (projectId) => projects.isPeopleRoom(projectId) });
   services.provide(serverServiceKey("harnesses"), harnesses);
   const capabilityContributions = createCapabilityContributionRegistry();
   services.provide(serverServiceKey("harness.capabilities"), capabilityContributions);
@@ -902,6 +935,7 @@ export async function boot(opts: BootOptions = {}) {
     services.provide(serverServiceKey<T>(name), service);
   const svc = <T,>(name: string): T | undefined => services.get(serverServiceKey<T>(name));
   const requireSvc = <T,>(name: string): T => services.require(serverServiceKey<T>(name));
+  provideService(PEOPLE_ROOM_FILES_SERVICE, createPeopleRoomFiles({ registry: projects, forSpace: spaceServices }));
   // The bootstrap owner exists even when local password auth is disabled.
   // Secondary account existence is wired to the auth store later in boot;
   // until then notification delivery for them fails closed.
@@ -1749,6 +1783,8 @@ export async function boot(opts: BootOptions = {}) {
     runtime: AgentRuntime;
     info: RuntimeAcquisitionInfo;
   }> => {
+    // The `opencode.runtime` service reaches this without the harness registry.
+    if (projects.isPeopleRoom(projectId)) throw Object.assign(new Error("project not found"), { code: "not-found" });
     const dir = await cwdFor(projectId, cwd);
     const project = await projects.get(projectId);
     const spaceId = spaceGateway.resolveInternal(project?.spaceId).spaceId;
@@ -2010,6 +2046,11 @@ export async function boot(opts: BootOptions = {}) {
     invalidateHarness: (harnessId) => harnesses.invalidate({ harnessId }),
   });
   invalidateModelCatalog = () => runtimeCatalog.invalidateModels();
+  // The aggregate is built from registry discoveries and kept without a
+  // lifetime. When a later discovery lists something else (a provider added or
+  // removed in the harness's own configuration, a CLI update), the aggregate
+  // built from the earlier one is no longer what the harness offers.
+  harnesses.onCatalogChange(() => runtimeCatalog.invalidateModels());
   services.provide(SERVER_RUNTIME_CATALOG, {
     invalidateModels: () => runtimeCatalog.invalidateModels(),
     models: (options) => runtimeCatalog.models(options),
@@ -2410,8 +2451,14 @@ export async function boot(opts: BootOptions = {}) {
     file: `${dataDir}/notifications.json`,
     hasAccess: notificationAccess,
   });
+  // Each person's approved voice cues; a push names the matching one.
+  const notificationSounds = createNotificationSounds({
+    dataDir,
+    spaceOf: ({ userId, spaceId }) => spaceGateway.store.requireMembership(userId, spaceId).space,
+  });
   const nativePush = createNativePushService({
     file: `${dataDir}/native-push.json`,
+    soundFor: notificationSounds.soundFor,
     // Phones register over Polyth Link; pushes go out through Polyth's push
     // service, or straight to APNs when this server's owner placed the app's key.
     // The workstation edition sends none (workstationPolicy.ts).
@@ -2437,56 +2484,46 @@ export async function boot(opts: BootOptions = {}) {
   });
   liveActivityTouched = nativePush.sessionTouched;
   devicePresence.subscribe(nativePush.presenceChanged);
-  // What only the device in use was told is sent on to the person's other
-  // devices if it stays unread there (deferredAlerts.ts).
-  const deferredAlerts = createDeferredAlerts<{ payload: PushPayload; record: NotificationRecord }>({
-    activeUse: devicePresence.activeUse,
-    unread: async (account, id) => (await notifications.list(account)).items.some((item) => item.id === id && !item.read),
-    deliver: async (account, { payload, record }, exceptDevice) => {
-      await Promise.allSettled([
-        push.send(account, payload, { exceptDevice }),
-        nativePush.send({
-          userId: account.userId, spaceId: account.spaceId,
-          notificationId: record.id, kind: record.kind, transitionKey: record.key,
-          title: record.title, body: record.body, exceptDevice,
-        }),
-      ]);
+  // One recipient's delivery leg (inbox row -> WS -> pushes), with what only
+  // the device in use was told held back for their other devices.
+  const recipientDelivery = createRecipientDelivery({
+    store: notifications, push, nativePush, presence: devicePresence,
+    broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
+  });
+  // Notices from Spaces a person joined on other servers (Polyth Link).
+  services.provide(SERVER_PERSON_NOTICES, {
+    ...createPersonNotices({
+      store: notifications, push, nativePush, presence: devicePresence,
+      spacesOf: (userId) => spaceGateway.store.spacesFor(userId).map((space) => space.id)
+        .filter((spaceId) => notificationAccess({ userId, spaceId })),
+      broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
+    }),
+    // A notice about this server (an invitation was used), not a chat's.
+    notify: (account, notice) => {
+      const payload: PushPayload = {
+        kind: "message", sessionId: "", projectId: "", key: notice.key,
+        title: notice.title, body: notice.body, tag: `polyth-${notice.key}`,
+      };
+      void deliverToRecipient(account, payload, {
+        ...(notice.author ? { author: notice.author } : {}),
+        settings: notice.settings,
+      }).catch((error: unknown) => console.error("[polyth] server notice failed", error));
     },
   });
-  devicePresence.subscribe(deferredAlerts.presenceChanged);
-  // One recipient's delivery leg: durable inbox row -> recipient-filtered WS
-  // broadcast -> independent Web/native push. Shared by the turn notifier and
-  // by person-message notifications so neither duplicates the ordering.
-  const deliverToRecipient = async (
-    recipient: NotificationAccount,
-    payload: PushPayload,
-    people?: Pick<NotificationRecord, "author" | "chat" | "accessRequest">,
-  ): Promise<void> => {
-    const { key, projectId } = payload;
-    if (!key || !payload.sessionId || !projectId) {
-      throw Object.assign(new Error("notification payload missing key/session/project"), { code: "invalid-input" });
-    }
-    const record = await notifications.add(recipient, {
-      key, kind: payload.kind, sessionId: payload.sessionId, projectId,
-      title: payload.title, body: payload.body,
-      ...people,
-    });
-    if (!record) return;
-    broadcast.notification?.(record, recipient);
-    // Held before the sends, so a device going quiet meanwhile is not missed.
-    const inUse = devicePresence.activeUse(recipient);
-    if (inUse) deferredAlerts.hold(recipient, record.id, { payload, record }, inUse.device);
-    // Delivery transports are independent best-effort legs after the durable
-    // row + WS fan-out. A failed or stalled leg cannot suppress the other.
-    await Promise.allSettled([
-      push.send(recipient, payload),
-      nativePush.send({
-        userId: recipient.userId, spaceId: recipient.spaceId,
-        notificationId: record.id, kind: record.kind, transitionKey: record.key,
-        title: record.title, body: record.body,
-      }),
-    ]);
+  const deliverToRecipient = async (...[recipient, payload, extra]: Parameters<RecipientDelivery>): Promise<void> => {
+    await (await recipientDelivery.deliver(recipient, payload, extra))?.sent;
   };
+  // Spoken reminders a package files for one person (server.voice-notices).
+  services.provide(SERVER_VOICE_NOTICES, createVoiceNotices({
+    sounds: notificationSounds,
+    soundsChanged: (account) => live?.notificationSoundsChanged(account),
+    member: notificationAccess,
+    chat: (sessionId) => store.projection(sessionId),
+    mayRead: ({ userId, spaceId }, row) => Boolean(rowForReader(row, userId, spaceId)),
+    projects: async ({ userId, spaceId }) => new Set(
+      (await spaceServices(spaceGateway.resolver.forUser(userId, spaceId)).projects.list()).map((project) => project.id)),
+    deliver: recipientDelivery.deliver,
+  }));
   // One provider-limit notice per recipient and limit window, however many
   // chats stop on it (read by the notifier's send sink below).
   const limitAnnouncements = createLimitAnnouncements();
@@ -2798,6 +2835,14 @@ export async function boot(opts: BootOptions = {}) {
       return { dispose: () => { personDataMeasures.delete(measure); } };
     },
   });
+  // A package may contribute how this kind of install updates itself (a
+  // source checkout); the host's own driver (opts.selfUpdate) still wins.
+  const selfUpdateDrivers = createSelfUpdateDrivers(restartingService({
+    env: process.env,
+    platform: process.platform,
+    ...(process.platform === "linux" ? { cgroup: readProcCgroup() } : {}),
+  }));
+  services.provide(SERVER_SELF_UPDATE, selfUpdateDrivers);
   const purposeContexts = new Map<string, (session: SessionProjection) => string>();
   services.provide(SESSION_PURPOSES, {
     register(purpose, context) {
@@ -3024,6 +3069,15 @@ export async function boot(opts: BootOptions = {}) {
       return descriptor?.kind === "tool" ? redactToolInput(input, descriptor.inputSchema) : input;
     },
     projects, runtimes, broadcast, queue: store, org: store, profiles: store, behavior, secureSafe,
+    peopleRoomFolder: (spaceId) => projects.peopleRoomFolder(spaceId),
+    // The agent Vault run: the session's own Space, entered as its acting
+    // person (membership checked) or as system work with Space entries only.
+    vaultSpace: ({ spaceId, actorUserId }) => {
+      const space = spaceGateway.resolveInternal(spaceId);
+      return actorUserId && !actorUserId.startsWith("system:")
+        ? spaceGateway.resolver.forUser(actorUserId, space.spaceId)
+        : space;
+    },
     startSteps: sessionStartSteps,
     turnContext,
     harnesses: {
@@ -3648,8 +3702,9 @@ export async function boot(opts: BootOptions = {}) {
     file: join(dataDir, "server-auto-update.json"),
     version,
     ...(opts.selfUpdate ? { updater: opts.selfUpdate } : {}),
-    unavailable: opts.selfUpdateUnavailable
-      ?? "Automatic updates are for a packaged server installed with npm or Homebrew and run by its service.",
+    contributed: () => selfUpdateDrivers.current(),
+    restartingService: selfUpdateDrivers.restartingService,
+    ...(opts.selfUpdateUnavailable ? { unavailable: opts.selfUpdateUnavailable } : {}),
     busy: async () => {
       const at = Date.now();
       return (await store.projections()).filter((projection) =>
@@ -3676,6 +3731,7 @@ export async function boot(opts: BootOptions = {}) {
         if (failed > 0) console.error(`[polyth] ${failed} item(s) of a removed account's private data could not be erased`);
       },
     }),
+    accountDeletionRoutes({ erase: erasePerson }),
     privateDataRoutes({
       erase: erasePerson,
       volume: (userId) => privateDataBytes(userId, {
@@ -3689,6 +3745,11 @@ export async function boot(opts: BootOptions = {}) {
       store: spaceGateway.store,
       resolver: spaceGateway.resolver,
       audit: spaceGateway.audit,
+      joinedSpaces: () => services.get(SERVER_JOINED_SPACES),
+      joinedSpaceCookie: (rc) => {
+        const value = parseSpaceCookie(rc.req.headers.cookie, spaceGateway.cookieName);
+        return isJoinedSpaceId(value) ? value : null;
+      },
       setActiveSpaceCookie: (rc, spaceId) => rc.res.setHeader(
         "set-cookie",
         spaceCookieHeader({
@@ -3783,7 +3844,8 @@ export async function boot(opts: BootOptions = {}) {
     runtimeDiagnosticsRoutes(runtimeDiagnostics),
     pushRoutes(push),
     nativePushRoutes(nativePush),
-    notificationRoutes(notifications, async (space) => new Set((await spaceServices(space).projects.list()).map((p) => p.id))),
+    notificationSoundRoutes(notificationSounds, (account) => live?.notificationSoundsChanged(account)),
+    notificationRoutes(notifications, async (space) => shownNotificationProjects((await spaceServices(space).projects.list()).map((p) => p.id))),
     browseRoutes(dataDir),
     iconifyRoutes(),
     releasesRoutes({ serverVersion: version, updateCommand: updateCommand(opts.updateCommand) }),
@@ -3805,6 +3867,7 @@ export async function boot(opts: BootOptions = {}) {
     packagesDir: resolve(opts.webPackagesDir ?? packagesDir),
     version,
     remotePolicies: () => routeRegistry.policies(),
+    joinedSpaces: () => services.get(SERVER_JOINED_SPACES),
     listenerId: "public",
     admission: httpAdmission,
     notificationRecipients: {
@@ -3831,7 +3894,7 @@ export async function boot(opts: BootOptions = {}) {
     svc<BrowserForWs>("browser"),
     svc<DictationForWs>("dictation"),
     spaceGateway,
-    { presence: devicePresence },
+    { presence: devicePresence, joinedSpaces: () => services.get(SERVER_JOINED_SPACES) },
   );
   // WebSocket upgrades bypass the request handler, so they repeat the
   // listener's one trusted-proxy transport decision instead of inheriting it.
@@ -3929,7 +3992,7 @@ export async function boot(opts: BootOptions = {}) {
       live?.close();
       liveActivityTouched = null;
       nativePush.close();
-      deferredAlerts.close();
+      recipientDelivery.close();
       devicePresence.close();
       await runtimeStorageMaintenance.dispose();
       await packageLifecycle.stopIngress();

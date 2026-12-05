@@ -320,7 +320,7 @@ export function GalleryWidget({ host, projectId, sessionId, editing, config, upd
             </TriggerButton>
           )}
         </Menu>
-        <span className="gallery-count">{t("gallery.count", { count: images.length })}</span>
+        <span className="gallery-count ui-meta">{t("gallery.count", { count: images.length })}</span>
         <IconButton icon={icons.refresh} label={t("gallery.refresh")} size="sm" variant="quiet" disabled={editing} onClick={() => setReloadToken((value) => value + 1)} />
         <Checkbox
           className="gallery-recursive"
@@ -332,7 +332,7 @@ export function GalleryWidget({ host, projectId, sessionId, editing, config, upd
       </div>
 
       <div className="gallery-scroll">
-        {loading && <p className="gallery-status" role="status">{t("gallery.loading")}</p>}
+        {loading && <p className="gallery-status ui-meta" role="status">{t("gallery.loading")}</p>}
         {!loading && error && (
           <div className="gallery-center">
             <EmptyState title={t("gallery.error")} description={error} actionLabel={t("gallery.refresh")} onAction={() => setReloadToken((value) => value + 1)} />
@@ -355,7 +355,7 @@ export function GalleryWidget({ host, projectId, sessionId, editing, config, upd
           />
         )}
         {listing?.truncated && images.length > 0 && (
-          <p className="gallery-status">{t("gallery.truncated", { count: images.length })}</p>
+          <p className="gallery-status ui-meta">{t("gallery.truncated", { count: images.length })}</p>
         )}
       </div>
 
@@ -371,7 +371,7 @@ export function GalleryWidget({ host, projectId, sessionId, editing, config, upd
             maxRows={6}
             onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setInstruction(event.target.value)}
           />
-          <div className="gallery-model">
+          <div className="gallery-model ui-meta">
             <span>{t("gallery.model")}</span>
             <ModelPicker
               models={imageModels}
@@ -391,7 +391,7 @@ export function GalleryWidget({ host, projectId, sessionId, editing, config, upd
         <div className="gallery-send-actions">
           <Button size="sm" variant="quiet" iconStart={icons.select} disabled={images.length === 0} onClick={selectAllVisible}>{t("gallery.select")}</Button>
           {selectedPaths.size > 0 && <IconButton icon={icons.close} label={t("gallery.clearSelection")} size="sm" variant="quiet" onClick={clearSelection} />}
-          <span className="gallery-attach-count">
+          <span className="gallery-attach-count ui-meta">
             {t("gallery.selected", { count: selectedPaths.size })} · {t("gallery.attachCount", { count: attached.length })}
           </span>
           <Button
@@ -406,11 +406,11 @@ export function GalleryWidget({ host, projectId, sessionId, editing, config, upd
             {sending ? t("gallery.sending") : t("gallery.send")}
           </Button>
         </div>
-        {overflow && <p className="gallery-status">{t("gallery.attachOverflow", { count: GALLERY_MAX_ATTACHMENTS })}</p>}
-        {catalog.length > 0 && imageModels.length === 0 && <p className="gallery-status">{t("gallery.modelOtherHarness")}</p>}
-        {!sessionId && <p className="gallery-status">{t("gallery.noSession")}</p>}
-        {notice && <p className="gallery-status is-ok" role="status">{notice}</p>}
-        {sendError && <p className="gallery-status is-error" role="alert">{sendError}</p>}
+        {overflow && <p className="gallery-status ui-meta">{t("gallery.attachOverflow", { count: GALLERY_MAX_ATTACHMENTS })}</p>}
+        {catalog.length > 0 && imageModels.length === 0 && <p className="gallery-status ui-meta">{t("gallery.modelOtherHarness")}</p>}
+        {!sessionId && <p className="gallery-status ui-meta">{t("gallery.noSession")}</p>}
+        {notice && <p className="gallery-status ui-meta is-ok" role="status">{notice}</p>}
+        {sendError && <p className="gallery-status ui-meta is-error" role="alert">{sendError}</p>}
       </div>
 
       {activeIndex >= 0 && activeImage && (

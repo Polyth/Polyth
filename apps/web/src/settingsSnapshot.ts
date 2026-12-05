@@ -24,12 +24,12 @@ const KIND = "settings-look-v1";
 /** Well under the Link store's 256 KB per record. */
 export const SETTINGS_LOOK_MAX_BYTES = 64 * 1024;
 
-export const LOOK_PRODUCT_KEYS = [
-  "theme", "appearanceMode", "themeStyle", "accentColor", "density", "fontSize", "chatFontSize", "fontFamily",
+const LOOK_PRODUCT_KEYS = [
+  "theme", "appearanceMode", "themeStyle", "accentColor", "density", "fontSize", "chatFontSize", "textScale", "fontFamily",
   // Shape the first screen's list and times.
   "relativeTime", "defaultVisibleSessionCount",
 ] as const satisfies readonly (keyof PolythSettings)[];
-export const LOOK_UI_KEYS = [
+const LOOK_UI_KEYS = [
   "density", "headerFontSize", "subheaderFontSize", "terminalFontSize", "editorFontSize", "rounding",
   "glassEffect", "hideBorders", "shellLook", "mirrorLayout", "chatWidth",
   // What the first screen is made of: phone header and composer buttons,
@@ -37,6 +37,7 @@ export const LOOK_UI_KEYS = [
   "mobileSessionTitle", "mobileShortcuts", "showTechnicalButtons", "showDictate", "showAutoApprove", "showGoals",
   "showQuickActions", "activityBlockStyle", "thinkingDisplayMode", "actionGrouping",
   "statusBar", "showMessageActions", "collapseLongPrompts", "collapsePromptLines", "showAnswerQuickActions", "pinLatestPrompt", "promptBookmarkDesktop",
+  "promptBookmarkMovable",
   "promptNavigator", "promptNavigatorSide", "topRailAlignment", "topRailSurface", "shellLayout",
   "shellBarStyle", "floatingColumns", "shellToolsDock", "shellActionsDock", "shellTitle", "topRailSize",
   "rightRailSize", "leftRailSize", "railSpacing",
@@ -48,8 +49,8 @@ export const LOOK_UI_KEYS = [
  *  project interface choice) hold navigation or per-project state and stay out. */
 export const LOOK_PREFERENCE_IDS = ["core.hero-widgets", "core.hero-board", "core.mobile-composer-rail"] as const;
 
-export type LookProduct = Pick<PolythSettings, (typeof LOOK_PRODUCT_KEYS)[number]>;
-export type LookUi = Pick<UiSettings, (typeof LOOK_UI_KEYS)[number]>;
+type LookProduct = Pick<PolythSettings, (typeof LOOK_PRODUCT_KEYS)[number]>;
+type LookUi = Pick<UiSettings, (typeof LOOK_UI_KEYS)[number]>;
 
 /** The look as the stores hold it. `background` is a preset id; a custom image
  *  is never part of it. `customTheme` is the one custom palette in use. */
@@ -62,7 +63,7 @@ export interface SettingsLook {
   preferences: Record<string, unknown>;
 }
 
-export interface SettingsLookRecord extends SettingsLook {
+interface SettingsLookRecord extends SettingsLook {
   v: 1;
   savedAt: number;
 }

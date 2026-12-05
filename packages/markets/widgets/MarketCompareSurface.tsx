@@ -142,7 +142,7 @@ export default function MarketCompareSurface({
             : tr("markets.compare.summary", { count: symbols.length, range })}
       </div>
 
-      {handoffStatus && <div className="markets-compare-status" role="status">{handoffStatus}</div>}
+      {handoffStatus && <div className="markets-compare-status ui-meta" role="status">{handoffStatus}</div>}
       {error && <div className="markets-compare-notice" role="status">{error}</div>}
 
       <div className="markets-compare-table-wrap">
@@ -181,9 +181,9 @@ export default function MarketCompareSurface({
             })}
           </tbody>
         </table>
-        {loading && !comparison && <div className="markets-compare-empty">{tr("markets.compare.loading")}</div>}
-        {!loading && valid && !comparison && !error && <div className="markets-compare-empty">{tr("markets.compare.unavailable")}</div>}
-        {!valid && <div className="markets-compare-empty">{tr("markets.compare.addSymbols")}</div>}
+        {loading && !comparison && <div className="markets-compare-empty ui-meta">{tr("markets.compare.loading")}</div>}
+        {!loading && valid && !comparison && !error && <div className="markets-compare-empty ui-meta">{tr("markets.compare.unavailable")}</div>}
+        {!valid && <div className="markets-compare-empty ui-meta">{tr("markets.compare.addSymbols")}</div>}
       </div>
     </div>
   );

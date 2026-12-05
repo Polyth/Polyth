@@ -27,7 +27,7 @@ import type { DesktopServerZone, DesktopServerZoneProject, DesktopServerZonesVie
  * once the person allowed that server to (`zoneServers`).
  */
 
-export const LOCAL_ZONE = "local";
+const LOCAL_ZONE = "local";
 
 const MAX_PROJECTS = 200;
 const MAX_NAME = 120;
@@ -36,7 +36,7 @@ const PROJECT_ID = /^[^\s/\\?#%\u0000-\u001f\u007f]{1,128}$/u;
 const COLOR = /^#[0-9a-fA-F]{3,8}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/u;
 
-export interface ZoneSnapshot {
+interface ZoneSnapshot {
   projects: DesktopServerZoneProject[];
   /** When that server's page last listed them. */
   reportedAt: number;
@@ -147,7 +147,7 @@ export function pruneZoneSnapshots(snapshots: ZoneSnapshots, known: ReadonlySet<
   return kept.length === Object.keys(snapshots).length ? snapshots : Object.fromEntries(kept);
 }
 
-export interface ZoneLink {
+interface ZoneLink {
   id: string;
   hostLabel: string;
   revoked: boolean;
@@ -197,7 +197,7 @@ export function allServerZones(sources: ZoneSources): DesktopServerZone[] {
 
 /** A page's own server may always read the zones; another server's page only
  *  once the person allowed that server. */
-export function zonesAllowed(sender: DesktopServerTarget, servers: DesktopServersState): boolean {
+function zonesAllowed(sender: DesktopServerTarget, servers: DesktopServersState): boolean {
   return sender.kind === "local" || servers.zoneServers.includes(serverKey(sender));
 }
 
@@ -219,7 +219,7 @@ export function zoneProjectPath(projectId: unknown): string | undefined {
   return typeof projectId === "string" && PROJECT_ID.test(projectId) ? `/p/${encodeURIComponent(projectId)}` : undefined;
 }
 
-export type ZoneOpenPlan =
+type ZoneOpenPlan =
   | { kind: "local"; path?: string }
   | { kind: "address"; url: string; path?: string }
   | { kind: "link"; id: string; path?: string }

@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFileBuffered } from "@polyth/kernel/buffered-exec";
+import type { BufferedExecError } from "@polyth/kernel/buffered-exec";
 import { scrubInheritedEnv } from "@polyth/kernel/inherited-env";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -45,7 +46,7 @@ import type {
 } from "@polyth/plugins";
 import { resolveGitBinary } from "./gitBinary.ts";
 
-export interface WorkspaceCheckpointOptions {
+interface WorkspaceCheckpointOptions {
   maxFileBytes?: number;
   keepPerSession?: number;
   now?: () => number;
@@ -72,64 +73,45 @@ interface GitExecResult {
   code: number;
 }
 
-function execGit(
+// Through the command helper: a snapshot is about ten git commands in a row,
+// and each one forked from the server itself stalls every chat while it starts
+// (see `@polyth/kernel/buffered-exec`).
+async function execGit(
   bin: string,
   args: string[],
   opts: GitExecOptions = {},
 ): Promise<GitExecResult> {
-  return new Promise((resolvePromise, reject) => {
-    const child = execFile(
-      bin,
-      args,
-      {
-        cwd: opts.cwd,
-        windowsHide: true,
-        maxBuffer: opts.maxBuffer ?? 32 * 1024 * 1024,
-        timeout: opts.timeoutMs,
-        signal: opts.signal,
-        encoding: "buffer",
-        env: {
-          ...scrubInheritedEnv(),
-          GIT_TERMINAL_PROMPT: "0",
-          GIT_OPTIONAL_LOCKS: "0",
-          ...(opts.env ?? {}),
-        },
+  try {
+    const result = await execFileBuffered(bin, args, {
+      cwd: opts.cwd,
+      windowsHide: true,
+      maxBuffer: opts.maxBuffer ?? 32 * 1024 * 1024,
+      timeout: opts.timeoutMs,
+      signal: opts.signal,
+      input: opts.input,
+      env: {
+        ...scrubInheritedEnv(),
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_OPTIONAL_LOCKS: "0",
+        ...(opts.env ?? {}),
       },
-      (err, stdoutBuf, stderrBuf) => {
-        const stdout = Buffer.isBuffer(stdoutBuf)
-          ? stdoutBuf
-          : Buffer.from(stdoutBuf || "");
-        const stderr = Buffer.isBuffer(stderrBuf)
-          ? stderrBuf.toString("utf8")
-          : String(stderrBuf || "");
-        if (err) {
-          const execErr = err as Error & {
-            code?: number | string;
-            killed?: boolean;
-          };
-          reject(
-            Object.assign(new Error(stderr || execErr.message), {
-              cause: execErr,
-              code: execErr.code,
-              killed: execErr.killed,
-              stderr,
-            }),
-          );
-          return;
-        }
-        resolvePromise({
-          stdout: stdout.toString("utf8"),
-          stderr,
-          stdoutRaw: stdout,
-          code: 0,
-        });
-      },
-    );
-    if (opts.input !== undefined) {
-      child.stdin?.on("error", () => undefined);
-      child.stdin?.end(opts.input);
-    }
-  });
+    });
+    return {
+      stdout: result.stdout.toString("utf8"),
+      stderr: result.stderr.toString("utf8"),
+      stdoutRaw: result.stdout,
+      code: 0,
+    };
+  } catch (err) {
+    const execErr = err as BufferedExecError;
+    const stderr = execErr.stderr?.toString("utf8") ?? "";
+    throw Object.assign(new Error(stderr || execErr.message), {
+      cause: execErr,
+      code: execErr.code,
+      killed: execErr.killed,
+      stderr,
+    });
+  }
 }
 
 const rootMutexes = new Map<string, Promise<unknown>>();

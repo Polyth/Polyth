@@ -94,12 +94,20 @@
      the only owner once the keyboard is open. `data-keyboard-frame` is
      published by mobileViewport.ts with the frame, before paint, and the rule
      is scoped to WebKit standalone so Android Chrome cannot grow the document
-     past its WebView. */
+     past its WebView.
+     The short viewport belongs to installs whose page runs under the status
+     bar (the old black-translucent tag, read at install time). index.html now
+     ships the opaque bar, where the page starts below the clock, the measured
+     viewport is whole and `100vh` is reported to include the bar (WebKit bug
+     316008), which would push the composer off the screen. A page under the
+     bar has a top safe-area inset and one below it has none, so the fill
+     follows that inset: `min()` against inset × 10000 is `100vh` for any
+     real inset and 0 without one. */
   @supports (-webkit-touch-callout: none) {
     @media (display-mode: standalone) {
       html:not([data-keyboard-frame="open"]) body:not(.desktop-app),
       html:not([data-keyboard-frame="open"]) body:not(.desktop-app) #root {
-        min-height: 100vh;
+        min-height: min(100vh, calc(env(safe-area-inset-top, 0px) * 10000));
       }
     }
   }

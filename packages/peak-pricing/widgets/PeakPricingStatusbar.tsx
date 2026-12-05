@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import PeakPricingIndicator, { type PeakPricingModel } from "./PeakPricingIndicator.tsx";
 
-export interface PeakPricingStatusbarProps {
+interface PeakPricingStatusbarProps {
   host: WebPackageHost;
   projectId: string | null;
   sessionId: string | null;

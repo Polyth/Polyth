@@ -27,8 +27,8 @@ export type ProjectIconCategory =
   | "science"
   | "tools";
 
-export const ICONIFY_PROJECT_ICON_PREFIX = "iconify:";
-export const PROJECT_ICON_PREFIXES = PROJECT_ICON_LIBRARIES.map(({ id }) => id).join(",");
+const ICONIFY_PROJECT_ICON_PREFIX = "iconify:";
+const PROJECT_ICON_PREFIXES = PROJECT_ICON_LIBRARIES.map(({ id }) => id).join(",");
 
 const ICONIFY_METADATA_ID = "polyth-iconify";
 const ICONIFY_DATA_PREFIX = "data:image/svg+xml;base64,";

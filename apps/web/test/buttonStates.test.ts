@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 
 const root = join(import.meta.dirname, "..", "..", "..");
 
@@ -78,7 +79,7 @@ function topLevel(compound: string): string {
 }
 
 /** Every style rule's selector list with the at-rule preludes around it. */
-export function styleRules(css: string): Array<{ prelude: string; media: string }> {
+function styleRules(css: string): Array<{ prelude: string; media: string }> {
   const rules: Array<{ prelude: string; media: string }> = [];
   const stack: Array<{ kind: "at" | "style"; prelude: string }> = [];
   let start = 0;
@@ -116,7 +117,7 @@ const TOUCH_MEDIA = /\((?:any-)?hover:\s*none\)|\((?:any-)?pointer:\s*coarse\)/;
 const GUARD = /:where\(:not\(:disabled|:not\(:disabled\)|:not\(\[disabled\]\)|:enabled|:disabled/;
 
 /** Classes the sources put on a button (`<button>`, `Button`, `IconButton`, role="button"). */
-export function buttonClasses(sourceFiles: string[]): Set<string> {
+function buttonClasses(sourceFiles: string[]): Set<string> {
   const classes = new Set<string>();
   const tokens = (node: ts.Node, out: Set<string>) => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) node.text.split(/\s+/).forEach((t) => out.add(t));
@@ -213,7 +214,7 @@ test("every button hover and press in the shell and packages is guarded and hove
 });
 
 /** Button classes a stylesheet styles as `[aria-disabled="true"]` whose hover still answers. */
-export function ariaDisabledHovers(css: string, buttons: Set<string>): string[] {
+function ariaDisabledHovers(css: string, buttons: Set<string>): string[] {
   const rules = styleRules(css);
   const classesOf = (compound: string) => [...compound.replace(/:(?:not|has|where|is)\((?:[^()]|\([^()]*\))*\)/g, "").matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(([, name]) => name!);
   const ariaDisabled = new Set<string>();
@@ -258,11 +259,17 @@ test("disabled buttons are gray and inert at rest, through the shared tokens", (
   }
   assert.match(styles, /\nbutton:disabled \{ opacity: 0\.5; filter: grayscale\(1\); cursor: default; \}/,
     "a package-painted disabled button turns gray instead of fading its accent");
-  const primitive = /\.ui-btn:disabled:not\(\[aria-busy="true"\]\) \{([^}]*)\}/.exec(styles)?.[1] ?? "";
-  assert.match(primitive, /background: var\(--control-disabled-bg\) !important/);
-  assert.match(primitive, /border-color: var\(--control-disabled-border\) !important/);
-  assert.match(primitive, /color: var\(--control-disabled-ink\) !important/);
-  assert.match(primitive, /box-shadow: none !important/);
+  // The gray paint sits in the appearance layer (cssLayers.ts), over every
+  // contextual variant rule in base; the base rule keeps it inert.
+  const disabled = /\.ui-btn:disabled:not\(\[aria-busy="true"\]\) \{([^}]*)\}/g;
+  const [base, paint] = [...styles.matchAll(disabled)];
+  assert.match(base?.[1] ?? "", /opacity: 1;\s*filter: none;/);
+  assertInAppearanceLayer(styles, /\.ui-btn:disabled:not\(\[aria-busy="true"\]\) \{\s*background: var\(--control-disabled-bg\);/, "the disabled paint");
+  const primitive = paint?.[1] ?? "";
+  assert.match(primitive, /background: var\(--control-disabled-bg\);/);
+  assert.match(primitive, /border-color: var\(--control-disabled-border\);/);
+  assert.match(primitive, /color: var\(--control-disabled-ink\);/);
+  assert.match(primitive, /box-shadow: none;/);
   assert.match(styles, /\.ui-btn\[aria-busy="true"\] \{ opacity: 1; filter: none; cursor: progress; \}/,
     "busy keeps its variant: the spinner carries the state");
   assert.match(styles, /:where\(button:disabled, \[aria-disabled="true"\]\) \{ -webkit-tap-highlight-color: transparent; \}/);
@@ -298,7 +305,7 @@ const squash = (selector: string) => selector.replace(/\s*([>+~])\s*/g, " $1 ").
  * the shared press wash: an inset shadow over the button's whole box, so a
  * square or row-sized wash shows round the shape the press is meant to have.
  */
-export function pseudoPressLeaks(css: string, buttons: Set<string>): string[] {
+function pseudoPressLeaks(css: string, buttons: Set<string>): string[] {
   const blocks = declarationBlocks(css);
   const cleared = blocks.filter((block) => /box-shadow:\s*none/.test(block.body)).flatMap((block) => block.selectors.map(squash));
   const found: string[] = [];

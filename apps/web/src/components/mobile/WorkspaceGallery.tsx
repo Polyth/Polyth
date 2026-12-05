@@ -39,7 +39,7 @@ import {
   TagIcon,
 } from "../ui/index.ts";
 
-export type GalleryFilter = "all" | PanelItemKind;
+type GalleryFilter = "all" | PanelItemKind;
 
 const FILTERS: readonly GalleryFilter[] = ["all", "widget", "app", "layout"];
 
@@ -64,7 +64,7 @@ export const PANEL_SIZE_LABELS = {
 } as const satisfies Record<PanelItemSize, string>;
 
 /** The item's mark: its launcher or widget glyph, or a layout element's own. */
-export function PanelItemGlyph({ definition }: { definition: PanelItemDefinition }) {
+function PanelItemGlyph({ definition }: { definition: PanelItemDefinition }) {
   if (definition.type === "launcher") {
     const Glyph = railIconFor(definition.capabilityId ?? definition.sourcePackage);
     return <Glyph />;
@@ -147,7 +147,7 @@ function GalleryCard({ definition, count, query, showPackage, onAdd, onRemove }:
               </span>
             )}
           </span>
-          <span className="workspace-gallery-card-description" id={descriptionId}>{definition.description}</span>
+          <span className="workspace-gallery-card-description ui-meta" id={descriptionId}>{definition.description}</span>
           <span className="workspace-gallery-card-meta">{meta}</span>
         </span>
         <span className="workspace-gallery-card-toggle" data-state={toggles && added ? "added" : "add"} aria-hidden="true">
@@ -255,7 +255,7 @@ function GallerySection({ section, icon, counts, query, showPackage, collapsible
   );
 }
 
-export interface WorkspaceGalleryProps {
+interface WorkspaceGalleryProps {
   /** The sheet this page covers; it is drawn as that sheet's own layer. */
   host: HTMLElement;
   catalog: readonly PanelItemDefinition[];

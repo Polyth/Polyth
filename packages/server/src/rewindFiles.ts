@@ -13,7 +13,7 @@ export const WORKSPACE_CHECKPOINT_EVENT = "workspace/checkpoint";
 /** Turns a rollback to `atSeq` would undo, oldest first, read from the
  *  durable log: each admitted turn's checkpoints and the paths this chat's
  *  edit tools reported in it. */
-export type RewindCheckpointTurns =
+type RewindCheckpointTurns =
   | {
       ok: true;
       turns: WorkspaceCheckpointTurn[];

@@ -35,9 +35,19 @@ const SAMPLES: Record<string, string> = {
   ar: "مرحبًا! هكذا يبدو صوتي عندما أقرأ الردود بصوت عالٍ.",
   zh: "你好！这就是我朗读回复时的声音。",
   hi: "नमस्ते! जब मैं जवाब पढ़कर सुनाता हूँ तो मेरी आवाज़ ऐसी होती है।",
+  ja: "こんにちは！返信を読み上げるときは、こんな声です。",
+  ko: "안녕하세요! 답장을 소리 내어 읽을 때 저는 이렇게 들려요.",
+  nl: "Hallo! Zo klink ik als ik antwoorden voorlees.",
+  ru: "Привет! Вот так я звучу, когда читаю ответы вслух.",
+  sv: "Hej! Så här låter jag när jag läser upp svar.",
+  tr: "Merhaba! Yanıtları sesli okurken sesim böyle.",
+  vi: "Xin chào! Đây là giọng của tôi khi đọc to câu trả lời.",
 };
 
-const QUALITY_RANK: Record<LocalVoiceQuality, number> = { clear: 0, basic: 1, natural: 2 };
+/** The sentence a preview says in this language (English when there is none). */
+export const previewSample = (lang: string): string => SAMPLES[primary(lang)] ?? SAMPLES.en!;
+
+const QUALITY_RANK: Record<LocalVoiceQuality, number> = { natural: 0, clear: 1, basic: 2 };
 
 const primary = (lang: string) => lang.toLowerCase().split("-")[0]!;
 
@@ -61,12 +71,32 @@ const qualityLabel = (quality: LocalVoiceQuality) =>
     : quality === "clear" ? tr("settings.voicepage.localQualityClear")
       : tr("settings.voicepage.localQualityBasic");
 
-/** Fast, clear voices first, exact region before the language's others. */
-function rank(voices: VoiceView[], lang: string): VoiceView[] {
-  const exact = (voice: VoiceView) => voiceLangs(voice).some((value) => value.toLowerCase() === lang.toLowerCase()) ? 0 : 1;
+/** Slower than it speaks on this server, or not yet measured where the
+ *  engine usually is (Kokoro on a CPU). */
+const tooSlow = (voice: Pick<VoiceView, "realtimeFactor" | "engine">): boolean =>
+  voice.realtimeFactor !== undefined ? voice.realtimeFactor > 1 : voice.engine === "kokoro";
+
+/** The voices for a language, best first: one that keeps up before one that
+ *  does not, then natural, clear, basic, and the exact region before the
+ *  language's others. */
+export function rankLocalVoices<T extends VoiceView>(voices: readonly T[], lang: string): T[] {
+  const exact = (voice: T) => voiceLangs(voice).some((value) => value.toLowerCase() === lang.toLowerCase()) ? 0 : 1;
   return voices
     .filter((voice) => speaks(voice, lang))
-    .sort((a, b) => QUALITY_RANK[a.quality] - QUALITY_RANK[b.quality] || exact(a) - exact(b));
+    .sort((a, b) => Number(tooSlow(a)) - Number(tooSlow(b)) || QUALITY_RANK[a.quality] - QUALITY_RANK[b.quality] || exact(a) - exact(b));
+}
+
+/** The speaker menu: the reading language's speakers, or every speaker once
+ *  when the voice has none for it. A voice that repeats its speakers per
+ *  language (Supertonic) lists each id once. */
+export function speakerMenu(speakers: readonly { id: number; name: string; lang: string }[] | undefined, lang: string): { id: number; label: string }[] {
+  const own = (speakers ?? []).filter((speaker) => primary(speaker.lang) === primary(lang));
+  const pool = own.length ? own : speakers ?? [];
+  const seen = new Set<number>();
+  const unique = pool.filter((speaker) => !seen.has(speaker.id) && seen.add(speaker.id));
+  // The language is named only where it tells speakers apart.
+  const named = new Set(unique.map((speaker) => primary(speaker.lang))).size > 1;
+  return unique.map((speaker) => ({ id: speaker.id, label: named ? `${speaker.name} · ${languageName(speaker.lang)}` : speaker.name }));
 }
 
 async function voicesRequest(path: string, method = "GET"): Promise<VoicesResponse> {
@@ -95,7 +125,7 @@ function usePreview() {
       const response = await fetch("/api/tts/local", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: SAMPLES[primary(lang)] ?? SAMPLES.en, voice: voice.id, lang, ...(speaker !== undefined ? { speaker } : {}) }),
+        body: JSON.stringify({ text: previewSample(lang), voice: voice.id, lang, ...(speaker !== undefined ? { speaker } : {}) }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({})) as { message?: string };
@@ -131,7 +161,7 @@ export default function LocalVoicePicker({ lang }: { lang: string }) {
   }, [busy]);
 
   const voices = data?.voices ?? [];
-  const forLanguage = useMemo(() => rank(voices, lang), [voices, lang]);
+  const forLanguage = useMemo(() => rankLocalVoices(voices, lang), [voices, lang]);
   const selected = voices.find((voice) => voice.id === prefs.localVoice);
   // A voice already on the server beats one that still has to download.
   const recommended = forLanguage.find((voice) => voice.state === "installed") ?? forLanguage[0];
@@ -156,8 +186,7 @@ export default function LocalVoicePicker({ lang }: { lang: string }) {
     return <p className="voice-note">{data.runtime.error ?? tr("settings.voicepage.localUnavailable")}</p>;
   }
 
-  const speakers = selected?.speakers?.filter((speaker) => primary(speaker.lang) === primary(lang)) ?? [];
-  const speakerOptions = speakers.length ? speakers : selected?.speakers ?? [];
+  const speakerOptions = speakerMenu(selected?.speakers, lang);
   const engineMissing = data.runtime.state !== "installed";
 
   const slowNote = (voice: VoiceView) => voice.realtimeFactor !== undefined
@@ -222,11 +251,11 @@ export default function LocalVoicePicker({ lang }: { lang: string }) {
         <Row label={tr("settings.voicepage.localSpeaker")} itemId="voice.local-speaker">
           <Select
             value={String(prefs.localSpeaker ?? "")}
-            label={speakerOptions.find((speaker) => speaker.id === prefs.localSpeaker)?.name ?? tr("settings.voicepage.default")}
+            label={speakerOptions.find((speaker) => speaker.id === prefs.localSpeaker)?.label ?? tr("settings.voicepage.default")}
             ariaLabel={tr("settings.voicepage.localSpeaker")}
             options={[
               { value: "", label: tr("settings.voicepage.default") },
-              ...speakerOptions.map((speaker) => ({ value: String(speaker.id), label: `${speaker.name} · ${languageName(speaker.lang)}` })),
+              ...speakerOptions.map((speaker) => ({ value: String(speaker.id), label: speaker.label })),
             ]}
             onChange={(value) => setVoicePrefs({ localSpeaker: value === "" ? undefined : Number(value) })}
           />

@@ -7,12 +7,12 @@ import type { CodeBlockActionSlotContext, CodeBlockActionSlotMeta } from "@polyt
 import { listSlots, type SlotItem } from "../slots.ts";
 import { SlotBoundary, useSlotVersion } from "../components/slots/SlotHost.ts";
 
-export const CODE_ACTIONS_SLOT = "session.code.actions";
+const CODE_ACTIONS_SLOT = "session.code.actions";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export function codeActionApplies(item: SlotItem, lang: string): boolean {
+function codeActionApplies(item: SlotItem, lang: string): boolean {
   const meta = isRecord(item.meta?.codeAction) ? item.meta.codeAction as CodeBlockActionSlotMeta : null;
   if (!meta?.languages) return true;
   return meta.languages.includes(lang);

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export type LimitDisplayMode = "remaining" | "used";
+type LimitDisplayMode = "remaining" | "used";
 export type LimitResetFormat = "relative" | "exact" | "both";
 export type LimitPaceSensitivity = "stable" | "balanced" | "responsive";
 
@@ -25,11 +25,13 @@ export interface UsageLimitsPrefs {
   /** Remaining share below which a `percent` bar turns red instead of amber. */
   criticalRemainingPercent: number;
   hiddenSources: string[];
+  /** Also list a Relay member's own card; off, the Relay's card shows the account. */
+  showRelayMembers: boolean;
   /** Normalized provider ids in the order the user dragged the Limits panels. */
   sourceOrder: string[];
 }
 
-export const USAGE_LIMITS_PREFS_KEY = "polyth.usageLimitsPrefs";
+const USAGE_LIMITS_PREFS_KEY = "polyth.usageLimitsPrefs";
 
 export const DEFAULT_USAGE_LIMITS_PREFS: UsageLimitsPrefs = {
   displayMode: "remaining",
@@ -43,11 +45,12 @@ export const DEFAULT_USAGE_LIMITS_PREFS: UsageLimitsPrefs = {
   barColor: "accent",
   criticalRemainingPercent: 2,
   hiddenSources: [],
+  showRelayMembers: false,
   sourceOrder: [],
 };
 
 /** Whether a bar-colour palette slot exists (legacy or hand-written values). */
-export const isLimitBarColor = (value: unknown): value is LimitBarColor =>
+const isLimitBarColor = (value: unknown): value is LimitBarColor =>
   typeof value === "string" && (LIMIT_BAR_COLORS as readonly string[]).includes(value);
 
 const listeners = new Set<() => void>();
@@ -90,6 +93,7 @@ const sanitize = (value: unknown): UsageLimitsPrefs => {
     barColor: isLimitBarColor(raw.barColor) ? raw.barColor : DEFAULT_USAGE_LIMITS_PREFS.barColor,
     criticalRemainingPercent: Math.min(critical, threshold),
     hiddenSources,
+    showRelayMembers: raw.showRelayMembers === true,
     sourceOrder,
   };
 };

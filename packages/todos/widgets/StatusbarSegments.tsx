@@ -120,7 +120,7 @@ export function BackgroundWorkSegment({ host, sessionId }: SegmentProps) {
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchor} side="up" align="end" className="todos-sb-pop todos-sb-pop--agents" ariaLabel={t.statusbarBackgroundTitle}>
         {work.agents > 0 && <SubagentPanel host={host} sessionId={sessionId} />}
-        {work.queued > 0 && <p className="todos-sb-queue">{fill(t.backgroundQueuedLong, { count: f.count(work.queued) })}</p>}
+        {work.queued > 0 && <p className="todos-sb-queue ui-meta">{fill(t.backgroundQueuedLong, { count: f.count(work.queued) })}</p>}
       </Popover>
     </>
   );

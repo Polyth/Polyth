@@ -203,8 +203,6 @@
   gap: 2px var(--space-2);
   margin: 0;
   padding: 0 var(--tt-inline) var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -688,9 +686,7 @@
 
 .tt-task-key {
   flex: none;
-  color: var(--muted);
   font-family: var(--mono);
-  font-size: var(--font-meta);
 }
 
 .tt-label {
@@ -727,8 +723,6 @@
 .tt-list-head {
   min-height: 32px;
   padding: 0 var(--space-3);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 500;
 }
 
@@ -827,14 +821,6 @@
   height: 12px;
 }
 
-.tt-list-assignee {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* Task detail: a modal card over the board, as in Trello. The host Dialog
    owns the panel's material (glass, low-resource and reduced-transparency
@@ -890,8 +876,6 @@
   min-width: 0;
   align-items: center;
   gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   white-space: nowrap;
 }
 
@@ -1036,16 +1020,12 @@
 .tt-detail-summary {
   flex-wrap: wrap;
   margin-top: calc(var(--space-3) * -1);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .tt-detail-loading {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .tt-description {
@@ -1185,8 +1165,6 @@
 }
 
 .tt-inline-hint {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.45;
 }
 
@@ -1401,8 +1379,6 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .tt-linked-empty {
@@ -1629,7 +1605,7 @@
 
 .tt-choice-cta {
   margin-top: auto;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 600;
 }
@@ -1642,6 +1618,15 @@
   gap: var(--space-5);
   color: var(--text);
   container: task-tracker-manage / inline-size;
+}
+
+/* The package page's save status line: its height is kept while it is
+   silent, so the first save does not move the controls under the pointer. */
+.tt-manage-save {
+  display: flex;
+  justify-content: flex-end;
+  /* The status's own height: its line of text, or its small icon. */
+  min-height: max(var(--icon-sm), calc(var(--font-meta) * 1.3));
 }
 
 .tt-manage-intro {
@@ -1664,8 +1649,6 @@
 
 .tt-service-off-hint {
   margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
@@ -1834,7 +1817,7 @@
   overflow: hidden;
   border-radius: 50%;
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 700;
 }
@@ -1965,7 +1948,7 @@
 
 .tt-stepper li.current .tt-stepper-dot {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tt-stepper li.done .tt-stepper-dot {
@@ -2068,7 +2051,7 @@
   place-items: center;
   border-radius: 50%;
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   content: counter(tt-guide);
   font-size: var(--font-meta);
   font-weight: 700;
@@ -2082,10 +2065,6 @@
   line-height: var(--font-meta-lh);
 }
 
-.tt-secure-note {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
 
 .tt-authorize {
   display: grid;
@@ -2241,8 +2220,6 @@
 .tt-overview-counts,
 .tt-overview-muted {
   overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2319,7 +2296,7 @@
   gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: var(--radius-round);
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-wash);
   font-size: var(--font-meta);
   font-weight: 500;
@@ -2675,8 +2652,6 @@
   min-width: 0;
   align-items: center;
   gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
   white-space: nowrap;
 }
 
@@ -2853,7 +2828,7 @@
 }
 
 .tt-compose-editor.is-dragging .tt-compose-hint {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tt-compose-option {
@@ -3063,7 +3038,7 @@
 }
 
 .tt-default-radio:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -3086,8 +3061,6 @@
 }
 
 .tt-personal-label {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
 }
 
@@ -3149,8 +3122,6 @@
 .tt-menu-empty {
   margin: 0;
   padding: var(--space-2) var(--control-pad-x-sm);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 /* ---- Card Cover & Meta Badges ------------------------------------------- */
@@ -3198,8 +3169,6 @@
   flex: none;
   align-items: center;
   gap: 3px;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1;
 }
 
@@ -3244,8 +3213,6 @@
 }
 
 .tt-field-label {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 550;
 }
 
@@ -3402,8 +3369,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 .tt-file-download-link {
@@ -3439,7 +3404,7 @@
   border: 2px dashed var(--accent);
   border-radius: calc(var(--radius-sheet) - var(--space-2));
   background: color-mix(in srgb, var(--elevated) 82%, var(--accent-wash));
-  color: var(--accent);
+  color: var(--accent-text);
   pointer-events: none;
 }
 
@@ -3520,7 +3485,7 @@
   align-items: center;
   justify-content: center;
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 650;
   line-height: 1;
@@ -3536,8 +3501,6 @@
 }
 
 .tt-comment-time {
-  color: var(--muted);
-  font-size: var(--font-meta);
   white-space: nowrap;
 }
 
@@ -3620,7 +3583,7 @@ body[data-desktop-low-resource="true"] .tt-modal-cover-glow {
   place-items: center;
   overflow: hidden;
   border-radius: var(--radius-circle);
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-wash);
   font-size: var(--font-meta);
   font-weight: 650;
@@ -3680,9 +3643,7 @@ body[data-desktop-low-resource="true"] .tt-modal-cover-glow {
   place-items: center;
   border-radius: var(--radius-circle);
   box-shadow: 0 0 0 2px var(--elevated);
-  color: var(--muted);
   background: var(--surface-overlay-strong);
-  font-size: var(--font-meta);
   font-weight: 650;
 }
 
@@ -3879,13 +3840,11 @@ body[data-desktop-low-resource="true"] .tt-modal-cover-glow {
 
 .tt-board-note {
   margin: var(--space-3) var(--tt-inline) max(var(--space-4), var(--safe-bottom));
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 
 .tt-board-note a {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ---- Grouped list -------------------------------------------------------- */
@@ -3973,12 +3932,6 @@ body[data-desktop-low-resource="true"] .tt-modal-cover-glow {
   gap: var(--space-2);
 }
 
-.tt-list-assignee-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .tt-list-assignee-name.muted {
   color: var(--faint);

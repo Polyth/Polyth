@@ -149,7 +149,7 @@
 .mobile-connect-security.is-secure {
   border-color: var(--accent-line);
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .mobile-connect-security.is-unavailable {
@@ -192,7 +192,7 @@
 }
 
 .mobile-connect-eyebrow {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 750;
   letter-spacing: 0.08em;
@@ -354,7 +354,7 @@
 }
 
 .mobile-connect-server-retry {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 700;
 }
@@ -532,7 +532,7 @@
 }
 
 .mobile-connect-pair-secondary .mobile-connect-quiet-action {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .mobile-connect-visually-hidden {
@@ -907,7 +907,7 @@
 
 .mobile-connect-scanner-secure {
   min-width: 4.25rem;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 700;
   text-align: right;

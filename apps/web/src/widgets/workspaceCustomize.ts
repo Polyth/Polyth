@@ -6,7 +6,7 @@ import type {
 } from "./widgetLayout.ts";
 import { tr } from "../i18n/index.ts";
 
-export interface WorkspaceCustomizePlan {
+interface WorkspaceCustomizePlan {
   mutations: WidgetLayoutMutation[];
   density?: "comfortable" | "balanced" | "compact";
   message: string;

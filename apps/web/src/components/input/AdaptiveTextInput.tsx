@@ -25,7 +25,7 @@ import {
   type EditorCommand,
   type TextSelection,
 } from "./editorCore.ts";
-import { createQuoteMirror, type QuoteMirror } from "./quoteMirror.ts";
+import { createQuoteMirror, type MirrorSpan, type QuoteMirror } from "./quoteMirror.ts";
 
 export interface TextInputHandle {
   /** Replace all text. Deferred while an IME composition is active.
@@ -38,15 +38,23 @@ export interface TextInputHandle {
   getSelection(): { start: number; end: number };
   isComposing(): boolean;
   /** Commit an active IME composition now (a Send tap while a phone keyboard
-   *  still holds the last word). No-op when nothing is being composed. */
-  finishComposition(): void;
+   *  still holds the last word). No-op when nothing is being composed.
+   *  `inPlace` closes it without moving focus, for a write that does not come
+   *  from a tap (live dictation): outside a tap a blur may take the phone
+   *  keyboard away, and the script write that follows cancels the platform's
+   *  composition anyway. */
+  finishComposition(opts?: { inPlace?: boolean }): void;
   /** Have the platform redraw the caret where the text now is, after the
    *  layout around the focused field changed without a selection change.
-   *  iOS draws the caret above the page and re-measures it only when the
-   *  selection moves, so a row that opened beside the field left the caret
-   *  over that row until the next tap or keystroke. No-op on other engines,
-   *  unfocused, or while composing. */
+   *  iOS draws the caret above the page and does not measure it again when
+   *  layout moves the field, so a row that opened beside the field left the
+   *  caret over that row until the next tap or keystroke. The field runs an
+   *  empty animation, whose end makes WebKit measure the caret again. No-op on
+   *  other engines, unfocused, or while composing. */
   refreshCaret(): void;
+  /** Draw the field's decorations again for the text it holds: the host's
+   *  `mentionSpans` answer changed without an edit. */
+  redraw(): void;
   element(): HTMLTextAreaElement | null;
 }
 
@@ -59,7 +67,7 @@ function caretDrawnOutsidePage(): boolean {
   return caretOutsidePage;
 }
 
-export interface AdaptiveTextInputProps {
+interface AdaptiveTextInputProps {
   initialText?: string;
   placeholder?: string;
   rows?: number;
@@ -95,6 +103,11 @@ export interface AdaptiveTextInputProps {
    *  ink, no `>` marks) through a text layer under the field. Presentation
    *  only: the text is unchanged. */
   quoteMirror?: boolean;
+  /** Ranges of the text to draw as a mention (the pill a linked `@Title` is in
+   *  the transcript), through the same layer: needs `quoteMirror`. Asked on
+   *  every edit, so it must be cheap; call `redraw()` when its answer changes
+   *  under an unchanged text. Presentation only. */
+  mentionSpans?: (text: string) => readonly MirrorSpan[];
 }
 
 const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(function AdaptiveTextInput(
@@ -103,7 +116,7 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     "data-composer-input": dataComposerInput,
     role, ariaAutocomplete, ariaExpanded, ariaControls, ariaActiveDescendant,
     onTextChange, onComposingText, onKeyIntercept, onUnmovedArrow, onPaste, onFocusChange,
-    quoteMirror = false,
+    quoteMirror = false, mentionSpans,
   },
   ref,
 ) {
@@ -124,8 +137,8 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
   // A blur/focus round trip that only commits the IME is not a focus change.
   const refocusing = useRef(false);
   // The imperative handle is built once; it must still reach current callbacks.
-  const latest = useRef({ onTextChange, onComposingText });
-  latest.current = { onTextChange, onComposingText };
+  const latest = useRef({ onTextChange, onComposingText, mentionSpans });
+  latest.current = { onTextChange, onComposingText, mentionSpans };
 
   const applyCommand = (cmd: EditorCommand) => {
     const el = taRef.current;
@@ -195,8 +208,12 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     isComposing() {
       return gate.current.composing;
     },
-    finishComposition() {
+    finishComposition(opts) {
       if (!gate.current.composing) return;
+      if (opts?.inPlace) {
+        closeComposition();
+        return;
+      }
       const el = taRef.current;
       // Moving focus is the portable way to make the platform IME commit:
       // browsers end the composition (compositionend) before blur, and the
@@ -216,19 +233,16 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     refreshCaret() {
       const el = taRef.current;
       if (!el || el.ownerDocument.activeElement !== el || gate.current.composing || !caretDrawnOutsidePage()) return;
-      const { selectionStart: start, selectionEnd: end, selectionDirection: direction, scrollTop } = el;
-      // Step the selection away and back in one task: the platform sees a
-      // change and measures the caret again, the page never paints the step.
-      // An empty field has no other caret place, so its value steps instead.
-      if (el.value) {
-        const away = start > 0 ? start - 1 : 1;
-        el.setSelectionRange(away, away);
-      } else {
-        el.value = " ";
-        el.value = "";
-      }
-      el.setSelectionRange(start, end, direction);
-      el.scrollTop = scrollTop;
+      if (typeof el.animate !== "function") return;
+      // iOS WebKit measures the caret again when an animation ends on an
+      // element that holds the selection (WebPage::animationDidFinishForElement
+      // in WebPageIOS.mm). Stepping the selection away and back did not move
+      // it on a phone. This animation has no keyframes: it ends a frame later
+      // and changes no style, layer, text or selection.
+      el.animate([], { duration: 1 });
+    },
+    redraw() {
+      syncMirror();
     },
     element() {
       return taRef.current;
@@ -247,7 +261,8 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     const el = taRef.current;
     const layer = layerRef.current;
     if (!quoteMirror || !el || !layer) return;
-    const m = createQuoteMirror(el, layer);
+    // Read through the ref: a new callback identity never rebuilds the layer.
+    const m = createQuoteMirror(el, layer, (value) => latest.current.mentionSpans?.(value) ?? []);
     mirror.current = m;
     m.sync();
     return () => {

@@ -1,6 +1,6 @@
 import type { ModelRef, ResumeTurnOptions } from "@polyth/contracts";
 
-export type RecoveryModelChoice = ModelRef & { harnessId?: string };
+type RecoveryModelChoice = ModelRef & { harnessId?: string };
 
 /**
  * Turn a picker row back into the two distinct pieces of execution intent.

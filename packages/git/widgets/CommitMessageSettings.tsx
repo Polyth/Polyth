@@ -1,20 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import type { HarnessSnapshot, ModelDescriptor } from "@polyth/contracts";
 import { createApiTransport } from "@polyth/web-sdk";
-import { Button, Notice, Select, Skeleton, Textarea } from "@polyth/web/ui";
+import { Select, Skeleton, Textarea } from "@polyth/web/ui";
 import ModelPicker from "@polyth/models/model-picker";
-import { ErrorState, ReadonlyRow, ResetLink, Row, SaveBar, Section, Seg, Toggle, type SaveStatusState } from "../../../apps/web/src/components/settings/parts.tsx";
+import {
+  defineSettingsDocument, ErrorState, ReadonlyRow, ResetLink, Row, Section, Seg, SettingsConflictNote, Toggle, useSettingsDocument,
+  type SettingsTextBinding, type SettingsDocumentSpec,
+} from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { COMMIT_RULE_MAX, type CommitDetails, type CommitSettings, type CommitStyle } from "../src/commitSettings.ts";
 
 const api = createApiTransport();
 type Snapshot = { revision: number; settings: CommitSettings; canEdit?: boolean };
 
-/** The section's working copy: the style always in its full shape. */
-interface Draft {
+type CustomModel = NonNullable<CommitSettings["model"]>;
+
+/** The autosaved record: the style flat (so each rule is its own field) and in
+ *  its full shape. `canEdit` is the server's answer and is never sent. */
+interface CommitRecord extends CommitStyle {
+  canEdit: boolean;
   mode: CommitSettings["mode"];
-  model?: CommitSettings["model"];
-  style: CommitStyle;
+  /** One-item list so it merges as a whole: a conflict can never mix the ids
+   *  of two different models. */
+  model?: [CustomModel];
 }
 
 const STANDARD: CommitStyle = { titleRule: "", detailsRule: "", details: "auto", matchHistory: false };
@@ -56,40 +64,61 @@ export function matchCommitStyle(style: Pick<CommitStyle, "titleRule" | "details
   return STYLES.find((entry) => entry.title() === title && entry.details() === details)?.id ?? null;
 }
 
-function draftOf(settings: CommitSettings): Draft {
+function recordOf({ settings, canEdit }: { settings: CommitSettings; canEdit?: boolean }): CommitRecord {
   return {
+    canEdit: canEdit !== false,
     mode: settings.mode,
-    ...(settings.mode === "custom" && settings.model ? { model: settings.model } : {}),
-    style: { ...STANDARD, ...settings.style },
+    ...STANDARD,
+    ...settings.style,
+    ...(settings.mode === "custom" && settings.model ? { model: [settings.model] as [CustomModel] } : {}),
   };
 }
 
-/** What a save would send; equal drafts produce equal JSON. */
-function settingsOf(draft: Draft): CommitSettings {
+const styleOf = ({ titleRule, detailsRule, details, matchHistory }: CommitRecord): CommitStyle => ({ titleRule, detailsRule, details, matchHistory });
+
+/** What a save sends. */
+function settingsOf(record: CommitRecord): CommitSettings {
+  const style = styleOf(record);
   return {
-    mode: draft.mode,
-    ...(draft.mode === "custom" && draft.model ? { model: draft.model } : {}),
-    style: { ...draft.style, titleRule: draft.style.titleRule.trim(), detailsRule: draft.style.detailsRule.trim() },
+    mode: record.mode,
+    ...(record.mode === "custom" && record.model ? { model: record.model[0] } : {}),
+    style: { ...style, titleRule: style.titleRule.trim(), detailsRule: style.detailsRule.trim() },
   };
 }
 
-const sameDraft = (a: Draft, b: Draft): boolean => JSON.stringify(settingsOf(a)) === JSON.stringify(settingsOf(b));
 const isStandardStyle = (style: CommitStyle): boolean => !style.titleRule.trim() && !style.detailsRule.trim() && style.details === "auto" && !style.matchHistory;
 
-type SaveError = "conflict" | "forbidden" | "failed";
-
-const saveErrorOf = (error: unknown): SaveError => {
-  const value = error as { status?: number; code?: string } | null;
-  if (value?.status === 409 || value?.code === "conflict") return "conflict";
-  if (value?.status === 403 || value?.code === "permission-denied") return "forbidden";
-  return "failed";
-};
+// The rules are instructions for every member's next commit: sent when the
+// person leaves the field (never mid-sentence), and the same rule changed
+// elsewhere is asked about rather than overwritten.
+export const commitSettingsSpec: SettingsDocumentSpec<CommitRecord> = defineSettingsDocument<CommitRecord>({
+  id: "git.commit-settings",
+  load: async () => {
+    const next = await api.get<Snapshot>("/api/git/commit-settings");
+    return { value: recordOf(next), revision: next.revision };
+  },
+  save: async (value, expectedRevision) => {
+    const next = await api.put<Snapshot>("/api/git/commit-settings", { settings: settingsOf(value), expectedRevision });
+    // The PUT answer carries no access flag: only an editor gets this far.
+    return { value: recordOf({ ...next, canEdit: value.canEdit }), revision: next.revision };
+  },
+  validate: (value) => value.mode === "custom" && !value.model ? tr("gitsettings.customModelNeeded") : null,
+  longText: ["titleRule", "detailsRule"],
+  labels: () => ({
+    mode: tr("gitsettings.commitModel"),
+    model: tr("gitsettings.customModel"),
+    titleRule: tr("gitsettings.commitTitleRule"),
+    detailsRule: tr("gitsettings.commitDetailsRule"),
+    details: tr("gitsettings.commitDetails"),
+    matchHistory: tr("gitsettings.commitHistory"),
+  }),
+  textCommit: "blur",
+});
 
 /** A rule field: named by its row's <label htmlFor>, grows with its text up
  *  to 14 lines (a full template on a phone) and then scrolls. */
-function RuleField({ id, value, placeholder, onChange }: {
-  id: string; value: string; placeholder: string; onChange: (value: string) => void;
-}) {
+function RuleField({ id, placeholder, ...binding }: SettingsTextBinding & { id: string; placeholder: string }) {
+  const { value } = binding;
   return (
     <>
       <Textarea
@@ -100,11 +129,10 @@ function RuleField({ id, value, placeholder, onChange }: {
         maxRows={14}
         maxLength={COMMIT_RULE_MAX}
         placeholder={placeholder}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+        {...binding}
       />
       {value.length >= RULE_COUNT_FROM && (
-        <p className="git-commit-note">
+        <p className="git-commit-note ui-meta">
           {tr("gitsettings.commitRuleCount", { count: value.length.toLocaleString(), max: COMMIT_RULE_MAX.toLocaleString() })}
         </p>
       )}
@@ -116,11 +144,11 @@ function RuleField({ id, value, placeholder, onChange }: {
  *  points an editor at Generate instead; a reader gets nothing. */
 function Example({ style, editable }: { style: CommitStyle; editable: boolean }) {
   const known = STYLES.find((entry) => entry.id === matchCommitStyle(style));
-  if (!known) return editable ? <p className="git-commit-example-own">{tr("gitsettings.commitExampleOwn")}</p> : null;
+  if (!known) return editable ? <p className="git-commit-example-own ui-meta">{tr("gitsettings.commitExampleOwn")}</p> : null;
   const message = style.details === "never" ? known.example.title : `${known.example.title}\n\n${known.example.details}`;
   return (
     <div className="git-commit-example">
-      <div className="git-commit-example-label">
+      <div className="git-commit-example-label ui-meta">
         {style.details === "auto" ? tr("gitsettings.commitExampleAuto") : tr("gitsettings.commitExample")}
       </div>
       <pre>{message}</pre>
@@ -129,40 +157,33 @@ function Example({ style, editable }: { style: CommitStyle; editable: boolean })
 }
 
 /** How Polyth writes commit messages, for the whole Space: which model, and
- *  the title and details rules it follows. One draft, saved explicitly: the
- *  rules shape every member's next commit, so half-typed text must not land. */
+ *  the title and details rules it follows. Every change saves itself. */
 export default function CommitMessageSettings({ projectId }: { projectId?: string }) {
-  const mounted = useRef(true);
-  const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [draft, setDraftState] = useState<Draft>();
+  const doc = useSettingsDocument(commitSettingsSpec);
   const [models, setModels] = useState<ModelDescriptor[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<unknown>(null);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<SaveStatusState>("idle");
-  const [saveError, setSaveError] = useState<SaveError | null>(null);
-  const [reload, setReload] = useState(0);
   const [modelsReload, setModelsReload] = useState(0);
   // "Your own rules" chosen on a Standard style: open the empty fields.
   const [ownOpen, setOwnOpen] = useState(false);
-
-  const setDraft = (next: Draft) => {
-    setDraftState(next);
-    setStatus("idle");
-  };
+  // A record kept from an earlier visit is read again: another admin may have
+  // changed the rules, or this person's access.
+  const revisit = useRef(doc.phase === "ready");
+  const [access, setAccess] = useState<boolean>();
+  // Choosing "Custom" again brings the last picked model back.
+  const lastModel = useRef<[CustomModel]>(undefined);
+  if (doc.value?.model) lastModel.current = doc.value.model;
 
   useEffect(() => {
-    mounted.current = true;
-    const controller = new AbortController();
-    setLoadError(null);
-    void api.get<Snapshot>("/api/git/commit-settings", { signal: controller.signal }).then((value) => {
-      if (controller.signal.aborted) return;
-      setSnapshot(value);
-      setDraftState(draftOf(value.settings));
-    }).catch((error: unknown) => { if (!controller.signal.aborted) setLoadError(error); });
-    return () => { mounted.current = false; controller.abort(); };
-  }, [reload]);
+    if (!revisit.current) return;
+    let live = true;
+    void commitSettingsSpec.load().then((fresh) => {
+      if (!live) return;
+      setAccess(fresh.value.canEdit);
+      doc.applyRemote(fresh);
+    }, () => { /* the kept record stays; a save still meets the server's check */ });
+    return () => { live = false; };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -174,69 +195,27 @@ export default function CommitMessageSettings({ projectId }: { projectId?: strin
     return () => controller.abort();
   }, [projectId, modelsReload]);
 
-  const canEdit = snapshot?.canEdit !== false;
-  const saved = snapshot ? draftOf(snapshot.settings) : undefined;
-  const dirty = !!draft && !!saved && !sameDraft(draft, saved);
-  const needsModel = draft?.mode === "custom" && !draft.model;
+  const record = doc.value;
+  const canEdit = (access ?? record?.canEdit) !== false;
 
-  const save = async () => {
-    if (!snapshot || !draft || saving) return;
-    const sent = draft;
-    setSaving(true); setSaveError(null);
-    try {
-      const next = await api.put<Snapshot>("/api/git/commit-settings", { settings: settingsOf(sent), expectedRevision: snapshot.revision });
-      if (!mounted.current) return;
-      const value = { ...next, canEdit: snapshot.canEdit ?? true };
-      setSnapshot(value);
-      // Text typed while the save was in flight stays as an unsaved change.
-      setDraftState((current) => current && current !== sent ? current : draftOf(value.settings));
-      setStatus("saved");
-    } catch (error) {
-      if (mounted.current) setSaveError(saveErrorOf(error));
-    } finally {
-      if (mounted.current) setSaving(false);
-    }
-  };
-
-  const discard = () => {
-    if (!saved) return;
-    setDraftState(saved);
-    setOwnOpen(false);
-    setSaveError(null);
-  };
-
-  const reloadSettings = () => {
-    setSaveError(null);
-    setOwnOpen(false);
-    setSnapshot(undefined);
-    setDraftState(undefined);
-    setReload((n) => n + 1);
-  };
-
-  const modeLabel = (mode: Draft["mode"]) => mode === "session" ? tr("gitsettings.modeSession")
+  const modeLabel = (mode: CommitRecord["mode"]) => mode === "session" ? tr("gitsettings.modeSession")
     : mode === "small" ? tr("gitsettings.modeSmall") : tr("gitsettings.modeCustom");
-  const modeHint = (mode: Draft["mode"]) => mode === "session" ? tr("gitsettings.commitModelHintSession")
+  const modeHint = (mode: CommitRecord["mode"]) => mode === "session" ? tr("gitsettings.commitModelHintSession")
     : mode === "small" ? tr("gitsettings.commitModelHintSmall") : tr("gitsettings.commitModelHintCustom");
   const detailsLabel = (details: CommitDetails) => details === "auto" ? tr("gitsettings.commitDetailsAuto")
     : details === "always" ? tr("gitsettings.commitDetailsAlways") : tr("gitsettings.commitDetailsNever");
 
   const hint = canEdit ? tr("gitsettings.commitMessagesHint") : `${tr("gitsettings.commitMessagesHint")} ${tr("gitsettings.commitMessagesReadonly")}`;
-  const sectionAction = canEdit && draft ? (
-    <ResetLink
-      disabled={isStandardStyle(draft.style)}
-      onClick={() => { setOwnOpen(false); setDraft({ ...draft, style: { ...STANDARD } }); }}
-    />
-  ) : undefined;
 
-  if (loadError) {
+  if (doc.phase === "error") {
     return (
       <Section title={tr("gitsettings.commitMessages")} hint={hint} itemId="git.commitMessages">
-        <ErrorState compact title={tr("gitsettings.loadSettingsError")} error={loadError} onRetry={() => setReload((n) => n + 1)} />
+        <ErrorState compact title={tr("gitsettings.loadSettingsError")} error={doc.loadFailure} onRetry={doc.reload} />
       </Section>
     );
   }
 
-  if (!snapshot || !draft) {
+  if (!record) {
     return (
       <Section title={tr("gitsettings.commitMessages")} hint={tr("gitsettings.commitMessagesHint")} itemId="git.commitMessages">
         <div className="git-commit-loading" aria-busy="true" aria-label={tr("gitsettings.commitMessages")}>
@@ -248,18 +227,26 @@ export default function CommitMessageSettings({ projectId }: { projectId?: strin
     );
   }
 
-  const { style } = draft;
-  const setStyle = (patch: Partial<CommitStyle>) => setDraft({ ...draft, style: { ...style, ...patch } });
+  const style = styleOf(record);
+  const model = record.model?.[0];
+  const needsModel = record.mode === "custom" && !model;
+  const setStyle = (patch: Partial<CommitStyle>) => doc.set(patch);
+  const sectionAction = canEdit ? (
+    <ResetLink
+      disabled={isStandardStyle(style)}
+      onClick={() => { setOwnOpen(false); setStyle({ ...STANDARD }); }}
+    />
+  ) : undefined;
 
   if (!canEdit) {
-    const customName = draft.model ? models.find((model) => model.harnessId === draft.model?.harnessId
-      && model.providerID === draft.model?.providerID && model.modelID === draft.model?.modelID)?.name ?? draft.model.modelID : undefined;
+    const customName = model ? models.find((candidate) => candidate.harnessId === model.harnessId
+      && candidate.providerID === model.providerID && candidate.modelID === model.modelID)?.name ?? model.modelID : undefined;
     const ruleRow = (label: string, text: string, itemId?: string) => text
       ? <Row label={label} layout="stacked" {...(itemId ? { itemId } : {})}><p className="git-commit-rule-text">{text}</p></Row>
       : <ReadonlyRow label={label} value={tr("gitsettings.commitRuleStandard")} {...(itemId ? { itemId } : {})} />;
     return (
       <Section title={tr("gitsettings.commitMessages")} hint={hint} itemId="git.commitMessages">
-        <ReadonlyRow label={tr("gitsettings.commitModel")} value={draft.mode === "custom" && customName ? customName : modeLabel(draft.mode)} itemId="git.commitMessageModel" />
+        <ReadonlyRow label={tr("gitsettings.commitModel")} value={record.mode === "custom" && customName ? customName : modeLabel(record.mode)} itemId="git.commitMessageModel" />
         {ruleRow(tr("gitsettings.commitTitleRule"), style.titleRule, "git.commitStyle")}
         <ReadonlyRow label={tr("gitsettings.commitDetails")} value={detailsLabel(style.details)} itemId="git.commitDetails" />
         {style.details !== "never" && ruleRow(tr("gitsettings.commitDetailsRule"), style.detailsRule)}
@@ -277,40 +264,42 @@ export default function CommitMessageSettings({ projectId }: { projectId?: strin
 
   return (
     <Section title={tr("gitsettings.commitMessages")} hint={hint} itemId="git.commitMessages" {...(sectionAction ? { action: sectionAction } : {})}>
-      <Row label={tr("gitsettings.commitModel")} hint={modeHint(draft.mode)} itemId="git.commitMessageModel">
+      <Row label={tr("gitsettings.commitModel")} hint={modeHint(record.mode)} itemId="git.commitMessageModel">
         <Select
           label={tr("gitsettings.commitModel")}
           ariaLabel={tr("gitsettings.commitModel")}
-          value={draft.mode}
+          value={record.mode}
           options={[
             { value: "session", label: tr("gitsettings.modeSession") },
             { value: "small", label: tr("gitsettings.modeSmall") },
             { value: "custom", label: tr("gitsettings.modeCustom") },
           ]}
-          onChange={(mode) => setDraft(mode === "custom"
-            ? { ...draft, mode: "custom", ...(saved?.mode === "custom" && saved.model ? { model: saved.model } : {}) }
-            : { mode: mode as Draft["mode"], style })}
+          onChange={(mode) => doc.set(({ model: _previous, ...rest }) => ({
+            ...rest,
+            mode: mode as CommitRecord["mode"],
+            ...(mode === "custom" && lastModel.current ? { model: lastModel.current } : {}),
+          }))}
         />
       </Row>
-      {draft.mode === "custom" && (
+      {record.mode === "custom" && (
         <Row layout="stacked">
           <fieldset className="git-commit-model-picker" aria-label={tr("gitsettings.customModel")}>
             <ModelPicker
               models={models}
-              value={draft.model}
+              value={model}
               catalogLoading={modelsLoading}
-              onPick={(model) => {
-                const { model: _previous, ...rest } = draft;
-                void _previous;
-                setDraft(model?.harnessId ? { ...rest, model: { ...model, harnessId: model.harnessId } } : rest);
+              onPick={(picked) => {
+                if (!picked?.harnessId) lastModel.current = undefined;
+                const harnessId = picked?.harnessId;
+                doc.set(({ model: _previous, ...rest }) => (picked && harnessId ? { ...rest, model: [{ ...picked, harnessId }] } : rest));
               }}
             />
           </fieldset>
           {!modelsLoading && !!modelsError && (
             <ErrorState compact title={tr("gitsettings.loadModelsError")} error={modelsError} onRetry={() => setModelsReload((n) => n + 1)} />
           )}
-          {!modelsLoading && !modelsError && models.length === 0 && <p className="git-commit-note" role="status">{tr("gitsettings.noModels")}</p>}
-          {!modelsLoading && !modelsError && models.length > 0 && needsModel && <p className="git-commit-note" role="status">{tr("gitsettings.customModelNeeded")}</p>}
+          {!modelsLoading && !modelsError && models.length === 0 && <p className="git-commit-note ui-meta" role="status">{tr("gitsettings.noModels")}</p>}
+          {!modelsLoading && !modelsError && models.length > 0 && needsModel && <p className="git-commit-note ui-meta" role="status">{tr("gitsettings.customModelNeeded")}</p>}
         </Row>
       )}
       <Row label={tr("gitsettings.commitStyle")} hint={tr("gitsettings.commitStyleHint")} itemId="git.commitStyle">
@@ -334,9 +323,8 @@ export default function CommitMessageSettings({ projectId }: { projectId?: strin
         <Row label={<label htmlFor="git-commit-title-rule">{tr("gitsettings.commitTitleRule")}</label>} hint={tr("gitsettings.commitTitleRuleHint")} layout="stacked">
           <RuleField
             id="git-commit-title-rule"
-            value={style.titleRule}
+            {...doc.text("titleRule")}
             placeholder={tr("gitsettings.commitTitleRulePlaceholder")}
-            onChange={(titleRule) => setStyle({ titleRule })}
           />
         </Row>
       )}
@@ -356,9 +344,8 @@ export default function CommitMessageSettings({ projectId }: { projectId?: strin
         <Row label={<label htmlFor="git-commit-details-rule">{tr("gitsettings.commitDetailsRule")}</label>} hint={tr("gitsettings.commitDetailsRuleHint")} layout="stacked">
           <RuleField
             id="git-commit-details-rule"
-            value={style.detailsRule}
+            {...doc.text("detailsRule")}
             placeholder={tr("gitsettings.commitDetailsRulePlaceholder")}
-            onChange={(detailsRule) => setStyle({ detailsRule })}
           />
         </Row>
       )}
@@ -366,18 +353,7 @@ export default function CommitMessageSettings({ projectId }: { projectId?: strin
         <Toggle on={style.matchHistory} label={tr("gitsettings.commitHistory")} onChange={(matchHistory) => setStyle({ matchHistory })} />
       </Row>
       <Example style={style} editable />
-      {saveError && (
-        <Notice
-          tone="error"
-          className="git-commit-save-error"
-          {...(saveError !== "failed" ? { actions: <Button variant="quiet" size="sm" onClick={reloadSettings}>{tr("gitsettings.commitReload")}</Button> } : {})}
-        >
-          {saveError === "conflict" ? tr("gitsettings.saveConflict")
-            : saveError === "forbidden" ? tr("gitsettings.commitMessagesReadonly")
-              : tr("gitsettings.saveError")}
-        </Notice>
-      )}
-      <SaveBar dirty={dirty} canSave={!needsModel} saving={saving} status={status} onSave={() => void save()} onDiscard={discard} />
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </Section>
   );
 }

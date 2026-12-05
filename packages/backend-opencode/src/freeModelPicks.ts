@@ -72,7 +72,7 @@ const VARIANT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max
 
 /** Fastest asks for the least reasoning the model offers, smartest for the
  *  most; balanced keeps the backend's own default. */
-export const variantFor = (mode: FreePickMode, model: ModelDescriptor): string | undefined => {
+const variantFor = (mode: FreePickMode, model: ModelDescriptor): string | undefined => {
   if (mode === "balanced") return undefined;
   const known = (model.variants ?? [])
     .filter((variant) => VARIANT_ORDER.includes(variant))
@@ -86,7 +86,7 @@ interface ModelStats {
   coolUntil?: number;
 }
 
-export interface FreePickIntelligence {
+interface FreePickIntelligence {
   rating: number;
   /** `arena`: the leaderboard lists this model; `test`: predicted from the
    *  own test, calibrated on models that have both. */
@@ -161,7 +161,7 @@ const boundedWait = async (work: Promise<unknown>, ms: number): Promise<void> =>
   }
 };
 
-export interface FreePickMeasurements {
+interface FreePickMeasurements {
   /** One test response through OpenCode, timed from its events. */
   measureSpeed(model: ModelRef): Promise<SpeedSample>;
   /** The fixed task set through OpenCode, graded. */
@@ -369,7 +369,7 @@ const LIMIT_COOL_DOWN_MS = 5 * 60_000;
 const UNAVAILABLE_COOL_DOWN_MS = 30 * 60_000;
 const MAX_TRACKED_STEPS = 512;
 
-export interface FreeModelUsageObserver {
+interface FreeModelUsageObserver {
   /** The concrete model a free pick routed this session's current turn to. */
   routed(sessionId: string, model: ModelRef | undefined): void;
   observe(sessionId: string, event: OcEvent): void;

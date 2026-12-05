@@ -8,20 +8,20 @@ import { sanitizeHarvestText } from "./extraction.ts";
 
 export type ReflectSignal = "always" | "never" | "correction" | "preference";
 
-export interface ReflectDetection {
+interface ReflectDetection {
   signal: ReflectSignal;
   /** The single sentence the user wrote, bounded and redacted. */
   rule: string;
 }
 
-export interface ReflectSourceEvent {
+interface ReflectSourceEvent {
   id?: string;
   seq: number;
   type: string;
   data: unknown;
 }
 
-export interface ReflectSessionShape {
+interface ReflectSessionShape {
   parentId?: string;
   historyImport?: unknown;
 }
@@ -29,7 +29,7 @@ export interface ReflectSessionShape {
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
-export const REFLECT_RULE_MAX = 280;
+const REFLECT_RULE_MAX = 280;
 const MAX_RULES_PER_MESSAGE = 3;
 
 /** A delegated child's prompts are written by its parent agent and imported

@@ -39,6 +39,8 @@ export interface InlineAiSettings {
   explainPrompt: string;
   fixPrompt: string;
   modelOverride?: string;
+  /** Advances with every accepted save; send back as `expectedRevision`. */
+  revision?: number;
 }
 
 export const defaultInlineAiSettings = (): InlineAiSettings => ({

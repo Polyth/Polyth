@@ -9,6 +9,8 @@ export interface MonitoringPolicy {
   /** Compared with the 5-minute load per CPU, so one busy minute is no warning. */
   loadWarningRatio: number;
   diskWarningPercent: number;
+  /** What happens when something goes wrong; absent on a policy stored before it existed. */
+  onIncident?: IncidentRules;
 }
 export interface MonitoringHost {
   projectId: string;
@@ -23,6 +25,10 @@ export interface MonitoringHost {
   machineId: string;
   /** This caller may read process names on this host. */
   processesAvailable: boolean;
+  /** The machine's own host name, when known (`watcher`); `name` is the project's. */
+  machineName?: string;
+  /** A project Monitoring made for this machine's incidents. */
+  machineProject?: boolean;
 }
 /** One real filesystem, in bytes. `used + available` is what `df` takes its percentage from. */
 export interface DiskUsage {
@@ -87,10 +93,59 @@ export interface MetricHistory {
   stepMs: number;
   points: HistoryPoint[];
 }
-/** The chat currently handling this project's warnings. */
-export interface MonitoringIncident {
+/** What the machine does when something goes wrong; one per machine in a Space. */
+export interface IncidentRules {
+  /** Start an agent by itself when an incident opens. */
+  agent: boolean;
+  /** Stage 2: project the incident chats open in; it must run on this machine. */
+  projectId?: string;
+  /** Stage 2: model for incident chats; absent: the project's own. */
+  model?: { providerID: string; modelID: string };
+  /** Person notified about incidents. Server-owned: set to whoever turns `agent` on; never taken from a browser. */
+  notifyUserId?: string;
+}
+/** One problem inside an incident: `disk:/tmp`, `load`, `memory`, `service:nginx.service`. */
+export interface IncidentProblem {
+  key: string;
+  kind: "memory" | "load" | "disk" | "service";
+  /** Mount or unit, when the kind has several. */
+  subject?: string;
+  since: number;
+  clearedAt?: number;
+  /** Highest reading in the incident: percent, or load per CPU. */
+  peak?: number;
+}
+/** The agent chat handling an incident, as the card shows it. */
+export interface IncidentAgent {
   sessionId: string;
+  projectId: string;
+  projectName: string;
+  /** `waiting`: the chat needs the person (a question or a permission). */
+  status: "running" | "waiting" | "idle";
+  startedAt: number;
+  /** The agent's own one-line summary of its last report, or what it asks. */
+  reply?: { at: number; text: string };
+  /** Problems already sent to the chat, and when. */
+  told: { at: number; keys: string[] };
+}
+/** The project's open incident. `sessionId` is the agent chat, absent while none was started. */
+export interface MonitoringIncident {
+  sessionId?: string;
   openedAt: number;
+  problems?: IncidentProblem[];
+  agent?: IncidentAgent | null;
+  /** Someone said "I know": quiet until `until`, or until a problem worsens by `worse` points. */
+  accepted?: { until: number; worse: number; by: string } | null;
+  /** Where "Ask an agent" opens a chat, and whether one starts by itself. */
+  rules?: { agent: boolean; projectName?: string };
+}
+/** A closed incident, for the machine's recent history. */
+export interface IncidentSummary {
+  id: string;
+  openedAt: number;
+  closedAt: number;
+  problems: IncidentProblem[];
+  agent?: { sessionId: string; projectName: string; summary?: string } | null;
 }
 export const loadRatio = (metrics: Pick<HostMetrics, "load" | "cpuCount">): number => metrics.load[1] / metrics.cpuCount;
 export const memoryPercent = (metrics: Pick<HostMetrics, "memoryAvailable" | "memoryTotal">): number =>

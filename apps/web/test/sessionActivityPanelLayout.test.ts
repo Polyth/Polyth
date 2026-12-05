@@ -11,7 +11,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { browserBuildOptions, uiFontScalePlugin } from "../buildConfig.ts";
+import { browserBuildOptions, hostCssPlugin } from "../buildConfig.ts";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { findChromium } from "./chromium.ts";
 
@@ -41,7 +41,7 @@ async function fixture(): Promise<string> {
     entryPoints: [fileURLToPath(new URL("../src/main.tsx", import.meta.url))],
     outdir: "/tmp/opencode/session-activity-panel-css",
     write: false, sourcemap: false, minify: false, logLevel: "silent",
-    plugins: [uiFontScalePlugin],
+    plugins: [hostCssPlugin],
   })).outputFiles.find((file) => file.path.endsWith("/main.css"))!.text;
   const entry = `
     import { createElement as h, useMemo } from "react";
@@ -155,7 +155,7 @@ for (const phone of [true, false]) {
       // The composer still takes a press while the panel is open; the press closes the panel.
       await page.click(".composer-card .composer-editor");
       await page.waitForTimeout(400);
-      assert.equal(await page.$(".session-activity-panel"), null);
+      assert.equal(await page.locator(".session-activity-panel").count(), 0);
     } finally {
       await page.context().close();
     }
@@ -211,7 +211,7 @@ test("the panel grows out of the status line and folds back into it", { skip: !C
     assert.ok(Math.abs(last.visibleTop - top) < 1.5, `the last frame is back on the line (${JSON.stringify(last)} vs ${top})`);
     assert.ok(Math.abs(last.visibleBottom - line.bottom) < 1.5, "lying on it");
     await page.waitForTimeout(400);
-    assert.equal(await page.$(".session-activity-panel"), null, "and then it is gone");
+    assert.equal(await page.locator(".session-activity-panel").count(), 0, "and then it is gone");
     assert.equal(await page.getAttribute(".agent-status-dock", "aria-expanded"), "false");
   } finally {
     await page.context().close();
@@ -231,7 +231,7 @@ test("reduced motion opens and closes the panel in place", { skip: !CHROME }, as
     });
     assert.equal(moving, 0);
     await page.keyboard.press("Escape");
-    assert.equal(await page.$(".session-activity-panel"), null);
+    assert.equal(await page.locator(".session-activity-panel").count(), 0);
   } finally {
     await page.context().close();
   }

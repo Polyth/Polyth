@@ -13,7 +13,7 @@ import { timelineVisibleArea } from "./timelineVisibleArea.ts";
  * model-driven exit, then glides the survivors with the tail-lift engine.
  */
 
-export type RewindMotionKind = "restore" | "regenerate";
+type RewindMotionKind = "restore" | "regenerate";
 
 const PENDING_TTL_MS = 4_000;
 const REGENERATE_EXIT_MS = 120;
@@ -224,7 +224,7 @@ function enter(element: HTMLElement): Animation | null {
   return animation;
 }
 
-export interface RewindMotionState {
+interface RewindMotionState {
   sessionId: string | null;
   /** `model.rewind.atSeq`, or null when no rewind is active. */
   rewindAtSeq: number | null;

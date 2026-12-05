@@ -62,7 +62,7 @@
 .shell-intro-arrow-line,
 .shell-intro-arrow-head {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--accent-text);
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -140,7 +140,7 @@
 .shell-intro-art .art-rail { fill: color-mix(in srgb, var(--text) 7%, transparent); stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 1; }
 .shell-intro-art .art-rail.art-accent { fill: rgba(var(--accent-rgb), 0.18); stroke: rgba(var(--accent-rgb), 0.75); stroke-width: 1.5; }
 .shell-intro-art .art-dot { fill: rgba(var(--accent-rgb), 0.7); }
-.shell-intro-art .art-plus { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.shell-intro-art .art-plus { fill: none; stroke: var(--accent-text); stroke-width: 1.5; }
 .shell-intro-art .art-bubble { fill: color-mix(in srgb, var(--text) 16%, transparent); }
 .shell-intro-art .art-bubble-own { fill: rgba(var(--accent-rgb), 0.35); }
 .shell-intro-art .art-tile { fill: color-mix(in srgb, var(--text) 30%, transparent); }
@@ -270,7 +270,7 @@
 }
 
 .shell-intro-kicker {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-meta);
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -306,8 +306,6 @@
 /* A quiet line under a step's button: what happens after it. */
 .shell-intro-note {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: 1.45;
 }
 

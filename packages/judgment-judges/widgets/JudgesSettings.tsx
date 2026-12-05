@@ -3,18 +3,18 @@
 // switched off, under a note that they are a starting point and not a
 // recommendation), and the built-in judges Settings → Judgment tunes. A judge
 // opens as a detail view; "Add judge" starts from a template or a blank judge.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { createApiTransport } from "@polyth/web-sdk";
 import { getLocale, tr } from "@polyth/web/i18n";
 import { AddIcon, Badge, Button, confirmAlert, Notice, Switch } from "@polyth/web/ui";
-import { EmptyState, ErrorState, ItemList, ItemRow, PageHead, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { EmptyState, ErrorState, ItemList, ItemRow, PageHead, Section, SettingsConflictNote, useSettingsDocument, type SettingsDocumentSpec } from "../../../apps/web/src/components/settings/parts.tsx";
 import type { StarterTemplate } from "../src/starters.ts";
 import {
   blankJudge, hasActions, MAX_JUDGES, validateJudgeInput,
   type BacktestResult, type JudgeDefinition, type JudgeInput, type JudgesSnapshot,
 } from "../src/types.ts";
 import { judgeErrorMessage } from "./judgeErrors.ts";
-import JudgeEditor from "./JudgeEditor.tsx";
+import JudgeEditor, { judgeSpec, SavedJudgeEditor, withoutMeta } from "./JudgeEditor.tsx";
 import JudgesGuide from "./JudgesGuide.tsx";
 import { BUILTIN_COPY, doesSummary, judgeCategory, judgeIcon, JudgeTile, whenText } from "./judgeKinds.tsx";
 import StarterGallery from "./StarterGallery.tsx";
@@ -22,7 +22,6 @@ import StarterGallery from "./StarterGallery.tsx";
 type Key = Parameters<typeof tr>[0];
 const api = createApiTransport();
 const message = (error: unknown) => judgeErrorMessage(error instanceof Error ? error.message : String(error));
-const withoutMeta = ({ id: _id, createdAt: _c, updatedAt: _u, ownerUserId: _o, starter: _s, ...input }: JudgeDefinition): JudgeInput => structuredClone(input);
 /** Why a judge got no answer, and what the person can do about it. */
 const FAILURE_COPY: Record<string, Key> = {
   "model-unavailable": "judgesui.failModelUnavailable",
@@ -37,7 +36,36 @@ const FAILURE_COPY: Record<string, Key> = {
 type View =
   | { kind: "list" }
   | { kind: "gallery" }
-  | { kind: "edit"; id?: string; draft: JudgeInput; initial?: JudgeInput; error?: string; template?: string };
+  | { kind: "create"; draft: JudgeInput; error?: string; template?: string }
+  | { kind: "edit"; id: string; error?: string };
+
+/** One judge in the list. Its switch writes through the judge's own autosave
+ *  document, the one its editor uses, so both share one queue. */
+function JudgeRow({ judge, revision, spec, ...row }: Omit<ComponentProps<typeof ItemRow>, "trailing" | "inactive"> & {
+  judge: JudgeDefinition;
+  /** The list revision `judge` was read at. */
+  revision: number;
+  spec: SettingsDocumentSpec<JudgeInput>;
+}) {
+  // The list already holds this judge, so it is the document's first read: a
+  // row never reads on its own. A later read (a conflict) asks the server.
+  const listed = useRef<{ value: JudgeInput; revision: number } | undefined>({ value: withoutMeta(judge), revision });
+  const doc = useSettingsDocument<JudgeInput>({ ...spec, load: () => {
+    const held = listed.current;
+    listed.current = undefined;
+    return held ? Promise.resolve(held) : spec.load();
+  } });
+  // Runs after the document opened: one that was already open never reads it.
+  useEffect(() => { listed.current = undefined; }, []);
+  // A change made elsewhere (the editor, another judge, a reload).
+  useEffect(() => { doc.applyRemote({ value: withoutMeta(judge), revision }); }, [revision, doc.phase]);
+  const enabled = doc.value?.enabled ?? judge.enabled;
+  return <>
+    <ItemRow {...row} {...(doc.invalid ? { error: doc.invalid } : {})} data-autosave-row inactive={!enabled}
+      trailing={<Switch label={tr("judgesui.switchAria", { name: judge.name })} checked={enabled} onChange={(value) => doc.set({ enabled: value })} />} />
+    {doc.conflicts.length > 0 && <div role="listitem"><SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} /></div>}
+  </>;
+}
 
 export default function JudgesSettings({ projectId, openJudgment,
   confirm = (text) => confirmAlert(text, { title: tr("judgesui.deleteTitle"), confirmLabel: tr("judgesui.delete") }),
@@ -45,7 +73,7 @@ export default function JudgesSettings({ projectId, openJudgment,
   projectId: string | null;
   openJudgment: () => void;
   confirm?: (text: string) => Promise<boolean>;
-  /** Asked before the switch lends the person's access to a judge that acts and is not theirs yet. */
+  /** Asked, when a change is sent, before a judge that acts and is not the person's yet gets their access. */
   confirmAct?: (text: string) => Promise<boolean>;
 }) {
   const [snapshot, setSnapshot] = useState<JudgesSnapshot>();
@@ -57,6 +85,11 @@ export default function JudgesSettings({ projectId, openJudgment,
   const [backtestSize, setBacktestSize] = useState(10);
   const epoch = useRef(0);
   const seeding = useRef(false);
+  // The newest list, for work that outlives the render that started it.
+  const latest = useRef(snapshot);
+  latest.current = snapshot;
+  // Judges whose access the person agreed to lend by changing them.
+  const agreed = useRef(new Set<string>());
   const query = `?projectId=${encodeURIComponent(projectId ?? "")}`;
 
   useEffect(() => {
@@ -97,27 +130,42 @@ export default function JudgesSettings({ projectId, openJudgment,
     {error ? <ErrorState title={tr("judgesui.loadFailed")} error={error} onRetry={() => setReload((value) => value + 1)} />
       : <EmptyState busy compact title={tr("judgesui.loading")} />}</div>;
 
-  const editing = view.kind === "edit" ? view : undefined;
-  const setEditError = (text: string) => setView((current) => current.kind === "edit" ? { ...current, error: text } : current);
-  const save = async () => {
-    if (!editing) return;
+  const setEditError = (text: string) => setView((current) => current.kind === "create" || current.kind === "edit" ? { ...current, error: text } : current);
+  const create = async () => {
+    if (view.kind !== "create") return;
     let judge: JudgeInput;
-    try { judge = validateJudgeInput(editing.draft); }
+    try { judge = validateJudgeInput(view.draft); }
     catch (cause) { setEditError(message(cause)); return; }
-    const body = { revision: snapshot.revision, judge };
-    const ok = await mutate(() => editing.id ? api.put<JudgesSnapshot>(`/api/judges/${editing.id}${query}`, body) : api.post<JudgesSnapshot>(`/api/judges${query}`, body), setEditError);
-    if (ok) setView({ kind: "list" });
+    const known = new Set(snapshot.judges.map((entry) => entry.id));
+    let added: string | undefined;
+    const ok = await mutate(async () => {
+      const next = await api.post<JudgesSnapshot>(`/api/judges${query}`, { revision: snapshot.revision, judge });
+      added = next.judges.find((entry) => !known.has(entry.id))?.id;
+      return next;
+    }, setEditError);
+    // The judge exists now: its further changes save themselves.
+    if (ok) setView((current) => current.kind !== "create" ? current : added ? { kind: "edit", id: added } : { kind: "list" });
   };
-  const remove = async (id: string) => {
+  const remove = async (id: string, discard: () => void) => {
     const name = snapshot.judges.find((judge) => judge.id === id)?.name ?? tr("judgesui.thisJudge");
     if (!await confirm(tr("judgesui.deleteConfirm", { name }))) return;
-    const ok = await mutate(() => api.delete<JudgesSnapshot>(`/api/judges/${id}${query}&revision=${snapshot.revision}`), setEditError);
-    if (ok) setView({ kind: "list" });
+    const ok = await mutate(() => api.delete<JudgesSnapshot>(`/api/judges/${id}${query}&revision=${latest.current!.revision}`), setEditError);
+    if (ok) { discard(); setView({ kind: "list" }); }
   };
-  const toggle = async (judge: JudgeDefinition, enabled: boolean) => {
-    // Turning on a judge that acts lends it the person's access at once: say so first, unless it already acts as them.
-    if (enabled && hasActions(judge) && judge.ownerUserId !== snapshot.viewer && !await confirmAct(tr("judgesui.actConfirmBody", { name: judge.name }))) return;
-    await mutate(() => api.put<JudgesSnapshot>(`/api/judges/${judge.id}${query}`, { revision: snapshot.revision, judge: { ...withoutMeta(judge), enabled } }));
+  /** An answer read by the editor: never older than the list on screen. */
+  const adopt = (generation: number) => (next: JudgesSnapshot) => {
+    if (epoch.current === generation) setSnapshot((current) => current && next.revision < current.revision ? current : next);
+  };
+  // Saving a judge that is on and acts lends it the person's access at once:
+  // say so first, unless it already acts as them. Asked as the change is sent,
+  // for the editor and the list's switch alike.
+  const allowChange = (id: string) => async (next: JudgeInput) => {
+    const current = latest.current;
+    const owner = current?.judges.find((judge) => judge.id === id)?.ownerUserId;
+    if (!next.enabled || !hasActions(next) || (owner && owner === current?.viewer) || agreed.current.has(id)) return true;
+    if (!await confirmAct(tr("judgesui.actConfirmBody", { name: next.name }))) return false;
+    agreed.current.add(id);
+    return true;
   };
   const backtest = async (judge: JudgeDefinition) => {
     if (busy) return;
@@ -150,31 +198,33 @@ export default function JudgesSettings({ projectId, openJudgment,
       {full && <Badge tone="warning">{tr("judgesui.dailyFull")}</Badge>}
     </>;
   };
-  const open = (judge: JudgeDefinition) => setView({ kind: "edit", id: judge.id, draft: withoutMeta(judge), initial: withoutMeta(judge) });
+  const open = (judge: JudgeDefinition) => setView({ kind: "edit", id: judge.id });
 
-  if (editing) {
-    const saved = editing.id ? snapshot.judges.find((judge) => judge.id === editing.id) : undefined;
-    return <div className="judges-settings" aria-busy={busy}>
-      <JudgeEditor key={editing.id ?? editing.template ?? "new"} value={editing.draft} {...(editing.initial ? { initial: editing.initial } : {})}
-        {...(editing.error ? { error: editing.error } : {})} busy={busy} isNew={!editing.id} projectId={projectId} query={query}
-        foreignOwner={!!saved?.ownerUserId && saved.ownerUserId !== snapshot.viewer}
-        starter={!!saved?.starter || !!editing.template}
-        {...(saved && snapshot.usage[saved.id] ? { usage: snapshot.usage[saved.id] } : {})}
-        {...(saved ? { badges: badges(saved, false) } : {})}
-        {...(saved && saved.trigger === "turn-completed" ? { backtest: {
-          ...(backtests[saved.id] ? { result: backtests[saved.id] } : {}), size: backtestSize, setSize: setBacktestSize,
-          run: () => void backtest(saved), disabled: busy || !snapshot.judgmentAvailable } } : {})}
-        onChange={(draft) => setView({ ...editing, draft, error: undefined })}
-        onSave={() => void save()} onBack={() => setView({ kind: "list" })}
-        {...(editing.id ? { onDelete: () => void remove(editing.id!) } : {})} />
-    </div>;
-  }
+  const back = () => setView({ kind: "list" });
+  if (view.kind === "create") return <div className="judges-settings" aria-busy={busy}>
+    <JudgeEditor key={view.template ?? "new"} value={view.draft} {...(view.error ? { error: view.error } : {})} busy={busy} isNew
+      projectId={projectId} query={query} foreignOwner={false} starter={!!view.template}
+      onChange={(draft) => setView({ ...view, draft, error: undefined })} onCreate={() => void create()} onBack={back} />
+  </div>;
+  const saved = view.kind === "edit" ? snapshot.judges.find((judge) => judge.id === view.id) : undefined;
+  if (view.kind === "edit" && saved) return <div className="judges-settings" aria-busy={busy}>
+    <SavedJudgeEditor key={saved.id} judgeId={saved.id} saved={saved} revision={snapshot.revision} onSnapshot={adopt(epoch.current)} allowChange={allowChange(saved.id)}
+      {...(view.error ? { error: view.error } : {})} busy={busy} projectId={projectId} query={query}
+      foreignOwner={!!saved.ownerUserId && saved.ownerUserId !== snapshot.viewer}
+      starter={!!saved.starter}
+      {...(snapshot.usage[saved.id] ? { usage: snapshot.usage[saved.id] } : {})}
+      badges={badges(saved, false)}
+      {...(saved.trigger === "turn-completed" ? { backtest: {
+        ...(backtests[saved.id] ? { result: backtests[saved.id] } : {}), size: backtestSize, setSize: setBacktestSize,
+        run: () => void backtest(saved), disabled: busy || !snapshot.judgmentAvailable } } : {})}
+      onBack={back} onDelete={(discard) => void remove(saved.id, discard)} />
+  </div>;
 
   const inList = new Set(snapshot.judges.flatMap((judge) => judge.starter ? [judge.starter] : []));
   if (view.kind === "gallery") return <div className="judges-settings">
     <StarterGallery inList={inList} onBack={() => setView({ kind: "list" })}
-      onBlank={() => setView({ kind: "edit", draft: blankJudge() })}
-      onPick={(starter: StarterTemplate, draft) => setView({ kind: "edit", draft: { ...draft, enabled: true }, template: starter.id })} />
+      onBlank={() => setView({ kind: "create", draft: blankJudge() })}
+      onPick={(starter: StarterTemplate, draft) => setView({ kind: "create", draft: { ...draft, enabled: true }, template: starter.id })} />
   </div>;
 
   const anyOn = snapshot.judges.some((judge) => judge.enabled) || (snapshot.builtins ?? []).some((builtin) => builtin.enabled);
@@ -195,14 +245,14 @@ export default function JudgesSettings({ projectId, openJudgment,
         {snapshot.judges.map((judge) => {
           const failure = snapshot.usage[judge.id]?.failure;
           const category = judgeCategory(judge);
-          return <ItemRow key={judge.id} className="judges-row" data-judge={judge.id} inactive={!judge.enabled}
+          return <JudgeRow key={judge.id} className="judges-row" data-judge={judge.id}
+            judge={judge} revision={snapshot.revision} spec={judgeSpec({ judgeId: judge.id, query, onSnapshot: adopt(epoch.current), allowChange: allowChange(judge.id) })}
             icon={<JudgeTile icon={judgeIcon(judge, category)} category={category} />}
             title={judge.name} meta={badges(judge, true)}
             description={judge.description ?? judge.question.text}
             {...(failure ? { error: tr("judgesui.lastCallNoAnswer", {
               time: new Date(failure.at).toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" }),
               reason: FAILURE_COPY[failure.reason] ? tr(FAILURE_COPY[failure.reason]!) : tr("judgesui.failureReason", { reason: failure.reason }) }) } : {})}
-            trailing={<Switch label={tr("judgesui.switchAria", { name: judge.name })} checked={judge.enabled} disabled={busy} onChange={(value) => void toggle(judge, value)} />}
             onOpen={() => open(judge)} openLabel={tr("judgesui.editAria", { name: judge.name })} />;
         })}
       </ItemList>}

@@ -120,7 +120,7 @@ export function createLegacyMemoryDatabase(file: string, options: { beforeLayers
   return db;
 }
 
-export interface LegacyRecord {
+interface LegacyRecord {
   id: string;
   projectId: string;
   title: string;

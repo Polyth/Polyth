@@ -4,7 +4,7 @@ import { marketsApi } from "./api.ts";
 import type { MarketHandoffOption } from "./MarketsSurface.tsx";
 import { buildOverviewHandoffText } from "./overviewContext.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { formatDecimal, formatMarketDay, formatMarketDateTime, formatMarketPrice, formatPercent, formatPercentValue, formatSignedNumber } from "./format.ts";
+import { formatMarketDay, formatMarketDateTime, formatMarketPrice, formatPercent, formatPercentValue, formatSignedNumber } from "./format.ts";
 import { cacheLabel, macroIndicatorLabel } from "./labels.ts";
 
 const CRYPTO_REFRESH_MS = 15_000;
@@ -16,8 +16,6 @@ const MARKET_LABELS: Record<string, string> = {
 
 const errorMessage = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
 const aborted = (cause: unknown): boolean => cause instanceof DOMException && cause.name === "AbortError";
-
-const number = (value: number, digits = 2): string => formatDecimal(value, digits);
 
 const price = (quote: MarketQuote): string =>
   formatMarketPrice(quote.price, quote.assetType === "index" ? undefined : quote.currency);

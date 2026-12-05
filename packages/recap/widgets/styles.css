@@ -14,8 +14,6 @@
 .assist-recap {
   max-inline-size: min(100%, 72ch);
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   overflow-wrap: anywhere;
   text-wrap: pretty;
@@ -101,7 +99,8 @@
   width: 100%;
 }
 
-/* A choice names its option in full ("Polyth first"). */
+/* A choice names its option in full ("Polyth first"); a number field keeps
+   its own width, so its unit ends flush with the row like a choice does. */
 .recap-setting-choice {
   flex: none;
   width: auto;
@@ -188,8 +187,6 @@
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .callout-count {

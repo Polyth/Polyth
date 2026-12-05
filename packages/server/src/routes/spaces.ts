@@ -11,7 +11,11 @@ import {
 } from "@polyth/contracts";
 import type { AuditSink, CreateSpaceInput, SpaceResolver, TenancyStore } from "@polyth/tenancy";
 import { AUDIT } from "@polyth/tenancy";
-import { personDisplayName } from "../sessionSharing.ts";
+import { personAccountDisabled, personDisplayName } from "../sessionSharing.ts";
+import { isJoinedSpaceId, type JoinedSpacesService } from "@polyth/plugins";
+import { mayUseJoinedSpaces } from "../joinedSpaceRouting.ts";
+import { prepareSpaceIconInput } from "../iconInput.ts";
+import type { IconifyFetch } from "./iconify.ts";
 
 const invalid = (message: string): Error =>
   Object.assign(new Error(message), { code: "invalid-input" });
@@ -38,7 +42,7 @@ type CanonicalMutationStore = TenancyStore & {
   removeMember(actorId: string, spaceId: string, userId: string, operation?: MutationOperation): void;
 };
 
-export interface SpaceRoutesDeps {
+interface SpaceRoutesDeps {
   store: TenancyStore;
   resolver: SpaceResolver;
   audit: AuditSink;
@@ -46,23 +50,44 @@ export interface SpaceRoutesDeps {
   setActiveSpaceCookie(rc: Pick<RouteRequest, "res" | "ingress">, spaceId: string): void;
   /** Max Spaces one user may own. Hosted deployments tighten this. */
   maxSpacesPerUser?: number;
+  /** Spaces of other servers people here joined (the Link package). */
+  joinedSpaces?: () => JoinedSpacesService | undefined;
+  /** The joined Space this request's Space cookie names, if any. */
+  joinedSpaceCookie?: (rc: Pick<RouteRequest, "req">) => string | null;
+  /** Fetches an allowlisted Iconify icon; defaults to `fetch`. */
+  fetchImpl?: IconifyFetch;
 }
 
 export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
   const { store, resolver, audit } = deps;
   const mutations = store as CanonicalMutationStore;
   const limit = deps.maxSpacesPerUser ?? 24;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const visual = (value: unknown, field: "color" | "icon"): Promise<string> | string => {
+    if (typeof value !== "string") throw invalid(`${field} must be a string`);
+    return field === "icon" ? prepareSpaceIconInput(value, fetchImpl) : value;
+  };
 
-  const state = (userId: string, activeSpaceId: string): SpacesStateDto => {
+  /** Only a person signed in here sees their joined Spaces, and only theirs. */
+  const joinedFor = (rc: Pick<RouteRequest, "principal">, userId: string) => {
+    if (!mayUseJoinedSpaces(rc.principal)) return [];
+    return deps.joinedSpaces?.()?.list(userId) ?? [];
+  };
+  const state = (userId: string, activeSpaceId: string, joined: ReturnType<typeof joinedFor> = []): SpacesStateDto => {
     const user = store.user(userId);
     if (!user) throw Object.assign(new Error("unknown user"), { code: "unauthorized" });
     const spaces = store.spacesFor(userId);
+    // This server's name only matters beside another server's: it heads its
+    // own Spaces in the switcher once the person has joined one elsewhere.
+    const serverName = joined.length ? deps.joinedSpaces?.()?.serverName?.().trim() ?? "" : "";
     return {
       user,
       spaces,
       activeSpaceId,
       deployment: resolver.deployment,
       canCreate: spaces.filter((s) => s.role === "owner").length < limit,
+      ...(joined.length ? { joined } : {}),
+      ...(serverName ? { serverName } : {}),
     };
   };
 
@@ -72,7 +97,10 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
     const ctx = rc.space;
 
     if (path === "/api/spaces" && method === "GET") {
-      rc.json(200, state(ctx.userId, ctx.spaceId));
+      const joined = joinedFor(rc, ctx.userId);
+      const cookie = deps.joinedSpaceCookie?.(rc) ?? null;
+      const active = cookie && joined.some((space) => space.id === cookie) ? cookie : ctx.spaceId;
+      rc.json(200, state(ctx.userId, active, joined));
       return true;
     }
 
@@ -87,8 +115,8 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
       const space = mutations.createSpace({
         name: String(body.name ?? ""),
         ownerId: ctx.userId,
-        ...(typeof body.color === "string" ? { color: body.color } : {}),
-        ...(typeof body.icon === "string" ? { icon: body.icon } : {}),
+        ...(body.color !== undefined ? { color: await visual(body.color, "color") } : {}),
+        ...(body.icon !== undefined ? { icon: await visual(body.icon, "icon") } : {}),
       }, op ? { operationId: op, maxOwnedSpaces: limit } : undefined);
       audit.record(ctx, AUDIT.spaceCreated, { resource: { kind: "space", id: space.id } });
       rc.json(200, state(ctx.userId, ctx.spaceId));
@@ -102,8 +130,8 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
       const op = operationId(rc);
       const space = mutations.renameSpace(ctx.userId, spaceId, {
         ...(body.name !== undefined ? { name: String(body.name) } : {}),
-        ...(body.color !== undefined ? { color: String(body.color) } : {}),
-        ...(body.icon !== undefined ? { icon: String(body.icon) } : {}),
+        ...(body.color !== undefined ? { color: await visual(body.color, "color") } : {}),
+        ...(body.icon !== undefined ? { icon: await visual(body.icon, "icon") } : {}),
       }, op ? { operationId: op } : undefined);
       audit.record(ctx, AUDIT.spaceRenamed, { resource: { kind: "space", id: space.id } });
       rc.json(200, state(ctx.userId, ctx.spaceId));
@@ -127,6 +155,18 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
     m = path.match(/^\/api\/spaces\/([^/]+)\/activate$/);
     if (m && method === "POST") {
       const spaceId = m[1]!;
+      if (isJoinedSpaceId(spaceId)) {
+        // Another server's Space: only its own person may open it, and this
+        // server's remembered Space stays as it was for the way back.
+        const joined = joinedFor(rc, ctx.userId);
+        if (!joined.some((space) => space.id === spaceId)) {
+          throw Object.assign(new Error("space not found"), { code: "not-found" });
+        }
+        deps.setActiveSpaceCookie(rc, spaceId);
+        audit.record(ctx, AUDIT.spaceSwitched, { resource: { kind: "joined-space", id: spaceId } });
+        rc.json(200, state(ctx.userId, spaceId, joined));
+        return true;
+      }
       // requireMembership throws not-found for a Space this user cannot use,
       // so an unauthorized switch is indistinguishable from a bad id.
       store.requireMembership(ctx.userId, spaceId);
@@ -139,10 +179,12 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
 
     m = path.match(/^\/api\/spaces\/([^/]+)\/members$/);
     if (m && method === "GET") {
-      // Members already see each other's names in sharing and mentions.
+      // Members already see each other's names in sharing and mentions. A
+      // disabled account stays a member; the flag lets people surfaces hide it.
       rc.json(200, store.members(ctx.userId, m[1]!).map((member) => {
         const name = personDisplayName(member.userId);
-        return name ? { ...member, name } : member;
+        const disabled = personAccountDisabled(member.userId);
+        return { ...member, ...(name ? { name } : {}), ...(disabled ? { disabled: true as const } : {}) };
       }));
       return true;
     }

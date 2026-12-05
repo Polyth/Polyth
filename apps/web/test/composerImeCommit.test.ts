@@ -130,6 +130,26 @@ test("finishComposition commits the word for a Send tap without a focus change",
   await unmount();
 });
 
+test("finishComposition in place lets a live dictation write land through an open keyboard word", async () => {
+  const { committed, focus, handle, ta, unmount } = await mount();
+  ta.focus();
+  focus.length = 0;
+  let blurs = 0;
+  ta.addEventListener("blur", () => { blurs += 1; });
+  // Gboard holds a composition on the word at the caret while it is open.
+  fire(ta, "compositionstart");
+  compose(ta, "слово");
+  await act(async () => { handle.current?.finishComposition({ inPlace: true }); });
+  assert.equal(handle.current?.isComposing(), false);
+  assert.equal(committed.at(-1), "слово");
+  assert.equal(blurs, 0, "no blur outside a tap: it could take the keyboard away");
+  assert.equal(document.activeElement === ta, true);
+  // The next transcript is written now, not deferred behind the keyboard.
+  handle.current?.replaceText("слово і далі");
+  assert.equal(ta.value, "слово і далі");
+  await unmount();
+});
+
 test("text the platform wrote without an input event is committed at the next sign of life", async () => {
   const { committed, handle, ta, unmount } = await mount();
   ta.focus();

@@ -6,12 +6,15 @@ import { join } from "node:path";
 import {
   createLocalModelManager,
   DEFAULT_LOCAL_MODEL_ID,
+  DEFAULT_PARAKEET_MODEL_ID,
   localModelCatalog,
+  localModelFor,
 } from "../src/localModels.ts";
 
 test("Nemotron catalog pins every verified multilingual latency preset", () => {
-  const models = localModelCatalog();
+  const models = localModelCatalog().filter((model) => model.provider === "local-nemotron");
   assert.equal(models.length, 4);
+  for (const model of models) assert.equal(model.recognizer, "streaming");
   assert.deepEqual(
     models.map((model) => [model.preset, model.latencyMs, model.archiveBytes, model.sha256]),
     [
@@ -23,6 +26,36 @@ test("Nemotron catalog pins every verified multilingual latency preset", () => {
   );
   for (const model of models) assert.ok(model.languages.includes("uk-UA"));
   assert.equal(DEFAULT_LOCAL_MODEL_ID, "nemotron-3.5-streaming-0.6b-560ms");
+});
+
+test("Parakeet catalog entry pins the offline int8 archive and its 25 languages", () => {
+  const model = localModelCatalog().find((entry) => entry.id === DEFAULT_PARAKEET_MODEL_ID)!;
+  assert.equal(model.provider, "local-parakeet");
+  assert.equal(model.id, DEFAULT_PARAKEET_MODEL_ID);
+  assert.equal(model.recognizer, "offline");
+  assert.equal(model.streaming, false);
+  assert.equal(model.latencyMs, undefined);
+  assert.equal(model.archiveBytes, 487_211_443);
+  assert.equal(model.sha256, "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9");
+  assert.match(model.archiveUrl, /\/releases\/download\/asr-models\/sherpa-onnx-nemo-parakeet-tdt-0\.6b-v3-int8\.tar\.bz2$/);
+  assert.equal(new Set(model.languages).size, 25);
+  assert.ok(model.languages.includes("uk-UA"));
+});
+
+test("a saved local model never crosses recognizer families", () => {
+  const nemotronId = "nemotron-3.5-streaming-0.6b-80ms";
+  assert.equal(localModelFor("local-nemotron", nemotronId)?.id, nemotronId);
+  assert.equal(localModelFor("local-parakeet", DEFAULT_PARAKEET_MODEL_ID)?.id, DEFAULT_PARAKEET_MODEL_ID);
+  // The other family's id (both providers share one preference) or no id at
+  // all resolves to the provider's own default.
+  assert.equal(localModelFor("local-parakeet", nemotronId)?.id, DEFAULT_PARAKEET_MODEL_ID);
+  assert.equal(localModelFor("local-nemotron", DEFAULT_PARAKEET_MODEL_ID)?.id, DEFAULT_LOCAL_MODEL_ID);
+  assert.equal(localModelFor("local-parakeet")?.id, DEFAULT_PARAKEET_MODEL_ID);
+  assert.equal(localModelFor("local-nemotron", "")?.id, DEFAULT_LOCAL_MODEL_ID);
+  assert.equal(localModelFor("local-parakeet", "not-in-this-build"), undefined);
+  for (const provider of ["local-nemotron", "local-parakeet"] as const) {
+    for (const model of localModelCatalog()) assert.equal(localModelFor(provider, model.id)?.provider, provider);
+  }
 });
 
 test("constructing or inspecting the model manager never downloads implicitly", async () => {
@@ -38,7 +71,7 @@ test("constructing or inspecting the model manager never downloads implicitly", 
     });
     const list = await manager.list();
     const state = await manager.status(DEFAULT_LOCAL_MODEL_ID);
-    assert.equal(list.length, 4);
+    assert.equal(list.length, localModelCatalog().length);
     assert.equal(state.state, "missing");
     assert.equal(state.downloadedBytes, 0);
     assert.equal(fetches, 0);

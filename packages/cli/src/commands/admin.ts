@@ -6,7 +6,7 @@ import { bool, int, str, UsageError } from "../args.ts";
 import { listProjects, resolveProject, session, summaries, type WhoAmI } from "../api.ts";
 import { PolythError } from "../client.ts";
 import type { Command, Context } from "../context.ts";
-import { oneLine, style, table } from "../output.ts";
+import { style, table } from "../output.ts";
 import { openExternal, readStdin } from "../system.ts";
 import { describeTarget, desktopDataDir, repoRoot, serverBundleRoot, type Target } from "../target.ts";
 
@@ -303,6 +303,3 @@ export const server: Command = {
   },
 };
 
-export function oneLineError(error: unknown): string {
-  return oneLine((error as Error)?.message ?? String(error));
-}

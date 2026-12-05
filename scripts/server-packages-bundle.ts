@@ -49,7 +49,7 @@ export async function loadServerPackages(root: string, edition: PolythEdition = 
   }));
 }
 
-export interface ServerPackagesPluginOptions {
+interface ServerPackagesPluginOptions {
   /** Repository root. */
   root: string;
   edition?: PolythEdition;

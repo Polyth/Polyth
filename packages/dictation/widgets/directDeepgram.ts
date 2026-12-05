@@ -25,7 +25,7 @@ interface BrowserSocketLike {
   close(code?: number, reason?: string): void;
 }
 
-export interface DirectDeepgramOptions {
+interface DirectDeepgramOptions {
   model?: string;
   language?: string;
   context?: DictationContext;

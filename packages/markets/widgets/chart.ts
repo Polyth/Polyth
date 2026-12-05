@@ -1,6 +1,6 @@
 import type { MarketCandle } from "../src/types.ts";
 
-export interface CloseLine {
+interface CloseLine {
   path: string;
   minimum: number;
   maximum: number;

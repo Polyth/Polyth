@@ -9,7 +9,7 @@ import {
   type RuntimeMutationStore,
 } from "@polyth/session";
 
-export interface OneShotOptions {
+interface OneShotOptions {
   cwd: string;
   prompt: string;
   model?: ModelRef;

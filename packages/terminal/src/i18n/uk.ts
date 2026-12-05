@@ -105,5 +105,4 @@ export const uk: TerminalMessages = {
   "terminalsettings.missingShell": "{shell} (не встановлено)",
   "terminalsettings.staleShell": "Збережену оболонку {shell} більше не встановлено, тож нові термінали використовують «Авто».",
   "terminalsettings.loadFailed": "Не вдалося завантажити налаштування термінала",
-  "terminalsettings.saveShell": "Зберегти оболонку",
 };

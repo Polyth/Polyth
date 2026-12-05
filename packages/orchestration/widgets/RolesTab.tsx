@@ -71,9 +71,12 @@ function ChainRow({ role, index, choice, resolved, picked, ceiling, now, onMove,
   );
 }
 
-export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceiling, now, openRequest, onFill, filling, filled, fillError, onSwitchMode }: {
+export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceiling, now, openRequest, onFill, filling, fillError, onTextFocus, onTextBlur, onSwitchMode }: {
   draft: RoutingPolicy;
-  setDraft: (next: RoutingPolicy) => void;
+  /** `typing`: role text, sent when the person leaves the field. */
+  setDraft: (next: RoutingPolicy, opts?: { typing?: boolean }) => void;
+  onTextFocus: () => void;
+  onTextBlur: () => void;
   resolvedRoles: readonly ResolvedRole[];
   pending: boolean;
   ceiling: number;
@@ -81,7 +84,6 @@ export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceil
   openRequest: { id: string; n: number } | null;
   onFill: () => void;
   filling: boolean;
-  filled: boolean;
   fillError: string | null;
   onSwitchMode: () => void;
 }) {
@@ -115,8 +117,8 @@ export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceil
     });
   });
 
-  const update = (id: string, change: (role: RoutingRole) => RoutingRole) =>
-    setDraft({ ...draft, roles: draft.roles.map((role) => role.id === id ? change(role) : role) });
+  const update = (id: string, change: (role: RoutingRole) => RoutingRole, opts?: { typing?: boolean }) =>
+    setDraft({ ...draft, roles: draft.roles.map((role) => role.id === id ? change(role) : role) }, opts);
   const toggleOpen = (id: string) => setOpen((current) => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -150,7 +152,7 @@ export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceil
   return (
     <div className="orch-roles" ref={rootRef}>
       {draft.mode === "auto" && (
-        <p className="orch-inline-note">
+        <p className="orch-inline-note ui-meta">
           {tr("orchestration.roles.inactive")}{" "}
           <button type="button" className="orch-link" onClick={onSwitchMode}>{tr("orchestration.roles.switch")}</button>
         </p>
@@ -159,7 +161,6 @@ export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceil
         <Button iconStart={LayersIcon} onClick={onFill} busy={filling}>{tr("orchestration.roles.fill")}</Button>
         {pending && <span className="orch-pending"><Spinner label={tr("orchestration.roles.pending")} /></span>}
       </div>
-      {filled && <p className="orch-hint" role="status">{tr("orchestration.roles.filled")}</p>}
       {fillError && <p className="orch-hint orch-hint--danger" role="alert">{fillError}</p>}
       <ItemList>
         {draft.roles.map((role) => {
@@ -204,7 +205,9 @@ export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceil
                         value={role.label ?? ""}
                         maxLength={POLICY_LIMITS.labelChars}
                         placeholder={tr("orchestration.roles.namePlaceholder")}
-                        onChange={(e) => update(role.id, (r) => ({ ...r, label: limitText(e.target.value, POLICY_LIMITS.labelChars) }))}
+                        onFocus={onTextFocus}
+                        onBlur={onTextBlur}
+                        onChange={(e) => update(role.id, (r) => ({ ...r, label: limitText(e.target.value, POLICY_LIMITS.labelChars) }), { typing: true })}
                       />
                     </label>
                     <label className="orch-field">
@@ -214,7 +217,9 @@ export default function RolesTab({ draft, setDraft, resolvedRoles, pending, ceil
                         maxLength={POLICY_LIMITS.whenChars}
                         minRows={2}
                         placeholder={tr("orchestration.roles.whenPlaceholder")}
-                        onChange={(e) => update(role.id, (r) => ({ ...r, when: limitText(e.target.value.replace(/\s*\n+\s*/g, " "), POLICY_LIMITS.whenChars) }))}
+                        onFocus={onTextFocus}
+                        onBlur={onTextBlur}
+                        onChange={(e) => update(role.id, (r) => ({ ...r, when: limitText(e.target.value.replace(/\s*\n+\s*/g, " "), POLICY_LIMITS.whenChars) }), { typing: true })}
                       />
                       <span className="orch-muted orch-field-foot">
                         <span>{tr("orchestration.roles.whenHint")}</span>

@@ -77,7 +77,7 @@ test("a merged session shows its merged state, collapses, and only then unmounts
     });
     const held = card(mounted.container);
     assert.equal(held, live, "the same card element carries the merged state (no remount)");
-    assert.equal(held?.querySelector(".isolation-card-title")?.textContent, tr("isolation.mergedIntoBranch", { branch: "main" }));
+    assert.equal(held?.querySelector(".ui-dock-card-title")?.textContent, tr("isolation.mergedIntoBranch", { branch: "main" }));
     assert.ok(held?.hasAttribute("inert"), "a held card is never a control surface");
     assert.deepEqual(
       [...held!.querySelectorAll(".isolation-card-progress-mark")].map((mark) => mark.getAttribute("data-state")),
@@ -142,7 +142,7 @@ test("an old merge receipt does not turn a discarded isolation into a merged bea
   const receipt = { targetBranch: "main", commit: "old0001", at: 1 };
   const mounted = await mount(projection("presence-stale", { isolation: ready, isolationMerge: receipt }));
   try {
-    assert.equal(card(mounted.container)?.querySelector(".isolation-card-title")?.textContent, tr("isolation.changesAreReady"));
+    assert.equal(card(mounted.container)?.querySelector(".ui-dock-card-title")?.textContent, tr("isolation.changesAreReady"));
     // The exit is held open until released: `act` itself crosses a task, so
     // an exit finishing on the next task raced the assertion below.
     const proto = dom.HTMLElement.prototype as unknown as { animate: unknown };
@@ -160,7 +160,7 @@ test("an old merge receipt does not turn a discarded isolation into a merged bea
       });
       const held = card(mounted.container);
       assert.ok(held, "the card collapses instead of vanishing");
-      assert.notEqual(held?.querySelector(".isolation-card-title")?.textContent, tr("isolation.mergedIntoBranch", { branch: "main" }));
+      assert.notEqual(held?.querySelector(".ui-dock-card-title")?.textContent, tr("isolation.mergedIntoBranch", { branch: "main" }));
       await act(async () => { for (const open of gates.splice(0)) open(); await wait(); await wait(); });
       assert.equal(card(mounted.container), null);
     } finally {
@@ -188,7 +188,7 @@ test("a new prompt starts the ready card's collapse in the send's own commit", a
   try {
     await act(async () => { await wait(); await wait(); });
     const live = card(mounted.container);
-    assert.equal(live?.querySelector(".isolation-card-title")?.textContent, tr("isolation.changesAreReady"));
+    assert.equal(live?.querySelector(".ui-dock-card-title")?.textContent, tr("isolation.changesAreReady"));
     proto.animate = function animate(keyframes: Keyframe[], options: KeyframeAnimationOptions) {
       played.push({ keyframes, options });
       const finished = new Promise<void>((done) => { gates.push(done); });
@@ -241,7 +241,7 @@ test("a status read that fails in transit is retried until the card can show", a
     assert.equal(calls, 1);
     // The merge-ready projection is the server's own verdict from the end of
     // the turn: the card says so at once while the reads keep trying.
-    assert.equal(card(mounted.container)?.querySelector(".isolation-card-title")?.textContent, tr("isolation.changesAreReady"));
+    assert.equal(card(mounted.container)?.querySelector(".ui-dock-card-title")?.textContent, tr("isolation.changesAreReady"));
     await act(async () => { await wait(1_100); });
     assert.equal(calls, 2, "the backoff asks again");
     // Coming back online asks at once instead of waiting out the backoff.

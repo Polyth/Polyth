@@ -40,7 +40,7 @@ export function probePoints(rect: WebViewRect): Array<{ x: number; y: number }> 
 /** Our floating layers. Any of them open over the stage steps the page back,
  * however little of the stage it covers. Mark another layer with
  * `data-native-page-over` to get the same. */
-export const OVERLAY_SELECTOR = [
+const OVERLAY_SELECTOR = [
   '[role="menu"]', '[role="listbox"]', '[role="dialog"]', '[role="alertdialog"]', '[role="tooltip"]',
   "dialog[open]", ".ui-popover-backdrop", "[data-native-page-over]",
 ].join(", ");

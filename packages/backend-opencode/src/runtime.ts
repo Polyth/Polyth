@@ -57,14 +57,14 @@ const sameLocation = (
   normalizeDirectory(left.directory) === normalizeDirectory(right.directory)
   && (left.workspace ?? "") === (right.workspace ?? "");
 
-export interface RuntimeTransportFactory {
+interface RuntimeTransportFactory {
   (
     endpoint: RuntimeEndpoint,
     headers: Readonly<Record<string, string>>,
   ): OpenCodeTransport | Promise<OpenCodeTransport>;
 }
 
-export interface RuntimeProtocolFactory {
+interface RuntimeProtocolFactory {
   (
     transport: OpenCodeTransport,
     endpoint: RuntimeEndpoint,
@@ -81,7 +81,7 @@ export type RuntimeSessionBindingWithProtocol = RuntimeSessionBinding & {
   protocol: ProtocolAdapter["protocol"];
 };
 
-export type RuntimeReconciliationBindingWithProtocol = RuntimeReconciliationBinding & {
+type RuntimeReconciliationBindingWithProtocol = RuntimeReconciliationBinding & {
   protocol: ProtocolAdapter["protocol"];
 };
 
@@ -222,7 +222,7 @@ export interface BorrowedRuntimeLifecycle extends BaseRuntimeLifecycle {
 
 export type RuntimeLifecycle = OwnedRuntimeLifecycle | BorrowedRuntimeLifecycle;
 
-export const resolveRuntimeEndpointHeaders = async (
+const resolveRuntimeEndpointHeaders = async (
   endpoint: RuntimeEndpoint,
 ): Promise<Readonly<Record<string, string>>> => {
   const authentication = endpoint.authentication;
@@ -936,7 +936,7 @@ export const createRuntimeLifecycle = async (
   return publicLifecycle;
 };
 
-export interface RuntimeReadyOptions {
+interface RuntimeReadyOptions {
   startupDeadlineMs: number;
   probeDeadlineMs?: number;
   retryDelayMs?: number;

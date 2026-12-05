@@ -4,8 +4,9 @@
 // the list. Writes never leave the project, whatever this says.
 import os from "node:os";
 import path from "node:path";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
+import { atomicWriteSync } from "@polyth/plugins";
 
 export interface ExternalReadPolicy {
   /** Absolute folders; a file must sit inside one of them. */
@@ -96,32 +97,48 @@ export async function resolveExternalRead(policy: ExternalReadPolicy, file: stri
 
 export interface ExternalReadStore {
   get(): ExternalReadPolicy;
-  set(input: unknown): ExternalReadPolicy;
+  /** Advances with every accepted save; 0 until the owner first saves. */
+  revision(): number;
+  /** Replace the policy. With `expectedRevision`, only while the stored
+   *  revision still matches (else a `conflict` error and nothing written). */
+  set(input: unknown, expectedRevision?: number): ExternalReadPolicy;
 }
 
+const conflict = (): Error => Object.assign(
+  new Error("the readable outside files were changed elsewhere; refresh and retry"),
+  { code: "conflict" },
+);
+
 /** One JSON file in the package's installation data folder. A missing or
- *  unreadable file means the defaults. */
+ *  unreadable file means the defaults. A save reaches the disk before the
+ *  readers see it, and check-and-write is one synchronous step, so two saves
+ *  cannot both pass the same revision. */
 export function createExternalReadStore(dir: string): ExternalReadStore {
   const file = path.join(dir, "external-reads.json");
-  let cached: ExternalReadPolicy | null = null;
+  let cached: { policy: ExternalReadPolicy; revision: number } | null = null;
+  const load = () => {
+    if (cached) return cached;
+    try {
+      const raw = JSON.parse(readFileSync(file, "utf8")) as { revision?: unknown };
+      const revision = Number.isSafeInteger(raw.revision) && Number(raw.revision) > 0 ? Number(raw.revision) : 0;
+      cached = { policy: normalizeExternalReadPolicy(raw), revision };
+    } catch {
+      cached = { policy: DEFAULT_EXTERNAL_READ_POLICY, revision: 0 };
+    }
+    return cached;
+  };
   return {
-    get() {
-      if (cached) return cached;
-      try {
-        cached = normalizeExternalReadPolicy(JSON.parse(readFileSync(file, "utf8")));
-      } catch {
-        cached = DEFAULT_EXTERNAL_READ_POLICY;
-      }
-      return cached;
-    },
-    set(input) {
-      const next = normalizeExternalReadPolicy(input);
+    get: () => load().policy,
+    revision: () => load().revision,
+    set(input, expectedRevision) {
+      const current = load();
+      if (expectedRevision !== undefined && expectedRevision !== current.revision) throw conflict();
+      const policy = normalizeExternalReadPolicy(input);
+      const revision = current.revision + 1;
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const tmp = `${file}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-      renameSync(tmp, file);
-      cached = next;
-      return next;
+      atomicWriteSync(file, `${JSON.stringify({ ...policy, revision }, null, 2)}\n`, 0o600);
+      cached = { policy, revision };
+      return policy;
     },
   };
 }

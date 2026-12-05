@@ -9,7 +9,7 @@ interface ClaimMessage {
   tab: string;
 }
 
-export interface TabClaim {
+interface TabClaim {
   claim(): void;
   onClaimed(listener: () => void): () => void;
   dispose(): void;

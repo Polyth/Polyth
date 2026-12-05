@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -133,10 +133,10 @@ test("system prompt API preserves routing preferences and routing preference upd
   const saved = await invoke("PUT", "/api/harnesses/claude/system-prompt", { systemPrompt: "Use XML only when asked." });
   assert.equal(saved.handled, true);
   assert.equal(saved.status, 200);
-  assert.deepEqual(saved.body, { systemPrompt: "Use XML only when asked." });
+  assert.deepEqual(saved.body, { systemPrompt: "Use XML only when asked.", revision: 1 });
   assert.deepEqual(
     JSON.parse(await readFile(join(f.root, "harnesses", "preferences.json"), "utf8")),
-    { claude: { enabled: false, priority: 42, systemPrompt: "Use XML only when asked." } },
+    { claude: { enabled: false, priority: 42, systemPrompt: "Use XML only when asked.", systemPromptRevision: 1 } },
   );
   assert.deepEqual(f.reconciledSpaces, ["space-a"]);
 
@@ -145,17 +145,57 @@ test("system prompt API preserves routing preferences and routing preference upd
   });
   assert.deepEqual(
     JSON.parse(await readFile(join(f.root, "harnesses", "preferences.json"), "utf8")),
-    { claude: { enabled: true, priority: 0, systemPrompt: "Use XML only when asked." } },
+    { claude: { enabled: true, priority: 0, systemPrompt: "Use XML only when asked.", systemPromptRevision: 1 }, $list: { listRevision: 1 } },
   );
 
   const cleared = await invoke("PUT", "/api/harnesses/claude/system-prompt", { systemPrompt: "   " });
-  assert.deepEqual(cleared.body, { systemPrompt: "" });
+  assert.deepEqual(cleared.body, { systemPrompt: "", revision: 2 });
   assert.deepEqual(f.reconciledSpaces, ["space-a", "space-a"]);
   assert.deepEqual(
     JSON.parse(await readFile(join(f.root, "harnesses", "preferences.json"), "utf8")),
-    { claude: { enabled: true, priority: 0 } },
+    { claude: { enabled: true, priority: 0, systemPromptRevision: 2 }, $list: { listRevision: 1 } },
   );
-  assert.deepEqual((await invoke("GET", "/api/harnesses/claude/system-prompt")).body, { systemPrompt: "" });
+  assert.deepEqual((await invoke("GET", "/api/harnesses/claude/system-prompt")).body, { systemPrompt: "", revision: 2 });
+});
+
+test("a failed or stale system prompt save changes nothing and reconciles nothing", { skip: process.getuid?.() === 0 }, async () => {
+  const f = await fixture();
+  const route = harnessRoutes(f.host);
+  const invoke = async (method: "GET" | "PUT", body: unknown = {}) => {
+    let responseBody: unknown;
+    const url = new URL("/api/harnesses/claude/system-prompt", "http://localhost");
+    await route({
+      path: url.pathname,
+      method,
+      url,
+      space: f.space,
+      principal: { kind: "local-user" },
+      body: async () => body,
+      json(_status: number, nextBody: unknown) { responseBody = nextBody; },
+    } as RouteRequest);
+    return responseBody;
+  };
+  const first = await invoke("PUT", { systemPrompt: "One", expectedRevision: 0 });
+  assert.deepEqual(first, { systemPrompt: "One", revision: 1 });
+
+  const folder = join(f.root, "harnesses");
+  await chmod(folder, 0o500);
+  try {
+    await assert.rejects(invoke("PUT", { systemPrompt: "Two", expectedRevision: 1 }));
+    assert.deepEqual(await invoke("GET"), first);
+  } finally {
+    await chmod(folder, 0o700);
+  }
+  assert.deepEqual(f.reconciledSpaces, ["space-a"]);
+
+  // Two saves from the same revision: one lands, the other is refused.
+  const [two, three] = await Promise.allSettled([
+    invoke("PUT", { systemPrompt: "Two", expectedRevision: 1 }),
+    invoke("PUT", { systemPrompt: "Three", expectedRevision: 1 }),
+  ]);
+  assert.deepEqual([two.status, three.status].sort(), ["fulfilled", "rejected"]);
+  assert.equal(((two.status === "rejected" ? two : three) as PromiseRejectedResult).reason.code, "conflict");
+  assert.equal((await invoke("GET") as { revision: number }).revision, 2);
 });
 
 test("only the instance owner or a permitted account turns harnesses on and off; private accounts stay hidden from others", async () => {
@@ -203,7 +243,7 @@ test("only the instance owner or a permitted account turns harnesses on and off;
   // The owner's write keeps another user's private preference untouched.
   assert.equal((await invoke(owner, "PUT", "/api/harnesses/preferences", { preferences: { claude: { enabled: true, priority: 0 }, "claude-ida": { enabled: false, priority: 0 } } })).status, 200);
   const kept = JSON.parse(await readFile(join(f.root, "harnesses", "preferences.json"), "utf8"));
-  assert.deepEqual(kept, { claude: { enabled: true, priority: 0 }, "claude-ida": { enabled: true, priority: 5 } });
+  assert.deepEqual(kept, { claude: { enabled: true, priority: 0 }, "claude-ida": { enabled: true, priority: 5 }, $list: { listRevision: 1 } });
   assert.equal((await invoke(ida, "PUT", "/api/harnesses/preferences", off)).status, 200);
 
   // A caller who cannot see a private account can neither list nor change it.
@@ -383,7 +423,7 @@ test("a harness title and color persist per Space, survive reordering and reach 
   assert.deepEqual([after?.identity.name, after?.identity.defaultName, after?.identity.color], ["Work Claude", "Claude Code", "#3f7de8"]);
 
   await invoke("PUT", "/api/harnesses/preferences", { preferences: { claude: { enabled: false, priority: 5 } } });
-  assert.deepEqual(await stored(), { claude: { enabled: false, priority: 5, title: "Work Claude", color: "#3f7de8" } });
+  assert.deepEqual(await stored(), { claude: { enabled: false, priority: 5, title: "Work Claude", color: "#3f7de8" }, $list: { listRevision: 1 } });
 
   for (const bad of [{ title: "x".repeat(49) }, { title: "two\nlines" }, { color: "blue" }, { title: 7 }]) {
     assert.equal((await invoke("PUT", "/api/harnesses/claude/appearance", bad)).status, "invalid-input");
@@ -393,7 +433,7 @@ test("a harness title and color persist per Space, survive reordering and reach 
 
   // Clearing both returns to the descriptor's name and keeps routing.
   await invoke("PUT", "/api/harnesses/claude/appearance", { title: "", color: "" });
-  assert.deepEqual(await stored(), { claude: { enabled: false, priority: 5 } });
+  assert.deepEqual(await stored(), { claude: { enabled: false, priority: 5 }, $list: { listRevision: 1 } });
   const [cleared] = await f.harnesses.snapshots(context);
   assert.deepEqual([cleared?.identity.name, cleared?.identity.defaultName, cleared?.identity.color], ["Claude Code", undefined, undefined]);
   await pkg.onDisable?.();

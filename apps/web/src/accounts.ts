@@ -24,13 +24,15 @@ export interface AccountChoice {
   managed?: boolean;
   /** Owner-set guardrails are active for this account. */
   guarded?: boolean;
+  /** An instance owner (owner's list only): never invited or deleted here. */
+  instanceOwner?: boolean;
   /** Owner-set limits (owner's list only); null = none. */
   limits?: AccountLimits | null;
   /** Today's counted use (owner's list only). */
   usage?: AccountUsageToday;
 }
 
-export interface AccountState {
+interface AccountState {
   currentAccountId: string;
   canManage: boolean;
   /** A full-access paired device's own account (name, password, passkeys,
@@ -72,7 +74,6 @@ const legacyJson = (method: string, body?: Record<string, unknown>): RequestInit
 });
 
 const LAST_LOGIN_KEY = "polyth.lastLogin";
-export const currentBrowserAccountId = (): string => activeBrowserAccountId();
 export const currentBrowserLogin = (): string => {
   try {
     const stored = localStorage.getItem(LAST_LOGIN_KEY)?.trim();
@@ -124,18 +125,6 @@ function rememberLogin(login: string, name?: string): void {
     localStorage.setItem(KNOWN_LOGINS_KEY, JSON.stringify(next));
   } catch { /* private mode */ }
 }
-/** "Remove from this device": the tile goes, the account itself is untouched. */
-export const forgetBrowserLogin = (login: string): void => {
-  const canonical = login.trim().toLowerCase();
-  try {
-    const next = knownBrowserLogins().filter((item) => item.login !== canonical);
-    localStorage.setItem(KNOWN_LOGINS_KEY, JSON.stringify(next));
-    if (localStorage.getItem(LAST_LOGIN_KEY)?.trim().toLowerCase() === canonical) {
-      if (next[0]) localStorage.setItem(LAST_LOGIN_KEY, next[0].login);
-      else localStorage.removeItem(LAST_LOGIN_KEY);
-    }
-  } catch { /* private mode */ }
-};
 const accountAuthResult = (
   response: Response,
   body: { error?: string; message?: string; retryAfterSec?: number },
@@ -203,7 +192,7 @@ export async function accountState(): Promise<AccountState> {
     canManageInBrowser?: boolean;
     accounts: Array<{
       id: string; name?: string; displayName?: string; login?: string; current?: boolean;
-      status?: string; revision?: number; managed?: boolean; guarded?: boolean;
+      status?: string; revision?: number; managed?: boolean; guarded?: boolean; instanceOwner?: boolean;
       limits?: AccountLimits | null; usage?: AccountUsageToday;
     }>;
   }>("/api/auth/accounts");
@@ -221,6 +210,7 @@ export async function accountState(): Promise<AccountState> {
       ...(typeof account.revision === "number" ? { revision: account.revision } : {}),
       ...(typeof account.managed === "boolean" ? { managed: account.managed } : {}),
       ...(account.guarded === true ? { guarded: true } : {}),
+      ...(account.instanceOwner === true ? { instanceOwner: true } : {}),
       ...(account.limits !== undefined ? { limits: account.limits } : {}),
       ...(account.usage ? { usage: account.usage } : {}),
     })),
@@ -317,22 +307,6 @@ export async function setAccountGuardrails(
   return result.body as unknown as AccountGuardrailsDto;
 }
 
-/** The signed-in account's own guardrails (null = unrestricted). A server
- *  without the feature answers without the field, which also means none. */
-export async function currentAccountGuardrails(): Promise<AccountGuardrails | null> {
-  try {
-    const me = await request<{ guardrails?: AccountGuardrails | null }>("/api/auth/me");
-    return me.guardrails ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** True when the owner has no password yet (`local` access) and the action
- *  admits someone or something else; protect the account first. */
-export const isOwnerCredentialRequired = (cause: unknown): boolean =>
-  (cause as { code?: unknown } | null)?.code === "owner-credential-required";
-
 /** Step one of protecting a password-less owner: recovery codes to save. */
 export async function prepareOwnerRecovery(): Promise<{ setId: string; codes: string[] }> {
   const result = await authJson<{ setId?: unknown; codes?: unknown }>("/api/auth/owner-credential/recovery", {});
@@ -424,6 +398,55 @@ export async function resetAccountPassword(accountId: string, password: string):
   if (!result.response.ok) throw authFailure(result.response, result.body);
 }
 
+/** A one-time link that lets a new person choose their own password and sign in. */
+interface AccountInvitation { url: string; expiresAt: number }
+
+/** Instance owner issues an invitation link for an account; any earlier one stops working. */
+export async function inviteAccount(accountId: string): Promise<AccountInvitation> {
+  const result = await authJson<{ url?: unknown; expiresAt?: unknown }>(`/api/auth/accounts/${encodeURIComponent(accountId)}/invitation`, {});
+  if (!result.response.ok) throw authFailure(result.response, result.body);
+  const { url, expiresAt } = result.body;
+  if (typeof url !== "string" || typeof expiresAt !== "number") throw new Error("invalid invitation response");
+  return { url, expiresAt };
+}
+
+/** When the account's live invitation link stops working; null without one. */
+export async function pendingInvitation(accountId: string): Promise<number | null> {
+  const { invitation } = await request<{ invitation?: { expiresAt?: unknown } | null }>(
+    `/api/auth/accounts/${encodeURIComponent(accountId)}/invitation`,
+  );
+  return typeof invitation?.expiresAt === "number" ? invitation.expiresAt : null;
+}
+
+/** Instance owner makes the account's invitation link stop working. */
+export async function revokeInvitation(accountId: string): Promise<void> {
+  const result = await authJson(`/api/auth/accounts/${encodeURIComponent(accountId)}/invitation`, {}, "DELETE");
+  if (!result.response.ok) throw authFailure(result.response, result.body);
+}
+
+/** Who an invitation link is for, before its holder chooses a password. */
+export interface InvitationPreview { name: string; login: string; expiresAt: number }
+
+export async function previewInvitation(code: string): Promise<InvitationPreview> {
+  const result = await authJson<{ name?: unknown; login?: unknown; expiresAt?: unknown }>("/api/auth/invitation/preview", { code });
+  if (!result.response.ok) throw authFailure(result.response, result.body);
+  const { name, login, expiresAt } = result.body;
+  if (typeof name !== "string" || typeof login !== "string" || typeof expiresAt !== "number") throw new Error("invalid invitation response");
+  return { name, login, expiresAt };
+}
+
+/** Accepting the link sets the person's own password and signs this browser in. */
+export async function acceptInvitation(code: string, login: string, password: string): Promise<AccountLoginResult> {
+  const { response, body } = await authJson<{
+    ok?: unknown; error?: string; message?: string; retryAfterSec?: number;
+  }>("/api/auth/invitation/accept", { code, password });
+  if (!response.ok) return accountAuthResult(response, body);
+  const me = await request<{ id?: unknown }>("/api/auth/me").catch(() => null);
+  if (me && typeof me.id === "string" && me.id.trim()) acceptAuthenticatedBrowserAccount(me.id);
+  rememberLogin(login.trim().toLowerCase());
+  return { ok: true };
+}
+
 /** Instance owner (or the account itself) reads an account's limits and today's use. */
 export async function accountLimits(accountId: string): Promise<AccountLimitsDto> {
   return request<AccountLimitsDto>(`/api/auth/accounts/${encodeURIComponent(accountId)}/limits`);
@@ -471,6 +494,19 @@ export async function erasePrivateData(accountId: string): Promise<void> {
   if (!result.response.ok) throw authFailure(result.response, result.body);
 }
 
+/** Instance owner deletes an account for good: what only they could open is
+ *  erased, they sign in nowhere and belong to no Space, and the login is free
+ *  again. A refusal because they alone own a Space carries those Spaces' names. */
+export async function deleteAccount(accountId: string): Promise<void> {
+  const result = await authJson<{ spaces?: unknown }>(`/api/accounts/${encodeURIComponent(accountId)}/delete`, {});
+  if (result.response.ok) return;
+  const failure = authFailure(result.response, result.body);
+  const spaces = Array.isArray(result.body.spaces)
+    ? result.body.spaces.filter((space): space is string => typeof space === "string")
+    : [];
+  throw spaces.length > 0 ? Object.assign(failure, { spaces }) : failure;
+}
+
 /** How much only this account can open: one number, never what it is. Null for
  *  anyone but the instance owner. */
 export async function privateDataBytes(accountId: string): Promise<number | null> {
@@ -504,12 +540,3 @@ export async function currentAccountRestrictions(): Promise<{ guardrails: Accoun
   }
 }
 
-/** The signed-in account's own limits (null = none). */
-export async function currentAccountLimits(): Promise<AccountLimits | null> {
-  try {
-    const me = await request<{ limits?: AccountLimits | null }>("/api/auth/me");
-    return me.limits ?? null;
-  } catch {
-    return null;
-  }
-}

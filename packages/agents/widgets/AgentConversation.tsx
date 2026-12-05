@@ -59,7 +59,7 @@ const timeOf = (at: number): string =>
   new Date(at).toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
 
 /** "Today", "Yesterday", or "Mon, 12 Oct". */
-export function dayLabel(at: number, now = Date.now()): string {
+function dayLabel(at: number, now = Date.now()): string {
   const locale = getLocale();
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);

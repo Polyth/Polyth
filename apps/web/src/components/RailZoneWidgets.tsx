@@ -25,7 +25,7 @@ import {
   type SlotContext,
 } from "./slots/SlotHost.ts";
 
-export interface RailWidgetItem {
+interface RailWidgetItem {
   /** Drag id: a launcher's capability id, else `widget:<instanceId>`. */
   id: string;
   /** Placed widgets move; legacy slot contributions stay put. */

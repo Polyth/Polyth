@@ -1,0 +1,204 @@
+/* Team in the navigator and the "To" line of a chat not yet started. The rows
+   reuse the navigator's own project-card and session-row rules, so every
+   interface style and density applies; only what a person adds is here. */
+
+.team-section:where(:not([data-placement="action"])) { margin-block-end: var(--space-3); }
+.team-section > .project-card-shell { margin-block-end: 0; }
+.team-head { position: relative; }
+.team-head-unread { margin-inline-start: auto; }
+
+/* Wide navigator: Team is a row of the header block, a peer of the Agents
+   row (Sidebar.tsx `sidebar-nav-block`), drawn by that row's own rules. The
+   row takes the press; its chevron stands where the Agents row's does and
+   only shows which way the fold goes. */
+.team-nav-chevron {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.team-section[data-folded] > .team-nav-chevron svg { transform: none; }
+.team-section[data-folded] > .team-nav-chevron:dir(rtl) svg { transform: scaleX(-1); }
+@media (hover: hover) {
+  .team-head:hover:where(:not(:disabled)) + .team-nav-chevron { color: var(--text); }
+}
+/* Its people are the row's children, as the agents are under theirs: one
+   column in (each mark under the row's label), names in the row's own size,
+   and a hairline thread from the row's glyph to the last of them. */
+.team-nav-people {
+  --nav-indent-session: var(--nav-text-inset);
+  --nav-session-size: calc(var(--ui-font-size, 14px) * .93);
+  position: relative;
+}
+.team-nav-people::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block: 0 calc(var(--nav-row-session) / 2);
+  inset-inline-start: calc(var(--nav-glyph-inset) + var(--icon-sm) / 2 - 1px);
+  width: 1px;
+  background: var(--borderless-edge);
+  pointer-events: none;
+}
+
+/* A person's mark sits in the row's lead column, where a chat shows its state. */
+.team-person-mark {
+  --person-mark: calc(var(--icon-md) + 2px);
+  /* Wider than the icon the lead column was cut for: centred on that column,
+     so people line up with the chats' state marks above and below. */
+  margin: calc((var(--icon-sm) - var(--person-mark)) / 2);
+  font-size: calc(var(--font-meta) - 3px);
+}
+.team-person .session-lead { overflow: visible; }
+.team-person .session-btn {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+/* The phone row's lead column is as wide as its icon; the mark fills it. */
+.mobile-nav-session-lead > .team-person-mark {
+  --person-mark: var(--icon-lg);
+  margin: 0;
+}
+/* A person row has no long-press or swipe, so without a hover pointer its
+   menu stays on screen and the row keeps the slot for it. */
+@media (any-pointer: coarse), (max-width: 960px) {
+  .team-section .team-person .session-row.has-menu .session-menu-trigger {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .team-section .team-person .session-row.has-menu .session-row-body { padding-inline-end: var(--session-menu-slot); }
+}
+.team-people-list { display: contents; }
+.team-person-note {
+  max-inline-size: 13ch;
+  overflow: hidden;
+  padding-inline-end: var(--space-1);
+  font-weight: 400;
+  line-height: var(--font-meta-lh, 1.3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-person-picked {
+  display: inline-grid;
+  padding-inline-end: var(--space-1);
+  color: var(--accent-text);
+}
+/* A disabled account, listed on request: gray mark, disabled ink, and a
+   "Disabled" tag that says it in words. A row with no chat to reopen is inert. */
+.team-person[data-disabled] .team-person-mark { filter: grayscale(1); opacity: .55; }
+.team-person[data-disabled] :is(.session-title-text, .mobile-nav-session-title) { color: var(--control-disabled-ink); }
+.team-person-tag { margin-inline-end: var(--space-1); }
+.team-person[data-disabled] :is(.session-btn, .mobile-nav-session-main):disabled { cursor: default; }
+.team-person[data-disabled] .session-btn:disabled::before { background: none; }
+
+/* "To" on the composer card: names in the reader's own ink, nothing boxed. */
+.team-to {
+  --team-to-line: calc(var(--icon-lg) + var(--space-1));
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) 0;
+  color: var(--text-dim);
+  font-size: var(--font-label);
+  line-height: var(--team-to-line);
+}
+/* One line box for the label and every name, so they share a centre however
+   many lines the people wrap to. */
+.team-to-label { flex: none; color: var(--muted); }
+.team-to-person,
+.team-to-add { min-block-size: var(--team-to-line); }
+.team-to-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-inline-size: 0;
+}
+.team-to-person {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  color: var(--text);
+  font-weight: 550;
+}
+.team-to-mark {
+  --person-mark: var(--icon-lg);
+  margin: 0;
+  font-size: calc(var(--font-meta) - 3px);
+}
+.team-to-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-to-remove,
+.team-to-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--hit-min, auto);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.team-to-remove { margin-inline-start: calc(var(--space-1) * -1); opacity: 0; }
+.team-to-person:hover .team-to-remove,
+.team-to-remove:focus-visible { opacity: 1; }
+@media (hover: hover) {
+  .team-to-remove:hover:where(:not(:disabled)),
+  .team-to-add:hover:where(:not(:disabled)) { color: var(--text); }
+}
+.team-to-remove:focus-visible,
+.team-to-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* No hover on touch: the way to drop a person has to be on screen. */
+@media (hover: none) {
+  .team-to-remove { opacity: 1; }
+}
+
+/* Phone: the resting composer is one row; the people it is for get their own
+   line above it, and stay first when the card opens into a column. */
+.composer-mobile .composer-card > .team-to {
+  order: -1;
+  /* A whole line by its width, never by its basis: the engaged card is a
+     column, where a 100% basis is the card's height — the To line took all
+     of it, the morph grew the card to fit the rest, and so on every frame
+     until the card stood far above the screen. */
+  flex: none;
+  inline-size: 100%;
+  padding: var(--space-2) var(--space-3) 0;
+}
+/* The resting card is about as tall as the engaged one at its shortest (the
+   rail stands a little taller than the row): engaging from a shorter card
+   pushed the To line above its top edge for the first frames. */
+.composer-mobile.composer-mobile-grid.composer-collapsed[data-people-draft] .composer-card {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-block-end: var(--space-1);
+}
+/* One box in both states: the line stands out of the resting row's insets
+   (MobileComposerRail.css), so engaging neither moves nor re-wraps it. */
+.composer-mobile.composer-mobile-grid.composer-collapsed[data-people-draft] .composer-card > .team-to {
+  margin-inline: calc(var(--composer-row-inset-start, 0px) * -1) calc(var(--composer-row-inset-end, 0px) * -1);
+  inline-size: calc(100% + var(--composer-row-inset-start, 0px) + var(--composer-row-inset-end, 0px));
+}
+@media (hover: none) {
+  /* Touch controls are tap-tall, so the label's line is too: one centre. */
+  .team-to { --team-to-line: var(--hit-min, 44px); }
+  .team-to-remove,
+  .team-to-add { min-inline-size: var(--hit-min, 44px); justify-content: center; }
+  .team-to-add { justify-content: flex-start; }
+}
+
+/* A chat with people has no worktree to choose. */
+.composer[data-people-draft] .session-context-bar { display: none; }
+
+.team-hero-note {
+  max-inline-size: 44ch;
+  margin: var(--space-3) auto 0;
+  color: var(--muted);
+  font-size: var(--font-body);
+  line-height: 1.5;
+  text-align: center;
+}

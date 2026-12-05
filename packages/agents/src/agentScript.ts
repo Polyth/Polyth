@@ -11,17 +11,17 @@ const STACK_LIMIT_BYTES = 256 * 1024;
 const TIME_LIMIT_MS = 50;
 const NOTE_LIMIT = 2_000;
 
-export type ScriptDecision =
+type ScriptDecision =
   | { action: "run"; note?: string }
   | { action: "skip"; reason?: string }
   | { action: "pause"; reason?: string };
 
-export type ScriptResult =
+type ScriptResult =
   | { ok: true; decision: ScriptDecision; ms: number }
   | { ok: false; error: string; ms: number };
 
 /** What a script sees: data only, as plain JSON. */
-export interface ScriptInput {
+interface ScriptInput {
   events: Array<Pick<AgentEvent, "kind" | "at" | "outcome" | "fields"> & { source?: string }>;
   agent: {
     name: string;

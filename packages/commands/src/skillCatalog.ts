@@ -126,7 +126,7 @@ export function normalizeSkillSourceUrl(input: string): string {
   return text.replace(/^(https:\/\/(?:www\.)?github\.com\/[^/]+\/[^/]+\/tree\/[^/]+)\/.*$/i, "$1");
 }
 
-export interface RepositoryLocation {
+interface RepositoryLocation {
   archiveUrl: string;
   host: string;
   /** `owner/repo`. */
@@ -327,7 +327,7 @@ export async function indexSkillArchive(
   };
 }
 
-export interface SkillCatalogDeps {
+interface SkillCatalogDeps {
   storage(space: SpaceContext): SpaceStorage;
   skills: SkillService;
   download?: typeof downloadPublicHttps;

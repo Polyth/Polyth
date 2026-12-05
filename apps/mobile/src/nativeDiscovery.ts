@@ -21,7 +21,7 @@ interface PolythDiscoveryCapacitorPlugin {
 
 const NativePolythDiscovery = registerPlugin<PolythDiscoveryCapacitorPlugin>("PolythDiscovery");
 
-export interface NativeDiscoverySession {
+interface NativeDiscoverySession {
   stop(): Promise<void>;
 }
 

@@ -146,8 +146,6 @@
   display: grid;
   min-height: 180px;
   place-items: center;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 
 @container (max-width: 560px) {

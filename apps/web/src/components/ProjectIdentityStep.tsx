@@ -152,7 +152,7 @@ export default function ProjectIdentityStep({
             )}
           </section>
 
-          <div className="project-identity-folder">
+          <div className="project-identity-folder ui-meta">
             <Icon icon={FolderIcon} size="sm" />
             {folderPath
               ? <span title={folderPath}><bdi>{folderPath}</bdi></span>

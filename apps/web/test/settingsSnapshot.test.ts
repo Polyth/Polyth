@@ -175,7 +175,7 @@ test("a browser is unchanged: no store, nothing restored, nothing written", asyn
 
 test("a corrupt or foreign record leaves the launch exactly as it was", async () => {
   resetLocalState();
-  const { backend, records } = memoryStore();
+  const { backend } = memoryStore();
   persistence.setClientPersistenceBackend(backend);
   // Another account/connection's record is never found under this scope.
   persistence.writeClientPreference("settings-look-v1", { connectionScope: "other-server", accountId: "usr_other" }, JSON.stringify({ v: 1, savedAt: 1, ...LOOK }));
@@ -382,10 +382,12 @@ test("sign-out and account switch: another account's scope never reads this look
 
 test("a preset this build does not know keeps the current wallpaper instead of blanking it", async () => {
   resetLocalState();
+  // The default is no wallpaper at all, so stand on one the person chose.
+  setBackground("blue-hour");
   const { backend } = memoryStore();
   await remember(backend, { ...LOOK, background: "preset-from-a-newer-shell" });
   assert.equal(await sync.restoreRememberedLook(), true);
-  assert.equal(getBackground().id, DEFAULT_BACKGROUND_ID);
+  assert.equal(getBackground().id, "blue-hour");
   assert.notEqual(document.documentElement.style.getPropertyValue("--app-background-image"), "none");
   assert.equal(store.getState().settings.theme, "midnight", "the rest of the look still applies");
   // And an answer that has no wallpaper keeps the client's own, with nothing pushed.
@@ -394,7 +396,7 @@ test("a preset this build does not know keeps the current wallpaper instead of b
   sync.initSettingsSync();
   await flush();
   await flush();
-  assert.equal(getBackground().id, DEFAULT_BACKGROUND_ID);
+  assert.equal(getBackground().id, "blue-hour");
 });
 
 async function heroAdapter() {

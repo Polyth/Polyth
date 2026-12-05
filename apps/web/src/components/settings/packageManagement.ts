@@ -8,10 +8,8 @@ import { queryTokens } from "./textMatch.ts";
 export { highlightParts, queryTokens } from "./textMatch.ts";
 
 export type PackageStatusFilter = PackagesPageStatus;
-export const PACKAGE_STATUS_FILTERS: readonly PackageStatusFilter[] = ["all", "enabled", "disabled"];
-
 /** Catch-all category for descriptors that declare none. */
-export const OTHER_PACKAGE_CATEGORY = "other";
+const OTHER_PACKAGE_CATEGORY = "other";
 /** Facet order; categories absent from the data are never offered. */
 const CATEGORY_ORDER: readonly string[] = [
   "workspace", "engineering", "research", "operations", "finance", "wellbeing", "home", "system", OTHER_PACKAGE_CATEGORY,
@@ -34,19 +32,19 @@ export interface PackageFilter {
   category: string | null;
 }
 
-export interface PackageCategoryFacet {
+interface PackageCategoryFacet {
   id: string;
   /** Matches for the current query and status. */
   count: number;
 }
 
-export interface PackageFacets {
+interface PackageFacets {
   /** Per-status matches for the current query and category. */
   status: PackagesPageMatches;
   categories: PackageCategoryFacet[];
 }
 
-export function packageCategory(descriptor: PackageDescriptorDto): string {
+function packageCategory(descriptor: PackageDescriptorDto): string {
   return descriptor.category ?? OTHER_PACKAGE_CATEGORY;
 }
 

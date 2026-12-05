@@ -38,7 +38,7 @@ test("terminal rename has a touch path on the active tab only; other double-clic
   // Touch renames from one pencil on the active tab, never on every tab.
   assert.match(terminal, /t\.id === tab\?\.id && renaming !== t\.id && \(\s*<IconButton[\s\S]*?className="term-tab-rename-btn"/);
   // Double-click renames only for people who may manage the chat.
-  assert.match(sessions, /onDoubleClick=\{\(\) => \{ if \(manage && !selectMode\) \{ setTitle/);
+  assert.match(sessions, /onDoubleClick=\{\(\) => \{ if \(verbs\.rename && !selectMode\) \{ setTitle/);
   // The rename shortcut's touch alternative is the row menu (long-press,
   // context menu, or the ellipsis on the active/open row). Rename is the
   // first entry of the row's ui/Menu.
@@ -57,7 +57,7 @@ test("coarse pointers, focus, motion, radii, and empty states share polish token
   assert.match(css, /--radius-control:\s*calc\(8px \* var\(--corner-radius-scale\)\)/);
   assert.match(css, /--radius:\s*var\(--radius-control\)/);
   assert.match(css, /--motion-surface:\s*240ms/);
-  assert.match(css, /--focus-ring:\s*var\(--accent\)/);
+  assert.match(css, /--focus-ring:\s*var\(--accent-text\)/);
   assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)/s);
   assert.match(css, /\.modal\s*\{[^}]*animation:\s*rise var\(--motion-surface\) var\(--motion-ease\)/s);
   assert.match(css, /\.empty-state\s*\{[^}]*animation:\s*empty-state-enter var\(--motion-surface\)/s);

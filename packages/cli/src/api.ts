@@ -38,14 +38,14 @@ export interface SessionEvent {
   ignorable?: boolean;
 }
 
-export interface ReplayPage {
+interface ReplayPage {
   events: SessionEvent[];
   cursor: number;
   highWater: number;
   complete: boolean;
 }
 
-export interface SummaryPage {
+interface SummaryPage {
   sessions: SessionSummary[];
   next?: { updatedAt: number; id: string };
   complete: boolean;

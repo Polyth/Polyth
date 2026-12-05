@@ -30,6 +30,8 @@ html[data-theme-style="fluent"] {
   --control-h: 36px;
   --control-h-lg: 40px;
   --control-pad-x-sm: 8px;
+  /* A menu row's text sits 11px in (see the menu rows below). */
+  --menu-item-inset: 11px;
   --control-pad-x: 12px;
 
   /* Control state changes are near-instant; surfaces decelerate on the
@@ -108,10 +110,10 @@ html[data-theme-style="fluent"][data-appearance="dark"] {
 }
 
 /* Interface font: Segoe UI Variable where Windows has it. Only the default
-   faces (Open Sans now, Inter for older profiles) yield to it; an explicitly
-   chosen font keeps its place, and without Segoe the stack falls through to
-   the chosen one. The setting is an inline style on <html>, so html keeps a
-   copy and body prepends Segoe to it (a property cannot reference itself). */
+   face yields to it; an explicitly chosen font keeps its place, and without
+   Segoe the stack falls through to the chosen one. The setting is an inline
+   style on <html>, so html keeps a copy and body prepends Segoe to it (a
+   property cannot reference itself). */
 html[data-theme-style="fluent"] { --fluent-font-chosen: var(--ui-font-family); }
 html[data-theme-style="fluent"][data-font="theme"] body {
   --ui-font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", var(--fluent-font-chosen);
@@ -167,12 +169,12 @@ html[data-theme-style="fluent"] :is(.ui-popover, .picker-pop, .menu-popup) {
 html[data-theme-style="fluent"] .menu-popup { padding: var(--space-1); }
 /* 30px rows on a 2px gap: the 32px pitch of the Windows context menu. The
    shared icon column is wider here: a row's inset 11px + glyph + 12px gap. */
-html[data-theme-style="fluent"] .ui-menu { --menu-row-gap: 2px; --menu-leading-column: calc(11px + var(--icon-sm) + 12px); }
+html[data-theme-style="fluent"] .ui-menu { --menu-row-gap: 2px; --menu-leading-column: calc(var(--menu-item-inset) + var(--icon-sm) + 12px); }
 html[data-theme-style="fluent"] .ui-menu-item {
   position: relative;
   gap: 12px;
   min-height: max(30px, var(--hit-min));
-  padding: 0 11px;
+  padding: 0 var(--menu-item-inset);
   border-radius: var(--radius-control);
   font-weight: 400;
 }
@@ -186,7 +188,6 @@ html[data-theme-style="fluent"] .ui-menu-item-detail { color: var(--text-dim); }
 /* Menu separators group commands, so they stay even when interface borders
    are hidden: a divider stroke as wide as the rows, 4px clear of each. */
 html[data-theme-style="fluent"] .ui-menu .ui-separator--horizontal { margin: 2px 0; background: var(--fluent-stroke-divider); }
-html[data-theme-style="fluent"] .menu-sep { margin: 4px 0; background: var(--fluent-stroke-divider); }
 html[data-theme-style="fluent"] .menu-popup button {
   min-height: 32px; padding: 0 11px; gap: 12px;
   border-radius: var(--radius-control); color: var(--text); font-size: var(--font-label);
@@ -194,12 +195,6 @@ html[data-theme-style="fluent"] .menu-popup button {
 @media (hover: hover) {
   html[data-theme-style="fluent"] .menu-popup button:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
 }
-/* Keyboard accelerators are plain secondary text in Windows, not keycaps. */
-html[data-theme-style="fluent"] .menu-kbd {
-  padding: 0; border: 0; background: none;
-  color: var(--text-dim); font: 400 var(--font-meta)/1 var(--ui-font-family);
-}
-
 
 html[data-theme-style="fluent"] .dialog-panel {
   border-color: var(--fluent-stroke-surface);
@@ -362,7 +357,7 @@ html[data-theme-style="fluent"] :is(.seg, .ui-tabs) {
   border-radius: var(--radius-control);
   background: var(--fluent-fill-alt);
 }
-html[data-theme-style="fluent"] :is(.seg button, .ui-tab) {
+html[data-theme-style="fluent"] :is(.seg button, .seg label, .ui-tab) {
   position: relative;
   border: 1px solid transparent;
   border-radius: calc(var(--radius-control) - 1px);
@@ -370,25 +365,25 @@ html[data-theme-style="fluent"] :is(.seg button, .ui-tab) {
   font-weight: 400;
 }
 @media (hover: hover) {
-  html[data-theme-style="fluent"] :is(.seg button, .ui-tab):hover:where(:not(:disabled)) {
+  html[data-theme-style="fluent"] :is(.seg button, .seg label, .ui-tab):hover:where(:not(:disabled)) {
     color: var(--text);
     background: var(--surface-overlay-hover);
   }
 }
-html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .ui-tab--selected) {
+html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .seg label.on, .ui-tab--selected) {
   color: var(--text);
   background: var(--fluent-fill-control);
   border-color: var(--fluent-edge-top) var(--fluent-stroke-control) var(--fluent-edge-bottom);
   box-shadow: none;
 }
 @media (hover: hover) {
-  html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .ui-tab--selected):hover:where(:not(:disabled)) {
+  html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .seg label.on, .ui-tab--selected):hover:where(:not(:disabled)) {
     color: var(--text);
     background: var(--fluent-fill-control-hover);
     box-shadow: none;
   }
 }
-html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .ui-tab--selected)::after {
+html[data-theme-style="fluent"] :is(.seg button.active, .seg button.on, .seg label.on, .ui-tab--selected)::after {
   content: "";
   position: absolute;
   inset-block-end: 1px;
@@ -462,9 +457,11 @@ html[data-theme-style="fluent"] .composer-card {
   background-clip: padding-box;
   box-shadow: var(--shadow-md);
 }
+/* Fluent's field underline stays, in neutral ink: the composer's focus is
+   the caret, and accent is left for Send. */
 html[data-theme-style="fluent"] .composer-card:focus-within {
-  border-color: var(--contour) var(--contour) var(--accent);
-  box-shadow: var(--shadow-md), inset 0 -1px 0 var(--accent);
+  border-color: var(--contour) var(--contour) var(--hair-strong);
+  box-shadow: var(--shadow-md), inset 0 -1px 0 var(--hair-strong);
 }
 /* Fluent floats the phone composer on its shadow too; the top islands are the
    same floating glass, so they take the composer's contour and shadow. */
@@ -497,35 +494,37 @@ html[data-theme-style="fluent"] ::selection { background: var(--accent); color: 
    the checkbox, a control's elevation edge and a flyout's surface stroke
    identify the thing itself, so they stay. The transcript's inline Stop is
    not a push button: its red line is what identifies it (styles.css). */
+@layer appearance { /* cascade layers: docs/dev/styles.md */
 html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ui-tooltip, .dialog-panel) {
-  border-color: var(--fluent-stroke-surface) !important;
+  border-color: var(--fluent-stroke-surface);
 }
-html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-btn--quiet, .ui-btn--danger:not(.execution-stop), .ui-icon-btn--quiet, .seg button.active, .seg button.on, .ui-tab--selected):not(:disabled) {
-  border-color: var(--fluent-edge-top) var(--fluent-stroke-control) var(--fluent-edge-bottom) !important;
+html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-btn--quiet, .ui-btn--danger:not(.execution-stop), .ui-icon-btn--quiet, .seg button.active, .seg button.on, .seg label.on, .ui-tab--selected):not(:disabled) {
+  border-color: var(--fluent-edge-top) var(--fluent-stroke-control) var(--fluent-edge-bottom);
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .ui-btn--primary:not(:disabled) {
-  border-color: var(--fluent-on-accent-edge-top) var(--fluent-on-accent-edge-top) var(--fluent-on-accent-edge-bottom) !important;
+  border-color: var(--fluent-on-accent-edge-top) var(--fluent-on-accent-edge-top) var(--fluent-on-accent-edge-bottom);
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.seg, .ui-tabs) {
-  border-color: var(--fluent-stroke-control) !important;
+  border-color: var(--fluent-stroke-control);
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-input, .ui-textarea, .sel select, .ui-field-well):not(:where(.ui-field-well, .ui-field-frame) *) {
-  border-color: var(--fluent-stroke-control) var(--fluent-stroke-control) var(--fluent-stroke-strong) !important;
+  border-color: var(--fluent-stroke-control) var(--fluent-stroke-control) var(--fluent-stroke-strong);
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-input, .ui-textarea, .sel select):not(:where(.ui-field-well, .ui-field-frame) *):is(:focus, :focus-visible),
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .ui-field-well:focus-within {
-  border-color: var(--fluent-stroke-control) var(--fluent-stroke-control) var(--accent) !important;
+  border-color: var(--fluent-stroke-control) var(--fluent-stroke-control) var(--accent);
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .ui-checkbox-box,
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .switch-track {
-  border-color: var(--fluent-stroke-strong) !important;
+  border-color: var(--fluent-stroke-strong);
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .ui-checkbox input:checked + .ui-checkbox-box,
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .switch:is([aria-checked="true"], [data-checked="true"]) .switch-track {
-  border-color: var(--accent) !important;
+  border-color: var(--accent);
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] .composer-card:focus-within {
-  border-color: var(--contour) var(--contour) var(--accent) !important;
+  border-color: var(--contour) var(--contour) var(--hair-strong);
+}
 }
 
 /* Disabled controls keep the shared neutral look (styles.css, !important). */

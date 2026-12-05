@@ -937,12 +937,6 @@ export function editorGroupCount(): number {
   return groups.size;
 }
 
-export function editorActiveBinding(groupId: string): { ref: ResourceRef; generation: number } | null {
-  const active = groups.get(groupId)?.active;
-  if (!active) return null;
-  return { ref: active.ref, generation: active.generation };
-}
-
 export function retainedStateCount(): number {
   return states.size;
 }
@@ -1002,7 +996,7 @@ export function peekRetainedState(ref: ResourceRef): RetainedState | null {
   return states.get(retainedKey(ref)) ?? null;
 }
 
-export function editorSelection(docKey: string): { text: string; startLine: number; endLine: number } | null {
+function editorSelection(docKey: string): { text: string; startLine: number; endLine: number } | null {
   const retained = states.get(docKey);
   const state = retained?.state;
   if (!state) return null;

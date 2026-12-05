@@ -6,7 +6,7 @@
 const COUNTRY_ALIASES: Readonly<Record<string, string>> = { uk: "GB" };
 const LANGUAGE_ALIASES: Readonly<Record<string, string>> = { br: "pt", jp: "ja", kr: "ko" };
 
-export interface RegionLocale {
+interface RegionLocale {
   /** ISO 3166-1 alpha-2, upper case. */
   country: string;
   /** ISO 639-1, lower case. */

@@ -4,7 +4,7 @@ import { isImeComposing } from "../input/editorCore.ts";
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "OS", "CapsLock", "Fn", "FnLock", "AltGraph", "Hyper", "Super"]);
 
-export interface DismissibleMenuOptions {
+interface DismissibleMenuOptions {
   open: boolean;
   menuRef: RefObject<HTMLElement | null>;
   triggerRef: RefObject<HTMLElement | null>;

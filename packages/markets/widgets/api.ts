@@ -21,7 +21,7 @@ import type { MarketWatchlists } from "../src/watchlists.ts";
 
 const transport = createApiTransport();
 
-export interface MarketQuoteBatch {
+interface MarketQuoteBatch {
   items: MarketDataResult<MarketQuote>[];
   errors: Array<{ symbol: string; message: string }>;
 }

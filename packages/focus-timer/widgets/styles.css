@@ -221,8 +221,6 @@
   flex: none;
   align-items: center;
   gap: 2px;
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -341,8 +339,6 @@
 }
 .focus-timer[data-status="paused"] .focus-timer-time { color: var(--text-dim); }
 .focus-timer-status {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
   line-height: var(--font-meta-lh);
 }
@@ -400,8 +396,6 @@
   margin-block-end: -2px;
 }
 .focus-timer-edit-caption {
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: var(--font-meta-lh);
 }
@@ -741,15 +735,11 @@
 }
 .focus-timer-section-title {
   margin: 0 0 var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   font-weight: 600;
   line-height: var(--font-meta-lh);
 }
 .focus-timer-section-hint {
   margin: -2px 0 var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .focus-timer-section-body {
@@ -779,8 +769,6 @@
 .focus-timer-step-more { flex: none; color: var(--muted); }
 .focus-timer-cycle-note {
   margin: 2px 0 var(--space-1);
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .focus-timer-steps {
@@ -903,8 +891,6 @@
   line-height: 1.3;
 }
 .focus-timer-row-hint {
-  color: var(--muted);
-  font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .focus-timer-stepper {
@@ -954,8 +940,6 @@
 }
 .focus-timer-step-unit {
   min-inline-size: 2ch;
-  color: var(--muted);
-  font-size: var(--font-meta);
 }
 .focus-timer-sound {
   display: flex;

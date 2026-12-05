@@ -50,7 +50,10 @@ const contents: Record<string, string> = {
   const u = new URL(String(url), "http://localhost:3000");
   const p = u.searchParams.get("path") ?? "";
   const body: unknown = u.pathname === "/api/files/read"
-    ? { path: p, content: contents[p] ?? "", truncated: false, revision: "r1" }
+    // The server answers a binary (here a PDF) read without its text.
+    ? p.endsWith(".pdf")
+      ? { path: p, content: "", truncated: false, tooLarge: true, revision: "r1" }
+      : { path: p, content: contents[p] ?? "", truncated: false, revision: "r1" }
     : u.pathname === "/api/files/stat"
       ? { path: p, kind: "file", size: 1, revision: "r1" }
       : {};
@@ -323,6 +326,22 @@ test("CSV opens as a sortable, filterable table; SVG previews as an image", asyn
     assert.equal(svg.container.querySelector("iframe"), null);
   } finally {
     await svg.unmount();
+  }
+});
+
+test("a PDF fills the pane in its own frame, not a centred 300×150 box", async () => {
+  resetDocsForTest();
+  const pdf = await mountFile("docs/brief.pdf");
+  try {
+    const frame = pdf.container.querySelector<HTMLIFrameElement>(".editor-body.editor-pdf > iframe.editor-pdf-frame");
+    assert.ok(frame, "the PDF opens in the pane-filling frame");
+    const src = frame!.getAttribute("src") ?? "";
+    assert.match(src, /\/api\/files\/raw\?/);
+    assert.match(src, /brief\.pdf#navpanes=0&view=FitH$/, "opens at page width without the thumbnail column");
+    assert.equal(frame!.getAttribute("title"), "docs/brief.pdf");
+    assert.equal(pdf.container.querySelector(".editor-media"), null, "not the centred media box that video and audio use");
+  } finally {
+    await pdf.unmount();
   }
 });
 

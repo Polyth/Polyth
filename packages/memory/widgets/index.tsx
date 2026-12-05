@@ -69,8 +69,20 @@ export default defineWebPackage((host) => () => {
       </MemoryUiContext.Provider>
     ),
   });
+  // Early in the first-open tour: what memory is for and where it lives
+  // (each project's menu → Project settings → Memory, in the project list).
+  const unregisterIntro = host.onboarding?.registerShellIntroStep?.({
+    id: "memory.where",
+    after: "start",
+    title: "memory.intro.title",
+    body: "memory.intro.body",
+    anchors: [".sidebar:not(.collapsed) .sidebar-expanded-shell", ".sidebar-collapsed-rail", ".header-drawer-btn"],
+    prefer: "right",
+    phone: { body: "memory.intro.phoneBody", anchors: [".mobile-float-navigation"] },
+  });
   return () => {
     unregister();
+    unregisterIntro?.();
     for (const dispose of slots) dispose();
   };
 });

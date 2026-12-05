@@ -4,7 +4,7 @@
 import { join } from "node:path";
 import { createSmallModelCliRunner, type SmallModelCliRunner } from "@polyth/harness-runtime";
 
-export interface CodexSmallModelRunnerOptions {
+interface CodexSmallModelRunnerOptions {
   command: string;
   cwd: string;
   env?: NodeJS.ProcessEnv;

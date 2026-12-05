@@ -14,7 +14,7 @@ import { textArg } from "../system.ts";
 const enc = encodeURIComponent;
 const ACTIVE = new Set(["working", "reconciling", "waiting"]);
 
-export const attentionBadge = (o: Output, s: SessionSummary): string => {
+const attentionBadge = (o: Output, s: SessionSummary): string => {
   const a = s.attention;
   if (!a) return "";
   const parts: string[] = [];
@@ -147,7 +147,7 @@ export const log: Command = {
 
 /** Stream (or silently await) the turn our message starts. Resolves when
  *  the first turn that begins at/after our user message stops. */
-export async function awaitTurn(
+async function awaitTurn(
   ctx: Context,
   client: Client,
   sessionId: string,

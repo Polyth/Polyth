@@ -6,7 +6,7 @@
 // wore a hard focus ring until the next tap. CSS reads this flag to keep the
 // ring for keyboard navigation while dropping it after a pointer or touch.
 
-export type InputModality = "pointer" | "keyboard";
+type InputModality = "pointer" | "keyboard";
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "AltGraph"]);
 

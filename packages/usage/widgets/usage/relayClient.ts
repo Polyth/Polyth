@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { sessionFetch } from "@polyth/session/web-api";
 import { tr } from "../../../../apps/web/src/i18n/index.ts";
 
-/** The slice of `/api/harnesses/relays` the Limits page reads. Mirrors
+/** The slice of `/api/harness-relay/relays` the Limits page reads. Mirrors
  *  `RelayView` of `@polyth/harness-runtime/relay`; kept structural so Usage
  *  does not depend on that package. */
 export interface UsageRelayMember {
@@ -31,9 +31,9 @@ export const withDefaultName = (relay: UsageRelay): UsageRelay => ({
 
 /** Relays the person may see. A server without Relay (404) or a paired device
  *  without access (403) yields none. */
-export async function requestUsageRelays(signal?: AbortSignal): Promise<UsageRelay[]> {
+async function requestUsageRelays(signal?: AbortSignal): Promise<UsageRelay[]> {
   try {
-    const body = await sessionFetch<{ relays?: UsageRelay[] }>("/api/harnesses/relays", signal ? { signal } : undefined);
+    const body = await sessionFetch<{ relays?: UsageRelay[] }>("/api/harness-relay/relays", signal ? { signal } : undefined);
     return Array.isArray(body?.relays) ? body.relays.map(withDefaultName) : [];
   } catch {
     return [];
@@ -68,6 +68,19 @@ export function nextRefill(relay: UsageRelay): { at: number; member: UsageRelayM
     .filter((member) => member.state === "exhausted" || member.state === "skipped" ? member.refillsAt !== undefined : false)
     .map((member) => ({ at: member.refillsAt!, member }));
   return candidates.sort((a, b) => a.at - b.at)[0];
+}
+
+/** Harnesses whose accounts a Relay card already shows: the included members
+ *  of every Relay that rotates (two or more included accounts). A Relay of one
+ *  account rotates nothing, so that account keeps its own card. */
+export function relayMemberHarnesses(relays: readonly UsageRelay[]): Set<string> {
+  const ids = new Set<string>();
+  for (const relay of relays) {
+    const members = includedMembers(relay);
+    if (members.length < 2) continue;
+    for (const member of members) ids.add(member.harnessId);
+  }
+  return ids;
 }
 
 /** Badge data for the per-account card of one harness. */

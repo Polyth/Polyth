@@ -32,11 +32,11 @@ import {
 import { accountsDecidingFor, type SessionAccountDeps } from "./failedStartupCleanup.ts";
 
 /** Cleanup is routine housekeeping; an hour is fresh enough for a period counted in days. */
-export const EXPIRED_SESSION_SWEEP_INTERVAL_MS = 60 * 60_000;
+const EXPIRED_SESSION_SWEEP_INTERVAL_MS = 60 * 60_000;
 /** Boot recovery settles first, so the first pass judges sessions by real state. */
-export const EXPIRED_SESSION_FIRST_SWEEP_DELAY_MS = 10 * 60_000;
+const EXPIRED_SESSION_FIRST_SWEEP_DELAY_MS = 10 * 60_000;
 /** A changed choice applies soon, with time to take back a slip of the finger. */
-export const EXPIRED_SESSION_SETTINGS_SWEEP_DELAY_MS = 30_000;
+const EXPIRED_SESSION_SETTINGS_SWEEP_DELAY_MS = 30_000;
 /** Each archive or delete rereads a project's rows and may retire a runtime, and
  *  a first pass can have hundreds to do. Pacing leaves the server responsive. */
 const EXPIRED_SESSION_PAUSE_MS = 100;
@@ -105,7 +105,7 @@ export function autoCleanupPreference(settings: unknown, projectId?: string): Ex
   return legacyPreference(record);
 }
 
-export interface ArchivePurgePreference {
+interface ArchivePurgePreference {
   days: number;
   /** Archived trees still holding an isolated checkout stay unless `false`. */
   skipIsolated: boolean;
@@ -125,7 +125,7 @@ export function archivePurgePreference(settings: unknown, projectId: string): Ar
 }
 
 /** Every archive purge one person turned on, keyed by project. */
-export function archivePurgeChoices(settings: unknown): Record<string, ArchivePurgePreference> {
+function archivePurgeChoices(settings: unknown): Record<string, ArchivePurgePreference> {
   const choices: Record<string, ArchivePurgePreference> = {};
   for (const projectId of Object.keys(projectEntries(settings as SettingsRecord))) {
     const preference = archivePurgePreference(settings, projectId);
@@ -136,7 +136,7 @@ export function archivePurgeChoices(settings: unknown): Record<string, ArchivePu
 
 /** Every choice one person made that turns cleanup on somewhere, keyed by
  *  project, with the older global choice under `*`. */
-export function autoCleanupChoices(settings: unknown): Record<string, ExpiredCleanupPreference> {
+function autoCleanupChoices(settings: unknown): Record<string, ExpiredCleanupPreference> {
   const record = settings as SettingsRecord;
   const choices: Record<string, ExpiredCleanupPreference> = {};
   const legacy = legacyPreference(record);
@@ -148,7 +148,7 @@ export function autoCleanupChoices(settings: unknown): Record<string, ExpiredCle
   return choices;
 }
 
-export interface ExpiredSessionPolicy {
+interface ExpiredSessionPolicy {
   /** The shortest period anyone in the Space opted into; undefined when nobody did. */
   shortestDays(spaceId: string): number | undefined;
   /** What may happen to this session (tree). A session with no recorded account
@@ -246,7 +246,7 @@ export interface ExpiredSessionSource {
   queueList?(sessionId: string): Promise<QueueItemDto[]>;
 }
 
-export interface ExpiredSweepResult {
+interface ExpiredSweepResult {
   scanned: number;
   archived: string[];
   deleted: string[];
@@ -465,7 +465,7 @@ async function purgeOldArchives(
   }
 }
 
-export interface ExpiredSessionCleanup {
+interface ExpiredSessionCleanup {
   /** Tell the sweep an account's settings changed; a changed choice runs soon. */
   settingsChanged(userId: string, settings: unknown): void;
   /** Stop scheduling and wait for a pass in flight. */

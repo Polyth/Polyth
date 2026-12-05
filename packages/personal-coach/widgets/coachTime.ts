@@ -68,7 +68,7 @@ function addDays(dateKey: string, days: number): string {
 /** Resolve a wall-clock time in the Coach profile timezone to an epoch value.
  * Two offset passes keep targets correct across DST boundaries without making
  * the package depend on the browser/device timezone. */
-export function coachLocalEpoch(dateKey: string, minuteOfDay: number, timeZone: string): number {
+function coachLocalEpoch(dateKey: string, minuteOfDay: number, timeZone: string): number {
   const [year, month, day] = dateKey.split("-").map(Number);
   if (!year || !month || !day) throw new Error("invalid Coach date");
   const minute = Math.max(0, Math.min(1439, Math.trunc(minuteOfDay)));

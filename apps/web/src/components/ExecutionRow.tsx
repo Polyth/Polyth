@@ -765,11 +765,11 @@ export function SubagentWork({ sessionId, status }: { sessionId: string; status:
     <div className="execution-subagent-work" aria-label={tr("execution.subagentWork")}>
       <ol className="execution-subagent-trail">
         {trail.length === 0
-          ? <li className="execution-subagent-trail-empty">{tr("execution.waitingForSubagent")}</li>
+          ? <li className="execution-subagent-trail-empty ui-meta">{tr("execution.waitingForSubagent")}</li>
           : trail.map((entry) => (
             <li key={entry.seq} data-role={entry.role}>
               <span className="execution-subagent-trail-role">{tr(TRAIL_ROLE[entry.role])}</span>
-              <span className="execution-subagent-trail-text">{entry.text}</span>
+              <span className="execution-subagent-trail-text ui-ellipsis">{entry.text}</span>
             </li>
           ))}
       </ol>
@@ -851,9 +851,9 @@ function SubagentDetail({ subagent }: { subagent: Subagent }) {
       <span className="execution-subagent-branch" aria-hidden="true"><Icon.hierarchy /></span>
       <div>
         <strong>{subagent.label}</strong>
-        <span className={`execution-subagent-state ${status}`}>{statusLabel}</span>
+        <span className={`execution-subagent-state ui-meta ui-ellipsis ${status}`}>{statusLabel}</span>
         {subagent.currentTask && <p>{subagent.currentTask}</p>}
-        <dl className="execution-subagent-meta">
+        <dl className="execution-subagent-meta ui-meta">
           <div><dt>{tr("execution.model")}</dt><dd>{inheritedModel ? tr("execution.modelInherited", { model: modelLabel }) : modelLabel}</dd></div>
           <div><dt>{tr("execution.parent")}</dt><dd>{parentLabel}</dd></div>
         </dl>
@@ -996,9 +996,11 @@ export function useExecutionSummary(message: ToolMsg | undefined, sessionIdProp?
   const presentation = useMemo(() => message ? executionPresentation(message, {
     sessionTitle: (id) => sessions.find((session) => session.id === id || session.backendSessionId === id)?.title,
   }) : null, [message, message?.rev, sessions]);
+  // A running step reads in progress ("Searching"), a settled one as done.
+  const active = message?.status === "pending" || message?.status === "running";
   const words = useMemo(
-    () => presentation ? executionSummaryWords(presentation, projectRoot) : null,
-    [presentation, projectRoot],
+    () => presentation ? executionSummaryWords(presentation, projectRoot, active) : null,
+    [presentation, projectRoot, active],
   );
   if (!presentation || !words) return null;
   return {
@@ -1170,10 +1172,12 @@ export function ExecutionRow({
   const stats = presentation.stats;
   const elapsed = fmtMs(Math.max(0, (message.finishTime ?? Date.now()) - message.time));
   const webUrl = typeof message.input.url === "string" ? message.input.url : undefined;
-  const summaryTitle = pathParts?.filename ?? presentation.label;
+  // A running step reads in progress ("Searching"), a settled one as done.
+  const actionLabel = status === "pending" || status === "running" ? presentation.activeLabel : presentation.label;
+  const summaryTitle = pathParts?.filename ?? actionLabel;
   const image = isImagePath(presentation.path) && !presentation.files?.length;
   const summaryPreview = pathParts
-    ? [presentation.label, pathParts.directory].filter(Boolean).join(" · ")
+    ? [actionLabel, pathParts.directory].filter(Boolean).join(" · ")
     : presentation.preview;
   const typedPreview = usePrintText(summaryPreview, entering);
   const hasOutput = Boolean(message.output?.trim());
@@ -1227,7 +1231,10 @@ export function ExecutionRow({
                 add: stats.add,
                 del: stats.del,
               })
-              : tr(open ? "execution.collapseSummary" : "execution.expandSummary", { title: summaryTitle, preview: summaryPreview })}
+              : summaryPreview
+                ? tr(open ? "execution.collapseSummary" : "execution.expandSummary", { title: summaryTitle, preview: summaryPreview })
+                // A step with no detail ("Took a screenshot") has no colon to follow.
+                : tr(open ? "execution.collapseTitle" : "execution.expandTitle", { title: summaryTitle })}
             onClick={() => setOpen((value) => !value)}
           >
             <span className="tool-icon execution-icon" aria-hidden="true"><ExecutionIcon kind={presentation.kind} image={image} mcp={presentation.mcp?.icon} /></span>
@@ -1369,7 +1376,7 @@ export function ComposerShellRow({ message, entering = false, leaving = false }:
       >
         <header className="composer-shell-head">
           <span className="composer-shell-icon" aria-hidden="true"><Icon.term /></span>
-          <span className="composer-shell-label">{label}</span>
+          <span className="composer-shell-label ui-ellipsis">{label}</span>
           <StatusMark message={shown} />
         </header>
         <CommandTerminal

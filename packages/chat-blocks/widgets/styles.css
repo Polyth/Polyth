@@ -106,14 +106,14 @@
 .chat-block-link:focus-visible { outline: none; }
 /* A URL inside running cell text, styled like an answer's prose link. */
 .chat-block .chat-block-inline-link {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
   text-decoration-color: var(--accent-line);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
   overflow-wrap: anywhere;
 }
-.chat-block .chat-block-inline-link:hover { color: var(--accent-hi); text-decoration-color: currentColor; }
+.chat-block .chat-block-inline-link:hover { color: var(--accent-text); text-decoration-color: currentColor; }
 
 /* The block renders inside an assistant bubble, whose prose rules indent
    lists (`.bubble :is(ul, ol):not(.md-task-list)`) and space list items.
@@ -632,7 +632,7 @@ th[aria-sort="descending"] .chat-block-sort svg { opacity: 1; }
   inline-size: 100%;
   block-size: 28px;
   margin-block-start: var(--space-2);
-  color: var(--accent);
+  color: var(--accent-text);
   overflow: visible;
 }
 .chat-block-stat:has(.chat-block-delta.is-down) .chat-block-spark { color: var(--red); }
@@ -854,7 +854,7 @@ th[aria-sort="descending"] .chat-block-sort svg { opacity: 1; }
 .chat-block-zero { stroke: var(--hair-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chat-block-line {
   fill: none;
-  stroke: var(--chat-block-series, var(--accent));
+  stroke: var(--chat-block-series, var(--accent-text));
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -921,7 +921,7 @@ th[aria-sort="descending"] .chat-block-sort svg { opacity: 1; }
 .chat-block-donut-track { fill: none; stroke: var(--sunken); stroke-width: 5.5; }
 .chat-block-donut-slice {
   fill: none;
-  stroke: var(--chat-block-series, var(--accent));
+  stroke: var(--chat-block-series, var(--accent-text));
   stroke-width: 5.5;
   transition: opacity var(--motion-fast) var(--motion-ease);
 }
@@ -1087,7 +1087,7 @@ button.chat-block-compare-head:disabled { opacity: 1; filter: none; cursor: defa
 .chat-block-step.is-skip .chat-block-step-mark { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--faint); }
 .chat-block-step.is-doing .chat-block-step-mark {
   background: var(--accent);
-  color: var(--bg);
+  color: var(--accent-ink);
   animation: chat-block-pulse 1.8s var(--motion-ease) infinite;
 }
 @keyframes chat-block-pulse {
@@ -1111,7 +1111,7 @@ html[data-reduce-animations="true"] .chat-block-step.is-doing .chat-block-step-m
   line-height: var(--font-response-meta-lh);
   font-weight: 500;
 }
-.chat-block-step.is-doing .chat-block-step-state { color: var(--accent); }
+.chat-block-step.is-doing .chat-block-step-state { color: var(--accent-text); }
 .chat-block-step.is-fail .chat-block-step-state { color: var(--red); }
 .chat-block-step-detail {
   min-width: 0;
@@ -1255,6 +1255,26 @@ html[data-reduce-animations="true"] :is(.chat-block-enter, .chat-block-pending) 
   color-scheme: normal;
   transition: block-size var(--motion-fast) var(--motion-ease);
 }
+/* The frame and the layers other packages put over it (a comment mode). A
+   layer covers the page's content box, so it sits inside the frame's border;
+   it takes no pointer itself and its own parts opt in. */
+.chat-block-page-stage { position: relative; }
+.chat-block-page-layer {
+  position: absolute;
+  inset: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.chat-block-page-mode[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-wash); }
+/* Narrow: the label goes and the button is the icon alone, centred. */
+@container (max-width: 420px) {
+  .chat-block-page-mode { gap: 0; padding-inline: 0; aspect-ratio: 1; }
+  .chat-block-page-mode .ui-btn-label { display: none; }
+}
+@media (max-width: 420px) {
+  .chat-block-page-mode { gap: 0; padding-inline: 0; aspect-ratio: 1; }
+  .chat-block-page-mode .ui-btn-label { display: none; }
+}
 .chat-block-page-drawing {
   display: flex;
   align-items: center;
@@ -1282,7 +1302,7 @@ html[data-reduce-animations="true"] :is(.chat-block-enter, .chat-block-pending) 
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-card);
   background: var(--panel);
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: var(--font-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1307,6 +1327,14 @@ html[data-reduce-animations="true"] :is(.chat-block-enter, .chat-block-pending) 
   overflow-wrap: anywhere;
 }
 .chat-block-page-dialog .ui-dialog-body { display: flex; padding: 0; }
+.chat-block-page-dialog .chat-block-page-stage,
+.chat-block--page:fullscreen .chat-block-page-stage {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+}
+.chat-block-page-dialog .chat-block-page-layer,
+.chat-block--page:fullscreen .chat-block-page-layer { inset: 0; }
 .chat-block-page-dialog .chat-block-page-frame {
   flex: 1;
   max-block-size: none;

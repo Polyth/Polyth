@@ -107,6 +107,38 @@ test("IsolationListBadge names Isolated when isolation is present and is absent 
   }
 });
 
+test("IsolationListBadge turns the lock into a spinner while the row menu merges, then lands as merged", async () => {
+  const { markIntegrating, markIntegrationLanded, clearIntegration } = await import("../widgets/isolationIntegrating.ts");
+  const session = projection("list-badge-integrating", { ...base, state: "merge-ready" });
+  seedSessionCache(session);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(IsolationListBadge, { sessionId: session.id })); await wait(); });
+    assert.equal(container.querySelector(".isolation-list-badge")?.getAttribute("aria-label"), tr("isolation.isolated"));
+    await act(async () => { markIntegrating(session.id, "main"); await wait(); });
+    const busy = container.querySelector(".isolation-list-badge.is-integrating");
+    assert.ok(busy?.querySelector(".ui-spinner"));
+    assert.equal(busy?.getAttribute("aria-label"), tr("isolation.integratingInto", { branch: "main" }));
+    // Cleanup may already have dropped isolation and the merge receipt.
+    await act(async () => {
+      seedSessionCache({ id: session.id, projectId: "ui-test", title: "t", status: "idle", createdAt: 1, updatedAt: 2 });
+      markIntegrationLanded(session.id, "main");
+      await wait();
+    });
+    const landed = container.querySelector(".isolation-list-badge.is-merged.is-landed");
+    assert.ok(landed?.querySelector("svg"));
+    assert.equal(landed?.getAttribute("aria-label"), tr("isolation.mergedIntoBranch", { branch: "main" }));
+    await act(async () => { clearIntegration(session.id); await wait(); });
+    assert.equal(container.querySelector(".isolation-list-badge"), null);
+  } finally {
+    clearIntegration(session.id);
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
 test("IsolationListBadge marks a merged session with the branch it merged into", async () => {
   const merged: SessionProjection = {
     id: "list-badge-merged", projectId: "ui-test", title: "merged", status: "idle", createdAt: 1, updatedAt: 1,
@@ -298,7 +330,7 @@ test("a chat whose runtime is still recovering keeps a blocked card instead of v
     const text = mounted.container.textContent ?? "";
     assert.ok(text.includes(tr("isolation.runtimeRecovering")));
     assert.ok(text.includes(tr("isolation.runtimeRecoveringDetail")));
-    assert.ok(mounted.container.querySelector(".isolation-card--warn"));
+    assert.ok(mounted.container.querySelector('.isolation-card[data-tone="warning"]'));
     assert.equal(buttons(mounted.container).some((b) => b.textContent === tr("isolation.integrateInto", { branch: base.targetBranch })), false);
     assert.ok(buttons(mounted.container).some((b) => b.textContent === tr("isolation.reviewChanges") && !b.disabled));
   } finally {
@@ -374,7 +406,8 @@ test("resolve with AI is one action; the card steps aside while the agent resolv
   });
   let resolved = 0;
   let merged = 0;
-  api.isolationResolve = async (id) => { resolved++; return { sessionId: id }; };
+  const resolveInputs: unknown[] = [];
+  api.isolationResolve = async (id, input) => { resolved++; resolveInputs.push(input); return { sessionId: id }; };
   api.isolationMerge = (async (id: string) => {
     merged++;
     return { session: projection(id, isolation) };
@@ -383,8 +416,20 @@ test("resolve with AI is one action; the card steps aside while the agent resolv
   try {
     const resolveButtons = buttons(mounted.container).filter((b) => /resolve/iu.test(b.textContent ?? ""));
     assert.deepEqual(resolveButtons.map((b) => b.textContent), [tr("isolation.resolveAndProceed")]);
+    // The resolve's model is one quiet row of the card: the composer's model
+    // chip, closed, reading as the chat's own model.
+    const modelRow = mounted.container.querySelector(".isolation-model .ui-dock-card-row");
+    assert.ok(modelRow, "the conflict card offers the resolve's model");
+    const modelChip = modelRow.querySelector<HTMLButtonElement>(".model-picker-trigger");
+    assert.ok(modelChip, "the row's control is the composer's model picker");
+    assert.equal(modelChip.getAttribute("aria-expanded"), "false");
+    assert.ok(modelRow.textContent?.includes(tr("isolation.resolveModelChat")));
+    // The conflicted file is a row of the card's well that opens it.
+    const fileRow = mounted.container.querySelector<HTMLButtonElement>(".isolation-card-links .ui-dock-card-row");
+    assert.equal(fileRow?.textContent, "x.ts");
     await act(async () => { resolveButtons[0]!.click(); await wait(); });
     assert.equal(resolved, 1);
+    assert.deepEqual(resolveInputs, [{}], "without a choice the chat's own model resolves");
     assert.equal(mounted.container.querySelector(".isolation-card"), null, "conflict card hides once resolving starts");
     await act(async () => { upsertSession(projection("resolve-ui", isolation, { status: "working", updatedAt: 2 })); await wait(); });
     assert.equal(mounted.container.querySelector(".isolation-card"), null, "card stays hidden while the agent works");
@@ -430,6 +475,34 @@ test("Review conflicts opens Source Control's Conflicts view at the chosen file"
   }
 });
 
+test("a long conflict list shows four files, then one row that opens them all", async () => {
+  const { consumeReviewScope } = await import("../widgets/reviewScopeHandoff.ts");
+  const { workspacePresentationKey } = await import("../../../apps/web/src/store.ts");
+  const originalStatus = api.isolationStatus;
+  const files = ["a/1.ts", "a/2.ts", "a/3.ts", "a/4.ts", "a/5.ts", "a/6.ts", "a/7.ts"];
+  const isolation: SessionIsolation = { ...base, state: "conflict", conflict: { message: "main changed.", files } };
+  api.isolationStatus = async () => ({
+    isolation, effectiveState: isolation.state,
+    suggestion: { eligible: false, hasChanges: true, targetBranch: "main", targetDirty: false, revision: "rev", reason: "conflict" },
+    actions: { canReview: true, canMerge: false, canKeep: true, canResolve: true, canDiscard: true, canRecover: false, canAbandon: false },
+  });
+  const key = workspacePresentationKey("git-review-handoff", "ui-test", "conflict-many-files");
+  const mounted = await mount(projection("conflict-many-files", isolation));
+  try {
+    const rows = [...mounted.container.querySelectorAll<HTMLButtonElement>(".isolation-card-links button")];
+    assert.deepEqual(rows.slice(0, 4).map((row) => row.getAttribute("aria-label")), files.slice(0, 4));
+    assert.deepEqual(rows.slice(0, 4).map((row) => row.querySelector(".isolation-card-link-name")?.textContent), ["1.ts", "2.ts", "3.ts", "4.ts"]);
+    const more = rows[4]!;
+    assert.equal(rows.length, 5);
+    assert.equal(more.textContent, tr("isolation.conflictFilesMore", { count: "3" }));
+    await act(async () => { more.click(); await wait(); });
+    assert.deepEqual(consumeReviewScope(key), { scope: "conflicts", path: "a/5.ts" }, "the rest open in the Conflicts view, at the first one left out");
+  } finally {
+    await mounted.close();
+    api.isolationStatus = originalStatus;
+  }
+});
+
 test("a conflict recorded elsewhere replaces Changes ready at once; its actions wait for the read", async () => {
   const { upsertSession } = await import("../../../apps/web/src/store.ts");
   const originalStatus = api.isolationStatus;
@@ -448,7 +521,7 @@ test("a conflict recorded elsewhere replaces Changes ready at once; its actions 
     await act(async () => { upsertSession({ ...projection("conflict-elsewhere", conflicted), updatedAt: 2 }); await wait(); });
     const text = mounted.container.textContent ?? "";
     assert.ok(text.includes(tr("isolation.mergeNeedsAttention")));
-    assert.ok(text.includes("src/a.ts"));
+    assert.ok(named(mounted.container, "src/a.ts"), "the conflicted file is listed at once");
     assert.equal(text.includes(tr("isolation.changesAreReady")), false);
     assert.equal(buttons(mounted.container).some((b) => b.textContent === tr("isolation.integrateInto", { branch: base.targetBranch })), false);
     assert.equal(buttons(mounted.container).some((b) => b.textContent === tr("isolation.resolveAndProceed") && !b.disabled), false);
@@ -790,10 +863,10 @@ test("a switched origin checkout stays the calm ready card and integrates into i
     assert.ok(text.includes(tr("isolation.basedOn", { branch: "main" })));
     assert.ok(text.includes(tr("isolation.originSwitchedDetail", { path: "/repo", current: "devel", branch: "main" })));
     assert.equal(text.includes(tr("isolation.cantReturnYet", { branch: "main" })), false);
-    assert.equal(card?.classList.contains("isolation-card--warn"), false, "a way forward is not a warning");
+    assert.equal(card?.getAttribute("data-tone") === "warning", false, "a way forward is not a warning");
     // Same two-plus-one shape as a ready card: no Check again, no extra row.
     assert.deepEqual(
-      [...mounted.container.querySelectorAll(".isolation-card-actions > button")].map((button) => button.textContent),
+      [...mounted.container.querySelectorAll(".ui-dock-card-actions > button")].map((button) => button.textContent),
       [tr("isolation.reviewChanges"), tr("isolation.commitAndPush"), tr("isolation.integrateInto", { branch: "devel" })],
     );
     const integrate = named(mounted.container, tr("isolation.integrateInto", { branch: "devel" }));
@@ -808,7 +881,7 @@ test("a switched origin checkout stays the calm ready card and integrates into i
 });
 
 function destinationToggle(container: ParentNode) {
-  return container.querySelector<HTMLButtonElement>(".isolation-target-toggle");
+  return container.querySelector<HTMLButtonElement>(".isolation-target .isolation-target-toggle");
 }
 function destinationRow(container: ParentNode, branch: string) {
   return [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
@@ -842,7 +915,7 @@ test("the destination picker is a collapsed row that opens into both groups of b
     assert.equal(mounted.container.querySelector('[role="radio"]'), null, "no list while collapsed");
     // Two-plus-one shape is kept: the overflow no longer carries branches.
     assert.deepEqual(
-      [...mounted.container.querySelectorAll(".isolation-card-actions > button")].map((button) => button.textContent),
+      [...mounted.container.querySelectorAll(".ui-dock-card-actions > button")].map((button) => button.textContent),
       [tr("isolation.reviewChanges"), tr("isolation.commitAndPush"), tr("isolation.integrateInto", { branch: "main" })],
     );
     const more = named(mounted.container, tr("common.more"));
@@ -912,7 +985,7 @@ test("picking a branch checked out nowhere relabels the primary and integrates w
     assert.ok(toggle.textContent?.includes("devel"));
     assert.ok(toggle.textContent?.includes(tr("isolation.targetOpensCheckout")));
     const integrate = named(mounted.container, tr("isolation.integrateInto", { branch: "devel" }));
-    assert.ok(integrate && integrate.classList.contains("isolation-card-primary"));
+    assert.ok(integrate && integrate.classList.contains("ui-dock-card-lead"));
     assert.equal(named(mounted.container, tr("isolation.integrateInto", { branch: "main" })), undefined);
     await act(async () => { integrate.click(); await wait(); });
     assert.equal(calls.length, 1);
@@ -988,10 +1061,10 @@ test("with no default target left, the destination list opens on its own", async
     const toggle = destinationToggle(mounted.container);
     assert.equal(toggle?.getAttribute("aria-expanded"), "true", "choosing is the card's way forward");
     assert.ok(toggle?.textContent?.includes(tr("isolation.chooseDestination")));
-    assert.equal(mounted.container.querySelector(".isolation-card-primary"), null, "nothing to integrate into until a branch is chosen");
+    assert.equal(mounted.container.querySelector(".ui-dock-card-lead"), null, "nothing to integrate into until a branch is chosen");
     await act(async () => { destinationRow(mounted.container, "feature")!.click(); await wait(); });
     const integrate = named(mounted.container, tr("isolation.integrateInto", { branch: "feature" }));
-    assert.ok(integrate && integrate.classList.contains("isolation-card-primary"));
+    assert.ok(integrate && integrate.classList.contains("ui-dock-card-lead"));
     await act(async () => { integrate.click(); await wait(); });
     assert.deepEqual(calls, [{ target: { branch: "feature", path: "/repo-feature" } }]);
   } finally {
@@ -1086,17 +1159,17 @@ test("idle recovery has no spinner and in-flight recovery shows activity while h
   const mounted = await mount(projection("path-progress", isolation));
   try {
     assert.ok(mounted.container.textContent?.includes(base.worktreePath));
-    assert.equal(mounted.container.querySelector('.isolation-card-glyph .ui-spinner'), null);
+    assert.equal(mounted.container.querySelector('.ui-dock-card-glyph .ui-spinner'), null);
     assert.equal(mounted.container.querySelector('.isolation-card')?.getAttribute('aria-busy'), 'false');
-    assert.equal(mounted.container.querySelector('.isolation-card-title')?.textContent, tr('isolation.recoveryNeeded'));
+    assert.equal(mounted.container.querySelector('.ui-dock-card-title')?.textContent, tr('isolation.recoveryNeeded'));
     const retry = buttons(mounted.container).find((button) => button.textContent === tr("isolation.retryRecovery"));
     assert.ok(retry && !retry.disabled);
     await act(async () => { retry.click(); await wait(); });
     assert.equal(mounted.container.textContent?.includes(base.worktreePath), false);
-    assert.ok(mounted.container.querySelector('.isolation-card-glyph .ui-spinner'));
+    assert.ok(mounted.container.querySelector('.ui-dock-card-glyph .ui-spinner'));
     assert.equal(mounted.container.querySelector('.isolation-card')?.getAttribute('aria-busy'), 'true');
     await act(async () => { finish(projection("path-progress", isolation)); await wait(); });
-    assert.equal(mounted.container.querySelector('.isolation-card-glyph .ui-spinner'), null);
+    assert.equal(mounted.container.querySelector('.ui-dock-card-glyph .ui-spinner'), null);
     assert.equal(mounted.container.querySelector('.isolation-card')?.getAttribute('aria-busy'), 'false');
   } finally {
     await mounted.close();
@@ -1118,7 +1191,7 @@ test("retry recovery stays hidden while an integration or recovery is still movi
   try {
     const hasRetry = () => buttons(mounted.container).some((button) => button.textContent === tr("isolation.retryRecovery"));
     assert.equal(hasRetry(), false, "a fresh merging phase is in flight, not stuck");
-    assert.ok(mounted.container.querySelector(".isolation-card-glyph .ui-spinner"));
+    assert.ok(mounted.container.querySelector(".ui-dock-card-glyph .ui-spinner"));
     await mounted.close();
     isolation = { ...base, state: "rebind-pending", resultCommit: "published" };
     let finish!: (session: SessionProjection) => void;
@@ -1287,10 +1360,55 @@ test("session menu integrates committed work after confirmation and never offers
     assert.deepEqual(calls, []);
     await act(async () => { resolveAlert(true); await wait(); await wait(); });
     assert.deepEqual(calls, ["merge:menu-merge"]);
+    const { integrationMarkOf } = await import("../widgets/isolationIntegrating.ts");
+    assert.equal(integrationMarkOf("menu-merge")?.phase, "landed", "the row's badge lands as merged");
   } finally {
     await view.close();
     api.isolationStatus = originalStatus;
     api.isolationReturn = originalReturn;
+    api.isolationMerge = originalMerge;
+  }
+});
+
+test("session menu integrates even when the status predicted a refusal, and a refusal offers the chat", async () => {
+  const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
+  const { getState, setSidebarOpen, clearUiError } = await import("../../../apps/web/src/store.ts");
+  const { integrationMarkOf } = await import("../widgets/isolationIntegrating.ts");
+  const originalStatus = api.isolationStatus;
+  const originalMerge = api.isolationMerge;
+  const isolation: SessionIsolation = { ...base, state: "merge-ready" };
+  // Overlapping edits in the destination: the status read says no merge yet.
+  api.isolationStatus = async () => ({ isolation, effectiveState: "merge-ready", suggestion: readySuggestion, actions: { ...allowAll, canMerge: false } });
+  const calls: string[] = [];
+  let refuse: (cause: Error) => void = () => {};
+  api.isolationMerge = (id) => {
+    calls.push(`merge:${id}`);
+    return new Promise((_resolve, reject) => { refuse = reject; });
+  };
+  let closed = 0;
+  const view = await mountMenuAction(projection("menu-refused", isolation), () => { closed++; });
+  try {
+    const label = tr("isolation.integrateInto", { branch: "main" });
+    assert.equal(buttons(view.container).some((b) => b.textContent === `${label}…`), false, "the entry no longer just opens the chat");
+    const entry = buttons(view.container).find((b) => b.textContent === label);
+    assert.ok(entry);
+    await act(async () => { entry!.click(); await wait(); });
+    assert.equal(closed, 1);
+    await act(async () => { resolveAlert(true); await wait(); await wait(); });
+    assert.deepEqual(calls, ["merge:menu-refused"]);
+    assert.deepEqual(integrationMarkOf("menu-refused"), { phase: "integrating", branch: "main" }, "the row's badge shows the merge running");
+    await act(async () => { refuse(new Error("The destination has uncommitted edits in the same files")); await wait(); await wait(); });
+    assert.equal(integrationMarkOf("menu-refused"), null);
+    const action = getState().uiErrorAction;
+    assert.equal(action?.label, tr("notify.openChat"), "a refusal offers the chat, whose card has the way forward");
+    setSidebarOpen(true);
+    void action!.run();
+    assert.equal(getState().sidebarOpen, false, "opening the chat closes the phone Navigator");
+  } finally {
+    clearUiError();
+    setSidebarOpen(false);
+    await view.close();
+    api.isolationStatus = originalStatus;
     api.isolationMerge = originalMerge;
   }
 });

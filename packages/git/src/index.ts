@@ -3,6 +3,8 @@
 // Pure host logic: no HTTP, no session knowledge — the server maps projectId to
 // a repo root and calls these.
 import { execFile } from "node:child_process";
+import { execFileBuffered } from "@polyth/kernel/buffered-exec";
+import type { BufferedExecError } from "@polyth/kernel/buffered-exec";
 import { scrubInheritedEnv } from "@polyth/kernel/inherited-env";
 import { createHash } from "node:crypto";
 import { constants as FS_CONSTANTS, existsSync, rmSync, statSync } from "node:fs";
@@ -57,6 +59,14 @@ export interface GitCommit {
   subject: string;
   author: string;
   date: string;
+}
+
+export interface GitRangeCommit {
+  sha: string;
+  /** Number of parents: 1 for an ordinary commit, 2+ for a merge. */
+  parents: number;
+  /** Full message (subject and body), trimmed. */
+  message: string;
 }
 
 export interface GitGraphCommit extends GitCommit {
@@ -290,6 +300,9 @@ export interface GitService {
   /** Resolve a ref to a 40-char SHA. */
   revParse(root: string, rev: string): Promise<string>;
   mergeBase(root: string, first: string, second: string): Promise<string>;
+  /** At most `limit` commits reachable from `head` but not from `base`,
+   * newest first, each with its parent count and full message. */
+  commitsBetween(root: string, base: string, head: string, limit: number): Promise<GitRangeCommit[]>;
   /** Exact ref lookup. Null means proven absence; lookup/corruption errors throw. */
   readRef(root: string, ref: string): Promise<string | null>;
   /** Refs under `prefix` (e.g. `refs/polyth/isolation/`) whose tips are
@@ -312,7 +325,11 @@ export interface GitService {
   workingTreeMatches(root: string, commit: string): Promise<boolean>;
   /** Snapshot HEAD plus the working tree without changing HEAD or the real index. */
   snapshotCommit(root: string, message: string, identity?: { name: string; email: string }): Promise<{ sha: string; created: boolean }>;
-  mergeSquash(root: string, ref: string): Promise<{ ok: true } | { ok: false; conflicted: string[] }>;
+  /** Squash-merge `ref` into HEAD without committing. `base` replaces the
+   *  computed merge base: the change applied is exactly `base` → `ref`
+   *  (cherry-pick semantics), for a source whose recorded fork point the
+   *  target no longer reaches because its history was rewritten. */
+  mergeSquash(root: string, ref: string, options?: { base?: string }): Promise<{ ok: true } | { ok: false; conflicted: string[] }>;
   /** Ordinary `git merge --no-edit` of `ref` into whatever is checked out at
    *  `root`. Conflicts are reported, never thrown: the tree stays conflicted so
    *  the caller can resolve it or call `abortMerge`. Refusals that leave the
@@ -321,8 +338,9 @@ export interface GitService {
   /** Preview merging commit `source` into commit `target` without merging:
    *  a three-way read in a throwaway index plus `git merge-file` per path.
    *  Never writes the index, refs, objects or the working tree. Throws
-   *  `no-merge-base` when the two share no history. */
-  mergeConflicts(root: string, input: { target: string; source: string }): Promise<GitMergeConflicts>;
+   *  `no-merge-base` when the two share no history. `base` replaces the
+   *  computed merge base, as in `mergeSquash`. */
+  mergeConflicts(root: string, input: { target: string; source: string; base?: string }): Promise<GitMergeConflicts>;
   abortMerge(root: string): Promise<void>;
   commitWithIdentity(root: string, message: string, identity?: { name: string; email: string }): Promise<{ sha: string }>;
   /** Commit the current index as a child of HEAD without moving HEAD or running hooks/signing. */
@@ -935,11 +953,13 @@ type ConflictStage = { mode: string; sha: string };
 const mergeConflictPreview = async (
   run: GitRunner,
   root: string,
-  input: { target: string; source: string },
+  input: { target: string; source: string; base?: string },
 ): Promise<GitMergeConflicts> => {
   const target = assertRev(input.target, "target");
   const source = assertRev(input.source, "source");
-  const found = await run(root, ["merge-base", target, source], { allowFail: true });
+  const found = input.base
+    ? { exited: true, code: 0, stdout: assertRev(input.base, "base"), stderr: "" }
+    : await run(root, ["merge-base", target, source], { allowFail: true });
   if (!found.exited) throw Object.assign(new Error("git did not finish"), { code: "git-failed" });
   if (found.code === 1) throw branchReviewError("no-merge-base", "The two branches share no common history.");
   const mergeBase = found.stdout.trim().split("\n")[0]?.trim() ?? "";
@@ -1041,39 +1061,42 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
   const bin = opts.bin ?? resolveGitBinary();
   const timeout = opts.timeoutMs ?? 30_000;
 
-  const run = (root: string, args: string[], allowFailOrOpts: boolean | GitRunOpts = false): Promise<RunResult> =>
-    new Promise((res, rej) => {
-      const opts: GitRunOpts = typeof allowFailOrOpts === "boolean"
-        ? { allowFail: allowFailOrOpts }
-        : allowFailOrOpts;
-      // A project's source-control account (if one is bound for this call)
-      // authenticates transport commands only; see sourceControlAccounts.ts.
-      const transport = gitTransportInvocation(args);
-      const child = execFile(bin, transport.args, {
+  // Through the command helper: status, branch and diff reads run all the
+  // time, and a child forked from the server itself stalls every chat while it
+  // starts (see `@polyth/kernel/buffered-exec`).
+  const run = async (root: string, args: string[], allowFailOrOpts: boolean | GitRunOpts = false): Promise<RunResult> => {
+    const opts: GitRunOpts = typeof allowFailOrOpts === "boolean"
+      ? { allowFail: allowFailOrOpts }
+      : allowFailOrOpts;
+    // A project's source-control account (if one is bound for this call)
+    // authenticates transport commands only; see sourceControlAccounts.ts.
+    const transport = gitTransportInvocation(args);
+    try {
+      const result = await execFileBuffered(bin, transport.args, {
         cwd: root,
         timeout: opts.timeoutMs ?? timeout,
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
         env: { ...scrubInheritedEnv(), GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...(opts.env ?? {}), ...transport.env },
-      }, (err, stdout, stderr) => {
-        const execErr = err as (Error & {
-          code?: number | string;
-          killed?: boolean;
-        }) | null;
-        const raw = execErr?.code;
-        const exited = !execErr || (typeof raw === "number" && !execErr.killed);
-        const code = typeof raw === "number" ? raw : execErr ? 1 : 0;
-        if (err && !opts.allowFail) {
-          rej(Object.assign(new Error(shortErr(String(stderr || err.message))), { cause: stderr, code: "git-failed" }));
-          return;
-        }
-        res({ stdout: String(stdout), stderr: String(stderr), code, exited });
+        ...(opts.input !== undefined ? { input: opts.input } : {}),
       });
-      if (opts.input !== undefined) {
-        child.stdin?.on("error", () => undefined);
-        child.stdin?.end(opts.input);
+      return { stdout: result.stdout.toString("utf8"), stderr: result.stderr.toString("utf8"), code: 0, exited: true };
+    } catch (err) {
+      const execErr = err as BufferedExecError;
+      // Node refused to start git at all (a root that is not a directory):
+      // that was always a thrown error, `allowFail` or not.
+      if (execErr.spawnThrew) throw execErr;
+      const stdout = execErr.stdout?.toString("utf8") ?? "";
+      const stderr = execErr.stderr?.toString("utf8") ?? "";
+      if (!opts.allowFail) {
+        throw Object.assign(new Error(shortErr(stderr || execErr.message)), { cause: stderr, code: "git-failed" });
       }
-    });
+      const raw = execErr.code;
+      // A string code (never started, aborted, helper lost) is not an exit status.
+      const exited = typeof raw === "number" && !execErr.killed;
+      return { stdout, stderr, code: typeof raw === "number" ? raw : 1, exited };
+    }
+  };
 
   const validBranchName = async (root: string, name: string): Promise<boolean> =>
     !!name.trim() && !name.startsWith("-") && (await run(root, ["check-ref-format", "--branch", name], true)).code === 0;
@@ -1985,6 +2008,21 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       return result.stdout.trim();
     },
 
+    async commitsBetween(root, base, head, limit) {
+      const count = Math.max(1, Math.min(Math.floor(limit) || 1, 100));
+      const result = await run(root, [
+        "log", `--max-count=${count}`, "--format=%H%x00%P%x00%B%x1e",
+        `${assertRev(base)}..${assertRev(head)}`, "--",
+      ]);
+      return result.stdout.split("\x1e").flatMap((record) => {
+        const [sha = "", parents = "", message = ""] = record.split("\x00");
+        const id = sha.trim();
+        if (!id) return [];
+        const parentList = parents.trim();
+        return [{ sha: id, parents: parentList ? parentList.split(/\s+/).length : 0, message: message.trim() }];
+      });
+    },
+
     async readRef(root, ref) {
       assertRev(ref);
       if (!ref.startsWith("refs/")) throw Object.assign(new Error("full ref name required"), { code: "invalid-input" });
@@ -2109,9 +2147,19 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       }
     },
 
-    async mergeSquash(root, ref) {
+    async mergeSquash(root, ref, options) {
       assertRev(ref);
-      const r = await run(root, ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "merge", "--squash", "--no-commit", ref], {
+      let args = ["merge", "--squash", "--no-commit", ref];
+      if (options?.base) {
+        // Git cannot be told a merge base, but cherry-pick uses the picked
+        // commit's parent as one: a throwaway commit holding `ref`'s tree on
+        // top of `base` applies exactly the change `base` → `ref`.
+        const base = assertRev(options.base, "merge base");
+        const tree = (await run(root, ["rev-parse", `${ref}^{tree}`])).stdout.trim();
+        const change = await commitTree(root, tree, base, "Polyth integration source");
+        args = ["cherry-pick", "--no-commit", change];
+      }
+      const r = await run(root, ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], {
         allowFail: true,
         timeoutMs: Math.max(timeout, 120_000),
       });
@@ -2158,6 +2206,8 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
 
     async abortMerge(root) {
       await run(root, ["merge", "--abort"], true);
+      // A based `mergeSquash` is a cherry-pick; `merge --abort` cannot end it.
+      await run(root, ["cherry-pick", "--abort"], true);
     },
 
     async commitWithIdentity(root, message, identity) {

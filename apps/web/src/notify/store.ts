@@ -20,9 +20,9 @@ import type {
   WebNotificationPatch,
 } from "@polyth/web-sdk";
 
-/** Transient kinds mirror the web-sdk set plus the two people kinds the
- *  notification centre can carry, so one glyph/duration record stays total. */
-export type NotificationKind = WebNotificationKind | "mention" | "message";
+/** Transient kinds mirror the web-sdk set plus the people kinds and reminders
+ *  the notification centre can carry, so one glyph/duration record stays total. */
+export type NotificationKind = WebNotificationKind | "mention" | "message" | "reminder";
 /** One message on a conversation card, oldest first. */
 export interface ConversationNoticeLine {
   /** The inbox row it came from. */
@@ -60,13 +60,13 @@ export interface ConversationNotice {
 
 /** Packages show web-sdk kinds; the shell may also show the people kinds
  *  (a new message or mention in a chat the person is not looking at). */
-export type NotificationInput = Omit<WebNotificationInput, "kind"> & {
+type NotificationInput = Omit<WebNotificationInput, "kind"> & {
   kind: NotificationKind;
   conversation?: ConversationNotice;
 };
-export type NotificationPatch = WebNotificationPatch;
-export type NotificationHandle = WebNotificationHandle;
-export type NotificationDismissReason = WebNotificationDismissReason;
+type NotificationPatch = WebNotificationPatch;
+type NotificationHandle = WebNotificationHandle;
+type NotificationDismissReason = WebNotificationDismissReason;
 
 export interface NotificationRecord extends NotificationInput {
   id: string;
@@ -81,7 +81,7 @@ export interface NotificationRecord extends NotificationInput {
   dismissible: boolean;
 }
 
-export interface NotificationSnapshot {
+interface NotificationSnapshot {
   /** Oldest first; the stack shows the last `MAX_VISIBLE`, newest nearest the edge. */
   items: readonly NotificationRecord[];
   paused: boolean;
@@ -101,6 +101,7 @@ export const DEFAULT_DURATION: Readonly<Record<NotificationKind, number | "stick
   info: 5_000,
   mention: 10_000,
   message: 8_000,
+  reminder: 8_000,
   hint: 8_000,
   news: 10_000,
   progress: "sticky",
@@ -273,7 +274,7 @@ export function dismissAllNotifications(reason: NotificationDismissReason = "use
   return closable.length;
 }
 
-export function handleFor(id: string): NotificationHandle {
+function handleFor(id: string): NotificationHandle {
   return {
     id,
     update: (patch) => { updateNotification(id, patch); },
@@ -317,7 +318,7 @@ export function getNotifications(): NotificationSnapshot {
   return snapshot;
 }
 
-export function subscribeNotifications(listener: () => void): () => void {
+function subscribeNotifications(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }

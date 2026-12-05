@@ -1,7 +1,7 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve, sep, win32 } from "node:path";
 
-export interface DiscoveredWebPackage {
+interface DiscoveredWebPackage {
   id: string;
   packageName: string;
   dir: string;

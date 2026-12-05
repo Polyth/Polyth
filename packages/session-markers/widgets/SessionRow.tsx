@@ -26,7 +26,7 @@ export function SessionMarkerBadges({ sessionId }: { sessionId: string }) {
   return (
     <span className="session-markers-badges" role="img" aria-label={label} title={labels.join("\n")}>
       {shown.slice(0, ROW_GLYPHS).map(({ definition }) => <MarkerGlyph key={definition.id} definition={definition} />)}
-      {extra > 0 && <span className="session-markers-badges__more">{tr("sessionmarkers.badge.more", { count: extra })}</span>}
+      {extra > 0 && <span className="session-markers-badges__more ui-meta">{tr("sessionmarkers.badge.more", { count: extra })}</span>}
     </span>
   );
 }

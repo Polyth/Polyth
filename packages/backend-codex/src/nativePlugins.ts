@@ -18,7 +18,7 @@ import { nativePluginRefError } from "@polyth/harness-runtime/native-plugins";
 
 export type CodexPluginRpc = Pick<RpcPeer, "request"> & { close(): Promise<void> };
 
-export interface CodexNativePluginsOptions {
+interface CodexNativePluginsOptions {
     harnessId: string;
     /** An initialized App Server for this account; the caller closes it. */
     connect(context: HarnessContext): Promise<CodexPluginRpc>;
@@ -100,7 +100,7 @@ const sourceFor = (summary: PluginSummary, marketplace: string | undefined): Nat
     return { kind: "unknown" };
 };
 
-export function codexPluginComponents(detail: PluginDetail): NativePluginComponentDto[] {
+function codexPluginComponents(detail: PluginDetail): NativePluginComponentDto[] {
     const components: NativePluginComponentDto[] = [];
     const skills = Array.isArray(detail.skills) ? detail.skills : [];
     if (skills.length) components.push({
@@ -137,7 +137,7 @@ export function codexPluginComponents(detail: PluginDetail): NativePluginCompone
     return components;
 }
 
-export function codexPluginFromSummary(
+function codexPluginFromSummary(
     harnessId: string,
     summary: PluginSummary,
     marketplace: string | undefined,

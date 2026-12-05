@@ -8,7 +8,7 @@ import type { BehaviorService } from "../behavior.ts";
 import type { ClientSettingsService } from "../clientSettings.ts";
 import type { McpConfigService } from "../mcp.ts";
 
-export interface SettingsRouteDeps {
+interface SettingsRouteDeps {
   behavior: BehaviorService;
   mcp: McpConfigService;
   systemInfo(local: boolean): SystemInfoDto;

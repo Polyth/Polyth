@@ -1,7 +1,7 @@
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 export type GitHunkOperation = "stage" | "unstage" | "discard";
 
-export interface GitHunkActionInput {
+interface GitHunkActionInput {
   projectId: string;
   sessionId?: string;
   repositoryId?: string;

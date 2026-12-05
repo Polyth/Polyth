@@ -27,9 +27,8 @@ border-color: var(--accent-line); background: var(--accent-wash);
 background: var(--elevated);
 }
 .term-tab {
-border: none; border-radius: 0; color: var(--muted);
-  min-height: var(--control-h-sm); padding: 0 var(--control-pad-x-sm);
-  font-size: var(--font-meta); font-family: var(--mono); background: transparent;
+border: none; border-radius: 0;  min-height: var(--control-h-sm); padding: 0 var(--control-pad-x-sm);
+font-family: var(--mono); background: transparent;
   display: inline-flex; align-items: center; gap: 6px;
 }
 @media (hover: hover) {
@@ -38,7 +37,7 @@ border: none; border-radius: 0; color: var(--muted);
   }
 }
 .term-tab.active {
-color: var(--accent); background: transparent;
+color: var(--accent-text); background: transparent;
 }
 .term-tab-group > .term-tab:active:not(:disabled) {
 background: transparent; border-color: transparent; transform: none;
@@ -100,9 +99,6 @@ border: none; border-radius: 0; width: 120px;
   padding: 5px 10px; font-size: var(--font-meta); font-family: var(--mono);
   background: var(--elevated); color: var(--text);
 }
-.term-tab-dead {
-color: var(--muted); font-size: var(--font-meta);
-}
 .term-new {
 flex: none;
 }
@@ -161,7 +157,7 @@ background: var(--term-sel);
 background: var(--term-find); border-radius: calc(2px * var(--corner-radius-scale));
 }
 .term-row-find.cur {
-background: var(--term-find-cur); outline: 1px solid var(--accent);
+background: var(--term-find-cur); outline: 1px solid var(--accent-text);
 }
 /* Touch selection chrome. The layer reaches into the output's padding and
    clips there; the origin restores row coordinates inside it. */
@@ -291,7 +287,7 @@ color: var(--red);
 color: var(--muted); font-size: var(--font-meta); min-width: 32px; text-align: center; font-variant-numeric: tabular-nums;
 }
 .term-search button[aria-pressed="true"] {
-color: var(--accent); background: var(--accent-wash);
+color: var(--accent-text); background: var(--accent-wash);
 }
 /* Sign-in terminals: the newest printed URL as one-click Open / Copy, so a
    sign-in link wrapped across rows never has to be selected by hand. */
@@ -305,8 +301,7 @@ display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex: non
 flex: none; color: var(--text); font-weight: 600;
 }
 .term-link-bar-url {
-flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  color: var(--muted); font-family: var(--mono);
+flex: 1; color: var(--muted); font-family: var(--mono);
 }
 .term-link-bar > button {
 flex: none;
@@ -318,7 +313,7 @@ flex: none;
 .term-exit-note {
 position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 3;
   border: 1px solid var(--border); border-radius: var(--radius-round); background: var(--elevated);
-  color: var(--muted); font-size: var(--font-meta); padding: 4px 12px; pointer-events: none;
+padding: 4px 12px; pointer-events: none;
 }
 @container terminal-workspace (max-width: 520px) {
 .term-tabs {
@@ -498,13 +493,13 @@ font-size: var(--font-label);
 background: var(--accent-wash);
 }
 .term-extra-key[data-level="1"] {
-color: var(--accent);
+color: var(--accent-text);
 }
 .term-extra-key[data-level="1"] .term-extra-key-label {
 text-decoration: underline; text-underline-offset: 3px;
 }
 .term-extra-key[data-level="2"] {
-color: var(--accent); background: var(--accent-wash); box-shadow: inset 0 -2px 0 var(--accent);
+color: var(--accent-text); background: var(--accent-wash); box-shadow: inset 0 -2px 0 var(--accent);
 }
 .term-extra-key:focus-visible {
 outline: 2px solid var(--focus-ring); outline-offset: -2px;
@@ -519,7 +514,7 @@ position: absolute; top: 1px; inset-inline-end: 3px;
 position: absolute; bottom: calc(100% + var(--space-1)); left: 50%; transform: translateX(-50%); z-index: 4;
   min-width: var(--tap); padding: var(--space-2) var(--space-3);
   border: 1px solid var(--accent-line); border-radius: var(--radius-control);
-  background: var(--elevated); color: var(--accent); box-shadow: var(--shadow-lg);
+  background: var(--elevated); color: var(--accent-text); box-shadow: var(--shadow-lg);
   font-size: var(--font-label); text-align: center; pointer-events: none;
 }
 .term-extra-keys-trailing {
@@ -550,8 +545,7 @@ flex: 1; min-width: 0; font-family: var(--mono);
 touch-action: none;
 }
 .term-dialog-note {
-margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--font-meta);
-}
+margin: 0 0 var(--space-2);}
 .term-dialog-error {
 margin: var(--space-2) 0 0; color: var(--red); font-size: var(--font-meta);
 }

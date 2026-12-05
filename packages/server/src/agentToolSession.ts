@@ -17,7 +17,7 @@
 import { resolve } from "node:path";
 import type { SessionProjection } from "@polyth/contracts";
 
-export interface AgentToolSessionRequest {
+interface AgentToolSessionRequest {
   spaceId: string;
   projectId: string;
   cwd: string;

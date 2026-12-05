@@ -26,7 +26,7 @@ let css: string;
 before(async () => {
   css = (await Promise.all([
     "tokens.css", "styles.css", "composerAdaptive.css", "motion.css", "surfaceMotion.css", "mobileViewport.css",
-    "fluentTheme.css", "macosTheme.css", "liquidGlassTheme.css", "shellLayout.css", "shellLooks.css",
+    "fluentTheme.css", "liquidGlassTheme.css", "shellLayout.css", "shellLooks.css",
   ].map(read))).join("\n").replace(/@import[^;]+;/g, "");
   if (available) browser = await chromium.launch({ executablePath, headless: true });
 });
@@ -118,7 +118,7 @@ test("without the strip WebKit finds no fixed top edge, so Safari keeps its blur
   } finally { await page.close(); }
 });
 
-for (const look of [undefined, "obsidian", "air", "paper"]) {
+for (const look of [undefined, "paper"]) {
   test(`the strip hands WebKit the page colour for the top edge${look ? ` (${look} look)` : ""}`, { skip: !available }, async () => {
     const page = await phone();
     try {

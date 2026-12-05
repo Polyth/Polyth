@@ -2,7 +2,7 @@
 // out. The renderer draws a dot per commit plus pass-through lines and edges
 // to parent lanes; merges are simply commits with >1 parent edge.
 
-export interface GraphInput {
+interface GraphInput {
   sha: string;
   parents: string[];
 }

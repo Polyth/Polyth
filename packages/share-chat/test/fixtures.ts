@@ -27,7 +27,7 @@ export function flatten(root: unknown): unknown[] {
   return values;
 }
 
-export interface MessageOptions {
+interface MessageOptions {
   id?: string;
   contentType?: string;
   recipient?: string;

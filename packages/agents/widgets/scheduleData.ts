@@ -1,7 +1,7 @@
 import type { Project } from "@polyth/contracts";
 import type { ScheduleListResponseDto, ScheduleLoopErrorDto, ScheduleTaskDto } from "@polyth/session/web-api";
 
-export interface NormalizedScheduleList {
+interface NormalizedScheduleList {
   tasks: ScheduleTaskDto[];
   loopErrors: ScheduleLoopErrorDto[];
 }

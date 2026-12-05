@@ -185,6 +185,9 @@ export const titleSafeClaudeSdk = (
             }
             return titleSafeClaudeSessionInfo(await sdk.getSessionInfo(...args));
         },
+        // Offline transcript copy; a remote leg's transcript is not local, so
+        // the caller's fork-point lookup already refuses it.
+        forkSession: (...args: Parameters<typeof sdk.forkSession>) => sdk.forkSession(...args),
     };
 };
 
@@ -519,6 +522,7 @@ export default function registerPackage(host: ServerPackageHost) {
     const accounts = createHarnessAccountFamily({
         family: "claude",
         label: "Claude Code",
+        relay: { policy: "unsupported" },
         packageId: "backend-claude",
         storageDir: host.storageDir,
         deployment: host.deployment,

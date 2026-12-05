@@ -18,7 +18,7 @@ export interface HarnessShareRow {
   tone: number;
 }
 
-export interface HarnessShares {
+interface HarnessShares {
   /** Plotted harnesses by value, then the ones with nothing to plot. */
   rows: HarnessShareRow[];
   /** Sum of the plotted values, i.e. what the shares are relative to; null when nothing is plotted. */

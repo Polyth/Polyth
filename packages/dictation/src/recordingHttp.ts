@@ -3,15 +3,15 @@
 // way as live-stream failures. Works in Node and browsers (fetch is global).
 import { DictationError } from "./providers.ts";
 
-const statusFailure = (provider: string, status: number, retryAfter: string | null): DictationError => {
+export const statusFailure = (provider: string, status: number, retryAfter: string | null): DictationError => {
   const message = `${provider} returned HTTP ${status}`;
-  if (status === 401 || status === 403) return new DictationError("invalid_credentials", message);
+  if (status === 401 || status === 403) return new DictationError("invalid_credentials", message, { status });
   if (status === 429) {
     const seconds = Number(retryAfter);
-    return new DictationError("rate_limited", message, Number.isFinite(seconds) && seconds > 0 ? { retryAfterMs: seconds * 1000 } : {});
+    return new DictationError("rate_limited", message, Number.isFinite(seconds) && seconds > 0 ? { retryAfterMs: seconds * 1000, status } : { status });
   }
-  if (status === 413 || status === 415) return new DictationError("audio_format_error", message);
-  return new DictationError("provider_unavailable", message);
+  if (status === 413 || status === 415) return new DictationError("audio_format_error", message, { status });
+  return new DictationError("provider_unavailable", message, { status });
 };
 
 /** POST a recording and return the response body text. */
@@ -19,11 +19,18 @@ export async function postRecording(
   provider: string,
   fetchFn: typeof fetch,
   url: string,
-  init: { headers?: Record<string, string>; body: BodyInit; signal?: AbortSignal },
+  init: {
+    headers?: Record<string, string>;
+    body: BodyInit;
+    signal?: AbortSignal;
+    /** A provider's own reading of an error body; the status decides otherwise. */
+    failure?: (status: number, body: string) => DictationError | undefined;
+  },
 ): Promise<string> {
+  const { failure, ...request } = init;
   let response: Response;
   try {
-    response = await fetchFn(url, { method: "POST", ...init });
+    response = await fetchFn(url, { method: "POST", ...request });
   } catch (error) {
     // A deadline or cancel carries its own reason; anything else is the network.
     if (init.signal?.aborted) throw init.signal.reason ?? error;
@@ -34,7 +41,9 @@ export async function postRecording(
     );
   }
   const raw = await response.text();
-  if (!response.ok) throw statusFailure(provider, response.status, response.headers.get("retry-after"));
+  if (!response.ok) {
+    throw failure?.(response.status, raw) ?? statusFailure(provider, response.status, response.headers.get("retry-after"));
+  }
   return raw;
 }
 

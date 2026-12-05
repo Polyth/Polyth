@@ -26,12 +26,12 @@ export type RailFrameLayout =
   /** Fills the workspace layer: it has no width of its own to set. */
   | "layer";
 
-export interface RailMorphTargets {
+interface RailMorphTargets {
   pane: HTMLElement | null;
   workspace: HTMLElement | null;
 }
 
-export interface RailMorphTiming {
+interface RailMorphTiming {
   duration: number;
   easing: string;
 }
@@ -191,8 +191,8 @@ export function railWorkspaceKeyframes(
 /** Chat's margin on the launcher's side. Physical on purpose: a mirrored shell
  *  flips the shell's direction while Chat keeps the document's, so Chat's own
  *  logical inline end would be the navigator's side. */
-export type WorkspaceSide = "marginLeft" | "marginRight";
-export function workspaceRailSide(workspace: HTMLElement): WorkspaceSide {
+type WorkspaceSide = "marginLeft" | "marginRight";
+function workspaceRailSide(workspace: HTMLElement): WorkspaceSide {
   const shell = workspace.parentElement;
   return shell !== null && getComputedStyle(shell).direction === "rtl" ? "marginLeft" : "marginRight";
 }

@@ -27,7 +27,7 @@ const { act, createElement, createRef } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const AdaptiveTextInput = (await import("../src/components/input/AdaptiveTextInput.tsx")).default;
 type TextInputHandle = import("../src/components/input/AdaptiveTextInput.tsx").TextInputHandle;
-const { hasQuote, mirrorLines, QUOTE_MIRROR_ATTR } = await import("../src/components/input/quoteMirror.ts");
+const { caretReachLine, hasQuote, mirrorLines, QUOTE_MIRROR_ATTR } = await import("../src/components/input/quoteMirror.ts");
 const { COMPOSER_QUOTE, drainInserts, joinComposerInsert, requestComposerQuote } = await import("../src/composerInsert.ts");
 const { quoteForReply } = await import("../src/selectionActions.ts");
 const { parseMarkdown, quoteLineMask } = await import("../src/markdown/parse.ts");
@@ -73,13 +73,34 @@ test("mirror lines mark quote runs and keep the > marks as aligned text", () => 
   assert.deepEqual(mirrorLines(">> nested").map((l) => l.marker), [">> "]);
 });
 
-async function mount(quoteMirror: boolean) {
+test("a blank line holding the caret keeps its whole line box: no band reaches into it", () => {
+  // The caret on the line under a quote (Backspace after "Quote in reply", or
+  // Enter after a typed quote) and between two quotes.
+  const under = "> one\n\n> two\n";
+  assert.equal(caretReachLine(under, under.length), 3);
+  assert.deepEqual(mirrorLines(under, [], 3).map((l) => l.reach ?? ""), ["both", "", "start", ""]);
+  assert.deepEqual(mirrorLines(under).map((l) => l.reach ?? ""), ["both", "", "both", ""], "without the caret there, it still pads the band");
+  const between = "> one\n\n> two\n\n";
+  assert.equal(caretReachLine(between, "> one\n".length), 1);
+  assert.deepEqual(mirrorLines(between, [], 1).map((l) => l.reach ?? ""), ["start", "", "end", "", ""]);
+  assert.equal(caretReachLine("\n> q", 0), 0, "a blank first line above a quote");
+  // A caret that cannot be under a band changes nothing.
+  assert.equal(caretReachLine(between, between.length), -1, "the reply line under the blank one");
+  assert.equal(caretReachLine("> q\nreply", 9), -1, "a line with text");
+  assert.equal(caretReachLine("> q", 2), -1, "the quote line itself");
+  assert.equal(caretReachLine("plain\n\ntext", 6), -1, "no quote beside it");
+  assert.equal(caretReachLine("> q\n", 99), -1);
+});
+
+type Spans = (text: string) => ReadonlyArray<{ start: number; end: number }>;
+
+async function mount(quoteMirror: boolean, mentionSpans?: Spans) {
   const handle = createRef<TextInputHandle>();
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(createElement(AdaptiveTextInput, { ref: handle, quoteMirror }));
+    root.render(createElement(AdaptiveTextInput, { ref: handle, quoteMirror, ...(mentionSpans ? { mentionSpans } : {}) }));
   });
   const ta = container.querySelector("textarea")!;
   const layer = () => container.querySelector<HTMLElement>(".quote-mirror");
@@ -118,6 +139,102 @@ test("the field draws its quotes through the layer only while it holds one", asy
     assert.equal(ta.hasAttribute(QUOTE_MIRROR_ATTR), false);
     assert.equal(layer()!.hidden, true);
     assert.equal(layer()!.childElementCount, 0);
+  } finally {
+    await unmount();
+  }
+});
+
+test("the band steps out of the caret's blank line as the caret moves, without an edit", async () => {
+  const { handle, ta, layer, unmount } = await mount(true);
+  const reach = () => [...layer()!.querySelectorAll<HTMLElement>(".quote-mirror-line")].map((row) => row.dataset.reach ?? "").join(",");
+  const caretMoved = () => document.dispatchEvent(new EventCtor("selectionchange"));
+  try {
+    // The caret lands on the empty line right under the quote.
+    await act(async () => { handle.current!.replaceText("> quoted\n"); });
+    assert.equal(ta.selectionStart, ta.value.length);
+    assert.equal(reach(), "both,", "no caret is drawn without focus");
+    ta.focus();
+    assert.equal(reach(), "start,", "focus draws the caret there, so the band stays out");
+    ta.blur();
+    assert.equal(reach(), "both,");
+    ta.focus();
+
+    // Arrowing up onto the quote line gives the blank line back to the band.
+    ta.setSelectionRange(2, 2);
+    caretMoved();
+    assert.equal(reach(), "both,");
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    caretMoved();
+    assert.equal(reach(), "start,");
+    // A selection draws no caret.
+    ta.setSelectionRange(0, ta.value.length);
+    caretMoved();
+    assert.equal(reach(), "both,");
+  } finally {
+    ta.blur();
+    await unmount();
+  }
+});
+
+test("mirror lines carry a draft's mentions as ranges of their own text", () => {
+  const draft = "see @Tax bug now\n> quoted @Tax bug\nlast";
+  const first = draft.indexOf("@Tax bug");
+  const second = draft.lastIndexOf("@Tax bug");
+  const lines = mirrorLines(draft, [{ start: first, end: first + 8 }, { start: second, end: second + 8 }]);
+  assert.deepEqual(lines.map((line) => (line.marks ?? []).map((mark) => line.text.slice(mark.from, mark.to))), [["@Tax bug"], ["@Tax bug"], []]);
+  assert.equal(lines[1]!.marker, "> ", "a mention inside a quote is measured past the quote marks");
+  // A span that leaves its line, reaches into the quote marks or is empty is not drawn.
+  assert.deepEqual(mirrorLines("ab\ncd", [{ start: 1, end: 4 }]).map((line) => line.marks ?? []), [[], []]);
+  assert.deepEqual(mirrorLines("> ab", [{ start: 0, end: 3 }]).map((line) => line.marks ?? []), [[]]);
+  assert.deepEqual(mirrorLines("ab", [{ start: 1, end: 1 }]).map((line) => line.marks ?? []), [[]]);
+  assert.deepEqual(mirrorLines("ab").map((line) => line.marks), [undefined], "no spans, no marks");
+});
+
+test("the field draws a linked mention as a pill, and only while the draft holds one", async () => {
+  // The host's own list of what is linked: the text alone does not say.
+  let linked = ["Tax bug"];
+  const spans: Spans = (text) => linked.flatMap((label) => {
+    const start = text.indexOf(`@${label}`);
+    return start < 0 ? [] : [{ start, end: start + label.length + 1 }];
+  });
+  const { handle, ta, layer, unmount } = await mount(true, spans);
+  try {
+    assert.equal(layer()!.hidden, true);
+    await act(async () => { handle.current!.replaceText("see @Tax bug now"); });
+    assert.equal(ta.value, "see @Tax bug now", "the draft text is untouched");
+    assert.equal(ta.hasAttribute(QUOTE_MIRROR_ATTR), true, "the layer draws the text, so the field's own glyphs step back");
+    const row = layer()!.querySelector(".quote-mirror-line")!;
+    assert.equal(row.textContent, "see @Tax bug now", "the layer repeats the line glyph for glyph");
+    assert.equal(row.querySelectorAll(".quote-mirror-mention").length, 1);
+    assert.equal(row.querySelector(".quote-mirror-mention")!.textContent, "@Tax bug");
+
+    // Typing after it keeps the pill; breaking the label hands the glyphs back.
+    ta.value = "see @Tax bug now, and more";
+    ta.dispatchEvent(new EventCtor("input", { bubbles: true }));
+    assert.equal(layer()!.querySelector(".quote-mirror-mention")!.textContent, "@Tax bug");
+    ta.value = "see @Tax bu now";
+    ta.dispatchEvent(new EventCtor("input", { bubbles: true }));
+    assert.equal(ta.hasAttribute(QUOTE_MIRROR_ATTR), false);
+    assert.equal(layer()!.hidden, true);
+
+    // The same text gains a link a moment later (the server confirmed a pasted
+    // id): nothing was typed, so the host asks for a redraw.
+    await act(async () => { handle.current!.replaceText("see @Billing now"); });
+    assert.equal(layer()!.hidden, true, "not linked yet: plain text");
+    linked = ["Billing"];
+    handle.current!.redraw();
+    assert.equal(layer()!.querySelector(".quote-mirror-mention")?.textContent, "@Billing");
+    linked = [];
+    handle.current!.redraw();
+    assert.equal(layer()!.hidden, true);
+
+    // A mention inside a quote: both are drawn, each in its own way.
+    linked = ["Tax bug"];
+    await act(async () => { handle.current!.replaceText("> said @Tax bug\nreply"); });
+    const quote = layer()!.querySelector(".quote-mirror-quote")!;
+    assert.equal(quote.querySelector(".quote-mirror-mark")!.textContent, "> ");
+    assert.equal(quote.querySelector(".quote-mirror-mention")!.textContent, "@Tax bug");
+    assert.equal(quote.textContent, "> said @Tax bug");
   } finally {
     await unmount();
   }

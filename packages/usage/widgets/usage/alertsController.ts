@@ -21,7 +21,7 @@ import { fmtCost } from "../../../../apps/web/src/format.ts";
 import { formatDate, tr } from "../../../../apps/web/src/i18n/index.ts";
 import { sessionCacheHealth } from "../../src/analytics/cacheHealth.ts";
 import { collectSessionObservations } from "../../src/analytics/collect.ts";
-import { KEEP_WARM_NOTICE_PERIODS, type KeepWarmStatus } from "../../src/keepWarm.ts";
+import { KEEP_WARM_NOTICE_PERIODS, type CacheKeepWarmProvider } from "./keepWarmProvider.ts";
 import { currentLimitSources } from "../../src/limitSources.ts";
 import { cacheDuration } from "./cacheWarmth.ts";
 import {
@@ -59,15 +59,15 @@ export const ALERT_LEDGER_KEY = "polyth.usageAlerts.1";
 export const spaceAlertLedgerKey = (identity: UsageLimitsIdentity): string =>
   `polyth.usageAlerts.space.1:${JSON.stringify([identity.serverInstanceId, identity.spaceId])}`;
 /** How often a visible tab re-reads the server's snapshot for limit alerts. */
-export const ALERT_POLL_MS = 2 * 60_000;
+const ALERT_POLL_MS = 2 * 60_000;
 /** A source is asked for fresh values after a turn only when its reading is older than this. */
-export const AFTER_TURN_REFRESH_MIN_AGE_MS = 90_000;
+const AFTER_TURN_REFRESH_MIN_AGE_MS = 90_000;
 /** Turns that show no summary re-read the snapshot at most this often. */
 const AFTER_TURN_CHECK_SPACING_MS = 10_000;
 /** Events older than this are history being loaded, not a turn that just ended. */
 const LIVE_EVENT_MAX_AGE_MS = 2 * 60_000;
 /** A check re-reads the person's stored ledger when the copy in hand is older than this. */
-export const REMOTE_LEDGER_MAX_AGE_MS = 60_000;
+const REMOTE_LEDGER_MAX_AGE_MS = 60_000;
 const MAX_CACHE_WATCHES = 8;
 const MAX_TRACKED_TURNS = 64;
 
@@ -86,12 +86,10 @@ export interface UsageAlertsDeps {
   openLimits(): void;
   openSettings(): void;
   openSession(sessionId: string): void;
-  /** The server's keep-warm controller. Without it the cache notice offers no
-   * keep-warm actions and warns even for a chat already kept warm. */
-  keepWarm?: {
-    status(sessionId: string): Promise<KeepWarmStatus>;
-    start(sessionId: string, minutes: number): Promise<KeepWarmStatus>;
-  };
+  /** The keep-warm package's provider, resolved at use (it registers when its
+   * web entry enables). Without one the cache notice offers no keep-warm
+   * actions and warns even for a chat already kept warm. */
+  keepWarm?: () => CacheKeepWarmProvider | undefined;
   loadLimits(): Promise<UsageLimitsResponse>;
   refreshLimitSource(providerId: string): Promise<UsageLimitsResponse>;
   cachedLimits(): UsageLimitsResponse | null;
@@ -115,7 +113,7 @@ export interface UsageAlertsDeps {
   };
 }
 
-export interface UsageAlertsController {
+interface UsageAlertsController {
   /** Shows a sample of one notification kind, built from real source names when there are some. */
   preview(rule: UsageAlertPreviewRule): void;
   /** Re-reads the snapshot and evaluates limit alerts now. */
@@ -491,9 +489,10 @@ export function createUsageAlerts(deps: UsageAlertsDeps): UsageAlertsController 
     const fire = async () => {
       cacheWatches.delete(session.id);
       if (!stillDue()) return;
-      if (deps.keepWarm) {
+      const provider = deps.keepWarm?.();
+      if (provider) {
         // A chat already kept warm gets its keep-alive before the cache lapses.
-        const status = await deps.keepWarm.status(session.id).catch(() => null);
+        const status = await provider.status(session.id).catch(() => null);
         if (status?.active) return;
       }
       const due = stillDue();
@@ -519,7 +518,7 @@ export function createUsageAlerts(deps: UsageAlertsDeps): UsageAlertsController 
 
   /** "Keep warm 15 min / 30 min / 1 hour" on the cache notice; each answers in place. */
   function keepWarmActions(sessionId: string): WebNotificationAction[] {
-    const keepWarm = deps.keepWarm;
+    const keepWarm = deps.keepWarm?.();
     if (!keepWarm) return [];
     const id = `cache:${sessionId}`;
     const start = async (minutes: number) => {
@@ -586,7 +585,7 @@ export function createUsageAlerts(deps: UsageAlertsDeps): UsageAlertsController 
         body: sample.body,
         ...(rule === "summary" ? { duration: ALERT_DURATION_MS[alertPrefs.turnDuration] } : {}),
         // The sample shows the keep-warm choices the real notice offers; they only close it.
-        ...(rule === "cache" && deps.keepWarm
+        ...(rule === "cache" && deps.keepWarm?.()
           ? { actions: KEEP_WARM_NOTICE_PERIODS.map((minutes) => ({ label: tr("usage.notiKeepWarmFor", { duration: cacheDuration(minutes * 60_000) }), run: () => undefined })) }
           : {}),
         data: { "usage-alert": rule, "usage-alert-preview": "true" },

@@ -934,7 +934,7 @@ test("setUiSettings persists and applies visual data attributes", () => {
   assert.deepEqual(dataset, {
     density: "compact",
     rounding: "10",
-    glass: "matte",
+    glass: UI_DEFAULTS.glassEffect,
     hideBorders: "true",
     shellLook: "standard",
     chatwidth: "wide",

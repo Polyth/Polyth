@@ -8,6 +8,9 @@ import type { AgentCapabilityContribution } from "@polyth/contracts";
 import { PACKAGES_TOOL_NAME } from "./agentTool.ts";
 
 export const PACKAGES_SKILL_NAME = "polyth-packages";
+// The Apps package's tool, named only in prose: the package manager neither
+// imports nor needs it, and the text says "when it is available".
+const APPS_TOOL_NAME = "polyth_apps";
 
 export function createPackagesSkill(owner: string): AgentCapabilityContribution {
   return {
@@ -16,11 +19,13 @@ export function createPackagesSkill(owner: string): AgentCapabilityContribution 
       kind: "skill",
       owner,
       scope: "deployment",
-      revision: "2",
+      revision: "3",
       name: PACKAGES_SKILL_NAME,
       title: "Build Polyth packages",
-      description: "Use when the person wants Polyth itself to do something new: a panel, widget, settings page, chat or message action, slash command, agent tool or skill, background job or integration. Builds their own package and installs it through Settings → Packages.",
+      description: `Use when the person wants Polyth itself to do something new: a panel, widget, settings page, chat or message action, slash command, agent tool or skill, background job or integration. Builds their own package and installs it through Settings → Packages. Not for an app they use on its own (a tracker, checklist, calculator): that is a page kept in Apps, made with ${APPS_TOOL_NAME} when it is available.`,
       instructions: `A package extends the person's own Polyth: new UI, actions, agent tools and skills, server logic, integrations. You write it as a folder; the person installs it. This works on every installation, because ${PACKAGES_TOOL_NAME} tells you where this one keeps package folders and what it accepts.
+
+An app is not a package. When the person asks for an app, or for a tool they will open and use on its own (a tracker, a checklist, a calculator), make one self-contained HTML page and keep it with ${APPS_TOOL_NAME} if that tool is available: it opens from Apps and keeps its own data. Build a package only when Polyth itself has to change, or when the person needs what an app cannot do (network, chats, files, agent tools) and agrees to a package.
 
 If the current project is Polyth's own source checkout (it has packages/plugins and .agents/skills/polyth-packages), the request may be about Polyth's built-in packages: follow the repository's own polyth-packages skill for those. Everything below is for the person's own packages on an installed Polyth.
 
@@ -102,6 +107,7 @@ export default (host) => ({
 - Routes: return false for paths you do not own and keep yours under /api/<id>/. request has path, method, url, space (the caller's validated Space), body() and json(status, body). Polyth calls your handler only for Spaces where the package is enabled.
 - Tenancy: storageDir is deployment-wide. Keep each Space's data under storageDir/spaces/<spaceId>/, taking spaceId only from request.space.spaceId or call.spaceId, never from input, and never return another Space's data.
 - Dispose everything (routes, tools, timers, watchers, sockets, child processes) through context.effect, so disable, update and uninstall leave nothing running.
+- Provider usage (a quota, balance or plan Settings → Usage does not show yet): const sources = host.services.get({ id: "polyth.service.usage-limit-sources", version: "1" }); then context.effect(sources.declare(host.pluginId, recipe)). A recipe is data, not code: { "id": "acme", "name": "Acme AI", "url": "https://…", "credential": { "login": ["<provider id in OpenCode/Pi>"] } or { "env": "ACME_API_KEY" } (optional "header", "prefix"), "windows": [{ "id": "5h", "usedPercent" | "remainingPercent" | "used"/"remaining" with "limit": "<dot.path>", "resetAt": "<path>", "windowSeconds": 18000, "unit", "scale" }], "balances": [{ "id": "credits", "amount": "<path>", "currency": "USD" }] }; "each": "<path to array>" with "idPath" makes one window per item. Polyth makes the request, sends the login only to that URL and draws the card like a built-in one. When reading needs code, sources.add(host.pluginId, { id, name, fetch: async (signal) => ({ providerId: id, windows: [{ id, label, used, limit, unit: "percent" | "currency" | "requests" | "tokens", resetsAt, periodMs }], fetchedAt: Date.now(), stale: false }) }). Ids are lowercase and never a built-in provider's.
 - Optional browser UI: add "entries": { "server": "./server.mjs", "ui": "./ui.tsx" } and "contributions": [{ "slot": "workspace.right.tabs", "id": "main", "module": "Main" }]. ui.tsx exports modules (a record of React components keyed by module name) and may export surfaces ({ Main: { title } }) and icon. React is the host's; import nothing else from Polyth. The slot must be one of info.uiSlots. Call your routes with fetch("/api/<id>/…"). Use a sandboxed package instead when RemoteUI is enough.
 
 ## 5. Check, install, iterate

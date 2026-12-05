@@ -587,13 +587,13 @@ export default function ProjectFolderDialog({
                 <IconButton icon={CloseIcon} label={tr("common.close")} disabled={busy} onClick={requestClose} />
               </div>
               <h2 className="folder-dialog-title">{title}</h2>
-              <div className="folder-dialog-subtitle">{subtitle}</div>
+              <div className="folder-dialog-subtitle ui-meta">{subtitle}</div>
             </>
           ) : (
             <div className="folder-dialog-head-row">
               <div className="folder-dialog-heading">
                 <div className="folder-dialog-title">{title}</div>
-                <div className="folder-dialog-subtitle">{subtitle}</div>
+                <div className="folder-dialog-subtitle ui-meta">{subtitle}</div>
               </div>
               <IconButton icon={CloseIcon} label={tr("common.close")} disabled={busy} onClick={requestClose} />
             </div>
@@ -731,7 +731,7 @@ export default function ProjectFolderDialog({
                   <span className="folder-row-enter" aria-hidden="true"><Icon icon={ChevronRightIcon} size="sm" /></span>
                 </div>
               ))}
-              {entries.length === 0 && !error && <div className="folder-empty">{tr("projectfolderdialog.noSubFoldersHereOpenThisFolder")}</div>}
+              {entries.length === 0 && !error && <div className="folder-empty ui-meta">{tr("projectfolderdialog.noSubFoldersHereOpenThisFolder")}</div>}
             </div>
           </>
         )}

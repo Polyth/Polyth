@@ -33,7 +33,7 @@ export function policyOf(stored: RoutingPolicy | StoredRoutingPolicy): RoutingPo
   };
 }
 
-export const cloneChoice = (choice: ModelChoice): ModelChoice => ({
+const cloneChoice = (choice: ModelChoice): ModelChoice => ({
   harnessId: choice.harnessId,
   providerID: choice.providerID,
   modelID: choice.modelID,
@@ -111,7 +111,7 @@ export function withQuotaCeiling(policy: RoutingPolicy, ceiling: number): Routin
 export const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
 /** Status chip vocabulary: i18n key and tone per `ChoiceStatus`. `ready` is quiet. */
-export const STATUS_KEY: Record<ChoiceStatus, string> = {
+const STATUS_KEY: Record<ChoiceStatus, string> = {
   ready: "orchestration.status.ready",
   unverified: "orchestration.status.unverified",
   ceiling: "orchestration.status.ceiling",
@@ -322,7 +322,7 @@ export function limitText(text: string, max: number): string {
   return chars.length <= max ? text : chars.slice(0, max).join("");
 }
 
-export interface PickerGroup {
+interface PickerGroup {
   id: string;
   title: string;
   models: ModelOption[];

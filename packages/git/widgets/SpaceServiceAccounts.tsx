@@ -4,11 +4,14 @@
 // the This project tab (`SourceControlAccountSetting`).
 import { useEffect, useState } from "react";
 import { api, sessionFetch } from "@polyth/session/web-api";
-import { ErrorState, Row, SaveStatus, Section, Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
+import {
+  defineSettingsDocument, ErrorState, Row, Section, SettingsConflictNote, Toggle, useSettingsDocument,
+  type SettingsSnapshot,
+} from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
-export const SERVICE_POLICY_PATH = "/api/git/service-policy";
-export const SERVICE_POLICY_ITEM = "git.servicePolicy";
+const SERVICE_POLICY_PATH = "/api/git/service-policy";
+const SERVICE_POLICY_ITEM = "git.servicePolicy";
 
 /** Whether the signed-in person administers the active Space. Best effort:
  *  unknown reads as no, and the server still checks every write. */
@@ -25,57 +28,52 @@ export function useSpaceAdmin(): boolean {
   return admin;
 }
 
+interface ServicePolicy {
+  agentsMayUseService: boolean;
+}
+
+const policyRecord = (raw: { agentsMayUseService?: unknown; revision?: unknown }): SettingsSnapshot<ServicePolicy> => ({
+  value: { agentsMayUseService: raw.agentsMayUseService === true },
+  revision: Number.isSafeInteger(raw.revision) ? Number(raw.revision) : null,
+});
+
+/** Whether agents may use the Space's shared accounts: one record, saved
+ *  whole against its revision and re-read on each visit (it hands agents
+ *  access, so it must never show stale). */
+const servicePolicyDocument = defineSettingsDocument<ServicePolicy>({
+  id: "git.service-policy",
+  load: async () => policyRecord(await sessionFetch<{ agentsMayUseService?: unknown; revision?: unknown }>(SERVICE_POLICY_PATH)),
+  save: async (value, expectedRevision) => policyRecord(await sessionFetch<{ agentsMayUseService?: unknown; revision?: unknown }>(SERVICE_POLICY_PATH, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...value, ...(typeof expectedRevision === "number" ? { expectedRevision } : {}) }),
+  })),
+  rereadOnOpen: true,
+  labels: () => ({ agentsMayUseService: tr("gitsettings.agentsMayUse") }),
+});
+
 export default function SpaceServiceAccounts() {
-  const [policy, setPolicy] = useState<{ agentsMayUseService: boolean } | null>(null);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [reload, setReload] = useState(0);
-  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    setLoadError(null);
-    void sessionFetch<{ agentsMayUseService: boolean }>(SERVICE_POLICY_PATH)
-      .then((next) => { if (live) setPolicy(next); })
-      .catch((cause: unknown) => { if (live) setLoadError(cause); });
-    return () => { live = false; };
-  }, [reload]);
-  const change = async (agentsMayUseService: boolean) => {
-    const previous = policy;
-    setPolicy({ agentsMayUseService });
-    setStatus("saving");
-    setError("");
-    try {
-      setPolicy(await sessionFetch<{ agentsMayUseService: boolean }>(SERVICE_POLICY_PATH, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agentsMayUseService }),
-      }));
-      setStatus("saved");
-    } catch (cause) {
-      setPolicy(previous);
-      setStatus("error");
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
-  };
+  const doc = useSettingsDocument(servicePolicyDocument);
+  const policy = doc.value;
   return (
     <Section
       title={tr("gitsettings.spacePolicyTitle")}
       hint={tr("gitsettings.spacePolicyHint")}
       itemId={SERVICE_POLICY_ITEM}
-      {...(status !== "idle" ? { action: <SaveStatus state={status} {...(error ? { error } : {})} /> } : {})}
     >
-      {loadError && !policy
-        ? <ErrorState compact error={loadError} onRetry={() => setReload((n) => n + 1)} />
+      {doc.phase === "error" && !policy
+        ? <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
         : (
           <Row label={tr("gitsettings.agentsMayUse")} hint={tr("gitsettings.agentsMayUseHint")}>
             <Toggle
               on={policy?.agentsMayUseService ?? false}
-              disabled={!policy || status === "saving"}
+              disabled={!policy}
               label={tr("gitsettings.agentsMayUse")}
-              onChange={(on) => void change(on)}
+              onChange={(on) => doc.set({ agentsMayUseService: on })}
             />
           </Row>
         )}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </Section>
   );
 }

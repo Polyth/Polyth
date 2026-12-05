@@ -44,7 +44,8 @@ export function cacheDuration(ms: number, roundUp = false): string {
 const ttlLabel = (health: UsageCacheHealth): string => {
   if (health.ttlMs === null) return tr("usage.cacheTtlUnknown");
   const ttl = cacheDuration(health.ttlMs);
-  return tr(health.ttlBasis === "observed" ? "usage.cacheTtlObserved" : "usage.cacheTtlDefault", { ttl });
+  // A reported lifetime is a measured fact, like an observed one.
+  return tr(health.ttlBasis === "provider-default" ? "usage.cacheTtlDefault" : "usage.cacheTtlObserved", { ttl });
 };
 
 /**

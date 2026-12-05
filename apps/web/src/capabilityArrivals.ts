@@ -37,7 +37,7 @@ import {
 import { isRailLauncherId, railDestinationIds } from "./railPlacement.ts";
 import { getState, subscribeStore } from "./store.ts";
 
-export interface CapabilityArrivalDeps {
+interface CapabilityArrivalDeps {
   packagesSynced: () => boolean;
   subscribePackages: (listener: () => void) => () => void;
 }

@@ -52,7 +52,7 @@ export const CUSTOM_ACTION_REMOTE_ACCESS: RemoteAccessPolicy = {
   ],
 };
 
-export interface CustomActionRouteDeps {
+interface CustomActionRouteDeps {
   store: ActionStore;
   runs: RunManager;
   forSpace(space: SpaceContext): { projects: ProjectService; sessions: SessionService };

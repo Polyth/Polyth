@@ -26,7 +26,7 @@ export function messageHasLinks(context: Readonly<Record<string, unknown>>): boo
 
 /** Menu entries: pull/merge requests read as "owner/repo #42" with their host
  *  as detail; other links show their compact host + path. */
-export function messageLinkEntries(links: readonly MessageLink[], open: (url: string) => void): MenuEntry[] {
+function messageLinkEntries(links: readonly MessageLink[], open: (url: string) => void): MenuEntry[] {
   return links.map((link) => {
     const pr = pullRequestLabel(link);
     return {

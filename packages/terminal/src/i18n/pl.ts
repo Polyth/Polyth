@@ -105,5 +105,4 @@ export const pl: TerminalMessages = {
   "terminalsettings.missingShell": "{shell} (nie zainstalowano)",
   "terminalsettings.staleShell": "Zapisana powłoka {shell} nie jest już zainstalowana, więc nowe terminale używają trybu Auto.",
   "terminalsettings.loadFailed": "Nie udało się wczytać ustawień terminala",
-  "terminalsettings.saveShell": "Zapisz powłokę",
 };

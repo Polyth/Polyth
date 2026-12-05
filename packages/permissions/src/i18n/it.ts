@@ -72,6 +72,7 @@ export const it: PermissionsMessages = {
   "permissionbanner.settingsTitle": "Autorizzazioni",
   "permissionbanner.settingsBlurb": "Come chiedono gli agenti prima di agire.",
   "permissionbanner.fullAccessAlwaysWarning1Title": "Attivare l’accesso completo per ogni chat?",
+  "permissionbanner.fullAccessNotConfirmed": "Non salvato: l’accesso completo richiede la tua conferma.",
   "permissionbanner.fullAccessAlwaysWarning1": "Gli agenti eseguiranno ogni azione senza chiedere, comprese quelle rischiose come eliminare file fuori dallo spazio di lavoro, fare un force push, pubblicare, spendere denaro o leggere segreti. Restano valide solo le regole di divieto esplicite.",
   "permissionbanner.fullAccessAlwaysWarning1Label": "Ho capito, continua",
   "permissionbanner.fullAccessAlwaysWarning2Title": "Ultimo avviso: nulla chiederà più",

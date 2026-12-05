@@ -15,13 +15,8 @@ export interface WebSearchCopy {
   privacyTitle: string;
   privacyDescription: string;
   openVault: string;
-  save: string;
-  saving: string;
-  saved: string;
   loading: string;
   loadFailed: string;
-  saveFailed: string;
-  conflict: string;
   providersTitle: string;
   available: string;
   unavailable: string;
@@ -47,6 +42,7 @@ export interface WebSearchCopy {
   credentialHint: string;
   noHandlesHint: string;
   tavilyNeedsKey: string;
+  adminOnly: string;
 }
 
 const EN: WebSearchCopy = {
@@ -66,13 +62,8 @@ const EN: WebSearchCopy = {
   privacyTitle: "Searches leave Polyth.",
   privacyDescription: "Queries go to the chosen search service and may be kept in its logs. Don’t search for passwords, private code or personal data.",
   openVault: "Open Credential Vault",
-  save: "Save changes",
-  saving: "Saving…",
-  saved: "Settings saved",
   loading: "Loading Web Search settings…",
   loadFailed: "Web search settings could not be loaded.",
-  saveFailed: "Web search settings could not be saved.",
-  conflict: "Settings changed elsewhere. The latest values were reloaded; review them and save again.",
   providersTitle: "Search services",
   available: "Available",
   unavailable: "Unavailable",
@@ -96,6 +87,7 @@ const EN: WebSearchCopy = {
   credentialHint: "Pick the Credential Vault entry that holds your Tavily key.",
   noHandlesHint: "Save your Tavily key in Credential Vault first, then pick it here.",
   tavilyNeedsKey: "Choose a Tavily API key, or switch the search service to Auto or Free.",
+  adminOnly: "Only Space admins can change these settings.",
 };
 
 const UK: WebSearchCopy = {
@@ -115,13 +107,8 @@ const UK: WebSearchCopy = {
   privacyTitle: "Пошукові запити залишають Polyth.",
   privacyDescription: "Запити надсилаються вибраному пошуковому сервісу й можуть зберігатися в його журналах. Не шукайте паролі, приватний код чи персональні дані.",
   openVault: "Відкрити Credential Vault",
-  save: "Зберегти зміни",
-  saving: "Збереження…",
-  saved: "Налаштування збережено",
   loading: "Завантаження налаштувань пошуку в інтернеті…",
   loadFailed: "Не вдалося завантажити налаштування пошуку в інтернеті.",
-  saveFailed: "Не вдалося зберегти налаштування пошуку в інтернеті.",
-  conflict: "Налаштування змінилися в іншому місці. Останні значення завантажено знову; перегляньте їх і збережіть ще раз.",
   providersTitle: "Пошукові сервіси",
   available: "Доступний",
   unavailable: "Недоступний",
@@ -145,6 +132,7 @@ const UK: WebSearchCopy = {
   credentialHint: "Виберіть запис Credential Vault із вашим ключем Tavily.",
   noHandlesHint: "Спершу збережіть ключ Tavily у Credential Vault, потім виберіть його тут.",
   tavilyNeedsKey: "Виберіть API-ключ Tavily або змініть сервіс пошуку на «Авто» чи «Безкоштовно».",
+  adminOnly: "Ці налаштування можуть змінювати лише адміністратори простору.",
 };
 
 const DE: WebSearchCopy = {
@@ -164,13 +152,8 @@ const DE: WebSearchCopy = {
   privacyTitle: "Suchen verlassen Polyth.",
   privacyDescription: "Anfragen gehen an den gewählten Suchdienst und können in dessen Logs gespeichert werden. Suchen Sie nicht nach Passwörtern, privatem Code oder personenbezogenen Daten.",
   openVault: "Credential Vault öffnen",
-  save: "Änderungen speichern",
-  saving: "Wird gespeichert…",
-  saved: "Einstellungen gespeichert",
   loading: "Einstellungen der Websuche werden geladen…",
   loadFailed: "Die Einstellungen der Websuche konnten nicht geladen werden.",
-  saveFailed: "Die Einstellungen der Websuche konnten nicht gespeichert werden.",
-  conflict: "Die Einstellungen wurden an anderer Stelle geändert. Die neuesten Werte wurden neu geladen; prüfen Sie sie und speichern Sie erneut.",
   providersTitle: "Suchdienste",
   available: "Verfügbar",
   unavailable: "Nicht verfügbar",
@@ -194,6 +177,7 @@ const DE: WebSearchCopy = {
   credentialHint: "Wählen Sie den Credential-Vault-Eintrag mit Ihrem Tavily-Schlüssel.",
   noHandlesHint: "Speichern Sie Ihren Tavily-Schlüssel zuerst im Credential Vault und wählen Sie ihn dann hier aus.",
   tavilyNeedsKey: "Wählen Sie einen Tavily-API-Schlüssel oder stellen Sie den Suchdienst auf Auto oder Kostenlos um.",
+  adminOnly: "Nur Space-Administratoren können diese Einstellungen ändern.",
 };
 
 const FR: WebSearchCopy = {
@@ -213,13 +197,8 @@ const FR: WebSearchCopy = {
   privacyTitle: "Les recherches quittent Polyth.",
   privacyDescription: "Les requêtes sont envoyées au service de recherche choisi et peuvent être conservées dans ses journaux. Ne recherchez pas de mots de passe, de code privé ni de données personnelles.",
   openVault: "Ouvrir Credential Vault",
-  save: "Enregistrer les modifications",
-  saving: "Enregistrement…",
-  saved: "Paramètres enregistrés",
   loading: "Chargement des paramètres de recherche web…",
   loadFailed: "Impossible de charger les paramètres de recherche web.",
-  saveFailed: "Impossible d’enregistrer les paramètres de recherche web.",
-  conflict: "Les paramètres ont changé ailleurs. Les dernières valeurs ont été rechargées ; vérifiez-les et enregistrez à nouveau.",
   providersTitle: "Services de recherche",
   available: "Disponible",
   unavailable: "Indisponible",
@@ -243,6 +222,7 @@ const FR: WebSearchCopy = {
   credentialHint: "Choisissez l’entrée Credential Vault qui contient votre clé Tavily.",
   noHandlesHint: "Enregistrez d’abord votre clé Tavily dans Credential Vault, puis choisissez-la ici.",
   tavilyNeedsKey: "Choisissez une clé API Tavily, ou passez le service de recherche sur Auto ou Gratuit.",
+  adminOnly: "Seuls les administrateurs du Space peuvent modifier ces paramètres.",
 };
 
 const PL: WebSearchCopy = {
@@ -262,13 +242,8 @@ const PL: WebSearchCopy = {
   privacyTitle: "Wyszukiwania opuszczają Polyth.",
   privacyDescription: "Zapytania trafiają do wybranej usługi wyszukiwania i mogą być przechowywane w jej dziennikach. Nie wyszukuj haseł, prywatnego kodu ani danych osobowych.",
   openVault: "Otwórz Credential Vault",
-  save: "Zapisz zmiany",
-  saving: "Zapisywanie…",
-  saved: "Zapisano ustawienia",
   loading: "Wczytywanie ustawień wyszukiwania w internecie…",
   loadFailed: "Nie udało się wczytać ustawień wyszukiwania w internecie.",
-  saveFailed: "Nie udało się zapisać ustawień wyszukiwania w internecie.",
-  conflict: "Ustawienia zmieniono w innym miejscu. Wczytano najnowsze wartości; przejrzyj je i zapisz ponownie.",
   providersTitle: "Usługi wyszukiwania",
   available: "Dostępna",
   unavailable: "Niedostępna",
@@ -292,6 +267,7 @@ const PL: WebSearchCopy = {
   credentialHint: "Wybierz wpis w Credential Vault, który przechowuje Twój klucz Tavily.",
   noHandlesHint: "Najpierw zapisz klucz Tavily w Credential Vault, a następnie wybierz go tutaj.",
   tavilyNeedsKey: "Wybierz klucz API Tavily lub przełącz usługę wyszukiwania na Auto albo Bezpłatne.",
+  adminOnly: "Te ustawienia mogą zmieniać tylko administratorzy Space.",
 };
 
 const PT_BR: WebSearchCopy = {
@@ -311,13 +287,8 @@ const PT_BR: WebSearchCopy = {
   privacyTitle: "As pesquisas saem do Polyth.",
   privacyDescription: "As consultas são enviadas ao serviço de busca escolhido e podem ser armazenadas nos logs dele. Não pesquise senhas, códigos privados ou dados pessoais.",
   openVault: "Abrir Credential Vault",
-  save: "Salvar alterações",
-  saving: "Salvando…",
-  saved: "Configurações salvas",
   loading: "Carregando configurações de Pesquisa na Web…",
   loadFailed: "Não foi possível carregar as configurações de pesquisa na web.",
-  saveFailed: "Não foi possível salvar as configurações de pesquisa na web.",
-  conflict: "As configurações foram alteradas em outro local. Os valores mais recentes foram recarregados; revise-os e salve novamente.",
   providersTitle: "Serviços de busca",
   available: "Disponível",
   unavailable: "Indisponível",
@@ -341,6 +312,7 @@ const PT_BR: WebSearchCopy = {
   credentialHint: "Escolha a entrada do Credential Vault que contém sua chave do Tavily.",
   noHandlesHint: "Salve sua chave do Tavily no Credential Vault primeiro e selecione-a aqui.",
   tavilyNeedsKey: "Escolha uma chave de API do Tavily ou mude o serviço de busca para Automático ou Gratuito.",
+  adminOnly: "Só administradores do Space podem alterar estas configurações.",
 };
 
 const IT: WebSearchCopy = {
@@ -360,13 +332,8 @@ const IT: WebSearchCopy = {
   privacyTitle: "Le ricerche escono da Polyth.",
   privacyDescription: "Le query vengono inviate al servizio di ricerca scelto e possono essere conservate nei suoi log. Non cercare password, codice privato o dati personali.",
   openVault: "Apri Credential Vault",
-  save: "Salva modifiche",
-  saving: "Salvataggio…",
-  saved: "Impostazioni salvate",
   loading: "Caricamento delle impostazioni di Ricerca web…",
   loadFailed: "Impossibile caricare le impostazioni di Ricerca web.",
-  saveFailed: "Impossibile salvare le impostazioni di Ricerca web.",
-  conflict: "Le impostazioni sono state modificate altrove. I valori più recenti sono stati ricaricati; controllali e salva di nuovo.",
   providersTitle: "Servizi di ricerca",
   available: "Disponibile",
   unavailable: "Non disponibile",
@@ -390,6 +357,7 @@ const IT: WebSearchCopy = {
   credentialHint: "Scegli la voce di Credential Vault che contiene la tua chiave Tavily.",
   noHandlesHint: "Salva prima la chiave Tavily in Credential Vault, poi sceglila qui.",
   tavilyNeedsKey: "Scegli una chiave API Tavily oppure passa il servizio di ricerca ad Auto o Gratuito.",
+  adminOnly: "Solo gli amministratori dello Spazio possono modificare queste impostazioni.",
 };
 
 const ES: WebSearchCopy = {
@@ -409,13 +377,8 @@ const ES: WebSearchCopy = {
   privacyTitle: "Las búsquedas salen de Polyth.",
   privacyDescription: "Las consultas van al servicio de búsqueda seleccionado y pueden quedar registradas en sus registros. No busques contraseñas, código privado ni datos personales.",
   openVault: "Abrir Credential Vault",
-  save: "Guardar cambios",
-  saving: "Guardando…",
-  saved: "Ajustes guardados",
   loading: "Cargando ajustes de Búsqueda web…",
   loadFailed: "No se pudieron cargar los ajustes de búsqueda web.",
-  saveFailed: "No se pudieron guardar los ajustes de búsqueda web.",
-  conflict: "Los ajustes cambiaron en otro lugar. Se han recargado los últimos valores; revísalos y guarda de nuevo.",
   providersTitle: "Servicios de búsqueda",
   available: "Disponible",
   unavailable: "No disponible",
@@ -439,6 +402,7 @@ const ES: WebSearchCopy = {
   credentialHint: "Elige la entrada de Credential Vault que contiene tu clave de Tavily.",
   noHandlesHint: "Guarda primero tu clave de Tavily en Credential Vault y luego elígela aquí.",
   tavilyNeedsKey: "Elige una clave de API de Tavily o cambia el servicio de búsqueda a Automático o Gratuito.",
+  adminOnly: "Solo los administradores del Space pueden cambiar estos ajustes.",
 };
 
 const ZH_CN: WebSearchCopy = {
@@ -458,13 +422,8 @@ const ZH_CN: WebSearchCopy = {
   privacyTitle: "搜索会离开 Polyth。",
   privacyDescription: "查询会发送到所选搜索服务，并可能保留在其日志中。请勿搜索密码、私有代码或个人数据。",
   openVault: "打开 Credential Vault",
-  save: "保存更改",
-  saving: "正在保存…",
-  saved: "设置已保存",
   loading: "正在加载网页搜索设置…",
   loadFailed: "无法加载网页搜索设置。",
-  saveFailed: "无法保存网页搜索设置。",
-  conflict: "设置已在别处更改。已重新加载最新值；请检查后再次保存。",
   providersTitle: "搜索服务",
   available: "可用",
   unavailable: "不可用",
@@ -488,6 +447,7 @@ const ZH_CN: WebSearchCopy = {
   credentialHint: "选择保存 Tavily 密钥的 Credential Vault 条目。",
   noHandlesHint: "请先将 Tavily 密钥保存到 Credential Vault，然后在此选择。",
   tavilyNeedsKey: "请选择 Tavily API 密钥，或将搜索服务切换为自动或免费。",
+  adminOnly: "只有 Space 管理员可以更改这些设置。",
 };
 
 const BG: WebSearchCopy = {
@@ -507,13 +467,8 @@ const BG: WebSearchCopy = {
   privacyTitle: "Търсенията напускат Polyth.",
   privacyDescription: "Заявките отиват до избраната услуга за търсене и може да се пазят в нейните дневници. Не търсете пароли, частен код или лични данни.",
   openVault: "Отваряне на Credential Vault",
-  save: "Запазване на промените",
-  saving: "Запазване…",
-  saved: "Настройките са запазени",
   loading: "Зареждане на настройките за уеб търсене…",
   loadFailed: "Настройките за уеб търсене не можаха да се заредят.",
-  saveFailed: "Настройките за уеб търсене не можаха да бъдат запазени.",
-  conflict: "Настройките са променени другаде. Последните стойности бяха заредени отново; прегледайте ги и запазете отново.",
   providersTitle: "Услуги за търсене",
   available: "Налична",
   unavailable: "Недостъпна",
@@ -537,6 +492,7 @@ const BG: WebSearchCopy = {
   credentialHint: "Изберете записа в Credential Vault, който съдържа вашия ключ за Tavily.",
   noHandlesHint: "Първо запазете ключа си за Tavily в Credential Vault, после го изберете тук.",
   tavilyNeedsKey: "Изберете API ключ за Tavily или превключете услугата за търсене на „Автоматично“ или „Безплатно“.",
+  adminOnly: "Само администраторите на пространството могат да променят тези настройки.",
 };
 
 const AR: WebSearchCopy = {
@@ -556,13 +512,8 @@ const AR: WebSearchCopy = {
   privacyTitle: "البحث يغادر Polyth.",
   privacyDescription: "تُرسل الاستعلامات إلى خدمة البحث المختارة وقد تُحفظ في سجلاتها. لا تبحث عن كلمات مرور أو كود خاص أو بيانات شخصية.",
   openVault: "فتح Credential Vault",
-  save: "حفظ التغييرات",
-  saving: "جارٍ الحفظ…",
-  saved: "تم حفظ الإعدادات",
   loading: "جارٍ تحميل إعدادات البحث على الويب…",
   loadFailed: "تعذّر تحميل إعدادات البحث على الويب.",
-  saveFailed: "تعذّر حفظ إعدادات البحث على الويب.",
-  conflict: "تغيّرت الإعدادات في مكان آخر. أُعيد تحميل أحدث القيم؛ راجعها واحفظ مرة أخرى.",
   providersTitle: "خدمات البحث",
   available: "متاحة",
   unavailable: "غير متاحة",
@@ -586,6 +537,7 @@ const AR: WebSearchCopy = {
   credentialHint: "اختر إدخال Credential Vault الذي يحمل مفتاح Tavily.",
   noHandlesHint: "احفظ مفتاح Tavily في Credential Vault أولًا، ثم اختره هنا.",
   tavilyNeedsKey: "اختر مفتاح Tavily API، أو بدّل خدمة البحث إلى تلقائي أو مجاني.",
+  adminOnly: "لا يمكن تغيير هذه الإعدادات إلا لمسؤولي المساحة.",
 };
 
 const PT: WebSearchCopy = {
@@ -605,13 +557,8 @@ const PT: WebSearchCopy = {
   privacyTitle: "As pesquisas saem do Polyth.",
   privacyDescription: "As consultas são enviadas ao serviço de pesquisa escolhido e podem ficar registadas nos seus logs. Não pesquise palavras-passe, código privado ou dados pessoais.",
   openVault: "Abrir o Credential Vault",
-  save: "Guardar alterações",
-  saving: "A guardar…",
-  saved: "Definições guardadas",
   loading: "A carregar as definições de pesquisa na Web…",
   loadFailed: "Não foi possível carregar as definições de pesquisa na Web.",
-  saveFailed: "Não foi possível guardar as definições de pesquisa na Web.",
-  conflict: "As definições foram alteradas noutro local. Os valores mais recentes foram recarregados; reveja-os e guarde novamente.",
   providersTitle: "Serviços de pesquisa",
   available: "Disponível",
   unavailable: "Indisponível",
@@ -635,6 +582,7 @@ const PT: WebSearchCopy = {
   credentialHint: "Escolha a entrada do Credential Vault que guarda a sua chave do Tavily.",
   noHandlesHint: "Guarde primeiro a sua chave do Tavily no Credential Vault e depois escolha-a aqui.",
   tavilyNeedsKey: "Escolha uma chave de API do Tavily ou mude o serviço de pesquisa para Auto ou Gratuito.",
+  adminOnly: "Apenas os administradores do Space podem alterar estas definições.",
 };
 
 const CATALOGS: Readonly<Record<string, WebSearchCopy>> = { en: EN, uk: UK, de: DE, fr: FR, pl: PL, "pt-BR": PT_BR, pt: PT, it: IT, es: ES, "zh-CN": ZH_CN, bg: BG, ar: AR };

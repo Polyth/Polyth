@@ -50,7 +50,15 @@ or unauthenticated share link.
    capped at the 8 MiB message ceiling and a deflated frame on a stream that
    did not negotiate it is a protocol error. Older peers neither send nor read
    the field, so a mixed pair keeps plain frames. The host's own leg to the
-   server stays uncompressed (a local unix socket).
+   server stays uncompressed (a local unix socket). One task pumps both
+   directions of a WebSocket (`proxy_tungstenite_to_link`, the same code on
+   the phone and on the host) by racing the two reads in `select!`, so every
+   link read raced there keeps a partly read frame across turns
+   (`WsFrameReader`, like `ControlReader` and `read_bounded_line`). A
+   `read_exact` future dropped mid-frame loses those bytes and misparses the
+   rest of the stream; under dictation audio (one browser frame every 40 ms)
+   that reset the socket again and again and the microphone's ACKs never
+   caught up.
 7. **Stream priorities.** The transport sends the pending stream with the
    highest priority value first (`PRI_*`, `polyth-link-core/src/protocol.rs`):
    control above API and WebSocket, file bodies (`/files`, `/attachment` paths)
@@ -215,8 +223,11 @@ Link settings page can refresh its controls. Missing host binaries still require
 the operator's Link build or packaged installation; recovery does not install or
 build software.
 
-Current native hosts return bit-packed QR modules within the normal 64 KiB
-control-frame limit. For installed older hosts, the Node client accepts a larger
+The QR code encodes the compact v2 form of the ticket, not `qrPayload`, which
+stays the v1 link people copy ([Compact QR link](../protocols/polyth-link-v1.md#compact-qr-link-v2)).
+The Link page draws it with a four-module quiet zone at a whole number of CSS
+px per module, and pressing it doubles the size. Current native hosts return
+bit-packed QR modules within the normal 64 KiB control-frame limit. For installed older hosts, the Node client accepts a larger
 response only when it matches a pending `pairing.create` and contains a square
 boolean QR matrix of at most 200 modules per side. Its frame and incomplete
 buffer remain bounded by 64 KiB plus six bytes per possible module. Other RPCs,
@@ -227,6 +238,21 @@ events, malformed matrices and outgoing requests retain the normal limit.
 Remote clients use the same `/api/*` and `/ws` (plus declared `/ws/<package>`)
 surface as the local web UI. Tunnel-only routes are pairing, devices, server name,
 diagnostics, and transport status. There is no `/mobile-api`.
+
+Native code that has no page uses the client's `http` method instead of the
+loopback proxy (`native_http` in `crates/polyth-link-client/src/runtime.rs`):
+one request under `/api/` goes out on the same `STREAM_HTTP` stream of the live
+link, so the host sees the paired device and applies the same route policy,
+but neither the loopback listener nor its session cookie is involved and the
+exchange works while the page's origin is suspended. The request allowlist of
+headers applies, the body is capped at 2 MiB and the answer at 1 MiB, and a
+mutation whose answer is lost reports `transport-outcome-unknown`, never a
+plain failure. Its one caller is the Apple Watch relay on the phone
+(`PolythLinkRuntime.request` in `AppDelegate.swift`, used by
+`PolythWatchBridge.swift`), which forwards only `/api/watch/*` and the read of
+one notification; the watch
+itself holds no identity, token or server address. See
+[the Apple Watch app](../mobile/platform-behavior.md#apple-watch-app).
 
 Static mobile assets are served by the local proxy, not tunneled from the host.
 `apps/web/dist` is only the shell: per-package web bundles live in
@@ -299,8 +325,9 @@ See `packages/server/src/remotePolicy.ts` and each package `serverEntry`.
 The desktop Link page (`packages/tunnel/widgets`) shows the device list and
 host status only. Pair device creates the invitation immediately (QR, numeric
 code when the host issues one, a copyable pairing link for a computer, safety
-words). An optional "Access"
-disclosure picks a narrower preset, which reissues the invitation. Each device's
+words); an expired QR fades back so it never looks scannable until New code.
+An optional "Access" disclosure picks a narrower preset (an even 2×2 control in
+the dialog), which reissues the invitation. Each device's
 Permissions disclosure holds the Full access switch; switching it off keeps the
 device's other grants and reveals presets plus per-capability toggles
 (`widgets/permissions.ts` names every capability, pinned by test). Fingerprint,
@@ -309,6 +336,214 @@ other devices** field sets the server name (see below). The phone connection scr
 has one primary action (Scan QR code, or tapping a known computer). Nearby/code
 pairing are quiet links, network failures render on the affected server card,
 and manual/insecure URLs stay under Advanced. Phones cannot edit grants.
+
+## Pairing for another person
+
+A pairing belongs to the account that created it: the device it admits acts as
+that account (`tunnel_pairing_owner`, `claimPairing`). The one exception is an
+instance owner pairing a teammate's Polyth app, which is how a person without
+a public address invites someone (`POST /api/tunnel/pairing` with
+`forUserId`):
+
+- Only the instance owner may name another account
+  (`requireInstanceOwnerAuthority`), and only a member of the current Space
+  (`tenancy.membership`). Anything else is refused before the Link host is
+  asked.
+- The device joins `forUserId`'s account. Its default is `full-remote`
+  (decided 2026-11-26): full access on a device is bounded by the account
+  it belongs to, so it reaches what that person reaches when signed in here
+  and nothing of the owner's. Owner-only, admin and other people's private
+  data stay behind that account's checks, and a guarded account's ceiling
+  removes full access altogether (`principalHasFullAccess`). The narrower
+  `developer` profile proved too tight for a teammate's own Polyth: people
+  messages, mentions, model and harness lists were outside its route table.
+- The pairing is still the owner's. The owner sees the safety words and
+  approves; the teammate's account can neither read nor approve it.
+- The device records its issuer (`tunnel_device.issued_by`).
+  `GET /api/tunnel/devices/issued` lists the devices an owner paired for
+  others, and the issuer may read, revoke and forget them but not change
+  their grants, while it is still the instance owner. Removing the
+  teammate's account revokes them like any of its devices, and a disabled
+  account's device stops authenticating at once (`canonicalAuth`
+  `accountExists`).
+- Issuing is audited (`tunnel_audit` `pairing-issued-for-account` with
+  issuer, account and profile, never the ticket).
+
+On the Link page the instance owner's Pair device dialog has a **For** choice
+(Me, or a member of the current Space: `widgets/people.ts`, from
+`GET /api/auth/accounts` `canManage` and the active Space's members). For a
+teammate it defaults to Full access (that person's own rights), names whom the device will act as, and
+tells the owner to send the pairing link, which the teammate pastes into
+Polyth Desktop's server list. The settings target
+`{ sectionId: "pair-for", itemId: <accountId> }` opens the dialog with that
+person chosen. Settings → Users → Add user links here. **Devices you connected
+for others** lists the issued devices with Revoke, then Forget.
+
+The ticket keeps the protocol's 2-minute lifetime (`pairing_ttl_ms`, enforced
+by the clients too), so the owner and teammate pair together, for example on
+a call. A one-time invitation instead carries an invitation ticket with a
+lifetime of up to 7 days.
+
+### One-time invitations
+
+An invitation is a ticket marked `invitation: true` that the person can open
+later, without the owner and teammate being online together. Its lifetime is
+up to 7 days and it expires by wall clock.
+
+- Issuing: `POST /api/tunnel/invitations` `{forUserId, name?, locale?, profile?, ttlMs?}`.
+  `forUserId` must be another member of the current Space; the profile
+  defaults to `full-remote` and the TTL to 7 days (1 hour … 7 days allowed).
+  A new invitation cancels the issuer's earlier pending one for that person,
+  and an older Link host answers `501 unsupported`. The answer carries
+  `{id, forUserId, profile, url, link, expiresAt, qrModules}`.
+- Listing and cancelling: `GET /api/tunnel/invitations` returns the caller's
+  pending invitations and `joined` (`[{forUserId, at}]`, the newest used
+  invitation per person, for Settings → Users), and `DELETE /api/tunnel/invitations/:id` cancels one,
+  answering the same 404 for an unknown id, someone else's invitation and a
+  no-longer-pending one. These routes are local/full-access only (not in
+  `TUNNEL_REMOTE_ACCESS`); each requires `tunnelPairingManage` and instance
+  owner authority.
+- Storage: the `tunnel_invitation` table in `tunnel.db` keeps the pairing id,
+  issuer, `for_user_id`, profile, ticket, share URL, label, created and
+  expiry times, state (`pending|used|cancelled|expired`), device id, the
+  issuing `space_id`, the name the person was added with (`for_name`) and the
+  issuer's `locale`. The
+  ticket is kept so the host can be given it back after a restart, which makes
+  the link a bearer credential until it is used or expires. Audit rows and
+  events carry only ids, never the ticket or URL.
+- Commit: when a committing pairing belongs to an invitation, the device is
+  stored in `forUserId`'s account with `issuedBy` the owner, the row becomes
+  `used`, and `invitation-used` is audited and emitted as
+  `tunnel/invitation-used` to the issuer. The issuer also gets a notice in the
+  Space they invited from (`server.person-notices` `notify`: inbox row, live
+  card and push, kind `message`, the person's monogram), written in the
+  language the owner invited in (`locale`, one of the package catalogs; English
+  otherwise) because the server knows no other;
+  opening it shows the person in Settings → Users. Invitations made before
+  `space_id` was kept send no notice. A cancelled, used or expired
+  invitation stores nothing (`pairing.storage_failed`).
+- Restart: after every trust sync Node sends its pending invitations to the
+  Link host with `pairing.restore`; rejected entries become `expired` or
+  `cancelled`. Identity rotation cancels all pending invitations.
+- The Link page section **Invitations not opened yet** lists the owner's
+  pending invitations with Copy link and Cancel.
+
+## Joined Spaces
+
+A person here can join a Space on another Polyth server; this server is then
+that person's Link client (`packages/tunnel/src/joined*.ts`, driving one
+`polyth-link-client stdio` process per person; `POLYTH_LINK_CLIENT` overrides
+the binary, then a packaged copy, then the newer of the `target/release` and
+`target/debug` builds, so a stale release build from before `stdio` existed
+cannot shadow a fresh `npm run build:link`). A client that ends before its
+first answer is reported as `link-client-start-failed` ("could not start … may
+be older than this Polyth"), not as the other server being unreachable. The
+package decides nothing about routing: the host picks the
+requests that follow a joined Space and calls `server.joined-spaces`.
+
+The other server's Space list is untrusted data. A joined Space's `color` and
+`icon` are kept only when they pass the same rule as a local Space's
+(`isSpaceColor`, `isSpaceIcon`, including the 64 KiB cap); a value that fails is
+dropped and the Space stays listed.
+
+- **Which requests go there** (`packages/server/src/joinedSpaceRouting.ts`).
+  Sign-in, personal preferences, the Space list, the package bundle
+  (`/api/packages`, `/api/package-assets`, `/api/plugins`: the page runs this
+  server's code, never the other server's), Link, the CLI, system and health
+  stay here in the person's own Space. This computer's secrets and its
+  connections to other machines (`/api/secure-safe`, `/api/credential-vault`,
+  `/api/ssh`, `/api/providers/custom`, `/api/mcp`) answer 404
+  `not-available`. Every other `/api` path and `/ws` goes to the other
+  server, which decides what the device may do (a teammate's device has full
+  access, bounded by that person's rights there). An explicit
+  `x-polyth-space` decides alone; a stale joined cookie falls back to the
+  person's own Space. Client caches that hold this server's personal data
+  must not migrate into a joined Space (the Git profile cache reads the
+  `polyth_space` cookie for this).
+
+- **Who.** Every account, for itself only. `/api/tunnel/joined/*` needs a
+  signed-in session (or the verified loopback user) on public HTTP; paired
+  devices, access tokens and internal services are refused, and the routes are
+  not in the paired-device table. Servers, pairing attempts and Space ids
+  (`rmt_` + hash of account, connection and remote Space) answer 404 to anyone
+  else.
+- **Where.** Settings → Spaces: the package's `settings.spaces.sections`
+  contribution (`JoinedServers.tsx`) lists the servers joined (rename, leave)
+  and joins one more from a pairing link; it handles the page's `join` target,
+  and the Link page forwards an older `join` link there. The user menu's
+  **Join another server…** (`Header.tsx`, shown while something fills
+  `settings.spaces.sections`) opens that target, focused on the link field.
+  The Space switcher
+  groups Spaces by server and heads this server's with the name its owner chose
+  (`JoinedSpacesService.serverName()` → `SpacesStateDto.serverName`, sent only
+  beside joined Spaces; never the host name).
+- **Displayed name.** `JoinedSpaceDto.name` is the other server's name for the
+  Space; `displayName` is what every switcher and notification shows: the
+  person's own `label` for it when set; else the connection's label
+  (`serverLabel`) when that server currently shares exactly one Space with
+  them; else `name`. The label is the person's own (Settings → Spaces →
+  **Rename for me…**, `PATCH /api/tunnel/joined/<connection>/spaces/<rmt_ id>`
+  `{ label }`, empty clears it): cleaned and bounded like a server name, kept
+  in that person's `account.json` beside the connection, dropped with the
+  connection or when the Space is no longer shared, and never sent to the
+  other server or visible to another member here. A foreign or unknown id
+  answers the same 404. Notifications from a joined Space carry the displayed
+  name as `joinedSpace.name` and name the server only when it differs.
+- **Keys.** `<dataDir>/packages/tunnel/joined/<hash of account>/` (mode 0700,
+  outside every Space): the client's device identities and a cached Space list.
+  The client's environment carries no provider credentials. The other server
+  sees the chosen server name, or "Polyth server", never the host name.
+- **Why a join failed** (`joinedRoutes.ts` `joinErrorFor`). A live pairing
+  link lives 2 minutes and dies when its owner closes the pairing window
+  (that rejects it). The Link host answers a hello for such a link with
+  `ConnectionRejected { code }` (`pairing-expired` for an expired, cancelled,
+  rejected or committed one) and lets the device read it before closing; an
+  older host just drops the connection, which the client reports as
+  `transport-protocol-error`, so at `begin` that code means the link no longer
+  works, not that the server is unreachable. While waiting for the owner the
+  client stops at the link's expiry (+5 s) or 120 s and returns
+  `pairing-expired`; at `confirm` the timeouts an older client returns read as
+  "did not approve in time". Only an unanswered connection reads as
+  unreachable. Each failure logs `[polyth-link] joining another server failed
+  {step, code}` and nothing of the link.
+- **Connection.** Opened at package enable for everyone who has one and kept
+  open, with backoff after a lost link or a dead client. Spaces are re-read on
+  connect and every 5 minutes; offline, the last list stays with
+  `online: false`.
+- **Forwarding.** Only `/api/*` and `/ws`, through the client's loopback proxy
+  with its proxy-session cookie. This server's cookies, authorization, CSRF,
+  origin and forwarding headers never cross; Link also drops `Idempotency-Key`
+  and every header outside its allowlist. Bodies are buffered (25 MiB, else
+  413) because the proxy needs `content-length`. Responses lose `set-cookie`
+  and headers that would act on this origin, and gain
+  `Content-Security-Policy: sandbox` and `nosniff`, so the other server cannot
+  run a page as this one. Offline answers 503 without contacting it.
+- **Space choice.** HTTP carries `x-polyth-space`. A WebSocket upgrade carries
+  only path and protocols, so the Space is first activated there, one upgrade
+  at a time per connection until its 101. This needs the device's session
+  control grant unless that Space is already selected. A server (or Link host)
+  too old to pass the header is detected on connect; HTTP for any Space but its
+  selected one then answers 503 asking for an update.
+- **Removal.** Deleting a server runs the client's `forget` (identity
+  included). Removing an account stops its client and deletes its directory.
+  Neither revokes the device on the other server; its owner does that there.
+- **Notifications** (`joinedNotices.ts`). The person's notifications there
+  reach them here whichever Space they have open. Each joined Space gets one
+  `/ws` socket (notification frames are per Space; the Space is selected like
+  any upgrade) and a read of `/api/notifications` on every (re)connect and each
+  minute, which delivers the newest 50 unread rows of the last 24 hours per
+  Space and withdraws rows read or cleared there. An older server is only
+  watched in its selected Space and never switched. Rows the other server
+  itself relays from a third one are skipped. Each goes to
+  `server.person-notices` with the key `rmt:<connection>:<key>` and
+  `joinedSpace`. This server keeps one inbox row per person and key, listed,
+  read and cleared from any of their own Spaces, never in a session's history;
+  a later notice of the key replaces it and a cleared one does not return. The
+  live frame and push legs go to that person only, and while one device is in
+  use only it is alerted. Leaving the server (or its revoking the device)
+  withdraws what was delivered; disabling the package keeps it. Opening one
+  switches to the joined Space and lands on its session URL; the list names the
+  source as "<space> · <server>".
 
 ## Device names
 
@@ -327,10 +562,18 @@ often carries a person's name to someone else's server.
 
 Phones show a server by the name its owner gives it. The tunnel package keeps
 it in `tunnel.db` (`tunnel_setting` key `server-name`; empty means the short OS
-host name). `GET /api/tunnel/server-name` returns `{ name, fallback, editable }`
-to a local tunnel admin; `PUT` with `{ name }` is the server owner's only
-(`usr_owner`), because every member's phones see it, and emits
-`tunnel/server-name-changed`. Names are one printable line of at most 80
+host name). `GET /api/tunnel/server-name` returns `{ name, fallback, editable,
+revision }` to a local tunnel admin; `PUT` with `{ name, expectedRevision? }`
+is the server owner's only, because every member's phones see it, and emits
+`tunnel/server-name-changed` when the name changed (key `server-name-revision`
+counts changes; a stale `expectedRevision` is refused with 409, the name it
+already has is a no-op).
+
+A phone's access (`PUT /api/tunnel/devices/:id/grants` `{ grants,
+expectedRevision? }`) saves against its `grantRevision`. The grants a device
+already has are not a conflict: nothing is written and they are pushed to the
+Link host again, so the Settings retry after a `503 partial` (stored, host not
+updated) completes the host update instead of reading as saved. Names are one printable line of at most 80
 characters (`cleanServerName` in `src/serverName.ts`, `clean_label` in
 `polyth-link-core`).
 

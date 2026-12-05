@@ -91,19 +91,19 @@ export function BookmarkEditor({ host, bookmark, onDone }: {
   };
 
   const onKeyDown = formKeys(onDone, () => void save(), dirty);
-  if (body === null) return <p className="bm-status" role="status">{tr("bookmarks.loading")}</p>;
+  if (body === null) return <p className="bm-status ui-meta" role="status">{tr("bookmarks.loading")}</p>;
   return (
     <div className="bm-form" onKeyDown={onKeyDown}>
       <label className="bm-field">
-        <span className="bm-field-name">{tr("bookmarks.edit.title")}</span>
+        <span className="bm-field-name ui-meta">{tr("bookmarks.edit.title")}</span>
         <TextInput value={title} invalid={title.trim() === ""} onChange={(event) => setTitle(event.currentTarget.value)} />
       </label>
       <label className="bm-field">
-        <span className="bm-field-name">{tr("bookmarks.edit.text")}</span>
+        <span className="bm-field-name ui-meta">{tr("bookmarks.edit.text")}</span>
         <Textarea autoGrow minRows={4} maxRows={10} dir="auto" className="bm-field-text" value={body} onChange={(event) => setBody(event.currentTarget.value)} />
       </label>
       <label className="bm-field">
-        <span className="bm-field-name">{tr("bookmarks.edit.note")}</span>
+        <span className="bm-field-name ui-meta">{tr("bookmarks.edit.note")}</span>
         <Textarea autoGrow minRows={2} maxRows={8} dir="auto" value={note} onChange={(event) => setNote(event.currentTarget.value)} />
       </label>
       {conflict ? (

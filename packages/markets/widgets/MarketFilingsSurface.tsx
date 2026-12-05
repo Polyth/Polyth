@@ -130,7 +130,7 @@ export default function MarketFilingsSurface({
         ))}
       </div>
 
-      {handoffStatus && <div className="markets-filings-status" role="status">{handoffStatus}</div>}
+      {handoffStatus && <div className="markets-filings-status ui-meta" role="status">{handoffStatus}</div>}
       {error && (
         <div className="markets-filings-notice" role="status">
           <strong>{tr("markets.filings.unavailable")}</strong>

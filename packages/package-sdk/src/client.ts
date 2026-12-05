@@ -39,25 +39,25 @@ export interface ConnectPolythOptions {
   requestTimeoutMs?: number;
 }
 
-export interface PolythSessionSnapshot {
+interface PolythSessionSnapshot {
   id: string;
   title: string;
   busy: boolean;
 }
 
-export interface PolythProjectSnapshot {
+interface PolythProjectSnapshot {
   id: string;
   name: string;
 }
 
-export interface PolythConnectionStatus {
+interface PolythConnectionStatus {
   id: string;
   status: "disconnected" | "connecting" | "connected" | "error";
   account?: string;
   error?: string;
 }
 
-export interface PolythModelResult {
+interface PolythModelResult {
   text: string;
   modelClass: "utility";
   inputTruncated: boolean;

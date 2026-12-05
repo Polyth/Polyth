@@ -9,7 +9,7 @@
 import type { AgentRuntime, Project, ProjectService } from "@polyth/contracts";
 import type { RuntimePool } from "./sessions.ts";
 
-export interface RuntimeAggregate<T> {
+interface RuntimeAggregate<T> {
   items: T[];
   /** True only when every selected representative runtime answered. */
   complete: boolean;

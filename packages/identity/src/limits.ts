@@ -20,7 +20,7 @@ export type LimitsNormalizer = (raw: unknown) => unknown | null;
 const FAIL_CLOSED = Object.freeze({ projects: [], harnesses: [], messagesPerDay: 0, chatsPerDay: 0 });
 
 /** Server-local calendar day; the household's "today", not UTC's. */
-export const usageDay = (ms: number): string => {
+const usageDay = (ms: number): string => {
   const date = new Date(ms);
   const pad = (value: number): string => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -37,7 +37,7 @@ export function createLimits(
     userId,
   );
   const requireUser = (userId: string): void => {
-    if (!control.get("SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user'", userId)) {
+    if (!control.get("SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user' AND u.deleted_at_ms IS NULL", userId)) {
       throw controlError('not-found', 'Account not found');
     }
   };
@@ -88,27 +88,34 @@ export function createLimits(
         throw controlError('invalid-input', 'Expected revision is required');
       }
       const limits = raw === null ? null : normalize(raw) ?? null;
-      const stored = control.transaction(() => {
-        const actor = sessions.require(token, true);
-        if (!isInstanceOwner(actor.userId)) throw controlError('forbidden', 'Instance owner access required');
-        requireUser(userId);
-        // Limits answer to the instance owner; limiting one would let the
-        // owner lock themselves out of administration.
-        if (isInstanceOwner(userId)) throw controlError('invalid-input', 'Instance owners cannot be limited');
+      // A read inside the transaction caches uncommitted state, so the entry
+      // is dropped whether the commit lands or not.
+      let stored: StoredLimits;
+      try {
+        stored = control.transaction(() => {
+          const actor = sessions.require(token, true);
+          if (!isInstanceOwner(actor.userId)) throw controlError('forbidden', 'Instance owner access required');
+          requireUser(userId);
+          // Limits answer to the instance owner; limiting one would let the
+          // owner lock themselves out of administration.
+          if (isInstanceOwner(userId)) throw controlError('invalid-input', 'Instance owners cannot be limited');
+          cache.delete(userId);
+          const current = forUser(userId);
+          if (current.revision !== expectedRevision) throw controlError('conflict', 'Limits changed; refresh before saving');
+          control.run(
+            `INSERT INTO account_limits(user_id,limits_json,revision,updated_by,updated_at_ms) VALUES(?,?,1,?,?)
+             ON CONFLICT(user_id) DO UPDATE SET limits_json=excluded.limits_json,
+               revision=account_limits.revision+1,updated_by=excluded.updated_by,updated_at_ms=excluded.updated_at_ms`,
+            userId, limits === null ? null : JSON.stringify(limits), actor.userId, now(),
+          );
+          cache.delete(userId);
+          control.bumpEpoch();
+          control.audit(actor.userId, limits === null ? 'identity.limits-removed' : 'identity.limits-updated', userId);
+          return forUser(userId);
+        });
+      } finally {
         cache.delete(userId);
-        const current = forUser(userId);
-        if (current.revision !== expectedRevision) throw controlError('conflict', 'Limits changed; refresh before saving');
-        control.run(
-          `INSERT INTO account_limits(user_id,limits_json,revision,updated_by,updated_at_ms) VALUES(?,?,1,?,?)
-           ON CONFLICT(user_id) DO UPDATE SET limits_json=excluded.limits_json,
-             revision=account_limits.revision+1,updated_by=excluded.updated_by,updated_at_ms=excluded.updated_at_ms`,
-          userId, limits === null ? null : JSON.stringify(limits), actor.userId, now(),
-        );
-        cache.delete(userId);
-        control.bumpEpoch();
-        control.audit(actor.userId, limits === null ? 'identity.limits-removed' : 'identity.limits-updated', userId);
-        return forUser(userId);
-      });
+      }
       return { ...stored, usage: usage(userId) };
     },
     /**

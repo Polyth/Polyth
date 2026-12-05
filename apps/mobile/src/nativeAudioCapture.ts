@@ -12,14 +12,14 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
  */
 export const NATIVE_AUDIO_CAPTURE_GLOBAL = "__polythNativeAudioCapture";
 
-export interface NativeAudioCaptureOptions {
+interface NativeAudioCaptureOptions {
   /** Output rate of the 16-bit little-endian mono PCM. */
   sampleRate: number;
   /** Size of each chunk, 20..100 ms. */
   chunkMs: number;
 }
 
-export interface NativeAudioCaptureEvents {
+interface NativeAudioCaptureEvents {
   onChunk(pcm: Uint8Array): void;
   /** The microphone was lost and could not be restarted. */
   onEnded(): void;

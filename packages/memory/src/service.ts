@@ -18,6 +18,7 @@ import type {
   MemoryExport,
   MemoryLayerGrant,
   MemoryListPage,
+  MemoryOtherProjectDto,
   MemoryPatchInput,
   MemoryPolicyDto,
   MemoryPolicyPatchInput,
@@ -28,6 +29,7 @@ import type {
 import { excludedByPolicy as excludedRecord, type MemoryHarvestRecordInput, type MemoryStore } from "./store.ts";
 import { harvestSegments, parseHarvestExtraction, sanitizeHarvestText, type HarvestCandidate } from "./extraction.ts";
 import { createReflectController, personOf, reflectRoutes, type ReflectController } from "./reflectService.ts";
+import { createUpkeepController, upkeepRoutes, type MemoryUpkeepController } from "./upkeepService.ts";
 
 export interface ScopedMemorySource {
   prepareProject(space: SpaceContext, projectId: string): Promise<{ memory: MemoryStore }>;
@@ -71,6 +73,8 @@ export interface MemoryService {
   harvest: MemoryHarvestController;
   /** Correction/preference proposals awaiting explicit user review. */
   reflect: ReflectController;
+  /** Daily tidying of each project's memory (see upkeepService.ts). */
+  upkeep: MemoryUpkeepController;
 }
 
 export interface MemoryHarvestController {
@@ -571,9 +575,11 @@ export function createMemoryService(host: ServerPackageHost, source: ScopedMemor
     },
     harvest: undefined as unknown as MemoryHarvestController,
     reflect: undefined as unknown as ReflectController,
+    upkeep: undefined as unknown as MemoryUpkeepController,
   };
   service.harvest = new HarvestController(host, service);
   service.reflect = createReflectController(host, service);
+  service.upkeep = createUpkeepController(host, service);
   return service;
 }
 
@@ -649,11 +655,13 @@ export function memoryRoutes(host: ServerPackageHost, service: MemoryService): R
   };
   const write = (space: SpaceContext): void => { if (!manageAllowed(space)) throw error("forbidden", "memory management requires Space member access"); };
   const reflect = reflectRoutes(service.reflect);
+  const upkeep = upkeepRoutes(service.upkeep);
   const personal = personalMemoryRoutes(host, service, write);
   return async (rc) => {
     if (!rc.path.startsWith("/api/memory")) return false;
     // Before the generic `/api/memory/:id` matcher, which would read "reflect" as an id.
     if (rc.path === "/api/memory/reflect" || rc.path.startsWith("/api/memory/reflect/")) return reflect(rc);
+    if (rc.path === "/api/memory/upkeep" || rc.path.startsWith("/api/memory/upkeep/")) return upkeep(rc);
     if (await personal(rc)) return true;
     const idMatch = rc.path.match(/^\/api\/memory\/([^/]+)(?:\/(review|pin|lock|unlock|archive))?$/);
     if (rc.path === "/api/memory" && rc.method === "GET") {
@@ -669,6 +677,17 @@ export function memoryRoutes(host: ServerPackageHost, service: MemoryService): R
         : undefined;
       const person = personOf(rc.space);
       rc.json(200, store.create(scope, { ...input, projectId: scope.projectId, ...(manualSources ? { sources: manualSources } : {}), lifecycle: input.lifecycle === "candidate" ? "candidate" : "active", evidence: "user-stated", userLocked: true } as MemoryCreateInput, person ? { authoredBy: { kind: "person", userId: person } } : {}));
+      return true;
+    }
+    if (rc.path === "/api/memory/other-projects" && rc.method === "GET") {
+      // The projects the person asking can open, for the cross-project choice.
+      // Read through their own Space context, so nobody sees another
+      // member's private project here.
+      const { scope } = await requireProject(rc.space, rc.url.searchParams.get("projectId"));
+      const projects: MemoryOtherProjectDto[] = (await host.forSpace(rc.space).projects.list())
+        .filter((project) => project.id !== scope.projectId)
+        .map((project) => ({ id: project.id, name: project.name }));
+      rc.json(200, { projects });
       return true;
     }
     if (rc.path === "/api/memory/shared-count" && rc.method === "GET") {
@@ -949,8 +968,8 @@ export const memoryInstruction = {
 // What a memory tool hands back is read by a model on every call, so it is the
 // note and a handle to it, in plain lines, without the record's management
 // fields. The host gets ids and counts in `metadata`.
-const noteLabel = (item: { layer?: string; about?: string }): string =>
-  `${item.layer === "person" ? " · personal" : ""}${item.about ? ` · about ${item.about}` : ""}`;
+const noteLabel = (item: { layer?: string; about?: string; freshness?: string }): string =>
+  `${item.layer === "person" ? " · personal" : ""}${item.about ? ` · about ${item.about}` : ""}${item.freshness === "needs-review" ? " · may be outdated" : ""}`;
 const hitLines = (handle: string, item: MemoryListItemDto, where = ""): string =>
   `[${handle}${where}${noteLabel(item)}] ${item.title}\n${item.snippet}${item.bodyBytes > Buffer.byteLength(item.snippet, "utf8") ? "…" : ""}`;
 const moreLine = (shown: number, total: number): string[] => total > shown ? [`(${total - shown} more match; narrow the query to see them)`] : [];
@@ -1006,8 +1025,17 @@ export function registerMemoryTool(host: ServerPackageHost, service: MemoryServi
     return new Map(projects.map((project) => [project.id, project.name]));
   };
   const crossProjectRecall = (policy: { crossProjectRecall?: string }): string => policy.crossProjectRecall ?? "ask";
+  /** The projects this project's Memory settings let its agents read, out of
+   * those the chat may search: all of them, or only the chosen ones. */
+  const allowedProjects = (policy: MemoryPolicyDto, projects: Map<string, string>): Map<string, string> => {
+    if (policy.crossProjectScope !== "selected") return projects;
+    const chosen = new Set(policy.crossProjectIds ?? []);
+    const allowed = new Map([...projects].filter(([id]) => chosen.has(id)));
+    if (!allowed.size) throw error("blocked", "no other project is chosen for cross-project memory search in this project's Memory settings");
+    return allowed;
+  };
   const descriptor = (id: string, name: string, description: string, inputSchema: JsonObject, mutating: boolean) => ({
-    id, kind: "tool" as const, owner: "memory", scope: "project" as const, revision: "6", name, description, inputSchema, trust: "workspace" as const, mutating,
+    id, kind: "tool" as const, owner: "memory", scope: "project" as const, revision: "7", name, description, inputSchema, trust: "workspace" as const, mutating,
   });
   const contributions: AgentCapabilityContribution[] = [
     memoryInstruction,
@@ -1040,6 +1068,7 @@ export function registerMemoryTool(host: ServerPackageHost, service: MemoryServi
         // must never reach an agent again.
         if (!item || item.lifecycle === "forgotten") throw error("not-found", "memory record not found");
         await markExposed(ctx.sessionId, [item.layer]);
+        store.noteUse([item.id]);
         return { output: noteText(store.shortId(scope, item.id), item), metadata: { memoryId: item.id, revision: item.revision, lifecycle: item.lifecycle, status: "selected" } };
       },
     },
@@ -1089,7 +1118,7 @@ export function registerMemoryTool(host: ServerPackageHost, service: MemoryServi
       },
     },
     {
-      descriptor: descriptor("memory.memory_search_projects", "memory_search_projects", "Search the long-term Polyth memory of the user's other projects in this Space (every project they can open whose memory is on), when the answer may have been saved elsewhere: a preference, a host, a shared decision. The project's Memory settings decide whether this asks the user first, runs without asking, or is off. Results name their project; read a full record with memory_get_project.", {
+      descriptor: descriptor("memory.memory_search_projects", "memory_search_projects", "Search the long-term Polyth memory of the user's other projects in this Space (the projects they can open whose memory is on; this project's Memory settings may limit it to chosen ones), when the answer may have been saved elsewhere: a preference, a host, a shared decision. The project's Memory settings decide whether this asks the user first, runs without asking, or is off. Results name their project; read a full record with memory_get_project.", {
         type: "object", additionalProperties: false, required: ["query"], properties: {
           query: { type: "string", minLength: 1, maxLength: 512 }, limit: { type: "integer", minimum: 1, maximum: 8 },
           projectIds: { type: "array", items: { type: "string", minLength: 1, maxLength: 128 }, maxItems: 50, description: "Only these projects (ids from an earlier result). Omit to search all of them." },
@@ -1103,8 +1132,9 @@ export function registerMemoryTool(host: ServerPackageHost, service: MemoryServi
       async execute(input: JsonObject, ctx: ToolExecutionContext) {
         const query = sanitizeHarvestText(input.query); if (!query) throw error("invalid-input", "query is required");
         const { store, scope } = await scoped(ctx);
-        if (crossProjectRecall(store.getPolicy(scope)) === "off") throw error("blocked", "cross-project memory search is off in this project's Memory settings");
-        const projects = await personProjects(ctx);
+        const policy = store.getPolicy(scope);
+        if (crossProjectRecall(policy) === "off") throw error("blocked", "cross-project memory search is off in this project's Memory settings");
+        const projects = allowedProjects(policy, await personProjects(ctx));
         const wanted = Array.isArray(input.projectIds) ? new Set(input.projectIds.map((id) => text(id).trim())) : undefined;
         const projectIds = [...projects.keys()].filter((id) => !wanted || wanted.has(id));
         const page = store.searchProjects(scope, { q: query, projectIds, limit: Math.max(1, Math.min(8, Number(input.limit) || 6)) });
@@ -1127,14 +1157,16 @@ export function registerMemoryTool(host: ServerPackageHost, service: MemoryServi
         const projectId = text(input.projectId).trim(); const memoryId = text(input.memoryId).trim();
         if (!projectId || !memoryId) throw error("invalid-input", "projectId and memoryId are required");
         const { store, scope } = await scoped(ctx);
-        if (crossProjectRecall(store.getPolicy(scope)) === "off") throw error("blocked", "cross-project memory search is off in this project's Memory settings");
-        const projects = await personProjects(ctx);
+        const policy = store.getPolicy(scope);
+        if (crossProjectRecall(policy) === "off") throw error("blocked", "cross-project memory search is off in this project's Memory settings");
+        const projects = allowedProjects(policy, await personProjects(ctx));
         // An unknown, foreign or unopenable project reads as a missing record.
         if (!projects.has(projectId)) throw error("not-found", "memory record not found");
         const target = await service.scope(host.systemSpaceContext(ctx.spaceId!), projectId);
         const targetPolicy = target.store.getPolicy(target.scope);
         const item = targetPolicy.mode === "off" ? undefined : target.store.get(target.scope, memoryId);
         if (!item || item.lifecycle !== "active" || excludedRecord(item, targetPolicy.exclusions)) throw error("not-found", "memory record not found");
+        target.store.noteUse([item.id]);
         return { output: noteText(target.store.shortId(target.scope, item.id), item, ` · ${projects.get(projectId) ?? projectId}`), metadata: { memoryId: item.id, status: "selected" } };
       },
     },

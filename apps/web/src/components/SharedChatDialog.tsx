@@ -142,7 +142,7 @@ export default function SharedChatDialog({
 
   const body = (
     <div className="conversation-create shared-chat-create">
-      {loading && <p className="conversation-create-status">{tr("common.loading")}</p>}
+      {loading && <p className="conversation-create-status ui-meta">{tr("common.loading")}</p>}
       {!loading && loadError !== null && (
         <Notice tone="error" role="alert">{friendlyError(tr("sharing.newSharedChatFailed"), loadError)}</Notice>
       )}
@@ -155,7 +155,7 @@ export default function SharedChatDialog({
       {!loading && dto && canShare && people.length > 0 && (
         <>
           <div className="conversation-field">
-            <span className="conversation-field-label">{tr("sharing.audience")}</span>
+            <span className="conversation-field-label ui-meta">{tr("sharing.audience")}</span>
             <div className="shared-chat-audiences" role="radiogroup" aria-label={tr("sharing.audience")}>
               {audiences.map((value) => (
                 <button
@@ -170,7 +170,7 @@ export default function SharedChatDialog({
                     <span className="session-sharing-choice-label">
                       {tr(value === "space" ? "sharing.space" : "sharing.restricted")}
                     </span>
-                    <span className="session-sharing-choice-hint">
+                    <span className="session-sharing-choice-hint ui-meta">
                       {tr(value === "space" ? "sharing.spaceHint" : "sharing.restrictedHint")}
                     </span>
                   </span>
@@ -182,9 +182,9 @@ export default function SharedChatDialog({
           {visibility === "restricted" && (
             <div className="conversation-field">
               <span className="conversation-field-head">
-                <span className="conversation-field-label" id="shared-chat-people-label">{tr("conversation.peopleLabel")}</span>
+                <span className="conversation-field-label ui-meta" id="shared-chat-people-label">{tr("conversation.peopleLabel")}</span>
                 {selected.length > 0 && (
-                  <span className="conversation-field-meta">{tr("conversation.selectedCount", { count: selected.length })}</span>
+                  <span className="conversation-field-meta ui-meta">{tr("conversation.selectedCount", { count: selected.length })}</span>
                 )}
               </span>
               {people.length > 6 && (
@@ -209,7 +209,7 @@ export default function SharedChatDialog({
                         onClick={() => toggle(person.userId)}
                       >
                         <span className="person-mark" aria-hidden="true">{personInitials(person.name)}</span>
-                        <span className="conversation-person-name" dir="auto">{person.name}</span>
+                        <span className="conversation-person-name ui-ellipsis" dir="auto">{person.name}</span>
                         <span className="ui-checkbox-box conversation-person-check" aria-hidden="true">
                           {chosen && <UiIcon icon={CheckIcon} size="sm" />}
                         </span>
@@ -217,7 +217,7 @@ export default function SharedChatDialog({
                     </li>
                   );
                 })}
-                {visible.length === 0 && <li className="conversation-empty">{tr("conversation.noMatches")}</li>}
+                {visible.length === 0 && <li className="conversation-empty ui-meta">{tr("conversation.noMatches")}</li>}
               </ul>
             </div>
           )}
@@ -226,7 +226,7 @@ export default function SharedChatDialog({
               <ul className="conversation-start-people">
                 {chosenPeople.map((person) => (
                   <li key={person.userId} className="conversation-start-person">
-                    <span className="conversation-start-person-name" dir="auto">{person.name}</span>
+                    <span className="conversation-start-person-name ui-ellipsis" dir="auto">{person.name}</span>
                     {levels.length > 1 && (
                       <Select
                         className="conversation-start-person-access"
@@ -243,7 +243,7 @@ export default function SharedChatDialog({
             </div>
           )}
           <label className="conversation-field">
-            <span className="conversation-field-label">{tr("conversation.titleLabel")}</span>
+            <span className="conversation-field-label ui-meta">{tr("conversation.titleLabel")}</span>
             <TextInput
               value={title}
               placeholder={defaultTitle || tr("sharing.newSharedChat")}
@@ -251,10 +251,10 @@ export default function SharedChatDialog({
             />
           </label>
           {selected.length === 0 && (
-            <p className="conversation-hint">{tr("sharing.newSharedChatHint")}</p>
+            <p className="conversation-hint ui-meta">{tr("sharing.newSharedChatHint")}</p>
           )}
           {dto.hasPersonalMcpServers && (
-            <p className="conversation-hint">{tr("sharing.personalMcpDetached")}</p>
+            <p className="conversation-hint ui-meta">{tr("sharing.personalMcpDetached")}</p>
           )}
         </>
       )}

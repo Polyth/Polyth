@@ -15,7 +15,7 @@ import { DictationError } from "./providers.ts";
 
 export const SHERPA_RUNTIME_VERSION = "1.13.7";
 
-export type LocalRuntimeState = "missing" | "downloading" | "installed" | "failed" | "unsupported";
+type LocalRuntimeState = "missing" | "downloading" | "installed" | "failed" | "unsupported";
 
 interface RuntimePackage {
   name: string;

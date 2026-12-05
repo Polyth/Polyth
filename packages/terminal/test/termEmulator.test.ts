@@ -358,7 +358,7 @@ test("DECALN fills the screen with E", () => {
   assert.deepEqual(screenText(t), ["EEEE", "EEEE"]);
 });
 
-test("resize wider pads lines; narrower truncates; taller pulls from scrollback", () => {
+test("resize wider pads lines; narrower keeps short lines; taller pulls from scrollback", () => {
   const t = emu(10, 3, 100);
   t.write("one\r\ntwo\r\nthree\r\nfour\r\nfive");
   assert.equal(t.scrollbackLength(), 2);
@@ -409,6 +409,45 @@ test("widening leaves the live prompt for readline and preserves subsequent hard
   t.write(`\r\x1b[K\x1b[A${prompt}echo hi\r\nhi\r\n`);
   assert.deepEqual(screenText(t).filter(Boolean), [`${prompt}echo hi`, "hi"]);
   assert.equal(t.getText({ row: 0, col: 0 }, { row: 2, col: 0 }), `${prompt}echo hi\nhi\n`);
+});
+
+test("narrowing re-wraps history instead of cutting it at the new margin", () => {
+  const url = "https://example.test/oauth/authorize?client_id=abc&state=xyz123";
+  const t = emu(80, 6);
+  t.write(`Open:\r\n${url}\r\n\x1b[32mdone\x1b[0m\r\n$ `);
+  t.resize(20, 6);
+  const all = t.getText({ row: 0, col: 0 }, { row: t.bufferLength() - 1, col: t.cols() });
+  assert.equal(all.trim(), `Open:\n${url}\ndone\n$`, "every character survives, soft-wrapped");
+  const first = Array.from({ length: t.bufferLength() }, (_, i) => i).find((i) => rowText(t, i).startsWith("https://"))!;
+  assert.equal(rowText(t, first), url.slice(0, 20));
+  assert.equal(t.line(first)!.wrapped, true);
+  assert.equal(t.line(first + 3)!.wrapped, false, "the last piece ends the logical line");
+  // the cursor stays on its prompt, on screen
+  const cursorRow = t.scrollbackLength() + t.cursor().y;
+  assert.equal(rowText(t, cursorRow), "$");
+  assert.ok(t.cursor().y < t.rows());
+  // colors move with their cells
+  const doneRow = Array.from({ length: t.bufferLength() }, (_, i) => i).find((i) => rowText(t, i) === "done")!;
+  assert.equal(t.line(doneRow)!.fg[0], 2);
+  // and widening back joins the pieces again
+  t.resize(80, 6);
+  assert.ok(screenText(t).includes(url));
+});
+
+test("narrowing a full screen drops blank rows below the cursor, then scrolls the top into scrollback", () => {
+  const blankBelow = emu(10, 3, 100);
+  blankBelow.write("abcdefghij\r\n12345");
+  blankBelow.resize(5, 3);
+  assert.deepEqual(screenText(blankBelow), ["abcde", "fghij", "12345"]);
+  assert.equal(blankBelow.scrollbackLength(), 0);
+  assert.deepEqual([blankBelow.cursor().x, blankBelow.cursor().y], [4, 2]);
+
+  const full = emu(10, 3, 100);
+  full.write("abcdefghij\r\n12345\r\n");
+  full.resize(5, 3);
+  assert.deepEqual(screenText(full), ["fghij", "12345", ""]);
+  assert.equal(rowText(full, 0), "abcde", "the top row went to scrollback");
+  assert.equal(full.cursor().y, 2);
 });
 
 test("getText extracts ranges, joins wrapped lines, trims trailing blanks", () => {

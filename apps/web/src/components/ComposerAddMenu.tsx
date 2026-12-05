@@ -38,7 +38,7 @@ import {
   type LucideIcon,
 } from "./ui/index.ts";
 
-export interface ComposerAddMenuProps {
+interface ComposerAddMenuProps {
   hasProject: boolean;
   hasSession: boolean;
   draftText: string;
@@ -245,7 +245,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
 
       <div className="add-menu-sections">
         {listRows.map((row) => row.kind === "group" ? (
-          <div key={row.id} className="add-menu-group" role="presentation">{row.label}</div>
+          <div key={row.id} className="add-menu-group ui-meta" role="presentation">{row.label}</div>
         ) : (
           <button
             key={row.id}
@@ -264,7 +264,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
             )}
             <span className="add-menu-main">
               <span className="add-menu-label">{row.label}</span>
-              {row.description && <span className="add-menu-desc">{row.description}</span>}
+              {row.description && <span className="add-menu-desc ui-meta">{row.description}</span>}
               {row.disabledReason && <span className="add-menu-reason">{row.disabledReason}</span>}
               {row.detail && <span className="add-menu-detail">{row.detail}</span>}
             </span>
@@ -278,7 +278,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
 
         {providers.length > 0 && (
           <>
-            <div className="add-menu-group" role="presentation">{tr("composeraddmenu.extensions")}</div>
+            <div className="add-menu-group ui-meta" role="presentation">{tr("composeraddmenu.extensions")}</div>
             {providers.map((provider) => (
               <button
                 key={`extension-provider-${provider.id}`}
@@ -293,7 +293,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
                 <span className="add-menu-main">
                   <span className="add-menu-label">{provider.label}</span>
                   {(provider.description || provider.pluginName) && (
-                    <span className="add-menu-desc">{provider.description ?? provider.pluginName}</span>
+                    <span className="add-menu-desc ui-meta">{provider.description ?? provider.pluginName}</span>
                   )}
                 </span>
                 {provider.pluginName && <span className="add-menu-detail">{provider.pluginName}</span>}

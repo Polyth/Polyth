@@ -15,7 +15,7 @@ export interface AgentDraft {
   context: "fresh" | "rolling";
 }
 
-export const DRAFT_MAX_INPUT_CHARS = 6_000;
+const DRAFT_MAX_INPUT_CHARS = 6_000;
 
 export const DRAFT_SYSTEM_PROMPT = [
   "You design a recurring AI coding agent from a user's description.",

@@ -27,7 +27,7 @@ export function AuthErrorLine({
           </Button>
         )}
       </span>
-      {open && error.details && <pre className="provider-auth-details">{error.details}</pre>}
+      {open && error.details && <pre className="provider-auth-details ui-meta">{error.details}</pre>}
     </div>
   );
 }
@@ -38,7 +38,7 @@ function OpenCopy({ href, label }: { href: string; label: string }) {
   return (
     <div className="provider-auth-link-row">
       <a
-        className="provider-auth-url"
+        className="provider-auth-url ui-ellipsis"
         href={safe}
         target="_blank"
         rel="noopener noreferrer"
@@ -101,14 +101,14 @@ export default function AuthAttemptPanel({
       )}
       {attempt.userCode && (
         <div className="provider-auth-code-row">
-          <span className="provider-auth-label">{tr("settings.modelspage.deviceCode")}</span>
+          <span className="provider-auth-label ui-meta">{tr("settings.modelspage.deviceCode")}</span>
           <code className="provider-auth-code">{attempt.userCode}</code>
           <CopyButton text={attempt.userCode} label={tr("settings.modelspage.copy")} />
         </div>
       )}
       {link && (
         <div className="provider-auth-code-row">
-          <span className="provider-auth-label">{tr("settings.modelspage.authorizationLink")}</span>
+          <span className="provider-auth-label ui-meta">{tr("settings.modelspage.authorizationLink")}</span>
           <OpenCopy href={link} label={safeHttpUrl(link)?.replace(/^https?:\/\//, "") ?? link} />
         </div>
       )}

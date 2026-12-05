@@ -34,7 +34,7 @@ function PluginPaneBody(ctx: PaneResourceContext): ReactNode {
 }
 
 /** Idempotent: importing this module registers the bridge once. */
-export function installMainSlotPaneProvider(): () => void {
+function installMainSlotPaneProvider(): () => void {
   return registerPaneProvider({
     kind: "plugin",
     title: (resource) => {

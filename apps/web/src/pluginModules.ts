@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import { tr } from "./i18n/index.ts";
 
 /** Props the host passes to a package mark: a monochrome `currentColor` glyph. */
-export interface PluginIconProps {
+interface PluginIconProps {
   size?: number;
   strokeWidth?: number;
   "aria-hidden"?: boolean;
@@ -11,7 +11,7 @@ export interface PluginIconProps {
 /** Display metadata for a `workspace.right.tabs` contribution, keyed by its
  *  module key. The manifest still declares the contribution; this only says
  *  how the host presents it. `presentation` is read as untrusted data. */
-export interface PluginSurfaceMeta {
+interface PluginSurfaceMeta {
   title: string;
   description?: string;
   shortLabel?: string;
@@ -26,7 +26,7 @@ export interface PluginSurfaceMeta {
  *   export const icon?: ComponentType<PluginIconProps>;       // package mark
  *   export const surfaces?: Record<string, PluginSurfaceMeta>; // rail panels
  */
-export interface PluginModuleExports {
+interface PluginModuleExports {
   modules: Record<string, ComponentType<Record<string, unknown>>>;
   icon?: ComponentType<PluginIconProps>;
   surfaces?: Record<string, PluginSurfaceMeta>;

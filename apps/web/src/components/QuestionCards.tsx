@@ -102,7 +102,7 @@ function OptionField({ item, answer, onChange }: {
             </span>
             <span className="question-option-copy" dir="auto">
               <span className="question-option-label">{o.label}</span>
-              {o.description && <span className="question-option-desc">{o.description}</span>}
+              {o.description && <span className="question-option-desc ui-meta">{o.description}</span>}
             </span>
           </label>
         );
@@ -271,7 +271,7 @@ export default function QuestionPrompt({ m, sessionId, entering = false, leaving
           <span className="question-head-copy">
             <span className="question-eyebrow" id={`${id}-title`}>{title}</span>
             {multiStep && (
-              <span className="question-progress" aria-live="polite">
+              <span className="question-progress ui-meta" aria-live="polite">
                 {tr("questioncards.stepValueOfValue", { value: step + 1, length: items.length })}
               </span>
             )}
@@ -354,7 +354,7 @@ export default function QuestionPrompt({ m, sessionId, entering = false, leaving
           {item.title && <div className="question-item-title" dir="auto">{item.title}</div>}
           <div className="question-prompt" dir="auto">
             {item.prompt}
-            {!item.required && <span className="question-optional"> {tr("questioncards.optional")}</span>}
+            {!item.required && <span className="question-optional ui-meta"> {tr("questioncards.optional")}</span>}
           </div>
           {item.type === "text" ? (
             <AdaptiveTextInput

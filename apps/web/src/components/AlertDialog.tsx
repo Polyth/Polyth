@@ -109,7 +109,7 @@ export default function AlertDialog() {
             </span>
             <span className="ui-checkbox-text">
               <span className="ui-checkbox-label">{acknowledge.label}</span>
-              {acknowledge.description && <span className="ui-checkbox-desc">{acknowledge.description}</span>}
+              {acknowledge.description && <span className="ui-checkbox-desc ui-meta">{acknowledge.description}</span>}
             </span>
           </button>
         )}

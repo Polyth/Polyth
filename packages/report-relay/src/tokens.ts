@@ -48,7 +48,7 @@ export const DEFAULT_DAY_CAP = 200;
 export const DEFAULT_GROUP = "default";
 
 /** A fresh secret half. */
-export const newSecret = (): string => randomBytes(SECRET_BYTES).toString("base64url");
+const newSecret = (): string => randomBytes(SECRET_BYTES).toString("base64url");
 
 /** The stored form of a secret half. */
 export const hashSecret = (secret: string): string => createHash("sha256").update(secret).digest("hex");

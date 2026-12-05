@@ -134,3 +134,24 @@ test("an admitted prompt keeps the startup dock until its turn starts or ends", 
   assert.equal(admittedPromptAwaitingTurn({ kind: "assistant", time: 200 }, undefined, "idle"), false);
   assert.equal(resolveSessionActivity(session(), turn(), [], false).awaitingTurn, false);
 });
+
+test("the startup dock names the stage a waiting prompt is in", async () => {
+  const { startupStageOf } = await import("../src/sessionActivity.ts");
+  const transition = {
+    id: "switch-1",
+    selection: { mode: "pinned" as const, harnessId: "anthropic" },
+    targetHarnessId: "anthropic",
+    timing: "after-turn" as const,
+    phase: "requested" as const,
+  };
+  const stage = (input: Partial<Parameters<typeof startupStageOf>[0]>) =>
+    startupStageOf({ spawning: false, session: session(), pendingSend: false, rewindPending: false, ...input });
+  assert.equal(stage({ spawning: true, session: session({ harnessTransition: transition }) }), "spawning");
+  // The send after a rewind replaces the native process before it is admitted.
+  assert.equal(stage({ session: session({ harnessTransition: transition }), pendingSend: true, rewindPending: true }), "rewinding");
+  assert.equal(stage({ session: session({ harnessTransition: transition }), pendingSend: true }), "restarting");
+  assert.equal(stage({ session: session({ status: "epoch-pending" }) }), "restarting");
+  // A prepared rewind left nothing to replace: the prompt is only being admitted.
+  assert.equal(stage({ pendingSend: true, rewindPending: true }), "preparing");
+  assert.equal(stage({}), "starting", "admitted, waiting for turn/started");
+});

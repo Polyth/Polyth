@@ -38,7 +38,7 @@ export async function worktreeTopologyFingerprint(root: string): Promise<string>
   return parts.join("|");
 }
 
-export interface WorktreeTopologyWatch {
+interface WorktreeTopologyWatch {
   /** Compare `root`'s topology against the last reading for `projectId` and
    *  report a change. The first reading only records: a server that has never
    *  looked has not observed a change, and must not announce one. */

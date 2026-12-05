@@ -120,7 +120,7 @@ export function useHarnessUpdates(projectId?: string | null) {
   };
 }
 
-export type ReinstallOffer =
+type ReinstallOffer =
   | { kind: "none" }
   | { kind: "offer"; command: string }
   | { kind: "running"; job: HarnessInstallDto }

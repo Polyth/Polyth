@@ -24,7 +24,7 @@ import { createIsolationClient } from "./isolationClient.ts";
 const isolationClient = createIsolationClient();
 const branchDiffClient = createBranchDiffClient();
 
-export type LandingTone = "ok" | "neutral" | "warn" | "danger";
+type LandingTone = "ok" | "neutral" | "warn" | "danger";
 type Tone = LandingTone;
 type Check = { tone: Tone; text: string };
 
@@ -120,7 +120,7 @@ export default function LandingBar({ host, projectId, sessionId, repositoryId, u
   );
 }
 
-export interface LandingInput {
+interface LandingInput {
   host?: WebPackageHost;
   projectId: string;
   sessionId: string;
@@ -129,7 +129,7 @@ export interface LandingInput {
   uncommitted: number;
 }
 
-export interface LandingModel {
+interface LandingModel {
   check: Check;
   conflict: boolean;
   /** No branch takes the work by default: choosing one is the way on. */

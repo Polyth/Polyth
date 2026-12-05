@@ -41,6 +41,7 @@ export function createFailoverSttAdapter(
 
   return {
     engine: `${primary.engine}->${fallback.engine}`,
+    ...(primary.batchOnly ? { batchOnly: true } : {}),
     // A finished recording is already whole, so the fallback simply gets the
     // same audio after a recoverable primary failure; no replay budget applies.
     async transcribe(input) {

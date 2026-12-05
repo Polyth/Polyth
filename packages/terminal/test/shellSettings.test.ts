@@ -71,7 +71,7 @@ test("the shell setting defaults to auto, persists a valid choice and applies it
     const saved = await h.call("PUT", "/api/terminals/shell", { shell: "/usr/bin/fish" });
     assert.equal(saved.shell, "/usr/bin/fish");
     assert.equal(saved.effectiveShell, "/usr/bin/fish");
-    assert.deepEqual(JSON.parse(readFileSync(join(h.root, "terminal", "shell.json"), "utf8")), { shell: "/usr/bin/fish" });
+    assert.deepEqual(JSON.parse(readFileSync(join(h.root, "terminal", "shell.json"), "utf8")), { shell: "/usr/bin/fish", revision: 1 });
     await h.call("POST", "/api/terminals", { projectId: "p1" });
     assert.equal(h.creates[1]?.shell, "/usr/bin/fish");
 
@@ -93,6 +93,44 @@ test("an unknown shell is rejected and a stale stored one falls back to auto", a
     assert.equal(snapshot.effectiveShell, "/usr/bin/zsh");
     await h.call("POST", "/api/terminals", { projectId: "p1" });
     assert.equal(h.creates[0]?.shell, undefined);
+  } finally { h.cleanup(); }
+});
+
+test("a save advances the revision; a stale one writes nothing and an unversioned one still works", async () => {
+  const h = harness();
+  const file = join(h.root, "terminal", "shell.json");
+  try {
+    assert.equal((await h.call("GET", "/api/terminals/shell")).revision, 0);
+    const saved = await h.call("PUT", "/api/terminals/shell", { shell: "/usr/bin/fish", expectedRevision: 0 });
+    assert.equal(saved.revision, 1);
+    await assert.rejects(
+      () => h.call("PUT", "/api/terminals/shell", { shell: "/bin/bash", expectedRevision: 0 }),
+      { code: "conflict" },
+    );
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { shell: "/usr/bin/fish", revision: 1 });
+    for (const expectedRevision of [-1, 1.5, "1", null]) {
+      await assert.rejects(
+        () => h.call("PUT", "/api/terminals/shell", { shell: "/bin/bash", expectedRevision }),
+        { code: "invalid-input" },
+      );
+    }
+    // The shell check holds whatever revision is named.
+    await assert.rejects(
+      () => h.call("PUT", "/api/terminals/shell", { shell: "/usr/bin/python3", expectedRevision: 1 }),
+      { code: "invalid-input" },
+    );
+    assert.equal((await h.call("PUT", "/api/terminals/shell", { shell: "/bin/bash" })).revision, 2);
+    // Two saves based on one revision: exactly one passes.
+    const both = await Promise.allSettled([
+      h.call("PUT", "/api/terminals/shell", { shell: "/usr/bin/fish", expectedRevision: 2 }),
+      h.call("PUT", "/api/terminals/shell", { shell: "auto", expectedRevision: 2 }),
+    ]);
+    assert.deepEqual(both.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
+    assert.equal((await h.call("GET", "/api/terminals/shell")).revision, 3);
+    // A file written before revisions existed reads as revision 0.
+    writeFileSync(file, JSON.stringify({ shell: "/usr/bin/fish" }));
+    const legacy = await h.call("GET", "/api/terminals/shell");
+    assert.deepEqual([legacy.shell, legacy.revision], ["/usr/bin/fish", 0]);
   } finally { h.cleanup(); }
 });
 

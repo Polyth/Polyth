@@ -19,7 +19,8 @@ answers the provider's classification and forgets.
 ```json
 { "to": { "platform": "ios", "environment": "production", "token": "<hex>" },
   "alert": { "version": 1, "subscriptionId": "sub_…", "notificationId": "<uuid>",
-             "kind": "completed", "tag": "<opaque>", "sealed": "<base64url, optional>" } }
+             "kind": "completed", "tag": "<opaque>", "sealed": "<base64url, optional>",
+             "sound": "polyth-cue-<20 hex>.wav (optional)" } }
 ```
 
 or `"activity": { "event": "update"|"end", "state", "waiting", "working",
@@ -37,6 +38,11 @@ a Polyth server reads it to tell its owner why phones get nothing.
   ([native push content](../../docs/mobile/native-push-content.md)). APNs gets
   `mutable-content` and FCM a data-only message only with `sealed`; a provider
   payload over 4096 bytes goes without it.
+- `sound` names a voice cue the phone already holds (an opaque content hash,
+  never the phrase): APNs gets it as `aps.sound` (otherwise `"default"`), FCM
+  as `data.sound` in a data-only message, so the app picks that cue's channel.
+  A Polyth server that meets a service without this field (400) resends the
+  alert without it ([notification sounds](../../docs/mobile/native-push-content.md#notification-sounds)).
 - A Live Activity push carries a state, counts and times, never words
   (`apns-push-type: liveactivity`, priority 10 when `urgent`, otherwise 5;
   `startedAt` in seconds since 2001 as ActivityKit decodes a `Date`).
@@ -58,7 +64,12 @@ Node 22.16+, no dependencies. Keys live in `PUSH_RELAY_KEYS_DIR` (default
 - `apns.json` `{"teamId", "keyId", "topic"?}` and `apns.p8`, re-read when they
   change (the same files a server reads for its [own key](../../docs/mobile/platform-behavior.md#own-apns-key));
 - `fcm.json`: the Firebase service-account JSON (its `project_id` names the
-  project), read at start.
+  project), read at start; a malformed file stops the service. The app's project
+  is `polyth-a1c10`, and the key comes from its Firebase console (Project
+  settings → Service accounts). On `push.polyth.app`,
+  `sudo -n polyth-push-fcm polyth-a1c10 < key.json` checks and places it (stdin,
+  e.g. through Credential Vault and SSH, never as an argument); then
+  `docker restart polyth-push` and check `/v1/health` says `"android": true`.
 
 It refuses a non-loopback listener unless `PUSH_RELAY_TLS_TERMINATED=1` (a
 reverse proxy terminates TLS). `PUSH_RELAY_TRUSTED_PROXY` is the proxy's

@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import type { JsonObject, TaskTrackerProvider } from "@polyth/contracts";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import { hostUi, updatePreferences, useManagement } from "./store.ts";
+import { enableDemo, hostUi, useManagement } from "./store.ts";
 import { connectCopy, PROVIDER_LABELS, ProviderMark, providerBlurb, providerState } from "./brand.tsx";
 import { tt } from "./i18n.ts";
 import { ConnectWizard } from "./connect.tsx";
@@ -72,7 +72,7 @@ function Onboarding({
         ))}
       </div>
       {demoOff && canManage && (
-        <Button variant="ghost" size="sm" onClick={() => void updatePreferences({ demo: true })}>
+        <Button variant="ghost" size="sm" onClick={() => void enableDemo()}>
           {tt("tasktrackers.page.onboarding.demo")}
         </Button>
       )}
@@ -84,7 +84,7 @@ function Onboarding({
 export function TaskTrackersPage({ host }: { host: WebPackageHost }) {
   const sessionId = useSyncExternalStore(
     host.store.subscribe,
-    () => host.store.getSnapshot().activeSessionId,
+    () => host.store.getSnapshot().workspaceSessionId,
     () => null,
   );
   const { data, preferences } = useManagement();

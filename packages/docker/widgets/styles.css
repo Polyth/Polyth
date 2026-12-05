@@ -2,7 +2,7 @@
 .pkg-docker__toolbar, .pkg-docker__actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .pkg-docker__toolbar { justify-content: space-between; }
 .pkg-docker__overview { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-3); }
-.pkg-docker__eyebrow, .pkg-docker__hint { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.pkg-docker__eyebrow, .pkg-docker__hint { line-height: var(--font-meta-lh); }
 .pkg-docker h2 { margin: var(--space-1) 0; font-size: var(--font-heading); font-weight: 650; line-height: 1.25; letter-spacing: -.015em; }
 .pkg-docker h2 span { color: var(--muted); font-size: var(--font-label); font-weight: 400; }
 .pkg-docker h3 { margin: 0; font-size: var(--font-label); font-weight: 600; }

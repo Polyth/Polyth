@@ -41,20 +41,38 @@ function occurrences(text: string, label: string): number[] {
   return found;
 }
 
-/** Rewrites the first not-yet-used `@label` of each ref into its token, in
- *  ref order. A ref whose label is gone is dropped: plain text, no link. */
-export function expandChatMentions(text: string, refs: readonly ChatMentionRef[]): string {
-  if (refs.length === 0) return text;
-  const used: Array<{ start: number; end: number; token: string }> = [];
+/** One `@label` of a draft that stands for a chat: `[start, end)` in the text. */
+interface ChatMentionSpan {
+  start: number;
+  end: number;
+  ref: ChatMentionRef;
+}
+
+/** Where each ref's `@label` stands: the first not-yet-used occurrence per
+ *  ref, in ref order, returned in text order. A ref whose label is gone has no
+ *  span. The send rewrites exactly these, and the composer draws exactly these
+ *  as mentions. */
+export function chatMentionSpans(text: string, refs: readonly ChatMentionRef[]): ChatMentionSpan[] {
+  if (refs.length === 0 || !text.includes("@")) return [];
+  const used: ChatMentionSpan[] = [];
   for (const ref of refs) {
     const length = ref.label.length + 1;
     const start = occurrences(text, ref.label).find((at) => !used.some((u) => at < u.end && at + length > u.start));
     if (start === undefined) continue;
-    used.push({ start, end: start + length, token: sessionMentionToken(ref.sessionId, ref.label) });
+    used.push({ start, end: start + length, ref });
   }
-  used.sort((a, b) => b.start - a.start);
+  return used.sort((a, b) => a.start - b.start);
+}
+
+/** Rewrites the first not-yet-used `@label` of each ref into its token, in
+ *  ref order. A ref whose label is gone is dropped: plain text, no link. */
+export function expandChatMentions(text: string, refs: readonly ChatMentionRef[]): string {
+  const spans = chatMentionSpans(text, refs);
   let out = text;
-  for (const u of used) out = out.slice(0, u.start) + u.token + out.slice(u.end);
+  for (let index = spans.length - 1; index >= 0; index -= 1) {
+    const span = spans[index]!;
+    out = out.slice(0, span.start) + sessionMentionToken(span.ref.sessionId, span.ref.label) + out.slice(span.end);
+  }
   return out;
 }
 

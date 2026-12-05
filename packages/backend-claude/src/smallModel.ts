@@ -3,7 +3,7 @@
 // preserved (unlike `--bare`, which would disable native credentials).
 import { createSmallModelCliRunner, type SmallModelCliRunner } from "@polyth/harness-runtime";
 
-export interface ClaudeSmallModelRunnerOptions {
+interface ClaudeSmallModelRunnerOptions {
   command: string;
   cwd: string;
   env?: NodeJS.ProcessEnv;

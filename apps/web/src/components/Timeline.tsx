@@ -3,6 +3,8 @@ import { createPortal, flushSync } from "react-dom";
 import { createTimelineDerivation } from "../timelineDerivation.ts";
 import type { HarnessSelection, RewindFilesOutcome, RewindFilesPreview, SessionEvent, SessionPerson } from "@polyth/contracts";
 import { renderMarkdown } from "../markdown.tsx";
+import { ChatRunChip } from "../markdown/render.tsx";
+import { chatRuns, type ChatRun } from "../sessionRefs.ts";
 import { ConversationRepliesContext, createConversationReplies, followingReplies } from "../markdown/conversationReplies.ts";
 import { chatDividerParts, emojiOnlyCount, fmtDuration } from "../format.ts";
 import { groupActivity, mergeThinking, promptIndex, loadDraft, activityGroup, type ActivityGroup, type ActivityItem } from "../utils.ts";
@@ -12,7 +14,11 @@ import { useUiSettings } from "../uiPrefs.ts";
 import { cancelResume, continuePausedSession, forkSession, loadOlderEvents, openSession, resumeNow, sendMessage, setResumeCompact } from "../init.ts";
 import { friendlyError } from "../settings.ts";
 import { resumeOptionsForModel } from "../rateLimitRecovery.ts";
-import { useSpaces } from "../spaces.ts";
+import { selfInOpenSpace, useSpaces } from "../spaces.ts";
+
+/** "Me" as the open Space's server names me: in a joined Space, the person's
+ *  account on that server, which authors their messages there. */
+const activeBrowserAccountId = (): string => selfInOpenSpace(localAccountId());
 import { markSessionPerformance } from "../sessionPerformance.ts";
 import { requestComposerReplace } from "../composerInsert.ts";
 import {
@@ -40,13 +46,15 @@ import {
   type MutationGuards,
 } from "../messageActions.ts";
 import { applyComposerSeed, discardComposerSeed, loadSeedRecord } from "../drafts.ts";
-import { activeBrowserAccountId } from "../accountStorage.ts";
+import { activeBrowserAccountId as localAccountId } from "../accountStorage.ts";
 import { decidePersonAccess, firstNamesList, mentionTokensOf, personInitials, useSessionPeople } from "../sessionPeople.ts";
 import { assignPersonTones, personToneOf } from "../personIdentity.ts";
 import { canCollaborateSession } from "../sessionSharing.ts";
 import {
   beginConversationSelection, closeConversationStart, conversationSelection, endConversationSelection,
   toggleConversationMessage, useConversationSelection,
+  clearConversationStartRequest,
+  useConversationStartRequest,
 } from "../conversationSelection.ts";
 import ConversationStartDialog from "./ConversationStartDialog.tsx";
 import "./ConversationStart.css";
@@ -116,7 +124,7 @@ import IsolationNotice from "./IsolationNotice.tsx";
 import SelectionMenu from "./SelectionMenu.tsx";
 import SlotHost, { useSlotVersion } from "./slots/SlotHost.ts";
 import { listSlots } from "../slots.ts";
-import { mergeTimelineEntries, splitRowsAtEvents, type SpanningRow } from "../timelineEvents.ts";
+import { coveredTimelineSeqs, mergeTimelineEntries, splitRowsAtEvents, withoutCoveredRows, type SpanningRow } from "../timelineEvents.ts";
 import type {
   AssistantMsg,
   ConversationStartedMsg,
@@ -129,6 +137,7 @@ import type {
   ToolMsg,
   UserMsg,
 } from "../reduce.ts";
+import { showsStreamingCaret } from "../reduce.ts";
 import { Icon } from "../icons.tsx";
 import ModelPicker from "@polyth/models/model-picker";
 import { useRuntimeCatalog } from "@polyth/models/runtime-catalog";
@@ -142,7 +151,7 @@ import TurnIncompleteNotice, { continueIncompleteTurn } from "./TurnIncompleteNo
 import ExecutionRow, { ComposerShellRow, ExecutionIcon, useCollapsePresence, useExecutionStop, useExecutionSummary, type ExecutionSummary } from "./ExecutionRow.tsx";
 import ActivityTicker, { useTickerKey } from "./ActivityTicker.tsx";
 import { useSettledFlag } from "../activityTicker.ts";
-import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, Icon as UiIcon, IconButton, Notice, RunSummary, StopIcon, Tooltip, type RunSummaryState } from "./ui/index.ts";
+import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
 import { PlayIcon } from "./ui/icons.ts";
 import PausedMark from "./PausedMark.tsx";
 import type { TurnLimitState } from "../reduce.ts";
@@ -183,6 +192,12 @@ function promptBookmarkPreview(text: string): string {
   return normalized.length > BOOKMARK_PREVIEW_LIMIT
     ? `${normalized.slice(0, BOOKMARK_PREVIEW_LIMIT - 1)}…`
     : normalized;
+}
+
+/** The words a prompt bubble folds into at the top of the reading area: the
+ * prompt island's own label (PromptBookmark.tsx), so the two meet exactly. */
+function promptDockWords(text: string): string {
+  return promptRowLabel(promptBookmarkPreview(text)) || tr("messageActions.emptyPrompt");
 }
 
 function conversationRowNode(
@@ -295,12 +310,12 @@ const openThoughts = new Set<string>();
 
 type TimelineResourceContext = { projectId: string; sessionId: string | null; repositoryId?: string };
 
-function AssistantProse({ m, entering = false, resourceContext }: { m: AssistantMsg; entering?: boolean; resourceContext?: TimelineResourceContext }) {
+function AssistantProse({ m, live, entering = false, resourceContext }: { m: AssistantMsg; live: boolean; entering?: boolean; resourceContext?: TimelineResourceContext }) {
   return (
     <div className={`msg assistant${entering ? " timeline-row-enter" : ""}`} data-message-seq={m.eventSeq}>
       <div className="bubble" dir="auto">
         {renderMarkdown(m.text, m.id, { conversation: true, ...(resourceContext ? { resourceContext } : {}) })}
-        {!m.finalized && <span className="caret" />}
+        {showsStreamingCaret(m, live) && <span className="caret" />}
       </div>
     </div>
   );
@@ -541,7 +556,7 @@ function AssistantView({
             ...(live && !m.finalized ? { streaming: true } : {}),
             ...(resourceContext ? { resourceContext } : {}),
           })}
-          {!m.finalized && <span className="caret" />}
+          {showsStreamingCaret(m, live) && <span className="caret" />}
         </div>
       )}
       {/* Only a turn's last answer carries the footer (model identity and
@@ -665,7 +680,7 @@ function activityItemNode(
       ? <Thinking key={`${item.id}-reasoning`} m={{ ...item, text: "" }} live={live} entering={entering} resourceContext={resourceContext} inActivity />
       : null;
     const prose = item.text.trim() !== ""
-      ? <AssistantProse key={`${item.id}-text`} m={item} entering={entering} resourceContext={resourceContext} />
+      ? <AssistantProse key={`${item.id}-text`} m={item} live={live} entering={entering} resourceContext={resourceContext} />
       : null;
     return thought && prose ? <Fragment key={item.id}>{thought}{prose}</Fragment> : thought ?? prose;
   }
@@ -979,35 +994,39 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
   const timeLabel = time.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
   const divider = m.timeBreak ? chatDividerParts(m.time, Date.now(), locale) : null;
   const emoji = useMemo(() => emojiOnlyCount(m.text), [m.text]);
+  const mediaOnly = m.text.trim() === "" && (m.attachments?.length ?? 0) > 0;
   const identity = named && !own;
   const tone = identity ? personToneOf(tones, m.author?.userId) : null;
   const parts = useMemo(() => {
-    type Part = { text: string; mention?: SessionPerson; own?: boolean };
+    // A chat the message names (the composer's `@Title` token, a bare link or
+    // the chat's id standing alone) is drawn as the transcript draws it.
+    type Part = ChatRun & { mention?: SessionPerson; own?: boolean };
+    const withChats: (text: string) => Part[] = chatRuns;
     const byToken = new Map<string, SessionPerson>();
     for (const mention of m.mentions) {
       for (const token of mentionTokensOf(mention.name ?? mention.userId)) {
         if (token.length > 1 && !byToken.has(token)) byToken.set(token, mention);
       }
     }
-    if (byToken.size === 0) return [{ text: m.text }] as Part[];
+    if (byToken.size === 0) return withChats(m.text);
     const tokens = [...byToken.keys()].sort((a, b) => b.length - a.length);
     // A token ends at a word boundary, so "@Ann" never claims "@Anna".
     const pattern = new RegExp(`(${tokens.map((token) => escapeRegExp(token)).join("|")})(?![\\p{L}\\p{N}_])`, "gu");
-    return m.text.split(pattern).map((part): Part => {
+    return m.text.split(pattern).flatMap((part): Part[] => {
       const mention = byToken.get(part);
-      if (!mention) return { text: part };
-      return { text: part.replace(/_/g, " "), mention, own: mention.userId === self };
+      if (!mention) return withChats(part);
+      return [{ text: part.replace(/_/g, " "), mention, own: mention.userId === self }];
     });
   }, [m.text, m.mentions, self]);
   return (
     <>
     {divider && (
-      <div className="person-message-divider">
+      <div className="person-message-divider ui-meta">
         <time dateTime={time.toISOString()}><b>{divider.day}</b> {divider.time}</time>
       </div>
     )}
     <div
-      className={`msg person-message${own ? " is-own" : ""}${m.continuation ? " is-continuation" : ""}${m.continued ? " is-continued" : ""}${identity ? " is-named" : ""}${entering ? " is-entering" : ""}${selectable ? " is-selectable" : ""}${selection.active ? " is-selecting" : ""}${selected ? " is-selected" : ""}`}
+      className={`msg person-message${own ? " is-own" : ""}${mediaOnly ? " is-media-only" : ""}${m.continuation ? " is-continuation" : ""}${m.continued ? " is-continued" : ""}${identity ? " is-named" : ""}${entering ? " is-entering" : ""}${selectable ? " is-selectable" : ""}${selection.active ? " is-selecting" : ""}${selected ? " is-selected" : ""}`}
       data-msg-id={m.id}
       data-message-seq={m.eventSeq}
       role={selection.active ? "checkbox" : "article"}
@@ -1048,7 +1067,12 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
       )}
       <div className="person-message-line">
         <div className="person-message-stack">
-          <div className={`person-message-text${emoji ? " is-emoji" : ""}`} {...(emoji ? { "data-emoji": emoji } : {})}>
+          {/* Attachments alone are the message: no bubble round them, the
+              run's name (if any) stands above them as it does over emoji. */}
+          {mediaOnly && identity && !m.continuation && (
+            <span className="person-message-author" data-person-tone={tone ?? undefined} aria-hidden="true"><bdi>{authorName}</bdi></span>
+          )}
+          {!mediaOnly && <div className={`person-message-text${emoji ? " is-emoji" : ""}`} {...(emoji ? { "data-emoji": emoji } : {})}>
             {/* In a group the run's first bubble opens with its author's name,
                 in their colour, so each voice reads at a glance. */}
             {identity && !m.continuation && (
@@ -1063,13 +1087,15 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
                   title={part.mention.name}
                 >{part.text}</span>
               )
-              : <Fragment key={index}>{part.text}</Fragment>)}
-          </div>
+              : part.chat
+                ? <ChatRunChip key={index} run={{ text: part.text, chat: part.chat }} />
+                : <Fragment key={index}>{part.text}</Fragment>)}
+          </div>}
           {m.attachments && m.attachments.length > 0 && (
             <AttachmentPills attachments={m.attachments} />
           )}
         </div>
-        <time className="person-message-time" dateTime={time.toISOString()}>{timeLabel}</time>
+        <time className="person-message-time ui-meta" dateTime={time.toISOString()}>{timeLabel}</time>
       </div>
       {m.carryToAgent && (
         <div className="person-message-carry" {...(m.delivered ? { "data-delivered": "" } : {})}>
@@ -1159,7 +1185,7 @@ function ConversationStartedView({ m }: { m: ConversationStartedMsg }) {
         <span className="conversation-started-icon" aria-hidden="true"><UiIcon icon={BotIcon} size="sm" /></span>
         <span className="conversation-started-copy">
           <span className="conversation-started-title" dir="auto">{title}</span>
-          <span className="conversation-started-sub">{tr("timeline.startedSession", { name: authorName })}</span>
+          <span className="conversation-started-sub ui-meta">{tr("timeline.startedSession", { name: authorName })}</span>
         </span>
         <span className="conversation-started-open" aria-hidden="true"><UiIcon icon={ChevronRightIcon} size="sm" /></span>
       </button>
@@ -1170,7 +1196,7 @@ function ConversationStartedView({ m }: { m: ConversationStartedMsg }) {
 function PendingPrompt({ send }: { send: PendingSend }) {
   return (
     <div className="msg user msg-pending" data-pending-send={send.id} aria-busy="true">
-      <div className="bubble" dir="auto">
+      <div className="bubble" dir="auto" data-prompt-words={promptDockWords(send.text)}>
         <UserPrompt text={send.text} id={send.id} />
       </div>
       {send.attachments.length > 0 && <AttachmentPills attachments={send.attachments} />}
@@ -1219,20 +1245,22 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
     const otherName = otherAuthor ? otherAuthor.name ?? tr("timeline.anotherPerson") : undefined;
     const byJudge = m.author?.via === "judge" ? tr("timeline.sentByJudge") : undefined;
     const personLabel = byJudge ? (otherName ? `${otherName} · ${byJudge}` : byJudge) : otherName;
+    // Attachments alone are the prompt: the cards stand without an empty bubble.
+    const mediaOnly = m.text.trim() === "" && (m.attachments?.length ?? 0) > 0 && !m.uncertain && !(m.raw && m.raw !== m.text);
     return (
-      <div className={`msg user${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`} data-msg-id={m.id} data-message-seq={m.eventSeq} data-via={m.author?.via} role="article" aria-label={`${otherName ? userArticleNameFrom(otherName, m.time) : userArticleName(m.time)}${byJudge ? `. ${byJudge}` : ""}`}>
+      <div className={`msg user${mediaOnly ? " is-media-only" : ""}${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`} data-msg-id={m.id} data-message-seq={m.eventSeq} data-via={m.author?.via} role="article" aria-label={`${otherName ? userArticleNameFrom(otherName, m.time) : userArticleName(m.time)}${byJudge ? `. ${byJudge}` : ""}`}>
         {personLabel && <div className="msg-person" dir="auto" aria-hidden="true">{personLabel}</div>}
-        <div className="bubble" dir="auto">
+        {!mediaOnly && <div className="bubble" dir="auto" data-prompt-words={promptDockWords(m.text)}>
           <UserPrompt text={m.text} id={m.id} resourceContext={resourceContext} />
           {m.raw && m.raw !== m.text && (
-            <div className="user-expanded-hint">
+            <div className="user-expanded-hint ui-meta">
               {tr("timeline.expandedFrom")}{" "}<code>{m.raw.split("\n")[0] ?? m.raw}</code>
             </div>
           )}
           {m.uncertain && (
-            <div className="runtime-recovery-caption">{tr("runtimeRecovery.uncertainTurn")}</div>
+            <div className="runtime-recovery-caption ui-meta">{tr("runtimeRecovery.uncertainTurn")}</div>
           )}
-        </div>
+        </div>}
         {m.attachments && m.attachments.length > 0 && (
           <AttachmentPills attachments={m.attachments} />
         )}
@@ -1832,25 +1860,26 @@ function RateLimitNotice({ sessionId, limit, turnError }: { sessionId: string; l
         ? tr("timeline.rateLimit.scopeOverloaded")
         : tr("timeline.rateLimit.scopeRate");
   // A refused request names what the provider said in place of "retrying" —
-  // the countdown below already says a retry is coming. The error takes its
-  // own line under the title, so the template splits around it and the
-  // title drops the separator that would otherwise dangle at its end.
+  // the countdown below already says a retry is coming. The error takes the
+  // first meta line under the title, so the template splits around it and
+  // the title drops the separator that would otherwise dangle at its end.
   const refusalDetail = refusedRequest && turnError ? shortMessage(turnError) : "";
-  const refusalHeading = (): ReactNode => {
+  const refusal = (() => {
+    if (!refusalDetail) return null;
     const slot = "\u0000";
     const [before = "", after = ""] = tr(
       providerLabel ? "timeline.rateLimit.headingRequestErrorProvider" : "timeline.rateLimit.headingRequestError",
       { provider: providerLabel, error: slot },
     ).split(slot);
-    return <>{before.replace(/[\s:：—–-]+$/u, "")}{" "}<span className="turn-rate-limit-error">{refusalDetail}{after}</span></>;
-  };
-  const heading: ReactNode = unavailable
+    return { title: before.replace(/[\s:：—–-]+$/u, ""), error: `${refusalDetail}${after}` };
+  })();
+  const heading: string = unavailable
     ? tr("timeline.modelUnavailable.heading", {
         model: session?.model?.modelID ?? tr("timeline.modelUnavailable.thisModel"),
       })
     : refusedRequest
-      ? refusalDetail
-        ? refusalHeading()
+      ? refusal
+        ? refusal.title
         : providerLabel
           ? tr("timeline.rateLimit.headingRequestProvider", { provider: providerLabel })
           : tr("timeline.rateLimit.headingRequest")
@@ -1886,108 +1915,112 @@ function RateLimitNotice({ sessionId, limit, turnError }: { sessionId: string; l
       .finally(() => setBusy(null));
   };
 
+  const status = (unavailable
+    ? tr("timeline.modelUnavailable.body")
+    : quotaExhausted
+      ? (turnError ? shortMessage(turnError) : tr("timeline.rateLimit.scopeQuota"))
+      : remaining > 0
+        ? tr("timeline.rateLimit.resumesIn", { time: formatWait(remaining) })
+        : tr("timeline.rateLimit.resuming"))
+    + (hasAutoResume && limit.maxAttempts !== undefined
+      ? ` · ${tr("timeline.rateLimit.attemptOf", { n: String(limit.attempt), m: String(limit.maxAttempts) })}`
+      : hasAutoResume && limit.attempt > 1
+        ? ` · ${tr("timeline.rateLimit.attempt", { n: String(limit.attempt) })}`
+        : "");
+
+  // A dock card like the isolation card it stacks with: one anatomy, so every
+  // theme, look and glass setting dresses both alike.
   return (
-    <Notice
+    <DockCard
       tone="warning"
-      // The same glass dock as the isolation card it stacks with, so every
-      // theme, look and glass setting dresses both alike.
-      className={refusedRequest ? "turn-rate-limit turn-rate-limit--retry ui-glass-dock" : "turn-rate-limit ui-glass-dock"}
+      className={refusedRequest ? "turn-rate-limit turn-rate-limit--retry" : "turn-rate-limit"}
       role="status"
       aria-live="polite"
-      heading={heading}
+      glyph={<UiIcon icon={WarningIcon} size="sm" />}
+      title={heading}
+      titleKey={heading}
+      meta={
+        <>
+          {refusal && <span className="turn-rate-limit-error">{refusal.error}</span>}
+          <span>{status}</span>
+          {progress > 0 && (
+            <span className="turn-rate-limit-progress" aria-hidden="true">
+              <span className="turn-rate-limit-progress-fill" style={{ inlineSize: `${progress}%` }} />
+            </span>
+          )}
+        </>
+      }
       actions={
         <>
-          {hasAutoResume && canCompact && (
-            // A mode for the coming resume, not a command: it sits above the
-            // recovery buttons in the notice's top corner, and the whole pill
-            // is the switch target. The hint stays reachable as its description.
-            <Tooltip content={tr("timeline.rateLimit.compactFirstHint")} side="up">
-              <button
-                type="button"
-                className="turn-rate-limit-compact"
-                role="switch"
-                aria-checked={compactFirst}
-                aria-describedby={compactHintId}
-                disabled={busy !== null}
-                onClick={() => toggleCompactFirst(!compactFirst)}
-              >
-                <span className="turn-rate-limit-compact-label">{tr("timeline.rateLimit.compactFirst")}</span>
-                <span className="switch" data-checked={compactFirst} aria-hidden="true">
-                  <span className="switch-track"><i /></span>
-                </span>
-                <span id={compactHintId} className="sr-only">{tr("timeline.rateLimit.compactFirstHint")}</span>
-              </button>
-            </Tooltip>
+          {hasAutoResume && (
+            <Button
+              size="sm"
+              busy={busy === "cancel"}
+              disabled={busy !== null}
+              onClick={() => run("cancel", cancelResume(sessionId))}
+            >{tr("timeline.rateLimit.cancelWait")}</Button>
           )}
-          <span className="turn-rate-limit-buttons">
-            {hasAutoResume && (
-              <Button
-                size="sm"
-                variant="quiet"
-                className="turn-rate-limit-action"
-                busy={busy === "resume"}
-                disabled={busy !== null}
-                onClick={() => run("resume", resumeNow(sessionId))}
-              >{tr("timeline.rateLimit.resumeNow")}</Button>
-            )}
-            <span className="turn-rate-limit-model">
-              <ModelPicker
-                models={routeCatalog.models}
-                harnessId={catalogHarnessId}
-                value={selectedModel}
-                recommended={recommendedModel}
-                header={
-                  <SlotHost
-                    slot="modelPicker.header"
-                    context={{
-                      spaceId,
-                      sessionId,
-                      projectId: session?.projectId,
-                      sessionStatus: session?.status,
-                      harnessSelection,
-                      resolvedHarnessId: selectedHarnessId,
-                      pendingHarnessSelection: harnessSelection,
-                      onSelectHarness: setHarnessSelection,
-                    }}
-                  />
-                }
-                direction="up"
-                onPick={pickModel}
-                className="picker-chip"
+          <ModelPicker
+            models={routeCatalog.models}
+            harnessId={catalogHarnessId}
+            value={selectedModel}
+            recommended={recommendedModel}
+            header={
+              <SlotHost
+                slot="modelPicker.header"
+                context={{
+                  spaceId,
+                  sessionId,
+                  projectId: session?.projectId,
+                  sessionStatus: session?.status,
+                  harnessSelection,
+                  resolvedHarnessId: selectedHarnessId,
+                  pendingHarnessSelection: harnessSelection,
+                  onSelectHarness: setHarnessSelection,
+                }}
               />
-            </span>
-            {hasAutoResume && (
-              <Button
-                size="sm"
-                variant="quiet"
-                className="turn-rate-limit-action"
-                busy={busy === "cancel"}
-                disabled={busy !== null}
-                onClick={() => run("cancel", cancelResume(sessionId))}
-              >{tr("timeline.rateLimit.cancelWait")}</Button>
-            )}
-          </span>
+            }
+            direction="up"
+            onPick={pickModel}
+            triggerStyle="button"
+          />
+          {hasAutoResume && (
+            <Button
+              size="sm"
+              className="ui-dock-card-lead"
+              busy={busy === "resume"}
+              disabled={busy !== null}
+              onClick={() => run("resume", resumeNow(sessionId))}
+            >{tr("timeline.rateLimit.resumeNow")}</Button>
+          )}
         </>
       }
     >
-      {unavailable
-        ? tr("timeline.modelUnavailable.body")
-        : quotaExhausted
-          ? (turnError ? shortMessage(turnError) : tr("timeline.rateLimit.scopeQuota"))
-          : remaining > 0
-            ? tr("timeline.rateLimit.resumesIn", { time: formatWait(remaining) })
-            : tr("timeline.rateLimit.resuming")}
-      {hasAutoResume && limit.maxAttempts !== undefined
-        ? ` · ${tr("timeline.rateLimit.attemptOf", { n: String(limit.attempt), m: String(limit.maxAttempts) })}`
-        : hasAutoResume && limit.attempt > 1
-          ? ` · ${tr("timeline.rateLimit.attempt", { n: String(limit.attempt) })}`
-          : ""}
-      {progress > 0 && (
-        <span className="turn-rate-limit-progress" aria-hidden="true">
-          <span className="turn-rate-limit-progress-fill" style={{ inlineSize: `${progress}%` }} />
-        </span>
+      {hasAutoResume && canCompact && (
+        // A mode for the coming resume, not a command: a row of the card,
+        // and the whole row is the switch target. The hint stays reachable
+        // as its description.
+        <Tooltip content={tr("timeline.rateLimit.compactFirstHint")} side="up">
+          <button
+            type="button"
+            className="ui-dock-card-row ui-dock-card-well"
+            role="switch"
+            aria-checked={compactFirst}
+            aria-describedby={compactHintId}
+            disabled={busy !== null}
+            onClick={() => toggleCompactFirst(!compactFirst)}
+          >
+            <span className="ui-dock-card-row-label">{tr("timeline.rateLimit.compactFirst")}</span>
+            <span className="ui-dock-card-row-end">
+              <span className="switch" data-checked={compactFirst} aria-hidden="true">
+                <span className="switch-track"><i /></span>
+              </span>
+            </span>
+            <span id={compactHintId} className="sr-only">{tr("timeline.rateLimit.compactFirstHint")}</span>
+          </button>
+        </Tooltip>
       )}
-    </Notice>
+    </DockCard>
   );
 }
 
@@ -2118,10 +2151,15 @@ export default function Timeline({
   const selectionState = useConversationSelection(canStartConversationSession ? sessionId : null);
   const selectionMode = selectionState.sessionId !== null;
   const selectedSeqs = selectionState.seqs;
+  // A package's prefilled start, over this conversation.
+  const startRequest = useConversationStartRequest(canStartConversationSession ? sessionId : null);
   // Leaving the conversation (or losing the right to start) ends the choice.
   useEffect(() => {
     if (companion) return;
-    return () => endConversationSelection();
+    return () => {
+      endConversationSelection();
+      clearConversationStartRequest();
+    };
   }, [companion, sessionId, canStartConversationSession]);
   useEffect(() => {
     if (!selectionMode) return;
@@ -2192,7 +2230,7 @@ export default function Timeline({
   const observedPendingSend = useRef<string | null>(null);
   const newestPendingSendId = pendingSends[pendingSends.length - 1]?.id ?? null;
   const newestPendingDelivery = pendingSends[pendingSends.length - 1]?.delivery;
-  useSlotVersion();
+  const slotVersion = useSlotVersion();
   // Timeline windowing: only the last `limit` rows render (see timelineWindow.ts).
   const initialLimit = initialTimelineWindow(
     typeof document !== "undefined" && document.body.dataset.desktopLowResource === "true",
@@ -2309,6 +2347,8 @@ export default function Timeline({
     offsets: WeakMap<Element, number>;
     shift: number;
     tail: Element | null;
+    /** The scrollport's height then: the composer dock moving above it. */
+    height: number;
   } | null>(null);
   const firstPaint = useRef(false);
   const firstPaintPending = useRef(false);
@@ -2524,7 +2564,7 @@ export default function Timeline({
     }
     // Always the layout of the latest write: a running lift's transform is
     // relative to it, so origins stay consistent across unpainted writes.
-    paintedLayout.current = { scroll: el.scrollTop, offsets, shift: 0, tail: timelineTailRow(el) };
+    paintedLayout.current = { scroll: el.scrollTop, offsets, shift: 0, tail: timelineTailRow(el), height: el.clientHeight };
     captureReaderAnchor(el);
     if (firstPaint.current || firstPaintPending.current) return;
     firstPaintPending.current = true;
@@ -2793,7 +2833,13 @@ export default function Timeline({
       const restScroll = el.scrollTop + timelineContentBottom(el) - timelineRestLine(el);
       target = Math.max(0, Math.min(maxScrollTop, target, Math.max(release.trailingBase, restScroll)));
     }
-    const distance = timelineLiftDistance(target - paintedScroll, { allowShrink: release?.allowShrink === true });
+    // The scrollport shrinking under it (the composer dock growing: a pending
+    // stack opening frame by frame) is followed in the same frame: the tail
+    // stays on the composer edge that carries the eye. Only content that grew
+    // glides; a fast dock frame lifted, and the rows hung under the stack.
+    const portShrink = Math.max(0, paintedLayout.current ? paintedLayout.current.height - el.clientHeight : 0);
+    const moved = target - paintedScroll;
+    const distance = timelineLiftDistance(moved > 0 ? Math.max(0, moved - portShrink) : moved, { allowShrink: release?.allowShrink === true });
     const captured = release?.rows ?? (distance > 0 && !rewindMotionActive.current
       && !timelineLiftMotionDisabled()
       ? captureTimelineLiftRows(el)
@@ -3738,9 +3784,19 @@ export default function Timeline({
     () => leavingAtSeq !== null ? [...visibleMessages, ...rewoundMessages] : visibleMessages,
     [leavingAtSeq, rewoundMessages, visibleMessages],
   );
+  // A package block may stand for the person message that announced it and
+  // the link to the chat it started (`meta.covers`); those rows are not drawn
+  // a second time. The set keeps its identity while its content does.
+  const coveredSeqsRef = useRef<ReadonlySet<number>>(new Set());
+  const coveredSeqs = useMemo(() => {
+    const next = coveredTimelineSeqs(listSlots("session.timeline.event"), sessionEvents);
+    const last = coveredSeqsRef.current;
+    if (next.size !== last.size || [...next].some((seq) => !last.has(seq))) coveredSeqsRef.current = next;
+    return coveredSeqsRef.current;
+  }, [sessionEvents, slotVersion]);
   const rows = useMemo(
-    () => leavingAtSeq !== null ? [...visibleRows, ...rewoundRows] : visibleRows,
-    [leavingAtSeq, rewoundRows, visibleRows],
+    () => withoutCoveredRows(leavingAtSeq !== null ? [...visibleRows, ...rewoundRows] : visibleRows, coveredSeqs),
+    [coveredSeqs, leavingAtSeq, rewoundRows, visibleRows],
   );
   const hiddenRanges = useMemo(() => rewoundRanges(model.messages), [derived.epoch]);
   // Package timeline facts of the leaving cut leave with its rows.
@@ -3812,6 +3868,11 @@ export default function Timeline({
         };
       })();
   const latestPromptId = latestPrompt?.id ?? null;
+  // The following bookmark stands in for whichever of these left the top.
+  const bookmarkSections = useMemo<PromptBookmarkTarget[]>(() => [
+    ...prompts.map((prompt) => ({ id: prompt.id, preview: promptBookmarkPreview(prompt.text) })),
+    ...pendingSends.map((send) => ({ id: send.id, preview: promptBookmarkPreview(send.text) })),
+  ], [prompts, pendingSends]);
 
   // An unloaded older tail is enough reason to mount the navigator: the rail's
   // load arrow is the only discoverable way to reach prompts outside the
@@ -4661,12 +4722,19 @@ export default function Timeline({
     <PersonTones.Provider value={personTones}>
     <ConversationRepliesContext.Provider value={fenceReplies}>
     <div className="timeline-shell">
-      <div className="timeline-viewport">
+      <div className="timeline-viewport" data-private="">
       <div
         className="timeline"
         role="region"
         aria-label={tr("timeline.conversationTimeline")}
         tabIndex={-1}
+        // With the prompt island each prompt bubble folds into it as it leaves
+        // the top (styles.css `prompt-bubble-dock`), on the sides it is on.
+        data-prompt-bookmark={showBookmark && !prefs.promptBookmarkMovable ? "island" : undefined}
+        data-prompt-bookmark-sides={[
+          prefs.pinLatestPrompt || promptTabsHaveContent ? "narrow" : "",
+          prefs.promptBookmarkDesktop || promptTabsHaveContent ? "wide" : "",
+        ].join(" ").trim() || undefined}
         ref={ref}
         onScroll={onScroll}
         onWheelCapture={(event) => {
@@ -4804,7 +4872,9 @@ export default function Timeline({
                 turn={r.kind === "assistant" && r.id === latestAssistantId && turn?.status !== "working" ? turn : undefined}
                 // The latest assistant row of a working turn owns the live
                 // thinking state; every row displays the received text directly.
-                live={r.kind === "assistant" && turnWorking && r.id === latestAssistantId}
+                // A new turn must not revive a partial answer an earlier one left.
+                live={r.kind === "assistant" && turnWorking && r.id === latestAssistantId
+                  && (r.finalized || r.eventSeq > (turnStart?.seq ?? -1))}
                 entering={r.id === latestRowId}
                 terminal={r.kind === "assistant" && terminalAnswers.has(r.eventSeq)}
                 progress={r.kind === "assistant" && nextRowIsActivity(chronologicalRows, index)}
@@ -4868,6 +4938,9 @@ export default function Timeline({
           spaceId={spaceId}
           revision={`${latestPromptId ?? "none"}:${model.rewind?.markerSeq ?? "none"}`}
           prompt={latestPrompt}
+          mode={prefs.promptBookmarkMovable ? "movable" : "island"}
+          sections={bookmarkSections}
+          scrollerRef={ref}
           narrow={prefs.pinLatestPrompt || promptTabsHaveContent}
           wide={prefs.promptBookmarkDesktop || promptTabsHaveContent}
           onJump={requestBookmarkJump}
@@ -4914,6 +4987,23 @@ export default function Timeline({
             : [])}
           onClose={closeConversationStart}
           onStarted={endConversationSelection}
+        />
+      )}
+      {startRequest && (
+        <ConversationStartDialog
+          open
+          sessionId={startRequest.sessionId}
+          sourceSeqs={startRequest.sourceSeqs}
+          defaultTitle={startRequest.title ?? session?.title ?? ""}
+          defaultPrompt={startRequest.prompt}
+          defaultProjectId={startRequest.projectId}
+          startingParticipants={startRequest.participants}
+          clientOperationId={startRequest.clientOperationId}
+          sources={model.messages.flatMap((message) => message.kind === "person-message" && startRequest.sourceSeqs.includes(message.eventSeq)
+            ? [{ seq: message.eventSeq, author: message.author?.name?.trim() || tr("timeline.anotherPerson"), text: message.text }]
+            : [])}
+          onClose={clearConversationStartRequest}
+          onStarted={startRequest.onStarted}
         />
       )}
     </div>

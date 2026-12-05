@@ -54,7 +54,7 @@ export function personalProjectPath(ctx: Pick<SpaceContext, "storageDir" | "user
 /** `<space>/personal/<hash of the person>/rooms/<hash of the project>`: inside
  *  the person's own folder, so it can be neither probed nor registered by
  *  anyone else (`reservedForPersonal`). Never client-chosen. */
-export function privateRoomPath(ctx: Pick<SpaceContext, "storageDir" | "userId">, parentProjectId: string): string {
+function privateRoomPath(ctx: Pick<SpaceContext, "storageDir" | "userId">, parentProjectId: string): string {
   const person = createHash("sha256").update(ctx.userId).digest("hex").slice(0, 32);
   const project = createHash("sha256").update(parentProjectId).digest("hex").slice(0, 32);
   const relative = join("personal", person, "rooms", project);
@@ -62,6 +62,18 @@ export function privateRoomPath(ctx: Pick<SpaceContext, "storageDir" | "userId">
   mkdirSync(dir, { recursive: true });
   return resolveInside(ctx.storageDir, relative);
 }
+
+/** `<space>/people`: the people room's folder in Space storage, picked by the
+ *  server. `holdsServerData` keeps anyone from registering it by hand. */
+export function peopleRoomPath(ctx: Pick<SpaceContext, "storageDir">): string {
+  const dir = resolveInside(ctx.storageDir, "people");
+  mkdirSync(dir, { recursive: true });
+  return resolveInside(ctx.storageDir, "people");
+}
+
+const PEOPLE_ROOM_NAME = "People";
+const peopleRoomFixed = (): Error =>
+  Object.assign(new Error("the people room belongs to the Space and cannot be changed"), { code: "conflict" });
 
 const personalName = (name: string | undefined): string => {
   const trimmed = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : "";
@@ -294,6 +306,8 @@ export function canonicalProjectService(
     roomOf?: string;
     composition?: ProjectComposition;
     managedOperation?: string;
+    /** The Space's people room: open to the Space, one per Space. */
+    people?: true;
   }): Promise<Project> => {
     requireMutation();
     // Before any lookup: a personal folder answers the same whether or not
@@ -305,10 +319,12 @@ export function canonicalProjectService(
     // fine: the file views don't show what's inside it. A Polyth-folder project
     // (`managedOperation`) is exempt like personal projects and rooms: the
     // server picked its folder, which on a server lies in Space storage.
-    if (!input.personal && !input.roomOf && !input.managedOperation && !input.remote && registry.holdsServerData(input.path)) {
+    if (!input.personal && !input.roomOf && !input.managedOperation && !input.people && !input.remote && registry.holdsServerData(input.path)) {
       throw Object.assign(new Error("this folder holds Polyth's own data"), { code: "invalid-path" });
     }
-    const existing = input.personal
+    const existing = input.people
+      ? registry.peopleProject(ctx.spaceId)
+      : input.personal
       ? registry.personalProject(ctx.spaceId, ctx.userId)
       : input.roomOf
         ? registry.privateRoom(ctx.spaceId, input.roomOf, ctx.userId)
@@ -342,6 +358,7 @@ export function canonicalProjectService(
         ...(input.roomOf ? { room: { owner: ctx.userId, parentId: input.roomOf } } : {}),
         ...(input.composition ? { composition: input.composition } : {}),
         ...(input.managedOperation ? { managedOperation: input.managedOperation } : {}),
+        ...(input.people ? { people: true as const } : {}),
       });
       if (domain.id !== resourceId) {
         security.resources.abortMissingDomain(operationId, begun.resource.revision);
@@ -376,6 +393,10 @@ export function canonicalProjectService(
       return;
     }
     ensureActive(project);
+    // Refused before the resource starts deleting: the room holds every
+    // project-less chat of the Space, and whoever first used it is its owner
+    // of record only.
+    if (project.people) throw peopleRoomFixed();
     resource = row(id);
     if (!resource || resource.lifecycle !== "active") throw recovery();
     const deleting = transition(id, "active", "deleting", resource.revision, "resource.deleting", true);
@@ -393,6 +414,7 @@ export function canonicalProjectService(
     const project = await base.get(id);
     if (!project) return base.update!(id, patch);
     ensureActive(project);
+    if (project.people) throw peopleRoomFixed();
     return base.update!(id, patch);
   };
 
@@ -451,12 +473,28 @@ export function canonicalProjectService(
         }
       }))).filter((room): room is Project => room !== undefined);
       const presence = projectPresence(ctx.spaceId);
+      // The people room rides along like a private room: never a project on
+      // the list, but the shell needs it to place the chats that live there.
+      const people = registry.peopleProject(ctx.spaceId);
+      let peopleRoom: Project | undefined;
+      if (people) {
+        try { peopleRoom = ensureActive(people); }
+        catch (cause) {
+          if ((cause as { code?: unknown } | null)?.code !== "not-found") throw cause;
+        }
+      }
       return [...projects.map((project) => {
         const others = audienceOf(project.id).filter((id) => id !== ctx.userId);
         if (others.length === 0) return project;
         const here = presence(project.id);
         return { ...project, sharedWith: others.length, ...(others.some((id) => here.has(id)) ? { othersHere: true } : {}) };
-      }), ...rooms];
+      }), ...rooms, ...(peopleRoom ? [peopleRoom] : [])];
+    },
+    async ensurePeople() {
+      assertPersonalCaller(ctx);
+      const existing = registry.peopleProject(ctx.spaceId);
+      if (existing) return ensureActive(existing);
+      return provision({ path: peopleRoomPath(ctx), name: PEOPLE_ROOM_NAME, people: true });
     },
     async ensurePrivateRoom(parentProjectId) {
       assertPersonalCaller(ctx);
@@ -464,6 +502,9 @@ export function canonicalProjectService(
       const parent = await base.get(parentProjectId);
       if (!parent) throw Object.assign(new Error("project not found"), { code: "not-found" });
       ensureActive(parent);
+      if (parent.people) {
+        throw Object.assign(new Error("the people room has no private rooms"), { code: "conflict" });
+      }
       if (parent.parentProjectId || parent.personal) {
         throw Object.assign(new Error("this project is already private to its owner"), { code: "conflict" });
       }

@@ -1,4 +1,4 @@
-export const CLAUDE_AGENT_TOOLS_MCP_NAME = "polyth-agent-tools";
+const CLAUDE_AGENT_TOOLS_MCP_NAME = "polyth-agent-tools";
 
 type ClaudeMcpStatus = {
   name?: string;
@@ -10,7 +10,7 @@ type ClaudeMcpSurface = {
   mcpServerStatus?: () => Promise<ClaudeMcpStatus[]>;
 };
 
-export interface ClaudeAgentToolsReadinessOptions {
+interface ClaudeAgentToolsReadinessOptions {
   timeoutMs?: number;
   pollIntervalMs?: number;
   maxPollIntervalMs?: number;

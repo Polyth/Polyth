@@ -35,6 +35,7 @@ import type {
   IsolationTargetRepair,
   IsolateSessionResultDto,
   JsonObject,
+  ModelRef,
   SessionEvent,
   SessionIsolation,
   IsolationState,
@@ -108,7 +109,7 @@ const NO_ACTIONS = {
   canAbandon: false,
 } as const;
 
-export const isolationLog = (event: string, data: JsonObject): void => {
+const isolationLog = (event: string, data: JsonObject): void => {
   console.log(`[polyth] isolation ${event} ${JSON.stringify(data)}`);
 };
 
@@ -117,7 +118,7 @@ export interface IsolationSessionApi {
   snapshot(sessionId: string): Promise<SessionProjection>;
   list(projectId?: string): Promise<SessionProjection[]>;
   debug?(sessionId: string): Promise<SessionDebugDto>;
-  send(sessionId: string, input: { text: string; githubConflictResolution?: boolean }): Promise<unknown>;
+  send(sessionId: string, input: { text: string; githubConflictResolution?: boolean; model?: ModelRef }): Promise<unknown>;
   patchIsolation?(sessionId: string, isolation: SessionIsolation | null): Promise<SessionProjection>;
   rebindWorkspace?(sessionId: string, input: {
     executionRepositoryId?: string;
@@ -135,7 +136,7 @@ export interface IsolationSessionApi {
   }) => Promise<T>): Promise<T>;
 }
 
-export interface IsolationProjectApi {
+interface IsolationProjectApi {
   get(id: string): Promise<IsolationRepositoryProject | undefined>;
   list?: () => Promise<IsolationRepositoryProject[]>;
 }
@@ -215,7 +216,7 @@ export type PreserveSessionMedia = NonNullable<IsolationIntegrationDeps["preserv
 export type IsolationRequesterSessions = Pick<IsolationSessionApi, "create" | "snapshot"> & Pick<SessionService, "start">;
 
 /** A start sent with the create: the requester's `start` owns the first turn. */
-export type IsolatedSessionStart = { start?: SessionStartRequest; clientOperationId?: string };
+type IsolatedSessionStart = { start?: SessionStartRequest; clientOperationId?: string };
 
 /** Whoever asked to isolate an existing chat: reads and rebinds it with their
  *  own Space scope and management rights. */
@@ -237,7 +238,7 @@ export interface IsolationConflictPreview extends GitMergeConflicts {
  *  the session only ran in a checkout another tree member owns. A delete would
  *  tombstone it without proof, so having nothing to prove does not stop the
  *  owner's cleanup; an execution that cannot be confirmed as ended still does. */
-export type ReleaseArchivedExecution = (
+type ReleaseArchivedExecution = (
   sessionId: string,
   cwd: string,
   options?: { sharer?: boolean },
@@ -313,7 +314,7 @@ const filesystemPathExists = async (path: string): Promise<boolean> => {
   }
 };
 
-export function createKeyedLock() {
+function createKeyedLock() {
   const locks = new Map<string, Promise<void>>();
   const withLock = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
     const previous = locks.get(key) ?? Promise.resolve();
@@ -377,8 +378,6 @@ const localBranchName = (branch: string): string =>
   branch.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\/[^/]+\//, "");
 
 const samePath = (a: string, b: string): boolean => resolve(a) === resolve(b);
-
-const shortSha = (sha: string): string => sha.slice(0, 7);
 
 type IsolationTransition = (
   | { phase: "active" | "merge-ready" | "missing" | "unowned" | "corrupt"; dismissedRevision?: string }
@@ -521,7 +520,6 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
   const resolveOriginForRepository = async (
     project: IsolationRepositoryProject,
     repository: { id: string; path: string },
-    input: CreateIsolatedSessionInput,
     source?: SessionProjection,
     requestedBranch?: string,
   ): Promise<{ branch: string; originPath: string; head: string; startPoint: string; sourceSessionId?: string }> => {
@@ -2100,7 +2098,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     try {
       for (const repository of additions) {
         if (!(await git.isRepo(repository.path))) throw err("invalid-input", `repository is not a git repository: ${repository.alias}`);
-        const origin = await resolveOriginForRepository(project, repository, {} as CreateIsolatedSessionInput);
+        const origin = await resolveOriginForRepository(project, repository);
         const worktree = await managed.create({
           root: repository.path,
           sessionId,
@@ -2328,6 +2326,31 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     return "published";
   };
 
+  /** A lone ordinary commit above the target already describes the whole
+   * change, so the squash keeps its message instead of asking a model to
+   * restate it. Several commits, a merge commit, or uncommitted work (the
+   * snapshot commit) return undefined and take the generated message. */
+  const singleCommitMessage = async (
+    sessionId: string,
+    integrationPath: string,
+    targetHead: string,
+    isolatedHead: string,
+  ): Promise<string | undefined> => {
+    try {
+      const commits = await git.commitsBetween(integrationPath, targetHead, isolatedHead, 2);
+      const only = commits.length === 1 ? commits[0] : undefined;
+      if (!only || only.parents !== 1 || !only.message || only.message.startsWith(SNAPSHOT_MESSAGE)) return undefined;
+      isolationLog("commit-message-carried", { sessionId, commit: only.sha });
+      return only.message;
+    } catch (error) {
+      isolationLog("commit-message-carry-skipped", {
+        sessionId,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    }
+  };
+
   const commitMessageFor = async (
     session: SessionProjection,
     isolation: SessionIsolation,
@@ -2363,6 +2386,35 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       return fallback;
     } finally {
       clearTimeout(timer);
+    }
+  };
+
+  /** The fork point to merge from when the target's history was rewritten
+   *  under the isolation. A `pull --rebase` (or any force-move) of the target
+   *  re-creates commits the isolation started from under new ids, so Git's own
+   *  merge base falls back to an older shared commit and the merge re-applies
+   *  all of them against their rewritten copies: changes the target already
+   *  has, and every later edit to them, read as conflicts. The isolation's
+   *  own work is exactly `baseCommit` → source, so that is merged instead —
+   *  only while the source still descends from `baseCommit` and never took
+   *  in newer target history, where Git's merge base is the better one. */
+  const rewrittenTargetBase = async (
+    root: string,
+    isolation: SessionIsolation,
+    targetHead: string,
+    sourceHead: string,
+  ): Promise<string | undefined> => {
+    const base = isolation.baseCommit;
+    if (!/^[0-9a-f]{40,64}$/i.test(base ?? "")) return undefined;
+    try {
+      if (await git.isAncestor(root, base, targetHead)) return undefined;
+      if (!(await git.isAncestor(root, base, sourceHead))) return undefined;
+      const shared = await git.mergeBase(root, targetHead, sourceHead);
+      if (!(await git.isAncestor(root, shared, base))) return undefined;
+      return base;
+    } catch {
+      // Missing objects or unrelated histories: keep Git's own merge.
+      return undefined;
     }
   };
 
@@ -2406,7 +2458,11 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       if (deps.testHooks?.afterIntegrationCreated) {
         await deps.testHooks.afterIntegrationCreated(session.id);
       }
-      const merged = await git.mergeSquash(integrationPath, isolatedHead);
+      const forkPoint = await rewrittenTargetBase(integrationPath, isolation, targetHead, isolatedHead);
+      if (forkPoint) {
+        isolationLog("target-rewritten", { sessionId: session.id, targetBranch: isolation.targetBranch, base: forkPoint });
+      }
+      const merged = await git.mergeSquash(integrationPath, isolatedHead, forkPoint ? { base: forkPoint } : undefined);
       if (!merged.ok) {
         isolationLog("conflict", {
           sessionId: session.id,
@@ -2429,7 +2485,8 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       }
       const staged = await git.diff(integrationPath, { staged: true });
       if (!staged.diff.trim()) return { kind: "empty" };
-      const baseMessage = await commitMessageFor(session, isolation, integrationPath);
+      const baseMessage = await singleCommitMessage(session.id, integrationPath, targetHead, isolatedHead)
+        ?? await commitMessageFor(session, isolation, integrationPath);
       const message = isolation.targetRepair ? markTargetRepair(baseMessage) : baseMessage;
       const identity = await commitIdentityFor(isolation.targetPath);
       const committed = await git.commitStagedTree(integrationPath, message, identity);
@@ -2605,7 +2662,6 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           : await resolveOriginForRepository(
             project,
             repository,
-            input,
             source,
             repository.id === selected.executionRepositoryId ? input.targetBranch : undefined,
           );
@@ -3095,13 +3151,13 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           create: deps.sessions.create,
           list: deps.sessions.list,
           send: deps.sessions.send,
-          snapshot: async (id) => {
+          snapshot: async (_id) => {
           const current = await scope.snapshot();
           const currentRow = current.workspace?.repositories.find((candidate) => candidate.repositoryId === repositoryId);
           if (!currentRow) throw err("not-found", "repository isolation row is unavailable");
           return { ...current, worktreePath: currentRow.path, workspace: { mode: "subset", revision: current.workspace?.revision ?? 0, executionRepositoryId: repositoryId, repositories: [currentRow] }, isolation: currentRow.isolation };
           },
-          patchIsolation: async (id, next) => {
+          patchIsolation: async (_id, next) => {
           const current = await scope.snapshot();
           const workspace = current.workspace;
           if (!workspace) throw err("conflict", "session workspace is unavailable");
@@ -3119,7 +3175,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           );
           return rowSessions.snapshot(sessionId);
           },
-          rebindWorkspace: async (id, input) => {
+          rebindWorkspace: async (_id, input) => {
           const current = await scope.snapshot();
           const workspace = current.workspace;
           if (!workspace) throw err("conflict", "session workspace is unavailable");
@@ -3472,7 +3528,12 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       await assertOwnedSource(sessionId, isolation);
       const target = await git.revParse(isolation.targetPath, isolation.targetBranch);
       const snapshot = await git.snapshotCommit(isolation.worktreePath, `${SNAPSHOT_MESSAGE} (${sessionId.slice(0, 8)})`);
-      const preview = await git.mergeConflicts(isolation.worktreePath, { target, source: snapshot.sha });
+      const forkPoint = await rewrittenTargetBase(isolation.worktreePath, isolation, target, snapshot.sha);
+      const preview = await git.mergeConflicts(isolation.worktreePath, {
+        target,
+        source: snapshot.sha,
+        ...(forkPoint ? { base: forkPoint } : {}),
+      });
       const repair = isolation.targetRepair;
       // An unapplied receipt's paths are local target work, not merge
       // conflicts: they are reported apart, and not at all once the target
@@ -3817,7 +3878,10 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       });
     },
 
-    async resolveWithAgent(sessionId: string, options: { requester?: GitActor } = {}): Promise<{ sessionId: string }> {
+    /** Sends the AI resolve turn to the session itself. `options.model` runs
+     *  that turn on another model of the session's harness; like a model
+     *  chosen in the composer it stays the chat's model afterwards. */
+    async resolveWithAgent(sessionId: string, options: { requester?: GitActor; model?: ModelRef } = {}): Promise<{ sessionId: string }> {
       return withSession(sessionId, async () => acting(await deps.sessions.snapshot(sessionId), options.requester, async () => {
         let { session, isolation } = await load(sessionId);
         assertNotBusy(session);
@@ -3911,7 +3975,11 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           conflictCount: files.length,
           ...(repair ? { targetRepair: true, backupSha: repair.snapshotSha, backupRef: repairRef(sessionId) } : {}),
         });
-        await deps.sessions.send(sessionId, { text: prompt, githubConflictResolution: true });
+        await deps.sessions.send(sessionId, {
+          text: prompt,
+          githubConflictResolution: true,
+          ...(options.model ? { model: options.model } : {}),
+        });
         return { sessionId };
       }));
     },
@@ -4099,6 +4167,3 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
 
 export type IsolationService = ReturnType<typeof createIsolationService>;
 
-export function mergeNoticeText(targetBranch: string, commit: string): string {
-  return `Merged into ${targetBranch} · ${shortSha(commit)}`;
-}

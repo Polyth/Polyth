@@ -57,7 +57,7 @@ export function useHeroOrder(): string[] {
 }
 
 /** A built-in's name, as the Customize panel lists it. */
-export function heroBuiltinTitle(id: HeroWidgetId): string {
+function heroBuiltinTitle(id: HeroWidgetId): string {
   if (id === "starters") return tr("workspace.builtinsurfaces.quickStarters");
   if (id === "recent") return tr("mobile.herowidgets.recentSessions");
   return tr("workspace.heroapps.title");

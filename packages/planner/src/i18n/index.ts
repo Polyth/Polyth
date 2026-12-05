@@ -16,7 +16,7 @@ export type { PlannerMessageKey, PlannerMessages };
 export { en };
 
 /** Package-owned catalogs, one per app locale. */
-export const plannerLocales: Record<Locale, PlannerMessages> = {
+const plannerLocales: Record<Locale, PlannerMessages> = {
   uk,
   en,
   de,

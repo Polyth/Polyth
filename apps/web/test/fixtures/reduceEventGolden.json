@@ -1,0 +1,1611 @@
+{
+ "conversation": {
+  "digests": [
+   "e9415e1543e629cf",
+   "922e0f99267f5c08",
+   "927e875543bc709a",
+   "584ea0b70d186bcf",
+   "3b1337e87726a212",
+   "bcea18b8ac0bae99",
+   "6cfad7d6b9c75bb6",
+   "293dd58bd6314712",
+   "9fb2a06c67d2af29",
+   "b69b4194e4318b77",
+   "41d9d4d844b7de83",
+   "4b73bb32fe9bb7cb",
+   "f9487047ee464da8",
+   "d184ab6c1e31a890",
+   "9270cf33ed911412",
+   "3e550210abead071",
+   "3c17447e0c41b7ff",
+   "77bc5e42fe4681fc",
+   "3204b1f39d32d1b6",
+   "ec7413278127a1d3",
+   "0b64676193034b64",
+   "41c7258e2ff57d95",
+   "693feaae6181f489",
+   "cb5c56a6bb86feb7",
+   "8f703efda1b7cb79",
+   "7604244e6e65f3cf",
+   "32ab64c67a02795e",
+   "b565fb9264d29c5a",
+   "192a288cb899370c",
+   "f8244809b4c7f687",
+   "d09a63c151ebc1a8",
+   "a154e4e6595bd893",
+   "7195c668d32f29bc",
+   "edd893a2d1c90a7b",
+   "55e2369d90b1fff9",
+   "4201fea324cb0e09"
+  ],
+  "final": {
+   "messages": [
+    {
+     "kind": "conversation-started",
+     "id": "e1",
+     "eventSeq": 1,
+     "sessionId": "native-1",
+     "title": "Hello",
+     "sourceSeqs": [],
+     "time": 1700000001000
+    },
+    {
+     "kind": "user",
+     "id": "e2",
+     "eventSeq": 2,
+     "text": "hi there",
+     "time": 1700000002000
+    },
+    {
+     "kind": "assistant",
+     "id": "a1",
+     "partId": "a1",
+     "eventSeq": 17,
+     "text": "Hello done",
+     "reasoning": "thinking more",
+     "finalized": true,
+     "time": 1700000004000,
+     "model": {
+      "providerID": "p",
+      "modelID": "m"
+     },
+     "agent": "build",
+     "harnessId": "h",
+     "runtimeLegId": "leg1",
+     "profileId": "pr",
+     "viaAccount": "acct",
+     "turnStartedAt": 1700000003000,
+     "turnFirstOutputAt": 1700000004000,
+     "reasoningStartedAt": 1700000004000,
+     "reasoningEndedAt": 1700000005000,
+     "rev": 5,
+     "completedAt": 1700000017000,
+     "tokens": {
+      "input": 10,
+      "output": 5,
+      "reasoning": 2,
+      "cache": {
+       "read": 1,
+       "write": 0
+      }
+     },
+     "cost": 0.01
+    },
+    {
+     "kind": "tool",
+     "id": "c1",
+     "callId": "c1",
+     "eventSeq": 8,
+     "tool": "bash",
+     "input": {
+      "command": "ls -la"
+     },
+     "status": "done",
+     "time": 1700000009000,
+     "rev": 3,
+     "keptRunning": true,
+     "output": "a\nb",
+     "title": "ls",
+     "metadata": {
+      "exit": 0
+     },
+     "finishTime": 1700000011000
+    },
+    {
+     "kind": "tool",
+     "id": "c2",
+     "callId": "c2",
+     "eventSeq": 12,
+     "tool": "edit",
+     "input": {
+      "filePath": "/x/a.ts",
+      "oldString": "a",
+      "newString": "b"
+     },
+     "status": "done",
+     "time": 1700000012000,
+     "output": "ok",
+     "title": "edit",
+     "metadata": {
+      "diff": "@@"
+     },
+     "changedFiles": [
+      "/x/a.ts"
+     ],
+     "finishTime": 1700000013000,
+     "rev": 1
+    },
+    {
+     "kind": "tool",
+     "id": "c3",
+     "callId": "c3",
+     "eventSeq": 14,
+     "tool": "read",
+     "input": {
+      "filePath": "/x"
+     },
+     "status": "error",
+     "time": 1700000014000,
+     "error": "ENOENT",
+     "finishTime": 1700000015000,
+     "rev": 1
+    },
+    {
+     "kind": "tool",
+     "id": "c4",
+     "callId": "c4",
+     "eventSeq": 16,
+     "tool": "bash",
+     "input": {
+      "command": "sleep 9"
+     },
+     "status": "error",
+     "time": 1700000016000,
+     "error": "Stopped",
+     "finishTime": 1700000021000,
+     "rev": 1
+    },
+    {
+     "kind": "assistant",
+     "id": "a2",
+     "partId": "a2",
+     "eventSeq": 18,
+     "text": "Standalone",
+     "reasoning": "",
+     "finalized": true,
+     "time": 1700000018000,
+     "model": {
+      "providerID": "p",
+      "modelID": "m"
+     },
+     "agent": "build",
+     "harnessId": "h",
+     "runtimeLegId": "leg1",
+     "profileId": "pr",
+     "viaAccount": "acct",
+     "turnStartedAt": 1700000003000,
+     "turnFirstOutputAt": 1700000004000,
+     "completedAt": 1700000018000,
+     "tokens": {
+      "input": 1,
+      "output": 1
+     },
+     "rev": 1
+    },
+    {
+     "kind": "user",
+     "id": "e22",
+     "eventSeq": 22,
+     "text": "second",
+     "time": 1700000022000
+    },
+    {
+     "kind": "assistant",
+     "id": "a3",
+     "partId": "a3",
+     "eventSeq": 24,
+     "text": "partial",
+     "reasoning": "",
+     "finalized": false,
+     "time": 1700000024000,
+     "turnStartedAt": 1700000023000,
+     "turnFirstOutputAt": 1700000024000,
+     "rev": 1
+    },
+    {
+     "kind": "user",
+     "id": "e30",
+     "eventSeq": 30,
+     "text": "fix conflicts",
+     "time": 1700000030000
+    }
+   ],
+   "permissions": [],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 600,
+    "output": 110,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0.12000000000000001
+   },
+   "contextUsage": null,
+   "turn": {
+    "turnId": "t3",
+    "status": "aborted",
+    "startedAt": 1700000031000,
+    "reason": "aborted",
+    "stoppedAt": 1700000032000
+   },
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 36,
+   "queueVersion": 0,
+   "contextEstimateAfterSeq": 34,
+   "contextResetAt": 1700000034000
+  }
+ },
+ "interaction": {
+  "digests": [
+   "23d55775cd3b2eba",
+   "82559911482c0b95",
+   "cfa72f2ede78971d",
+   "2fbbf18baa1c58c5",
+   "705b121b5e766882",
+   "457a0db015e69823",
+   "c5eb117f17baac5c",
+   "6c0177ae9ea8c14b",
+   "a9d4048f2bcee727",
+   "079411067100e89f",
+   "2ce5ad24534b9a97",
+   "d4b2af53453308e7",
+   "8068625aaa0e41ff",
+   "4ad77456bea99b97",
+   "3d4d584d5ee74b21",
+   "95aef1adb504e938",
+   "681a30eb8ed21e87",
+   "9eab993aceafa5b5",
+   "c6d39e33070e9798",
+   "f9819c49b5571a61",
+   "79ab7b75cf5a30eb",
+   "c684f041f010d934"
+  ],
+  "final": {
+   "messages": [
+    {
+     "kind": "user",
+     "id": "e37",
+     "eventSeq": 37,
+     "text": "do risky things",
+     "time": 1700000037000
+    },
+    {
+     "kind": "question",
+     "id": "question-q1",
+     "eventSeq": 47,
+     "requestId": "q1",
+     "questions": [
+      {
+       "question": "Pick?",
+       "header": "H",
+       "options": [
+        {
+         "label": "A"
+        },
+        {
+         "label": "B"
+        }
+       ]
+      }
+     ],
+     "status": "answered",
+     "time": 1700000047000,
+     "answers": {
+      "0": [
+       "A"
+      ]
+     },
+     "answeredSeq": 50,
+     "answeredAt": 1700000050000,
+     "rev": 1
+    },
+    {
+     "kind": "question",
+     "id": "question-q2",
+     "eventSeq": 49,
+     "requestId": "q2",
+     "questions": [
+      {
+       "question": "Other?",
+       "header": "O",
+       "options": []
+      }
+     ],
+     "status": "rejected",
+     "sourceSessionId": "child-1",
+     "time": 1700000049000,
+     "rev": 1
+    },
+    {
+     "kind": "question",
+     "id": "question-q3",
+     "eventSeq": 52,
+     "requestId": "q3",
+     "questions": [
+      {
+       "question": "Rej?",
+       "header": "R",
+       "options": []
+      }
+     ],
+     "status": "rejected",
+     "time": 1700000052000,
+     "rev": 1
+    }
+   ],
+   "permissions": [
+    {
+     "sessionId": "s1",
+     "requestId": "p1",
+     "permission": "bash",
+     "patterns": [
+      "rm *"
+     ],
+     "tool": "bash",
+     "status": "resolved",
+     "time": 1700000039000,
+     "manual": true,
+     "preview": {
+      "title": "Run",
+      "lines": [
+       "rm -rf x"
+      ],
+      "risk": "high",
+      "reasons": [
+       "destructive"
+      ]
+     },
+     "allowedScopes": [
+      "once"
+     ],
+     "reply": "once",
+     "auto": true
+    },
+    {
+     "sessionId": "s1",
+     "requestId": "p2",
+     "permission": "edit",
+     "patterns": [],
+     "status": "resolved",
+     "time": 1700000041000,
+     "sourceSessionId": "child-1",
+     "delegated": true,
+     "reply": "reject"
+    },
+    {
+     "sessionId": "s1",
+     "requestId": "p3",
+     "permission": "net",
+     "patterns": [],
+     "status": "resolved",
+     "time": 1700000045000
+    }
+   ],
+   "questions": [
+    {
+     "sessionId": "s1",
+     "requestId": "q1",
+     "questions": [
+      {
+       "question": "Pick?",
+       "header": "H",
+       "options": [
+        {
+         "label": "A"
+        },
+        {
+         "label": "B"
+        }
+       ]
+      }
+     ],
+     "status": "answered",
+     "time": 1700000047000,
+     "answers": {
+      "0": [
+       "A"
+      ]
+     }
+    },
+    {
+     "sessionId": "s1",
+     "requestId": "q2",
+     "questions": [
+      {
+       "question": "Other?",
+       "header": "O",
+       "options": []
+      }
+     ],
+     "status": "rejected",
+     "time": 1700000049000,
+     "sourceSessionId": "child-1"
+    },
+    {
+     "sessionId": "s1",
+     "requestId": "q3",
+     "questions": [
+      {
+       "question": "Rej?",
+       "header": "R",
+       "options": []
+      }
+     ],
+     "status": "rejected",
+     "time": 1700000052000
+    }
+   ],
+   "secrets": [
+    {
+     "sessionId": "s1",
+     "requestId": "sr1",
+     "handle": "api",
+     "label": "API key",
+     "purpose": "deploy",
+     "kind": "token",
+     "status": "resolved",
+     "time": 1700000054000,
+     "action": "saved"
+    },
+    {
+     "sessionId": "s1",
+     "requestId": "sr2",
+     "handle": "db",
+     "label": "DB",
+     "purpose": "x",
+     "kind": "password",
+     "existing": true,
+     "status": "resolved",
+     "time": 1700000055000
+    }
+   ],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": {
+    "turnId": "t1",
+    "status": "stopped",
+    "startedAt": 1700000038000,
+    "reason": "completed",
+    "stoppedAt": 1700000058000
+   },
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 22,
+   "queueVersion": 0
+  }
+ },
+ "rewind": {
+  "digests": [
+   "27f0b855324c1a80",
+   "71758c2210bd6e04",
+   "f6b98a3299739b31",
+   "da83615d6cc219cf",
+   "4582ff57d807d632",
+   "2bf2c0ee6bd2824d",
+   "0e1a52f6944c8cf2",
+   "7349907254d91603",
+   "299fe3bdd7265bdd",
+   "415e32901985c31f",
+   "eb41c8a6b63055e9",
+   "41d160ace8f8e11a",
+   "f705e9d34d8313c0",
+   "f3bb81c18667f2ce",
+   "554497151883defd",
+   "f16d0b827e90e857",
+   "fb8b227d5b4e4a2f",
+   "33b98937f09b9565",
+   "4b98fe7be7336554",
+   "128f42ef2e0399fa",
+   "aeb35010d7dac01c"
+  ],
+  "final": {
+   "messages": [
+    {
+     "kind": "user",
+     "id": "e59",
+     "eventSeq": 59,
+     "text": "one",
+     "time": 1700000059000,
+     "undone": true,
+     "rewindMarkerSeq": 71,
+     "rev": 1
+    },
+    {
+     "kind": "assistant",
+     "id": "r1",
+     "partId": "r1",
+     "eventSeq": 61,
+     "text": "reply one",
+     "reasoning": "",
+     "finalized": true,
+     "time": 1700000061000,
+     "turnStartedAt": 1700000060000,
+     "turnFirstOutputAt": 1700000061000,
+     "completedAt": 1700000061000,
+     "rev": 2,
+     "undone": true,
+     "rewindMarkerSeq": 71
+    },
+    {
+     "kind": "tool",
+     "id": "rc1",
+     "callId": "rc1",
+     "eventSeq": 62,
+     "tool": "bash",
+     "input": {
+      "command": "x"
+     },
+     "status": "done",
+     "time": 1700000062000,
+     "output": "y",
+     "finishTime": 1700000063000,
+     "rev": 2,
+     "undone": true,
+     "rewindMarkerSeq": 71
+    },
+    {
+     "kind": "user",
+     "id": "e65",
+     "eventSeq": 65,
+     "text": "two",
+     "time": 1700000065000,
+     "undone": true,
+     "rewindMarkerSeq": 71,
+     "rev": 1
+    },
+    {
+     "kind": "question",
+     "id": "question-rq",
+     "eventSeq": 67,
+     "requestId": "rq",
+     "questions": [
+      {
+       "question": "Q",
+       "header": "H",
+       "options": []
+      }
+     ],
+     "status": "answered",
+     "time": 1700000067000,
+     "answers": {
+      "0": [
+       "x"
+      ]
+     },
+     "answeredSeq": 68,
+     "answeredAt": 1700000068000,
+     "rev": 2,
+     "undone": true,
+     "rewindMarkerSeq": 71
+    },
+    {
+     "kind": "assistant",
+     "id": "r2",
+     "partId": "r2",
+     "eventSeq": 69,
+     "text": "reply two",
+     "reasoning": "",
+     "finalized": true,
+     "time": 1700000069000,
+     "turnStartedAt": 1700000066000,
+     "turnFirstOutputAt": 1700000069000,
+     "completedAt": 1700000069000,
+     "rev": 2,
+     "undone": true,
+     "rewindMarkerSeq": 71
+    },
+    {
+     "kind": "assistant",
+     "id": "r3",
+     "partId": "r3",
+     "eventSeq": 74,
+     "text": "stale tail",
+     "reasoning": "",
+     "finalized": true,
+     "time": 1700000074000,
+     "turnStartedAt": 1700000073000,
+     "turnFirstOutputAt": 1700000074000,
+     "completedAt": 1700000074000,
+     "rev": 2,
+     "undone": true,
+     "rewindMarkerSeq": 71
+    }
+   ],
+   "permissions": [],
+   "questions": [
+    {
+     "sessionId": "s1",
+     "requestId": "rq",
+     "questions": [
+      {
+       "question": "Q",
+       "header": "H",
+       "options": []
+      }
+     ],
+     "status": "answered",
+     "time": 1700000067000,
+     "answers": {
+      "0": [
+       "x"
+      ]
+     }
+    }
+   ],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": {
+    "turnId": "",
+    "status": "stopped",
+    "startedAt": 1700000073000,
+    "firstOutputAt": 1700000074000,
+    "reason": "completed",
+    "stoppedAt": 1700000075000
+   },
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": {
+    "markerSeq": 77,
+    "atSeq": 9
+   },
+   "fork": {
+    "fromSessionId": "src",
+    "markerSeq": 79,
+    "sourceAtSeq": 4,
+    "draft": {
+     "text": "draft"
+    },
+    "seedConsumed": false
+   },
+   "version": 21,
+   "queueVersion": 0
+  }
+ },
+ "keepAlive": {
+  "digests": [
+   "1851e216a03a9add",
+   "273229b0405c8160",
+   "76b8c19d9871b63a",
+   "aae170eea4fb845e",
+   "9e9f609f6b8caca7",
+   "3acceada22fac379",
+   "4dc4897e2a8f7dd5",
+   "63e7380223d7d21e",
+   "6c0d4c4befad3369",
+   "3eabfec157d1c1a3",
+   "8e76a244930bd0c3",
+   "e1765011d5b53cc6",
+   "6754cfb4aa4608be"
+  ],
+  "final": {
+   "messages": [
+    {
+     "kind": "user",
+     "id": "e80",
+     "eventSeq": 80,
+     "text": "real",
+     "time": 1700000080000
+    },
+    {
+     "kind": "user",
+     "id": "e91",
+     "eventSeq": 91,
+     "text": "steer",
+     "time": 1700000091000
+    },
+    {
+     "kind": "assistant",
+     "id": "k3",
+     "partId": "k3",
+     "eventSeq": 92,
+     "text": "visible",
+     "reasoning": "",
+     "finalized": true,
+     "time": 1700000092000,
+     "completedAt": 1700000092000,
+     "rev": 1
+    }
+   ],
+   "permissions": [],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": {
+    "turnId": "",
+    "status": "stopped",
+    "startedAt": 1700000081000,
+    "reason": "completed",
+    "stoppedAt": 1700000082000
+   },
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 13,
+   "queueVersion": 0
+  }
+ },
+ "system": {
+  "digests": [
+   "7ac1445f333dd2c0",
+   "a3ec17b2b6c1b05c",
+   "a1d5001fce789513",
+   "e80afc601357a130",
+   "292f0e9f8d58aa7f",
+   "866dfbbc19a02741",
+   "50110ca8e841af31",
+   "6774c9308693e0b5",
+   "5490188b68ed6b18",
+   "55f2cb3df10b8408",
+   "0d0c58b6f8dec0fc",
+   "50c0bc0b405219e7",
+   "05e991b3ac7c1956",
+   "e27105b9f55511c9",
+   "e705e4847956f4b4",
+   "44e1bc82a794af06",
+   "6a8199ab24935659",
+   "2e1baa3b06c663a2",
+   "2403ecd418177dfa",
+   "1b09259dad7f72df",
+   "f541b400a0bf3dab",
+   "fc59cd2623a46788",
+   "0ca1581c1755c92d"
+  ],
+  "final": {
+   "messages": [
+    {
+     "kind": "notice",
+     "id": "e93",
+     "eventSeq": 93,
+     "topic": "isolation-started",
+     "branch": "feat",
+     "uncommitted": 3,
+     "time": 1700000093000
+    },
+    {
+     "kind": "notice",
+     "id": "e94",
+     "eventSeq": 94,
+     "topic": "isolation-started",
+     "branch": "feat2",
+     "time": 1700000094000
+    },
+    {
+     "kind": "notice",
+     "id": "e95",
+     "eventSeq": 95,
+     "topic": "isolation-merged",
+     "branch": "master",
+     "commit": "abcdef1",
+     "time": 1700000095000
+    },
+    {
+     "kind": "notice",
+     "id": "e96",
+     "eventSeq": 96,
+     "topic": "isolation-discarded",
+     "branch": "master",
+     "returned": true,
+     "time": 1700000096000
+    },
+    {
+     "kind": "notice",
+     "id": "e97",
+     "eventSeq": 97,
+     "topic": "isolation-discarded",
+     "time": 1700000097000
+    },
+    {
+     "kind": "notice",
+     "id": "e98",
+     "eventSeq": 98,
+     "topic": "project-moved",
+     "fromProject": "A",
+     "toProject": "B",
+     "time": 1700000098000
+    },
+    {
+     "kind": "github-conflict",
+     "id": "e99",
+     "eventSeq": 99,
+     "prNumber": 12,
+     "title": "T",
+     "url": "https://x/pr/12",
+     "baseRefName": "main",
+     "headRefName": "feat",
+     "time": 1700000099000
+    },
+    {
+     "kind": "user",
+     "id": "e106",
+     "eventSeq": 106,
+     "text": "after failure",
+     "time": 1700000106000
+    },
+    {
+     "kind": "person-message",
+     "id": "e107",
+     "eventSeq": 107,
+     "text": "hello team",
+     "mentions": [],
+     "time": 1700000100000,
+     "carryToAgent": true,
+     "replyToSeq": 3
+    },
+    {
+     "kind": "person-message",
+     "id": "e108",
+     "eventSeq": 108,
+     "text": "same group",
+     "mentions": [],
+     "time": 1700000130000
+    },
+    {
+     "kind": "person-message",
+     "id": "e109",
+     "eventSeq": 109,
+     "text": "later day",
+     "mentions": [],
+     "time": 1700090000000,
+     "timeBreak": true
+    },
+    {
+     "kind": "task",
+     "id": "task-todo-1-t1-created",
+     "eventSeq": 111,
+     "taskId": "t1",
+     "text": "a",
+     "action": "created",
+     "time": 1700000111000
+    },
+    {
+     "kind": "task",
+     "id": "task-todo-1-t2-started",
+     "eventSeq": 111,
+     "taskId": "t2",
+     "text": "b",
+     "action": "started",
+     "time": 1700000111000
+    },
+    {
+     "kind": "task",
+     "id": "task-todo-2-t1-completed",
+     "eventSeq": 112,
+     "taskId": "t1",
+     "text": "a",
+     "action": "completed",
+     "time": 1700000112000
+    },
+    {
+     "kind": "task",
+     "id": "task-todo-2-t2-failed",
+     "eventSeq": 112,
+     "taskId": "t2",
+     "text": "b",
+     "action": "failed",
+     "time": 1700000112000
+    },
+    {
+     "kind": "task",
+     "id": "task-todo-2-t3-created",
+     "eventSeq": 112,
+     "taskId": "t3",
+     "text": "c",
+     "action": "created",
+     "time": 1700000112000
+    }
+   ],
+   "permissions": [],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": null,
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": {
+    "listId": "todo",
+    "revision": 2,
+    "items": [
+     {
+      "id": "t1",
+      "text": "a",
+      "status": "done"
+     },
+     {
+      "id": "t2",
+      "text": "b",
+      "status": "failed"
+     },
+     {
+      "id": "t3",
+      "text": "c",
+      "status": "pending"
+     }
+    ]
+   },
+   "subagents": {
+    "revision": 1,
+    "agents": [
+     {
+      "id": "g1",
+      "name": "x",
+      "status": "running"
+     }
+    ]
+   },
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 23,
+   "queueVersion": 2,
+   "startFailure": null
+  }
+ },
+ "goals": {
+  "digests": [
+   "25fd4853e6fc85a0",
+   "c35449f6a66ebc69",
+   "00374a296306ec60",
+   "03e40f8b5fa3cf18",
+   "1a768f7501b0687d",
+   "d99eb105cc19d8c6",
+   "0071c46b5cd43c0f",
+   "9d91db6b7003c878",
+   "4866ea6382077aa1",
+   "2fa32c8ee7258e6a"
+  ],
+  "final": {
+   "messages": [],
+   "permissions": [],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": null,
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 10,
+   "queueVersion": 0
+  }
+ },
+ "orchestration": {
+  "digests": [
+   "b9b51f12020c2a22",
+   "0a545f939f83ba89",
+   "88885050bfdfe21c",
+   "bd7ece5c25ec648e",
+   "38513a09db5d59b7",
+   "c08df14a17ce38d0",
+   "7bc86b1e17b0a934",
+   "e3058ca60eb0542b",
+   "22836dd2faf18fc4",
+   "7a36884cedd7858e",
+   "d6f2e108c67a39e6",
+   "b2be885dce38a1e6",
+   "dec769ad4d49f3a8",
+   "eed64056fd9c7955",
+   "94999ca86e22c097",
+   "08372f9f2f63492b",
+   "6594d75bb712c012",
+   "63a80b959e4d2b19",
+   "73113f7fb121264e",
+   "7b18c622d4b5b1e5"
+  ],
+  "final": {
+   "messages": [],
+   "permissions": [],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": null,
+   "goal": null,
+   "multirun": {
+    "id": "m1",
+    "prompt": "compare",
+    "runs": [
+     {
+      "id": "r1",
+      "status": "completed",
+      "output": "A",
+      "model": {
+       "providerID": "p",
+       "modelID": "a"
+      },
+      "tokens": {
+       "input": 1,
+       "output": 2
+      },
+      "cost": 0.1,
+      "startedAt": 5,
+      "finishedAt": 9
+     },
+     {
+      "id": "r2",
+      "status": "failed",
+      "output": "",
+      "model": {
+       "providerID": "p",
+       "modelID": "b"
+      },
+      "error": "bad"
+     }
+    ],
+    "pickedRunId": "r1"
+   },
+   "workflowRun": {
+    "id": "w1",
+    "workflowId": "wf",
+    "projectId": "p",
+    "parentSessionId": "s0",
+    "name": "Flow",
+    "input": "go",
+    "clientOperationId": "op",
+    "retryOf": "w0",
+    "context": {
+     "a": 1
+    },
+    "definition": {
+     "id": "wf"
+    },
+    "options": {
+     "x": 1
+    },
+    "wake": true,
+    "status": "done",
+    "startedAt": 42,
+    "layers": [
+     [
+      "n1"
+     ],
+     [
+      "n2"
+     ]
+    ],
+    "nodes": [
+     {
+      "id": "n1",
+      "role": "worker",
+      "status": "running"
+     },
+     {
+      "id": "n2",
+      "role": "worker",
+      "status": "pending"
+     },
+     {
+      "id": "n3",
+      "status": "done",
+      "output": "hello"
+     }
+    ],
+    "finishedAt": 99,
+    "result": "ok",
+    "interrupted": false,
+    "outcome": {
+     "value": "accepted",
+     "note": "ok",
+     "at": 7,
+     "by": "agent"
+    }
+   },
+   "fusion": {
+    "id": "f2",
+    "answer": "",
+    "weights": [],
+    "disagreements": [],
+    "sources": [],
+    "status": "completed",
+    "error": "boom"
+   },
+   "fusionPrompt": "merge",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 20,
+   "queueVersion": 0,
+   "workflowRunSeq": 132
+  }
+ },
+ "branches": {
+  "digests": [
+   "99b8a8511e3443de",
+   "bd0bf315d45e19b8",
+   "6641a80f4d0db358",
+   "afa8bd21995846ca",
+   "27fef201782ee9de",
+   "c8da747166fe0dbc",
+   "eb095d14b6907aae",
+   "2dcf9075d35ad814",
+   "8725abc07e51f11a",
+   "3baba8cc7e1b0f60",
+   "5b28f7e227a02921",
+   "c0c275ab16e99cac",
+   "497f2a1f78ba4854",
+   "8750057304f5fd47",
+   "f3bfbcd81858f1b2",
+   "eaa74a3b82e46260",
+   "6b66d90b6f8d33df",
+   "142921c950772a23",
+   "aec4438724d3781b",
+   "487a63d1c766026e",
+   "b8d1825245d2c3c2",
+   "1668591326245e01",
+   "2c62388722c723e4",
+   "95efa07a07edbbe9",
+   "3bfb3df875f822cc",
+   "049066fe159fcae7",
+   "f618394370c429a8",
+   "ee185810a44a2809",
+   "7c66c66a5a391d49",
+   "f9ab7dc70e987d95",
+   "1a382ba12a283cba",
+   "08e41a53fe03806f",
+   "eede2bbeffbc7bf0",
+   "611e1249716c5218",
+   "f9080437714060a4",
+   "58621c704183216b",
+   "6296088789fe03ef",
+   "3e36c2b4881b6575",
+   "75c0cc98e021e090",
+   "4d1c57627d2fdc31",
+   "635e8b603357b6b9",
+   "0d140afe56df24d5",
+   "18d651fda958c1d7",
+   "673cc39ac1cc201d"
+  ],
+  "final": {
+   "messages": [
+    {
+     "kind": "notice",
+     "id": "e146",
+     "eventSeq": 146,
+     "topic": "turn-incomplete",
+     "incompleteKind": "empty",
+     "autoContinued": true,
+     "time": 1700000146000
+    },
+    {
+     "kind": "notice",
+     "id": "e147",
+     "eventSeq": 147,
+     "topic": "turn-incomplete",
+     "incompleteKind": "length",
+     "autoContinued": false,
+     "time": 1700000147000
+    },
+    {
+     "kind": "person-message",
+     "id": "e148",
+     "eventSeq": 148,
+     "text": "hey @Bob",
+     "mentions": [
+      {
+       "userId": "u1",
+       "name": "Alice"
+      },
+      {
+       "userId": "u2",
+       "name": "Bob",
+       "via": "delegation"
+      }
+     ],
+     "time": 1700000000000,
+     "author": {
+      "userId": "u1",
+      "name": "Alice"
+     },
+     "attachments": [
+      {
+       "id": "a",
+       "name": "f.png",
+       "mime": "image/png",
+       "size": 1
+      }
+     ],
+     "carryToAgent": true,
+     "accessRequest": {
+      "people": [
+       {
+        "userId": "u2",
+        "name": "Bob",
+        "via": "delegation"
+       }
+      ],
+      "approver": {
+       "userId": "u1",
+       "name": "Alice"
+      },
+      "outcome": "declined"
+     },
+     "continued": true,
+     "rev": 4,
+     "delivered": true
+    },
+    {
+     "kind": "person-message",
+     "id": "e149",
+     "eventSeq": 149,
+     "text": "again",
+     "mentions": [],
+     "time": 1700000050000,
+     "author": {
+      "userId": "u1",
+      "name": "Alice"
+     },
+     "continuation": true
+    },
+    {
+     "kind": "user",
+     "id": "e154",
+     "eventSeq": 154,
+     "text": "shown",
+     "time": 1700000154000,
+     "author": {
+      "userId": "u2",
+      "name": "Bob",
+      "via": "delegation"
+     },
+     "attachments": [
+      {
+       "id": "a",
+       "name": "f.png",
+       "mime": "image/png",
+       "size": 1
+      }
+     ],
+     "rev": 3,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    },
+    {
+     "kind": "tool",
+     "id": "b1",
+     "callId": "b1",
+     "eventSeq": 159,
+     "tool": "bash",
+     "input": {
+      "command": "go2"
+     },
+     "status": "error",
+     "time": 1700000160000,
+     "rev": 6,
+     "error": "Turn ended before tool completed",
+     "finishTime": 1700000176000,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    },
+    {
+     "kind": "tool",
+     "id": "b2",
+     "callId": "b2",
+     "eventSeq": 162,
+     "tool": "bash",
+     "input": {
+      "command": "z"
+     },
+     "status": "error",
+     "time": 1700000163000,
+     "rev": 5,
+     "error": "Turn ended before tool completed",
+     "finishTime": 1700000176000,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    },
+    {
+     "kind": "tool",
+     "id": "b3",
+     "callId": "b3",
+     "eventSeq": 164,
+     "tool": "grep",
+     "input": {
+      "pattern": "x"
+     },
+     "status": "error",
+     "time": 1700000164000,
+     "rev": 5,
+     "error": "late",
+     "finishTime": 1700000167000,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    },
+    {
+     "kind": "tool",
+     "id": "b4",
+     "callId": "b4",
+     "eventSeq": 166,
+     "tool": "glob",
+     "input": {},
+     "status": "error",
+     "error": "nope",
+     "time": 1700000166000,
+     "finishTime": 1700000166000,
+     "rev": 3,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    },
+    {
+     "kind": "tool",
+     "id": "b6",
+     "callId": "b6",
+     "eventSeq": 169,
+     "tool": "bash",
+     "input": {},
+     "status": "error",
+     "time": 1700000500000,
+     "error": "Turn ended before tool completed",
+     "finishTime": 1700000176000,
+     "rev": 4,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    },
+    {
+     "kind": "tool",
+     "id": "shell1",
+     "callId": "shell1",
+     "eventSeq": 170,
+     "tool": "bash",
+     "input": {},
+     "status": "error",
+     "time": 1700000170000,
+     "error": "Turn ended before tool completed",
+     "finishTime": 1700000176000,
+     "rev": 4,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    },
+    {
+     "kind": "assistant",
+     "id": "ab",
+     "partId": "ab",
+     "eventSeq": 173,
+     "text": "answer",
+     "reasoning": "",
+     "finalized": true,
+     "time": 1700000173000,
+     "hiddenPromptAt": 1700000155000,
+     "model": {
+      "providerID": "p",
+      "modelID": "m1"
+     },
+     "harnessId": "h1",
+     "turnStartedAt": 1700000171000,
+     "turnFirstOutputAt": 1700000173000,
+     "completedAt": 1700000173000,
+     "rev": 4,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    },
+    {
+     "kind": "question",
+     "id": "question-bq",
+     "eventSeq": 179,
+     "requestId": "bq",
+     "questions": [
+      {
+       "question": "Pick",
+       "header": "H",
+       "options": [
+        {
+         "label": "A"
+        }
+       ]
+      }
+     ],
+     "status": "answered",
+     "time": 1700000179000,
+     "answers": {
+      "0": [
+       "A"
+      ]
+     },
+     "answeredSeq": 180,
+     "answeredAt": 1700000180000,
+     "rev": 6,
+     "answerRewindMarkerSeq": 181,
+     "answerReplaced": true,
+     "undone": true,
+     "rewindMarkerSeq": 186
+    }
+   ],
+   "permissions": [],
+   "questions": [
+    {
+     "sessionId": "s1",
+     "requestId": "bq",
+     "questions": [
+      {
+       "question": "Pick",
+       "header": "H",
+       "options": [
+        {
+         "label": "A"
+        }
+       ]
+      }
+     ],
+     "status": "answered",
+     "time": 1700000179000,
+     "answers": {
+      "0": [
+       "A"
+      ]
+     }
+    }
+   ],
+   "secrets": [],
+   "totals": {
+    "input": 12,
+    "output": 6,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": {
+    "inputTokens": 7,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "model": {
+     "providerID": "p",
+     "modelID": "m3"
+    },
+    "harnessId": "h2"
+   },
+   "turn": {
+    "turnId": "tc",
+    "status": "failed",
+    "model": {
+     "providerID": "p",
+     "modelID": "m2"
+    },
+    "harnessId": "h2",
+    "startedAt": 1700000174000,
+    "usage": {
+     "tokens": {
+      "input": 7,
+      "output": 1,
+      "reasoning": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+     },
+     "cost": 0
+    },
+    "reason": "error",
+    "stoppedAt": 1700000178000,
+    "error": "full",
+    "contextFull": true
+   },
+   "goal": null,
+   "multirun": {
+    "id": "mb",
+    "prompt": "p",
+    "runs": [
+     {
+      "id": "new",
+      "status": "running",
+      "output": ""
+     }
+    ]
+   },
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": true,
+   "rewind": null,
+   "fork": null,
+   "version": 44,
+   "queueVersion": 0,
+   "hiddenPromptAt": 1700000155000,
+   "contextResetAt": 1700000174000
+  }
+ }
+}

@@ -26,7 +26,7 @@ type Memory = {
 };
 
 const FIRST_TICK_MS = 2 * 60_000;
-export const AUTO_UPDATE_TICK_MS = 60_000;
+const AUTO_UPDATE_TICK_MS = 60_000;
 /** Release lookups are cached for hours; this only bounds the snapshot probe. */
 const CHECK_EVERY_MS = 30 * 60_000;
 /** A shared runtime's restart assesses every session on it: not every minute. */
@@ -42,7 +42,7 @@ const cliKey = (descriptor: HarnessDescriptor): string => descriptor.updateComma
 const eligible = (harness: AutoUpdateHarness): boolean =>
     Boolean(harness.descriptor.updateCommand?.length) && !harness.descriptor.bundled;
 
-export type HarnessAutoUpdaterOptions = {
+type HarnessAutoUpdaterOptions = {
     /** Machine-wide settings file (the package data directory, not a Space);
      *  a function is resolved on first use, not at registration. */
     file: string | (() => string);

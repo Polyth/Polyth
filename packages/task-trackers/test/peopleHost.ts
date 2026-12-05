@@ -13,7 +13,7 @@ const invalid = (field: string): never => {
   throw Object.assign(new Error(`${field} is invalid`), { code: "invalid-input" });
 };
 
-export interface FakePeople extends PeopleHost {
+interface FakePeople extends PeopleHost {
   /** spaceId → member user ids. */
   members: Map<string, Set<string>>;
   /** `${userId}` → opaque secrets of this package. */
@@ -26,6 +26,7 @@ export function fakePeople(root: string, members: Record<string, string[]>): Fak
   const secrets = new Map<string, Map<string, string>>();
   const enablement = new Map<string, string[]>();
   const policies = new Map<string, PackageServicePolicy>();
+  const policyRevisions = new Map<string, number>();
   const user = (userId: string) => USER_ID.test(userId) ? userId : invalid("userId");
   const space = (spaceId: string) => SPACE_ID.test(spaceId) ? spaceId : invalid("spaceId");
   const own = (packageId: string) => {
@@ -72,8 +73,17 @@ export function fakePeople(root: string, members: Record<string, string[]>): Fak
       own(packageId);
       return { agentsMayUseService: policies.get(space(spaceId))?.agentsMayUseService === true };
     },
-    setServicePolicy(spaceId, packageId, policy) {
+    servicePolicyRevision(spaceId, packageId) {
       own(packageId);
+      return policyRevisions.get(space(spaceId)) ?? 0;
+    },
+    setServicePolicy(spaceId, packageId, policy, expectedRevision) {
+      own(packageId);
+      const revision = policyRevisions.get(space(spaceId)) ?? 0;
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw Object.assign(new Error("service account policy changed; refresh and retry"), { code: "conflict" });
+      }
+      policyRevisions.set(spaceId, revision + 1);
       policies.set(space(spaceId), { agentsMayUseService: policy.agentsMayUseService });
     },
     isMember,

@@ -41,8 +41,6 @@ export const it: OpencodeMessages = {
   "opencode.runtime.runsOn": "Viene eseguito su",
   "opencode.runtime.remoteHost": "L’host remoto del progetto",
   "opencode.runtime.thisMachine": "Questa macchina",
-  "opencode.warm.loadError": "Impossibile caricare le impostazioni delle aree di lavoro preriscaldate",
-  "opencode.warm.saveError": "Impossibile salvare le impostazioni delle aree di lavoro preriscaldate",
   "opencode.warm.hintDefault": "Le aree di lavoro inutilizzate restano pronte per 10 minuti.",
   "opencode.warm.hintKeepWarm": "Le aree di lavoro inutilizzate restano pronte fino allo scadere del tempo di inattività o al raggiungimento del limite sotto.",
   "opencode.warm.hintOff": "Le aree di lavoro inutilizzate si chiudono appena è sicuro.",

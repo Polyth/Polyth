@@ -6,31 +6,6 @@ import { join } from "node:path";
 const ROOT = process.cwd();
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
-const TYPECHECK_PROJECTS = [
-  "packages/contracts",
-  "packages/plugins",
-  "packages/server",
-  "packages/control-plane",
-  "packages/identity",
-  "packages/tenancy",
-  "packages/secure-safe",
-  "packages/pairing-qr",
-  "packages/tunnel",
-  "packages/terminal",
-  "packages/markets",
-  "packages/peak-pricing",
-  "packages/web-search",
-  "packages/custom-titles",
-  "packages/cli",
-  // Workspace widgets are TypeScript props contracts at runtime: a missing
-  // required JSX prop reaches the browser as an undefined value and crashes the
-  // surface instead of failing a build.
-  "packages/judgment",
-  "packages/judgment-jev",
-  "packages/judgment-local",
-  "apps/mobile",
-];
-
 // Keep the required merge/release gate deterministic. The repository contains
 // broader environment-heavy suites that are intentionally not treated as a
 // blocking baseline until they are independently made green.
@@ -38,6 +13,7 @@ const QUALITY_TEST_FILES = [
   "scripts/test/release-version.test.ts",
   "scripts/test/bump-version.test.ts",
   "scripts/test/releaseQuality.test.ts",
+  "scripts/test/typecheck.test.ts",
   "scripts/test/release-notes.test.ts",
   "scripts/test/mac-notarize.test.ts",
   // The release pipeline itself: a feed/publish regression is only caught here,
@@ -127,20 +103,13 @@ function presentPackages(paths) {
     return false;
   });
 }
-const typecheckProjects = presentPackages(TYPECHECK_PROJECTS);
 const qualityTestFiles = presentPackages(QUALITY_TEST_FILES);
 
 run(process.execPath, ["scripts/release-version.mjs"]);
 run(npm, ["run", "build:web"]);
 
-for (const project of typecheckProjects) {
-  run(process.execPath, [
-    "node_modules/typescript/bin/tsc",
-    "--noEmit",
-    "-p",
-    project,
-  ]);
-}
+// Every tracked tsconfig.json, with the known-red list ratcheted down.
+run(process.execPath, ["scripts/ci/typecheck.mjs"]);
 
 run(process.execPath, [
   "--experimental-strip-types",
@@ -153,4 +122,4 @@ run(process.execPath, [
 // the full Rust suite is owned by the dedicated CI Rust job.
 run("cargo", ["build", "-p", "polyth-link-core", "--bin", "polyth-link-ws-echo"]);
 
-console.log(`\nrelease-quality: passed (${typecheckProjects.length} typecheck projects, ${qualityTestFiles.length} contract test files)`);
+console.log(`\nrelease-quality: passed (all tracked typecheck projects, ${qualityTestFiles.length} contract test files)`);

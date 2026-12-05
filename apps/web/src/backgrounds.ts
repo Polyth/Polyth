@@ -11,7 +11,7 @@
 import { tr, type TranslationKey } from "./i18n/index.ts";
 import { shrinkImage } from "./imageShrink.ts";
 
-export type BackgroundAppearance = "dark" | "light";
+type BackgroundAppearance = "dark" | "light";
 
 /** A wallpaper's tone as painted, from the relative luminance of its pixels:
  *  "light" when even its darkest parts are light (5th percentile at or above
@@ -23,11 +23,11 @@ export type BackgroundAppearance = "dark" | "light";
  *  image is unread), so CSS can tell a wallpaper that fights the appearance:
  *  the chat inks (styles.css "Wallpaper wash") and the interface styles'
  *  veils (shellLooks.css) both read it. */
-export type BackgroundTone = "dark" | "light" | "mixed";
+type BackgroundTone = "dark" | "light" | "mixed";
 export const BACKGROUND_TONE_LIGHT_FLOOR = 0.4;
 export const BACKGROUND_TONE_DARK_CEILING = 0.25;
 
-export interface BackgroundArt {
+interface BackgroundArt {
   /** Catalog key of the one-line mood under the tile. */
   readonly description: TranslationKey;
   readonly image: string;
@@ -217,13 +217,15 @@ const PRESET_SPECS: readonly BackgroundPresetSpec[] = BACKGROUND_PRESETS;
 export type BackgroundPresetId = (typeof BACKGROUND_PRESETS)[number]["id"];
 export type BackgroundId = BackgroundPresetId | "custom";
 
-export interface BackgroundState {
+interface BackgroundState {
   id: BackgroundId;
   customImage: string;
 }
 
 export const BACKGROUND_KEY = "polyth.background.v1";
-export const DEFAULT_BACKGROUND_ID: BackgroundPresetId = "signal-bloom";
+/** A window whose background was never chosen stands on the scheme's own
+ *  colour, as the Polyth theme does (appearanceThemes.ts). */
+export const DEFAULT_BACKGROUND_ID: BackgroundPresetId = "none";
 export const MAX_CUSTOM_BACKGROUND_BYTES = 2 * 1024 * 1024;
 const MAX_DATA_URL_LENGTH = Math.ceil(MAX_CUSTOM_BACKGROUND_BYTES * 4 / 3) + 128;
 const CUSTOM_IMAGE_RE = /^data:image\/(?:png|jpeg|webp|avif);base64,/i;
@@ -337,7 +339,7 @@ let sampleRequest = 0;
  *  its tone, or null when this engine cannot decode or read it back (fake
  *  DOMs, tainted canvases). The last image's result is kept, so a theme
  *  change does not decode it again. */
-export async function sampleImageColors(source: string): Promise<{ edge: string; tone: BackgroundTone | null } | null> {
+async function sampleImageColors(source: string): Promise<{ edge: string; tone: BackgroundTone | null } | null> {
   if (lastSample?.source === source) return lastSample.sampled;
   if (typeof Image === "undefined" || typeof document === "undefined") return null;
   try {

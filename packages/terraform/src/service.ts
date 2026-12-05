@@ -4,8 +4,8 @@ import { checkedToolPath, discoverToolFiles, openProjectToolFile, projectToolCom
 import type { ProjectToolScope, ToolAvailability, ToolCommandPreview } from "@polyth/terminal/tool-types";
 import type { TerraformAction, TerraformChangeAction, TerraformPlanSummary, TerraformSnapshot } from "./types.ts";
 
-export const isTerraformFile = (name: string): boolean => name.endsWith(".tf") || name.endsWith(".tf.json");
-export const isTerraformPlan = (name: string): boolean => name === "tfplan" || name.endsWith(".tfplan") || name.endsWith(".tfplan.json") || name === "terraform-plan.json";
+const isTerraformFile = (name: string): boolean => name.endsWith(".tf") || name.endsWith(".tf.json");
+const isTerraformPlan = (name: string): boolean => name === "tfplan" || name.endsWith(".tfplan") || name.endsWith(".tfplan.json") || name === "terraform-plan.json";
 
 /** Strict allowlist: state, values, outputs, diagnostics and configuration never leave this function. */
 export function summarizeTerraformPlan(input: unknown): TerraformPlanSummary {

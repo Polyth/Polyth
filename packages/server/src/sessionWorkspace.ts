@@ -14,7 +14,7 @@ const invalid = (message: string): Error => Object.assign(new Error(message), { 
 const notFound = (message: string): Error => Object.assign(new Error(message), { code: "not-found" });
 const conflict = (message: string): Error => Object.assign(new Error(message), { code: "conflict" });
 
-export interface SessionWorkspaceOwner {
+interface SessionWorkspaceOwner {
   projects: ProjectService;
   worktrees?: { list(root: string): Promise<Array<{ path: string; branch: string | null }>> };
 }

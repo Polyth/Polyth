@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { GoalAttachForm } from "./GoalStrip.tsx";
-import { useActiveModel, useStore } from "../../../apps/web/src/store.ts";
-import { api } from "@polyth/session/web-api";
+import { api, type GoalState } from "@polyth/session/web-api";
+import { useActiveModel, useStore, workspaceSessionId } from "../../../apps/web/src/store.ts";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
 import { formatNumber, getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { Button } from "../../../apps/web/src/components/ui/index.ts";
@@ -20,12 +20,36 @@ function fmtK(n: number): string {
 const NO_EVENTS: never[] = [];
 
 export default function GoalsView() {
-  const sessionId = useStore((s) => s.activeSessionId);
-  const events = useStore((s) => (s.activeSessionId ? s.events[s.activeSessionId] : undefined) ?? NO_EVENTS);
+  const sessionId = useStore(workspaceSessionId);
+  const events = useStore((s) => {
+    const id = workspaceSessionId(s);
+    return (id ? s.events[id] : undefined) ?? NO_EVENTS;
+  });
   const model = useActiveModel();
-  const goal = model.goal;
   const [form, setForm] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // The server is canonical: load the goal on mount / session change and
+  // refresh after every goal/* event, the same way GoalStrip does. The
+  // event-derived model.goal is only a fallback while a fetch is pending or
+  // after it failed, so an evicted or missed goal event never hides a goal.
+  const [fetchedGoal, setFetchedGoal] = useState<GoalState | null>(null);
+  const [fetchFailed, setFetchFailed] = useState(true);
+  const refresh = useCallback(async () => {
+    if (!sessionId) { setFetchedGoal(null); setFetchFailed(true); return; }
+    try {
+      setFetchedGoal(await api.goalGet(sessionId));
+      setFetchFailed(false);
+    } catch {
+      setFetchFailed(true);
+    }
+  }, [sessionId]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  const lastGoalEvent = events.findLast((e) => e.type.startsWith("goal/"));
+  useEffect(() => {
+    if (lastGoalEvent) void refresh();
+  }, [lastGoalEvent, refresh]);
+  const goal = fetchFailed ? model.goal : fetchedGoal;
 
   if (!sessionId) {
     return <EmptyState title={tr("goalsview.noSessionOpen")} description={tr("goalsview.openASessionToAttachAGoal")} />;
@@ -55,7 +79,12 @@ export default function GoalsView() {
       {/* Title, description and the single close control now come from the
           shared ModuleView frame (WorkspaceHost). The empty state below still
           offers "Attach goal"; a redundant header button was removed. */}
-      {form && <GoalAttachForm onDone={() => setForm(false)} />}
+      {form && <GoalAttachForm
+        // The POST response is canonical for the display until the next
+        // goal/* event or session change triggers the GET refresh.
+        onAttached={(goal) => { setFetchedGoal(goal); setFetchFailed(false); }}
+        onDone={() => { setForm(false); }}
+      />}
       {!goal && !form && (
         <EmptyState
           title={tr("goalsview.noGoalYet")}

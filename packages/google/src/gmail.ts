@@ -36,10 +36,10 @@ const SYSTEM_LABELS = new Set([
   "CATEGORY_PERSONAL", "CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS",
 ]);
 
-export type GmailAddress = MimeAddress;
-export type GmailAttachment = Omit<MimeAttachment, "attachmentId">;
+type GmailAddress = MimeAddress;
+type GmailAttachment = Omit<MimeAttachment, "attachmentId">;
 
-export interface GmailMessageSummary {
+interface GmailMessageSummary {
   id: string;
   threadId: string;
   date: string;
@@ -52,7 +52,7 @@ export interface GmailMessageSummary {
   hasAttachments: boolean;
 }
 
-export interface GmailMessage extends GmailMessageSummary {
+interface GmailMessage extends GmailMessageSummary {
   cc: GmailAddress[];
   bcc: GmailAddress[];
   replyTo: GmailAddress[];
@@ -63,9 +63,9 @@ export interface GmailMessage extends GmailMessageSummary {
   attachments: GmailAttachment[];
 }
 
-export interface GmailThread { id: string; messages: GmailMessage[] }
+interface GmailThread { id: string; messages: GmailMessage[] }
 
-export interface GmailLabel {
+interface GmailLabel {
   id: string;
   name: string;
   type: "system" | "user";
@@ -73,12 +73,12 @@ export interface GmailLabel {
   messagesUnread?: number;
 }
 
-export interface GmailDraft { id: string; message: GmailMessageSummary }
-export interface GmailDraftRef { id: string; messageId: string; threadId: string; messageIdHeader: string }
+interface GmailDraft { id: string; message: GmailMessageSummary }
+interface GmailDraftRef { id: string; messageId: string; threadId: string; messageIdHeader: string }
 
-export interface GmailFile { filename: string; mimeType: string; data: Uint8Array }
+interface GmailFile { filename: string; mimeType: string; data: Uint8Array }
 
-export interface ComposeInput {
+interface ComposeInput {
   to: string[];
   cc?: string[];
   bcc?: string[];
@@ -88,7 +88,7 @@ export interface ComposeInput {
   attachments?: GmailFile[];
 }
 
-export interface GmailSearchInput {
+interface GmailSearchInput {
   query?: string;
   labelIds?: string[];
   maxResults?: number;
@@ -97,7 +97,7 @@ export interface GmailSearchInput {
   signal?: AbortSignal;
 }
 
-export interface GmailSent { id: string; threadId: string; labelIds: string[]; messageIdHeader: string }
+interface GmailSent { id: string; threadId: string; labelIds: string[]; messageIdHeader: string }
 
 interface WireMessage {
   id: string;
@@ -724,4 +724,3 @@ export function createGmailService(client: GoogleClient) {
   };
 }
 
-export type GmailService = ReturnType<typeof createGmailService>;

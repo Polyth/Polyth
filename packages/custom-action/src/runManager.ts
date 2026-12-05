@@ -40,7 +40,7 @@ export interface StartChatInput {
   text: string;
 }
 
-export interface RunManagerDeps {
+interface RunManagerDeps {
   terminals(): RunTerminals | undefined;
   /** Create the chat and send its first message; resolves the new session id.
    *  A rejection whose error carries `sessionId` means the chat exists but its
@@ -69,7 +69,7 @@ export interface StartRunInput {
   cwd: string;
 }
 
-export interface RunningRunSummary {
+interface RunningRunSummary {
   name: string;
   startedAt: number;
   /** Last localhost URL the run's output printed. */
@@ -112,7 +112,7 @@ interface Run {
   stopReason: "stopped" | "timed-out" | null;
 }
 
-export const DEFAULT_RUN_TIMEOUT_MS = 30 * 60_000;
+const DEFAULT_RUN_TIMEOUT_MS = 30 * 60_000;
 const DEFAULT_OUTPUT_LIMIT = 256_000;
 
 const ownerKey = (space: SpaceContext): string => `${space.spaceId}\u0000${space.userId}`;

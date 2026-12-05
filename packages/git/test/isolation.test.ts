@@ -481,6 +481,33 @@ test("merge + keep race never resurrects deleted isolation", async () => {
   else assert.ok(existsSync(session.isolation.worktreePath));
 });
 
+test("a target rebased under the isolation merges only the session's own work", async () => {
+  const root = repo();
+  writeFileSync(join(root, "shared.txt"), "one\n");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "shared");
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const session = await sessions.snapshot(created.id);
+  const forkPoint = session.isolation!.baseCommit;
+  writeFileSync(join(session.isolation!.worktreePath, "task.txt"), "isolated\n");
+  // `pull --rebase` re-creates the fork point under a new id with the same
+  // content, then the target keeps editing what that commit introduced.
+  runGit(root, "reset", "-q", "--hard", "HEAD~1");
+  writeFileSync(join(root, "shared.txt"), "one\n");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "shared (rebased)");
+  assert.notEqual(runGit(root, "rev-parse", "HEAD"), forkPoint);
+  writeFileSync(join(root, "shared.txt"), "two\n");
+  runGit(root, "commit", "-qam", "edit shared");
+  const preview = await isolation.conflictPreview(created.id);
+  assert.deepEqual(preview.files, []);
+  await isolation.mergeBack(created.id);
+  assert.equal(readFileSync(join(root, "shared.txt"), "utf8"), "two\n");
+  assert.equal(readFileSync(join(root, "task.txt"), "utf8"), "isolated\n");
+  assert.deepEqual(runGit(root, "show", "--name-only", "--format=", "HEAD").split("\n"), ["task.txt"]);
+});
+
 test("conflict leaves the target checkout untouched", async () => {
   const root = repo();
   const { isolation, sessions } = harness(root);
@@ -539,6 +566,27 @@ test("conflict then resolve with agent then merge succeeds", async () => {
   assert.equal(merged.ok, true);
   assert.equal(readFileSync(join(root, "README.md"), "utf8"), "resolved\n");
   assert.equal(merged.session.isolation, undefined);
+});
+
+test("resolve with agent runs on the chosen model, and on the chat's own without one", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const wt = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(wt, "README.md"), "isolated\n");
+  writeFileSync(join(root, "README.md"), "main-changed\n");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "change readme on main");
+  await assert.rejects(() => isolation.mergeBack(created.id), /conflicting/);
+  const turns: Array<{ githubConflictResolution?: boolean; model?: unknown }> = [];
+  sessions.sendImpl = async (_sessionId, input) => { turns.push(input); return {}; };
+  const model = { providerID: "anthropic", modelID: "claude-sonnet-5-5", variant: "high" };
+  await isolation.resolveWithAgent(created.id, { model });
+  await isolation.resolveWithAgent(created.id);
+  assert.equal(turns.length, 2);
+  assert.equal(turns[0]!.githubConflictResolution, true);
+  assert.deepEqual(turns[0]!.model, model);
+  assert.equal("model" in turns[1]!, false);
 });
 
 /** A durable completed turn, appended where the session's own events go. */
@@ -2942,6 +2990,52 @@ test("integration commits the generated message from the staged squash diff", as
   await isolation.mergeBack(created.id);
   assert.equal(runGit(root, "log", "-1", "--format=%s"), "[Feature] Add feature flag");
   assert.equal(runGit(root, "log", "-1", "--format=%b"), "- Export a feature flag for the new path");
+});
+
+test("integration of a lone commit keeps its message and skips the generator", async () => {
+  const root = repo();
+  let generated = 0;
+  const { isolation, sessions } = harness(root, {
+    generateCommitMessage: async () => { generated += 1; return "Generated message"; },
+  });
+  const created = await isolation.createIsolatedSession({ projectId: "p1", title: "Unrelated session title" });
+  const worktree = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(worktree, "feature.ts"), "export const feature = true;\n");
+  runGit(worktree, "add", "-A");
+  runGit(worktree, "commit", "-qm", "[Feature] Add feature flag", "-m", "Why: the new path needs it.");
+  // The target moving on does not change which commits the squash carries.
+  writeFileSync(join(root, "other.ts"), "export const other = 1;\n");
+  runGit(root, "add", "-A");
+  runGit(root, "commit", "-qm", "Unrelated target work");
+  assert.equal((await isolation.mergeBack(created.id)).ok, true);
+  assert.equal(generated, 0, "a lone commit must not be re-described by the model");
+  assert.equal(runGit(root, "log", "-1", "--format=%s"), "[Feature] Add feature flag");
+  assert.equal(runGit(root, "log", "-1", "--format=%b"), "Why: the new path needs it.");
+  assert.equal(runGit(root, "rev-list", "--count", "HEAD"), "3", "the commit is squashed, not merged");
+});
+
+test("several commits, or a commit plus uncommitted work, take the generated message", async () => {
+  for (const shape of ["two-commits", "commit-plus-dirty"] as const) {
+    const root = repo();
+    let generated = 0;
+    const { isolation, sessions } = harness(root, {
+      generateCommitMessage: async () => { generated += 1; return "Generated message"; },
+    });
+    const created = await isolation.createIsolatedSession({ projectId: "p1" });
+    const worktree = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+    writeFileSync(join(worktree, "feature.ts"), "export const feature = true;\n");
+    runGit(worktree, "add", "-A");
+    runGit(worktree, "commit", "-qm", "First step");
+    writeFileSync(join(worktree, "second.ts"), "export const second = true;\n");
+    if (shape === "two-commits") {
+      runGit(worktree, "add", "-A");
+      runGit(worktree, "commit", "-qm", "Second step");
+    }
+    assert.equal((await isolation.mergeBack(created.id)).ok, true, shape);
+    assert.equal(generated, 1, shape);
+    assert.equal(runGit(root, "log", "-1", "--format=%s"), "Generated message", shape);
+    assert.equal(readFileSync(join(root, "second.ts"), "utf8"), "export const second = true;\n", shape);
+  }
 });
 
 test("an AI target repair is noted on the title line and keeps the body", () => {

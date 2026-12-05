@@ -6,7 +6,7 @@
 import type { SessionProjection } from "@polyth/contracts";
 import type { ServerToolQuietBus, ServerToolQuietEvent } from "@polyth/plugins";
 
-export type ToolQuietNotice = Omit<ServerToolQuietEvent, "spaceId" | "projectId">;
+type ToolQuietNotice = Omit<ServerToolQuietEvent, "spaceId" | "projectId">;
 
 export function createToolQuietBus(deps: {
   projection(sessionId: string): Promise<SessionProjection | undefined>;

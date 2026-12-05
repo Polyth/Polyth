@@ -26,6 +26,7 @@ data/
 artifacts/
 # Temporary agent workspaces: plans, audits, handoffs, reports, evidence and throwaway outputs
 /.scratch/
+/.polyth-wait/
 logs/
 # Local Docker deployment state (deploy/docker/.env.example is the template)
 /deploy/docker/.env

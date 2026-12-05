@@ -10,7 +10,7 @@ import { dirname } from "node:path";
  *
  *  The window is short on purpose (14 days): the markdown file in the private
  *  repository is the long-term record, this file only has to render it. */
-export const STATS_KEEP_DAYS = 14;
+const STATS_KEEP_DAYS = 14;
 const MAX_DAYS = STATS_KEEP_DAYS + 1;
 const MAX_GROUPS = 50;
 const MAX_INSTALLS = 200;
@@ -19,7 +19,7 @@ const MAX_KEYS = 12;
 const MAX_VERSIONS = 24;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
-export interface GroupDay {
+interface GroupDay {
   /** New issues filed from this group. */
   created: number;
   /** Reports that joined an open issue as a comment. */
@@ -32,13 +32,13 @@ export interface GroupDay {
   versions: Record<string, number>;
 }
 
-export interface FingerprintStat {
+interface FingerprintStat {
   issue: number;
   groups: string[];
   reports: number;
 }
 
-export interface DayStats {
+interface DayStats {
   groups: Record<string, GroupDay>;
   fingerprints: Record<string, FingerprintStat>;
 }

@@ -171,7 +171,7 @@ export function BoardScopeDialog({
         <section className="tt-scope-section" aria-label={nouns.plural}>
           <h4>{nouns.plural}</h4>
           {projects.length === 0 ? (
-            <p className="tt-inline-hint">{tt("tasktrackers.boards.noNouns", { noun: nouns.plural.toLocaleLowerCase() })}</p>
+            <p className="tt-inline-hint ui-meta">{tt("tasktrackers.boards.noNouns", { noun: nouns.plural.toLocaleLowerCase() })}</p>
           ) : (
             <ul className="tt-scope-list">
               <li className="tt-scope-row">
@@ -215,9 +215,9 @@ export function BoardScopeDialog({
         <section className="tt-scope-section" aria-label={tt("tasktrackers.boards.sectionBoards")} aria-busy={boards === null}>
           <h4>{tt("tasktrackers.boards.sectionBoards")}</h4>
           {boards === null && !error ? (
-            <p className="tt-inline-hint" role="status"><Spinner size="sm" /> {tt("tasktrackers.boards.loading")}</p>
+            <p className="tt-inline-hint ui-meta" role="status"><Spinner size="sm" /> {tt("tasktrackers.boards.loading")}</p>
           ) : groups.length === 0 ? (
-            <p className="tt-inline-hint">{tt("tasktrackers.boards.empty")}</p>
+            <p className="tt-inline-hint ui-meta">{tt("tasktrackers.boards.empty")}</p>
           ) : groups.map((group) => {
             const projectHidden = Boolean(group.id) && !isProjectVisible(scope, group.id);
             return (
@@ -343,12 +343,12 @@ export function BoardComposer({
             ]}
           />
           {needsProject && projects.length === 0 && (
-            <small className="tt-inline-hint">{provider === "linear"
+            <small className="tt-inline-hint ui-meta">{provider === "linear"
               ? tt("tasktrackers.boards.linearNoTeam")
               : tt("tasktrackers.boards.jiraProjectFirst")}</small>
           )}
           {provider === "linear" && projects.length > 0 && (
-            <small className="tt-inline-hint">{tt("tasktrackers.boards.linearHint")}</small>
+            <small className="tt-inline-hint ui-meta">{tt("tasktrackers.boards.linearHint")}</small>
           )}
         </div>
         {provider === "jira" && (
@@ -364,7 +364,7 @@ export function BoardComposer({
                 { value: "scrum", label: tt("tasktrackers.boards.scrum") },
               ]}
             />
-            <small className="tt-inline-hint">{tt("tasktrackers.boards.filterCreated")}</small>
+            <small className="tt-inline-hint ui-meta">{tt("tasktrackers.boards.filterCreated")}</small>
           </div>
         )}
       </form>

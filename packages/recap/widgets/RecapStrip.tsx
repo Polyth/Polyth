@@ -57,7 +57,7 @@ export default function RecapStrip({
   const cut = text.search(/\S*$/);
   return (
     <div className="assist-strip recap-strip" role="note" aria-label={tr("assiststrip.recap")}>
-      <p className="assist-recap" dir="auto">
+      <p className="assist-recap ui-meta" dir="auto">
         {text.slice(0, cut)}
         <span className="assist-recap-tail">
           {text.slice(cut)}

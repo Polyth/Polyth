@@ -88,7 +88,7 @@ export default function HarnessModels({ harnessId, snapshot }: { harnessId: stri
           <Icon icon={SearchIcon} size="sm" />
           <TextInput uiSize="sm" type="search" value={query} placeholder={tr("harnessmodels.search")} aria-label={tr("harnessmodels.search")} autoComplete="off" spellCheck={false} onChange={(event) => setQuery(event.target.value)} />
         </label>}
-        <span className="models-visibility-count" role="status">{tr("harnessmodels.count", { shown: shownCount, total: models.length })}</span>
+        <span className="models-visibility-count ui-meta" role="status">{tr("harnessmodels.count", { shown: shownCount, total: models.length })}</span>
       </div>
       {single
         ? <div className="models-visibility-group" data-single="true">{list(single, single.models.filter(matches))}</div>
@@ -111,7 +111,7 @@ export default function HarnessModels({ harnessId, snapshot }: { harnessId: stri
             {expanded && list(group, rows)}
           </section>;
         })}
-      {q && visibleGroups.every(({ rows }) => rows.length === 0) && <p className="models-visibility-empty" role="status">{tr("harnessmodels.noMatches", { query: query.trim() })}</p>}
+      {q && visibleGroups.every(({ rows }) => rows.length === 0) && <p className="models-visibility-empty ui-meta" role="status">{tr("harnessmodels.noMatches", { query: query.trim() })}</p>}
     </Section>
   </div>;
 }

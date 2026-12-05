@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   GrantProfileId,
   PairingOfferDto,
@@ -7,17 +7,22 @@ import type {
   TunnelStatusDto,
 } from "@polyth/contracts";
 import { GRANT_PROFILE_PRESETS } from "@polyth/contracts";
-import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
+import { ApiError, createApiTransport, type SettingsNavigationTarget, type WebPackageHost } from "@polyth/web-sdk";
 import type { TunnelMessageKey } from "../src/i18n/en.ts";
 import { SERVER_NAME_MAX_CHARS, type TunnelServerNameDto } from "../src/serverName.ts";
-import { CheckGroup, EmptyState, ErrorState, PageHead, ReadonlyRow, Row, SaveStatus, Section, Seg, Toggle, type SaveStatusState } from "../../../apps/web/src/components/settings/parts.tsx";
-import { Badge, Button, ChevronDownIcon, Dialog, Icon, IconButton, QrCodeIcon, RefreshIcon, Spinner, TextInput, type BadgeTone } from "../../../apps/web/src/components/ui/index.ts";
+import {
+  CheckGroup, defineSettingsDocument, EmptyState, ErrorState, PageHead, ReadonlyRow, Row, Section, Seg, SettingsConflictNote, Toggle,
+  useSettingsDocument, type SettingsDocumentSpec, type SettingsSnapshot,
+} from "../../../apps/web/src/components/settings/parts.tsx";
+import { tr } from "../../../apps/web/src/i18n/index.ts";
+import { Badge, Button, ChevronDownIcon, Dialog, Icon, IconButton, QrCodeIcon, RefreshIcon, Spinner, Select, TextInput, type BadgeTone } from "../../../apps/web/src/components/ui/index.ts";
 import CopyButton from "../../../apps/web/src/components/CopyButton.tsx";
 import { copyText } from "../../../apps/web/src/utils.ts";
 import { confirmAlert } from "../../../apps/web/src/alerts.ts";
 import { applyTunnelStatusToCapability, setPolythLinkCapabilityAvailable } from "./availability.ts";
 import { createTranslate, type Translate } from "./i18n.ts";
 import { accessLabel, CAPABILITY_GROUPS, hasFullAccess, matchingPreset, PRESETS, withFullAccess } from "./permissions.ts";
+import { loadTeammates, type Teammate } from "./people.ts";
 
 const api = createApiTransport({
   fetch: (url, init) => fetch(url, { credentials: "include", ...init }),
@@ -30,8 +35,21 @@ type PairingOffer = PairingOfferDto & {
   qrModules?: boolean[][];
   numericCode?: string;
   numericExpiresAt?: string;
+  /** Set when the invitation joins another person's account. */
+  forUserId?: string;
 };
 
+/** A device this owner paired into someone else's account. */
+type IssuedDevice = TunnelDeviceDto & { accountId: string };
+
+/** Deep-link targets already acted on, so a remount does not reopen the dialog. */
+const handledTargets = new WeakSet<SettingsNavigationTarget>();
+
+const FOR_SELF = "self";
+const FOR_PREFIX = "user:";
+
+/** Full access first: for another person it means everything that person may
+ *  do when signed in here, bounded by their own account, never yours. */
 const pairingAccess = (t: Translate): Array<[GrantProfileId, string]> => [
   ["full-remote", t("tunnel.permissions.fullAccess")],
   ...PRESETS.map(([id, key]) => [id, t(key)] as [GrantProfileId, string]),
@@ -107,89 +125,195 @@ function CopyPairingLink({ link, t }: { link: string; t: Translate }) {
   );
 }
 
-function QrMatrix({ modules, t }: { modules: boolean[][]; t: Translate }) {
+/** The blank border the QR standard asks for, in modules. */
+const QR_QUIET_MODULES = 4;
+const QR_TARGET_PX = 240;
+
+/**
+ * The pairing code, drawn at a whole number of CSS px per module: a fractional
+ * size renders some modules a pixel wider than others, which old cameras
+ * misread. Pressing it doubles the size for a camera that is far away or weak.
+ */
+function QrMatrix({ modules, expired, t }: { modules: boolean[][]; expired: boolean; t: Translate }) {
+  const [large, setLarge] = useState(false);
+  const side = modules.length + QR_QUIET_MODULES * 2;
+  const scale = Math.max(2, Math.round((large ? QR_TARGET_PX * 2 : QR_TARGET_PX) / side));
+  const quiet = -QR_QUIET_MODULES;
   return (
-    <div className="pkg-tunnel-qr" role="img" aria-label={t("tunnel.permissions.qrAria")}>
-      <svg viewBox={`-2 -2 ${modules.length + 4} ${modules.length + 4}`} aria-hidden="true" shapeRendering="crispEdges">
+    <button
+      type="button"
+      className={`pkg-tunnel-qr${expired ? " is-expired" : ""}`}
+      aria-pressed={large}
+      aria-label={t("tunnel.dialog.qrZoom")}
+      disabled={expired}
+      onClick={() => setLarge((value) => !value)}
+      style={{ "--pkg-tunnel-qr-side": `${side * scale}px` } as CSSProperties}
+    >
+      <svg viewBox={`${quiet} ${quiet} ${side} ${side}`} role="img" aria-label={t("tunnel.permissions.qrAria")} shapeRendering="crispEdges">
         {modules.flatMap((row, y) => row.map((on, x) => on
           ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} />
           : null))}
       </svg>
-    </div>
+    </button>
   );
 }
 
-/** The name paired phones show for this server: commits on blur or Enter,
- *  Escape goes back. Empty means the host name (the placeholder). */
-function ServerNameFact({ value, onSave, t }: {
-  value: TunnelServerNameDto;
-  onSave: (name: string) => Promise<void>;
-  t: Translate;
-}) {
-  const id = useId();
-  const [draft, setDraft] = useState(value.name);
-  const [state, setState] = useState<SaveStatusState>("idle");
-  const [failure, setFailure] = useState("");
-  useEffect(() => { setDraft(value.name); }, [value.name]);
-  const commit = async () => {
-    if (draft.trim() === value.name) {
-      setDraft(value.name);
-      return;
-    }
-    setState("saving");
-    try {
-      await onSave(draft);
-      setState("saved");
-    } catch (cause) {
-      setFailure(errorText(cause));
-      setState("error");
-    }
+// ---- autosaved records (docs/dev/ui.md §4.5) ---------------------------------
+
+const SERVER_NAME_PATH = "/api/tunnel/server-name";
+
+/** What the name row needs besides the name: facts of the last record the
+ *  server returned (null while unknown or on a server without the setting). */
+interface ServerNameFacts {
+  fallback: string;
+  editable: boolean;
+}
+let serverNameFacts: ServerNameFacts | null = null;
+const serverNameListeners = new Set<() => void>();
+const subscribeServerNameFacts = (listener: () => void) => {
+  serverNameListeners.add(listener);
+  return () => { serverNameListeners.delete(listener); };
+};
+const readServerNameFacts = () => serverNameFacts;
+
+const serverNameRecord = (dto: TunnelServerNameDto): SettingsSnapshot<{ name: string }> => {
+  // A server without the setting shows no row.
+  if (typeof dto?.name !== "string" || typeof dto.fallback !== "string") {
+    throw Object.assign(new Error("server name unavailable"), { status: 404 });
+  }
+  if (serverNameFacts?.fallback !== dto.fallback || serverNameFacts.editable !== dto.editable) {
+    serverNameFacts = { fallback: dto.fallback, editable: dto.editable };
+    for (const listener of serverNameListeners) listener();
+  }
+  return { value: { name: dto.name }, revision: typeof dto.revision === "number" ? dto.revision : null };
+};
+
+/** One name for the whole server, saved when the owner leaves the field. */
+const serverNameDocument = defineSettingsDocument<{ name: string }>({
+  id: "tunnel.server-name",
+  load: async () => serverNameRecord(await api.get<TunnelServerNameDto>(SERVER_NAME_PATH)),
+  save: async (value, expectedRevision) => serverNameRecord(await api.put<TunnelServerNameDto>(SERVER_NAME_PATH, {
+    name: value.name,
+    ...(typeof expectedRevision === "number" ? { expectedRevision } : {}),
+  })),
+  // A half-typed name must not reach every paired phone.
+  textCommit: "blur",
+  // Who may rename it is part of the record: re-read on each visit.
+  rereadOnOpen: true,
+  labels: () => ({ name: tr("tunnel.hero.serverName") }),
+});
+
+/** What one phone may do: its own record, saved whole against its grant
+ *  revision. Opened only while its permissions are shown. */
+function deviceGrantsSpec(deviceId: string): SettingsDocumentSpec<{ grants: string[] }> {
+  const record = (device: TunnelDeviceDto | undefined): SettingsSnapshot<{ grants: string[] }> => {
+    // A forgotten or revoked phone has no access left to edit.
+    if (!device || device.revokedAt) throw Object.assign(new Error(tr("settings.autosave.gone")), { status: 404 });
+    return { value: { grants: [...device.grants] }, revision: device.grantRevision };
   };
+  return {
+    id: `tunnel.device-grants.${deviceId}`,
+    load: async () => record((await api.get<TunnelDeviceDto[]>("/api/tunnel/devices")).find((device) => device.id === deviceId)),
+    save: async (value, expectedRevision) => record(await api.put<TunnelDeviceDto>(`/api/tunnel/devices/${encodeURIComponent(deviceId)}/grants`, {
+      grants: value.grants,
+      ...(typeof expectedRevision === "number" ? { expectedRevision } : {}),
+    })),
+    // Who may do what on this server: never shown stale.
+    rereadOnOpen: true,
+    labels: () => ({ grants: tr("tunnel.permissions.open") }),
+  };
+}
+
+/** The name paired phones show for this server: sent when the owner leaves
+ *  the field or presses Enter; Escape goes back to the saved name. Empty
+ *  means the host name (the placeholder). */
+function ServerNameFact({ t }: { t: Translate }) {
+  const id = useId();
+  const doc = useSettingsDocument(serverNameDocument);
+  const facts = useSyncExternalStore(subscribeServerNameFacts, readServerNameFacts, readServerNameFacts);
+  const changes = useSyncExternalStore(subscribeServerNameChanges, readServerNameChanges, readServerNameChanges);
+  const { refresh } = doc;
+  useEffect(() => {
+    if (changes > 0) void refresh();
+    // Once per change event.
+  }, [changes]);
+  if (!facts || !doc.value) return null;
+  const binding = doc.text("name");
   return (
-    <div className="pkg-tunnel-fact" data-settings-item="tunnel.serverName">
-      <dt>{value.editable ? <label htmlFor={id}>{t("tunnel.hero.serverName")}</label> : t("tunnel.hero.serverName")}</dt>
+    <div className="pkg-tunnel-fact" data-settings-item="tunnel.serverName" data-autosave-row="">
+      <dt>{facts.editable ? <label htmlFor={id}>{t("tunnel.hero.serverName")}</label> : t("tunnel.hero.serverName")}</dt>
       <dd>
-        {state !== "idle" && <SaveStatus state={state} {...(failure ? { error: failure } : {})} />}
-        {value.editable ? (
+        {facts.editable ? (
           <TextInput
             id={id}
             name="server-name"
             uiSize="sm"
             className="pkg-tunnel-name"
-            value={draft}
-            placeholder={value.fallback}
+            placeholder={facts.fallback}
             maxLength={SERVER_NAME_MAX_CHARS}
             autoComplete="off"
             spellCheck={false}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setState("idle");
-            }}
-            onBlur={() => { void commit(); }}
+            {...binding}
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();
-              if (event.key === "Escape") setDraft(value.name);
+              if (event.key === "Escape") doc.set({ name: doc.saved?.name ?? "" }, { typing: true });
             }}
           />
         ) : (
-          <span className="pkg-tunnel-name-value">{value.name || value.fallback}</span>
+          <span className="pkg-tunnel-name-value">{doc.value.name || facts.fallback}</span>
         )}
+        <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
       </dd>
     </div>
   );
 }
 
-function DevicePermissions({ device, onChange, t }: {
+/** Another device changed the name: the row re-reads its document. */
+let serverNameChanges = 0;
+const serverNameChangeListeners = new Set<() => void>();
+const subscribeServerNameChanges = (listener: () => void) => {
+  serverNameChangeListeners.add(listener);
+  return () => { serverNameChangeListeners.delete(listener); };
+};
+const readServerNameChanges = () => serverNameChanges;
+const refreshServerNameDocument = () => {
+  serverNameChanges += 1;
+  for (const listener of serverNameChangeListeners) listener();
+};
+
+function DevicePermissions({ device, onConfirmed, t }: {
   device: TunnelDeviceDto;
-  onChange: (grants: string[]) => void;
+  /** The grants the server confirmed, for the row's summary badge. */
+  onConfirmed: (grants: string[]) => void;
   t: Translate;
 }) {
-  const full = hasFullAccess(device.grants);
-  const preset = matchingPreset(device.grants);
+  const spec = useMemo(() => deviceGrantsSpec(device.id), [device.id]);
+  const doc = useSettingsDocument(spec);
+  // The list re-read after a change elsewhere: a newer grant revision lands.
+  const { applyRemote } = doc;
+  useEffect(() => {
+    if (!device.revokedAt) applyRemote({ value: { grants: [...device.grants] }, revision: device.grantRevision });
+    // Only when the list brings a new revision.
+  }, [device.grantRevision]);
+  // A confirmed save updates the row's badge at once, without waiting for
+  // the Link event (late, or lost while the socket reconnects).
+  const confirmed = doc.saved?.grants;
+  useEffect(() => {
+    if (confirmed) onConfirmed(confirmed);
+  }, [confirmed]);
+  if (!doc.value) {
+    return doc.phase === "error"
+      ? <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
+      : <EmptyState compact busy title={tr("common.loading")} />;
+  }
+  const grants = doc.value.grants;
+  const onChange = (next: string[]) => doc.set({ grants: next });
+  const full = hasFullAccess(grants);
+  const preset = matchingPreset(grants);
   return (
     <div className="pkg-tunnel-perms">
       <Row label={t("tunnel.permissions.fullAccess")} hint={t("tunnel.permissions.fullAccessHint")}>
-        <Toggle label={t("tunnel.permissions.fullAccess")} on={full} onChange={(on) => onChange(withFullAccess(device.grants, on))} />
+        <Toggle label={t("tunnel.permissions.fullAccess")} on={full} onChange={(on) => onChange(withFullAccess(grants, on))} />
       </Row>
       {!full && (
         <>
@@ -207,11 +331,11 @@ function DevicePermissions({ device, onChange, t }: {
                 <h4>{t(group.title)}</h4>
                 <CheckGroup
                   label={t(group.title)}
-                  value={device.grants.filter((grant) => group.items.some(([id]) => id === grant))}
+                  value={grants.filter((grant) => group.items.some(([id]) => id === grant))}
                   options={group.items.map(([id, key]) => ({ id, label: t(key) }))}
                   onChange={(next) => {
                     const own = new Set(group.items.map(([id]) => id));
-                    onChange([...device.grants.filter((grant) => !own.has(grant)), ...next]);
+                    onChange([...grants.filter((grant) => !own.has(grant)), ...next]);
                   }}
                 />
               </div>
@@ -219,20 +343,20 @@ function DevicePermissions({ device, onChange, t }: {
           </div>
         </>
       )}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </div>
   );
 }
 
-function DeviceRow({ device, onGrants, onRevoke, onForget, t, locale }: {
+function DeviceRow({ device, onGrantsConfirmed, onRevoke, onForget, t, locale }: {
   device: TunnelDeviceDto;
-  onGrants: (grants: string[]) => Promise<void>;
+  onGrantsConfirmed: (grants: string[]) => void;
   onRevoke: () => void;
   onForget: () => void;
   t: Translate;
   locale: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState("");
   const panelId = useId();
   const revoked = Boolean(device.revokedAt);
   const full = hasFullAccess(device.grants);
@@ -265,15 +389,7 @@ function DeviceRow({ device, onGrants, onRevoke, onForget, t, locale }: {
       </div>
       {open && !revoked && (
         <div id={panelId} className="pkg-tunnel-device-body">
-          <DevicePermissions
-            device={device}
-            t={t}
-            onChange={(grants) => {
-              setError("");
-              void onGrants(grants).catch((cause) => setError(errorText(cause)));
-            }}
-          />
-          {error && <ErrorState compact error={error} />}
+          <DevicePermissions device={device} onConfirmed={onGrantsConfirmed} t={t} />
           <div className="pkg-tunnel-device-foot">
             <Button size="sm" variant="danger" onClick={onRevoke}>{t("tunnel.permissions.revokeAccess")}</Button>
           </div>
@@ -283,7 +399,68 @@ function DeviceRow({ device, onGrants, onRevoke, onForget, t, locale }: {
   );
 }
 
-export default function LinkPage({ host }: { host?: WebPackageHost }) {
+function IssuedDeviceRow({ device, person, onRevoke, onForget, t, locale }: {
+  device: IssuedDevice;
+  person: string;
+  onRevoke: () => void;
+  onForget: () => void;
+  t: Translate;
+  locale: string;
+}) {
+  const revoked = Boolean(device.revokedAt);
+  return (
+    <li className="pkg-tunnel-device">
+      <div className="pkg-tunnel-device-head">
+        <span className={`pkg-tunnel-dot${device.online && !revoked ? " is-online" : ""}`} aria-hidden="true" />
+        <div className="pkg-tunnel-device-copy">
+          <strong>{device.label || t("tunnel.permissions.phone")}</strong>
+          <span title={device.endpointFingerprint}>
+            {[person, device.platform, deviceStatus(device, t, locale)].filter(Boolean).join(" · ")}
+          </span>
+        </div>
+        {revoked
+          ? <Button size="sm" variant="ghost" onClick={onForget}>{t("tunnel.permissions.forget")}</Button>
+          : <Button size="sm" variant="ghost" onClick={onRevoke}>{t("tunnel.permissions.revokeAction")}</Button>}
+      </div>
+    </li>
+  );
+}
+
+interface PendingInvitation {
+  id: string;
+  forUserId: string;
+  url: string;
+  expiresAt: number;
+}
+
+/** A one-time invitation the owner sent and nobody has opened yet. */
+function InvitationRow({ invitation, person, onCancel, t, locale }: {
+  invitation: PendingInvitation;
+  person: string;
+  onCancel: () => void;
+  t: Translate;
+  locale: string;
+}) {
+  const until = new Date(invitation.expiresAt).toLocaleDateString(locale, { day: "numeric", month: "long" });
+  return (
+    <li className="pkg-tunnel-device" data-invitation={invitation.id}>
+      <div className="pkg-tunnel-device-head">
+        <span className="pkg-tunnel-dot" aria-hidden="true" />
+        <div className="pkg-tunnel-device-copy">
+          <strong>{person}</strong>
+          <span>{t("tunnel.invitations.until", { date: until })}</span>
+        </div>
+        <CopyButton text={invitation.url} label={t("tunnel.invitations.copy")} />
+        <Button size="sm" variant="ghost" onClick={onCancel}>{t("tunnel.invitations.cancel")}</Button>
+      </div>
+    </li>
+  );
+}
+
+export default function LinkPage({ host, settingsTarget }: {
+  host?: WebPackageHost;
+  settingsTarget?: SettingsNavigationTarget;
+}) {
   const t = useMemo(() => createTranslate(host), [host]);
   const locale = host?.ui?.locale?.get?.() ?? "en";
   const [status, setStatus] = useState<TunnelStatusDto | null>(null);
@@ -297,7 +474,16 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
   const [pairing, setPairing] = useState<PairingStateDto | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [signInRequired, setSignInRequired] = useState<boolean | null>(null);
-  const [serverName, setServerName] = useState<TunnelServerNameDto | null>(null);
+  const [issued, setIssued] = useState<IssuedDevice[]>([]);
+  // The instance owner's unopened invitations; empty for everyone else.
+  const [invitations, setInvitations] = useState<PendingInvitation[]>([]);
+  // Null until known, and for everyone but the instance owner.
+  const [teammates, setTeammates] = useState<Teammate[] | null>(null);
+  // Empty pairs the owner's own device.
+  const [forUserId, setForUserId] = useState("");
+  const [teammateProfile, setTeammateProfile] = useState<GrantProfileId>("full-remote");
+  const [targetError, setTargetError] = useState("");
+  const issueRef = useRef(0);
   const pairingIdRef = useRef<string | null>(null);
   const statusRequestRef = useRef(0);
   pairingIdRef.current = offer?.pairing.id ?? null;
@@ -321,11 +507,15 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
 
   const reload = useCallback(async () => {
     try {
-      const [, nextDevices] = await Promise.all([
+      const [, nextDevices, nextIssued, nextInvitations] = await Promise.all([
         refreshStatus(),
         api.get<TunnelDeviceDto[]>("/api/tunnel/devices").catch(() => [] as TunnelDeviceDto[]),
+        api.get<IssuedDevice[]>("/api/tunnel/devices/issued").catch(() => [] as IssuedDevice[]),
+        api.get<{ invitations?: PendingInvitation[] }>("/api/tunnel/invitations").catch(() => ({ invitations: [] })),
       ]);
       setDevices(nextDevices);
+      setIssued(Array.isArray(nextIssued) ? nextIssued : []);
+      setInvitations(Array.isArray(nextInvitations.invitations) ? nextInvitations.invitations : []);
       setError("");
     } catch (cause) {
       setError(errorText(cause));
@@ -333,15 +523,14 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
   }, [refreshStatus]);
 
   useEffect(() => { void reload(); }, [reload]);
-  const refreshServerName = useCallback(async () => {
-    try {
-      const next = await api.get<TunnelServerNameDto>("/api/tunnel/server-name");
-      if (typeof next.name === "string" && typeof next.fallback === "string") setServerName(next);
-    } catch {
-      // A server without the setting shows no row.
-    }
+  const refreshTeammates = useCallback(async () => {
+    const next = await loadTeammates(api);
+    setTeammates(next);
+    return next;
   }, []);
-  useEffect(() => { void refreshServerName(); }, [refreshServerName]);
+  // Without the list the page still pairs the person's own devices.
+  useEffect(() => { void refreshTeammates().catch(() => {}); }, [refreshTeammates]);
+
   useEffect(() => {
     let live = true;
     void api.get<{ required?: unknown }>("/api/auth/status").then(
@@ -387,6 +576,7 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
         const pairingId = pairingIdRef.current;
         if (pairingId) {
           void api.get<PairingStateDto>(`/api/tunnel/pairing/${pairingId}`).then((next) => {
+            if (pairingIdRef.current !== pairingId) return;
             setPairing(next);
             if (next.state === "committed") {
               setPairingOpen(false);
@@ -396,23 +586,24 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
           }).catch(() => {});
         }
       }
-      if (type.startsWith("tunnel/device") || type.startsWith("tunnel/grants") || type === "tunnel/identity-rotated") {
+      if (type.startsWith("tunnel/device") || type.startsWith("tunnel/grants") || type.startsWith("tunnel/invitation") || type === "tunnel/identity-rotated") {
         void reload();
       }
-      if (type === "tunnel/server-name-changed") void refreshServerName();
+      if (type === "tunnel/server-name-changed") refreshServerNameDocument();
     };
     socket.addEventListener("message", onMessage);
     return () => {
       socket.removeEventListener("message", onMessage);
       socket.close();
     };
-  }, [reload, refreshStatus, refreshServerName, t]);
+  }, [reload, refreshStatus, t]);
 
   useEffect(() => {
     if (!offer?.pairing.id) return;
     const timer = setInterval(async () => {
       try {
         const next = await api.get<PairingStateDto>(`/api/tunnel/pairing/${offer.pairing.id}`);
+        if (pairingIdRef.current !== offer.pairing.id) return;
         setPairing(next);
         if (next.state === "committed") {
           setPairingOpen(false);
@@ -426,24 +617,54 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
     return () => clearInterval(timer);
   }, [offer?.pairing.id, reload]);
 
-  // Omitting the profile lets the server apply its Full access default.
-  const createPairing = (access: GrantProfileId): Promise<PairingOffer> =>
-    api.post<PairingOffer>("/api/tunnel/pairing", access === "full-remote" ? {} : { profile: access });
+  const cancelInvitation = async (invitation: PendingInvitation) => {
+    try {
+      await api.delete(`/api/tunnel/invitations/${encodeURIComponent(invitation.id)}`);
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+    await reload();
+  };
 
-  const issueOffer = async (access: GrantProfileId, previous: PairingOffer | null) => {
+  const personName = (id: string): string =>
+    teammates?.find((person) => person.id === id)?.name || t("tunnel.for.teammate");
+
+  // For the owner's own device, omitting the profile lets the server apply its
+  // Full access default.
+  const createPairing = (access: GrantProfileId, forId: string): Promise<PairingOffer> =>
+    api.post<PairingOffer>("/api/tunnel/pairing", forId
+      ? { forUserId: forId, profile: access }
+      : access === "full-remote" ? {} : { profile: access });
+
+  const cancelPairing = (id: string) => api.delete(`/api/tunnel/pairing/${id}`).catch(() => {});
+
+  const issueOffer = async (access: GrantProfileId, forId: string, previousId: string | null) => {
+    // Only the newest request may show its code: an older one could belong to a
+    // different person than the dialog now names.
+    const request = ++issueRef.current;
     setBusy(true);
     setError("");
     try {
-      if (previous) await api.delete(`/api/tunnel/pairing/${previous.pairing.id}`).catch(() => {});
-      const created = await createPairing(access);
+      if (previousId) await cancelPairing(previousId);
+      if (request !== issueRef.current) return;
+      const created = await createPairing(access, forId);
+      if (request !== issueRef.current) {
+        await cancelPairing(created.pairing.id);
+        return;
+      }
+      if (forId && created.forUserId !== forId) {
+        await cancelPairing(created.pairing.id);
+        throw new Error(t("tunnel.for.mismatch"));
+      }
       setOffer(created);
       setPairing(created.pairing as unknown as PairingStateDto);
     } catch (cause) {
+      if (request !== issueRef.current) return;
       setOffer(null);
-      setError(errorText(cause));
+      setError(forId && cause instanceof ApiError && cause.status === 403 ? t("tunnel.for.ownerOnly") : errorText(cause));
       await refreshStatus().catch(() => {});
     } finally {
-      setBusy(false);
+      if (request === issueRef.current) setBusy(false);
     }
   };
 
@@ -462,23 +683,13 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
 
   const closePairing = async () => {
     // Esc, the backdrop, the header close button and Cancel all route here.
+    issueRef.current++;
+    setBusy(false);
     if (offer) await api.post(`/api/tunnel/pairing/${offer.pairing.id}/reject`).catch(() => {});
     setPairingOpen(false);
     setOffer(null);
     setPairing(null);
     setError("");
-  };
-
-  const setGrants = async (device: TunnelDeviceDto, grants: string[]) => {
-    const previous = devices;
-    setDevices((list) => list.map((entry) => entry.id === device.id ? { ...entry, grants } : entry));
-    try {
-      const saved = await api.put<TunnelDeviceDto>(`/api/tunnel/devices/${device.id}/grants`, { grants });
-      setDevices((list) => list.map((entry) => entry.id === saved.id ? { ...entry, ...saved } : entry));
-    } catch (cause) {
-      setDevices(previous);
-      throw cause;
-    }
   };
 
   const revoke = async (device: TunnelDeviceDto) => {
@@ -506,15 +717,54 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
 
   const hostInfo = hostState(status, t);
   const diagnostics = hostDiagnostics(status, t);
-  const openPairing = () => {
-    setPairingOpen(true);
+  // A new person starts a new invitation; the old code leaves the screen at once.
+  const pairFor = (forId: string) => {
+    const previousId = pairingIdRef.current;
+    setForUserId(forId);
+    setTeammateProfile("full-remote");
+    setOffer(null);
     setPairing(null);
-    void issueOffer(profile, null);
+    void issueOffer(forId ? "full-remote" : profile, forId, previousId);
+  };
+  const openPairing = (forId = "") => {
+    setPairingOpen(true);
+    setTargetError("");
+    pairFor(forId);
   };
   const changeAccess = (next: GrantProfileId) => {
-    setProfile(next);
-    void issueOffer(next, offer);
+    if (forUserId) setTeammateProfile(next);
+    else setProfile(next);
+    void issueOffer(next, forUserId, offer?.pairing.id ?? null);
   };
+
+  useEffect(() => {
+    const target = settingsTarget;
+    const id = target?.sectionId === "pair-for" ? target.itemId : undefined;
+    if (!target || !id || handledTargets.has(target)) return undefined;
+    let live = true;
+    const settle = (apply: () => void) => {
+      if (!live || handledTargets.has(target)) return;
+      handledTargets.add(target);
+      apply();
+    };
+    void refreshTeammates().then(
+      (list) => settle(() => {
+        if (list?.some((person) => person.id === id)) openPairing(id);
+        else setTargetError(t(list ? "tunnel.for.unavailable" : "tunnel.for.ownerOnly"));
+      }),
+      (cause) => settle(() => setTargetError(
+        cause instanceof ApiError && cause.status === 403 ? t("tunnel.for.ownerOnly") : errorText(cause),
+      )),
+    );
+    return () => { live = false; };
+    // Runs once per target; the handlers it calls only use state setters and refs.
+  }, [settingsTarget, refreshTeammates]);
+
+  // Joining another server moved to Settings → Spaces; an older link to
+  // this page's `join` target still lands there.
+  useEffect(() => {
+    if (settingsTarget?.sectionId === "join") host?.navigation.openSettingsPage("spaces", settingsTarget);
+  }, [settingsTarget, host]);
 
   const phrase = pairing?.safetyPhrase ?? null;
   const canAllow = Boolean(pairing?.deviceConfirmed) && pairing?.state !== "committed";
@@ -527,12 +777,15 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
   const summary = hostInfo.hint || (active.length === 0
     ? t("tunnel.hero.pairFirst")
     : t("tunnel.hero.connected", { online, total: active.length }));
+  const access = forUserId ? teammateProfile : profile;
   const accessOptions = pairingAccess(t);
+  const forName = forUserId ? personName(forUserId) : "";
 
   return (
     <div className="pkg-tunnel">
       <PageHead blurb={t("tunnel.page.blurb")} />
       {error && !pairingOpen && <ErrorState compact error={error} />}
+      {targetError && <ErrorState compact error={targetError} />}
 
       <section className="pkg-tunnel-hero" aria-labelledby="pkg-tunnel-hero-title" data-settings-item="tunnel.host">
         <div className="pkg-tunnel-hero-head">
@@ -544,15 +797,7 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
           <Badge tone={hostInfo.tone} dot>{hostInfo.label}</Badge>
         </div>
         <dl className="pkg-tunnel-facts">
-          {serverName && (
-            <ServerNameFact
-              value={serverName}
-              t={t}
-              onSave={async (name) => {
-                setServerName(await api.put<TunnelServerNameDto>("/api/tunnel/server-name", { name }));
-              }}
-            />
-          )}
+          <ServerNameFact t={t} />
           {address && (
             <div className="pkg-tunnel-fact">
               <dt>{t("tunnel.hero.address")}</dt>
@@ -564,7 +809,7 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
             <dd>{signInRequired === false ? t("tunnel.hero.signInNotRequired") : t("tunnel.hero.signInRequired")}</dd>
           </div>
         </dl>
-        <Button variant="primary" className="pkg-tunnel-hero-pair" disabled={!status?.pairingAvailable} onClick={openPairing}>
+        <Button variant="primary" className="pkg-tunnel-hero-pair" disabled={!status?.pairingAvailable} onClick={() => openPairing()}>
           {t("tunnel.hero.pairPhone")}
         </Button>
       </section>
@@ -586,7 +831,10 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
               <DeviceRow
                 key={device.id}
                 device={device}
-                onGrants={(grants) => setGrants(device, grants)}
+                onGrantsConfirmed={(grants) => setDevices((list) => list.map((entry) => entry.id === device.id
+                  && (entry.grants.length !== grants.length || entry.grants.some((grant) => !grants.includes(grant)))
+                  ? { ...entry, grants: [...grants] }
+                  : entry))}
                 onRevoke={() => void revoke(device)}
                 onForget={() => void forget(device)}
                 t={t}
@@ -596,6 +844,41 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
           </ul>
         )}
       </Section>
+
+      {invitations.length > 0 && (
+        <Section title={t("tunnel.invitations.title")} hint={t("tunnel.invitations.hint")}>
+          <ul className="pkg-tunnel-devices">
+            {invitations.map((invitation) => (
+              <InvitationRow
+                key={invitation.id}
+                invitation={invitation}
+                person={personName(invitation.forUserId)}
+                onCancel={() => void cancelInvitation(invitation)}
+                t={t}
+                locale={locale}
+              />
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {issued.length > 0 && (
+        <Section title={t("tunnel.issued.title")} hint={t("tunnel.issued.hint")}>
+          <ul className="pkg-tunnel-devices">
+            {issued.map((device) => (
+              <IssuedDeviceRow
+                key={device.id}
+                device={device}
+                person={personName(device.accountId)}
+                onRevoke={() => void revoke(device)}
+                onForget={() => void forget(device)}
+                t={t}
+                locale={locale}
+              />
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <details className="pkg-tunnel-advanced">
         <summary>{t("tunnel.advanced.summary")}</summary>
@@ -623,7 +906,7 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
               action={<CopyButton text={status.hostFingerprint} label={t("tunnel.advanced.copyFingerprint")} />}
             />
           )}
-          {diagnostics.length > 0 && <pre className="pkg-tunnel-diagnostics">{diagnostics.join("\n")}</pre>}
+          {diagnostics.length > 0 && <pre className="pkg-tunnel-diagnostics ui-meta">{diagnostics.join("\n")}</pre>}
         </Section>
         <Section title={t("tunnel.advanced.reset")} tone="danger">
           <Row
@@ -638,7 +921,9 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
 
       {pairingOpen && (
         <Dialog
-          title={phrase ? t("tunnel.dialog.confirmTitle") : t("tunnel.dialog.pairTitle")}
+          title={!phrase
+            ? t("tunnel.dialog.pairTitle")
+            : forUserId ? t("tunnel.for.confirmTitle", { name: forName }) : t("tunnel.dialog.confirmTitle")}
           size="sm"
           className="pkg-tunnel-dialog"
           onClose={() => { void closePairing(); }}
@@ -650,13 +935,34 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
                   {t("tunnel.dialog.allow")}
                 </Button>
               ) : (
-                <Button variant={expired ? "primary" : "ghost"} disabled={busy || !status?.pairingAvailable} onClick={() => void issueOffer(profile, offer)}>
+                <Button variant={expired ? "primary" : "ghost"} disabled={busy || !status?.pairingAvailable} onClick={() => void issueOffer(access, forUserId, offer?.pairing.id ?? null)}>
                   {t("tunnel.dialog.newCode")}
                 </Button>
               )}
             </>
           )}
         >
+          {!phrase && teammates && teammates.length > 0 && (
+            <div className="pkg-tunnel-for ui-meta">
+              <span aria-hidden="true">{t("tunnel.for.label")}</span>
+              <Select
+                label={t("tunnel.for.label")}
+                value={forUserId ? `${FOR_PREFIX}${forUserId}` : FOR_SELF}
+                options={[
+                  { value: FOR_SELF, label: t("tunnel.for.me") },
+                  ...teammates.map((person) => ({ value: `${FOR_PREFIX}${person.id}`, label: personName(person.id) })),
+                ]}
+                disabled={busy}
+                onChange={(value) => {
+                  const next = value.startsWith(FOR_PREFIX) ? value.slice(FOR_PREFIX.length) : "";
+                  if (next !== forUserId) pairFor(next);
+                }}
+              />
+            </div>
+          )}
+          {forUserId && !phrase && (
+            <p className="pkg-tunnel-for-notice">{t("tunnel.for.notice", { name: forName })}</p>
+          )}
           {error && <ErrorState compact error={error} />}
           {!offer && !error && (
             <div className="pkg-tunnel-pair is-loading" role="status">
@@ -666,26 +972,39 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
           )}
           {offer && !phrase && (
             <div className="pkg-tunnel-pair">
-              {offer.qrModules && offer.qrModules.length > 0 && <QrMatrix modules={offer.qrModules} t={t} />}
+              {offer.qrModules && offer.qrModules.length > 0 && <QrMatrix modules={offer.qrModules} expired={expired} t={t} />}
               <p className="pkg-tunnel-lead">
-                {expired ? t("tunnel.dialog.expired") : t("tunnel.dialog.scan")}
+                {expired
+                  ? t("tunnel.dialog.expired")
+                  : forUserId ? t("tunnel.for.send", { name: forName }) : t("tunnel.dialog.scan")}
               </p>
-              <p className="pkg-tunnel-meta">
-                {offer.numericCode && numericSeconds !== 0 && (
-                  <>{t("tunnel.dialog.sameNetwork", { code: offer.numericCode })} </>
-                )}
-                {offerSeconds !== null && offerSeconds > 0 && <>{t("tunnel.dialog.expiresIn", { time: clock(offerSeconds) })}</>}
-              </p>
+              {/* The countdown line keeps its height while a code is live; an
+                  expired code has nothing to count, so no blank line is left. */}
+              {!expired && (
+                <p className="pkg-tunnel-meta">
+                  {offer.numericCode && numericSeconds !== 0 && (
+                    <>{t("tunnel.dialog.sameNetwork", { code: offer.numericCode })} </>
+                  )}
+                  {offerSeconds !== null && offerSeconds > 0 && <>{t("tunnel.dialog.expiresIn", { time: clock(offerSeconds) })}</>}
+                </p>
+              )}
               {!expired && offer.qrPayload && (
-                <p className="pkg-tunnel-computer">
+                <p className="pkg-tunnel-computer ui-meta">
                   <span>{t("tunnel.dialog.computer")}</span>
                   <CopyPairingLink link={offer.qrPayload} t={t} />
                 </p>
               )}
-              <details className="pkg-tunnel-access">
-                <summary>{t("tunnel.dialog.accessSummary", { access: accessOptions.find(([id]) => id === profile)?.[1] ?? "" })}</summary>
-                <Seg label={t("tunnel.dialog.accessAria")} value={profile} options={accessOptions} disabled={busy} onChange={changeAccess} />
-                <p className="pkg-tunnel-meta">{t("tunnel.dialog.accessHint")}</p>
+              <details className="pkg-tunnel-access ui-meta">
+                <summary>
+                  <span>{t("tunnel.dialog.accessSummary", { access: accessOptions.find(([id]) => id === access)?.[1] ?? "" })}</span>
+                  <Icon icon={ChevronDownIcon} size="sm" />
+                </summary>
+                {/* Its own box: engines wrap <details> content in a slot, so the
+                    control's full width and spacing cannot hang off <details>. */}
+                <div className="pkg-tunnel-access-body">
+                  <Seg label={t("tunnel.dialog.accessAria")} value={access} options={accessOptions} disabled={busy} onChange={changeAccess} />
+                  <p className="pkg-tunnel-meta">{t(forUserId ? "tunnel.for.accessHint" : "tunnel.dialog.accessHint")}</p>
+                </div>
               </details>
             </div>
           )}
@@ -696,8 +1015,8 @@ export default function LinkPage({ host }: { host?: WebPackageHost }) {
               </ol>
               <p className="pkg-tunnel-lead">
                 {pairing?.deviceConfirmed
-                  ? t("tunnel.dialog.confirmed", { device: pairing.device?.label || t("tunnel.dialog.phoneFallback") })
-                  : t("tunnel.dialog.checkWords")}
+                  ? t(forUserId ? "tunnel.for.confirmed" : "tunnel.dialog.confirmed", { device: pairing.device?.label || t("tunnel.dialog.phoneFallback"), name: forName })
+                  : forUserId ? t("tunnel.for.checkWords", { name: forName }) : t("tunnel.dialog.checkWords")}
               </p>
             </div>
           )}

@@ -14,6 +14,19 @@ export type MemoryHarvestStatus = "active" | "paused" | "unavailable" | "blocked
  * projects: never, after an approval prompt, or without one. */
 export type MemoryCrossProjectRecall = "off" | "ask" | "allow";
 export const MEMORY_CROSS_PROJECT_RECALL: readonly MemoryCrossProjectRecall[] = ["off", "ask", "allow"];
+/** Which of the person's other projects cross-project recall may read: every
+ * one they can open, or only the ones listed in `crossProjectIds`. */
+export type MemoryCrossProjectScope = "all" | "selected";
+export const MEMORY_CROSS_PROJECT_SCOPES: readonly MemoryCrossProjectScope[] = ["all", "selected"];
+/** Most projects one project's settings may list for cross-project recall. */
+export const MEMORY_CROSS_PROJECT_IDS_MAX = 200;
+
+/** A project this project's memory settings can offer for cross-project
+ * recall: one the person can open in this Space, other than this one. */
+export interface MemoryOtherProjectDto {
+  id: string;
+  name: string;
+}
 /** Whose memory a record is. Only `project` records are bound to a project;
  * `space`, `agent` and `person` records are Space-wide and are reached only
  * through a server-minted layer grant (see MemoryLayerGrant). */
@@ -35,7 +48,7 @@ export type MemoryLayerGrant =
 export type MemoryAuthor =
   | { kind: "person"; userId: string }
   | { kind: "agent"; sessionId?: string; agentId?: string }
-  | { kind: "system"; via: "harvest" | "reflect" | "import" | "notebook" };
+  | { kind: "system"; via: "harvest" | "reflect" | "import" | "notebook" | "upkeep" };
 
 /** The person who accepted a record into recall, and when. */
 export interface MemoryApproval {
@@ -75,6 +88,11 @@ export interface MemoryPolicyDto {
   exclusions: { sessions: string[]; sources: string[]; paths: string[] };
   /** Absent on servers that predate cross-project recall (treat as `ask`). */
   crossProjectRecall?: MemoryCrossProjectRecall;
+  /** Absent on servers that predate the project choice (treat as `all`). */
+  crossProjectScope?: MemoryCrossProjectScope;
+  /** The projects a `selected` scope allows. Kept while the scope is `all`,
+   * so switching back restores the earlier choice. */
+  crossProjectIds?: string[];
   updatedAt: number;
 }
 
@@ -153,7 +171,7 @@ export interface MemoryPatchInput {
 export interface MemoryPolicyPatchInput {
   projectId: string;
   expectedSettingsRevision: string;
-  patch: Partial<Pick<MemoryPolicyDto, "mode" | "contextBudget" | "utilityModel" | "utilityAllowlist" | "utilityStatus" | "utilityModelAllowed" | "consentRequired" | "blockWithoutMemory" | "reviewPolicy" | "exclusions" | "crossProjectRecall">> & { utilityBudget?: { maxCalls: number } };
+  patch: Partial<Pick<MemoryPolicyDto, "mode" | "contextBudget" | "utilityModel" | "utilityAllowlist" | "utilityStatus" | "utilityModelAllowed" | "consentRequired" | "blockWithoutMemory" | "reviewPolicy" | "exclusions" | "crossProjectRecall" | "crossProjectScope" | "crossProjectIds">> & { utilityBudget?: { maxCalls: number } };
 }
 
 export interface MemoryRecallInput {
@@ -178,6 +196,8 @@ export interface MemorySelectedItem {
   /** Absent = `project`. A `person` record makes the chat personal context. */
   layer?: MemoryLayer;
   about?: string;
+  /** The note is marked `needs-review` (upkeep found its files gone). */
+  stale?: true;
 }
 
 export interface MemoryContribution {
@@ -237,4 +257,104 @@ export interface MemoryImportPreview {
   duplicates: number;
   conflicts: number;
   invalid: number;
+}
+
+/** Upkeep: the project's memory kept tidy on the server. The free pass calls
+ * no model; only `modelReview` and `modelConsolidation` call one, at most
+ * `modelCallsPerRun` times a run. Notes a person wrote, approved or pinned are
+ * never merged, archived or rewritten. */
+export interface MemoryUpkeepSettings {
+  /** The daily free pass (merge, archive, expire, flag). */
+  enabled: boolean;
+  /** Retire exact and near-exact duplicates of agent and harvest notes. */
+  mergeDuplicates: boolean;
+  /** Archive a note no agent recalled, searched or read for this many days; 0 = never. */
+  archiveUnusedDays: number;
+  /** Archive a harvest candidate nobody reviewed after this many days; 0 = never. */
+  expireCandidatesDays: number;
+  /** Archive a dated work log (a title that starts with a date: alerts, task
+   * logs) after this many days; a recurring series keeps its newest few. 0 = never. */
+  archiveLogsDays: number;
+  /** Mark a note `needs-review` when a project file it names is gone. */
+  checkFileReferences: boolean;
+  /** Let the model merge look-alike notes the free pass could not decide. */
+  modelConsolidation: boolean;
+  /** Let the model read each new or changed note once: archive one-off logs,
+   * rewrite wordy notes shorter, mark doubtful ones, give titles and tags. */
+  modelReview: boolean;
+  /** Most model calls one run may make, both passes together. */
+  modelCallsPerRun: number;
+}
+
+export const MEMORY_UPKEEP_DEFAULTS: Readonly<MemoryUpkeepSettings> = Object.freeze({
+  enabled: true,
+  mergeDuplicates: true,
+  archiveUnusedDays: 90,
+  expireCandidatesDays: 30,
+  archiveLogsDays: 30,
+  checkFileReferences: true,
+  modelConsolidation: false,
+  modelReview: false,
+  modelCallsPerRun: 5,
+});
+export const MEMORY_UPKEEP_UNUSED_DAYS: readonly number[] = [0, 30, 90, 180, 365];
+export const MEMORY_UPKEEP_CANDIDATE_DAYS: readonly number[] = [0, 7, 30, 90];
+export const MEMORY_UPKEEP_LOG_DAYS: readonly number[] = [0, 7, 14, 30, 90];
+export const MEMORY_UPKEEP_MAX_MODEL_CALLS = 20;
+
+/** `rewritten`, `restructured`, `pruned` and `doubted` are the model review's. */
+export type MemoryUpkeepAction = "merged" | "archived" | "aged" | "expired" | "flagged" | "unflagged" | "consolidated" | "rewritten" | "restructured" | "pruned" | "doubted";
+
+export interface MemoryUpkeepReport {
+  runId: string;
+  trigger: "schedule" | "manual";
+  startedAt: number;
+  finishedAt: number;
+  /** Notes looked at. */
+  examined: number;
+  merged: number;
+  archived: number;
+  /** Dated work logs archived for age. Absent on reports from before it existed. */
+  aged?: number;
+  expired: number;
+  flagged: number;
+  unflagged: number;
+  /** Notes the model folded into another one. */
+  consolidated: number;
+  modelCalls: number;
+  /** Rough tokens the model calls cost (prompt and answer, ~3.6 characters a token). */
+  modelTokens?: number;
+  /** Look-alike groups left for later: the model was off, out of budget or capped. */
+  pendingGroups: number;
+  /** Model review; absent on reports from before it existed. Notes read: */
+  reviewed?: number;
+  /** Rewritten shorter or clearer. */
+  rewritten?: number;
+  /** Given a clearer title, category or tags. */
+  restructured?: number;
+  /** Archived as a one-off log or a note with no lasting value. */
+  pruned?: number;
+  /** Marked as possibly outdated. */
+  doubted?: number;
+  /** Notes still waiting for their first review (or a review of their change). */
+  pendingReview?: number;
+  /** Why part of the run did not happen (`memory-off`, `utility-not-ready`, `utility-budget-exhausted`, `utility-failed`, `model-unsupported`). */
+  notes?: string[];
+  /** Set once the run was undone; how many changes came back. */
+  undone?: { at: number; reverted: number; kept: number };
+}
+
+export interface MemoryUpkeepView {
+  settings: MemoryUpkeepSettings;
+  revision: string;
+  /** Usage is counted from here; nothing counts as unused before it. */
+  trackingSince: number;
+  nextRunAt?: number;
+  lastRun?: MemoryUpkeepReport;
+  /** A model pass has a model to run with. */
+  modelReady: boolean;
+  /** The model the passes use: the project's utility model (Harvesting) when
+   * one is chosen, else the quick model of whoever turned a pass on. */
+  model?: { providerID: string; modelID: string; source: "utility" | "account" };
+  memoryOff: boolean;
 }

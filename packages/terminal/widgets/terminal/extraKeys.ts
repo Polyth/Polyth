@@ -17,7 +17,7 @@ export type ExtraKeyAction =
   | { kind: "macro"; steps: ExtraKeyAction[] }
   | { kind: "command"; command: TouchCommand };
 
-export interface ExtraKeyPopup {
+interface ExtraKeyPopup {
   label: string;
   action: ExtraKeyAction;
 }
@@ -95,7 +95,7 @@ const ALIASES: Record<string, string> = {
 };
 
 /** Resolve one Termux key name; unknown names are literal text, as in Termux. */
-export function resolveKeyName(raw: string): NamedKey {
+function resolveKeyName(raw: string): NamedKey {
   const upper = raw.toUpperCase();
   const named = NAMED_KEYS[ALIASES[upper] ?? upper];
   if (named) return named;
@@ -211,7 +211,7 @@ function actionFromEntry(entry: Value, where: string): { label: string; spoken?:
   };
 }
 
-export type LayoutParseResult = { ok: true; layout: ExtraKeysLayout } | { ok: false; error: string };
+type LayoutParseResult = { ok: true; layout: ExtraKeysLayout } | { ok: false; error: string };
 
 /** Parse a Termux `extra-keys` value. A flat array is accepted as one row. */
 export function parseExtraKeys(source: string): LayoutParseResult {
@@ -258,7 +258,7 @@ export function layoutFor(source: string | null | undefined): ExtraKeysLayout {
 // ------------------------------------------------------- sticky modifiers
 
 /** 0 off, 1 armed for the next key, 2 locked until tapped again. */
-export type ModifierLevel = 0 | 1 | 2;
+type ModifierLevel = 0 | 1 | 2;
 export type Modifiers = Readonly<Record<ModifierName, ModifierLevel>>;
 
 export const NO_MODIFIERS: Modifiers = { ctrl: 0, alt: 0, shift: 0, fn: 0 };
@@ -312,7 +312,7 @@ const FN_LAYER: Record<string, ExtraKeyAction> = {
 };
 for (let n = 1; n <= 9; n++) FN_LAYER[String(n)] = { kind: "key", key: `F${n}` };
 
-export interface EncodedInput {
+interface EncodedInput {
   bytes: string;
   commands: TouchCommand[];
 }

@@ -100,3 +100,56 @@ test("Space admins cannot create, change, or remove owners", (t) => {
   store.addMember("usr_owner", shared.id, "usr_alice", "member");
   assert.equal(store.roleOf("usr_alice", shared.id), "member");
 });
+
+test("a Space icon accepts what the shared rule accepts and refuses the rest", (t) => {
+  const { store } = fixture(t);
+  const space = store.createSpace({ name: "Icons", ownerId: "usr_owner" });
+  const svg = `data:image/svg+xml;base64,${Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\"/>").toString("base64")}`;
+  const png = `data:image/png;base64,${Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString("base64")}`;
+  for (const icon of ["★", "/assets/project-icons/rocket.svg", svg, png]) {
+    assert.equal(store.renameSpace("usr_owner", space.id, { icon }).icon, icon);
+  }
+  const big = `data:image/png;base64,${Buffer.alloc(64 * 1024 + 1, 1).toString("base64")}`;
+  const edge = `data:image/png;base64,${Buffer.alloc(64 * 1024, 1).toString("base64")}`;
+  assert.equal(store.renameSpace("usr_owner", space.id, { icon: edge }).icon, edge);
+  for (const icon of ["a".repeat(17), "a\u0007b", big, "data:text/html;base64,PGI+", "https://example.com/icon.png"]) {
+    assert.throws(() => store.renameSpace("usr_owner", space.id, { icon }), { code: "invalid-input" }, icon.slice(0, 20));
+  }
+  assert.equal(store.requireMembership("usr_owner", space.id).space.icon, edge);
+});
+
+test("an empty icon or colour clears the field and an absent one keeps it", (t) => {
+  const { store } = fixture(t);
+  const space = store.createSpace({ name: "Keep", ownerId: "usr_owner", icon: "★", color: "#aabbcc" });
+  assert.equal(space.icon, "★");
+  const renamed = store.renameSpace("usr_owner", space.id, { name: "Kept" });
+  assert.equal(renamed.icon, "★");
+  assert.equal(renamed.color, "#aabbcc");
+  const cleared = store.renameSpace("usr_owner", space.id, { icon: "", color: "" });
+  assert.equal(cleared.icon, undefined);
+  assert.equal(cleared.color, undefined);
+});
+
+test("only a Space admin may set the icon, and a colour must be hex", (t) => {
+  const { store } = fixture(t);
+  const space = store.createSpace({ name: "Team", ownerId: "usr_owner" });
+  store.addMember("usr_owner", space.id, "usr_alice", "member");
+  assert.throws(() => store.renameSpace("usr_alice", space.id, { icon: "★" }), (cause: unknown) => (cause as { code?: string }).code !== undefined);
+  assert.equal(store.requireMembership("usr_owner", space.id).space.icon, undefined);
+  for (const color of ["red", "#12", "#gggggg", "#123456789"]) {
+    assert.throws(() => store.renameSpace("usr_owner", space.id, { color }), { code: "invalid-input" }, color);
+  }
+});
+
+test("a largest-size icon still fits an idempotent operation, and a retry replays", (t) => {
+  const { store } = fixture(t);
+  const space = store.createSpace({ name: "Big", ownerId: "usr_owner" });
+  const edge = `data:image/png;base64,${Buffer.alloc(64 * 1024, 2).toString("base64")}`;
+  const operationId = "22222222-2222-4222-8222-222222222222";
+  const rename = (icon: string) => (store as unknown as { renameSpace(u: string, s: string, p: { icon: string }, o: { operationId: string }): { icon?: string } })
+    .renameSpace("usr_owner", space.id, { icon }, { operationId });
+  assert.equal(rename(edge).icon, edge);
+  assert.equal(rename(edge).icon, edge);
+  const other = `data:image/png;base64,${Buffer.alloc(64 * 1024, 3).toString("base64")}`;
+  assert.throws(() => rename(other), { code: "conflict" });
+});

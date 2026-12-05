@@ -73,7 +73,7 @@
   background: var(--surface-overlay);
   font-size: var(--font-meta);
 }
-.personal-coach-root .coach-steps [aria-current="step"] .coach-step-number { background: var(--accent-wash); color: var(--accent); }
+.personal-coach-root .coach-steps [aria-current="step"] .coach-step-number { background: var(--accent-wash); color: var(--accent-text); }
 .personal-coach-root .coach-preferences {
   display: grid;
   gap: var(--space-4);

@@ -1,0 +1,170 @@
+// reduceEvent family: permission/requested, permission/delegated, permission/resolved, …
+import type {
+  JsonObject,
+  SessionEvent,
+} from "@polyth/contracts";
+import type { ReduceContext } from "./context.ts";
+import { str, obj, strArr, touch } from "./helpers.ts";
+import type {
+  QuestionMsg,
+  RenderModel,
+} from "./types.ts";
+
+export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: ReduceContext): RenderModel {
+  switch (ev.type) {
+    case "permission/requested": {
+      const requestId = str(d, "requestId") ?? "";
+      if (!model.permissions.some((p) => p.requestId === requestId)) {
+        const rawPreview = obj(d, "preview") as { title?: unknown; lines?: unknown; risk?: unknown; reasons?: unknown; scopeCheck?: unknown } | undefined;
+        const riskRaw = rawPreview?.risk;
+        const risk: "low" | "medium" | "high" | undefined =
+          riskRaw === "low" || riskRaw === "medium" || riskRaw === "high" ? riskRaw : undefined;
+        const reasons = Array.isArray(rawPreview?.reasons)
+          ? rawPreview.reasons.filter((reason): reason is string => typeof reason === "string")
+          : [];
+        // The held request's chance travels with the preview, so the card can
+        // say "Outside the task · 86%" rather than only the reason.
+        const scopeProbability = (rawPreview?.scopeCheck as { probability?: unknown } | undefined)?.probability;
+        const scopeCheck = typeof scopeProbability === "number" && Number.isFinite(scopeProbability)
+          && scopeProbability >= 0 && scopeProbability <= 1 ? { probability: scopeProbability } : undefined;
+        const preview = rawPreview && typeof rawPreview.title === "string" && Array.isArray(rawPreview.lines)
+          ? {
+              title: rawPreview.title,
+              lines: rawPreview.lines.filter((l): l is string => typeof l === "string"),
+              ...(risk ? { risk } : {}),
+              ...(reasons.length ? { reasons } : {}),
+              ...(scopeCheck ? { scopeCheck } : {}),
+            }
+          : undefined;
+        const scopes = strArr(d, "allowedScopes").filter(
+          (s): s is "once" | "session" | "project" => s === "once" || s === "session" || s === "project",
+        );
+        model.permissions.push({
+          sessionId: ev.sessionId,
+          requestId,
+          permission: str(d, "permission") ?? "",
+          patterns: strArr(d, "patterns"),
+          tool: str(d, "tool"),
+          status: "pending",
+          time: ev.time,
+          ...(ev.producerPlugin === "composer-shell" || d.manual === true ? { manual: true } : {}),
+          ...(preview ? { preview } : {}),
+          ...(scopes.length > 0 ? { allowedScopes: scopes } : {}),
+          ...(str(d, "sourceSessionId") ? { sourceSessionId: str(d, "sourceSessionId") } : {}),
+        });
+      }
+      break;
+    }
+    case "permission/delegated": {
+      const p = model.permissions.find((x) => x.requestId === str(d, "requestId"));
+      if (p) p.delegated = true;
+      break;
+    }
+    case "permission/resolved": {
+      const requestId = str(d, "requestId") ?? "";
+      const p = model.permissions.find((x) => x.requestId === requestId);
+      if (p) {
+        p.status = "resolved";
+        const reply = str(d, "reply");
+        if (reply === "once" || reply === "always" || reply === "reject") p.reply = reply;
+        if (d.auto === true) p.auto = true; // policy-approved, no human click
+      }
+      break;
+    }
+    // The runtime no longer holds it: nothing can answer it now.
+    case "permission/expired": {
+      const p = model.permissions.find((x) => x.requestId === str(d, "requestId"));
+      if (p) p.status = "resolved";
+      break;
+    }
+    case "question/asked": {
+      const requestId = str(d, "requestId") ?? "";
+      if (!model.questions.some((q) => q.requestId === requestId)) {
+        const questions = Array.isArray(d.questions) ? (d.questions as JsonObject[]) : [];
+        model.questions.push({
+          sessionId: ev.sessionId,
+          requestId,
+          questions,
+          status: "pending",
+          time: ev.time,
+          ...(str(d, "sourceSessionId") && str(d, "sourceSessionId") !== ev.sessionId ? { sourceSessionId: str(d, "sourceSessionId") } : {}),
+        });
+        const sourceSessionId = str(d, "sourceSessionId");
+        model.messages.push({
+          kind: "question",
+          id: `question-${requestId || ev.id}`,
+          eventSeq: ev.seq,
+          requestId,
+          questions,
+          status: "pending",
+          ...(sourceSessionId && sourceSessionId !== ev.sessionId ? { sourceSessionId } : {}),
+          time: ev.time,
+        });
+      }
+      break;
+    }
+    case "question/answered":
+    case "question/expired": {
+      const requestId = str(d, "requestId") ?? "";
+      const status = ev.type === "question/expired" || d.rejected === true ? "rejected" : "answered";
+      const answers = obj(d, "answers");
+      const q = model.questions.find((x) => x.requestId === requestId);
+      if (q) {
+        q.status = status;
+        if (answers !== undefined) q.answers = answers;
+      }
+      const record = model.messages.find((message): message is QuestionMsg =>
+        message.kind === "question" && message.requestId === requestId && message.status === "pending");
+      if (record) {
+        record.status = status;
+        if (answers !== undefined) record.answers = answers;
+        if (status === "answered") {
+          record.answeredSeq = ev.seq;
+          record.answeredAt = ev.time;
+        }
+        touch(record);
+      }
+      break;
+    }
+    case "secret/requested": {
+      const requestId = str(d, "requestId") ?? "";
+      if (!model.secrets.some((secret) => secret.requestId === requestId)) {
+        model.secrets.push({
+          sessionId: ev.sessionId,
+          requestId,
+          handle: str(d, "handle") ?? "",
+          label: str(d, "label") ?? "",
+          purpose: str(d, "purpose"),
+          kind: str(d, "kind"),
+          ...(d.existing === true ? { existing: true } : {}),
+          status: "pending",
+          time: ev.time,
+        });
+      }
+      break;
+    }
+    case "secret/resolved":
+    case "secret/expired": {
+      // An expired form (its tool call ended) is closed, not saved: the card
+      // leaves instead of accepting a value the server can no longer store.
+      const requestId = str(d, "requestId") ?? "";
+      const secret = model.secrets.find((item) => item.requestId === requestId);
+      if (secret) {
+        secret.status = "resolved";
+        const action = ev.type === "secret/resolved" ? str(d, "action") : undefined;
+        if (action === "saved" || action === "dismissed") secret.action = action;
+      }
+      break;
+    }
+    case "session/compacted":
+    case "runtime/epoch-replaced": {
+      model.contextUsage = null;
+      model.contextEstimateAfterSeq = ev.seq;
+      model.contextResetAt = ev.time;
+      delete model.contextPressureLevel;
+      if (model.turn) delete model.turn.contextFull;
+      break;
+    }
+  }
+  return model;
+}

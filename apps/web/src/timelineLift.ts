@@ -32,7 +32,7 @@ export const TIMELINE_LIFT_ROW_SELECTOR =
 export const TIMELINE_LIFT_MIN_PX = 24;
 
 /** Long enough to read as motion, short enough that streaming catches up. */
-export const TIMELINE_LIFT_DURATION_MS = 240;
+const TIMELINE_LIFT_DURATION_MS = 240;
 /** Turn-end floor release: a longer, calmer glide into the composer edge. */
 export const TIMELINE_SETTLE_DURATION_MS = 360;
 

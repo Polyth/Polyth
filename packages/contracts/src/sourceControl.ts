@@ -145,6 +145,8 @@ export type SourceControlAccountOwner = "personal" | "service" | "installation";
 /** A person's commit identity (Profile → Git), stored outside every Space. */
 export interface PersonGitProfileDto {
   profile: (SourceControlCommitIdentity & { updatedAt: number }) | null;
+  /** Send back as `expectedRevision` to refuse a save over a newer profile. */
+  revision?: number;
   /** True when, without a profile, Polyth keeps the checkout's own Git
    *  configuration for this person (the instance owner on a local-trusted install). */
   usesInstallationFallback: boolean;

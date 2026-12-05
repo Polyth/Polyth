@@ -8,7 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-export interface CursorAuthReport {
+interface CursorAuthReport {
     loggedIn: boolean | "unknown";
     email?: string;
     /** When the stored session ends (epoch ms); signed-in reports only. */

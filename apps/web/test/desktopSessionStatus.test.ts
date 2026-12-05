@@ -11,7 +11,8 @@ test("desktop status shares the live chat column geometry", async () => {
   assert.match(header, /--sidebar-inline-size/);
   assert.match(header, /--header-leading-inline-end/);
   assert.match(header, /--header-trailing-inline-size/);
-  assert.match(header, /session && \(\s*<DesktopSessionStatus\s+showTrigger=\{showSessionStatus\}\s+leading=\{<SessionBack sessionId=\{session\.id\} presentation="bar" \/>\}\s+trailing=/);
+  // The way back leads the title; the Space's mark sits inside its capsule.
+  assert.match(header, /session && \(\s*<DesktopSessionStatus\s+showTrigger=\{showSessionStatus\}\s+leading=\{<SessionBack sessionId=\{session\.id\} presentation="bar" \/>\}(?:\s*\/\/[^\n]*\n)*\s*mark=\{<SpaceSwitcher \/>\}\s+trailing=/);
   assert.match(header, /<SessionHeaderStatus context=/);
   assert.match(rail,/--workspace-pane-inline-size/);
   assert.match(styles, /\.desktop-session-status[^}]+--sidebar-inline-size[^}]+--workspace-pane-inline-size/);
@@ -155,7 +156,8 @@ test("desktop and phone session titles use centered size roles", async () => {
   assert.match(styles, /\.mobile-session-selector\s*\{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, 1fr\);[^}]*font-size: var\(--font-session-title-compact\)/s);
   assert.match(styles, /\.mobile-session-title-row\s*\{[^}]*display: flex;[^}]*align-items: center;/s);
   assert.match(styles, /\.mobile-island-text\s*\{[^}]*text-align: center;/s);
-  assert.match(mobile, /<SessionHeaderStatus context=/);
+  assert.match(mobile, /<SessionHeaderStatus form="marks" context=/);
+  assert.match(mobile, /<SessionHeaderStatus form="words" context=/);
   // Tablet tools never scroll sideways: whole shortcuts fit, the rest is in More.
   assert.match(styles, /\.mobile-shortcut-track\s*\{[^}]*display: flex;/s);
   assert.doesNotMatch(styles, /\.mobile-shortcut-rail\s*\{[^}]*overflow-x: auto/s);

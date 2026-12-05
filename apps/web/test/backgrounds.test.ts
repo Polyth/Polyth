@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 import {
   BACKGROUND_PRESETS,
   DEFAULT_BACKGROUND_ID,
@@ -190,8 +191,11 @@ test("background and glass controls are wired into Appearance and the held-Shift
     /\.stage-new\s*\{[^}]*background:\s*transparent;/s,
     "New Chat must not cover the selected workspace background with an opaque stage",
   );
-  assert.match(index, /apple-mobile-web-app-status-bar-style" content="black-translucent"/,
-    "the initial standalone iOS shell is edge-to-edge");
+  // Newer iOS lays a system blur over the top of an installed web app whose
+  // page runs under the status bar (black-translucent); it blurred the phone
+  // shell's floating islands and no page content removes it.
+  assert.match(index, /apple-mobile-web-app-status-bar-style" content="default"/,
+    "the installed iOS web app keeps the status bar opaque, above the page");
   assert.match(index, /polyth\.background\.v1/,
     "the installed web app seeds its system-owned status strip from the saved workspace background before first paint");
   assert.match(index, /--app-system-bar-color/,
@@ -201,10 +205,8 @@ test("background and glass controls are wired into Appearance and the held-Shift
     assert.ok(index.includes(preset.systemBar.dark), preset.systemBar.dark);
     assert.ok(index.includes(preset.systemBar.light), preset.systemBar.light);
   }
-  assert.match(theme, /apple-mobile-web-app-status-bar-style[^;]+[\s\S]*?setAttribute\("content", "black-translucent"\)/,
-    "light-theme changes must not restore an opaque iOS status-bar band");
-  assert.doesNotMatch(theme, /apple-mobile-web-app-status-bar-style[^;]+[\s\S]*?\?\s*"black-translucent"\s*:\s*"default"/,
-    "status-bar translucency must not depend on dark appearance");
+  assert.doesNotMatch(theme, /meta\[name="apple-mobile-web-app-status-bar-style"\]/,
+    "theme changes leave the install-time status-bar style alone");
   assert.match(styles, /backdrop-filter:\s*blur\(var\(--material-glass-blur\)\)\s*saturate\(var\(--material-glass-saturation\)\)/);
   assert.match(await read("../src/backgrounds.ts"), /--app-system-bar-color[\s\S]*?meta\[name="theme-color"\]/,
     "runtime background changes keep both document-canvas tint and browser-owned chrome in sync");
@@ -236,10 +238,9 @@ test("the project rail is a transparent cutout of sidebar glass, not a second pa
 });
 
 test("the collapsed project-session peek opens as its own panel in the selected material", async () => {
-  const [styles, liquidGlass, macos, fluent] = await Promise.all([
+  const [styles, liquidGlass, fluent] = await Promise.all([
     readFile(new URL("../src/styles.css", import.meta.url), "utf8"),
     readFile(new URL("../src/liquidGlassTheme.css", import.meta.url), "utf8"),
-    readFile(new URL("../src/macosTheme.css", import.meta.url), "utf8"),
     readFile(new URL("../src/fluentTheme.css", import.meta.url), "utf8"),
   ]);
   const peek = styles.match(/\.sidebar-sessions-peek\s*\{([^}]*)\}/)?.[1] ?? "";
@@ -273,12 +274,12 @@ test("the collapsed project-session peek opens as its own panel in the selected 
   );
   // The recipes' overlay rules round every corner; the peek takes the contour
   // from the shared rules instead, so its bottom stays square in every style.
-  for (const [name, recipe] of [["liquid-glass", liquidGlass], ["macos", macos], ["fluent", fluent]] as const) {
+  for (const [name, recipe] of [["liquid-glass", liquidGlass], ["fluent", fluent]] as const) {
     assert.doesNotMatch(recipe, /\.sidebar-sessions-peek/, `${name} leaves the peek to the shared contour rules`);
   }
   assert.match(
     styles,
-    /body\[data-hide-borders="true"\] :is\([^{]*\.sidebar-sessions-peek[^{]*\):not\(:focus-visible\) \{\s*border-color: var\(--contour\) !important;/s,
+    /body\[data-hide-borders="true"\] :is\([^{]*\.sidebar-sessions-peek[^{]*\):not\(:focus-visible\) \{\s*border-color: var\(--contour\);/s,
     "the peek keeps its contour under Hide interface borders",
   );
   assert.match(
@@ -288,8 +289,18 @@ test("the collapsed project-session peek opens as its own panel in the selected 
   );
   assert.match(
     styles,
-    /body\[data-glass="off"\][^{]*:is\([\s\S]*?\.sidebar-sessions-peek[\s\S]*?\)\s*\{[^}]*backdrop-filter:\s*none !important;/s,
+    /body\[data-glass="off"\][^{]*:is\([\s\S]*?\.sidebar-sessions-peek[\s\S]*?\)\s*\{[^}]*backdrop-filter:\s*none;/s,
     "glass-off keeps the peek opaque and unfiltered",
+  );
+  assertInAppearanceLayer(
+    styles,
+    /body\[data-glass="off"\][^{]*:is\([^{}]*\.sidebar-sessions-peek[^{}]*\)\s*\{\s*-webkit-backdrop-filter:\s*none;\s*backdrop-filter:\s*none;/,
+    "the glass-off peek reset sits in the appearance layer",
+  );
+  assertInAppearanceLayer(
+    styles,
+    /body\[data-hide-borders="true"\] :is\([^{]*\.sidebar-sessions-peek[^{]*\):not\(:focus-visible\) \{\s*border-color: var\(--contour\);/s,
+    "the peek contour sits in the appearance layer",
   );
 });
 
@@ -392,7 +403,13 @@ test("phone navigation glass keeps a visible conversation silhouette", async () 
   const floatingChrome = styles.match(/body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) :is\(\s*\.composer\.composer-simple\.composer-mobile \.ui-glass-dock\.composer-card,\s*\.mobile-session-floats \.ui-glass-island:not\(\[data-attention\]\)\s*\)\s*\{(?<body>[^}]*)\}/s)?.groups?.body;
   assert.ok(floatingChrome, "the composer and the top islands share one floating-chrome rule");
   assert.doesNotMatch(floatingChrome, /--material-glass-mobile-chrome/);
-  assert.match(floatingChrome, /background-clip: padding-box !important/);
+  // The clip keeps the contour compositing over the page, not the card's own glass;
+  // it travels with the fill in the appearance layer, without !important.
+  assertInAppearanceLayer(
+    styles,
+    /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) :is\(\s*\.composer\.composer-simple\.composer-mobile \.ui-glass-dock\.composer-card,\s*\.mobile-session-floats \.ui-glass-island:not\(\[data-attention\]\)\s*\)\s*\{[^}]*background-clip: padding-box;/s,
+    "the floating chrome clip sits in the appearance layer",
+  );
   assert.doesNotMatch(styles, /\.mobile-session-floats \.ui-glass-island[^{}]*\{[^}]*border-color:\s*transparent/);
 
   const destinations = styles.match(/body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\)\s*:is\(\s*\.mobile-navigator,\s*\.workspace-panel-sheet\.sheet,\s*\.widget-choice-menu\.catalog-picker-menu,\s*\.widget-menu-single\.catalog-picker,\s*\.ui-menu-sheet-custom:has\(\.catalog-picker\)\s*\)\s*\{(?<body>[^}]*)\}/s)?.groups?.body;

@@ -125,7 +125,7 @@ export function validateRemoteAccessPolicy(
 
 export const CORE_REMOTE_ACCESS: RemoteAccessPolicy = {
   routeScopes: [
-    "agents", "auth", "cli", "core", "folders", "health", "labels", "models", "notifications", "native-push",
+    "agents", "auth", "cli", "core", "folders", "health", "labels", "models", "notifications", "native-push", "notification-sounds",
     "package-assets", "packages", "projects", "providers", "runtime", "search", "sessions", "settings",
     "sharing", "spaces",
   ],
@@ -202,6 +202,12 @@ export const CORE_REMOTE_ACCESS: RemoteAccessPolicy = {
     // The phone's Live Activity: its relay claim and the chat its island shows.
     { methods: ["GET"], path: "/api/native-push/live-activity", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: false },
     { methods: ["POST", "PUT", "DELETE"], path: "/api/native-push/live-activity", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },
+    // The person's own voice cues and uploaded sounds: the phone downloads the cues to play on a push.
+    { methods: ["GET"], path: "/api/notification-sounds", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: false },
+    { methods: ["GET"], path: "/api/notification-sounds/audio/:sound", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: false },
+    { methods: ["PUT", "DELETE"], path: "/api/notification-sounds/:kind", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },
+    { methods: ["POST"], path: "/api/notification-sounds/uploads", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },
+    { methods: ["DELETE"], path: "/api/notification-sounds/uploads/:sound", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },
     { methods: ["GET"], path: "/api/packages", capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: false },
     // The native app's mirror of /packages-manifest.json and /packages/<id>/<file>
     // (its bundled shell cannot serve the host's package bundles). Same read
@@ -254,7 +260,7 @@ export interface OwnedRemotePolicy {
   policy: RemoteAccessPolicy;
 }
 
-export interface RemoteRuleMatch {
+interface RemoteRuleMatch {
   owner: string;
   rule: RemoteHttpRule;
 }

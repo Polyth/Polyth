@@ -59,19 +59,25 @@ test("sidebar geometry links worktree and session type while density controls ro
     "--nav-meta-size",
     "--nav-gutter: 8px",
     "--nav-glyph-inset: 8px",
-    "--nav-text-inset: 32px",
+    "--nav-text-inset: max(32px,",
     "--nav-indent-project: var(--nav-glyph-inset)",
     "--nav-indent-worktree: var(--nav-glyph-inset)",
     "--nav-indent-session: var(--nav-glyph-inset)",
   ]) assert.ok(css.includes(variable), `${variable} is part of the sidebar geometry contract`);
 
   assert.match(css, /--nav-project-size:\s*var\(--subheader-font-size,\s*16px\)/);
-  assert.match(css, /--nav-branch-size:\s*calc\(var\(--nav-session-size\) \+ 1px\)/,
-    "worktree names are exactly 1px larger than session names");
+  // The folder keeps its ratio to the project name and the text axis keeps
+  // its air after the folder, so a large Project names size never runs the
+  // name into its mark; at the default 16px the axis is the 32px it was.
+  assert.match(css, /--nav-project-glyph:\s*clamp\(14px, calc\(var\(--nav-project-size\) \* 1\.0625\), 30px\);/);
+  assert.match(css, /--nav-text-inset:\s*max\(32px, calc\(var\(--nav-glyph-inset\) \+ var\(--nav-project-glyph\) \+ 7px\)\);/);
+  assert.match(css, /\.project-card > \.project-glyph > svg \{\s*width: var\(--nav-project-glyph\);\s*height: var\(--nav-project-glyph\);/);
+  assert.match(css, /--nav-branch-size:\s*var\(--nav-session-size\);/,
+    "worktree names share the session size: a worktree groups chats, it is not a heading over the project");
   assert.match(css, /--nav-session-size:\s*var\(--ui-font-size,\s*15px\)/,
     "session titles respect the selected general text size");
-  assert.match(css, /\.session-worktree-toggle\s*\{[\s\S]*?font-size:\s*var\(--nav-branch-size\);[\s\S]*?font-weight:\s*600;/,
-    "worktree names retain semibold emphasis");
+  assert.match(css, /\.session-worktree-toggle\s*\{[\s\S]*?font-size:\s*var\(--nav-branch-size\);[\s\S]*?font-weight:\s*500;/,
+    "worktree names take one weight step over a chat title, below the project's");
   assert.match(css, /--nav-meta-size:\s*var\(--font-meta\)/);
   assert.match(css, /\.session-status-zone\s*\{[\s\S]*?font-size:\s*calc\(var\(--nav-session-size\) \* \.86\)/,
     "session counters scale proportionally with the title size");
@@ -145,12 +151,17 @@ test("sidebar geometry links worktree and session type while density controls ro
   for (const density of ["compact", "balanced", "comfortable"]) {
     assert.match(css, new RegExp(`(?:html|body)\\[data-density="${density}"\\] \\.sidebar`));
   }
-  assert.match(css, /html\[data-density="compact"\] \.sidebar,[\s\S]*?--nav-row-project:\s*36px;[\s\S]*?--nav-row-branch:\s*32px;[\s\S]*?--nav-row-session:\s*30px;/,
-    "compact density substantially tightens every row in the project tree");
-  assert.match(css, /html\[data-density="balanced"\] \.sidebar,[\s\S]*?--nav-row-project:\s*38px;[\s\S]*?--nav-row-branch:\s*34px;[\s\S]*?--nav-row-session:\s*32px;/,
-    "balanced density remains compact");
-  assert.match(css, /html\[data-density="comfortable"\] \.sidebar,[\s\S]*?--nav-row-project:\s*40px;[\s\S]*?--nav-row-branch:\s*36px;[\s\S]*?--nav-row-session:\s*34px;/,
-    "comfortable density adds only a small amount of breathing room");
+  // Each density's row height is a floor; past the default text sizes a row
+  // grows with its line, so larger text keeps the density's air.
+  const rowsAt = (project: number, branch: number, session: number) => new RegExp([
+    `--nav-row-project:\\s*max\\(${project}px, calc\\(var\\(--nav-project-size\\) \\* 1\\.25 \\+ ${project - 20}px\\)\\);`,
+    `--nav-row-branch:\\s*max\\(${branch}px, calc\\(var\\(--nav-branch-size\\) \\* 1\\.3 \\+ ${branch - 19.5}px\\)\\);`,
+    `--nav-row-session:\\s*max\\(${session}px, calc\\(var\\(--nav-session-size\\) \\* 1\\.3 \\+ ${session - 19.5}px\\)\\);`,
+  ].join("[\\s\\S]*?"));
+  const densityRule = (density: string) => css.slice(css.indexOf(`html[data-density="${density}"] .sidebar,`)).split("\n}")[0] ?? "";
+  assert.match(densityRule("compact"), rowsAt(32, 28, 26), "compact density substantially tightens every row in the project tree");
+  assert.match(densityRule("balanced"), rowsAt(38, 34, 32), "balanced density remains compact");
+  assert.match(densityRule("comfortable"), rowsAt(40, 36, 34), "comfortable density adds only a small amount of breathing room");
   assert.match(css, /\.session-row-body\s*\{[\s\S]*?grid-template-columns:\s*var\(--session-lead-size\) minmax\(0,\s*1fr\) max-content/,
     "a fixed state column leads; the status column grows to fit workflow badges and timers");
   assert.match(css, /\.session-row-body\s*\{[\s\S]*?pointer-events:\s*none;/,
@@ -181,10 +192,9 @@ test("search results are flat and retain project and worktree context", async ()
 });
 
 test("the highlight pill hugs the title when the state column is empty, and a resting pin fills that column", async () => {
-  const [styles, fluent, macos, liquid, looks, sessions, lead] = await Promise.all([
+  const [styles, fluent, liquid, looks, sessions, lead] = await Promise.all([
     source("../src/styles.css"),
     source("../src/fluentTheme.css"),
-    source("../src/macosTheme.css"),
     source("../src/liquidGlassTheme.css"),
     source("../src/shellLooks.css"),
     source("../src/components/sidebar/SessionList.tsx"),
@@ -219,11 +229,12 @@ test("the highlight pill hugs the title when the state column is empty, and a re
   // OS styles and looks restyle the pill's paint, never its start; Fluent's
   // accent bar follows the same start.
   assert.match(fluent, /\.session-row\.active \.session-btn::after\s*\{[^}]*inset-inline-start:\s*var\(--session-pill-start\);/);
-  for (const css of [fluent, macos, liquid, looks]) {
+  for (const css of [fluent, liquid, looks]) {
     assert.doesNotMatch(css, /\.session-btn::before\s*\{[^}]*inset/, "a theme never moves the pill start");
   }
-  // The pin is a state-column mark, quiet accent; looks keep it in quiet ink.
-  assert.match(styles, /\.session-lead-pin\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*color:\s*color-mix\(in oklab, var\(--accent\) 65%, var\(--muted\)\);/);
+  // The pin is a state-column mark in faint ink (pinning is a place, not a
+  // state, so it never takes accent); looks keep it in their quiet ink.
+  assert.match(styles, /\.session-lead-pin\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*color:\s*var\(--faint\);/);
   // Sized like the old trailing pin, centred in the column: quieter than a live mark.
   assert.match(styles, /\.session-lead-pin svg\s*\{\s*width:\s*calc\(var\(--icon-sm\) - 3px\);\s*height:\s*calc\(var\(--icon-sm\) - 3px\);\s*\}/);
   assert.match(looks, /:is\(\.session-pinned-divider, \.session-lead-pin, \.mobile-nav-lead-pin\)\s*\{\s*color:\s*var\(--look-ink-quiet\);/);

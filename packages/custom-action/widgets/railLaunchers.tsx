@@ -58,7 +58,7 @@ function ActionMark({ host, actionId, size = 15, strokeWidth = 1.8 }: MarkProps 
 
 /** Press from a rail: the same rules as a tile, with a result card standing
  *  in for the tile's run sheet. */
-export function pressFromRail(host: WebPackageHost, actionId: string): void {
+function pressFromRail(host: WebPackageHost, actionId: string): void {
   const snapshot = getSnapshot();
   const action = snapshot.actions.find((item) => item.id === actionId);
   if (!action) return;
@@ -74,7 +74,7 @@ export function pressFromRail(host: WebPackageHost, actionId: string): void {
     return;
   }
   if (view.state === "starting") return;
-  void startAction(action, { projectId, sessionId: state.activeSessionId }, { card: true }).catch((cause) => {
+  void startAction(action, { projectId, sessionId: state.workspaceSessionId }, { card: true }).catch((cause) => {
     host.errors.show?.(host.errors.friendly(tr("customaction.error.start", { name: action.name }), cause));
   });
 }

@@ -28,7 +28,7 @@ export const MAX_HANDOFF_IMAGES = 16;
 /** Image types agent engines take as pictures. */
 const SESSION_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
-export interface TaskHandoffImages extends TaskPromptImages {
+interface TaskHandoffImages extends TaskPromptImages {
   attachments: AttachmentRef[];
   attached: string[];
   missing: Array<{ name: string; reason: string }>;

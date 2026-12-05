@@ -7,7 +7,7 @@ let pending: string | null = null;
 const listeners = new Set<() => void>();
 
 /** Hand the Planner pane one task to show. */
-export function requestPlannerTask(taskId: string): void {
+function requestPlannerTask(taskId: string): void {
   pending = taskId;
   for (const listener of listeners) listener();
 }

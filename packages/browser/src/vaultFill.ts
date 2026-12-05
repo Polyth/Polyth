@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-export type BrowserVaultFillDecision = "allow" | "allow-always" | "deny";
-export type BrowserVaultFillOutcome =
+type BrowserVaultFillDecision = "allow" | "allow-always" | "deny";
+type BrowserVaultFillOutcome =
   | "allow"
   | "allow-always"
   | "auto-allow"
@@ -38,7 +38,7 @@ export interface BrowserVaultFillBroker {
   cancelAll(): void;
 }
 
-export interface BrowserVaultFillBrokerOptions {
+interface BrowserVaultFillBrokerOptions {
   timeoutMs?: number;
   now?: () => number;
   onRequested?(request: BrowserVaultFillRequest): void | Promise<void>;

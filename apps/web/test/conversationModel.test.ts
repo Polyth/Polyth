@@ -10,6 +10,7 @@ import {
   participantsFromGrants,
   startSessionPayload,
   toggleSelectedSeq,
+  startRoutePayload,
 } from "../src/conversationModel.ts";
 import { conversationPeople } from "../src/conversations.ts";
 
@@ -110,4 +111,20 @@ test("Space people exclude the reader and fall back to ids when names are missin
     { userId: "u-alice", name: "Alice" },
     { userId: "u-bob", name: "u-bob" },
   ]);
+});
+
+test("a started session asks for the picked model's agent, a picked agent alone, or nothing", () => {
+  const model = { providerID: "fixture", modelID: "fixture-model" };
+  // Nothing picked: the project's route decides.
+  assert.deepEqual(startRoutePayload({ shownHarnessId: "opencode" }), {});
+  // An agent tab alone: that agent's default model.
+  assert.deepEqual(startRoutePayload({ pinnedHarnessId: "pi", shownHarnessId: "pi" }), { harness: { mode: "pinned", harnessId: "pi" } });
+  // A model from the shown list runs on the shown agent.
+  assert.deepEqual(startRoutePayload({ model, shownHarnessId: "opencode" }),
+    { model, harness: { mode: "pinned", harnessId: "opencode" } });
+  // A model found under another agent brings that agent, whatever is shown.
+  assert.deepEqual(startRoutePayload({ model: { ...model, variant: "high", harnessId: "pi" }, shownHarnessId: "opencode" }),
+    { model: { ...model, variant: "high" }, harness: { mode: "pinned", harnessId: "pi" } });
+  // No agent known at all: the model alone.
+  assert.deepEqual(startRoutePayload({ model }), { model });
 });

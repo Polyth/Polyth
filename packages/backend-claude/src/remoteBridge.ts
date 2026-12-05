@@ -26,10 +26,10 @@ import {
   type WorkspaceToolCall,
 } from "@polyth/permissions/workspace-policy";
 
-export const BRIDGED_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"] as const;
-export type BridgedHookEvent = (typeof BRIDGED_HOOK_EVENTS)[number];
+const BRIDGED_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"] as const;
+type BridgedHookEvent = (typeof BRIDGED_HOOK_EVENTS)[number];
 
-export interface BridgedHook {
+interface BridgedHook {
   event: BridgedHookEvent;
   command: string;
   timeoutMs: number;
@@ -39,14 +39,14 @@ export interface BridgedHook {
   condition?: string;
 }
 
-export interface BridgedSkill {
+interface BridgedSkill {
   name: string;
   description: string;
   /** Absolute path of its SKILL.md on the host. */
   file: string;
 }
 
-export interface BridgedHookOutcome {
+interface BridgedHookOutcome {
   /** A hook refused: the tool call or prompt must not go ahead. */
   block?: string;
   /** A hook wants a person to decide. */

@@ -99,7 +99,7 @@ const parseShell = (text: string): Record<string, string> => Object.fromEntries(
   text.split(/\r?\n/).map((line) => line.split("=")).filter((pair) => pair.length === 2).map(([k, v]) => [k!.trim(), v!.trim()]),
 );
 
-export interface LinuxDriverOptions {
+interface LinuxDriverOptions {
   env?: NodeJS.ProcessEnv;
   run?: CommandRunner;
   /** Override helper paths, for tests that bring their own binaries. */

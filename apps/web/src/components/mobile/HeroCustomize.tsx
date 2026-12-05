@@ -37,10 +37,8 @@ import {
   duplicateHeroBoardItem,
   heroItemSizes,
   heroItemsFor,
-  heroOrder,
   moveHeroEntry,
   removeHeroBoardItem,
-  setHeroBoard,
   updateHeroBoard,
   updateHeroBoardItem,
   type HeroBoardItem,
@@ -135,7 +133,7 @@ function CustomizeRow({
             switch stays the one accessible control. */}
         <span className="hero-customize-text" onClick={() => { if (!disabled) onChange(!checked); }}>
           <span className="hero-customize-title" id={labelId}>{title}</span>
-          {detail && <span className="hero-customize-detail">{detail}</span>}
+          {detail && <span className="hero-customize-detail ui-meta">{detail}</span>}
         </span>
         {tools && <span className="hero-customize-tools">{tools}</span>}
         <Switch checked={checked} onChange={onChange} labelledBy={labelId} disabled={disabled} />
@@ -223,7 +221,7 @@ function HeroAppsOptions({ prefs }: { prefs: HeroAppsPrefs }) {
     <div className="hero-apps-editor">
       <p className="hero-apps-editor-caption">{tr("workspace.herocustomize.appsPinned")}</p>
       {pinned.length === 0 ? (
-        <p className="hero-apps-editor-empty">{tr("workspace.herocustomize.appsEmpty")}</p>
+        <p className="hero-apps-editor-empty ui-meta">{tr("workspace.herocustomize.appsEmpty")}</p>
       ) : (
         <ul
           className="hero-apps hero-apps--edit"
@@ -348,7 +346,7 @@ function HeroAddWidget({ widgets, items, onAdded }: {
                   <span className="hero-customize-icon" aria-hidden="true"><WidgetGlyph widget={widget} /></span>
                   <span className="hero-customize-text">
                     <span className="hero-customize-title">{widget.title}</span>
-                    {widget.description && <span className="hero-customize-detail">{widget.description}</span>}
+                    {widget.description && <span className="hero-customize-detail ui-meta">{widget.description}</span>}
                   </span>
                   <Button size="sm" iconStart={added ? undefined : PlusIcon} disabled={added} onClick={() => add(widget)}>
                     {added ? tr("workspace.herocustomize.added") : tr("workspace.herocustomize.add")}
@@ -494,7 +492,7 @@ function HeroCustomizePanel({ projectId, onClose, startAdding = false }: {
 
   return (
     <div className="hero-customize">
-      <p className="hero-customize-sub">{tr("workspace.herocustomize.subtitle")}</p>
+      <p className="hero-customize-sub ui-meta">{tr("workspace.herocustomize.subtitle")}</p>
       <Section title={tr("workspace.herocustomize.screen")} listRef={sortable.listRef} dragging={sortable.dragging !== null}>
         <CustomizeRow
           icon={<Icon icon={QuoteIcon} size="sm" />}
@@ -660,7 +658,7 @@ function HeroCustomizePanel({ projectId, onClose, startAdding = false }: {
               <span className="hero-customize-icon" aria-hidden="true"><Icon icon={ViewOptionsIcon} size="sm" /></span>
               <span className="hero-customize-text">
                 <span className="hero-customize-title">{tr("workspace.herocustomize.composerButtons")}</span>
-                <span className="hero-customize-detail">{tr("workspace.herocustomize.composerButtonsDetail")}</span>
+                <span className="hero-customize-detail ui-meta">{tr("workspace.herocustomize.composerButtonsDetail")}</span>
               </span>
               <Button size="sm" onClick={() => { onClose(); requestMobileRailEdit(); }}>{tr("workspace.herocustomize.arrange")}</Button>
             </div>
@@ -710,10 +708,12 @@ function HeroCustomizeActions({ projectId }: { projectId: string | null }) {
   );
 }
 
-/** The new chat's pencil, pinned to the hero's top-right corner. It is a
- *  customization-zone trigger: hidden at rest, shown by Shift over the screen
- *  or the workspace Edit mode. It also hosts the panel the touch edit mode
- *  opens, so it is mounted in every shell. */
+/** The new chat's zone bar, centred under the framed content column: Add
+ *  widget and the labelled Customize button. It is a customization-zone
+ *  trigger: hidden at rest, shown by Shift over the screen or the workspace
+ *  Edit mode (touch long-presses into its own edit mode instead). It also
+ *  hosts the panel the touch edit mode opens, so it is mounted in every
+ *  shell. */
 export function HeroCustomizeButton() {
   const request = useHeroPanel();
   const open = request !== false;
@@ -727,17 +727,30 @@ export function HeroCustomizeButton() {
   const title = tr("workspace.herocustomize.title");
   return (
     <>
-      <IconButton
-        className="hero-customize-trigger zone-customize-trigger"
-        icon={EditIcon}
-        size="sm"
-        variant="ghost"
-        label={title}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-customized={customized ? "true" : undefined}
-        onClick={() => setOpen(!open)}
-      />
+      <div
+        className="hero-zone-bar zone-customize-trigger"
+        role="toolbar"
+        aria-label={tr("workspace.herocustomize.editing")}
+        data-open={open ? "true" : undefined}
+      >
+        <Button
+          className="hero-zone-add"
+          size="sm"
+          variant="ghost"
+          iconStart={PlusIcon}
+          onClick={() => openHeroPanel("add")}
+        >{tr("workspace.herocustomize.addWidget")}</Button>
+        <Button
+          className="hero-customize-trigger"
+          size="sm"
+          variant="ghost"
+          iconStart={EditIcon}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          data-customized={customized ? "true" : undefined}
+          onClick={() => setOpen(!open)}
+        >{title}</Button>
+      </div>
       <ResponsiveOverlay
         open={open}
         onClose={() => setOpen(false)}

@@ -172,7 +172,7 @@ function notifyOutcome(job: HarnessInstallDto): void {
 
 /** Installs this project would follow, one per harness. A server without the
  *  route reports none. */
-export async function loadHarnessInstalls(projectId?: string | null): Promise<void> {
+async function loadHarnessInstalls(projectId?: string | null): Promise<void> {
     const rows = await api.get<HarnessInstallDto[]>(`/api/harnesses/installs${query(projectId)}`).catch(() => [] as HarnessInstallDto[]);
     const key = projectKey(projectId);
     const previous = snapshot.projects.get(key) ?? empty;

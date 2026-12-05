@@ -26,7 +26,7 @@ export interface PaneWindowState {
   previousMode: PanePreviousMode;
 }
 
-export type PaneWindowTransition =
+type PaneWindowTransition =
   | { type: "toggle-fullscreen" }
   | { type: "toggle-pin" }
   | { type: "escape" }

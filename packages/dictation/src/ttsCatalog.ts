@@ -8,7 +8,9 @@ export type TtsProviderId =
   | "elevenlabs"
   | "google"
   | "polly"
-  | "gradium";
+  | "gradium"
+  | "azure"
+  | "cartesia";
 
 export interface TtsProviderInfo {
   id: TtsProviderId;
@@ -62,6 +64,24 @@ export const TTS_PROVIDERS: readonly TtsProviderInfo[] = [
     defaultModel: "", defaultVoice: "YTpq7expH9539ERJ", defaultApiKeyEnv: "GRADIUM_API_KEY", defaultSecretKeyEnv: "", defaultRegion: "",
     maxChars: 5_000, freeTier: "45,000 credits",
   },
+  {
+    // Voices: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts
+    // One request makes at most 10 minutes of audio (longer is cut):
+    // https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits
+    // Free allowance: https://azure.microsoft.com/en-us/pricing/details/speech/
+    // No default region: a key only works in the region it was made for.
+    id: "azure", label: "Azure Speech", needsBaseUrl: false, needsSecret: false, needsRegion: true,
+    defaultModel: "", defaultVoice: "en-US-AvaMultilingualNeural", defaultApiKeyEnv: "AZURE_SPEECH_KEY", defaultSecretKeyEnv: "", defaultRegion: "",
+    maxChars: 3_000, freeTier: "0.5M neural characters / month",
+  },
+  {
+    // Model and voice (Skylar): https://docs.cartesia.ai/build-with-cartesia/tts-models/latest
+    // Free allowance: https://cartesia.ai/pricing
+    // No transcript limit is published; this one is Polyth's own bound.
+    id: "cartesia", label: "Cartesia", needsBaseUrl: false, needsSecret: false, needsRegion: false,
+    defaultModel: "sonic-3.6", defaultVoice: "db6b0ed5-d5d3-463d-ae85-518a07d3c2b4", defaultApiKeyEnv: "CARTESIA_API_KEY", defaultSecretKeyEnv: "", defaultRegion: "",
+    maxChars: 3_000, freeTier: "20,000 credits / month",
+  },
 ];
 
 const BY_ID = new Map(TTS_PROVIDERS.map((provider) => [provider.id, provider]));
@@ -71,5 +91,6 @@ export const isTtsProviderId = (value: unknown): value is TtsProviderId =>
 
 export const ttsProviderInfo = (id: TtsProviderId): TtsProviderInfo => BY_ID.get(id) ?? TTS_PROVIDERS[0]!;
 
-/** AWS region names such as `us-east-1` or `ap-southeast-2`. */
+/** AWS region names such as `us-east-1` or `ap-southeast-2`. Azure has its own
+ *  fixed list (`azureRegions.ts`). */
 export const TTS_REGION_PATTERN = /^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/;

@@ -24,16 +24,16 @@ interface StatusEntry {
 }
 
 /** While a view is open, or while a turn runs and nothing reports activity. */
-export const GIT_STATUS_VIEW_POLL_MS = 2_500;
-export const GIT_STATUS_TURN_POLL_MS = 15_000;
+const GIT_STATUS_VIEW_POLL_MS = 2_500;
+const GIT_STATUS_TURN_POLL_MS = 15_000;
 /** A read that follows reported activity waits for the burst to settle. */
-export const GIT_STATUS_ACTIVITY_DELAY_MS = 1_000;
+const GIT_STATUS_ACTIVITY_DELAY_MS = 1_000;
 /** A slow `git status` (a big tree, a synced folder, a scanned disk) spaces
  *  itself out instead of keeping the machine busy with one process after another. */
 const SLOW_READ_FACTOR = 10;
 const SLOWEST_POLL_MS = 60_000;
 
-export interface GitSourceControlContext {
+interface GitSourceControlContext {
   label: string;
   provider: "github" | "gitlab" | "generic";
   source: "repository" | "project" | "global" | "system";

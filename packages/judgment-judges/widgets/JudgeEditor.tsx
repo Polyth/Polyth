@@ -1,17 +1,21 @@
 // One judge, opened from the list or started from a template: a detail view
 // with its three facts at the top (when, asks, does), then the settings in
 // that order, the rarely changed ones folded under "More settings", and a
-// backtest for a saved turn judge. Nothing is saved until Save.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+// backtest for a saved turn judge. A saved judge saves itself as it changes
+// (`SavedJudgeEditor`); a new one exists only after "Add judge".
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createApiTransport } from "@polyth/web-sdk";
 import { getLocale, tr } from "@polyth/web/i18n";
 import { BackIcon, Badge, Button, Checkbox, Icon, Notice, Select, ShieldIcon, TextInput, Textarea } from "@polyth/web/ui";
-import { CheckGroup, DisclosureRow, FormField, ItemList, NumberField, Row, SaveBar, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
+import {
+  CheckGroup, DisclosureRow, ErrorState, FormField, ItemList, NumberField, Row, Section, Seg, SettingsConflictNote, useSettingsDocument,
+  type SettingsDocumentSpec,
+} from "../../../apps/web/src/components/settings/parts.tsx";
 import {
   approvesRequest, blankJudge, DEFAULT_DAILY_CAP, DESCRIPTION_MAX, DISPLAY_EFFECTS, EVIDENCE_CHARS, EVIDENCE_PICKS, FOLLOW_UP_MAX, isAction, MAX_BACKTEST,
-  MAX_DAILY_CAP, MAX_ROUTES, MESSAGE_MAX, MESSAGE_PRESETS, parseRouteKey, ROUNDS, TRIGGER_EFFECTS, TRIGGER_EVIDENCE,
-  type ActionKind, type ApprovalLevel, type BacktestResult, type DisplayEffectKind, type EvidencePick, type JudgeEffect, type JudgeFire, type JudgeInput,
-  type JudgeQuestion, type JudgeRouteOption, type JudgeRoutesSnapshot, type JudgeTrigger, type JudgeUsage,
+  MAX_DAILY_CAP, MAX_ROUTES, MESSAGE_MAX, MESSAGE_PRESETS, parseRouteKey, ROUNDS, TRIGGER_EFFECTS, TRIGGER_EVIDENCE, validateJudgeInput,
+  type ActionKind, type ApprovalLevel, type BacktestResult, type DisplayEffectKind, type EvidencePick, type JudgeDefinition, type JudgeEffect, type JudgeFire,
+  type JudgeInput, type JudgeQuestion, type JudgeRouteOption, type JudgeRoutesSnapshot, type JudgeTrigger, type JudgeUsage, type JudgesSnapshot,
 } from "../src/types.ts";
 import { judgeErrorMessage } from "./judgeErrors.ts";
 import { JudgeGlance, judgeCategory, judgeIcon, JudgeTile } from "./judgeKinds.tsx";
@@ -40,7 +44,7 @@ const DISPLAY_COPY: Record<DisplayEffectKind, { label: string; description: stri
   "suggest-follow-up": copy("judgesui.dispFollowLabel", "judgesui.dispFollowDesc"),
 };
 /** Actions in the person's words: what the judge will do with their access. */
-export const ACTION_COPY: Record<ActionKind, { label: string; description: string; short: string }> = {
+const ACTION_COPY: Record<ActionKind, { label: string; description: string; short: string }> = {
   "send-message": { ...copy("judgesui.actSendLabel", "judgesui.actSendDesc"), get short() { return tr("judgesui.actSendShort"); } },
   "merge-isolated": { ...copy("judgesui.actMergeLabel", "judgesui.actMergeDesc"), get short() { return tr("judgesui.actMergeShort"); } },
   "approve-request": { ...copy("judgesui.actApproveLabel", "judgesui.actApproveDesc"), get short() { return tr("judgesui.actApproveShort"); } },
@@ -59,13 +63,13 @@ const SKIPPED: Record<string, Key> = { cap: "judgesui.skipCap", timeout: "judges
  * person's own numbers. A step sets the chance and the lead over the next
  * answer together.
  */
-export const SURENESS = {
+const SURENESS = {
   cautious: { threshold: 0.9, margin: 0.4 },
   balanced: { threshold: 0.8, margin: 0.3 },
   eager: { threshold: 0.7, margin: 0.2 },
 } as const;
-export type Sureness = keyof typeof SURENESS | "custom";
-export const surenessOf = (fire: Pick<JudgeFire, "threshold" | "margin">): Sureness =>
+type Sureness = keyof typeof SURENESS | "custom";
+const surenessOf = (fire: Pick<JudgeFire, "threshold" | "margin">): Sureness =>
   (Object.entries(SURENESS).find(([, step]) => Math.abs(step.threshold - fire.threshold) < 1e-9 && Math.abs(step.margin - fire.margin) < 1e-9)?.[0] as Sureness | undefined) ?? "custom";
 const surenessOptions = (): Array<[Sureness, string]> => [["cautious", tr("judgesui.sureCautious")], ["balanced", tr("judgesui.sureBalanced")], ["eager", tr("judgesui.sureEager")], ["custom", tr("judgesui.sureCustom")]];
 
@@ -99,7 +103,7 @@ function rebindActions(prev: JudgeQuestion, next: JudgeQuestion, effects: JudgeE
   });
 }
 
-export function BacktestTable({ result, type }: { result: BacktestResult; type: JudgeQuestion["type"] }) {
+function BacktestTable({ result, type }: { result: BacktestResult; type: JudgeQuestion["type"] }) {
   if (!result.rows.length) return <p className="judges-note"> {tr("judgesui.noCompletedTurns")}</p>;
   const fired = result.rows.filter((row) => row.wouldFire).length, skipped = result.rows.filter((row) => row.skipped).length;
   // Explicit roles keep the table semantics when narrow panes restyle rows as stacked blocks.
@@ -122,28 +126,37 @@ export function BacktestTable({ result, type }: { result: BacktestResult; type: 
   </div>;
 }
 
+/** The judge's fields, without what only the server sets. */
+export const withoutMeta = ({ id: _id, createdAt: _c, updatedAt: _u, ownerUserId: _o, starter: _s, ...input }: JudgeDefinition): JudgeInput => structuredClone(input);
+
+/** Focus props of a free-text control under one judge field: a remote change to
+ *  that field waits, and leaving it (or Enter in a one-line input) sends. */
+interface TextProps { onFocus?: () => void; onBlur?: () => void; onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void }
+type TextBinding = (key: keyof JudgeInput & string) => TextProps;
+const noBinding: TextBinding = () => ({});
+
 /** A message a judge sends: a ready-made one or the person's own words. */
-function MessageField({ value, onChange, label }: { value: string; onChange: (text: string) => void; label: string }) {
+function MessageField({ value, onChange, label, text }: { value: string; onChange: (text: string, typing?: boolean) => void; label: string; text: TextProps }) {
   const preset = MESSAGE_PRESETS.find((entry) => entry.text === value)?.id ?? "own";
   return <div className="judges-message">
     <Select label={tr("judgesui.presetAria", { label })} ariaLabel={tr("judgesui.presetAria", { label })} value={preset} searchable={false}
       options={[...MESSAGE_PRESETS.map((entry) => ({ value: entry.id, label: presetLabel(entry.id, entry.label) })), { value: "own", label: tr("judgesui.presetOwn") }]}
       onChange={(id) => { const entry = MESSAGE_PRESETS.find((candidate) => candidate.id === id); onChange(entry ? entry.text : ""); }} />
-    <Textarea aria-label={label} rows={2} maxLength={MESSAGE_MAX} value={value} placeholder={tr("judgesui.messagePlaceholder")}
-      onChange={(event) => onChange(event.target.value)} />
+    <Textarea aria-label={label} rows={2} maxLength={MESSAGE_MAX} value={value} placeholder={tr("judgesui.messagePlaceholder")} {...text}
+      onChange={(event) => onChange(event.target.value, true)} />
   </div>;
 }
 
 /** The actions available at one answer (or for the whole judge), with their settings. */
-function ActionControls({ kinds, effects, when, onChange, name }: {
-  kinds: readonly ActionKind[]; effects: JudgeEffect[]; when: string | undefined; name: string;
-  onChange: (effects: JudgeEffect[]) => void;
+function ActionControls({ kinds, effects, when, onChange, name, text }: {
+  kinds: readonly ActionKind[]; effects: JudgeEffect[]; when: string | undefined; name: string; text: TextProps;
+  onChange: (effects: JudgeEffect[], typing?: boolean) => void;
 }) {
   const find = (kind: ActionKind) => effects.find((effect) => effect.kind === kind && (effect as { when?: string }).when === when);
   const at = when !== undefined ? { when } : {};
-  const replace = (kind: ActionKind, next: JudgeEffect | undefined) => {
+  const replace = (kind: ActionKind, next: JudgeEffect | undefined, typing?: boolean) => {
     const rest = effects.filter((effect) => !(effect.kind === kind && (effect as { when?: string }).when === when));
-    onChange(next ? [...rest, next] : rest);
+    onChange(next ? [...rest, next] : rest, typing);
   };
   const fresh = (kind: ActionKind): JudgeEffect => kind === "send-message" ? { kind, text: MESSAGE_PRESETS[0].text, ...at }
     : kind === "set-approval" ? { kind, level: "on", ...at } : { kind, ...at } as JudgeEffect;
@@ -159,8 +172,8 @@ function ActionControls({ kinds, effects, when, onChange, name }: {
           description={!effect && blocked(kind) ? tr(kind === "deny-request" ? "judgesui.blockedDeny" : "judgesui.blockedApprove", { description: ACTION_COPY[kind].description })
             : ACTION_COPY[kind].description}
           onChange={(on) => replace(kind, on ? fresh(kind) : undefined)} />
-        {effect?.kind === "send-message" && <MessageField label={tr("judgesui.messageFor", { name })} value={effect.text}
-          onChange={(text) => replace(kind, { ...effect, text })} />}
+        {effect?.kind === "send-message" && <MessageField label={tr("judgesui.messageFor", { name })} value={effect.text} text={text}
+          onChange={(next, typing) => replace(kind, { ...effect, text: next }, typing)} />}
         {effect?.kind === "set-approval" && <Seg<ApprovalLevel> label={tr("judgesui.approvalFor", { name })} value={effect.level}
           options={denies ? levelOptions().filter(([level]) => level !== "all") : levelOptions()}
           onChange={(level) => replace(kind, { ...effect, level })} />}
@@ -223,7 +236,7 @@ function ModelSelect({ state, value, onChange, disabled }: { state: ReturnType<t
     onChange={(next) => onChange(next || undefined)} />;
 }
 
-export interface BacktestControls {
+interface BacktestControls {
   result?: BacktestResult | { error: string };
   size: number;
   setSize: (size: number) => void;
@@ -233,19 +246,26 @@ export interface BacktestControls {
 
 type More = "model" | "evidence" | "limit" | undefined;
 
-export default function JudgeEditor({ value, initial, error, busy, isNew, projectId, query, foreignOwner, starter, usage, backtest, badges, onChange, onSave, onBack, onDelete }: {
+export default function JudgeEditor({ value, error, busy, isNew, projectId, query, foreignOwner, starter, usage, backtest, badges, notice, pending = false, text = noBinding, onChange, onCreate, onBack, onDelete }: {
   value: JudgeInput;
-  /** What Save would replace; Save is offered once the draft differs. A new judge always differs. */
-  initial?: JudgeInput;
   error?: string; busy: boolean; isNew: boolean; projectId: string; query: string; foreignOwner: boolean;
-  /** The judge is still its starter template: say so, and that saving a change makes it the person's own. */
+  /** The judge is still its starter template: say so, and that changing it makes it the person's own. */
   starter?: boolean;
   usage?: JudgeUsage;
   /** Saved turn judges only. */
   backtest?: BacktestControls;
   /** Badges the list shows for this judge, repeated in the head. */
   badges?: ReactNode;
-  onChange: (next: JudgeInput) => void; onSave: () => void; onBack: () => void; onDelete?: () => void;
+  /** A saved judge's load failure or conflict question, above its fields. */
+  notice?: ReactNode;
+  /** A change the server has not confirmed yet: a backtest would run the old judge. */
+  pending?: boolean;
+  text?: TextBinding;
+  /** `typing`: free text, sent only once the person leaves the field. */
+  onChange: (next: JudgeInput, typing?: boolean) => void;
+  /** A new judge is added by one explicit button. */
+  onCreate?: () => void;
+  onBack: () => void; onDelete?: () => void;
 }) {
   const id = useId();
   const back = useRef<HTMLButtonElement>(null);
@@ -258,13 +278,13 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
     back.current?.focus({ preventScroll: true });
   }, []);
   const q = value.question;
-  const set = (patch: Partial<JudgeInput>) => onChange({ ...value, ...patch });
-  const setQuestion = (question: JudgeQuestion) => {
+  const set = (patch: Partial<JudgeInput>, typing?: boolean) => onChange({ ...value, ...patch }, typing);
+  const setQuestion = (question: JudgeQuestion, typing?: boolean) => {
     const fire = { ...value.fire };
     if (question.type === "choice") fire.label = question.labels.some((entry) => entry.label === fire.label) ? fire.label : undefined;
     else delete fire.label;
     if (question.type === "choice" && fire.label === undefined && value.effects.some((effect) => !isAction(effect.kind))) fire.label = question.labels[0]?.label;
-    set({ question, fire, effects: rebindActions(value.question, question, value.effects) });
+    set({ question, fire, effects: rebindActions(value.question, question, value.effects) }, typing);
   };
   const setTrigger = (trigger: JudgeTrigger) => {
     const fresh = blankJudge(trigger);
@@ -292,7 +312,6 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
   const sureness = surenessOf(value.fire);
   const [customOpen, setCustomOpen] = useState(sureness === "custom");
   const shownSureness: Sureness = customOpen ? "custom" : sureness;
-  const dirty = isNew || !initial || JSON.stringify(initial) !== JSON.stringify(value);
   const category = judgeCategory(value);
   const title = value.name.trim() || (isNew ? tr("judgesui.editorNew") : tr("judgesui.untitledJudge"));
   const modelValue = value.model ? (() => { const route = parseRouteKey(value.model!); return route ? routeName(route) : value.model!; })() : tr("judgesui.smallModelOwn");
@@ -305,7 +324,7 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
       <JudgeTile icon={judgeIcon(value, category)} category={category} />
       <div className="judges-detail-copy">
         <strong className="judges-detail-title">{title}</strong>
-        <span className="judges-detail-meta">
+        <span className="judges-detail-meta ui-meta">
           {badges}
           {usage && <span>{usage.count >= value.dailyCap ? tr("judgesui.dailyReached", { used: usage.count, cap: value.dailyCap })
             : tr("judgesui.dailyToday", { used: usage.count, cap: value.dailyCap })}</span>}
@@ -313,14 +332,15 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
       </div>
     </div>
     <JudgeGlance judge={value} />
+    {notice}
     {starter && <Notice className="judges-starter-notice" tone="info" heading={tr("judgesui.starterEditHeading")}>{tr("judgesui.starterEditBody")}</Notice>}
 
     <Section title={tr("judgesui.secBasics")}>
-      <FormField label={tr("judgesui.fieldName")}>{(field) => <TextInput {...field} value={value.name} maxLength={80} disabled={busy}
-        onChange={(event) => set({ name: event.target.value })} />}</FormField>
+      <FormField label={tr("judgesui.fieldName")}>{(field) => <TextInput {...field} value={value.name} maxLength={80} disabled={busy} {...text("name")}
+        onChange={(event) => set({ name: event.target.value }, true)} />}</FormField>
       <FormField label={tr("judgesui.fieldDescription")} hint={tr("judgesui.descriptionHint")} optional>{(field) => <Textarea {...field} className="judges-grow"
-        value={value.description ?? ""} maxLength={DESCRIPTION_MAX} rows={2} disabled={busy}
-        onChange={(event) => { const { description: _d, ...rest } = value; onChange(event.target.value ? { ...rest, description: event.target.value } : rest); }} />}</FormField>
+        value={value.description ?? ""} maxLength={DESCRIPTION_MAX} rows={2} disabled={busy} {...text("description")}
+        onChange={(event) => { const { description: _d, ...rest } = value; onChange(event.target.value ? { ...rest, description: event.target.value } : rest, true); }} />}</FormField>
       <Row label={tr("judgesui.fieldAsks")} hint={tr(TRIGGER_HINT[value.trigger])}>
         <Seg<JudgeTrigger> label={tr("judgesui.fieldAsks")} disabled={busy} value={value.trigger} options={triggerKinds()} onChange={setTrigger} />
       </Row>
@@ -334,7 +354,7 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
     <Section title={q.type === "route" ? tr("judgesui.secDecision") : tr("judgesui.secQuestion")}>
       {q.type === "route" ? <>
         <FormField label={tr("judgesui.fieldInstructions")} hint={tr("judgesui.instructionsHint")}>{(field) =>
-          <Textarea {...field} className="judges-grow" value={q.text} maxLength={600} rows={2} disabled={busy} onChange={(event) => setQuestion({ type: "route", text: event.target.value })} />}</FormField>
+          <Textarea {...field} className="judges-grow" value={q.text} maxLength={600} rows={2} disabled={busy} {...text("question")} onChange={(event) => setQuestion({ type: "route", text: event.target.value }, true)} />}</FormField>
         <fieldset className="judges-options" disabled={busy}>
           <legend>{tr("judgesui.routesAllowed")}</legend>
           <p className="judges-note">{tr("judgesui.routesUpTo", { max: MAX_ROUTES })}</p>
@@ -345,17 +365,17 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
           <Seg<Exclude<JudgeQuestion["type"], "route">> label={tr("judgesui.fieldQuestionType")} disabled={busy} value={q.type} options={questionKinds()} onChange={(type) => setQuestion(retype(q, type))} />
         </Row>
         <FormField label={tr("judgesui.fieldQuestion")} hint={tr("judgesui.questionHint")}>{(field) => <Textarea {...field} className="judges-grow" value={q.text} maxLength={600}
-          rows={2} disabled={busy} onChange={(event) => setQuestion({ ...q, text: event.target.value })} />}</FormField>
+          rows={2} disabled={busy} {...text("question")} onChange={(event) => setQuestion({ ...q, text: event.target.value }, true)} />}</FormField>
       </>}
       {q.type === "choice" && <fieldset className="judges-options" disabled={busy}>
         <legend>{tr("judgesui.answersLegend")}</legend>
         <p className="judges-note">{tr("judgesui.answersNote", { example: "\u0000" }).split("\u0000").flatMap((part, index) => index === 0 ? [part] : [<code key="example">unfinished</code>, part])}</p>
-        <div className="judges-option-head" aria-hidden="true"><span>{tr("judgesui.headName")}</span><span>{tr("judgesui.headMeans")}</span></div>
+        <div className="judges-option-head ui-meta" aria-hidden="true"><span>{tr("judgesui.headName")}</span><span>{tr("judgesui.headMeans")}</span></div>
         {q.labels.map((entry, index) => <div className="judges-option" key={index}>
-          <TextInput aria-label={tr("judgesui.answerNameAria", { n: index + 1 })} value={entry.label} maxLength={32} placeholder={`answer_${index + 1}`} className="judges-option-name"
-            onChange={(event) => setQuestion({ ...q, labels: q.labels.map((item, i) => i === index ? { ...item, label: event.target.value.toLowerCase() } : item) })} />
-          <Textarea aria-label={tr("judgesui.answerMeaningAria", { n: index + 1 })} value={entry.description} maxLength={300} placeholder={tr("judgesui.answerMeaningPlaceholder")} className="judges-option-meaning" rows={1}
-            onChange={(event) => setQuestion({ ...q, labels: q.labels.map((item, i) => i === index ? { ...item, description: event.target.value } : item) })} />
+          <TextInput aria-label={tr("judgesui.answerNameAria", { n: index + 1 })} value={entry.label} maxLength={32} placeholder={`answer_${index + 1}`} className="judges-option-name" {...text("question")}
+            onChange={(event) => setQuestion({ ...q, labels: q.labels.map((item, i) => i === index ? { ...item, label: event.target.value.toLowerCase() } : item) }, true)} />
+          <Textarea aria-label={tr("judgesui.answerMeaningAria", { n: index + 1 })} value={entry.description} maxLength={300} placeholder={tr("judgesui.answerMeaningPlaceholder")} className="judges-option-meaning" rows={1} {...text("question")}
+            onChange={(event) => setQuestion({ ...q, labels: q.labels.map((item, i) => i === index ? { ...item, description: event.target.value } : item) }, true)} />
           <Button size="sm" variant="ghost" disabled={q.labels.length <= 2} aria-label={tr("judgesui.removeAnswerAria", { n: index + 1 })}
             onClick={() => setQuestion({ ...q, labels: q.labels.filter((_, i) => i !== index) })}>{tr("judgesui.remove")}</Button>
         </div>)}
@@ -366,9 +386,9 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
         <legend>{tr("judgesui.scoreLegend")}</legend>
         <p className="judges-note">{tr("judgesui.scoreNote")}</p>
         {q.rubric.map((level, index) => <div className="judges-option is-level" key={index}>
-          <span className="judges-level-index" aria-hidden="true">{index}</span>
-          <TextInput aria-label={tr("judgesui.levelN", { n: index + 1 })} value={level} maxLength={300} placeholder={tr("judgesui.levelN", { n: index + 1 })}
-            onChange={(event) => setQuestion({ ...q, rubric: q.rubric.map((item, i) => i === index ? event.target.value : item) })} />
+          <span className="judges-level-index ui-meta" aria-hidden="true">{index}</span>
+          <TextInput aria-label={tr("judgesui.levelN", { n: index + 1 })} value={level} maxLength={300} placeholder={tr("judgesui.levelN", { n: index + 1 })} {...text("question")}
+            onChange={(event) => setQuestion({ ...q, rubric: q.rubric.map((item, i) => i === index ? event.target.value : item) }, true)} />
           <Button size="sm" variant="ghost" disabled={q.rubric.length <= 2} aria-label={tr("judgesui.removeLevelAria", { n: index + 1 })}
             onClick={() => setQuestion({ ...q, rubric: q.rubric.filter((_, i) => i !== index) })}>{tr("judgesui.remove")}</Button>
         </div>)}
@@ -388,7 +408,7 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
         {displayKinds.map((kind) => <Checkbox key={kind} label={DISPLAY_COPY[kind].label} checked={!!display(kind)} onChange={(on) => toggleDisplay(kind, on)}
           description={DISPLAY_COPY[kind].description} />)}
         {followUp && followUp.kind === "suggest-follow-up" && <FormField label={tr("judgesui.followText")} hint={tr("judgesui.followTextHint")}>{(field) => <Textarea {...field} className="judges-grow" rows={2} maxLength={FOLLOW_UP_MAX}
-          value={followUp.text} onChange={(event) => set({ effects: value.effects.map((entry) => entry.kind === "suggest-follow-up" ? { kind: entry.kind, text: event.target.value } : entry) })} />}</FormField>}
+          value={followUp.text} {...text("effects")} onChange={(event) => set({ effects: value.effects.map((entry) => entry.kind === "suggest-follow-up" ? { kind: entry.kind, text: event.target.value } : entry) }, true)} />}</FormField>}
       </fieldset>
     </Section>
 
@@ -403,9 +423,9 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
             <p className="judges-note">{tr("judgesui.choiceActionsNote")}</p>
             {q.labels.filter((entry) => entry.label).map((entry) => <div className="judges-answer-actions" key={entry.label}>
               <code className="judges-answer-name">{entry.label}</code>
-              <ActionControls kinds={actionKinds} effects={value.effects} when={entry.label} name={entry.label} onChange={(effects) => set({ effects })} />
+              <ActionControls kinds={actionKinds} effects={value.effects} when={entry.label} name={entry.label} text={text("effects")} onChange={(effects, typing) => set({ effects }, typing)} />
             </div>)}
-          </> : <ActionControls kinds={actionKinds} effects={value.effects} when={undefined} name={tr("judgesui.thisJudge")} onChange={(effects) => set({ effects })} />}
+          </> : <ActionControls kinds={actionKinds} effects={value.effects} when={undefined} name={tr("judgesui.thisJudge")} text={text("effects")} onChange={(effects, typing) => set({ effects }, typing)} />}
         {sends && <Row label={tr("judgesui.messagesInRow")} hint={tr("judgesui.messagesInRowHint")}>
           <NumberField label={tr("judgesui.messagesInRow")} value={value.maxRounds ?? ROUNDS.default} min={ROUNDS.min} max={ROUNDS.max} unit={tr("judgesui.unitMessages")} width="md" disabled={busy}
             onCommit={(maxRounds) => set({ maxRounds })} />
@@ -475,9 +495,8 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
       {backtest ? <>
         <div className="judges-try">
           <NumberField label={tr("judgesui.backtestSize")} value={backtest.size} min={1} max={MAX_BACKTEST} unit={tr("judgesui.unitTurns")} onCommit={backtest.setSize} disabled={backtest.disabled} />
-          <Button size="sm" variant="quiet" disabled={backtest.disabled || dirty} onClick={backtest.run}
+          <Button size="sm" variant="quiet" disabled={backtest.disabled || pending} onClick={backtest.run}
             aria-label={tr("judgesui.backtestAria", { name: title, size: backtest.size })}>{tr("judgesui.backtest")}</Button>
-          {dirty && <span className="judges-note">{tr("judgesui.backtestSaveFirst")}</span>}
         </div>
         {backtest.result && ("error" in backtest.result
           ? <Notice tone="error" role="alert" heading={tr("judgesui.backtestFailed")}>{backtest.result.error}</Notice>
@@ -486,7 +505,7 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
     </Section>}
 
     {error && <Notice tone="error" role="alert" id={`${id}-error`} heading={tr("judgesui.saveFailed")}>{error}</Notice>}
-    <SaveBar dirty={dirty} saving={busy} onSave={onSave} onDiscard={onBack} saveLabel={isNew ? tr("judgesui.addJudge") : tr("judgesui.saveJudge")} />
+    {onCreate && <div><Button size="sm" variant="primary" busy={busy} disabled={busy} onClick={onCreate}>{tr("judgesui.addJudge")}</Button></div>}
     {onDelete && <Section title={tr("judgesui.deleteJudge")} tone="danger">
       <div className="judges-editor-danger">
         <span className="judges-note">{tr("judgesui.markersStay")}</span>
@@ -494,4 +513,82 @@ export default function JudgeEditor({ value, initial, error, busy, isNew, projec
       </div>
     </Section>}
   </div>;
+}
+
+interface SavedJudgeProps {
+  judgeId: string;
+  /** The list's record of this judge and the revision it was read at. */
+  saved: JudgeDefinition;
+  revision: number;
+  /** Every list answer this editor reads goes back to the page. */
+  onSnapshot: (snapshot: JudgesSnapshot) => void;
+  /** Asked before a change makes a judge act with the person's access. */
+  allowChange: (next: JudgeInput) => Promise<boolean>;
+}
+
+/** A saved judge, autosaved: each change is sent whole with the Space's judge
+ *  list revision; its prompts and messages only once the person leaves them.
+ *  The editor and the list's switch share this one document, so one queue. */
+export function judgeSpec({ judgeId, query, onSnapshot, allowChange }: Pick<SavedJudgeProps, "judgeId" | "onSnapshot" | "allowChange"> & { query: string }): SettingsDocumentSpec<JudgeInput> {
+  const record = (snapshot: JudgesSnapshot) => {
+    onSnapshot(snapshot);
+    const judge = snapshot.judges.find((entry) => entry.id === judgeId);
+    if (!judge) throw Object.assign(new Error("Judge not found"), { status: 404, code: "not-found" });
+    return { value: withoutMeta(judge), revision: snapshot.revision };
+  };
+  return {
+    id: `judgment-judges.judge.${judgeId}`,
+    load: async () => record(await api.get<JudgesSnapshot>(`/api/judges${query}`)),
+    save: async (value, revision) => {
+      // Declined: the change stays on this device, with the reason it was not sent.
+      if (!await allowChange(value)) throw Object.assign(new Error(tr("judgesui.actConfirmBody", { name: value.name })), { status: 400 });
+      try {
+        return record(await api.put<JudgesSnapshot>(`/api/judges/${judgeId}${query}`, { revision, judge: validateJudgeInput(value) }));
+      } catch (cause) {
+        if (cause instanceof Error) cause.message = message(cause);
+        throw cause;
+      }
+    },
+    validate: (value) => {
+      try { validateJudgeInput(value); return null; }
+      catch (cause) { return message(cause); }
+    },
+    longText: ["description", "question", "effects"],
+    labels: () => ({
+      name: tr("judgesui.fieldName"), description: tr("judgesui.fieldDescription"), trigger: tr("judgesui.fieldAsks"), filters: tr("judgesui.fieldAppliesTo"),
+      question: tr("judgesui.fieldQuestion"), effects: tr("judgesui.actLegend"), fire: tr("judgesui.secSure"), evidence: tr("judgesui.evidenceLegend"),
+      routes: tr("judgesui.routesAllowed"), model: tr("judgesui.answeredBy"), dailyCap: tr("judgesui.dailyLimit"),
+    }),
+    textCommit: "blur",
+  };
+}
+
+type EditorProps = Omit<Parameters<typeof JudgeEditor>[0], "value" | "error" | "isNew" | "notice" | "pending" | "text" | "onChange" | "onCreate" | "onDelete">;
+
+export function SavedJudgeEditor({ judgeId, saved, revision, onSnapshot, allowChange, onDelete, error, ...editor }: SavedJudgeProps & EditorProps & {
+  /** A delete that failed. */
+  error?: string;
+  onDelete: (discard: () => void) => void;
+}) {
+  const doc = useSettingsDocument(judgeSpec({ judgeId, query: editor.query, onSnapshot, allowChange }));
+  const confirmed = useRef(doc.saved);
+  confirmed.current = doc.saved;
+  // A change made elsewhere (the list's switch, another judge, a reload).
+  useEffect(() => { doc.applyRemote({ value: withoutMeta(saved), revision }); }, [revision, doc.phase]);
+  const ready = doc.phase === "ready";
+  const problem = doc.invalid ?? doc.rejected ?? error;
+  return <JudgeEditor {...editor} isNew={false} value={doc.value ?? withoutMeta(saved)} busy={editor.busy || !ready} pending={doc.unsaved}
+    {...(problem ? { error: problem } : {})}
+    notice={<>
+      {doc.phase === "error" && <ErrorState compact title={tr("judgesui.loadFailed")} error={doc.loadFailure} onRetry={doc.reload} />}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    </>}
+    text={(key) => ({
+      onFocus: () => doc.hold(key),
+      onBlur: () => doc.release(key),
+      onKeyDown: (event) => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT" && !event.nativeEvent.isComposing) doc.flush(); },
+    })}
+    onChange={(next, typing) => doc.set(() => next, { typing })}
+    // Unsent edits go with the judge, so nothing waits to save a deleted one.
+    onDelete={() => onDelete(() => { const last = confirmed.current; if (last) doc.set(() => last); })} />;
 }

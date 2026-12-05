@@ -25,8 +25,8 @@ test("same project ids across Spaces never select an ambiguous knowledge store",
   } as unknown as Pick<ServerPackageHost, "spaceStorage" | "forSpace">;
   const router = createSpaceKnowledgeRouter(host);
   const [aStore, bStore] = await Promise.all(spaces.map((space) => router.prepareProject(space, "same-project")));
-  const aItem = await aStore.create({ projectId: "same-project", kind: "memory", title: "A", body: "A" });
-  const bItem = await bStore.create({ projectId: "same-project", kind: "memory", title: "B", body: "B" });
+  const aItem = await aStore!.create({ projectId: "same-project", kind: "memory", title: "A", body: "A" });
+  const bItem = await bStore!.create({ projectId: "same-project", kind: "memory", title: "B", body: "B" });
 
   assert.equal((await router.run(spaces[0]!, () => router.routed.list({ projectId: "same-project" }))).items[0]?.title, "A");
   assert.equal((await router.run(spaces[1]!, () => router.routed.list({ projectId: "same-project" }))).items[0]?.title, "B");
