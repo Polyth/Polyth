@@ -5951,6 +5951,10 @@ export type HarnessTransition = {
   launch?: RuntimeLaunchSelection;
   /** Set when a Relay moved the chat between its member accounts. */
   relay?: HarnessRelayHandover;
+  /** A rewind replacement on the same harness: the target leg may start from
+   *  the released leg's native history before the rewound turn instead of
+   *  canonical continuity. */
+  nativePrefix?: RuntimeNativePrefix;
 } & (
   | { phase: "requested"; attempt?: number; lastAttemptAt?: number }
   | { phase: "released"; released: ExecutionReleaseProof; attempt?: number; lastAttemptAt?: number }
@@ -6061,6 +6065,27 @@ export interface RuntimeBranchRequest {
   sourceSessionId: string;
   target: CreateSessionInput & { sessionId: string; cwd: string };
   history: ModelMessage[];
+}
+
+/** The native history a fresh runtime epoch may start from after a rewind:
+ *  everything the released leg's backend session held before one turn.
+ *  `beforeTurnId` is Polyth's own durable id of the first discarded turn start
+ *  (the operation id the adapter received in `startTurnOperation`), never a
+ *  backend message id. `canonicalThroughSeq` is the canonical dialogue that
+ *  prefix covers. */
+export interface RuntimeNativePrefix {
+  backendSessionId: string;
+  beforeTurnId: string;
+  canonicalThroughSeq: number;
+}
+
+/** Create a backend session on a NEW runtime as an exact native copy of a
+ *  released leg's history before one turn. See
+ *  `AgentRuntime.createSessionFromPrefixOperation`. */
+export interface RuntimePrefixRequest {
+  target: CreateSessionInput & { sessionId: string; cwd: string };
+  sourceBackendSessionId: string;
+  beforeTurnId: string;
 }
 
 // Runtime events the adapter yields; session service translates + persists them.
@@ -6232,6 +6257,18 @@ export interface AgentRuntime {
    * attempt and ambiguity is returned instead of hidden replay. */
   createSessionOperation?(
     canonical: CreateSessionInput & { sessionId: string; cwd: string },
+    operationId: string,
+  ): Promise<MutationOutcome<{ backendSessionId: string; launch?: RuntimeLaunchSelection }>>;
+  /** Fresh-epoch counterpart of `branchSession` for runtimes that own one
+   *  native process per session and so cannot swap history in place: create
+   *  this runtime's backend session holding EXACTLY the source backend
+   *  session's native history before the named turn. Rejects
+   *  `history-mismatch` when that prefix cannot be proven (the turn is not in
+   *  the source, the source is gone) and `unsupported` when the session keeps
+   *  no native history; a rejection applied nothing, and the caller then
+   *  creates an empty session and delivers canonical continuity instead. */
+  createSessionFromPrefixOperation?(
+    request: RuntimePrefixRequest,
     operationId: string,
   ): Promise<MutationOutcome<{ backendSessionId: string; launch?: RuntimeLaunchSelection }>>;
   /** Replace one canonical session's backend history with a fresh backend session. */

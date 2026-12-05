@@ -211,6 +211,19 @@ test("the agent's status line names a running call exactly as its timeline row d
   assert.doesNotMatch(liveActionOf(model), /Bash/, "never the raw tool name beside the row's kind label");
 });
 
+test("a started turn with no output yet waits for the model instead of inventing an activity", async () => {
+  const { liveActionOf } = await import("../src/liveAction.ts");
+  const model = (turn: Record<string, unknown>, tasks: unknown = null) =>
+    ({ messages: [], tasks, subagents: null, turn }) as unknown as Parameters<typeof liveActionOf>[0];
+  assert.equal(liveActionOf(model({ status: "working", startedAt: 100 })), "Waiting for the model…");
+  // First output arrived, or the turn has no start time (legacy, copied): the activity fallback.
+  assert.equal(liveActionOf(model({ status: "working", startedAt: 100, firstOutputAt: 140 })), "Reading context…");
+  assert.equal(liveActionOf(model({ status: "working" })), "Reading context…");
+  // What the log itself names always comes first.
+  const tasks = { items: [{ id: "t1", text: "Refactor the parser", status: "active" }] };
+  assert.equal(liveActionOf(model({ status: "working", startedAt: 100 }, tasks)), "Refactor the parser");
+});
+
 test("Keep running: the button shows only in the silence countdown, a kept call reads its own line, the ceiling has no button", () => {
   progress.clearToolProgress();
   const now = 10_000_000;

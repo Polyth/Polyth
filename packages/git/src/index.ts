@@ -3,6 +3,8 @@
 // Pure host logic: no HTTP, no session knowledge — the server maps projectId to
 // a repo root and calls these.
 import { execFile } from "node:child_process";
+import { execFileBuffered } from "@polyth/kernel/buffered-exec";
+import type { BufferedExecError } from "@polyth/kernel/buffered-exec";
 import { scrubInheritedEnv } from "@polyth/kernel/inherited-env";
 import { createHash } from "node:crypto";
 import { constants as FS_CONSTANTS, existsSync, rmSync, statSync } from "node:fs";
@@ -1059,39 +1061,42 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
   const bin = opts.bin ?? resolveGitBinary();
   const timeout = opts.timeoutMs ?? 30_000;
 
-  const run = (root: string, args: string[], allowFailOrOpts: boolean | GitRunOpts = false): Promise<RunResult> =>
-    new Promise((res, rej) => {
-      const opts: GitRunOpts = typeof allowFailOrOpts === "boolean"
-        ? { allowFail: allowFailOrOpts }
-        : allowFailOrOpts;
-      // A project's source-control account (if one is bound for this call)
-      // authenticates transport commands only; see sourceControlAccounts.ts.
-      const transport = gitTransportInvocation(args);
-      const child = execFile(bin, transport.args, {
+  // Through the command helper: status, branch and diff reads run all the
+  // time, and a child forked from the server itself stalls every chat while it
+  // starts (see `@polyth/kernel/buffered-exec`).
+  const run = async (root: string, args: string[], allowFailOrOpts: boolean | GitRunOpts = false): Promise<RunResult> => {
+    const opts: GitRunOpts = typeof allowFailOrOpts === "boolean"
+      ? { allowFail: allowFailOrOpts }
+      : allowFailOrOpts;
+    // A project's source-control account (if one is bound for this call)
+    // authenticates transport commands only; see sourceControlAccounts.ts.
+    const transport = gitTransportInvocation(args);
+    try {
+      const result = await execFileBuffered(bin, transport.args, {
         cwd: root,
         timeout: opts.timeoutMs ?? timeout,
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
         env: { ...scrubInheritedEnv(), GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...(opts.env ?? {}), ...transport.env },
-      }, (err, stdout, stderr) => {
-        const execErr = err as (Error & {
-          code?: number | string;
-          killed?: boolean;
-        }) | null;
-        const raw = execErr?.code;
-        const exited = !execErr || (typeof raw === "number" && !execErr.killed);
-        const code = typeof raw === "number" ? raw : execErr ? 1 : 0;
-        if (err && !opts.allowFail) {
-          rej(Object.assign(new Error(shortErr(String(stderr || err.message))), { cause: stderr, code: "git-failed" }));
-          return;
-        }
-        res({ stdout: String(stdout), stderr: String(stderr), code, exited });
+        ...(opts.input !== undefined ? { input: opts.input } : {}),
       });
-      if (opts.input !== undefined) {
-        child.stdin?.on("error", () => undefined);
-        child.stdin?.end(opts.input);
+      return { stdout: result.stdout.toString("utf8"), stderr: result.stderr.toString("utf8"), code: 0, exited: true };
+    } catch (err) {
+      const execErr = err as BufferedExecError;
+      // Node refused to start git at all (a root that is not a directory):
+      // that was always a thrown error, `allowFail` or not.
+      if (execErr.spawnThrew) throw execErr;
+      const stdout = execErr.stdout?.toString("utf8") ?? "";
+      const stderr = execErr.stderr?.toString("utf8") ?? "";
+      if (!opts.allowFail) {
+        throw Object.assign(new Error(shortErr(stderr || execErr.message)), { cause: stderr, code: "git-failed" });
       }
-    });
+      const raw = execErr.code;
+      // A string code (never started, aborted, helper lost) is not an exit status.
+      const exited = typeof raw === "number" && !execErr.killed;
+      return { stdout, stderr, code: typeof raw === "number" ? raw : 1, exited };
+    }
+  };
 
   const validBranchName = async (root: string, name: string): Promise<boolean> =>
     !!name.trim() && !name.startsWith("-") && (await run(root, ["check-ref-format", "--branch", name], true)).code === 0;

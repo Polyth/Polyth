@@ -23,7 +23,7 @@ import WidgetCanvas from "../../widgets/WidgetCanvas.tsx";
 import { useWorkspaceContentMode } from "../../widgets/workspaceMode.ts";
 import SlotHost from "../slots/SlotHost.ts";
 import { Icon } from "../../icons.tsx";
-import { admittedPromptAwaitingTurn, resolveSessionActivity } from "../../sessionActivity.ts";
+import { admittedPromptAwaitingTurn, resolveSessionActivity, startupStageOf, type StartupStage } from "../../sessionActivity.ts";
 import StarterPicker, { StarterGlyph } from "../mobile/StarterPicker.tsx";
 import { openPackageWindow, useWindowPackages } from "../../starterPackages.ts";
 import { requestComposerInsert } from "../../composerInsert.ts";
@@ -62,7 +62,7 @@ import {
   type Starter,
   type StarterContext,
 } from "../../starters.ts";
-import { tr } from "../../i18n/index.ts";
+import { tr, type TranslationKey } from "../../i18n/index.ts";
 import { projectGreetingParts } from "../../projectGreeting.ts";
 import { firstNameOf, useNewChatRecipients } from "../../team.ts";
 import "../team/team.css";
@@ -524,16 +524,23 @@ function SessionLoadingLayer({ state }: { state: "visible" | "leaving" | "idle" 
  * zone as an active run. It owns only the pre-working handoff; as soon as the
  * session becomes working, the git widget live agent-status dock takes over
  * and this transient surface disappears even if spawn bookkeeping lags. */
-function SessionSpawnStatus({ spawning, resolvedHarnessId, pendingModel }: {
+const STARTUP_STAGE_LABEL = {
+  spawning: "workspace.builtinsurfaces.spawningAgent",
+  rewinding: "workspace.builtinsurfaces.rewindingAgent",
+  restarting: "workspace.builtinsurfaces.restartingAgent",
+  preparing: "workspace.builtinsurfaces.preparingRequest",
+  starting: "workspace.builtinsurfaces.startingTurn",
+} as const satisfies Record<StartupStage, TranslationKey>;
+
+function SessionSpawnStatus({ spawning, stage, resolvedHarnessId, pendingModel }: {
   spawning: boolean;
+  stage: StartupStage;
   resolvedHarnessId?: string;
   pendingModel?: { providerID: string; modelID: string };
 }) {
   const spawn = useStore((state) => state.sessionSpawn);
   const models = useStore((state) => state.models);
-  const status = spawning
-    ? tr("workspace.builtinsurfaces.spawningAgent")
-    : tr("workspace.builtinsurfaces.startingTurn");
+  const status = tr(STARTUP_STAGE_LABEL[stage]);
   const harnessId = (spawning ? spawn?.harnessId : undefined) ?? resolvedHarnessId;
   const harnessName = (spawning ? spawn?.harnessName?.trim() : undefined) || harnessId
     ?.split(/[-_]+/)
@@ -587,6 +594,7 @@ const STARTUP_DOCK_HOLD_MS = 900;
 
 interface StartupDock {
   spawning: boolean;
+  stage: StartupStage;
   harnessId?: string;
   model?: { providerID: string; modelID: string };
 }
@@ -710,6 +718,12 @@ function ChatSessionSurface() {
     !working && !liveDockSeen.current && (spawning || awaitingTurn)
       ? {
           spawning,
+          stage: startupStageOf({
+            spawning,
+            session: sessionRecord,
+            pendingSend: activity.pendingSend !== undefined,
+            rewindPending: model.rewind !== null,
+          }),
           ...(activity.harnessId ? { harnessId: activity.harnessId } : {}),
           ...(startupModel ? { model: startupModel } : {}),
         }
@@ -888,6 +902,7 @@ function ChatSessionSurface() {
                 <SubagentBranchIsland>
                   <SessionSpawnStatus
                     spawning={startupDock.spawning}
+                    stage={startupDock.stage}
                     {...(startupDock.harnessId ? { resolvedHarnessId: startupDock.harnessId } : {})}
                     {...(startupDock.model ? { pendingModel: startupDock.model } : {})}
                   />

@@ -74,7 +74,7 @@ test("startup yields to the existing live activity dock once work is canonical",
   const pendingChanges = read("../../../packages/git/widgets/PendingChangesBar.tsx");
   const activity = read("../src/sessionActivity.ts");
 
-  assert.match(surface, /function SessionSpawnStatus\(\{[\s\S]*spawningAgent[\s\S]*<AgentStatusDock/);
+  assert.match(surface, /const STARTUP_STAGE_LABEL = \{[\s\S]*spawningAgent[\s\S]*function SessionSpawnStatus\(\{[\s\S]*STARTUP_STAGE_LABEL\[stage\][\s\S]*<AgentStatusDock/);
   assert.match(surface, /startingTurn[\s\S]*<AgentStatusDock/);
   assert.match(surface, /const activity = resolveSessionActivity\(sessionRecord, model\.turn, pendingSends\)/);
   assert.match(surface, /!working && !liveDockSeen\.current && \(spawning \|\| awaitingTurn\)/,

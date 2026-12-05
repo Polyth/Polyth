@@ -3337,6 +3337,15 @@ ends, the startup dock stays on an `idle` or `reconciling` chat whose newest
 exchange is that prompt (`admittedPromptAwaitingTurn` in
 `apps/web/src/sessionActivity.ts`). Without it a cold harness left 15 s and
 more with no activity anywhere.
+The dock names the stage the prompt is in (`startupStageOf`, same file), each
+from a fact the client already holds: "Spawning agent…" for a new chat's
+runtime, "Returning the agent to this point…" while a harness transition runs
+under an active rewind, "Restarting the agent…" for any other transition or an
+`epoch-pending` chat, "Preparing the request…" while the prompt is still a
+local echo, and "Starting…" once it is admitted. After `turn/started` the live
+line reads "Waiting for the model…" until the turn's first output
+(`TurnState.firstOutputAt`) in place of the invented activity fallback; a
+task or a running tool the log names still comes first (`liveActionOf`).
 The projection status is no guide while it does (`reconciling`, then `idle`
 until the prompt is admitted), so `sessionStartingFromServer` reads the row and
 only excludes `failed` and `archived`; tying it to `reconciling` flashed the

@@ -1,4 +1,4 @@
-import type { AgentRuntime, CanonicalEventInput, CreateSessionInput, JsonObject, MutationOutcome, ObservationIngestionInput, PermissionRequestData, PersistedRuntimeBinding, RuntimeEvent, RuntimeLaunchSelection, RuntimeObservation, SecureSafeKind, SessionEvent, SessionProjection } from "@polyth/contracts";
+import type { AgentRuntime, CanonicalEventInput, CreateSessionInput, JsonObject, MutationOutcome, ObservationIngestionInput, PermissionRequestData, PersistedRuntimeBinding, RuntimeEvent, RuntimeLaunchSelection, RuntimeNativePrefix, RuntimeObservation, SecureSafeKind, SessionEvent, SessionProjection } from "@polyth/contracts";
 import { PERMISSION_ALLOWED_SCOPES, buildPermissionPreview } from "../permissionPreview.ts";
 import { createHash } from "node:crypto";
 import type { AutoAcceptLevel } from "@polyth/permissions";
@@ -113,7 +113,20 @@ export const freshBackendSessionOperation = async (
   request: CreateSessionInput & { sessionId: string; cwd: string },
   operationId: string,
   mode: "switch" | "epoch",
-): Promise<string | MutationOutcome<{ backendSessionId: string; launch?: RuntimeLaunchSelection }>> => {
+  /** A rewind replacement on the same harness: ask the target for an exact
+   *  native copy first. Its rejection applied nothing, so the empty create
+   *  below reuses the operation, as the reset → create fallback does. */
+  prefix?: RuntimeNativePrefix,
+): Promise<string | MutationOutcome<{ backendSessionId: string; launch?: RuntimeLaunchSelection; history?: "copied" }>> => {
+  if (mode === "epoch" && prefix && runtime.createSessionFromPrefixOperation) {
+    const outcome = await runtime.createSessionFromPrefixOperation.call(runtime, {
+      target: request,
+      sourceBackendSessionId: prefix.backendSessionId,
+      beforeTurnId: prefix.beforeTurnId,
+    }, operationId);
+    if (outcome.kind === "confirmed") return { ...outcome, value: { ...outcome.value, history: "copied" } };
+    if (outcome.kind !== "rejected") return outcome;
+  }
   if (mode === "switch") {
     if (runtime.createSessionOperation) {
       return runtime.createSessionOperation.call(runtime, request, operationId);

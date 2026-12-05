@@ -258,6 +258,41 @@ before retrying. Exact-history reset remains a compatibility fallback for
 adapters without a usable fresh-session seam. Canonical continuity is transferred
 separately and the native tail is never claimed to have been copied.
 
+**Rewind replacement on a process-per-session harness.** A runtime that owns
+one native process per session cannot swap history in place (`branchSession`),
+so its rewind replacement is this same-harness transition. Two things make it
+cheaper than a plain fresh leg:
+
+- *Exact native prefix.* The transition carries `nativePrefix`
+  (`RuntimeNativePrefix`: the released leg's backend session, the operation id
+  of the rewound prompt's confirmed `turn-submit`, and the canonical dialogue
+  the prefix covers). The create phase first asks the target for
+  `createSessionFromPrefixOperation`. A confirmed answer publishes the epoch
+  with `historyBaseline: "copied"`, a `native-resume` leg at that checkpoint
+  and `history: "copied"` on `runtime/epoch-replaced`; such an epoch owes no
+  recovered context, so the edited prompt is delivered alone and the model
+  sees its real earlier turns. A rejection (`history-mismatch`,
+  `unsupported`) applied nothing and the same operation continues as the
+  ordinary empty create with canonical continuity. A create recovered from
+  its receipt alone is published as an empty leg. Claude Code implements it
+  with the Agent SDK's offline `forkSession` cut at the parent of the rewound
+  prompt's transcript entry (the prompt's uuid is the operation id), then
+  starts the process on the fork; a private session, an account with its own
+  config directory, or a prompt from another harness falls back to
+  continuity (`packages/backend-claude/src/history.ts` `claudeForkPoint`).
+- *Prepared while the person edits.* `rewind()` on an idle chat schedules the
+  replacement (`prepareRewoundRuntime`, 250 ms later so a Regenerate's own
+  send goes first) and runs it without clearing the marker.
+  `session/replacement-intended` then names the transition (`transitionId`,
+  `prepared: true`), whose id is the new leg's id; the send recognises that
+  untouched leg (`rewindReplacementPrepared`) and only appends
+  `session/rewind-cleared`. Restore still works: a prepared continuity leg
+  delivers the whole dialogue on its first prompt, and a prepared copied leg
+  is stale against the restored tail, so the next send starts one more leg
+  with continuity. A failed preparation leaves the transition for the send to
+  finish as before. A rewind during a running turn, and a runtime that
+  branches in place, are not prepared.
+
 A crash after target creation but before publication resumes the recorded receipt. A target creation with no recoverable receipt stays blocked instead of making another native thread. A pending after-turn switch can be escalated to stop-now or retargeted from the harness tabs. Before release, the server changes the pending destination or cancels when the new choice resolves to the current harness. After release, a retarget receives a new transition ID and carries forward the exact release proof. While a transition is pending, the model picker previews that destination's catalog without binding a target runtime early. Picking a cross-harness search result in the composer stages the same next-turn harness switch as choosing that harness's tab, then binds the model; while a transition is pending, cross-harness results are withheld so retargeting stays on the tabs' server call.
 
 Queued prompts cross a switch. A queue row the old harness reserved but never claimed (the operation was still `prepared`, typically a new chat's first prompt while the old harness was spawning) provably never reached it. The switch's epoch transaction (`transitionRuntimeEpoch` with `harness`, `packages/session`) rejects that operation (`runtime-epoch-replaced-before-execution`) and puts the same row back on the queue unheld, so it runs on the new harness when the session reaches idle. Only a claimed turn whose outcome is unknown is fenced and held for review there. An epoch without a requested switch (a destroyed or lost runtime) still holds every reserved prompt for review. The web client treats `runtime/epoch-replaced` as the end of a chat's start: a `session-starting` row still waiting is an ordinary queue row (a held one shows "held for review" with edit and remove), never "Spawning agent…" on an idle chat.

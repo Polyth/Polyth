@@ -5,6 +5,7 @@ import type { AgentRuntime, HarnessContext, JsonObject, ModelDescriptor, ModelRe
 import { createToolProgressThrottle, runtimeEventHasTurnContent } from "@polyth/contracts";
 import { createTodoToolTracker } from "@polyth/todos";
 import { redactSecrets } from "@polyth/plugins";
+import { claudeForkPoint } from "./history.ts";
 import { agentBetaEnabled, attachmentModality, composeTurnPrompt, contextWindowTelemetry, createProcessAuthority, deltaCost, deltaTokenUsage, isPlaceholderTitle, normalizeTokenUsage, resolveModelSelection, unsupportedAttachmentMessage, withLaunchEnv } from "@polyth/harness-runtime";
 import type { EffortLevel, SDKUserMessage, Query, PermissionResult, Settings, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -96,7 +97,7 @@ const backgroundTaskWakeText = (note: TaskNotification): string => [
 ].join("\n");
 export { claudeOverlays, createClaudeProvisioner } from "./provisioner.ts";
 export { claudeAuthFingerprint, claudeModelDescriptors, discoverClaudeModels, invalidateClaudeModelCache } from "./discovery.ts";
-type Sdk = Pick<typeof import("@anthropic-ai/claude-agent-sdk"), "query" | "getSessionInfo">;
+type Sdk = Pick<typeof import("@anthropic-ai/claude-agent-sdk"), "query" | "getSessionInfo" | "forkSession">;
 const claudeExecutable = (): string => process.env.POLYTH_CLAUDE_BIN ?? "claude";
 /** How much of a Claude Code process's stderr is kept for a start failure. */
 const STDERR_TAIL_CHARS = 2_048;
@@ -1300,6 +1301,8 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         // session asked of a runtime whose process is still held) proves
         // nothing happened. As `unknown` it would fence every later epoch
         // recovery of the session and keep its messages queued for good.
+        if ((error as { code?: unknown }).code === "history-mismatch")
+            return { kind: "rejected", code: "history-mismatch", message: error instanceof Error ? error.message : "Claude Code history does not match" };
         if ((error as { code?: unknown }).code === "unsupported")
             return { kind: "rejected", code: "unsupported", message: error instanceof Error ? error.message : "Claude Code refused the operation" };
         // Keep the native reason with the ledger entry: without it an
@@ -1307,26 +1310,35 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         const reason = error instanceof Error ? error.message.split("\n", 1)[0]!.trim().slice(0, 400) : "";
         return { kind: "unknown", operationId, message: reason ? `Claude Code did not confirm the operation (${reason})` : "Claude Code did not confirm the operation" };
     } };
+    /** The variant for the requested model, or the refusal to return as is. */
+    type VariantChoice = { ok: true; variant?: string } | { ok: false; rejected: Extract<MutationOutcome<never>, { kind: "rejected" }> };
+    const resolveVariant = (model: ModelRef | undefined): VariantChoice | Promise<VariantChoice> => {
+        // No model asked: answer synchronously so the caller adds no tick
+        // before its first mutation.
+        return model ? resolveModelVariant(model) : { ok: true };
+    };
+    const resolveModelVariant = async (model: ModelRef): Promise<VariantChoice> => {
+        const cacheIdentity = { executable: claudeExecutable(), authFingerprint };
+        let selection = resolveModelSelection(peekClaudeModels(cacheIdentity) ?? [], model, harnessId);
+        if (!selection.ok) {
+            // The warm catalog refused what the picker offered. The picker's
+            // list came from a separate read, so the two can disagree when
+            // Claude Code updated or the account's model gating changed in
+            // between. Re-read the catalog once before refusing; a probe
+            // that fails leaves the warm verdict in place.
+            invalidateClaudeModelCache(cacheIdentity);
+            try {
+                selection = resolveModelSelection(await catalog(), model, harnessId);
+            } catch { /* discovery unavailable: the warm verdict stands */ }
+        }
+        if (!selection.ok) return { ok: false, rejected: { kind: "rejected", code: selection.code, message: selection.message } };
+        return { ok: true, variant: selection.variant };
+    };
     const create: NonNullable<AgentRuntime["createSessionOperation"]> = async (request, operationId) => {
         if (request.sessionId) sid = request.sessionId;
-        let variant: string | undefined;
-        if (request.model) {
-            const cacheIdentity = { executable: claudeExecutable(), authFingerprint };
-            let selection = resolveModelSelection(peekClaudeModels(cacheIdentity) ?? [], request.model, harnessId);
-            if (!selection.ok) {
-                // The warm catalog refused what the picker offered. The picker's
-                // list came from a separate read, so the two can disagree when
-                // Claude Code updated or the account's model gating changed in
-                // between. Re-read the catalog once before refusing; a probe
-                // that fails leaves the warm verdict in place.
-                invalidateClaudeModelCache(cacheIdentity);
-                try {
-                    selection = resolveModelSelection(await catalog(), request.model, harnessId);
-                } catch { /* discovery unavailable: the warm verdict stands */ }
-            }
-            if (!selection.ok) return { kind: "rejected", code: selection.code, message: selection.message };
-            variant = selection.variant;
-        }
+        const resolved = request.model ? await resolveVariant(request.model) : { ok: true as const, variant: undefined };
+        if (!resolved.ok) return resolved.rejected;
+        const variant = resolved.variant;
         const outcome = await mutate(operationId, async () => { const id = authority.receipts[operationId] ?? randomUUID(); await initialize(id, false, request.model?.modelID, variant); createId = operationId; await authority.receipt(operationId, id); return { backendSessionId: id }; });
         return outcome.kind === "confirmed" ? { ...outcome, receipt: outcome.value.backendSessionId } : outcome;
     };
@@ -1378,6 +1390,33 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         commands: async () => [...nativeCommands],
         models: () => catalog(), agents: async () => [],
         createSessionOperation: create, resetSessionOperation: create,
+        createSessionFromPrefixOperation: async (request, operationId) => {
+            if (request.target.sessionId) sid = request.target.sessionId;
+            // A private session keeps no transcript to copy from.
+            if (context.privateSession) return { kind: "rejected", code: "unsupported", message: "A private Claude session keeps no transcript to fork" };
+            const resolved = request.target.model ? await resolveVariant(request.target.model) : { ok: true as const, variant: undefined };
+            if (!resolved.ok) return resolved.rejected;
+            const variant = resolved.variant;
+            const outcome = await mutate(operationId, async () => {
+                const done = authority.receipts[operationId];
+                if (done) { await initialize(done, true, request.target.model?.modelID, variant); createId = operationId; return { backendSessionId: done }; }
+                const cut = await claudeForkPoint({ cwd: sdkCwd, sessionId: request.sourceBackendSessionId, beforeTurnId: request.beforeTurnId });
+                if (!cut) throw Object.assign(new Error("The Claude transcript does not hold the turn to rewind to"), { code: "history-mismatch" });
+                const info = await sdk.getSessionInfo(request.sourceBackendSessionId, { dir: sdkCwd });
+                const title = info?.customTitle || request.target.title;
+                let forked: { sessionId: string };
+                try { forked = await sdk.forkSession(request.sourceBackendSessionId, { dir: sdkCwd, upToMessageId: cut, title }); }
+                catch (error) {
+                    const reason = error instanceof Error ? error.message.split("\n", 1)[0]!.trim().slice(0, 300) : "";
+                    throw Object.assign(new Error(`Claude Code could not fork the session${reason ? ` (${reason})` : ""}`), { code: "history-mismatch" });
+                }
+                await initialize(forked.sessionId, true, request.target.model?.modelID, variant);
+                createId = operationId;
+                await authority.receipt(operationId, forked.sessionId);
+                return { backendSessionId: forked.sessionId };
+            });
+            return outcome.kind === "confirmed" ? { ...outcome, receipt: outcome.value.backendSessionId } : outcome;
+        },
         async ensureSession(input) { if (input.sessionId) sid = input.sessionId; if (!input.backendSessionId)
             throw Object.assign(new Error("Operation-aware creation required"), { code: "unsupported" }); const info = context.privateSession ? undefined : await sdk.getSessionInfo(input.backendSessionId, { dir: sdkCwd }); await initialize(input.backendSessionId, Boolean(info)); return nativeId; },
         // The server polls this list for a native title while a first turn runs,

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./buffered-exec": "./src/bufferedExec.ts",
     "./executable": "./src/executable.ts",
     "./inherited-env": "./src/inheritedEnv.ts"
   }

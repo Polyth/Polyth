@@ -790,7 +790,10 @@ Session lifecycle: `session/created`, `session/forked`, `session/archived`,
 `session/history-imported`, `session/rewound`, `session/rewind-cleared`, `workspace/checkpoint`,
 `session/project-moved` (see [Moving a chat](#moving-a-chat-to-another-project)). Rewind
 markers soft-splice model history in `deriveMessages`; replacement sends reset
-the backend session before appending a new tail. A rewind targets a visible
+the backend session before appending a new tail (prepared right after the
+rewind on an idle chat, and an exact native copy where the harness can make
+one: [multi-harness](../architecture/multi-harness.md), "Rewind replacement on
+a process-per-session harness"). A rewind targets a visible
 `user/message` or a non-declined `question/answered` of the session's own
 question (never a subagent mirror); the latter keeps the question and cuts from
 the answer onward. A runtime that branches natively (OpenCode) may keep the

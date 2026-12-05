@@ -31,6 +31,7 @@ import type {
   ExecutionReleaseProof,
   RuntimeEpochFence,
   RuntimeLaunchSelection,
+  RuntimeNativePrefix,
   RuntimeEndpoint, RuntimeLifecycleNotification, RuntimeObservation, ObservationIngestionInput, ObservationIngestionResult,
   RuntimeSessionBinding, RuntimeSnapshot,
   PermissionDelegatedData, PermissionRequestData,
@@ -544,6 +545,9 @@ interface RuntimeEpochTransitionOptions {
   harness?: import("@polyth/contracts").RuntimeEpochTransitionInput["harness"];
   reason: string;
   authorityDisposition: RuntimeEpochAuthorityDisposition;
+  /** The fresh backend session is an exact native copy of the released leg's
+   *  history, not an empty conversation. */
+  historyBaseline?: "copied";
 }
 
 export interface RuntimeEpochSessionService extends RestartSafetySessionService {
@@ -956,6 +960,10 @@ export function createSessionService(deps: {
   isShuttingDown?: () => boolean;
   /** Release policy for idle per-session native runtimes (tests override). */
   idleSessionRuntimes?: Partial<IdleSessionRuntimePolicy>;
+  /** How long after a rewind its runtime replacement is prepared in the
+   *  background (see prepareRewoundRuntime). `false` leaves it to the send.
+   *  Tests override. */
+  rewindPrepareDelayMs?: number | false;
   hooks?: TurnHooks;
   /** Optional package-owned semantic title generation. Core retains arbitration,
    * manual-title precedence, and native harness observation. */
@@ -8098,6 +8106,84 @@ export function createSessionService(deps: {
     return { queueId: item.id, queued: true };
   };
 
+  /** Whether the session's current leg is the one a prepared rewind
+   *  replacement produced for this marker and no prompt has reached it yet.
+   *  The leg carries the transition's id, and `session/replacement-intended`
+   *  names both, so this holds across a server restart too. */
+  const rewindReplacementPrepared = (
+    events: readonly SessionEvent[],
+    rewind: { markerSeq: number },
+    projection: SessionProjection,
+  ): boolean => {
+    const leg = projection.runtimeLeg;
+    if (!leg || projection.harnessTransition) return false;
+    const intended = events.findLast((event) =>
+      event.type === "session/replacement-intended"
+      && Number((event.data as { rewindSeq?: unknown }).rewindSeq) === rewind.markerSeq);
+    if (!intended || (intended.data as { transitionId?: unknown }).transitionId !== leg.id) return false;
+    return leg.bootstrap === "continuity"
+      ? leg.canonicalThroughSeq === 0
+      : leg.bootstrap === "native-resume" && leg.canonicalThroughSeq === dialogueThrough(events);
+  };
+
+  /** The native history a rewind replacement may copy: the released leg's
+   *  backend session before the rewound prompt's own turn start. Absent when
+   *  that prompt never started a turn on this leg's harness (a question
+   *  answer, a rejected start) or nothing precedes it. The adapter still has
+   *  to prove the prefix; this only names it. */
+  const rewoundNativePrefix = async (
+    sessionId: string,
+    projection: SessionProjection,
+    events: readonly SessionEvent[],
+    rewind: { atSeq: number },
+  ): Promise<RuntimeNativePrefix | undefined> => {
+    const backendSessionId = projection.runtimeBinding?.backendSessionId;
+    const canonicalThroughSeq = dialogueThrough(events);
+    if (!backendSessionId || !canonicalThroughSeq) return undefined;
+    const start = (await durable.operations(sessionId)).find((operation) =>
+      operation.ownerEventSeq === rewind.atSeq
+      && operation.mutationKind === "turn-submit"
+      && operation.state === "confirmed");
+    return start ? { backendSessionId, beforeTurnId: start.operationId, canonicalThroughSeq } : undefined;
+  };
+
+  /** A rewind on an idle chat whose harness has to replace its process to
+   *  change history: run that replacement now, while the person edits the
+   *  reverted prompt, so their send starts like any other message. The marker
+   *  stays, so Restore still works; a restored tail then makes this leg stale
+   *  and the next send starts one more with canonical continuity. Best
+   *  effort: whatever this leaves undone, the send does as before. */
+  const REWIND_PREPARE_DELAY_MS = 250;
+  const rewindPreparations = new Set<ReturnType<typeof setTimeout>>();
+  const prepareRewoundRuntime = (sessionId: string): void => {
+    if (deps.rewindPrepareDelayMs === false) return;
+    // Regenerate rewinds and sends in one gesture. Let that send take the
+    // lock first; it replaces the runtime itself and this finds no marker.
+    const timer = setTimeout(() => {
+      rewindPreparations.delete(timer);
+      void withSessionLock(sessionId, async () => {
+        if (serviceDisposed || deps.isShuttingDown?.()) return;
+        const current = await store.projection(sessionId);
+        if (!current || current.status !== "idle" || current.harnessTransition || turnActive(sessionId)) return;
+        if (!current.runtimeBinding?.backendSessionId || !current.resolvedHarnessId) return;
+        const events = await store.events(sessionId);
+        const rewind = activeRewind(events);
+        if (!rewind || rewindReplacementPrepared(events, rewind, current)) return;
+        if (await blockingOperation(sessionId)) return;
+        const project = await projects.get(current.projectId);
+        if (!project) return;
+        const rt = await runtimeFor(current, await executionCwd(current, project));
+        // An exact in-place branch is quick and keeps the process.
+        if (rt.branchSession || rt.branchSessionOperation) return;
+        await replaceRewoundRuntimeWithFreshRuntimeEpochUnderLock(sessionId, current, rt, false);
+      }).catch((error) => {
+        console.warn(`[polyth] could not prepare the runtime for the rewind of ${sessionId}`, error);
+      });
+    }, deps.rewindPrepareDelayMs ?? REWIND_PREPARE_DELAY_MS);
+    timer.unref?.();
+    rewindPreparations.add(timer);
+  };
+
   /** Commit a staged rewind after the old turn has released execution. The
    * caller owns the session lock. Exact native branching is preferred; runtimes
    * without fork support use a fresh runtime epoch with canonical continuity.
@@ -8113,6 +8199,17 @@ export function createSessionService(deps: {
     if (!rewind) return current;
     if (turnActive(sessionId)) {
       throw Object.assign(new Error("cannot replace rewound history while a turn is running"), { code: "conflict" });
+    }
+    // The replacement already ran while the person edited the reverted prompt
+    // (prepareRewoundRuntime) and its leg is untouched: submitting only
+    // commits the marker.
+    if (rewindReplacementPrepared(events, rewind, current)) {
+      await appendAndBroadcast(sessionId, "session/rewind-cleared", {
+        rewindSeq: rewind.markerSeq,
+        replaced: true,
+        strategy: "fresh-runtime-epoch",
+      });
+      return (await store.projection(sessionId)) ?? current;
     }
     // A submit-time switch has already released the old leg and published a
     // fresh empty target. It has not received a prompt yet, so its first turn
@@ -9617,7 +9714,7 @@ export function createSessionService(deps: {
           continuity: endpoint.continuity,
           protocol,
           location: endpoint.location,
-          historyBaseline: "empty",
+          historyBaseline: options.historyBaseline ?? "empty",
         };
         const result = await broadcastTail(sessionId, () => durable.transitionRuntimeEpoch({
           sessionId,
@@ -10755,6 +10852,7 @@ export function createSessionService(deps: {
     // The selection the target leg was created with. Starts as the stated
     // submit-time intent and is replaced by what the adapter actually launched.
     let launch: RuntimeLaunchSelection | undefined = transition.launch;
+    let copiedPrefix: RuntimeNativePrefix | undefined;
     try {
       // The old execution incarnation is durably released BEFORE a target
       // runtime can exist. A failed target remains recoverable from this proof.
@@ -10804,8 +10902,8 @@ export function createSessionService(deps: {
           ...(transition.launch?.model ? { model: transition.launch.model } : {}),
           ...(transition.launch?.agent ? { agent: transition.launch.agent } : {}),
         };
-        const outcome = await runPreparedOperation<{ backendSessionId: string; launch?: RuntimeLaunchSelection }, string>(operation,
-          (id) => freshBackendSessionOperation(target, request, id, sameHarness ? "epoch" : "switch"),
+        const outcome = await runPreparedOperation<{ backendSessionId: string; launch?: RuntimeLaunchSelection; history?: "copied" }, string>(operation,
+          (id) => freshBackendSessionOperation(target, request, id, sameHarness ? "epoch" : "switch", sameHarness ? transition!.nativePrefix : undefined),
           (backendSessionId) => ({ backendSessionId }),
           async (result, unknownCode) => {
             await settleOperation(operation!, result.kind === "confirmed" ? { ...result, receipt: result.value.backendSessionId } : result, unknownCode);
@@ -10815,6 +10913,11 @@ export function createSessionService(deps: {
         // not state. A lost create response recovers the receipt only, so the
         // stated intent remains the best available answer there.
         launch = outcome.value.launch ?? transition.launch;
+        // Known only from the live answer. A create recovered from its receipt
+        // alone is published as an empty leg: retelling a dialogue the native
+        // session already holds repeats context, claiming a copy that is not
+        // there would lose it.
+        copiedPrefix = outcome.value.history === "copied" ? transition.nativePrefix : undefined;
         operation = (await durable.operation(operation.operationId))!;
       }
       if (operation.state !== "confirmed" || !operation.receipt) {
@@ -10832,10 +10935,13 @@ export function createSessionService(deps: {
         resetOperationId: operation.operationId,
         reason: "harness-switch",
         authorityDisposition: { kind: "session-execution-released", ...transition.released },
+        ...(copiedPrefix ? { historyBaseline: "copied" as const } : {}),
         harness: {
           transitionId: transition.id,
           selection: transition.selection,
-          leg: { id: transition.id, harnessId: transition.targetHarnessId, nativeSessionId: operation.receipt!, startedAt: Date.now(), canonicalThroughSeq: 0, bootstrap: "continuity", ...(agentIntent ? { agentIntent } : {}) },
+          leg: copiedPrefix
+            ? { id: transition.id, harnessId: transition.targetHarnessId, nativeSessionId: operation.receipt!, startedAt: Date.now(), canonicalThroughSeq: copiedPrefix.canonicalThroughSeq, bootstrap: "native-resume", ...(agentIntent ? { agentIntent } : {}) }
+            : { id: transition.id, harnessId: transition.targetHarnessId, nativeSessionId: operation.receipt!, startedAt: Date.now(), canonicalThroughSeq: 0, bootstrap: "continuity", ...(agentIntent ? { agentIntent } : {}) },
           ...(launch ? { launch } : {}),
         },
       });
@@ -10973,6 +11079,9 @@ export function createSessionService(deps: {
     sessionId: string,
     projection: SessionProjection,
     runtime: AgentRuntime,
+    /** `false` replaces the leg and leaves the marker for the send to commit
+     *  (see prepareRewoundRuntime). */
+    commit = true,
   ): Promise<SessionProjection> {
     const events = await store.events(sessionId);
     const rewind = activeRewind(events);
@@ -10995,18 +11104,22 @@ export function createSessionService(deps: {
       && (current.harness.mode === "auto" || current.harness.harnessId === targetHarnessId)
       ? current.harness
       : { mode: "pinned", harnessId: targetHarnessId };
+    const nativePrefix = await rewoundNativePrefix(sessionId, current, events, rewind);
     const transition: HarnessTransition = {
       id: randomUUID(),
       selection,
       targetHarnessId,
       timing: "after-turn",
       phase: "requested",
+      ...(nativePrefix ? { nativePrefix } : {}),
     };
     await appendAndBroadcast(sessionId, "session/replacement-intended", {
       rewindSeq: rewind.markerSeq,
       atSeq: rewind.atSeq,
       strategy: "fresh-runtime-epoch",
       harnessId: targetHarnessId,
+      transitionId: transition.id,
+      ...(commit ? {} : { prepared: true }),
     }, { ignorable: true });
     await commitHarnessIntent(sessionId, { harnessTransition: transition }, "harness/switch-requested", {
       transitionId: transition.id,
@@ -11019,6 +11132,7 @@ export function createSessionService(deps: {
     if (current.harnessTransition) {
       throw Object.assign(new Error("rewind replacement harness transition is still pending"), { code: "outcome-unknown" });
     }
+    if (!commit) return current;
     await appendAndBroadcast(sessionId, "session/rewind-cleared", {
       rewindSeq: rewind.markerSeq,
       replaced: true,
@@ -12930,6 +13044,8 @@ export function createSessionService(deps: {
       if (idleSweepTimer) clearInterval(idleSweepTimer);
       for (const timer of backgroundTaskChecks.values()) clearTimeout(timer);
       backgroundTaskChecks.clear();
+      for (const timer of rewindPreparations) clearTimeout(timer);
+      rewindPreparations.clear();
       sessionJobs.dispose();
       spawnTelemetry.clear();
       for (const timer of toolWatchdogs.values()) clearTimeout(timer);
@@ -15196,7 +15312,7 @@ export function createSessionService(deps: {
     },
 
     async rewind(sessionId, atSeq, options): Promise<SessionEvent> {
-      return withSessionLock(sessionId, async () => {
+      const marker = await withSessionLock(sessionId, async () => {
         const { proj, events } = await assertMutable(sessionId, { allowActiveTurn: true });
         assertHasAgent(proj);
         if (!Number.isSafeInteger(atSeq) || atSeq <= 0) {
@@ -15240,6 +15356,8 @@ export function createSessionService(deps: {
           ...(files ? { files: files as unknown as JsonObject } : {}),
         });
       });
+      prepareRewoundRuntime(sessionId);
+      return marker;
     },
 
     async previewRewindFiles(sessionId, atSeq): Promise<RewindFilesPreview> {

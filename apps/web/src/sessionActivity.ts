@@ -56,6 +56,29 @@ export function admittedPromptAwaitingTurn(
     && (turn?.stoppedAt ?? Number.NEGATIVE_INFINITY) < newest.time;
 }
 
+/** What a prompt is waiting for before its turn starts, in the order the
+ *  server works through it. Every stage is a fact the client already holds
+ *  (the spawn record, the projection's harness transition, the local echo),
+ *  so the line never claims a step the server is not in. */
+export type StartupStage = "spawning" | "rewinding" | "restarting" | "preparing" | "starting";
+
+export function startupStageOf(input: {
+  spawning: boolean;
+  session: Pick<SessionActivitySession, "status" | "harnessTransition"> | null | undefined;
+  /** The prompt is still a local echo: the server has not admitted it. */
+  pendingSend: boolean;
+  /** The chat has a rewind the send is committing. */
+  rewindPending: boolean;
+}): StartupStage {
+  if (input.spawning) return "spawning";
+  // The native process is being replaced: after a rewind to put the agent
+  // back at that point, otherwise for a restart or a harness change.
+  if (input.session?.harnessTransition || input.session?.status === "epoch-pending") {
+    return input.rewindPending ? "rewinding" : "restarting";
+  }
+  return input.pendingSend ? "preparing" : "starting";
+}
+
 /**
  * Resolve the one activity owner for a session.
  *

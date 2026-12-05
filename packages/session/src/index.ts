@@ -2406,6 +2406,10 @@ export function createStore(dbPath: string): Store {
           },
           reason,
           resetOperationId: input.resetOperationId,
+          // The new leg's native session already holds the dialogue (an exact
+          // native prefix after a rewind), so its first prompt owes no
+          // recovered context.
+          ...(replacement.historyBaseline === "copied" ? { history: "copied" } : {}),
         },
         { ignorable: true },
       );
@@ -5743,7 +5747,15 @@ export function selectConfirmedEpochRecoveryEvents(input: {
       markUnsafe(event.seq);
     }
   }
-  const effective = effectiveHistory(input.events.filter((event) => event.seq < input.markerSeq)).events;
+  // Only content before the marker is dialogue this leg was not given, but a
+  // rewind and its clear apply wherever they sit: a rewind whose replacement
+  // was prepared and then restored puts its tail back after the marker, and a
+  // rewind made on a leg that has had no prompt yet hides a tail before it.
+  const effective = effectiveHistory(input.events.filter((event) =>
+    event.seq < input.markerSeq
+    || event.type === "session/rewound"
+    || event.type === "session/rewind-cleared")).events
+    .filter((event) => event.seq < input.markerSeq);
   return effective
     .filter((event) => {
       const endingMarker = endingMarkerSeq(event.seq);
@@ -5773,6 +5785,12 @@ export function selectConfirmedEpochRecoveryEvents(input: {
 const latestEpochMarker = (events: readonly SessionEvent[]): SessionEvent | undefined =>
   events.findLast((event) => event.type === "runtime/epoch-replaced" || event.type === "session/snapshot-imported");
 
+/** An epoch whose native session was created as an exact copy of the released
+ *  leg's history (a rewind replacement on a runtime that can fork its own
+ *  transcript). Nothing was lost, so nothing is recovered into its prompt. */
+const epochCopiedNativeHistory = (marker: SessionEvent): boolean =>
+  marker.type === "runtime/epoch-replaced" && (marker.data as { history?: unknown }).history === "copied";
+
 /** True while the newest runtime epoch still owes its first confirmed prompt the
  *  recovered context. Costs one pass over the events and no copying, so an
  *  ordinary send after a switch pays for nothing it will not use. */
@@ -5781,7 +5799,7 @@ export function runtimeEpochRecoveryPending(
   operations: readonly DurableOperation[],
 ): boolean {
   const marker = latestEpochMarker(events);
-  if (!marker) return false;
+  if (!marker || epochCopiedNativeHistory(marker)) return false;
   const epoch = marker.type === "session/snapshot-imported"
     ? 0
     : Number((marker.data as { new?: { epoch?: unknown } }).new?.epoch);
@@ -5805,7 +5823,7 @@ export function planRuntimeEpochRecovery(
   input: PlanRuntimeEpochRecoveryInput,
 ): RuntimeEpochRecoveryPlan | null {
   const marker = latestEpochMarker(input.events);
-  if (!marker) return null;
+  if (!marker || epochCopiedNativeHistory(marker)) return null;
   const snapshot = marker.type === "session/snapshot-imported";
   const epoch = snapshot ? 0 : Number((marker.data as { new?: { epoch?: unknown } }).new?.epoch);
   if (!Number.isSafeInteger(epoch) || (!snapshot && epoch <= 0)) return null;

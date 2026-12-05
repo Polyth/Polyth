@@ -48,6 +48,10 @@ function fixture(path = ":memory:", options: {
   /** Register a Relay harness `fake-relay` over fake-a / fake-b: its policy
    *  keeps the sticky member while it is not refused or marked out. */
   relay?: boolean;
+  /** Forwarded to the session service: delay before an idle rewound session is prepared. */
+  rewindPrepareDelayMs?: number | false;
+  /** Expose `createSessionFromPrefixOperation` (a prefix-capable adapter). */
+  prefixOutcome?: "confirmed" | "rejected";
 } = {}) {
   let store = createStore(path);
   const detach: Array<() => void> = [];
@@ -74,6 +78,7 @@ function fixture(path = ":memory:", options: {
   const nativeResets: string[] = [];
   const nativeCompactions: string[] = [];
   const nativeBranches: string[] = [];
+  const prefixRequests: Array<{ sourceBackendSessionId: string; beforeTurnId: string }> = [];
   const createRequests: Array<{ model?: ModelRef; agent?: string }> = [];
   const broadcasts: string[] = [];
   const launches: Array<{ harnessId: string; privateSession: boolean }> = [];
@@ -170,6 +175,18 @@ function fixture(path = ":memory:", options: {
               : { kind: "unknown" as const, operationId, message: "branch response lost" };
           },
         } satisfies Partial<AgentRuntime> : {}),
+        ...(options.prefixOutcome ? {
+          createSessionFromPrefixOperation: async (request: { sourceBackendSessionId: string; beforeTurnId: string }, operationId: string) => {
+            prefixRequests.push({ sourceBackendSessionId: request.sourceBackendSessionId, beforeTurnId: request.beforeTurnId });
+            if (options.prefixOutcome === "rejected") {
+              return { kind: "rejected" as const, code: "history-mismatch", message: "requested history prefix is not present in the backend session" };
+            }
+            const copied = `prefix-${randomUUID()}`;
+            nativeId = copied; lastCreateId = operationId;
+            accepted.push({ operationId, mutationKind: "session-reset", backendSessionId: copied, receipt: copied });
+            return { kind: "confirmed" as const, value: { backendSessionId: copied }, receipt: copied };
+          },
+        } as unknown as Partial<AgentRuntime> : {}),
         sessions: async () => nativeId ? [{ id: nativeId, title: "fake", createdAt: 0, updatedAt: 0, ...(exposeReceipt ? { operationId: lastCreateId } : {}) }] : [],
         history: async () => [], endpoint: async () => endpoint, protocol: async () => "legacy",
         reconcile: async (binding) => ({
@@ -317,10 +334,11 @@ function fixture(path = ":memory:", options: {
       : {}),
     ...(options.compactionSummary ? { compactionSummary: options.compactionSummary } : {}),
     ...(options.idleSessionRuntimes ? { idleSessionRuntimes: options.idleSessionRuntimes } : {}),
+    ...(options.rewindPrepareDelayMs !== undefined ? { rewindPrepareDelayMs: options.rewindPrepareDelayMs } : {}),
   });
   let sessions = makeSessions();
   const drain = () => new Promise((resolve) => setTimeout(resolve, 40));
-  return { get store() { return store; }, get sessions() { return sessions; }, pool, relayOut, relayRefusals, engines, nativeCreates, nativeResets, nativeCompactions, nativeBranches, createRequests, broadcasts, beginShutdown, launches,
+  return { get store() { return store; }, get sessions() { return sessions; }, pool, relayOut, relayRefusals, engines, nativeCreates, nativeResets, nativeCompactions, nativeBranches, prefixRequests, createRequests, broadcasts, beginShutdown, launches,
     setPrivatePreferences(next: Record<string, { privateSessions?: boolean }>) { privatePreferences = next; },
     async idle(id: string) { await until(async () => { const events = await store.events(id); return (await store.projection(id))?.status === "idle" && (events.findLast(e => e.type === "turn/stopped")?.seq ?? 0) > (events.findLast(e => e.type === "user/message")?.seq ?? 0); }); },
     async close() { await drain(); detach.forEach((off) => off()); await store.close(); },
@@ -571,6 +589,155 @@ test("rewind replacement creates a fresh leg across non-fork harnesses", async (
       engine.complete();
       await f.idle(id);
     }
+  } finally {
+    await f.close();
+  }
+});
+
+type RewindEvents = Awaited<ReturnType<ReturnType<typeof fixture>["store"]["events"]>>;
+const epochsAfterRewind = (events: RewindEvents) => {
+  const rewound = events.findLast((event) => event.type === "session/rewound")!;
+  return events.filter((event) => event.type === "runtime/epoch-replaced" && event.seq > rewound.seq);
+};
+async function twoTurnsThenRewind(f: ReturnType<typeof fixture>) {
+  const { id } = await f.sessions.create({ projectId: "p" });
+  for (const text of ["keep", "replace me"]) {
+    await f.sessions.send(id, { text });
+    f.engines.at(-1)!.complete();
+    await f.idle(id);
+  }
+  const before = (await f.store.projection(id))!;
+  const target = (await f.store.events(id)).findLast((event) => event.type === "user/message")!;
+  await f.sessions.rewind!(id, target.seq);
+  return { id, before, target };
+}
+const untilPrepared = (f: ReturnType<typeof fixture>, id: string, previousLegId: string | undefined) =>
+  until(async () => {
+    const p = await f.store.projection(id);
+    return Boolean(p?.runtimeLeg?.id && p.runtimeLeg.id !== previousLegId && p.harnessTransition === undefined);
+  });
+
+test("a rewound idle session is prepared in the background, then the send only clears the rewind", async () => {
+  const f = fixture(":memory:", { rewindPrepareDelayMs: 0 });
+  try {
+    const { id, before } = await twoTurnsThenRewind(f);
+    await untilPrepared(f, id, before.runtimeLeg?.id);
+    const prepared = (await f.store.projection(id))!;
+    let events = await f.store.events(id);
+    assert.equal(events.some((event) => event.type === "session/rewind-cleared"), false, "preparing must not clear the rewind");
+    const intended = events.findLast((event) => event.type === "session/replacement-intended")!;
+    assert.equal((intended.data as { prepared?: boolean }).prepared, true);
+    assert.equal((intended.data as { transitionId?: string }).transitionId, prepared.runtimeLeg!.id);
+
+    await f.sessions.send(id, { text: "edited prompt" });
+    await until(async () => (f.engines.at(-1)?.requests.length ?? 0) > 0);
+    const text = f.engines.at(-1)!.requests.at(-1)!.text;
+    assert.ok(text.endsWith("edited prompt"));
+    assert.match(text, /keep/);
+    assert.doesNotMatch(text, /replace me/);
+    events = await f.store.events(id);
+    assert.equal(epochsAfterRewind(events).length, 1);
+    assert.equal((events.findLast((event) => event.type === "session/rewind-cleared")?.data as { replaced?: boolean }).replaced, true);
+  } finally {
+    await f.close();
+  }
+});
+
+test("restoring after a prepared rewind replacement delivers the full dialogue on the prepared leg", async () => {
+  const f = fixture(":memory:", { rewindPrepareDelayMs: 0 });
+  try {
+    const { id, before } = await twoTurnsThenRewind(f);
+    await untilPrepared(f, id, before.runtimeLeg?.id);
+    await f.sessions.clearRewind!(id);
+    await f.sessions.send(id, { text: "next" });
+    await until(async () => (f.engines.at(-1)?.requests.length ?? 0) > 0);
+    const text = f.engines.at(-1)!.requests.at(-1)!.text;
+    assert.match(text, /keep/);
+    assert.match(text, /replace me/);
+    const events = await f.store.events(id);
+    assert.equal(epochsAfterRewind(events).length, 1, "only the preparation replaced the runtime");
+    assert.equal(events.some((event) => event.type === "session/rewind-cleared" && (event.data as { replaced?: boolean }).replaced), false);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a confirmed native prefix copy serves the rewound send without retold dialogue", async () => {
+  const f = fixture(":memory:", { rewindPrepareDelayMs: false, prefixOutcome: "confirmed" });
+  try {
+    const { id, before, target } = await twoTurnsThenRewind(f);
+    await f.sessions.send(id, { text: "edited prompt" });
+    await until(async () => (f.engines.at(-1)?.requests.length ?? 0) > 0);
+    assert.equal(f.prefixRequests.length, 1);
+    assert.equal(f.prefixRequests[0]!.sourceBackendSessionId, before.backendSessionId);
+    const submit = f.engines.at(-1)!;
+    const events = await f.store.events(id);
+    const expected = (await f.store.operations(id)).find((op) => op.ownerEventSeq === target.seq && op.mutationKind === "turn-submit" && op.state === "confirmed");
+    assert.ok(expected, "the rewound prompt has a confirmed turn-submit operation");
+    assert.equal(f.prefixRequests[0]!.beforeTurnId, expected.operationId);
+    const epochs = epochsAfterRewind(events);
+    assert.equal(epochs.length, 1);
+    assert.equal((epochs[0]!.data as { history?: string }).history, "copied");
+    const after = (await f.store.projection(id))!;
+    assert.match(after.backendSessionId!, /^prefix-/);
+    const text = submit.requests.at(-1)!.text;
+    assert.ok(text.endsWith("edited prompt"));
+    assert.doesNotMatch(text, /keep/);
+    assert.doesNotMatch(text, /replace me/);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a rejected native prefix copy falls back to canonical continuity in the same pass", async () => {
+  const f = fixture(":memory:", { rewindPrepareDelayMs: false, prefixOutcome: "rejected" });
+  try {
+    const { id } = await twoTurnsThenRewind(f);
+    await f.sessions.send(id, { text: "edited prompt" });
+    await until(async () => (f.engines.at(-1)?.requests.length ?? 0) > 0);
+    assert.equal(f.prefixRequests.length, 1);
+    const events = await f.store.events(id);
+    const epochs = epochsAfterRewind(events);
+    assert.equal(epochs.length, 1);
+    assert.equal((epochs[0]!.data as { history?: string }).history, undefined);
+    const text = f.engines.at(-1)!.requests.at(-1)!.text;
+    assert.ok(text.endsWith("edited prompt"));
+    assert.match(text, /keep/);
+    assert.doesNotMatch(text, /replace me/);
+  } finally {
+    await f.close();
+  }
+});
+
+test("restoring after a prepared copied leg starts one more leg with the full dialogue", async () => {
+  const f = fixture(":memory:", { rewindPrepareDelayMs: 0, prefixOutcome: "confirmed" });
+  try {
+    const { id, before } = await twoTurnsThenRewind(f);
+    await untilPrepared(f, id, before.runtimeLeg?.id);
+    assert.equal((await f.store.projection(id))!.runtimeLeg?.bootstrap, "native-resume");
+    await f.sessions.clearRewind!(id);
+    await f.sessions.send(id, { text: "next" });
+    await until(async () => (f.engines.at(-1)?.requests.length ?? 0) > 0);
+    const events = await f.store.events(id);
+    const epochs = epochsAfterRewind(events);
+    assert.equal(epochs.length, 2);
+    assert.equal((epochs[1]!.data as { history?: string }).history, undefined);
+    const text = f.engines.at(-1)!.requests.at(-1)!.text;
+    assert.match(text, /keep/);
+    assert.match(text, /replace me/);
+  } finally {
+    await f.close();
+  }
+});
+
+test("an immediate regenerate send after rewind is not followed by a second replacement", async () => {
+  const f = fixture();
+  try {
+    const { id } = await twoTurnsThenRewind(f);
+    await f.sessions.send(id, { text: "regenerated" });
+    await until(async () => (f.engines.at(-1)?.requests.length ?? 0) > 0);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(epochsAfterRewind(await f.store.events(id)).length, 1);
   } finally {
     await f.close();
   }

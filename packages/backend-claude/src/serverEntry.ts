@@ -185,6 +185,9 @@ export const titleSafeClaudeSdk = (
             }
             return titleSafeClaudeSessionInfo(await sdk.getSessionInfo(...args));
         },
+        // Offline transcript copy; a remote leg's transcript is not local, so
+        // the caller's fork-point lookup already refuses it.
+        forkSession: (...args: Parameters<typeof sdk.forkSession>) => sdk.forkSession(...args),
     };
 };
 
