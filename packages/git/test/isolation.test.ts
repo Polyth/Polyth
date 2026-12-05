@@ -481,6 +481,33 @@ test("merge + keep race never resurrects deleted isolation", async () => {
   else assert.ok(existsSync(session.isolation.worktreePath));
 });
 
+test("a target rebased under the isolation merges only the session's own work", async () => {
+  const root = repo();
+  writeFileSync(join(root, "shared.txt"), "one\n");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "shared");
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const session = await sessions.snapshot(created.id);
+  const forkPoint = session.isolation!.baseCommit;
+  writeFileSync(join(session.isolation!.worktreePath, "task.txt"), "isolated\n");
+  // `pull --rebase` re-creates the fork point under a new id with the same
+  // content, then the target keeps editing what that commit introduced.
+  runGit(root, "reset", "-q", "--hard", "HEAD~1");
+  writeFileSync(join(root, "shared.txt"), "one\n");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "shared (rebased)");
+  assert.notEqual(runGit(root, "rev-parse", "HEAD"), forkPoint);
+  writeFileSync(join(root, "shared.txt"), "two\n");
+  runGit(root, "commit", "-qam", "edit shared");
+  const preview = await isolation.conflictPreview(created.id);
+  assert.deepEqual(preview.files, []);
+  await isolation.mergeBack(created.id);
+  assert.equal(readFileSync(join(root, "shared.txt"), "utf8"), "two\n");
+  assert.equal(readFileSync(join(root, "task.txt"), "utf8"), "isolated\n");
+  assert.deepEqual(runGit(root, "show", "--name-only", "--format=", "HEAD").split("\n"), ["task.txt"]);
+});
+
 test("conflict leaves the target checkout untouched", async () => {
   const root = repo();
   const { isolation, sessions } = harness(root);

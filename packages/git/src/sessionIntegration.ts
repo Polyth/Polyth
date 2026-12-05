@@ -2388,6 +2388,35 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     }
   };
 
+  /** The fork point to merge from when the target's history was rewritten
+   *  under the isolation. A `pull --rebase` (or any force-move) of the target
+   *  re-creates commits the isolation started from under new ids, so Git's own
+   *  merge base falls back to an older shared commit and the merge re-applies
+   *  all of them against their rewritten copies: changes the target already
+   *  has, and every later edit to them, read as conflicts. The isolation's
+   *  own work is exactly `baseCommit` → source, so that is merged instead —
+   *  only while the source still descends from `baseCommit` and never took
+   *  in newer target history, where Git's merge base is the better one. */
+  const rewrittenTargetBase = async (
+    root: string,
+    isolation: SessionIsolation,
+    targetHead: string,
+    sourceHead: string,
+  ): Promise<string | undefined> => {
+    const base = isolation.baseCommit;
+    if (!/^[0-9a-f]{40,64}$/i.test(base ?? "")) return undefined;
+    try {
+      if (await git.isAncestor(root, base, targetHead)) return undefined;
+      if (!(await git.isAncestor(root, base, sourceHead))) return undefined;
+      const shared = await git.mergeBase(root, targetHead, sourceHead);
+      if (!(await git.isAncestor(root, shared, base))) return undefined;
+      return base;
+    } catch {
+      // Missing objects or unrelated histories: keep Git's own merge.
+      return undefined;
+    }
+  };
+
   const integrateOnce = async (
     session: SessionProjection,
     isolation: SessionIsolation,
@@ -2428,7 +2457,11 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       if (deps.testHooks?.afterIntegrationCreated) {
         await deps.testHooks.afterIntegrationCreated(session.id);
       }
-      const merged = await git.mergeSquash(integrationPath, isolatedHead);
+      const forkPoint = await rewrittenTargetBase(integrationPath, isolation, targetHead, isolatedHead);
+      if (forkPoint) {
+        isolationLog("target-rewritten", { sessionId: session.id, targetBranch: isolation.targetBranch, base: forkPoint });
+      }
+      const merged = await git.mergeSquash(integrationPath, isolatedHead, forkPoint ? { base: forkPoint } : undefined);
       if (!merged.ok) {
         isolationLog("conflict", {
           sessionId: session.id,
@@ -3494,7 +3527,12 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       await assertOwnedSource(sessionId, isolation);
       const target = await git.revParse(isolation.targetPath, isolation.targetBranch);
       const snapshot = await git.snapshotCommit(isolation.worktreePath, `${SNAPSHOT_MESSAGE} (${sessionId.slice(0, 8)})`);
-      const preview = await git.mergeConflicts(isolation.worktreePath, { target, source: snapshot.sha });
+      const forkPoint = await rewrittenTargetBase(isolation.worktreePath, isolation, target, snapshot.sha);
+      const preview = await git.mergeConflicts(isolation.worktreePath, {
+        target,
+        source: snapshot.sha,
+        ...(forkPoint ? { base: forkPoint } : {}),
+      });
       const repair = isolation.targetRepair;
       // An unapplied receipt's paths are local target work, not merge
       // conflicts: they are reported apart, and not at all once the target

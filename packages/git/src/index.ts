@@ -323,7 +323,11 @@ export interface GitService {
   workingTreeMatches(root: string, commit: string): Promise<boolean>;
   /** Snapshot HEAD plus the working tree without changing HEAD or the real index. */
   snapshotCommit(root: string, message: string, identity?: { name: string; email: string }): Promise<{ sha: string; created: boolean }>;
-  mergeSquash(root: string, ref: string): Promise<{ ok: true } | { ok: false; conflicted: string[] }>;
+  /** Squash-merge `ref` into HEAD without committing. `base` replaces the
+   *  computed merge base: the change applied is exactly `base` → `ref`
+   *  (cherry-pick semantics), for a source whose recorded fork point the
+   *  target no longer reaches because its history was rewritten. */
+  mergeSquash(root: string, ref: string, options?: { base?: string }): Promise<{ ok: true } | { ok: false; conflicted: string[] }>;
   /** Ordinary `git merge --no-edit` of `ref` into whatever is checked out at
    *  `root`. Conflicts are reported, never thrown: the tree stays conflicted so
    *  the caller can resolve it or call `abortMerge`. Refusals that leave the
@@ -332,8 +336,9 @@ export interface GitService {
   /** Preview merging commit `source` into commit `target` without merging:
    *  a three-way read in a throwaway index plus `git merge-file` per path.
    *  Never writes the index, refs, objects or the working tree. Throws
-   *  `no-merge-base` when the two share no history. */
-  mergeConflicts(root: string, input: { target: string; source: string }): Promise<GitMergeConflicts>;
+   *  `no-merge-base` when the two share no history. `base` replaces the
+   *  computed merge base, as in `mergeSquash`. */
+  mergeConflicts(root: string, input: { target: string; source: string; base?: string }): Promise<GitMergeConflicts>;
   abortMerge(root: string): Promise<void>;
   commitWithIdentity(root: string, message: string, identity?: { name: string; email: string }): Promise<{ sha: string }>;
   /** Commit the current index as a child of HEAD without moving HEAD or running hooks/signing. */
@@ -946,11 +951,13 @@ type ConflictStage = { mode: string; sha: string };
 const mergeConflictPreview = async (
   run: GitRunner,
   root: string,
-  input: { target: string; source: string },
+  input: { target: string; source: string; base?: string },
 ): Promise<GitMergeConflicts> => {
   const target = assertRev(input.target, "target");
   const source = assertRev(input.source, "source");
-  const found = await run(root, ["merge-base", target, source], { allowFail: true });
+  const found = input.base
+    ? { exited: true, code: 0, stdout: assertRev(input.base, "base"), stderr: "" }
+    : await run(root, ["merge-base", target, source], { allowFail: true });
   if (!found.exited) throw Object.assign(new Error("git did not finish"), { code: "git-failed" });
   if (found.code === 1) throw branchReviewError("no-merge-base", "The two branches share no common history.");
   const mergeBase = found.stdout.trim().split("\n")[0]?.trim() ?? "";
@@ -2135,9 +2142,19 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       }
     },
 
-    async mergeSquash(root, ref) {
+    async mergeSquash(root, ref, options) {
       assertRev(ref);
-      const r = await run(root, ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "merge", "--squash", "--no-commit", ref], {
+      let args = ["merge", "--squash", "--no-commit", ref];
+      if (options?.base) {
+        // Git cannot be told a merge base, but cherry-pick uses the picked
+        // commit's parent as one: a throwaway commit holding `ref`'s tree on
+        // top of `base` applies exactly the change `base` → `ref`.
+        const base = assertRev(options.base, "merge base");
+        const tree = (await run(root, ["rev-parse", `${ref}^{tree}`])).stdout.trim();
+        const change = await commitTree(root, tree, base, "Polyth integration source");
+        args = ["cherry-pick", "--no-commit", change];
+      }
+      const r = await run(root, ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], {
         allowFail: true,
         timeoutMs: Math.max(timeout, 120_000),
       });
@@ -2184,6 +2201,8 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
 
     async abortMerge(root) {
       await run(root, ["merge", "--abort"], true);
+      // A based `mergeSquash` is a cherry-pick; `merge --abort` cannot end it.
+      await run(root, ["cherry-pick", "--abort"], true);
     },
 
     async commitWithIdentity(root, message, identity) {

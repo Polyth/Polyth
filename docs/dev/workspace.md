@@ -508,6 +508,18 @@ the agent having resolved the conflict, so the card does not flicker between
 shows a conflict the projection records at once, never an earlier "Changes
 ready" answer; its actions still wait for the server's status read.
 
+When the target's history was rewritten under the isolation (a `pull
+--rebase`, as Pull does, or any force-move), the commits the isolation started
+from exist on the target only under new ids, so Git's merge base falls back to
+an older shared commit and a plain merge would re-apply all of them against
+their rewritten copies: every later target edit to them reads as a false
+conflict, and a clean merge can resurrect what the target removed. Merge-back
+and the conflict preview then merge from the isolation's `baseCommit` instead
+(`mergeSquash`/`mergeConflicts` `base`, a cherry-pick of `baseCommit` →
+snapshot), so only the session's own work is applied. This holds only while
+`baseCommit` is not reachable from the target, the snapshot still descends from
+it and never took in newer target history; otherwise Git's merge base is used.
+
 The merge runs in a throwaway integration checkout, so the session's working
 tree never shows conflict markers. `GET /api/isolation/:sessionId/conflicts`
 (`conflictPreview`) recomputes the conflicts against the live target branch. It
