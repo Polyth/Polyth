@@ -23,8 +23,6 @@ const workflowUiEntries = (locale: Locale): Array<[string, string]> =>
 test("workflow catalogs contain no unjustified English-filled fallbacks", () => {
   const workflowKeys = Object.keys(workflowLocales.en) as Array<keyof typeof workflowLocales.en>;
   const sharedTechnicalCopy = new Set<keyof typeof workflowLocales.en>([
-    "trackspanel.nodeTestPackagesExampleTestExampleTest",
-    "trackspanel.s",
     "workflowview.message",
     // Every Latin-script glossary keeps "harness" and "Backend" as loanwords.
     "workflowview.harness",
@@ -33,9 +31,7 @@ test("workflow catalogs contain no unjustified English-filled fallbacks", () => 
   // These are established technical loanwords or cognates in the named
   // locale, not broad exceptions that can hide arbitrary English sentences.
   const localeTechnicalCopy: Partial<Record<Locale, ReadonlySet<keyof typeof workflowLocales.en>>> = {
-    uk: new Set(["trackspanel.commit"]),
     de: new Set([
-      "trackspanel.commit",
       "workflowtimeline.workflow",
       "workflowview.agent",
       "workflowview.agentValue",
@@ -53,7 +49,6 @@ test("workflow catalogs contain no unjustified English-filled fallbacks", () => 
       "workflowview.reviewBlocker",
     ]),
     fr: new Set([
-      "trackspanel.commit",
       "workflowview.agent",
       "workflowview.agentValue",
       "workflowview.instructions",
@@ -63,17 +58,15 @@ test("workflow catalogs contain no unjustified English-filled fallbacks", () => 
       "workflowcount.agentOther",
     ]),
     pl: new Set([
-      "trackspanel.commit",
       "workflowview.agent",
       "workflowview.agentValue",
       "workflowview.model",
       "workflowcount.agentOne",
     ]),
-    "pt-BR": new Set(["trackspanel.commit", "workflowview.pipeline"]),
-    it: new Set(["trackspanel.commit", "workflowview.workflowValue", "workflowview.pipeline"]),
-    es: new Set(["trackspanel.commit", "workflowview.pipeline"]),
-    bg: new Set(["trackspanel.commit"]),
-    pt: new Set(["trackspanel.commit", "workflowview.pipeline"]),
+    "pt-BR": new Set(["workflowview.pipeline"]),
+    it: new Set(["workflowview.workflowValue", "workflowview.pipeline"]),
+    es: new Set(["workflowview.pipeline"]),
+    pt: new Set(["workflowview.pipeline"]),
   };
   for (const locale of LOCALES) {
     if (locale === "en") continue;
