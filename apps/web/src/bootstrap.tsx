@@ -21,6 +21,8 @@ import { applySettingsToDom } from "./settings.ts";
 import { applyUiSettings } from "./uiPrefs.ts";
 import { setNativeKeyboardInset, setNativeKeyboardMotion, startMobileViewport } from "./mobileViewport.ts";
 import { setNativeLowPowerMode } from "./lowPowerMode.ts";
+import { applyDeviceTier } from "./deviceTier.ts";
+import { applyLegacyEngine, offerEngineUpdate } from "./legacyEngine.ts";
 import { startViewportProbe } from "./viewportProbe.ts";
 import {
   closePackageWindow,
@@ -50,7 +52,7 @@ import { installRuntimeEpochBanner } from "./components/RuntimeEpochBanner.tsx";
 import { installDesktopIntegration, installDesktopWindowChrome } from "./desktop.tsx";
 import { exposeWidgets } from "./widgets/catalog.ts";
 import { bootPackages } from "./packages/registry.ts";
-import { getLocaleSnapshot, subscribeLocale } from "./i18n/index.ts";
+import { ensureLocale, getLocale, getLocaleSnapshot, subscribeLocale } from "./i18n/index.ts";
 import App from "./App.tsx";
 import LockScreen from "./components/LockScreen.tsx";
 import PasswordChangeScreen from "./components/PasswordChangeScreen.tsx";
@@ -97,6 +99,14 @@ else {
 }
 
 applySettingsToDom(getState().settings);
+applyDeviceTier();
+// An engine too old for the styles (legacyEngine.ts) is marked before the
+// first paint and offered its update once the shell has settled.
+if (applyLegacyEngine()) {
+  window.setTimeout(() => {
+    void ensureLocale(getLocale()).then(() => offerEngineUpdate());
+  }, 4000);
+}
 applyUiSettings();
 applyBackgroundToDom();
 // The native app's WebView ends at the keyboard, so its frame can be the

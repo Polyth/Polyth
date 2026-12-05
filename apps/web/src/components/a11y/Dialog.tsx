@@ -63,6 +63,14 @@ export interface ModalSurfaceOptions {
    * this; it would focus a control outside the dialog.
    */
   keepKeyboard?: boolean;
+  /**
+   * Make the closed, still-mounted surface `inert` and aria-hidden (default).
+   * A surface kept mounted for a fast reopening (the phone Navigator) may
+   * turn this off and keep itself out of reach in ways that cost no restyle:
+   * `inert` is inherited style, so removing it restyles the whole subtree at
+   * the moment the surface should already be moving.
+   */
+  inertWhenClosed?: boolean;
 }
 
 const visible = (el: HTMLElement): boolean => el.getClientRects().length > 0;
@@ -129,6 +137,7 @@ export function useModalSurface({
   resolveRestoreFocus,
   onAfterRestoreFocus,
   keepKeyboard = false,
+  inertWhenClosed = true,
 }: ModalSurfaceOptions): void {
   useModalScrollLock(enabled && open);
   const closeRef = useRef(onClose);
@@ -142,7 +151,8 @@ export function useModalSurface({
   // reachable by focus, pointer, or assistive technology.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    // A surface that keeps itself out of reach owns these attributes.
+    if (!el || !inertWhenClosed) return;
     if (enabled && !open) {
       el.setAttribute("aria-hidden", "true");
       el.setAttribute("inert", "");
@@ -154,7 +164,7 @@ export function useModalSurface({
       el.removeAttribute("aria-hidden");
       el.removeAttribute("inert");
     };
-  }, [enabled, open, containerRef]);
+  }, [enabled, open, containerRef, inertWhenClosed]);
 
   useEffect(() => {
     if (!enabled || !open) return;

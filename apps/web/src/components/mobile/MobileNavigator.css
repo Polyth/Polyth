@@ -205,6 +205,28 @@ html[data-appearance="light"] .mobile-navigator {
   animation: mobile-nav-scroll-in var(--motion-surface) var(--motion-ease) 68ms both;
 }
 
+/* Parked (MobileNavigator.tsx): closed, the drawer stays mounted, off-screen
+   and transparent, with the styles and layout it had. The next opening drops
+   the class and plays the entrance above over a list that is already built.
+   Only properties that are not inherited may change here: `visibility`,
+   `pointer-events`, `content-visibility` or `inert` on the drawer restyled
+   every row of it again on the opening (measured, 6x CPU: 0.5 s against
+   0.2 s). Off-screen it takes no tap; aria-hidden and a focus guard keep
+   assistive technology and the keyboard out. */
+:is(html, html[dir="rtl"]) .mobile-navigator.is-parked {
+  animation: none;
+  transform: translate3d(calc(var(--stack-dir, 1) * -100%), 0, 0);
+  opacity: 0;
+}
+
+.mobile-navigator.is-parked > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins) {
+  animation: none;
+}
+
+.mobile-nav-backdrop.is-parked {
+  display: none;
+}
+
 /* Battery saving (data-low-power, lowPowerMode.ts): the drawer appears whole
    at once. Under a throttled CPU the staggered entrance showed the toolbar
    alone for a moment before the list caught up. The exit, already painted,

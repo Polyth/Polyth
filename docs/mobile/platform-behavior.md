@@ -893,6 +893,21 @@ add `VIBRATE` (haptics) and `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and
 photo-library, location or contacts permission: files come through the scoped
 system document picker.
 
+## Old and weak Android phones
+
+The app runs on Android 7 and newer (`minSdkVersion` 24), drawn by the system
+WebView: Chrome itself on Android 7–9, the Android System WebView app on 10
+and newer. An unupdated phone may carry an engine older than the styles need
+(Chromium 111). The shell detects that by feature tests, keeps the page
+legible and offers the update in Google Play (`apps/web/src/legacyEngine.ts`;
+"Later" stays quiet until the engine version changes). Google Play still
+ships Chrome 119 to Android 7, so the update always exists there.
+
+Weak hardware (Android 9 and older, under 4 GB of memory or four cores or
+fewer) gets Light effects by default: no backdrop blur, denser tints
+(`apps/web/src/deviceTier.ts`). Settings → Appearance overrides it per device.
+Both are described in `docs/dev/styles.md` next to the glass material rules.
+
 ## Platform identity
 
 Both native projects use:

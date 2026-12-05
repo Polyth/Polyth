@@ -83,6 +83,20 @@ interface MaskLayers {
   size: string[];
 }
 
+const px = (value: number) => `${Math.round(value * 100) / 100}px`;
+
+/** What the last driver measured for the dock lines (one look, one density). */
+let rememberedDock: { slot: number; offset: number; max: number } | null = null;
+
+/** The dock line the last measured list gave the header at `index`, for the
+ *  next list to render it with. A drawer opens as a fresh list; written after
+ *  its first style pass, the lines restyled every row once more. Unknown
+ *  until a list has been measured, and after the pin count changed. */
+export function rememberedDockLine(index: number, max: number): string | undefined {
+  if (!rememberedDock || rememberedDock.max !== max) return undefined;
+  return px(pinDockLine(index, max, rememberedDock.slot) + rememberedDock.offset);
+}
+
 export function attachNavigatorPins(
   scroller: HTMLElement,
   layer: HTMLElement,
@@ -105,9 +119,9 @@ export function attachNavigatorPins(
   shieldTop.className = "mobile-nav-pin-shield-zone";
   shieldBottom.className = "mobile-nav-pin-shield-zone";
   shield.append(shieldTop, shieldBottom);
-  scroller.dataset.pins = "";
-
-  const px = (value: number) => `${Math.round(value * 100) / 100}px`;
+  // The list carries `data-pins` from its owner's render (MobileNavigator),
+  // not from here: set after the list had its first style, the attribute
+  // restyled every row of it once more on each opening.
 
   function readMeasure(): Measure | null {
     const sections = [...scroller.querySelectorAll<HTMLElement>(SECTION)];
@@ -136,7 +150,9 @@ export function attachNavigatorPins(
     });
     // Only a look that draws its sections as islands says so; a plain
     // section may still carry a radius it never paints.
-    const islands = Number.parseFloat(view.getComputedStyle(layer).getPropertyValue("--nav-pin-islands")) > 0;
+    const layerStyle = view.getComputedStyle(layer);
+    const islands = Number.parseFloat(layerStyle.getPropertyValue("--nav-pin-islands")) > 0;
+    const fade = Number.parseFloat(layerStyle.getPropertyValue("--nav-pin-fade")) || 0;
     const radii = sections.map((section) => {
       if (!islands) return 0;
       const own = view.getComputedStyle(section);
@@ -145,18 +161,26 @@ export function attachNavigatorPins(
     // A sticky header's `top` counts from inside the list's top padding; the
     // cards count from the list's edge.
     const listPad = Number.parseFloat(style.paddingTop) || 0;
+    const scrollerTop = scroller.offsetTop;
+    const scrollerLeft = scroller.offsetLeft;
+    const scrollerWidth = scroller.clientWidth;
+    // Every read is above, every write below: a write between two reads made
+    // each read restyle the list again (a whole-list pass per read on an old
+    // phone). The dock line goes on the header itself, which is what sticks;
+    // set on the section it was inherited by every chat row under it.
+    rememberedDock = { slot, offset: pad - listPad, max: options.max };
     sections.forEach((section, index) => {
       const top = px(pinDockLine(index, options.max, slot) + pad - listPad);
-      if (section.style.getPropertyValue("--nav-pin-top") !== top) section.style.setProperty("--nav-pin-top", top);
+      const sectionHead = section.querySelector<HTMLElement>(":scope > .mobile-nav-project-head");
+      if (sectionHead && sectionHead.style.getPropertyValue("--nav-pin-top") !== top) sectionHead.style.setProperty("--nav-pin-top", top);
     });
     // The layer sits exactly over the list's box.
-    layer.style.top = px(scroller.offsetTop);
-    layer.style.left = px(scroller.offsetLeft);
-    layer.style.width = px(scroller.clientWidth);
+    layer.style.top = px(scrollerTop);
+    layer.style.left = px(scrollerLeft);
+    layer.style.width = px(scrollerWidth);
     layer.style.height = px(height);
     layer.style.setProperty("--nav-pin-pad", px(pad));
     layer.style.setProperty("--nav-pin-row", px(row));
-    const fade = Number.parseFloat(view.getComputedStyle(layer).getPropertyValue("--nav-pin-fade")) || 0;
     cards.clear();
     for (const card of layer.querySelectorAll<HTMLElement>("[data-pin-id]")) {
       cards.set(card.dataset.pinId!, card);
@@ -426,8 +450,9 @@ export function attachNavigatorPins(
       clear();
       shieldTop.remove();
       shieldBottom.remove();
-      delete scroller.dataset.pins;
-      for (const section of scroller.querySelectorAll<HTMLElement>(SECTION)) section.style.removeProperty("--nav-pin-top");
+      for (const section of scroller.querySelectorAll<HTMLElement>(SECTION)) {
+        section.querySelector<HTMLElement>(":scope > .mobile-nav-project-head")?.style.removeProperty("--nav-pin-top");
+      }
       for (const card of layer.querySelectorAll<HTMLElement>("[data-pin-id]")) card.classList.remove("is-on");
     },
   };

@@ -107,6 +107,12 @@ function pull(target: Element, fromX: number, toX: number, { steps = 8, stepMs =
 
 const chat = () => document.getElementById("chat")!;
 const navigatorEl = () => document.getElementById("polyth-session-drawer");
+// Once shown (or prewarmed after launch) the Navigator stays mounted, parked
+// off-screen when closed; only a peek, an opening or an open drawer shows.
+const navigatorShown = () => {
+  const el = navigatorEl();
+  return el !== null && el.dataset.drawerState !== "parked";
+};
 const workspaceBackdrop = () => document.querySelector<HTMLElement>(".sheet-backdrop[data-stack]");
 const workspacePanel = () => workspaceBackdrop()?.querySelector<HTMLElement>(".workspace-panel-sheet") ?? null;
 
@@ -155,7 +161,7 @@ test("a swipe from Chat pulls the Navigator in as a peek and a long release open
   const unmount = await mount();
   try {
     await reset();
-    assert.equal(navigatorEl(), null);
+    assert.equal(navigatorShown(), false);
     pull(chat(), 300, 700);
     const drawer = navigatorEl();
     assert.ok(drawer, "the Navigator mounts the moment the swipe claims the touch");
@@ -205,7 +211,7 @@ test("a swipe from Chat takes the keyboard down as it claims the touch, before t
   }
 });
 
-test("a short pull springs back and unmounts the peek without ever opening", async () => {
+test("a short pull springs back and parks the peek without ever opening", async () => {
   const unmount = await mount();
   try {
     await reset();
@@ -214,7 +220,7 @@ test("a short pull springs back and unmounts the peek without ever opening", asy
     touch("touchend", chat(), undefined, 300);
     assert.equal(store.getState().sidebarOpen, false);
     await sleep(400);
-    assert.equal(navigatorEl(), null, "gone once it is home");
+    assert.equal(navigatorEl()?.dataset.drawerState, "parked", "parked off-screen once it is home, never opened");
     assert.equal(getSwipePeek(), null);
   } finally {
     await reset();
@@ -368,12 +374,12 @@ test("chat swipes follow the setting and only start while Chat is the top layer"
     await act(async () => { setUiSettings({ swipeNavigation: "off" }); });
     pull(chat(), 300, 800);
     touch("touchend", chat());
-    assert.equal(navigatorEl(), null, "off: no swipe navigation");
+    assert.equal(navigatorShown(), false, "off: no swipe navigation");
 
     await act(async () => { setUiSettings({ swipeNavigation: "edge" }); });
     pull(chat(), 300, 800);
     touch("touchend", chat());
-    assert.equal(navigatorEl(), null, "edges only: not from the middle");
+    assert.equal(navigatorShown(), false, "edges only: not from the middle");
     pull(chat(), 10, 800);
     await release(chat());
     assert.equal(store.getState().sidebarOpen, true, "…but from the inline-start edge");
@@ -382,7 +388,7 @@ test("chat swipes follow the setting and only start while Chat is the top layer"
     await act(async () => { store.setRailPlugin("files"); });
     pull(chat(), 300, 800);
     touch("touchend", chat());
-    assert.equal(navigatorEl(), null, "a package window owns its own swipes");
+    assert.equal(navigatorShown(), false, "a package window owns its own swipes");
     assert.equal(store.getState().sidebarOpen, false);
   } finally {
     await reset();
@@ -399,12 +405,12 @@ test("a coarse-pointer web host mounts nothing: the browser owns the edge gestur
     await reset();
     pull(chat(), 300, 800);
     touch("touchend", chat());
-    assert.equal(navigatorEl(), null, "no Navigator from the middle of the screen");
+    assert.equal(navigatorShown(), false, "no Navigator from the middle of the screen");
     assert.equal(store.getState().sidebarOpen, false);
 
     pull(chat(), 10, 800);
     touch("touchend", chat());
-    assert.equal(navigatorEl(), null, "not even from the inline-start edge");
+    assert.equal(navigatorShown(), false, "not even from the inline-start edge");
     assert.equal(store.getState().sidebarOpen, false, "the browser keeps its own edge gesture");
 
     pull(chat(), 800, 300);

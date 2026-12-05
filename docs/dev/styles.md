@@ -1484,6 +1484,20 @@ here are whole-app restyles, not the animations themselves. Measured on a
   publish it as a `body[data-viewport-short]` token (`SHORT_VIEWPORT_QUERIES`
   in `mobileViewport.ts`; `keyboardMediaQueries.test.ts` evaluates every media
   list in the CSS on four phones).
+- A sibling combinator (`.row + .row`, `.row ~ .row`) over a list makes every
+  insertion, removal or attribute change of one item restyle all its
+  siblings. Let the list name the position instead (`.mobile-nav-project.
+  is-after-first`, set while rendering). Per-item values a driver measures go
+  on the item that uses them (`--nav-pin-top` on each project header), never
+  on an ancestor every row inherits from.
+- A surface that opens often stays mounted once built: the phone Navigator
+  parks (`.is-parked`: off-screen, `aria-hidden`, focus sent back, its parked
+  React tree reused) instead of unmounting, and is built ahead in an idle
+  moment after launch. Toggling `inert`, `visibility`, `pointer-events` or
+  `content-visibility` on a large subtree restyles all of it (measured), so
+  parking changes only the drawer's own transform and opacity. On a 6×
+  slowed CPU a first open went from 1.5–2.2 s to 0.4 s and a reopen to
+  0.16–0.19 s.
 - Prefer `transform`/`opacity`; motion that has to follow something the main
   thread does not own (the native keyboard) runs as a WAAPI transform on the
   compositor (`keyboardRide.ts`) and commits layout only where nothing moves.
@@ -1509,6 +1523,21 @@ suitable primitive must start with an opaque `--material-glass*` background
 and add its translucent background and paired
 `-webkit-backdrop-filter`/`backdrop-filter`
 only inside a support rule guarded by Glass off and low-resource states.
+**Light effects** (`deviceTier.ts`, Settings → Appearance → Effects on this
+device; Auto picks it on Android 9 and older, under 4 GB of memory or four
+cores or fewer) marks `html[data-device-tier="lite"]`: `deviceTier.css` drops
+every `backdrop-filter` with one `!important` switch and raises the readable
+fills, so the glass keeps its tint over the wallpaper without the blur pass
+(phone Navigator scrolling at 6× CPU: 30 → 60 frames a second). The choice is
+per device and never synced.
+**Old engines** (`legacyEngine.ts`): the styles need `color-mix()`, container
+queries and `:has()` (Chromium 111). Without them `html[data-legacy-engine]`
+is set, the page's stylesheets are rewritten once as text with every
+`color-mix()` replaced by the color that dominates it (a `var()` inside makes
+the engine accept the rule and then compute it to nothing, which outranks
+any fallback), `legacyEngine.css` redoes the dock-card actions with a media
+query, and an `update` notification offers Chrome or Android System WebView
+in Google Play.
 Text-bearing surfaces use the readable
 `--material-glass-readable-*` floors, so Matte and Clear remain visibly
 different without allowing a busy workspace background to erase labels.

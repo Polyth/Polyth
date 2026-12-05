@@ -20,6 +20,9 @@ const IMPORTANT: Readonly<Record<string, number>> = {
   "workspaceGallery.css": 3,
   "workspacePanelEditor.css": 3,
   "components/ProjectCompositionEditor.css": 2,
+  // Light effects' one switch that turns off every backdrop blur, however
+  // specific the rule that declares it (as reduced motion does in styles.css).
+  "deviceTier.css": 2,
   "shellLayout.css": 2,
   "components/PendingStackSpine.css": 1,
   "components/StatusBar.css": 1,

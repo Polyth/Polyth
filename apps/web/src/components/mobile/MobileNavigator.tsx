@@ -1,5 +1,5 @@
 import {
-  createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  createContext, Fragment, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -67,7 +67,7 @@ import { copyText } from "../../utils.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
 import { motionDurationMs, motionIsReduced, scheduleSurfaceExit } from "../../motionPresence.ts";
-import { attachNavigatorPins, type NavigatorPins, type PinEdge } from "./navigatorPins.ts";
+import { attachNavigatorPins, rememberedDockLine, type NavigatorPins, type PinEdge } from "./navigatorPins.ts";
 import NavigatorAllProjects, { type AllProjectsFrame, type AllProjectsRequest } from "./NavigatorAllProjects.tsx";
 import { swipeZoneInHost, useSwipePeek } from "../../shellSwipe.ts";
 import { animateSettle, attachSwipeSurface } from "../../swipeSurface.ts";
@@ -1125,6 +1125,11 @@ function ProjectRenameField({ initial, fieldRef, onDone }: {
   );
 }
 
+/** How long after launch, and then how long at most for an idle moment, the
+ *  closed drawer waits before it is built parked (see `parked` below). */
+const NAVIGATOR_PREWARM_DELAY_MS = 2500;
+const NAVIGATOR_PREWARM_IDLE_MS = 10_000;
+
 export default function MobileNavigator() {
   const guardrails = useGuardrails();
   const accountLimits = useAccountLimits();
@@ -1135,6 +1140,33 @@ export default function MobileNavigator() {
   const [drawerExit, setDrawerExit] = useState<"leave" | "covered">("leave");
   // Mounted, inert and off-screen while a swipe from Chat pulls it in.
   const peeking = useSwipePeek("navigator");
+  // After its first showing the drawer is never torn down: closed, it stays
+  // mounted, parked off-screen with its content skipped by the browser
+  // (`is-parked`, content-visibility: hidden), so the next opening only
+  // slides in what is already built and styled. Building it fresh restyled
+  // the whole list on every opening: seconds on an old Android phone.
+  const parked = !drawerOpen && !drawerMounted && !peeking;
+  const shownOnceRef = useRef(drawerOpen);
+  // The first opening is warm too: a few seconds after launch, once the
+  // browser is idle, the drawer is built parked, in an interruptible render.
+  const [prewarmed, setPrewarmed] = useState(false);
+  useEffect(() => {
+    if (shownOnceRef.current) return;
+    let idle = 0;
+    const build = () => startTransition(() => setPrewarmed(true));
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(build, { timeout: NAVIGATOR_PREWARM_IDLE_MS });
+      else build();
+    }, NAVIGATOR_PREWARM_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      if (idle) window.cancelIdleCallback(idle);
+    };
+  }, []);
+  if (drawerOpen || peeking || prewarmed) shownOnceRef.current = true;
+  // While parked the drawer renders the tree it parked with: nothing in it
+  // changes on screen, and React skips the whole subtree.
+  const parkedTreeRef = useRef<ReactNode>(null);
   const swipeZone = swipeZoneInHost(useUiSettings().swipeNavigation);
   const swipeZoneRef = useRef(swipeZone);
   swipeZoneRef.current = swipeZone;
@@ -1291,6 +1323,9 @@ export default function MobileNavigator() {
     open: drawerOpen || drawerMounted,
     onClose: () => setSidebarOpen(false),
     containerRef: navRef,
+    // Parked, the drawer keeps itself out of reach without `inert` (see the
+    // focus guard below): removing inert restyled every row on each opening.
+    inertWhenClosed: false,
     // The drawer itself takes focus: it must open silently, without raising
     // the keyboard through an autofocused search input (same contract as
     // Sheet's data-sheet-focus).
@@ -1521,6 +1556,8 @@ export default function MobileNavigator() {
   const jumpToProjectRef = useRef<(projectId: string) => void>(() => {});
   useEffect(() => {
     if (!pinsEnabled || !pinScroller || !pinLayer || !pinShield) return;
+    // Parked (off-screen, still laid out) the pins measure and dock too, so a
+    // prewarmed drawer opens with its headers already on their lines.
     const pins = attachNavigatorPins(pinScroller, pinLayer, pinShield, { max: pinMax });
     pinsRef.current = pins;
     return () => {
@@ -1528,6 +1565,25 @@ export default function MobileNavigator() {
       if (pinsRef.current === pins) pinsRef.current = null;
     };
   }, [pinsEnabled, pinScroller, pinLayer, pinShield, pinMax]);
+  // Parked, the drawer is off-screen, transparent, aria-hidden and has no
+  // dialog role, so taps, assistive technology and the open-surface checks
+  // (shellSwipe.ts transientSurfaceOpen and friends) pass it by. Keyboard
+  // focus is the one way in: it is sent back where it came from.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!parked || !nav) return;
+    const guard = (event: FocusEvent) => {
+      const from = event.relatedTarget instanceof HTMLElement && !nav.contains(event.relatedTarget) ? event.relatedTarget : null;
+      if (from) from.focus({ preventScroll: true });
+      else (event.target as HTMLElement | null)?.blur();
+    };
+    nav.addEventListener("focusin", guard);
+    return () => nav.removeEventListener("focusin", guard);
+  }, [parked]);
+  // Back from parked, the pins measure the list as it is now.
+  useLayoutEffect(() => {
+    if (!parked) pinsRef.current?.refresh();
+  }, [parked]);
 
   // All projects (NavigatorAllProjects.tsx), from a stack: a tap on its "+k",
   // or a hold on it, whose finger then scrubs the rows.
@@ -1607,7 +1663,30 @@ export default function MobileNavigator() {
   };
   useEscape(searchMode, () => closeSearch());
 
-  if (!drawerOpen && !drawerMounted && !peeking) return null;
+  if (parked && !shownOnceRef.current) return null;
+  const dialogs = (
+    <>
+      {appearanceProjectId && (() => {
+        const target = projects.find((project) => project.id === appearanceProjectId);
+        return target ? <ProjectAppearanceDialog project={target} onClose={() => setAppearanceProjectId(null)} /> : null;
+      })()}
+      {conversationProjectId && (
+        <ConversationCreateDialog
+          open
+          projectId={conversationProjectId}
+          onClose={() => setConversationProjectId(null)}
+        />
+      )}
+      {sharedChatProjectId && (
+        <SharedChatDialog
+          open
+          projectId={sharedChatProjectId}
+          onClose={() => setSharedChatProjectId(null)}
+        />
+      )}
+    </>
+  );
+  if (parked && parkedTreeRef.current) return <>{parkedTreeRef.current}{dialogs}</>;
 
   const toggleProject = (projectId: string) => {
     setExpandedProjects((current) => {
@@ -1746,20 +1825,22 @@ export default function MobileNavigator() {
   const showRemotePages = searchMode
     || visibleProjects.some((project) => expandedProjects.has(project.id));
 
-  return (
+  const drawerState = drawerOpen ? "open" : peeking ? "peek" : parked ? "parked" : "closing";
+  const drawerClass = drawerState === "open" ? "" : drawerState === "peek" ? " is-peeking" : ` is-${drawerState}`;
+  const drawer = (
     <>
-      <div className={`mobile-nav-backdrop${drawerOpen ? "" : peeking ? " is-peeking" : " is-closing"}`} aria-hidden="true" />
+      <div className={`mobile-nav-backdrop${drawerClass}`} aria-hidden="true" />
       <nav
         ref={navRef}
         id="polyth-session-drawer"
-        className={`mobile-navigator${drawerOpen ? "" : peeking ? " is-peeking" : " is-closing"}`}
-        data-drawer-state={drawerOpen ? "open" : peeking ? "peek" : "closing"}
-        data-drawer-exit={!drawerOpen && !peeking && drawerExit === "covered" ? "covered" : undefined}
+        className={`mobile-navigator${drawerClass}`}
+        data-drawer-state={drawerState}
+        data-drawer-exit={drawerState === "closing" && drawerExit === "covered" ? "covered" : undefined}
         // A peek is a picture following the finger until the swipe opens it.
         inert={peeking}
-        aria-hidden={peeking || undefined}
-        role="dialog"
-        aria-modal="true"
+        aria-hidden={peeking || parked || undefined}
+        role={parked ? undefined : "dialog"}
+        aria-modal={parked ? undefined : "true"}
         aria-label={tr("sidebar.projectsAndSessions")}
         tabIndex={-1}
         data-drawer-focus=""
@@ -1889,6 +1970,9 @@ export default function MobileNavigator() {
         <div
           ref={scrollRef}
           className="mobile-nav-scroll"
+          // Pinned projects make the headers sticky (navigatorPins.ts). Part
+          // of the list's first render, so it costs no second style pass.
+          data-pins={pinsEnabled ? "" : undefined}
           data-arranging={arrange.draggingId ? "" : undefined}
           onPointerDownCapture={endReveal}
           onTouchStartCapture={endReveal}
@@ -1984,7 +2068,7 @@ export default function MobileNavigator() {
           {visibleProjects.length === 0 && !searchingMessages && (
             <div className="mobile-nav-empty">{tr("sidebar.noMatchingSessions")}</div>
           )}
-          {shownProjects.map((project) => {
+          {shownProjects.map((project, projectIndex) => {
             const roomSessions = projectSessions.get(privateRoomOf(registry.projects, project.id)?.id ?? "") ?? [];
             // A search reaches the private chats; otherwise they keep to their row.
             const all = [...projectSessions.get(project.id) ?? [], ...(searchMode ? roomSessions : [])];
@@ -2230,12 +2314,13 @@ export default function MobileNavigator() {
             return (
               <Fragment key={project.id}>
               <section
-                className={`mobile-nav-project${project.id === activeProjectId ? " is-current" : ""}${expanded ? " is-expanded" : ""}${reorderable ? " is-reorderable" : ""}${arrange.draggingId === project.id ? " is-arrange-held" : ""}`}
+                className={`mobile-nav-project${projectIndex > 0 ? " is-after-first" : ""}${project.id === activeProjectId ? " is-current" : ""}${expanded ? " is-expanded" : ""}${reorderable ? " is-reorderable" : ""}${arrange.draggingId === project.id ? " is-arrange-held" : ""}`}
                 data-project-id={project.id}
                 data-arrange-id={reorderable ? project.id : undefined}
               >
                 {!soloPersonal && <div
                   className="mobile-nav-project-head"
+                  style={pinsEnabled ? { "--nav-pin-top": rememberedDockLine(projectIndex, pinMax) } as CSSProperties : undefined}
                   onPointerDown={reorderable ? arrange.engine.itemProps(project.id).onPointerDown : undefined}
                 >
                   {/* Same project mark as the desktop navigator: the chosen
@@ -2435,24 +2520,8 @@ export default function MobileNavigator() {
           />
         )}
       </nav>
-      {appearanceProjectId && (() => {
-        const target = projects.find((project) => project.id === appearanceProjectId);
-        return target ? <ProjectAppearanceDialog project={target} onClose={() => setAppearanceProjectId(null)} /> : null;
-      })()}
-      {conversationProjectId && (
-        <ConversationCreateDialog
-          open
-          projectId={conversationProjectId}
-          onClose={() => setConversationProjectId(null)}
-        />
-      )}
-      {sharedChatProjectId && (
-        <SharedChatDialog
-          open
-          projectId={sharedChatProjectId}
-          onClose={() => setSharedChatProjectId(null)}
-        />
-      )}
     </>
   );
+  parkedTreeRef.current = parked ? drawer : null;
+  return <>{drawer}{dialogs}</>;
 }

@@ -10,6 +10,7 @@ import {
   useStore,
 } from "../../store.ts";
 import { useOrderedProjects } from "../../projectRecency.ts";
+import { deviceLooksWeak, setDeviceEffects, useDeviceEffects, type DeviceEffects } from "../../deviceTier.ts";
 import { RAIL_SIZE_MAX, RAIL_SIZE_MIN, RAIL_SIZE_STEP, RAIL_SPACING_MAX, RAIL_SPACING_MIN, RAIL_SPACING_STEP, UI_DEFAULTS, setUiSettings, useUiSettings, type GlassEffect, type StatusBarMode, type SwipeNavigationMode } from "../../uiPrefs.ts";
 import { ROW_SWIPE_ACTION_IDS, ROW_SWIPE_MAX_ACTIONS, type RowSwipeActionId } from "../mobile/sessionRowSwipe.ts";
 import { isAppearanceSyncEnabled, setAppearanceSyncEnabled, subscribeAppearanceSync } from "../../settingsSync.ts";
@@ -881,6 +882,7 @@ function useOpenForTarget(items: ReadonlySet<string>, target: string | undefined
 
 export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNavigationTarget } = {}) {
   const ui = useUiSettings();
+  const deviceEffects = useDeviceEffects();
   const settings = useStore((s) => s.settings);
   const device = useSettingsDevice();
   const target = settingsTarget?.itemId;
@@ -1087,6 +1089,27 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
             onChange={(glassEffect) => setUiSettings({ glassEffect })}
           />
         </Row>
+        {/* Per device, never synced (deviceTier.ts). The desktop app has its
+            own low-resource switch. */}
+        {document.documentElement.dataset.desktopApp === undefined && (
+          <Row
+            label={tr("settings.pages.deviceEffects")}
+            hint={deviceEffects === "auto" && deviceLooksWeak()
+              ? tr("settings.pages.deviceEffectsAutoLite")
+              : tr("settings.pages.deviceEffectsHint")}
+            itemId="appearance.deviceEffects"
+          >
+            <Seg<DeviceEffects>
+              value={deviceEffects}
+              options={[
+                ["auto", tr("settings.pages.deviceEffectsAuto")],
+                ["full", tr("settings.pages.deviceEffectsFull")],
+                ["lite", tr("settings.pages.deviceEffectsLite")],
+              ]}
+              onChange={setDeviceEffects}
+            />
+          </Row>
+        )}
         {/* The stored preference is "hide borders"; the row asks the plain
             question, so on means the lines are drawn. */}
         <Row

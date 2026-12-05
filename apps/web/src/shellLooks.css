@@ -1439,9 +1439,9 @@ body[data-shell-look="paper"] .mobile-nav-search {
    base, as plain as ever: a disabled control's ink (appearance layer) wins. */
 @layer base { body[data-shell-look="paper"]:not(#\#) :is(.mobile-float-navigation, .mobile-float-actions) .ui-icon-btn:not(:active, [aria-expanded="true"], :focus-visible) { color: var(--text-dim); } }
 
-/* Projects are sections of the sheet: a rule over each one after the first,
-   and the mark is the glyph alone, without its tile. */
-body[data-shell-look="paper"] .mobile-nav-project + .mobile-nav-project {
+/* Projects are sections of the sheet: a rule over each one after the first (named
+   by the list; a `+` here restyled the whole list on any change), the mark bare. */
+body[data-shell-look="paper"] .mobile-nav-project.is-after-first {
   padding-block-start: var(--space-2);
   border-block-start: 1px solid var(--look-line);
   border-radius: 0;

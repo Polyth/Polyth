@@ -49,6 +49,10 @@ import "./shellLayout.css";
 import "./desktopServerList.css";
 // Interface styles restyle every surface above, so they load last.
 import "./shellLooks.css";
+// Light effects on weak devices drop every backdrop blur (deviceTier.ts).
+import "./deviceTier.css";
+// Keeps a page legible on an engine too old for the styles (legacyEngine.ts).
+import "./legacyEngine.css";
 import "./chatMotion.ts";
 
 // Installed before async boot so an iOS standalone PWA that resumes an old

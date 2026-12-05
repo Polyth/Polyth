@@ -1,0 +1,25 @@
+/* Light effects (deviceTier.ts): a device that cannot afford backdrop blur
+   keeps its glass look without it. No surface blurs what lies under it; the
+   tints that let the wallpaper through get denser instead, so text keeps its
+   contrast with nothing blurred behind it. Mixing a tint over the wallpaper
+   costs the GPU almost nothing; a blur is a separate pass per surface on
+   every frame something under it moves.
+
+   One kill switch over every rule, as reduced motion does in styles.css:
+   blur is declared in well over a hundred places (packages included), and a
+   surface that keeps one is a dropped frame on these phones. */
+html[data-device-tier="lite"] :is(*, *::before, *::after) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* After liquidGlassTheme.css: same specificity, later wins, for every glass
+   choice but Off (which is opaque already). */
+html[data-device-tier="lite"] body[data-glass] {
+  --material-glass-readable-fill: 92%;
+  --material-glass-readable-edge: 88%;
+  --material-glass-readable-control-fill: 84%;
+  --material-glass-readable-control-edge: 78%;
+  --material-glass-mobile-chrome-fill: 90%;
+  --material-glass-mobile-chrome-edge: 86%;
+}

@@ -43,9 +43,13 @@ test("phone navigation and session overview keep their closing frame mounted", a
   assert.match(navigator, /scheduleSurfaceExit\(\(\) => setDrawerMounted\(false\), drawerExit === "covered" \? "--motion-stack" : "--motion-surface"\)/);
   assert.match(navigator, /open:\s*drawerOpen \|\| drawerMounted/);
   // A swipe from Chat also mounts it, as an inert peek (shellSwipe.ts) that is
-  // neither open nor closing.
-  assert.match(navigator, /if \(!drawerOpen && !drawerMounted && !peeking\) return null/);
-  assert.match(navigator, /mobile-navigator\$\{drawerOpen \? "" : peeking \? " is-peeking" : " is-closing"\}/);
+  // neither open nor closing. Closed after its first showing, it is parked:
+  // still mounted, off-screen, rendering the tree it parked with.
+  assert.match(navigator, /const parked = !drawerOpen && !drawerMounted && !peeking;/);
+  assert.match(navigator, /if \(parked && !shownOnceRef\.current\) return null/);
+  assert.match(navigator, /if \(parked && parkedTreeRef\.current\) return/);
+  assert.match(navigator, /const drawerState = drawerOpen \? "open" : peeking \? "peek" : parked \? "parked" : "closing";/);
+  assert.match(navigator, /className=\{`mobile-navigator\$\{drawerClass\}`\}/);
   assert.match(header, /const \[overviewMounted, setOverviewMounted\] = useState\(overviewOpen\)/);
   assert.match(header, /scheduleSurfaceExit\(\(\) => setOverviewMounted\(false\)\)/);
   assert.match(header, /\(overviewOpen \|\| overviewMounted\)\s*&&/);
