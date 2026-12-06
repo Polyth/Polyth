@@ -138,7 +138,7 @@ export function createElevenLabsSttAdapter(options: ElevenLabsSttOptions): SttAd
         // Keyterms are a hint. If the request is refused as malformed while
         // carrying them, the words still matter more than the hint.
         if (!terms.length || signal?.aborted || (error as DictationError).code !== "provider_unavailable"
-          || !/HTTP (?:400|422)$/.test((error as Error).message)) throw error;
+          || ((error as DictationError).status !== 400 && (error as DictationError).status !== 422)) throw error;
         return transcribeOnce(audio, format, language, [], signal);
       }
     },

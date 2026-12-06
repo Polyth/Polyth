@@ -5,7 +5,7 @@
 // soon as the request settles. A finished recording takes the same single
 // upload through `transcribe`. Works in Node 22 and browsers (fetch/FormData/
 // Blob are globals in both).
-import type { DictationContext } from "./providers.ts";
+import { DictationError, type DictationContext } from "./providers.ts";
 import { postRecording, recordingLanguage, wavBlob } from "./recordingHttp.ts";
 import type { DictationFormat, SttAdapter, SttStream } from "./streaming.ts";
 
@@ -54,14 +54,49 @@ const joinUrl = (base: string, path: string): string => {
   return `${base.slice(0, end)}${path}`;
 };
 
+/** Whisper reads at most 224 prompt tokens, and Groq refuses a longer prompt
+ *  with HTTP 400 instead of truncating it as OpenAI does: "prompt length must
+ *  be 896 characters or fewer", counted in UTF-8 bytes (live 2026-12-05: 1500
+ *  Cyrillic characters were reported as 2744). Without the model's tokenizer,
+ *  count conservatively: a non-ASCII character as a whole token and ASCII at
+ *  three characters per token, and never pass the byte limit either. */
+const PROMPT_TOKEN_BUDGET = 200;
+const PROMPT_BYTE_BUDGET = 880;
+const utf8Bytes = (ch: string): number => {
+  const code = ch.codePointAt(0)!;
+  return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+};
+
+/** The tail of `text` that fits the budget, started at a word boundary: the
+ *  words nearest the dictation, and the Terms/Glossary lines after them. */
+export const fitWhisperPrompt = (text: string, budget = PROMPT_TOKEN_BUDGET): string => {
+  const chars = [...text];
+  let start = chars.length;
+  let used = 0;
+  let bytes = 0;
+  while (start > 0) {
+    const ch = chars[start - 1]!;
+    const cost = ch.charCodeAt(0) < 128 ? 1 / 3 : 1;
+    const size = utf8Bytes(ch);
+    if (used + cost > budget || bytes + size > PROMPT_BYTE_BUDGET) break;
+    used += cost;
+    bytes += size;
+    start--;
+  }
+  if (start === 0) return text;
+  const tail = chars.slice(start).join("");
+  const boundary = tail.search(/\s/);
+  return (boundary >= 0 && boundary < tail.length - 1 ? tail.slice(boundary) : tail).trim();
+};
+
 const promptFromContext = (context?: DictationContext): string => {
   if (!context) return "";
   const glossary = Object.entries(context.glossary ?? {}).map(([from, to]) => `${from}: ${to}`);
-  return [
+  return fitWhisperPrompt([
     context.lexicalContext ?? "",
     ...(context.keywords?.length ? [`Terms: ${context.keywords.join(", ")}`] : []),
     ...(glossary.length ? [`Glossary: ${glossary.join(", ")}`] : []),
-  ].filter(Boolean).join("\n").slice(0, 1_500);
+  ].filter(Boolean).join("\n"));
 };
 
 /** Upload one WAV to `{baseUrl}/audio/transcriptions` and return its text. */
@@ -77,20 +112,31 @@ export async function transcribeWavOpenAI(opts: {
   /** Provider name in error messages. */
   provider?: string;
 }): Promise<string> {
-  const form = new FormData();
-  form.append("file", wavBlob(opts.wav), "audio.wav");
-  if (opts.model) form.append("model", opts.model);
   const language = recordingLanguage(opts.language);
-  if (language) form.append("language", language);
-  const prompt = promptFromContext(opts.context);
-  if (prompt) form.append("prompt", prompt);
-  form.append("response_format", "json");
+  const upload = (prompt: string) => {
+    const form = new FormData();
+    form.append("file", wavBlob(opts.wav), "audio.wav");
+    if (opts.model) form.append("model", opts.model);
+    if (language) form.append("language", language);
+    if (prompt) form.append("prompt", prompt);
+    form.append("response_format", "json");
+    return postRecording(opts.provider ?? "speech-to-text server", opts.fetchFn ?? fetch, joinUrl(opts.baseUrl, "/audio/transcriptions"), {
+      ...(opts.apiKey ? { headers: { authorization: `Bearer ${opts.apiKey}` } } : {}),
+      body: form,
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+  };
 
-  const raw = await postRecording(opts.provider ?? "speech-to-text server", opts.fetchFn ?? fetch, joinUrl(opts.baseUrl, "/audio/transcriptions"), {
-    ...(opts.apiKey ? { headers: { authorization: `Bearer ${opts.apiKey}` } } : {}),
-    body: form,
-    ...(opts.signal ? { signal: opts.signal } : {}),
-  });
+  const prompt = promptFromContext(opts.context);
+  let raw: string;
+  try {
+    raw = await upload(prompt);
+  } catch (error) {
+    // The prompt is an optional hint: a server that refuses the request
+    // (HTTP 400, nothing transcribed) gets the recording once more without it.
+    if (!prompt || !(error instanceof DictationError) || error.status !== 400 || opts.signal?.aborted) throw error;
+    raw = await upload("");
+  }
   try {
     const parsed = JSON.parse(raw) as { text?: unknown };
     return typeof parsed.text === "string" ? parsed.text.trim() : raw.trim();

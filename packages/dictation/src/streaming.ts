@@ -27,13 +27,84 @@ export type DictationSessionMode = "stream" | "batch";
 
 /** Recording limits shared by the browser recorder and the server. A
  *  recording is uploaded in `chunkBytes` pieces so every request stays small
- *  enough for a paired phone's body limit and a failed piece is resent alone. */
+ *  enough for a paired phone's body limit and a failed piece is resent alone.
+ *  The provider never sees more than `segmentMs` at once (see
+ *  `splitRecording`), so the duration cap only bounds memory: it is set far
+ *  past any dictation so the person never meets it. */
 export const DICTATION_RECORDING_LIMITS = {
-  /** 10 minutes of 16 kHz mono PCM16 is 19.2 MB. */
-  maxDurationMs: 10 * 60_000,
+  /** 60 minutes of 16 kHz mono PCM16 is 115.2 MB. */
+  maxDurationMs: 60 * 60_000,
   /** PCM bytes per upload request (16 s of audio); base64 adds a third. */
   chunkBytes: 512 * 1024,
+  /** Longest piece sent in one provider request (1.9 MB as WAV). Whisper
+   *  drops whole sentences from long uploads: live on Groq 2026-12-05, an
+   *  11.8-min Ukrainian take gave 808 words as one upload, 696 in 5-min
+   *  pieces and 856 in 1-min pieces, the last holding every sentence the
+   *  others had. */
+  segmentMs: 60_000,
 } as const;
+
+/** A rate-limited piece is asked again at most this many times in all, after
+ *  the provider's Retry-After (or this pause times the attempt without one),
+ *  never waiting longer than these bounds. */
+const RATE_LIMIT_ATTEMPTS = 4;
+const RATE_LIMIT_PAUSE_MS = 3_000;
+const RATE_LIMIT_MAX_PAUSE_MS = 30_000;
+const RATE_LIMIT_MAX_WAIT_MS = 90_000;
+
+/** How far either side of a planned cut `splitRecording` looks for a pause. */
+const CUT_SEARCH_MS = 15_000;
+/** Loudness is compared over windows this long when choosing a cut. */
+const CUT_WINDOW_MS = 100;
+
+/** Split PCM16 audio into pieces no longer than `segmentMs`, as views into
+ *  `audio` (no copies). Pieces are of near-equal length, so a recording just
+ *  past the limit never leaves a second-long tail, and each cut falls in the
+ *  quietest window near its planned point, a pause rather than a word. */
+export function splitRecording(input: Uint8Array, format: DictationFormat, segmentMs: number = DICTATION_RECORDING_LIMITS.segmentMs): Uint8Array[] {
+  // An Int16Array view needs an even offset; a misaligned view is copied once.
+  const audio = input.byteOffset % 2 === 0 ? input : input.slice();
+  const frame = format.channels * 2;
+  const bytesPerMs = (format.sampleRate * frame) / 1000;
+  const limit = Math.max(frame, Math.floor((segmentMs * bytesPerMs) / frame) * frame);
+  if (audio.byteLength <= limit) return [input];
+  const count = Math.ceil(audio.byteLength / limit);
+  const window = Math.max(frame, Math.round((CUT_WINDOW_MS * bytesPerMs) / frame) * frame);
+  const search = Math.round((Math.min(CUT_SEARCH_MS, segmentMs / 4) * bytesPerMs) / frame) * frame;
+  const samples = new Int16Array(audio.buffer, audio.byteOffset, audio.byteLength >> 1);
+  const loudness = (from: number): number => {
+    let sum = 0;
+    for (let i = from >> 1, end = (from + window) >> 1; i < end; i++) sum += samples[i]! * samples[i]!;
+    return sum;
+  };
+  const pieces: Uint8Array[] = [];
+  let start = 0;
+  for (let k = 1; k < count; k++) {
+    const planned = Math.round((audio.byteLength * k) / count / frame) * frame;
+    // A cut stays within `limit` of the last one and leaves the rest no
+    // longer than the pieces still to come can carry.
+    const low = Math.max(start + frame, planned - search, audio.byteLength - limit * (count - k));
+    const high = Math.min(start + limit, planned + search, audio.byteLength - frame) - window;
+    let cut = Math.min(start + limit, Math.max(low, planned));
+    let quietest = Infinity;
+    let distance = Infinity;
+    for (let at = low; at <= high; at += window) {
+      const level = loudness(at);
+      const middle = at + (window >> 1) - ((window >> 1) % frame);
+      // Equally quiet windows (steady noise, digital silence) keep the
+      // pieces even: the one nearest the planned cut wins.
+      if (level < quietest || (level === quietest && Math.abs(middle - planned) < distance)) {
+        quietest = level;
+        distance = Math.abs(middle - planned);
+        cut = middle;
+      }
+    }
+    pieces.push(audio.subarray(start, cut));
+    start = cut;
+  }
+  pieces.push(audio.subarray(start));
+  return pieces;
+}
 
 export interface DictationTimingDto {
   startedAt: number;
@@ -142,14 +213,21 @@ export interface DictationServiceOptions {
   /** Engine for recorded (batch) sessions. Defaults to `adapter`; a server
    *  whose live route is browser-direct still transcribes recordings itself. */
   batchAdapter?: SttAdapter | null | (() => SttAdapter | null);
-  /** Recorded audio cap. Defaults: 20 MiB and DICTATION_RECORDING_LIMITS. */
+  /** Recorded audio cap. Defaults: DICTATION_RECORDING_LIMITS.maxDurationMs
+   *  of DICTATION_FORMAT audio. */
   maxBatchBytes?: number;
   maxBatchDurationMs?: number;
+  /** Longest piece of a recording per provider request. Default
+   *  DICTATION_RECORDING_LIMITS.segmentMs. */
+  recordingSegmentMs?: number;
+  /** Pieces of one recording transcribed at once. Default 3. */
+  recordingSegmentConcurrency?: number;
   /** Highest chunk seq a recording may use. Default 1024. */
   maxBatchChunks?: number;
   /** A recording whose upload stalls this long expires. Default 5 min. */
   batchIdleTimeoutMs?: number;
-  /** Deadline for the provider to transcribe a recording. Default 5 min. */
+  /** Deadline for the provider to transcribe one piece of a recording.
+   *  Default 5 min. */
   batchTimeoutMs?: number;
   /** Told of every provider failure, for the server's own log. Carries the
    *  engine, the phase and the code or HTTP status; never audio, text or a key. */
@@ -236,8 +314,11 @@ export function createDictationService(opts: DictationServiceOptions = {}): Dict
   const maxBufferedBytes = opts.maxBufferedBytes ?? 2 * 1024 * 1024;
   const idleTimeoutMs = opts.idleTimeoutMs ?? 120_000;
   const resultRetentionMs = opts.resultRetentionMs ?? 5 * 60_000;
-  const maxBatchBytes = opts.maxBatchBytes ?? 20 * 1024 * 1024;
   const maxBatchDurationMs = opts.maxBatchDurationMs ?? DICTATION_RECORDING_LIMITS.maxDurationMs;
+  const maxBatchBytes = opts.maxBatchBytes
+    ?? Math.ceil((DICTATION_RECORDING_LIMITS.maxDurationMs * DICTATION_FORMAT.sampleRate * DICTATION_FORMAT.channels * 2) / 1000);
+  const recordingSegmentMs = opts.recordingSegmentMs ?? DICTATION_RECORDING_LIMITS.segmentMs;
+  const recordingSegmentConcurrency = Math.max(1, opts.recordingSegmentConcurrency ?? 3);
   const maxBatchChunks = opts.maxBatchChunks ?? 1024;
   const batchIdleTimeoutMs = opts.batchIdleTimeoutMs ?? 5 * 60_000;
   const batchTimeoutMs = opts.batchTimeoutMs ?? 5 * 60_000;
@@ -399,8 +480,53 @@ export function createDictationService(opts: DictationServiceOptions = {}): Dict
     };
   };
 
+  /** Transcribe one piece under its own deadline; the session's controller
+   *  (cancel, teardown, a failed sibling piece) still stops it. A provider
+   *  that answers "rate limited, retry in N s" is waited for and asked again,
+   *  a few times: a long take is many requests, and Groq's free tier allows
+   *  20 a minute. */
+  const transcribePiece = async (s: SessionState, audio: Uint8Array, session: AbortSignal): Promise<string> => {
+    let waited = 0;
+    for (let attempt = 1; ; attempt++) {
+      session.throwIfAborted();
+      const controller = new AbortController();
+      const forward = () => controller.abort(session.reason);
+      session.addEventListener("abort", forward, { once: true });
+      const timer = setTimeout(() => controller.abort(new DictationError(
+        "network_error",
+        `speech-to-text did not answer within ${Math.round(batchTimeoutMs / 1000)} s`,
+      )), batchTimeoutMs);
+      try {
+        return await transcribeRecording(s.adapter, {
+          audio,
+          format: s.dto.format,
+          ...(s.language ? { language: s.language } : {}),
+          context: s.context,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        const pause = error instanceof DictationError && error.code === "rate_limited"
+          ? error.retryAfterMs ?? RATE_LIMIT_PAUSE_MS * attempt
+          : Infinity;
+        if (attempt >= RATE_LIMIT_ATTEMPTS || pause > RATE_LIMIT_MAX_PAUSE_MS || waited + pause > RATE_LIMIT_MAX_WAIT_MS) throw error;
+        waited += pause;
+        s.lastActivityAt = now();
+        await new Promise<void>((resolve, reject) => {
+          const done = () => { clearTimeout(wake); reject(session.reason); };
+          const wake = setTimeout(() => { session.removeEventListener("abort", done); resolve(); }, pause);
+          session.addEventListener("abort", done, { once: true });
+        });
+      } finally {
+        clearTimeout(timer);
+        session.removeEventListener("abort", forward);
+      }
+    }
+  };
+
   /** Join the uploaded chunks (finalize already checked there is no gap)
-   *  and transcribe the recording once. */
+   *  and transcribe the recording. A recording longer than one provider
+   *  request may carry is cut at pauses into pieces, transcribed a few at a
+   *  time and joined in order: the person sees one transcript. */
   const transcribeRecorded = async (s: SessionState): Promise<string> => {
     const audio = new Uint8Array(s.bytes);
     let at = 0;
@@ -415,23 +541,30 @@ export function createDictationService(opts: DictationServiceOptions = {}): Dict
     if (audio.byteLength === 0) return "";
     const controller = new AbortController();
     s.abort = controller;
-    const timer = setTimeout(() => controller.abort(new DictationError(
-      "network_error",
-      `speech-to-text did not answer within ${Math.round(batchTimeoutMs / 1000)} s`,
-    )), batchTimeoutMs);
     try {
       const first = Math.max(0, now() - s.dto.timing.startedAt);
       s.dto.timing.connectMs ??= first;
       s.dto.timing.firstAudioMs ??= first;
-      return await transcribeRecording(s.adapter, {
-        audio,
-        format: s.dto.format,
-        ...(s.language ? { language: s.language } : {}),
-        context: s.context,
-        signal: controller.signal,
-      });
+      const pieces = splitRecording(audio, s.dto.format, recordingSegmentMs);
+      if (pieces.length === 1) return await transcribePiece(s, audio, controller.signal);
+      const texts: string[] = new Array(pieces.length).fill("");
+      let next = 0;
+      const worker = async (): Promise<void> => {
+        while (next < pieces.length) {
+          const index = next++;
+          texts[index] = (await transcribePiece(s, pieces[index]!, controller.signal)).trim();
+          s.lastActivityAt = now();
+        }
+      };
+      try {
+        await Promise.all(Array.from({ length: Math.min(recordingSegmentConcurrency, pieces.length) }, worker));
+      } catch (error) {
+        // One lost piece loses the transcript: stop the others now.
+        controller.abort(error);
+        throw error;
+      }
+      return texts.filter(Boolean).join(" ");
     } finally {
-      clearTimeout(timer);
       s.abort = null;
     }
   };

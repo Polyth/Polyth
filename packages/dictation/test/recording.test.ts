@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DICTATION_RECORDING_LIMITS,
   DictationError,
   createDictationService,
   createFailoverSttAdapter,
@@ -13,6 +14,7 @@ import {
   type SttTranscribeInput,
 } from "@polyth/dictation";
 import { dictationRoutes } from "../src/serverEntry.ts";
+import { splitRecording } from "../src/streaming.ts";
 
 const pcm = (...bytes: number[]): Uint8Array => Uint8Array.from(bytes);
 
@@ -274,4 +276,144 @@ test("live sessions do not take audio over the recording route", async () => {
   assert.equal(created.payload.mode, "stream");
   const refused = await call(route, "POST", `/api/dictation/sessions/${String(created.payload.id)}/audio`, { seq: 1, audio: b64(pcm(1, 2)) });
   assert.equal(refused.status, 409);
+});
+
+// Long recordings: the provider hears pieces no longer than a segment, cut in
+// pauses, and the person gets one transcript.
+const loudWithPauses = (bytes: number, pauses: Array<[number, number]>): Uint8Array => {
+  const audio = new Uint8Array(bytes);
+  const samples = new Int16Array(audio.buffer);
+  for (let i = 0; i < samples.length; i++) samples[i] = i % 2 ? 9000 : -9000;
+  for (const [from, to] of pauses) samples.fill(0, from >> 1, to >> 1);
+  return audio;
+};
+const MONO_16K = { encoding: "pcm_s16le" as const, sampleRate: 16_000, channels: 1 };
+
+test("splitRecording cuts a long recording into near-equal pieces at its pauses", () => {
+  const short = new Uint8Array(32_000);
+  const whole = splitRecording(short, MONO_16K, 1_000);
+  assert.equal(whole.length, 1);
+  assert.equal(whole[0], short, "a recording within one segment is passed through as is");
+
+  // 2.5 s with two 200 ms pauses near the planned cuts at 0.83 s and 1.67 s.
+  const pauses: Array<[number, number]> = [[22_400, 28_800], [51_200, 57_600]];
+  const audio = loudWithPauses(80_000, pauses);
+  const pieces = splitRecording(audio, MONO_16K, 1_000);
+  assert.equal(pieces.length, 3);
+  let at = 0;
+  for (const piece of pieces) {
+    assert.ok(piece.byteLength <= 32_000, `piece of ${piece.byteLength} bytes is within one segment`);
+    assert.equal(piece.byteLength % 2, 0, "cuts fall on whole samples");
+    assert.equal(piece.buffer, audio.buffer, "pieces are views, not copies");
+    assert.equal(piece.byteOffset, at, "pieces are contiguous and in order");
+    at += piece.byteLength;
+  }
+  assert.equal(at, audio.byteLength, "nothing is lost or repeated");
+  for (const [index, [from, to]] of pauses.entries()) {
+    const cut = pieces[index + 1]!.byteOffset;
+    assert.ok(cut >= from && cut <= to, `cut ${cut} falls inside the pause ${from}..${to}`);
+  }
+
+  // Just past one segment with no pause: two halves, never a second-long tail.
+  const over = splitRecording(loudWithPauses(33_000, []), MONO_16K, 1_000);
+  assert.equal(over.length, 2);
+  assert.ok(over.every((piece) => piece.byteLength >= 12_000 && piece.byteLength <= 32_000));
+
+  // A misaligned view is still split, from a copy.
+  const backing = new Uint8Array(80_001);
+  backing.set(audio, 1);
+  const shifted = splitRecording(backing.subarray(1), MONO_16K, 1_000);
+  assert.equal(shifted.reduce((sum, piece) => sum + piece.byteLength, 0), 80_000);
+});
+
+test("a long recording is transcribed piece by piece, a few at a time, and joined in order", async () => {
+  let inFlight = 0;
+  let most = 0;
+  const { adapter, calls } = batchAdapter(async (input) => {
+    inFlight++;
+    most = Math.max(most, inFlight);
+    // Later pieces answer first: the transcript must still follow the audio.
+    await new Promise((resolve) => setTimeout(resolve, 30 - input.audio.byteOffset / 4_000));
+    inFlight--;
+    return ` at${input.audio.byteOffset} `;
+  });
+  const service = createDictationService({ adapter, recordingSegmentMs: 1_000, recordingSegmentConcurrency: 2 });
+  const session = service.create({ mode: "batch", language: "uk", context: { keywords: ["Polyth"] } });
+  const audio = loudWithPauses(80_000, [[22_400, 28_800], [51_200, 57_600]]);
+  for (let seq = 1; seq <= 5; seq++) await service.push(session.id, seq, audio.subarray((seq - 1) * 16_000, seq * 16_000));
+  const done = await service.finalize(session.id);
+
+  assert.equal(calls.length, 3);
+  assert.equal(most, 2, "no more pieces in flight than the concurrency allows");
+  const offsets = calls.map((call) => call.audio.byteOffset).sort((a, b) => a - b);
+  assert.equal(done.transcript, offsets.map((offset) => `at${offset}`).join(" "));
+  assert.ok(calls.every((call) => call.audio.byteLength <= 32_000));
+  assert.ok(calls.every((call) => call.language === "uk" && call.context?.keywords?.[0] === "Polyth"),
+    "every piece carries the session's language and context");
+});
+
+test("one failed piece fails the recording and stops the others", async () => {
+  const signals: AbortSignal[] = [];
+  const failure = new DictationError("provider_unavailable", "piece refused", { status: 500 });
+  const adapter: SttAdapter = {
+    engine: "partly-broken",
+    createStream: () => { throw new Error("unused"); },
+    transcribe: ({ audio, signal }) => new Promise((_, reject) => {
+      if (audio.byteOffset === 0) {
+        setTimeout(() => reject(failure), 5);
+        return;
+      }
+      signals.push(signal!);
+      signal!.addEventListener("abort", () => reject(signal!.reason));
+    }),
+  };
+  const service = createDictationService({ adapter, recordingSegmentMs: 1_000 });
+  const session = service.create({ mode: "batch" });
+  const audio = loudWithPauses(80_000, []);
+  for (let seq = 1; seq <= 5; seq++) await service.push(session.id, seq, audio.subarray((seq - 1) * 16_000, seq * 16_000));
+  await assert.rejects(() => service.finalize(session.id), (error: unknown) => error === failure);
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every((signal) => signal.aborted), "the sibling pieces were aborted");
+  assert.equal(service.get(session.id)?.status, "failed");
+});
+
+test("the default caps take a recording past the old 10 minutes and 20 MiB", async () => {
+  const { adapter, calls } = batchAdapter((input) => `${input.audio.byteLength > 0 ? "piece" : ""}`);
+  const service = createDictationService({ adapter });
+  const session = service.create({ mode: "batch" });
+  const chunk = new Uint8Array(DICTATION_RECORDING_LIMITS.chunkBytes);
+  // 42 chunks: 21 MiB, about 11.5 minutes of 16 kHz mono.
+  for (let seq = 1; seq <= 42; seq++) await service.push(session.id, seq, chunk);
+  const done = await service.finalize(session.id);
+  assert.equal(calls.length, 12, "an 11.5-minute take goes out as twelve pieces of under a minute");
+  assert.ok(calls.every((call) => call.audio.byteLength <= (DICTATION_RECORDING_LIMITS.segmentMs / 1000) * 32_000));
+  assert.equal(done.transcript, Array(12).fill("piece").join(" "));
+});
+
+test("a rate-limited piece waits for Retry-After and is asked again; a long wait fails", async () => {
+  let refusals = 1;
+  const { adapter, calls } = batchAdapter((input) => {
+    if (input.audio.byteOffset > 0 && refusals > 0) {
+      refusals--;
+      throw new DictationError("rate_limited", "slow down", { status: 429, retryAfterMs: 20 });
+    }
+    return `at${input.audio.byteOffset}`;
+  });
+  const service = createDictationService({ adapter, recordingSegmentMs: 1_000 });
+  const session = service.create({ mode: "batch" });
+  const audio = loudWithPauses(80_000, []);
+  for (let seq = 1; seq <= 5; seq++) await service.push(session.id, seq, audio.subarray((seq - 1) * 16_000, seq * 16_000));
+  const done = await service.finalize(session.id);
+  assert.equal(calls.length, 4, "three pieces and one repeat");
+  assert.equal(done.transcript.split(" ").length, 3);
+
+  const stubborn = batchAdapter(() => {
+    throw new DictationError("rate_limited", "come back in an hour", { status: 429, retryAfterMs: 3_600_000 });
+  });
+  const strict = createDictationService({ adapter: stubborn.adapter, recordingSegmentMs: 1_000 });
+  const refused = strict.create({ mode: "batch" });
+  for (let seq = 1; seq <= 5; seq++) await strict.push(refused.id, seq, audio.subarray((seq - 1) * 16_000, seq * 16_000));
+  await assert.rejects(() => strict.finalize(refused.id), (error: unknown) =>
+    error instanceof DictationError && error.code === "rate_limited");
+  assert.ok(stubborn.calls.length <= 3, "an hour-long Retry-After is not waited for");
 });
