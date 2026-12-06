@@ -4181,7 +4181,9 @@ many chunk events, so the newest 40 were often one answer and the first frame
 showed a row or two at the top of the screen). The first frame lands at rest
 on the tail: a chat the reader switches back to shows its newest messages, and
 only a reload or remount restores a saved reading position (`timelineAnchor.ts`;
-if that row is gone, the tail). Apart from the surface's one reveal, no lift,
+if that row is gone, the tail; a saved row older than the opening window is
+restored when its history lands, unless the reader has scrolled by hand
+meanwhile, which drops it). Apart from the surface's one reveal, no lift,
 entrance or fade for rows already in the log. The background
 backfill (2,000-event pages up to 4,000) then lands above without changing what is rendered: the suffix window
 keeps its first row (`heldWindowStart`, located again by its first rows' ids
@@ -4189,7 +4191,8 @@ when history merges into it, `locateWindowHead` in `timelineWindow.ts`), so
 nothing the reader sees moves and no long mount runs under them. The window's
 earlier rows are revealed `TIMELINE_AUTO_CHUNK` (30) at a time once the
 reader is within a screen of its first row, anchored like Show earlier and
-never while a finger owns the scroll (the gesture's rest reveals them); at
+never while a finger owns the scroll (the gesture's rest reveals them; see
+"A finger owns the scroll" below); at
 the top with every cached row shown, scrolling pulls the server's next page,
 which lands held the same way. The explicit Show earlier / Load earlier
 controls keep their chunk / everything reveals. A held window grows with the
@@ -4209,6 +4212,34 @@ math in `timelineWindow.test.ts`, and the phone-over-a-slow-link case of
 `timelineMotion.live.ts`. On the old code that gate fails every run (the
 backfill mounted ~140 rows under the reader), and in most runs a row also
 glided 800–2,000 px across the rows still in place, text drawn over text.
+
+**A finger owns the scroll:** from touchstart until the glide has come to rest
+(`touchActive` in `Timeline.tsx`), nothing writes `scrollTop`. Touch WebKit
+scrolls off the main thread, so a write under a gesture is dropped, stops the
+glide or lands late, and the reader is shown text from far above. Rest is no
+scroll event for `TOUCH_SCROLL_REST_MS` and then the same scroll position over
+two frames: a busy main thread (history landing, a long mount) holds back the
+glide's scroll events but not the timer, so the timer alone ends a gesture
+that is still moving. Layout that moves the transcript from above meanwhile
+(a row settling, the window sliding, history mounting) is taken back out at
+the top runway: `holdUnderTouch` measures the reader anchor's shift and sets
+`--timeline-touch-hold`, the block-start margin of `.timeline::before`, so the
+rows stay where they are read and rows mounted above wait beyond the scroll
+origin. At rest `foldTouchHold` removes the margin and adds it to `scrollTop`
+in one step that changes no pixel. For a reader who scrolls by touch
+(`touchReader`: the window's last scroll input was a finger, the tap that
+opened the chat included) revealed earlier history mounts the same way,
+finger down or not, and re-enters the gesture state until a confirmed rest:
+its commit can take long enough for the next swipe to have begun, and WebKit
+reports neither that finger nor its scroll until the commit is over. That
+covers the chunk a short opening window reveals right after its history
+lands, which is when a reader starts scrolling up. A wheel or mouse reader
+keeps the immediate anchored write. Pinned by the four "a finger owns the scroll" cases
+in `apps/web/test/timelineMotion.test.ts` (they fail on the old code: the row
+under the finger moved, the reveal wrote the scroll position). Not verified on
+a device: WebKit's handling of the write is inferred from reports, so the
+transcript keeps a scroll journal for the three-finger overlay
+(`scrollJournal.ts`, `viewportProbe.ts`; [mobile viewport](mobile-viewport.md)).
 
 The mounted regression checks are in `apps/web/test/timelineMotion.test.ts`; the
 overflowing-chat Chromium gate is `apps/web/test/timelineMotion.live.ts`. On phones

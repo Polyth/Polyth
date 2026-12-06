@@ -3207,6 +3207,11 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   inherits: false;
   initial-value: 0px;
 }
+@property --timeline-touch-hold {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 @property --timeline-pad-bottom {
   syntax: "<length>";
   inherits: false;
@@ -3275,6 +3280,11 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   --timeline-pad-top: inherit;
   flex-basis: var(--timeline-pad-top);
   margin-block-end: calc(-1 * var(--timeline-gap));
+  /* Layout above the reader that changed under a finger, taken back out here
+     until the gesture rests (Timeline.tsx, holdUnderTouch): negative while
+     rows mounted above wait beyond the scroll origin. */
+  --timeline-touch-hold: inherit;
+  margin-block-start: var(--timeline-touch-hold);
 }
 .timeline::after {
   --timeline-pad-bottom: inherit;

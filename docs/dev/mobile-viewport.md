@@ -659,7 +659,18 @@ The frame variables are correct in both models, so the contract is:
   a `state` line (view, package layer, Workspace stack phase, Navigator,
   composer `engaged`/`+focus`, inert roots), `hit` (the elements under the last
   touch, top first), `tap` (the last touches and whether a click followed) and
-  `was` (the previous `state` values, recorded from boot). Remove it once the
+  `was` (the previous `state` values, recorded from boot). Since 2026-12-06
+  it also prints `scr`, the transcript's scroll journal (`scrollJournal.ts`),
+  for "the chat jumped while I scrolled up" reports: tap with three fingers
+  right after the jump. `JUMP` is a painted frame in which the row being read
+  moved by layout above it (`lay`) and the scroll did not follow (`st`, then
+  `@` position, `h` extent change, `n` child count, the time since the last
+  measure); `held` is the same shift followed by the scroll; `LEAP` is a
+  scroll that travelled most of a screen in one step; `finger` / `lift+ms` /
+  `rest` say who owned the scroll. The other lines are the Timeline naming
+  its own decisions: `history +N rows above, held`, `reveal … held` or
+  `reveal … st a>b`, `hold lay…`, `rest: hold folded`, `rest early: still
+  gliding`, `anchor write`, `restore …`, `hold lost`. Remove it once the
   causes are confirmed.
 - **Composition never hides a layer it cannot be focused under.** The rule that
   hides the drawer, package windows, panel sheets and Settings while the chat

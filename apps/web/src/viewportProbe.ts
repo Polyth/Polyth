@@ -11,9 +11,18 @@
 //   - `tap`: the last touches and whether a click followed each one;
 //   - `was`: the last changes of `state`, so the screenshot also shows how the
 //     shell got here. Touches and state changes are recorded from boot, before
-//     the overlay is switched on.
+//     the overlay is switched on;
+//   - `scr`: the transcript's scroll journal (scrollJournal.ts), also kept
+//     from boot: what moved the chat in the seconds before the tap. `JUMP` is
+//     a frame in which the row being read moved by layout above it and the
+//     scroll did not follow (`held`: it did); `LEAP` a scroll that travelled
+//     most of a screen in one step. The other lines are the Timeline naming
+//     its own decisions. Report "the chat jumped": tap with three fingers
+//     right after the jump and send the screenshot.
 // Native app only; remove together with its bootstrap call once the reports
 // are in (docs/dev/mobile-viewport.md, "Full-height layers").
+
+import { noteScroll, scrollNotes, signedPx } from "./scrollJournal.ts";
 
 const FLAG = "polyth.viewportProbe";
 const LAYERS = ".railbar:has(> :is(.rail-fullscreen, .panel-sheet)), .rail-fullscreen, .panel-sheet, .module-view--main, "
@@ -21,6 +30,9 @@ const LAYERS = ".railbar:has(> :is(.rail-fullscreen, .panel-sheet)), .rail-fulls
 const MAX_LAYERS = 7;
 const MAX_TAPS = 3;
 const MAX_TRAIL = 5;
+const MAX_SCROLL_NOTES = 9;
+/** Layout that moved the row being read by less than this is not reported. */
+const SHIFT_MIN_PX = 16;
 
 interface TapRecord { at: number; x: number; y: number; target: string; click: string | null }
 interface TrailRecord { at: number; state: string }
@@ -82,8 +94,98 @@ function hitLine(): string {
   return `hit@${px(x)},${px(y)}${last ? "" : "(centre)"}=${chain.join(" < ") || "-"}`;
 }
 
+// ---- transcript scroll journal ------------------------------------------------
+// One measurement per painted scroll frame (and per touch): the row at the top
+// of the reading area is followed by its layout offset, which neither a scroll
+// nor a transform changes. An offset that moved is layout above the reader.
+
+interface ScrollTrack {
+  el: HTMLElement;
+  scrollTop: number;
+  scrollHeight: number;
+  rows: number;
+  row: HTMLElement | null;
+  offset: number;
+  at: number;
+}
+
+let track: ScrollTrack | null = null;
+let fingers = 0;
+let liftedAt = 0;
+let measureFrame = 0;
+
+function touchPhase(): string {
+  if (fingers > 0) return "finger";
+  const since = Date.now() - liftedAt;
+  return liftedAt > 0 && since < 3000 ? `lift+${since}ms` : "rest";
+}
+
+/** The transcript row a third of the way down the reading area. */
+function readingRow(el: HTMLElement): HTMLElement | null {
+  const r = el.getBoundingClientRect();
+  if (r.height <= 0) return null;
+  let node = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(160, r.height / 3));
+  while (node && node.parentElement !== el) node = node.parentElement;
+  return node instanceof HTMLElement ? node : null;
+}
+
+function measureTimeline(el: HTMLElement | null, why: string): void {
+  if (!el || !el.isConnected) return;
+  const now = Date.now();
+  const before = track?.el === el ? track : null;
+  const scrollTop = el.scrollTop;
+  const scrollHeight = el.scrollHeight;
+  const rows = el.childElementCount;
+  let row = before?.row ?? null;
+  if (before && row && row.parentElement === el) {
+    const shift = row.offsetTop - before.offset;
+    const moved = scrollTop - before.scrollTop;
+    const facts = `st${signedPx(moved)}@${px(scrollTop)} h${signedPx(scrollHeight - before.scrollHeight)} n${before.rows}>${rows} ${now - before.at}ms`;
+    if (Math.abs(shift) >= SHIFT_MIN_PX) {
+      const followed = Math.abs(shift - moved) <= Math.abs(shift) / 2;
+      noteScroll(`${followed ? "held" : "JUMP"} ${why} ${touchPhase()} lay${signedPx(shift)} ${facts} ${nameOf(row, 1)}`);
+    } else if (Math.abs(moved) > Math.max(400, el.clientHeight * 0.8) && now - before.at < 120) {
+      noteScroll(`LEAP ${why} ${touchPhase()} ${facts}`);
+    }
+  } else if (before?.row) {
+    noteScroll(`row gone ${why} ${touchPhase()} st${signedPx(scrollTop - before.scrollTop)}@${px(scrollTop)} n${before.rows}>${rows}`);
+    row = null;
+  }
+  // Follow a row that is still in the reading area; otherwise pick again.
+  const seen = row && row.parentElement === el ? row.offsetTop - scrollTop : Number.NaN;
+  if (!(row && seen < el.clientHeight * 0.7 && seen + row.offsetHeight > 0)) row = readingRow(el);
+  track = { el, scrollTop, scrollHeight, rows, row, offset: row?.offsetTop ?? 0, at: now };
+}
+
+const timelineOf = (target: EventTarget | null): HTMLElement | null =>
+  target instanceof Element ? target.closest<HTMLElement>(".timeline") : null;
+
+function watchTimelineScroll(): void {
+  // After every scroll handler of the frame and before its paint: what the
+  // reader is about to see.
+  document.addEventListener("scroll", (event) => {
+    const el = event.target instanceof HTMLElement && event.target.classList.contains("timeline") ? event.target : null;
+    if (!el || measureFrame) return;
+    measureFrame = requestAnimationFrame(() => { measureFrame = 0; measureTimeline(el, "scroll"); });
+  }, { passive: true, capture: true });
+  window.addEventListener("touchstart", (event) => {
+    fingers = event.touches.length;
+    if (fingers === 1) measureTimeline(timelineOf(event.target) ?? track?.el ?? null, "touch");
+  }, { passive: true, capture: true });
+  const lifted = (event: TouchEvent) => {
+    fingers = event.touches.length;
+    if (fingers > 0) return;
+    liftedAt = Date.now();
+    measureTimeline(track?.el ?? null, "lift");
+  };
+  window.addEventListener("touchend", lifted, { passive: true, capture: true });
+  window.addEventListener("touchcancel", lifted, { passive: true, capture: true });
+}
+
 function snapshot(): string {
   recordState();
+  // Layout that moved at rest raised no scroll event: measure it now.
+  measureTimeline(track?.el?.isConnected ? track.el : document.querySelector<HTMLElement>(".timeline"), "now");
   const root = document.documentElement;
   const css = getComputedStyle(root);
   const vv = window.visualViewport;
@@ -102,6 +204,7 @@ function snapshot(): string {
   }
   // The newest entry is the current state, already printed above.
   for (const entry of trail.slice(0, -1).slice(-MAX_TRAIL)) lines.push(`was ${ago(entry.at)} ${entry.state}`);
+  for (const note of scrollNotes().slice(-MAX_SCROLL_NOTES)) lines.push(`scr ${ago(note.at)} ${note.text}`);
   const active = document.activeElement as HTMLElement | null;
   lines.push(`active=${active ? nameOf(active, 1) : "-"}`);
   const scrolled: string[] = [];
@@ -137,6 +240,7 @@ export function startViewportProbe(): void {
   try { enabled = localStorage.getItem(FLAG) === "1"; } catch { /* storage unavailable */ }
   if (enabled) show();
   recordState();
+  watchTimelineScroll();
   window.addEventListener("touchstart", (event) => {
     if (event.touches.length === 3) {
       enabled = !enabled;

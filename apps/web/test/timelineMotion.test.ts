@@ -91,7 +91,9 @@ function rowHeightBase(row: HTMLElement): number {
 }
 function layout(timeline: HTMLElement): { tops: Map<Element, number>; contentBottom: number; scrollHeight: number } {
   const tops = new Map<Element, number>();
-  let cursor = PAD_TOP;
+  // As in styles.css, the top runway carries the under-touch hold as its
+  // block-start margin: negative while rows wait beyond the scroll origin.
+  let cursor = PAD_TOP + cssPx(timeline, "--timeline-touch-hold");
   let placed = false;
   for (const child of Array.from(timeline.children) as HTMLElement[]) {
     if (child.classList.contains("timeline-extent-floor")) continue;
@@ -1703,6 +1705,164 @@ test("a saved position whose row no longer exists falls back to the newest messa
   });
   try {
     assert.equal(t.timeline().scrollTop, t.maxScrollTop(), "no stranded, detached first frame");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+// ---- a finger owns the scroll ---------------------------------------------------
+// Touch WebKit scrolls off the main thread: a scroll write under a gesture is
+// dropped, stops the glide or lands late, and the reader is shown text from
+// far above. Layout that moves from above meanwhile is held at the top runway
+// (`--timeline-touch-hold`) and becomes scroll position only at rest.
+
+const TOUCH_SCROLL_REST_MS = 150;
+const scrollEvent = () => new dom.Event("scroll") as unknown as Event;
+const touchHold = (el: HTMLElement) => cssPx(el, "--timeline-touch-hold");
+/** A finger drags the transcript toward history to `top` and stays down. */
+async function dragTo(el: HTMLElement, top: number) {
+  await act(async () => {
+    el.dispatchEvent(touch("touchstart", [{ clientY: 300 }]));
+    el.dispatchEvent(touch("touchmove", [{ clientY: 340 }]));
+    el.scrollTop = top;
+    el.dispatchEvent(scrollEvent());
+  });
+}
+const messageRows = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(":scope > .msg")];
+const readingRow = (el: HTMLElement) => messageRows(el).find((row) => row.getBoundingClientRect().bottom > 0)!;
+
+test("layout that moves above the reader under a finger is held without a scroll write, then folded at rest", async () => {
+  const t = await mountTimeline({ seed: FOUR_TURNS });
+  try {
+    const el = t.timeline();
+    await dragTo(el, 180);
+    const reading = readingRow(el);
+    const above = messageRows(el)[0]!;
+    assert.ok(above !== reading, "a row above the reader can still settle");
+    const top = reading.getBoundingClientRect().top;
+    const writes = scrollWrites.length;
+
+    // Late layout above the reader while the finger is down.
+    await act(async () => { above.classList.add("test-late-growth"); });
+    assert.equal(reading.getBoundingClientRect().top, top, "the row under the finger did not move");
+    assert.equal(scrollWrites.length, writes, "no scroll position was written under the finger");
+    assert.equal(touchHold(el), -40, "the growth is held at the top runway");
+
+    // The finger lifts and the glide comes to rest.
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), 0, "the hold is released at rest");
+    assert.equal(el.scrollTop, 220, "and has become scroll position");
+    assert.equal(reading.getBoundingClientRect().top, top, "without moving the reader's row");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a rest timer that fires while the glide still moves does not end the gesture", async () => {
+  const t = await mountTimeline({ seed: FOUR_TURNS });
+  try {
+    const el = t.timeline();
+    await dragTo(el, 200);
+    await act(async () => {
+      el.dispatchEvent(touch("touchend", []));
+      // A busy main thread: the glide moved on, but its scroll event is still
+      // queued behind the rest timer that fires first.
+      setTimeout(() => { el.scrollTop = 180; }, TOUCH_SCROLL_REST_MS);
+    });
+    await t.wait(TOUCH_SCROLL_REST_MS + 60);
+    const reading = readingRow(el);
+    const top = reading.getBoundingClientRect().top;
+    const writes = scrollWrites.length;
+    await act(async () => { messageRows(el)[0]!.classList.add("test-late-growth"); });
+    assert.equal(scrollWrites.length, writes, "the glide still owns the scroll: nothing wrote it");
+    assert.equal(touchHold(el), -40, "layout above is held as under the finger");
+    assert.equal(reading.getBoundingClientRect().top, top);
+
+    await t.wait(TOUCH_SCROLL_REST_MS + 250);
+    assert.equal(touchHold(el), 0, "the true rest releases the hold");
+    assert.equal(el.scrollTop, 220);
+    assert.equal(reading.getBoundingClientRect().top, top);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("history revealed after a touch gesture mounts held above the reader and becomes scroll only at rest", async () => {
+  const { t, older } = await mountLiveTail();
+  try {
+    const el = t.timeline();
+    await act(async () => { applyEvents(older); });
+    await t.push();
+    const count = messageRows(el).length;
+    await dragTo(el, 120);
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    const reading = readingRow(el);
+    const top = reading.getBoundingClientRect().top;
+    assert.equal(messageRows(el).length, count, "nothing mounts under the gesture");
+
+    // The gesture rests and the earlier rows mount. The next swipe may already
+    // have begun by the time that commit is over, so it writes no scroll.
+    for (let step = 0; step < 80 && messageRows(el).length === count; step += 1) await t.wait(10);
+    assert.ok(messageRows(el).length > count, "the earlier rows were revealed");
+    assert.equal(el.scrollTop, 120, "mounting them wrote no scroll position");
+    assert.ok(touchHold(el) < 0, "they wait beyond the scroll origin");
+    assert.equal(reading.getBoundingClientRect().top, top, "the reader's row stayed where they read it");
+
+    await t.wait(TOUCH_SCROLL_REST_MS + 250);
+    assert.equal(touchHold(el), 0, "a confirmed rest folds the hold");
+    assert.ok(el.scrollTop > 120, "into scroll position");
+    assert.equal(reading.getBoundingClientRect().top, top, "still without moving the reader's row");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+/** A chat reopened on its newest window with a reading position saved in
+ *  history the window does not hold yet. */
+async function mountSavedBeyondWindow() {
+  let older: SessionEvent[] = [];
+  const t = await mountTimeline({
+    seed: ({ event, turn }) => {
+      older = [event("session/created", { title: "Motion" }), ...turn(1, "Old prompt one."), ...turn(2, "Old prompt two.")];
+      return [
+        ...turn(3, "Window prompt three."), ...turn(4, "Window prompt four."),
+        ...turn(5, "Window prompt five."), ...turn(6, "Window prompt six."),
+      ];
+    },
+    // The reader had the first old prompt 12px below the top of the reading area.
+    anchor: () => ({ id: older[1]!.id, offset: 12, atBottom: false }),
+  });
+  return { t, older: () => older };
+}
+
+test("a saved reading position waiting for its history is dropped once the reader scrolls by hand", async () => {
+  const { t, older } = await mountSavedBeyondWindow();
+  try {
+    const el = t.timeline();
+    await t.scrollUpTo(150);
+    const reading = readingRow(el);
+    const top = reading.getBoundingClientRect().top;
+    // The background backfill brings the saved row (store and model in one
+    // commit, as in the app).
+    await t.push(...older());
+    await t.wait(40);
+    assert.equal(reading.getBoundingClientRect().top, top,
+      "history arriving did not pull the view back to the old reading position");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a saved reading position beyond the first window is restored when its history lands untouched", async () => {
+  const { t, older } = await mountSavedBeyondWindow();
+  try {
+    const el = t.timeline();
+    await t.push(...older());
+    await t.wait(40);
+    const saved = el.querySelector<HTMLElement>(`[data-msg-id="${older()[1]!.id}"]`);
+    assert.ok(saved, "the saved row is mounted");
+    assert.equal(saved.getBoundingClientRect().top, 12, "the row is where the reader left it");
   } finally {
     await t.cleanup();
   }

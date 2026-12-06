@@ -514,7 +514,12 @@ test("mobile transcript keeps native touch ownership and hidden replays release 
 
   assert.match(timeline, /const touchActive = useRef\(false\)/);
   assert.match(timeline, /if \(!el \|\| touchActive\.current \|\| readerDetached\.current\) return;/);
-  assert.match(timeline, /freshTurnPending\.current \|\| touchActive\.current/);
+  // Under a finger the refresh only takes a layout shift back out at the top
+  // runway and returns: that hold never writes a scroll position.
+  assert.match(timeline, /if \(touchActive\.current\) \{\s*holdUnderTouch\(el\);\s*return;\s*\}\s*\/\/ A lift animates rows by transform/);
+  const hold = /const holdUnderTouch = useCallback\(([\s\S]*?)\}, \[\]\);/.exec(timeline)?.[1] ?? "";
+  assert.match(hold, /--timeline-touch-hold/);
+  assert.doesNotMatch(hold, /scrollTop/);
   assert.match(timeline, /onTouchStartCapture=\{\(event\) => \{\s*touchActive\.current = true;/);
   assert.match(timeline, /onTouchEndCapture=\{\(event\) => \{ if \(event\.touches\.length === 0\) finishTouchScroll\(\); \}\}/);
   assert.match(timeline, /const becameHidden = !previous\.hidden && model\.lastUserMessageHidden;[\s\S]*turnSheetPromptId\.current = null;[\s\S]*setTurnSheetPadding\(0\);/);
