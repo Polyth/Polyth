@@ -115,6 +115,10 @@
   --look-card-radius: calc(12px * var(--look-round));
   --look-card-shadow: none;
   --radius-bubble: calc(16px * var(--look-round)); /* the person's turn and people's messages */
+  /* The prompt island (3d) floats over the conversation: the look's float and control corner. */
+  --prompt-island-fill: var(--look-float);
+  --prompt-island-line: var(--look-float-edge);
+  --prompt-island-corner: var(--look-control-radius);
   --look-option: transparent;
   --look-option-edge: var(--look-line);
   --look-scrim: color-mix(in srgb, var(--bg) 55%, transparent);
@@ -964,6 +968,13 @@ body[data-shell-look]:not([data-shell-look="standard"]) :where(.notify-card, .ui
   border-radius: var(--look-float-radius);
 }
 
+/* 3d. The prompt island: its tokens on the look's ladder, flat; its history is a float (3a). */
+:where(body[data-shell-look]:not([data-shell-look="standard"])) .prompt-island .prompt-island-button {
+  background: linear-gradient(color-mix(in srgb, var(--prompt-island-fill) var(--look-float-a), transparent) 0 0) var(--prompt-island-under);
+  backdrop-filter: var(--look-float-blur);
+  box-shadow: none;
+}
+
 /* 3c. The window layout's top bar island (Columns with the island bar;
    geometry in shellLayout.css). It holds its place over the chat and nothing
    scrolls beneath it, so it is not a float: a look draws it as a piece of its
@@ -1373,6 +1384,9 @@ body[data-shell-look="paper"] .msg.user .bubble {
   color: var(--text-dim);
 }
 
+/* Folded into the prompt island (3d), the quoted passage keeps its rule. */
+body[data-shell-look="paper"] .prompt-island .prompt-island-button { border-inline-start: 2px solid var(--look-line); }
+
 body[data-shell-look="paper"] .md-code-block {
   border: 1px solid var(--look-line);
   border-radius: var(--look-select-radius);
@@ -1531,6 +1545,14 @@ body[data-shell-look="monolith"] {
   --look-widget: var(--look-sheet-solid);
   --look-widget-edge: transparent;
   --look-widget-shadow: var(--look-sheet-shadow);
+  /* The phone header's islands, a veil; under the prompt island's words (3d)
+     it lies on the sheet itself, so no text reads through it. */
+  --look-island: color-mix(in srgb, var(--look-backdrop) 70%, var(--text) 8%);
+  --look-island-radius: calc(14px * var(--look-round));
+  --prompt-island-fill: var(--look-island);
+  --prompt-island-under: var(--look-sheet);
+  --prompt-island-line: transparent;
+  --prompt-island-corner: var(--look-island-radius);
 }
 
 html.light body[data-shell-look="monolith"] {
@@ -1682,8 +1704,8 @@ body[data-shell-look="monolith"] .mobile-nav-search {
 }
 
 body[data-shell-look="monolith"] :is(.mobile-float-navigation, .mobile-float-actions) {
-  background: color-mix(in srgb, var(--look-backdrop) 70%, var(--text) 8%);
-  border-radius: calc(14px * var(--look-round));
+  background: var(--look-island);
+  border-radius: var(--look-island-radius);
 }
 
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {

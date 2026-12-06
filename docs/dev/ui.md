@@ -563,9 +563,15 @@ reading area, and it stands in for that prompt until the prompt comes back.
   header). Over `animation-range: exit` the bubble stays pinned to
   the dock line (`translate` undoes the scroll), its `clip-path` closes in to a
   pill `--prompt-dock-h` tall at its inline-end edge (whole from 80%), its
-  children fade (2–28%) before an `::after` carrying `data-prompt-words` (the
-  island's own label, via `promptRowLabel`) comes up in the pill (32–60%), so
-  the two texts never overlap; from 92% the pill dissolves. The row lends the
+  children fade (2–28%) before the island comes up (32–60%), so the two texts
+  never overlap: a `::before` lays the island's material over the whole bubble
+  (`--prompt-island-fill` on `--prompt-island-under`), so the bubble turns into
+  the island as it closes in and no sliver of the bubble's own fill shows
+  beside the pill, and an `::after` carrying `data-prompt-words` (the island's
+  own label, via `promptRowLabel`) draws the island's edge and words on the
+  pill. The pill the bubble leaves is the island's; from 92% it dissolves. Its
+  corner is the island's (`--prompt-dock-radius`: the island corner, never
+  rounder than half its height), at every fold step. The row lends the
   bubble's timeline to its meta row (`timeline-scope`), which fades over the
   first 30% so the answer never carries the time and actions under the pill.
   Scrolling back replays it in reverse. The cut on the inline-start side is
@@ -590,21 +596,37 @@ reading area, and it stands in for that prompt until the prompt comes back.
   from the keyboard (`:focus-visible`), it stays; a tap's focus does not hold
   it. The component measures on scroll and resize, once a frame at most.
 - **The island** (`.prompt-island`) rests on the dock line at the bubble's
-  inline-end edge (`--prompt-island-end`, `--prompt-island-w`, measured), in
-  the user bubble's fill, edge and highlight (glass where Glass is on), with
-  the prompt's opening words on one line; a dot marks package-tab content. It
+  inline-end edge (`--prompt-island-end`, `--prompt-island-w`, measured). It is
+  one of the floating islands, not a small user bubble: the
+  `--prompt-island-fill/-line/-ink/-corner` tokens (tokens.css: the glass
+  island's material, edge, `--text-dim` and `--radius-island`) give it their
+  material, contour and quiet ink, glass where Glass is on. Borderless
+  appearance keeps its edge (`--prompt-island-line`: the theme's contour, as
+  on the glass islands, or a look's line). On a phone the
+  rules that paint the header islands name `.prompt-island-button` too (no
+  shadow in the base style, `--shadow-md` in Fluent, the `--lg-rim` in Liquid
+  Glass, the floating chrome glass), and the elevation sits on
+  `.prompt-island .prompt-island-button` so the core `button:active` wash never
+  replaces it. A press is the header islands' colour change (`--accent-text`
+  at once, no plate or settle), hover lifts the ink to `--text`. Interface
+  styles restate the tokens: the shared look defaults use the look's float,
+  float edge and control corner (flat, on `--look-float-a`); Paper keeps the quoted passage's 2px rule on its
+  inline-start edge; Monolith shares `--look-island`/`--look-island-radius`
+  with its header islands and has no edge, and because that veil is
+  translucent it lies on the sheet (`--prompt-island-under: var(--look-sheet)`)
+  so no text reads through the words. The island shows the prompt's opening words on one line; a dot marks
+  package-tab content. It
   tucks up out of the text (`data-leave="tuck"`), drops back in with
   `--motion-stack-ease`, and when its prompt returns it only fades where it
   stands (`data-leave="return"`), because the bubble's pill is under it.
 - **Open and close.** A tap unfolds the island itself into the history: one
-  soft bubble of the island's own material (`.prompt-island-panel`: the user
-  bubble's tint in the theme's glass, a radius of the pill's plus 5px, 300px
-  wide). Themes shape popovers through tokens, so the panel sets
-  `--radius-surface`, `--look-float-radius` and the glass tint
-  (`--material-glass*`, `--sidebar-glass-surface`) locally rather than
-  outranking theme rules. Its first painted frame is clipped to the island's
-  rect and lifted onto it (`clip-path` + `translate`, WAAPI, 460ms), so the
-  pill visibly swells into the bubble. The prompts inside are quiet lines of
+  soft surface in the theme's own popover material, untinted
+  (`.prompt-island-panel`: a radius of the pill's plus 5px, 300px wide).
+  Themes shape popovers through tokens, so the panel sets `--radius-surface`
+  and `--look-float-radius` locally rather than outranking theme rules. Its
+  first painted frame is clipped to the island's rect, in the island's
+  computed corner, and lifted onto it (`clip-path` + `translate`, WAAPI,
+  460ms), so the pill visibly swells into the surface. The prompts inside are quiet lines of
   text (`.prompt-island-row`: no box, muted ink, two lines, a wash on hover),
   newest last; the prompt that folded in (`data-here`) reads in full ink on a
   soft wash, up to three lines, and takes focus (`data-focus`, else the
@@ -612,7 +634,7 @@ reading area, and it stands in for that prompt until the prompt comes back.
   scroll-driven mask). That line grows out of the island to its place (a
   shared-element move from the island's rect, `pourPaths`) while the
   island's face (`.prompt-island-seed`, only its edge and words over the
-  bubble's tint) rides along onto it, its words going first; the other lines
+  surface's own material) rides along onto it, its words going first; the other lines
   open out around it like an accordion (14px toward it, 0.94, staggered
   outward once the own line has mostly arrived), so none crosses another.
   Closing measures again, writes each line's way back on it

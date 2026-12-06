@@ -463,10 +463,11 @@ html[data-theme-style="fluent"] .composer-card:focus-within {
   border-color: var(--contour) var(--contour) var(--hair-strong);
   box-shadow: var(--shadow-md), inset 0 -1px 0 var(--hair-strong);
 }
-/* Fluent floats the phone composer on its shadow too; the top islands are the
-   same floating glass, so they take the composer's contour and shadow. */
+/* Fluent floats the phone composer on its shadow too; the top islands and the
+   prompt island under them are the same floating glass, so they take the
+   composer's contour and shadow. */
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
-  html[data-theme-style="fluent"] .mobile-session-floats .ui-glass-island:not([data-attention]) { box-shadow: var(--shadow-md); }
+  html[data-theme-style="fluent"] :is(.mobile-session-floats .ui-glass-island:not([data-attention]), .prompt-island .prompt-island-button) { box-shadow: var(--shadow-md); }
 }
 html[data-theme-style="fluent"] .msg.user .bubble { box-shadow: none; }
 

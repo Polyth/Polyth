@@ -847,6 +847,7 @@ class strength joins a role instead of getting a rule of its own:
 | 1g Corners | One radius role per control | rows, menu items, icon buttons, segments → `--look-select-radius`; push buttons, chips, wells, attachment cards → `--look-control-radius` (a card's type glyph or thumbnail at half of it); a chat bubble (the person's turn where the look draws one, and people's messages, whose tail still squares its corner) → the look's `--radius-bubble` | `--radius-bubble` |
 | 1h Phone layers | The phone navigator and Workspace panel are one full-screen material; the navigator's current chat, titles and date captions speak the look's selection and quiet inks; launchers are the look's tile (Edit mode's tiles too, but not the drag hole or lifted copy); a widget is the look's panel card. Phone Settings is one too: the layer has no window corner, edge or scrim, each group of pages and the search results are the panel card, Paper parts its rows with `--look-rule`, and a current row is `--look-list-select` with `--look-select-mark` (Monolith overrides it, because the navigator's plate is their card's own material) | `.mobile-navigator`, `.mobile-nav-session-row.is-active`, `.mobile-nav-date-divider`, `.mobile-nav-project-head` (its press plate), `.workspace-panel-sheet`, `.workspace-panel-launcher`, `.workspace-editor-item--launcher`, `.workspace-panel-item--widget` (all panel rules sit in the panel's phone media query) | `--look-phone-layer*`, `--look-phone-select*`, `--look-list-select*`, `--look-select-mark`, `--look-row-press*`, `--look-tile*`, `--look-widget*` |
 | 3c Top bar island | The window layout's island (Columns with the island bar) is a piece of the look's shell, not a float; one shared rule, per-look tokens (see Window layout) | `.app > .header > .shell-island` and the title's separators | `--look-bar`, `--look-bar-blur`, `--look-bar-edge`, `--look-bar-head`, `--look-bar-foot`, `--look-bar-shadow`, `--look-bar-radius`, `--look-bar-seg` |
+| 3d Prompt island | The conversation's prompt island floats: the look's float material on `--look-float-a`, flat, in the look's control corner; its open history is a float (3a). Its edge is the look's float edge, which borderless appearance keeps. Paper adds the quoted passage's 2px `--look-line` rule; Monolith uses its header islands' `--look-island` and `--look-island-radius`, with no edge, laid on `--look-sheet` so no text reads through ([ui](ui.md)) | `.prompt-island .prompt-island-button` | `--prompt-island-fill`, `--prompt-island-under`, `--prompt-island-line`, `--prompt-island-corner` |
 
 Role rules use `:is()` where the shared block owns the element; the button
 rules use `:where()` so a look that draws its own button (Paper's rule)
@@ -1186,6 +1187,11 @@ and the absence of colour literals.
 | `--bubble-user-bg` | User-message surface derived from the active accent. |
 | `--bubble-user-line` | User-message boundary derived from the active accent. |
 | `--bubble-person-bg` | Someone else's person-message bubble (the reader's own uses `--accent`). |
+| `--prompt-island-fill` | The prompt island's material, one of the floating islands' (default `--material-glass`; never the user bubble's tint). |
+| `--prompt-island-under` | What a translucent island fill lies on (default `transparent`; Monolith lays its veil on `--look-sheet`). |
+| `--prompt-island-line` | The prompt island's edge (default `--material-glass-border`). |
+| `--prompt-island-ink` | The prompt island's words (default `--text-dim`, the header islands' quiet ink). |
+| `--prompt-island-corner` | The prompt island's corner (default `--radius-island`), capped at half its height (`--prompt-dock-radius`, styles.css). |
 | `--syntax-kw` | Syntax keyword color. |
 | `--syntax-str` | Syntax string color. |
 | `--syntax-cmt` | Syntax comment color. |

@@ -489,11 +489,12 @@ html[data-theme-style="liquid-glass"] .composer-card:focus-within {
   box-shadow: var(--lg-rim), var(--shadow-md);
 }
 /* The phone composer drops its shadow (styles.css); the rim stays. The top
-   islands are the same floating glass, so they carry the same rim. */
+   islands and the prompt island under them are the same floating glass, so
+   they carry the same rim. */
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
   html[data-theme-style="liquid-glass"] .composer-mobile .composer-card { box-shadow: var(--lg-rim); }
   html[data-theme-style="liquid-glass"] .composer-mobile .composer-card:focus-within { box-shadow: var(--lg-rim); }
-  html[data-theme-style="liquid-glass"] .mobile-session-floats .ui-glass-island:not([data-attention]) { box-shadow: var(--lg-rim); }
+  html[data-theme-style="liquid-glass"] :is(.mobile-session-floats .ui-glass-island:not([data-attention]), .prompt-island .prompt-island-button) { box-shadow: var(--lg-rim); }
 }
 html[data-theme-style="liquid-glass"] .msg.user .bubble { box-shadow: none; }
 /* Links take `blue`, separate from the accent as in AppKit. In the user's own

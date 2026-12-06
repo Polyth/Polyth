@@ -87,16 +87,19 @@ interface Dock {
 }
 
 /** The island's rect inside the open history: the history's first frame is
- * clipped to it and lifted onto it, and its fold lands back on it. */
+ * clipped to it, in the island's own corner (the floating islands' role, never
+ * past a capsule), and lifted onto it, and its fold lands back on it. */
 function seedOf(surface: HTMLElement, island: HTMLElement) {
   const s = surface.getBoundingClientRect();
   const i = island.getBoundingClientRect();
   const right = s.right - i.right;
   const left = i.left - s.left;
   const bottom = s.height - i.height;
+  const corner = Number.parseFloat(getComputedStyle(island).borderTopLeftRadius);
+  const round = Math.min(i.height / 2, Number.isFinite(corner) ? corner : i.height / 2);
   return {
     dy: i.top - s.top,
-    clip: `inset(0px ${right}px ${bottom}px ${left}px round ${i.height / 2}px)`,
+    clip: `inset(0px ${right}px ${bottom}px ${left}px round ${round}px)`,
     right,
     width: i.width,
     height: i.height,

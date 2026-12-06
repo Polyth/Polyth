@@ -428,6 +428,13 @@
   --bubble-user-line: #364565;
   /* People's chat bubbles: someone else's on a quiet fill; one's own take the accent. */
   --bubble-person-bg: color-mix(in srgb, var(--text) 8%, var(--elevated));
+  /* The prompt island (styles.css): a floating island's fill, edge, ink and
+     corner, never the bubble's tint; interface styles restate them. */
+  --prompt-island-fill: var(--material-glass);
+  --prompt-island-under: transparent; /* what a translucent fill lies on */
+  --prompt-island-line: var(--material-glass-border);
+  --prompt-island-ink: var(--text-dim);
+  --prompt-island-corner: var(--radius-island);
   --syntax-kw: var(--purple);
   --syntax-str: var(--green);
   --syntax-cmt: var(--faint);
