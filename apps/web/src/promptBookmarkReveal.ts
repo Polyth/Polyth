@@ -119,20 +119,29 @@ export interface ScrollIntent {
 export const TUCK_AFTER_PX = 12;
 /** Upward travel that brings it back: looking back is when it is wanted. */
 export const UNTUCK_AFTER_PX = 4;
+/** How close to the end of the transcript still counts as resting on it. */
+const SCROLL_END_EPSILON_PX = 1;
 
 export function scrollIntent(top: number): ScrollIntent {
   return { top, travel: 0, tucked: false };
 }
 
-/** The intent after the transcript scrolled to `top`. Travel restarts at a
- * reversal, so a hand resting on the glass (sub-pixel jitter) never toggles
- * the island, while a deliberate move either way does at once. */
-export function followScrollIntent(intent: ScrollIntent, top: number): ScrollIntent {
-  const delta = top - intent.top;
+/** The intent after the transcript scrolled to `top`, of at most `max`
+ * (scrollHeight - clientHeight). Travel restarts at a reversal, so a hand
+ * resting on the glass (sub-pixel jitter) never toggles the island, while a
+ * deliberate move either way does at once. Only the reader's own way counts:
+ * a rubber-band overscroll reports offsets outside the range and then comes
+ * back, so offsets are clamped to it, and an offset that went up yet still
+ * rests on the end is the end itself moving up (the content got shorter),
+ * not a look back. */
+export function followScrollIntent(intent: ScrollIntent, top: number, max = Number.POSITIVE_INFINITY): ScrollIntent {
+  const at = Math.min(Math.max(0, top), Math.max(0, max));
+  const delta = at - intent.top;
   if (delta === 0) return intent;
+  if (delta < 0 && at >= max - SCROLL_END_EPSILON_PX) return { ...intent, top: at };
   const travel = Math.sign(delta) === Math.sign(intent.travel) ? intent.travel + delta : delta;
   const tucked = travel >= TUCK_AFTER_PX ? true : travel <= -UNTUCK_AFTER_PX ? false : intent.tucked;
-  return { top, travel, tucked };
+  return { top: at, travel, tucked };
 }
 
 /** The widest the island (and a bubble folded into it) gets, and that share

@@ -591,7 +591,11 @@ reading area, and it stands in for that prompt until the prompt comes back.
   whole under the island, so the island lifts off a pill of its own shape.
   `followScrollIntent` tucks the island away after 12px of downward travel
   (reading on, or a followed tail streaming in) and brings it back after 4px
-  of upward travel; travel restarts at each reversal. The island is out while
+  of upward travel; travel restarts at each reversal. Only the reader's own
+  way counts: offsets are clamped to the scroll range, so a rubber-band
+  overscroll and its return move nothing, and an offset that went up while
+  still resting on the end (the content got shorter) is not a look back, so
+  reaching the end of the chat never drops a tucked island back in. The island is out while
   its prompt is away and the transcript is not going down; open, or focused
   from the keyboard (`:focus-visible`), it stays; a tap's focus does not hold
   it. The component measures on scroll and resize, once a frame at most.

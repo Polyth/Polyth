@@ -320,6 +320,8 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       const cuts = bubbles.map((bubble) => `${Math.max(0, bubble.offsetWidth - promptDockWidth(bubble.offsetWidth, column))}px`);
       const areaBox = area?.getBoundingClientRect();
       const rtl = area ? getComputedStyle(area).direction === "rtl" : false;
+      const top = scroller.scrollTop;
+      const maxTop = scroller.scrollHeight - scroller.clientHeight;
       // Writes only after every read.
       bubbles.forEach((bubble, i) => {
         if (bubble.style.getPropertyValue("--prompt-dock-cut") !== cuts[i]) bubble.style.setProperty("--prompt-dock-cut", cuts[i]!);
@@ -328,8 +330,8 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       setReveal((current) => (current.index === next.index && current.away === next.away ? current : next));
       // Open, the history holds the island; its scroll offset still follows.
       intentRef.current = openRef.current
-        ? scrollIntent(scroller.scrollTop)
-        : followScrollIntent(intentRef.current, scroller.scrollTop);
+        ? scrollIntent(top)
+        : followScrollIntent(intentRef.current, top, maxTop);
       setTucked(intentRef.current.tucked);
       const box = next.index >= 0 ? boxes[next.index] : null;
       if (box?.width !== undefined && box.left !== undefined && box.right !== undefined && areaBox) {
