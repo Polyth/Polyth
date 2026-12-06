@@ -10646,12 +10646,17 @@ export function createSessionService(deps: {
     const current = (await store.projection(sessionId))?.harnessTransition;
     if (current?.id !== transitionId || current.phase !== "requested") return;
     const code = (error as { code?: unknown }).code;
+    // The harness's own reason for an unproven release ("Old execution has not
+    // been proven idle"); `outcomeError` already redacted and capped it. The
+    // stable message alone does not say which proof was missing.
+    const details = (error as { details?: unknown }).details;
     await commitHarnessIntent(sessionId, { harnessTransition: undefined }, "harness/switch-cancelled", {
       transitionId,
       targetHarnessId: current.targetHarnessId,
       reason,
       ...(typeof code === "string" ? { code } : {}),
       message: error instanceof Error ? error.message : String(error),
+      ...(typeof details === "string" && details ? { details } : {}),
     });
   };
 

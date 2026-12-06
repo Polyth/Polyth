@@ -794,6 +794,88 @@ test("V2 history and reconcile never send OpenCode's rejected message limit", as
   }
 });
 
+const settledRunSnapshot = async (rows: unknown[], active: Record<string, unknown> = {}) => {
+  const fake = transportDouble({
+    query: (path) => {
+      if (path.includes("/message?")) return httpResponse({ data: rows, cursor: {} });
+      if (path.startsWith("/api/session/active?")) return httpResponse({ data: active });
+      if (path.startsWith("/api/session/ses_stopped/todo?")) return httpResponse({ message: "not available" }, 404);
+      if (path.startsWith("/api/session/ses_stopped/permission?")) return httpResponse({ data: [] });
+      if (path.startsWith("/api/session/ses_stopped/form?")) return httpResponse({ data: [] });
+      if (path.startsWith("/api/session/ses_stopped?")) return httpResponse({ data: { id: "ses_stopped" } });
+      throw new Error(`unexpected query ${path}`);
+    },
+  });
+  const adapter = createV2ProtocolAdapter({ transport: fake.transport, endpoint });
+  return adapter.reconcile({ ...binding("ses_stopped"), reconciliationOrdinal: 1 });
+};
+
+// Rows as OpenCode 2.4.5 stored them for a turn stopped during its first
+// model call: no assistant message was ever written.
+const stoppedBeforeAnswer = [
+  { id: "msg_model", type: "model-switched", time: { created: 10 }, model: { id: "m", providerID: "p" } },
+  { id: "msg_user", type: "user", time: { created: 20 }, text: "hello" },
+  {
+    id: "msg_compaction",
+    type: "compaction",
+    time: { created: 30 },
+    status: "failed",
+    reason: "auto",
+    error: { type: "compaction.interrupted", message: "Compaction was interrupted" },
+  },
+  { id: "msg_idle", type: "idle", time: { created: 40 }, outcome: "interrupted" },
+];
+
+test("V2 reconcile proves idle from the native idle marker of a turn stopped before any answer", async () => {
+  const snapshot = await settledRunSnapshot(stoppedBeforeAnswer);
+  assert.deepEqual(snapshot.state, {
+    value: "idle",
+    watermark: "40",
+    comparison: { domain: "v2-history:assistant-completed", order: 40 },
+  });
+
+  // A selection written afterwards starts nothing.
+  const reselected = await settledRunSnapshot([
+    ...stoppedBeforeAnswer,
+    { id: "msg_model_2", type: "model-switched", time: { created: 50 }, model: { id: "n", providerID: "p" } },
+    { id: "msg_agent", type: "agent-switched", time: { created: 51 }, agent: "build" },
+  ]);
+  assert.equal(reselected.state.value, "idle");
+  assert.equal(reselected.state.watermark, "40");
+});
+
+test("V2 reconcile keeps a stopped session unproven once anything follows its idle marker", async () => {
+  // A newer prompt: its user row is written at admission.
+  const prompted = await settledRunSnapshot([
+    ...stoppedBeforeAnswer,
+    { id: "msg_user_2", type: "user", time: { created: 50 }, text: "again" },
+  ]);
+  assert.deepEqual(prompted.state, { value: "unknown" });
+
+  // A run row of a kind this adapter does not classify is not idle evidence.
+  const unclassified = await settledRunSnapshot([
+    ...stoppedBeforeAnswer,
+    { id: "msg_shell", type: "shell", time: { created: 50 }, command: "sleep 60", status: "running" },
+  ]);
+  assert.deepEqual(unclassified.state, { value: "unknown" });
+
+  // No marker at all, as before.
+  assert.deepEqual((await settledRunSnapshot(stoppedBeforeAnswer.slice(0, 2))).state, { value: "unknown" });
+  // A marker without a usable time carries no ordering evidence.
+  assert.deepEqual((await settledRunSnapshot([
+    ...stoppedBeforeAnswer.slice(0, 3),
+    { id: "msg_idle", type: "idle", time: {}, outcome: "interrupted" },
+  ])).state, { value: "unknown" });
+});
+
+test("V2 reconcile never lets an old idle marker outrank the active-session map", async () => {
+  const running = await settledRunSnapshot(stoppedBeforeAnswer, { ses_stopped: { type: "running" } });
+  assert.deepEqual(running.state, { value: "running" });
+  // Any other entry still means the runtime is using the session.
+  const listed = await settledRunSnapshot(stoppedBeforeAnswer, { ses_stopped: { type: "retry" } });
+  assert.deepEqual(listed.state, { value: "unknown" });
+});
+
 test("released V2 pull identities use the text and reasoning ordinals independently", () => {
   const events = pulledV2MessageEvents({
     id: "msg_parts",

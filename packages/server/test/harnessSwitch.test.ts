@@ -1422,6 +1422,12 @@ for (const outcome of ["confirmed", "unknown", "mismatch", "missing"] as const) 
       assert.equal(after.runtimeBinding?.generation, projection.runtimeBinding?.generation);
       assert.deepEqual((await f.store.events(id)).filter(event => event.type === "harness/switch-cancelled")
         .map(event => [event.data.reason, event.data.code]), [["release-unproven", code]]);
+      // The harness's own reason is kept: the stable message does not say
+      // which proof was missing.
+      assert.equal(
+        (await f.store.events(id)).find(event => event.type === "harness/switch-cancelled")?.data.details,
+        outcome === "unknown" ? "containment not verified empty" : undefined,
+      );
       assert.equal((await f.store.events(id)).some(event => event.type === "harness/execution-released"), false);
       assert.equal(f.engines.some(engine => engine.harnessId === "fake-b"), false);
     }
