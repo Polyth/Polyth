@@ -97,6 +97,45 @@ test("sideways drags page through the items, the next one riding in from the far
   }
 });
 
+test("paging centres the thumbnail by scrolling the strip alone, never the viewer around it", async () => {
+  // A 300px strip whose thumbnails sit 56px apart: the current one is centred
+  // by the strip's own scroll. scrollIntoView would also scroll the clipped
+  // dialog while the incoming slide still overflows it, sliding the viewer.
+  const proto = dom.HTMLElement.prototype as unknown as HTMLElement;
+  const rect = Object.getOwnPropertyDescriptor(proto, "getBoundingClientRect")
+    ?? Object.getOwnPropertyDescriptor(dom.Element.prototype, "getBoundingClientRect")!;
+  const intoView = Object.getOwnPropertyDescriptor(dom.Element.prototype, "scrollIntoView");
+  const scrolledBy: number[] = [];
+  let intoViewCalls = 0;
+  Object.defineProperty(proto, "getBoundingClientRect", {
+    configurable: true,
+    value(this: HTMLElement) {
+      if (this.classList.contains("attachment-preview-strip")) return { left: 0, top: 0, width: 300, height: 56, right: 300, bottom: 56 };
+      if (this.classList.contains("attachment-preview-thumb")) {
+        const i = Array.from(this.parentElement!.children).indexOf(this);
+        return { left: 16 + i * 56, top: 0, width: 48, height: 48, right: 64 + i * 56, bottom: 48 };
+      }
+      return rect.value.call(this);
+    },
+  });
+  Object.defineProperty(dom.Element.prototype, "scrollIntoView", { configurable: true, value() { intoViewCalls += 1; } });
+  const view = await mount();
+  try {
+    const row = doc.querySelector<HTMLElement>(".attachment-preview-strip")!;
+    Object.defineProperty(row, "clientWidth", { configurable: true, value: 300 });
+    Object.defineProperty(row, "scrollBy", { configurable: true, value: (options: ScrollToOptions) => { scrolledBy.push(options.left ?? 0); } });
+    await gesture({ x: 700, y: 400 }, { x: 300, y: 402 });
+    assert.equal(view.count(), "2 / 3");
+    assert.deepEqual(scrolledBy, [16 + 56 + 24 - 150], "the strip scrolls the second thumbnail to its centre");
+    assert.equal(intoViewCalls, 0, "nothing asks every ancestor to scroll");
+  } finally {
+    await view.unmount();
+    Object.defineProperty(proto, "getBoundingClientRect", rect);
+    if (intoView) Object.defineProperty(dom.Element.prototype, "scrollIntoView", intoView);
+    else delete (dom.Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
 test("a pull down follows the finger and dismisses; a short slow one is put back", async () => {
   const view = await mount();
   try {

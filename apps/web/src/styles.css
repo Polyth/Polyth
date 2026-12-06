@@ -7965,14 +7965,16 @@ li > .md-quote { margin-block: calc(var(--prose-gap) * 0.6); }
 @keyframes attachment-preview-zoom { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes attachment-preview-from-next { from { opacity: 0; transform: translateX(var(--space-6)); } to { opacity: 1; transform: none; } }
 @keyframes attachment-preview-from-prev { from { opacity: 0; transform: translateX(calc(-1 * var(--space-6))); } to { opacity: 1; transform: none; } }
-.dialog-backdrop.attachment-preview-backdrop { padding: 0; align-items: stretch; justify-content: stretch; overflow: hidden; }
+/* `clip`, not `hidden`: a hidden box still scrolls from script and focus, and
+   a paging slide off the edge gave the viewer overflow to slide into. */
+.dialog-backdrop.attachment-preview-backdrop { padding: 0; align-items: stretch; justify-content: stretch; overflow: clip; }
 .dialog-backdrop.attachment-preview-backdrop > .attachment-preview-dialog.dialog-panel {
   container-type: normal;
   position: relative;
   display: block;
   width: 100%; min-width: 0; max-width: none;
   height: 100%; max-height: none;
-  margin: 0; padding: 0; overflow: hidden;
+  margin: 0; padding: 0; overflow: clip;
   border: 0; border-radius: 0; box-shadow: none;
   background: transparent;
   animation: attachment-preview-in var(--motion-surface) var(--motion-ease);
