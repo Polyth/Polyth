@@ -1198,6 +1198,11 @@ export function createSessionService(deps: {
    *  for lack of runtime status evidence. Defaults to 5 s, 15 s, 1 min, 5 min;
    *  an empty list disables the automatic re-probe. */
   reconcileRetryDelaysMs?: readonly number[];
+  /** Bound for the runtime calls that start a fresh native leg after a
+   *  runtime epoch replacement: the fresh-session reset and the epoch's first
+   *  turn admission, which also pays the cold process start. Defaults to three
+   *  minutes; every other runtime mutation keeps the one-minute bound. */
+  runtimeStartupAwaitMs?: number;
   /** Harness registry lookup for static features on idle sessions. */
   harnesses?: {
     staticFeatures(harnessId: string): RuntimeCapabilities | undefined;
@@ -1561,6 +1566,14 @@ export function createSessionService(deps: {
 
 
   const RUNTIME_AWAIT_MS = 60_000;
+  // A fresh leg after an epoch replacement starts its native process (and, for
+  // Claude Code, its MCP servers and first request) inside the reset and the
+  // first admission. A cold start on a slow machine can outlast the ordinary
+  // bound, and a timeout there is an unknown mutation that holds the prompt.
+  const RUNTIME_STARTUP_AWAIT_MS = Math.max(
+    RUNTIME_AWAIT_MS,
+    Math.floor(deps.runtimeStartupAwaitMs ?? 3 * 60_000),
+  );
   // Stop is a recovery control, not a background submission: fail it promptly
   // so reconciliation can take over instead of leaving the control disabled.
   const ABORT_AWAIT_MS = 8_000;
@@ -9394,6 +9407,9 @@ export function createSessionService(deps: {
             }
           }
       : undefined,
+      // The epoch's first prompt goes to a leg whose native process may still
+      // be starting; an unconfirmed admission past this bound is unknown.
+      epochRecovery ? RUNTIME_STARTUP_AWAIT_MS : RUNTIME_AWAIT_MS,
     ));
     if (memoryContribution && memoryPreparedEventSeq !== undefined) {
       const status = outcome.kind === "confirmed"
@@ -9833,6 +9849,8 @@ export function createSessionService(deps: {
           ...(projection.agent ? { agent: projection.agent } : {}),
         }, operationId, "epoch"),
         (backendSessionId) => ({ backendSessionId }),
+        undefined,
+        RUNTIME_STARTUP_AWAIT_MS,
       );
       if (outcome.kind !== "confirmed") throw outcomeError(outcome);
       reset = (await durable.operation(reset.operationId))!;

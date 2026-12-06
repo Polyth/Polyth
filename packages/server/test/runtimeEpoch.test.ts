@@ -1698,6 +1698,120 @@ test("stable owned authority recovers after a generation bump without killing th
   }
 });
 
+/** An epoch-pending owned session whose fresh leg's first turn is confirmed
+ *  only when the test says so. Mocked timers start inside that call, so the
+ *  admission bound is the only timer the test moves. */
+const coldStartEpochHarness = (
+  t: { mock: { timers: { enable: (options: { apis: Array<"setTimeout"> }) => void } } },
+  prefix: string,
+  extra: Partial<Parameters<typeof createSessionService>[0]> = {},
+) => {
+  const endpoint: RuntimeEndpoint = {
+    authorityId: "owned:stable",
+    continuity: "generation-only",
+    generation: 2,
+    url: "http://runtime.invalid",
+    location: { directory: "/project" },
+    control: { kind: "owned", instanceToken: "stable-instance" },
+    config: { kind: "read-only" },
+    authentication: { kind: "none" },
+  };
+  const submitted: string[] = [];
+  let confirmStart!: () => void;
+  let startCalled!: () => void;
+  const started = new Promise<void>((resolve) => { startCalled = resolve; });
+  const runtime: AgentRuntime = {
+    ...borrowedConfirmRuntime(endpoint, []),
+    startTurnOperation: (request, operationId) => {
+      submitted.push(request.text);
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      startCalled();
+      // The fresh native process is still starting: the prompt is admitted
+      // only once it streams, which a cold start delays well past a minute.
+      return new Promise((resolve) => {
+        confirmStart = () => resolve({ kind: "confirmed", value: { admissionId: operationId }, receipt: operationId });
+      });
+    },
+  };
+  const built = harness(runtime, prefix, extra);
+  const sessionId = "session-cold-start";
+  const seed = async () => {
+    const projection = projectionFor(built.project, endpoint, sessionId, "backend-old", "owned:stable");
+    projection.status = "epoch-pending";
+    projection.runtimeControl = "owned";
+    projection.runtimeBinding = {
+      ...projection.runtimeBinding!,
+      generation: 1,
+      continuity: "generation-only",
+    };
+    await built.store.upsertProjection(projection);
+  };
+  return { ...built, sessionId, seed, submitted, started, confirm: () => confirmStart() };
+};
+
+test("a fresh epoch leg's cold first turn past the ambiguity window is delivered, not held unknown", async (t) => {
+  const { dir, store, sessions, sessionId, seed, submitted, started, confirm } = coldStartEpochHarness(
+    t,
+    "polyth-epoch-cold-start-",
+  );
+  try {
+    await seed();
+    const sending = sessions.send(sessionId, { text: "continue after the runtime was replaced" });
+    await started;
+    // Two minutes of native startup: past the sixty-second ambiguity window
+    // for an ordinary admission, inside the startup budget of a fresh leg.
+    t.mock.timers.tick(120_000);
+    confirm();
+    await sending;
+
+    const after = await store.projection(sessionId);
+    assert.notEqual(after?.status, "unknown");
+    assert.equal(after?.runtimeBinding?.epoch, 1);
+    assert.equal(submitted.length, 1);
+    assert.match(submitted[0] ?? "", /continue after the runtime was replaced/);
+    const submit = (await store.operations(sessionId))
+      .findLast((operation) => operation.mutationKind === "turn-submit");
+    assert.equal(submit?.state, "confirmed");
+  } finally {
+    t.mock.timers.reset();
+    sessions.dispose?.();
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a fresh epoch leg that outlasts its startup budget stays unknown and is never replayed", async (t) => {
+  const logged = console.error;
+  console.error = () => undefined;
+  const { dir, store, sessions, sessionId, seed, submitted, started } = coldStartEpochHarness(
+    t,
+    "polyth-epoch-cold-start-budget-",
+    { runtimeStartupAwaitMs: 90_000 },
+  );
+  try {
+    await seed();
+    const sending = sessions.send(sessionId, { text: "continue after the runtime was replaced" });
+    await started;
+    t.mock.timers.tick(90_000);
+    await assert.rejects(sending);
+
+    // Whether the prompt reached the native leg is unproven: it must not be
+    // sent again on its own.
+    assert.equal(submitted.length, 1);
+    const submit = (await store.operations(sessionId))
+      .findLast((operation) => operation.mutationKind === "turn-submit");
+    assert.equal(submit?.state, "unknown");
+  } finally {
+    t.mock.timers.reset();
+    sessions.dispose?.();
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+    // The unknown's reconciliation may still be reaching the closed store.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    console.error = logged;
+  }
+});
+
 test("stable owned authority refuses a non-successor generation", async () => {
   const endpoint: RuntimeEndpoint = {
     authorityId: "owned:stable",

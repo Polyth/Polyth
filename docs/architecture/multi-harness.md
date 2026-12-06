@@ -559,7 +559,15 @@ state for navigation, not a request for user confirmation: `POST
 /api/sessions/:id/activate` starts (or joins) the recovery and resolves once the
 replacement epoch is usable. Borrowed endpoints
 remain blocked until their identity change is explicitly confirmed. Neither
-path replays an uncertain prior mutation.
+path replays an uncertain prior mutation. The fresh leg pays its native cold
+start inside two runtime calls: the epoch's fresh-session reset and its first
+turn admission (Claude Code confirms a prompt only once the new process
+streams, after its MCP servers and first request). Those two calls are bounded
+by a startup budget (`runtimeStartupAwaitMs`, default 3 min) instead of the
+60 s bound of every other runtime mutation, so a slow cold start delivers the
+prompt instead of turning it into an `unknown` that the next epoch holds for
+review. A call that outlasts even that budget is still `unknown` and is never
+resent.
 
 A completed or aborted turn can still have an unknown permission or question
 reply. A new normal prompt may recover that blocked session through the existing
