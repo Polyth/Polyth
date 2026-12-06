@@ -39,7 +39,6 @@ export const pl: BookmarksMessages = {
   "bookmarks.walk.previous": "Poprzednia zakładka",
   "bookmarks.walk.next": "Następna zakładka",
   "bookmarks.walk.end": "Zakończ przechodzenie",
-  "bookmarks.selection.title": "Zapisz zaznaczenie wraz z linkami",
   "bookmarks.peek.add": "Dodaj zakładkę „{title}”",
   "bookmarks.peek.all": "Wszystkie zakładki",
   "bookmarks.row.expand": "Pokaż tekst zakładki {title}",

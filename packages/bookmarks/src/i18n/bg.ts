@@ -39,7 +39,6 @@ export const bg: BookmarksMessages = {
   "bookmarks.walk.previous": "Предишна отметка",
   "bookmarks.walk.next": "Следваща отметка",
   "bookmarks.walk.end": "Край",
-  "bookmarks.selection.title": "Запази избраното с връзките му",
   "bookmarks.peek.add": "Добави отметка „{title}“",
   "bookmarks.peek.all": "Всички отметки",
   "bookmarks.row.expand": "Покажи текста на {title}",

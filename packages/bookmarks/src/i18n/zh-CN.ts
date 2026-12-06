@@ -39,7 +39,6 @@ export const zhCN: BookmarksMessages = {
   "bookmarks.walk.previous": "上一个书签",
   "bookmarks.walk.next": "下一个书签",
   "bookmarks.walk.end": "结束查看",
-  "bookmarks.selection.title": "保存所选内容及其链接",
   "bookmarks.peek.add": "添加书签“{title}”",
   "bookmarks.peek.all": "所有书签",
   "bookmarks.row.expand": "显示 {title} 的文本",
