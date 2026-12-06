@@ -2588,6 +2588,8 @@ export const zhCN: AppMessages = {
   "timeline.currentTaskPlan": "当前任务计划",
   "timeline.earlier": "早些时候",
   "timeline.expand": "展开",
+  "timeline.seed.fromAnswer": "接续之前的回答",
+  "timeline.seed.fromPrompt": "接续之前的提示",
   "timeline.expandActivityValue": "展开活动，{value}",
   "timeline.expandedFrom": "展开自",
   "timeline.failed": "失败的",

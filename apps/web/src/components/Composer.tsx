@@ -3299,11 +3299,16 @@ function ComposerBody({
     // canonical `user/message` still establishes the fact and replaces this row
     // the moment it lands. A queued prompt is excluded because it belongs to
     // the queue list, and a shell command produces no user turn at all.
+    // A chat started from a message carries it with its first prompt only.
+    const intentAtSend = getState().newSessionIntent;
+    const seedMessage = target === null && intentAtSend?.projectId === activeProjectId
+      ? intentAtSend.seedMessage : undefined;
     const echoId = command === null && delivery !== "queue" && !hiddenUserMessage && !noTurn
       ? beginPendingSend({
         sessionId: target,
         text: t,
         attachments: atts,
+        ...(seedMessage ? { seedMessage } : {}),
         ...(sentModel ? { model: sentModel } : {}),
         ...(cfgSent.harness ? { harness: cfgSent.harness } : {}),
         ...(delivery === "steer" || delivery === "interrupt" ? { delivery } : {}),
@@ -3743,6 +3748,7 @@ function ComposerBody({
           ...(wire !== undefined ? { agentProfileId: wire } : {}),
           ...(newSessionAutoApprove !== "inherit" ? { autoAccept: newSessionAutoApprove } : {}),
           ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
+          ...(seedMessage ? { seed: seedMessage } : {}),
         } : undefined;
         const result = await createNewChatWith(activeProjectId, stillOnSpawnSurface, start);
         created = result.id;

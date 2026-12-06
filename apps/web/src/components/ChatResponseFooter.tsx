@@ -27,7 +27,7 @@ import { getLocale, tr } from "../i18n/index.ts";
 import ProviderLogo from "../../../../packages/models/widgets/ProviderLogo.tsx";
 import MessageActionBar, { useActionConfirmation, type MessageActionDef } from "./MessageActionBar.tsx";
 import { MESSAGE_ACTION_ICONS, messageActionName } from "./messageActionCatalog.ts";
-import { startSessionFromText } from "./chatActionHandoffs.ts";
+import { startSessionFromMessage } from "./chatActionHandoffs.ts";
 import { useMessagePin } from "./messagePin.ts";
 import { Popover } from "./ui/index.ts";
 import RewindFilesDialog, { type RewindFilesPhase } from "./RewindFilesDialog.tsx";
@@ -330,7 +330,7 @@ export default function ChatResponseFooter({
   }
   if (projectId) {
     actions.push(action("session", tr("timeline.startNewSessionFromThisAnswer"), () => {
-      if (startSessionFromText(projectId, m.text)) showConfirmation("session");
+      if (startSessionFromMessage(projectId, { role: "assistant", text: m.text })) showConfirmation("session");
     }));
   }
 

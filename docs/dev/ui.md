@@ -1358,6 +1358,8 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   once the chat opens to them.
   `conversation/session-started` is a centered link row with the agent glyph
   that opens the new chat.
+  `session/seed` (the message a chat was started from) is the same folded
+  preview the unsent chat showed, at the chat's top.
 - **Navigator**: an `@` mark while `attention.mentions` is set; conversations
   use a people glyph in the status slot (also in the phone hero's recent
   list), no shared marker (a conversation is shared by nature), and list
@@ -3410,6 +3412,20 @@ resolved by the create-operation probe and, for a start, one resend with the
 same key; anything else stays outcome-unknown. The input is never disabled
 while the chat starts; only Send is held until the new id is bound, then a
 follow-up is an ordinary send the server queues behind the first turn.
+
+**Start from a message:** "Start a new session from this answer" (response
+footer) and "…from this prompt" (prompt actions) open an unsent chat that
+already looks under way (`startSessionFromMessage`, `chatActionHandoffs.ts`):
+the message sits at the top of the transcript as a folded preview
+(`SessionSeedPreview`: the prompt bubble or answer prose it was, four lines
+and Expand, under "Continues from an earlier answer/prompt"; an answer keeps
+a quote rail), the composer is empty, docked under it and focused. Words the
+unsent chat already held move to its shelf (Restore previous draft). The
+message rides `NewSessionIntent.seedMessage` (in memory only, like `purpose`;
+a plain New chat drops it), the surface uses the conversation layout instead
+of the hero, and the first send carries it as `SessionStartRequest.seed`. The
+echo keeps the preview until the chat's own `session/seed` row replaces it;
+the prompt bubble shows only the person's words (`displayText`).
 
 A start swaps composer instances (hero, the transcript composer before the chat
 has an id when the create is slower than the hero hold, the transcript composer

@@ -2588,6 +2588,8 @@ export const it: AppMessages = {
   "timeline.currentTaskPlan": "Piano di lavoro attuale",
   "timeline.earlier": "prima",
   "timeline.expand": "Espandi",
+  "timeline.seed.fromAnswer": "Prosegue da una risposta precedente",
+  "timeline.seed.fromPrompt": "Prosegue da un prompt precedente",
   "timeline.expandActivityValue": "Espandi attività, {value}",
   "timeline.expandedFrom": "espanso da",
   "timeline.failed": "fallito",

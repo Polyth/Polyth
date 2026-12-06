@@ -22,7 +22,7 @@ const activeBrowserAccountId = (): string => selfInOpenSpace(localAccountId());
 import { markSessionPerformance } from "../sessionPerformance.ts";
 import { requestComposerReplace } from "../composerInsert.ts";
 import {
-  applyEvent, dismissUiError, focusComposer, getState, oldestSeq, reduceSessionModel, setUiError, usePendingSends, useStore, type PendingSend,
+  applyEvent, dismissUiError, focusComposer, getState, oldestSeq, reduceSessionModel, setUiError, usePendingSends, useStore, workspaceProjectId, type PendingSend,
 } from "../store.ts";
 import { chatAmongOthers } from "../privateRoom.ts";
 import { api } from "@polyth/session/web-api";
@@ -151,7 +151,7 @@ import TurnIncompleteNotice, { continueIncompleteTurn } from "./TurnIncompleteNo
 import ExecutionRow, { ComposerShellRow, ExecutionIcon, useCollapsePresence, useExecutionStop, useExecutionSummary, type ExecutionSummary } from "./ExecutionRow.tsx";
 import ActivityTicker, { useTickerKey } from "./ActivityTicker.tsx";
 import { useSettledFlag } from "../activityTicker.ts";
-import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
+import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, QuoteIcon, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
 import { PlayIcon } from "./ui/icons.ts";
 import PausedMark from "./PausedMark.tsx";
 import type { TurnLimitState } from "../reduce.ts";
@@ -956,6 +956,56 @@ export function UserPrompt({ text, id, resourceContext }: { text: string; id: st
   );
 }
 
+/** Lines a start message keeps while folded. */
+const SEED_FOLD_LINES = 4;
+
+/** The message a chat starts from (`session/seed`, or the unsent chat's own
+ *  before it exists): shown as it was — a prompt bubble or answer prose —
+ *  folded to a few lines with the rest one tap away, under a quiet caption
+ *  saying where it came from. Always folded at first, whatever the prompt
+ *  fold setting: it is context, and the person's own words follow it. */
+export function SessionSeedPreview({ role, text, id, eventSeq, resourceContext }: {
+  role: "user" | "assistant";
+  text: string;
+  id: string;
+  eventSeq?: number;
+  resourceContext?: TimelineResourceContext;
+}) {
+  const [open, setOpen] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const clipped = useClipped(bodyRef, !open, SEED_FOLD_LINES);
+  const caption = tr(role === "assistant" ? "timeline.seed.fromAnswer" : "timeline.seed.fromPrompt");
+  return (
+    <div className={`msg ${role} session-seed`} data-msg-id={id} data-message-seq={eventSeq} data-seed-role={role}
+      role="article" aria-label={caption}>
+      <div className="session-seed-caption ui-meta" dir="auto">
+        <UiIcon icon={QuoteIcon} size="sm" />
+        <span>{caption}</span>
+      </div>
+      <div className="bubble" dir="auto">
+        <div
+          className={`session-seed-body${open ? " open" : clipped ? " clipped" : ""}`}
+          style={{ "--prompt-fold-lines": SEED_FOLD_LINES } as CSSProperties}
+          ref={bodyRef}
+        >
+          {renderMarkdown(text, id, { ...(role === "assistant" ? { conversation: true } : {}), ...(resourceContext ? { resourceContext } : {}) })}
+        </div>
+        {clipped && (
+          <button
+            type="button"
+            className="user-prompt-toggle"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+          >
+            {open ? tr("timeline.collapse") : tr("timeline.expand")}
+            <span aria-hidden="true">{open ? <Icon.chevronUp /> : <Icon.chevronDown />}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** The prompt the reader just submitted, shown at the tail while admission is
  *  still in flight. Deliberately the same row shape as a canonical user turn —
  *  the canonical event replaces it in one commit with no reflow — but it owns
@@ -1232,6 +1282,9 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
 }) {
   if (m.kind === "person-message") return <PersonMessageView m={m} entering={entering} />;
   if (m.kind === "conversation-started") return <ConversationStartedView m={m} />;
+  if (m.kind === "seed") {
+    return <SessionSeedPreview role={m.role} text={m.text} id={m.id} eventSeq={m.eventSeq} resourceContext={resourceContext} />;
+  }
   if (m.kind === "question") {
     if (m.status === "pending" && sessionId) {
       return <QuestionPrompt m={m} sessionId={sessionId} entering={entering} leaving={leaving} />;
@@ -2220,6 +2273,14 @@ export default function Timeline({
   const latestUserMessage = [...model.messages].reverse()
     .find((message) => message.kind === "user" && !message.undone);
   const pendingSends = usePendingSends(sessionId);
+  // The message an unsent chat starts from stands at its top already, and its
+  // first prompt's echo keeps it there until the chat's own `session/seed`
+  // lands (that event comes before the prompt's).
+  const newChatSeed = useStore((s) => sessionId === null && s.activeSessionId === null
+    && s.newSessionIntent?.projectId === workspaceProjectId(s)
+    ? s.newSessionIntent.seedMessage ?? null : null);
+  const seedCandidate = pendingSends.find((send) => send.seedMessage)?.seedMessage ?? newChatSeed;
+  const draftSeed = seedCandidate && !model.messages.some((message) => message.kind === "seed") ? seedCandidate : null;
   // A starting chat's first prompt waits on the server queue; it reads as the
   // prompt (not a queue chip) here, also after a reload or on another device.
   // The submit-frame echo hands over to it when its queue row lands.
@@ -4813,7 +4874,7 @@ export default function Timeline({
         onTouchCancelCapture={(event) => { if (event.touches.length === 0) finishTouchScroll(); }}
       >
         <SlotHost slot="session.timeline.before" context={slotSummary} customizable />
-        {model.messages.length === 0 && !model.workflowRun && pendingSends.length === 0 && startingPrompts.length === 0 && !model.startFailure && (
+        {model.messages.length === 0 && !model.workflowRun && pendingSends.length === 0 && startingPrompts.length === 0 && !model.startFailure && !draftSeed && (
           <div className="empty">
             <div>{emptyCopy}</div>
           </div>
@@ -4831,6 +4892,9 @@ export default function Timeline({
                 {olderBusy ? tr("timeline.loadingEarlierHistory") : tr("timeline.loadEarlierHistory")}</Button>
             )}
           </div>
+        )}
+        {draftSeed && (
+          <SessionSeedPreview key="draft-seed" role={draftSeed.role} text={draftSeed.text} id="draft-seed" />
         )}
         {chronologicalRows.map((entry, index) => {
           if (entry.kind === "timeline-event") {

@@ -1809,6 +1809,36 @@ export interface SessionStartRequest {
   /** Package start-step payloads keyed by step id (`SESSION_START_STEPS` in
    *  `@polyth/plugins`). An unknown id is rejected before anything is created. */
   extensions?: Record<string, JsonObject>;
+  /** The message the chat starts from. Needs `firstTurn`: the chat records it
+   *  (`SESSION_SEED_EVENT`) before that turn and hands it to the agent as
+   *  reference text ahead of the person's words, which alone fill their bubble. */
+  seed?: SessionSeed;
+}
+
+/** A message a new chat starts from ("Start a new session from this answer"
+ *  or "…from this prompt"): who wrote it where it came from, and its text.
+ *  The person starting the chat carries it; it is reference, not authority. */
+export interface SessionSeed {
+  role: "user" | "assistant";
+  text: string;
+}
+/** Longest `SessionSeed.text`, in UTF-16 code units. */
+export const SESSION_SEED_MAX_CHARS = 200_000;
+/** `session/seed`: the message a chat was started from, shown at its top as a
+ *  folded preview. Written once, before the first turn; ignorable (the agent
+ *  reads it through that turn's text, never from this event). */
+export const SESSION_SEED_EVENT = "session/seed" as const;
+export interface SessionSeedData extends SessionSeed {
+  /** Who started the chat with it. Server-stamped. */
+  carriedBy?: SessionPerson;
+}
+/** A well-formed seed from wire or stored data, else undefined. */
+export function normalizeSessionSeed(value: unknown): SessionSeed | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row = value as { role?: unknown; text?: unknown };
+  if (row.role !== "user" && row.role !== "assistant") return undefined;
+  if (typeof row.text !== "string" || !row.text.trim() || row.text.length > SESSION_SEED_MAX_CHARS) return undefined;
+  return { role: row.role, text: row.text };
 }
 export interface StartSessionInput extends CreateSessionInput {
   start: SessionStartRequest;

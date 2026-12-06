@@ -2588,6 +2588,8 @@ export const de: AppMessages = {
   "timeline.currentTaskPlan": "Aktueller Aufgabenplan",
   "timeline.earlier": "früher",
   "timeline.expand": "Ausklappen",
+  "timeline.seed.fromAnswer": "Fortsetzung einer früheren Antwort",
+  "timeline.seed.fromPrompt": "Fortsetzung eines früheren Prompts",
   "timeline.expandActivityValue": "Aktivität ausklappen, {value}",
   "timeline.expandedFrom": "erweitert von",
   "timeline.failed": "fehlgeschlagen",

@@ -3407,14 +3407,14 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 /* A sent prompt keeps --prompt-fold-lines lines in the log (Settings → Chat,
    4 by default); the rest is one tap away. The fade covers the last line
    whatever the clamp, and only appears once the text really is taller. */
-.user-prompt { max-height: calc(var(--prompt-fold-lines, 4) * 1lh); overflow: hidden; }
-.user-prompt.clipped {
+.user-prompt, .session-seed-body { max-height: calc(var(--prompt-fold-lines, 4) * 1lh); overflow: hidden; }
+:is(.user-prompt, .session-seed-body).clipped {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1lh), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1lh), transparent 100%);
 }
-.user-prompt.open { max-height: none; }
-.user-prompt > :first-child { margin-block-start: 0; }
-.user-prompt > :last-child { margin-block-end: 0; }
+:is(.user-prompt, .session-seed-body).open { max-height: none; }
+:is(.user-prompt, .session-seed-body) > :first-child { margin-block-start: 0; }
+:is(.user-prompt, .session-seed-body) > :last-child { margin-block-end: 0; }
 .user-prompt-toggle {
   min-height: max(var(--control-h-sm), var(--hit-min));
   display: inline-flex;
@@ -3432,6 +3432,25 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
   .user-prompt-toggle:hover:where(:not(:disabled)) { color: var(--text); background: transparent; }
 }
 .user-prompt-toggle svg { width: var(--icon-sm); height: var(--icon-sm); }
+
+/* The message a chat starts from: the prompt bubble or answer prose it was,
+   folded, under a quiet caption. An answer keeps a quote rail so it never
+   reads as this chat's own reply. */
+.session-seed-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-block-end: var(--space-1);
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-response-meta);
+  line-height: var(--font-response-meta-lh);
+}
+.session-seed-caption svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+.msg.assistant.session-seed > .bubble {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--border-soft);
+}
 
 /* Assistant answers are document prose on the content canvas. Reasoning stays
    quiet and technical output keeps the only opaque boundaries in the turn. */

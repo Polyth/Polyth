@@ -72,7 +72,11 @@ import {
   SESSION_PROJECT_MOVED_EVENT,
   SESSION_START_FAILED_EVENT,
   SESSION_STARTING_QUEUE_REASON,
+  SESSION_SEED_EVENT,
+  SESSION_SEED_MAX_CHARS,
   normalizeSessionOrigin,
+  normalizeSessionSeed,
+  type SessionSeedData,
 } from "@polyth/contracts";
 import { chatMentionCandidates, mentionedChatsBlock, sessionMentionCandidates, sessionAudience, sessionOutsiders, sessionShareApprover, sharingRootId, steerPeopleLine, turnPeopleBlock } from "./sessionSharing.ts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
@@ -178,7 +182,7 @@ import {
 } from "./sessionWorkspace.ts";
 import { autoAcceptFlags, canonicalRuntimeEvent, delegatedPermissionPrompt, freshBackendSessionOperation, incompleteContinueOperationId, isStreamingRuntimeObservation, observationIngestionInput, observationMatchesCurrentBinding, openCodeQuestionReply, openRequestCount, polythAgentToolName, runtimeRequestMissing, runtimeWakeOperationId, secureSafeKind, toolWatchdogKey } from "./sessions/runtimeEvents.ts";
 import { answeredWork, clipWaitText, delegatedChildHasWork, delegatedChildRecordedFailure, factsEpochRecoveryPending, factsPendingContextPressure, forkableProjection, hasPersistedStoppedTurn, launchSelectionMatches, needsDelegatedSettlement, openTurnFromEvents, retryChainAnchorSeq, rolledBackFiles, stateComparison, turnCancelled, withWaits } from "./sessions/facts.ts";
-import { activeSpaceMemberIds, conversationContextBlock, conversationStartFromEvent, dialogueThrough, isConversation, personName } from "./sessions/conversations.ts";
+import { activeSpaceMemberIds, conversationContextBlock, conversationStartFromEvent, dialogueThrough, isConversation, personName, sessionSeedPrompt } from "./sessions/conversations.ts";
 import { assertIsolationExecutable, materializationLogText, projectMoveContext, releaseVanishedRow, releasedExecutionOf, releasedTargetBranch, sourceExecutionReleased, workspaceManifestContext } from "./sessions/workspace.ts";
 import { isMutationOutcome, knownRejection, outcomeError } from "./sessions/outcomes.ts";
 /** Bounds one move's transaction; a chat with more delegated work stays put. */
@@ -881,7 +885,8 @@ interface CreatedSessionRow {
   checkLaunchModel?: boolean;
 }
 
-const START_REQUEST_KEYS = new Set(["firstTurn", "agentProfileId", "autoAccept", "extensions"]);
+const START_REQUEST_KEYS = new Set(["firstTurn", "agentProfileId", "autoAccept", "extensions", "seed"]);
+const START_SEED_KEYS = new Set(["role", "text"]);
 const START_FIRST_TURN_KEYS = new Set(["text", "attachments", "command", "autoTitle"]);
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value)
@@ -911,6 +916,14 @@ export function validateStartRequest(start: unknown): asserts start is SessionSt
     if (!isPlainObject(extensions)) throw invalid("start.extensions must be an object");
     for (const [id, payload] of Object.entries(extensions)) {
       if (!isPlainObject(payload)) throw invalid(`start.extensions.${id} must be an object`);
+    }
+  }
+  if (start.seed !== undefined) {
+    if (firstTurn === undefined) throw invalid("start.seed needs start.firstTurn");
+    if (!isPlainObject(start.seed)) throw invalid("start.seed must be an object");
+    for (const key of Object.keys(start.seed)) if (!START_SEED_KEYS.has(key)) throw invalid(`start.seed.${key} is not supported`);
+    if (!normalizeSessionSeed(start.seed)) {
+      throw invalid(`start.seed needs role user or assistant and a non-empty text of at most ${SESSION_SEED_MAX_CHARS} characters`);
     }
   }
 }
@@ -13667,12 +13680,29 @@ export function createSessionService(deps: {
         await failNewRow(error);
         throw error;
       }
+      // The message the chat starts from is on record before its first turn,
+      // once: a resend under the same id finds it there.
+      const seed = normalizeSessionSeed(start.seed);
+      if (seed && firstTurn) {
+        try {
+          const recorded = !row && (await store.events(sessionId)).some((event) => event.type === SESSION_SEED_EVENT);
+          if (!recorded) {
+            const data: SessionSeedData = { ...seed, ...(author ? { carriedBy: author } : {}) };
+            await appendAndBroadcast(sessionId, SESSION_SEED_EVENT, data as unknown as JsonObject, { ignorable: true });
+          }
+        } catch (error) {
+          await failNewRow(error);
+          throw error;
+        }
+      }
       let result: StartSessionResult = { id: sessionId };
       if (firstTurn && turnKey) {
         startAdmitting.add(sessionId);
         try {
           const sent = await service.send(sessionId, {
-            text: firstTurn.text,
+            ...(seed
+              ? { text: sessionSeedPrompt(seed, firstTurn.text), displayText: firstTurn.text }
+              : { text: firstTurn.text }),
             ...(firstTurn.attachments?.length ? { attachments: firstTurn.attachments } : {}),
             ...(firstTurn.command ? { command: firstTurn.command } : {}),
             ...(firstTurn.autoTitle === true ? { autoTitle: true } : {}),

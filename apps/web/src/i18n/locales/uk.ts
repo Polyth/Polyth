@@ -2588,6 +2588,8 @@ export const uk: AppMessages = {
   "timeline.currentTaskPlan": "Поточний план завдань",
   "timeline.earlier": "раніше",
   "timeline.expand": "Розгорнути",
+  "timeline.seed.fromAnswer": "Продовження з попередньої відповіді",
+  "timeline.seed.fromPrompt": "Продовження з попереднього запиту",
   "timeline.expandActivityValue": "Розгорнути активність, {value}",
   "timeline.expandedFrom": "розгорнуто з",
   "timeline.failed": "з помилкою",

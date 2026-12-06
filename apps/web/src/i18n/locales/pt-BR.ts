@@ -2588,6 +2588,8 @@ export const ptBR: AppMessages = {
   "timeline.currentTaskPlan": "Plano de tarefas atual",
   "timeline.earlier": "mais cedo",
   "timeline.expand": "Expandir",
+  "timeline.seed.fromAnswer": "Continua de uma resposta anterior",
+  "timeline.seed.fromPrompt": "Continua de um prompt anterior",
   "timeline.expandActivityValue": "Expandir atividade, {value}",
   "timeline.expandedFrom": "expandido de",
   "timeline.failed": "fracassado",

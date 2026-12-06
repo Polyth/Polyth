@@ -17,6 +17,7 @@ import type {
   RuntimeUnavailableReport,
   SessionEvent,
   SessionProjection,
+  SessionSeed,
 } from "@polyth/contracts";
 import type { SettingsNavigationTarget } from "@polyth/web-sdk";
 import { createModelCache, emptyModel, type PendingPermission, type RenderModel } from "./reduce.ts";
@@ -119,6 +120,11 @@ export interface NewSessionIntent {
    *  `sessions.registerKind`). In memory only: a reloaded draft is an
    *  ordinary chat again, as it was never sent. */
   purpose?: string;
+  /** The message the chat starts from (Start a new session from this answer
+   *  or prompt): shown at the top of the unsent chat as a folded preview and
+   *  sent with its first prompt (`SessionStartRequest.seed`). In memory only,
+   *  like `purpose`. */
+  seedMessage?: SessionSeed;
 }
 
 /** A package page shown in place of Chat (see `openPage`). */
@@ -158,6 +164,9 @@ export interface PendingSend {
   harness?: HarnessSelection;
   /** How this prompt is being admitted; interrupt owns the activity dock immediately. */
   delivery?: "steer" | "interrupt" | "normal";
+  /** A first prompt's start message (`NewSessionIntent.seedMessage`): its
+   *  preview stays above the echo until the chat's own `session/seed` lands. */
+  seedMessage?: SessionSeed;
 }
 
 // A new chat is intentionally not a session yet, so keep its work locally
@@ -553,6 +562,8 @@ export function moveNewSessionDraftToProject(targetProjectId: string, liveText: 
     projectId: target,
     draft: liveText,
     ...(live?.title ? { title: live.title } : {}),
+    // The chat moves, and what it starts from moves with it.
+    ...(live?.seedMessage ? { seedMessage: live.seedMessage } : {}),
   };
   if (!carries) {
     // Nothing to carry: show the target's own unsent chat, as New Chat would.
@@ -580,6 +591,25 @@ export function moveNewSessionDraftToProject(targetProjectId: string, liveText: 
     saveNewSessionIntentMetadata(intent, targetScope);
   }
   saveNavigationHint("polyth.activeSessionId", "");
+}
+
+/** Move the unsent chat's text and attachments onto its shelf of previous
+ *  drafts, leaving it empty. Nothing to keep leaves it as it is. */
+function shelveNewSessionDraft(projectId: string, targetScope: PersistenceScope): void {
+  const existing = loadScopedDraftRecord(null, targetScope);
+  const shelved = currentNewSessionDraft(existing, loadNewSessionDraft(projectId, targetScope));
+  if (!shelved) return;
+  const previous = [...(existing.previousNewSessionDrafts ?? []), shelved].slice(-MAX_PREVIOUS_NEW_SESSION_DRAFTS);
+  updateScopedDraftRecord(null, {
+    text: "",
+    attachments: [],
+    nativeStaged: [],
+    seed: undefined,
+    dirty: false,
+    conflict: undefined,
+    previousNewSessionDrafts: previous,
+  }, targetScope);
+  if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, targetScope)) seedAttachments(null, []);
 }
 
 export function hasPreviousNewSessionDraft(projectId: string): boolean {
@@ -1842,6 +1872,9 @@ export function startNewSession(
       ? takePreviousNewSessionDraft(projectId, options.recovery.scope, options.recovery.revision)
       : takePreviousNewSessionDraft(projectId, targetScope)
     : null;
+  // A chat started from a message opens with an empty composer. Words the
+  // unsent chat already held wait on its shelf (Restore previous draft).
+  if (options.seedMessage && !options.recovery) shelveNewSessionDraft(projectId, targetScope);
   const intent: NewSessionIntent = {
     projectId,
     draft: options.recovery
@@ -1856,6 +1889,7 @@ export function startNewSession(
         recovered ?? (saved?.draft ? saved : null),
       )),
     ...(options.purpose && !options.recovery ? { purpose: options.purpose } : {}),
+    ...(options.seedMessage && !options.recovery ? { seedMessage: options.seedMessage } : {}),
   };
   // Native records live behind an async loopback adapter. Enter the surface
   // immediately, but do not write an empty placeholder over a not-yet-read
@@ -1980,7 +2014,7 @@ export function finishSessionSpawn(requestId: number): void {
 let nextPendingSendId = 0;
 
 function createPendingSend(
-  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery">,
+  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery" | "seedMessage">,
 ): PendingSend {
   return {
     ...input,
@@ -1991,7 +2025,7 @@ function createPendingSend(
 
 /** Stage the optimistic echo for a prompt that is being submitted now. */
 export function beginPendingSend(
-  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery">,
+  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery" | "seedMessage">,
 ): string {
   const pending = createPendingSend(input);
   set({ pendingSends: [...state.pendingSends, pending] });
@@ -2003,7 +2037,7 @@ export function beginPendingSend(
  * echo together, even outside React's automatic batching boundary. */
 export function applyEventWithPendingSend(
   event: SessionEvent,
-  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery">,
+  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery" | "seedMessage">,
 ): string {
   const pending = createPendingSend(input);
   applyEvents([event], { pendingSend: pending });

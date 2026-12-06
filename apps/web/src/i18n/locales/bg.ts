@@ -2588,6 +2588,8 @@ export const bg: AppMessages = {
   "timeline.currentTaskPlan": "Текущ план на задачите",
   "timeline.earlier": "по-рано",
   "timeline.expand": "Разгъване",
+  "timeline.seed.fromAnswer": "Продължение от по-ранен отговор",
+  "timeline.seed.fromPrompt": "Продължение от по-ранна заявка",
   "timeline.expandActivityValue": "Разгъване на активността, {value}",
   "timeline.expandedFrom": "разширен от",
   "timeline.failed": "неуспешен",

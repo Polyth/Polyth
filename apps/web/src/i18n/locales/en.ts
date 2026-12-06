@@ -2591,6 +2591,8 @@ export const en = {
   "timeline.currentTaskPlan": "Current task plan",
   "timeline.earlier": "earlier",
   "timeline.expand": "Expand",
+  "timeline.seed.fromAnswer": "Continues from an earlier answer",
+  "timeline.seed.fromPrompt": "Continues from an earlier prompt",
   "timeline.expandActivityValue": "Expand activity, {value}",
   "timeline.expandedFrom": "expanded from",
   "timeline.failed": "failed",

@@ -237,6 +237,13 @@ const scenarios = (): Record<string, SessionEvent[]> => {
   push("multirun/started", { multirunId: "mb", prompt: "p", runs: [] });
   push("multirun/run-progress", { multirunId: "mb", runId: "new", status: "running" });
   out.branches = branches;
+  // Appended last so no earlier scenario's seqs (and digests) move.
+  out.seeded = [
+    ev("session/seed", { role: "assistant", text: "Use a queue.", carriedBy: { userId: "u1" } }),
+    ev("session/seed", { role: "user", text: "ignored repeat" }),
+    ev("session/seed", { role: "system", text: "malformed" }),
+    ev("user/message", { text: "quoted context\n\nwhy?", displayText: "why?" }),
+  ];
   return out;
 };
 

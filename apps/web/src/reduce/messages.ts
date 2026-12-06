@@ -3,7 +3,7 @@ import type {
   AttachmentRef,
   SessionEvent,
 } from "@polyth/contracts";
-import { normalizeSessionPerson } from "@polyth/contracts";
+import { normalizeSessionPerson, normalizeSessionSeed } from "@polyth/contracts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import type { ReduceContext } from "./context.ts";
 import { PERSON_MESSAGE_GROUP_MS, PERSON_MESSAGE_BREAK_MS, sameLocalDay, str, num, personAccessRequest, touch } from "./helpers.ts";
@@ -154,6 +154,20 @@ export function reduceMessages(model: RenderModel, ev: SessionEvent, { d }: Redu
         title: str(d, "title") ?? "",
         sourceSeqs,
         ...(startedBy ? { startedBy } : {}),
+        time: ev.time,
+      });
+      break;
+    }
+    case "session/seed": {
+      const seed = normalizeSessionSeed(d);
+      // One per chat; a repeat (an older server's resend) changes nothing.
+      if (!seed || model.messages.some((message) => message.kind === "seed")) break;
+      model.messages.push({
+        kind: "seed",
+        id: ev.id,
+        eventSeq: ev.seq,
+        role: seed.role,
+        text: seed.text,
         time: ev.time,
       });
       break;

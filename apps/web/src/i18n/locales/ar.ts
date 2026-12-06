@@ -2588,6 +2588,8 @@ export const ar: AppMessages = {
   "timeline.currentTaskPlan": "خطة العمل الحالية",
   "timeline.earlier": "سابقًا",
   "timeline.expand": "توسيع",
+  "timeline.seed.fromAnswer": "متابعة من إجابة سابقة",
+  "timeline.seed.fromPrompt": "متابعة من طلب سابق",
   "timeline.expandActivityValue": "توسيع النشاط، {value}",
   "timeline.expandedFrom": "موسع من",
   "timeline.failed": "فشل",

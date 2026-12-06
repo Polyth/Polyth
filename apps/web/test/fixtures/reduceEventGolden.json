@@ -1607,5 +1607,58 @@
    "hiddenPromptAt": 1700000155000,
    "contextResetAt": 1700000174000
   }
+ },
+ "seeded": {
+  "digests": [
+   "f72271600b8a43c8",
+   "0e7bf4164c024fab",
+   "fbfbb7cfe72118ee",
+   "2c1050fc8d258091"
+  ],
+  "final": {
+   "messages": [
+    {
+     "kind": "seed",
+     "id": "e190",
+     "eventSeq": 190,
+     "role": "assistant",
+     "text": "Use a queue.",
+     "time": 1700000190000
+    },
+    {
+     "kind": "user",
+     "id": "e193",
+     "eventSeq": 193,
+     "text": "why?",
+     "time": 1700000193000
+    }
+   ],
+   "permissions": [],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": null,
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 4,
+   "queueVersion": 0
+  }
  }
 }

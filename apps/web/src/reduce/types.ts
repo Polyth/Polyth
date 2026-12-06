@@ -239,7 +239,21 @@ export interface ConversationStartedMsg {
   rev?: number;
 }
 
-export type RenderMessage = UserMsg | AssistantMsg | ToolMsg | TaskActivityMsg | GithubConflictMsg | NoticeMsg | QuestionMsg | PersonMessageMsg | ConversationStartedMsg;
+/** `session/seed`: the message this chat was started from, shown at its top
+ *  as a folded preview of that message. */
+export interface SessionSeedMsg {
+  kind: "seed";
+  id: string;
+  eventSeq: number;
+  role: "user" | "assistant";
+  text: string;
+  undone?: boolean;
+  rewindMarkerSeq?: number;
+  time: number;
+  rev?: number;
+}
+
+export type RenderMessage = UserMsg | AssistantMsg | ToolMsg | TaskActivityMsg | GithubConflictMsg | NoticeMsg | QuestionMsg | PersonMessageMsg | ConversationStartedMsg | SessionSeedMsg;
 
 export interface PendingPermission {
   sessionId: string;

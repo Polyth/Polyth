@@ -656,6 +656,9 @@ function ChatSessionSurface() {
     ? sessionStartingFromServer(sessionRecord?.status, s.events[s.activeSessionId] ?? [])
     : false);
   const spawning = clientSpawning || serverStarting;
+  const seededNewChat = useStore((s) => s.activeSessionId === null
+    && s.newSessionIntent?.projectId === workspaceProjectId(s)
+    && s.newSessionIntent.seedMessage !== undefined);
   const pendingSends = usePendingSends(sessionId);
   const session = overlaySessionProjection(sessionRecord, pendingSends) ?? null;
   const starterPickerOpen = useStore((s) => s.overlay === "starter-picker");
@@ -736,12 +739,14 @@ function ChatSessionSurface() {
   // Archived sessions remain visible but replace the composer with the
   // atomic restore action. A first-send echo keeps the timeline surface so
   // the composer is not remounted back onto the hero with the sent draft.
+  // An unsent chat started from a message is a chat already under way: that
+  // message at the top of the transcript, the composer docked under it.
   const kind = sessionSurfaceKind(
     sessionId,
     openingSessionId,
     model,
     session,
-    spawning || pendingSends.length > 0,
+    spawning || pendingSends.length > 0 || seededNewChat,
   );
   // A first-send handoff is the spawn that actually replaced this component's
   // hero, not merely any spawn in the same project. Latch its request through
