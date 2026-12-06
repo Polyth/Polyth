@@ -9,7 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { NotificationRecord } from "@polyth/contracts";
-import { createNotificationStore, NOTIFICATION_CAP, type NotificationStore } from "../src/notifications.ts";
+import {
+  createNotificationStore, NOTIFICATION_CAP, notificationRoomProjects, shownNotificationProjects, type NotificationStore,
+} from "../src/notifications.ts";
 import { notificationRoutes } from "../src/routes/notifications.ts";
 import type { RouteRequest } from "../src/http.ts";
 
@@ -490,4 +492,30 @@ test("a notice about this server has no chat: it keeps its Settings target, relo
   const listed = (await call("GET", "/api/notifications")).payload as { items: NotificationRecord[]; unread: number };
   assert.deepEqual(listed.items.map((row) => row.id), [joined.id, chat.id]);
   assert.equal(listed.unread, 2);
+});
+
+test("a notice from the caller's own private room or the people room keeps its inbox row", async () => {
+  // A tapped phone notification reads its row by id; a row hidden here left
+  // the app on the chat it had restored instead of the private chat.
+  const store = createNotificationStore({ file: tmpFile() });
+  const own = await store.add(input(1, { projectId: "room-mine", key: "ses_a:completed:1" }));
+  const people = await store.add(input(2, { projectId: "people", key: "ses_b:completed:2" }));
+  const foreign = await store.add(input(3, { projectId: "room-theirs", key: "ses_c:completed:3" }));
+  const registry = {
+    privateRoom: (spaceId: string, parentId: string, ownerId: string) =>
+      spaceId === "__isolated_test__" && parentId === "proj" && ownerId === "__isolated_test__" ? { id: "room-mine" } : undefined,
+    peopleProject: (spaceId: string) => spaceId === "__isolated_test__" ? { id: "people" } : undefined,
+  };
+  const account = { userId: "__isolated_test__", spaceId: "__isolated_test__" };
+  assert.deepEqual(notificationRoomProjects(registry, account, ["proj"]), ["room-mine", "people"]);
+  assert.deepEqual(notificationRoomProjects(registry, account, []), ["people"], "a room follows its project off the list");
+  assert.deepEqual(notificationRoomProjects(registry, { ...account, spaceId: "other" }, ["proj"]), []);
+
+  const { call } = routeHarness(store, () =>
+    shownNotificationProjects(["proj", ...notificationRoomProjects(registry, account, ["proj"])]));
+  assert.equal((await call("GET", `/api/notifications/${own.id}`)).status, 200);
+  assert.equal((await call("GET", `/api/notifications/${people.id}`)).status, 200);
+  assert.equal((await call("GET", `/api/notifications/${foreign.id}`)).status, 404);
+  const listed = (await call("GET", "/api/notifications")).payload as { items: NotificationRecord[] };
+  assert.deepEqual(listed.items.map((r) => r.id), [own.id, people.id]);
 });

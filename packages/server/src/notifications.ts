@@ -19,6 +19,25 @@ const KINDS: readonly NotificationKind[] = ["completed", "failed", "question", "
 const NO_PROJECT = "";
 /** The projects whose rows a person sees: those they can open, and none at all. */
 export const shownNotificationProjects = (openable: readonly string[]): ReadonlySet<string> => new Set([...openable, NO_PROJECT]);
+/** The rooms a person's chats can live in beside the projects on their list:
+ *  their own private room in each of those projects, and the Space's people
+ *  room. `projects.list()` names neither (a room is no project on anyone's
+ *  list), yet a notice from a chat there is theirs to see and to open: left
+ *  out, a tapped phone notification of a private chat found no inbox row and
+ *  the app stayed on the chat it had restored. Same reach as the live fan-out
+ *  (`accountMayUseProject`). */
+export function notificationRoomProjects(
+  rooms: {
+    privateRoom(spaceId: string, parentId: string, ownerId: string): { id: string } | undefined;
+    peopleProject(spaceId: string): { id: string } | undefined;
+  },
+  account: { userId: string; spaceId: string },
+  listed: readonly string[],
+): string[] {
+  const own = listed.flatMap((parentId) => rooms.privateRoom(account.spaceId, parentId, account.userId)?.id ?? []);
+  const people = rooms.peopleProject(account.spaceId)?.id;
+  return people ? [...own, people] : own;
+}
 /** A reminder may name no chat; every other chat notice names one. */
 const mayLackChat = (kind: unknown): boolean => kind === "reminder";
 

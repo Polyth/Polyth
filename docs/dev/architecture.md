@@ -690,7 +690,8 @@ leave the server; never creates a notification-centre row), `/api/notifications`
 `{items, unread}` oldest-first from the server-owned inbox in
 `data/notifications.json`, optional `after=<ts>` cursor over strictly
 increasing timestamps while `unread` stays global; rows whose project the
-caller can no longer open (not in its scoped `projects.list()`) are left out of
+caller can no longer open (not in its scoped `projects.list()`, nor its own
+private room in one of those projects, nor the Space's people room) are left out of
 `items`, `unread` and `GET /:id` but retained; POST `read {ids}`,
 `read-all`, `clear` — bodies carry opaque notification ids only, never a
 project/session scope; rows are recorded at the push notifier's send sink,

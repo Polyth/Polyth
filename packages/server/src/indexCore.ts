@@ -145,7 +145,7 @@ import { authRoutes } from "./routes/auth.ts";
 import { createLimitAnnouncements, createPushNotifier, createPushService, plainTextExcerpt, type PushPayload } from "./push.ts";
 import { pushRoutes } from "./routes/push.ts";
 import {
-  createNotificationStore, createRecipientDelivery, shownNotificationProjects,
+  createNotificationStore, createRecipientDelivery, notificationRoomProjects, shownNotificationProjects,
   type RecipientDelivery,
 } from "./notifications.ts";
 import { createPersonNotices } from "./notificationsPersonNotices.ts";
@@ -3845,7 +3845,10 @@ export async function boot(opts: BootOptions = {}) {
     pushRoutes(push),
     nativePushRoutes(nativePush),
     notificationSoundRoutes(notificationSounds, (account) => live?.notificationSoundsChanged(account)),
-    notificationRoutes(notifications, async (space) => shownNotificationProjects((await spaceServices(space).projects.list()).map((p) => p.id))),
+    notificationRoutes(notifications, async (space) => {
+      const listed = (await spaceServices(space).projects.list()).map((p) => p.id);
+      return shownNotificationProjects([...listed, ...notificationRoomProjects(projects, space, listed)]);
+    }),
     browseRoutes(dataDir),
     iconifyRoutes(),
     releasesRoutes({ serverVersion: version, updateCommand: updateCommand(opts.updateCommand) }),
