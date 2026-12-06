@@ -212,9 +212,16 @@ test("375px chat keeps a safe-area-aware floating shell and docked composer", as
 
 test("only active chat composition obscures competing mobile surfaces", async () => {
   const css = await readWebStyles();
-  const state = ":has(.composer-mobile.composer-input-active)";
+  const state = ":has(.composer-mobile.composer-input-active:focus-within)";
 
   assert.ok(css.includes(state), "focused chat composition owns the competing-surface visibility state");
+  // The class alone is "engaged" and outlives the keyboard (only a click
+  // outside the composer drops it). Keyed on it, a package window opened from
+  // the Workspace sheet stayed hidden over a chat that swallowed every tap.
+  assert.ok(
+    !css.includes(":has(.composer-mobile.composer-input-active)"),
+    "an engaged composer that does not hold focus hides no layer",
+  );
   assert.match(
     css,
     /:is\(\.sidebar\.open, \.rail-fullscreen, \.panel-sheet, \.settings-scrim\)\s*\{[\s\S]*?transition:[\s\S]*?opacity var\(--motion-fast\)[\s\S]*?transform var\(--motion-fast\)/,
@@ -222,7 +229,7 @@ test("only active chat composition obscures competing mobile surfaces", async ()
   );
   assert.match(
     css,
-    /body:has\(\.composer-mobile\.composer-input-active\)\s*:is\(\.sidebar\.open, \.rail-fullscreen, \.panel-sheet, \.settings-scrim\),[\s\S]*?visibility:\s*hidden;[\s\S]*?pointer-events:\s*none;[\s\S]*?opacity:\s*0;/,
+    /body:has\(\.composer-mobile\.composer-input-active:focus-within\)\s*:is\(\.sidebar\.open, \.rail-fullscreen, \.panel-sheet, \.settings-scrim\),[\s\S]*?visibility:\s*hidden;[\s\S]*?pointer-events:\s*none;[\s\S]*?opacity:\s*0;/,
     "competing panels become immediately invisible and inert while composing",
   );
   const ownership = css.slice(css.indexOf("/* Mobile COMPOSER focus owns the chat band."));

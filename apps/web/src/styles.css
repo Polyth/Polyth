@@ -17248,7 +17248,14 @@ color: var(--text);
    while that specific editor is active; a keyboard opened inside Settings,
    Files, or another workspace surface must never hide its own container.
    Visibility changes immediately, while opacity and transform are retained
-   for the gentle return once chat composition ends. */
+   for the gentle return once chat composition ends.
+   `:focus-within` is part of the condition on purpose. The class alone means
+   "engaged": it outlives the keyboard and is dropped only by a click outside
+   the composer, which a swipe to the Workspace and a tap inside that sheet
+   never are. A package window opened that way was mounted, hidden by this
+   rule, and its transparent full-screen host swallowed every tap over a chat
+   that looked idle. A layer the composer cannot be focused under is never
+   hidden. */
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
   :is(.sidebar.open, .rail-fullscreen, .panel-sheet, .settings-scrim) {
     transition:
@@ -17257,20 +17264,20 @@ color: var(--text);
       visibility 0s linear;
   }
 
-  body:has(.composer-mobile.composer-input-active)
+  body:has(.composer-mobile.composer-input-active:focus-within)
     :is(.sidebar.open, .rail-fullscreen, .panel-sheet, .settings-scrim),
-  body:has(.composer-mobile.composer-input-active)
+  body:has(.composer-mobile.composer-input-active:focus-within)
     :is(.sidebar-backdrop, .panel-sheet-backdrop) {
     visibility: hidden;
     pointer-events: none;
     opacity: 0;
   }
 
-  body:has(.composer-mobile.composer-input-active) .sidebar.open {
+  body:has(.composer-mobile.composer-input-active:focus-within) .sidebar.open {
     transform: translateX(-102%);
   }
 
-  body:has(.composer-mobile.composer-input-active)
+  body:has(.composer-mobile.composer-input-active:focus-within)
     :is(.rail-fullscreen, .panel-sheet, .settings-scrim) {
     transform: translateY(var(--space-2));
   }

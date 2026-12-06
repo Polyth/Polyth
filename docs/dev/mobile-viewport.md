@@ -653,9 +653,24 @@ The frame variables are correct in both models, so the contract is:
   value (never reproduced in Chromium). For the ~0.45 s before the deferred iOS
   resize lands, the layer's foot sits behind the keyboard. Pinned in
   `mobileViewportLayers.test.ts` ("in the native app … keeps the WebView's
-  edges"). A temporary three-finger-tap geometry overlay (`viewportProbe.ts`,
-  native app only) collects the device values. Remove it once the cause is
-  confirmed.
+  edges"). A temporary three-finger-tap overlay (`viewportProbe.ts`,
+  native app only) collects the device values: the geometry, every full-screen
+  layer with its visibility, `pointer-events`, z-index and `INERT` ancestry,
+  a `state` line (view, package layer, Workspace stack phase, Navigator,
+  composer `engaged`/`+focus`, inert roots), `hit` (the elements under the last
+  touch, top first), `tap` (the last touches and whether a click followed) and
+  `was` (the previous `state` values, recorded from boot). Remove it once the
+  causes are confirmed.
+- **Composition never hides a layer it cannot be focused under.** The rule that
+  hides the drawer, package windows, panel sheets and Settings while the chat
+  composer is in use is keyed on `.composer-input-active:focus-within`, not on
+  the class alone. The class means "engaged": it outlives the keyboard and only
+  a click outside the composer drops it. A swipe to the Workspace and a tap
+  inside its sheet are not such clicks, so a package window opened that way was
+  mounted but hidden, and its transparent full-screen host swallowed every tap
+  over a chat that looked idle (iOS app report, 2026-12-06; the probe read
+  `vis=hidden op=0`, an 8px offset, `kb=closed`, `active=body`). Pinned in
+  `mobileViewportLayers.test.ts` ("an engaged composer without focus …").
 - **Keyboard closed**: untouched. `inset: 0` is the one box that reaches the
   physical screen edge no measurement can, which is the same reason the
   installed-app `100vh` fill exists.

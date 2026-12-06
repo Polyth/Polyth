@@ -424,6 +424,36 @@ test("a package window fills the phone screen in every interface look", { skip: 
   } finally { await context.close(); }
 });
 
+// Device report (iOS app, 2026-12-06): Chat → swipe to the Workspace → tap the
+// Usage widget. The chat came back and no control answered. The probe showed
+// the window mounted with `visibility: hidden; opacity: 0` and an 8px offset,
+// keyboard closed, focus on <body>: the composer was still "engaged" (the class
+// is dropped only by a click outside it, and neither the swipe nor a tap inside
+// the Workspace sheet is one), the rule that hides competing layers while
+// composing matched, and the window's transparent host took every tap.
+test("an engaged composer without focus never hides a package window; a focused one does", { skip: !available }, async () => {
+  const context = await browser.newContext({ viewport: { width: WIDTH, height: 844 } });
+  const page = await context.newPage();
+  try {
+    const composer = `<div class="composer composer-chat composer-mobile composer-mobile-grid composer-expanded composer-input-active"><textarea class="composer-editor"></textarea></div>`;
+    await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width"><style>${css}</style><body>${composer}${FAMILIES["fullscreen rail pane"]!.html}</body>`);
+    const read = () => page.evaluate(() => {
+      document.getAnimations().forEach((animation) => animation.finish());
+      const layer = document.querySelector(".rail-fullscreen")!;
+      const style = getComputedStyle(layer);
+      const top = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      return { visibility: style.visibility, opacity: style.opacity, pointerEvents: style.pointerEvents, tapReachesLayer: Boolean(top && layer.contains(top)) };
+    });
+    assert.deepEqual(await read(), { visibility: "visible", opacity: "1", pointerEvents: "auto", tapReachesLayer: true }, "engaged, not focused");
+    await page.evaluate(() => { document.querySelector<HTMLElement>(".composer-editor")!.focus(); });
+    const composing = await read();
+    assert.equal(composing.visibility, "hidden", "focused chat composition still owns the band");
+    assert.equal(composing.pointerEvents, "none");
+    await page.evaluate(() => { document.querySelector<HTMLElement>(".composer-editor")!.blur(); });
+    assert.equal((await read()).visibility, "visible", "the layer returns once composition ends");
+  } finally { await context.close(); }
+});
+
 // The page pads its own end, so it can scroll under the home bar; an edge-to-edge
 // workspace has no such padding and keeps the layer's inset.
 test("a page scrolls to the screen's bottom edge and still ends above the home bar", { skip: !available }, async () => {
