@@ -28,6 +28,7 @@
 // moves before any script runs: holdRidesAcrossFrame() takes that move out of
 // the rides (the docks', their columns' and the columns' children's), so the
 // same rides hold across it.
+import { keyboardRidersLanded, landKeyboardRiders } from "./keyboardMotion.ts";
 import { keyboardMotion } from "./motionPresence.ts";
 
 /** Id of the transform animations this module runs (keyboardMotion.ts leaves them alone). */
@@ -211,6 +212,49 @@ export function focusRidesKeyboard(): boolean {
   return !!dock && visible(dock) && typeof dock.animate === "function";
 }
 
+/**
+ * What a keyboard that leaves is about to move, or is already moving: every
+ * dock on show (a dock hangs from the frame's lower edge whichever field the
+ * keyboard serves), a new-chat hero's body, and a transcript that is riding
+ * or will: one whose reader is within the keyboard's height of its tail (a
+ * column that grows back by `inset` clamps that much of its scroll offset; a
+ * reader further up keeps their place, and so does a transcript too short to
+ * scroll). Not read from focus: a tap on a button has already taken it from
+ * the editor everywhere but on iOS.
+ */
+export function keyboardRideMovers(inset: number): HTMLElement[] {
+  const movers: HTMLElement[] = [];
+  for (const dock of docks()) {
+    movers.push(dock);
+    const hero = heroFor(dock);
+    if (hero) movers.push(hero);
+    const content = contentFor(dock);
+    const scroller = content ? scrollerOf(content) : null;
+    if (!content || !scroller) continue;
+    const riding = animations.has(content) || innerOf(content).some((child) => animations.has(child));
+    const settledMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight - Math.max(0, inset));
+    if (riding || (inset > 0 && scroller.scrollTop > settledMax + TAIL_EPSILON)) movers.push(content);
+  }
+  return movers;
+}
+
+/**
+ * Land every ride now and, for `forMs`, every ride placed later: each rider
+ * jumps to where its ride ends (keyboardDip.ts hides them first). The rides
+ * keep their bookkeeping, so a WebView that grows back under them and the
+ * commit that follows still find them.
+ */
+export function landKeyboardRide(forMs: number): void {
+  landKeyboardRiders(forMs);
+  for (const animation of [...animations.values()]) {
+    try {
+      animation.finish();
+    } catch {
+      // Nothing to land.
+    }
+  }
+}
+
 /** True while any rider still has a ride (or residual glide) running. */
 function keyboardRideActive(): boolean {
   for (const animation of animations.values()) if (animation.playState === "running") return true;
@@ -377,6 +421,9 @@ function play(el: HTMLElement, from: number, to: number, target: RideTarget): vo
   if (!target.afterCommit && elapsed > 0) alignWithKeyboard(animation, elapsed);
   animations.set(el, animation);
   if (Math.abs(to) < MIN_OFFSET) releaseOnFinish(el, animation);
+  // Landed (keyboardDip.ts): the rider is not on show and goes straight to
+  // where this ride ends, holding what the layout does not reflect yet.
+  if (keyboardRidersLanded()) animation.finish();
 }
 
 /** A ride that ends with no offset left has nothing to hold. */
@@ -436,6 +483,7 @@ function shiftRide(el: HTMLElement, by: number, clock?: Animation): void {
     });
     if (typeof clock.startTime === "number") held.startTime = clock.startTime;
     animations.set(el, held);
+    if (keyboardRidersLanded()) held.finish();
     return;
   }
   const effect = animation.effect as KeyframeEffect | null;
@@ -588,6 +636,8 @@ function nextFrame(callback: () => void): void {
 /** Re-time running keyboard rides to a newly reported keyboard curve, and
  *  catch them up with how far the keyboard has travelled (read per ride). */
 export function retimeKeyboardRide(elapsedMs: () => number): void {
+  // A landed ride is at its end; a longer curve would set it moving again.
+  if (keyboardRidersLanded()) return;
   for (const [el, animation] of [...animations]) {
     const effect = animation.effect as KeyframeEffect | null;
     const frames = effect?.getKeyframes?.();

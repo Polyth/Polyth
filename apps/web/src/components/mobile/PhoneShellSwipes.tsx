@@ -25,9 +25,9 @@ import {
 } from "../../mobileWorkspaceNavigation.ts";
 import { packageLayerPresented } from "../../mobileLayerStack.ts";
 import { useUiSettings } from "../../uiPrefs.ts";
-import { releaseKeyboard } from "../../mobileViewport.ts";
 import { animateSettle, attachSwipeSurface, type SwipeSession, type SwipeStart } from "../../swipeSurface.ts";
 import { chatSwipeAllowed, setSwipePeek, swipeZoneInHost, transientSurfaceOpen } from "../../shellSwipe.ts";
+import { releaseKeyboardForLayer } from "./openPhoneLayer.ts";
 
 const NAVIGATOR = "#polyth-session-drawer";
 const WORKSPACE_SHEET = ".sheet-backdrop[data-stack] > .workspace-panel-sheet";
@@ -64,7 +64,7 @@ function navigatorOpenSession({ rtl, width }: SwipeStart): SwipeSession | null {
   // claims the touch, while the drawer is still at the edge; left up, it
   // closed only at the commit, under an open drawer laid out in the short
   // frame (openPhoneLayer.ts does the same for the buttons, and waits).
-  releaseKeyboard();
+  releaseKeyboardForLayer();
   const nav = peekElement("navigator", NAVIGATOR);
   if (!nav) return null;
   nav.setAttribute("data-swiping", "true");
@@ -107,7 +107,7 @@ function navigatorOpenSession({ rtl, width }: SwipeStart): SwipeSession | null {
 /** The Workspace rides in from the inline-end side, the way its button-driven `stack-in` does. */
 function workspaceOpenSession({ rtl, width }: SwipeStart): SwipeSession | null {
   // As for the Navigator: the keyboard goes down as the swipe claims the touch.
-  releaseKeyboard();
+  releaseKeyboardForLayer();
   const sheet = peekElement("workspace", WORKSPACE_SHEET);
   if (!sheet) return null;
   sheet.style.willChange = "transform";

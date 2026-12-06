@@ -581,10 +581,52 @@ native shell reports a closing keyboard as it starts), plus two frames; at
 most `KEYBOARD_CLOSE_MAX_MS` (1 s). With no keyboard up the layer opens
 synchronously; a newer request while the keyboard is leaving replaces a
 pending one. A chat swipe cannot wait for the finger, so `PhoneShellSwipes`
-calls `releaseKeyboard()` as either swipe claims the touch, while the peek is
-still at the edge; an abandoned pull therefore leaves the keyboard down.
-`phoneLayerKeyboard.test.ts` and `phoneShellSwipes.test.ts` pin this; it has
-not been checked on a device keyboard yet.
+calls `releaseKeyboardForLayer()` as either swipe claims the touch, while the
+peek is still at the edge; an abandoned pull therefore leaves the keyboard
+down. `phoneLayerKeyboard.test.ts` and `phoneShellSwipes.test.ts` pin this; it
+has not been checked on a device keyboard yet.
+
+**Chat dips under a keyboard that leaves for a layer** (`keyboardDip.ts`,
+called by both paths above; the keyboard may be up or already sliding away,
+since a tap takes focus from the editor before its click everywhere but on
+iOS). Chat does not ride
+the keyboard down in front of the person and then send the layer in: three
+motions in a row, the first of them the expensive one. Only the keyboard and
+the layer travel:
+
+1. What the keyboard would move fades out in `KEYBOARD_DIP_OUT_MS` (100 ms,
+   opacity only, on the compositor) while it still rides the first part of
+   the slide. The movers come from `keyboardRideMovers()`: every dock on
+   show, a new-chat hero's body, and the transcript column **only** when it
+   is already riding or the reader is within the keyboard's height of its
+   tail. A transcript scrolled further
+   up keeps its place when the keyboard goes, so it stays on show; so does the
+   header. The page must never read as emptied.
+2. Once out of sight, `landKeyboardRide()` finishes every ride and the
+   composer morph, and for the rest of the slide (plus 150 ms) riders placed
+   later are finished as they start (`keyboardRidersLanded()` in
+   `keyboardMotion.ts`; `syncKeyboardRiders` and `retimeKeyboardRide` leave
+   landed riders alone, the morph takes the switch at once). Rides keep their
+   bookkeeping, so a WebView that grows back under them is still handled. A
+   landed morph presents its resting row from its `finish` event, a frame or
+   two later, and until then the card it no longer holds stands at full
+   height: the dip waits for the morph marker (`data-composer-morph`) to go,
+   at most 150 ms, before it lets the page back.
+3. Once the frame has let go of the keyboard for two frames (34 ms, for the
+   transcript's follow; the viewport metrics read closed, which a native
+   shell reports as the keyboard sets off: usually before the fade-out has
+   ended, so the dip turns at once), the movers fade back in at rest in
+   `KEYBOARD_DIP_IN_MS` (160 ms). The keyboard uncovers a settled page and the
+   layer arrives over it. Where the frame follows the keyboard only once it
+   has gone (a browser's visual viewport), the page comes back as the layer
+   arrives; a frame that never reports closing brings it back after the slide
+   plus 400 ms.
+
+Focus returning to a text field ends the dip at once and lets riders travel
+again (the keyboard is coming back up). Nothing dips without a keyboard, with
+no composer dock on show, or with motion reduced (the layout then
+jumps, as before). `keyboardDip.test.ts` pins the sequence in happy-dom; it
+has not been checked on a device keyboard yet.
 
 **Keep-keyboard surfaces.** A surface marked `data-keep-keyboard` (the
 composer; the terminal's touch chrome and hidden input, see

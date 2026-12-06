@@ -21,7 +21,7 @@
 // morph re-aims at the new settled height instead of snapping to it at the end.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { KEYBOARD_RIDE_ANIMATION_ID } from "./keyboardMotion.ts";
+import { KEYBOARD_RIDE_ANIMATION_ID, keyboardRidersLanded } from "./keyboardMotion.ts";
 import { keyboardMotion } from "./motionPresence.ts";
 
 export const COMPOSER_MORPH_ATTRIBUTE = "data-composer-morph";
@@ -431,7 +431,9 @@ export function useComposerMorph(
     const to = engaged ? card.getBoundingClientRect().height : row.height;
     lastHeight.current = to;
     const { duration, easing } = keyboardMotion();
-    if (!from || Math.abs(from - to) < 1 || duration === 0 || typeof card.animate !== "function") {
+    // Landed riders (keyboardDip.ts: the dock is not on show) take the
+    // switch at once, like any morph that does not run.
+    if (!from || Math.abs(from - to) < 1 || duration === 0 || keyboardRidersLanded() || typeof card.animate !== "function") {
       carried.current.clear();
       rest();
       return;
