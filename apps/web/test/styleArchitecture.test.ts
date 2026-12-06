@@ -137,19 +137,55 @@ test("runtime CSS does not introduce unscaled radius literals", async () => {
   }
 });
 
-test("Corner rounding notches are even steps: square at 0, native at 9, one more step at 10", async () => {
-  const { cornerRadiusScale, CORNER_ROUNDING_STEP } = await import("../src/uiPrefs.ts");
+test("Corner rounding: square at 0, a style's own shape at 5, fully rounded at 10, in even steps", async () => {
+  const { cornerRadiusScale, cornerFullness, CORNER_NATIVE_NOTCH } = await import("../src/uiPrefs.ts");
+  assert.equal(CORNER_NATIVE_NOTCH, 5);
   assert.equal(cornerRadiusScale(0), 0);
-  assert.equal(cornerRadiusScale(9), 1.8, "the default draws every style's native radii");
-  assert.equal(cornerRadiusScale(10), 2.25, "the last notch is 1.25× native, not a doubled shape");
-  // Every notch past square is the same ratio, so the top notches change as
-  // visibly as the low ones and the last one is no jump.
-  for (let r = 2; r <= 10; r += 1) {
-    const ratio = cornerRadiusScale(r) / cornerRadiusScale(r - 1);
-    assert.ok(Math.abs(ratio - CORNER_ROUNDING_STEP) < 0.01, `notch ${r - 1} → ${r} is ×${ratio.toFixed(3)}`);
+  assert.equal(cornerRadiusScale(5), 1.8, "the middle notch draws every style's native radii");
+  assert.equal(cornerFullness(10), 1, "the last notch is the fully rounded shape");
+  // Up to the middle a native radius grows by the same share per notch. Past
+  // it the multiplier holds and the blend toward the full shape takes the
+  // same share per notch, so no notch is a dead step and none is a jump.
+  for (let r = 1; r <= 5; r += 1) {
+    assert.ok(Math.abs(cornerRadiusScale(r) - cornerRadiusScale(r - 1) - 0.36) < 0.001, `notch ${r - 1} → ${r}`);
+    assert.equal(cornerFullness(r), 0, `notch ${r} is still the style's own shape, scaled`);
+  }
+  for (let r = 6; r <= 10; r += 1) {
+    assert.equal(cornerRadiusScale(r), 1.8, `notch ${r} keeps the native base`);
+    assert.ok(Math.abs(cornerFullness(r) - cornerFullness(r - 1) - 0.2) < 1e-9, `notch ${r - 1} → ${r}`);
   }
   assert.equal(cornerRadiusScale(42), cornerRadiusScale(10));
+  assert.equal(cornerFullness(42), 1);
   assert.equal(cornerRadiusScale(-3), 0);
+  assert.equal(cornerFullness(-3), 0);
+});
+
+test("a rounding saved on the earlier scale keeps the shape it drew", async () => {
+  const { cornerRadiusScale, cornerRoundingFromLegacy, legacyRounding, parseUiSettings, UI_DEFAULTS } = await import("../src/uiPrefs.ts");
+  assert.equal(cornerRoundingFromLegacy(9), 5, "the earlier default was a style's own shape");
+  assert.equal(cornerRoundingFromLegacy(10), 6, "its last notch was one step past it");
+  assert.equal(cornerRoundingFromLegacy(0), 0);
+  // The earlier scale multiplied native radii by 1.25 per notch around 9.
+  for (let old = 1; old <= 9; old += 1) {
+    const drew = 1.25 ** (old - 9);
+    const draws = cornerRadiusScale(cornerRoundingFromLegacy(old)) / 1.8;
+    assert.ok(Math.abs(draws - drew) < 0.1, `earlier ${old} drew ×${drew.toFixed(2)}, now ×${draws.toFixed(2)}`);
+  }
+  // The value kept for an older shell reads back as the same notch, up to the
+  // one step that scale had past a style's own shape.
+  for (let n = 0; n <= 10; n += 1) assert.equal(cornerRoundingFromLegacy(legacyRounding(n)), Math.min(n, 6), `notch ${n}`);
+
+  assert.deepEqual([UI_DEFAULTS.cornerRounding, UI_DEFAULTS.rounding], [5, 9]);
+  const read = (data: object, previous?: { cornerRounding: number }) => {
+    const ui = parseUiSettings(JSON.stringify(data), previous);
+    return [ui.cornerRounding, ui.rounding];
+  };
+  assert.deepEqual(read({ rounding: 7 }), [3, 7], "a record from before the field");
+  assert.deepEqual(read({ rounding: 10, cornerRounding: 8 }), [8, 10], "both fields say the same shape");
+  assert.deepEqual(read({ rounding: 9, cornerRounding: 8 }), [5, 9], "an older shell moved its own slider since");
+  assert.deepEqual(read({ rounding: 10 }, { cornerRounding: 8 }), [8, 10], "an older shell re-saved the record without the field");
+  assert.deepEqual(read({ rounding: 8 }, { cornerRounding: 8 }), [4, 8], "…and moved its slider");
+  assert.deepEqual(read({ rounding: 10, cornerRounding: "8" }), [6, 10], "an unusable value falls back to the earlier one");
 });
 
 test("Corner rounding reaches every pill and scales every platform style's radii with no last-notch floor", async () => {
@@ -161,20 +197,48 @@ test("Corner rounding reaches every pill and scales every platform style's radii
     read("../src/composerAdaptive.css"),
   ]);
   // A pill squares with the setting; only --radius-circle keeps its shape.
-  assert.match(tokens, /--radius-round:\s*calc\(14px \* var\(--corner-radius-scale\)\);/);
+  assert.match(tokens, /--radius-round:\s*calc\(14px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-island\)\);/);
   assert.match(tokens, /--radius-circle:\s*999px/);
   // A switch is a full pill from the default rounding up and squares with the
   // rest; only --radius-circle keeps its shape at every notch.
   assert.match(tokens, /--radius-switch:\s*calc\(6\.25px \* var\(--corner-radius-scale\)\);/);
   // The last notch once swapped native radii for 22–32px floors and 999px
-  // pills, doubling cards and menus in one step. It is the curve's next step now.
+  // pills, doubling cards and menus in one step. The upper half of the setting
+  // blends toward the full tiers instead, a fifth of the way per notch.
   for (const css of [tokens, fluent, glass]) assert.doesNotMatch(css, /--radius-max-|--corner-max/);
+  assert.match(tokens, /--corner-keep:\s*calc\(1 - var\(--corner-full\)\);/);
+  const tiers = new Map([...tokens.matchAll(/--radius-full-([a-z]+):\s*calc\(([\d.]+)px \* var\(--corner-full\)\);/g)].map((m) => [m[1]!, Number(m[2])]));
+  assert.deepEqual([...tiers.keys()].sort(), ["bubble", "card", "control", "detail", "island", "sheet", "surface"]);
+  // No radius shrinks on its way to fully rounded: a style's own value never
+  // exceeds the tier it blends toward. The base tokens draw theirs at 1.8.
+  const looks = await read("../src/shellLooks.css");
+  for (const [name, css, own, native] of [
+    ["tokens", tokens, /([\d.]+)px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-([a-z]+)\)/g, 1.8],
+    ["fluent", fluent, /([\d.]+)px \* var\(--fluent-round\) \+ var\(--radius-full-([a-z]+)\)/g, 1],
+    ["liquid-glass", glass, /([\d.]+)px \* var\(--lg-round\) \+ var\(--radius-full-([a-z]+)\)/g, 1],
+    ["looks", looks, /([\d.]+)px \* var\(--look-round\) \+ var\(--radius-full-([a-z]+)\)/g, 1],
+  ] as const) {
+    const blends = [...css.matchAll(own)];
+    assert.ok(blends.length >= 9, `${name} blends its radii`);
+    for (const m of blends) {
+      assert.ok(tiers.has(m[2]!), `${name}: unknown tier ${m[2]}`);
+      assert.ok(Number(m[1]) * native <= tiers.get(m[2]!)!, `${name}: ${m[0]} starts past its tier`);
+    }
+  }
   assert.match(glass, /html\[data-theme-style="liquid-glass"\] \.switch \{\s*width:\s*40px;\s*\}/,
     "the liquid-glass switch button shares its 40px track box, so the focus ring follows the capsule");
   for (const [css, round] of [[fluent, "--fluent-round"], [glass, "--lg-round"]] as const) {
     for (const role of ["control", "card", "surface", "sheet", "island", "dock", "composer", "round"]) {
-      assert.match(css, new RegExp(`--radius-${role}:\\s*calc\\(\\d+px \\* var\\(${round}\\)\\);`), `${round} ${role}`);
+      assert.match(css, new RegExp(`--radius-${role}:\\s*calc\\(\\d+px \\* var\\(${round}\\) \\+ var\\(--radius-full-[a-z]+\\)\\);`), `${round} ${role}`);
     }
+    // The style's share of its own radius: all of it up to the middle notch,
+    // then what the blend has not taken.
+    assert.match(css, new RegExp(`${round}: calc\\(var\\(--corner-radius-scale\\) / 1\\.8 \\* var\\(--corner-keep\\)\\);`), round);
+    assert.equal(
+      css.match(new RegExp(`\\* var\\(${round}\\)`, "g"))?.length,
+      css.match(new RegExp(`\\* var\\(${round}\\) \\+ var\\(--radius-full-[a-z]+\\)`, "g"))?.length,
+      `${round}: a radius without a full tier would flatten at the last notch`,
+    );
   }
   // The project and branch chips sit on one baseline: the shared .chip hover
   // lift must not move a context chip, and its surface cue is the only change.

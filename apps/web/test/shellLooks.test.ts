@@ -391,18 +391,25 @@ test("every look radius follows Corner rounding: no literal corner but pills and
     const value = m[2]!.replace(/!important/, "");
     // Derived from a look radius token (a concentric inset): it scales with it.
     if (/var\(--look-(?:[a-z-]*radius|r)\)/.test(value)) continue;
-    // A length outside calc(… * var(--look-round)) never moves with the slider.
-    const bare = value.replace(/calc\([^()]*var\(--look-round\)\)/g, "");
+    // A length outside calc(… * var(--look-round) + a full tier) never moves
+    // with the slider.
+    const bare = value.replace(/calc\([^()]*var\(--look-round\) \+ var\(--radius-full-[a-z]+\)\)/g, "");
     for (const n of bare.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?)px/g)) {
       const px = Number(n[1]);
       if (px !== 0 && px < 999) literal.push(`${m[1]}: ${m[2]!.trim()}`);
     }
   }
   assert.deepEqual(literal, []);
-  // --look-round is the platform styles' divisor, so rounding 9 draws these
-  // radii and the last notch reaches 1.25× (scale 2.25), matching the platform
-  // styles' growth instead of tripling an already large look radius.
-  assert.match(css, /--look-round: calc\(var\(--corner-radius-scale\) \/ 1\.8\);/);
+  // --look-round is the share of a look's own radius still drawn: the
+  // platform styles' divisor, so the middle notch draws these radii, times
+  // what the upper half has not yet blended away. Every radius that reads it
+  // names the full tier it blends toward, or it would flatten at the last notch.
+  assert.match(css, /--look-round: calc\(var\(--corner-radius-scale\) \/ 1\.8 \* var\(--corner-keep\)\);/);
+  assert.equal(
+    css.match(/\* var\(--look-round\)/g)?.length,
+    css.match(/\* var\(--look-round\) \+ var\(--radius-full-[a-z]+\)/g)?.length,
+    "a look radius without a full tier",
+  );
   // A look's pill squares with the setting rather than staying a frozen 999px.
   assert.doesNotMatch(css, /radius:\s*999px/);
 });

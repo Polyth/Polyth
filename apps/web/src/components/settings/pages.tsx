@@ -1126,12 +1126,12 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
         </Row>
         <Row label={tr("settings.pages.cornerRounding")} hint={tr("settings.pages.cornerRoundingHint")} itemId="appearance.rounding">
           <SizeStepper
-            value={ui.rounding}
+            value={ui.cornerRounding}
             min={0}
             max={10}
             label={tr("settings.pages.cornerRounding")}
             unit=""
-            onChange={(rounding) => setUiSettings({ rounding })}
+            onChange={(cornerRounding) => setUiSettings({ cornerRounding })}
           />
         </Row>
       </Section>

@@ -3398,7 +3398,7 @@ export const es: AppMessages = {
   "settings.pages.rowSwipeHint": "Acciones rápidas que muestra deslizar un chat en el navegador (invertido en idiomas de derecha a izquierda). La primera también se ejecuta con un deslizamiento completo.",
   "settings.pages.rowSwipeFull": "El deslizamiento completo ejecuta la primera acción",
   "settings.pages.rowSwipeFullHint": "Arrastra la fila del chat lo bastante lejos para ejecutar su primera acción rápida. Eliminar nunca se ejecuta así.",
-  "settings.pages.cornerRoundingHint": "0 es cuadrado, 10 es totalmente redondeado.",
+  "settings.pages.cornerRoundingHint": "0 es cuadrado, 5 es la forma propia del tema, 10 es totalmente redondeado.",
   "settings.pages.railSizes": "Tamaño y espaciado de las barras",
   "settings.pages.railSizeHint": "Tamaño y espaciado de los iconos en las barras izquierda, derecha y superior a la vez.",
   "settings.pages.viewTabsHint": "Mostrar, ocultar y reordenar Chat, Lienzo, Tasks y las demás pestañas del encabezado.",

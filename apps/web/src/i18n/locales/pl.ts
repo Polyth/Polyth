@@ -3398,7 +3398,7 @@ export const pl: AppMessages = {
   "settings.pages.rowSwipeHint": "Szybkie akcje odsłaniane przesunięciem czatu w nawigatorze (odwrócone w językach pisanych od prawej do lewej). Pierwsza działa też po pełnym przesunięciu.",
   "settings.pages.rowSwipeFull": "Pełne przesunięcie uruchamia pierwszą akcję",
   "settings.pages.rowSwipeFullHint": "Przeciągnij wiersz czatu dostatecznie daleko, aby uruchomić jego pierwszą szybką akcję. Usuwanie nigdy tak nie działa.",
-  "settings.pages.cornerRoundingHint": "0 to kwadratowe, 10 to w pełni zaokrąglone.",
+  "settings.pages.cornerRoundingHint": "0 to kwadratowe, 5 to własny kształt motywu, 10 to w pełni zaokrąglone.",
   "settings.pages.railSizes": "Rozmiar i odstępy pasków",
   "settings.pages.railSizeHint": "Rozmiar i odstępy ikon na lewym, prawym i górnym pasku jednocześnie.",
   "settings.pages.viewTabsHint": "Pokaż, ukryj i zmień kolejność kart Chat, Kanwa, Tasks i pozostałych w nagłówku.",

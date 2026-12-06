@@ -3398,7 +3398,7 @@ export const ar: AppMessages = {
   "settings.pages.rowSwipeHint": "إجراءات سريعة يكشفها سحب محادثة في المتصفح الجانبي (معكوسة في اللغات التي تُكتب من اليمين إلى اليسار). ينفَّذ الأول أيضًا عند السحب الكامل.",
   "settings.pages.rowSwipeFull": "السحب الكامل ينفّذ الإجراء الأول",
   "settings.pages.rowSwipeFullHint": "اسحب صف المحادثة بعيدًا بما يكفي لتنفيذ أول إجراء سريع له. لا يُنفَّذ الحذف بهذه الطريقة أبدًا.",
-  "settings.pages.cornerRoundingHint": "0 حواف مربعة، و10 مستديرة بالكامل.",
+  "settings.pages.cornerRoundingHint": "0 حواف مربعة، و5 شكل السمة نفسها، و10 مستديرة بالكامل.",
   "settings.pages.railSizes": "حجم الأشرطة والمسافات",
   "settings.pages.railSizeHint": "حجم الأيقونات والمسافات في الأشرطة اليسرى واليمنى والعلوية معًا.",
   "settings.pages.viewTabsHint": "إظهار علامات Chat وCanvas وTasks وغيرها في الشريط العلوي أو إخفاؤها أو إعادة ترتيبها.",

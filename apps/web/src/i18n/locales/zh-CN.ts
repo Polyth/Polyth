@@ -3398,7 +3398,7 @@ export const zhCN: AppMessages = {
   "settings.pages.rowSwipeHint": "在导航器中滑动聊天时显示的快捷操作（从右到左的语言中方向相反）。完整滑动时也会执行第一项。",
   "settings.pages.rowSwipeFull": "完整滑动执行第一项操作",
   "settings.pages.rowSwipeFullHint": "将聊天行拖得足够远即可执行其第一项快捷操作。删除不会以这种方式执行。",
-  "settings.pages.cornerRoundingHint": "0 为直角，10 为完全圆角。",
+  "settings.pages.cornerRoundingHint": "0 为直角，5 为主题自身的形状，10 为完全圆角。",
   "settings.pages.railSizes": "侧栏大小和间距",
   "settings.pages.railSizeHint": "同时调整左侧栏、右侧栏和顶部栏的图标大小和间距。",
   "settings.pages.viewTabsHint": "显示、隐藏或重新排列标题栏中的聊天、画布、Tasks 等标签。",

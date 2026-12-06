@@ -3398,7 +3398,7 @@ export const it: AppMessages = {
   "settings.pages.rowSwipeHint": "Azioni rapide mostrate scorrendo una chat nel navigatore (invertite nelle lingue da destra a sinistra). La prima si esegue anche con uno scorrimento completo.",
   "settings.pages.rowSwipeFull": "Lo scorrimento completo esegue la prima azione",
   "settings.pages.rowSwipeFullHint": "Trascina la riga della chat abbastanza lontano per eseguire la sua prima azione rapida. Elimina non si esegue mai così.",
-  "settings.pages.cornerRoundingHint": "0 è squadrato, 10 è completamente arrotondato.",
+  "settings.pages.cornerRoundingHint": "0 è squadrato, 5 è la forma propria del tema, 10 è completamente arrotondato.",
   "settings.pages.railSizes": "Dimensione e spaziatura delle barre",
   "settings.pages.railSizeHint": "Dimensione e spaziatura delle icone nelle barre sinistra, destra e superiore insieme.",
   "settings.pages.viewTabsHint": "Mostra, nascondi e riordina Chat, Canvas, Tasks e le altre schede dell’intestazione.",

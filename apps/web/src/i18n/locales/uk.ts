@@ -3398,7 +3398,7 @@ export const uk: AppMessages = {
   "settings.pages.rowSwipeHint": "Швидкі дії, які відкриває свайп чату в навігаторі (дзеркально для мов з письмом справа наліво). Перша також виконується повним свайпом.",
   "settings.pages.rowSwipeFull": "Повний свайп виконує першу дію",
   "settings.pages.rowSwipeFullHint": "Протягніть рядок чату достатньо далеко, щоб виконати його першу швидку дію. Видалення так не виконується.",
-  "settings.pages.cornerRoundingHint": "0 — прямі кути, 10 — повністю заокруглені.",
+  "settings.pages.cornerRoundingHint": "0 — прямі кути, 5 — рідна форма теми, 10 — повністю заокруглені.",
   "settings.pages.railSizes": "Розмір і відступи панелей",
   "settings.pages.railSizeHint": "Розмір значків і відступи на лівій, правій і верхній панелях разом.",
   "settings.pages.viewTabsHint": "Показати, сховати чи переставити Chat, Полотно, Tasks та інші вкладки в заголовку.",

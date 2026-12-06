@@ -154,7 +154,13 @@ export interface UiSettings {
   terminalFontSize: number;
   /** Code: the file editor, diffs and code blocks in chat. Same unit. */
   editorFontSize: number;
-  /** Shared corner treatment for controls, panels, and overlays (0 = square, 10 = rounded). */
+  /** Corner rounding as drawn, for controls, panels and overlays: 0 is square,
+   *  5 the theme's own shape, 10 fully rounded. */
+  cornerRounding: number;
+  /** The same shape on the scale shells drew before `cornerRounding` (9 was the
+   *  theme's own shape, 10 one step past it). Kept in step with it so an older
+   *  shell on the same account still draws close to it; nothing draws from
+   *  this field. */
   rounding: number;
   /** One material treatment for shell chrome, conversation blocks, and overlays. */
   glassEffect: GlassEffect;
@@ -321,8 +327,9 @@ export const UI_DEFAULTS: UiSettings = {
   subheaderFontSize: 16,
   terminalFontSize: 14,
   editorFontSize: 14,
-  // The theme styles divide the scale by 1.8 (9 / 5) so this default draws
-  // their native radii; change both together.
+  // The middle notch draws a theme's own radii (CORNER_NATIVE_NOTCH);
+  // `rounding` is the same shape for an older shell.
+  cornerRounding: 5,
   rounding: 9,
   // A fresh install is the Polyth theme (appearanceThemes.ts): flush columns
   // on the scheme's own colour, no glass and no backdrop. A saved record
@@ -428,6 +435,39 @@ function parseRounding(value: unknown): number {
   return Number.isFinite(rounded) && rounded >= 0 && rounded <= 10 ? rounded : LEGACY_ROUNDING;
 }
 
+// The earlier scale multiplied a theme's radii by 1.25 per notch around 9, so
+// its lower notches sat close together and 10 was only one step past the
+// theme's own shape. Each table picks the nearest notch that draws the same.
+const CORNER_FROM_LEGACY = [0, 1, 1, 1, 2, 2, 3, 3, 4, 5, 6] as const;
+const LEGACY_FROM_CORNER = [0, 2, 5, 7, 8, 9, 10, 10, 10, 10, 10] as const;
+
+function notch(value: number): number {
+  return Math.min(10, Math.max(0, Math.round(value)));
+}
+
+/** The Corner rounding notch that draws what a value on the earlier scale drew. */
+export function cornerRoundingFromLegacy(rounding: number): number {
+  return CORNER_FROM_LEGACY[notch(rounding)]!;
+}
+
+/** The earlier scale's closest value, for a shell that predates `cornerRounding`. */
+export function legacyRounding(cornerRounding: number): number {
+  return LEGACY_FROM_CORNER[notch(cornerRounding)]!;
+}
+
+/** A saved notch counts only while the earlier-scale value beside it still
+ *  says the same shape: an older shell moves that one alone. Such a shell also
+ *  re-saves the record without the field, so with the earlier value unchanged
+ *  the notch this shell holds stands; otherwise the earlier value decides. */
+function resolveCornerRounding(saved: unknown, legacy: number, previous?: number): number {
+  const derived = cornerRoundingFromLegacy(legacy);
+  const agrees = (value: number) => cornerRoundingFromLegacy(legacyRounding(value)) === derived;
+  const parsed = typeof saved === "number" && Number.isFinite(saved) ? notch(saved) : null;
+  if (parsed !== null && agrees(parsed)) return parsed;
+  if (previous !== undefined && agrees(previous)) return notch(previous);
+  return derived;
+}
+
 /** Parse one rail scale. Legacy discrete records (sm/md/lg) migrate to the
  *  nearest percentage so an older profile keeps roughly its chosen density. */
 function parseRailSize(value: unknown): number {
@@ -471,7 +511,7 @@ function parseNotifyKinds(value: unknown, version: unknown): NotificationKindPre
   return kinds;
 }
 
-export function parseUiSettings(raw: string | null): UiSettings {
+export function parseUiSettings(raw: string | null, previous?: Pick<UiSettings, "cornerRounding">): UiSettings {
   const d: UiSettings = {
     ...UI_DEFAULTS,
     mcpServers: [],
@@ -493,6 +533,7 @@ export function parseUiSettings(raw: string | null): UiSettings {
       // Older records used editorFontSize for both terminal and editor text.
       terminalFontSize: parseFontSize(data.terminalFontSize, editorFontSize),
       editorFontSize,
+      cornerRounding: resolveCornerRounding(data.cornerRounding, parseRounding(data.rounding), previous?.cornerRounding),
       rounding: parseRounding(data.rounding),
       // A saved record without the field keeps the matte glass it drew; only
       // a fresh install starts from UI_DEFAULTS.
@@ -662,7 +703,7 @@ export function applyUiSettings(s: UiSettings = settings): void {
   if (typeof document === "undefined") return;
   const b = document.body;
   b.dataset.density = s.density;
-  b.dataset.rounding = String(s.rounding);
+  b.dataset.rounding = String(s.cornerRounding);
   b.dataset.glass = s.glassEffect;
   b.dataset.hideBorders = String(s.hideBorders);
   b.dataset.shellLook = s.shellLook;
@@ -716,23 +757,27 @@ export function applyUiSettings(s: UiSettings = settings): void {
   // declared on :root, so their var(--corner-radius-scale) resolves there too —
   // a scale set on <body> would never reach them. Do not publish a second
   // runtime radius vocabulary here.
-  document.documentElement.style?.setProperty("--corner-radius-scale", String(cornerRadiusScale(s.rounding)));
+  document.documentElement.style?.setProperty("--corner-radius-scale", String(cornerRadiusScale(s.cornerRounding)));
+  document.documentElement.style?.setProperty("--corner-full", String(cornerFullness(s.cornerRounding)));
 }
 
-/** Each Corner rounding notch past square multiplies every radius by the same
- *  ratio. */
-export const CORNER_ROUNDING_STEP = 1.25;
+/** The notch that draws a style's own radii. Below it corners square off in
+ *  even steps; above it they blend toward the fully rounded shape. */
+export const CORNER_NATIVE_NOTCH = 5;
 
-/** The radius multiplier a rounding setting publishes. The default 9 is scale
- *  1.8, which draws every platform style's native radii: they divide the scale
- *  by 1.8, as the interface styles do. 0 is square. From 1 to 10 every notch is
- *  one even ×1.25 step, because a corner is read against its own size: a
- *  linear scale left the top notches about 1px apart and made any visible last
- *  notch a jump. So 10 is 1.25× native, not a doubled shape. */
+/** The multiplier on a style's native radii: 0 is square, the middle notch is
+ *  1.8 (every style divides by 1.8, so that is its own shape), and it stays
+ *  there for the upper half, where cornerFullness takes over. */
 export function cornerRadiusScale(rounding: number): number {
-  const r = Math.min(10, Math.max(0, Math.round(rounding)));
-  if (r === 0) return 0;
-  return Math.round(1.8 * CORNER_ROUNDING_STEP ** (r - 9) * 1000) / 1000;
+  const r = notch(rounding);
+  return Math.round(1.8 * Math.min(1, r / CORNER_NATIVE_NOTCH) * 1000) / 1000;
+}
+
+/** How far past its own shape a style has gone toward fully rounded: 0 up to
+ *  the middle notch, then even steps to 1 at the last one. */
+export function cornerFullness(rounding: number): number {
+  const r = notch(rounding);
+  return Math.max(0, r - CORNER_NATIVE_NOTCH) / (10 - CORNER_NATIVE_NOTCH);
 }
 
 export function getUiSettings(): UiSettings {
@@ -741,6 +786,9 @@ export function getUiSettings(): UiSettings {
 
 export function setUiSettings(patch: Partial<UiSettings>): void {
   settings = { ...settings, ...patch };
+  // One shape in both fields: a change to either carries the other.
+  if (patch.cornerRounding !== undefined && patch.rounding === undefined) settings.rounding = legacyRounding(settings.cornerRounding);
+  else if (patch.rounding !== undefined && patch.cornerRounding === undefined) settings.cornerRounding = cornerRoundingFromLegacy(settings.rounding);
   if (settings.actionGrouping === "ungrouped" && settings.thinkingDisplayMode === "activity") {
     settings.thinkingDisplayMode = "collapsed";
   }

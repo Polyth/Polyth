@@ -107,15 +107,15 @@ test("Escape closes only the top-most transient overlay layer", async () => {
 test("token contract: calm radius scale, overlay/icon/z/density tokens exist once", async () => {
   const [tokens, styles] = await Promise.all([read("../src/tokens.css"), read("../src/styles.css")]);
 
-  assert.match(tokens, /--radius-control:\s*calc\(8px \* var\(--corner-radius-scale\)\)/);
-  assert.match(tokens, /--radius-card:\s*calc\(10px \* var\(--corner-radius-scale\)\)/);
-  assert.match(tokens, /--radius-surface:\s*calc\(12px \* var\(--corner-radius-scale\)\)/);
-  assert.match(tokens, /--radius-sheet:\s*calc\(16px \* var\(--corner-radius-scale\)\)/);
+  assert.match(tokens, /--radius-control:\s*calc\(8px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-control\)\)/);
+  assert.match(tokens, /--radius-card:\s*calc\(10px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-card\)\)/);
+  assert.match(tokens, /--radius-surface:\s*calc\(12px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-surface\)\)/);
+  assert.match(tokens, /--radius-sheet:\s*calc\(16px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-sheet\)\)/);
   // Conversation chrome adds rounder roles on top of the base scale: compact
   // activity rows, floating glass islands/docks, and the sheet-scale composer.
-  assert.match(tokens, /--radius-activity:\s*calc\(15px \* var\(--corner-radius-scale\)\)/);
-  assert.match(tokens, /--radius-island:\s*calc\(23px \* var\(--corner-radius-scale\)\)/);
-  assert.match(tokens, /--radius-dock:\s*calc\(23px \* var\(--corner-radius-scale\)\)/);
+  assert.match(tokens, /--radius-activity:\s*calc\(15px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-surface\)\)/);
+  assert.match(tokens, /--radius-island:\s*calc\(23px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-island\)\)/);
+  assert.match(tokens, /--radius-dock:\s*calc\(23px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-island\)\)/);
   assert.match(tokens, /--radius-composer:\s*var\(--radius-sheet\)/);
 
   for (const token of [

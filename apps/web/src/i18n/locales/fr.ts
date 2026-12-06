@@ -3398,7 +3398,7 @@ export const fr: AppMessages = {
   "settings.pages.rowSwipeHint": "Actions rapides révélées par un glissement sur une discussion du navigateur (inversé pour les langues de droite à gauche). La première s'exécute aussi par un glissement complet.",
   "settings.pages.rowSwipeFull": "Un glissement complet lance la première action",
   "settings.pages.rowSwipeFullHint": "Faites glisser une ligne assez loin pour lancer sa première action rapide. La suppression ne se lance jamais ainsi.",
-  "settings.pages.cornerRoundingHint": "0 est carré, 10 est entièrement arrondi.",
+  "settings.pages.cornerRoundingHint": "0 est carré, 5 est la forme propre au thème, 10 est entièrement arrondi.",
   "settings.pages.railSizes": "Taille et espacement des barres",
   "settings.pages.railSizeHint": "Taille et espacement des icônes dans les barres de gauche, de droite et du haut, ensemble.",
   "settings.pages.viewTabsHint": "Afficher, masquer et réordonner Chat, Canevas, Tasks et les autres onglets de l’en-tête.",

@@ -3398,7 +3398,7 @@ export const de: AppMessages = {
   "settings.pages.rowSwipeHint": "Schnellaktionen, die ein Wisch auf einen Chat im Navigator zeigt (bei Rechts-nach-links-Sprachen gespiegelt). Die erste läuft auch bei einem vollen Wisch.",
   "settings.pages.rowSwipeFull": "Voller Wisch führt die erste Aktion aus",
   "settings.pages.rowSwipeFullHint": "Zieht man eine Chatzeile weit genug, läuft ihre erste Schnellaktion. Löschen läuft nie so.",
-  "settings.pages.cornerRoundingHint": "0 ist eckig, 10 ist vollständig abgerundet.",
+  "settings.pages.cornerRoundingHint": "0 ist eckig, 5 ist die eigene Form des Designs, 10 ist vollständig abgerundet.",
   "settings.pages.railSizes": "Leistengröße und Abstand",
   "settings.pages.railSizeHint": "Symbolgröße und Abstand in der linken, rechten und oberen Leiste gemeinsam.",
   "settings.pages.viewTabsHint": "Chat, Canvas, Tasks und die übrigen Tabs in der Kopfzeile ein- oder ausblenden und anordnen.",

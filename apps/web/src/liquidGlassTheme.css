@@ -12,24 +12,24 @@
 html[data-theme-style="liquid-glass"] {
   /* macOS 27 rounds by size: small controls 6–8px, grouped cards 12px,
      windows and popovers 16px, alerts and sheets 22px; large controls,
-     search fields and toolbar items are capsules. Rounding is measured from its default (9 → scale 1.8, uiPrefs.ts),
-     which draws these radii exactly; lower squares them, and the last notch
-     is one even ×1.25 step past them (cornerRadiusScale). */
-  --lg-round: calc(var(--corner-radius-scale) / 1.8);
-  --radius-control: calc(8px * var(--lg-round));
-  --radius-card: calc(12px * var(--lg-round));
-  --radius-surface: calc(16px * var(--lg-round));
-  --radius-sheet: calc(22px * var(--lg-round));
-  --radius-activity: calc(10px * var(--lg-round));
-  --radius-island: calc(26px * var(--lg-round));
-  --radius-dock: calc(22px * var(--lg-round));
-  --radius-composer: calc(22px * var(--lg-round));
-  --radius-round: calc(25px * var(--lg-round));
-  --radius-bubble: calc(18px * var(--lg-round));
+     search fields and toolbar items are capsules. Corner rounding draws these radii exactly at its middle notch
+     (5 → scale 1.8, uiPrefs.ts); lower squares them, and higher blends each
+     toward its fully rounded tier (--radius-full-*, tokens.css). */
+  --lg-round: calc(var(--corner-radius-scale) / 1.8 * var(--corner-keep));
+  --radius-control: calc(8px * var(--lg-round) + var(--radius-full-control));
+  --radius-card: calc(12px * var(--lg-round) + var(--radius-full-card));
+  --radius-surface: calc(16px * var(--lg-round) + var(--radius-full-surface));
+  --radius-sheet: calc(22px * var(--lg-round) + var(--radius-full-sheet));
+  --radius-activity: calc(10px * var(--lg-round) + var(--radius-full-card));
+  --radius-island: calc(26px * var(--lg-round) + var(--radius-full-island));
+  --radius-dock: calc(22px * var(--lg-round) + var(--radius-full-island));
+  --radius-composer: calc(22px * var(--lg-round) + var(--radius-full-sheet));
+  --radius-round: calc(25px * var(--lg-round) + var(--radius-full-island));
+  --radius-bubble: calc(18px * var(--lg-round) + var(--radius-full-bubble));
   /* A capsule for every control up to 44px tall; it squares with Rounding. */
-  --lg-radius-capsule: calc(22px * var(--lg-round));
-  --lg-radius-menu: calc(12px * var(--lg-round));
-  --lg-radius-tooltip: calc(6px * var(--lg-round));
+  --lg-radius-capsule: calc(22px * var(--lg-round) + var(--radius-full-island));
+  --lg-radius-menu: calc(12px * var(--lg-round) + var(--radius-full-card));
+  --lg-radius-tooltip: calc(6px * var(--lg-round) + var(--radius-full-detail));
 
   /* The kit's large controls are 28px; fields and list rows sit one step up.
      Capsules carry wider side padding. Compact controls keep their --hit-min
@@ -375,7 +375,7 @@ html[data-theme-style="liquid-glass"] .ui-checkbox-box {
   margin-top: 2px;
   border-width: 1px;
   border-color: var(--lg-stroke-field);
-  border-radius: calc(5px * var(--lg-round));
+  border-radius: calc(5px * var(--corner-radius-scale) / 1.8);
   background: var(--input-bg);
   box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08);
 }

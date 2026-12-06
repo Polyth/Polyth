@@ -13794,7 +13794,7 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   display: inline-grid;
   place-items: center;
   border: 0;
-  border-radius: calc(var(--hero-app-tile) * .14 * var(--corner-radius-scale));
+  border-radius: calc(var(--hero-app-tile) * .14 * var(--corner-radius-scale) * var(--corner-keep) + var(--hero-app-tile) * .5 * var(--corner-full));
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--accent) 15%, transparent), color-mix(in srgb, var(--accent) 6%, transparent)),
     var(--elevated);

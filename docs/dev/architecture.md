@@ -1151,7 +1151,7 @@ and user aborts remain recoverable.
   (`applyTheme`); 38 bundled palettes. New installations start from the
   Polyth theme in `DEFAULT_SETTINGS`/`UI_DEFAULTS` (the Polyth scheme — id
   `fluent` — drawn with its own controls, following the system's light/dark
-  mode, compact density, Inter 14px menus / 15px chat, rounding 9, the bare
+  mode, compact density, Inter 14px menus / 15px chat, Corner rounding 5, the bare
   window layout with flush columns, no glass and no backdrop); a
   saved record that lacks one of those fields keeps its earlier value
   (`midnight`/`Midnight`, `appearanceMode: "system"` following

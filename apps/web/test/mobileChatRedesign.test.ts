@@ -615,7 +615,7 @@ test("touch targets and design tokens are centralized", async () => {
   const tokens = css.slice(0, css.indexOf("/* Syntax roles"));
   for (const token of [
     "--space-4: 16px", "--tap: 44px",
-    "--radius-sheet: calc(16px * var(--corner-radius-scale))",
+    "--radius-sheet: calc(16px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-sheet))",
     "--font-input: calc(15px * var(--text-scale, 1))",
     "--safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px))",
     "--safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px))",

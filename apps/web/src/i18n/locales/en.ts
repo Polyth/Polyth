@@ -3401,7 +3401,7 @@ export const en = {
   "settings.pages.rowSwipeHint": "Quick actions a swipe reveals on a chat in the Navigator (mirrored in right-to-left languages). The first one also runs on a full swipe.",
   "settings.pages.rowSwipeFull": "Full swipe runs the first action",
   "settings.pages.rowSwipeFullHint": "Drag a chat row far enough to run its first quick action. Delete never runs this way.",
-  "settings.pages.cornerRoundingHint": "0 is square, 10 is fully rounded.",
+  "settings.pages.cornerRoundingHint": "0 is square, 5 is the theme's own shape, 10 is fully rounded.",
   "settings.pages.railSizes": "Rail size and spacing",
   "settings.pages.railSizeHint": "Icon size and spacing on the left, right and top rails, together.",
   "settings.pages.viewTabsHint": "Show, hide and reorder Chat, Canvas, Tasks and the other tabs in the header.",

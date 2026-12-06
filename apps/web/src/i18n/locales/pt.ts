@@ -3398,7 +3398,7 @@ export const pt: AppMessages = {
   "settings.pages.rowSwipeHint": "Ações rápidas reveladas ao deslizar uma conversa no navegador (espelhado nos idiomas da direita para a esquerda). A primeira também corre num deslize completo.",
   "settings.pages.rowSwipeFull": "Deslize completo executa a primeira ação",
   "settings.pages.rowSwipeFullHint": "Arraste a linha da conversa o suficiente para executar a sua primeira ação rápida. Eliminar nunca corre assim.",
-  "settings.pages.cornerRoundingHint": "0 é quadrado, 10 é totalmente arredondado.",
+  "settings.pages.cornerRoundingHint": "0 é quadrado, 5 é a forma própria do tema, 10 é totalmente arredondado.",
   "settings.pages.railSizes": "Tamanho e espaçamento das barras",
   "settings.pages.railSizeHint": "Tamanho e espaçamento dos ícones nas barras esquerda, direita e superior, em conjunto.",
   "settings.pages.viewTabsHint": "Mostrar, ocultar e reordenar Chat, Tela, Tasks e os outros separadores do cabeçalho.",

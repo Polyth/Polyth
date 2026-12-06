@@ -45,13 +45,13 @@
   --look-overlay-a: 100%;
   --look-blur: none;
   --look-float-blur: none;
-  /* Corner rounding reaches every look: its radii are drawn at the default
-     rounding (9, scale 1.8) and follow the slider from square to the last
-     notch, as the platform styles' own radii do. A look's pill squares with it.
+  /* Corner rounding reaches every look: its radii are drawn at the middle
+     notch (5, scale 1.8) and follow the slider from square to each one's fully
+     rounded tier, as the platform styles' own radii do. A look's pill squares with it.
      (Declared after --look-veil: shellLooks.test.ts pins the block's first
      token as the veil ladder's entry point.) */
-  --look-round: calc(var(--corner-radius-scale) / 1.8);
-  --look-pill-radius: calc(25px * var(--look-round));
+  --look-round: calc(var(--corner-radius-scale) / 1.8 * var(--corner-keep));
+  --look-pill-radius: calc(25px * var(--look-round) + var(--radius-full-island));
   --look-line: color-mix(in srgb, var(--text) 13%, transparent);
   /* Quiet text uses the theme's own contrast-checked inks, never an alpha of
      --text: an alpha mix loses contrast over every lighter backdrop. */
@@ -74,14 +74,14 @@
   --look-rail-hover: var(--look-hover);
   --look-select-ink: var(--text);
   --look-select-weight: 600;
-  --look-select-radius: calc(8px * var(--look-round));
+  --look-select-radius: calc(8px * var(--look-round) + var(--radius-full-control));
   --look-segment: var(--look-select);
   --look-segment-edge: var(--look-select-edge);
   /* Top-rail control surfaces (mode switch, tool strip, title, actions). */
   --look-control: transparent;
   --look-control-edge: none;
   --look-control-blur: none;
-  --look-control-radius: calc(10px * var(--look-round));
+  --look-control-radius: calc(10px * var(--look-round) + var(--radius-full-control));
   /* The rule between regions where a look flattened a slab (1a): the status
      bar's top, a kept top-rail slab's foot, pane, code-block and dialog
      dividers. Islands and sheets part regions without lines; Paper, built on
@@ -96,7 +96,7 @@
   --look-field-radius: var(--look-control-radius);
   /* A text area grows past one line, so a pill field corner would round it
      into an oval: it keeps the field corner up to a card's. */
-  --look-area-radius: min(var(--look-field-radius), calc(12px * var(--look-round)));
+  --look-area-radius: min(var(--look-field-radius), calc(12px * var(--look-round) + var(--radius-full-card)));
   --look-focus-ring: color-mix(in srgb, var(--accent-text) 80%, transparent);
   /* Composer outline while typing, per side; transparent keeps the look's
      own composer instead of the base accent ring. */
@@ -109,12 +109,12 @@
   --look-overlay-solid: var(--look-float);
   --look-float-edge: color-mix(in srgb, var(--text) 10%, transparent);
   --look-float-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.35);
-  --look-float-radius: calc(14px * var(--look-round));
+  --look-float-radius: calc(14px * var(--look-round) + var(--radius-full-surface));
   --look-card: transparent;
   --look-card-edge: var(--look-line);
-  --look-card-radius: calc(12px * var(--look-round));
+  --look-card-radius: calc(12px * var(--look-round) + var(--radius-full-card));
   --look-card-shadow: none;
-  --radius-bubble: calc(16px * var(--look-round)); /* the person's turn and people's messages */
+  --radius-bubble: calc(16px * var(--look-round) + var(--radius-full-bubble)); /* the person's turn and people's messages */
   /* The prompt island (3d) floats over the conversation: the look's float and control corner. */
   --prompt-island-fill: var(--look-float);
   --prompt-island-line: var(--look-float-edge);
@@ -765,7 +765,7 @@ body[data-shell-look="monolith"]:not(#\#) .railbar:is([data-rail-motion="open"],
   background: var(--look-work);
   backdrop-filter: var(--look-work-blur);
   box-shadow: var(--look-work-shadow);
-  border-radius: calc(14px * var(--look-round));
+  border-radius: calc(14px * var(--look-round) + var(--radius-full-card));
   margin-block: calc(var(--look-work-inset, 0px) - 1px);
   margin-inline: -1px var(--space-2);
   height: calc(100% + 2px - 2 * var(--look-work-inset, 0px));
@@ -1291,21 +1291,21 @@ body[data-shell-look="paper"] {
   --look-line: color-mix(in srgb, var(--text) 14%, transparent);
   --look-hover: color-mix(in srgb, var(--text) 4%, transparent);
   --look-select: transparent;
-  --look-select-radius: calc(6px * var(--look-round));
+  --look-select-radius: calc(6px * var(--look-round) + var(--radius-full-control));
   /* Controls and the session title share the select corner, not the shared
      10px, so the title and the pieces around it match. */
-  --look-control-radius: calc(6px * var(--look-round));
+  --look-control-radius: calc(6px * var(--look-round) + var(--radius-full-control));
   /* Regions are parted by the sheet's ruled line. */
   --look-rule: var(--look-line);
   --look-focus-top: color-mix(in srgb, var(--text) 34%, transparent);
   --look-float: var(--bg);
   --look-float-edge: var(--look-line);
   --look-float-shadow: 0 10px 30px -18px rgba(0, 0, 0, 0.32);
-  --look-float-radius: calc(12px * var(--look-round));
+  --look-float-radius: calc(12px * var(--look-round) + var(--radius-full-surface));
   --look-card: transparent;
   --look-card-edge: transparent;
   --look-card-radius: 0px;
-  --radius-bubble: calc(12px * var(--look-round));
+  --radius-bubble: calc(12px * var(--look-round) + var(--radius-full-bubble));
   --look-option-edge: transparent;
   --look-scrim: color-mix(in srgb, var(--bg) 72%, transparent);
   --look-rail-shadow: var(--look-float-shadow);
@@ -1365,7 +1365,7 @@ body[data-shell-look="paper"] .project-tree-node:not(:has(.session-row.active)) 
   width: 3px;
   height: 14px;
   margin-top: -7px;
-  border-radius: calc(3px * var(--look-round));
+  border-radius: calc(3px * var(--look-round) + var(--radius-full-detail));
   background: var(--text);
 }
 body[data-shell-look="paper"] .sidebar-project-rail-item.active::after { inset-inline-start: -6px; }
@@ -1502,7 +1502,7 @@ body[data-shell-look="paper"] .mobile-navigator .project-glyph:not(:has(> img)) 
 body[data-shell-look="monolith"] {
   /* Fields (1f): the navigator's search sets the field for every input. */
   --look-field: color-mix(in srgb, var(--text) 6%, transparent);
-  --look-field-radius: calc(9px * var(--look-round));
+  --look-field-radius: calc(9px * var(--look-round) + var(--radius-full-control));
   --look-backdrop: color-mix(in srgb, var(--bg) 62%, black);
   --look-chrome: color-mix(in srgb, var(--look-backdrop) var(--look-veil-soft), transparent);
   --look-sheet-solid: var(--bg);
@@ -1512,23 +1512,23 @@ body[data-shell-look="monolith"] {
   --look-float: var(--look-sheet-solid);
   --look-float-edge: var(--look-edge);
   --look-float-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.4);
-  --look-float-radius: calc(12px * var(--look-round));
+  --look-float-radius: calc(12px * var(--look-round) + var(--radius-full-surface));
   --look-card: color-mix(in srgb, var(--text) 4%, transparent);
   --look-card-edge: transparent;
-  --look-card-radius: calc(14px * var(--look-round));
+  --look-card-radius: calc(14px * var(--look-round) + var(--radius-full-card));
   --look-option: color-mix(in srgb, var(--text) 3%, transparent);
   --look-option-edge: transparent;
   --look-scrim: color-mix(in srgb, var(--look-backdrop) 55%, transparent);
   --look-scrim-blur: blur(4px);
   --look-select: color-mix(in srgb, var(--text) 9%, transparent);
-  --look-select-radius: calc(9px * var(--look-round));
+  --look-select-radius: calc(9px * var(--look-round) + var(--radius-full-control));
   --look-rail-edge: var(--look-edge);
   --look-rail-seam: var(--look-edge);
   --look-rail-shadow: var(--look-float-shadow);
-  --look-rail-radius: calc(14px * var(--look-round));
+  --look-rail-radius: calc(14px * var(--look-round) + var(--radius-full-card));
   /* A floating column takes the rail's corner (stated, not var(--look-rail-radius):
      Floating columns derive the rail radius from this one). */
-  --look-column-radius: calc(14px * var(--look-round));
+  --look-column-radius: calc(14px * var(--look-round) + var(--radius-full-surface));
   /* Phone (1h): the phone layers are the backdrop, and the work on them is
      the sheet: the current chat, every launcher and every widget are raised
      pieces of it. */
@@ -1539,7 +1539,7 @@ body[data-shell-look="monolith"] {
   --look-list-select-edge: none;
   --look-tile: var(--look-sheet-solid);
   --look-tile-edge: var(--look-sheet-shadow);
-  --look-tile-radius: calc(12px * var(--look-round));
+  --look-tile-radius: calc(12px * var(--look-round) + var(--radius-full-card));
   --look-tile-press: color-mix(in srgb, var(--look-sheet-solid) 94%, var(--text));
   --look-tile-press-edge: 0 0 0 1px var(--look-edge);
   --look-widget: var(--look-sheet-solid);
@@ -1548,7 +1548,7 @@ body[data-shell-look="monolith"] {
   /* The phone header's islands, a veil; under the prompt island's words (3d)
      it lies on the sheet itself, so no text reads through it. */
   --look-island: color-mix(in srgb, var(--look-backdrop) 70%, var(--text) 8%);
-  --look-island-radius: calc(14px * var(--look-round));
+  --look-island-radius: calc(14px * var(--look-round) + var(--radius-full-card));
   --prompt-island-fill: var(--look-island);
   --prompt-island-under: var(--look-sheet);
   --prompt-island-line: transparent;
@@ -1574,7 +1574,7 @@ body[data-shell-look="monolith"] .app {
 body[data-shell-look="monolith"] .workspace {
   background: var(--look-sheet);
   backdrop-filter: var(--look-blur);
-  border-radius: calc(14px * var(--look-round));
+  border-radius: calc(14px * var(--look-round) + var(--radius-full-surface));
   margin-block: 0 var(--space-2);
   /* The strip moves in with Floating columns (--shell-edge), so the sheet's
      gap to it matches the sidebar's gap to the sheet. */
@@ -1643,7 +1643,7 @@ body[data-shell-look="monolith"] .msg.user .bubble {
 
 body[data-shell-look="monolith"] .md-code-block {
   background: color-mix(in srgb, var(--text) 4%, transparent);
-  border-radius: calc(12px * var(--look-round));
+  border-radius: calc(12px * var(--look-round) + var(--radius-full-card));
 }
 
 body[data-shell-look="monolith"] .activity-group .ui-run-summary-copy strong {
@@ -1659,7 +1659,7 @@ body[data-shell-look="monolith"] .execution-status-icon {
 }
 
 body[data-shell-look="monolith"] .question-option {
-  border-radius: calc(10px * var(--look-round));
+  border-radius: calc(10px * var(--look-round) + var(--radius-full-card));
 }
 
 body[data-shell-look="monolith"] .ui-btn--primary {
@@ -1682,7 +1682,7 @@ body[data-shell-look="monolith"] .pending-stack-tab {
   border-color: var(--look-edge);
 }
 body[data-shell-look="monolith"] .composer-card {
-  border-radius: calc(16px * var(--look-round));
+  border-radius: calc(16px * var(--look-round) + var(--radius-full-sheet));
 }
 
 /* Phone. */
@@ -1700,7 +1700,7 @@ body[data-shell-look="monolith"] .mobile-navigator .project-glyph:not(:has(> img
 
 body[data-shell-look="monolith"] .mobile-nav-search {
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-radius: calc(10px * var(--look-round));
+  border-radius: calc(10px * var(--look-round) + var(--radius-full-control));
 }
 
 body[data-shell-look="monolith"] :is(.mobile-float-navigation, .mobile-float-actions) {

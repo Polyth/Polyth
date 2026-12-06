@@ -54,7 +54,7 @@ test("coarse pointers, focus, motion, radii, and empty states share polish token
   const css = await readWebStyles();
   const coarse = css;
 
-  assert.match(css, /--radius-control:\s*calc\(8px \* var\(--corner-radius-scale\)\)/);
+  assert.match(css, /--radius-control:\s*calc\(8px \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--radius-full-control\)\)/);
   assert.match(css, /--radius:\s*var\(--radius-control\)/);
   assert.match(css, /--motion-surface:\s*240ms/);
   assert.match(css, /--focus-ring:\s*var\(--accent-text\)/);
