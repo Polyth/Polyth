@@ -85,6 +85,7 @@ import {
   SESSION_PURPOSES,
   SESSION_START_STEPS,
   SERVER_BEHAVIOR_SECTIONS,
+  CONTEXT_SOURCES,
   TURN_CONTEXT,
   serverServiceKey,
   type HttpServerContext,
@@ -158,7 +159,8 @@ import { createVoiceNotices } from "./voiceNotices.ts";
 import { workstationPushDisabled } from "./workstationPolicy.ts";
 import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
 import { queueRoutes } from "./routes/queue.ts";
-import { createBehaviorSectionRegistry, createBehaviorService } from "./behavior.ts";
+import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorService, type BehaviorSection } from "./behavior.ts";
+import { createContextSourceStates } from "./contextSources.ts";
 import { createSessionStartStepRegistry } from "./sessionStartSteps.ts";
 import { createTurnContextRegistry } from "./turnContext.ts";
 import { createClientSettings, modelFavoriteKeys } from "./clientSettings.ts";
@@ -2148,11 +2150,12 @@ export async function boot(opts: BootOptions = {}) {
   // Package-owned behavior sections (e.g. the Todos rule), appended after the
   // host-owned credential boundary.
   const behaviorSections = createBehaviorSectionRegistry();
-  const decorateBehavior = (text: string): string => {
-    const base = text.trimEnd();
-    const section = secureSafeBehaviorSection(`${dataDir}/forbidden-config.json`, secureSafe.manifest());
-    const sections = [section, ...behaviorSections.sections()].join("\n\n");
-    return `${base}${base ? "\n\n" : ""}${sections}\n`;
+  const serverBehaviorSections = (): BehaviorSection[] => {
+    const text = secureSafeBehaviorSection(`${dataDir}/forbidden-config.json`, secureSafe.manifest());
+    return [
+      { id: "credential-boundary", owner: "secure-safe", title: behaviorSectionTitle(text, "Credential boundary"), text, locked: true },
+      ...behaviorSections.sections(),
+    ];
   };
   const reconcileLive = async (): Promise<void> => {
     if (!capabilityController) return;
@@ -2166,6 +2169,30 @@ export async function boot(opts: BootOptions = {}) {
     }
   };
   services.provide(SERVER_BEHAVIOR_SECTIONS, behaviorSections.registry(reprojectBehavior));
+  // The one package policy that may leave Polyth's own context out
+  // (`CONTEXT_SOURCES`), consulted by capability provisioning.
+  const contextSources = createContextSourceStates();
+  services.provide(CONTEXT_SOURCES, {
+    setPolicy: (owner, policy) => contextSources.setPolicy(owner, policy),
+    changed: reprojectBehavior,
+    async report(scope) {
+      if (!capabilityController) return [];
+      const spaceId = scope.space.spaceId;
+      // A project of another Space reports like no project at all, so the
+      // answer never confirms that it exists.
+      const found = scope.projectId ? await projects.get(scope.projectId) : undefined;
+      const project = found && spaceGateway.resolveInternal(found.spaceId).spaceId === spaceId ? found : undefined;
+      const session = project && scope.sessionId ? await store.projection(scope.sessionId) : undefined;
+      return capabilityController.contextReport({
+        space: scope.space,
+        spaceId,
+        projectId: project?.id ?? "__default__",
+        cwd: project?.path ?? process.cwd(),
+        remote: Boolean(project?.remote),
+        ...(session && session.projectId === project?.id ? { sessionId: scope.sessionId } : {}),
+      }, scope.harnessId);
+    },
+  });
   // Package-owned steps of a chat's start (`SessionStartRequest.extensions`).
   const sessionStartSteps = createSessionStartStepRegistry();
   services.provide(SESSION_START_STEPS, sessionStartSteps);
@@ -2177,7 +2204,7 @@ export async function boot(opts: BootOptions = {}) {
     file: `${dataDir}/behavior.md`,
     policyFile: `${dataDir}/behavior-policy.json`,
     onChanged: reconcileLive,
-    decorate: decorateBehavior,
+    sections: serverBehaviorSections,
   });
   refreshSafeBehavior = async () => {
     try {
@@ -2357,6 +2384,7 @@ export async function boot(opts: BootOptions = {}) {
     behavior,
     mcp,
     file: `${dataDir}/capability-status.json`,
+    contextSources,
     contributionAllowed: (owner, context) => {
       if (owner === "polyth") return true;
       const managed = svc<import("@polyth/plugins").PluginRegistry>("plugins.managed");

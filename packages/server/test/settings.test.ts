@@ -229,7 +229,8 @@ test("behavior: the privacy default is always model-visible and neither editable
 
   // Package and host sections come first, then the privacy default.
   const decorated = createBehaviorService({
-    file, policyFile, decorate: (text) => `${text.trimEnd()}\n\n## Package rule`,
+    file, policyFile,
+    sections: () => [{ id: "pkg", owner: "pkg", title: "Package rule", text: "## Package rule", locked: false }],
   });
   const text = await decorated.effectiveText();
   assert.ok(text.indexOf("## Package rule") < text.indexOf(privacyBehaviorSection));
@@ -304,7 +305,7 @@ test("behavior: package sections join the decorated text in id order and change 
   const registry = sections.registry(async () => { changes += 1; });
   const svc = createBehaviorService({
     file: join(dir, "behavior.md"),
-    decorate: (text) => [text.trimEnd(), ...sections.sections()].filter(Boolean).join("\n\n"),
+    sections: () => sections.sections(),
   });
   await svc.put("base rule\n", behaviorRevision(""));
   const before = await svc.current();
@@ -328,6 +329,12 @@ test("behavior: package sections join the decorated text in id order and change 
   assert.doesNotMatch(await svc.effectiveText(), /Todo discipline/, "a disposed section is gone");
   await registry.changed();
   assert.equal(changes, 1);
+
+  // Named sections: a projection may leave one out, never a locked one.
+  assert.deepEqual((await svc.sections()).map((section) => `${section.owner}:${section.id}`),
+    ["person:custom", "alpha:alpha", "polyth:privacy", "polyth:long-running", "polyth:shell-tools"]);
+  const kept = await svc.effectiveText((section) => section.id === "custom");
+  assert.equal(kept, `base rule\n\n${privacyBehaviorSection}\n`, "the privacy default survives any filter");
 });
 
 test("behavior: workspace AGENTS.md policy is disabled by default and persists independently", async () => {

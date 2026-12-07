@@ -147,6 +147,8 @@ polyth-tools call polyth '{"action":"session.messages","parameters":{"sessionId"
 echo '{"query":"release"}' | polyth-tools call memory_search -
 ```
 
+A tool the Space keeps lazy (Settings → Context) is not in `polyth-tools list`; reach it as the model does, through `polyth_more_tools`: `polyth-tools call polyth_more_tools '{"action":"list"}'`.
+
 Exit codes: 0 done, 1 the tool or Polyth failed (message on stderr), 2 bad usage or arguments, 3 no grant in this shell. The launchers (`polyth-tools`, `polyth-tools.cmd`) run `packages/server/src/agentToolsMcp.mjs --cli` with the server's Node, or with the app binary as Node on a desktop build. The capability provisioner writes them, plus one owner-only grant file per chat, holding `{url, token}`. The file is rewritten when the grant is re-minted and removed when it is revoked. The CLI reads it on every call. The Global behavior section *Polyth tools from the shell* (`shellToolsBehaviorSection`) tells every agent about it.
 
 Not there: remote (SSH) legs; OpenCode, whose one process serves every chat of a project; a harness whose shell sandbox blocks loopback networking (Codex `workspace-write` without network access), where the call fails and says Polyth did not answer. Security notes: [security](../agents/security.md#execution-and-operational-boundaries).

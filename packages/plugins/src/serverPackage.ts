@@ -999,6 +999,85 @@ export interface TurnContextRegistry {
 
 export const TURN_CONTEXT = serverServiceKey<TurnContextRegistry>("turn.context");
 
+/** What kind of model-visible thing a context source is. `behavior` is one
+ *  section of the global behavior text; the rest are capability kinds. */
+export type ContextSourceKind =
+  | "behavior"
+  | "instruction"
+  | "skill"
+  | "tool"
+  | "context"
+  | "extension"
+  | "mcp-server";
+
+/** `lazy` keeps an agent tool callable but out of the tool list: the model
+ *  reaches it through the one `polyth_more_tools` tool. Other kinds treat
+ *  `lazy` as `on`. */
+export type ContextSourceState = "on" | "lazy" | "off";
+
+/** Identity of one source. `id` is the capability id, or
+ *  `behavior:<section id>` for a behavior section. */
+export interface ContextSourceRef {
+  readonly id: string;
+  readonly kind: ContextSourceKind;
+  /** Package id, `polyth` for the server, `person` for the editable text. */
+  readonly owner: string;
+}
+
+/** What a policy is asked about: ids the server resolved, never client input. */
+export interface ContextSourceScope {
+  readonly spaceId: string;
+  readonly projectId: string;
+  readonly harnessId?: string;
+  readonly sessionId?: string;
+}
+
+/** One source with its size and the state the current policy gives it.
+ *  Sizes are characters of what Polyth hands the harness, not provider tokens. */
+export interface ContextSourceReport extends ContextSourceRef {
+  readonly title: string;
+  /** Characters in the first prompt while the source is `on`. */
+  readonly chars: number;
+  /** Characters the model loads only when it asks for them: the body of a
+   *  skill the harness lists natively, the schema of a lazy tool. */
+  readonly deferredChars: number;
+  /** The server keeps this source whatever the policy answers. */
+  readonly locked: boolean;
+  /** Whether `lazy` is offered for this source (agent tools only). */
+  readonly lazy: boolean;
+  readonly state: ContextSourceState;
+}
+
+/** Answers for one source in one scope; `undefined` means no opinion (`on`).
+ *  Called synchronously on every projection: answer from memory, never do I/O.
+ *  A throwing policy counts as no opinion. */
+export type ContextSourcePolicy = (
+  source: ContextSourceRef,
+  scope: ContextSourceScope,
+) => ContextSourceState | undefined;
+
+/** Everything Polyth itself adds to a chat's first prompt, and the one policy
+ *  that may leave parts of it out. Locked sources (the privacy default, the
+ *  credential boundary) and the person's own MCP servers are reported but
+ *  never asked about. Resolve lazily in `onEnable`; dispose the policy in
+ *  `onDisable`. */
+export interface ContextSourceRegistry {
+  /** One policy at a time; a second owner is a `conflict`. */
+  setPolicy(owner: string, policy: ContextSourcePolicy): Disposable;
+  /** Call after the policy's answers change so live harnesses re-project. */
+  changed(): Promise<void>;
+  /** Sources for one project of `space` (gateway-validated). A project that is
+   *  not the Space's own reports as if no project were given. */
+  report(scope: {
+    readonly space: SpaceContext;
+    readonly projectId?: string;
+    readonly harnessId?: string;
+    readonly sessionId?: string;
+  }): Promise<ContextSourceReport[]>;
+}
+
+export const CONTEXT_SOURCES = serverServiceKey<ContextSourceRegistry>("context.sources");
+
 /** Server-owned application surface exposed to controlled browser packages.
  *
  * The returned origins are network reachability exceptions only: the

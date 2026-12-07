@@ -22,6 +22,7 @@ import { atomicWrite } from "@polyth/plugins";
 import { DEFAULT_CLAUDE_LAUNCH_PREFERENCES, type ClaudeLaunchPreferences } from "./index.ts";
 
 const PROMPT_SUGGESTIONS_CONTROL = "prompt-suggestions";
+const CLAUDE_AI_CONNECTORS_CONTROL = "claude-ai-connectors";
 
 /** On a local single-user Polyth the host's Claude Code skills are the
  * person's own, so a Space that never chose inherits them (muted ones
@@ -42,14 +43,35 @@ export const nativeSkillsUnsupported = (context: HarnessContext): string | undef
             ? "Inheriting Claude Code's own skills is available on a local, single-user Polyth only"
             : undefined;
 
-async function readPromptSuggestions(file: string): Promise<boolean> {
+interface StoredPreferences {
+    promptSuggestions: boolean;
+    claudeAiConnectors: boolean;
+}
+
+/** Both toggles default to on; a missing or damaged file reads as the defaults. */
+async function readPreferences(file: string): Promise<StoredPreferences> {
     try {
-        const value = JSON.parse(await readFile(file, "utf8")) as { promptSuggestions?: unknown } | null;
-        return value?.promptSuggestions !== false;
+        const value = JSON.parse(await readFile(file, "utf8")) as { promptSuggestions?: unknown; claudeAiConnectors?: unknown } | null;
+        return { promptSuggestions: value?.promptSuggestions !== false, claudeAiConnectors: value?.claudeAiConnectors !== false };
     }
     catch {
-        return DEFAULT_CLAUDE_LAUNCH_PREFERENCES.promptSuggestions;
+        return { promptSuggestions: DEFAULT_CLAUDE_LAUNCH_PREFERENCES.promptSuggestions, claudeAiConnectors: true };
     }
+}
+
+function claudeAiConnectorsControl(enabled: boolean): HarnessControlDescriptor {
+    return {
+        id: CLAUDE_AI_CONNECTORS_CONTROL,
+        label: "claude.ai connectors",
+        description: "Claude Code loads the connectors of the signed-in claude.ai account and lists all of their tools in every chat. Turn this off to keep them out of Polyth chats; MCP servers set up in Polyth are not affected.",
+        kind: "toggle",
+        scope: "harness",
+        placement: "harness-settings",
+        applySemantics: "new-session-only",
+        danger: "none",
+        available: true,
+        value: enabled,
+    };
 }
 
 function promptSuggestionsControl(enabled: boolean): HarnessControlDescriptor {
@@ -81,10 +103,11 @@ export function createClaudePreferences(options: {
     const suggestionsFile = (context: HarnessContext) => file(context, "preferences.json");
     const skillsFile = (context: HarnessContext) => file(context, "native-skills.json");
 
-    const promptSuggestions = async (context: HarnessContext): Promise<boolean> => {
+    const stored = async (context: HarnessContext): Promise<StoredPreferences> => {
         const path = suggestionsFile(context);
-        return path ? readPromptSuggestions(path) : DEFAULT_CLAUDE_LAUNCH_PREFERENCES.promptSuggestions;
+        return path ? readPreferences(path) : { promptSuggestions: DEFAULT_CLAUDE_LAUNCH_PREFERENCES.promptSuggestions, claudeAiConnectors: true };
     };
+    const promptSuggestions = async (context: HarnessContext): Promise<boolean> => (await stored(context)).promptSuggestions;
 
     const discover = async (context: HarnessContext): Promise<Omit<HarnessNativeSkillDto, "enabled">[]> => {
         const project = context.projectId && context.projectId !== "__default__"
@@ -162,24 +185,37 @@ export function createClaudePreferences(options: {
         skills,
         promptSuggestions,
         async controls(context: HarnessContext): Promise<HarnessControlDescriptor[]> {
-            return suggestionsFile(context) ? [promptSuggestionsControl(await promptSuggestions(context))] : [];
+            if (!suggestionsFile(context)) return [];
+            const current = await stored(context);
+            return [promptSuggestionsControl(current.promptSuggestions), claudeAiConnectorsControl(current.claudeAiConnectors)];
         },
         async applyControl(context: HarnessContext, controlId: string, value: JsonValue): Promise<void> {
-            if (controlId !== PROMPT_SUGGESTIONS_CONTROL) {
+            if (controlId !== PROMPT_SUGGESTIONS_CONTROL && controlId !== CLAUDE_AI_CONNECTORS_CONTROL) {
                 throw Object.assign(new Error(`Unsupported Claude Code control: ${controlId}`), { code: "unsupported" });
             }
-            if (typeof value !== "boolean") throw Object.assign(new Error("Prompt suggestions must be on or off"), { code: "invalid-control" });
+            if (typeof value !== "boolean") {
+                const label = controlId === PROMPT_SUGGESTIONS_CONTROL ? "Prompt suggestions" : "claude.ai connectors";
+                throw Object.assign(new Error(`${label} must be on or off`), { code: "invalid-control" });
+            }
             const path = suggestionsFile(context);
             if (!path) throw Object.assign(new Error("Local Space context required"), { code: "unsupported" });
+            // One file holds both toggles: write the other one back unchanged.
+            const next = { ...await stored(context), [controlId === PROMPT_SUGGESTIONS_CONTROL ? "promptSuggestions" : "claudeAiConnectors"]: value };
             await mkdir(dirname(path), { recursive: true });
-            await atomicWrite(path, `${JSON.stringify({ version: 1, promptSuggestions: value }, null, 2)}\n`, 0o600);
+            await atomicWrite(path, `${JSON.stringify({ version: 1, ...next }, null, 2)}\n`, 0o600);
         },
         /** Everything one native launch needs, read fresh for each query. */
         async launch(context: HarnessContext): Promise<ClaudeLaunchPreferences> {
             const unsupported = nativeSkillsUnsupported(context);
             const path = skillsFile(context);
             const policy = path && !unsupported ? await readNativeSkillPolicy(path, INHERIT_SKILLS_BY_DEFAULT) : { inherit: false, muted: [] };
-            return { promptSuggestions: await promptSuggestions(context), inheritSkills: policy.inherit, mutedSkills: policy.muted };
+            const current = await stored(context);
+            return {
+                promptSuggestions: current.promptSuggestions,
+                inheritSkills: policy.inherit,
+                mutedSkills: policy.muted,
+                claudeAiConnectors: current.claudeAiConnectors,
+            };
         },
     };
 }

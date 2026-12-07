@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { SessionEvent, SpaceContext } from "@polyth/contracts";
+import {
+  CONTEXT_SOURCES,
+  createServerServiceRegistry,
+  type ContextSourcePolicy,
+  type ContextSourceReport,
+  type ServerPackageHost,
+} from "@polyth/plugins";
+import registerPackage from "../src/serverEntry.ts";
+import { firstRequestTokens, reportTotals } from "../src/report.ts";
+import { createContextPolicyStore, normalizePolicy } from "../src/store.ts";
+import {
+  CONTEXT_POLICY_PATH,
+  CONTEXT_REPORT_PATH,
+  EMPTY_POLICY,
+  profileFor,
+  ruleFor,
+  type ContextPolicyDoc,
+  type ContextReport,
+} from "../src/types.ts";
+
+const tmp = () => mkdtempSync(join(tmpdir(), "polyth-context-"));
+const space = (spaceId: string, role: SpaceContext["role"] = "owner"): SpaceContext =>
+  ({ spaceId, spaceSlug: spaceId, userId: "usr_test", role, deployment: "local-trusted", storageDir: `/unused/${spaceId}` });
+
+const lean = { id: "lean", name: "Lean", rules: { "kind:tool": "lazy", "owner:todos": "on", "todos.rule": "off" } };
+const policyInput = (extra: Partial<ContextPolicyDoc["assignments"]> = {}) => ({
+  profiles: [lean, { id: "quiet", name: "Quiet", rules: { "behavior:todos": "off" } }],
+  assignments: { space: "full", projects: {}, harnesses: {}, ...extra },
+});
+
+test("rules: the most specific key wins, and a scope takes its project's profile before its harness's", () => {
+  const policy: ContextPolicyDoc = { revision: 1, ...normalizePolicy(policyInput({ space: "quiet", projects: { p1: "lean" }, harnesses: { pi: "lean", codex: "full" } })) };
+  const tool = { id: "example.tool", kind: "tool" as const, owner: "example" };
+  assert.equal(ruleFor(profileFor(policy, { projectId: "p1" }), tool), "lazy");
+  assert.equal(ruleFor(profileFor(policy, { projectId: "p1" }), { id: "todos.tool", kind: "tool", owner: "todos" }), "on", "owner beats kind");
+  assert.equal(ruleFor(profileFor(policy, { projectId: "p1" }), { id: "todos.rule", kind: "instruction", owner: "todos" }), "off", "id beats owner");
+  assert.equal(profileFor(policy, { projectId: "p2", harnessId: "pi" })?.id, "lean");
+  assert.equal(profileFor(policy, { projectId: "p1", harnessId: "codex" })?.id, "lean", "the project's profile wins over the harness's");
+  assert.equal(profileFor(policy, { projectId: "p2", harnessId: "codex" }), undefined, "an explicit full assignment stops the fall-through");
+  assert.equal(profileFor(policy, { projectId: "p2" })?.id, "quiet");
+  assert.equal(ruleFor(undefined, tool), undefined);
+  assert.equal(profileFor(EMPTY_POLICY, { projectId: "p1" }), undefined);
+});
+
+test("policy: malformed input is refused, never stored", () => {
+  const bad: unknown[] = [
+    null,
+    { profiles: [{ id: "full", name: "Full", rules: {} }] },
+    { profiles: [{ id: "Bad Id", name: "x", rules: {} }] },
+    { profiles: [lean, lean] },
+    { profiles: [{ id: "a", name: "", rules: {} }] },
+    { profiles: [{ id: "a", name: "A", rules: { "kind:tool": "maybe" } }] },
+    { profiles: [{ id: "a", name: "A", rules: { "has space": "off" } }] },
+    { profiles: [], assignments: { space: "missing" } },
+    { profiles: [lean], assignments: { projects: { p1: "missing" } } },
+    { profiles: Array.from({ length: 17 }, (_, index) => ({ id: `p${index}`, name: "P", rules: {} })) },
+  ];
+  for (const input of bad) assert.throws(() => normalizePolicy(input), { code: "invalid-input" }, JSON.stringify(input));
+  assert.deepEqual(normalizePolicy({}), { profiles: [], assignments: { space: "full", projects: {}, harnesses: {} } });
+});
+
+test("store: saves need the revision they read, each Space has its own file, a damaged file reads as empty", () => {
+  const dir = tmp();
+  const store = createContextPolicyStore((spaceId) => join(dir, spaceId));
+  assert.deepEqual(store.read("space-a"), EMPTY_POLICY);
+  assert.equal(store.filtering(), false);
+  const saved = store.save("space-a", policyInput({ space: "lean" }), 0);
+  assert.equal(saved.revision, 1);
+  assert.throws(() => store.save("space-a", policyInput(), 0), { code: "conflict" });
+  assert.equal(store.filtering(), true);
+  assert.deepEqual(store.read("space-b"), EMPTY_POLICY, "another Space sees none of it");
+  assert.equal(JSON.parse(readFileSync(join(dir, "space-a", "policy.json"), "utf8")).assignments.space, "lean");
+
+  const reopened = createContextPolicyStore((spaceId) => join(dir, spaceId));
+  assert.equal(reopened.read("space-a").revision, 1);
+  mkdirSync(join(dir, "space-c"), { recursive: true });
+  writeFileSync(join(dir, "space-c", "policy.json"), "{not json");
+  const error = console.error;
+  console.error = () => {};
+  try {
+    assert.deepEqual(reopened.read("space-c"), EMPTY_POLICY);
+  } finally {
+    console.error = error;
+  }
+});
+
+test("report: totals split what is sent, what waits and what the policy keeps out; the first request is measured once", async () => {
+  const row = (id: string, state: ContextSourceReport["state"], chars: number, deferredChars = 0): ContextSourceReport =>
+    ({ id, kind: "tool", owner: "example", title: id, chars, deferredChars, locked: false, lazy: true, state });
+  assert.deepEqual(reportTotals([row("a", "on", 100), row("b", "lazy", 10, 400), row("c", "off", 250, 30)]),
+    { chars: 110, deferredChars: 400, savedChars: 250 });
+
+  const event = (seq: number, type: string, data: unknown): SessionEvent => ({ seq, time: seq, type, data }) as unknown as SessionEvent;
+  const log = [
+    event(1, "message/user", {}),
+    event(2, "usage/recorded", { aggregate: true, tokens: { input: 999 } }),
+    event(3, "usage/recorded", { tokens: { input: 2, cacheRead: 100, cacheWrite: 70_000 } }),
+    event(4, "usage/recorded", { tokens: { input: 5 } }),
+  ];
+  assert.equal(await firstRequestTokens(async (after, limit) => log.filter((item) => item.seq > after).slice(0, limit)), 70_102);
+  assert.equal(await firstRequestTokens(async () => []), undefined);
+});
+
+/** The package against a fake host: per-Space storage on disk, a recording
+ *  context-source registry, and one chat in space-a / project p1. */
+function rig() {
+  const dir = tmp();
+  const services = createServerServiceRegistry();
+  const seen = { policies: [] as ContextSourcePolicy[], changed: 0, reports: [] as unknown[], disposed: 0 };
+  services.provide(CONTEXT_SOURCES, {
+    setPolicy: (_owner, policy) => { seen.policies.push(policy); return { dispose: () => { seen.disposed += 1; } }; },
+    changed: async () => { seen.changed += 1; },
+    report: async (scope) => {
+      seen.reports.push({ spaceId: scope.space.spaceId, projectId: scope.projectId, harnessId: scope.harnessId, sessionId: scope.sessionId });
+      return [{ id: "example.tool", kind: "tool", owner: "example", title: "tool", chars: 400, deferredChars: 0, locked: false, lazy: true, state: "on" }];
+    },
+  });
+  const host = {
+    services,
+    systemSpaceContext: (spaceId: string) => space(spaceId),
+    spaceStorage: (ctx: SpaceContext) => ({ packageDir: (id: string) => join(dir, ctx.spaceId, "packages", id) }),
+    forSpace: (ctx: SpaceContext) => ({
+      sessions: {
+        snapshot: async (sessionId: string) => {
+          if (ctx.spaceId !== "space-a" || sessionId !== "s1") throw Object.assign(new Error("session not found"), { code: "not-found" });
+          return { id: "s1", projectId: "p1" };
+        },
+        events: async () => [{ seq: 1, time: 1, type: "usage/recorded", data: { tokens: { input: 10, cacheWrite: 60_000 } } }],
+      },
+    }),
+  } as unknown as ServerPackageHost;
+  const pkg = registerPackage(host);
+  const call = async (ctx: SpaceContext, method: string, target: string, payload?: unknown) => {
+    let out: { code: number; body: Record<string, unknown> } | undefined;
+    const url = new URL(`http://localhost${target}`);
+    const handled = await pkg.routes!({
+      path: url.pathname, method, url, space: ctx,
+      body: async () => payload as Record<string, unknown>,
+      json: (code: number, body: Record<string, unknown>) => { out = { code, body }; },
+    } as never);
+    return { handled, ...out! };
+  };
+  return { pkg, call, seen, dir };
+}
+
+test("package: members read the policy, only Space admins change it, and a change re-projects live chats", async () => {
+  const { pkg, call, seen } = rig();
+  await pkg.onEnable?.();
+  await pkg.onEnable?.();
+  assert.equal(seen.policies.length, 1, "the policy is installed once");
+
+  const member = await call(space("space-a", "member"), "GET", CONTEXT_POLICY_PATH);
+  assert.deepEqual(member.body, { policy: EMPTY_POLICY, canManage: false });
+  const refused = await call(space("space-a", "member"), "PUT", CONTEXT_POLICY_PATH, { policy: policyInput({ space: "lean" }), expectedRevision: 0 });
+  assert.equal(refused.code, 403);
+  assert.equal(seen.changed, 0);
+
+  const saved = await call(space("space-a", "admin"), "PUT", CONTEXT_POLICY_PATH, { policy: policyInput({ space: "lean" }), expectedRevision: 0 });
+  assert.equal(saved.code, 200);
+  assert.equal((saved.body.policy as ContextPolicyDoc).revision, 1);
+  assert.equal(saved.body.canManage, true);
+  assert.equal(seen.changed, 1);
+  assert.equal((await call(space("space-a", "admin"), "PUT", CONTEXT_POLICY_PATH, { policy: policyInput(), expectedRevision: 0 })).code, 409);
+  assert.equal((await call(space("space-a", "admin"), "PUT", CONTEXT_POLICY_PATH, { policy: { profiles: [{ id: "full" }] }, expectedRevision: 1 })).code, 400);
+
+  // The installed policy answers from the saved document, per Space.
+  const policy = seen.policies[0]!;
+  const tool = { id: "example.tool", kind: "tool" as const, owner: "example" };
+  assert.equal(policy(tool, { spaceId: "space-a", projectId: "p1" }), "lazy");
+  assert.equal(policy(tool, { spaceId: "space-b", projectId: "p1" }), undefined, "another Space's chats are untouched");
+  assert.deepEqual((await call(space("space-b", "owner"), "GET", CONTEXT_POLICY_PATH)).body.policy, EMPTY_POLICY,
+    "another Space reads its own, empty policy");
+
+  await pkg.onDisable?.();
+  assert.equal(seen.disposed, 1);
+  assert.equal(seen.changed, 2, "chats that were told less get the full set back");
+  assert.equal((await call(space("space-a"), "GET", "/api/other")).handled, false);
+});
+
+test("package: the report names the scope's profile and measures only the caller's own chat", async () => {
+  const { pkg, call, seen } = rig();
+  await pkg.onEnable?.();
+  await call(space("space-a", "admin"), "PUT", CONTEXT_POLICY_PATH, { policy: policyInput({ harnesses: { pi: "lean" } }), expectedRevision: 0 });
+
+  const own = await call(space("space-a", "member"), "GET", `${CONTEXT_REPORT_PATH}?projectId=p1&harnessId=pi&sessionId=s1`);
+  const report = own.body as unknown as ContextReport;
+  assert.equal(report.profileId, "lean");
+  assert.deepEqual(report.totals, { chars: 400, deferredChars: 0, savedChars: 0 });
+  assert.deepEqual(report.measured, { firstRequestTokens: 60_010 });
+  assert.deepEqual(seen.reports.at(-1), { spaceId: "space-a", projectId: "p1", harnessId: "pi", sessionId: "s1" });
+
+  const otherProject = await call(space("space-a", "member"), "GET", `${CONTEXT_REPORT_PATH}?projectId=p2&sessionId=s1`);
+  assert.equal((otherProject.body as unknown as ContextReport).measured, undefined, "a chat of another project is not measured");
+  const foreign = await call(space("space-b", "owner"), "GET", `${CONTEXT_REPORT_PATH}?projectId=p1&sessionId=s1`);
+  assert.equal(foreign.code, 200);
+  assert.equal((foreign.body as unknown as ContextReport).measured, undefined, "a known-valid chat of another Space reads as absent");
+  assert.equal((foreign.body as unknown as ContextReport).profileId, "full");
+
+  const plain = await call(space("space-a", "member"), "GET", `${CONTEXT_REPORT_PATH}?projectId=${encodeURIComponent("bad id")}`);
+  assert.equal((seen.reports.at(-1) as { projectId?: string }).projectId, undefined, "a malformed id is dropped, not passed on");
+  assert.equal(plain.code, 200);
+});

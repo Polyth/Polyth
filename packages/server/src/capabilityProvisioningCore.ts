@@ -3,7 +3,7 @@
 import { createHash as createDigest } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { atomicWriteSync, redactSecrets } from "@polyth/plugins";
+import { atomicWriteSync, redactSecrets, type ContextSourceReport } from "@polyth/plugins";
 import type {
   AgentCapabilityContributionRegistry,
   AgentCapabilityDescriptor,
@@ -32,7 +32,13 @@ import {
   setCapabilityLaunchSink,
   setCapabilityReceiptSink,
 } from "@polyth/harness-runtime";
-import type { BehaviorService } from "./behavior.ts";
+import type { BehaviorSection, BehaviorService } from "./behavior.ts";
+import {
+  contextSourceReport,
+  MORE_TOOLS_ID,
+  moreToolsDescriptor,
+  type ContextSourceStates,
+} from "./contextSources.ts";
 import type { McpConfigService, McpProjectionState } from "./mcp.ts";
 import { AGENT_TOOLS_MCP_NAME, AGENT_TOOLS_MCP_PATH, agentToolsShellLaunchers, type AgentToolBridge } from "./agentTools.ts";
 
@@ -40,6 +46,9 @@ export interface InstructionProvisionState {
   provisioned: boolean;
   contributions: string[];
   verification?: "applied" | "unverifiable";
+  /** Identity of the behavior text this target actually receives, present
+   *  only when a context-source policy left sections out of the global text. */
+  effective?: { revision: string; digest: string };
 }
 
 /** Physical-runtime create paths must reconcile through an exact registry
@@ -63,7 +72,10 @@ export interface CapabilityProvisioningController {
   reconcileSpace(space: { spaceId: string }): Promise<HarnessCapabilityStatusDto[]>;
   reconcileAllActiveTargets(): Promise<HarnessCapabilityStatusDto[]>;
   status(context: HarnessContext, harnessId?: string): HarnessCapabilityStatusDto[];
-  desired(context: HarnessContext): Promise<AgentCapabilityDescriptor[]>;
+  /** What a target receives after the context-source policy; name the
+   *  harness when the policy may differ by harness. */
+  desired(context: HarnessContext, harnessId?: string): Promise<AgentCapabilityDescriptor[]>;
+  contextReport(context: HarnessContext, harnessId?: string): Promise<ContextSourceReport[]>;
   acknowledge(receipt: HarnessCapabilityApplicationReceipt): void;
   captureLaunch(input: {
     spaceId: string;
@@ -315,6 +327,9 @@ export function createCapabilityProvisioningController(opts: {
    *  grant file per local chat (`grants/`). Without it the shell has no tools. */
   shellToolsDir?: string;
   contributionAllowed?: (owner: string, context: HarnessContext) => boolean;
+  /** The context-source policy (`CONTEXT_SOURCES`). Absent or without an
+   *  installed policy, every source is delivered. */
+  contextSources?: Pick<ContextSourceStates, "section" | "capability" | "active">;
   /** Generic physical-runtime restart hook. Shared code never chooses a harness. */
   onCapabilityRestartRequired?: (input: {
     context: HarnessContext;
@@ -635,12 +650,40 @@ export function createCapabilityProvisioningController(opts: {
     return records;
   };
 
-  const desired = async (
+  type ToolDescriptor = Extract<AgentCapabilityDescriptor, { kind: "tool" }>;
+  const sortDescriptors = <T extends AgentCapabilityDescriptor>(descriptors: T[]): T[] =>
+    descriptors.sort((a, b) => rankId(a.id).localeCompare(rankId(b.id)) || a.id.localeCompare(b.id));
+  const sourceScope = (context: HarnessContext, harnessId?: string) => ({
+    spaceId: context.spaceId,
+    projectId: context.projectId,
+    ...(harnessId ? { harnessId } : {}),
+    ...(context.sessionId ? { sessionId: context.sessionId } : {}),
+  });
+  /** Which behavior sections a target keeps; undefined while no policy is set,
+   *  so the unfiltered path stays exactly the global text. */
+  const keepSection = (context: HarnessContext, harnessId?: string): ((section: BehaviorSection) => boolean) | undefined => {
+    const sources = opts.contextSources;
+    if (!sources?.active()) return undefined;
+    const scope = sourceScope(context, harnessId);
+    return (section) => sources.section(section, scope) !== "off";
+  };
+  /** Lazy tools reach the model through one stand-in tool. */
+  const withMoreTools = (items: AgentCapabilityDescriptor[], lazy: readonly ToolDescriptor[]): AgentCapabilityDescriptor[] => {
+    if (!lazy.length) return items;
+    const standIn = moreToolsDescriptor(lazy);
+    return sortDescriptors([...items, { ...standIn, revision: semanticCapabilityRevision(standIn) }]);
+  };
+
+  /** One target's capability set. `all` is before the context-source policy
+   *  (what a report sizes); `items` is what the policy keeps in the prompt;
+   *  `lazy` are the agent tools it keeps callable but unlisted. */
+  const desiredParts = async (
     context: HarnessContext,
     mcpSnapshot?: McpProjectionState,
-  ): Promise<AgentCapabilityDescriptor[]> => {
+    harnessId?: string,
+  ): Promise<{ all: AgentCapabilityDescriptor[]; items: AgentCapabilityDescriptor[]; lazy: ToolDescriptor[] }> => {
     const descriptors: AgentCapabilityDescriptor[] = [];
-    const text = await opts.behavior.effectiveText();
+    const text = await opts.behavior.effectiveText(keepSection(context, harnessId));
     descriptors.push({
       id: instructionId,
       kind: "instruction",
@@ -689,7 +732,28 @@ export function createCapabilityProvisioningController(opts: {
     }
     descriptors.push(...opts.contributions.resolve(context).filter((descriptor) =>
       descriptor.owner === "polyth" || opts.contributionAllowed?.(descriptor.owner, context) !== false));
-    return descriptors.sort((a, b) => rankId(a.id).localeCompare(rankId(b.id)) || a.id.localeCompare(b.id));
+    const all = sortDescriptors(descriptors);
+    const sources = opts.contextSources;
+    if (!sources?.active()) return { all, items: all, lazy: [] };
+    const scope = sourceScope(context, harnessId);
+    const items: AgentCapabilityDescriptor[] = [];
+    const lazy: ToolDescriptor[] = [];
+    for (const descriptor of all) {
+      // The behavior text is filtered section by section above.
+      const state = descriptor.id === instructionId ? "on" : sources.capability(descriptor, scope);
+      if (state === "on") items.push(descriptor);
+      else if (state === "lazy" && descriptor.kind === "tool") lazy.push(descriptor);
+    }
+    return { all, items, lazy };
+  };
+
+  const desired = async (
+    context: HarnessContext,
+    mcpSnapshot?: McpProjectionState,
+    harnessId?: string,
+  ): Promise<AgentCapabilityDescriptor[]> => {
+    const parts = await desiredParts(context, mcpSnapshot, harnessId);
+    return withMoreTools(parts.items, parts.lazy);
   };
 
   const unsupportedResult = (items: AgentCapabilityDescriptor[], reason: string): HarnessCapabilityRecord[] =>
@@ -733,6 +797,7 @@ export function createCapabilityProvisioningController(opts: {
     let lifetime: HarnessCapabilityTargetLifetime = "session";
     let target = targetOf(context, provider.descriptor.id, lifetime);
     let items: AgentCapabilityDescriptor[] = [];
+    let lazyTools: ToolDescriptor[] = [];
     let planned: ReturnType<typeof planHarnessCapabilities>["items"] = [];
     try {
       const support = provider.provisioner ? await provider.provisioner.support(context) : undefined;
@@ -753,7 +818,9 @@ export function createCapabilityProvisioningController(opts: {
           lifetime === "session" ? applyContext.sessionId : undefined,
         )
         : undefined;
-      items = (await desired(applyContext, mcpSnapshot)).filter((item) => targetsHarness(item, provider.descriptor));
+      const parts = await desiredParts(applyContext, mcpSnapshot, provider.descriptor.id);
+      lazyTools = parts.lazy.filter((item) => targetsHarness(item, provider.descriptor));
+      items = withMoreTools(parts.items.filter((item) => targetsHarness(item, provider.descriptor)), lazyTools);
       const desiredRevision = desiredBundleRevision(items);
       if (!provider.provisioner || !support) {
         const next = unsupportedResult(items, "Harness has no capability provisioner");
@@ -778,7 +845,9 @@ export function createCapabilityProvisioningController(opts: {
       if (toolItems.length && mcpSupport && (!context.remote || mcpSupport.remote === true) && opts.tools && opts.toolsEndpoint) {
         const tools = toolItems.map((item) => item.capability)
           .filter((item): item is Extract<AgentCapabilityDescriptor, { kind: "tool" }> => item.kind === "tool");
-        const revision = desiredBundleRevision(tools);
+        // Lazy tools are callable only where their stand-in was delivered.
+        const granted = tools.some((tool) => tool.id === MORE_TOOLS_ID) ? lazyTools : [];
+        const revision = desiredBundleRevision([...tools, ...granted]);
         const stagedLease = upsertStagedLease(targetKey, desiredRevision);
         let token = stagedLease.toolToken;
         const existing = token ? activeTokens.get(token) : undefined;
@@ -792,6 +861,7 @@ export function createCapabilityProvisioningController(opts: {
             harnessId: provider.descriptor.id,
             ...(toolScope === "session" && applyContext.sessionId ? { sessionId: applyContext.sessionId } : {}),
             tools,
+            ...(granted.length ? { lazyTools: granted } : {}),
           }).token;
           stagedLease.toolToken = token;
           activeTokens.set(token, { revision, targetKey });
@@ -866,7 +936,7 @@ export function createCapabilityProvisioningController(opts: {
         ? (ctx, keepRevisions) => provider.provisioner!.release!(ctx, { keepRevisions }) : undefined);
       target = targetOf(context, provider.descriptor.id, lifetime);
       if (!items.length) {
-        try { items = (await desired(context)).filter((item) => targetsHarness(item, provider.descriptor)); } catch { items = []; }
+        try { items = (await desired(context, undefined, provider.descriptor.id)).filter((item) => targetsHarness(item, provider.descriptor)); } catch { items = []; }
       }
       const desiredRevision = desiredBundleRevision(items);
       const reason = sanitize({
@@ -1160,7 +1230,17 @@ export function createCapabilityProvisioningController(opts: {
   };
 
   const instructionState = async (context: HarnessContext, harnessId?: string): Promise<InstructionProvisionState> => {
-    const desiredRevision = capabilityRevision(await opts.behavior.effectiveText());
+    const keep = keepSection(context, harnessId);
+    const text = await opts.behavior.effectiveText(keep);
+    const desiredRevision = capabilityRevision(text);
+    // Only a text the policy actually shortened gets its own identity; the
+    // global one is the behavior service's.
+    const effective = keep && text !== await opts.behavior.effectiveText()
+      ? (() => {
+        const digest = createDigest("sha256").update(text, "utf8").digest("hex");
+        return { revision: digest.slice(0, 12), digest };
+      })()
+      : undefined;
     const rows = statuses.filter((row) => {
       if (row.target.spaceId !== context.spaceId || row.target.projectId !== context.projectId) return false;
       if (harnessId && row.target.harnessId !== harnessId) return false;
@@ -1183,7 +1263,39 @@ export function createCapabilityProvisioningController(opts: {
         && (row.status === "applied" || row.status === "unverifiable")
         && row.appliedRevision === desiredRevision).map((row) => row.capabilityId),
       ...(live && (record.status === "applied" || record.status === "unverifiable") ? { verification: record.status } : {}),
+      ...(effective ? { effective } : {}),
     };
+  };
+
+  /** Sizes and policy states of everything Polyth adds for one target. Skills
+   *  count as inline only for a harness that carries them in its prompt text. */
+  const contextReport = async (context: HarnessContext, harnessId?: string): Promise<ContextSourceReport[]> => {
+    const provider = harnessId
+      ? opts.harnesses.providers().find((item) => item.descriptor.id === harnessId)
+      : undefined;
+    const parts = await desiredParts(context, undefined, harnessId);
+    let skills: "listed" | "inline" = "listed";
+    if (provider?.provisioner) {
+      try {
+        const mode = (await provider.provisioner.support(context)).kinds.skill?.modes
+          .find((item) => item !== "unsupported");
+        if (mode === "prompt") skills = "inline";
+      } catch {
+        // An unreachable harness still gets a report; skills count as listed.
+      }
+    }
+    const states = opts.contextSources;
+    return contextSourceReport({
+      sections: await opts.behavior.sections(),
+      descriptors: parts.all.filter((item) =>
+        item.id !== instructionId && (!provider || targetsHarness(item, provider.descriptor))),
+      scope: sourceScope(context, harnessId),
+      states: {
+        section: (section, scope) => states?.section(section, scope) ?? "on",
+        capability: (descriptor, scope) => states?.capability(descriptor, scope) ?? "on",
+      },
+      skills,
+    });
   };
 
   const reconcileRemembered = async (
@@ -1253,7 +1365,8 @@ export function createCapabilityProvisioningController(opts: {
           };
         });
     },
-    desired: (context) => desired(context),
+    desired: (context, harnessId) => desired(context, undefined, harnessId),
+    contextReport,
     acknowledge,
     captureLaunch,
     releaseLaunch,

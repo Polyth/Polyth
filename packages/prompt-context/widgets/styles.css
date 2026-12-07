@@ -1,0 +1,54 @@
+/* Context settings page and the composer context-card line. Only layout that
+   the shared settings parts do not provide; colours come from tokens. */
+.context-settings__bar {
+  display: flex;
+  block-size: 6px;
+  margin-block: var(--space-2) var(--space-1);
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-overlay-strong);
+}
+.context-settings__bar > span { min-inline-size: 0; }
+.context-settings__bar > [data-part="prompt"] { background: var(--accent); }
+.context-settings__bar > [data-part="demand"] { background: var(--accent-line); }
+.context-settings__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.context-settings__legend > li { display: flex; align-items: baseline; gap: var(--space-2); }
+.context-settings__legend strong { font-variant-numeric: tabular-nums; }
+.context-settings__swatch {
+  inline-size: 8px;
+  block-size: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--surface-overlay-strong);
+}
+.context-settings__swatch[data-part="prompt"] { background: var(--accent); }
+.context-settings__swatch[data-part="demand"] { background: var(--accent-line); }
+.context-settings__note { margin: var(--space-2) 0 0; color: var(--muted); }
+.context-settings__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.context-settings__group-value { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* One line in the composer context card (composer.context.details), under the
+   memory and cache lines. */
+.context-card {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  margin: var(--space-3) var(--space-2) var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--surface-divider);
+}
+.context-card__open {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  cursor: pointer;
+}

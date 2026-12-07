@@ -35,8 +35,20 @@ const NATIVE_SCHEDULING_TOOLS = ["ScheduleWakeup", "CronCreate", "CronDelete", "
  *  todos in the timeline, status and island, and its todo rule names them, so
  *  without the opt-in the agent has to ToolSearch for the deferred
  *  `polyth_todo` MCP tool first. An operator's explicit value wins. */
-export function claudeChildEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
-    return env.CLAUDE_CODE_ENABLE_TODO_TOOLS === undefined ? { ...env, CLAUDE_CODE_ENABLE_TODO_TOOLS: "true" } : env;
+export function claudeChildEnv(
+    env: Record<string, string | undefined>,
+    launch: { claudeAiConnectors?: boolean } = {},
+): Record<string, string | undefined> {
+    return {
+        ...env,
+        ...(env.CLAUDE_CODE_ENABLE_TODO_TOOLS === undefined ? { CLAUDE_CODE_ENABLE_TODO_TOOLS: "true" } : {}),
+        // Claude Code fetches the account's claude.ai connectors itself and
+        // lists every one of their tools; this is its documented per-session
+        // opt-out. An operator's explicit value wins.
+        ...(launch.claudeAiConnectors === false && env.ENABLE_CLAUDEAI_MCP_SERVERS === undefined
+            ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" }
+            : {}),
+    };
 }
 /** A `/compact` reports its outcome in a status message; the CLI's closing
  *  `result` normally follows at once. Stop waiting for it after this long. */
@@ -321,8 +333,10 @@ export interface ClaudeLaunchPreferences {
     inheritSkills: boolean;
     /** Inherited skills that stay hidden from the model and the slash menu. */
     mutedSkills: readonly string[];
+    /** Let Claude Code fetch the account's claude.ai connectors. Absent means yes. */
+    claudeAiConnectors?: boolean;
 }
-export const DEFAULT_CLAUDE_LAUNCH_PREFERENCES: ClaudeLaunchPreferences = { promptSuggestions: true, inheritSkills: false, mutedSkills: [] };
+export const DEFAULT_CLAUDE_LAUNCH_PREFERENCES: ClaudeLaunchPreferences = { promptSuggestions: true, inheritSkills: false, mutedSkills: [], claudeAiConnectors: true };
 
 /** The pinned Agent SDK's Settings type predates Claude Code's session-scoped
  * `ultracode` flag. The CLI accepts it through the same settings layer, so the
@@ -780,7 +794,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                     promptSuggestions: preferences.promptSuggestions,
                     spawnClaudeCodeProcess(options) {
                         const args = protectClaudeMcpConfigArgs(context, options.args, protectedMcpConfigFiles);
-                        const child = authority.spawn(options.command, args, { cwd: options.cwd, env: withLaunchEnv(claudeChildEnv(options.env), context), signal: options.signal });
+                        const child = authority.spawn(options.command, args, { cwd: options.cwd, env: withLaunchEnv(claudeChildEnv(options.env, preferences), context), signal: options.signal });
                         // Drained as before; only a bounded tail is kept.
                         child.stderr!.on("data", (chunk: Buffer | string) => {
                             stderrTail = (stderrTail + String(chunk)).slice(-STDERR_TAIL_CHARS);

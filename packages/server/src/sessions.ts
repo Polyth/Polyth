@@ -1011,6 +1011,8 @@ export function createSessionService(deps: {
     provisioned: boolean;
     contributions?: string[];
     verification?: "applied" | "unverifiable";
+    /** Set when this target's behavior text is shorter than the global one. */
+    effective?: { revision: string; digest: string };
   }>;
   /** Guarded local/remote read of a workspace-root AGENTS.md. Missing returns
    * null; malformed, oversized, or escaping files reject before admission. */
@@ -8894,13 +8896,16 @@ export function createSessionService(deps: {
       const live = snapshot === true || (typeof snapshot === "object" && snapshot.provisioned);
       const contributions = typeof snapshot === "object" ? snapshot.contributions : undefined;
       const verification = typeof snapshot === "object" ? snapshot.verification : undefined;
-      if (cur && live && behaviorLogged.get(sessionId) !== cur.revision) {
+      // A context-source policy may deliver this chat a shorter text than the
+      // global one; the event names the text that was actually applied.
+      const applied = (typeof snapshot === "object" ? snapshot.effective : undefined) ?? cur;
+      if (applied && cur && live && behaviorLogged.get(sessionId) !== applied.revision) {
         await appendAndBroadcast(sessionId, "behavior/instructions-applied", {
-          revision: cur.revision, digest: cur.digest, scope: "global",
+          revision: applied.revision, digest: applied.digest, scope: "global",
           ...(contributions?.length ? { contributions } : {}),
           ...(verification ? { verification } : {}),
         }, { ignorable: true });
-        behaviorLogged.set(sessionId, cur.revision);
+        behaviorLogged.set(sessionId, applied.revision);
       }
     }
     const firstTurnOfRuntimeLeg = proj.runtimeLeg
