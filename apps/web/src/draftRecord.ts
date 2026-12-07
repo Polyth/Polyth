@@ -28,6 +28,21 @@ export interface ScopedDraftRecord {
   nativeStaged?: NativeStagedAttachment[];
   /** Recent unsent new-chat drafts shelved by an explicit New Chat action. */
   previousNewSessionDrafts?: RecoverableNewSessionDraft[];
+  /** New chat only: the text and pills are the recovery copy of a first send
+   *  whose create was keyed with `operationId`. It survives a reload so the
+   *  page can ask the server what became of that create before it offers the
+   *  words as an unsent draft (store.ts `holdNewSessionSend`). It stands only
+   *  while the record still holds exactly what was sent. */
+  sending?: SendingNewSessionDraft;
+}
+
+export interface SendingNewSessionDraft {
+  operationId: string;
+  text: string;
+  /** Attachment ids joined by a newline, in order. */
+  attachmentIds: string;
+  /** Wall clock of the Send. */
+  at: number;
 }
 
 export interface RecoverableNewSessionDraft {
@@ -126,6 +141,14 @@ function parseRecord(raw: string | null): ScopedDraftRecord {
         ? { chatMentions: value.chatMentions.filter(isChatMentionRef).slice(-MAX_DRAFT_CHAT_MENTIONS) }
         : {}),
       ...(value.seed && typeof value.seed.key === "string" && typeof value.seed.seedText === "string" ? { seed: value.seed } : {}),
+      ...(value.sending && typeof value.sending.operationId === "string" && value.sending.operationId
+        && typeof value.sending.text === "string" && typeof value.sending.attachmentIds === "string"
+        && typeof value.sending.at === "number"
+        ? { sending: {
+          operationId: value.sending.operationId, text: value.sending.text,
+          attachmentIds: value.sending.attachmentIds, at: value.sending.at,
+        } }
+        : {}),
       ...(Array.isArray(value.nativeStaged)
         ? { nativeStaged: value.nativeStaged.filter(validNativeStaged).slice(-MAX_NATIVE_STAGED) }
         : {}),
@@ -194,7 +217,7 @@ const persistScopedDraftRecord = (
 
 export function updateScopedDraftRecord(
   sessionId: string | null | undefined,
-  patch: Partial<Pick<ScopedDraftRecord, "text" | "seed" | "attachments" | "chatMentions" | "nativeStaged" | "previousNewSessionDrafts" | "dirty" | "serverUpdatedAt" | "conflict">>,
+  patch: Partial<Pick<ScopedDraftRecord, "text" | "seed" | "attachments" | "chatMentions" | "nativeStaged" | "previousNewSessionDrafts" | "sending" | "dirty" | "serverUpdatedAt" | "conflict">>,
   capturedScope?: PersistenceScope,
 ): ScopedDraftRecord {
   const targetScope = scope(sessionId, capturedScope);

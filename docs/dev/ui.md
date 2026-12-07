@@ -3477,6 +3477,37 @@ same key; anything else stays outcome-unknown. The input is never disabled
 while the chat starts; only Send is held until the new id is bound, then a
 follow-up is an ordinary send the server queues behind the first turn.
 
+**A first send owns its message:** from Send until the create settles, the
+stored new-chat record still holds the sent words as that send's recovery copy
+(a reload mid-create restores them), but in the page they are no longer an
+unsent draft (`holdNewSessionSend`, `store.ts`). Entering New chat meanwhile
+(its control, the shortcut, profile navigation, a metadata choice) starts
+empty, never shows the sent message again and does not promote a shelved draft
+over the copy; the start keeps running and the chat joins the list. When the
+create succeeds the copy is dropped unless the record was given newer words;
+when it fails the words return to the surface that sent them, or to the shelf
+of previous drafts when a fresh new chat is on screen. Send-and-hold (the
+draft chat) holds its message the same way.
+
+**A reload mid-create asks the server:** a first send that carries the turn
+chooses its create key up front and marks the new-chat record with it
+(`ScopedDraftRecord.sending`: key, sent text, attachment ids, time). The page
+that sent it never acts on the mark. A later page that finds it on a record
+still holding exactly what was sent keeps the words out of the composer and
+reconciles once (`interruptedFirstSend.ts`): `GET
+/api/sessions/create-operations/:key`, then the chat's first events. A chat
+whose `session/created` carries `start.firstTurnQueueId` owns the message: the
+copy is dropped and the chat opens if its empty new chat is still on screen
+(otherwise it is only listed). A bare chat (a server that ignored `start`), a
+failed create, a server without keyed creates, or nothing created within 20 s
+of the Send gives the words back; an unreachable server gives them back and
+keeps the mark for the next load. `absent` is retried inside that window
+because a create still running on the server (an isolated worktree) has no row
+yet. It is never a resend. Words typed while the answer is pending stay: the
+sent copy then goes to the shelf of previous drafts, or is dropped when the
+chat exists. An outcome-unknown failure in the sending page keeps the mark;
+any other settlement removes it. Send-and-hold carries no turn and no mark.
+
 **Start from a message:** "Start a new session from this answer" (response
 footer) and "…from this prompt" (prompt actions) open an unsent chat that
 already looks under way (`startSessionFromMessage`, `chatActionHandoffs.ts`):

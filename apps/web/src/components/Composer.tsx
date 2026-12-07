@@ -14,6 +14,7 @@ import {
   bindPendingSend,
   bindSessionSpawn,
   clearNewSessionDraft,
+  holdNewSessionSend,
   endPendingSend,
   finishSessionSpawn,
   getState,
@@ -111,6 +112,7 @@ import {
 } from "../composer/transcriptSpan.ts";
 import { activeToken, completeToken, hostPathQuery, shellCommand, type PromptToken } from "../composer/language.ts";
 import { isTransportFailure } from "../errorPresentation.ts";
+import { newLogicalOperationId } from "../mutationIntent.ts";
 import { copyErrorAction, errorReportText } from "../errorReport.ts";
 
 /** A new-chat failure keeps its short notice; "Copy error" carries the rest. */
@@ -3475,7 +3477,10 @@ function ComposerBody({
       projectId: string,
       activate: (id: string) => boolean,
       start?: SessionStartRequest,
+      // The create's key when the caller marked the new-chat record with it.
+      createKey?: string,
     ): Promise<StartSessionResult> => {
+      const keyed = start && createKey ? { clientOperationId: createKey } : {};
       if (start && (newSessionTarget.kind === "new-worktree" || newSessionTarget.kind === "branch")) {
         try {
           return await startWorktreeSession(projectId, newSessionTarget.kind === "branch"
@@ -3489,6 +3494,7 @@ function ComposerBody({
             ...(createPurpose ? { purpose: createPurpose } : {}),
             ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
             start,
+            ...keyed,
             precache: true,
             activate,
           });
@@ -3522,6 +3528,7 @@ function ComposerBody({
           ...(createPurpose ? { purpose: createPurpose } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
+          ...keyed,
           precache: true,
           activate,
         });
@@ -3557,6 +3564,7 @@ function ComposerBody({
           ...(createPurpose ? { purpose: createPurpose } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
+          ...keyed,
           precache: true,
           activate,
         });
@@ -3580,6 +3588,8 @@ function ComposerBody({
       const projectId = activeProjectId;
       const surface = sendSurfaceKey(null, projectId);
       markSendPending(surface, true);
+      // The message is this send's from here on (store.ts holdNewSessionSend).
+      const sentHold = holdNewSessionSend(projectId, reliabilityScopeAtSend);
       void (async () => {
         const created = await createNewChat(projectId, () => false);
         assertScopeStillCurrent();
@@ -3593,7 +3603,7 @@ function ComposerBody({
         const takeoffHere = scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend);
         const keptText = (takeoffHere ? inputRef.current?.getText() : undefined) || t;
         const takeoff = takeoffHere ? captureDraftTakeoff(inputRef.current?.element(), keptText) : null;
-        clearNewSessionDraft(projectId, reliabilityScopeAtSend);
+        sentHold.consume();
         if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
           clearAttachments(null);
         }
@@ -3623,6 +3633,7 @@ function ComposerBody({
           setNewChatError(transport || isMutationOutcomeUnknown(error)
             ? `${tr("composer.newChatNotConfirmed")}: ${tr("composer.newChatOutcomeUnknown")}`
             : friendlyError(tr("composer.couldNotSaveDraft"), error), error);
+          sentHold.release();
           // Hand the message back to the new chat it was taken from, unless
           // the person has moved on or typed something new there.
           const current = getState();
@@ -3638,7 +3649,10 @@ function ComposerBody({
             for (const attachment of atts) addAttachment(null, attachment);
           }
         })
-        .finally(() => markSendPending(surface, false));
+        .finally(() => {
+          sentHold.release();
+          markSendPending(surface, false);
+        });
     } else if (activeProjectId && firstPeopleMessage) {
       // The chat exists first and holds the words as its draft, so nothing can
       // lose them; then the message goes, with no turn, and only then does the
@@ -3724,6 +3738,15 @@ function ComposerBody({
       });
       const spawnSurface = sendSurfaceKey(null, activeProjectId);
       markSendPending(spawnSurface, true);
+      // From here the stored new-chat words are this send's recovery copy,
+      // not an unsent draft: a New chat entered while the create is pending
+      // (its control, a shortcut, profile navigation) starts empty instead of
+      // showing the sent message again (store.ts holdNewSessionSend).
+      // A create that carries the first turn is keyed here, and the key marks
+      // the record: after a reload the page asks the server about this create
+      // instead of offering the sent words again (interruptedFirstSend.ts).
+      const createKey = command === null ? newLogicalOperationId() : undefined;
+      const sentHold = holdNewSessionSend(activeProjectId, reliabilityScopeAtSend, createKey);
       carriedStartInput.set(spawnInputKey(spawnRequestId), "");
       let created: string | undefined;
       let carriedDraft: string | undefined;
@@ -3785,7 +3808,7 @@ function ComposerBody({
           ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
           ...(seedMessage ? { seed: seedMessage } : {}),
         } : undefined;
-        const result = await createNewChatWith(activeProjectId, stillOnSpawnSurface, start);
+        const result = await createNewChatWith(activeProjectId, stillOnSpawnSurface, start, createKey);
         created = result.id;
         markCreatedAdmitting(created);
         assertScopeStillCurrent();
@@ -3804,7 +3827,7 @@ function ComposerBody({
           // The server owns the rest of the start: the prompt is queued
           // durably with the chat, so only local state follows the send.
           carryDraft(created);
-          clearNewSessionDraft(activeProjectId, reliabilityScopeAtSend);
+          sentHold.consume();
           if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
             clearAttachments(null);
           }
@@ -3830,8 +3853,8 @@ function ComposerBody({
           // durably before clearing its project-scoped recovery record.
           await flushClientPersistence();
         }
-        clearNewSessionDraft(activeProjectId, reliabilityScopeAtSend);
-        // clearNewSessionDraft updates persistence directly; clear the live
+        sentHold.consume();
+        // Clearing the record updates persistence directly; clear the live
         // hero entry too, or a later New Chat would resurrect the sent pill.
         if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
           clearAttachments(null);
@@ -3875,10 +3898,14 @@ function ComposerBody({
           // Restore only while still on the fresh-session surface — never into
           // another session's draft.
           const current = getState();
-          if (current.sessionSpawn?.requestId === spawnRequestId
-            && current.activeProjectId === activeProjectId
+          const onNewChat = current.activeProjectId === activeProjectId
             && current.activeSessionId === null
-            && scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
+            && scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend);
+          const onSpawnSurface = onNewChat && current.sessionSpawn?.requestId === spawnRequestId;
+          // A fresh new chat opened meanwhile keeps its own input; the failed
+          // message waits on its shelf of previous drafts instead.
+          sentHold.release(onNewChat && !onSpawnSurface, transport || isMutationOutcomeUnknown(error));
+          if (onSpawnSurface) {
             startNewSession(activeProjectId, {
               draft: t,
               ...(newSessionIntent?.title ? { title: newSessionIntent.title } : {}),
@@ -3888,6 +3915,7 @@ function ComposerBody({
           }
         })
         .finally(() => {
+          sentHold.release();
           carriedStartInput.delete(spawnInputKey(spawnRequestId));
           finishSessionSpawn(spawnRequestId);
           markSendPending(spawnSurface, false);

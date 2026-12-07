@@ -48,6 +48,7 @@ import { shouldRefreshRuntimeFeatures } from "./runtimeFeaturesSync.ts";
 import { flushClientPersistence, type PersistenceScope } from "./clientPersistence.ts";
 import { hydrateLocalMutationIntent, loadLocalMutationIntent, reconcileLocalMutationIntent, submitDirectPrompt } from "./mutationIntent.ts";
 import { createSessionWithRecovery } from "./sessionCreateRecovery.ts";
+import { reconcileInterruptedFirstSend } from "./interruptedFirstSend.ts";
 import { isNativeMobile, isPolythLinkLoopbackOrigin } from "@polyth/mobile/runtime";
 import { isLinkClientPage, returnToConnectionHub } from "./nativeConnections.ts";
 import { loadScopedDraftRecord, scopedDraftCacheKey, updateScopedDraftRecord, type ScopedDraftRecord } from "./draftRecord.ts";
@@ -868,6 +869,24 @@ let firstScreen: Promise<void> | null = null;
 export function firstScreenRestored(): Promise<void> {
   return firstScreen ?? Promise.resolve();
 }
+
+// A reload during a first send leaves a marked new-chat record; the page that
+// finds it asks the server what became of that create (interruptedFirstSend.ts).
+store.setInterruptedNewSessionSendReconciler((send) => {
+  void reconcileInterruptedFirstSend(send, {
+    status: (operationId) => api.sessionCreateOperation(operationId),
+    firstEvents: (sessionId, beforeSeq) => api.getEvents(sessionId, 0, { beforeSeq, prefetch: true }),
+    settle: store.settleInterruptedNewSessionSend,
+    open: (sessionId, projectId) => {
+      void refreshSessions(projectId);
+      void openSession(sessionId).catch((error) => console.error("open of a chat created before the reload failed", error));
+    },
+    list: (projectId) => { void refreshSessions(projectId); },
+  }).catch((error) => {
+    console.error("interrupted first send could not be reconciled", error);
+    store.settleInterruptedNewSessionSend(send, "restore", false);
+  });
+});
 
 export function init(): Promise<void> {
   bootReadsAt ??= typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -2285,6 +2304,9 @@ interface CreateSessionOptions {
   worktreePath?: string;
   /** What the chat does once it exists, sent with the create (one request). */
   start?: SessionStartRequest;
+  /** The create's key, chosen by a caller that must be able to ask about this
+   *  create after a reload (`holdNewSessionSend`). Default: a fresh one. */
+  clientOperationId?: string;
   /** Start loading the chat without waiting for its initial replay. */
   precache?: boolean;
   /** Decided once the id is authoritative: open the new chat (default) or
@@ -2313,6 +2335,8 @@ export interface IsolatedSessionOptions {
   sourceSessionId?: string;
   /** As for `createSession`. */
   start?: SessionStartRequest;
+  /** As for `createSession`. */
+  clientOperationId?: string;
   precache?: boolean;
   activate?: (sessionId: string) => boolean;
   /** As for `createSession`. An isolated chat is created by the server's
@@ -2361,7 +2385,7 @@ export async function startIsolatedSessionWithStart(
   projectId: string,
   opts: IsolatedSessionOptions = {},
 ): Promise<StartSessionResult> {
-  const { precache = false, activate, personDefaultHarnessId, start, ...requested } = opts;
+  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, ...requested } = opts;
   const input: typeof requested = personDefaultHarnessId
     ? { ...withoutRoute(requested), harness: { mode: "pinned", harnessId: personDefaultHarnessId } }
     : requested;
@@ -2388,6 +2412,7 @@ export async function startIsolatedSessionWithStart(
       create: (clientOperationId) => api.createIsolatedSession({ ...isolated, clientOperationId }),
       status: (clientOperationId) => api.sessionCreateOperation(clientOperationId),
       ...(start ? { resendWhenCreated: true } : {}),
+      ...(createKey ? { newOperationId: () => createKey } : {}),
     });
   } catch (error) {
     cleanupFailedStartupSessionFromError(error);
@@ -2493,7 +2518,7 @@ export async function createSession(projectId: string, opts: CreateSessionOption
 
 /** `createSession` that also answers whether the server took `start`. */
 export async function createSessionWithStart(projectId: string, opts: CreateSessionOptions = {}): Promise<StartSessionResult> {
-  const { precache = false, activate, personDefaultHarnessId, start, ...requested } = opts;
+  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, ...requested } = opts;
   const input: typeof requested = personDefaultHarnessId ? withoutRoute(requested) : requested;
   const project = store.getState().projectRegistry.projects.find((candidate) => candidate.id === projectId);
   const { model, agent } = personDefaultHarnessId ? {} : compatibleCreationDefaults(project, opts);
@@ -2534,6 +2559,7 @@ export async function createSessionWithStart(projectId: string, opts: CreateSess
       }),
       status: (clientOperationId) => api.sessionCreateOperation(clientOperationId),
       ...(start ? { resendWhenCreated: true } : {}),
+      ...(createKey ? { newOperationId: () => createKey } : {}),
     });
   } catch (error) {
     cleanupFailedStartupSessionFromError(error);
@@ -2561,7 +2587,7 @@ export async function startWorktreeSession(
   target: StartWorktreeSessionInput["target"],
   opts: Omit<CreateSessionOptions, "worktreePath"> = {},
 ): Promise<StartSessionResult> {
-  const { precache = false, activate, personDefaultHarnessId, start, ...requested } = opts;
+  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, ...requested } = opts;
   const input: typeof requested = personDefaultHarnessId ? withoutRoute(requested) : requested;
   const project = store.getState().projectRegistry.projects.find((candidate) => candidate.id === projectId);
   const { model, agent } = personDefaultHarnessId ? {} : compatibleCreationDefaults(project, opts);
@@ -2579,6 +2605,7 @@ export async function startWorktreeSession(
       }),
       status: (clientOperationId) => api.sessionCreateOperation(clientOperationId),
       ...(start ? { resendWhenCreated: true } : {}),
+      ...(createKey ? { newOperationId: () => createKey } : {}),
     });
   } catch (error) {
     cleanupFailedStartupSessionFromError(error);

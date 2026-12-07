@@ -129,7 +129,7 @@ test("the composer flies a kept draft and says what happened only once it is kep
     "an open chat's copy flies only once the server holds the draft");
   assert.match(existing, /announceDraftKept\(target, keptText, false\)/);
   const created = composer.slice(composer.indexOf("} else if (activeProjectId && parkAsDraft) {"), composer.indexOf("} else if (activeProjectId && firstPeopleMessage) {"));
-  assert.match(created, /const takeoff = takeoffHere \? captureDraftTakeoff\(inputRef\.current\?\.element\(\), keptText\) : null;\s*clearNewSessionDraft\(/,
+  assert.match(created, /const takeoff = takeoffHere \? captureDraftTakeoff\(inputRef\.current\?\.element\(\), keptText\) : null;\s*sentHold\.consume\(\);/,
     "a new chat's takeoff is read before the composer lets go of the text");
   assert.match(created, /flyDraft\(takeoff, created, \{ waitForRow: true \}\)/, "and waits a few frames for the new row");
   assert.match(created, /await landed;\s*announceDraftKept\(created, keptText, true\);/, "the words follow the landing");
