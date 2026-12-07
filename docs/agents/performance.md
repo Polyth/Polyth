@@ -152,6 +152,53 @@ responses still loading when a page closes — let the warm-up load finish
 (≥ 12 s through the proxy). The Resource Timing buffer holds 250 entries, so a
 boot list read from it silently misses late requests.
 
+## Notification tap to chat
+
+Contract: [where a tap goes](../mobile/platform-behavior.md#notifications) and
+the read order of a tapped launch described there.
+Workload (2026-12-06): agent-beta, one project with 63 chats; the tapped chat
+has about 3000 events (its newest 400 are 106 KB on the wire), the remembered
+chat is another one. Headless Chromium 390×844 with the native path switched
+on by a Capacitor stub (the push registration's two server calls stubbed as
+round trips), warm HTTP cache in one context, a node TCP proxy adding the
+delay each way, loaded 4-CPU ARM host. A run loads
+`/?nativePushOpen=<notification id>` and stops when the launch veil is gone
+with the chat's rows on screen. Control is a plain launch with that chat
+remembered. Medians of n=7, before measured twice:
+
+| Scenario, delay each way | Before | After |
+| --- | --- | --- |
+| Tap, 150 ms: chat visible | 4946 / 5005 ms | 3950 ms |
+| Tap, 150 ms: chat's rows in the DOM | 4106 / 4096 ms | 2341 ms |
+| Tap, 50 ms: chat visible | 5513 / 4943 ms | 2921 ms |
+| Tap, 0 ms: chat visible | 5600 / 4357 ms | 2507 ms |
+| Control, 150 ms: chat visible | 3395 / 3345 ms | 2828 ms |
+| Control, 0 ms: chat visible | 4598 / 2973 ms | 3186 ms |
+
+At 150 ms the runs of one build stay within 10% of each other; at 0 ms the two
+"before" runs of the same build differ by up to 55% (host load), so the
+zero-delay control row shows no measurable change, not a regression.
+
+What dominated before, at 150 ms each way: the push registration's two round
+trips ran one after the other and held the launch (600 ms); the inbox row was
+read only after that; and the chat's two reads were then asked for behind
+about 25 launch reads on six connections, waiting 1.1 s for one. Four tail
+warms for navigator rows were among the reads in front of them. Once the chat
+was restored, the veil waited the packages' 0.6 s again.
+
+Still there: the veil's own lift takes 0.6–0.8 s on this host, and after the
+chat is restored the reveal waits for the screen to stop changing, which the
+chat's follow-up reads (queue, features, runtime catalog, commands, each one
+more wait for a connection) keep it from doing for about 0.3 s. A launch
+issues several reads twice (`/api/spaces` three times, `/api/git/status`
+three times, `/api/auth/me`, the queue, the runtime catalog); each takes a
+connection for a round trip.
+
+Not device-verified. On the phone the page's connections end at the Link
+loopback proxy, so opening one costs no round trip (the rig pays one per new
+connection), and the native app bundles the shell, so it needs an app build to
+carry these changes.
+
 ## Phone: opening a chat that has photos
 
 Workload (2026-11-05): agent-beta, the real `polyth-link-host` and

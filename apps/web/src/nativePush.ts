@@ -1,6 +1,6 @@
 import { activeBrowserAccountId } from "./accountStorage.ts";
 import { hydrateClientRecord, writeClientPreference } from "./clientPersistence.ts";
-import { focusSession } from "./init.ts";
+import { focusSession, preloadSessionOpen } from "./init.ts";
 import { clientAccountPersistenceScope } from "./reliabilityContext.ts";
 import {
   NATIVE_PUSH_OPEN_EVENT,
@@ -17,6 +17,7 @@ import {
   type NativePushStatus,
 } from "@polyth/mobile/native";
 import {
+  NATIVE_PUSH_HEAD_START_MS,
   landedNativePushOpen,
   nativePushTaps,
   offerNativePushBootTarget,
@@ -57,9 +58,9 @@ function controller() {
   );
 }
 
-async function authoritativeStatus(): Promise<NativePushStatus> {
+async function authoritativeStatus(read: () => Promise<NativePushStatus> = () => controller().status()): Promise<NativePushStatus> {
   try {
-    const status = await controller().status();
+    const status = await read();
     setNativePushAuthoritativeProjection(status.state === "enabled");
     return status;
   } catch (error) {
@@ -122,16 +123,18 @@ export async function disableNativePushForCurrentAccount(): Promise<NativePushSt
 export async function reconcileNativePushForeground(active: boolean): Promise<void> {
   if (!nativePushAvailable()) return;
   const current = activeBrowserAccountId();
-  await controller().setForeground({ accountId: current }, active);
   // Leaving the foreground does not end the registration: the server keeps
   // pushing to this phone. The native side answers "disabled" for a page that
   // is not its foreground account, so reading the status here switched the
   // page's own local notifications back on, and a task that ended before iOS
   // suspended the page was announced twice (the push and a local copy).
-  if (!active) return;
+  if (!active) {
+    await controller().setForeground({ accountId: current }, false);
+    return;
+  }
   // Status must be refreshed after the native foreground mapping is set;
   // after a process restart the initial status is deliberately disabled.
-  await authoritativeStatus();
+  await authoritativeStatus(() => controller().resumeForeground({ accountId: current }));
   void syncNotificationSounds();
 }
 
@@ -215,15 +218,40 @@ export async function claimNativePushOpenAtBoot(): Promise<void> {
   landedOpen = await claimNativePushOpen({ accountId: activeBrowserAccountId() }).catch(() => undefined);
 }
 
-/** Called right before boot restoration. With this device's registration
- *  already confirmed, the tap's inbox row is read while the launch loads, and
- *  the launch lands on that chat instead of the remembered one. */
-export function startNativePushOpen(): void {
+/** The inbox row of the tap this launch landed with, read once. Only with this
+ *  device's registration already confirmed: the inbox is never read on the
+ *  word of a landing address alone. The launch lands on the row's chat
+ *  instead of the remembered one, and that chat's own reads start the moment
+ *  the row names it, not when boot restoration gets to it. */
+function tappedRecord(): Promise<InboxRecord> | undefined {
   const id = landedOpen;
-  if (!id || !nativePushAvailable() || !nativePushLocalProjectionEnabled()) return;
+  if (!id || !nativePushAvailable() || !nativePushLocalProjectionEnabled()) return undefined;
+  if (earlyRecord?.id === id) return earlyRecord.record;
   const record = inboxRecord(id);
   earlyRecord = { id, record };
   offerNativePushBootTarget(record.then((row) => typeof row === "object" ? row.sessionId : undefined));
+  void record.then((row) => { if (typeof row === "object") preloadSessionOpen(row.sessionId); });
+  return record;
+}
+
+/** Called right before boot restoration: a tap claimed for a page that was
+ *  loaded again has its inbox row read while the launch loads. */
+export function startNativePushOpen(): void {
+  tappedRecord();
+}
+
+/** Called with the registration confirmed, before the launch starts its own
+ *  reads. The phone's page has six connections to its server and the launch
+ *  fills them several times over; asked for behind those reads, the tapped
+ *  chat waited three or four round trips for a connection. So the launch
+ *  gives the inbox row a short head start, and the chat's record and newest
+ *  window are in line ahead of everything else. A row slower than the head
+ *  start changes nothing: the launch goes on and the chat follows it. */
+export async function headStartNativePushOpen(
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<void> {
+  const record = tappedRecord();
+  if (record) await Promise.race([record.catch(() => undefined), wait(NATIVE_PUSH_HEAD_START_MS)]);
 }
 
 let listening = false;

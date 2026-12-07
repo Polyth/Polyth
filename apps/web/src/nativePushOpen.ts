@@ -31,6 +31,11 @@ export function withoutNativePushOpen(href: string): string | undefined {
  *  chat shows first and the tap moves to its own once the answer arrives. */
 export const NATIVE_PUSH_BOOT_WAIT_MS = 1_200;
 
+/** How long a tapped launch holds its own reads back for the inbox row of the
+ *  tap, so the chat's reads go out first (`headStartNativePushOpen`). One
+ *  round trip on a slow mobile link; past it the launch stops waiting. */
+export const NATIVE_PUSH_HEAD_START_MS = 600;
+
 let bootTarget: Promise<string | undefined> | undefined;
 
 /** The chat a tapped notification names, for boot restoration to land on.

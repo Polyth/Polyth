@@ -50,15 +50,25 @@ test("a settled workspace is revealed once it has stopped changing", () => {
 test("the veil waits for the session, the synced theme, packages and critical reads", () => {
   assert.equal(decideLaunchReveal(ready({ hydratedAt: null }), 2_000).reveal, false);
   assert.equal(decideLaunchReveal(ready({ settingsSettled: false }), 2_000).reveal, false);
-  const packages = decideLaunchReveal(ready({ packagesSettled: false }), 1_500);
+  const packages = decideLaunchReveal(ready({ packagesSettled: false, committedAt: 1_000 }), 1_500);
   assert.deepEqual(packages, { reveal: false, wakeAt: 1_000 + T.packagesGraceMs });
   const held = decideLaunchReveal(ready({ holds: 1 }), 1_500);
   assert.deepEqual(held, { reveal: false, wakeAt: 1_000 + T.holdsGraceMs });
 });
 
+test("packages get their time from when the workspace committed, not once more after a late first screen", () => {
+  // A tapped notification's chat: restored 900 ms after the workspace
+  // committed, with packages loading all that while.
+  const late = ready({ packagesSettled: false, committedAt: 400, hydratedAt: 1_300, lastChangeAt: 1_300 });
+  assert.deepEqual(decideLaunchReveal(late, 1_300 + T.quietMs), { reveal: true, reason: "settled" });
+  // Restored at once, they still hold the veil for their grace.
+  const early = ready({ packagesSettled: false, committedAt: 400, hydratedAt: 450, lastChangeAt: 450 });
+  assert.deepEqual(decideLaunchReveal(early, 450 + T.quietMs), { reveal: false, wakeAt: 400 + T.packagesGraceMs });
+});
+
 test("every wait is bounded: graces, the settle cap and the hard cap", () => {
   // A package or a read that never lands stops holding after its grace.
-  assert.equal(decideLaunchReveal(ready({ packagesSettled: false }), 1_000 + T.packagesGraceMs).reveal, true);
+  assert.equal(decideLaunchReveal(ready({ packagesSettled: false, committedAt: 1_000 }), 1_000 + T.packagesGraceMs).reveal, true);
   assert.equal(decideLaunchReveal(ready({ holds: 2 }), 1_000 + T.holdsGraceMs).reveal, true);
   // Settings that never settle, or a screen that never stops changing.
   assert.deepEqual(

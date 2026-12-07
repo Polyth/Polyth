@@ -192,8 +192,11 @@ loading is shown in between.
     look was restored (below), they get up to 0.6 s after hydration, so a slow
     link shows the workspace in the person's look instead of holding the veil,
     and an ordinary link still reveals with the server's answer in place;
-  - the web packages have booted (they get up to 0.6 s after hydration; a
-    composer launcher that arrives later fades in);
+  - the web packages have booted (they get up to 0.6 s from the moment the
+    workspace committed, which is when they start loading; a composer
+    launcher that arrives later fades in). The time is not counted again from
+    hydration: a first screen that took long to restore, such as the chat of
+    a tapped notification, has already given the packages theirs;
   - first-screen reads have landed: the branch label, the composer's
     worktrees and recent chats (`holdLaunchReveal`, up to 1.6 s after
     hydration). A read whose answer is already on screen from the last
@@ -209,6 +212,11 @@ loading is shown in between.
   - The reveal clears the night while the mark swells and fades. Reduced
     motion, and the in-app reduce-animations setting, get a short fade
     instead.
+  - While the veil is up each milestone is a User Timing mark
+    (`polyth:launch:phase:<name>`, `hydrated`, `settings`, `look`, `packages`,
+    `hold`, `release`, `reveal:<reason>` with the time the screen last
+    changed), so `performance.getEntriesByType("mark")` shows which condition
+    cleared last when a reveal came late.
 - After the reveal, a composer launcher that a package registers late fades
   in (`data-arrived` in `MobileComposerRail`) instead of popping into the row.
   The project registry's loading state uses the same transparent canvas as
@@ -449,6 +457,30 @@ Where a tap goes depends on the page on screen:
 
 Sending every tap through the hub replaced a live page with a reconnect and a
 second full page load, to arrive at a chat that was often already open.
+
+A launch that lands with a tap (`?nativePushOpen=<id>`, or a tap claimed while
+the page boots) puts that chat's reads first (`apps/web/src/nativePush.ts`,
+`bootstrap.tsx`):
+
+1. The foreground reconcile starts as soon as the account is known, beside the
+   launch's first reads, and its token upsert and status read go out together
+   (`NativePushController.resumeForeground`). The status is read again after
+   the upsert only when the server had lost the registration.
+2. With the registration confirmed, and never before, the tap's inbox row is
+   read (`tappedRecord`). The launch gives it a head start of at most 0.6 s
+   (`NATIVE_PUSH_HEAD_START_MS`) before it starts its own reads.
+3. The moment the row names the chat, its record and newest window are asked
+   for (`preloadSessionOpen`, `init.ts`). They are plain reads kept outside
+   the store; the open takes them instead of asking again, and reads afresh
+   when one failed or is older than 20 s.
+4. While the first screen is being restored, and for 2 s after it, warming
+   other chats' tails waits (`holdWarmsForLaunch`); this holds for every
+   launch, not only a tapped one.
+
+The order matters because the page has six connections to its server and a
+launch queues several dozen reads on them. Asked for after boot restoration,
+the tapped chat waited three to four round trips for a connection
+([measurements](../agents/performance.md#notification-tap-to-chat)).
 
 The hub hands the id to the workspace in its landing address
 (`/?nativePushOpen=<id>`). The page reads it while it loads

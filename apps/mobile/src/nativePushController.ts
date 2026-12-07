@@ -75,6 +75,23 @@ export class NativePushController {
     return await this.status();
   }
 
+  /** Back in the foreground: the native mapping is set first, then the token
+   *  upsert and the status read go out together. One after the other they cost
+   *  every launch of the app two round trips before it could start; the answer
+   *  is the same unless the server had lost the registration, and only then is
+   *  the status read again after the upsert. */
+  async resumeForeground(input: Pick<NativePushEnableInput, "accountId">): Promise<NativePushStatus> {
+    await this.bridge.setForeground({ ...input, active: true });
+    // APNs/FCM may have rotated the token since; the server upserts.
+    const local = await this.bridge.status().catch(() => undefined);
+    const upserted = local?.state === "enabled" && local.registration
+      ? this.server.claim(local.registration).then(() => true, () => false)
+      : undefined;
+    const status = await this.status();
+    if (!upserted) return status;
+    return await upserted && status.state === "disabled" ? await this.status() : status;
+  }
+
   async setForeground(input: Pick<NativePushEnableInput, "accountId">, active: boolean): Promise<void> {
     await this.bridge.setForeground({ ...input, active });
     if (!active) return;

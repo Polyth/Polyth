@@ -72,6 +72,7 @@ import {
   autoEnableNativePush,
   claimNativePushOpenAtBoot,
   openPendingNativePushAfterHydration,
+  headStartNativePushOpen,
   reconcileNativePushForeground,
   startNativePushOpen,
 } from "./nativePush.ts";
@@ -239,6 +240,12 @@ function Root() {
         if (cancelled || invalidated) return;
         if (nextPhase === "locked") setLocalOwner(status.accessMode === "local");
         if (nextPhase === "ready") {
+          // A tap the native app kept for this page is claimed ahead of the
+          // foreground reconcile's round trips: unclaimed, it goes to the hub.
+          const tapClaimed = claimNativePushOpenAtBoot().catch(() => undefined);
+          // The reconcile runs beside the launch's first reads below. Awaited
+          // after them, its round trips held every launch of the phone app.
+          const pushReconciled = reconcileNativePushForeground(true).catch(() => undefined);
           await initializeClientReliabilityContext();
           if (cancelled || invalidated) return;
           // The mobile app's shell origin starts empty on every launch: put
@@ -248,12 +255,11 @@ function Root() {
           const lookRestored = restoreCustomWallpaper().then(() => restoreRememberedLook()).catch(() => false);
           await hydrateNavigatorState(clientAccountPersistenceScope());
           if (await lookRestored) noteLaunchLookRestored();
-          if (cancelled || invalidated) return;
-          // A tap the native app kept for this page is claimed ahead of the
-          // foreground reconcile's round trips: unclaimed, it goes to the hub.
-          const tapClaimed = claimNativePushOpenAtBoot().catch(() => undefined);
-          await reconcileNativePushForeground(true).catch(() => undefined);
+          await pushReconciled;
           await tapClaimed;
+          if (cancelled || invalidated) return;
+          // A tapped chat's reads go out ahead of the launch's own.
+          await headStartNativePushOpen().catch(() => undefined);
         }
         if (!cancelled && !invalidated) setPhase(nextPhase);
       })

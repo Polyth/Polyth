@@ -38,9 +38,12 @@ export const LAUNCH_REVEAL_TIMING = {
   quietMs: 160,
   /** Sign-in, setup and error screens show at the latest this long after they commit. */
   phaseCapMs: 600,
-  /** Packages may add composer buttons and hero widgets this long after
-   *  hydration; a later one fades in on its own (MobileComposerRail). Kept
-   *  short: a workspace on screen beats waiting for its last launcher. */
+  /** Packages may add composer buttons and hero widgets this long after the
+   *  workspace committed, which is when they start loading; a later one fades
+   *  in on its own (MobileComposerRail). Kept short: a workspace on screen
+   *  beats waiting for its last launcher. Counted from hydration it was spent
+   *  a second time by a launch whose first screen took long to restore (the
+   *  chat of a tapped notification): the chat sat finished behind the veil. */
   packagesGraceMs: 600,
   /** With a remembered look on screen, how long after hydration the settings
    *  answer may still hold the veil. Without one the hold runs to settledCapMs. */
@@ -90,9 +93,10 @@ export function decideLaunchReveal(
       wakes.push(progress.hydratedAt + timing.settingsGraceMs);
     }
   }
-  if (!progress.packagesSettled && sinceHydrated < timing.packagesGraceMs) {
+  const packagesGraceEnds = progress.committedAt + timing.packagesGraceMs;
+  if (!progress.packagesSettled && now < packagesGraceEnds) {
     blocked = true;
-    wakes.push(progress.hydratedAt + timing.packagesGraceMs);
+    wakes.push(packagesGraceEnds);
   }
   if (progress.holds > 0 && sinceHydrated < timing.holdsGraceMs) {
     blocked = true;
@@ -139,6 +143,18 @@ let revealed = true;
 const documentClock = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
 let now = documentClock;
 
+/** Each milestone as a User Timing mark (`polyth:launch:*`) while a veil is
+ *  up, so a reveal that came late can be read off the document's own timeline:
+ *  which condition cleared last, and when the screen last changed. */
+function trace(name: string, detail?: Record<string, number | string | null>): void {
+  if (revealed || typeof performance === "undefined" || typeof performance.mark !== "function") return;
+  try {
+    performance.mark(`polyth:launch:${name}`, detail ? { detail } : undefined);
+  } catch {
+    // An engine without mark options: the launch does not depend on its trace.
+  }
+}
+
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof requestAnimationFrame !== "function") {
@@ -173,6 +189,11 @@ function evaluate(): void {
   const at = now();
   const decision = decideLaunchReveal({ ...progress, holds: holds.size }, at);
   if (decision.reveal) {
+    trace(`reveal:${decision.reason}`, {
+      hydratedAt: progress.hydratedAt === null ? null : Math.round(progress.hydratedAt),
+      lastChangeAt: Math.round(progress.lastChangeAt),
+      holds: holds.size,
+    });
     reveal();
     return;
   }
@@ -221,6 +242,7 @@ export function noteLaunchPhase(phase: LaunchBootPhase): void {
   if (progress.phase === phase && progress.committedAt !== null) return;
   progress.phase = phase;
   progress.committedAt = phase === "checking" ? null : now();
+  trace(`phase:${phase}`);
   evaluate();
 }
 
@@ -228,6 +250,7 @@ export function noteLaunchPhase(phase: LaunchBootPhase): void {
 export function noteLaunchHydrated(): void {
   if (progress.hydratedAt !== null) return;
   progress.hydratedAt = now();
+  trace("hydrated");
   // The first screen's text is laid out by now: a web font still loading
   // would reflow it right after the reveal.
   const fonts = typeof document !== "undefined" ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
@@ -241,18 +264,21 @@ export function noteLaunchHydrated(): void {
 export function noteLaunchSettingsSettled(): void {
   if (progress.settingsSettled) return;
   progress.settingsSettled = true;
+  trace("settings");
   evaluate();
 }
 
 export function noteLaunchLookRestored(): void {
   if (progress.lookRestored) return;
   progress.lookRestored = true;
+  trace("look");
   evaluate();
 }
 
 export function noteLaunchPackagesSettled(): void {
   if (progress.packagesSettled) return;
   progress.packagesSettled = true;
+  trace("packages");
   evaluate();
 }
 
@@ -265,8 +291,10 @@ export function holdLaunchReveal(): () => void {
   if (revealed) return () => undefined;
   const token = Symbol("launch-hold");
   holds.add(token);
+  trace("hold", { holds: holds.size });
   return () => {
     if (!holds.delete(token)) return;
+    trace("release", { holds: holds.size });
     evaluate();
   };
 }
