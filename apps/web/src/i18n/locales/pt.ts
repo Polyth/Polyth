@@ -286,6 +286,7 @@ export const pt: AppMessages = {
   "composer.couldnTAttachTheGoal": "Não foi possível anexar o objetivo",
   "composer.couldNotAttach": "Não foi possível anexar: {reason}",
   "composer.couldNotAttachValue": "Não foi possível anexar {name}: {reason}",
+  "composer.folderNeedsLocalPath": "{name} é uma pasta. As pastas são anexadas como caminho, o que só funciona na app de computador no computador que executa este Polyth. Largue antes os ficheiros que contém.",
   "composer.couldNotCompact": "Não foi possível compactar a conversa",
   "composer.couldNotGenerateNextAction": "Não foi possível gerar a próxima ação",
   "composer.noNextPromptSuggested": "Nenhum próximo passo a sugerir para este chat",

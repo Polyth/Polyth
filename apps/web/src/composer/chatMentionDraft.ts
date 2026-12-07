@@ -2,12 +2,18 @@
 // the `[@Title](polyth://session/<id>)` token. The draft keeps a small list of
 // `{ label, sessionId }` next to its text (drafts.ts), so a reload keeps the
 // link; a label edited away simply sends as plain text.
+//
+// A folder dropped on the composer rides the same list as `{ label, path }`:
+// the field shows `@Name`, drawn as a folder mark, and the message carries the
+// folder's absolute path for the agent.
 import { sessionMentionToken } from "@polyth/contracts";
 
-export interface ChatMentionRef {
-  label: string;
-  sessionId: string;
-}
+export type ChatMentionRef =
+  | { label: string; sessionId: string; path?: undefined }
+  | { label: string; path: string; sessionId?: undefined };
+
+/** Longest folder path a draft keeps (PATH_MAX on Linux). */
+const MAX_FOLDER_PATH = 4096;
 
 export const MAX_DRAFT_CHAT_MENTIONS = 32;
 
@@ -23,6 +29,19 @@ export function chatMentionLabel(sessionId: string, title: string): string {
 export function chatMentionInsert(sessionId: string, title: string): { text: string; ref: ChatMentionRef } {
   const label = chatMentionLabel(sessionId, title);
   return { text: `@${label} `, ref: { label, sessionId } };
+}
+
+/** How a folder path reads in the sent text: quoted when it holds whitespace. */
+export function folderPathText(path: string): string {
+  return /\s/.test(path) ? `"${path}"` : path;
+}
+
+/** What the composer inserts for a dropped folder, and the ref to remember:
+ *  the folder's own name, with the characters a label cannot hold dropped. */
+export function folderMentionInsert(path: string): { text: string; ref: ChatMentionRef } {
+  const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+  const label = name.replace(/[\]\[\n\r\t]/g, "").trim().slice(0, 80) || "folder";
+  return { text: `@${label} `, ref: { label, path } };
 }
 
 const wordChar = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}_]/u.test(char);
@@ -71,7 +90,9 @@ export function expandChatMentions(text: string, refs: readonly ChatMentionRef[]
   let out = text;
   for (let index = spans.length - 1; index >= 0; index -= 1) {
     const span = spans[index]!;
-    out = out.slice(0, span.start) + sessionMentionToken(span.ref.sessionId, span.ref.label) + out.slice(span.end);
+    const ref = span.ref;
+    const wire = ref.path !== undefined ? folderPathText(ref.path) : sessionMentionToken(ref.sessionId, ref.label);
+    out = out.slice(0, span.start) + wire + out.slice(span.end);
   }
   return out;
 }
@@ -104,8 +125,16 @@ export function mergeChatMentions(current: readonly ChatMentionRef[], added: rea
 }
 
 export function isChatMentionRef(value: unknown): value is ChatMentionRef {
-  const ref = value as Partial<ChatMentionRef> | null;
-  return !!ref && typeof ref.label === "string" && ref.label.length <= 120
-    && typeof ref.sessionId === "string" && ref.sessionId.length > 0 && ref.sessionId.length <= 128
+  const ref = value as { label?: unknown; sessionId?: unknown; path?: unknown } | null;
+  if (!ref || typeof ref.label !== "string" || ref.label.length > 120) return false;
+  if (typeof ref.path === "string") {
+    return ref.sessionId === undefined && ref.path.length > 0 && ref.path.length <= MAX_FOLDER_PATH && !/[\n\r"]/.test(ref.path);
+  }
+  return typeof ref.sessionId === "string" && ref.sessionId.length > 0 && ref.sessionId.length <= 128
     && !/[\s)]/.test(ref.sessionId);
+}
+
+/** Whether two refs name the same chat or folder under the same label. */
+export function sameChatMentionRef(a: ChatMentionRef, b: ChatMentionRef): boolean {
+  return a.label === b.label && a.sessionId === b.sessionId && a.path === b.path;
 }

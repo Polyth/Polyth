@@ -286,6 +286,7 @@ export const fr: AppMessages = {
   "composer.couldnTAttachTheGoal": "Impossible de joindre l’objectif",
   "composer.couldNotAttach": "Impossible de joindre : {reason}",
   "composer.couldNotAttachValue": "Impossible de joindre {name} : {reason}",
+  "composer.folderNeedsLocalPath": "{name} est un dossier. Les dossiers sont joints sous forme de chemin, ce qui ne fonctionne que dans l’app de bureau sur l’ordinateur qui exécute ce Polyth. Déposez plutôt les fichiers qu’il contient.",
   "composer.couldNotCompact": "Impossible de compacter la conversation",
   "composer.couldNotGenerateNextAction": "Impossible de générer l’action suivante",
   "composer.noNextPromptSuggested": "Aucune étape suivante à proposer pour ce chat",

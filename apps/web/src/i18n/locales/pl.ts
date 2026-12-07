@@ -286,6 +286,7 @@ export const pl: AppMessages = {
   "composer.couldnTAttachTheGoal": "Nie udało się dołączyć celu",
   "composer.couldNotAttach": "Nie można dołączyć: {reason}",
   "composer.couldNotAttachValue": "Nie można dołączyć {name}: {reason}",
+  "composer.folderNeedsLocalPath": "{name} to folder. Foldery są dołączane jako ścieżka, co działa tylko w aplikacji desktopowej na komputerze, na którym działa ten Polyth. Upuść pliki z jego wnętrza.",
   "composer.couldNotCompact": "Nie można skompaktować rozmowy",
   "composer.couldNotGenerateNextAction": "Nie można wygenerować następnego działania",
   "composer.noNextPromptSuggested": "Brak następnego kroku do zaproponowania w tym czacie",

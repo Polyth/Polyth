@@ -286,6 +286,7 @@ export const de: AppMessages = {
   "composer.couldnTAttachTheGoal": "Konnte das Ziel nicht anhängen",
   "composer.couldNotAttach": "Konnte nicht angehängt werden: {reason}",
   "composer.couldNotAttachValue": "{name} konnte nicht angehängt werden: {reason}",
+  "composer.folderNeedsLocalPath": "{name} ist ein Ordner. Ordner werden als Pfad angehängt; das geht nur in der Desktop-App auf dem Computer, auf dem dieses Polyth läuft. Zieh stattdessen die Dateien darin hierher.",
   "composer.couldNotCompact": "Unterhaltung konnte nicht komprimiert werden",
   "composer.couldNotGenerateNextAction": "Nächste Aktion konnte nicht generiert werden",
   "composer.noNextPromptSuggested": "Kein nächster Schritt für diesen Chat",

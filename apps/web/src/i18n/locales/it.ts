@@ -286,6 +286,7 @@ export const it: AppMessages = {
   "composer.couldnTAttachTheGoal": "Impossibile allegare l'obiettivo",
   "composer.couldNotAttach": "Impossibile allegare: {reason}",
   "composer.couldNotAttachValue": "Impossibile allegare {name}: {reason}",
+  "composer.folderNeedsLocalPath": "{name} è una cartella. Le cartelle si allegano come percorso, e funziona solo nell’app desktop sul computer che esegue questo Polyth. Trascina invece i file che contiene.",
   "composer.couldNotCompact": "Impossibile compattare la conversazione",
   "composer.couldNotGenerateNextAction": "Impossibile generare la prossima azione",
   "composer.noNextPromptSuggested": "Nessun passo successivo da suggerire per questa chat",

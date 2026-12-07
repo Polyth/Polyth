@@ -286,6 +286,7 @@ export const bg: AppMessages = {
   "composer.couldnTAttachTheGoal": "Целта не можа да бъде прикачена",
   "composer.couldNotAttach": "Неуспешно прикачване: {reason}",
   "composer.couldNotAttachValue": "Неуспешно прикачване на {name}: {reason}",
+  "composer.folderNeedsLocalPath": "{name} е папка. Папките се прикачват като път, а това работи само в настолното приложение на компютъра, на който работи този Polyth. Пуснете файловете в нея.",
   "composer.couldNotCompact": "Разговорът не можа да бъде компресиран",
   "composer.couldNotGenerateNextAction": "Не може да се генерира следващо действие",
   "composer.noNextPromptSuggested": "Няма следваща стъпка за предлагане в този чат",

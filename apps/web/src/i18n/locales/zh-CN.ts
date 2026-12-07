@@ -286,6 +286,7 @@ export const zhCN: AppMessages = {
   "composer.couldnTAttachTheGoal": "无法附加目标",
   "composer.couldNotAttach": "无法附加：{reason}",
   "composer.couldNotAttachValue": "无法附加“{name}”：{reason}",
+  "composer.folderNeedsLocalPath": "{name} 是文件夹。文件夹以路径形式附加，仅在运行此 Polyth 的电脑上的桌面应用中可用。请改为拖入其中的文件。",
   "composer.couldNotCompact": "无法压缩对话",
   "composer.couldNotGenerateNextAction": "无法生成下一步操作",
   "composer.noNextPromptSuggested": "此聊天暂无可建议的下一步",

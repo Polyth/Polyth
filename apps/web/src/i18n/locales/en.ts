@@ -289,6 +289,7 @@ export const en = {
   "composer.couldnTAttachTheGoal": "Couldn’t attach the goal",
   "composer.couldNotAttach": "Couldn’t attach: {reason}",
   "composer.couldNotAttachValue": "Couldn’t attach {name}: {reason}",
+  "composer.folderNeedsLocalPath": "{name} is a folder. Folders are attached as a path, which only works in the desktop app on the computer running this Polyth. Drop the files inside it instead.",
   "composer.couldNotCompact": "Couldn’t compact the conversation",
   "composer.couldNotGenerateNextAction": "Couldn’t generate next action",
   "composer.noNextPromptSuggested": "No next step to suggest for this chat",

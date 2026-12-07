@@ -286,6 +286,7 @@ export const uk: AppMessages = {
   "composer.couldnTAttachTheGoal": "Не вдалося прикріпити ціль",
   "composer.couldNotAttach": "Не вдалося прикріпити: {reason}",
   "composer.couldNotAttachValue": "Не вдалося прикріпити {name}: {reason}",
+  "composer.folderNeedsLocalPath": "{name} — це тека. Теки додаються як шлях, а це працює лише в застосунку для комп’ютера на тому комп’ютері, де працює цей Polyth. Перетягніть файли з неї.",
   "composer.couldNotCompact": "Не вдалося стиснути розмову",
   "composer.couldNotGenerateNextAction": "Не вдалося згенерувати наступну дію",
   "composer.noNextPromptSuggested": "Немає наступного кроку, який можна запропонувати для цього чату",

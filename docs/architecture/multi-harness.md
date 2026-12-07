@@ -720,6 +720,19 @@ modification time; it has no paired-device rule. Any refusal falls back to the
 pieces. Not covered yet: the native mobile picker still stops at 8 MB (its
 bridge reads a whole file), and the composer shows no upload progress.
 
+A folder dropped on the composer (or a macOS bundle such as `Foo.app`) is not
+uploaded: its `File` has no readable bytes, so reading it fails with
+NotFoundError. `splitDroppedFolders` (`apps/web/src/dnd.ts`) tells folders
+apart through `webkitGetAsEntry()` during the drop. In the desktop app showing
+its own server, `pathForFile` gives each folder's absolute path. The field
+shows the folder as `@Name`, drawn as a folder mark, and the draft keeps
+`{ label, path }` beside its text in the same list as chat mentions
+(`apps/web/src/composer/chatMentionDraft.ts`). The send and the server draft
+write the absolute path instead, quoted if it holds whitespace, so the agent
+works on the folder where it is. Editing the name away drops the link. A
+browser or another server's window has no path. There the drop says the
+folder can't be attached, and the files dropped with it still upload.
+
 PDFs work on every harness. When the harness or the model cannot take one
 natively (including a harness that declares `pdf: "unsupported"`), the PDF
 reads as `emulated` and Polyth projects its text layer

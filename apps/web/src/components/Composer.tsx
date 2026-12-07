@@ -299,7 +299,7 @@ import { activeLanePurpose } from "../workbench/profileNavigation.ts";
 import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
-import { chatMentionSpans, collapseChatMentions, expandChatMentions, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
 import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
@@ -1572,7 +1572,8 @@ function ComposerBody({
     saveChatMentions(sessionIdRef.current ?? null, refs);
     inputRef.current?.redraw();
   }, []);
-  const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current), []);
+  const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current)
+    .map(({ start, end, ref }) => ref.path !== undefined ? { start, end, folder: true } : { start, end }), []);
   // A pasted chat id is linked by code that reads the `@` list declared below.
   const linkPastedChatsRef = useRef<(pasted: string) => boolean>(() => false);
   // A recalled prompt (history or palette) arrives with tokens: show `@Title`
@@ -2357,6 +2358,21 @@ function ComposerBody({
     const projectId = attachmentProjectOf(sessionIdRef.current);
     if (projectId && files.length > 0) attachFilesTo(projectId, sessionIdRef.current, files);
   }, [attachFilesTo]);
+  // A dropped folder is named in the text as `@Name`, drawn as a folder mark;
+  // the send writes its absolute path for the agent (chatMentionDraft.ts). A
+  // path a ref cannot hold goes in as plain text.
+  const insertFolderPaths = useCallback((paths: string[]) => {
+    const input = inputRef.current;
+    if (!input) return;
+    if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+    const inserts = paths.map((path) => ({ path, ...folderMentionInsert(path) }));
+    const draft = input.getText();
+    const { start } = input.getSelection();
+    const lead = start > 0 && !/\s/.test(draft[start - 1] ?? "") ? " " : "";
+    const kept = inserts.filter((item) => isChatMentionRef(item.ref));
+    input.insertText(lead + inserts.map((item) => kept.includes(item) ? item.text.trim() : folderPathText(item.path)).join(" ") + " ");
+    rememberChatLinks(kept.map((item) => item.ref));
+  }, [rememberChatLinks]);
   const attachPastedText = useCallback((pasted: string, projectId: string, sessionId: string | null) => {
     if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
     void attachText(projectId, sessionId, pasted).then((r) => {
@@ -5315,7 +5331,8 @@ function ComposerBody({
           if (!k || !dropProjectId) return;
           e.preventDefault();
           void dropIntoSession(e.dataTransfer, dropProjectId, sessionIdRef.current,
-            (reason) => setUiError(tr("composer.couldNotAttach", { reason })), attachFiles);
+            (reason) => setUiError(tr("composer.couldNotAttach", { reason })), attachFiles,
+            insertFolderPaths);
         }}
       >
       {/* The stack's fold-all tab, centred on the card's top edge. */}

@@ -286,6 +286,7 @@ export const es: AppMessages = {
   "composer.couldnTAttachTheGoal": "No se pudo adjuntar el objetivo",
   "composer.couldNotAttach": "No se ha podido adjuntar: {reason}",
   "composer.couldNotAttachValue": "No se ha podido adjuntar {name}: {reason}",
+  "composer.folderNeedsLocalPath": "{name} es una carpeta. Las carpetas se adjuntan como ruta, y eso solo funciona en la app de escritorio del ordenador donde se ejecuta este Polyth. Arrastra los archivos que contiene.",
   "composer.couldNotCompact": "No se pudo compactar la conversación",
   "composer.couldNotGenerateNextAction": "No se pudo generar la siguiente acción",
   "composer.noNextPromptSuggested": "No hay un siguiente paso que sugerir para este chat",

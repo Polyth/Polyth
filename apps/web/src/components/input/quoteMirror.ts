@@ -30,13 +30,15 @@ interface MirrorLine {
    *  or below this run end. */
   reach?: "start" | "end" | "both";
   /** Mentions inside `text`, as `[from, to)` of it, in order. */
-  marks?: Array<{ from: number; to: number }>;
+  marks?: Array<{ from: number; to: number; folder?: boolean }>;
 }
 
 /** A range of the whole draft the layer draws as a mention. */
 export interface MirrorSpan {
   start: number;
   end: number;
+  /** A folder named by its path (`@Name`): the `@` is drawn as a folder. */
+  folder?: boolean;
 }
 
 const QUOTE_MARKER_RE = /^[ \t]*>(?:[ \t]?>)*[ \t]?/;
@@ -89,7 +91,7 @@ export function mirrorLines(text: string, spans: readonly MirrorSpan[] = [], car
       // A span that is empty, reaches into the quote marks or leaves the line
       // is not drawn: the text still shows, unmarked.
       if (span.end <= span.start || span.start < textStart || span.end > lineEnd) continue;
-      (out.marks ??= []).push({ from: span.start - textStart, to: span.end - textStart });
+      (out.marks ??= []).push({ from: span.start - textStart, to: span.end - textStart, ...(span.folder ? { folder: true } : {}) });
     }
     offset = lineEnd + 1;
     return out;
@@ -184,8 +186,16 @@ export function createQuoteMirror(
       for (const mark of line.marks ?? []) {
         if (mark.from > at) row.append(line.text.slice(at, mark.from));
         const mention = doc.createElement("span");
-        mention.className = "quote-mirror-mention";
-        mention.textContent = line.text.slice(mark.from, mark.to);
+        mention.className = mark.folder ? "quote-mirror-mention quote-mirror-folder" : "quote-mirror-mention";
+        const label = line.text.slice(mark.from, mark.to);
+        if (mark.folder) {
+          // The `@` keeps its own width, so the field's text and caret line
+          // up with the drawing; only its ink becomes a folder.
+          const glyph = doc.createElement("span");
+          glyph.className = "quote-mirror-folder-glyph";
+          glyph.textContent = label.slice(0, 1);
+          mention.append(glyph, label.slice(1));
+        } else mention.textContent = label;
         row.append(mention);
         at = mark.to;
       }

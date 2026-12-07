@@ -286,6 +286,7 @@ export const ar: AppMessages = {
   "composer.couldnTAttachTheGoal": "تعذر إرفاق الهدف",
   "composer.couldNotAttach": "تعذر الإرفاق: {reason}",
   "composer.couldNotAttachValue": "تعذر إرفاق {name}: {reason}",
+  "composer.folderNeedsLocalPath": "{name} مجلد. تُرفق المجلدات كمسار، وهذا يعمل فقط في تطبيق سطح المكتب على الحاسوب الذي يشغّل Polyth هذا. اسحب الملفات التي بداخله بدلًا من ذلك.",
   "composer.couldNotCompact": "تعذّر ضغط المحادثة",
   "composer.couldNotGenerateNextAction": "تعذر إنشاء الإجراء التالي",
   "composer.noNextPromptSuggested": "لا توجد خطوة تالية لاقتراحها في هذه المحادثة",
