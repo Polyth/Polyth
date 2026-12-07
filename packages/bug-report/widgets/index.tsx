@@ -8,7 +8,7 @@ import { createElement, useSyncExternalStore } from "react";
 import { createApiTransport, defineWebPackage, type WebPackageHost } from "@polyth/web-sdk";
 import { BUG_REPORT_CAPABILITY_ID } from "../src/index.ts";
 import { viewportBlurs, type Mark, type Rect } from "../src/annotate.ts";
-import { enabledPackages, recentErrors, uiSettings, viewName, viewport, webFacts } from "../src/snapshot.ts";
+import { enabledPackages, recentErrors, startFailureNotice, uiSettings, viewName, viewport, webFacts } from "../src/snapshot.ts";
 import { reportBridge, type ReportBridge, type ReportCapture } from "./bridge.ts";
 import { serverReportBridge } from "./serverBridge.ts";
 import { ReportSheet, type PageReport } from "./ReportSheet.tsx";
@@ -51,6 +51,18 @@ async function pageReport(host: WebPackageHost): Promise<PageReport> {
   const root = typeof document === "undefined" ? undefined : document.documentElement;
   const media = (query: string) => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
   const server = await serverFacts();
+  // Only the chat the window shows: one behind a page or an overlay is not
+  // what the person is reporting.
+  const openChat = snapshot.activeView === "session" && !snapshot.overlay && !snapshot.activePage?.pageId
+    ? snapshot.activeSessionId
+    : null;
+  let startFailure: ReturnType<typeof startFailureNotice>;
+  try {
+    startFailure = openChat ? startFailureNotice(host.sessions.events(openChat), Date.now()) : undefined;
+  } catch {
+    // A diagnostic must never keep the person from sending feedback.
+    startFailure = undefined;
+  }
   return {
     web: webFacts({
       build: typeof __POLYTH_WEB_BUILD_ID__ === "string" ? __POLYTH_WEB_BUILD_ID__ : "",
@@ -65,7 +77,7 @@ async function pageReport(host: WebPackageHost): Promise<PageReport> {
       language: typeof navigator === "undefined" ? "" : navigator.language,
     }),
     packages: enabledPackages(server.packages),
-    errors: recentErrors(host.errors.recent?.() ?? []),
+    errors: recentErrors(host.errors.recent?.() ?? [], startFailure),
   };
 }
 

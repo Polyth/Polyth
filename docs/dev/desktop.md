@@ -697,8 +697,9 @@ used by the app; the relay still answers it for older nightlies.
   - *Diagnostics* (a chip in the field): build, OS, the web build and server version, view
     name (never a session or project id), viewport, allowlisted `ui.*` settings from the
     page and `desktop.*` from main (`bugReportDesktopSettings`), enabled package ids and the
-    tab's recent error notices (home folders replaced by `~`). Default on for Broken and
-    Awkward.
+    tab's recent error notices (home folders replaced by `~`), plus, when the chat on
+    screen never started, the code and message of its latest `session/start-failed` as one
+    of those notices (never the prompt). Default on for Broken and Awkward.
   - *Screenshot* of this window, as a thumbnail in the field: a click marks it up, the
     corner button leaves it out, a chip brings it back. Default on for Broken and Awkward,
     off for Idea and Like it.

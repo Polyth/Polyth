@@ -46,6 +46,11 @@ interface FixtureOptions {
   acquireError?: () => Error | undefined;
   /** Thrown by the native create: an outcome the runtime never confirmed. */
   createError?: () => Error | undefined;
+  /** Called synchronously when the native create is entered, before its
+   *  runtime-await bound is armed. */
+  onCreate?: () => void;
+  /** Extra session-service dependencies (e.g. `runtimeStartupAwaitMs`). */
+  service?: Partial<Parameters<typeof createSessionService>[0]>;
   /** A definite refusal from the adapter (e.g. invalid-model). */
   rejectTurn?: { code: string; message: string };
   /** The runtime's live model catalog, read on every dispatch. */
@@ -71,6 +76,7 @@ const fixture = (options: FixtureOptions = {}) => {
     ensureSession: async (canonical) => {
       if (canonical.backendSessionId) return canonical.backendSessionId;
       creates += 1;
+      options.onCreate?.();
       await options.createGate;
       const failure = options.createError?.();
       if (failure) throw failure;
@@ -124,6 +130,7 @@ const fixture = (options: FixtureOptions = {}) => {
   const sessions = createSessionService({
     store, projects, permissions, broadcast, queue: store, startSteps,
     runtimeAcquireRetryMs: [],
+    ...options.service,
     runtimes: {
       forProject: async () => {
         acquisitions += 1;
@@ -149,6 +156,28 @@ const fixture = (options: FixtureOptions = {}) => {
 };
 
 const fixtureWithSteps = (startSteps: Record<string, SessionStartStep>) => fixture({ startSteps });
+
+/** A native create that is still running: starting its process, or cut off
+ *  with it. Timers are mocked from the moment the create is entered, so the
+ *  create's own await bound is the only timer the test moves and an abandoned
+ *  create holds no real timer. Nothing may wait on `setTimeout` until the
+ *  test resets its timers. */
+const coldCreate = (
+  t: { mock: { timers: { enable: (options: { apis: Array<"setTimeout"> }) => void } } },
+  options: FixtureOptions = {},
+) => {
+  const gate = deferred();
+  const entered = deferred();
+  const h = fixture({
+    ...options,
+    createGate: gate.promise,
+    onCreate: () => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      entered.resolve();
+    },
+  });
+  return { h, entered: entered.promise, confirm: gate.resolve };
+};
 
 const userMessages = (events: readonly SessionEvent[]) => events.filter((event) => event.type === "user/message");
 
@@ -458,15 +487,18 @@ test("a restart while provisioning has not created the native session resumes it
   }
 });
 
-test("a restart after the native create was claimed never creates again", async () => {
+test("a restart after the native create was claimed never creates again", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "polyth-session-start-claimed-"));
   try {
-    const before = fixture({ dir, createGate: new Promise(() => {}) });
+    // The create never returns: its await bound must not outlive the test.
+    const { h: before, entered } = coldCreate(t, { dir });
     const result = await before.sessions.start!({
       projectId: "p1", start: { firstTurn: { text: "uncertain" } }, clientOperationId: KEY,
     });
-    await waitFor(() => before.creates() === 1);
+    await entered;
+    assert.equal(before.creates(), 1);
     await before.close();
+    t.mock.timers.reset();
 
     const after = fixture({ dir });
     try {
@@ -525,6 +557,61 @@ test("a native create with an uncertain outcome reports the start failure and re
     const creates = (await h.store.operations(result.id)).filter((op) => op.mutationKind === "session-create");
     assert.deepEqual(creates.map((op) => op.state), ["unknown"]);
   } finally {
+    await h.close();
+  }
+});
+
+test("a new chat whose native create pays a cold start past a minute still starts", async (t) => {
+  const { h, entered, confirm } = coldCreate(t);
+  try {
+    const creating = h.sessions.create({ projectId: "p1" });
+    await entered;
+    // Two minutes of native startup: past the sixty-second bound of an
+    // ordinary runtime mutation, inside the startup budget of a native create.
+    t.mock.timers.tick(120_000);
+    confirm();
+    const { id } = await creating;
+
+    const projection = await h.store.projection(id);
+    assert.notEqual(projection?.status, "unknown");
+    assert.equal(projection?.backendSessionId, `be_${id}`);
+    assert.equal(h.creates(), 1);
+    const creates = (await h.store.operations(id)).filter((op) => op.mutationKind === "session-create");
+    assert.deepEqual(creates.map((op) => op.state), ["confirmed"]);
+    // The chat takes a message: it is not the dead row an unknown create leaves.
+    await h.sessions.send(id, { text: "hello" }, { author: AUTHOR });
+    assert.deepEqual(h.prompts, ["hello"]);
+  } finally {
+    t.mock.timers.reset();
+    await h.close();
+  }
+});
+
+test("a native create that outlasts its startup budget stays unknown and is never run again", async (t) => {
+  const { h, entered, confirm } = coldCreate(t, { service: { runtimeStartupAwaitMs: 90_000 } });
+  let sessionId: string | undefined;
+  try {
+    const creating = h.sessions.create({ projectId: "p1" });
+    await entered;
+    t.mock.timers.tick(90_000);
+    await assert.rejects(creating, (error: { sessionId?: string; code?: string; details?: string }) => {
+      sessionId = error.sessionId;
+      return error.code === "outcome-unknown" && /exceeded 90000ms/.test(error.details ?? "");
+    });
+    assert.ok(sessionId);
+
+    // Whether the native session exists is unproven: no second create.
+    assert.equal((await h.store.projection(sessionId))?.status, "unknown");
+    await assert.rejects(
+      h.sessions.send(sessionId, { text: "try again" }, { author: AUTHOR }),
+      (error: { code?: string; mutationOutcome?: string }) => error.code === "conflict" && error.mutationOutcome === "not-started",
+    );
+    assert.equal(h.creates(), 1);
+    const creates = (await h.store.operations(sessionId)).filter((op) => op.mutationKind === "session-create");
+    assert.deepEqual(creates.map((op) => op.state), ["unknown"]);
+  } finally {
+    confirm();
+    t.mock.timers.reset();
     await h.close();
   }
 });

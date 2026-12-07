@@ -1204,10 +1204,11 @@ export function createSessionService(deps: {
    *  for lack of runtime status evidence. Defaults to 5 s, 15 s, 1 min, 5 min;
    *  an empty list disables the automatic re-probe. */
   reconcileRetryDelaysMs?: readonly number[];
-  /** Bound for the runtime calls that start a fresh native leg after a
-   *  runtime epoch replacement: the fresh-session reset and the epoch's first
-   *  turn admission, which also pays the cold process start. Defaults to three
-   *  minutes; every other runtime mutation keeps the one-minute bound. */
+  /** Bound for the runtime calls that start a native leg: a new chat's native
+   *  create and, after a runtime epoch replacement, the fresh-session reset
+   *  and the epoch's first turn admission. Each can pay the cold process
+   *  start. Defaults to three minutes; every other runtime mutation keeps the
+   *  one-minute bound. */
   runtimeStartupAwaitMs?: number;
   /** Harness registry lookup for static features on idle sessions. */
   harnesses?: {
@@ -1572,10 +1573,11 @@ export function createSessionService(deps: {
 
 
   const RUNTIME_AWAIT_MS = 60_000;
-  // A fresh leg after an epoch replacement starts its native process (and, for
-  // Claude Code, its MCP servers and first request) inside the reset and the
-  // first admission. A cold start on a slow machine can outlast the ordinary
-  // bound, and a timeout there is an unknown mutation that holds the prompt.
+  // A new chat's native create, and a fresh leg's reset and first admission
+  // after an epoch replacement, start the native process (and, for Claude
+  // Code, its MCP servers and first request). A cold start on a slow machine
+  // can outlast the ordinary bound, and a timeout there is an unknown mutation:
+  // it holds the prompt, or leaves a new chat that can never start.
   const RUNTIME_STARTUP_AWAIT_MS = Math.max(
     RUNTIME_AWAIT_MS,
     Math.floor(deps.runtimeStartupAwaitMs ?? 3 * 60_000),
@@ -12910,6 +12912,11 @@ export function createSessionService(deps: {
             : rt.ensureSession(request));
         },
         (backendSessionId) => ({ backendSessionId }),
+        undefined,
+        // A new chat's native create starts the native process when the
+        // runtime is cold. A timeout here is an unknown create that is never
+        // run again, so the chat could never start.
+        RUNTIME_STARTUP_AWAIT_MS,
       );
     } catch (error) {
       await updateProjection(sessionId, { status: "failed" });
