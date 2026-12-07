@@ -56,7 +56,7 @@ import { useSyncExternalStore } from "react";
 import { revealFieldInScrollers } from "./mobileFieldReveal.ts";
 import { keyboardMotion, motionIsReduced } from "./motionPresence.ts";
 import { keyboardMoveElapsedMs, recordNativeKeyboardMotion, syncKeyboardRiders, type NativeKeyboardMotion } from "./keyboardMotion.ts";
-import { captureRide, focusRidesKeyboard, holdRidesAcrossFrame, primeKeyboardRide, retimeKeyboardRide, rideKeyboard, type RideSnapshot } from "./keyboardRide.ts";
+import { captureRide, focusRidesKeyboard, holdRidesAcrossFrame, primeKeyboardRide, releaseHeldRide, retimeKeyboardRide, rideKeyboard, type RideSnapshot } from "./keyboardRide.ts";
 
 export interface ViewportMetrics {
   /** Visible height in CSS px (visualViewport.height, layout height as fallback). */
@@ -772,6 +772,7 @@ function landGrowth(): void {
   const grown = dynamicHeight - growthFrom;
   growthFrom = null;
   holdRidesAcrossFrame(grown);
+  releaseHeldRide();
 }
 
 /** The keyboard has landed: whatever the WebView did, the docks end on the
@@ -825,13 +826,18 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
   }
   measure();
   if (snapshot) {
-    // A dynamic frame committed nothing, so a closing glide sets off with the
-    // keyboard toward where the WebView about to grow back will put the
-    // docks; that growth leaves the ride when it lands (landGrowth).
+    // A dynamic frame committed nothing, so a closing glide is aimed at where
+    // the WebView about to grow back will put the docks. It waits at its
+    // start until that growth lands (landGrowth takes the growth out of it
+    // and sets it off): until the page commits at the grown size the WebView
+    // shows only the frame it had, and a dock gliding down at once left it
+    // (device report 2026-12-07: the composer vanished while the keyboard
+    // closed). It trails the keyboard by that wait, as a pixel frame's does.
     const growth = !opening && dynamic ? awaitGrowth() : 0;
     rideKeyboard(snapshot, {
       dockOffset: growth - (nativeKeyboardInset - frameNativeInset),
       mode: "keyboard",
+      held: growth > 0,
       // An opening ride starts from the frame the keyboard is already on,
       // and so does a closing one on a dynamic frame; on a pixel frame the
       // closing glide starts after this commit's restyle, from where the

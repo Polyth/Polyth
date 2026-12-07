@@ -266,8 +266,9 @@ export function LimitsView(): ReactNode {
     [limits.refreshProvider],
   );
   // A Relay's card is one more panel in the same list: it moves, lands and is
-  // saved exactly like a source's card.
-  const shownRelays = useMemo(() => relays.filter((relay) => includedMembers(relay).length > 0), [relays]);
+  // saved exactly like a source's card. A Relay of one account rotates
+  // nothing; that account's own card stands for it.
+  const shownRelays = useMemo(() => relays.filter((relay) => includedMembers(relay).length >= 2), [relays]);
   const allBlockIds = useMemo(() => placeRelayBlocks(
     allOrdered.map((provider) => sourceId(provider.providerId)),
     shownRelays.map((relay) => ({

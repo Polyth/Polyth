@@ -32,7 +32,7 @@ const source = (providerId: string, label?: string, remaining = 1) => ({
   ...(label ? { account: { family: "claude", harnessId: providerId, label }, accountLabel: label } : {}),
 });
 const providers = [source("claude", undefined, 0.62), source("claude-iryna", "Iryna"), source("codex")];
-const relays = [{
+let relays = [{
   id: "claude-relay", family: "claude", label: "Claude Code",
   members: [
     { harnessId: "claude", name: "Claude Code", included: true, position: 1, state: "now", tightest: { label: "5h", remaining: 0.62 } },
@@ -88,6 +88,19 @@ test("by default a Relay's accounts show only inside its card", async () => {
     const rows = [...view.container.querySelectorAll<HTMLElement>("[data-testid=relay-pool] [data-member]")];
     assert.deepEqual(rows.map((row) => row.dataset.member), ["claude", "claude-iryna"]);
   } finally {
+    await view.unmount();
+  }
+});
+
+test("a Relay of one account gets no card: that account's own card stands for it", async () => {
+  const both = relays;
+  relays = [{ ...both[0]!, members: [both[0]!.members[0]!, { ...both[0]!.members[1]!, included: false }] }];
+  const view = await mount();
+  try {
+    assert.deepEqual(view.cards(), ["claude", "claude-iryna", "codex"]);
+    assert.equal(view.container.querySelector("[data-testid=relay-pool]"), null);
+  } finally {
+    relays = both;
     await view.unmount();
   }
 });

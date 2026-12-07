@@ -367,5 +367,4 @@ export const es: UsageMessages = {
   "usage.relaySentenceRefill": "{name} se restablece {time}",
   "usage.relaySentenceNoRefill": "Ninguna cuenta tiene margen ahora mismo",
   "usage.relaySentenceAllOut": "Todas las cuentas están sin límite",
-  "usage.relaySingle": "Relay necesita dos cuentas para rotar.",
 };

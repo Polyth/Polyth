@@ -367,5 +367,4 @@ export const bg: UsageMessages = {
   "usage.relaySentenceRefill": "{name}: нулиране {time}",
   "usage.relaySentenceNoRefill": "Сега никой акаунт няма запас",
   "usage.relaySentenceAllOut": "Всички акаунти са с изчерпан лимит",
-  "usage.relaySingle": "Relay се нуждае от два акаунта за ротация.",
 };

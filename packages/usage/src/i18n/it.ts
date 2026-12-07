@@ -367,5 +367,4 @@ export const it: UsageMessages = {
   "usage.relaySentenceRefill": "{name} si azzera {time}",
   "usage.relaySentenceNoRefill": "Nessun account ha margine in questo momento",
   "usage.relaySentenceAllOut": "Tutti gli account hanno esaurito il limite",
-  "usage.relaySingle": "Relay richiede due account per ruotare.",
 };

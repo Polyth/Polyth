@@ -367,5 +367,4 @@ export const ar: UsageMessages = {
   "usage.relaySentenceRefill": "{name}: إعادة الضبط {time}",
   "usage.relaySentenceNoRefill": "لا يوجد حساب لديه متسع الآن",
   "usage.relaySentenceAllOut": "كل الحسابات نفد حدها",
-  "usage.relaySingle": "يحتاج Relay إلى حسابين للتناوب.",
 };

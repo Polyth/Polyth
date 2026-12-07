@@ -367,5 +367,4 @@ export const pt: UsageMessages = {
   "usage.relaySentenceRefill": "{name} repõe {time}",
   "usage.relaySentenceNoRefill": "Nenhuma conta tem folga neste momento",
   "usage.relaySentenceAllOut": "Todas as contas estão sem limite",
-  "usage.relaySingle": "O Relay precisa de duas contas para rodar.",
 };

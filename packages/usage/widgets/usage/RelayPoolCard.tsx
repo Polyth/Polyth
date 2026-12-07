@@ -170,7 +170,7 @@ export function RelayPoolCard({
       <header className="usage-limit-provider-head">
         <div className="usage-limit-provider-copy">
           <h3>{tr("usage.relayPool", { name })}</h3>
-          <p>{members.length < 2 ? tr("usage.relaySingle") : tr("usage.relayAccounts", { count: members.length })}</p>
+          <p>{tr("usage.relayAccounts", { count: members.length })}</p>
         </div>
         {onRefresh && memberSources.length ? (
           <div className="usage-limit-provider-actions" data-arrange-control="">

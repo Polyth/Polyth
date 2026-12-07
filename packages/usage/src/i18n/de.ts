@@ -367,5 +367,4 @@ export const de: UsageMessages = {
   "usage.relaySentenceRefill": "{name}: Zurücksetzung {time}",
   "usage.relaySentenceNoRefill": "Gerade hat kein Konto Luft",
   "usage.relaySentenceAllOut": "Alle Konten sind über dem Limit",
-  "usage.relaySingle": "Relay braucht zwei Konten zum Rotieren.",
 };

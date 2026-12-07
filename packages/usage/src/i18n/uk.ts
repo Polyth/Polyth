@@ -464,5 +464,4 @@ export const uk: UsageMessages = {
   "usage.relaySentenceRefill": "{name} — скидання {time}",
   "usage.relaySentenceNoRefill": "Зараз жоден акаунт не має запасу",
   "usage.relaySentenceAllOut": "Усі акаунти вичерпали ліміт",
-  "usage.relaySingle": "Relay потребує двох акаунтів для ротації.",
 };

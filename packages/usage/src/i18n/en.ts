@@ -462,7 +462,6 @@ export const en = {
   "usage.relaySentenceRefill": "{name} refills {time}",
   "usage.relaySentenceNoRefill": "No account has room right now",
   "usage.relaySentenceAllOut": "Every account is out of limit",
-  "usage.relaySingle": "Relay needs two accounts to rotate.",
 } as const;
 
 export type UsageMessages = { [K in keyof typeof en]: string };

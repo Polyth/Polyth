@@ -367,5 +367,4 @@ export const zhCN: UsageMessages = {
   "usage.relaySentenceRefill": "{name} 于 {time} 重置",
   "usage.relaySentenceNoRefill": "目前没有账户有余量",
   "usage.relaySentenceAllOut": "所有账户额度均已用尽",
-  "usage.relaySingle": "Relay 需要两个账户才能轮换。",
 };

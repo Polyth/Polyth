@@ -243,11 +243,16 @@ truth. Electron retains its original frame and transparent-window handling.
     is never advanced into the stall: it trails the keyboard by the stall
     rather than jumping. The dynamic frame is never projected: it grows with
     the WebView (10 ms after `keyboardWillHide`), and nothing is written.
-    A ridden dock sets off with the keyboard at once, on its clock, toward
-    where the grown WebView will put it (the keyboard-closed layout minus
-    the remaining keyboard, minus the WebView now); when the WebView has
-    grown, `landGrowth` takes the growth out of the rides with
-    `holdRidesAcrossFrame`, and a residual glide cleans up after
+    A ridden dock's ride is aimed at where the grown WebView will put it
+    (the keyboard-closed layout minus the remaining keyboard, minus the
+    WebView now) but waits at its start (`held`): until the page commits a
+    frame at the grown size the WebView shows only the frame it had, and a
+    dock that set off with the keyboard at once glided out of it (device
+    report 2026-12-07: the composer vanished while the keyboard closed).
+    When the WebView has grown, `landGrowth` takes the growth out of the
+    rides with `holdRidesAcrossFrame` and sets them off from where they
+    waited (`releaseHeldRide`), so the glide trails the keyboard by that
+    wait, as the pixel frame's does; a residual glide cleans up after
     `max(slide + 80 ms, 1 s)` in case the WebView never grew back. The
     column grows with the WebView at its tail, which clamps the scroll
     offset of a transcript at (or near) its tail: those rows ride down with

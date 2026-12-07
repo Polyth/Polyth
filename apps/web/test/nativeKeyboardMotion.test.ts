@@ -641,9 +641,11 @@ test("on the native app's dynamic frame a docked composer rides, lands with the 
   assert.equal(landed.rides, 0, "no transform is left once the layout holds the riders");
   assert.ok(Math.abs(landed.row - before.row) <= 1, `the transcript's tail stays put (${before.row} → ${landed.row})`);
 
-  // keyboardWillHide: nothing is committed; the composer sets off with the
-  // keyboard while the WebView still has the keyboard's size.
-  const held = await page.evaluate((KEYBOARD) => {
+  // keyboardWillHide: nothing is committed. The WebView still has the
+  // keyboard's size, and until the page commits at the grown size it shows
+  // only this frame: the composer's ride waits at its start, inside it
+  // (device report 2026-12-07: it glided out and vanished).
+  const held = await page.evaluate(async (KEYBOARD) => {
     const viewport = (window as unknown as { __viewport: ViewportProbe }).__viewport;
     const card = document.querySelector<HTMLElement>(".composer-card")!;
     const open = card.getBoundingClientRect().bottom;
@@ -651,19 +653,28 @@ test("on the native app's dynamic frame a docked composer rides, lands with the 
     viewport.setNativeKeyboardInset(0, { followKeyboard: true });
     const ride = document.getAnimations().find((animation) => animation.id === "keyboard-ride-transform"
       && (animation.effect as KeyframeEffect).target === card.closest(".conversation-composer-dock"));
-    ride?.pause();
-    if (ride) ride.currentTime = 0;
     (window as unknown as { __closing?: Animation }).__closing = ride;
+    // A third of the slide goes by before the WebView grows.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const waiting = card.getBoundingClientRect().bottom;
     const frames: number[] = [];
     const sample = () => {
       frames.push(card.getBoundingClientRect().bottom);
       if (frames.length < 12) requestAnimationFrame(sample);
     };
-    window.addEventListener("resize", () => sample(), { once: true });
+    // After the viewport's own handler: the ride as the growth leaves it.
+    window.addEventListener("resize", () => {
+      const keyframes = ride ? (ride.effect as KeyframeEffect).getKeyframes() : [];
+      const offset = (frame?: ComputedKeyframe) => Number(/translate3d\(0px?,\s*(-?[\d.]+)px/.exec(String(frame?.transform))?.[1]);
+      (window as unknown as { __released?: unknown }).__released = { state: ride?.playState, to: offset(keyframes.at(-1)) };
+      sample();
+    }, { once: true });
     (window as unknown as { __growth: number[] }).__growth = frames;
     return {
       open,
       card: card.getBoundingClientRect().bottom,
+      waiting,
+      paused: ride?.playState === "paused",
       root: document.getElementById("root")!.getBoundingClientRect().height,
       ride: !!ride,
       keyboard: document.body.dataset.keyboard,
@@ -675,41 +686,36 @@ test("on the native app's dynamic frame a docked composer rides, lands with the 
   assert.ok(held.ride, "the dock rides the closing keyboard");
   assert.equal(held.root, 844 - KEYBOARD, "no closed frame is projected over the WebView");
   assert.ok(Math.abs(held.card - held.open) <= 1, `the composer starts where it was (${held.open} → ${held.card})`);
+  assert.ok(held.paused && Math.abs(held.waiting - held.open) <= 1, `and waits there until the WebView grows (${held.open} → ${held.waiting})`);
   assert.ok(Math.abs(held.to - held.expected) <= 1, `toward where the grown WebView will put it (${held.to}px)`);
 
-  // The plugin grows the WebView back: the layout takes that move over from the ride.
+  // The plugin grows the WebView back: the layout takes that move over from
+  // the ride, which sets off from where it waited and runs to its end (live,
+  // not scrubbed: touching a ride the module has let go revives it).
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
   const glide = await page.evaluate(async () => {
     const card = document.querySelector<HTMLElement>(".composer-card")!;
-    const ride = (window as unknown as { __closing?: Animation }).__closing!;
-    const growth = (window as unknown as { __growth: number[] }).__growth;
-    const rows: number[] = [];
-    for (let step = 0; step <= 10; step++) {
-      ride.currentTime = step * 25;
-      rows.push(card.getBoundingClientRect().bottom);
-    }
-    ride.finish();
-    // The finish event is delivered with the next frame.
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 200));
     return {
-      growth,
-      rows,
+      growth: (window as unknown as { __growth: number[] }).__growth,
+      released: (window as unknown as { __released: { state: string; to: number } }).__released,
       closed: card.getBoundingClientRect().bottom,
       root: document.getElementById("root")!.getBoundingClientRect().height,
       rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
     };
   });
   assert.ok(glide.growth.length >= 6, `the growth was sampled (${glide.growth.length} frames)`);
-  for (const [index, bottom] of glide.growth.entries()) {
-    assert.ok(Math.abs(bottom - held.open) <= 1, `frame ${index} after the WebView grew keeps the composer where the ride had it (${held.open} → ${bottom})`);
+  // The growth lands with the composer where it waited; from there it glides down.
+  assert.ok(Math.abs(glide.growth[0]! - held.open) <= 1, `the WebView grows under a composer that stays put (${held.open} → ${glide.growth[0]})`);
+  for (let index = 1; index < glide.growth.length; index++) {
+    assert.ok(glide.growth[index]! >= glide.growth[index - 1]! - 0.5, `frame ${index} after the WebView grew only moves the composer down`);
   }
+  assert.notEqual(glide.released.state, "paused", "the growth sets the ride off");
+  assert.ok(Math.abs(glide.released.to) <= 1, `toward the grown layout (${glide.released.to}px left at its end)`);
+  assert.ok(glide.growth.at(-1)! > glide.growth[0]! + 40, `the composer glides down after the growth (${glide.growth[0]} → ${glide.growth.at(-1)})`);
+  assert.ok(glide.growth.at(-1)! <= glide.closed + 0.5, "never past the closed layout");
   assert.equal(glide.root, 844);
-  assert.ok(Math.abs(glide.rows[0]! - held.open) <= 1, "the glide starts at the open position");
-  for (let step = 1; step < glide.rows.length; step++) {
-    assert.ok(glide.rows[step]! >= glide.rows[step - 1]! - 0.5, `the composer only moves down (step ${step})`);
-  }
-  assert.ok(Math.abs(glide.rows.at(-1)! - glide.closed) <= 1, "and lands on the closed layout");
   assert.ok(glide.closed - held.open > KEYBOARD - 40, "the closed composer sits at the bottom again");
   assert.equal(glide.rides, 0, "nothing is left holding the dock");
   assert.deepEqual(await rootWrites(page), [], "the whole move wrote nothing to <html>");
