@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { JsonObject } from "@polyth/contracts";
-import { classifyTool, executionGroupLabel, executionLineWords, executionPresentation, executionSummaryWords } from "../src/execution.ts";
+import { classifyTool, executionGroupLabel, executionLineWords, executionPresentation, executionSummaryWords, sessionFilesRoot } from "../src/execution.ts";
 import { describeMcpCall, effectiveToolCall, mcpCallOf, todoItemsFromOutput } from "../src/toolCallView.ts";
 import type { ToolMsg } from "../src/reduce.ts";
 
@@ -549,4 +549,24 @@ test("TaskCreate reads as adding a task, not creating a file", () => {
   assert.equal(added.label, "Added a task");
   assert.equal(added.activeLabel, "Adding a task");
   assert.equal(added.preview, "Write the notes");
+});
+
+test("a file row in an isolated chat names the folder inside its own copy", () => {
+  const copy = "/data/projects/app-isolate/929c";
+  const state = {
+    sessions: [
+      { id: "main", projectId: "p" },
+      { id: "isolated", projectId: "p", isolation: { worktreePath: copy } },
+      { id: "worktree", projectId: "p", worktreePath: "/data/wt" },
+    ],
+    projectRegistry: { projects: [{ id: "p", path: "/data/projects/app" }] },
+  };
+  assert.equal(sessionFilesRoot(state, "main"), "/data/projects/app");
+  assert.equal(sessionFilesRoot(state, "isolated"), copy);
+  assert.equal(sessionFilesRoot(state, "worktree"), "/data/wt");
+  assert.equal(sessionFilesRoot(state, "gone"), null);
+  const read = executionPresentation({ tool: "read", input: { filePath: `${copy}/apps/web/src/chatMotion.ts` } });
+  const line = executionLineWords(read, sessionFilesRoot(state, "isolated"), true);
+  assert.equal(line.title, "chatMotion.ts");
+  assert.equal(line.preview, "apps/web/src");
 });

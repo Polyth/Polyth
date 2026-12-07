@@ -200,6 +200,25 @@ export function executionPathParts(path: string, projectRoot?: string | null): E
   };
 }
 
+/** The folder a session's files live in: its own worktree (an isolated chat
+ *  works in a copy outside the project folder), else the project. A row shows
+ *  paths relative to it, so "apps/web/src" is not buried under the copy's
+ *  absolute path. */
+export function sessionFilesRoot(
+  state: {
+    sessions: readonly { id: string; projectId: string; worktreePath?: string; isolation?: { worktreePath: string } }[];
+    projectRegistry: { projects: readonly { id: string; path: string }[] };
+  },
+  sessionId: string | null | undefined,
+): string | null {
+  const session = sessionId ? state.sessions.find((candidate) => candidate.id === sessionId) : undefined;
+  if (!session) return null;
+  return session.worktreePath
+    ?? session.isolation?.worktreePath
+    ?? state.projectRegistry.projects.find((project) => project.id === session.projectId)?.path
+    ?? null;
+}
+
 export function compactUrl(raw: string, max = 62): string {
   try {
     const url = new URL(raw);

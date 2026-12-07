@@ -8,6 +8,7 @@ import {
   executionPresentation,
   executionPathParts,
   executionLineWords,
+  sessionFilesRoot,
   isImagePath,
   normalizedInputEntries,
   outputLineCount,
@@ -991,10 +992,7 @@ export interface ExecutionSummary {
 export function useExecutionSummary(message: ToolMsg | undefined, sessionIdProp?: string | null): ExecutionSummary | null {
   const activeSessionId = useTimelineSessionId();
   const sessionId = sessionIdProp ?? activeSessionId;
-  const projectRoot = useStore((state) => {
-    const projectId = sessionId ? state.sessions.find((candidate) => candidate.id === sessionId)?.projectId : undefined;
-    return projectId ? state.projectRegistry.projects.find((project) => project.id === projectId)?.path ?? null : null;
-  });
+  const projectRoot = useStore((state) => sessionFilesRoot(state, sessionId));
   const sessions = useStore((state) => state.sessions);
   const presentation = useMemo(() => message ? executionPresentation(message, {
     sessionTitle: (id) => sessions.find((session) => session.id === id || session.backendSessionId === id)?.title,
@@ -1091,9 +1089,7 @@ export function ExecutionRow({
     return id ? state.sessions.find((candidate) => candidate.id === id) ?? null : null;
   });
   const projectId = currentSession?.projectId ?? null;
-  const projectRoot = useStore((state) => {
-    return projectId ? state.projectRegistry.projects.find((project) => project.id === projectId)?.path ?? null : null;
-  });
+  const projectRoot = useStore((state) => sessionFilesRoot(state, sessionId));
   const [openState, setOpen] = useState(false);
   const open = headless || openState;
   const [revertedPaths, setRevertedPaths] = useState<ReadonlySet<string>>(() => new Set());

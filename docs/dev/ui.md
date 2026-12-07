@@ -1671,6 +1671,9 @@ Host-owned (`apps/web`), not a package seam.
   quoted query, a page the globe and its address, a plain command its
   description or program, a code search its pattern, a file its name and
   folder ("styles.css apps/web/src", not "styles.css Edited · apps/web/src").
+  The folder is relative to where the chat's files live (`sessionFilesRoot`):
+  its own worktree for an isolated or worktree chat, else the project, so the
+  row never opens with the copy's absolute path.
   `ExecutionPresentation.wordless` marks such a step and
   `executionLineWords` gives the row and the activity block's live line their
   words; the content then takes the name's ink (`.tool-preview.lead`,
