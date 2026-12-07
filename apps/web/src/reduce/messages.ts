@@ -10,8 +10,28 @@ import { PERSON_MESSAGE_GROUP_MS, PERSON_MESSAGE_BREAK_MS, sameLocalDay, str, nu
 import type {
   PersonMessageMsg,
   UserMsg,
+  RenderMessage,
   RenderModel,
 } from "./types.ts";
+
+/** Where a person message stands after `previous`: sets its time divider or
+ *  marks it a continuation of the same author's run. True when it continues
+ *  `previous`, which the caller then marks `continued`. */
+export function placePersonMessage(msg: PersonMessageMsg, previous: RenderMessage | undefined): boolean {
+  // Dividers mark time between people's messages only; a person message
+  // after agent work reads in that work's flow.
+  if (!previous || ((previous.kind === "person-message" || previous.kind === "conversation-started")
+    && (msg.time - previous.time >= PERSON_MESSAGE_BREAK_MS || !sameLocalDay(previous.time, msg.time)))) {
+    msg.timeBreak = true;
+    return false;
+  }
+  if (previous.kind === "person-message" && msg.author && previous.author?.userId === msg.author.userId
+    && msg.time - previous.time >= 0 && msg.time - previous.time < PERSON_MESSAGE_GROUP_MS) {
+    msg.continuation = true;
+    return true;
+  }
+  return false;
+}
 
 export function reduceMessages(model: RenderModel, ev: SessionEvent, { d }: ReduceContext): RenderModel {
   switch (ev.type) {
@@ -97,16 +117,10 @@ export function reduceMessages(model: RenderModel, ev: SessionEvent, { d }: Redu
       if (accessRequest) msg.accessRequest = accessRequest;
       const replyToSeq = num(d, "replyToSeq");
       if (replyToSeq !== undefined) msg.replyToSeq = replyToSeq;
+      const operation = str(d, "clientOperationId");
+      if (typeof operation === "string") msg.clientOperationId = operation;
       const previous = model.messages[model.messages.length - 1];
-      // Dividers mark time between people's messages only; a person message
-      // after agent work reads in that work's flow.
-      if (!previous || ((previous.kind === "person-message" || previous.kind === "conversation-started")
-        && (ev.time - previous.time >= PERSON_MESSAGE_BREAK_MS || !sameLocalDay(previous.time, ev.time)))) {
-        msg.timeBreak = true;
-      }
-      if (!msg.timeBreak && previous?.kind === "person-message" && author && previous.author?.userId === author.userId
-        && ev.time - previous.time >= 0 && ev.time - previous.time < PERSON_MESSAGE_GROUP_MS) {
-        msg.continuation = true;
+      if (placePersonMessage(msg, previous) && previous?.kind === "person-message") {
         previous.continued = true;
         touch(previous);
       }

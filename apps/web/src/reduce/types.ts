@@ -217,6 +217,11 @@ export interface PersonMessageMsg {
    *  a centered time divider opens it. */
   timeBreak?: boolean;
   replyToSeq?: number;
+  /** The send's id, when the author's client named one: the local stand-in
+   *  shown while the message was in flight carries the same id. */
+  clientOperationId?: string;
+  /** A local stand-in: sent, its event not back yet. Never in a reduced model. */
+  pending?: boolean;
   undone?: boolean;
   rewindMarkerSeq?: number;
   time: number;

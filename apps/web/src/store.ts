@@ -16,6 +16,7 @@ import type {
   RuntimeFeaturesDto,
   RuntimeUnavailableReport,
   SessionEvent,
+  SessionPerson,
   SessionProjection,
   SessionSeed,
 } from "@polyth/contracts";
@@ -167,6 +168,26 @@ export interface PendingSend {
   /** A first prompt's start message (`NewSessionIntent.seedMessage`): its
    *  preview stays above the echo until the chat's own `session/seed` lands. */
   seedMessage?: SessionSeed;
+}
+
+/** A message to people that has been sent but whose `person/message` event
+ *  has not come back yet. The transcript draws it at once; the canonical row
+ *  carrying the same `clientOperationId` takes its place. It never makes the
+ *  chat look like agent work, so it is not a `PendingSend`. */
+export interface PendingPersonMessage {
+  /** The send's `clientOperationId`; the canonical event carries it too. */
+  id: string;
+  sessionId: string;
+  text: string;
+  attachments: AttachmentRef[];
+  mentions: SessionPerson[];
+  author: SessionPerson;
+  /** Local send time. */
+  time: number;
+  carryToAgent?: boolean;
+  /** The server's seq for the message, once it has answered. A log that has
+   *  reached it holds the canonical row, however the event got here. */
+  confirmedSeq?: number;
 }
 
 // A new chat is intentionally not a session yet, so keep its work locally
@@ -684,6 +705,7 @@ export interface AppState {
   sessionSpawn: SessionSpawn | null;
   /** Submitted prompts still waiting for their canonical event (oldest first). */
   pendingSends: PendingSend[];
+  pendingPersonMessages: PendingPersonMessage[];
   paletteMode: PaletteMode;
   railPlugin: RailPlugin | null;
   paneMode: PaneMode;
@@ -743,6 +765,7 @@ let state: AppState = {
   newSessionIntent: null,
   sessionSpawn: null,
   pendingSends: [],
+  pendingPersonMessages: [],
   paletteMode: "all",
   railPlugin: getRailPrefs().lastOpen, // last-open surface survives reload
   paneMode: "dynamic",
@@ -2072,6 +2095,45 @@ export function endPendingSend(id: string): void {
   set({ pendingSends: state.pendingSends.filter((p) => p.id !== id) });
 }
 
+/** Show a message to people in the transcript before the server answers. */
+export function beginPendingPersonMessage(message: PendingPersonMessage): void {
+  if (state.pendingPersonMessages.some((pending) => pending.id === message.id)) return;
+  set({ pendingPersonMessages: [...state.pendingPersonMessages, message] });
+}
+
+/** The send failed (the composer takes the words back) or its canonical row
+ *  is already in the transcript. */
+export function endPendingPersonMessage(id: string): void {
+  if (!state.pendingPersonMessages.some((pending) => pending.id === id)) return;
+  set({ pendingPersonMessages: state.pendingPersonMessages.filter((pending) => pending.id !== id) });
+}
+
+/** The server recorded the message at `seq`. The stand-in leaves now if the
+ *  log already holds that event, else as soon as the log reaches it. */
+export function confirmPendingPersonMessage(id: string, seq: number): void {
+  const pending = state.pendingPersonMessages.find((message) => message.id === id);
+  if (!pending) return;
+  if (lastSeq(pending.sessionId) >= seq) {
+    endPendingPersonMessage(id);
+    return;
+  }
+  set({
+    pendingPersonMessages: state.pendingPersonMessages.map((message) =>
+      message.id === id ? { ...message, confirmedSeq: seq } : message),
+  });
+}
+
+const NO_PENDING_PERSON_MESSAGES: PendingPersonMessage[] = [];
+
+export function usePendingPersonMessages(sessionId: string | null): PendingPersonMessage[] {
+  const pending = useStore((s) => s.pendingPersonMessages);
+  return useMemo(() => {
+    if (sessionId === null || pending.length === 0) return NO_PENDING_PERSON_MESSAGES;
+    const mine = pending.filter((message) => message.sessionId === sessionId);
+    return mine.length === 0 ? NO_PENDING_PERSON_MESSAGES : mine;
+  }, [pending, sessionId]);
+}
+
 /** FIFO retirement: each canonical admission newer than the oldest echo's
  *  captured tail replaces exactly one echo. `queue/enqueued` counts because a
  *  normal send the server falls back to the queue produces that instead of a
@@ -2608,6 +2670,7 @@ export function applyEvents(
   let next: Record<string, SessionEvent[]> | null = null;
   let nextSessions: SessionProjection[] | null = null;
   let retiredEchoes: Set<string> | null = null;
+  let landedPersonMessages: Set<string> | null = null;
   const acceptedEvents: SessionEvent[] = [];
   for (const [sessionId, incoming] of bySession) {
     const list = state.events[sessionId] ?? EMPTY_EVENTS;
@@ -2627,6 +2690,23 @@ export function applyEvents(
     next ??= { ...state.events };
     historyBytes.set(merged, sizeOfHistory(list) + addedBytes);
     next[sessionId] = merged;
+    // A person message's own event has landed: its local stand-in leaves in
+    // the same store transition, so the transcript never draws both.
+    if (state.pendingPersonMessages.length > 0) {
+      const reached = merged[merged.length - 1]?.seq ?? 0;
+      for (const pending of state.pendingPersonMessages) {
+        if (pending.sessionId === sessionId && pending.confirmedSeq !== undefined && pending.confirmedSeq <= reached) {
+          (landedPersonMessages ??= new Set()).add(pending.id);
+        }
+      }
+      for (const event of incoming) {
+        if (event.type !== "person/message") continue;
+        const operation = (event.data as { clientOperationId?: unknown } | undefined)?.clientOperationId;
+        if (typeof operation === "string" && state.pendingPersonMessages.some((pending) => pending.id === operation)) {
+          (landedPersonMessages ??= new Set()).add(operation);
+        }
+      }
+    }
     // The canonical prompt has landed: retire the optimistic echo that stood in
     // for it. Same store transition, so the timeline swaps them in one commit.
     if (state.pendingSends.length > 0) {
@@ -2679,12 +2759,14 @@ export function applyEvents(
   }
   if (next) {
     const retired = retiredEchoes;
+    const landed = landedPersonMessages;
     const withPending = options.pendingSend
       ? [...state.pendingSends, options.pendingSend]
       : state.pendingSends;
     set({
       events: boundedInactiveHistories(next),
       ...(nextSessions ? { sessions: nextSessions } : {}),
+      ...(landed ? { pendingPersonMessages: state.pendingPersonMessages.filter((pending) => !landed.has(pending.id)) } : {}),
       ...(retired
         ? { pendingSends: withPending.filter((p) => !retired.has(p.id)) }
         : options.pendingSend ? { pendingSends: withPending } : {}),

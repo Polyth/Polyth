@@ -236,6 +236,90 @@ test("an iOS keyboard carries the composer up on the compositor, and the frame c
   assert.ok(Math.abs(after.row - before.row) <= 1, `nor the transcript's tail (${before.row} → ${after.row})`);
 });
 
+test("a transcript shorter than its view keeps its rows in place while the composer rides the keyboard", { skip: !CHROME }, async () => {
+  const page = await open("keyboard-short");
+  // A new chat with a person: three messages, nothing to scroll. The scroller
+  // reports its own height as scrollHeight, which read as a transcript that
+  // fills the view: the ride carried the rows up by the whole keyboard, off
+  // the top of the screen, until the frame landed under them.
+  const ride = await page.evaluate(async (KEYBOARD) => {
+    const viewport = (window as unknown as { __viewport: ViewportProbe }).__viewport;
+    const timeline = document.querySelector<HTMLElement>(".timeline")!;
+    for (const row of Array.from(timeline.children).slice(3)) row.remove();
+    timeline.scrollTop = 0;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const card = document.querySelector<HTMLElement>(".composer-card")!;
+    const first = timeline.firstElementChild as HTMLElement;
+    const last = timeline.lastElementChild as HTMLElement;
+    document.querySelector<HTMLTextAreaElement>("textarea")!.focus();
+    const rest = { first: first.getBoundingClientRect().top, last: last.getBoundingClientRect().bottom, card: card.getBoundingClientRect().bottom };
+    viewport.setNativeKeyboardInset(KEYBOARD, { followKeyboard: true });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const animations = document.getAnimations();
+    for (const animation of animations) animation.pause();
+    const steps: Array<{ first: number; last: number; card: number }> = [];
+    for (let step = 0; step <= 10; step++) {
+      for (const animation of animations) animation.currentTime = step * 25;
+      steps.push({
+        first: first.getBoundingClientRect().top - rest.first,
+        last: last.getBoundingClientRect().bottom - rest.last,
+        card: card.getBoundingClientRect().bottom - rest.card,
+      });
+    }
+    for (const animation of animations) animation.finish();
+    return { steps, rest, overflow: timeline.scrollHeight - timeline.clientHeight };
+  }, KEYBOARD);
+  assert.ok(ride.overflow <= 2, "the fixture transcript does not scroll");
+  assert.ok(ride.rest.last < 844 - KEYBOARD - 120, `the rows fit above the open keyboard's composer (${ride.rest.last})`);
+  for (const [step, at] of ride.steps.entries()) {
+    assert.ok(Math.abs(at.first) <= 1, `at ${step * 25}ms the first row has not moved (${at.first}px)`);
+    assert.ok(Math.abs(at.last) <= 1, `at ${step * 25}ms the last row has not moved (${at.last}px)`);
+  }
+  assert.ok(ride.steps.at(-1)!.card < -KEYBOARD + 40, `the composer still rode up with the keyboard (${ride.steps.at(-1)!.card}px)`);
+
+  // The landing commits the frame under rows that never left their place.
+  await page.evaluate(() => {
+    const first = document.querySelector<HTMLElement>(".timeline > :first-child")!;
+    const frames: number[] = [];
+    const sample = () => {
+      frames.push(first.getBoundingClientRect().top);
+      if (frames.length < 24) requestAnimationFrame(sample);
+    };
+    window.addEventListener("resize", () => requestAnimationFrame(sample), { once: true });
+    (window as unknown as { __landing: number[] }).__landing = frames;
+  });
+  await page.setViewportSize({ width: 390, height: 844 - KEYBOARD });
+  await page.waitForTimeout(600);
+  const landing = await page.evaluate(() => (window as unknown as { __landing: number[] }).__landing);
+  assert.ok(landing.length >= 10, `the landing was sampled (${landing.length} frames)`);
+  for (const [index, top] of landing.entries()) {
+    assert.ok(Math.abs(top - ride.rest.first) <= 1, `frame ${index} after the resize keeps the first row in place (${ride.rest.first} → ${top})`);
+  }
+
+  // The keyboard reported away and back at once, with no WebView resize in
+  // between (the editor gave up focus and took it back to commit a word as a
+  // message was sent): the same ride, and the rows were gone for the whole
+  // wait for a resize that never comes.
+  const bounce = await page.evaluate(async (KEYBOARD) => {
+    const viewport = (window as unknown as { __viewport: ViewportProbe }).__viewport;
+    const first = document.querySelector<HTMLElement>(".timeline > :first-child")!;
+    viewport.setNativeKeyboardInset(0, { followKeyboard: true });
+    viewport.setNativeKeyboardInset(KEYBOARD, { followKeyboard: true });
+    const frames: number[] = [];
+    await new Promise<void>((resolve) => {
+      const sample = () => {
+        frames.push(first.getBoundingClientRect().top);
+        if (frames.length < 60) requestAnimationFrame(sample); else resolve();
+      };
+      requestAnimationFrame(sample);
+    });
+    return frames;
+  }, KEYBOARD);
+  for (const [index, top] of bounce.entries()) {
+    assert.ok(Math.abs(top - ride.rest.first) <= 1, `frame ${index} of a keyboard reported away and back keeps the first row in place (${ride.rest.first} → ${top})`);
+  }
+});
+
 test("a closing keyboard commits the frame at once and the composer glides down after that restyle", { skip: !CHROME }, async () => {
   const page = await open("keyboard-close");
   await page.evaluate((KEYBOARD) => {
@@ -281,6 +365,63 @@ test("a closing keyboard commits the frame at once and the composer glides down 
   }
   assert.ok(Math.abs(glide.rows.at(-1)! - glide.closed) <= 1, "and lands on the closed layout");
   assert.ok(glide.closed - glide.open > KEYBOARD - 40, "the closed composer sits at the bottom again");
+});
+
+// A browser has no keyboard announcement: the page learns of it from the
+// visual viewport's resize alone. Applied bare, that frame moved the composer
+// and the transcript's tail a keyboard's height in one frame.
+test("a browser keyboard, known only from its resize, glides the composer and the tail to the new frame", { skip: !CHROME }, async () => {
+  const page = await open("browser-keyboard");
+  const move = await page.evaluate(async (KEYBOARD) => {
+    const card = document.querySelector<HTMLElement>(".composer-card")!;
+    const last = document.querySelector<HTMLElement>(".timeline")!.lastElementChild as HTMLElement;
+    const read = () => ({
+      frame: document.documentElement.dataset.keyboardFrame,
+      card: card.getBoundingClientRect().bottom,
+      row: last.getBoundingClientRect().bottom,
+    });
+    document.querySelector<HTMLTextAreaElement>("textarea")!.focus();
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    const closed = read();
+    const visual = window.visualViewport!;
+    let height = visual.height;
+    Object.defineProperty(visual, "height", { configurable: true, get: () => height });
+    const resize = async (to: number) => {
+      height = to;
+      visual.dispatchEvent(new Event("resize"));
+      const samples: Array<ReturnType<typeof read>> = [];
+      for (let step = 0; step < 30; step++) {
+        await frame();
+        samples.push(read());
+      }
+      for (const animation of document.getAnimations()) animation.finish();
+      return { samples, landed: read() };
+    };
+    const opening = await resize(height - KEYBOARD);
+    const open = read();
+    (document.activeElement as HTMLElement).blur();
+    const closing = await resize(height + KEYBOARD);
+    return { closed, opening, open, closing };
+  }, KEYBOARD);
+  const check = (name: string, from: { card: number; row: number }, run: typeof move.opening, by: number) => {
+    const first = run.samples.findIndex((sample) => sample.frame === (by < 0 ? "open" : "closed"));
+    assert.ok(first >= 0, `${name}: the frame is published`);
+    const moving = run.samples.slice(first);
+    assert.ok(Math.abs(moving[0]!.card - from.card) < KEYBOARD / 3,
+      `${name}: the composer starts from where it was (${from.card} → ${moving[0]!.card})`);
+    assert.ok(Math.abs(moving[0]!.row - from.row) < KEYBOARD / 3,
+      `${name}: so does the tail (${from.row} → ${moving[0]!.row})`);
+    for (let step = 1; step < moving.length; step++) {
+      const stride = (moving[step]!.card - moving[step - 1]!.card) * Math.sign(by);
+      assert.ok(stride >= -0.5, `${name}: the composer only moves one way (step ${step})`);
+      assert.ok(stride < KEYBOARD / 2, `${name}: and never jumps (${stride}px at step ${step})`);
+    }
+    assert.ok(Math.abs(run.landed.card - (from.card + by)) <= 2, `${name}: the composer lands on the new frame`);
+    assert.ok(Math.abs(run.landed.row - (from.row + by)) <= 2, `${name}: with the tail still above it`);
+  };
+  check("opening", move.closed, move.opening, -KEYBOARD);
+  check("closing", move.open, move.closing, KEYBOARD);
 });
 
 // A composer that slid over a transcript that kept its place relied on the

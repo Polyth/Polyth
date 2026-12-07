@@ -295,7 +295,9 @@ test("the first message of an empty chat: the composer that takes over opens emp
     await flow.send();
     assert.equal(flow.posts().length, 1);
     assert.equal(loadDraft(sessionId), "", "the send owns the words while they travel");
-    assert.equal(flow.input().value.trim(), sent, "they stay on screen until the answer");
+    assert.equal(flow.input().value, "", "and leave the field at once: their bubble is in the transcript");
+    assert.equal(pendingAttachments(sessionId).length, 0, "the pills travel with them");
+    assert.deepEqual(getState().pendingPersonMessages.filter((message) => message.sessionId === sessionId).map((message) => message.text.trim()), [sent]);
     await act(async () => {
       flow.input().focus();
       flow.input().blur();
@@ -306,13 +308,12 @@ test("the first message of an empty chat: the composer that takes over opens emp
     await flow.swapComposer();
     assert.equal(flow.input().value, "", "the event came first, and the words do not come back");
     assert.equal(loadDraft(sessionId), "", "the leaving composer did not write them back");
-    assert.equal(pendingAttachments(sessionId).length, 1, "the pills are not yet known to have travelled");
 
     release();
     await flow.settle();
     assert.equal(flow.input().value, "");
     assert.equal(loadDraft(sessionId), "");
-    assert.equal(pendingAttachments(sessionId).length, 0, "the answer clears the pills in the new composer too");
+    assert.equal(pendingAttachments(sessionId).length, 0);
   });
 });
 

@@ -22,8 +22,9 @@ const activeBrowserAccountId = (): string => selfInOpenSpace(localAccountId());
 import { markSessionPerformance } from "../sessionPerformance.ts";
 import { requestComposerReplace } from "../composerInsert.ts";
 import {
-  applyEvent, dismissUiError, focusComposer, getState, oldestSeq, reduceSessionModel, setUiError, usePendingSends, useStore, workspaceProjectId, type PendingSend,
+  applyEvent, dismissUiError, focusComposer, getState, oldestSeq, reduceSessionModel, setUiError, usePendingPersonMessages, usePendingSends, useStore, workspaceProjectId, type PendingSend,
 } from "../store.ts";
+import { rememberPendingPersonRows, withPendingPersonRows } from "../pendingPersonRows.ts";
 import { chatAmongOthers } from "../privateRoom.ts";
 import { api } from "@polyth/session/web-api";
 import {
@@ -1047,7 +1048,8 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
     }
   };
   useEffect(() => clearLongPress, []);
-  const selectable = selection.selectable;
+  // A message still on its way has no place in the log to choose yet.
+  const selectable = selection.selectable && !m.pending;
   const selected = selection.active && selection.selected.has(m.eventSeq);
   const self = activeBrowserAccountId();
   const authorName = m.author?.name?.trim() || tr("timeline.anotherPerson");
@@ -1089,7 +1091,8 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
       </div>
     )}
     <div
-      className={`msg person-message${own ? " is-own" : ""}${mediaOnly ? " is-media-only" : ""}${m.continuation ? " is-continuation" : ""}${m.continued ? " is-continued" : ""}${identity ? " is-named" : ""}${entering ? " is-entering" : ""}${selectable ? " is-selectable" : ""}${selection.active ? " is-selecting" : ""}${selected ? " is-selected" : ""}`}
+      className={`msg person-message${own ? " is-own" : ""}${mediaOnly ? " is-media-only" : ""}${m.continuation ? " is-continuation" : ""}${m.continued ? " is-continued" : ""}${identity ? " is-named" : ""}${entering ? " is-entering" : ""}${selectable ? " is-selectable" : ""}${selection.active ? " is-selecting" : ""}${selected ? " is-selected" : ""}${m.pending ? " is-sending" : ""}`}
+      {...(m.pending ? { "aria-busy": true } : {})}
       data-msg-id={m.id}
       data-message-seq={m.eventSeq}
       role={selection.active ? "checkbox" : "article"}
@@ -1099,11 +1102,13 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
         : tr("timeline.personMessageFrom", { name: authorName })}
       onClick={selection.active ? () => {
         if (longPressed.current) { longPressed.current = false; return; }
+        if (m.pending) return;
         selection.toggle(m.eventSeq);
       } : undefined}
       onKeyDown={selection.active ? (event) => {
         if (event.key !== " " && event.key !== "Enter") return;
         event.preventDefault();
+        if (m.pending) return;
         selection.toggle(m.eventSeq);
       } : undefined}
       onPointerDown={selectable && !selection.active ? (event) => {
@@ -1429,6 +1434,7 @@ function sameMessage(a: RenderMessage, b: RenderMessage): boolean {
   }
   if (a.kind === "person-message" && b.kind === "person-message") {
     return a.text === b.text && a.carryToAgent === b.carryToAgent && a.replyToSeq === b.replyToSeq
+      && a.pending === b.pending && a.eventSeq === b.eventSeq
       && a.accessRequest?.outcome === b.accessRequest?.outcome && !a.accessRequest === !b.accessRequest
       && a.delivered === b.delivered && a.continuation === b.continuation
       && a.continued === b.continued && a.timeBreak === b.timeBreak
@@ -2286,6 +2292,10 @@ export default function Timeline({
   const latestUserMessage = [...model.messages].reverse()
     .find((message) => message.kind === "user" && !message.undone);
   const pendingSends = usePendingSends(sessionId);
+  const pendingPeople = usePendingPersonMessages(sessionId);
+  const pendingPersonRowIds = useRef(new Map<string, string>());
+  const newestPendingPersonId = pendingPeople[pendingPeople.length - 1]?.id ?? null;
+  const observedPendingPerson = useRef<string | null>(null);
   // The message an unsent chat starts from stands at its top already, and its
   // first prompt's echo keeps it there until the chat's own `session/seed`
   // lands (that event comes before the prompt's).
@@ -3313,6 +3323,21 @@ export default function Timeline({
     if (freshTurnPending.current) armFreshTurnTimer();
   }, [newestPendingSendId, newestPendingDelivery, model.turn?.status, cancelTurnEndMotion, resetTimelineExtent, syncTurnSheet, scrollToTail, setTurnSheetPadding, armFreshTurnTimer]);
 
+  // A message to people returns its author to the tail the moment it is sent,
+  // wherever they were reading: the new bubble is what they look at next.
+  useLayoutEffect(() => {
+    if (observedPendingPerson.current === newestPendingPersonId) return;
+    observedPendingPerson.current = newestPendingPersonId;
+    if (!newestPendingPersonId) return;
+    readerIntent.current = null;
+    scrollbarPointer.current = false;
+    readerDetached.current = false;
+    readerSoftLock.current = false;
+    atBottom.current = true;
+    setShowJump(false);
+    scrollToTail();
+  }, [newestPendingPersonId, scrollToTail]);
+
   // Model commits cover durable/streamed rows. Resize observation additionally
   // covers local disclosure animation and streamed text renders, so an open
   // live action cannot grow underneath the composer/status dock.
@@ -3909,8 +3934,18 @@ export default function Timeline({
   const turn = model.turn;
   const turnWorking = turn?.status === "working";
   const deriveRows = useRef(createTimelineDerivation());
-  const derived = useMemo(() => deriveRows.current(model, prefs.thinkingDisplayMode, prefs.actionGrouping,
+  const canonicalRows = useMemo(() => deriveRows.current(model, prefs.thinkingDisplayMode, prefs.actionGrouping,
     (message) => !message.undone && !blankAssistant(message)), [model, prefs.thinkingDisplayMode, prefs.actionGrouping]);
+  // A message to people stands in the transcript from the moment it is sent;
+  // its canonical row then keeps the stand-in's id (`pendingPersonRows.ts`).
+  rememberPendingPersonRows(pendingPersonRowIds.current, pendingPeople);
+  const derived = useMemo(() => {
+    const messages = withPendingPersonRows(canonicalRows.messages, pendingPeople, pendingPersonRowIds.current);
+    const rows = withPendingPersonRows(canonicalRows.rows, pendingPeople, pendingPersonRowIds.current);
+    return messages === canonicalRows.messages && rows === canonicalRows.rows
+      ? canonicalRows
+      : { ...canonicalRows, messages: messages as typeof canonicalRows.messages, rows: rows as typeof canonicalRows.rows };
+  }, [canonicalRows, pendingPeople]);
   const visibleMessages = derived.messages;
   // Between admission and `turn/started` the newest prompt already owns a
   // turn in progress, so no completed-turn panel may flash on the answer
@@ -5000,7 +5035,7 @@ export default function Timeline({
         onTouchCancelCapture={(event) => { if (event.touches.length === 0) finishTouchScroll(); }}
       >
         <SlotHost slot="session.timeline.before" context={slotSummary} customizable />
-        {model.messages.length === 0 && !model.workflowRun && pendingSends.length === 0 && startingPrompts.length === 0 && !model.startFailure && !draftSeed && (
+        {model.messages.length === 0 && !model.workflowRun && pendingSends.length === 0 && pendingPeople.length === 0 && startingPrompts.length === 0 && !model.startFailure && !draftSeed && (
           <div className="empty">
             <div>{emptyCopy}</div>
           </div>

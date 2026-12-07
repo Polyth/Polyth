@@ -1332,6 +1332,22 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   steers the agent. Pending attachment cards travel with that message exactly
   as they do with a prompt (an attachment alone is a message), and the pills
   leave the composer only for the refs that were sent.
+- **Instant send**: the words, pills and mentions leave the field the moment
+  the message is sent and its bubble stands in the transcript at once
+  (`PendingPersonMessage` in `apps/web/src/store.ts`, never a `PendingSend`:
+  it must not make the chat look like agent work). The stand-in is keyed by
+  the send's `clientOperationId`, which the `person/message` event carries
+  back; `applyEvents` retires it in the transition that stores the event, and
+  the canonical row keeps the stand-in's row id (`pendingPersonRows.ts`), so
+  one DOM row shows both and nothing remounts or enters twice. A reply that
+  arrives without the event retires it once the log reaches the returned
+  `seq`. Sending returns the author to the tail. A message already on its
+  way never blocks the next: posts to one chat run in the order written
+  (`postPersonMessageInOrder`), and the same words sent again while the first
+  copy travels get their own operation id. A failed send removes the bubble
+  and gives the words, pills and mentions back to the field unless newer
+  typing replaced them (the operation id stays, so a retry is idempotent).
+  Pinned by `personMessageBubbles.test.ts` and `composerPeopleSend.test.ts`.
 - **People-only composers** (a conversation; a reader with only `view`): no
   model row, Add menu, shell, stop/queue or agent toggle. The rail passes
   `context.agentless = true`, and the host leaves out widgets that declare

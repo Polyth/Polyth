@@ -321,6 +321,17 @@ function publish(
   }
   // A keyboard closed by its own key (no field left first) sets off now.
   if (metrics.covering && !state.covering && now() - keyboardDismissedAt > KEYBOARD_CLOSE_MAX_MS) keyboardDismissedAt = now();
+  // A browser learns of its keyboard only from this resize: there is no
+  // announcement to ride. Applied bare, the frame moved in one step and the
+  // composer and the transcript's tail jumped a keyboard's height in a single
+  // frame. Where they are is captured here and they glide to the new layout
+  // below. Only where the engine purely resizes: under a Safari pan the band
+  // is already placed by the pan, and a native shell rides its own keyboard.
+  const glide = units === "px" && !frameEqual && !nativeFrame && !followNativeKeyboard
+    && publishedFrame !== null && frameCovering !== null && frameCovering !== frame.covering
+    && publishedFrame.top === 0 && frameTop === 0
+    && !motionIsReduced() && (!frame.covering || focusRidesKeyboard())
+    ? captureRide() : null;
   metrics = state;
   publishedSource = source;
   publishedBand = band;
@@ -365,6 +376,7 @@ function publish(
     syncData(document.body, "keyboardSource", source);
     syncData(document.body, "band", band);
   }
+  if (glide) rideKeyboard(glide, { dockOffset: 0, mode: "residual", afterCommit: true });
   // Layers fill this frame now, so a focused field may have fallen out of its
   // scroll container; Safari's own pan reveal already ran before this shrink.
   if (!geometryEqual && frame.covering && textEntryFocused) scheduleFieldReveal();

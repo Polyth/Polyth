@@ -180,7 +180,14 @@ truth. Electron retains its original frame and transparent-window handling.
     difference to where the transcript itself goes — up by the amount
     Timeline's follow will scroll when the reader is at the tail (the
     difference is then ~0), nowhere when the reader is away from it (they
-    ride back and the rows keep their place). A dock that slid over a still
+    ride back and the rows keep their place). That amount comes from the
+    height the rows really take (`contentExtent`), not from `scrollHeight`,
+    which is never less than the scroller's own height: a transcript shorter
+    than its view (a new chat with a person) has nothing to scroll and keeps
+    its place, and one that only overflows once the keyboard is up rides by
+    the overflow alone. Read from `scrollHeight`, it rode up by the whole
+    keyboard and every row left the top of the screen until the frame
+    landed. A dock that slid over a still
     transcript left the two layers' paint order to the engine, and iOS WebKit
     painted the transcript over the composer (device report 2026-11-02, an
     older chat scrolled up from its end; pixel-sampled: the text kept full
@@ -559,6 +566,20 @@ the eventual apply with fake `resize`/`scroll` events and a real timer wait.
 This is reasoned from the code and the documented two-event Safari behavior
 above, not yet confirmed against a fresh installed-iOS keyboard-open capture;
 treat it the same as the rest of this file's device-acceptance items below.
+
+**A browser keyboard glides.** A browser never announces its keyboard: the
+resize is the first the page hears of it, so there is nothing to ride ahead
+of. Published bare, the frame moved the composer and the transcript's tail a
+keyboard's height in one frame. When the published covering state flips on a
+pixel frame outside a native shell, `publish()` captures the riders first
+(`captureRide`) and glides them to the new layout after the write
+(`rideKeyboard`, `mode: "residual"`, `afterCommit`), the same landing glide a
+native keyboard ends with. It applies only where the engine purely resizes
+(no pan offset before or after: a Safari pan has already placed the band),
+with motion allowed, and on opening only when the focused field sits in a
+dock. `nativeKeyboardMotion.test.ts` pins both directions in Chromium with a
+stubbed `visualViewport.height`; it is not checked on a device browser, and
+the delay before the resize itself is the engine's and stays.
 
 Anchored phone pickers (`Picker`, the model picker, the composer Add menu,
 the approval level switch in `packages/permissions`) never measure their

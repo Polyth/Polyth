@@ -6,7 +6,10 @@ import { reportComposerDraft } from "@polyth/web-sdk/answer-later";
 import {
   activateProject,
   moveNewSessionDraftToProject,
+  beginPendingPersonMessage,
+  confirmPendingPersonMessage,
   beginPendingSend,
+  endPendingPersonMessage,
   beginSessionSpawn,
   bindPendingSend,
   bindSessionSpawn,
@@ -304,8 +307,8 @@ import {
   useConversationSelectionActions,
 } from "../conversationSelection.ts";
 import {
-  cachedMentionOutsiders, forgetPersonMessageOperation, loadChatMentionCandidates, loadMentionCandidates, loadMentionOutsiders, loadNewChatPeople, personInitials, personMessageOperationId,
-  postPersonMessage, useSessionPeople,
+  beginPersonMessageOperation, cachedMentionOutsiders, endPersonMessageOperation, forgetPersonMessageOperation, loadChatMentionCandidates, loadMentionCandidates, loadMentionOutsiders, loadNewChatPeople, personInitials, personMessageOperationId,
+  postPersonMessage, postPersonMessageInOrder, selfPersonId, useSessionPeople,
 } from "../sessionPeople.ts";
 import {
   addressedMentions, awaitingAccessAnswer, conversationSendLabel, defaultMentionLevel, livePersonMentions, mentionAccessLine,
@@ -1725,6 +1728,7 @@ function ComposerBody({
   // writes them back into the draft: not a blur, not the autosave, and not this
   // composer's unmount when the first message of an empty chat replaces it.
   const peopleSendingTextRef = useRef<string | null>(null);
+  const peopleSendsInFlightRef = useRef(0);
 
   // Blur commits the local copy. An unchanged blur must not restart the idle
   // server timer; toolbar taps can otherwise generate needless broadcasts.
@@ -2221,70 +2225,85 @@ function ComposerBody({
     // A person message carries its pills exactly as a prompt does; an
     // attachment alone is a complete message.
     const attachmentsAtSend = target ? pendingAttachments(target) : [];
-    if (!target || (raw === "" && attachmentsAtSend.length === 0) || peopleSendingRef.current) return;
+    // A message already on its way does not hold the next one back: the words
+    // leave the field at once and messages are posted in the order written.
+    if (!target || (raw === "" && attachmentsAtSend.length === 0)) return;
     if (peopleSendAwaitsAnswer()) return;
-    const recipients = personMessageRecipients(personMentionsRef.current, mentionOutsidersRef.current?.action, mentionLevelRef.current);
+    const mentionsAtSend = personMentionsRef.current;
+    const recipients = personMessageRecipients(mentionsAtSend, mentionOutsidersRef.current?.action, mentionLevelRef.current);
     const opensChat = Boolean(recipients.shareWith?.length);
     const carry = carryToAgentRef.current && !peopleOnly;
-    const operationKey = [target, raw, attachmentsAtSend.map((attachment) => attachment.id).join(","), JSON.stringify(recipients), carry ? "carry" : ""].join("\u0000");
-    const clientOperationId = personMessageOperationId(operationKey);
-    peopleSendingRef.current = true;
-    setPeopleSending(true);
+    const operation = beginPersonMessageOperation([target, raw, attachmentsAtSend.map((attachment) => attachment.id).join(","), JSON.stringify(recipients), carry ? "carry" : ""].join("\u0000"));
     const scopeKeyAtSend = scopedDraftCacheKey(target);
-    const textAtSend = raw;
-    // The message's own event can reach this client before the response, and in
-    // an empty chat that event swaps this composer for the transcript's. The
-    // newcomer reads the draft as it mounts, so the words leave it now.
+    // The bubble stands in the transcript now; the message's own event takes
+    // its place when it lands (`pendingPersonRows.ts`).
+    const named = new Set(recipients.mentions ?? []);
+    beginPendingPersonMessage({
+      id: operation.id,
+      sessionId: target,
+      text: raw,
+      attachments: attachmentsAtSend,
+      mentions: mentionsAtSend.filter((mention) => named.has(mention.userId)).map((mention) => ({ userId: mention.userId, name: mention.name })),
+      author: { userId: selfPersonId() },
+      time: Date.now(),
+      ...(carry ? { carryToAgent: true } : {}),
+    });
+    // The draft follows: a composer mounting for this chat (an empty chat
+    // swaps this one for the transcript's) must not read the sent words back.
+    peopleSendsInFlightRef.current += 1;
     peopleSendingTextRef.current = raw;
     pendingLocalTextRef.current = null;
     saveDraft(target, "");
     cancelDraftSync(target);
-    void postPersonMessage(target, {
+    clearAttachments(target);
+    setText("");
+    inputRef.current?.replaceText("");
+    setPersonMentions([]);
+    setChosenMentionLevel(null);
+    setMentionAccessAttention(0);
+    setAgentMentionOverride(false);
+    setCarryToAgent(false);
+    void postPersonMessageInOrder(target, {
       text: raw,
       ...(attachmentsAtSend.length > 0 ? { attachments: attachmentsAtSend } : {}),
       ...recipients,
       ...(carry ? { carryToAgent: true } : {}),
-      clientOperationId,
-    }).then(() => {
-      forgetPersonMessageOperation(operationKey);
+      clientOperationId: operation.id,
+    }).then((result) => {
+      endPersonMessageOperation(operation.key, true);
+      // The event normally retires the stand-in itself; otherwise it goes as
+      // soon as the log holds the seq the server gave the message.
+      confirmPendingPersonMessage(operation.id, result.seq);
       if (opensChat) refreshMentionPeople(target);
-      if (scopedDraftCacheKey(target) !== scopeKeyAtSend) return;
-      // Only the pills that travelled go away; a new attachment added while
-      // the request was in flight belongs to the next message. Pills belong to
-      // the chat, so this holds whichever composer shows it by now.
-      const currentAttachments = pendingAttachments(target);
-      if (currentAttachments.length === attachmentsAtSend.length
-        && currentAttachments.every((attachment, index) => attachment.id === attachmentsAtSend[index]?.id)) {
-        clearAttachments(target);
-      }
-      if (getState().activeSessionId !== target) return;
-      // The editor may still hold composition whitespace around the sent
-      // words; compare the committed text, not its raw spelling.
-      if ((inputRef.current?.getText() ?? "").trim() !== textAtSend) return;
-      setText("");
-      inputRef.current?.replaceText("");
-      setPersonMentions([]);
-      setChosenMentionLevel(null);
-      setMentionAccessAttention(0);
-      setAgentMentionOverride(false);
-      setCarryToAgent(false);
-      saveDraft(target, "");
-      cancelDraftSync(target);
     }).catch((error) => {
-      // The words did not leave: the draft takes them back (the operation id
-      // stays, so a retry is idempotent) unless newer typing has replaced them.
-      // A refused share usually means the rules moved, so the line must say
-      // what is true now.
-      if (raw && scopedDraftCacheKey(target) === scopeKeyAtSend && loadDraft(target) === "") {
-        saveDraft(target, raw);
-        syncDraftToServer(target, raw);
+      endPersonMessageOperation(operation.key, false);
+      // The words did not leave: the bubble goes and the field takes them back
+      // (the operation id stays, so a retry is idempotent) unless newer typing
+      // has replaced them. A refused share usually means the rules moved, so
+      // the line must say what is true now.
+      endPendingPersonMessage(operation.id);
+      if (scopedDraftCacheKey(target) === scopeKeyAtSend) {
+        if (pendingAttachments(target).length === 0) {
+          for (const attachment of attachmentsAtSend) addAttachment(target, attachment);
+        }
+        if (raw && loadDraft(target) === "") {
+          saveDraft(target, raw);
+          syncDraftToServer(target, raw);
+          if (getState().activeSessionId === target && (inputRef.current?.getText() ?? "").trim() === "") {
+            setText(raw);
+            inputRef.current?.replaceText(raw);
+            setPersonMentions(mentionsAtSend);
+          }
+        }
       }
       setUiError(friendlyError(tr("composer.people.sendFailed"), error));
       if (recipients.shareWith || recipients.requestAccessFor) refreshMentionPeople(target);
     }).finally(() => {
-      peopleSendingTextRef.current = null;
-      peopleSendingRef.current = false;
-      setPeopleSending(false);
+      peopleSendsInFlightRef.current -= 1;
+      if (peopleSendsInFlightRef.current <= 0) {
+        peopleSendsInFlightRef.current = 0;
+        peopleSendingTextRef.current = null;
+      }
     });
   }, [peopleOnly, peopleSendAwaitsAnswer, refreshMentionPeople, text]);
 

@@ -155,7 +155,7 @@ function visible(el: HTMLElement): boolean {
 }
 
 function docks(): HTMLElement[] {
-  if (typeof document === "undefined") return [];
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return [];
   return Array.from(document.querySelectorAll<HTMLElement>(DOCKS)).filter(visible);
 }
 
@@ -261,6 +261,25 @@ function keyboardRideActive(): boolean {
   return false;
 }
 
+/** The height the scroller's content really takes. `scrollHeight` is never
+ *  less than the scroller's own height, so a transcript shorter than its view
+ *  (a new chat with a person, three messages) read as one that fills it: the
+ *  ride then carried it up by the whole keyboard, off the top of the screen,
+ *  although its rows keep their place when the frame shrinks under them. A
+ *  scroller that does not overflow is measured by its last child (the rows
+ *  sit in normal flow from the top) and the trailing runway after it. */
+function contentExtent(scroller: HTMLElement): number {
+  const { scrollHeight, clientHeight } = scroller;
+  if (scrollHeight - clientHeight > TAIL_EPSILON) return scrollHeight;
+  const last = scroller.lastElementChild;
+  if (!last) return scrollHeight;
+  const runway = scroller.ownerDocument.defaultView?.getComputedStyle?.(scroller, "::after");
+  const trailing = runway ? (Number.parseFloat(runway.height) || 0) + (Number.parseFloat(runway.marginTop) || 0) : 0;
+  const extent = last.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top
+    + scroller.scrollTop + Math.max(0, trailing);
+  return Number.isFinite(extent) ? Math.max(0, Math.min(scrollHeight, extent)) : scrollHeight;
+}
+
 /** Where every rider is right now, before the layout under it changes. */
 export function captureRide(): RideSnapshot | null {
   const riders: RiderState[] = [];
@@ -274,9 +293,9 @@ export function captureRide(): RideSnapshot | null {
     const content = contentFor(dock);
     const scroller = content ? scrollerOf(content) : null;
     if (content && scroller) {
-      scrollHeight = scroller.scrollHeight;
       clientHeight = scroller.clientHeight;
-      following = scrollHeight - clientHeight - scroller.scrollTop <= TAIL_EPSILON;
+      following = scroller.scrollHeight - clientHeight - scroller.scrollTop <= TAIL_EPSILON;
+      scrollHeight = contentExtent(scroller);
       riders.push({ el: content, role: "content", edge: contentEdge(content), scrollTop: scroller.scrollTop });
     }
   }

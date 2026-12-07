@@ -226,6 +226,44 @@ export function forgetPersonMessageOperation(key: string): void {
   operationIds.delete(key);
 }
 
+const operationsInFlight = new Set<string>();
+
+/** Claim an operation for a message being sent now. The same words sent again
+ *  while the first copy is still on its way are a second message, so they get
+ *  their own id; a retry after a failure reuses the failed send's id. */
+export function beginPersonMessageOperation(key: string): { key: string; id: string } {
+  let unique = key;
+  for (let copy = 2; operationsInFlight.has(unique); copy += 1) unique = `${key}\u0000#${copy}`;
+  operationsInFlight.add(unique);
+  return { key: unique, id: personMessageOperationId(unique) };
+}
+
+export function endPersonMessageOperation(key: string, sent: boolean): void {
+  operationsInFlight.delete(key);
+  if (sent) forgetPersonMessageOperation(key);
+}
+
+const sendChains = new Map<string, Promise<unknown>>();
+
+/** Post a person message after every earlier one to the same chat has
+ *  settled, so messages sent in quick succession land in the order written. */
+export function postPersonMessageInOrder(
+  sessionId: string,
+  input: PersonMessageInput,
+): Promise<PersonMessageResult> {
+  const prior = sendChains.get(sessionId) ?? Promise.resolve();
+  const run = prior.then(() => postPersonMessage(sessionId, input));
+  const tail = run.catch(() => undefined);
+  sendChains.set(sessionId, tail);
+  void tail.then(() => {
+    if (sendChains.get(sessionId) === tail) sendChains.delete(sessionId);
+  });
+  return run;
+}
+
+/** "Me" as the author of a message in the open Space. */
+export const selfPersonId = (): string => activeBrowserAccountId();
+
 /** A person's display name: their name, else their account id. */
 export const candidateName = (item: SessionMentionCandidateDto): string => item.name?.trim() || item.userId;
 
