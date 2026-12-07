@@ -8,12 +8,13 @@ import type { RenderModel } from "./reduce.ts";
 
 /** The running tool in the timeline row's own words, in progress
  *  ("Running tests · web"): the same presentation and naming helper, never a
- *  second naming path. */
+ *  second naming path. This line has no glyph and little room, so an action
+ *  that has a one-word form says that ("Reading · example.com/page"). */
 function toolAction(model: RenderModel): string | undefined {
   const activeTool = [...model.messages].reverse().find((message) =>
     message.kind === "tool" && (message.status === "pending" || message.status === "running"));
   if (activeTool?.kind !== "tool") return undefined;
-  const { title, preview } = executionSummaryWords(executionPresentation(activeTool), undefined, true);
+  const { title, preview } = executionSummaryWords(executionPresentation(activeTool), undefined, true, true);
   return [title, preview].filter((part) => part.trim() !== "").join(" · ");
 }
 

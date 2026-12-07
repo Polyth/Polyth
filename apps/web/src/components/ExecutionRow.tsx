@@ -7,7 +7,7 @@ import { fmtDuration, fmtMs } from "../format.ts";
 import {
   executionPresentation,
   executionPathParts,
-  executionSummaryWords,
+  executionLineWords,
   isImagePath,
   normalizedInputEntries,
   outputLineCount,
@@ -982,6 +982,9 @@ export interface ExecutionSummary {
   glyph: ActionGlyph;
   title: string;
   preview: string;
+  /** The full words of the step, for the line's accessible name: a line whose
+   *  glyph names the action shows no title. */
+  spoken: string;
   path?: string;
 }
 
@@ -999,7 +1002,7 @@ export function useExecutionSummary(message: ToolMsg | undefined, sessionIdProp?
   // A running step reads in progress ("Searching"), a settled one as done.
   const active = message?.status === "pending" || message?.status === "running";
   const words = useMemo(
-    () => presentation ? executionSummaryWords(presentation, projectRoot, active) : null,
+    () => presentation ? executionLineWords(presentation, projectRoot, active) : null,
     [presentation, projectRoot, active],
   );
   if (!presentation || !words) return null;
@@ -1009,6 +1012,7 @@ export function useExecutionSummary(message: ToolMsg | undefined, sessionIdProp?
     glyph: presentation.glyph,
     title: words.title,
     preview: words.preview,
+    spoken: [words.spoken.title, words.spoken.preview].filter(Boolean).join(" "),
     ...(presentation.path ? { path: presentation.path } : {}),
   };
 }
@@ -1179,7 +1183,10 @@ export function ExecutionRow({
   const summaryPreview = pathParts
     ? [actionLabel, pathParts.directory].filter(Boolean).join(" · ")
     : presentation.preview;
-  const typedPreview = usePrintText(summaryPreview, entering);
+  // The line itself: the glyph names the action where the content says the
+  // rest, so the content gets the row. The accessible name keeps the words.
+  const line = executionLineWords(presentation, projectRoot, status === "pending" || status === "running");
+  const typedPreview = usePrintText(line.preview, entering);
   const hasOutput = Boolean(message.output?.trim());
   const terminalCommand = presentation.kind !== "subagent" && !presentation.files?.length ? presentation.command : undefined;
 
@@ -1239,10 +1246,10 @@ export function ExecutionRow({
           >
             <span className="tool-icon execution-icon" aria-hidden="true"><ExecutionIcon glyph={presentation.glyph} image={image} /></span>
             <span className="execution-main" title={presentation.path}>
-              <span className="tool-name">
-                {summaryTitle}
-              </span>
-              <span className={`tool-preview${presentation.kind === "shell" || presentation.kind === "test" ? " command" : ""}`}>{typedPreview}</span>
+              {line.title && <span className="tool-name">
+                {line.title}
+              </span>}
+              <span className={`tool-preview${presentation.kind === "shell" || presentation.kind === "test" ? " command" : ""}${line.title ? "" : " lead"}`}>{typedPreview}</span>
             </span>
             <span className="execution-diff-stat-slot">{hasLineChanges(stats) ? <DiffStat add={stats.add} del={stats.del} /> : null}</span>
             <StatusMark message={message} childStatus={effectiveSubagent?.status} />

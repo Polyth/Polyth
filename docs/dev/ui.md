@@ -1665,6 +1665,25 @@ Host-owned (`apps/web`), not a package seam.
   details (`ExecutionRow` `headless`). The agent's status line above the
   composer names the running call with the row's own words through
   `executionSummaryWords` (`execution.ts`), e.g. "Running tests · web".
+- **The glyph names the action.** A step's line is its glyph and its content.
+  Where the two already say what happened, the line carries no action word,
+  so the content gets the whole row: a web search is the telescope and the
+  quoted query, a page the globe and its address, a plain command its
+  description or program, a code search its pattern, a file its name and
+  folder ("styles.css apps/web/src", not "styles.css Edited · apps/web/src").
+  `ExecutionPresentation.wordless` marks such a step and
+  `executionLineWords` gives the row and the activity block's live line their
+  words; the content then takes the name's ink (`.tool-preview.lead`,
+  `.activity-ticker-preview.lead`). The word stays where it says more than the
+  glyph ("Ran tests", "Reviewed changes", browser, MCP and subagent steps, a
+  search scoped to a folder) and where a step has no content to show. The
+  full words are never lost: they are the row's accessible name and the live
+  line's part of the block's name (`spoken`). A line with no glyph keeps a
+  word, in its shortest form: the status line above the composer says
+  "Reading · example.com/page" for "Reading a web page"
+  (`ExecutionPresentation.brief`, `McpCallView.brief`). Do not add a caption
+  to a step whose glyph and content are enough; give the step a distinct
+  glyph instead.
 - **Action wording.** Every step has two names, never an imperative: the
   in-progress form while it is pending or running ("Searching", "Picking a
   subagent model") and the finished form once settled ("Searched", "Picked a

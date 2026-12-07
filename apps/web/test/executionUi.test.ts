@@ -716,6 +716,34 @@ test("browser activity rows expose readable summaries and retain command details
   }
 });
 
+test("a row whose glyph names the action shows its content alone and keeps the words in its name", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(ExecutionRow, { message: tool({ tool: "WebSearch", input: { query: "node 24 release" }, output: "", metadata: {} }) })));
+    assert.ok(!container.querySelector(".tool-name"), "the telescope already says it searched the web");
+    const preview = container.querySelector(".tool-preview")!;
+    assert.equal(preview.textContent, "“node 24 release”");
+    assert.equal(preview.classList.contains("lead"), true, "the content is the line's name");
+    assert.equal(container.querySelector(".execution-summary")?.getAttribute("aria-label"), "Expand Searched the web: “node 24 release”");
+
+    // A file row keeps its name; only the action word leaves the preview.
+    await act(async () => root.render(createElement(ExecutionRow, { message: tool({ tool: "read", input: { filePath: "src/a.ts" }, output: "", metadata: {} }) })));
+    assert.equal(container.querySelector(".tool-name")?.textContent, "a.ts");
+    assert.equal(container.querySelector(".tool-preview")?.textContent, "src");
+    assert.equal(container.querySelector(".tool-preview")?.classList.contains("lead"), false);
+    assert.equal(container.querySelector(".execution-summary")?.getAttribute("aria-label"), "Expand a.ts: Read · src");
+
+    // A step whose words say more than its glyph keeps them.
+    await act(async () => root.render(createElement(ExecutionRow, { message: tool({ input: { command: "npm test" }, output: "", metadata: {} }) })));
+    assert.equal(container.querySelector(".tool-name")?.textContent, "Ran tests");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 test("a Code Mode row shows its script as code, not as a shell command", async () => {
   const container = document.createElement("div");
   document.body.appendChild(container);

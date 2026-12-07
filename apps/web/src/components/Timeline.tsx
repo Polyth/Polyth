@@ -727,9 +727,10 @@ function tickerStep(items: readonly ActivityItem[], thinkingInActivity: boolean)
 /** The words of a step's live line, exactly as the folded step reads them,
  *  and the same words as plain text for the block's accessible name (the
  *  visible line is always part of the name). */
-function stepLine(item: ActivityItem, summary: ExecutionSummary | null): { glyph?: ExecutionSummary; label?: string; preview: string; command: boolean } {
+function stepLine(item: ActivityItem, summary: ExecutionSummary | null): { glyph?: ExecutionSummary; label?: string; preview: string; command: boolean; spoken?: string } {
   if (item.kind === "tool" && summary) {
-    return { glyph: summary, label: summary.title, preview: summary.preview, command: summary.kind === "shell" || summary.kind === "test" };
+    // A step whose glyph names the action has no label: its content leads.
+    return { glyph: summary, label: summary.title, preview: summary.preview, command: summary.kind === "shell" || summary.kind === "test", spoken: summary.spoken };
   }
   if (item.kind === "assistant") {
     return item.text.trim() !== ""
@@ -743,7 +744,7 @@ function StepLineView({ line, tail }: { line: ReturnType<typeof stepLine>; tail?
   return <span className="activity-ticker-step live">
     {line.glyph && <span className="activity-ticker-glyph" aria-hidden="true"><ExecutionIcon glyph={line.glyph.glyph} image={line.glyph.image} /></span>}
     {line.label && <strong>{line.label}</strong>}
-    {line.preview && <span className={`activity-ticker-preview${line.command ? " command" : ""}`}>{line.preview}</span>}
+    {line.preview && <span className={`activity-ticker-preview${line.command ? " command" : ""}${line.glyph && !line.label ? " lead" : ""}`}>{line.preview}</span>}
     {tail}
   </span>;
 }
@@ -858,7 +859,7 @@ export function ActivityGroupView({
     stopFocused.current = false;
     sectionRef.current?.querySelector<HTMLElement>(":scope > .ui-run-summary")?.focus();
   }, [showStop]);
-  const lineText = shownLine ? [shownLine.label, shownLine.preview].filter(Boolean).join(" ") : "";
+  const lineText = shownLine ? shownLine.spoken ?? [shownLine.label, shownLine.preview].filter(Boolean).join(" ") : "";
   const labelValue = lineText ? `${lineText} · ${title} · ${meta}` : `${title} · ${meta}`;
   return (
     <section ref={sectionRef} className={`msg assistant activity-group${entering ? " timeline-row-enter" : ""}${open ? " open" : ""}${active ? " current" : ""}${leaving ? " rewind-leaving" : ""}${showStop ? " has-live-stop" : ""}`} aria-label={tr("timeline.agentActivity")}>

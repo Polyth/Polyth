@@ -87,6 +87,10 @@ export interface McpCallView {
   /** Collapsed-row detail. */
   preview: string;
   icon: ActionGlyph;
+  /** Set when the icon and the preview already say what the call did (a web
+   *  search and its query, a page and its address). A line that draws the
+   *  icon then leaves the title out; one with no icon says this one word. */
+  brief?: ActionWords;
   /** Text the call carried (a message sent, a memory saved). */
   message?: { label: string; text: string };
   /** Readable request arguments not already said by title/preview/message. */
@@ -791,6 +795,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     const total = resultTotal(value);
     return {
       ...titled(actionWords("toolcall.webSearch")),
+      brief: actionWords("execution.action.searched"),
       preview: [query && quoted(query), total === undefined ? undefined : count(total, "result")].filter(Boolean).join(" · "),
       icon: "webSearch",
       request: [],
@@ -808,6 +813,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     const body = text !== undefined && split >= 0 ? text.slice(split).trim() : undefined;
     return {
       ...titled(actionWords("toolcall.readWebPage")),
+      brief: actionWords("execution.action.read"),
       preview: [pageTitle ? oneLine(pageTitle, 72) : undefined, host].filter(Boolean).join(" · "),
       icon: "web",
       request: page ? [{ label: tr("toolcall.page"), value: page, ...(isHref(page) ? { href: page } : {}) }] : [],
@@ -822,6 +828,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     const text = typeof value === "string" ? value.replace(/^polyth:\/\/\S+ lines \d+-\d+ of \d+\s*/, "") : undefined;
     return {
       ...titled(actionWords(cached ? "toolcall.readSavedResult" : "toolcall.readFile")),
+      ...(cached ? {} : { brief: actionWords("execution.action.read") }),
       preview: cached ? tr("toolcall.earlierToolOutput") : path,
       icon: "read",
       request: [],
@@ -1004,6 +1011,7 @@ export function describeMcpCall(
       activeTitle: described.activeTitle ?? fallback.active,
       preview: described.preview ?? "",
       icon: described.icon ?? "package",
+      ...(described.brief ? { brief: described.brief } : {}),
       ...(described.message ? { message: described.message } : {}),
       request: described.request ?? [],
       result: described.result ?? mcpResultBodies(value),

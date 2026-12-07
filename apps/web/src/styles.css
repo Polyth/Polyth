@@ -18702,6 +18702,7 @@ html[dir="rtl"] .reasoning-preview {
     font-size: calc(12.5px * var(--text-scale, 1));
     text-overflow: clip;
   }
+  .execution-main .tool-preview.lead { margin-inline-start: 0; }
   .execution-status { width: 67px; gap: 4px; font-size: calc(11.5px * var(--text-scale, 1)); }
   .execution-details.tool-body { padding: 0 0 5px; }
   .execution-command, .execution-output { font-size: calc(12.5px * var(--text-scale, 1)); }
@@ -20507,6 +20508,12 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
   font-size: var(--font-technical);
   line-height: var(--font-technical-lh);
 }
+/* A step whose glyph names the action (a search, a page, a command, a file)
+   shows its content alone. The content is then the line's name and takes the
+   name's ink. */
+.execution-main .tool-preview.lead { color: var(--text-dim); }
+.activity-group-items .execution-row.current .execution-main .tool-preview.lead,
+.activity-group .activity-ticker-line .activity-ticker-preview.lead { color: var(--text); }
 .execution-status { font-size: var(--font-response-meta); }
 .task-list { margin-block-start: var(--conversation-group-gap); }
 .task-list ul { padding: 0 var(--space-3) var(--space-2); border-top: 1px solid var(--border-soft); }
