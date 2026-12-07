@@ -10,7 +10,7 @@ import { tr } from "../../../apps/web/src/i18n/index.ts";
 import BookmarkAction, { answerActionAvailable, answerActionMenuLabel } from "./BookmarkAction.tsx";
 import BookmarksPanel from "./BookmarksPanel.tsx";
 import { connectBookmarks, getSessionBookmarks, subscribeBookmarks } from "./client.ts";
-import { openBookmarksPane, saveWithUndo } from "./commands.ts";
+import { openBookmarksPane } from "./commands.ts";
 import { BOOKMARKS_SURFACE_ID } from "./ids.ts";
 import { PeekBookmarks, PeekLinks } from "./PeekTabs.tsx";
 import WalkBar from "./WalkBar.tsx";
