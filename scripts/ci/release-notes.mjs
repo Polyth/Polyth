@@ -63,6 +63,7 @@ const BRACKET_SECTIONS = {
   // "Under the hood", and `[Debug]` is a fix. A tag nobody listed here keeps
   // its brackets in the title and falls back to the verb/path rules.
   debug: "fixes", investigate: "maintenance", investigation: "maintenance",
+  verify: "maintenance", verification: "maintenance",
   analysis: "maintenance", analyse: "maintenance", analyze: "maintenance",
   research: "maintenance", question: "maintenance", idea: "maintenance",
   // A reported problem and a design write-up name a change, not a tool: an
