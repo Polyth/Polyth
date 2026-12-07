@@ -155,6 +155,7 @@ is always present.
 - peak-pricing
 - permissions
 - plugins
+- prompt-context
 - secure-safe
 - session-import
 - session-markers
