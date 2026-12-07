@@ -357,6 +357,7 @@ export const fr: UsageMessages = {
   "usage.relayNow": "maintenant",
   "usage.relayNext": "ensuite",
   "usage.relayNoReading": "aucune mesure",
+  "usage.relaySignedOut": "déconnecté",
   "usage.relayRefills": "réinitialisation {time}",
   "usage.relayBadge": "Relay n° {n}",
   "usage.relayBadgeNow": "Relay n° {n} · maintenant",

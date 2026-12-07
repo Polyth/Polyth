@@ -452,6 +452,7 @@ export const en = {
   "usage.relayNow": "now",
   "usage.relayNext": "next",
   "usage.relayNoReading": "no reading",
+  "usage.relaySignedOut": "signed out",
   "usage.relayRefills": "refills {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · now",

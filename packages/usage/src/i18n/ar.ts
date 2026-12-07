@@ -357,6 +357,7 @@ export const ar: UsageMessages = {
   "usage.relayNow": "الآن",
   "usage.relayNext": "التالي",
   "usage.relayNoReading": "لا قراءة",
+  "usage.relaySignedOut": "تم تسجيل الخروج",
   "usage.relayRefills": "إعادة الضبط {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · الآن",

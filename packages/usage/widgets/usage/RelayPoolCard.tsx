@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Button, ChevronDownIcon, Icon } from "../../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../../apps/web/src/i18n/index.ts";
 import type { UsageLimitSnapshotDto } from "./limitsClient.ts";
+import { limitBarColor } from "./limitsModel.ts";
 import { useUsageLimitsPrefs } from "./limitsPrefs.ts";
+import { placementClass, placementProps, type PanelPlacement } from "./panelPlacement.ts";
 import { includedMembers, memberShortName, nextRefill, type UsageRelay, type UsageRelayMember } from "./relayClient.ts";
 
 const clock = (at: number, now: number): string => {
@@ -49,12 +51,18 @@ function MemberRow({
   renderSource?: (source: UsageLimitSnapshotDto) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const { displayMode } = useUsageLimitsPrefs();
+  const prefs = useUsageLimitsPrefs();
+  const { displayMode } = prefs;
   const remaining = member.tightest?.remaining;
   const out = member.state === "exhausted" || member.state === "skipped";
   const name = memberShortName(member);
-  const used = remaining === undefined ? undefined : out ? 1 : Math.min(1, Math.max(0, 1 - remaining));
-  const value = remaining === undefined
+  // An included account is skipped only when it is signed out: say so rather
+  // than "no reading", and draw no fill, since its last reading is not in play.
+  const signedOut = member.state === "skipped";
+  const used = remaining === undefined || signedOut ? undefined : out ? 1 : Math.min(1, Math.max(0, 1 - remaining));
+  const value = signedOut
+    ? tr("usage.relaySignedOut")
+    : remaining === undefined
     ? tr("usage.relayNoReading")
     : out && member.refillsAt !== undefined
       ? tr("usage.relayRefills", { time: clock(member.refillsAt, now) })
@@ -64,12 +72,20 @@ function MemberRow({
   const state = member.state === "now" ? tr("usage.relayNow") : member.state === "next" ? tr("usage.relayNext") : "";
   const detailId = `usage-relay-detail-${member.harnessId}`;
   const expandable = Boolean(source && renderSource);
+  // The meter takes the colour the account's own window bar has, so a queue
+  // row and the window it opens never disagree; without that window it stays
+  // neutral rather than claiming a healthy green.
+  const tightWindow = member.tightest ? source?.windows.find((entry) => entry.label === member.tightest!.label) : undefined;
+  const bar = tightWindow && !out ? limitBarColor(tightWindow, source?.pace?.[tightWindow.id], prefs) : undefined;
+  const barVars = {} as Record<string, string>;
+  if (bar?.pressure !== null && bar?.pressure !== undefined) barVars["--usage-limit-pace"] = String(bar.pressure);
+  if (bar?.color) barVars["--usage-limit-color"] = `var(--usage-bar-${bar.color})`;
   const content = (
     <>
-      <span className="usage-relay-member-place ui-meta" aria-hidden="true">{place}</span>
+      <span className="usage-relay-member-place" aria-hidden="true">{place}</span>
       <span className="usage-relay-member-title">
         <span className="usage-relay-member-name ui-ellipsis">{name}</span>
-        {state ? <span className="usage-relay-member-state ui-meta">{state}</span> : null}
+        {state ? <span className="usage-relay-member-state">{state}</span> : null}
       </span>
       <span className="usage-relay-member-value">{value}</span>
       {expandable ? <Icon icon={ChevronDownIcon} size="sm" className="usage-relay-member-chevron" /> : null}
@@ -84,8 +100,10 @@ function MemberRow({
       data-member={member.harnessId}
       data-state={member.state}
       data-out={out ? "" : undefined}
-      data-unknown={remaining === undefined ? "" : undefined}
+      data-unknown={remaining === undefined && !signedOut ? "" : undefined}
       data-open={open ? "" : undefined}
+      data-color={bar ? bar.factor === "static" ? "static" : "ramp" : undefined}
+      style={barVars as CSSProperties}
     >
       {expandable ? (
         <button
@@ -105,12 +123,16 @@ function MemberRow({
   );
 }
 
+/** The card's title, also what a move of the card announces. */
+export const relayPoolName = (relay: UsageRelay): string => `${relay.label} · Relay`;
+
 export function RelayPoolCard({
   relay,
   now,
   sources,
   renderSource,
   onRefresh,
+  placement,
 }: {
   relay: UsageRelay;
   now: number;
@@ -120,11 +142,13 @@ export function RelayPoolCard({
   renderSource?: (source: UsageLimitSnapshotDto) => ReactNode;
   /** Refresh every member's limits. */
   onRefresh?: (providerIds: string[]) => Promise<void>;
+  /** Its place in the Limits list, where it moves like every other panel. */
+  placement?: PanelPlacement;
 }) {
   const [refreshing, setRefreshing] = useState(false);
   const members = includedMembers(relay);
   if (members.length === 0) return null;
-  const name = `${relay.label} · Relay`;
+  const name = relayPoolName(relay);
   const anyRunning = members.some((member) => member.state === "now");
   const memberSources = members.flatMap((member) => sources?.get(member.harnessId) ?? []);
   const refresh = async () => {
@@ -137,14 +161,19 @@ export function RelayPoolCard({
     }
   };
   return (
-    <section className="usage-limit-provider usage-relay-pool" data-testid="relay-pool" aria-label={tr("usage.relayPoolAria", { name })}>
+    <section
+      className={`usage-limit-provider usage-relay-pool${placementClass(placement)}`}
+      data-testid="relay-pool"
+      aria-label={tr("usage.relayPoolAria", { name })}
+      {...placementProps(placement)}
+    >
       <header className="usage-limit-provider-head">
         <div className="usage-limit-provider-copy">
           <h3>{tr("usage.relayPool", { name })}</h3>
           <p>{members.length < 2 ? tr("usage.relaySingle") : tr("usage.relayAccounts", { count: members.length })}</p>
         </div>
         {onRefresh && memberSources.length ? (
-          <div className="usage-limit-provider-actions">
+          <div className="usage-limit-provider-actions" data-arrange-control="">
             <Button size="sm" variant="quiet" busy={refreshing} onClick={() => void refresh()}>
               {tr("usage.limitRefresh")}
             </Button>

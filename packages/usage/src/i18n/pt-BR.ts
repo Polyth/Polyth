@@ -357,6 +357,7 @@ export const ptBR: UsageMessages = {
   "usage.relayNow": "agora",
   "usage.relayNext": "próxima",
   "usage.relayNoReading": "sem leitura",
+  "usage.relaySignedOut": "desconectado",
   "usage.relayRefills": "redefine {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · agora",

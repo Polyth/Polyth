@@ -357,6 +357,7 @@ export const pt: UsageMessages = {
   "usage.relayNow": "agora",
   "usage.relayNext": "a seguir",
   "usage.relayNoReading": "sem leitura",
+  "usage.relaySignedOut": "sessão terminada",
   "usage.relayRefills": "repõe {time}",
   "usage.relayBadge": "Relay n.º {n}",
   "usage.relayBadgeNow": "Relay n.º {n} · agora",

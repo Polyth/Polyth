@@ -357,6 +357,7 @@ export const bg: UsageMessages = {
   "usage.relayNow": "сега",
   "usage.relayNext": "следващ",
   "usage.relayNoReading": "няма отчитане",
+  "usage.relaySignedOut": "излязъл от профила",
   "usage.relayRefills": "нулиране {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · сега",

@@ -357,6 +357,7 @@ export const zhCN: UsageMessages = {
   "usage.relayNow": "当前",
   "usage.relayNext": "下一个",
   "usage.relayNoReading": "无读数",
+  "usage.relaySignedOut": "已退出登录",
   "usage.relayRefills": "{time} 重置",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · 当前",

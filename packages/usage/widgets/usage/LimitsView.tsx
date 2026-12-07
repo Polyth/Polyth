@@ -5,7 +5,6 @@ import { tr } from "../../../../apps/web/src/i18n/index.ts";
 import {
   ARRANGE_LIST_LIFT_MS,
   useArrange,
-  type ArrangeEngine,
   type ArrangeItem,
 } from "../../../../apps/web/src/workspaceArrange.ts";
 import {
@@ -19,6 +18,8 @@ import {
   mergeLimitSourceOrder,
   orderLimitSources,
   paceLabel,
+  placeRelayBlocks,
+  relayBlockId,
   pacePressure,
   paceProjection,
   relativeTime,
@@ -33,8 +34,14 @@ import {
   useUsageLimitsPrefs,
 } from "./limitsPrefs.ts";
 import { useUsageLimits, type UsageLimitSnapshotDto } from "./limitsClient.ts";
-import { RelayPoolCard } from "./RelayPoolCard.tsx";
-import { relayBadgeFor, relayMemberHarnesses, useUsageRelays, type UsageRelay } from "./relayClient.ts";
+import { placementClass, placementProps, type PanelPlacement } from "./panelPlacement.ts";
+import { RelayPoolCard, relayPoolName } from "./RelayPoolCard.tsx";
+import { includedMembers, relayBadgeFor, relayMemberHarnesses, useUsageRelays, type UsageRelay } from "./relayClient.ts";
+
+/** One panel in the Limits list: a source's own card or a Relay's. */
+type LimitBlock =
+  | { id: string; provider: UsageLimitSnapshotDto; relay?: undefined }
+  | { id: string; relay: UsageRelay; provider?: undefined };
 
 export { classifyLimitPace, formatLimitPaceBudget, formatLimitReset, pacePressure, paceProjection };
 
@@ -164,21 +171,13 @@ function ProviderCard({
   provider,
   now,
   onRefresh,
-  arrangeId,
-  engine,
-  held,
-  reorderable,
-  onMove,
+  placement,
   relayBadge,
 }: {
   provider: UsageLimitSnapshotDto;
   now: number;
   onRefresh(providerId: string): Promise<void>;
-  arrangeId: string;
-  engine: ArrangeEngine;
-  held: boolean;
-  reorderable: boolean;
-  onMove(id: string, delta: -1 | 1): void;
+  placement: PanelPlacement;
   relayBadge?: ReturnType<typeof relayBadgeFor>;
 }) {
   const [refreshing, setRefreshing] = useState(false);
@@ -194,24 +193,8 @@ function ProviderCard({
 
   return (
     <section
-      className={`usage-limit-provider${reorderable ? " is-reorderable" : ""}${provider.stale ? " stale" : ""}${held ? " is-arrange-held" : ""}`}
-      data-source-id={arrangeId}
-      tabIndex={reorderable ? 0 : undefined}
-      aria-keyshortcuts={reorderable ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : undefined}
-      onKeyDown={(event) => {
-        // Same shortcut the navigator's project rows use, so a panel moves
-        // without a pointer.
-        if (!reorderable || event.target !== event.currentTarget) return;
-        if (!event.altKey || !event.shiftKey) return;
-        if (event.key === "ArrowUp") {
-          event.preventDefault();
-          onMove(arrangeId, -1);
-        } else if (event.key === "ArrowDown") {
-          event.preventDefault();
-          onMove(arrangeId, 1);
-        }
-      }}
-      {...engine.itemProps(arrangeId)}
+      className={`usage-limit-provider${provider.stale ? " stale" : ""}${placementClass(placement)}`}
+      {...placementProps(placement)}
     >
       <header className="usage-limit-provider-head">
         <div className="usage-limit-provider-copy">
@@ -282,28 +265,47 @@ export function LimitsView(): ReactNode {
     async (providerIds: string[]) => { await Promise.all(providerIds.map((id) => limits.refreshProvider(id))); },
     [limits.refreshProvider],
   );
+  // A Relay's card is one more panel in the same list: it moves, lands and is
+  // saved exactly like a source's card.
+  const shownRelays = useMemo(() => relays.filter((relay) => includedMembers(relay).length > 0), [relays]);
+  const allBlockIds = useMemo(() => placeRelayBlocks(
+    allOrdered.map((provider) => sourceId(provider.providerId)),
+    shownRelays.map((relay) => ({
+      id: relayBlockId(relay.id),
+      members: includedMembers(relay).flatMap((member) => {
+        const source = sourcesByHarness.get(member.harnessId);
+        return source ? [sourceId(source.providerId)] : [];
+      }),
+    })),
+    prefs.sourceOrder,
+  ), [allOrdered, shownRelays, sourcesByHarness, prefs.sourceOrder]);
+  const blocks = useMemo<LimitBlock[]>(() => {
+    const providerById = new Map(listed.map((provider) => [sourceId(provider.providerId), provider]));
+    const relayById = new Map(shownRelays.map((relay) => [relayBlockId(relay.id), relay]));
+    return allBlockIds.flatMap((id): LimitBlock[] => {
+      const provider = providerById.get(id);
+      if (provider) return [{ id, provider }];
+      const relay = relayById.get(id);
+      return relay ? [{ id, relay }] : [];
+    });
+  }, [allBlockIds, listed, shownRelays]);
   const arrangeItems = useMemo<ArrangeItem[]>(
-    () => listed.map((provider) => ({ id: sourceId(provider.providerId), shape: "row" })),
-    [listed],
+    () => blocks.map((block) => ({ id: block.id, shape: "row" })),
+    [blocks],
   );
   const commitOrder = useCallback((next: readonly string[], id: string) => {
-    const visibleBefore = listed.map((provider) => sourceId(provider.providerId));
     // Hidden panels keep their slots: showing one again returns it where it was.
-    setLimitSourceOrder(mergeLimitSourceOrder(
-      allOrdered.map((provider) => sourceId(provider.providerId)),
-      visibleBefore,
-      next,
-    ));
-    const moved = allOrdered.find((provider) => sourceId(provider.providerId) === id);
+    setLimitSourceOrder(mergeLimitSourceOrder(allBlockIds, blocks.map((block) => block.id), next));
+    const moved = blocks.find((block) => block.id === id);
     setAnnouncement(tr("usage.blockMoved", {
-      block: moved ? limitSourceName(moved) : id,
+      block: moved ? moved.provider ? limitSourceName(moved.provider) : relayPoolName(moved.relay) : id,
       position: next.indexOf(id) + 1,
       count: next.length,
     }));
-  }, [allOrdered, listed]);
+  }, [allBlockIds, blocks]);
   const arrange = useArrange({
     items: arrangeItems,
-    enabled: listed.length > 1,
+    enabled: blocks.length > 1,
     // A still press lifts a panel, exactly like a project row in the navigator;
     // a tap or a scroll still belongs to the page.
     touchLiftMs: ARRANGE_LIST_LIFT_MS,
@@ -312,7 +314,7 @@ export function LimitsView(): ReactNode {
     onCommit: (next, id) => commitOrder(next, id),
   });
   const moveSourceBy = (id: string, delta: -1 | 1) => {
-    const shown = listed.map((provider) => sourceId(provider.providerId));
+    const shown = blocks.map((block) => block.id);
     const index = shown.indexOf(id);
     const target = index + delta;
     if (index < 0 || target < 0 || target >= shown.length) return;
@@ -324,11 +326,11 @@ export function LimitsView(): ReactNode {
     listRef.current = element;
     arrange.engine.listRef(element);
   }, [arrange.engine]);
-  const shownProviders = useMemo(() => {
-    if (!arrange.draggingId) return listed;
-    const byId = new Map(listed.map((provider) => [sourceId(provider.providerId), provider]));
+  const shownBlocks = useMemo(() => {
+    if (!arrange.draggingId) return blocks;
+    const byId = new Map(blocks.map((block) => [block.id, block]));
     return arrange.order.flatMap((id) => byId.get(id) ?? []);
-  }, [arrange.draggingId, arrange.order, listed]);
+  }, [arrange.draggingId, arrange.order, blocks]);
 
   const summary = useMemo(() => {
     const measurable = visible.flatMap((provider) =>
@@ -405,37 +407,38 @@ export function LimitsView(): ReactNode {
         />
       </div>
 
-      {relays.map((relay: UsageRelay) => (
-        <RelayPoolCard
-          key={relay.id}
-          relay={relay}
-          now={now}
-          sources={sourcesByHarness}
-          renderSource={(source) => <SourceLimits provider={source} now={now} />}
-          onRefresh={refreshSources}
-        />
-      ))}
-
-      {listed.length ? (
+      {blocks.length ? (
         <div
           ref={listElement}
           className="usage-limit-provider-list"
           data-arranging={arrange.draggingId ? "" : undefined}
         >
-          {shownProviders.map((provider) => {
-            const arrangeId = sourceId(provider.providerId);
-            return (
+          {shownBlocks.map((block) => {
+            const placement = {
+              id: block.id,
+              engine: arrange.engine,
+              held: arrange.draggingId === block.id,
+              reorderable: blocks.length > 1,
+              onMove: moveSourceBy,
+            };
+            return block.provider ? (
               <ProviderCard
-                key={provider.providerId}
-                provider={provider}
+                key={block.id}
+                provider={block.provider}
                 now={now}
                 onRefresh={limits.refreshProvider}
-                arrangeId={arrangeId}
-                engine={arrange.engine}
-                held={arrange.draggingId === arrangeId}
-                reorderable={listed.length > 1}
-                onMove={moveSourceBy}
-                relayBadge={relayBadgeFor(relays, sourceHarness(provider))}
+                placement={placement}
+                relayBadge={relayBadgeFor(relays, sourceHarness(block.provider))}
+              />
+            ) : (
+              <RelayPoolCard
+                key={block.id}
+                relay={block.relay}
+                now={now}
+                sources={sourcesByHarness}
+                renderSource={(source) => <SourceLimits provider={source} now={now} />}
+                onRefresh={refreshSources}
+                placement={placement}
               />
             );
           })}

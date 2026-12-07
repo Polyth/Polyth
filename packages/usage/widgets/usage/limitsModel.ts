@@ -397,6 +397,33 @@ export function mergeLimitSourceOrder(
   return merged;
 }
 
+/** The panel id a Relay's card keeps in the saved order, beside the source ids. */
+export const relayBlockId = (relayId: string): string => sourceId(`relay:${relayId}`);
+
+/**
+ * Slot each Relay's card into the ordered panel ids. A card the person has
+ * moved sits at its saved rank among the sources; one never moved sits just
+ * above its first account's own panel (shown or not), so a Relay starts beside
+ * the accounts it runs.
+ */
+export function placeRelayBlocks(
+  orderedSources: readonly string[],
+  relays: readonly { id: string; members: readonly string[] }[],
+  userOrder: readonly string[] = [],
+): string[] {
+  const rank = new Map(userOrder.map((id, index) => [sourceId(id), index]));
+  const placed = [...orderedSources];
+  for (const relay of relays) {
+    const saved = rank.get(relay.id);
+    let at = saved === undefined
+      ? Math.max(0, placed.findIndex((id) => relay.members.includes(id)))
+      : placed.findIndex((id) => (rank.get(id) ?? Number.POSITIVE_INFINITY) > saved);
+    if (at < 0) at = placed.length;
+    placed.splice(at, 0, relay.id);
+  }
+  return placed;
+}
+
 /** The session harness's name, using a limits source's account label when it has one. */
 export function limitsHarnessName(harnessId: string, sources: readonly LimitSourceRef[]): string {
   const id = sourceId(harnessId);
