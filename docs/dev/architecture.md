@@ -1018,7 +1018,13 @@ User-attached files still ride with the command. The builtin `/compact` is not
 a native command: it is the host action above, even on Claude Code.
 
 Delivery: `queue/enqueued`, `queue/dispatched`, `queue/reordered`, `queue/removed`,
-`delivery/steered`, `delivery/fallback-queued`. Queued items keep their
+`delivery/steered`, `delivery/fallback-queued`, and the diagnostic
+`queue/dispatch-held` `{ reason, queueId }` (ignorable), written once per reason
+while a waiting queue stays held: `turn-open` (idle with a turn still held),
+`compaction`, `reconciliation-blocked` / `reconciliation-unknown`. A compaction
+started before a queued message holds the queue until it ends; until its own
+phase takes over (native: 10 min backstop; a Polyth summary ends itself) it is
+bounded by `compactionStartMaxMs` (default 2 min). Queued items keep their
 attachments and memory narrowing durably (queue table columns); steering is text-only, so a steer
 with attachments falls back to queue (`steer-attachments`).
 

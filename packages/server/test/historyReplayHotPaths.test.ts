@@ -33,7 +33,12 @@ const waitFor = async (
   throw new Error("condition was not reached");
 };
 
-const harness = (options: { quietTurnCheckMs?: number; toolExecutionTimeoutMs?: number; dir?: string } = {}) => {
+const harness = (options: {
+  quietTurnCheckMs?: number;
+  toolExecutionTimeoutMs?: number;
+  dir?: string;
+  reconcileState?: () => RuntimeSnapshot["state"];
+} = {}) => {
   const listeners = new Set<(sessionId: string, event: RuntimeEvent) => void>();
   const startedTexts: string[] = [];
   const aborted: string[] = [];
@@ -79,7 +84,7 @@ const harness = (options: { quietTurnCheckMs?: number; toolExecutionTimeoutMs?: 
         location: binding.location,
         backendSessionId: binding.backendSessionId!,
         reconciliationOrdinal: binding.reconciliationOrdinal ?? 1,
-        state: { value: "running" },
+        state: options.reconcileState?.() ?? { value: "running" },
         completeness: { events: "partial", permissions: "partial", questions: "partial" },
         permissions: [],
         questions: [],
@@ -273,6 +278,49 @@ test("a streaming turn's quiet check reads cached facts and still reconciles onc
 
   await waitFor(() => h.reconciles() > reconcilesBefore);
   assert.equal(h.fullReads.length - before, 0, "the silent-stream check found the open turn without a replay");
+});
+
+test("a quiet turn that reconciles as still running is checked again until the runtime proves it ended", async (t) => {
+  // 2026-12-07, OpenCode: one early "running" answer was the last look, the
+  // runtime then sent nothing more and the chat stayed working for an hour.
+  let state: RuntimeSnapshot["state"] = { value: "running" };
+  const h = harness({ quietTurnCheckMs: 20, reconcileState: () => state });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Lost stop" });
+  await h.sessions.send(id, { text: "make the animation" });
+  await waitFor(async () => (await h.store.projection(id))?.status === "working");
+  const reconcilesBefore = h.reconciles();
+  h.emit(id, { type: "assistant/message", partId: "a1", text: "Capturing frames." });
+
+  await waitFor(() => h.reconciles() >= reconcilesBefore + 2);
+  assert.equal((await h.store.projection(id))?.status, "working", "running evidence keeps the turn open");
+
+  state = { value: "idle", watermark: "9", comparison: { domain: "test-history", order: 9 } };
+  await waitFor(async () => (await h.store.projection(id))?.status === "idle", 3_000);
+  const stops = await eventsOf(h, id, "turn/stopped");
+  assert.equal(stops.length, 1);
+  assert.equal(stops[0]?.data.reason, "completed");
+
+  const settled = h.reconciles();
+  await flush(400);
+  assert.equal(h.reconciles(), settled, "a closed turn is not checked again");
+});
+
+test("a runtime wake while Polyth still holds the turn open checks the runtime", async (t) => {
+  const h = harness({ quietTurnCheckMs: 20 });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Wake split" });
+  await h.sessions.send(id, { text: "run it in the background" });
+  await waitFor(async () => (await h.store.projection(id))?.status === "working");
+  const reconcilesBefore = h.reconciles();
+  // No assistant message: only the runtime's "no turn is running" wake.
+  h.emit(id, {
+    type: "runtime/wake-requested",
+    wakeId: "shell:1",
+    reason: "background-task",
+    text: "A background shell command you started has finished while no turn was running.",
+  });
+  await waitFor(() => h.reconciles() > reconcilesBefore);
 });
 
 test("a quiet check for a turn that already stopped does not reconcile", async (t) => {

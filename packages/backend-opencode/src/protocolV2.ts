@@ -572,6 +572,10 @@ const v2CompletedHistoryTerminalState = (
   const completed = asRecord(latest?.time)?.completed;
   if (
     latest?.type !== "assistant"
+    // A step that ended in tool calls is the middle of a run: OpenCode runs
+    // the tools and opens the next step a few ms later. Read as terminal, a
+    // reconcile landing in that gap closed a live turn and dropped the rest.
+    || latest.finish === "tool-calls"
     || typeof completed !== "number"
     || !Number.isSafeInteger(completed)
     || completed < 0

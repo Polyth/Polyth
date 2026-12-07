@@ -1196,6 +1196,10 @@ export function createSessionService(deps: {
   /** Silence after which a working turn that already delivered assistant
    *  output is reconciled against its runtime. Defaults to five seconds. */
   quietTurnCheckMs?: number;
+  /** How long a compaction started before a queued message may take to
+   *  reach its own start (lock, runtime wiring, capability probe) before the
+   *  queue stops waiting for it. Defaults to two minutes. */
+  compactionStartMaxMs?: number;
   /** Backoff for re-probing a session whose reconciliation settled `unknown`
    *  for lack of runtime status evidence. Defaults to 5 s, 15 s, 1 min, 5 min;
    *  an empty list disables the automatic re-probe. */
@@ -3839,6 +3843,11 @@ export function createSessionService(deps: {
   const deferredRuntimeWakes = new Map<string, Array<{ wakeId: string; text: string }>>();
   const requestRuntimeWake = (sessionId: string, wakeId: string, text: string): void => {
     const clientOperationId = runtimeWakeOperationId(sessionId, wakeId);
+    // A runtime asks for a wake only when it runs no turn of its own. Polyth
+    // still holding one open means the two disagree: check the runtime as
+    // soon as the log goes quiet instead of waiting for an event that the
+    // runtime will no longer send.
+    if (lastTurnId.has(sessionId)) scheduleQuietTurnCheck(sessionId);
     void Promise.resolve()
       .then(async () => {
         if ((await store.projection(sessionId))?.resume) {
@@ -4926,6 +4935,12 @@ export function createSessionService(deps: {
   // so a crash or a lost event cannot leave a session wedged behind it.
   const compactions = new Map<string, ReturnType<typeof setTimeout> | undefined>();
   const NATIVE_COMPACTION_MAX_MS = 10 * 60_000;
+  // A compaction started ahead of a queued message holds the queue until it
+  // ends. Its own phase replaces this backstop (native: the 10 min above; a
+  // Polyth summary always ends itself), so this bounds only the stretch
+  // before it gets there. Without it a compaction that never started left the
+  // queue, a person's own message included, waiting forever after a Stop.
+  const COMPACTION_START_MAX_MS = Math.max(1, deps.compactionStartMaxMs ?? 2 * 60_000);
   /** Sessions whose background native compaction, when it fails, is replaced
    *  by a Polyth compaction (see `compactLocked`'s `fallback`). */
   const nativeCompactionFallbacks = new Set<string>();
@@ -4933,7 +4948,7 @@ export function createSessionService(deps: {
     clearTimeout(compactions.get(sessionId));
     const timer = maxMs === undefined ? undefined : setTimeout(() => {
       if (compactions.get(sessionId) !== timer) return;
-      console.warn(`[polyth] native compaction of ${sessionId} reported no end; releasing its queue`);
+      console.warn(`[polyth] compaction of ${sessionId} reported no end; releasing its queue`);
       void publishCompactionState(sessionId, { active: false }).catch(() => undefined);
       endCompaction(sessionId);
     }, maxMs);
@@ -5389,7 +5404,7 @@ export function createSessionService(deps: {
       at: Date.now(),
       fraction: fraction ?? projectionContextWindow(sessionId, proj)?.fraction ?? 0,
     });
-    beginCompaction(sessionId);
+    beginCompaction(sessionId, COMPACTION_START_MAX_MS);
     void withSessionLock(sessionId, () => compactLocked(sessionId, {
       background: true,
       beforeQueuedTurn: true,
@@ -5526,18 +5541,30 @@ export function createSessionService(deps: {
   // idle notification while their event stream stays connected. Check the
   // exact bound runtime after a quiet interval; reconciliation supplies the
   // terminal evidence and fences newer turns through the session lock.
+  //
+  // A check that finds the turn still running is repeated on a growing delay
+  // for as long as that turn stays open and quiet. Without it one early
+  // "running" answer was the last look: a runtime that then dropped the rest
+  // of the turn's events left the session working for an hour with nothing
+  // left to notice (2026-12-07, OpenCode). New activity starts over at the
+  // short delay.
   const quietTurnChecks = new Map<string, NodeJS.Timeout>();
+  // 15 s, 30 s, then every 60 s at the default 5 s check.
+  const QUIET_TURN_RECHECK_MS = [3, 6, 12].map((factor) => factor * QUIET_TURN_CHECK_MS);
   const clearQuietTurnCheck = (sessionId: string): void => {
     const timer = quietTurnChecks.get(sessionId);
     if (timer) clearTimeout(timer);
     quietTurnChecks.delete(sessionId);
   };
-  const scheduleQuietTurnCheck = (sessionId: string): void => {
+  const scheduleQuietTurnCheck = (sessionId: string, recheck = 0): void => {
     const runtime = sessionRuntime.get(sessionId);
     const turnId = lastTurnId.get(sessionId);
     if (!runtime?.reconcile || !turnId) return;
     clearQuietTurnCheck(sessionId);
     const wireGeneration = sessionWireGeneration.get(sessionId);
+    const delay = recheck === 0
+      ? QUIET_TURN_CHECK_MS
+      : QUIET_TURN_RECHECK_MS[Math.min(recheck, QUIET_TURN_RECHECK_MS.length) - 1]!;
     const check = () => {
       const timer = setTimeout(() => {
         if (quietTurnChecks.get(sessionId) !== timer) return;
@@ -5546,7 +5573,10 @@ export function createSessionService(deps: {
           if (sessionRuntime.get(sessionId) !== runtime
             || sessionWireGeneration.get(sessionId) !== wireGeneration) return;
           const projection = await store.projection(sessionId);
-          if (projection?.status !== "working") return;
+          // `idle` with the turn still open in the log is the same split a
+          // check exists for (a reconciliation settled the status but nothing
+          // closed the turn); waiting/unknown sessions have their own paths.
+          if (projection?.status !== "working" && projection?.status !== "idle") return;
           // Cached incremental facts, not a replay: this runs every few
           // seconds for as long as a turn keeps streaming.
           const facts = await logFacts(sessionId);
@@ -5556,10 +5586,17 @@ export function createSessionService(deps: {
             return;
           }
           await reconcileSession(sessionId, projection, runtime, "quiet-completed-message");
+          return true;
+        }).then((reconciled) => {
+          // Still the same open turn after the check: look again later.
+          // scheduleQuietTurnCheck itself declines once the turn has ended.
+          if (reconciled !== true || serviceDisposed || deps.isShuttingDown?.()) return;
+          if (lastTurnId.get(sessionId) !== turnId || quietTurnChecks.has(sessionId)) return;
+          scheduleQuietTurnCheck(sessionId, recheck + 1);
         }).catch((error) => {
           console.error(`[polyth] quiet turn reconciliation failed for ${sessionId}`, error);
         });
-      }, QUIET_TURN_CHECK_MS);
+      }, delay);
       timer.unref?.();
       quietTurnChecks.set(sessionId, timer);
     };
@@ -8431,6 +8468,17 @@ export function createSessionService(deps: {
 
   /** Dispatch the next queued message iff the session is idle. Never enters an
    *  active stream: re-checked after every await. */
+  // Why a waiting queue does not move, once per reason: the server's own logs
+  // are not always readable, and a queue that silently stops (2026-12-07) left
+  // nothing in the session to say which gate held it. Diagnostic only.
+  const dispatchHeldNoted = new Map<string, string>();
+  const noteDispatchHeld = async (sessionId: string, reason: string): Promise<void> => {
+    if (dispatchHeldNoted.get(sessionId) === reason) return;
+    const head = (await deps.queue?.queueList(sessionId))?.[0];
+    if (!head) return;
+    dispatchHeldNoted.set(sessionId, reason);
+    await appendAndBroadcast(sessionId, "queue/dispatch-held", { reason, queueId: head.id }, { ignorable: true });
+  };
   const dispatchQueue = async (sessionId: string): Promise<void> => {
     if (!deps.queue) return;
     // A start's first turn refused at dispatch (e.g. invalid-model) is a start
@@ -8454,10 +8502,17 @@ export function createSessionService(deps: {
         }
         if (deps.isShuttingDown?.() || deps.admission?.fenced()) return;
         if (lastTurnId.has(sessionId)) await releaseRecordedStoppedTurn(sessionId);
-        if (turnActive(sessionId)) return;
+        if (turnActive(sessionId)) {
+          // Idle with a turn still held is the split that strands a queue.
+          if (proj?.status === "idle") await noteDispatchHeld(sessionId, "turn-open");
+          return;
+        }
         if (!proj || proj.harnessTransition || proj.status !== "idle") return;
         // Drained once the compaction ends.
-        if (compactions.has(sessionId)) return;
+        if (compactions.has(sessionId)) {
+          await noteDispatchHeld(sessionId, "compaction");
+          return;
+        }
         // An idle transition fires this dispatcher even with nothing to send.
         // Reading the queue head first keeps a transient rebind window from
         // logging "isolation needs recovery" for a session that has no work.
@@ -8484,7 +8539,10 @@ export function createSessionService(deps: {
         const reconciliation = await durable.reconciliation(sessionId);
         if (reconciliation?.state === "reconciling"
           || reconciliation?.state === "blocked"
-          || reconciliation?.state === "unknown") return;
+          || reconciliation?.state === "unknown") {
+          if (reconciliation.state !== "reconciling") await noteDispatchHeld(sessionId, `reconciliation-${reconciliation.state}`);
+          return;
+        }
         // Ending the compaction runs this dispatcher again.
         const toCompact = !queued[0].command
           ? await compactionDueBeforeTurn(sessionId, proj, { harnessId: proj.resolvedHarnessId, model: proj.model })
@@ -8527,6 +8585,7 @@ export function createSessionService(deps: {
         if (reserved.kind === "held") return;
         if (reserved.kind === "blocked" && reserved.reservation.operation.state !== "prepared") return;
         dispatchedQueueId = reserved.reservation.queueItem.id;
+        dispatchHeldNoted.delete(sessionId);
         rt ??= await ensureWired(sessionId, proj, reserved.reservation.operation.operationId);
         const current = await store.projection(sessionId);
         if (!current || current.status !== "idle" || turnActive(sessionId)) return;

@@ -119,6 +119,16 @@ The harness registry and runtime pool normalize every provider to `subagents: fa
 
 Native-child discovery/recovery code may remain only for compatibility with pre-existing/imported provider state. It is not a creation path for new delegated work.
 
+The quiet-turn check (`scheduleQuietTurnCheck`, `packages/server/src/sessions.ts`)
+reconciles a working turn once its log has been silent for `quietTurnCheckMs`
+(default 5 s) after an assistant message or usage record. While that turn stays
+open and quiet it looks again at 3×, 6× and then every 12× that interval
+(15 s, 30 s, 60 s by default), so one early "running" answer is never the last
+look. A runtime wake (`runtime/wake-requested`, which a runtime sends only
+while it runs no turn) that arrives while Polyth still holds a turn open starts
+the same check. Reconciliation closes the turn and ingests the history it missed
+once the runtime proves it ended.
+
 The tool execution watchdog pauses a tool while its owning canonical session has
 an associated pending permission, question or secret request. Native permissions
 correlate by call ID; package-tool approvals correlate by tool name. Closing the
