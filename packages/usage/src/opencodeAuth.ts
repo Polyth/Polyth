@@ -38,6 +38,8 @@ export interface QuotaDiscoveryOptions {
   readFile?: (path: string) => string;
   writeManagedCredential?: (providerId: "cursor", value: Record<string, string>) => void;
   unlink?: (path: string) => void;
+  /** Writes a Codex `auth.json` back after Usage renewed its tokens. */
+  writeCodexAuth?: (path: string, value: Record<string, unknown>) => void;
   /** Test seam for the macOS keychain; receives the generic-password service name. */
   readKeychain?: (service: string) => string | null;
   /** Test seam: the OAuth client of the user's installed Google CLI. */
@@ -59,6 +61,9 @@ export interface QuotaRuntime {
   readFile: (path: string) => string;
   writeManagedCredential: (providerId: "cursor", value: Record<string, string>) => void;
   unlink: (path: string) => void;
+  /** Writes a Codex `auth.json` back after Usage renewed its tokens. Optional
+   *  so a runtime without it never refreshes a native Codex login. */
+  writeCodexAuth?: (path: string, value: Record<string, unknown>) => void;
   /** Test seam for the macOS keychain; receives the generic-password service name. */
   readKeychain?: (service: string) => string | null;
   findGoogleClient: (kind: GoogleClientKind) => GoogleOAuthClient | null;
@@ -165,6 +170,7 @@ export const resolveQuotaRuntime = (opts: QuotaDiscoveryOptions = {}): QuotaRunt
     readFile,
     writeManagedCredential,
     unlink: opts.unlink ?? unlinkSync,
+    writeCodexAuth: opts.writeCodexAuth ?? atomicWriteJson,
     ...(opts.readKeychain ? { readKeychain: opts.readKeychain } : {}),
     findGoogleClient: opts.findGoogleClient ?? ((kind) => findInstalledGoogleClient(kind, search)),
     refreshAntigravityLogin: opts.refreshAntigravityLogin ?? ((loginHome) => refreshAntigravityCliLogin(search, loginHome)),

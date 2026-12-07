@@ -25,31 +25,66 @@ interface CodexCredential {
   accountId: string | null;
   expires: number | null;
   apiKey?: string | null;
+  /** The native `auth.json` this login was read from. */
+  path?: string;
 }
 
-export const jwtAccountId = (token: string): string | null => {
+const jwtClaims = (token: string | null | undefined): Record<string, unknown> | null => {
   try {
-    const parts = token.split(".");
-    if (parts.length < 2) return null;
-    const json = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
-    const custom = objectValue(json["https://api.openai.com/auth"]);
-    const accountId = stringValue(custom?.chatgpt_account_id) ?? stringValue(json.chatgpt_account_id);
-    return accountId;
+    const payload = token?.split(".")[1];
+    return payload ? objectValue(JSON.parse(Buffer.from(payload, "base64url").toString("utf8"))) : null;
   } catch {
     return null;
   }
 };
 
+/** The ChatGPT plan named in a token, for example `plus` or `team`. */
+const jwtPlan = (token: string | null | undefined): string | null =>
+  stringValue(objectValue(jwtClaims(token)?.["https://api.openai.com/auth"])?.chatgpt_plan_type);
+
+/** Plans of a personal ChatGPT account; any other plan is a shared workspace. */
+const PERSONAL_PLANS = new Set(["free", "go", "plus", "pro"]);
+const PLAN_NAMES: Readonly<Record<string, string>> = {
+  free: "Free",
+  go: "Go",
+  plus: "Plus",
+  pro: "Pro",
+  // ChatGPT Team was renamed Business; the API still says `team`.
+  team: "Business",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+const SOURCE_NAMES: Readonly<Record<CodexCredential["source"], string | null>> = {
+  native: null,
+  env: "environment",
+  opencode: "OpenCode",
+};
+
+/** The card line that tells logins of one email apart: plan, whether it is
+ *  the personal account or a workspace (with the tail of its id), and where
+ *  the login came from when it is not Codex's own. */
+export function codexAccountLabel(plan: string | null, accountId: string | null | undefined, source: CodexCredential["source"]): string {
+  const key = plan?.trim().toLowerCase() ?? "";
+  const parts: string[] = [];
+  if (key) parts.push(PLAN_NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1));
+  const tail = accountId?.replace(/[^a-z0-9]/gi, "").slice(-4);
+  if (key && PERSONAL_PLANS.has(key)) parts.push("personal");
+  else if (tail) parts.push(`workspace …${tail}`);
+  const from = SOURCE_NAMES[source];
+  if (from) parts.push(`from ${from}`);
+  return parts.length ? parts.join(" · ") : "Codex";
+}
+
+export const jwtAccountId = (token: string): string | null => {
+  const claims = jwtClaims(token);
+  return stringValue(objectValue(claims?.["https://api.openai.com/auth"])?.chatgpt_account_id)
+    ?? stringValue(claims?.chatgpt_account_id);
+};
+
 export const jwtExpiresAt = (token: string): number | null => {
-  try {
-    const parts = token.split(".");
-    if (parts.length < 2) return null;
-    const json = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
-    const exp = numberValue(json.exp);
-    return exp !== null ? exp * 1000 : null;
-  } catch {
-    return null;
-  }
+  const exp = numberValue(jwtClaims(token)?.exp);
+  return exp !== null ? exp * 1000 : null;
 };
 
 const bearer = (secret: string): Record<string, string> => ({
@@ -119,6 +154,7 @@ function loadNativeCodexCredential(runtime: QuotaRuntime): CodexCredential | nul
         accountId,
         expires,
         apiKey,
+        path,
       };
     }
   }
@@ -189,12 +225,15 @@ function loadEnvCodexCredential(runtime: QuotaRuntime): CodexCredential | null {
   };
 }
 
+/** The Codex card's login. Codex's own (`$CODEX_HOME` or `~/.codex`) always
+ *  answers when it exists, even expired: another app's login may be a
+ *  different workspace of the same email and must never stand in for it. The
+ *  environment and OpenCode are read only when Codex has no login at all. */
 export function loadCodexCredential(runtime: QuotaRuntime): CodexCredential | null {
-  const candidates: CodexCredential[] = [];
-
   const native = loadNativeCodexCredential(runtime);
-  if (native) candidates.push(native);
+  if (native) return native;
 
+  const candidates: CodexCredential[] = [];
   const env = loadEnvCodexCredential(runtime);
   if (env) candidates.push(env);
 
@@ -208,7 +247,7 @@ export function loadCodexCredential(runtime: QuotaRuntime): CodexCredential | nu
   const isFresh = (c: CodexCredential) =>
     Boolean(c.accessToken) && (c.expires === null || c.expires > now + 30_000);
 
-  // 1. Prefer first fresh candidate (native -> env -> opencode)
+  // 1. Prefer first fresh candidate (env -> opencode)
   for (const c of candidates) {
     if (isFresh(c)) return c;
   }
@@ -226,7 +265,7 @@ async function refreshCodexToken(
   runtime: QuotaRuntime,
   refreshToken: string,
   signal?: AbortSignal,
-): Promise<{ accessToken: string; refreshToken?: string; accountId?: string; expires?: number }> {
+): Promise<{ accessToken: string; refreshToken?: string; idToken?: string; accountId?: string; expires?: number }> {
   let response: Response;
   try {
     response = await runtime.fetchImpl(CODEX_TOKEN_URL, {
@@ -264,10 +303,12 @@ async function refreshCodexToken(
   const now = runtime.now ? runtime.now() : Date.now();
   const expires = expiresIn !== null ? now + expiresIn * 1000 : (jwtExpiresAt(accessToken) ?? undefined);
   const accountId = jwtAccountId(accessToken);
+  const idToken = stringValue(body.id_token);
 
   return {
     accessToken,
     refreshToken: newRefreshToken,
+    ...(idToken ? { idToken } : {}),
     accountId: accountId ?? undefined,
     expires,
   };
@@ -297,6 +338,49 @@ function persistOpenCodeToken(
   }
 }
 
+/** Refresh tokens are single-use: a renewed native login is written back to
+ *  its `auth.json` the way Codex writes it, or the CLI's own copy is spent.
+ *  Skipped when the file changed since it was read (Codex renewed it itself). */
+function persistNativeToken(
+  runtime: QuotaRuntime,
+  cred: CodexCredential,
+  refreshed: { accessToken: string; refreshToken?: string; idToken?: string },
+): void {
+  if (!cred.path || !runtime.writeCodexAuth) return;
+  try {
+    const file = readJson(runtime, cred.path);
+    const tokens = objectValue(file?.tokens);
+    if (!file || !tokens || stringValue(tokens.refresh_token) !== cred.refreshToken) return;
+    const now = runtime.now ? runtime.now() : Date.now();
+    runtime.writeCodexAuth(cred.path, {
+      ...file,
+      tokens: {
+        ...tokens,
+        access_token: refreshed.accessToken,
+        ...(refreshed.refreshToken ? { refresh_token: refreshed.refreshToken } : {}),
+        ...(refreshed.idToken ? { id_token: refreshed.idToken } : {}),
+      },
+      last_refresh: new Date(now).toISOString(),
+    });
+  } catch {
+    // Best-effort write
+  }
+}
+
+/** Whether Usage may renew this login itself. A native login is renewed only
+ *  when the renewed tokens can be written back to its `auth.json`. */
+const canRefresh = (runtime: QuotaRuntime, cred: CodexCredential): boolean =>
+  Boolean(cred.refreshToken) && (cred.source !== "native" || Boolean(cred.path && runtime.writeCodexAuth));
+
+const persistRefreshed = (
+  runtime: QuotaRuntime,
+  cred: CodexCredential,
+  refreshed: { accessToken: string; refreshToken?: string; idToken?: string; expires?: number },
+): void => {
+  if (cred.source === "opencode") persistOpenCodeToken(runtime, refreshed);
+  else if (cred.source === "native") persistNativeToken(runtime, cred, refreshed);
+};
+
 interface CodexAccountSource {
   /** The account's private `CODEX_HOME`. */
   configDir: string;
@@ -325,15 +409,13 @@ export const createCodexProvider = (runtime: QuotaRuntime, source?: CodexAccount
       const isExpired = !accessToken || (cred.expires !== null && cred.expires <= now);
       let didRefresh = false;
 
-      if (isExpired && cred.refreshToken) {
+      if (isExpired && cred.refreshToken && canRefresh(runtime, cred)) {
         try {
           const refreshed = await refreshCodexToken(runtime, cred.refreshToken, signal);
           accessToken = refreshed.accessToken;
           if (refreshed.accountId) accountId = refreshed.accountId;
           didRefresh = true;
-          if (cred.source === "opencode") {
-            persistOpenCodeToken(runtime, refreshed);
-          }
+          persistRefreshed(runtime, cred, refreshed);
         } catch {
           // If refresh fails before request, fall through and let request/error path handle it
         }
@@ -376,14 +458,12 @@ export const createCodexProvider = (runtime: QuotaRuntime, source?: CodexAccount
         payload = await requestUsage(accessToken, accountId);
       } catch (err: unknown) {
         const status = (err as { status?: number })?.status;
-        if (status === 401 && cred.refreshToken && !didRefresh) {
+        if (status === 401 && cred.refreshToken && !didRefresh && canRefresh(runtime, cred)) {
           try {
             const refreshed = await refreshCodexToken(runtime, cred.refreshToken, signal);
             accessToken = refreshed.accessToken;
             if (refreshed.accountId) accountId = refreshed.accountId;
-            if (cred.source === "opencode") {
-              persistOpenCodeToken(runtime, refreshed);
-            }
+            persistRefreshed(runtime, cred, refreshed);
             payload = await requestUsage(accessToken, accountId);
           } catch {
             throw err;
@@ -430,12 +510,12 @@ export const createCodexProvider = (runtime: QuotaRuntime, source?: CodexAccount
       if (spent !== null && limit !== null) {
         windows.credits = usageWindow({ used: spent, limit, unit: "currency" });
       }
-      const plan = stringValue(payload.plan_type) ?? stringValue(payload.account_plan);
+      const plan = stringValue(payload.plan_type) ?? stringValue(payload.account_plan) ?? jwtPlan(accessToken);
       const parsedWindows = mapProviderUsage({ windows });
       if (parsedWindows.length === 0) throw new Error("Codex usage data could not be parsed");
       return {
         providerId,
-        accountLabel: plan ? `Codex (${plan})` : "Codex",
+        accountLabel: codexAccountLabel(plan, accountId, cred.source),
         windows: parsedWindows,
         fetchedAt: runtime.now ? runtime.now() : Date.now(),
         stale: false,
