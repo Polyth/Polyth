@@ -85,6 +85,7 @@ import type { ProjectService } from "@polyth/contracts";
 import { directConversationKey, directPeoplePair } from "./directConversation.ts";
 import { compactionDue, compactionDueForNextModel, effectiveCompactionPreference, parseCompactionPreference, type CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { extractSecureSafeEnvRefs, runWithSecureSafeSpace, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
+import { redactSecrets } from "@polyth/plugins";
 import type { SessionStartStep, WorkspaceCheckpointService } from "@polyth/plugins";
 import type { RewindFilesOutcome, RewindFilesPreview, RewindFilesUnavailableReason, RewindRestorePreview } from "@polyth/contracts";
 import { createApprovalPolicy, type PermissionDecisionInput } from "./sessions/approvalPolicy.ts";
@@ -1925,9 +1926,13 @@ export function createSessionService(deps: {
         : {
             kind: "unknown",
             operationId: operation.operationId,
+            // What the runtime threw is the only record of why a mutation
+            // (a new chat's create above all) ended uncertain: keep it beside
+            // the stable line instead of dropping it.
             message: timedOut && error instanceof Error
               ? error.message
-              : "the runtime did not provide a definitive mutation outcome",
+              : `the runtime did not provide a definitive mutation outcome${
+                error instanceof Error && error.message.trim() ? `: ${redactSecrets(error.message.trim()).slice(0, 400)}` : ""}`,
           };
     }
     await settle(outcome, unknownCode);

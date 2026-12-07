@@ -542,7 +542,7 @@ test("a native create with an uncertain outcome reports the start failure and re
     const failed = ofType(await h.store.events(result.id), "session/start-failed")[0]!;
     assert.equal(failed.data.code, "outcome-unknown");
     // What the runtime said, not the stable "reconciliation is required" line.
-    assert.equal(failed.data.message, "the runtime did not provide a definitive mutation outcome");
+    assert.equal(failed.data.message, "the runtime did not provide a definitive mutation outcome: socket closed");
     assert.equal(failed.data.text, "keep my words");
     assert.equal((await h.store.projection(result.id))?.status, "unknown");
     assert.equal(h.store.personStates([result.id], "u1")[result.id]?.draft, "keep my words");
