@@ -272,7 +272,13 @@ truth. Electron retains its original frame and transparent-window handling.
     only the boxes that use the frame variables; on a pixel frame the
     closed projection's whole-app restyle is still in front of it.
     Source-checked in `apps/mobile/test/nativeBridgeLifecycle.test.ts`; the
-    Swift is compiled only in CI and is not device-verified.
+    Swift is compiled only in CI and is not device-verified. That canvas
+    colour is the root's `background-color`, which with a wallpaper used to
+    be the system-bar colour: device report 2026-12-07 (Signal Bloom dark,
+    chat with the keyboard closing) showed a flat `#173a3b` teal strip under
+    the dark wallpaper. The native app's root therefore keeps the
+    wallpaper's bottom-edge tone (see "the band below the document" below);
+    guarded in `apps/web/test/mobileViewportFrame.test.ts`.
   - **No system edge band.** On iOS 26+ a scroll view draws a scroll edge
     effect (a blurred, tinted band) over its content under the status bar and
     home indicator. Device report 2026-11-10 (build #231): a grey band the
@@ -481,7 +487,11 @@ truth. Electron retains its original frame and transparent-window handling.
   when an image changes; a theme-following preset has one per appearance's
   art) and samples a custom image's bottom rows at runtime;
   until a sample exists the band falls back to `--bg`. The closed state keeps
-  the system-bar colour, which the status-bar strip uses. That the band
+  the system-bar colour, which the status-bar strip uses; the native app
+  (`html[data-native-webview]`, set once by `startMobileViewport` before the
+  first paint) has no such strip and keeps the edge tone closed too, because
+  its root colour is what the WebView shows in the strip a closing keyboard
+  uncovers (below "Following the native keyboard"). That the band
   follows the root colour is inferred from the device capture, not from a
   WebKit trace; confirm on the next device check.
 - Do not use screen-height guesses or hardcoded status-bar sizes to substitute a

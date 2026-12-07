@@ -21134,8 +21134,13 @@ html[data-background]:not([data-background="none"]) .app {
      the image above is (`--bg` 76%). The closed state keeps the system-bar
      colour, which the status-bar strip still uses. The switch follows the
      published frame (`html[data-keyboard-frame]`), not the body's keyboard
-     state: a rule on <html> that reacts to <body> restyles every element. */
-  html:not([data-desktop-app])[data-background]:not([data-background="none"])[data-keyboard-frame="open"] {
+     state: a rule on <html> that reacts to <body> restyles every element.
+     A native WebView (`data-native-webview`) keeps that tone all the time: it
+     has no status-bar strip, and the strip a closing keyboard uncovers stays
+     unpainted until the page commits at the grown size, so the WebView shows
+     the canvas colour WebKit reports for the page (the root colour) there.
+     Device report 2026-12-07: that strip was the flat system-bar teal. */
+  html:not([data-desktop-app])[data-background]:not([data-background="none"]):is([data-keyboard-frame="open"], [data-native-webview]) {
     background-color: color-mix(in srgb, var(--bg) 76%, var(--app-background-edge-color, var(--bg)));
   }
 }

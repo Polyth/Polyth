@@ -332,6 +332,14 @@ test("the band below the document takes the wallpaper's bottom-edge tone while t
     // falls back to the theme colour, never the system-bar tint.
     await page.evaluate(() => document.documentElement.style.removeProperty("--app-background-edge-color"));
     assert.match(await rootColor(page), /^(rgb\(255, 255, 255\)|color\(srgb 1 1 1\))$/);
+    // A native WebView keeps the edge tone with the keyboard closed too: the
+    // strip a closing keyboard uncovers shows the root colour until the page
+    // commits at the grown size (device report: the system-bar teal).
+    await page.evaluate(() => document.documentElement.style.setProperty("--app-background-edge-color", "#000000"));
+    await measure(page, 440, 0, false);
+    await page.evaluate(() => { document.documentElement.dataset.nativeWebview = ""; });
+    assert.match(await rootColor(page), /^(rgb\(194, 194, 194\)|color\(srgb 0\.76 0\.76 0\.76\))$/);
+    await page.evaluate(() => { delete document.documentElement.dataset.nativeWebview; });
     // "None" keeps its own flat theme root.
     await page.evaluate(() => {
       document.documentElement.style.setProperty("--app-background-edge-color", "#000000");

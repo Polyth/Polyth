@@ -34,6 +34,7 @@
 //   supplies the inset (its WebView already ends at the keyboard), otherwise
 //   "viewport"; data-band="short" | "tall". data-keyboard-frame is "native"
 //   while the frame is the native WebView's dynamic viewport (below).
+// On <html>, once at start in a native shell: data-native-webview.
 //
 // Cost model (measured, docs/dev/mobile-viewport.md "Restyle cost"): any
 // style change of <html> or <body> — an inline write, a custom property, an
@@ -610,6 +611,10 @@ export function startMobileViewport(options: MobileViewportOptions = {}): void {
   if (started || typeof window === "undefined") return;
   started = true;
   nativeFrame = options.nativeFrame === true;
+  // Set once before the first paint, so it never restyles the app later: the
+  // root colour is what a native WebView shows where the page has not
+  // painted yet (styles.css "band below the document").
+  if (nativeFrame) document.documentElement.dataset.nativeWebview = "";
   watchShortViewport();
   measure();
   const onChange = () => {
