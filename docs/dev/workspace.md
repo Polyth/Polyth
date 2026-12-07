@@ -436,6 +436,14 @@ resting chat whose runtime is not yet proven settled (`epoch-pending`,
 `unknown`, `reconciling`; `isolationRuntimeUnsettled`) still has its changes
 read and answers `reason: "runtime-recovering"`: merge, keep and discard stay
 disabled, but the card stays visible with Review instead of disappearing.
+A turn the provider cut short is not over either: the server's resume timer
+auto-resends it (`SessionProjection.resume`) and the transcript shows its limit
+window meanwhile, so the client reads the turn as unfinished and shows no
+Changes ready card next to that countdown. The card returns when the resumed
+turn ends and its changes are read again. A turn a person paused
+(`SessionProjection.paused`) reads the same way: the session status is idle,
+but the work waits for Continue, so no Changes ready card shows until the pause
+ends (`session/pause-ended`) or a final Stop finishes the turn.
 Callers authorize the session first: Judges' `merge-isolated` action calls them
 only for an idle chat its owner manages and only when `actions.canMerge` is true.
 

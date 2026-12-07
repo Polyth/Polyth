@@ -240,6 +240,66 @@ test("changes-ready deletes the isolated session without invoking discard/rebind
   }
 });
 
+test("changes-ready stays away while a provider limit holds the turn's resume", async () => {
+  const originalStatus = api.isolationStatus;
+  const isolation: SessionIsolation = { ...base, state: "merge-ready" };
+  api.isolationStatus = async () => ({
+    isolation, effectiveState: isolation.state, suggestion: readySuggestion,
+    actions: { canReview: true, canMerge: true, canKeep: true, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false },
+  });
+  // The stopped turn is not over: the server re-sends it when the provider
+  // window opens, and the chat shows its limit window meanwhile.
+  const waiting: SessionProjection = projection("rate-limited-card", isolation, {
+    lastTurnAt: 10,
+    resume: { resumeAt: Date.now() + 60_000, scope: "rate", attempt: 1, userMessageSeq: 3 },
+  });
+  const mounted = await mount(waiting);
+  try {
+    assert.equal(mounted.container.querySelector(".isolation-card"), null);
+    // The resume starting clears the wait; the finished turn's work is then
+    // the card's business again.
+    await act(async () => {
+      seedSessionCache(projection("rate-limited-card", isolation, { lastTurnAt: 10 }));
+      await wait();
+    });
+    const text = mounted.container.textContent ?? "";
+    assert.ok(text.includes(tr("isolation.changesAreReady")));
+  } finally {
+    await mounted.close();
+    api.isolationStatus = originalStatus;
+  }
+});
+
+test("changes-ready stays away while a person has the turn paused", async () => {
+  const originalStatus = api.isolationStatus;
+  const isolation: SessionIsolation = { ...base, state: "merge-ready" };
+  api.isolationStatus = async () => ({
+    isolation, effectiveState: isolation.state, suggestion: readySuggestion,
+    actions: { canReview: true, canMerge: true, canKeep: true, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false },
+  });
+  // A paused turn reads idle, but its work waits for Continue: the card must
+  // not offer to integrate it next to the paused line.
+  const paused: SessionProjection = projection("paused-card", isolation, {
+    lastTurnAt: 10,
+    paused: { at: Date.now(), stopSeq: 4 },
+  });
+  const mounted = await mount(paused);
+  try {
+    assert.equal(mounted.container.querySelector(".isolation-card"), null);
+    // Continue (or a final stop) clears the pause; the work is the card's
+    // business again.
+    await act(async () => {
+      seedSessionCache(projection("paused-card", isolation, { lastTurnAt: 10 }));
+      await wait();
+    });
+    const text = mounted.container.textContent ?? "";
+    assert.ok(text.includes(tr("isolation.changesAreReady")));
+  } finally {
+    await mounted.close();
+    api.isolationStatus = originalStatus;
+  }
+});
+
 test("changes-ready hides until the session's next turn", async () => {
   const originalStatus = api.isolationStatus;
   const isolation: SessionIsolation = { ...base, state: "merge-ready" };
