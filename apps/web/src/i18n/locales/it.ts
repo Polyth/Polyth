@@ -373,6 +373,7 @@ export const it: AppMessages = {
   "composer.largePasteInline": "Incolla in linea",
   "composer.promptSuggestionAccept": "Usa suggerimento",
   "composer.promptSuggestionHint": "Prossimo prompt suggerito. Premi Tab per usarlo o Esc per ignorarlo.",
+  "composer.completionHint": "Continuazione suggerita: {value}. Premi Tab per accettarla o Esc per ignorarla.",
   "composer.promptSuggestionDismiss": "Ignora suggerimento",
   "composer.historyPalette.title": "Previous prompts",
   "composer.historyPalette.description": "Search what you sent here before and reuse it",

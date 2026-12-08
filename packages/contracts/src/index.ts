@@ -7321,6 +7321,12 @@ export const UI_SLOTS = [
   // a contribution draws nothing and offers through
   // `context.composerDraft.offerSuggestion` (the host's one suggestion chip).
   "composer.suggestion",
+  // Headless draft-completion sources. Every composer mounts each
+  // contribution for as long as it is on screen, a new chat's and a people
+  // conversation's included; a contribution draws nothing and offers through
+  // `context.composerDraft.offerCompletion` (the field's one inline
+  // continuation).
+  "composer.completion",
   // Package indicators that belong to the selected route: the quiet row above
   // the editor, immediately after the model and effort chips. Context carries
   // the effective model/harness (see docs/dev/ui.md §4.1), so a contribution

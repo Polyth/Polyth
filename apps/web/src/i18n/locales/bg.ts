@@ -373,6 +373,7 @@ export const bg: AppMessages = {
   "composer.largePasteInline": "Поставяне в текста",
   "composer.promptSuggestionAccept": "Използване на предложението",
   "composer.promptSuggestionHint": "Предложен следващ промпт. Натиснете Tab за използване или Esc за отхвърляне.",
+  "composer.completionHint": "Предложено продължение: {value}. Tab го приема, Esc го скрива.",
   "composer.promptSuggestionDismiss": "Отхвърляне на предложението",
   "composer.historyPalette.title": "Previous prompts",
   "composer.historyPalette.description": "Search what you sent here before and reuse it",

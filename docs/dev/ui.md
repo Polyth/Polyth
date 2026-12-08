@@ -495,6 +495,23 @@ agent composer mounts for every session with the same `composerDraft` context
 whatever the person placed on the rail; its contributions render nothing. A
 composer that writes only to people (a conversation, a view-only reader)
 neither mounts that slot nor shows the chip.
+`offerCompletion({ revision, suffix, onDismiss? } | null)` offers a
+continuation of the draft being typed, which the field draws inline after its
+last character in the placeholder's ink (`input/ghostCompletion.ts`, a second
+layer beside the quote mirror). Tab, ArrowRight or a tap on it inserts what is
+drawn, Ctrl/Alt+ArrowRight its first word, Esc dismisses it and calls
+`onDismiss`; typing through it keeps what is still ahead, any other edit or
+caret move clears it. What is drawn is what an accept inserts: the field draws
+only the whole words that fit without growing (it may use a line the field
+already has, never a new one) and never ends them on a stray one- or
+two-letter word; the call returns that text. Nothing is drawn for another
+`revision`, while the caret is not at the end of the focused draft, during an
+IME composition, or while a command, mention or history popup, shell mode, a
+composer mode or a queued-prompt edit is open. A drawn continuation is
+announced once to screen readers (`composer.completionHint`). Sources belong
+on the headless `composer.completion` slot, which every composer mounts, a new
+chat's and a people conversation's included
+([Predictive Input](../../packages/predictive-input/README.md)).
 Async contributors must compare identity, revision, text, and sequence again
 before replacing, withdraw offers that went stale, and discard responses after
 unmount or package disable.

@@ -373,6 +373,7 @@ export const ptBR: AppMessages = {
   "composer.largePasteInline": "Colar em linha",
   "composer.promptSuggestionAccept": "Usar sugestão",
   "composer.promptSuggestionHint": "Próximo prompt sugerido. Pressione Tab para usar ou Esc para dispensar.",
+  "composer.completionHint": "Continuação sugerida: {value}. Pressione Tab para aceitar ou Esc para dispensar.",
   "composer.promptSuggestionDismiss": "Dispensar sugestão",
   "composer.historyPalette.title": "Previous prompts",
   "composer.historyPalette.description": "Search what you sent here before and reuse it",

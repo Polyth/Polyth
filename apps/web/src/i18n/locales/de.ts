@@ -373,6 +373,7 @@ export const de: AppMessages = {
   "composer.largePasteInline": "Inline einfügen",
   "composer.promptSuggestionAccept": "Vorschlag übernehmen",
   "composer.promptSuggestionHint": "Vorgeschlagener nächster Prompt. Tab übernimmt ihn, Esc blendet ihn aus.",
+  "composer.completionHint": "Vorgeschlagene Fortsetzung: {value}. Tab übernimmt sie, Esc verwirft sie.",
   "composer.promptSuggestionDismiss": "Vorschlag ausblenden",
   "composer.historyPalette.title": "Previous prompts",
   "composer.historyPalette.description": "Search what you sent here before and reuse it",

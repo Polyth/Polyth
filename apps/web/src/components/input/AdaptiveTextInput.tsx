@@ -12,6 +12,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ClipboardEvent,
+  type MouseEvent,
 } from "react";
 import {
   admitCommand,
@@ -25,6 +26,7 @@ import {
   type EditorCommand,
   type TextSelection,
 } from "./editorCore.ts";
+import { createGhostCompletion, type GhostCompletion } from "./ghostCompletion.ts";
 import { createQuoteMirror, type MirrorSpan, type QuoteMirror } from "./quoteMirror.ts";
 
 export interface TextInputHandle {
@@ -55,6 +57,11 @@ export interface TextInputHandle {
   /** Draw the field's decorations again for the text it holds: the host's
    *  `mentionSpans` answer changed without an edit. */
   redraw(): void;
+  /** Draw `suffix` after the text as a suggested continuation (needs the
+   *  `ghost` prop), or clear it with `null`. Returns what was drawn: the words
+   *  that fit without growing the field, "" when none do, when the caret is
+   *  not at the end of a focused field, or during a composition. */
+  showGhost(suffix: string | null): string;
   element(): HTMLTextAreaElement | null;
 }
 
@@ -108,6 +115,14 @@ interface AdaptiveTextInputProps {
    *  every edit, so it must be cheap; call `redraw()` when its answer changes
    *  under an unchanged text. Presentation only. */
   mentionSpans?: (text: string) => readonly MirrorSpan[];
+  /** Allow `showGhost`: a suggested continuation drawn after the text in the
+   *  placeholder's ink (ghostCompletion.ts). Tab, ArrowRight or a tap on it
+   *  inserts all of it, Ctrl/Alt+ArrowRight its first word, Esc dismisses it;
+   *  any other edit or caret move clears it. Nothing enters the text before
+   *  that. */
+  ghost?: boolean;
+  /** The person dismissed the drawn suggestion with Esc. */
+  onGhostDismiss?: () => void;
 }
 
 const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(function AdaptiveTextInput(
@@ -116,7 +131,7 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     "data-composer-input": dataComposerInput,
     role, ariaAutocomplete, ariaExpanded, ariaControls, ariaActiveDescendant,
     onTextChange, onComposingText, onKeyIntercept, onUnmovedArrow, onPaste, onFocusChange,
-    quoteMirror = false, mentionSpans,
+    quoteMirror = false, mentionSpans, ghost = false, onGhostDismiss,
   },
   ref,
 ) {
@@ -125,6 +140,8 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
   const mirror = useRef<QuoteMirror | null>(null);
   // Every path that changes the field's value redraws the quote layer.
   const syncMirror = () => mirror.current?.sync();
+  const ghostLayerRef = useRef<HTMLDivElement>(null);
+  const ghostRef = useRef<GhostCompletion | null>(null);
   // The mount-time text only. A host that passes its live draft here would
   // otherwise have React rewrite `defaultValue` (the textarea's child text)
   // on every keystroke: an O(draft) DOM mutation that also re-runs `:has()`
@@ -156,6 +173,7 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     }
     committed.current = el.value;
     syncMirror();
+    ghostRef.current?.sync();
     if (cmd.kind !== "replace" || !cmd.silent) onTextChange?.(el.value, "program");
   };
 
@@ -244,6 +262,15 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     redraw() {
       syncMirror();
     },
+    showGhost(suffix) {
+      const g = ghostRef.current;
+      if (!g) return "";
+      if (suffix === null || gate.current.composing) {
+        g.clear();
+        return "";
+      }
+      return g.offer(suffix);
+    },
     element() {
       return taRef.current;
     },
@@ -271,6 +298,18 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     };
   }, [quoteMirror]);
 
+  useLayoutEffect(() => {
+    const el = taRef.current;
+    const layer = ghostLayerRef.current;
+    if (!ghost || !el || !layer) return;
+    const g = createGhostCompletion(el, layer);
+    ghostRef.current = g;
+    return () => {
+      g.destroy();
+      ghostRef.current = null;
+    };
+  }, [ghost]);
+
   // The platform can change the field without an `input` event (dictation and
   // some phone keyboards have). The host would go on holding the old text and
   // keep Send disabled over a visible draft, so the next sign of life in the
@@ -287,7 +326,12 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
   useEffect(() => {
     const doc = taRef.current?.ownerDocument;
     if (!doc) return;
-    const onSelectionChange = () => { if (doc.activeElement === taRef.current) reconcile(); };
+    const onSelectionChange = () => {
+      if (doc.activeElement !== taRef.current) return;
+      reconcile();
+      // A caret that left the end of the text has nothing drawn after it.
+      ghostRef.current?.sync();
+    };
     doc.addEventListener("selectionchange", onSelectionChange);
     return () => doc.removeEventListener("selectionchange", onSelectionChange);
   }, []);
@@ -301,6 +345,9 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     const el = e.currentTarget;
     // The composing word is in the field's value too; the layer shows it live.
     syncMirror();
+    // Typing through the suggestion keeps what is still ahead of the text.
+    if (gate.current.composing) ghostRef.current?.clear();
+    else ghostRef.current?.sync();
     if (gate.current.composing) {
       const native = e.nativeEvent as Partial<InputEvent>;
       // An input that is not part of any composition proves the composition
@@ -319,6 +366,7 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
 
   const onCompositionStart = (_e: CompositionEvent<HTMLTextAreaElement>) => {
     beginComposition(gate.current);
+    ghostRef.current?.clear();
     taRef.current?.classList.add("is-composing");
   };
 
@@ -328,8 +376,14 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
 
   // Browsers commit a composition before blur; one still open here was lost.
   const onBlur = () => {
+    ghostRef.current?.clear();
     if (gate.current.composing) closeComposition();
     if (!refocusing.current) onFocusChange?.(false);
+  };
+
+  // Insert a piece of the drawn suggestion; what is left of it stays drawn.
+  const acceptGhost = (piece: string) => {
+    runOrDefer({ kind: "insert", text: piece, generation: gate.current.generation });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -337,6 +391,27 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
       { key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.nativeEvent.keyCode },
       gate.current.composing,
     );
+    // A drawn suggestion owns its keys: it shows only at the end of the text
+    // with no popup open, where Tab and ArrowRight would otherwise do nothing
+    // to the draft.
+    const g = ghostRef.current;
+    if (g && !composing && g.text() && !e.shiftKey && !e.metaKey) {
+      const plain = !e.altKey && !e.ctrlKey;
+      const take = (e.key === "Tab" || e.key === "ArrowRight") && plain ? g.text()
+        : e.key === "ArrowRight" && e.altKey !== e.ctrlKey ? g.word()
+        : "";
+      if (take) {
+        e.preventDefault();
+        acceptGhost(take);
+        return;
+      }
+      if (e.key === "Escape" && plain) {
+        e.preventDefault();
+        g.clear();
+        onGhostDismiss?.();
+        return;
+      }
+    }
     if (onKeyIntercept?.(e, composing)) {
       e.preventDefault();
       return;
@@ -389,6 +464,13 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
       onKeyDown={onKeyDown}
       onKeyUp={reconcile}
       onPaste={onPaste}
+      {...(ghost ? {
+        // A tap or click on the suggestion takes it (a phone has no Tab).
+        onClick: (e: MouseEvent<HTMLTextAreaElement>) => {
+          const g = ghostRef.current;
+          if (g?.text() && !gate.current.composing && g.hit(e.clientX, e.clientY)) acceptGhost(g.text());
+        },
+      } : {})}
       onFocus={() => {
         reconcile();
         if (!refocusing.current) onFocusChange?.(true);
@@ -396,12 +478,13 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
       onBlur={onBlur}
     />
   );
-  if (!quoteMirror) return field;
+  if (!quoteMirror && !ghost) return field;
   // The layer comes first: both are positioned without a z-index, so the
   // field paints over it in DOM order and stacks nothing above its siblings.
   return (
     <>
-      <div ref={layerRef} className="quote-mirror" aria-hidden="true" hidden />
+      {quoteMirror && <div ref={layerRef} className="quote-mirror" aria-hidden="true" hidden />}
+      {ghost && <div ref={ghostLayerRef} className="quote-mirror composer-ghost" aria-hidden="true" hidden />}
       {field}
     </>
   );

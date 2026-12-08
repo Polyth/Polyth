@@ -373,6 +373,7 @@ export const uk: AppMessages = {
   "composer.largePasteInline": "Вставити в текст",
   "composer.promptSuggestionAccept": "Використати пропозицію",
   "composer.promptSuggestionHint": "Запропонований наступний промпт. Tab — використати, Esc — приховати.",
+  "composer.completionHint": "Запропоноване продовження: {value}. Tab — прийняти, Esc — приховати.",
   "composer.promptSuggestionDismiss": "Приховати пропозицію",
   "composer.historyPalette.title": "Попередні промпти",
   "composer.historyPalette.description": "Шукайте, що ви вже надсилали тут, і використайте знову",

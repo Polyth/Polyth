@@ -76,7 +76,7 @@ import {
   type ChatMentionCandidateDto,
   type SessionMentionOutsidersDto,
 } from "@polyth/contracts";
-import type { ComposerAddMenuItem, ComposerContributionContext, ComposerDraftContext, ComposerMode, ComposerSuggestionOffer } from "@polyth/web-sdk";
+import type { ComposerAddMenuItem, ComposerCompletionOffer, ComposerContributionContext, ComposerDraftContext, ComposerMode, ComposerSuggestionOffer } from "@polyth/web-sdk";
 import SlotHost from "./slots/SlotHost.tsx";
 import CustomizeZoneButton from "./CustomizeZoneButton.tsx";
 import MobileComposerRail, { MobileComposerEditEntry } from "./mobile/MobileComposerRail.tsx";
@@ -4210,6 +4210,31 @@ function ComposerBody({
       ? current
       : offer ? { sessionId: offer.sessionId, text: offer.text, ...(offer.preferred ? { preferred: true } : {}) } : null);
   }, []);
+  // An inline continuation of the draft (ComposerDraftContext.offerCompletion),
+  // drawn by the field (input/ghostCompletion.ts). A popup owns the keys a
+  // completion uses, and a shell command, a mode's own draft or a queued
+  // prompt under edit is not prose to continue.
+  const completionBlocked = Boolean(acView) || historyOpen || shellMode || Boolean(queueEdit) || Boolean(activeMode);
+  const completionBlockedRef = useRef(completionBlocked);
+  completionBlockedRef.current = completionBlocked;
+  const completionDismissRef = useRef<(() => void) | undefined>(undefined);
+  const completionAnnouncedRef = useRef("");
+  const offerCompletion = useCallback((offer: ComposerCompletionOffer | null): string => {
+    const input = inputRef.current;
+    completionDismissRef.current = undefined;
+    if (!input) return "";
+    if (!offer || completionBlockedRef.current || offer.revision !== draftRevisionRef.current) return input.showGhost(null);
+    const drawn = input.showGhost(offer.suffix);
+    if (!drawn) return "";
+    completionDismissRef.current = offer.onDismiss;
+    // Typing through a completion offers its remainder again: say it once.
+    if (!completionAnnouncedRef.current.endsWith(drawn)) announce(tr("composer.completionHint", { value: drawn.trim() }));
+    completionAnnouncedRef.current = drawn;
+    return drawn;
+  }, []);
+  useEffect(() => {
+    if (completionBlocked) inputRef.current?.showGhost(null);
+  }, [completionBlocked]);
   // A next prompt is for the agent: a composer that writes only to people
   // (a conversation, a view-only reader) neither shows nor asks for one.
   const promptSuggestion = !peopleOnly && visiblePromptSuggestion({
@@ -4897,6 +4922,7 @@ function ComposerBody({
     read: readComposerDraft,
     replace: requestComposerReplace,
     offerSuggestion,
+    offerCompletion,
     ...(session?.promptSuggestion ? { harnessSuggestion: session.promptSuggestion } : {}),
     harnessSuggests: runtimeFeatures?.capabilities.promptSuggestions === true,
   };
@@ -5346,6 +5372,7 @@ function ComposerBody({
           chat whatever the rail shows, so hiding a rail button never turns
           suggestions off. They draw nothing and offer through composerDraft. */}
       {session && !peopleOnly && <SlotHost slot="composer.suggestion" context={slotContext} />}
+      <SlotHost slot="composer.completion" context={slotContext} />
       {suggestionChip}
       {restoreLine}
       {mentionAccess && mentionOutsiders && (
@@ -5530,6 +5557,8 @@ function ComposerBody({
           rows={3}
           className="composer-editor"
           quoteMirror
+          ghost
+          onGhostDismiss={() => completionDismissRef.current?.()}
           mentionSpans={draftMentionSpans}
           ariaLabel={tr("composer.message")}
           placeholder={activeMode

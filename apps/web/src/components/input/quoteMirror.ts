@@ -120,6 +120,27 @@ const COPIED = [
   "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "color",
 ] as const;
 
+/** Give `layer` the field's text metrics, size, place and scroll offset, so
+ *  the same text wraps on the same lines in both. */
+export function placeMirrorLayer(field: HTMLTextAreaElement, layer: HTMLElement): void {
+  const cs = field.ownerDocument.defaultView?.getComputedStyle(field);
+  if (!cs) return;
+  for (const key of COPIED) layer.style[key] = cs[key];
+  layer.style.width = `${field.clientWidth}px`;
+  layer.style.height = `${field.clientHeight}px`;
+  // Place by measured rects rather than offsetTop: the field's offsetParent
+  // is not always the layer's containing block (a `display: contents`
+  // wrapper, a transformed ancestor on the phone rail).
+  const f = field.getBoundingClientRect();
+  const l = layer.getBoundingClientRect();
+  const left = (parseFloat(layer.style.left) || 0) + (f.left + field.clientLeft - l.left);
+  const top = (parseFloat(layer.style.top) || 0) + (f.top + field.clientTop - l.top);
+  layer.style.left = `${Math.round(left * 100) / 100}px`;
+  layer.style.top = `${Math.round(top * 100) / 100}px`;
+  layer.scrollTop = field.scrollTop;
+  layer.scrollLeft = field.scrollLeft;
+}
+
 export interface QuoteMirror {
   /** Redraw after the field's value changed; cheap when nothing changed. */
   sync(): void;
@@ -138,23 +159,7 @@ export function createQuoteMirror(
   let active = false;
   const doc = field.ownerDocument;
 
-  const placeLayer = () => {
-    const cs = doc.defaultView?.getComputedStyle(field);
-    if (!cs) return;
-    for (const key of COPIED) layer.style[key] = cs[key];
-    layer.style.width = `${field.clientWidth}px`;
-    layer.style.height = `${field.clientHeight}px`;
-    // Place by measured rects rather than offsetTop: the field's offsetParent
-    // is not always the layer's containing block (a `display: contents`
-    // wrapper, a transformed ancestor on the phone rail).
-    const f = field.getBoundingClientRect();
-    const l = layer.getBoundingClientRect();
-    const left = (parseFloat(layer.style.left) || 0) + (f.left + field.clientLeft - l.left);
-    const top = (parseFloat(layer.style.top) || 0) + (f.top + field.clientTop - l.top);
-    layer.style.left = `${Math.round(left * 100) / 100}px`;
-    layer.style.top = `${Math.round(top * 100) / 100}px`;
-    followScroll();
-  };
+  const placeLayer = () => placeMirrorLayer(field, layer);
 
   const followScroll = () => {
     layer.scrollTop = field.scrollTop;

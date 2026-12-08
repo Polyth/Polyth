@@ -36,6 +36,17 @@ export interface ComposerSuggestionOffer {
    * source has nothing, and the harness hint shows again. */
   preferred?: boolean;
 }
+/** A package's continuation of the draft the person is typing. */
+export interface ComposerCompletionOffer {
+  /** The draft revision `suffix` continues. The host ignores an offer for any
+   * other revision, so a slow source can never complete an older draft. */
+  revision: number;
+  /** Text that would follow the draft's last character. Only its first line
+   * is used. */
+  suffix: string;
+  /** The person dismissed this completion with Esc. */
+  onDismiss?(): void;
+}
 export interface ComposerDraftContext extends ComposerDraftSnapshot {
   busy: boolean;
   read(): ComposerDraftSnapshot;
@@ -47,6 +58,15 @@ export interface ComposerDraftContext extends ComposerDraftSnapshot {
    * from a `composer.suggestion` slot contribution, which stays mounted when
    * the person hides or moves rail widgets. Optional for older hosts. */
   offerSuggestion?(offer: ComposerSuggestionOffer | null): void;
+  /** Offer a continuation of the draft, drawn inline after its last character
+   * in the placeholder's ink. Tab, ArrowRight or a tap on it inserts what is
+   * drawn, Ctrl/Alt+ArrowRight its first word, Esc dismisses it; any other
+   * edit clears it, so offer again for the new `revision`. The host draws only
+   * the words that fit without growing the field, and nothing while the caret
+   * is not at the end of the focused draft, during an IME composition, or
+   * while a command, mention or history popup is open. Returns what was drawn
+   * ("" when nothing); `null` withdraws. Optional for older hosts. */
+  offerCompletion?(offer: ComposerCompletionOffer | null): string;
   /** The harness's own suggestion currently on offer for this session, if any. */
   harnessSuggestion?: string;
   /** The session's harness reports that it suggests next prompts itself. */

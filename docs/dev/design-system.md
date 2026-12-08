@@ -607,7 +607,11 @@ a tab cut at the border with nothing hinting at more. Strips that opt into
   outside code fences and math blocks, typed or inserted) like `.md-quote`
   (bar, fill, dim ink, `>` marks hidden) through the `quoteMirror` text layer
   under the textarea. That is presentation only: the draft string is
-  unchanged. The textarea's own glyphs turn transparent only while the draft
+  unchanged. A suggested continuation of the draft (`ghostCompletion`, a
+  sibling layer) is drawn after the last character in the placeholder's ink
+  (`--faint`) with a `.kbd` hint naming what takes it (Tab; `→` on a coarse
+  pointer, where a tap on the words takes it); it never changes the field's
+  height. The textarea's own glyphs turn transparent only while the draft
   holds a quote or a mention. Line boxes are fixed, so the band takes its vertical padding
   from a blank line beside it, which also reads as the gap before the reply,
   except while the caret stands on that blank line (the band would cover the

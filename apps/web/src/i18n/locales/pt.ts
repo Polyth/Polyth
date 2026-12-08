@@ -373,6 +373,7 @@ export const pt: AppMessages = {
   "composer.largePasteInline": "Colar em linha",
   "composer.promptSuggestionAccept": "Usar sugestão",
   "composer.promptSuggestionHint": "Próximo prompt sugerido. Prima Tab para o usar ou Esc para o ignorar.",
+  "composer.completionHint": "Continuação sugerida: {value}. Prima Tab para aceitar ou Esc para ignorar.",
   "composer.promptSuggestionDismiss": "Ignorar sugestão",
   "composer.historyPalette.title": "Previous prompts",
   "composer.historyPalette.description": "Search what you sent here before and reuse it",

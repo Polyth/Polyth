@@ -373,6 +373,7 @@ export const ar: AppMessages = {
   "composer.largePasteInline": "لصق ضمن النص",
   "composer.promptSuggestionAccept": "استخدام الاقتراح",
   "composer.promptSuggestionHint": "الطلب التالي المقترح. اضغط Tab لاستخدامه أو Esc لإخفائه.",
+  "composer.completionHint": "تكملة مقترحة: {value}. اضغط Tab لقبولها أو Esc لتجاهلها.",
   "composer.promptSuggestionDismiss": "إخفاء الاقتراح",
   "composer.historyPalette.title": "Previous prompts",
   "composer.historyPalette.description": "Search what you sent here before and reuse it",

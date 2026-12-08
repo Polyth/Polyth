@@ -376,6 +376,7 @@ export const en = {
   "composer.largePasteInline": "Paste inline",
   "composer.promptSuggestionAccept": "Use suggestion",
   "composer.promptSuggestionHint": "Suggested next prompt. Press Tab to use it or Esc to dismiss.",
+  "composer.completionHint": "Suggested continuation: {value}. Press Tab to accept it or Esc to dismiss.",
   "composer.promptSuggestionDismiss": "Dismiss suggestion",
   "composer.historyPalette.title": "Previous prompts",
   "composer.historyPalette.description": "Search what you sent here before and reuse it",

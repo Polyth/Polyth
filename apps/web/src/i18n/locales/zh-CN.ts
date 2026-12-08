@@ -373,6 +373,7 @@ export const zhCN: AppMessages = {
   "composer.largePasteInline": "内联粘贴",
   "composer.promptSuggestionAccept": "使用建议",
   "composer.promptSuggestionHint": "建议的下一条提示。按 Tab 使用，按 Esc 忽略。",
+  "composer.completionHint": "建议的续写：{value}。按 Tab 接受，按 Esc 忽略。",
   "composer.promptSuggestionDismiss": "忽略建议",
   "composer.historyPalette.title": "Previous prompts",
   "composer.historyPalette.description": "Search what you sent here before and reuse it",

@@ -88,6 +88,7 @@ packages/session (node:sqlite WAL: events + projections + queue/org/profiles)
 | `models` | Model preference logic: favorites, provider/name/recent sort, search, and per-harness picker visibility (`hiddenProviders` as a bulk switch, with `hiddenModels`/`shownModels` as single-model exceptions, edited in Settings → Harnesses → *harness* → Models), shared by picker + settings. The complete account preference object is server-backed through `/api/settings/client`; browser storage is only a synchronous cache/migration seed. |
 | `judgment` | Provider-neutral typed semantic evidence, bounded execution, budgets, observations and Space/project settings. See [Judgment](../../packages/judgment/README.md) and its [architecture decision](../architecture/adr-judgment.md). |
 | `judgment-jev` | Recommended Judgment backend; owns the TypeSafe SDK, Vault callback, supported provider/model catalog and native normalization. |
+| `predictive-input` | Removable, browser-only package: offers the rest of a phrase inline in the composer (`composer.completion` slot, `ComposerDraftContext.offerCompletion`) from a next-word table built from the signed-in person's own prompts (`GET /api/prompt-history?scope=space`). No model, no server state. See [Predictive Input](../../packages/predictive-input/README.md). |
 | `keep-warm` | Removable package that keeps a chat's prompt cache warm between messages: just-in-time, verified keep-alives sent as `keepAlive` turns that the host hides and keeps silent. A person picks a period in the composer context card (`composer.context.details`, order 11); a per-Space automatic policy (default 2 h, `src/autoPolicy.ts`) arms after each completed turn from `SERVER_TURN_COMPLETION_BUS`. In-memory state; see its README. |
 | `judgment-judges` | Built-in Judgment uses (completion check, waiting for you, keep warm, quiet commands on `SERVER_TOOL_QUIET_BUS`) and person-defined judges that ask after a turn, on a waiting permission request (`SERVER_PERMISSION_WAITING_BUS`) or at a usage limit, mark the chat and, when the person chose actions, act with that person's access: send a fixed message, merge an isolated chat, approve or deny the request, change Auto-Approve, switch the model. A new Space starts with starter judges, switched off and presented as basic settings, not recommendations. See [Judges](../../packages/judgment-judges/README.md). |
 | `hotkeys` | Keymap model: default bindings, user overrides, conflict detection, sequence matching. |
@@ -1315,7 +1316,8 @@ agent is deciding and keeps Deny/Allow. `push.ts` registers the root-scope servi
 
 `UiSlot` (contracts) enumerates injection points: `app.nav`,
 `session.header.actions`, `session.header.status`, `session.header.back`, `session.list.badges`, `composer.leading`,
-`composer.trailing`, the headless `composer.suggestion` (next-prompt sources),
+`composer.trailing`, the headless `composer.suggestion` (next-prompt sources) and
+`composer.completion` (inline draft-completion sources),
 `contextRail.tabs`, `settings.pages`,
 `commandPalette.commands`, `workspace.main.tabs`, `workspace.right.tabs`,
 `session.timeline.before/after`, `session.message.actions`, `session.code.actions`,

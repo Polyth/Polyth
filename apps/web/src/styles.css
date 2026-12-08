@@ -7492,6 +7492,18 @@ button.queue-fold:focus-visible { outline: 2px solid var(--focus-ring); outline-
 }
 .md-quote > :first-child { margin-block-start: 0; }
 .md-quote > :last-child { margin-block-end: 0; }
+/* Ghost completion (ghostCompletion.ts): a second layer under the field
+   repeats the draft in hidden ink and draws a suggested continuation after
+   it, in the placeholder's ink. The key hint names what takes it: Tab with a
+   keyboard, a tap on the words where there is none. */
+.composer-ghost-typed { visibility: hidden; }
+.composer-ghost-ink { color: var(--faint); }
+.composer-ghost-tail { white-space: nowrap; }
+.composer-ghost-key.kbd { margin-inline-start: var(--space-2); vertical-align: 1px; }
+.composer-ghost-key::after { content: "Tab"; }
+@media (pointer: coarse) {
+  .composer-ghost-key::after { content: "\2192"; }
+}
 /* The composer draws a draft's quotes like `.md-quote` (quoteMirror.ts): a
    layer under the field repeats its text line for line, and while the draft
    holds a quote the field's glyphs go transparent (the caret keeps its ink).
