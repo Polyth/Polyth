@@ -43,10 +43,15 @@ pairing, cross-server deep links and other intents that require a deliberate
 server choice. The shared web UI then continues through its normal authenticated
 server state, project restoration and session restoration.
 
-Manual raw server URLs are retained only under Advanced as insecure development
-connections. They validate `/api/auth/status`, store only normalized origins
-in Capacitor Preferences, and continue through the ordinary Polyth password
-flow. They are not Polyth Link trust records.
+**Connect by address** is the second, equally visible way in: a server with its
+own web address (for example a Polyth on a VPS, or the store reviewers' demo at
+`https://demo.polyth.app`). The connection screen shows it under the pairing
+actions, and the servers used this way under **Your servers**. A typed address
+without a scheme becomes `https://` unless it is an IP, `localhost`, a `.local`
+name or carries a port (then `http://`, the usual LAN case). Connecting checks
+`/api/auth/status`, asks the native `PolythNavigation.allowServer` to remember
+the origin, stores it in Capacitor Preferences and loads it; the server's own
+Polyth sign-in follows. These are not Polyth Link trust records.
 
 ## Network model and security
 
@@ -56,8 +61,13 @@ HTTPS is required on untrusted networks. HTTP is supported for explicit
 same-LAN development hosts, so Android cleartext WebView traffic and iOS local
 network/WebView transport exceptions are declared in the native projects.
 
-Capacitor needs a static `allowNavigation` list but user-entered hosts are
-dynamic, so the native configuration permits top-level navigation and the
+`capacitor.config.ts` lets the WebView load only the Link loopback proxy
+(`allowNavigation: ["127.0.0.1"]`); Capacitor hands every other top-level host
+to the system browser. The one exception is a server the person connected to
+by address: `PolythNavigation.shouldOverrideLoad` (iOS `SceneDelegate.swift`,
+Android `PolythNavigationPlugin.java`) allows an origin on the native
+address-server list, which only the bundled connection screen can change
+(`allowServer` / `forgetServer` reject any other page). Inside the app the
 runtime bridge enforces application behavior:
 
 - same-origin Polyth links stay in the WebView;
@@ -67,10 +77,9 @@ runtime bridge enforces application behavior:
 
 The secure production path uses Polyth Link host identity, paired-device grants
 and the native loopback proxy rather than treating a raw URL as device trust.
-Manual development URL connections still rely on normal HTTP(S) reachability
-and Polyth web authentication; deployments exposing that development path
-beyond a trusted LAN should terminate TLS in front of Polyth and require the UI
-password.
+Connections by address rely on normal HTTP(S) reachability and Polyth web
+authentication; a server reachable beyond a trusted LAN must terminate TLS in
+front of Polyth and require sign-in.
 
 ## Authentication and reconnect
 

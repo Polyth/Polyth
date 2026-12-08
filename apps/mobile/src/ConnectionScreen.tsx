@@ -7,10 +7,12 @@ import {
   isPairingDeepLink,
   mobileDeepLinkPath,
   navigateToMobileHost,
+  normalizePolythHost,
   rememberMobileHost,
   type MobileHost,
   type MobileLaunch,
 } from "./runtime.ts";
+import { allowNativeServer, forgetNativeServer } from "./nativeNavigation.ts";
 import {
   nativeLinkAvailable,
   polythLink,
@@ -170,7 +172,7 @@ function connectionDescription(
   trustedCount: number,
 ): string {
   if (!nativeAvailable) {
-    return "Secure Polyth Link is not included in this build. Development server URLs remain available under Advanced.";
+    return "Secure Polyth Link is not included in this build. You can still connect by server address.";
   }
   if (!trustedLoaded) return "Checking secure connections already stored on this device.";
   switch (state?.phase) {
@@ -207,7 +209,7 @@ function connectionDescription(
     default:
       return trustedCount > 0
         ? "Tap a computer to open it."
-        : "Open Polyth Link on your computer and scan the code. You only do this once.";
+        : "Pair with Polyth on your computer, or enter the address of your Polyth server.";
   }
 }
 
@@ -288,7 +290,7 @@ function ConnectionScreen({ launch, veil }: { launch: ConnectLaunch; veil: Launc
   const [ticket, setTicket] = useState(initialPending ?? "");
   const [numericCode, setNumericCode] = useState("");
   const [preferNumericDiscovery, setPreferNumericDiscovery] = useState(false);
-  const [url, setUrl] = useState(launch.preferred ?? launch.recent[0]?.url ?? "");
+  const [url, setUrl] = useState("");
   const [recent, setRecent] = useState(launch.recent);
   const [cameraPermission, setCameraPermission] = useState<"unknown" | "prompt" | "granted" | "denied">("unknown");
   const [developer, setDeveloper] = useState(false);
@@ -332,7 +334,7 @@ function ConnectionScreen({ launch, veil }: { launch: ConnectLaunch; veil: Launc
   const normalizedNumericCode = numericCode.replace(/\s/gu, "");
   const numericCodeValid = /^\d{6}$/u.test(normalizedNumericCode);
   const numericDigits = Array.from({ length: 6 }, (_, index) => normalizedNumericCode[index] ?? "");
-  const rawError = connectionState?.error || legacyError || (!nativeAvailable ? launch.error ?? "" : "");
+  const rawError = connectionState?.error || (!nativeAvailable ? launch.error ?? "" : "");
   const error = connectionState?.phase === "numeric-code-rate-limited"
     ? "Too many attempts. Regenerate the code on your computer, or try again shortly."
     : rawError;
@@ -346,7 +348,7 @@ function ConnectionScreen({ launch, veil }: { launch: ConnectLaunch; veil: Launc
   const stage = !trustedLoaded && nativeAvailable
     ? "Finding your Polyth…"
     : connectionState?.phase === "idle"
-      ? trusted.length > 0 ? "Welcome back" : "Connect to your computer"
+      ? trusted.length > 0 ? "Welcome back" : "Connect to your Polyth"
       : connectionHeading(connectionState, nativeAvailable);
   const description = connectionDescription(connectionState, nativeAvailable, trustedLoaded, trusted.length);
   const autoCandidate = trustedLoaded
@@ -774,21 +776,120 @@ function ConnectionScreen({ launch, veil }: { launch: ConnectLaunch; veil: Launc
     initialPending,
   ]);
 
-  const legacyConnect = async () => {
+  // A server reached by its own web address. Sign-in is the server's own
+  // Polyth password page; the native side remembers the origin so the WebView
+  // may load it (every other host still opens in the system browser).
+  const connectToAddress = async (target: string) => {
     setLegacyBusy(true);
     setLegacyError("");
-    const checked = await checkPolythHost(url);
-    if (!checked.ok) {
-      setLegacyError(checked.message);
+    try {
+      const checked = await checkPolythHost(target);
+      if (!checked.ok) {
+        setLegacyError(checked.message);
+        setLegacyBusy(false);
+        return;
+      }
+      const origin = normalizePolythHost(target);
+      await allowNativeServer(origin);
+      const host = await rememberMobileHost(origin);
+      await nativeTapFeedback();
+      if (veil) await veil.restore({ from: brandMarkRef.current }).catch(() => undefined);
+      await raiseLaunchCurtain();
+      navigateToMobileHost(host, launch.deepLinkPath);
+    } catch (failure) {
+      setLegacyError(failure instanceof Error ? failure.message : String(failure));
       setLegacyBusy(false);
-      return;
     }
-    const host = await rememberMobileHost(url);
-    await nativeTapFeedback();
-    if (veil) await veil.restore({ from: brandMarkRef.current }).catch(() => undefined);
-    await raiseLaunchCurtain();
-    navigateToMobileHost(host, launch.deepLinkPath);
   };
+
+  const forgetAddress = async (hostUrl: string) => {
+    const state = await forgetMobileHost(hostUrl);
+    await forgetNativeServer(hostUrl);
+    setRecent(state.recent);
+  };
+
+  const addressSecondary = trusted.length > 0 && !launch.addServer;
+  const addressSection = (
+    <section
+      className={`mobile-connect-section mobile-connect-address${addressSecondary ? " is-secondary" : ""}`}
+      aria-labelledby="mobile-address-title"
+    >
+      <div className="mobile-connect-section-heading">
+        <div>
+          <h2 id="mobile-address-title">{recent.length > 0 ? "Your servers" : "Connect by address"}</h2>
+          {recent.length === 0 && <p>For Polyth on a server with its own web address.</p>}
+        </div>
+      </div>
+      {recent.length > 0 && (
+        <div className="mobile-connect-server-list">
+          {recent.map((host) => (
+            <article className="mobile-connect-server-row" key={host.url}>
+              <button
+                type="button"
+                className="mobile-connect-server"
+                disabled={busy}
+                onClick={() => void connectToAddress(host.url)}
+              >
+                <span className="mobile-connect-server-dot is-ready" aria-hidden="true" />
+                <span className="mobile-connect-server-copy">
+                  <strong>{connectionLabel(host)}</strong>
+                  <span>{host.url.startsWith("http:") ? "On your network · sign in with Polyth" : "Sign in with Polyth"}</span>
+                </span>
+                <span className="mobile-connect-server-chevron" aria-hidden="true">›</span>
+              </button>
+              <details className="mobile-connect-server-menu">
+                <summary aria-label={`More options for ${connectionLabel(host)}`}>•••</summary>
+                <div>
+                  <button
+                    type="button"
+                    className="is-danger"
+                    disabled={busy}
+                    onClick={(event) => {
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                      void forgetAddress(host.url);
+                    }}
+                  >
+                    Forget server
+                  </button>
+                </div>
+              </details>
+            </article>
+          ))}
+        </div>
+      )}
+      <form
+        className="mobile-connect-address-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void connectToAddress(url);
+        }}
+      >
+        <label className="mobile-connect-field">
+          <span className={recent.length > 0 ? "" : "mobile-connect-visually-hidden"}>
+            {recent.length > 0 ? "Another server" : "Server address"}
+          </span>
+          <input
+            type="url"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            value={url}
+            onChange={(event) => {
+              setUrl(event.target.value);
+              if (legacyError) setLegacyError("");
+            }}
+            placeholder="polyth.example.com"
+          />
+        </label>
+        <button type="submit" className="mobile-connect-secondary" disabled={busy || !url.trim()}>
+          {legacyBusy ? "Connecting…" : "Connect"}
+        </button>
+      </form>
+      {legacyError && <p className="mobile-connect-address-error" role="alert">{legacyError}</p>}
+    </section>
+  );
 
   return (
     <main
@@ -1189,21 +1290,25 @@ function ConnectionScreen({ launch, veil }: { launch: ConnectLaunch; veil: Launc
           <div className="mobile-connect-message is-error" role="alert">{error}</div>
         )}
 
-        <button
-          type="button"
-          className="mobile-connect-advanced-toggle"
-          aria-expanded={developer}
-          onClick={() => setDeveloper((value) => !value)}
-        >
-          {developer ? "Hide advanced" : "Advanced"}
-        </button>
+        {(trustedLoaded || !nativeAvailable) && !attempt && !numericCodeEntry && !discovering && addressSection}
 
-        {developer && (
+        {ui.showSecurePairing && (
+          <button
+            type="button"
+            className="mobile-connect-advanced-toggle"
+            aria-expanded={developer}
+            onClick={() => setDeveloper((value) => !value)}
+          >
+            {developer ? "Hide pairing link" : "Paste a pairing link"}
+          </button>
+        )}
+
+        {developer && ui.showSecurePairing && (
           <section className="mobile-connect-advanced" aria-labelledby="mobile-legacy-title">
             <div className="mobile-connect-section-heading">
               <div>
-                <h2 id="mobile-legacy-title">Development connections</h2>
-                <p>Manual URLs are intentionally separate from trusted Polyth Link connections.</p>
+                <h2 id="mobile-legacy-title">Pairing link</h2>
+                <p>If you can't scan the code, paste the pairing link from Polyth on your computer.</p>
               </div>
             </div>
             {ui.showSecurePairing && (
@@ -1233,45 +1338,17 @@ function ConnectionScreen({ launch, veil }: { launch: ConnectLaunch; veil: Launc
                 </button>
               </>
             )}
-            <label className="mobile-connect-field">
-              <span>Insecure server address</span>
-              <input
-                type="url"
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-                placeholder="https://polyth.example.com"
-              />
-            </label>
-            <button type="button" className="mobile-connect-secondary" disabled={busy} onClick={() => void legacyConnect()}>
-              Connect insecurely
-            </button>
-            {recent.length > 0 && (
-              <div className="mobile-connect-dev-recents">
-                {recent.map((host) => (
-                  <article key={host.url}>
-                    <button type="button" onClick={() => setUrl(host.url)}>
-                      <strong>{connectionLabel(host)}</strong>
-                      <span>{host.url}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="mobile-connect-quiet-action"
-                      onClick={() => void forgetMobileHost(host.url).then((state) => setRecent(state.recent))}
-                    >
-                      Remove
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
           </section>
         )}
 
-        {nativeAvailable && (
-          <footer className="mobile-connect-trust-note">
-            Private device keys stay in this phone's secure storage.
-          </footer>
-        )}
+        <footer className="mobile-connect-trust-note">
+          {trusted.length === 0 && recent.length === 0 && (
+            <span>
+              New to Polyth? <a href="https://polyth.app">Get it free at polyth.app</a>
+            </span>
+          )}
+          {nativeAvailable && <span>Private device keys stay in this phone's secure storage.</span>}
+        </footer>
       </section>
     </main>
   );
