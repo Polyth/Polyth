@@ -301,6 +301,15 @@ export default function RepositoryTree({
     prefsReadyRef.current = true;
   }, [compact, scopeKey]);
 
+  // A file opened from outside the tree (a chat or resource link, a search
+  // result) is the file being read, so the strong selection follows it instead
+  // of staying on whatever was opened earlier in the tree. A null activePath
+  // keeps the persisted/keyboard selection as it is.
+  useEffect(() => {
+    if (activePath === null) return;
+    setSelected((current) => (current === activePath ? current : activePath));
+  }, [activePath]);
+
   useEffect(() => {
     if (repository.state !== "ready" || !visible || !sectionOpen) return;
     void restore();
