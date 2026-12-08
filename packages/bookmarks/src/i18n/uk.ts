@@ -39,7 +39,6 @@ export const uk: BookmarksMessages = {
   "bookmarks.walk.previous": "Попередня закладка",
   "bookmarks.walk.next": "Наступна закладка",
   "bookmarks.walk.end": "Завершити перехід",
-  "bookmarks.peek.add": "Закласти «{title}»",
   "bookmarks.peek.all": "Усі закладки",
   "bookmarks.row.expand": "Показати текст закладки {title}",
   "bookmarks.row.collapse": "Сховати текст закладки {title}",

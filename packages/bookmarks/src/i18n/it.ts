@@ -39,7 +39,6 @@ export const it: BookmarksMessages = {
   "bookmarks.walk.previous": "Segnalibro precedente",
   "bookmarks.walk.next": "Segnalibro successivo",
   "bookmarks.walk.end": "Termina",
-  "bookmarks.peek.add": "Aggiungi segnalibro «{title}»",
   "bookmarks.peek.all": "Tutti i segnalibri",
   "bookmarks.row.expand": "Mostra il testo di {title}",
   "bookmarks.row.collapse": "Nascondi il testo di {title}",

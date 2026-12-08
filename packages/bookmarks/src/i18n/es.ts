@@ -39,7 +39,6 @@ export const es: BookmarksMessages = {
   "bookmarks.walk.previous": "Marcador anterior",
   "bookmarks.walk.next": "Marcador siguiente",
   "bookmarks.walk.end": "Terminar",
-  "bookmarks.peek.add": "Marcar «{title}»",
   "bookmarks.peek.all": "Todos los marcadores",
   "bookmarks.row.expand": "Mostrar el texto de {title}",
   "bookmarks.row.collapse": "Ocultar el texto de {title}",

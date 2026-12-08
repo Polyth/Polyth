@@ -39,7 +39,6 @@ export const de: BookmarksMessages = {
   "bookmarks.walk.previous": "Vorheriges Lesezeichen",
   "bookmarks.walk.next": "Nächstes Lesezeichen",
   "bookmarks.walk.end": "Beenden",
-  "bookmarks.peek.add": "„{title}“ als Lesezeichen",
   "bookmarks.peek.all": "Alle Lesezeichen",
   "bookmarks.row.expand": "Text von {title} anzeigen",
   "bookmarks.row.collapse": "Text von {title} ausblenden",

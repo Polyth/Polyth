@@ -41,7 +41,6 @@ export const en = {
   "bookmarks.walk.previous": "Previous bookmark",
   "bookmarks.walk.next": "Next bookmark",
   "bookmarks.walk.end": "End the walk",
-  "bookmarks.peek.add": "Bookmark “{title}”",
   "bookmarks.peek.all": "All bookmarks",
   "bookmarks.row.expand": "Show the text of {title}",
   "bookmarks.row.collapse": "Hide the text of {title}",

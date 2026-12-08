@@ -39,7 +39,6 @@ export const ptBR: BookmarksMessages = {
   "bookmarks.walk.previous": "Marcador anterior",
   "bookmarks.walk.next": "Próximo marcador",
   "bookmarks.walk.end": "Encerrar",
-  "bookmarks.peek.add": "Marcar “{title}”",
   "bookmarks.peek.all": "Todos os marcadores",
   "bookmarks.row.expand": "Mostrar o texto de {title}",
   "bookmarks.row.collapse": "Ocultar o texto de {title}",
