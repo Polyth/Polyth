@@ -166,6 +166,9 @@ interface PaneMotionSnapshot {
   layered: boolean;
   bottomDock: boolean;
   pinnedNarrow: boolean;
+  /** The bottom strip's chosen height: kept through the exit, or the strip
+   * jumped to the stylesheet default for a frame as it began to collapse. */
+  dockHeight: number | null;
   geometryPending: boolean;
   paneStyle: CSSProperties;
   dockActions: readonly ModuleDockAction[] | undefined;
@@ -1036,21 +1039,6 @@ export default function ContextRail() {
     setLiveDockHeight(h);
     commitDockHeight(h);
   };
-  // Publish the chosen strip height as a CSS custom property on .app-shell so
-  // the pane's grid row can realize it. Written ONLY when the user has an
-  // explicit height — otherwise the stylesheet proportion applies and no
-  // measurement feedback loop can form.
-  useLayoutEffect(() => {
-    const shell = railbarRef.current?.closest<HTMLElement>(".app-shell");
-    if (!shell) return;
-    if (bottomDock && explicitDockHeight !== null) {
-      shell.style.setProperty("--workspace-dock-h", `${Math.round(explicitDockHeight)}px`);
-    } else {
-      shell.style.removeProperty("--workspace-dock-h");
-    }
-    return () => { shell.style.removeProperty("--workspace-dock-h"); };
-  }, [bottomDock, explicitDockHeight]);
-
   // Safety net: if the rail unmounts mid-drag (surface closed, project
   // switched), the global resize flag must not stick and freeze the cursor /
   // suppress transitions app-wide.
@@ -1259,6 +1247,7 @@ export default function ContextRail() {
     layered,
     bottomDock,
     pinnedNarrow,
+    dockHeight: explicitDockHeight,
     geometryPending,
     paneStyle,
     dockActions,
@@ -1328,6 +1317,34 @@ export default function ContextRail() {
     ? kept
     : surfaces.filter((surface) => surface.id === exitPaneMotion.surface.id || kept.includes(surface));
   const exiting = open === null && exitPaneMotion !== null;
+
+  // Publish the chosen strip height as a CSS custom property on .app-shell so
+  // the pane's grid row can realize it. Written ONLY when the user has an
+  // explicit height — otherwise the stylesheet proportion applies and no
+  // measurement feedback loop can form. A leaving strip keeps its height, so
+  // it collapses from where it was and Chat grows into the freed row.
+  const renderedDockHeight = open !== null ? explicitDockHeight : exitPaneMotion?.dockHeight ?? null;
+  useLayoutEffect(() => {
+    const shell = railbarRef.current?.closest<HTMLElement>(".app-shell");
+    if (!shell) return;
+    if (paneBottomDock && renderedDockHeight !== null) {
+      shell.style.setProperty("--workspace-dock-h", `${Math.round(renderedDockHeight)}px`);
+    } else {
+      shell.style.removeProperty("--workspace-dock-h");
+    }
+    return () => { shell.style.removeProperty("--workspace-dock-h"); };
+  }, [paneBottomDock, renderedDockHeight]);
+
+  // A bottom strip collapses by its top edge; its content keeps the height it
+  // had, so the package lays out once (a terminal does not refit every frame)
+  // and slides down under the closing edge instead of squashing.
+  const bottomExit = exiting && !paneCompactContext && (paneBottomDock || panePinnedNarrow);
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    if (!bottomExit || !pane) return;
+    pane.style.setProperty("--rail-exit-block-size", `${pane.getBoundingClientRect().height}px`);
+    return () => { pane.style.removeProperty("--rail-exit-block-size"); };
+  }, [bottomExit]);
 
   // A side-docked window sits in the row with the launcher strip; idle, the
   // strip floats over Chat instead. As such a window leaves, Chat takes that

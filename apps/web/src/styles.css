@@ -16608,13 +16608,13 @@ width: 100%;
 .railbar > .rail[data-rail-entry="morph"]:not(.rail-exiting) > .module-view {
   animation: none !important;
 }
-.rail-exiting:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom) {
+.rail-exiting:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) {
   animation: rail-window-exit-inline var(--motion-window-exit) var(--motion-window-exit-ease) both;
 }
 .rail:is(:not(.rail-workspace), .rail-pinned):not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-exiting):not([data-geometry-flip="true"]) > .module-view {
   animation: rail-window-content-in var(--motion-window) var(--motion-window-ease) backwards;
 }
-.rail-exiting:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom) > .module-view {
+.rail-exiting:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) > .module-view {
   animation: rail-window-content-out var(--motion-window-exit) var(--motion-window-exit-ease) both;
 }
 /* The floating window and the layer move as one piece — frame, glass and
@@ -16622,7 +16622,19 @@ width: 100%;
    box behind. */
 .rail-exiting.rail-dynamic { animation: rail-window-exit-dynamic var(--motion-window-exit) var(--motion-window-exit-ease) both; }
 .rail-exiting.rail-fullscreen { animation: rail-window-exit-layer var(--motion-window-exit) var(--motion-window-exit-ease) both; }
-.rail-exiting.rail-dock-bottom { animation: rail-window-exit-bottom var(--motion-surface) var(--motion-ease) both; }
+/* A strip under Chat only gets shorter: its top edge closes down onto the
+   foot while Chat's row grows by the same amount on the same clock, and the
+   content keeps its height (ContextRail measures it into
+   --rail-exit-block-size) so it slides out under that edge, not squashed. */
+.rail-exiting:is(.rail-dock-bottom, .rail-pinned-narrow) {
+  overflow: clip;
+  animation: rail-window-exit-bottom var(--motion-surface) var(--motion-ease) both;
+}
+.rail-exiting:is(.rail-dock-bottom, .rail-pinned-narrow) > .module-view {
+  flex: none;
+  height: var(--rail-exit-block-size, auto);
+  min-height: var(--rail-exit-block-size, 0);
+}
 
 /* A docked window's frame stays opaque while it grows or shrinks — a fading
    frame would leave the shared border around an empty, see-through box.
@@ -16708,10 +16720,10 @@ width: 100%;
 }
 @keyframes rail-window-exit-bottom {
   from {
-    height: var(--workspace-dock-row-size); opacity: 1; border-radius: 0;
+    height: var(--rail-exit-block-size, var(--workspace-dock-row-size, var(--workspace-pinned-narrow-row-size))); border-radius: 0;
     border-start-start-radius: var(--radius-surface);
   }
-  to { height: 0; min-height: 0; opacity: 0; border-radius: 0; border-width: 0; }
+  to { height: 0; min-height: 0; border-radius: 0; border-width: 0; }
 }
 .rail:not(.rail-workspace):not(.rail-fullscreen):dir(rtl),
 .rail-workspace:dir(rtl) { transform-origin: left center; }
@@ -16815,6 +16827,7 @@ html[data-package-window-resizing="true"] :is(.rail-workspace, .app-shell:has(.r
   --workspace-pinned-narrow-row-size: clamp(200px, 42%, 100%);
   display: grid; grid-template-columns: max-content minmax(0, 1fr);
   grid-template-rows: minmax(240px, 1fr) var(--workspace-pinned-narrow-row-size);
+  transition: grid-template-rows var(--motion-surface) var(--motion-ease);
 }
 .app-shell:has(.rail-pinned-narrow) > .sidebar { grid-column: 1; grid-row: 1 / 3; }
 .app-shell:has(.rail-pinned-narrow) > .workspace { grid-column: 2; grid-row: 1; }
@@ -16875,8 +16888,17 @@ html[data-package-window-resizing="true"] :is(.rail-workspace, .app-shell:has(.r
   grid-template-rows: minmax(0, 1fr) var(--workspace-dock-row-size);
   transition: grid-template-rows var(--motion-surface) var(--motion-ease);
 }
-.app-shell:has(> .railbar > .rail-dock-bottom.rail-exiting) {
+.app-shell:has(> .railbar > :is(.rail-dock-bottom, .rail-pinned-narrow).rail-exiting) {
   grid-template-rows: minmax(0, 1fr) 0;
+}
+/* Opening is the same motion run forward: Chat's row gives up the strip's
+   height on the strip's own clock instead of snapping short first. Replays
+   only when a strip arrives (the selector starts matching), not on a drag. */
+.app-shell:has(> .railbar > :is(.rail-dock-bottom, .rail-pinned-narrow):not(.rail-exiting)) {
+  animation: app-shell-strip-row-open var(--motion-surface) var(--motion-ease) backwards;
+}
+@keyframes app-shell-strip-row-open {
+  from { grid-template-rows: minmax(0, 1fr) 0; }
 }
 .app-shell:has(.rail-dock-bottom) > .sidebar { grid-column: 1; grid-row: 1 / 3; }
 .app-shell:has(.rail-dock-bottom) > .workspace { grid-column: 2; grid-row: 1; }
@@ -16938,6 +16960,7 @@ html[data-package-window-resizing="true"] :is(.rail-workspace, .app-shell:has(.r
 @media (pointer: coarse) { .rail-resize-bottom { height: 12px; } }
 @media (prefers-reduced-motion: reduce) {
   .rail-dock-bottom { transition: none; }
+  .app-shell:is(:has(.rail-dock-bottom), :has(.rail-pinned-narrow)) { transition: none; animation: none; }
 }
 
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
