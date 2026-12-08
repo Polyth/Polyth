@@ -211,10 +211,9 @@ test("a docked group with nothing on it is not a bar, but is one while a launche
 });
 
 test("two chats side by side leave no empty bare line above their titles", async () => {
-  const base = { title: true, splitPresented: false, multiSpace: false, remote: false };
+  const base = { title: true, splitPresented: false, remote: false };
   assert.equal(bareBarShown(base), true, "a single chat's title draws the line");
   assert.equal(bareBarShown({ ...base, splitPresented: true }), false, "the panes name their chats; nothing is left to reserve room for");
-  assert.equal(bareBarShown({ ...base, splitPresented: true, multiSpace: true }), true, "a Space switcher keeps its line");
   assert.equal(bareBarShown({ ...base, splitPresented: true, remote: true }), true, "another computer's Polyth still says so");
   assert.equal(bareBarShown({ ...base, title: false }), false, "a hidden title draws nothing");
   // Without the line the panes' titles take its place, from the bar tokens;

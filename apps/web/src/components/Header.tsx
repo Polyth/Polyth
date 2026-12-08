@@ -62,13 +62,13 @@ import CustomizeZoneButton from "./CustomizeZoneButton.tsx";
 import { RailWidgetItemView, useRailWidgetItems } from "./RailZoneWidgets.tsx";
 import DesktopSessionStatus from "./DesktopSessionStatus.tsx";
 import SessionBack from "./SessionBack.tsx";
-import SpaceSwitcher from "./SpaceSwitcher.tsx";
+import { ActiveSpaceTitleMark } from "./sidebar/SpaceZones.tsx";
 import { railIconFor } from "../railIcons.ts";
 import { switchWorkspaceMode } from "../workbench/profileNavigation.ts";
 import { ownerName } from "../sessionSharing.ts";
 import HeaderViewTabs from "./HeaderViewTabs.tsx";
 import { bareBarShown, shellBarReserves, useShellLayout } from "../shellLayout.ts";
-import { loadSpaces, useSpaces } from "../spaces.ts";
+import { loadSpaces } from "../spaces.ts";
 import { soloPersonalProject } from "../personalProject.ts";
 
 /** A former top-bar group docked in a column of the `bare` layout runs down
@@ -538,14 +538,10 @@ export default function Header() {
   const chatSurface = workspaceContentMode === "chat" && view === "session";
   const occupancy = useHeaderOccupancy(mode === "wide" && session !== null);
   // The bare layout keeps only the chat title over the conversation (with the
-  // Space mark in it, when there is a Space to switch to); its tools, actions
-  // and account live in the columns (ShellDock.tsx).
-  const spaces = useSpaces();
-  // The Space mark sits in the chat title, and the Space is the title without
-  // a chat: the bar has to know whether there is a choice before it can mount one.
+  // Space mark in it, for a chat of a Space other than home); its tools,
+  // actions and account live in the columns (ShellDock.tsx).
+  // The Spaces list feeds that mark and the navigator's Space zones.
   useEffect(() => { void loadSpaces(); }, []);
-  // Another server's Space the person joined is a choice too.
-  const multiSpace = spaces.status === "ready" && spaces.spaces.length + spaces.joined.length > 1;
   const showTitle = session !== null && shell.title;
   // Two chats side by side: each pane names its own chat (SessionSplitView),
   // so the bar keeps only the overview, opened from the focused pane's title.
@@ -554,7 +550,7 @@ export default function Header() {
   // A title resting for the split leaves the bare line nothing to show, so it
   // reserves no room above the panes (their titles take its place).
   const bareBar = shell.layout === "bare"
-    && bareBarShown({ title: showTitle, splitPresented, multiSpace, remote: onRemoteDesktopSurface() });
+    && bareBarShown({ title: showTitle, splitPresented, remote: onRemoteDesktopSurface() });
   const island = shell.layout === "columns" && shell.barStyle === "island";
   useShellBarFrame(occupancy.headerRef, fullHeight && (shell.layout !== "bare" || bareBar));
   const sessionStatusContribution = session ? (
@@ -592,9 +588,9 @@ export default function Header() {
         <DesktopSessionStatus
           showTrigger={showSessionStatus}
           leading={<SessionBack sessionId={session.id} presentation="bar" />}
-          // The Space is the mark inside the title's capsule. It renders
-          // only when there is more than one Space to choose from.
-          mark={<SpaceSwitcher />}
+          // A chat of a Space other than home carries that Space's mark,
+          // quietly: there is no switcher, the navigator lists every Space.
+          mark={<ActiveSpaceTitleMark />}
           trailing={sessionStatusContribution}
           caption={[
             compact ? projectName : undefined,
@@ -602,12 +598,6 @@ export default function Header() {
             session.sharing?.owner ? tr("sharing.sharedBy", { name: ownerName(session.sharing.owner) }) : undefined,
           ].filter(Boolean).join(" · ") || undefined}
         />
-      )}
-      {/* With no chat open the Space is the title: its capsule stands where the chat's goes. */}
-      {!showTitle && multiSpace && !(compact && chatSurface) && (
-        <div className="desktop-session-status desktop-session-status--space">
-          <div className="desktop-session-status-row"><SpaceSwitcher placement="lone" /></div>
-        </div>
       )}
       {compact && chatSurface && !session && (
         <div className="header-compact-title">

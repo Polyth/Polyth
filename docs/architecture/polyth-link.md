@@ -474,8 +474,7 @@ dropped and the Space stays listed.
   and the Link page forwards an older `join` link there. The user menu's
   **Join another server…** (`Header.tsx`, shown while something fills
   `settings.spaces.sections`) opens that target, focused on the link field.
-  The Space switcher
-  groups Spaces by server and heads this server's with the name its owner chose
+  Settings → Spaces heads this server's Spaces with the name its owner chose
   (`JoinedSpacesService.serverName()` → `SpacesStateDto.serverName`, sent only
   beside joined Spaces; never the host name).
 - **Displayed name.** `JoinedSpaceDto.name` is the other server's name for the

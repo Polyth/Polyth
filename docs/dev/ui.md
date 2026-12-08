@@ -2516,14 +2516,40 @@ Mounted coverage is in `apps/web/test/addUserWizard.test.ts` and
 `usersPairedDevice.test.ts`; source and CSS guards in `usersSettings.test.ts`;
 presets, addresses and invitation copy in `usersModel.test.ts`.
 
-### 3.7 Space switcher and Settings → Spaces
+### 3.7 Spaces in the navigator and Settings → Spaces
 
-A Space reads as a project one level up, "like an SSH project". The switcher
-(`SpaceSwitcher.tsx`), the Sidebar drawer and the phone Navigator's title share
-one menu (`spaceMenu.tsx` `spaceMenuEntries`) and one glyph (`SpaceGlyph`):
+A Space reads as a project one level up, "like an SSH project". There is no
+Space switcher: the navigator lists every Space's projects at once
+(`spaceZones.ts`, `sidebar/SpaceZones.tsx`), and every surface draws one glyph
+(`spaceMenu.tsx` `SpaceGlyph`):
 
 - **Only with a choice.** Everything appears once there are 2+ Spaces (this
   server's plus the ones joined on another server); one Space has no chrome.
+- **Tree (desktop and phone).** Home (the first Space, this server's default)
+  leads with its projects and no heading. Every other Space is a quiet section
+  in Settings order, drawn like a server zone (`ServerZones.css`): its mark,
+  its name, the server in faint ink when the name does not say it, and a
+  chevron that folds it. The open Space, when it is not home, gets the same
+  heading (`ActiveSpaceHeading`) above its own projects, which keep every
+  navigator feature; Spaces before it in the order stay above it. A section
+  that cannot be read says so ("Couldn't load its projects", "Offline") and
+  stays.
+- **Rail.** Each other Space's group starts with its mark on a hairline
+  (`.space-zone-rail-mark`), then its projects' icons. The mark folds the
+  group into one tile, the Space's own mark at a project icon's size, which
+  unfolds it. The fold is shared with the tree.
+- **Reading other Spaces.** `api.listProjectsInSpace` asks `/api/projects`
+  with `X-Polyth-Space`: the server checks membership per request and
+  forwards a joined Space to its server, so the client decides nothing about
+  tenancy. Lists refresh when the Spaces list changes and on window focus
+  (at most every 30 s).
+- **Opening.** A project of another Space opens through
+  `switchSpace(space, /p/<project>)`: stage 1 still reloads into that Space,
+  because events, packages and drafts are one Space at a time in the client.
+- **What shows.** Settings → Spaces, "In the navigator": per Space All
+  projects / Chosen (a project checklist) / Hide. A preference of this
+  device (`polyth.spaces.navigator.v1`, per Space id), never sent to a
+  server. The open Space always shows all of its projects.
 - **Names.** A Space is shown under the name the person calls it
   (`spaceName`): this server's Spaces keep their name; a Space on another
   server answers with `displayName` — the person's own label for it, else
@@ -2547,43 +2573,24 @@ one menu (`spaceMenu.tsx` `spaceMenuEntries`) and one glyph (`SpaceGlyph`):
   the SSH project's globe (`.project-remote-marker`, "On another server");
   the chat title and menu rows draw the glyph bare (`SpaceGlyph` `bare`),
   because at their size the globe would sit on the mark.
-- **Chat title mark.** On desktop the Space is its mark alone, inside the
-  leading edge of the title's capsule: "[S] <chat> ⌄" (`DesktopSessionStatus`
-  `mark`). Its tooltip and accessible name say the Space (and "On another
-  server"); it has no plate, caret or slash of its own — one capsule, one
-  edge. The mark is the trigger's previous sibling (a button cannot hold a
-  button): `.space-crumb--mark` is a square as tall as the capsule that takes
-  its width in the row and gives it back with its margin, and
-  `.space-crumb--mark + .desktop-session-status-trigger` keeps that square
-  clear; that rule must stay after every rule that sets the trigger's inline
-  padding (pinned by `spaces.test.ts`). Geometry is concentric by
-  construction: the glyph sits in the square's centre, so in a capsule it is
-  centred on the cap; the mark takes the capsule's corner, its hover / open
-  wash is that shape inset by `--space-mark-wash-inset`, and its keyboard ring
-  is that shape itself. The capsule's height and corner reach the mark as
-  `--session-title-h` and `--session-title-radius` on
-  `.desktop-session-status-row`, set beside each rule that sizes or reshapes
-  the trigger (`styles.css`, `liquidGlassTheme.css`, `shellLooks.css`): a new
-  rule that changes the trigger's height or radius sets them too. The base
-  `button:hover` fill is switched off on the mark. With no chat open
-  the Space is the title: the same capsule (`placement="lone"`) holds the
-  mark, the name and a caret. Nothing sits beside the brand. The bare layout
-  lets the mark take clicks (`shellLayout.css`).
-- **Menu.** One flat list of one-line rows, no server headings: every Space
-  with its bare glyph and shown name. A Space on another server ends its row
-  with a quiet note (`MenuEntry.trailing`): its server when the name does not
-  already say it, "Offline" while it is unreachable, and the globe. The
-  current Space is its highlighted row (a `Menu` radio row with its own icon
-  reserves no check column). Under a separator, one row of actions: New
-  space… (only with `canCreate`; prompts for a name and switches into it)
-  with a trailing gear for Manage spaces (`MenuAction.secondary`, Settings →
-  Spaces); without `canCreate` the row is Manage spaces… alone. Joining
-  another server lives on Settings → Spaces, not in the menu. The phone adds
-  the app's Switch server.
+- **Chat title mark.** A chat of a Space other than home carries that
+  Space's mark, bare, inside the leading edge of the title's capsule:
+  "[W] <chat> ⌄" (`DesktopSessionStatus` `mark`, `ActiveSpaceTitleMark`). It
+  is a sign, not a control; its tooltip says the Space and its server. The
+  mark is the trigger's previous sibling: `.space-crumb--mark` is a square as
+  tall as the capsule that takes its width in the row and gives it back with
+  its margin, and `.space-crumb--mark + .desktop-session-status-trigger`
+  keeps that square clear; that rule must stay after every rule that sets
+  the trigger's inline padding (pinned by `spaces.test.ts`). The capsule's
+  height and corner reach the mark as `--session-title-h` and
+  `--session-title-radius` on `.desktop-session-status-row`, set beside each
+  rule that sizes or reshapes the trigger (`styles.css`,
+  `liquidGlassTheme.css`, `shellLooks.css`). Home chats have no mark.
 
 Settings → Spaces (`settings/SpacesPage.tsx`, System group) lists this
 server's Spaces in Users-list rows: mark, name, a Current badge, role and
-member count. Open switches; the ⋯ menu renames (a name prompt), changes the
+member count. New space adds one (it joins the navigator as a section). Then
+"In the navigator" (above). The ⋯ menu renames (a name prompt), changes the
 icon (`SpaceIconDialog`: the project icon picker inside a
 `.project-appearance-body`, the scope its grid is styled in; an image over the
 Space cap is refused before the server refuses it; closing hands focus back
@@ -3370,7 +3377,7 @@ person's meta line. A throw shows nothing.
 `settings.spaces.sections` adds a section to Settings → Spaces, below this
 server's Spaces (see *Settings → Spaces*). The host mounts `render` with
 `{ settingsTarget }`; a contribution whose `meta.joinsServers` is `true` handles
-the page's `join` target, and only then do the Space menus offer "Join another
+the page's `join` target, and only then does the user menu offer "Join another
 server…". Polyth Link contributes the other servers joined and joining one.
 
 `settings.voice.sections` adds a part to Settings → Voice, the one destination
@@ -6116,8 +6123,8 @@ live in `apps/web/src/sessionSplit.ts` (pure, tested by
   (`DesktopSessionStatus` renders only its overview); the focused pane's
   title is the button that opens that overview. In the `bare` layout a
   resting title leaves the line over the chat nothing to show, so it reserves
-  no room (`bareBarShown` in `shellLayout.ts`; a Space switcher or a remote
-  computer still keep it) and the overview stays mounted without it; the
+  no room (`bareBarShown` in `shellLayout.ts`; a remote computer still keeps
+  it) and the overview stays mounted without it; the
   pane headers then take the line's place, `--shell-bar-top` below the
   window edge and at least `--shell-bar-h` tall, where a single chat's
   title sits. The navigator marks the
@@ -7085,11 +7092,10 @@ use an 11px content edge, a 20px axis and a 4px edge.
 The toolbar is the title and four tools. The title is the active Space's
 name on the content edge, at a project name's size and a firmer weight; in
 the native app it opens the native server menu (the separate Switch server
-tool is gone), with several Spaces it is the Space switcher whose last entry
-is the server menu, and with nothing to choose it is plain text (the page
-never learns a paired server's name; the desktop app's page does, from the main
-process, and shows it in a chip beside the Space switcher only when the server is
-elsewhere). The tools are search, select, Settings
+tool is gone), and with nothing to choose it is plain text. Spaces are not
+chosen there: the list shows every Space's projects as sections (§3.7). The
+page never learns a paired server's name; the desktop app's page does, from
+the main process, and shows it in a chip only when the server is elsewhere. The tools are search, select, Settings
 and close. Add project is a quiet last row of the list (a dashed tile in the
 mark column, the label on the name edge), hidden while searching or
 selecting. The search field is not on screen until the search tool is

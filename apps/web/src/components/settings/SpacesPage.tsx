@@ -1,10 +1,12 @@
 // Settings → Spaces: the Spaces this person can open, in one place.
 //
-// This server's Spaces are listed, opened, created, renamed, given an icon and
-// deleted here.
+// This server's Spaces are listed, created, renamed, given an icon and
+// deleted here. "In the navigator" says, per Space, which of its projects the
+// navigator lists (spaceZones.ts): there is no Space switcher, every Space's
+// projects show at once and opening one opens its Space.
 // Below them, other packages add sections through `settings.spaces.sections`:
-// Polyth Link shows the other servers joined, and joining one, so the Space
-// menu's "Manage spaces…" and "Join another server…" both land on this page.
+// Polyth Link shows the other servers joined, and joining one, so the user
+// menu's "Join another server…" lands on this page.
 //
 // Renaming and deleting ask first (a name prompt; a destructive confirmation
 // that says what goes), and every refusal says why instead of hiding a
@@ -16,7 +18,14 @@ import type { SettingsNavigationTarget } from "@polyth/web-sdk";
 import { tr } from "../../i18n/index.ts";
 import { Icon as AppIcon } from "../../icons.tsx";
 import { confirmAlert, promptAlert } from "../../alerts.ts";
-import { deleteSpace, loadSpaces, renameSpace, switchSpace, useSpaces } from "../../spaces.ts";
+import { deleteSpace, loadSpaces, renameSpace, useSpaces } from "../../spaces.ts";
+import {
+  setSpacePref,
+  spacePref,
+  startSpaceZones,
+  useSpaceZonesState,
+  type SpaceShowMode,
+} from "../../spaceZones.ts";
 import {
   Badge,
   Button,
@@ -30,9 +39,19 @@ import {
   type MenuEntry,
 } from "../ui/index.ts";
 import SlotHost from "../slots/SlotHost.ts";
-import { ErrorState, Section } from "./parts.tsx";
+import { CheckGroup, ErrorState, Section, Seg } from "./parts.tsx";
 import { roleText } from "./usersModel.ts";
-import { SPACES_SECTIONS_SLOT, SpaceGlyph, createSpaceFromPrompt } from "../spaceMenu.tsx";
+import { rootProjects } from "@polyth/contracts";
+import {
+  SPACES_SECTIONS_SLOT,
+  SpaceGlyph,
+  allSpaces,
+  createSpaceFromPrompt,
+  spaceName,
+  spaceRemoteNote,
+  isJoinedSpace,
+  type AnySpace,
+} from "../spaceMenu.tsx";
 import SpaceIconDialog from "./SpaceIconDialog.tsx";
 
 const mayRename = (space: SpaceSummaryDto): boolean => space.role === "owner" || space.role === "admin";
@@ -122,7 +141,7 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
         hint={tr("spaces.pageHint")}
         itemId="spaces.local"
         action={ready && state.canCreate ? (
-          <Button size="sm" iconStart={PlusIcon} onClick={() => void createSpaceFromPrompt({ open: false })}>
+          <Button size="sm" iconStart={PlusIcon} onClick={() => void createSpaceFromPrompt()}>
             {tr("spaces.newTitle")}
           </Button>
         ) : undefined}
@@ -151,16 +170,6 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
                       </span>
                       <span className="user-row-meta ui-meta">{meta}</span>
                     </span>
-                    {!current && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={state.switching || busy !== null}
-                        onClick={() => void switchSpace(space.id)}
-                      >
-                        {tr("spaces.open")}
-                      </Button>
-                    )}
                     {entries.length > 0 && (
                       <Menu label={tr("spaces.more", { name: space.name })} align="end" entries={entries}>
                         {(trigger) => (
@@ -185,8 +194,71 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
         )}
         {failure && <ErrorState compact title={failure.title} error={failure.text} />}
       </Section>
+      {ready && allSpaces(state).length > 1 && <NavigatorShowSection />}
       <SlotHost slot={SPACES_SECTIONS_SLOT} placed={false} context={settingsTarget ? { settingsTarget } : {}} />
       {iconSpace && <SpaceIconDialog space={iconSpace} onClose={() => setIconFor(null)} />}
     </div>
+  );
+}
+
+/** Which of each Space's projects the navigator lists: all, the chosen ones,
+ *  or none. A preference of this device, kept per Space (spaceZones.ts). The
+ *  open Space always shows all of its projects. */
+function NavigatorShowSection() {
+  const state = useSpaces();
+  const zones = useSpaceZonesState();
+  useEffect(() => { startSpaceZones(); }, []);
+  const modes: Array<[SpaceShowMode, string]> = [
+    ["all", tr("spaces.show.all")],
+    ["chosen", tr("spaces.show.chosen")],
+    ["hidden", tr("spaces.show.hidden")],
+  ];
+  const row = (space: AnySpace) => {
+    const current = space.id === state.activeSpaceId;
+    const pref = spacePref(zones.prefs, space.id);
+    const mode: SpaceShowMode = pref.mode ?? "all";
+    const projects = rootProjects(zones.lists[space.id]?.projects ?? []);
+    const note = isJoinedSpace(space) ? spaceRemoteNote(space) : "";
+    return (
+      <li key={space.id}>
+        <div className="user-row space-row space-show-row">
+          <SpaceGlyph space={space} className="is-row" />
+          <span className="user-row-copy">
+            <span className="user-row-name"><strong dir="auto">{spaceName(space)}</strong></span>
+            <span className="user-row-meta ui-meta" dir="auto">
+              {current ? tr("spaces.show.current") : note || null}
+            </span>
+          </span>
+          {!current && (
+            <Seg
+              value={mode}
+              options={modes}
+              label={tr("spaces.show.label", { name: spaceName(space) })}
+              onChange={(next) => setSpacePref(space.id, { mode: next })}
+            />
+          )}
+        </div>
+        {!current && mode === "chosen" && (
+          <div className="space-show-projects">
+            {projects.length === 0 ? (
+              <span className="ui-meta">{tr(zones.lists[space.id]?.status === "error" ? "spaces.zone.loadFailed" : "spaces.zone.noProjects")}</span>
+            ) : (
+              <CheckGroup
+                label={tr("spaces.show.pick", { name: spaceName(space) })}
+                columns={2}
+                value={(pref.chosen ?? []).filter((id) => projects.some((project) => project.id === id))}
+                options={projects.map((project) => ({ id: project.id, label: project.name || project.path }))}
+                onChange={(chosen) => setSpacePref(space.id, { chosen })}
+              />
+            )}
+          </div>
+        )}
+      </li>
+    );
+  };
+  return (
+    <Section title={tr("spaces.show.title")} hint={tr("spaces.show.hint")} itemId="spaces.navigator">
+      <ul className="users-list spaces-list">{allSpaces(state).map(row)}</ul>
+    </Section>
   );
 }

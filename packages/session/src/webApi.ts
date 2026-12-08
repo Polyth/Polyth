@@ -1117,6 +1117,11 @@ export const api = {
 
   // Large uploaded icons arrive as cacheable refs instead of inline base64.
   listProjects: () => jfetch<Project[]>("/api/projects?iconRefs=1"),
+  /** Another Space's projects, for the navigator's Space zones. The header is
+   *  a request: the server answers only a Space this person belongs to. Icons
+   *  come inline, since an icon ref would resolve in the open Space. */
+  listProjectsInSpace: (spaceId: string) =>
+    jfetch<Project[]>("/api/projects", { headers: { "x-polyth-space": spaceId } }),
   addProject: (path: string, name?: string) =>
     jfetch<Project>("/api/projects", json("POST", { path, name })),
   createProject: (path: string, name?: string) =>

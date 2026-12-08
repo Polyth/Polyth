@@ -1,9 +1,10 @@
 // Client state for Spaces.
 //
 // Deliberately thin: a Space is a SERVER-side boundary, so the client never
-// filters anything by it. It knows which Space is active only to render the
-// switcher, and switching is a server call followed by a full reload of
-// client state — nothing from the previous Space may survive the switch.
+// filters anything by it. It knows which Space is active to place it among
+// the navigator's Space zones (spaceZones.ts), and opening another Space's
+// project is a server call followed by a full reload of client state —
+// nothing from the previous Space may survive it.
 import { useSyncExternalStore } from "react";
 import type { JoinedSpaceDto, SpaceSummaryDto, SpacesStateDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";

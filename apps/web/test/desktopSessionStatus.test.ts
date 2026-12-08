@@ -12,7 +12,7 @@ test("desktop status shares the live chat column geometry", async () => {
   assert.match(header, /--header-leading-inline-end/);
   assert.match(header, /--header-trailing-inline-size/);
   // The way back leads the title; the Space's mark sits inside its capsule.
-  assert.match(header, /session && \(\s*<DesktopSessionStatus\s+showTrigger=\{showSessionStatus\}\s+leading=\{<SessionBack sessionId=\{session\.id\} presentation="bar" \/>\}(?:\s*\/\/[^\n]*\n)*\s*mark=\{<SpaceSwitcher \/>\}\s+trailing=/);
+  assert.match(header, /session && \(\s*<DesktopSessionStatus\s+showTrigger=\{showSessionStatus\}\s+leading=\{<SessionBack sessionId=\{session\.id\} presentation="bar" \/>\}(?:\s*\/\/[^\n]*\n)*\s*mark=\{<ActiveSpaceTitleMark \/>\}\s+trailing=/);
   assert.match(header, /<SessionHeaderStatus context=/);
   assert.match(rail,/--workspace-pane-inline-size/);
   assert.match(styles, /\.desktop-session-status[^}]+--sidebar-inline-size[^}]+--workspace-pane-inline-size/);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SpacesStateDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
@@ -82,35 +82,32 @@ test("a Space switch reloads the shell instead of patching state in place", () =
   );
 });
 
-test("the switcher is the mark in the chat title's capsule, server-driven, and reachable on phones", () => {
-  const switcher = source("../src/components/SpaceSwitcher.tsx");
+test("there is no Space switcher: the navigator lists every Space, the chat title only marks one", () => {
   const header = source("../src/components/Header.tsx");
   const sidebar = source("../src/components/Sidebar.tsx");
-
-  assert.ok(header.includes("mark={<SpaceSwitcher />}"), "the Space's mark sits inside the chat title's capsule");
-  assert.ok(header.includes('<SpaceSwitcher placement="lone" />'), "with no chat open the Space is the title");
-  // One capsule, one edge: the mark carries no control plate of its own, and
-  // names the Space in its tooltip and accessible name instead of beside it.
-  assert.match(switcher, /title: "space-crumb space-crumb--mark",/);
-  assert.match(switcher, /markOnly \? \{ "aria-label": label, title: hint \}/);
-  assert.ok(!/header-left-cluster[\s\S]{0,400}<SpaceSwitcher/.test(header), "no plated switcher beside the brand");
-  assert.ok(sidebar.includes('<SpaceSwitcher placement="drawer" />'), "the drawer carries it too");
-  // It hides itself in the single-Space installation that most users have
-  // (one Space here and none joined on another server).
-  assert.match(switcher, /state\.spaces\.length \+ state\.joined\.length < 2/);
-  // Menu entries come straight from the server payload — no client filtering
-  // — through the one menu the phone Navigator shares.
-  assert.match(switcher, /spaceMenuEntries\(state\)/);
-  assert.match(source("../src/components/mobile/MobileNavigator.tsx"), /spaceMenuEntries\(spaces,/);
-  assert.ok(!switcher.includes("header-brand"), "it does not restyle the brand");
+  const phone = source("../src/components/mobile/MobileNavigator.tsx");
+  const zones = source("../src/components/sidebar/SpaceZones.tsx");
+  assert.equal(existsSync(new URL("../src/components/SpaceSwitcher.tsx", import.meta.url)), false, "the switcher is gone");
+  for (const file of [header, sidebar, phone]) assert.ok(!file.includes("SpaceSwitcher"));
+  assert.ok(!source("../src/components/spaceMenu.tsx").includes("spaceMenuEntries"), "no Space menu");
+  // The chat title carries the open Space's mark only away from home, as a
+  // sign: no menu, no button.
+  assert.ok(header.includes("mark={<ActiveSpaceTitleMark />}"));
+  assert.match(zones, /export function ActiveSpaceTitleMark[^]*?layout\.activeIsHome[^]*?<span className="space-crumb space-crumb--mark space-crumb--static"/);
+  // Tree, rail and phone list draw the other Spaces before and after the open one's projects.
+  for (const where of ["before", "after"]) {
+    assert.ok(sidebar.includes(`<SpaceZonesTree where="${where}" />`), `tree ${where}`);
+    assert.ok(sidebar.includes(`<SpaceZonesRail where="${where}" side={projectRailTooltipSide} />`), `rail ${where}`);
+    assert.ok(phone.includes(`<SpaceZonesTree where="${where}" />`), `phone ${where}`);
+  }
 });
 
 test("space crumb and glyph styles use canonical tokens only", () => {
   const styles = source("../src/styles.css");
   const block = styles.slice(styles.indexOf(".space-crumb {"), styles.indexOf(".workspace-customize {"));
-  assert.ok(block.length > 0, "the switcher has styles");
+  assert.ok(block.length > 0, "the mark has styles");
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(block), "no hardcoded colors");
-  assert.match(block, /var\(--muted\)/);
+  assert.match(block, /var\(--text-dim\)/);
   // The mark lies over the capsule's leading edge, so the trigger must keep
   // that slot clear in every header mode: the rule sits after the last one
   // that sets the trigger's inline padding.
@@ -118,13 +115,8 @@ test("space crumb and glyph styles use canonical tokens only", () => {
   assert.match(styles, /\.desktop-session-status-row \{[^}]*gap: var\(--space-2\);/);
   assert.match(block, /margin-inline-end: calc\(-1 \* \(var\(--session-title-h\) \+ var\(--space-2\)\)\);/);
   // The mark is a square as tall as the capsule with the glyph in its centre,
-  // so it is concentric with the cap; it takes the capsule's corner for its
-  // keyboard ring and its wash is that corner inset.
+  // so it is concentric with the cap.
   assert.match(block, /\.space-crumb--mark \{[^}]*align-self: center; justify-content: center;[^}]*inline-size: var\(--session-title-h\); block-size: var\(--session-title-h\);[^}]*padding: 0;[^}]*border-radius: var\(--session-title-radius\);/);
-  assert.match(block, /\.space-crumb--mark::before \{[^}]*inset: var\(--space-mark-wash-inset\);[^}]*border-radius: max\(0px, calc\(var\(--session-title-radius\) - var\(--space-mark-wash-inset\)\)\);/);
-  assert.match(block, /\.space-crumb--mark:focus-visible \{ outline: 2px solid var\(--focus-ring\); outline-offset: -2px; \}/);
-  // The base `button:hover` fill would paint a square plate over the cap.
-  assert.match(block, /\.space-crumb--mark:hover:where\(:not\(:disabled\)\) \{ background: none;/);
   // The row hands the mark the capsule's own height and corner: the same
   // values the trigger's rules use, in each header mode and theme.
   // Every rule that sets the trigger's height, in any stylesheet, hands the
@@ -191,10 +183,6 @@ test("a joined Space of another server is listed apart, can be active, and is ne
   } finally {
     api.spaces = original;
   }
-  const switcher = source("../src/components/SpaceSwitcher.tsx");
-  assert.match(switcher, /state\.spaces\.length \+ state\.joined\.length < 2/, "one own Space plus a joined one is a choice");
-  const menu = source("../src/components/spaceMenu.tsx");
-  assert.ok(!menu.includes('sectionId: "join"'), "joining lives on Settings → Spaces, not in the Space menu");
   assert.match(
     source("../src/components/Header.tsx"),
     /id: "join-server"[^\n]*openSettingsPage\(SPACES_SETTINGS_PAGE, \{ sectionId: "join" \}\)/,

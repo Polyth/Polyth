@@ -80,7 +80,7 @@ import { announce } from "./a11y/live.tsx";
 import ProjectAppearanceDialog from "./ProjectAppearanceDialog.tsx";
 import ConversationCreateDialog from "./ConversationCreateDialog.tsx";
 import SharedChatDialog from "./SharedChatDialog.tsx";
-import SpaceSwitcher from "./SpaceSwitcher.tsx";
+import { ActiveSpaceHeading, ActiveSpaceRailMark, SpaceZonesRail, SpaceZonesTree } from "./sidebar/SpaceZones.tsx";
 import DesktopServerSwitcher from "./DesktopServerSwitcher.tsx";
 import { tr } from "../i18n/index.ts";
 import { confirmAlert } from "../alerts.ts";
@@ -1718,6 +1718,11 @@ export default function Sidebar() {
               className="sidebar-project-rail-list"
               data-arranging={railArrange && arrange.draggingId ? "" : undefined}
             >
+              {/* Every Space at once (spaceZones.ts): the Spaces before the
+                  open one, its own mark when it is not home, then its
+                  projects; the Spaces after it follow them. */}
+              <SpaceZonesRail where="before" side={projectRailTooltipSide} />
+              <ActiveSpaceRailMark side={projectRailTooltipSide} />
               {(soloPersonal ? [] : arrangedOrder(orderedProjects)).map((candidate) => {
                 const railStatus = projectStatuses.get(candidate.id) ?? EMPTY_PROJECT_RAIL_STATUS;
                 return (
@@ -1794,6 +1799,7 @@ export default function Sidebar() {
               })}
               {/* The other servers' projects scroll with this one's; they
                   carry no arrange id, so reordering never picks them up. */}
+              <SpaceZonesRail where="after" side={projectRailTooltipSide} />
               <ServerZonesRail side={projectRailTooltipSide} />
             </div>
             <ProjectRailTools projectId={activeProjectId ?? null} sessionId={activeSessionId} />
@@ -1857,10 +1863,7 @@ export default function Sidebar() {
               </div>
             ) : (
               <div className="sidebar-drawer-tools" role="toolbar" aria-label={tr("sidebar.listOptions")}>
-                {/* Phone entry point: the header collapses on phones, so the
-                    drawer carries the Space switcher instead. */}
                 <DesktopServerSwitcher />
-                <SpaceSwitcher placement="drawer" />
                 <IconButton
                   icon={SearchIcon}
                   label={tr("sidebar.searchProjectsWorktreesAndSessions")}
@@ -2131,6 +2134,11 @@ export default function Sidebar() {
           )}
           {/* Beside other servers' zones, this server's projects get its name. */}
           {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <OwnServerZoneHeading />}
+          {/* Every Space at once (spaceZones.ts): the Spaces before the open
+              one, its heading when it is not home, its projects, then the
+              Spaces after it. */}
+          {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <SpaceZonesTree where="before" />}
+          {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <ActiveSpaceHeading />}
           {query.trim() === "" && (effectiveViewMode === "rail"
             ? visibleProjects.filter((candidate) => candidate.id === focusProjectId)
             : arrangedOrder(visibleProjects)).map((p) => {
@@ -2215,6 +2223,7 @@ export default function Sidebar() {
           )}
           {/* Every other server this app can open, as a zone with its
               projects (serverZones.ts). The rail draws them as icons. */}
+          {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <SpaceZonesTree where="after" />}
           {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <ServerZonesTree />}
         </div>
         {/* Footer widgets render only when placed; no reserved empty bar. */}

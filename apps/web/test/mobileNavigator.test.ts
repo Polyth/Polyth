@@ -19,12 +19,11 @@ test("the native app's server menu opens from the navigator's title, not a separ
   const connections = await read("../src/nativeConnections.ts");
   const place = source.slice(source.indexOf("function NavigatorPlace()"), source.indexOf("export default function MobileNavigator()"));
   // Native only: a browser has no connection hub to return to.
-  assert.match(place, /const servers = canSwitchMobileServer\(\);/);
+  assert.match(place, /if \(!canSwitchMobileServer\(\)\) return <span className="mobile-nav-place">/);
   assert.match(place, /aria-haspopup="menu"[\s\S]*?switchMobileServer\(event\.currentTarget\)[\s\S]*?tr\("sidebar\.switchServer"\)/,
-    "with one Space the title itself opens the native menu and still names the action");
-  // spaceMenuEntries puts the extra actions after a separator, last in the menu.
-  assert.match(place, /spaceMenuEntries\(spaces, servers \? \[\{[\s\S]*?label: tr\("sidebar\.switchServer"\)[\s\S]*?switchMobileServer\(buttonRef\.current\)/,
-    "with several Spaces the server menu is the last entry of the Space menu, opened at the title");
+    "the title itself opens the native menu and still names the action");
+  // Spaces are not chosen here: the list shows every Space (spaceZones.ts).
+  assert.doesNotMatch(place, /spaceMenuEntries|switchSpace|<Menu/);
   const toolbar = source.slice(source.indexOf('className="mobile-nav-tools"'), source.indexOf('id="mobile-nav-search"'));
   assert.doesNotMatch(toolbar, /ServerIcon|switchServer|sidebar\.addProject/, "the toolbar keeps four tools: search, select, settings, close");
   assert.match(connections, /canSwitchMobileServer = \(\): boolean => isNativeMobile\(\)/);

@@ -132,7 +132,7 @@ all. There are two ways to reach a server.
   keeping it keeps that server's shell state between launches. It is kept apart from
   `settings.json`, which pages may read and write. Rollback: an older build ignores
   the file and opens this computer's server.
-- **Switching.** The chip beside the Space switcher names the server when it is
+- **Switching.** The server chip names the server when it is
   elsewhere and opens the native server menu; the same menu is in the account menu,
   the tray (Servers) and the app menu (Switch Server…). The command palette and
   Settings → Desktop open the list. Screens with no shell (sign-in, setup, "couldn't

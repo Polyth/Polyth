@@ -10074,62 +10074,24 @@ color: var(--text-dim);
 .workspace-mode-switch button.active {
   color: var(--text); background: var(--raised); box-shadow: var(--inset-hi), 0 1px 2px rgba(0, 0, 0, .22);
 }
-/* Space switcher (SpaceSwitcher.tsx) — the tenancy indicator. In the chat
-   title it is the Space's mark alone, inside the title capsule's leading
-   edge: "[S] <chat>", its name in the tooltip and the menu. With no chat open
-   the Space is the title (`--lone`: the title's own capsule, with the mark,
-   the name and a caret). In the Sidebar drawer it is a tool-row control:
-   mark, name, caret. */
+/* The Space mark in the chat title (SpaceZones.tsx ActiveSpaceTitleMark):
+   a chat of a Space other than home carries that Space's mark inside the
+   title capsule's leading edge, "[W] <chat>", its name in the tooltip. It is
+   a sign, not a control: there is no switcher, the navigator lists every
+   Space. It is the trigger's previous sibling: a square as tall as the
+   capsule (`--session-title-h`) that takes its width in the row and gives it
+   back, with the row's gap (`--space-2`), through its margin, so the capsule
+   starts exactly under it; the trigger keeps that square clear of its text
+   (the header's trigger rules). The glyph sits in the square's centre, so it
+   is concentric with the capsule's cap. */
 .space-crumb { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.space-crumb[disabled] { opacity: .6; }
-.space-crumb.header-control[aria-expanded="true"] { background: var(--surface-overlay-hover); color: var(--text); }
-.space-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.space-crumb > svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); color: var(--muted); }
 .space-crumb .space-glyph { width: auto; height: auto; color: inherit; }
-/* The mark in the title capsule. It is the trigger's previous sibling (a
-   button cannot hold a button): a square as tall as the capsule
-   (`--session-title-h`, set on the row beside the trigger's height) that
-   takes its width in the row and gives it back, with the row's gap
-   (`--space-2`), through its margin, so the capsule starts exactly under it;
-   the trigger keeps that square clear of its text (the header's trigger
-   rules). The glyph sits in the square's centre, so in a capsule it is
-   concentric with the cap. No plate of its own — one capsule, one edge: the
-   mark takes the capsule's corner (`--session-title-radius`), its wash is
-   that shape inset, and its keyboard ring is that shape itself. The base
-   button hover fill is switched off: it would square the cap. */
 .space-crumb--mark {
   position: relative; z-index: 1; flex: none; align-self: center; justify-content: center;
   inline-size: var(--session-title-h); block-size: var(--session-title-h);
   margin-inline-end: calc(-1 * (var(--session-title-h) + var(--space-2)));
   padding: 0; border: 0; border-radius: var(--session-title-radius); background: none; color: var(--text-dim);
 }
-.space-crumb--mark::before {
-  content: ""; position: absolute; z-index: -1; inset: var(--space-mark-wash-inset);
-  border-radius: max(0px, calc(var(--session-title-radius) - var(--space-mark-wash-inset)));
-}
-.space-crumb--mark[aria-expanded="true"] { color: var(--text); }
-.space-crumb--mark[aria-expanded="true"]::before { background: var(--surface-overlay-hover); }
-@media (hover: hover) {
-  .space-crumb--mark:hover:where(:not(:disabled)) { background: none; color: var(--text); }
-  .space-crumb--mark:hover:where(:not(:disabled))::before { background: var(--surface-overlay-hover); }
-}
-.space-crumb--mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-/* Without a chat the Space is the title: the trigger's capsule and type, its
-   three parts centred like a title. */
-.space-crumb--lone { justify-content: center; }
-.space-crumb--lone .space-crumb-name { flex: 0 1 auto; }
-.space-crumb--drawer {
-  flex: none; max-width: 220px; height: 28px; padding: 0 6px;
-  color: var(--muted); font-size: var(--font-label); font-weight: 500;
-}
-.space-crumb--drawer .space-mark { width: 15px; height: 15px; font-size: 8.5px; }
-/* Beside its name the glyph stands in the band of the lowercase letters, as
-   a round letter would: a centred flex row puts it on the capitals' middle,
-   which reads as hanging above the word, so it drops by half the gap between
-   cap height and x-height of the name's font. The title capsule's mark is not
-   moved: it is centred on the capsule's cap. */
-.space-crumb:not(.space-crumb--mark) .space-glyph,
-.space-menu .space-glyph.ui-icon { translate: 0 calc((1cap - 1ex) / 2); }
 
 /* A Space's glyph (spaceMenu.tsx SpaceGlyph): an outlined monogram in the
    project glyph's ink (`.project-glyph`), so a Space reads as a project one
@@ -10156,17 +10118,12 @@ color: var(--text-dim);
 .space-mark { position: relative; }
 .space-mark-letter { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .space-mark-letter text { fill: currentColor; transform: translateY(0.5cap); text-rendering: geometricPrecision; }
-/* In a menu row the glyph takes the row's icon box, in the row's dim ink. */
-.space-menu .space-glyph.ui-icon { width: var(--icon-sm); height: var(--icon-sm); color: var(--text-dim); }
-.space-menu .space-glyph .space-mark { width: 15px; height: 15px; font-size: 8.5px; }
-/* The globe sits on the mark's corner, clear of its letter. */
-/* A Space on another server ends its row with a quiet note: its server, when
-   the name does not already say it, "Offline", and the globe. */
-.space-menu-remote { display: inline-flex; align-items: center; gap: var(--space-2); padding-inline-start: var(--space-4); color: var(--muted); font-size: var(--font-meta); }
-.space-menu-remote svg { display: block; width: 1.15em; height: 1.15em; }
-.space-menu .ui-menu-item[role="menuitem"]:not(:hover, :focus-visible) { color: var(--muted); }
 /* A Settings → Spaces row: the glyph on the row's 36px icon box. */
 .space-glyph.is-row { width: 36px; height: 36px; }
+/* Settings → Spaces, "In the navigator": a Space shown with chosen projects
+   lists them under its row, on the row's text axis (glyph box + gap). */
+.space-show-projects { padding: 0 var(--space-3) var(--space-3) calc(var(--space-4) + 36px + var(--space-3)); }
+.space-show-projects .settings-check-group { justify-content: start; }
 .space-glyph.is-row .space-mark { --space-mark-stroke: 1.8px; width: 24px; height: 24px; border-radius: calc(7px * var(--corner-radius-scale)); font-size: 12px; }
 /* A Space's own icon stands where its monogram would, at the monogram's
    size and with no outline: the art is the glyph. Its ink is the glyph's
@@ -10174,8 +10131,6 @@ color: var(--text-dim);
 .space-icon { display: inline-grid; flex: none; place-items: center; width: 17px; height: 17px; font-size: 14px; line-height: 1; }
 .space-icon > .project-glyph-mask,
 .space-icon > img { width: 100%; height: 100%; }
-.space-crumb--drawer .space-icon,
-.space-menu .space-glyph .space-icon { width: 15px; height: 15px; font-size: 12.5px; }
 .space-glyph.is-row .space-icon { width: 24px; height: 24px; font-size: 20px; }
 .space-icon-dialog-hint { margin: 0; }
 .space-glyph.is-row .project-remote-marker { inset-inline-start: 2px; inset-block-start: 2px; }
@@ -12686,7 +12641,7 @@ color: var(--green);
    use. Every rule that sets the trigger's height sets `--session-title-h`
    on the row beside it, here and in shellLayout.css (pinned by
    spaces.test.ts); a theme or look that reshapes the capsule sets the corner. */
-.desktop-session-status-row { --session-title-h: var(--control-h); --session-title-radius: var(--radius-control); --space-mark-wash-inset: 2px; }
+.desktop-session-status-row { --session-title-h: var(--control-h); --session-title-radius: var(--radius-control); }
 .header-compact .desktop-session-status {
   position: relative;
   inset: auto;

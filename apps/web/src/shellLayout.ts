@@ -81,9 +81,10 @@ export function useShellLayout(): ShellLayoutState {
 
 /** Whether the `bare` layout draws its line over the chat (and reserves room
  *  for it): the chat title, unless two chats share the workspace and each
- *  pane names its own; a Space to switch to; another computer's Polyth. */
-export function bareBarShown(state: { title: boolean; splitPresented: boolean; multiSpace: boolean; remote: boolean }): boolean {
-  return (state.title && !state.splitPresented) || state.multiSpace || state.remote;
+ *  pane names its own; another computer's Polyth. Spaces add nothing: the
+ *  navigator lists every Space, there is no switcher to keep a line for. */
+export function bareBarShown(state: { title: boolean; splitPresented: boolean; remote: boolean }): boolean {
+  return (state.title && !state.splitPresented) || state.remote;
 }
 
 /** The groups a column holds in the `bare` layout. */

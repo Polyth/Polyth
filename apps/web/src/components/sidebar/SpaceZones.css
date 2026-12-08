@@ -1,0 +1,60 @@
+/* Space zones (SpaceZones.tsx) ride on the server zones' look
+   (ServerZones.css). Only what a Space adds is here: its mark in place of the
+   server icon, the server note, and the rail's folded tile. */
+
+/* In a heading the Space's mark fills the glyph column, like the server icon,
+   so the name starts on the text axis. */
+.space-zone-head .space-glyph,
+.space-zone .server-zone-title > .space-glyph {
+  flex: none;
+  width: calc(var(--nav-text-inset) - var(--nav-glyph-inset));
+  justify-items: start;
+  color: var(--text-dim);
+}
+.space-zone .server-zone-title > .space-glyph .space-mark,
+.space-zone-head .space-glyph .space-mark,
+.space-zone .server-zone-title > .space-glyph .space-icon,
+.space-zone-head .space-glyph .space-icon { width: 15px; height: 15px; font-size: 8.5px; }
+
+/* The server a joined Space is on: after its name, one step quieter. */
+.space-zone-server {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: var(--space-2);
+  color: var(--faint);
+  font-weight: 400;
+}
+
+/* "No projects shown" / "Couldn't load": a note, not a button. */
+.space-zone-hint { cursor: default; }
+@media (hover: hover) {
+  .space-zone-hint:hover { background: transparent; color: var(--muted); }
+}
+
+/* Rail: the mark is the Space's monogram on the hairline. */
+.space-zone-rail-mark { color: var(--muted); }
+.space-zone-rail-mark .space-mark,
+.space-zone-rail-mark .space-icon { width: 15px; height: 15px; font-size: 8.5px; }
+.space-zone-rail-mark--own { cursor: default; }
+
+/* Folded, a group is one tile: the Space's mark at a project icon's size. */
+.space-zone-rail[data-folded] { margin-top: var(--space-2); padding-top: var(--space-1); position: relative; }
+.space-zone-rail[data-folded]::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  left: 50%;
+  width: 22px;
+  height: 1px;
+  translate: -50% 0;
+  background: var(--surface-divider);
+}
+.space-zone-rail-tile { color: var(--text-dim); }
+.space-zone-rail-tile .space-mark,
+.space-zone-rail-tile .space-icon {
+  --space-mark-stroke: 1.8px;
+  width: 24px;
+  height: 24px;
+  border-radius: calc(7px * var(--corner-radius-scale));
+  font-size: 12px;
+}

@@ -1,20 +1,14 @@
-// The Space menu (components/spaceMenu.tsx) shared by the chat title's mark,
-// the Sidebar drawer and the phone Navigator: every Space in one flat list of
-// one-line rows, another server's ending with its note and globe, then one
-// row of actions.
+// The Space helpers (components/spaceMenu.tsx) the navigator's Space zones,
+// Settings → Spaces and the chat title's mark share: what a Space is called,
+// where it lives, and the glyph it draws.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import type { JoinedSpaceDto, SpaceSummaryDto } from "@polyth/contracts";
-import { __setSpacesStateForTest, getSpacesState, type SpacesState } from "../src/spaces.ts";
-import { registerSlot } from "../src/slots.ts";
-import type { MenuEntry } from "../src/components/ui/index.ts";
 
 register("./tsxHooks.mjs", import.meta.url);
 const {
-  SPACES_SECTIONS_SLOT,
   isJoinedSpace,
-  spaceMenuEntries,
   spaceName,
   spaceRemoteNote,
   spaceServerNote,
@@ -27,47 +21,7 @@ const there = (id: string, name: string, server: string, online = true): JoinedS
   id, name, role: "member", memberCount: 2, serverLabel: server, connectionId: `conn-${server}`, online,
 });
 
-const state = (patch: Partial<SpacesState>): SpacesState => {
-  __setSpacesStateForTest({
-    status: "ready", spaces: [], joined: [], serverName: null, activeSpaceId: null, switching: false, canCreate: true,
-    ...patch,
-  });
-  return getSpacesState();
-};
-
-/** The menu as text: rows by label (`@` when the row ends with another
- *  server's note), actions by id, a row's icon-only second action as
- *  `id+secondary`. */
-const outline = (entries: MenuEntry[]): string[] => entries.map((entry) => {
-  if (entry === "separator") return "---";
-  if ("heading" in entry) return `# ${entry.heading}`;
-  if (entry.id.startsWith("space:")) return `${entry.checked ? "✓ " : ""}${entry.label}${entry.trailing ? " @" : ""}`;
-  return entry.secondary ? `${entry.id}+${entry.secondary.id}` : entry.id;
-});
-
-test("one server: its Spaces, then New space… with the gear for Manage spaces on one row", () => {
-  const entries = spaceMenuEntries(state({
-    spaces: [own("spc_home", "Personal", { isDefault: true }), own("spc_work", "Work")],
-    activeSpaceId: "spc_home",
-  }));
-  assert.deepEqual(outline(entries), ["✓ Personal", "Work", "---", "spaces:new+spaces:manage"]);
-});
-
-test("beside another server, one flat list of one-line rows: no server headings, no second line", () => {
-  const entries = spaceMenuEntries(state({
-    spaces: [own("spc_home", "Personal", { isDefault: true })],
-    joined: [there("rmt_a", "Personal", "worker"), there("rmt_b", "Team", "studio", false)],
-    serverName: "main",
-    activeSpaceId: "rmt_a",
-  }));
-  assert.deepEqual(outline(entries), [
-    "Personal", "✓ Personal @", "Team @", "---", "spaces:new+spaces:manage",
-  ]);
-  assert.equal(entries.some((entry) => typeof entry === "object" && "heading" in entry), false);
-  assert.equal(entries.some((entry) => typeof entry === "object" && "detail" in entry && entry.detail), false);
-});
-
-test("a joined Space is called what the person calls it; its row names the server only when the name does not", () => {
+test("a joined Space is called what the person calls it; its server is named only when the name does not", () => {
   // The server shares one Space: it goes by the name the person gave the server.
   const single = { ...there("rmt_a", "Personal", "worker"), displayName: "worker" };
   assert.equal(spaceName(single), "worker");
@@ -85,31 +39,11 @@ test("a joined Space is called what the person calls it; its row names the serve
   assert.equal(spaceName(there("rmt_d", "Team", "studio")), "Team");
   assert.equal(spaceName(own("spc_home", "Personal")), "Personal");
   assert.equal(spaceServerNote(own("spc_home", "Personal")), null);
-
-  const entries = spaceMenuEntries(state({
-    spaces: [own("spc_home", "Personal", { isDefault: true })],
-    joined: [single, shared],
-    activeSpaceId: "spc_home",
-  }));
-  assert.deepEqual(outline(entries).slice(0, 3), ["✓ Personal", "worker @", "Design @"]);
 });
 
 test("a Space on another server is told apart by where it lives, not by its name", () => {
   assert.equal(isJoinedSpace(there("rmt_a", "Personal", "worker")), true);
   assert.equal(isJoinedSpace(own("spc_home", "Personal")), false);
-});
-
-test("without the right to create, the gear becomes Manage spaces…; joining lives on Settings → Spaces; extras close the list", () => {
-  const base = { spaces: [own("spc_home", "Personal"), own("spc_work", "Work")], activeSpaceId: "spc_home" };
-  assert.deepEqual(outline(spaceMenuEntries(state({ ...base, canCreate: false }))).slice(-2), ["---", "spaces:manage"]);
-
-  const off = registerSlot(SPACES_SECTIONS_SLOT, "test.joined-servers", () => null, 0, { joinsServers: true }, "test");
-  try {
-    const extra: MenuEntry = { id: "server", label: "Switch server", onSelect: () => {} };
-    assert.deepEqual(outline(spaceMenuEntries(state(base), [extra])).slice(-2), ["spaces:new+spaces:manage", "server"]);
-  } finally {
-    off();
-  }
 });
 
 test("a Space draws its own icon in place of the monogram, and only one that is safe to draw", async () => {

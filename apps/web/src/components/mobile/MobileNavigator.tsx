@@ -38,6 +38,7 @@ import { Icon } from "../../icons.tsx";
 import { isImeComposing } from "../input/editorCore.ts";
 import ProjectGlyph from "../ProjectGlyph.tsx";
 import { ServerZonesTree } from "../sidebar/ServerZones.tsx";
+import { ActiveSpaceHeading, SpaceZonesTree } from "../sidebar/SpaceZones.tsx";
 import { soloPersonalProject } from "../../personalProject.ts";
 import { chatReadByOthers, offersPrivateRoom, privateRoomOf, rootProjectId, rootProjects, startPrivateChat } from "../../privateRoom.ts";
 import { searchTerms } from "@polyth/session/search-text";
@@ -99,10 +100,10 @@ import {
   SharedIcon,
 } from "../ui/icons.ts";
 import { activeJoinedSpace, activeSpace, getSpacesState, loadSpaces, useSpaces } from "../../spaces.ts";
-import { spaceMenuEntries, spaceName } from "../spaceMenu.tsx";
+import { spaceName } from "../spaceMenu.tsx";
 import { canSwitchMobileServer, switchMobileServer } from "../../nativeConnections.ts";
 import { MobileStatusIcon, type MobileStatusKind } from "./MobileStatusIcon.tsx";
-import { GlobeIcon, Menu, type MenuEntry } from "../ui/index.ts";
+import { Menu, type MenuEntry } from "../ui/index.ts";
 import SessionDateFilterControls from "../sidebar/SessionDateFilterControls.tsx";
 import SessionSelectionBar from "../sidebar/SessionSelectionBar.tsx";
 import { useSessionArrangementEntries } from "../sidebar/sessionArrangementEntries.ts";
@@ -1028,13 +1029,12 @@ function MobileArchiveLink({ projectId }: { projectId: string }) {
 }
 
 /** The toolbar's title: the Space this list belongs to. In the native app it
- *  opens the server menu (paired servers and Add server) where a separate
- *  tool used to; with several Spaces it is the Space switcher as well. With
- *  nothing to choose it is plain text. The page never learns a paired
- *  server's name (the native menu keeps those), so the Space names the place. */
+ *  opens the server menu (paired servers and Add server). Spaces are not
+ *  chosen here: the list shows every Space's projects (spaceZones.ts). The
+ *  page never learns a paired server's name (the native menu keeps those),
+ *  so the Space names the place. */
 function NavigatorPlace() {
   const spaces = useSpaces();
-  const buttonRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (getSpacesState().status === "idle") void loadSpaces();
   }, []);
@@ -1042,52 +1042,19 @@ function NavigatorPlace() {
   const name = spaces.status === "ready"
     ? (currentSpace ? spaceName(currentSpace) : "")
     : spaces.status === "error" ? "Polyth" : "";
-  const servers = canSwitchMobileServer();
-  const choose = spaces.status === "ready" && spaces.spaces.length + spaces.joined.length > 1;
   const label = <span className="mobile-nav-place-name" dir="auto">{name}</span>;
-  if (!servers && !choose) return <span className="mobile-nav-place">{label}</span>;
-  if (!choose) {
-    return (
-      <button
-        type="button"
-        className="mobile-nav-place"
-        aria-haspopup="menu"
-        onClick={(event) => { tapFeedback(); switchMobileServer(event.currentTarget); }}
-      >
-        {label}
-        <span className="sr-only">{tr("sidebar.switchServer")}</span>
-        <Icon.chevronDown />
-      </button>
-    );
-  }
-  // The header switcher's menu (spaceMenu.tsx): Spaces grouped by server,
-  // then the actions, here with the app's own "Switch server".
-  const entries: MenuEntry[] = spaceMenuEntries(spaces, servers ? [{
-    id: "server",
-    label: tr("sidebar.switchServer"),
-    icon: GlobeIcon,
-    // The native menu opens at the title, as it does with one Space.
-    onSelect: () => switchMobileServer(buttonRef.current),
-  }] : []);
+  if (!canSwitchMobileServer()) return <span className="mobile-nav-place">{label}</span>;
   return (
-    <Menu label={tr("spaces.switcherLabel", { name })} title={tr("spaces.title")} entries={entries} align="start" className="space-menu">
-      {(trigger) => (
-        <button
-          {...trigger}
-          ref={(node) => {
-            buttonRef.current = node;
-            if (typeof trigger.ref === "function") trigger.ref(node);
-            else if (trigger.ref) (trigger.ref as { current: HTMLButtonElement | null }).current = node;
-          }}
-          type="button"
-          className="mobile-nav-place"
-          disabled={spaces.switching}
-        >
-          {label}
-          <Icon.chevronDown />
-        </button>
-      )}
-    </Menu>
+    <button
+      type="button"
+      className="mobile-nav-place"
+      aria-haspopup="menu"
+      onClick={(event) => { tapFeedback(); switchMobileServer(event.currentTarget); }}
+    >
+      {label}
+      <span className="sr-only">{tr("sidebar.switchServer")}</span>
+      <Icon.chevronDown />
+    </button>
   );
 }
 
@@ -2073,6 +2040,9 @@ export default function MobileNavigator() {
           {visibleProjects.length === 0 && !searchingMessages && (
             <div className="mobile-nav-empty">{tr("sidebar.noMatchingSessions")}</div>
           )}
+          {/* Every Space at once (spaceZones.ts), as on the desktop tree. */}
+          {!searchMode && !selectMode && registry.status === "ready" && <SpaceZonesTree where="before" />}
+          {!searchMode && !selectMode && registry.status === "ready" && <ActiveSpaceHeading />}
           {shownProjects.map((project, projectIndex) => {
             const roomSessions = projectSessions.get(privateRoomOf(registry.projects, project.id)?.id ?? "") ?? [];
             // A search reaches the private chats; otherwise they keep to their row.
@@ -2506,6 +2476,7 @@ export default function MobileNavigator() {
           )}
           {/* The other paired servers, each a zone with the projects it
               listed on its last visit (serverZones.ts). */}
+          {!searchMode && !selectMode && registry.status === "ready" && <SpaceZonesTree where="after" />}
           {!searchMode && !selectMode && registry.status === "ready" && <ServerZonesTree />}
         </div>
         </RowSelection.Provider>

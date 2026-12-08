@@ -1,23 +1,18 @@
-// The Space menu, shared by the chat title's Space crumb (SpaceSwitcher.tsx),
-// the phone Navigator's title (MobileNavigator.tsx) and the Sidebar drawer,
-// and the Space glyph they all draw.
+// What every place that draws a Space shares: its name, its server note, its
+// glyph, and "New space…". There is no Space menu or switcher: the navigator
+// lists every Space's projects (spaceZones.ts, sidebar/SpaceZones.tsx) and
+// Settings → Spaces says what each shows. Joining another server lives there.
 //
 // A Space reads as a project one level up: its glyph is an outlined monogram
 // in the project glyph's ink, and on a roomy row (Settings → Spaces) a Space
 // on another server (one joined through Polyth Link) carries the same globe
-// as an SSH project. The menu is one flat list — no server headings — whose
-// rows keep one height: a Space on another server says so at the row's end
-// (its server, when the name does not already say it, and a quiet globe).
-// Then one row of actions: "New space…" with a gear for Manage spaces.
-// Joining another server lives on Settings → Spaces.
+// as an SSH project.
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { isSpaceColor, isSpaceIcon, type JoinedSpaceDto, type SpaceSummaryDto } from "@polyth/contracts";
 import { Icon as AppIcon } from "../icons.tsx";
 import { tr } from "../i18n/index.ts";
 import { confirmAlert, promptAlert } from "../alerts.ts";
-import { openSettingsPage } from "../store.ts";
-import { createSpace, getSpacesState, switchSpace, type SpacesState } from "../spaces.ts";
-import { PlusIcon, SettingsIcon, type MenuAction, type MenuEntry } from "./ui/index.ts";
+import { createSpace, type SpacesState } from "../spaces.ts";
 import { ProjectIconBody } from "./ProjectGlyph.tsx";
 import { isSafePersistedProjectIcon } from "../projectIconPicker.ts";
 
@@ -98,38 +93,21 @@ export function SpaceGlyph({ space, className, bare = false }: {
   );
 }
 
-/** The glyph in a menu row's icon column, sized like the row's glyphs. */
-const glyphIcon = (space: AnySpace) =>
-  (props?: { className?: string }) => <SpaceGlyph space={space} className={props?.className} bare />;
-
 /** What a joined Space's row says at its end: its server when the name does
  *  not, "Offline" while it cannot be reached, and the globe that reads "on
  *  another server". */
 export const spaceRemoteNote = (space: JoinedSpaceDto): string =>
   [spaceServerNote(space), space.online ? null : tr("spaces.offline")].filter(Boolean).join(" · ");
 
-const remoteTrailing = (space: JoinedSpaceDto) => () => {
-  const note = spaceRemoteNote(space);
-  return (
-    <span className="space-menu-remote">
-      {note && <span className="ui-meta" dir="auto">{note}</span>}
-      <span role="img" aria-label={tr("spaces.anotherServer")} title={tr("spaces.anotherServer")}><AppIcon.globe /></span>
-    </span>
-  );
-};
-
-/**
- * Ask for a name and create a Space. `open` switches into it, as the menu's
- * "New space…" does; the Spaces page stays where it is.
- */
-export async function createSpaceFromPrompt({ open }: { open: boolean }): Promise<void> {
+/** Ask for a name and create a Space. It joins the navigator as a section;
+ *  the page the person is on stays where it is. */
+export async function createSpaceFromPrompt(): Promise<void> {
   const name = (await promptAlert(tr("spaces.newPrompt"), {
     title: tr("spaces.newTitle"),
     confirmLabel: tr("spaces.create"),
     placeholder: tr("spaces.namePlaceholder"),
   }))?.trim();
   if (!name) return;
-  const before = new Set(getSpacesState().spaces.map((space) => space.id));
   try {
     await createSpace(name);
   } catch (cause) {
@@ -138,39 +116,5 @@ export async function createSpaceFromPrompt({ open }: { open: boolean }): Promis
       confirmLabel: tr("common.close"),
       destructive: false,
     });
-    return;
   }
-  const created = getSpacesState().spaces.find((space) => !before.has(space.id));
-  if (open && created) await switchSpace(created.id);
-}
-
-/**
- * The menu's entries: every Space in one flat list of one-line rows (a Space
- * on another server ends with its note and globe), then a separator and one
- * row of actions — "New space…" with a gear for Manage spaces (the gear alone
- * becomes "Manage spaces…" when the person may not create one). `extra`
- * actions (the phone's "Switch server") close the list.
- */
-export function spaceMenuEntries(state: SpacesState, extra: readonly MenuEntry[] = []): MenuEntry[] {
-  const row = (space: AnySpace): MenuEntry => ({
-    id: `space:${space.id}`,
-    label: spaceName(space),
-    kind: "radio",
-    checked: space.id === state.activeSpaceId,
-    icon: glyphIcon(space),
-    ...(isJoinedSpace(space) ? { trailing: remoteTrailing(space) } : {}),
-    disabled: state.switching,
-    onSelect: () => { void switchSpace(space.id); },
-  });
-  const manage = () => openSettingsPage(SPACES_SETTINGS_PAGE);
-  const actions: MenuAction = state.canCreate
-    ? {
-      id: "spaces:new",
-      label: tr("spaces.newSpace"),
-      icon: PlusIcon,
-      onSelect: () => { void createSpaceFromPrompt({ open: true }); },
-      secondary: { id: "spaces:manage", label: tr("spaces.manage"), icon: SettingsIcon, onSelect: manage },
-    }
-    : { id: "spaces:manage", label: tr("spaces.manage"), icon: SettingsIcon, onSelect: manage };
-  return [...allSpaces(state).map(row), "separator", actions, ...extra];
 }
