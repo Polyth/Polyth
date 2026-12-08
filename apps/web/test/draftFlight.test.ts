@@ -121,18 +121,22 @@ test("with motion reduced nothing flies: the spot is marked in place for one bea
   }
 });
 
-test("the composer flies a kept draft and says what happened only once it is kept", () => {
+test("the composer says a held draft was kept at once and flies it beside the save", () => {
   const composer = read("components/Composer.tsx");
   const existing = composer.slice(composer.indexOf("if (parkAsDraft && target) {"), composer.indexOf("if (queueEdit) {", composer.indexOf("if (parkAsDraft && target) {")));
-  assert.match(existing, /captureDraftTakeoff\(inputRef\.current\?\.element\(\), keptText\)/, "an open chat's takeoff is read where the text stands");
-  assert.match(existing, /if \(!saved\) \{\s*setUiError\(tr\("composer\.couldNotSaveDraft"\)\);\s*return;\s*\}\s*await flyDraft\(takeoff, target\)/,
-    "an open chat's copy flies only once the server holds the draft");
-  assert.match(existing, /announceDraftKept\(target, keptText, false\)/);
+  assert.match(existing, /saveDraft\(target, keptText\);\s*announceDraftKept\(keptText, false\);/, "an open chat's words come with the local save");
+  assert.match(existing, /flyDraft\(captureDraftTakeoff\(inputRef\.current\?\.element\(\), keptText\), target\)[\s\S]*saveDraftToServerNow\(target\)/,
+    "its copy flies before the server answers, from where the text stands");
+  assert.match(existing, /if \(saved\) return;\s*withdrawDraftKept\(\);\s*setUiError\(tr\("composer\.couldNotSaveDraft"\)\)/,
+    "a refused save takes the words back and says so");
   const created = composer.slice(composer.indexOf("} else if (activeProjectId && parkAsDraft) {"), composer.indexOf("} else if (activeProjectId && firstPeopleMessage) {"));
+  assert.ok(created.indexOf("announceDraftKept(") < created.indexOf("await createNewChat("), "a new chat's words do not wait for the chat");
   assert.match(created, /const takeoff = takeoffHere \? captureDraftTakeoff\(inputRef\.current\?\.element\(\), keptText\) : null;\s*sentHold\.consume\(\);/,
     "a new chat's takeoff is read before the composer lets go of the text");
-  assert.match(created, /flyDraft\(takeoff, created, \{ waitForRow: true \}\)/, "and waits a few frames for the new row");
-  assert.match(created, /await landed;\s*announceDraftKept\(created, keptText, true\);/, "the words follow the landing");
+  assert.match(created, /void flyDraft\(takeoff, created, \{ waitForRow: true \}\)/, "and waits a few frames for the new row");
+  assert.doesNotMatch(created, /await landed/, "nothing waits for the landing");
+  assert.match(created, /offerDraftChat\(created\);/, "the way to the new chat joins the words once it exists");
+  assert.match(created, /\.catch\(\(error\) => \{\s*withdrawDraftKept\(\);/, "a failed create takes the words back");
   assert.doesNotMatch(composer, /announce\(tr\("composer\.savedAsDraft"\)\)/, "the notification is the one announcement");
   assert.match(composer, /actions: \[\{ label: tr\("composer\.openDraft"\), primary: true, run: \(\) => focusSession\(sessionId\) \}\]/,
     "a new chat's draft can be opened from the words");

@@ -228,7 +228,7 @@ import { getUiSettings, setUiSettings, useUiSettings } from "../uiPrefs.ts";
 import { sendHoldMs } from "../sendHold.ts";
 import { attachSendPress } from "../composer/sendPress.ts";
 import { captureDraftTakeoff, draftFirstLine, flyDraft } from "../composer/draftFlight.ts";
-import { notify } from "../notify/store.ts";
+import { dismissNotification, notify, updateNotification } from "../notify/store.ts";
 import { isResizableImage, shouldAskImageSize } from "../imageUploadSize.ts";
 import ImageSizePrompt, { useImageSizeChoice } from "./ImageSizePrompt.tsx";
 import { migrateFavoritesOnce, profilesLoaded, useProfiles } from "../profiles.ts";
@@ -342,19 +342,35 @@ const MODEL_WARNING_DELAY_MS = 8_000;
 /** How long Send shows its "kept as a draft" check after a hold. */
 const SEND_PARKED_MS = 1_400;
 
-/** The words after a held Send's draft has landed (composer/draftFlight.ts):
- *  that it was kept, its first line, and for a new chat the way to it. They
- *  come from the notification stack, which also reads them out. */
-function announceDraftKept(sessionId: string, text: string, created: boolean): void {
+const DRAFT_KEPT_NOTICE = "composer.draft-kept";
+
+/** The words for a held Send's draft: that it was kept and its first line.
+ *  They appear the moment the hold is decided, beside the flight rather than
+ *  after it (composer/draftFlight.ts); the text is already in the local draft
+ *  store by then. A new chat's notice gains its way to the chat
+ *  (`offerDraftChat`) once the chat exists; a draft the server refuses takes
+ *  the notice back (`withdrawDraftKept`) and shows the error. They come from
+ *  the notification stack, which also reads them out. */
+function announceDraftKept(text: string, created: boolean): void {
   const line = draftFirstLine(text);
   notify({
-    id: "composer.draft-kept",
+    id: DRAFT_KEPT_NOTICE,
     kind: "success",
     title: tr("composer.savedAsDraft"),
     ...(line ? { body: line } : {}),
     duration: created ? 5_000 : 2_500,
-    ...(created ? { actions: [{ label: tr("composer.openDraft"), primary: true, run: () => focusSession(sessionId) }] } : {}),
   });
+}
+
+function offerDraftChat(sessionId: string): void {
+  updateNotification(DRAFT_KEPT_NOTICE, {
+    duration: 5_000,
+    actions: [{ label: tr("composer.openDraft"), primary: true, run: () => focusSession(sessionId) }],
+  });
+}
+
+function withdrawDraftKept(): void {
+  dismissNotification(DRAFT_KEPT_NOTICE);
 }
 /** How long a typed host path must hold still before the server is asked. */
 const HOST_PATH_LOOKUP_DELAY_MS = 150;
@@ -3100,18 +3116,16 @@ function ComposerBody({
     if (parkAsDraft && target) {
       // An open chat already owns its composer text as its draft: save it to
       // the server now, so every client's navigator marks the chat at once.
-      // The text stays; a copy flies to the chat's row once the server holds
-      // it, so the flight is the answer that it was kept (draftFlight.ts).
+      // The text stays; the words and a copy flying to the chat's row
+      // (draftFlight.ts) answer at once, beside the server save.
       const keptText = inputRef.current?.getText() ?? text;
       saveDraft(target, keptText);
-      const takeoff = captureDraftTakeoff(inputRef.current?.element(), keptText);
-      void saveDraftToServerNow(target).then(async (saved) => {
-        if (!saved) {
-          setUiError(tr("composer.couldNotSaveDraft"));
-          return;
-        }
-        await flyDraft(takeoff, target).catch(() => null);
-        announceDraftKept(target, keptText, false);
+      announceDraftKept(keptText, false);
+      void flyDraft(captureDraftTakeoff(inputRef.current?.element(), keptText), target).catch(() => null);
+      void saveDraftToServerNow(target).then((saved) => {
+        if (saved) return;
+        withdrawDraftKept();
+        setUiError(tr("composer.couldNotSaveDraft"));
       });
       return;
     }
@@ -3590,6 +3604,8 @@ function ComposerBody({
       markSendPending(surface, true);
       // The message is this send's from here on (store.ts holdNewSessionSend).
       const sentHold = holdNewSessionSend(projectId, reliabilityScopeAtSend);
+      // The words come at once; the way to the chat joins them once it exists.
+      announceDraftKept(inputRef.current?.getText() || t, true);
       void (async () => {
         const created = await createNewChat(projectId, () => false);
         assertScopeStillCurrent();
@@ -3607,7 +3623,7 @@ function ComposerBody({
         if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
           clearAttachments(null);
         }
-        const landed = flyDraft(takeoff, created, { waitForRow: true }).catch(() => null);
+        void flyDraft(takeoff, created, { waitForRow: true }).catch(() => null);
         clearDraftExecutionConfig(projectId);
         if (newSessionAutoApprove !== "inherit") {
           assertScopeStillCurrent();
@@ -3621,13 +3637,14 @@ function ComposerBody({
           () => saveDraftToServerNow(created, scope),
         );
         if (!saved) {
+          withdrawDraftKept();
           setUiError(tr("composer.couldNotSaveDraft"));
           return;
         }
-        await landed;
-        announceDraftKept(created, keptText, true);
+        offerDraftChat(created);
       })()
         .catch((error) => {
+          withdrawDraftKept();
           const transport = isTransportFailure(error);
           if (transport) reconnectSync();
           setNewChatError(transport || isMutationOutcomeUnknown(error)
@@ -3996,8 +4013,8 @@ function ComposerBody({
       return;
     }
     if (!cued) successFeedback();
-    // What happened is said where the draft lands (announceDraftKept), once
-    // it is kept: a held Send that fails to keep says that instead.
+    // What happened is said at once (announceDraftKept); a held Send the
+    // server fails to keep takes the words back and says that instead.
     sendRef.current?.(undefined, undefined, false, true);
     if (parkedTimerRef.current !== null) clearTimeout(parkedTimerRef.current);
     setParked(true);

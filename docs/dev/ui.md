@@ -326,16 +326,18 @@ row in the navigator, or, with no row on screen (a phone, a closed drawer), the
 control that opens the navigator. Landing spots declare themselves with
 `data-draft-landing` (a row with its session id, a navigator toggle with
 `"navigator"`); the composer never names the navigator's markup. A new chat's
-text leaves the composer with the chip; an open chat's stays, so a copy flies,
-and only once the server holds the draft. The spot answers for one beat
-(`data-draft-landed`, 1.2 s): a row's highlight pill lights in the accent wash,
-a navigator button bounces and takes the accent. Then a success notification
-says "Saved as a draft" with the first line, and for a new chat an **Open**
-action (`focusSession`); it is also what assistive tech hears. With motion
-reduced (OS, in-app setting or low-resource desktop) nothing travels: the spot
-holds the same lit frame, still, for the same beat, and the words follow at
-once. With no spot on screen the chip only lifts and fades. A draft the server
-did not take shows the error instead, with no flight.
+text leaves the composer with the chip once the chat exists; an open chat's
+stays, so a copy flies at once, beside the server save. The spot answers for
+one beat (`data-draft-landed`, 1.2 s): a row's highlight pill lights in the
+accent wash, a navigator button bounces and takes the accent. The words do not
+wait for the flight or the server: the moment the hold is decided a success
+notification says "Saved as a draft" with the first line (the text is already
+in the local draft store); a new chat's notice gains an **Open** action
+(`focusSession`) once the chat exists. It is also what assistive tech hears.
+With motion reduced (OS, in-app setting or low-resource desktop) nothing
+travels: the spot holds the same lit frame, still, for the same beat. With no
+spot on screen the chip only lifts and fades. A draft the server did not take
+withdraws the notice and shows the error instead.
 An empty composer or a queued-message edit never starts a hold.
 
 **The Send press.** One controller owns a press on Send from the moment it
