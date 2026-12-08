@@ -83,6 +83,13 @@ export interface ModelChipDisplay {
   label: string;
   /** Catalogue row behind the displayed identity, when this route owns one. */
   model?: ModelDescriptor;
+  /**
+   * The route identity the label was taken from when no catalogue row matched
+   * it (the catalogue is re-reading, or the row is not in it yet). The trigger
+   * draws its provider mark from this, so a gap in metadata never drops the
+   * logo and re-adds it a moment later.
+   */
+  identity?: ModelRef & { name?: string; harnessId?: string };
   /** The label is the last known route identity, not a selection for this route. */
   pending: boolean;
 }
@@ -106,19 +113,27 @@ export function modelChipDisplay(input: {
 }): ModelChipDisplay {
   if (input.value) {
     const model = input.models.find((candidate) => pickerModelMatches(candidate, input.value!));
-    return { label: model?.name ?? input.value.modelID, ...(model ? { model } : {}), pending: false };
+    return {
+      label: model?.name ?? input.value.modelID,
+      ...(model ? { model } : { identity: input.value }),
+      pending: false,
+    };
   }
   if (input.pending) {
     const model = input.models.find((candidate) => pickerModelMatches(candidate, input.pending!));
     return {
       label: model?.name ?? input.pending.name ?? input.pending.modelID,
-      ...(model ? { model } : {}),
+      ...(model ? { model } : { identity: input.pending }),
       pending: true,
     };
   }
   if (input.recommended) {
     const model = input.models.find((candidate) => pickerModelMatches(candidate, input.recommended!));
-    return { label: model?.name ?? input.recommended.modelID, ...(model ? { model } : {}), pending: false };
+    return {
+      label: model?.name ?? input.recommended.modelID,
+      ...(model ? { model } : { identity: input.recommended }),
+      pending: false,
+    };
   }
   const first = input.models[0];
   return first
@@ -501,6 +516,13 @@ export default function ModelPicker({
   const triggerModel = multi
     ? selection.length === 1 ? selectedModel : undefined
     : chip.pending ? chip.model : selectedModel;
+  // The mark follows the identity the label already shows: while the catalogue
+  // is being re-read (a turn starting re-keys the route) there is no row to
+  // draw from, and the logo must not blink out for that moment. A multi-select
+  // chip with exactly one picked model keeps that model's mark the same way.
+  const triggerMark: { providerID: string; providerName?: string; harnessId?: string } | undefined = multi
+    ? selection.length === 1 ? selectedModel ?? selection[0] : undefined
+    : triggerModel ?? chip.identity;
   const q = pickerState.query.trim().toLowerCase();
   // Build normalized search text only when the catalog changes. Rapid typing
   // scans one precomputed string per model instead of lowercasing four fields.
@@ -1119,14 +1141,14 @@ export default function ModelPicker({
       onPointerCancel={() => { touchTriggerActivationRef.current = false; }}
       onClick={onTriggerClick}
     >
-      {triggerModel && (
+      {triggerMark && (
         <ProviderLogo
-          providerID={triggerModel.providerID}
-          providerName={triggerModel.providerName}
-          harnessId={triggerModel.harnessId}
+          providerID={triggerMark.providerID}
+          providerName={triggerMark.providerName}
+          harnessId={triggerMark.harnessId}
           size="compact"
           className="model-trigger-logo"
-          tint={harnessColors?.get(triggerModel.harnessId ?? harnessId ?? "")}
+          tint={harnessColors?.get(triggerMark.harnessId ?? harnessId ?? "")}
         />
       )}
       <span className="model-trigger-name">{label}</span>

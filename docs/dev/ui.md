@@ -2969,7 +2969,11 @@ host.slots.register({
   with "Show N more"). Favorite reordering is desktop drag-only and there is
   no edit-mode control. On touch every row and heading is one tap tall and the
   strip, headings and rows share one inline inset with fixed effort/star/check
-  columns (`responsiveOverlays.test.ts` pins this in Chromium). That primitive is the **only** surface for choosing catalog
+  columns (`responsiveOverlays.test.ts` pins this in Chromium). The trigger's
+  name and its provider mark come from one identity: while a route's catalogue
+  is being re-read (a turn starting re-keys it) the chip keeps the last known
+  name *and* mark, never a name that keeps its place while the logo blinks out
+  and back. That primitive is the **only** surface for choosing catalog
   models: host settings (session/project defaults, Timeline route recovery,
   a member's allowed models), package settings (Judgment, Custom Titles,
   commit messages, Files inline AI, Memory utility model, schedule, workflow

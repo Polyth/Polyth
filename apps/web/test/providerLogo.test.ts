@@ -386,7 +386,7 @@ test("provider surfaces use ProviderLogo without accidental brand palette rules"
   // A Space may retitle a harness; its logo still resolves from the original name.
   assert.match(harnesses, /providerName=\{row\.identity\.defaultName \?\? row\.identity\.name\}/);
   assert.match(picker, /harnessId=\{model\.harnessId\}/);
-  assert.match(picker, /harnessId=\{triggerModel\.harnessId\}/);
+  assert.match(picker, /harnessId=\{triggerMark\.harnessId\}/);
   assert.match(picker, /harnessId=\{unanimousHarnessId\(provider\.models\)\}/);
 });
 
@@ -398,7 +398,7 @@ test("a harness profile's color tints the mark wherever the composer shows it", 
   assert.doesNotMatch(plain, /data-tinted|style=/, "no profile color keeps the theme color");
   assert.match(readWebStylesSync(), /\.provider-logo\[data-tinted\]\s*\{\s*color:\s*var\(--provider-logo-tint\);/);
   // The model chip and the agent's live and idle status lines.
-  assert.match(source("../../../packages/models/widgets/ModelPicker.tsx"), /tint=\{harnessColors\?\.get\(triggerModel\.harnessId \?\? harnessId/);
+  assert.match(source("../../../packages/models/widgets/ModelPicker.tsx"), /tint=\{harnessColors\?\.get\(triggerMark\.harnessId \?\? harnessId/);
   assert.match(source("../src/components/Composer.tsx"), /harnessColors=\{harnessColors\}/);
   assert.match(source("../src/components/AgentLiveStatusDock.tsx"), /tint=\{tint\}/);
   assert.match(source("../src/components/SubagentActivityDock.tsx"), /tint=\{profileId \? branch\.harnessColors\.get\(profileId\) : undefined\}/);

@@ -896,7 +896,7 @@ test("a pending route anchor keeps the last known label instead of the first cat
   // identity is shown — never the first entry of the target catalogue.
   assert.deepEqual(
     modelChipDisplay({ models: target, pending: anchor, emptyLabel: "No model" }),
-    { label: "Big Pickle", pending: true },
+    { label: "Big Pickle", pending: true, identity: anchor },
   );
   assert.deepEqual(
     modelChipDisplay({ models: target, pending: { providerID: "cursor", modelID: "auto" }, emptyLabel: "No model" }),
@@ -941,6 +941,47 @@ test("a pending route anchor keeps the last known label instead of the first cat
       "a confirmed selection for the new route always wins over the anchor",
     );
     assert.equal(trigger?.getAttribute("data-pending"), null);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+test("the trigger keeps its provider mark while the catalogue is unanswered", async () => {
+  // Turning a chat re-keys the route, so its catalogue is re-read for a moment.
+  // The label already falls back to the selected identity; the logo must do the
+  // same instead of blinking out and back as the answer lands.
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { default: ModelPicker } = await import("../../../packages/models/widgets/ModelPicker.tsx");
+  const models: ModelDescriptor[] = [
+    { harnessId: "opencode", providerID: "anthropic", modelID: "sonnet", name: "Sonnet" },
+  ];
+  const selected = { providerID: "anthropic", modelID: "sonnet", harnessId: "opencode" };
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const render = async (catalog: ModelDescriptor[]) => act(async () => {
+    root.render(createElement(ModelPicker, {
+      models: catalog,
+      harnessId: "opencode",
+      value: selected,
+      onPick: () => {},
+    }));
+  });
+  const mark = () => container.querySelector(".model-trigger-logo")?.getAttribute("data-provider") ?? null;
+  try {
+    await render(models);
+    assert.equal(mark(), "anthropic");
+    await render([]);
+    assert.equal(
+      container.querySelector(".model-trigger-name")?.textContent,
+      "sonnet",
+      "an unanswered catalogue keeps the selected identity's label",
+    );
+    assert.equal(mark(), "anthropic", "and its provider mark with it");
+    await render(models);
+    assert.equal(mark(), "anthropic");
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
