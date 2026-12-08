@@ -244,31 +244,15 @@ export interface MutationGuards {
 
 export type ActionAvailability = { enabled: true } | { enabled: false; reason: string };
 
-function mutationAvailability(
-  action: "Revert",
-  g: MutationGuards,
-  opts: { allowWorking?: boolean } = {},
-): ActionAvailability {
-  if (g.archived) return { enabled: false, reason: `${action} unavailable in an archived session` };
-  if (g.sessionBlocked) return { enabled: false, reason: `${action} unavailable while the session is recovering` };
-  // A pending request outranks the open turn it is blocking: "answer the
-  // request" is the actionable reason, "a turn is running" is its symptom.
-  if (g.pendingRequest) return { enabled: false, reason: `${action} unavailable while a request is waiting` };
-  if (g.turnWorking && !opts.allowWorking) {
-    return { enabled: false, reason: `${action} unavailable while a turn is running` };
-  }
-  if (g.queuedCount > 0) return { enabled: false, reason: `${action} unavailable while messages are queued` };
-  if (g.rewindActive) {
-    return { enabled: false, reason: tr("messageActions.restoreOrReplaceCurrentRevertFirst") };
-  }
-  return { enabled: true };
-}
-
-/** Revert is a soft marker until the edited prompt is submitted, so creating
- * one does not interrupt a live turn. The replacement send owns the eventual
- * interrupt + backend branch. */
+/** Revert is a soft marker until the edited prompt is submitted, so the
+ * person can always take it: a running turn, a waiting request, queued
+ * messages, a recovering session or a revert already standing never refuse
+ * it. The server holds the queue behind the marker, dismisses the request
+ * with the edited send, leaves files alone while execution is uncertain and
+ * restores a standing revert before taking an earlier one. Only an archived
+ * chat, which has no composer to edit in, refuses. */
 export const revertAvailability = (g: MutationGuards): ActionAvailability =>
-  mutationAvailability("Revert", g, { allowWorking: true });
+  g.archived ? { enabled: false, reason: "Revert unavailable in an archived session" } : { enabled: true };
 /** Fork copies canonical history into a new chat and leaves the source
  * alone, so a running turn, a waiting request, queued messages or a
  * recovering session never block it. The server closes whatever the copied

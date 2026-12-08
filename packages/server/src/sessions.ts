@@ -7459,6 +7459,39 @@ export function createSessionService(deps: {
     return { proj, events };
   };
 
+  /** Revert and its Restore only write a soft marker: the edited send owns
+   *  the interrupt and the backend branch. So a running turn, a waiting
+   *  request, queued messages (held while the marker stands, see
+   *  dispatchQueue), a recovering runtime or an unresolved operation never
+   *  refuse them; only a chat with no history to act on does. `settled: false`
+   *  means execution may still be uncertain: files on disk are then left as
+   *  they are, never written. */
+  const rewindSource = async (
+    sessionId: string,
+  ): Promise<{ proj: SessionProjection; events: SessionEvent[]; settled: boolean }> => {
+    const proj = await store.projection(sessionId);
+    if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+    if (await historyImportPending(proj)) throw Object.assign(new Error("history import is not complete"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
+    if (proj.status === "archived") {
+      throw Object.assign(new Error("unavailable while the session is archived"), { code: "conflict" });
+    }
+    const events = await store.events(sessionId);
+    const reconciliation = await durable.reconciliation(sessionId);
+    const settled = proj.status !== "reconciling" && proj.status !== "epoch-pending" && proj.status !== "unknown"
+      && reconciliation?.state !== "reconciling" && reconciliation?.state !== "blocked"
+      && !(await blockingOperation(sessionId));
+    return { proj, events, settled };
+  };
+
+  /** Files on disk are written only where execution is known: a settled
+   *  session whose workspace can run. Callers also refuse a running turn. */
+  const assertFilesWritable = (proj: SessionProjection, settled: boolean): void => {
+    if (!settled) {
+      throw Object.assign(new Error("files can be put back once the chat has recovered"), { code: "conflict" });
+    }
+    assertIsolationExecutable(proj);
+  };
+
   /** Fork reads canonical history and never needs the source at rest. A
    *  source that is busy or recovering (running turn, waiting request, queued
    *  messages, unresolved operation, reconciling / epoch-pending / unknown)
@@ -8531,6 +8564,19 @@ export function createSessionService(deps: {
         // so does a Continue that had to wait the same way.
         if (proj.paused && queued[0].hiddenUserMessage && queued[0].text !== PAUSE_CONTINUE_PROMPT) return;
         if (queued[0] && queueEditHeld(sessionId, queued[0].id)) return;
+        // A standing revert is committed only by the edited prompt sent after
+        // it. Whatever was queued before the marker waits until that send
+        // (or a Restore) settles it, rather than taking the edit's place.
+        const standingRewind = (await logFacts(sessionId)).rewind;
+        if (standingRewind) {
+          const enqueuedAt = (await store.events(sessionId)).findLast((event) =>
+            event.type === "queue/enqueued"
+            && (event.data as { queueId?: unknown }).queueId === queued[0]!.id)?.seq;
+          if (enqueuedAt === undefined || enqueuedAt < standingRewind.markerSeq) {
+            await noteDispatchHeld(sessionId, "rewind-pending");
+            return;
+          }
+        }
         // A message that waited behind a compaction for a model switch runs on
         // the model this queue head was chosen for; any later head drops it.
         const pendingModel = queuedTurnModels.get(sessionId);
@@ -14569,7 +14615,12 @@ export function createSessionService(deps: {
         proj = (await store.projection(sessionId)) ?? proj;
       }
       // Send-time arbitration first: resolution events precede queue/user events.
-      if (input.dismissPending) await dismissPendingRequests(sessionId, rt);
+      // A request left open behind a standing revert belongs to the tail the
+      // edited prompt replaces, so that send dismisses it too.
+      const rewindFacts = await logFacts(sessionId);
+      if (input.dismissPending || (rewindFacts.rewind !== null && blockingRequestTotal(rewindFacts) > 0)) {
+        await dismissPendingRequests(sessionId, rt);
+      }
 
       if (lastTurnId.has(sessionId)) await releaseRecordedStoppedTurn(sessionId);
       const active = turnActive(sessionId);
@@ -14827,7 +14878,9 @@ export function createSessionService(deps: {
       // Idle with older queued items: preserve FIFO — this message joins the
       // queue and the head dispatches now. This also orders a message sent
       // right after a runtime restart behind the ones that were waiting.
-      if (!active && deps.queue && delivery !== "interrupt") {
+      // The edited prompt of a revert goes first: what was queued before the
+      // revert was held for it (see dispatchQueue) and follows it.
+      if (!active && deps.queue && delivery !== "interrupt" && !rewindPending) {
         const pendingQueue = await deps.queue.queueList(sessionId);
         // Held epoch drafts are review state, not delivery work. They remain
         // editable but do not prevent an explicit new request from continuing
@@ -15442,23 +15495,20 @@ export function createSessionService(deps: {
 
     async rewind(sessionId, atSeq, options): Promise<SessionEvent> {
       const marker = await withSessionLock(sessionId, async () => {
-        const { proj, events } = await assertMutable(sessionId, { allowActiveTurn: true });
+        const { proj, events, settled } = await rewindSource(sessionId);
         assertHasAgent(proj);
         if (!Number.isSafeInteger(atSeq) || atSeq <= 0) {
           throw Object.assign(new Error("atSeq must be a positive event sequence"), { code: "invalid-input" });
         }
         const eff = effectiveHistory(events);
-        if (eff.rewind) {
-          // Repeated clicks (or two browser tabs) can enqueue the same rewind
-          // before the first marker reaches the client. Reuse that committed
-          // marker instead of turning an already-successful action into a
-          // misleading conflict.
-          if (eff.rewind.atSeq === atSeq) {
-            const existing = events.find((ev) =>
-              ev.seq === eff.rewind!.markerSeq && ev.type === "session/rewound");
-            if (existing) return existing;
-          }
-          throw Object.assign(new Error("restore or replace the current rewind first"), { code: "conflict" });
+        // Repeated clicks (or two browser tabs) can enqueue the same rewind
+        // before the first marker reaches the client. Reuse that committed
+        // marker instead of turning an already-successful action into a
+        // misleading conflict.
+        if (eff.rewind?.atSeq === atSeq) {
+          const existing = events.find((ev) =>
+            ev.seq === eff.rewind!.markerSeq && ev.type === "session/rewound");
+          if (existing) return existing;
         }
         // Only a VISIBLE user message or a person's own answer to a question
         // is a valid target — a prompt inside a previously replaced tail no
@@ -15467,6 +15517,33 @@ export function createSessionService(deps: {
         if (!target) throw Object.assign(new Error("rewind event not found"), { code: "not-found" });
         if (target.type !== "user/message" && !rewindableAnswer(eff.events, target, sessionId)) {
           throw Object.assign(new Error("rewind target must be a user message or a question answer"), { code: "invalid-input" });
+        }
+        if (options?.files === "restore") assertFilesWritable(proj, settled);
+        // A revert to an earlier message while one stands replaces it: the
+        // standing one is restored first (its files put back too), so the new
+        // marker hides everything from the earlier message on and its own
+        // Restore brings all of it back.
+        if (eff.rewind) {
+          const standing = rolledBackFiles(events, eff.rewind.markerSeq);
+          let restoredFiles: { restored: number; kept: number } | undefined;
+          if (standing) {
+            assertFilesWritable(proj, settled);
+            if (turnActive(sessionId)) {
+              throw Object.assign(new Error("stop the running turn before restoring files"), { code: "conflict" });
+            }
+            const context = await restoreFilesContext(proj, standing);
+            if (context) {
+              const result = await context.service.applyRestore(context.input);
+              restoredFiles = { restored: result.restored, kept: result.kept };
+            } else {
+              restoredFiles = { restored: 0, kept: standing.paths?.length ?? standing.restored };
+            }
+          }
+          await appendAndBroadcast(sessionId, "session/rewind-cleared", {
+            rewindSeq: eff.rewind.markerSeq,
+            reason: "rewound-again",
+            ...(restoredFiles ? { files: restoredFiles } : {}),
+          });
         }
         // The marker carries no prompt copy: the target user/message already
         // owns raw text and attachments, and the draft derives from replay.
@@ -15495,10 +15572,31 @@ export function createSessionService(deps: {
       }
       const proj = await store.projection(sessionId);
       if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
-      const events = await store.events(sessionId);
+      let events = await store.events(sessionId);
       const running = turnActive(sessionId);
       const unavailable = (reason: RewindFilesUnavailableReason): RewindFilesPreview =>
         ({ available: false, reason, turnRunning: running, restore: [], keep: [] });
+      // A recovering chat may still be executing: its revert leaves files be.
+      const reconciliation = await durable.reconciliation(sessionId);
+      if (proj.status === "reconciling" || proj.status === "epoch-pending" || proj.status === "unknown"
+        || reconciliation?.state === "reconciling" || reconciliation?.state === "blocked"
+        || await blockingOperation(sessionId)) {
+        return unavailable("mid-turn");
+      }
+      // A revert to an earlier message restores the standing one first, so
+      // preview the turns as they will be then.
+      const standing = activeRewind(events);
+      if (standing && standing.atSeq !== atSeq) {
+        const last = events.at(-1)!;
+        events = [...events, {
+          ...last,
+          id: randomUUID(),
+          seq: last.seq + 1,
+          type: "session/rewind-cleared",
+          data: { rewindSeq: standing.markerSeq },
+          ignorable: true,
+        }];
+      }
       const context = await rewindFilesContext(proj, events, atSeq);
       if (!context.ok) return unavailable(context.reason);
       let turns = context.turns;
@@ -15520,13 +15618,14 @@ export function createSessionService(deps: {
     },
 
     async clearRewind(sessionId): Promise<SessionEvent> {
-      return withSessionLock(sessionId, async () => {
-        const { proj, events } = await assertMutable(sessionId, { allowActiveTurn: true });
+      const cleared = await withSessionLock(sessionId, async () => {
+        const { proj, events, settled } = await rewindSource(sessionId);
         const rewind = activeRewind(events);
         if (!rewind) throw Object.assign(new Error("session has no active rewind"), { code: "conflict" });
         const rolled = rolledBackFiles(events, rewind.markerSeq);
         let files: { restored: number; kept: number } | undefined;
         if (rolled) {
+          assertFilesWritable(proj, settled);
           if (turnActive(sessionId)) {
             throw Object.assign(new Error("stop the running turn before restoring files"), { code: "conflict" });
           }
@@ -15543,6 +15642,9 @@ export function createSessionService(deps: {
           ...(files ? { files } : {}),
         });
       });
+      // Messages queued before the revert waited behind its marker.
+      void dispatchQueue(sessionId);
+      return cleared;
     },
 
     async previewRewindRestore(sessionId): Promise<RewindRestorePreview> {

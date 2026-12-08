@@ -2150,27 +2150,19 @@ test("truthful guards explain exactly why revert/fork are unavailable", () => {
     revertAvailability({ ...idle, turnWorking: true }),
     { enabled: true },
   );
+  // Revert is a soft marker: no live state refuses it, only an archived chat.
+  for (const busy of [
+    { pendingRequest: true },
+    { queuedCount: 2 },
+    { sessionBlocked: true },
+    { rewindActive: true },
+    { turnWorking: true, pendingRequest: true, queuedCount: 2, sessionBlocked: true, rewindActive: true },
+  ]) {
+    assert.deepEqual(revertAvailability({ ...idle, ...busy }), { enabled: true });
+  }
   assert.deepEqual(
-    revertAvailability({ ...idle, pendingRequest: true }),
-    { enabled: false, reason: "Revert unavailable while a request is waiting" },
-  );
-  assert.deepEqual(
-    revertAvailability({ ...idle, queuedCount: 2 }),
-    { enabled: false, reason: "Revert unavailable while messages are queued" },
-  );
-  assert.deepEqual(
-    revertAvailability({ ...idle, sessionBlocked: true }),
-    { enabled: false, reason: "Revert unavailable while the session is recovering" },
-  );
-  assert.deepEqual(
-    revertAvailability({ ...idle, rewindActive: true }),
-    { enabled: false, reason: "Restore or replace the current revert first" },
-  );
-  // Priority: the pending request outranks the open turn it is blocking —
-  // "answer the request" is the actionable reason, not the symptom.
-  assert.deepEqual(
-    revertAvailability({ ...idle, turnWorking: true, pendingRequest: true }),
-    { enabled: false, reason: "Revert unavailable while a request is waiting" },
+    revertAvailability({ ...idle, archived: true }),
+    { enabled: false, reason: "Revert unavailable in an archived session" },
   );
   // Fork never needs the source at rest: only an archived chat or an active
   // revert refuse it.

@@ -808,6 +808,23 @@ the answer onward. A runtime that branches natively (OpenCode) may keep the
 original answer inside the cut question's tool call; the edited reply then
 arrives as the next message (source-inspected, not live-verified).
 
+**Revert is never refused by the chat's state.** Only an archived chat (or one
+whose history import is unfinished) refuses a rewind or its Restore
+(`rewindSource`, `sessions.ts`). A running turn, a waiting request, queued
+messages, a recovering runtime (`unknown`, `reconciling`, `epoch-pending`, an
+unresolved operation) and a rewind already standing all allow it:
+
+- Messages queued before the marker are held (`queue/dispatch-held`, reason
+  `rewind-pending`); only a queue item enqueued after the marker — the edited
+  prompt sent while the old turn ran — may commit it. An idle edited send skips
+  the FIFO rule and runs first; Restore re-runs the dispatcher.
+- The edited send dismisses requests still open behind the marker.
+- While execution is uncertain the files preview answers `mid-turn` and a
+  `files: "restore"` rewind is refused; the conversation-only rewind works.
+- A rewind to an earlier message while one stands appends
+  `session/rewind-cleared` (`reason: "rewound-again"`, putting that one's files
+  back first) and then the new marker, so its Restore brings back everything.
+
 **Rolling back files with the conversation.** The server snapshots a local
 session's checkout at every turn it admits — just before the prompt reaches
 the runtime — and again when that turn stops, through the git package's
