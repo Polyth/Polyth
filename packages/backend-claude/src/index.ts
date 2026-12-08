@@ -14,7 +14,7 @@ import {
     provisioningTarget,
     releaseCapabilityLaunch,
 } from "@polyth/harness-runtime";
-import {claudeAuthFingerprint, claudeModelDescriptors, discoverClaudeModels, invalidateClaudeModelCache, peekClaudeModels, CLAUDE_ULTRACODE_VARIANT} from "./discovery.ts";
+import {claudeAuthFingerprint, claudeCliVersion, claudeMcpServersDelivery, claudeModelDescriptors, claudePluginDelivery, discoverClaudeModels, invalidateClaudeModelCache, peekClaudeModels, CLAUDE_ULTRACODE_VARIANT} from "./discovery.ts";
 import { claudeOverlays, removeClaudeMcpConfigFiles, writeClaudeMcpConfigFile } from "./provisioner.ts";
 import type { RemoteHandsSession } from "./remoteHands.ts";
 import { CLAUDE_QUESTION_DISMISSED, CLAUDE_QUESTION_TOOL, CLAUDE_QUESTION_UNREADABLE, claudeQuestionAnswers, claudeQuestionItems, parseClaudeQuestions, type ClaudeQuestion } from "./questions.ts";
@@ -764,6 +764,14 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         // an unreachable host fails the start here, before any process runs.
         const hands = options.remoteWorkspace ? await options.remoteWorkspace.open(id, { resume }) : undefined;
         const append = [overlay?.append, hands?.append].filter(Boolean).join("\n\n");
+        // MCP servers only travel when the overlay or the remote workspace
+        // brings some, and the delivery is chosen from the CLI actually being
+        // started: a CLI older than 2.1.326 cannot read servers over stdin.
+        const mcpServers = overlay?.mcpServers || hands ? { ...(overlay?.mcpServers ?? {}), ...(hands?.mcpServers ?? {}) } : undefined;
+        // Probed only when the launch depends on the version, and once per
+        // executable for the process.
+        const cliVersion = mcpServers || overlay?.plugins ? await claudeCliVersion(claudeExecutable()) : undefined;
+        const mcpServersDelivery = mcpServers ? claudeMcpServersDelivery(cliVersion) : undefined;
         try {
             query = sdk.query({ prompt: prompts(), options: { cwd: sdkCwd, ...(resume ? { resume: id } : { sessionId: id }), pathToClaudeCodeExecutable: claudeExecutable(), permissionMode: "default", includePartialMessages: true,
                     // A private session leaves no transcript in
@@ -783,10 +791,18 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                         ...(hands?.disallowedTools ?? []),
                     ],
                     ...(append ? { systemPrompt: { type: "preset" as const, preset: "claude_code" as const, append } } : {}),
-                    ...(overlay?.mcpServers || hands ? { mcpServers: { ...(overlay?.mcpServers ?? {}), ...(hands?.mcpServers ?? {}) } } : {}),
+                    ...(mcpServers ? { mcpServers } : {}),
+                    // The installed SDK copy in some checkouts predates this
+                    // option (0.3.322); package.json pins 0.3.336, whose
+                    // sdk.d.ts documents `mcpServersDelivery?: 'argv' |
+                    // 'initialize'`, so the shipped build has it. The cast
+                    // only keeps tsc green against the stale local copy.
+                    ...(mcpServersDelivery ? { mcpServersDelivery } as { mcpServersDelivery?: "argv" | "initialize" } : {}),
                     ...(hands ? { hooks: hands.hooks } : {}),
                     ...(overlay?.plugins ? { plugins: overlay.plugins } : {}),
-                    pluginDelivery: "initialize",
+                    // `initialize` needs Claude Code 2.1.261; an older CLI
+                    // exits on `--await-initialize`, so it gets `argv`.
+                    pluginDelivery: claudePluginDelivery(cliVersion),
                     ...skillOptions,
                     ...(Object.keys(launchSettings).length ? { settings: launchSettings } : {}),
                     // The suggestion arrives after `result`; the stream loop

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RuntimeEvent } from "@polyth/contracts";
@@ -979,4 +979,126 @@ test("claudeChildEnv keeps claude.ai connectors out only when the Space turned t
     assert.equal(claudeChildEnv({ PATH: "/bin" }, { claudeAiConnectors: false }).ENABLE_CLAUDEAI_MCP_SERVERS, "false");
     assert.equal(claudeChildEnv({ ENABLE_CLAUDEAI_MCP_SERVERS: "true" }, { claudeAiConnectors: false }).ENABLE_CLAUDEAI_MCP_SERVERS, "true",
         "an operator's explicit value wins");
+});
+
+/** A fake `claude` whose `--version` answer can be pinned, failed or logged. */
+async function fakeClaudeCli(
+    t: { after(fn: () => void | Promise<void>): void },
+    version: string | undefined,
+    probeLog?: string,
+): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "polyth-claude-version-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const bin = join(root, "claude");
+    const lines = ["#!/bin/sh", 'if [ "$1" = "--version" ]; then'];
+    if (probeLog) lines.push(`  echo probed >> "${probeLog}"`);
+    if (version) lines.push(`  echo "${version}"`, "  exit 0");
+    else lines.push("  exit 1");
+    lines.push("fi", "exit 1");
+    await writeFile(bin, lines.join("\n"));
+    await chmod(bin, 0o755);
+    return bin;
+}
+
+/** Create one session through the real launch path and return its SDK options. */
+async function launchQueryOptions(
+    t: { after(fn: () => void | Promise<void>): void },
+    executable: string,
+    overlay?: { mcpServers?: Record<string, unknown>; plugins?: unknown[] },
+): Promise<any> {
+    const saved = process.env.POLYTH_CLAUDE_BIN;
+    process.env.POLYTH_CLAUDE_BIN = executable;
+    t.after(() => {
+        if (saved === undefined) delete process.env.POLYTH_CLAUDE_BIN;
+        else process.env.POLYTH_CLAUDE_BIN = saved;
+    });
+    const { claudeOverlays } = await import("../src/provisioner.ts");
+    claudeOverlays.delete(context, "claude");
+    if (overlay) claudeOverlays.set(context, overlay, "claude");
+    t.after(() => claudeOverlays.delete(context, "claude"));
+    let options: any;
+    const sdk = { query(args: any) {
+        options = args.options;
+        return { async *[Symbol.asyncIterator]() {}, initializationResult: async () => ({}), supportedModels: async () => [], setModel: async () => {}, interrupt: async () => {}, close() {} } as any;
+    }, getSessionInfo: async () => undefined, getSessionMessages: async () => [] };
+    const authority = { authorityId: "owned", generation: 1, receipts: {}, releasedAuthorities: [], spawn() { throw new Error("no"); }, receipt: async () => {}, close: async () => {} } as Awaited<ReturnType<typeof createProcessAuthority>>;
+    const rt = await createClaudeRuntime(context, sdk, authority);
+    t.after(() => rt.dispose());
+    const outcome = await rt.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, randomUUID());
+    assert.equal(outcome.kind, "confirmed", "the native create still settles");
+    return options;
+}
+
+const mcpOverlay = { mcpServers: { ping: { command: "node", args: ["x"], env: { PING_TOKEN: "not-a-real-secret" } } } };
+
+test("a Claude Code older than 2.1.326 gets MCP servers over argv so the chat can start", async (t) => {
+    const bin = await fakeClaudeCli(t, "2.1.321 (Claude Code)");
+    const options = await launchQueryOptions(t, bin, mcpOverlay);
+    assert.equal(options.mcpServersDelivery, "argv");
+    assert.deepEqual(options.mcpServers, mcpOverlay.mcpServers);
+});
+
+test("a Claude Code at or above 2.1.326 keeps MCP servers on the SDK's stdin default", async (t) => {
+    for (const version of ["2.1.326 (Claude Code)", "2.1.400 (Claude Code)", "2.2.0"]) {
+        const bin = await fakeClaudeCli(t, version);
+        const options = await launchQueryOptions(t, bin, mcpOverlay);
+        assert.notEqual(options.mcpServersDelivery, "argv", `${version} keeps env/headers off argv`);
+        assert.ok(options.mcpServersDelivery === undefined || options.mcpServersDelivery === "initialize", version);
+        assert.deepEqual(options.mcpServers, mcpOverlay.mcpServers, `${version} still receives the servers`);
+    }
+});
+
+test("no MCP servers means no delivery option and no version probe", async (t) => {
+    const logRoot = await mkdtemp(join(tmpdir(), "polyth-claude-probe-log-"));
+    t.after(() => rm(logRoot, { recursive: true, force: true }));
+    const log = join(logRoot, "probe.log");
+    const bin = await fakeClaudeCli(t, "2.1.321 (Claude Code)", log);
+    const options = await launchQueryOptions(t, bin);
+    assert.equal(options.mcpServers, undefined);
+    assert.equal(options.mcpServersDelivery, undefined);
+    assert.equal(options.pluginDelivery, "initialize", "no plugins and no servers keep today's default");
+    assert.equal(await readFile(log, "utf8").then(() => true, () => false), false, "the CLI was never probed");
+});
+
+test("an unreadable or failed version probe keeps the default and still starts", async (t) => {
+    const unreadable = await fakeClaudeCli(t, "not a version");
+    const unreadableOptions = await launchQueryOptions(t, unreadable, mcpOverlay);
+    assert.equal(unreadableOptions.mcpServersDelivery, undefined);
+    assert.deepEqual(unreadableOptions.mcpServers, mcpOverlay.mcpServers);
+
+    const root = await mkdtemp(join(tmpdir(), "polyth-claude-missing-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const missingOptions = await launchQueryOptions(t, join(root, "claude-that-does-not-exist"), mcpOverlay);
+    assert.equal(missingOptions.mcpServersDelivery, undefined);
+    assert.deepEqual(missingOptions.mcpServers, mcpOverlay.mcpServers);
+});
+
+test("an old CLI gets plugins over argv instead of dying on --await-initialize", async (t) => {
+    const plugins = [{ type: "local", path: "/tmp/polyth-plugin" }];
+    const old = await launchQueryOptions(t, await fakeClaudeCli(t, "2.1.200 (Claude Code)"), { plugins });
+    assert.equal(old.pluginDelivery, "argv");
+    assert.deepEqual(old.plugins, plugins);
+    const modern = await launchQueryOptions(t, await fakeClaudeCli(t, "2.1.261 (Claude Code)"), { plugins });
+    assert.equal(modern.pluginDelivery, "initialize", "2.1.261 knows --await-initialize");
+    assert.deepEqual(modern.plugins, plugins);
+});
+
+test("an unreadable version keeps today's plugin delivery", async (t) => {
+    const plugins = [{ type: "local", path: "/tmp/polyth-plugin" }];
+    const options = await launchQueryOptions(t, await fakeClaudeCli(t, "not a version"), { plugins });
+    assert.equal(options.pluginDelivery, "initialize");
+    assert.deepEqual(options.plugins, plugins);
+});
+
+test("the CLI version is probed once per executable", async (t) => {
+    const { claudeCliVersion } = await import("../src/discovery.ts");
+    const logRoot = await mkdtemp(join(tmpdir(), "polyth-claude-probe-once-"));
+    t.after(() => rm(logRoot, { recursive: true, force: true }));
+    const log = join(logRoot, "probe.log");
+    const bin = await fakeClaudeCli(t, "2.1.321 (Claude Code)", log);
+    // Concurrent callers share one probe, so neither repeat starts a process.
+    const both = await Promise.all([claudeCliVersion(bin), claudeCliVersion(bin)]);
+    assert.deepEqual(both, [[2, 1, 321], [2, 1, 321]]);
+    assert.deepEqual(await claudeCliVersion(bin), [2, 1, 321]);
+    assert.equal((await readFile(log, "utf8")).trim().split("\n").length, 1);
 });
