@@ -1118,7 +1118,8 @@ ignored by the web reducer (never crash).
   long sessions render only the last 150 rows as a suffix window, "Show earlier"
   reveals anchored, prompt jumps grow the window; the prompt-navigator rail gains a
   hover-preview card with the bounded full prompt; `SelectionMenu` floats over
-  transcript selections with Quote in reply / New session from selection / Copy,
+  transcript selections with Quote in reply / New session from selection / Copy
+  (Cmd/Ctrl+C runs the same copy, matched by physical key so a Cyrillic layout works),
   pure helpers in `selectionActions.ts`), `PendingChangesBar` (shared git-status source
   with edit-tool fallback), `QuestionCards` (in-timeline multi-question stepper row),
   `PermissionBanner` (preview + scoped Always), `ContextRail` (F17 surface host: renders the

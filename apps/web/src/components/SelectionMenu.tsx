@@ -7,7 +7,7 @@
 // shell before any pointer is seen) get SelectionDock instead: a bottom card
 // that does not collide with the OS selection callout.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { clampMenuPosition, selectionSurface } from "../selectionActions.ts";
+import { clampMenuPosition, isCopyShortcut, isEditableTarget, selectionSurface } from "../selectionActions.ts";
 import { quoteSelectionInComposer, startSessionFromSelection } from "../selectionCommands.ts";
 import { useShellMode } from "../responsiveShell.ts";
 import { copyText } from "../utils.ts";
@@ -15,6 +15,7 @@ import { useTimelineProjectId, useTimelineSessionId } from "../timelineSession.t
 import { snapshotSelection, type SelectionSnapshot } from "../selectionSnapshot.ts";
 import { tr } from "../i18n/index.ts";
 import { Button } from "./ui/index.ts";
+import { isImeComposing } from "./input/editorCore.ts";
 import SelectionDock from "./SelectionDock.tsx";
 import { useSelectionActionContributions } from "./selectionContributions.ts";
 
@@ -121,6 +122,28 @@ function FloatingSelectionMenu({ container }: {
     };
   }, [compute, container]);
 
+  const copySelection = useCallback(async (text: string) => {
+    const ok = await copyText(text);
+    setFlash(ok ? tr("selectionmenu.copied") : tr("selectionmenu.copyFailed"));
+    setTimeout(() => { setFlash(""); setMenu(null); }, 900);
+  }, []);
+
+  // Cmd/Ctrl+C copies the menu's selection too. Static transcript text has no
+  // editing context of its own, so on a non-Latin layout (Ukrainian "с") the
+  // browser or desktop menu may not recognise the chord; the keydown is
+  // matched by physical key and the same copy as the button runs.
+  const menuText = menu?.text;
+  useEffect(() => {
+    if (menuText === undefined) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isImeComposing(e) || !isCopyShortcut(e) || isEditableTarget(e.target as Element | null)) return;
+      e.preventDefault();
+      void copySelection(menuText);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuText, copySelection]);
+
   if (!menu) return null;
 
   const dismiss = () => {
@@ -141,12 +164,6 @@ function FloatingSelectionMenu({ container }: {
     const { text } = menu;
     dismiss();
     startSessionFromSelection(projectId, text);
-  };
-
-  const copy = async () => {
-    const ok = await copyText(menu.text);
-    setFlash(ok ? tr("selectionmenu.copied") : tr("selectionmenu.copyFailed"));
-    setTimeout(() => { setFlash(""); setMenu(null); }, 900);
   };
 
   const actionContext = { ...menu.snapshot, sessionId: sessionId ?? null, projectId: projectId ?? null };
@@ -171,7 +188,7 @@ function FloatingSelectionMenu({ container }: {
           <>
             <Button size="sm" variant="ghost" title={tr("selectionmenu.quoteTheSelectionInTheComposer")} onClick={quote}>{tr("selectionmenu.quoteInReply")}</Button>
             <Button size="sm" variant="ghost" title={tr("selectionmenu.startANewSessionWithThisSelection")} onClick={newSession} disabled={!projectId}>{tr("selectionmenu.newSession")}</Button>
-            <Button size="sm" variant="ghost" title={tr("selectionmenu.copyTheSelection")} onClick={() => void copy()}>{tr("common.copy")}</Button>
+            <Button size="sm" variant="ghost" title={tr("selectionmenu.copyTheSelection")} onClick={() => void copySelection(menu.text)}>{tr("common.copy")}</Button>
             {shownContributions.map((entry) => (
               <Button key={entry.id} size="sm" variant="ghost" title={entry.title} onClick={() => runContribution(entry)}>{entry.label}</Button>
             ))}
