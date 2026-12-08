@@ -111,6 +111,27 @@ test("earlier compacts before the next message, then sends it on the smaller con
   await f.store.close();
 });
 
+test("a queue held by a compaction says so once in the session", async () => {
+  const f = fixture();
+  const { id } = await f.sessions.create({ projectId: "p", title: "T" });
+  await f.sessions.setCompactionPreference!(id, { mode: "earlier" });
+  await f.finishedTurn(id, 0.7);
+
+  await f.sessions.send(id, { text: "next" });
+  await waitUntil(() => f.compactCalls() === 1);
+  // Edits re-run the dispatcher, which finds the compaction still running.
+  const head = (await f.store.queueList(id))[0]!;
+  await f.sessions.queueEdit!(id, head.id, "next, edited");
+  await f.sessions.queueEdit!(id, head.id, "next, edited again");
+  await flush();
+  const held = (await f.store.events(id)).filter((event) => event.type === "queue/dispatch-held");
+  assert.deepEqual(held.map((event) => event.data.reason), ["compaction"], "one note per reason, not one per attempt");
+
+  f.emit(id, { type: "session/compacted" });
+  await waitUntil(() => f.requests.length === 2);
+  await f.store.close();
+});
+
 test("auto never spends a summary request, however full the window is", async () => {
   const f = fixture();
   const { id } = await f.sessions.create({ projectId: "p", title: "T" });

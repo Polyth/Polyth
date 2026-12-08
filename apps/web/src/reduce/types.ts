@@ -217,6 +217,11 @@ export interface PersonMessageMsg {
    *  a centered time divider opens it. */
   timeBreak?: boolean;
   replyToSeq?: number;
+  /** The send's id, when the author's client named one: the local stand-in
+   *  shown while the message was in flight carries the same id. */
+  clientOperationId?: string;
+  /** A local stand-in: sent, its event not back yet. Never in a reduced model. */
+  pending?: boolean;
   undone?: boolean;
   rewindMarkerSeq?: number;
   time: number;
@@ -239,7 +244,21 @@ export interface ConversationStartedMsg {
   rev?: number;
 }
 
-export type RenderMessage = UserMsg | AssistantMsg | ToolMsg | TaskActivityMsg | GithubConflictMsg | NoticeMsg | QuestionMsg | PersonMessageMsg | ConversationStartedMsg;
+/** `session/seed`: the message this chat was started from, shown at its top
+ *  as a folded preview of that message. */
+export interface SessionSeedMsg {
+  kind: "seed";
+  id: string;
+  eventSeq: number;
+  role: "user" | "assistant";
+  text: string;
+  undone?: boolean;
+  rewindMarkerSeq?: number;
+  time: number;
+  rev?: number;
+}
+
+export type RenderMessage = UserMsg | AssistantMsg | ToolMsg | TaskActivityMsg | GithubConflictMsg | NoticeMsg | QuestionMsg | PersonMessageMsg | ConversationStartedMsg | SessionSeedMsg;
 
 export interface PendingPermission {
   sessionId: string;

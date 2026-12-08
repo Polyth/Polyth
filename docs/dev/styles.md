@@ -380,7 +380,10 @@ their state column.
 
 | Token | Purpose |
 | --- | --- |
-| `--corner-radius-scale` | User-selected multiplier applied to scalable geometry: `cornerRadiusScale(rounding)` in `uiPrefs.ts`. 0 is square; from 1 to 10 every notch multiplies the scale by the same `CORNER_ROUNDING_STEP` (×1.25), with the default 9 at 1.8 and 10 at 2.25. A corner is read against its own size, so even ratios make the top notches as visible as the low ones. A linear scale left 8→9 about 1px apart on a card, and the old last-notch floors (22–32px roles, 999px pills) then doubled cards and menus in one step. Platform styles and interface styles divide the scale by 1.8 (`--lg-round`, `--fluent-round`, `--look-round`), so the default draws their native radii and the last notch draws 1.25× them. There is no separate maximum geometry: every style reaches its maximum by the same step. |
+| `--corner-radius-scale` | The share of a style's own radii that Corner rounding draws: `cornerRadiusScale(cornerRounding)` in `uiPrefs.ts`. 0 is square, each notch up to the middle (5) adds a fifth, and from 5 on it stays 1.8. Platform styles and interface styles divide it by 1.8 (`--lg-round`, `--fluent-round`, `--look-round`), so the middle notch draws their native radii. Small details that read the scale directly (marks, bars, checkboxes) stop at their native size. |
+| `--corner-full`, `--corner-keep` | The upper half of Corner rounding: `cornerFullness(cornerRounding)` runs 0 → 1 from notch 5 to 10 in fifths, and `--corner-keep` is `1 - --corner-full`. A radius role is `native × round × keep + tier × full`, so past its own shape every style blends toward one fully rounded geometry instead of multiplying its native radii. A multiplier left a 4px Windows control at 5px on the last notch, and one large enough for it tripled an already round style. The style divisors include `--corner-keep`, so a radius written with one must add its tier or it flattens at 10 (`styleArchitecture.test.ts`, `shellLooks.test.ts`). |
+| `--radius-full-detail`, `--radius-full-control`, `--radius-full-card`, `--radius-full-surface`, `--radius-full-sheet`, `--radius-full-bubble`, `--radius-full-island` | The fully rounded tiers, each × `--corner-full`: 10px details and tooltips, 24px controls and rows (a capsule), 24px cards, 28px surfaces and floats, 32px sheets and the composer, 34px chat bubbles, 44px islands, docks and pills. A style's native value never exceeds its tier, so no corner shrinks on the way up. |
+| Saved Corner rounding | `UiSettings.cornerRounding` (0–10, default 5). `UiSettings.rounding` is the same shape on the earlier scale (9 was native, 10 one ×1.25 step past it). It is kept in step for a shell that predates the field and read only to migrate (`cornerRoundingFromLegacy`, `legacyRounding`): a saved notch stands while the earlier value beside it still says the same shape, so an older shell that moves its own slider, or re-saves the record without the field, is followed correctly. |
 | `--radius-control` | Buttons, fields, chips, and compact controls. |
 | `--radius-card` | Cards and bounded empty states. |
 | `--radius-surface` | Panels and substantial surfaces. |
@@ -390,9 +393,9 @@ their state column.
 | `--radius-dock` | Active status docks and floating persistent layers. |
 | `--radius-composer` | Composer-specific radius when its geometry needs an independent role. |
 | `--radius-bubble` | Chat bubbles of people talking in a session. |
-| `--radius-round` | A pill: chips, tags, tracks, capsule and icon buttons. Full at the default rounding on macOS 27, squares with the setting, and each platform style sets its reach (Fluent 8px, macOS 27 25px), so a pill keeps its neighbours' corner. |
+| `--radius-round` | A pill: chips, tags, tracks, capsule and icon buttons. Full from a theme's own rounding (notch 5) on macOS 27, squares with the setting, and each platform style sets its reach (Fluent 8px, macOS 27 25px), so a pill keeps its neighbours' corner. |
 | `--radius-circle` | A shape that carries meaning and stays round at every setting: spinners, avatars, radios, status dots, swatches. Not for anything a person reads as a button. |
-| `--radius-switch` | A switch's track and thumb: full from the default rounding up on every platform style, and they square together as Rounding drops. |
+| `--radius-switch` | A switch's track and thumb: full from a theme's own rounding (notch 5) up on every platform style, and they square together as Rounding drops. |
 | `--look-pill-radius` | An interface style's pill (the selection mark's ends). Squares with the setting the same way. |
 | `--radius` | Deprecated alias of `--radius-control`. |
 | `--radius-sm` | Deprecated alias of `--radius-control`. |
@@ -847,6 +850,7 @@ class strength joins a role instead of getting a rule of its own:
 | 1g Corners | One radius role per control | rows, menu items, icon buttons, segments → `--look-select-radius`; push buttons, chips, wells, attachment cards → `--look-control-radius` (a card's type glyph or thumbnail at half of it); a chat bubble (the person's turn where the look draws one, and people's messages, whose tail still squares its corner) → the look's `--radius-bubble` | `--radius-bubble` |
 | 1h Phone layers | The phone navigator and Workspace panel are one full-screen material; the navigator's current chat, titles and date captions speak the look's selection and quiet inks; launchers are the look's tile (Edit mode's tiles too, but not the drag hole or lifted copy); a widget is the look's panel card. Phone Settings is one too: the layer has no window corner, edge or scrim, each group of pages and the search results are the panel card, Paper parts its rows with `--look-rule`, and a current row is `--look-list-select` with `--look-select-mark` (Monolith overrides it, because the navigator's plate is their card's own material) | `.mobile-navigator`, `.mobile-nav-session-row.is-active`, `.mobile-nav-date-divider`, `.mobile-nav-project-head` (its press plate), `.workspace-panel-sheet`, `.workspace-panel-launcher`, `.workspace-editor-item--launcher`, `.workspace-panel-item--widget` (all panel rules sit in the panel's phone media query) | `--look-phone-layer*`, `--look-phone-select*`, `--look-list-select*`, `--look-select-mark`, `--look-row-press*`, `--look-tile*`, `--look-widget*` |
 | 3c Top bar island | The window layout's island (Columns with the island bar) is a piece of the look's shell, not a float; one shared rule, per-look tokens (see Window layout) | `.app > .header > .shell-island` and the title's separators | `--look-bar`, `--look-bar-blur`, `--look-bar-edge`, `--look-bar-head`, `--look-bar-foot`, `--look-bar-shadow`, `--look-bar-radius`, `--look-bar-seg` |
+| 3d Prompt island | The conversation's prompt island floats: the look's float material on `--look-float-a`, flat, in the look's control corner; its open history is a float (3a). Its edge is the look's float edge, which borderless appearance keeps. Paper adds the quoted passage's 2px `--look-line` rule; Monolith uses its header islands' `--look-island` and `--look-island-radius`, with no edge, laid on `--look-sheet` so no text reads through ([ui](ui.md)) | `.prompt-island .prompt-island-button` | `--prompt-island-fill`, `--prompt-island-under`, `--prompt-island-line`, `--prompt-island-corner` |
 
 Role rules use `:is()` where the shared block owns the element; the button
 rules use `:where()` so a look that draws its own button (Paper's rule)
@@ -936,9 +940,9 @@ at ≥ 6.6:1.
   recipe's selector, with neither `!important` nor id strength. A handful of
   look selectors keep one `:not(#\#)` to out-rank another look rule on the
   same element.
-- Corners follow **Corner rounding**: every look radius is written at the
-  default rounding as `calc(<n>px * var(--look-round))` (`--look-round` =
-  `--corner-radius-scale / 1.8`, like the platform styles' divisors), never as
+- Corners follow **Corner rounding**: every look radius is written at a
+  theme's own rounding as `calc(<n>px * var(--look-round) + var(--radius-full-<tier>))`
+  (`--look-round` = `--corner-radius-scale / 1.8 * --corner-keep`, like the platform styles' divisors), never as
   a literal length; square corners (`0`) stay as they are, and pills take `--look-pill-radius`, which follows the setting too.
 - The glass material and Borderless are the `appearance` layer, under the
   looks. Lines a look draws on purpose restate their colour.
@@ -1186,6 +1190,11 @@ and the absence of colour literals.
 | `--bubble-user-bg` | User-message surface derived from the active accent. |
 | `--bubble-user-line` | User-message boundary derived from the active accent. |
 | `--bubble-person-bg` | Someone else's person-message bubble (the reader's own uses `--accent`). |
+| `--prompt-island-fill` | The prompt island's material, one of the floating islands' (default `--material-glass`; never the user bubble's tint). |
+| `--prompt-island-under` | What a translucent island fill lies on (default `transparent`; Monolith lays its veil on `--look-sheet`). |
+| `--prompt-island-line` | The prompt island's edge (default `--material-glass-border`). |
+| `--prompt-island-ink` | The prompt island's words (default `--text-dim`, the header islands' quiet ink). |
+| `--prompt-island-corner` | The prompt island's corner (default `--radius-island`), capped at half its height (`--prompt-dock-radius`, styles.css). |
 | `--syntax-kw` | Syntax keyword color. |
 | `--syntax-str` | Syntax string color. |
 | `--syntax-cmt` | Syntax comment color. |
@@ -1369,9 +1378,10 @@ variables, so each customization layers on without a second recipe.
   contrast report. A synced custom theme applies as soon as it arrives, even
   after boot.
 - **Rounding** scales every radius role and the capsule (`--lg-round` =
-  `--corner-radius-scale / 1.8`, so the default rounding 9 draws these radii
-  exactly), down to square at 0 and up to 1.25× at 10. Fluent, macOS and the
-  interface styles (`--look-round`) use the same divisor.
+  `--corner-radius-scale / 1.8 * --corner-keep`, so the middle notch 5 draws
+  these radii exactly), down to square at 0, and blends each toward its fully
+  rounded tier up to 10. Fluent and the interface styles (`--look-round`) use
+  the same divisor.
 - **Interface font** `theme` (the default) draws SF Pro here, Segoe on Fluent
   and Inter on Classic; any other choice, Open Sans and Inter included, is
   that exact face on every style.
@@ -1400,7 +1410,7 @@ guidance (geometry, materials, acrylic):
 | Aspect | Fluent value |
 | --- | --- |
 | Palette | Both appearances hand-authored (`counterpart`): Mica base `--panel` (#f3f3f3 / #202020), content layer `--bg` (#f9f9f9 / #272727), flyout tint `--elevated`, default Windows accent (#005fb8 / #60cdff). Secondary ink is darker (lighter) than Fluent's tertiary text so it holds 4.5:1 on every surface. |
-| Radius | Two radii: 4px for controls, rows, tabs and tooltips; 8px for cards, flyouts, dialogs, the composer, islands and docks. *Rounding* scales them by `--fluent-round` (scale ÷ 1.8): native at the default 9, square at 0, 1.25× at 10. |
+| Radius | Two radii: 4px for controls, rows, tabs and tooltips; 8px for cards, flyouts, dialogs, the composer, islands and docks. *Rounding* scales them by `--fluent-round` (scale ÷ 1.8 × `--corner-keep`): native at the middle notch 5, square at 0, and blended toward the fully rounded tiers up to 10 (capsule controls, 24px cards and islands, a 32px composer). |
 | Proportions | Standard control 32px, `--control-h` 36px, list row 40px; menu rows 30px on a 2px gap (the 32px context-menu pitch), inset 4px, text 11px from the backplate; once any row of a menu has an icon, every label starts on the icon column. |
 | Strokes | Black/white alphas, not palette lines: control 5.78% / 7.06%, its elevation edge darker at the bottom (light, 16.2%) or lighter at the top (dark, 9.4%); text-field underline 44.6% / 54.4%; surface stroke 40% #757575 in both appearances, which is the contour (`--contour`) of every glass surface and shell control (both rails, header controls, the session title, flyouts, dialogs, the composer and the sessions peek); menu dividers 8%. |
 | Materials | Acrylic on transient surfaces: one even tint (86%, Clear 70%), 30px blur, 125% saturation, 3% luminance grain (`--material-glass-texture`). Mica on chrome (sidebar, header, rail host, status bar): 92% of `--panel` over a 60px blur. *Glass: Off* is the solid fallback, as Windows with Transparency effects off. Settings is a window, so it sits on Mica. |

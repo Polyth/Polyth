@@ -2,6 +2,7 @@
 // desktop-file drops upload through the binary API and become attachment pills.
 import { api } from "@polyth/session/web-api";
 import { attachProjectFile, attachUpload } from "./attachments.ts";
+import { localDesktopBridge } from "./desktopBridge.ts";
 import type { OpenResourceOptions, ResourceDragContext, ResourceDragOptions, ResourceRef } from "@polyth/web-sdk";
 import { resolveWorkspaceContext, workspaceRepository } from "@polyth/contracts/workspace";
 import { beginExternalRailDrag, endExternalRailDrag } from "./railDrag.ts";
@@ -200,6 +201,24 @@ export async function uploadFiles(
   return paths;
 }
 
+/** A drop's desktop files apart from its folders. A dropped folder (or a
+ *  macOS bundle such as `Foo.app`) also arrives as a `File`, but its bytes
+ *  cannot be read: uploading it fails with NotFoundError. Must run while the
+ *  drop event is being handled; the browser empties `items` afterwards. */
+export function splitDroppedFolders(dt: Pick<DataTransfer, "files" | "items">): { files: File[]; folders: File[] } {
+  const files: File[] = [];
+  const folders: File[] = [];
+  const items = Array.from(dt.items ?? []).filter((item) => item.kind === "file");
+  if (items.length === 0) return { files: Array.from(dt.files), folders };
+  for (const item of items) {
+    const file = item.getAsFile();
+    if (!file) continue;
+    const entry = typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null;
+    (entry?.isDirectory ? folders : files).push(file);
+  }
+  return { files, folders };
+}
+
 /** Drop onto the session: tree drags become pills directly; desktop files
  *  upload into _inbox/ first, then attach. Failures are reported per-file. */
 export async function dropIntoSession(
@@ -209,6 +228,8 @@ export async function dropIntoSession(
   onError?: (reason: string) => void,
   /** Takes the desktop files, when the caller has its own way to attach them. */
   attachFiles?: (files: File[]) => void,
+  /** Names dropped folders in the draft by their absolute paths, for the agent. */
+  insertPaths?: (paths: string[]) => void,
 ): Promise<void> {
   if (dt.getData(RESOURCE_MIME)) {
     const ref = getDragResource(dt);
@@ -274,11 +295,18 @@ export async function dropIntoSession(
     if (!r.ok) onError?.(r.reason);
     return;
   }
+  const { files, folders } = splitDroppedFolders(dt);
+  if (folders.length > 0) {
+    const paths = folders.map((folder) => localDesktopBridge()?.pathForFile?.(folder) ?? "");
+    if (insertPaths && paths.every(Boolean)) insertPaths(paths);
+    else onError?.(tr("composer.folderNeedsLocalPath", { name: folders.map((folder) => folder.name).join(", ") }));
+  }
+  if (files.length === 0) return;
   if (attachFiles) {
-    attachFiles(Array.from(dt.files));
+    attachFiles(files);
     return;
   }
-  for (const f of Array.from(dt.files)) {
+  for (const f of files) {
     const r = await attachUpload(projectId, sessionId, f);
     if (!r.ok) onError?.(r.reason);
   }

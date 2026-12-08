@@ -326,16 +326,18 @@ row in the navigator, or, with no row on screen (a phone, a closed drawer), the
 control that opens the navigator. Landing spots declare themselves with
 `data-draft-landing` (a row with its session id, a navigator toggle with
 `"navigator"`); the composer never names the navigator's markup. A new chat's
-text leaves the composer with the chip; an open chat's stays, so a copy flies,
-and only once the server holds the draft. The spot answers for one beat
-(`data-draft-landed`, 1.2 s): a row's highlight pill lights in the accent wash,
-a navigator button bounces and takes the accent. Then a success notification
-says "Saved as a draft" with the first line, and for a new chat an **Open**
-action (`focusSession`); it is also what assistive tech hears. With motion
-reduced (OS, in-app setting or low-resource desktop) nothing travels: the spot
-holds the same lit frame, still, for the same beat, and the words follow at
-once. With no spot on screen the chip only lifts and fades. A draft the server
-did not take shows the error instead, with no flight.
+text leaves the composer with the chip once the chat exists; an open chat's
+stays, so a copy flies at once, beside the server save. The spot answers for
+one beat (`data-draft-landed`, 1.2 s): a row's highlight pill lights in the
+accent wash, a navigator button bounces and takes the accent. The words do not
+wait for the flight or the server: the moment the hold is decided a success
+notification says "Saved as a draft" with the first line (the text is already
+in the local draft store); a new chat's notice gains an **Open** action
+(`focusSession`) once the chat exists. It is also what assistive tech hears.
+With motion reduced (OS, in-app setting or low-resource desktop) nothing
+travels: the spot holds the same lit frame, still, for the same beat. With no
+spot on screen the chip only lifts and fades. A draft the server did not take
+withdraws the notice and shows the error instead.
 An empty composer or a queued-message edit never starts a hold.
 
 **The Send press.** One controller owns a press on Send from the moment it
@@ -563,9 +565,15 @@ reading area, and it stands in for that prompt until the prompt comes back.
   header). Over `animation-range: exit` the bubble stays pinned to
   the dock line (`translate` undoes the scroll), its `clip-path` closes in to a
   pill `--prompt-dock-h` tall at its inline-end edge (whole from 80%), its
-  children fade (2–28%) before an `::after` carrying `data-prompt-words` (the
-  island's own label, via `promptRowLabel`) comes up in the pill (32–60%), so
-  the two texts never overlap; from 92% the pill dissolves. The row lends the
+  children fade (2–28%) before the island comes up (32–60%), so the two texts
+  never overlap: a `::before` lays the island's material over the whole bubble
+  (`--prompt-island-fill` on `--prompt-island-under`), so the bubble turns into
+  the island as it closes in and no sliver of the bubble's own fill shows
+  beside the pill, and an `::after` carrying `data-prompt-words` (the island's
+  own label, via `promptRowLabel`) draws the island's edge and words on the
+  pill. The pill the bubble leaves is the island's; from 92% it dissolves. Its
+  corner is the island's (`--prompt-dock-radius`: the island corner, never
+  rounder than half its height), at every fold step. The row lends the
   bubble's timeline to its meta row (`timeline-scope`), which fades over the
   first 30% so the answer never carries the time and actions under the pill.
   Scrolling back replays it in reverse. The cut on the inline-start side is
@@ -585,26 +593,46 @@ reading area, and it stands in for that prompt until the prompt comes back.
   whole under the island, so the island lifts off a pill of its own shape.
   `followScrollIntent` tucks the island away after 12px of downward travel
   (reading on, or a followed tail streaming in) and brings it back after 4px
-  of upward travel; travel restarts at each reversal. The island is out while
+  of upward travel; travel restarts at each reversal. Only the reader's own
+  way counts: offsets are clamped to the scroll range, so a rubber-band
+  overscroll and its return move nothing, and an offset that went up while
+  still resting on the end (the content got shorter) is not a look back, so
+  reaching the end of the chat never drops a tucked island back in. The island is out while
   its prompt is away and the transcript is not going down; open, or focused
   from the keyboard (`:focus-visible`), it stays; a tap's focus does not hold
   it. The component measures on scroll and resize, once a frame at most.
 - **The island** (`.prompt-island`) rests on the dock line at the bubble's
-  inline-end edge (`--prompt-island-end`, `--prompt-island-w`, measured), in
-  the user bubble's fill, edge and highlight (glass where Glass is on), with
-  the prompt's opening words on one line; a dot marks package-tab content. It
+  inline-end edge (`--prompt-island-end`, `--prompt-island-w`, measured). It is
+  one of the floating islands, not a small user bubble: the
+  `--prompt-island-fill/-line/-ink/-corner` tokens (tokens.css: the glass
+  island's material, edge, `--text-dim` and `--radius-island`) give it their
+  material, contour and quiet ink, glass where Glass is on. Borderless
+  appearance keeps its edge (`--prompt-island-line`: the theme's contour, as
+  on the glass islands, or a look's line). On a phone the
+  rules that paint the header islands name `.prompt-island-button` too (no
+  shadow in the base style, `--shadow-md` in Fluent, the `--lg-rim` in Liquid
+  Glass, the floating chrome glass), and the elevation sits on
+  `.prompt-island .prompt-island-button` so the core `button:active` wash never
+  replaces it. A press is the header islands' colour change (`--accent-text`
+  at once, no plate or settle), hover lifts the ink to `--text`. Interface
+  styles restate the tokens: the shared look defaults use the look's float,
+  float edge and control corner (flat, on `--look-float-a`); Paper keeps the quoted passage's 2px rule on its
+  inline-start edge; Monolith shares `--look-island`/`--look-island-radius`
+  with its header islands and has no edge, and because that veil is
+  translucent it lies on the sheet (`--prompt-island-under: var(--look-sheet)`)
+  so no text reads through the words. The island shows the prompt's opening words on one line; a dot marks
+  package-tab content. It
   tucks up out of the text (`data-leave="tuck"`), drops back in with
   `--motion-stack-ease`, and when its prompt returns it only fades where it
   stands (`data-leave="return"`), because the bubble's pill is under it.
 - **Open and close.** A tap unfolds the island itself into the history: one
-  soft bubble of the island's own material (`.prompt-island-panel`: the user
-  bubble's tint in the theme's glass, a radius of the pill's plus 5px, 300px
-  wide). Themes shape popovers through tokens, so the panel sets
-  `--radius-surface`, `--look-float-radius` and the glass tint
-  (`--material-glass*`, `--sidebar-glass-surface`) locally rather than
-  outranking theme rules. Its first painted frame is clipped to the island's
-  rect and lifted onto it (`clip-path` + `translate`, WAAPI, 460ms), so the
-  pill visibly swells into the bubble. The prompts inside are quiet lines of
+  soft surface in the theme's own popover material, untinted
+  (`.prompt-island-panel`: a radius of the pill's plus 5px, 300px wide).
+  Themes shape popovers through tokens, so the panel sets `--radius-surface`
+  and `--look-float-radius` locally rather than outranking theme rules. Its
+  first painted frame is clipped to the island's rect, in the island's
+  computed corner, and lifted onto it (`clip-path` + `translate`, WAAPI,
+  460ms), so the pill visibly swells into the surface. The prompts inside are quiet lines of
   text (`.prompt-island-row`: no box, muted ink, two lines, a wash on hover),
   newest last; the prompt that folded in (`data-here`) reads in full ink on a
   soft wash, up to three lines, and takes focus (`data-focus`, else the
@@ -612,7 +640,7 @@ reading area, and it stands in for that prompt until the prompt comes back.
   scroll-driven mask). That line grows out of the island to its place (a
   shared-element move from the island's rect, `pourPaths`) while the
   island's face (`.prompt-island-seed`, only its edge and words over the
-  bubble's tint) rides along onto it, its words going first; the other lines
+  surface's own material) rides along onto it, its words going first; the other lines
   open out around it like an accordion (14px toward it, 0.94, staggered
   outward once the own line has mostly arrived), so none crosses another.
   Closing measures again, writes each line's way back on it
@@ -1306,6 +1334,22 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   steers the agent. Pending attachment cards travel with that message exactly
   as they do with a prompt (an attachment alone is a message), and the pills
   leave the composer only for the refs that were sent.
+- **Instant send**: the words, pills and mentions leave the field the moment
+  the message is sent and its bubble stands in the transcript at once
+  (`PendingPersonMessage` in `apps/web/src/store.ts`, never a `PendingSend`:
+  it must not make the chat look like agent work). The stand-in is keyed by
+  the send's `clientOperationId`, which the `person/message` event carries
+  back; `applyEvents` retires it in the transition that stores the event, and
+  the canonical row keeps the stand-in's row id (`pendingPersonRows.ts`), so
+  one DOM row shows both and nothing remounts or enters twice. A reply that
+  arrives without the event retires it once the log reaches the returned
+  `seq`. Sending returns the author to the tail. A message already on its
+  way never blocks the next: posts to one chat run in the order written
+  (`postPersonMessageInOrder`), and the same words sent again while the first
+  copy travels get their own operation id. A failed send removes the bubble
+  and gives the words, pills and mentions back to the field unless newer
+  typing replaced them (the operation id stays, so a retry is idempotent).
+  Pinned by `personMessageBubbles.test.ts` and `composerPeopleSend.test.ts`.
 - **People-only composers** (a conversation; a reader with only `view`): no
   model row, Add menu, shell, stop/queue or agent toggle. The rail passes
   `context.agentless = true`, and the host leaves out widgets that declare
@@ -1358,6 +1402,8 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   once the chat opens to them.
   `conversation/session-started` is a centered link row with the agent glyph
   that opens the new chat.
+  `session/seed` (the message a chat was started from) is the same folded
+  preview the unsent chat showed, at the chat's top.
 - **Navigator**: an `@` mark while `attention.mentions` is set; conversations
   use a people glyph in the status slot (also in the phone hero's recent
   list), no shared marker (a conversation is shared by nature), and list
@@ -1621,6 +1667,28 @@ Host-owned (`apps/web`), not a package seam.
   details (`ExecutionRow` `headless`). The agent's status line above the
   composer names the running call with the row's own words through
   `executionSummaryWords` (`execution.ts`), e.g. "Running tests · web".
+- **The glyph names the action.** A step's line is its glyph and its content.
+  Where the two already say what happened, the line carries no action word,
+  so the content gets the whole row: a web search is the telescope and the
+  quoted query, a page the globe and its address, a plain command its
+  description or program, a code search its pattern, a file its name and
+  folder ("styles.css apps/web/src", not "styles.css Edited · apps/web/src").
+  The folder is relative to where the chat's files live (`sessionFilesRoot`):
+  its own worktree for an isolated or worktree chat, else the project, so the
+  row never opens with the copy's absolute path.
+  `ExecutionPresentation.wordless` marks such a step and
+  `executionLineWords` gives the row and the activity block's live line their
+  words; the content then takes the name's ink (`.tool-preview.lead`,
+  `.activity-ticker-preview.lead`). The word stays where it says more than the
+  glyph ("Ran tests", "Reviewed changes", browser, MCP and subagent steps, a
+  search scoped to a folder) and where a step has no content to show. The
+  full words are never lost: they are the row's accessible name and the live
+  line's part of the block's name (`spoken`). A line with no glyph keeps a
+  word, in its shortest form: the status line above the composer says
+  "Reading · example.com/page" for "Reading a web page"
+  (`ExecutionPresentation.brief`, `McpCallView.brief`). Do not add a caption
+  to a step whose glyph and content are enough; give the step a distinct
+  glyph instead.
 - **Action wording.** Every step has two names, never an imperative: the
   in-progress form while it is pending or running ("Searching", "Picking a
   subagent model") and the finished form once settled ("Searched", "Picked a
@@ -1973,7 +2041,11 @@ owners: Canvas is the project's `canvasEnabled`, an optional profile its
 through `viewTabs.hidden`, and the order is `viewTabs.order`, both in the
 project's capability layout record (setting them never drops its `defaults`
 marker). The tab this device is on is always drawn so it can be left; a
-switch with a single drawn tab is omitted outside Edit mode. Drag ids are
+switch with a single drawn tab is omitted unless the person can bring hidden
+tabs back from it (`viewTabsRailMounted`): Edit mode, its editor open, or a
+held Shift while some tab is hidden. Settings → Appearance → Density and
+rails → *View tabs* opens the same editor (`ViewTabsSettingsButton`), the way
+back on touch, which has no pencil outside tablet Edit mode. Drag ids are
 `tab:<id>`, so a tab never lands on a launcher rail. The tab group wraps its
 26px segments instead of taking `--control-h-sm`, so it is exactly as tall
 as the top rail's pill beside it in every style and a selected segment never
@@ -3138,7 +3210,23 @@ chevron. Both choices are device-local under `polyth.sidebar.navigatorSections`
 one `purpose` (and their delegated children) in its own UI instead of the
 ordinary lists — an agent's runs are read from its diary. Claims are
 reference-counted and released with the package; opening such a session is
-unchanged. The Agents package reaches those sessions instead from the agent's
+unchanged.
+`host.sessions.registerKind({ purpose, label, icon, surface })` gives the chats
+a package starts with that `purpose` (`ConversationSeed.purpose` on
+`host.conversation.startNewSession`, carried in memory on the new-chat intent
+and sent by the composer) a **session kind** instead of a lane: they stay in
+the ordinary session lists (a live kind is never a lane purpose), the row's
+lead slot shows the kind's semantic icon at rest (`sessionLeadMark` `"kind"`,
+ahead of the pin; live state wins), and opening one presents the kind's
+workspace surface fullscreen over the chat. The surface stays across that
+kind's chats and its new-chat start (`setSessionPaneKeeper`; a chat not
+loaded yet is judged by the intent it was sent from), closes for any other
+chat like every unpinned window, and an explicit close reveals the chat until
+the next chat boundary. The owner is remembered with the profile purposes, so
+a disabled package's chats leave the lists and its cleanup finds them.
+Delegated children are ordinary chats. Host code: `apps/web/src/sessionKinds.ts`
+and the session-kind block in `workbench/profileNavigation.ts`; pinned by
+`apps/web/test/sessionKinds.test.ts`. Creative Studio is the reference. The Agents package reaches those sessions instead from the agent's
 menus (a Conversations drill-in) and its conversation's heads, and leads the
 header of its own session in Chat with Back to the agent's page
 (`session.header.back`: the host Back with the agent's mark and name); a
@@ -3390,6 +3478,51 @@ resolved by the create-operation probe and, for a start, one resend with the
 same key; anything else stays outcome-unknown. The input is never disabled
 while the chat starts; only Send is held until the new id is bound, then a
 follow-up is an ordinary send the server queues behind the first turn.
+
+**A first send owns its message:** from Send until the create settles, the
+stored new-chat record still holds the sent words as that send's recovery copy
+(a reload mid-create restores them), but in the page they are no longer an
+unsent draft (`holdNewSessionSend`, `store.ts`). Entering New chat meanwhile
+(its control, the shortcut, profile navigation, a metadata choice) starts
+empty, never shows the sent message again and does not promote a shelved draft
+over the copy; the start keeps running and the chat joins the list. When the
+create succeeds the copy is dropped unless the record was given newer words;
+when it fails the words return to the surface that sent them, or to the shelf
+of previous drafts when a fresh new chat is on screen. Send-and-hold (the
+draft chat) holds its message the same way.
+
+**A reload mid-create asks the server:** a first send that carries the turn
+chooses its create key up front and marks the new-chat record with it
+(`ScopedDraftRecord.sending`: key, sent text, attachment ids, time). The page
+that sent it never acts on the mark. A later page that finds it on a record
+still holding exactly what was sent keeps the words out of the composer and
+reconciles once (`interruptedFirstSend.ts`): `GET
+/api/sessions/create-operations/:key`, then the chat's first events. A chat
+whose `session/created` carries `start.firstTurnQueueId` owns the message: the
+copy is dropped and the chat opens if its empty new chat is still on screen
+(otherwise it is only listed). A bare chat (a server that ignored `start`), a
+failed create, a server without keyed creates, or nothing created within 20 s
+of the Send gives the words back; an unreachable server gives them back and
+keeps the mark for the next load. `absent` is retried inside that window
+because a create still running on the server (an isolated worktree) has no row
+yet. It is never a resend. Words typed while the answer is pending stay: the
+sent copy then goes to the shelf of previous drafts, or is dropped when the
+chat exists. An outcome-unknown failure in the sending page keeps the mark;
+any other settlement removes it. Send-and-hold carries no turn and no mark.
+
+**Start from a message:** "Start a new session from this answer" (response
+footer) and "…from this prompt" (prompt actions) open an unsent chat that
+already looks under way (`startSessionFromMessage`, `chatActionHandoffs.ts`):
+the message sits at the top of the transcript as a folded preview
+(`SessionSeedPreview`: the prompt bubble or answer prose it was, four lines
+and Expand, under "Continues from an earlier answer/prompt"; an answer keeps
+a quote rail), the composer is empty, docked under it and focused. Words the
+unsent chat already held move to its shelf (Restore previous draft). The
+message rides `NewSessionIntent.seedMessage` (in memory only, like `purpose`;
+a plain New chat drops it), the surface uses the conversation layout instead
+of the hero, and the first send carries it as `SessionStartRequest.seed`. The
+echo keeps the preview until the chat's own `session/seed` row replaces it;
+the prompt bubble shows only the person's words (`displayText`).
 
 A start swaps composer instances (hero, the transcript composer before the chat
 has an id when the create is slower than the hero hold, the transcript composer
@@ -4123,7 +4256,9 @@ many chunk events, so the newest 40 were often one answer and the first frame
 showed a row or two at the top of the screen). The first frame lands at rest
 on the tail: a chat the reader switches back to shows its newest messages, and
 only a reload or remount restores a saved reading position (`timelineAnchor.ts`;
-if that row is gone, the tail). Apart from the surface's one reveal, no lift,
+if that row is gone, the tail; a saved row older than the opening window is
+restored when its history lands, unless the reader has scrolled by hand
+meanwhile, which drops it). Apart from the surface's one reveal, no lift,
 entrance or fade for rows already in the log. The background
 backfill (2,000-event pages up to 4,000) then lands above without changing what is rendered: the suffix window
 keeps its first row (`heldWindowStart`, located again by its first rows' ids
@@ -4131,7 +4266,8 @@ when history merges into it, `locateWindowHead` in `timelineWindow.ts`), so
 nothing the reader sees moves and no long mount runs under them. The window's
 earlier rows are revealed `TIMELINE_AUTO_CHUNK` (30) at a time once the
 reader is within a screen of its first row, anchored like Show earlier and
-never while a finger owns the scroll (the gesture's rest reveals them); at
+never while a finger owns the scroll (the gesture's rest reveals them; see
+"A finger owns the scroll" below); at
 the top with every cached row shown, scrolling pulls the server's next page,
 which lands held the same way. The explicit Show earlier / Load earlier
 controls keep their chunk / everything reveals. A held window grows with the
@@ -4151,6 +4287,34 @@ math in `timelineWindow.test.ts`, and the phone-over-a-slow-link case of
 `timelineMotion.live.ts`. On the old code that gate fails every run (the
 backfill mounted ~140 rows under the reader), and in most runs a row also
 glided 800–2,000 px across the rows still in place, text drawn over text.
+
+**A finger owns the scroll:** from touchstart until the glide has come to rest
+(`touchActive` in `Timeline.tsx`), nothing writes `scrollTop`. Touch WebKit
+scrolls off the main thread, so a write under a gesture is dropped, stops the
+glide or lands late, and the reader is shown text from far above. Rest is no
+scroll event for `TOUCH_SCROLL_REST_MS` and then the same scroll position over
+two frames: a busy main thread (history landing, a long mount) holds back the
+glide's scroll events but not the timer, so the timer alone ends a gesture
+that is still moving. Layout that moves the transcript from above meanwhile
+(a row settling, the window sliding, history mounting) is taken back out at
+the top runway: `holdUnderTouch` measures the reader anchor's shift and sets
+`--timeline-touch-hold`, the block-start margin of `.timeline::before`, so the
+rows stay where they are read and rows mounted above wait beyond the scroll
+origin. At rest `foldTouchHold` removes the margin and adds it to `scrollTop`
+in one step that changes no pixel. For a reader who scrolls by touch
+(`touchReader`: the window's last scroll input was a finger, the tap that
+opened the chat included) revealed earlier history mounts the same way,
+finger down or not, and re-enters the gesture state until a confirmed rest:
+its commit can take long enough for the next swipe to have begun, and WebKit
+reports neither that finger nor its scroll until the commit is over. That
+covers the chunk a short opening window reveals right after its history
+lands, which is when a reader starts scrolling up. A wheel or mouse reader
+keeps the immediate anchored write. Pinned by the four "a finger owns the scroll" cases
+in `apps/web/test/timelineMotion.test.ts` (they fail on the old code: the row
+under the finger moved, the reveal wrote the scroll position). Not verified on
+a device: WebKit's handling of the write is inferred from reports, so the
+transcript keeps a scroll journal for the three-finger overlay
+(`scrollJournal.ts`, `viewportProbe.ts`; [mobile viewport](mobile-viewport.md)).
 
 The mounted regression checks are in `apps/web/test/timelineMotion.test.ts`; the
 overflowing-chat Chromium gate is `apps/web/test/timelineMotion.live.ts`. On phones
@@ -4497,20 +4661,34 @@ folds. The whole stack folds from the composer card's own tab
 files) keeps its own chevron. No line ever carries the fold-all control, and no
 line's chevron steps aside for it.
 
-*The tab* shows once the stack takes two rows or more. It is a small pill of
-the card itself, never a plate of its own: `border`, `background` and
-`backdrop-filter` inherited from `.composer-card`, with no shadow, so over a
-see-through glass card it is the same glass (a wallpaper shows through both
-alike) and the card's edge is lost under it. A flat look, whose card is no
-slab, backs the tab with the canvas (`--chat-bg`) so the card's rule breaks
-for it; Monolith lays its well's tint and edge over that. It stands
+*The tab* shows once the stack takes two rows or more. It is a small solid
+coin (24px) of the composer card's surface: the card's own `background`
+inherited onto a solid base of its material (`--material-glass-strong`), so a
+glass card's translucency never lets the card's edge or the workspace show
+through it, ringed in the card's edge (`border-color: inherit`, kept through
+Borderless, where the ring is the contour) and wearing the material's rim
+(`--material-glass-highlight`). Laid over the card's edge, it covers whatever
+draws that edge (border, Liquid Glass's rim shadow, a look's rule) where it
+stands, so the edge runs into its ring in every theme, look and Transparency
+setting; nothing on the card is cut for it. A child of a backdrop-filtered
+card cannot blur its way through: Chromium paints its backdrop under the
+card's own edge, which then shows through, so the coin stays solid. A flat
+look gives the chat's colour as its base (`--pending-stack-tab-base`) and no
+rim; Paper rings it in its rule (`--look-line`, the focus edge while focused),
+Monolith in `--look-edge`; every look keeps its press band round. It stands
 centred on the card's top edge: half in a lane the card
 leaves above itself (`--composer-stack-gap`, the tab's half height plus
 `--space-1`, replacing the stack's usual gap), half over the card's own top
-padding. It stands in the same place folded and open: open it shows the
-double chevron `FoldAllIcon` (⇊) and folds every line into one spine line right
-above the card (`PendingStackSpine`); folded it shows `UnfoldAllIcon` (⇕) and
-opens them again, named after every hidden line (`aria-expanded` either way).
+padding. It stands in the same place folded and open, with one chevron that points
+where the lines go: open it points down (`ChevronDownIcon`) and folds every
+line into one spine line right above the card (`PendingStackSpine`); folded
+the same glyph points up and opens them again, named after every hidden line
+(`aria-expanded` either way). Between the two the chevron folds flat and
+opens the other way (CSS `scale: 1 -1` on `aria-expanded="false"`, on the
+motion clock), as the lines do; it never turns on its side, where a chevron
+at this size reads as a different glyph. Two chevrons facing each other read
+as a close × at this size; the round coin, not a double glyph, is what sets
+it apart from a line's own chevron.
 On touch its target is a full `--tap` tall without growing: the reach ends at
 the tab's own bottom edge, so the editor below keeps its whole target, and goes
 up through the lane into the line above (the spine there opens the stack too);
@@ -7266,10 +7444,10 @@ host branching on a package id:
 
 The Tasks package (`task-trackers`) is the reference: its `tasks` profile is
 `optional` with `homeSurface: "task-trackers"`, and its rail launcher only
-opens the board as an ordinary window. Creative Studio is the lane-home
-reference (`homeSurface` + `sessionPurpose: "creative-studio"`); it renders
-its own "Back to the studio" control in the `session.composer.before` slot of
-its revealed chats.
+opens the board as an ordinary window. No shipped package uses the lane home
+any more: Creative Studio moved to a session kind (§4.1, session kinds,
+`host.sessions.registerKind`) because a lane hid every ordinary chat while it
+was shown.
 
 ### 4.8 Store, navigation, ui, errors (`host.store`, `host.navigation`, `host.ui`, `host.errors`)
 

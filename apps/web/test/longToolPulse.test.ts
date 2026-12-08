@@ -209,6 +209,9 @@ test("the agent's status line names a running call exactly as its timeline row d
   assert.equal(liveActionOf({ ...model, messages: [described] }), `${words.title} · ${words.preview}`);
   assert.equal(liveActionOf({ ...model, messages: [described] }), "Running · List files");
   assert.doesNotMatch(liveActionOf(model), /Bash/, "never the raw tool name beside the row's kind label");
+  // The status line draws no glyph and has little room: a web step says one word.
+  const page = { ...call, tool: "WebFetch", input: { url: "https://example.com/docs" } };
+  assert.equal(liveActionOf({ ...model, messages: [page] }), "Reading · example.com/docs");
 });
 
 test("a started turn with no output yet waits for the model instead of inventing an activity", async () => {

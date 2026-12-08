@@ -66,6 +66,20 @@ export function resolveViewTabs(
   });
 }
 
+/** Pure: does the header mount the tab rail? A lone tab is no choice, so it
+ *  is omitted, except while the person can bring hidden tabs back from it:
+ *  Edit mode, its editor open, or a held Shift while some tab is hidden.
+ *  Without that, hiding every tab left nothing for Shift to light up. */
+export function viewTabsRailMounted(tabs: readonly ResolvedViewTab[], state: {
+  editing: boolean;
+  editorOpen: boolean;
+  shiftHeld: boolean;
+}): boolean {
+  const drawn = tabs.filter((tab) => tab.drawn).length;
+  if (drawn >= 2 || state.editing || state.editorOpen) return true;
+  return state.shiftHeld && tabs.length > drawn;
+}
+
 /** Pure: the layout after showing or hiding one always-offered tab. */
 export function viewTabLayoutWithHidden(layout: ViewTabLayout, id: string, hide: boolean): ViewTabLayout {
   const hidden = new Set(layout.hidden ?? []);

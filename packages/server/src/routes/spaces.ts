@@ -10,7 +10,7 @@ import {
   type SpacesStateDto,
 } from "@polyth/contracts";
 import type { AuditSink, CreateSpaceInput, SpaceResolver, TenancyStore } from "@polyth/tenancy";
-import { AUDIT } from "@polyth/tenancy";
+import { AUDIT, DEFAULT_SPACE_NAME } from "@polyth/tenancy";
 import { personAccountDisabled, personDisplayName } from "../sessionSharing.ts";
 import { isJoinedSpaceId, type JoinedSpacesService } from "@polyth/plugins";
 import { mayUseJoinedSpaces } from "../joinedSpaceRouting.ts";
@@ -58,6 +58,17 @@ interface SpaceRoutesDeps {
   fetchImpl?: IconifyFetch;
 }
 
+/** A person's first Space is called by this server's name: the default Space
+ *  still carrying the name it was created with ("Personal") is listed under
+ *  the server's name until one of its admins renames it. Only when exactly one
+ *  such Space is in the list, so two never answer to the same name. */
+export function namedAfterServer<T extends { name: string; isDefault: boolean }>(spaces: T[], serverName: string): T[] {
+  if (!serverName) return spaces;
+  const unnamed = spaces.filter((space) => space.isDefault && space.name === DEFAULT_SPACE_NAME);
+  if (unnamed.length !== 1) return spaces;
+  return spaces.map((space) => (space === unnamed[0] ? { ...space, name: serverName } : space));
+}
+
 export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
   const { store, resolver, audit } = deps;
   const mutations = store as CanonicalMutationStore;
@@ -76,10 +87,11 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
   const state = (userId: string, activeSpaceId: string, joined: ReturnType<typeof joinedFor> = []): SpacesStateDto => {
     const user = store.user(userId);
     if (!user) throw Object.assign(new Error("unknown user"), { code: "unauthorized" });
-    const spaces = store.spacesFor(userId);
+    const ownName = deps.joinedSpaces?.()?.serverName?.().trim() ?? "";
+    const spaces = namedAfterServer(store.spacesFor(userId), ownName);
     // This server's name only matters beside another server's: it heads its
     // own Spaces in the switcher once the person has joined one elsewhere.
-    const serverName = joined.length ? deps.joinedSpaces?.()?.serverName?.().trim() ?? "" : "";
+    const serverName = joined.length ? ownName : "";
     return {
       user,
       spaces,

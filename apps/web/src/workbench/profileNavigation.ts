@@ -29,6 +29,7 @@ import {
 import { CONVERSATION_PROFILE_ID, listWorkbenchProfileSummaries, ownerOfSessionPurpose } from "./profiles.ts";
 import { bindLanePurposeReader, lanePurposeOf, laneProfileFor, sessionsInLane, type LaneSession } from "./lanes.ts";
 import { claimedListingPurposes, subscribeSessionListing } from "../sessionListing.ts";
+import { sessionKindOf, sessionKinds, subscribeSessionKinds } from "../sessionKinds.ts";
 import {
   isWorkbenchProfileOffered,
   setWorkbenchProfileOffered,
@@ -236,6 +237,8 @@ export function useActiveWorkbenchHomeSurface(): string | null {
 export function useLaneSessions<T extends LaneSession>(sessions: readonly T[]): T[] {
   const { profiles, activeProfileId } = useWorkbenchNavigation();
   const listedElsewhere = useSyncExternalStore(subscribeSessionListing, claimedListingPurposes, claimedListingPurposes);
+  // A session kind's chats list among ordinary chats (isLanePurpose).
+  const kinds = useSyncExternalStore(subscribeSessionKinds, sessionKinds, sessionKinds);
   return useMemo(() => {
     const purpose = profiles.find((profile) => profile.id === activeProfileId)?.sessionPurpose;
     const available = new Set(profiles.flatMap((profile) => profile.sessionPurpose ? [profile.sessionPurpose] : []));
@@ -246,7 +249,7 @@ export function useLaneSessions<T extends LaneSession>(sessions: readonly T[]): 
       listedElsewhere,
       (candidate) => isLanePurpose(candidate, available),
     );
-  }, [sessions, profiles, activeProfileId, listedElsewhere]);
+  }, [sessions, profiles, activeProfileId, listedElsewhere, kinds]);
 }
 
 export function useWorkbenchShellPresentation(): WorkbenchShellPresentation {
@@ -260,11 +263,15 @@ export function useWorkbenchShellPresentation(): WorkbenchShellPresentation {
  *  (available or not), a package declared it earlier this run, or a package
  *  claims to present those sessions in its own UI. An unclaimed purpose is
  *  session metadata — a workflow node marker, for example — and the session
- *  keeps its nearest ancestor's lane instead of being dropped from every list. */
+ *  keeps its nearest ancestor's lane instead of being dropped from every list.
+ *  A live session kind (`sessions.registerKind`) is no lane: its chats list
+ *  with ordinary chats. Its remembered owner still hides them once its package
+ *  is off, as a lane's would be. */
 function isLanePurpose(
   purpose: string,
   livePurposes: ReadonlySet<string>,
 ): boolean {
+  if (sessionKindOf(purpose) && !livePurposes.has(purpose)) return false;
   return livePurposes.has(purpose)
     || ownerOfSessionPurpose(purpose) !== undefined
     || claimedListingPurposes().has(purpose);
@@ -401,6 +408,7 @@ function laneChatKey(state: ReturnType<typeof getState>): string {
 // loading; a first send activates the chat it created). A chat that belongs to
 // another lane still closes it, and lane capture then routes that profile.
 setSessionPaneKeeper((surfaceId, targetSessionId) => {
+  if (sessionKindSurfaceOf(targetSessionId) === surfaceId) return true;
   const home = activeWorkbenchHomeSurface();
   if (home === null || surfaceId !== home || activeLanePurpose() === undefined) return false;
   if (!targetSessionId) return true;
@@ -455,6 +463,62 @@ subscribeStore(() => {
     rememberWorkbenchProfileSession(CONVERSATION_PROFILE_ID, state.activeSessionId);
     switchWorkbenchNavigation("chat");
   });
+});
+
+// Session kinds (sessions.registerKind): a kind's chat opens in the kind's
+// surface, presented over the chat, while the chat stays in the ordinary lists.
+// The surface stays across that kind's chats and its new-chat start, closes
+// for any other chat like every unpinned window, and closing it reveals the
+// chat beneath until the person navigates to another chat.
+
+/** The kind surface of a chat (`undefined` = the one on screen, `null` = the
+ *  unsent new chat). A just-created chat not loaded yet is judged by the
+ *  new-chat intent it was sent from. */
+function sessionKindSurfaceOf(targetSessionId: string | null | undefined): string | undefined {
+  const state = getState();
+  const id = targetSessionId === undefined ? state.activeSessionId : targetSessionId;
+  const session = id ? state.sessions.find((candidate) => candidate.id === id) : undefined;
+  const purpose = session ? session.purpose : state.newSessionIntent?.purpose;
+  return sessionKindOf(purpose)?.surface;
+}
+
+let kindChatKey = "";
+let kindPaneOpen: string | null = null;
+function presentSessionKind(): void {
+  const state = getState();
+  // Present a kind's surface once per chat boundary, when the chat is known.
+  const chat = laneChatKey(state);
+  const known = !state.activeSessionId || state.sessions.some((session) => session.id === state.activeSessionId);
+  if (chat !== kindChatKey && known) {
+    kindChatKey = chat;
+    const surface = sessionKindSurfaceOf(undefined);
+    if (surface !== undefined && state.railPlugin !== surface) {
+      queueMicrotask(() => {
+        const now = getState();
+        if (laneChatKey(now) !== chat || now.railPlugin === surface) return;
+        if (sessionKindSurfaceOf(undefined) === surface) openWorkspacePane(surface);
+      });
+    }
+  }
+  // A kind's surface covers its chat whenever it opens for it (the chat
+  // boundary above, the surface's return control, the launcher).
+  const open = getState().railPlugin;
+  if (open === kindPaneOpen) return;
+  kindPaneOpen = open;
+  if (open === null || sessionKindSurfaceOf(undefined) !== open) return;
+  queueMicrotask(() => {
+    const now = getState();
+    if (now.railPlugin !== open || now.paneMode === "fullscreen") return;
+    togglePaneFullscreen();
+    workbenchSetPresentation(open, "fullscreen");
+  });
+}
+subscribeStore(presentSessionKind);
+// A kind registers after boot restored its chat: present it then.
+subscribeSessionKinds(() => {
+  kindChatKey = "";
+  kindPaneOpen = null;
+  presentSessionKind();
 });
 
 type CompanionPresentation = "pinned" | "dynamic" | "fullscreen";

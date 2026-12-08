@@ -12,6 +12,7 @@ import {
   isNativeTodoTool,
   isPolythMcpCall,
   nativeTodoItems,
+  type ActionGlyph,
   type ActionKey,
   type ActionWords,
   type McpCall,
@@ -47,6 +48,15 @@ export interface ExecutionPresentation {
   activeLabel: string;
   /** The step updates the agent's plan. */
   plan?: boolean;
+  /** What the step is drawn with: its kind, or the tool when that says more. */
+  glyph: ActionGlyph;
+  /** The glyph and the content already say what the step did (a search and
+   *  its query, a page and its address, a command, a file): a line that draws
+   *  the glyph leaves the action word out. */
+  wordless?: boolean;
+  /** The action in one word ("Reading" for "Reading a web page"), for a line
+   *  that has no glyph and little room: the status line above the composer. */
+  brief?: ActionWords;
   preview: string;
   path?: string;
   command?: string;
@@ -188,6 +198,25 @@ export function executionPathParts(path: string, projectRoot?: string | null): E
     directory: parts.slice(0, -1).join("/"),
     relativePath,
   };
+}
+
+/** The folder a session's files live in: its own worktree (an isolated chat
+ *  works in a copy outside the project folder), else the project. A row shows
+ *  paths relative to it, so "apps/web/src" is not buried under the copy's
+ *  absolute path. */
+export function sessionFilesRoot(
+  state: {
+    sessions: readonly { id: string; projectId: string; worktreePath?: string; isolation?: { worktreePath: string } }[];
+    projectRegistry: { projects: readonly { id: string; path: string }[] };
+  },
+  sessionId: string | null | undefined,
+): string | null {
+  const session = sessionId ? state.sessions.find((candidate) => candidate.id === sessionId) : undefined;
+  if (!session) return null;
+  return session.worktreePath
+    ?? session.isolation?.worktreePath
+    ?? state.projectRegistry.projects.find((project) => project.id === session.projectId)?.path
+    ?? null;
 }
 
 export function compactUrl(raw: string, max = 62): string {
@@ -333,6 +362,24 @@ export function classifyTool(rawTool: string, rawInput: JsonObject): ExecutionKi
   return "tool";
 }
 
+const KIND_GLYPHS: Readonly<Record<ExecutionKind, ActionGlyph>> = {
+  shell: "shell",
+  read: "read",
+  edit: "edit",
+  write: "edit",
+  create: "create",
+  delete: "delete",
+  move: "move",
+  search: "search",
+  web: "web",
+  browser: "browser",
+  mcp: "mcp",
+  subagent: "subagent",
+  test: "test",
+  git: "git",
+  tool: "tool",
+};
+
 const KIND_WORDS: Readonly<Record<Exclude<ExecutionKind, "tool" | "mcp">, ActionKey>> = {
   shell: "execution.action.ran",
   read: "execution.action.read",
@@ -378,12 +425,12 @@ const TASK_STATUS: Readonly<Record<string, TranslationKey>> = {
   pending: "toolcall.todoAdded",
 };
 
-type NativeTool = (input: JsonObject) => { words: ActionWords; preview: string; plan?: boolean };
+type NativeTool = (input: JsonObject) => { words: ActionWords; preview: string; plan?: boolean; glyph: ActionGlyph };
 
 /** Harness tools that keep the agent's own books rather than touch the
  *  project, by lower-case name. Each says what happened in plain words. */
 const NATIVE_TOOLS: Readonly<Record<string, NativeTool>> = {
-  taskcreate: (input) => ({ words: actionWords("execution.action.addedTask"), preview: textOf(input.subject) ?? textOf(input.description) ?? "" }),
+  taskcreate: (input) => ({ words: actionWords("execution.action.addedTask"), preview: textOf(input.subject) ?? textOf(input.description) ?? "", glyph: "plan" }),
   taskupdate: (input) => {
     const status = textOf(input.status);
     const verb = status && TASK_STATUS[status] ? tr(TASK_STATUS[status]) : undefined;
@@ -391,40 +438,41 @@ const NATIVE_TOOLS: Readonly<Record<string, NativeTool>> = {
     return {
       words: actionWords("execution.action.updatedTask"),
       preview: textOf(input.subject) ?? [verb, id && `#${id}`].filter(Boolean).join(" · "),
+      glyph: "plan",
     };
   },
-  tasklist: () => ({ words: actionWords("execution.action.checkedTasks"), preview: "" }),
-  taskget: (input) => ({ words: actionWords("execution.action.checkedTask"), preview: textOf(input.taskId) ? `#${textOf(input.taskId)}` : "" }),
-  taskstop: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
-  killshell: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
-  killtask: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "" }),
-  monitor: (input) => ({ words: actionWords("execution.action.watchedBackground"), preview: textOf(input.description) ?? "" }),
-  taskoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "" }),
-  bashoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "" }),
-  manage_task: () => ({ words: actionWords("execution.action.checkedBackgroundTask"), preview: "" }),
-  askuserquestion: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
-  question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
-  ask_user: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
-  ask_followup_question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "" }),
-  toolsearch: (input) => ({ words: actionWords("execution.action.loadedTools"), preview: (textOf(input.query) ?? "").replace(/^select:/, "").replace(/mcp__[^_]+(?:_[^_]+)*?__/g, "").replace(/,/g, ", ") }),
-  search_tool_functions: () => ({ words: actionWords("execution.action.loadedTools"), preview: "" }),
+  tasklist: () => ({ words: actionWords("execution.action.checkedTasks"), preview: "", glyph: "plan" }),
+  taskget: (input) => ({ words: actionWords("execution.action.checkedTask"), preview: textOf(input.taskId) ? `#${textOf(input.taskId)}` : "", glyph: "plan" }),
+  taskstop: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "", glyph: "stopTask" }),
+  killshell: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "", glyph: "stopTask" }),
+  killtask: () => ({ words: actionWords("execution.action.stoppedBackgroundTask"), preview: "", glyph: "stopTask" }),
+  monitor: (input) => ({ words: actionWords("execution.action.watchedBackground"), preview: textOf(input.description) ?? "", glyph: "watch" }),
+  taskoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "", glyph: "output" }),
+  bashoutput: () => ({ words: actionWords("execution.action.readBackgroundOutput"), preview: "", glyph: "output" }),
+  manage_task: () => ({ words: actionWords("execution.action.checkedBackgroundTask"), preview: "", glyph: "watch" }),
+  askuserquestion: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "", glyph: "ask" }),
+  question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "", glyph: "ask" }),
+  ask_user: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "", glyph: "ask" }),
+  ask_followup_question: (input) => ({ words: actionWords("execution.action.askedQuestion"), preview: firstQuestion(input) ?? "", glyph: "ask" }),
+  toolsearch: (input) => ({ words: actionWords("execution.action.loadedTools"), preview: (textOf(input.query) ?? "").replace(/^select:/, "").replace(/mcp__[^_]+(?:_[^_]+)*?__/g, "").replace(/,/g, ", "), glyph: "loadTools" }),
+  search_tool_functions: () => ({ words: actionWords("execution.action.loadedTools"), preview: "", glyph: "loadTools" }),
   skill: (input) => {
     const raw = textOf(input.skill) ?? textOf(input.id) ?? textOf(input.name) ?? "";
     const name = raw.replace(/^[^:]*:/, "").replace(/-[0-9a-f]{8,}$/i, "");
-    return { words: actionWords("execution.action.usedSkill"), preview: name ? humanizeName(name) : "" };
+    return { words: actionWords("execution.action.usedSkill"), preview: name ? humanizeName(name) : "", glyph: "skill" };
   },
-  think: (input) => ({ words: actionWords("execution.action.thought"), preview: textOf(input.thought) ?? "" }),
-  enterplanmode: () => ({ words: actionWords("execution.action.startedPlanning"), preview: "" }),
-  exitplanmode: () => ({ words: actionWords("execution.action.proposedPlan"), preview: "" }),
+  think: (input) => ({ words: actionWords("execution.action.thought"), preview: textOf(input.thought) ?? "", glyph: "think" }),
+  enterplanmode: () => ({ words: actionWords("execution.action.startedPlanning"), preview: "", glyph: "planMode" }),
+  exitplanmode: () => ({ words: actionWords("execution.action.proposedPlan"), preview: "", glyph: "planMode" }),
   update_steps: (input) => {
     const steps = Array.isArray(input.steps) ? input.steps.filter((step): step is JsonObject => !!step && typeof step === "object" && !Array.isArray(step)) : [];
     const done = steps.filter((step) => /^(?:done|completed)$/i.test(String(step.status ?? ""))).length;
     const current = steps.find((step) => /^in_progress$/i.test(String(step.status ?? "")));
     const progress = steps.length ? tr("toolcall.todoProgress", { done, total: steps.length }) : "";
-    return { words: actionWords("toolcall.planUpdated"), preview: [progress, textOf(current?.title)].filter(Boolean).join(" · "), plan: true };
+    return { words: actionWords("toolcall.planUpdated"), preview: [progress, textOf(current?.title)].filter(Boolean).join(" · "), plan: true, glyph: "plan" };
   },
-  "vibe.todo": () => ({ words: actionWords("toolcall.planUpdated"), preview: "", plan: true }),
-  schedule: (input) => ({ words: actionWords("execution.action.scheduledWakeUp"), preview: textOf(input.Prompt) ?? textOf(input.prompt) ?? "" }),
+  "vibe.todo": () => ({ words: actionWords("toolcall.planUpdated"), preview: "", plan: true, glyph: "plan" }),
+  schedule: (input) => ({ words: actionWords("execution.action.scheduledWakeUp"), preview: textOf(input.Prompt) ?? textOf(input.prompt) ?? "", glyph: "wakeUp" }),
 };
 
 function resultCount(output: string | undefined): number | undefined {
@@ -685,13 +733,31 @@ export function executionSummaryWords(
   presentation: ExecutionPresentation,
   projectRoot?: string | null,
   active = false,
+  brief = false,
 ): { title: string; preview: string } {
-  const label = active ? presentation.activeLabel : presentation.label;
+  const label = brief && presentation.brief
+    ? active ? presentation.brief.active : presentation.brief.done
+    : active ? presentation.activeLabel : presentation.label;
   const pathParts = presentation.path ? executionPathParts(presentation.path, projectRoot) : undefined;
   return {
     title: pathParts?.filename ?? label,
     preview: pathParts ? [label, pathParts.directory].filter(Boolean).join(" · ") : presentation.preview,
   };
+}
+
+/** The same step on a line that draws its glyph: the timeline row and the
+ *  activity block's live line. Where the glyph and the content already say
+ *  what happened, the action word is left out and the content gets the line;
+ *  `spoken` keeps the full words for the line's accessible name. */
+export function executionLineWords(
+  presentation: ExecutionPresentation,
+  projectRoot?: string | null,
+  active = false,
+): { title: string; preview: string; spoken: { title: string; preview: string } } {
+  const spoken = executionSummaryWords(presentation, projectRoot, active);
+  if (!presentation.wordless) return { ...spoken, spoken };
+  if (!presentation.path) return { title: "", preview: presentation.preview, spoken };
+  return { title: spoken.title, preview: executionPathParts(presentation.path, projectRoot).directory, spoken };
 }
 
 const quote = (text: string, max: number): string => `“${endTruncate(text, max)}”`;
@@ -707,6 +773,7 @@ export function executionPresentation(
   const script = kind === "tool" ? codeModeScript(tool, input) : undefined;
   let words = script ? actionWords("execution.action.ranCode") : kindWords(kind, tool);
   let plan = false;
+  let glyph: ActionGlyph = script ? "code" : KIND_GLYPHS[kind];
   let mcp: McpCallView | undefined;
   const path = firstString(input, [
     "filePath", "file_path", "path", "file", "target", "destination",
@@ -723,23 +790,31 @@ export function executionPresentation(
   const compactPath = displayPath ? middleTruncatePath(displayPath) : undefined;
   const native = kind === "tool" && !script ? NATIVE_TOOLS[tool.toLowerCase()] : undefined;
   let preview = "";
+  let wordless = false;
+  let brief: ActionWords | undefined;
 
   if (command && (kind === "shell" || kind === "read" || kind === "search" || kind === "test" || kind === "git")) {
     const said = shellCommandPreview(kind, command, firstString(input, ["description"]));
     if (said.words) words = said.words;
     preview = endTruncate(said.preview);
+    // "Ran tests", "Reviewed changes" say more than their glyph does.
+    wordless = !said.words && kind !== "test" && kind !== "git";
   } else if (kind === "read") {
+    wordless = true;
     const offset = typeof input.offset === "number" ? input.offset : undefined;
     const limit = typeof input.limit === "number" ? input.limit : undefined;
     const range = offset !== undefined ? ` · L${offset}${limit ? `–${offset + limit - 1}` : ""}` : "";
     preview = `${compactPath ?? title ?? tr("execution.preview.aFile")}${range}`;
   } else if (kind === "edit" || kind === "write" || kind === "create") {
+    wordless = true;
     preview = files.length > 1
       ? tr("execution.preview.files", { count: files.length })
       : (compactPath ?? title ?? tr("execution.preview.aFile"));
   } else if (kind === "delete") {
     preview = compactPath ?? description ?? title ?? "";
+    wordless = true;
   } else if (kind === "move") {
+    wordless = true;
     const from = firstString(input, ["from", "source", "oldPath", "old_path"]);
     const to = firstString(input, ["to", "destination", "newPath", "new_path", "path"]);
     preview = from && to ? `${middleTruncatePath(from, 28)} → ${middleTruncatePath(to, 28)}` : compactPath ?? description ?? "";
@@ -749,8 +824,13 @@ export function executionPresentation(
       query ? quote(query, 46) : description ?? title,
       count === undefined ? undefined : tr(count === 1 ? "execution.preview.matchOne" : "execution.preview.matchOther", { count }),
     ].filter(Boolean).join(" · ");
+    // A search scoped to a folder is named by that folder; it keeps its word.
+    wordless = Boolean(query) && !displayPath;
   } else if (kind === "web") {
+    wordless = Boolean(query || url);
+    if (wordless) brief = actionWords(query && !url ? "execution.action.searched" : "execution.action.read");
     words = actionWords(query && !url ? "toolcall.webSearch" : url ? "toolcall.readWebPage" : "execution.action.usedWeb");
+    if (query && !url) glyph = "webSearch";
     preview = [query && !url ? quote(query, 56) : description, url ? compactUrl(url, 56) : undefined].filter(Boolean).join(" · ");
   } else if (kind === "browser") {
     const parameters = input.parameters;
@@ -763,7 +843,10 @@ export function executionPresentation(
     mcp = describeMcpCall(effective.mcp ?? looseMcpCall(tool, input), output, context);
     words = { done: mcp.title, active: mcp.activeTitle };
     plan = mcp.icon === "plan";
+    glyph = mcp.icon;
     preview = endTruncate(mcp.preview, 96);
+    brief = mcp.brief;
+    wordless = brief !== undefined;
   } else if (kind === "subagent") {
     const parameters = input.parameters && typeof input.parameters === "object" && !Array.isArray(input.parameters)
       ? input.parameters as JsonObject
@@ -784,6 +867,7 @@ export function executionPresentation(
   } else if (isNativeTodoTool(tool)) {
     words = actionWords("toolcall.planUpdated");
     plan = true;
+    glyph = "plan";
     const items = nativeTodoItems(tool, input);
     const done = items?.filter((item) => item.status === "done").length ?? 0;
     const current = items?.find((item) => item.status === "active") ?? items?.find((item) => item.status === "pending");
@@ -794,6 +878,7 @@ export function executionPresentation(
     const said = native(input);
     words = said.words;
     plan = said.plan === true;
+    glyph = said.glyph;
     preview = endTruncate(said.preview.replace(/\s+/g, " "), 86);
   } else if (description && /^MCP: tool$/i.test(description)) {
     // Cursor names a call it hides only as "MCP: tool".
@@ -807,7 +892,11 @@ export function executionPresentation(
     label: words.done,
     activeLabel: words.active,
     ...(plan ? { plan } : {}),
+    glyph,
     preview,
+    // A line with no content has nothing but the word to show.
+    ...(wordless && (preview !== "" || displayPath) ? { wordless } : {}),
+    ...(brief ? { brief } : {}),
     ...(displayPath ? { path: displayPath } : {}),
     ...(command ? { command } : {}),
     ...(query ? { query } : {}),

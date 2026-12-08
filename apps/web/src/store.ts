@@ -16,7 +16,9 @@ import type {
   RuntimeFeaturesDto,
   RuntimeUnavailableReport,
   SessionEvent,
+  SessionPerson,
   SessionProjection,
+  SessionSeed,
 } from "@polyth/contracts";
 import type { SettingsNavigationTarget } from "@polyth/web-sdk";
 import { createModelCache, emptyModel, type PendingPermission, type RenderModel } from "./reduce.ts";
@@ -63,7 +65,7 @@ import { setWorkspaceMode, setWorkspaceModeProject } from "./widgets/workspaceMo
 import { clientAccountPersistenceScope, clientPersistenceScope, setClientReliabilityProject, setClientReliabilitySpace } from "./reliabilityContext.ts";
 export { workspacePresentationKey } from "./reliabilityContext.ts";
 import { hydrateClientRecord, readClientRecord, removeClientRecord, writeClientRecord, type PersistenceScope } from "./clientPersistence.ts";
-import { MAX_PREVIOUS_NEW_SESSION_DRAFTS, hydrateScopedDraftRecord, loadScopedDraftRecord, scopedDraftCacheKey, updateScopedDraftRecord, type RecoverableNewSessionDraft } from "./draftRecord.ts";
+import { MAX_PREVIOUS_NEW_SESSION_DRAFTS, hydrateScopedDraftRecord, loadScopedDraftRecord, scopedDraftCacheKey, updateScopedDraftRecord, type RecoverableNewSessionDraft, type ScopedDraftRecord } from "./draftRecord.ts";
 import { seedAttachments, setChatFolderProjects } from "./attachments.ts";
 import { activeDraftLanePurpose, newSessionLaneDraftId } from "./workbench/lanes.ts";
 import { getMobileWorkspaceNavigationSnapshot } from "./mobileWorkspaceNavigation.ts";
@@ -115,6 +117,15 @@ export interface NewSessionIntent {
   worktreePath?: string;
   repositoryIds?: string[];
   isolate?: boolean;
+  /** Session purpose the chat is created with (a package's session kind,
+   *  `sessions.registerKind`). In memory only: a reloaded draft is an
+   *  ordinary chat again, as it was never sent. */
+  purpose?: string;
+  /** The message the chat starts from (Start a new session from this answer
+   *  or prompt): shown at the top of the unsent chat as a folded preview and
+   *  sent with its first prompt (`SessionStartRequest.seed`). In memory only,
+   *  like `purpose`. */
+  seedMessage?: SessionSeed;
 }
 
 /** A package page shown in place of Chat (see `openPage`). */
@@ -154,6 +165,29 @@ export interface PendingSend {
   harness?: HarnessSelection;
   /** How this prompt is being admitted; interrupt owns the activity dock immediately. */
   delivery?: "steer" | "interrupt" | "normal";
+  /** A first prompt's start message (`NewSessionIntent.seedMessage`): its
+   *  preview stays above the echo until the chat's own `session/seed` lands. */
+  seedMessage?: SessionSeed;
+}
+
+/** A message to people that has been sent but whose `person/message` event
+ *  has not come back yet. The transcript draws it at once; the canonical row
+ *  carrying the same `clientOperationId` takes its place. It never makes the
+ *  chat look like agent work, so it is not a `PendingSend`. */
+export interface PendingPersonMessage {
+  /** The send's `clientOperationId`; the canonical event carries it too. */
+  id: string;
+  sessionId: string;
+  text: string;
+  attachments: AttachmentRef[];
+  mentions: SessionPerson[];
+  author: SessionPerson;
+  /** Local send time. */
+  time: number;
+  carryToAgent?: boolean;
+  /** The server's seq for the message, once it has answered. A log that has
+   *  reached it holds the canonical row, however the event got here. */
+  confirmedSeq?: number;
 }
 
 // A new chat is intentionally not a session yet, so keep its work locally
@@ -306,6 +340,176 @@ function hasNewSessionDraftContent(record: { text: string; attachments: readonly
   return !!record.text || record.attachments.length > 0 || (record.nativeStaged?.length ?? 0) > 0;
 }
 
+// First sends whose chat is still being created. Until the create settles the
+// stored new-chat record keeps the sent message as that send's recovery copy
+// (a reload mid-create must bring the words back). In this page it is not an
+// unsent draft: entering New chat meanwhile (the New chat control, a shortcut,
+// profile navigation) must start empty instead of handing the sent words back.
+interface HeldNewSessionSend { text: string; attachmentIds: string }
+const heldNewSessionSends = new Map<string, HeldNewSessionSend>();
+
+const heldAttachmentIds = (attachments: readonly { id: string }[]): string =>
+  attachments.map((attachment) => attachment.id).join("\n");
+
+// A reload drops the page's hold but not the question it answered. A keyed
+// first send therefore also marks the record (`sending`), and a page that
+// finds the mark keeps the words back while it asks the server what became of
+// that create (interruptedFirstSend.ts): a chat that exists with its first
+// turn owns them, anything else gives them back.
+export interface InterruptedNewSessionSend {
+  projectId: string;
+  scope: PersistenceScope;
+  operationId: string;
+  /** Wall clock of the Send. */
+  sentAt: number;
+}
+
+let interruptedSendReconciler: ((send: InterruptedNewSessionSend) => void) | null = null;
+/** Operation ids being asked about, with what the person typed over the copy. */
+const reconcilingSends = new Map<string, RecoverableNewSessionDraft | null>();
+/** Operation ids whose words this page has given back (or never held back). */
+const revealedSends = new Set<string>();
+
+/** Installed by boot. Without it a marked record reads as an ordinary draft. */
+export function setInterruptedNewSessionSendReconciler(
+  reconciler: ((send: InterruptedNewSessionSend) => void) | null,
+): void {
+  interruptedSendReconciler = reconciler;
+}
+
+const sameSentContent = (record: ScopedDraftRecord, sent: { text: string; attachmentIds: string }): boolean =>
+  hasNewSessionDraftContent(record)
+  && record.text === sent.text
+  && heldAttachmentIds(record.attachments) === sent.attachmentIds;
+
+/** The stored record is still exactly the message a first send took, and that
+ * send is pending in this page or is one an earlier page left unanswered.
+ * Finding the latter starts its reconciliation, once. */
+function holdsSentNewSessionDraft(record: ScopedDraftRecord, targetScope: PersistenceScope): boolean {
+  const held = heldNewSessionSends.get(scopedDraftCacheKey(null, targetScope));
+  if (held !== undefined && sameSentContent(record, held)) return true;
+  const marker = record.sending;
+  const projectId = targetScope.projectId;
+  if (held !== undefined || !marker || !projectId || !interruptedSendReconciler) return false;
+  if (revealedSends.has(marker.operationId) || !sameSentContent(record, marker)) return false;
+  if (!reconcilingSends.has(marker.operationId)) {
+    reconcilingSends.set(marker.operationId, null);
+    const reconcile = interruptedSendReconciler;
+    const send: InterruptedNewSessionSend = { projectId, scope: targetScope, operationId: marker.operationId, sentAt: marker.at };
+    queueMicrotask(() => reconcile(send));
+  }
+  return true;
+}
+
+function forgetSendingMarker(targetScope: PersistenceScope, operationId: string): void {
+  if (loadScopedDraftRecord(null, targetScope).sending?.operationId !== operationId) return;
+  updateScopedDraftRecord(null, { sending: undefined }, targetScope);
+}
+
+/** The answer to an interrupted first send. `created`: the chat exists and
+ * owns the message, so the copy goes. `restore`: the words are an unsent draft
+ * again; `forget` also drops the mark (a kept mark is asked about again on the
+ * next load). Returns whether the empty new chat that send left is on screen,
+ * untouched, which is where the created chat opens. */
+export function settleInterruptedNewSessionSend(
+  send: InterruptedNewSessionSend,
+  outcome: "created" | "restore",
+  forget = true,
+): boolean {
+  if (!reconcilingSends.has(send.operationId)) return false;
+  const typedOver = reconcilingSends.get(send.operationId) ?? null;
+  reconcilingSends.delete(send.operationId);
+  const record = loadScopedDraftRecord(null, send.scope);
+  const untouched = typedOver === null && record.sending?.operationId === send.operationId
+    && sameSentContent(record, record.sending);
+  const onSurface = untouched
+    && state.activeProjectId === send.projectId
+    && state.activeSessionId === null
+    && scopedDraftCacheKey(null) === scopedDraftCacheKey(null, send.scope)
+    && (state.newSessionIntent?.draft ?? "") === "";
+  if (outcome === "created") {
+    revealedSends.add(send.operationId);
+    if (untouched) clearNewSessionDraft(send.projectId, send.scope);
+    else forgetSendingMarker(send.scope, send.operationId);
+    return onSurface;
+  }
+  revealedSends.add(send.operationId);
+  if (typedOver) {
+    // Newer words took the record: the sent ones wait on the shelf.
+    const current = loadScopedDraftRecord(null, send.scope);
+    updateScopedDraftRecord(null, {
+      previousNewSessionDrafts: [...(current.previousNewSessionDrafts ?? []), typedOver]
+        .slice(-MAX_PREVIOUS_NEW_SESSION_DRAFTS),
+    }, send.scope);
+  }
+  if (forget) forgetSendingMarker(send.scope, send.operationId);
+  // The composer on screen was seeded empty: install the draft again.
+  if (onSurface) startNewSession(send.projectId);
+  return onSurface;
+}
+
+/** The new-chat record as an unsent draft: empty while it only holds the
+ * recovery copy of a first send that is still in flight. */
+function unsentNewSessionRecord(targetScope: PersistenceScope): ScopedDraftRecord {
+  const record = loadScopedDraftRecord(null, targetScope);
+  return holdsSentNewSessionDraft(record, targetScope)
+    ? { ...record, text: "", attachments: [], nativeStaged: [] }
+    : record;
+}
+
+export interface NewSessionSendHold {
+  /** The chat exists and owns the message: drop the recovery copy. A record
+   *  that was given other content meanwhile is a newer unsent draft and stays. */
+  consume(): void;
+  /** The create failed or its outcome is unknown: the stored words are an
+   *  unsent draft again. With `shelve` they move to the shelf of previous
+   *  drafts, for a fresh new chat that is on screen and must keep its own
+   *  input. With `outcomeUnknown` the reload mark stays, so a later load
+   *  still asks the server whether the chat was made after all. */
+  release(shelve?: boolean, outcomeUnknown?: boolean): void;
+}
+
+/** Called on Send in a new chat, before the create request: the message now
+ * belongs to that send, not to the unsent chat. `operationId` is the create's
+ * key when the create carries the first turn; it marks the record so a reload
+ * can ask the server about that create. */
+export function holdNewSessionSend(
+  projectId: string,
+  capturedScope: PersistenceScope,
+  operationId?: string,
+): NewSessionSendHold {
+  const targetScope = newSessionPersistenceScope(projectId, capturedScope);
+  const key = scopedDraftCacheKey(null, targetScope);
+  const record = loadScopedDraftRecord(null, targetScope);
+  const held: HeldNewSessionSend = { text: record.text, attachmentIds: heldAttachmentIds(record.attachments) };
+  heldNewSessionSends.set(key, held);
+  if (operationId) {
+    // This page answers for the send itself; only a later load asks.
+    revealedSends.add(operationId);
+    if (hasNewSessionDraftContent(record)) {
+      updateScopedDraftRecord(null, { sending: { operationId, ...held, at: Date.now() } }, targetScope);
+    }
+  }
+  const mine = () => heldNewSessionSends.get(key) === held;
+  return {
+    consume() {
+      if (!mine()) return;
+      const current = loadScopedDraftRecord(null, targetScope);
+      const untouched = !hasNewSessionDraftContent(current) || holdsSentNewSessionDraft(current, targetScope);
+      heldNewSessionSends.delete(key);
+      if (untouched) clearNewSessionDraft(projectId, targetScope);
+      else if (operationId) forgetSendingMarker(targetScope, operationId);
+    },
+    release(shelve = false, outcomeUnknown = false) {
+      if (!mine()) return;
+      const sentStillStored = holdsSentNewSessionDraft(loadScopedDraftRecord(null, targetScope), targetScope);
+      heldNewSessionSends.delete(key);
+      if (shelve && sentStillStored) shelveNewSessionDraft(projectId, targetScope);
+      if (operationId && (shelve || !outcomeUnknown)) forgetSendingMarker(targetScope, operationId);
+    },
+  };
+}
+
 function currentNewSessionDraft(
   record: { text: string; attachments: RecoverableNewSessionDraft["attachments"]; nativeStaged?: RecoverableNewSessionDraft["nativeStaged"] },
   intent?: NewSessionIntent | null,
@@ -382,7 +586,7 @@ function loadNewSessionDraft(projectId: string, capturedScope?: PersistenceScope
     if (!value || typeof value !== "object") return null;
     const stored = value as Partial<StoredNewSessionIntent & NewSessionIntent>;
     if (stored.v === 1 && stored.projectId === projectId) {
-      return { projectId, draft: loadScopedDraftRecord(null, targetScope).text, ...(typeof stored.title === "string" ? { title: stored.title } : {}), ...(typeof stored.worktreePath === "string" ? { worktreePath: stored.worktreePath } : {}), ...(typeof stored.isolate === "boolean" ? { isolate: stored.isolate } : {}), ...storedRepositorySelection(stored.repositoryIds) };
+      return { projectId, draft: unsentNewSessionRecord(targetScope).text, ...(typeof stored.title === "string" ? { title: stored.title } : {}), ...(typeof stored.worktreePath === "string" ? { worktreePath: stored.worktreePath } : {}), ...(typeof stored.isolate === "boolean" ? { isolate: stored.isolate } : {}), ...storedRepositorySelection(stored.repositoryIds) };
     }
     // Legacy local-only configuration remains recoverable; it is never copied
     // automatically because old ownership cannot be proven.
@@ -408,7 +612,18 @@ function saveNewSessionIntentMetadata(intent: NewSessionIntent, targetScope: Per
 
 function saveNewSessionDraft(intent: NewSessionIntent): void {
   const targetScope = newSessionPersistenceScope(intent.projectId);
-  updateScopedDraftRecord(null, { text: intent.draft }, targetScope);
+  // An empty new chat entered while a first send is in flight must not erase
+  // that send's recovery copy.
+  const stored = loadScopedDraftRecord(null, targetScope);
+  const sentCopy = holdsSentNewSessionDraft(stored, targetScope);
+  const keepsSentCopy = intent.draft === "" && sentCopy;
+  // Words typed over the copy of a send an earlier page left unanswered: keep
+  // that copy aside until the answer says whether it is still needed.
+  const asked = stored.sending?.operationId;
+  if (sentCopy && !keepsSentCopy && asked && reconcilingSends.get(asked) === null) {
+    reconcilingSends.set(asked, { text: stored.text, attachments: stored.attachments });
+  }
+  if (!keepsSentCopy) updateScopedDraftRecord(null, { text: intent.draft }, targetScope);
   saveNewSessionIntentMetadata(intent, targetScope);
 }
 
@@ -432,7 +647,7 @@ export async function hydrateNewSessionDraft(projectId: string): Promise<(NewSes
       recovery: pending,
     };
   }
-  const current = loadScopedDraftRecord(null, targetScope);
+  const current = unsentNewSessionRecord(targetScope);
   if (!raw) return hasNewSessionDraftContent(current)
     ? { projectId, draft: current.text }
     : null;
@@ -461,6 +676,7 @@ export function clearNewSessionDraft(projectId: string, capturedScope?: Persiste
     attachments: [],
     nativeStaged: [],
     seed: undefined,
+    sending: undefined,
     dirty: false,
     serverUpdatedAt: undefined,
     conflict: undefined,
@@ -492,8 +708,12 @@ export function startFreshSession(
   const intent = state.activeSessionId === null && state.newSessionIntent?.projectId === projectId
     ? state.newSessionIntent : loadNewSessionDraft(projectId, targetScope);
   const previous = current.previousNewSessionDrafts ?? [];
-  const currentDraft = currentNewSessionDraft(current, intent);
-  const restored = currentDraft ?? previous.at(-1) ?? null;
+  // A first send still in flight owns the stored words: the chat asked for is
+  // an empty one, and the shelf waits until that send settles (promoting a
+  // shelved draft would overwrite its recovery copy).
+  const sending = holdsSentNewSessionDraft(current, targetScope);
+  const currentDraft = sending ? null : currentNewSessionDraft(current, intent);
+  const restored = sending ? null : currentDraft ?? previous.at(-1) ?? null;
   if (restored) {
     applyRestoredNewSessionDraft(
       targetScope,
@@ -539,9 +759,12 @@ export function moveNewSessionDraftToProject(targetProjectId: string, liveText: 
   const live = source && state.newSessionIntent?.projectId === source ? state.newSessionIntent : null;
   if (source) {
     const sourceScope = newSessionPersistenceScope(source);
-    const attachments = loadScopedDraftRecord(null, sourceScope).attachments;
+    // The source may only hold a pending first send's recovery copy: that
+    // message is not this unsent chat's to move, and stays where it is.
+    const sending = holdsSentNewSessionDraft(loadScopedDraftRecord(null, sourceScope), sourceScope);
+    const attachments = unsentNewSessionRecord(sourceScope).attachments;
     moved = attachments.filter(projectPortableAttachment);
-    updateScopedDraftRecord(null, { text: "", seed: undefined, dirty: false, conflict: undefined }, sourceScope);
+    if (!sending) updateScopedDraftRecord(null, { text: "", seed: undefined, dirty: false, conflict: undefined }, sourceScope);
     if (moved.length > 0) seedAttachments(null, attachments.filter((ref) => !projectPortableAttachment(ref)));
   }
   const carries = liveText !== "" || moved.length > 0;
@@ -549,12 +772,14 @@ export function moveNewSessionDraftToProject(targetProjectId: string, liveText: 
     projectId: target,
     draft: liveText,
     ...(live?.title ? { title: live.title } : {}),
+    // The chat moves, and what it starts from moves with it.
+    ...(live?.seedMessage ? { seedMessage: live.seedMessage } : {}),
   };
   if (!carries) {
     // Nothing to carry: show the target's own unsent chat, as New Chat would.
     const saved = loadNewSessionDraft(target, newSessionPersistenceScope(target));
     if (saved) Object.assign(intent, saved);
-    else intent.draft = loadScopedDraftRecord(null, newSessionPersistenceScope(target)).text;
+    else intent.draft = unsentNewSessionRecord(newSessionPersistenceScope(target)).text;
   }
   activateProject(target, intent);
   const targetScope = newSessionPersistenceScope(target);
@@ -576,6 +801,26 @@ export function moveNewSessionDraftToProject(targetProjectId: string, liveText: 
     saveNewSessionIntentMetadata(intent, targetScope);
   }
   saveNavigationHint("polyth.activeSessionId", "");
+}
+
+/** Move the unsent chat's text and attachments onto its shelf of previous
+ *  drafts, leaving it empty. Nothing to keep leaves it as it is. */
+function shelveNewSessionDraft(projectId: string, targetScope: PersistenceScope): void {
+  const existing = loadScopedDraftRecord(null, targetScope);
+  // A pending first send's recovery copy is not an unsent draft to shelve.
+  const shelved = currentNewSessionDraft(unsentNewSessionRecord(targetScope), loadNewSessionDraft(projectId, targetScope));
+  if (!shelved) return;
+  const previous = [...(existing.previousNewSessionDrafts ?? []), shelved].slice(-MAX_PREVIOUS_NEW_SESSION_DRAFTS);
+  updateScopedDraftRecord(null, {
+    text: "",
+    attachments: [],
+    nativeStaged: [],
+    seed: undefined,
+    dirty: false,
+    conflict: undefined,
+    previousNewSessionDrafts: previous,
+  }, targetScope);
+  if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, targetScope)) seedAttachments(null, []);
 }
 
 export function hasPreviousNewSessionDraft(projectId: string): boolean {
@@ -650,6 +895,7 @@ export interface AppState {
   sessionSpawn: SessionSpawn | null;
   /** Submitted prompts still waiting for their canonical event (oldest first). */
   pendingSends: PendingSend[];
+  pendingPersonMessages: PendingPersonMessage[];
   paletteMode: PaletteMode;
   railPlugin: RailPlugin | null;
   paneMode: PaneMode;
@@ -709,6 +955,7 @@ let state: AppState = {
   newSessionIntent: null,
   sessionSpawn: null,
   pendingSends: [],
+  pendingPersonMessages: [],
   paletteMode: "all",
   railPlugin: getRailPrefs().lastOpen, // last-open surface survives reload
   paneMode: "dynamic",
@@ -1838,6 +2085,9 @@ export function startNewSession(
       ? takePreviousNewSessionDraft(projectId, options.recovery.scope, options.recovery.revision)
       : takePreviousNewSessionDraft(projectId, targetScope)
     : null;
+  // A chat started from a message opens with an empty composer. Words the
+  // unsent chat already held wait on its shelf (Restore previous draft).
+  if (options.seedMessage && !options.recovery) shelveNewSessionDraft(projectId, targetScope);
   const intent: NewSessionIntent = {
     projectId,
     draft: options.recovery
@@ -1851,6 +2101,8 @@ export function startNewSession(
         options.repositoryIds,
         recovered ?? (saved?.draft ? saved : null),
       )),
+    ...(options.purpose && !options.recovery ? { purpose: options.purpose } : {}),
+    ...(options.seedMessage && !options.recovery ? { seedMessage: options.seedMessage } : {}),
   };
   // Native records live behind an async loopback adapter. Enter the surface
   // immediately, but do not write an empty placeholder over a not-yet-read
@@ -1884,7 +2136,7 @@ export function startNewSession(
     if (persisted?.recovery) {
       takePreviousNewSessionDraft(projectId, persisted.recovery.scope, persisted.recovery.revision);
     }
-    const current = loadScopedDraftRecord(null);
+    const current = unsentNewSessionRecord(targetScope);
     const draft = current.updatedAt > 0 ? current.text : persisted?.draft ?? "";
     const next: NewSessionIntent = {
       projectId,
@@ -1895,6 +2147,7 @@ export function startNewSession(
         options.repositoryIds,
         draft ? persisted : null,
       ),
+      ...(intent.purpose ? { purpose: intent.purpose } : {}),
     };
     saveNewSessionDraft(next);
     set({ newSessionIntent: next });
@@ -1922,7 +2175,7 @@ export function newSessionOrigin(intent: NewSessionIntent | null): NewSessionInt
 function updateNewSessionMetadata(projectId: string, apply: (next: NewSessionIntent) => void): void {
   if (state.activeSessionId || workspaceProjectId(state) !== projectId) return;
   const live = state.newSessionIntent?.projectId === projectId ? state.newSessionIntent : null;
-  const next: NewSessionIntent = { ...(live ?? { projectId, draft: loadScopedDraftRecord(null).text }) };
+  const next: NewSessionIntent = { ...(live ?? { projectId, draft: unsentNewSessionRecord(newSessionPersistenceScope(projectId)).text }) };
   apply(next);
   intentOrigins.set(next, newSessionOrigin(live));
   saveNewSessionIntentMetadata(next, newSessionPersistenceScope(projectId));
@@ -1974,7 +2227,7 @@ export function finishSessionSpawn(requestId: number): void {
 let nextPendingSendId = 0;
 
 function createPendingSend(
-  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery">,
+  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery" | "seedMessage">,
 ): PendingSend {
   return {
     ...input,
@@ -1985,7 +2238,7 @@ function createPendingSend(
 
 /** Stage the optimistic echo for a prompt that is being submitted now. */
 export function beginPendingSend(
-  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery">,
+  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery" | "seedMessage">,
 ): string {
   const pending = createPendingSend(input);
   set({ pendingSends: [...state.pendingSends, pending] });
@@ -1997,7 +2250,7 @@ export function beginPendingSend(
  * echo together, even outside React's automatic batching boundary. */
 export function applyEventWithPendingSend(
   event: SessionEvent,
-  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery">,
+  input: Pick<PendingSend, "sessionId" | "text" | "attachments" | "model" | "harness" | "delivery" | "seedMessage">,
 ): string {
   const pending = createPendingSend(input);
   applyEvents([event], { pendingSend: pending });
@@ -2030,6 +2283,45 @@ export function bindPendingSend(id: string, sessionId: string): void {
 export function endPendingSend(id: string): void {
   if (!state.pendingSends.some((p) => p.id === id)) return;
   set({ pendingSends: state.pendingSends.filter((p) => p.id !== id) });
+}
+
+/** Show a message to people in the transcript before the server answers. */
+export function beginPendingPersonMessage(message: PendingPersonMessage): void {
+  if (state.pendingPersonMessages.some((pending) => pending.id === message.id)) return;
+  set({ pendingPersonMessages: [...state.pendingPersonMessages, message] });
+}
+
+/** The send failed (the composer takes the words back) or its canonical row
+ *  is already in the transcript. */
+export function endPendingPersonMessage(id: string): void {
+  if (!state.pendingPersonMessages.some((pending) => pending.id === id)) return;
+  set({ pendingPersonMessages: state.pendingPersonMessages.filter((pending) => pending.id !== id) });
+}
+
+/** The server recorded the message at `seq`. The stand-in leaves now if the
+ *  log already holds that event, else as soon as the log reaches it. */
+export function confirmPendingPersonMessage(id: string, seq: number): void {
+  const pending = state.pendingPersonMessages.find((message) => message.id === id);
+  if (!pending) return;
+  if (lastSeq(pending.sessionId) >= seq) {
+    endPendingPersonMessage(id);
+    return;
+  }
+  set({
+    pendingPersonMessages: state.pendingPersonMessages.map((message) =>
+      message.id === id ? { ...message, confirmedSeq: seq } : message),
+  });
+}
+
+const NO_PENDING_PERSON_MESSAGES: PendingPersonMessage[] = [];
+
+export function usePendingPersonMessages(sessionId: string | null): PendingPersonMessage[] {
+  const pending = useStore((s) => s.pendingPersonMessages);
+  return useMemo(() => {
+    if (sessionId === null || pending.length === 0) return NO_PENDING_PERSON_MESSAGES;
+    const mine = pending.filter((message) => message.sessionId === sessionId);
+    return mine.length === 0 ? NO_PENDING_PERSON_MESSAGES : mine;
+  }, [pending, sessionId]);
 }
 
 /** FIFO retirement: each canonical admission newer than the oldest echo's
@@ -2568,6 +2860,7 @@ export function applyEvents(
   let next: Record<string, SessionEvent[]> | null = null;
   let nextSessions: SessionProjection[] | null = null;
   let retiredEchoes: Set<string> | null = null;
+  let landedPersonMessages: Set<string> | null = null;
   const acceptedEvents: SessionEvent[] = [];
   for (const [sessionId, incoming] of bySession) {
     const list = state.events[sessionId] ?? EMPTY_EVENTS;
@@ -2587,6 +2880,23 @@ export function applyEvents(
     next ??= { ...state.events };
     historyBytes.set(merged, sizeOfHistory(list) + addedBytes);
     next[sessionId] = merged;
+    // A person message's own event has landed: its local stand-in leaves in
+    // the same store transition, so the transcript never draws both.
+    if (state.pendingPersonMessages.length > 0) {
+      const reached = merged[merged.length - 1]?.seq ?? 0;
+      for (const pending of state.pendingPersonMessages) {
+        if (pending.sessionId === sessionId && pending.confirmedSeq !== undefined && pending.confirmedSeq <= reached) {
+          (landedPersonMessages ??= new Set()).add(pending.id);
+        }
+      }
+      for (const event of incoming) {
+        if (event.type !== "person/message") continue;
+        const operation = (event.data as { clientOperationId?: unknown } | undefined)?.clientOperationId;
+        if (typeof operation === "string" && state.pendingPersonMessages.some((pending) => pending.id === operation)) {
+          (landedPersonMessages ??= new Set()).add(operation);
+        }
+      }
+    }
     // The canonical prompt has landed: retire the optimistic echo that stood in
     // for it. Same store transition, so the timeline swaps them in one commit.
     if (state.pendingSends.length > 0) {
@@ -2639,12 +2949,14 @@ export function applyEvents(
   }
   if (next) {
     const retired = retiredEchoes;
+    const landed = landedPersonMessages;
     const withPending = options.pendingSend
       ? [...state.pendingSends, options.pendingSend]
       : state.pendingSends;
     set({
       events: boundedInactiveHistories(next),
       ...(nextSessions ? { sessions: nextSessions } : {}),
+      ...(landed ? { pendingPersonMessages: state.pendingPersonMessages.filter((pending) => !landed.has(pending.id)) } : {}),
       ...(retired
         ? { pendingSends: withPending.filter((p) => !retired.has(p.id)) }
         : options.pendingSend ? { pendingSends: withPending } : {}),

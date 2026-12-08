@@ -14,7 +14,7 @@ Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configura
 Object.defineProperty(globalThis, "localStorage", { value: dom.localStorage, configurable: true });
 Object.defineProperty(globalThis, "location", { value: dom.location, configurable: true });
 
-const { resolveViewTabs, viewTabLayoutWithHidden } = await import("../src/viewTabs.ts");
+const { resolveViewTabs, viewTabLayoutWithHidden, viewTabsRailMounted } = await import("../src/viewTabs.ts");
 const { parseCapabilityLayout, MAX_VIEW_TABS } = await import("../src/capabilityLayout.ts");
 
 type Candidate = Parameters<typeof resolveViewTabs>[0][number];
@@ -66,4 +66,22 @@ test("the capability layout record keeps the tab layout bounded and typed", () =
   const bounded = parseCapabilityLayout(JSON.stringify({ version: 1, placements: {}, viewTabs: { order: many } }));
   assert.equal(bounded.viewTabs?.order?.length, MAX_VIEW_TABS);
   assert.equal(parseCapabilityLayout(JSON.stringify({ version: 1, placements: {}, viewTabs: [] })).viewTabs, undefined);
+});
+
+test("hiding every tab still leaves Shift a way back to them", () => {
+  // The reported case: Chat, Canvas and Tasks all hidden, so only the tab this
+  // device is on is drawn and the rail is omitted at rest.
+  const allHidden = resolveViewTabs(
+    [tab("chat"), tab("canvas", "canvas", false), tab("tasks", "offer", false)],
+    { hidden: ["chat"] },
+    "chat",
+  );
+  assert.deepEqual(ids(allHidden), ["chat"]);
+  const rest = { editing: false, editorOpen: false, shiftHeld: false };
+  assert.equal(viewTabsRailMounted(allHidden, rest), false, "a lone tab is no choice");
+  assert.equal(viewTabsRailMounted(allHidden, { ...rest, shiftHeld: true }), true, "Shift mounts it for its pencil");
+  assert.equal(viewTabsRailMounted(allHidden, { ...rest, editorOpen: true }), true, "releasing Shift keeps the open editor");
+  assert.equal(viewTabsRailMounted(allHidden, { ...rest, editing: true }), true);
+  const onlyOne = resolveViewTabs([tab("chat")], {}, "chat");
+  assert.equal(viewTabsRailMounted(onlyOne, { ...rest, shiftHeld: true }), false, "nothing hidden, nothing to bring back");
 });

@@ -357,6 +357,7 @@ export const ptBR: UsageMessages = {
   "usage.relayNow": "agora",
   "usage.relayNext": "próxima",
   "usage.relayNoReading": "sem leitura",
+  "usage.relaySignedOut": "desconectado",
   "usage.relayRefills": "redefine {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · agora",
@@ -366,5 +367,4 @@ export const ptBR: UsageMessages = {
   "usage.relaySentenceRefill": "{name} redefine {time}",
   "usage.relaySentenceNoRefill": "Nenhuma conta tem folga agora",
   "usage.relaySentenceAllOut": "Todas as contas estão sem limite",
-  "usage.relaySingle": "O Relay precisa de duas contas para alternar.",
 };

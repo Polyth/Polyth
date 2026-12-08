@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  chatMentionInsert, collapseChatMentions, expandChatMentions, liveChatMentions,
+  chatMentionInsert, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, liveChatMentions,
 } from "../src/composer/chatMentionDraft.ts";
+import { mirrorLines } from "../src/components/input/quoteMirror.ts";
 import { chatMentionOptions } from "../src/composer/discovery.ts";
 import { loadChatMentions, saveChatMentions } from "../src/drafts.ts";
 import { loadScopedDraftRecord, recordLocalDraftEdit } from "../src/draftRecord.ts";
@@ -86,3 +87,33 @@ test("collapse is linear on unterminated openers (CodeQL js/polynomial-redos #15
   const longest = expandChatMentions("@" + "x".repeat(80), [{ label: "x".repeat(80), sessionId: "id-1" }]);
   assert.deepEqual(collapseChatMentions(longest).refs, [{ label: "x".repeat(80), sessionId: "id-1" }]);
 });
+
+test("a dropped folder shows as @Name and sends its absolute path", () => {
+  const folder = folderMentionInsert("/Users/me/Documents/My Personal/");
+  assert.deepEqual(folder, { text: "@My Personal ", ref: { label: "My Personal", path: "/Users/me/Documents/My Personal/" } });
+  const chat = chatMentionInsert(ID, "Tax rounding bug");
+  const text = `Compare ${folder.text}with ${chat.text}and /tmp`;
+  assert.equal(expandChatMentions(text, [folder.ref, chat.ref]), `Compare "/Users/me/Documents/My Personal/" with ${TOKEN} and /tmp`);
+  assert.equal(expandChatMentions("@plain", [folderMentionInsert("/srv/plain").ref]), "/srv/plain", "no whitespace, no quotes");
+  // Edited away, the name sends as written and the ref drops.
+  assert.equal(expandChatMentions("Compare @My Persona", [folder.ref]), "Compare @My Persona");
+  assert.deepEqual(liveChatMentions("Compare @My Persona", [folder.ref]), []);
+  // The field draws the folder's `@` as a folder mark, a chat's as a mention.
+  const spans = chatMentionSpans(text, [folder.ref, chat.ref]).map(({ start, end, ref }) => ({ start, end, folder: ref.path !== undefined }));
+  assert.deepEqual(mirrorLines(text, spans)[0]?.marks, [
+    { from: 8, to: 20, folder: true },
+    { from: 26, to: 43 },
+  ]);
+});
+
+test("a draft keeps a dropped folder's path across a reload and refuses malformed folder refs", () => withDraftStorage((storage) => {
+  const folder = folderMentionInsert("/Users/me/Personal");
+  recordLocalDraftEdit("s1", `Look at ${folder.text}`);
+  saveChatMentions("s1", [folder.ref]);
+  assert.deepEqual(loadChatMentions("s1"), [folder.ref]);
+  const key = [...storage.values.keys()].find((name) => storage.values.get(name)?.includes("/Users/me/Personal"))!;
+  const record = JSON.parse(storage.values.get(key)!);
+  record.chatMentions.push({ label: "x", path: "" }, { label: "y", path: "/a\nb" }, { label: "z", path: "/a", sessionId: ID });
+  storage.values.set(key, JSON.stringify(record));
+  assert.deepEqual(loadScopedDraftRecord("s1").chatMentions, [folder.ref]);
+}));

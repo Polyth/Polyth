@@ -31,14 +31,21 @@ const state = (): OrchestrationState => ({
   shortlist: { agentRows: 0, rows: [], quotas: [], omitted: 0, unlisted: 0, excluded: 0, windowDays: 30 },
   agentText: "",
 });
+/** While set, the live facts read waits for it. */
+let factsGate: Promise<void> | null = null;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
-  if (String(input).includes("/api/settings/behavior/subagents")) return Response.json({ enabled: true });
+  const url = String(input);
+  if (url.includes("/api/settings/behavior/subagents")) return Response.json({ enabled: true });
   if (init?.method === "PUT") {
     const body = JSON.parse(String(init.body)) as (typeof puts)[number];
     puts.push(body);
     policy = body.policy;
     revision = "r2";
+  } else if (url.endsWith("/api/orchestration/policy")) {
+    return Response.json({ policy: { ...policy, revision }, harnesses: [] });
+  } else if (factsGate) {
+    await factsGate;
   }
   return Response.json(state());
 }) as typeof fetch;
@@ -56,6 +63,26 @@ const host = {
   navigation: { openSettingsPage: () => {} },
 } as unknown as WebPackageHost;
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+
+// Runs first: later tests leave an answer behind for the page to show.
+test("the page opens from the quick policy read while the live facts are on their way", async () => {
+  let release!: () => void;
+  factsGate = new Promise((resolve) => { release = resolve; });
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => { root.render(createElement(Page, { host })); });
+  await wait(30);
+  assert.equal(container.querySelector(".orch-page")?.getAttribute("aria-busy"), null, "the page is not waiting");
+  assert.ok(container.querySelector(".orch-seg"), "the mode switch is there");
+  assert.ok(container.querySelector(".orch-skeleton"), "the live list is still loading");
+  factsGate = null;
+  release();
+  await wait(30);
+  assert.equal(container.querySelector(".orch-skeleton"), null);
+  await act(async () => root.unmount());
+  resetSettingsAutosaveForTest();
+});
 
 test("choosing a mode saves the whole policy with its revision, with no Save button", async () => {
   const container = dom.document.createElement("div");

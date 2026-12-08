@@ -87,16 +87,19 @@ interface Dock {
 }
 
 /** The island's rect inside the open history: the history's first frame is
- * clipped to it and lifted onto it, and its fold lands back on it. */
+ * clipped to it, in the island's own corner (the floating islands' role, never
+ * past a capsule), and lifted onto it, and its fold lands back on it. */
 function seedOf(surface: HTMLElement, island: HTMLElement) {
   const s = surface.getBoundingClientRect();
   const i = island.getBoundingClientRect();
   const right = s.right - i.right;
   const left = i.left - s.left;
   const bottom = s.height - i.height;
+  const corner = Number.parseFloat(getComputedStyle(island).borderTopLeftRadius);
+  const round = Math.min(i.height / 2, Number.isFinite(corner) ? corner : i.height / 2);
   return {
     dy: i.top - s.top,
-    clip: `inset(0px ${right}px ${bottom}px ${left}px round ${i.height / 2}px)`,
+    clip: `inset(0px ${right}px ${bottom}px ${left}px round ${round}px)`,
     right,
     width: i.width,
     height: i.height,
@@ -317,6 +320,8 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       const cuts = bubbles.map((bubble) => `${Math.max(0, bubble.offsetWidth - promptDockWidth(bubble.offsetWidth, column))}px`);
       const areaBox = area?.getBoundingClientRect();
       const rtl = area ? getComputedStyle(area).direction === "rtl" : false;
+      const top = scroller.scrollTop;
+      const maxTop = scroller.scrollHeight - scroller.clientHeight;
       // Writes only after every read.
       bubbles.forEach((bubble, i) => {
         if (bubble.style.getPropertyValue("--prompt-dock-cut") !== cuts[i]) bubble.style.setProperty("--prompt-dock-cut", cuts[i]!);
@@ -325,8 +330,8 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       setReveal((current) => (current.index === next.index && current.away === next.away ? current : next));
       // Open, the history holds the island; its scroll offset still follows.
       intentRef.current = openRef.current
-        ? scrollIntent(scroller.scrollTop)
-        : followScrollIntent(intentRef.current, scroller.scrollTop);
+        ? scrollIntent(top)
+        : followScrollIntent(intentRef.current, top, maxTop);
       setTucked(intentRef.current.tucked);
       const box = next.index >= 0 ? boxes[next.index] : null;
       if (box?.width !== undefined && box.left !== undefined && box.right !== undefined && areaBox) {

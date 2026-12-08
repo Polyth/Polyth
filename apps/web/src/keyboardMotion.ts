@@ -61,6 +61,10 @@ let latest: { motion: NativeKeyboardMotion; receivedAt: number } | null = null;
  *  keyboard move almost always runs the same curve. */
 let reported: KeyboardMotionTiming | null = null;
 
+/** Until this time (performance.now()) nothing rides the keyboard: see
+ *  landKeyboardRiders(). */
+let landedUntil = 0;
+
 /** The keyboard's real slide, once a native shell has reported one. */
 export function reportedKeyboardTiming(): KeyboardMotionTiming | null {
   return reported;
@@ -156,9 +160,15 @@ export function syncKeyboardRiders(now = performance.now()): void {
   if (!latest || now - latest.receivedAt > REPORT_FRESH_MS) return;
   const timing = keyboardMotionTiming(latest.motion);
   const elapsed = keyboardElapsedMs(now);
+  const landed = keyboardRidersLanded(now);
   for (const animation of ridingAnimations()) {
     try {
       if (timing) animation.effect?.updateTiming({ duration: timing.duration, easing: timing.easing });
+      // A longer reported slide must not set a landed rider moving again.
+      if (landed) {
+        animation.finish();
+        continue;
+      }
       const current = typeof animation.currentTime === "number" ? animation.currentTime : 0;
       // A start time on the timeline's own clock, not a currentTime measured
       // against the last frame: the rider shows where the keyboard is now.
@@ -167,6 +177,34 @@ export function syncKeyboardRiders(now = performance.now()): void {
       // A transition the engine will not retime keeps its own timing.
     }
   }
+}
+
+/** True while riders are placed at their end at once instead of travelling. */
+export function keyboardRidersLanded(now = performance.now()): boolean {
+  return now < landedUntil;
+}
+
+/**
+ * Put everything that rides the keyboard at its end now, and for `forMs`
+ * place riders that start later there at once. For a keyboard that leaves
+ * while the page it moves is not on show (keyboardDip.ts): the page comes
+ * back already where the keyboard's slide would have taken it. The docks'
+ * and transcript's own rides are landed by keyboardRide.ts, which calls this.
+ */
+export function landKeyboardRiders(forMs: number, now = performance.now()): void {
+  landedUntil = now + Math.max(0, forMs);
+  for (const animation of ridingAnimations()) {
+    try {
+      animation.finish();
+    } catch {
+      // An animation the engine will not finish keeps its own timing.
+    }
+  }
+}
+
+/** Riders travel with the keyboard again (a keyboard that comes back up). */
+export function releaseLandedKeyboardRiders(): void {
+  landedUntil = 0;
 }
 
 /** Record a keyboard move's real timing (see top). mobileViewport.ts owns
@@ -181,4 +219,5 @@ export function recordNativeKeyboardMotion(motion: NativeKeyboardMotion): void {
 export function resetNativeKeyboardMotion(): void {
   latest = null;
   reported = null;
+  landedUntil = 0;
 }

@@ -39,8 +39,6 @@ export const fr: BookmarksMessages = {
   "bookmarks.walk.previous": "Signet précédent",
   "bookmarks.walk.next": "Signet suivant",
   "bookmarks.walk.end": "Terminer le parcours",
-  "bookmarks.selection.title": "Enregistrer la sélection avec ses liens",
-  "bookmarks.peek.add": "Ajouter un signet « {title} »",
   "bookmarks.peek.all": "Tous les signets",
   "bookmarks.row.expand": "Afficher le texte de {title}",
   "bookmarks.row.collapse": "Masquer le texte de {title}",

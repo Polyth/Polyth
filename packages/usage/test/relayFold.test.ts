@@ -32,7 +32,7 @@ const source = (providerId: string, label?: string, remaining = 1) => ({
   ...(label ? { account: { family: "claude", harnessId: providerId, label }, accountLabel: label } : {}),
 });
 const providers = [source("claude", undefined, 0.62), source("claude-iryna", "Iryna"), source("codex")];
-const relays = [{
+let relays = [{
   id: "claude-relay", family: "claude", label: "Claude Code",
   members: [
     { harnessId: "claude", name: "Claude Code", included: true, position: 1, state: "now", tightest: { label: "5h", remaining: 0.62 } },
@@ -83,10 +83,24 @@ test("by default a Relay's accounts show only inside its card", async () => {
   assert.equal(getUsageLimitsPrefs().showRelayMembers, false);
   const view = await mount();
   try {
-    assert.deepEqual(view.cards(), ["codex"]);
+    // The Relay's card is a panel of the list, in its first account's slot.
+    assert.deepEqual(view.cards(), ["relay:claude-relay", "codex"]);
     const rows = [...view.container.querySelectorAll<HTMLElement>("[data-testid=relay-pool] [data-member]")];
     assert.deepEqual(rows.map((row) => row.dataset.member), ["claude", "claude-iryna"]);
   } finally {
+    await view.unmount();
+  }
+});
+
+test("a Relay of one account gets no card: that account's own card stands for it", async () => {
+  const both = relays;
+  relays = [{ ...both[0]!, members: [both[0]!.members[0]!, { ...both[0]!.members[1]!, included: false }] }];
+  const view = await mount();
+  try {
+    assert.deepEqual(view.cards(), ["claude", "claude-iryna", "codex"]);
+    assert.equal(view.container.querySelector("[data-testid=relay-pool]"), null);
+  } finally {
+    relays = both;
     await view.unmount();
   }
 });
@@ -95,7 +109,7 @@ test("the Settings choice brings the accounts' own cards back", async () => {
   replaceUsageLimitsPrefs({ ...DEFAULT_USAGE_LIMITS_PREFS, showRelayMembers: true });
   const view = await mount();
   try {
-    assert.deepEqual(view.cards(), ["claude", "claude-iryna", "codex"]);
+    assert.deepEqual(view.cards(), ["relay:claude-relay", "claude", "claude-iryna", "codex"]);
   } finally {
     await view.unmount();
   }
@@ -116,6 +130,33 @@ test("opening a queue row shows that account's windows and closing it hides them
     assert.equal(view.container.querySelector("[data-member='claude'] .usage-relay-member-detail"), null);
   } finally {
     await view.unmount();
+  }
+});
+
+test("the Relay's card moves like any panel and keeps its place", async () => {
+  const view = await mount();
+  try {
+    const card = view.container.querySelector<HTMLElement>("[data-testid=relay-pool]")!;
+    assert.equal(card.getAttribute("data-arrange-id"), "relay:claude-relay");
+    assert.equal(card.tabIndex, 0);
+    assert.ok(card.classList.contains("is-reorderable"));
+    // Its Refresh is a control, not a handle that lifts the card.
+    assert.ok(card.querySelector(".usage-limit-provider-actions[data-arrange-control]"));
+    await act(async () => {
+      card.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, shiftKey: true, bubbles: true }) as unknown as Event);
+    });
+    assert.deepEqual(view.cards(), ["codex", "relay:claude-relay"]);
+    const saved = getUsageLimitsPrefs().sourceOrder;
+    assert.ok(saved.indexOf("relay:claude-relay") > saved.indexOf("codex"), `saved order ${saved.join(",")}`);
+  } finally {
+    await view.unmount();
+  }
+  // A fresh page reads the saved place back.
+  const again = await mount();
+  try {
+    assert.deepEqual(again.cards(), ["codex", "relay:claude-relay"]);
+  } finally {
+    await again.unmount();
   }
 });
 

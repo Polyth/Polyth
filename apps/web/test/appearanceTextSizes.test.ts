@@ -311,7 +311,7 @@ test("the Appearance page edits every text size with the shared stepper", async 
   // with its own specimen, so the six read as one family.
   assert.match(pages, /TEXT_PARTS\.map\(\(part\) => \{[\s\S]*?itemId=\{part\.item\}>\s*<SizeStepper\s+value=\{drawnTextSize\(textSizes, part, textScale\)\}\s+min=\{range\.min\}\s+max=\{range\.max\}[\s\S]*?specimen=\{\{ text: "Ag"/);
   assert.match(pages, /onChange=\{\(drawn\) => setTextPart\(part, drawn\)\}/);
-  const rounding = pages.indexOf("value={ui.rounding}");
+  const rounding = pages.indexOf("value={ui.cornerRounding}");
   assert.match(pages.slice(Math.max(0, rounding - 200), rounding), /<SizeStepper\s*$/, "rounding uses the shared stepper");
   // The three rail rows share one wrapper because they share the rail range.
   for (const [value, label] of [

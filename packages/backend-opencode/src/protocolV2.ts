@@ -572,6 +572,10 @@ const v2CompletedHistoryTerminalState = (
   const completed = asRecord(latest?.time)?.completed;
   if (
     latest?.type !== "assistant"
+    // A step that ended in tool calls is the middle of a run: OpenCode runs
+    // the tools and opens the next step a few ms later. Read as terminal, a
+    // reconcile landing in that gap closed a live turn and dropped the rest.
+    || latest.finish === "tool-calls"
     || typeof completed !== "number"
     || !Number.isSafeInteger(completed)
     || completed < 0
@@ -580,6 +584,40 @@ const v2CompletedHistoryTerminalState = (
     value: "idle",
     watermark: String(completed),
     comparison: { domain: "v2-history:assistant-completed", order: completed },
+  };
+};
+
+/** Rows that record a selection (`POST …/model`, `…/agent`) and never start
+ * or continue a run. */
+const V2_SELECTION_MESSAGE_TYPES = new Set(["model-switched", "agent-switched"]);
+
+/** OpenCode closes every run (answered, failed or interrupted) with a durable
+ * `idle` message. When that marker is the newest run row, the run has settled
+ * even though no assistant answer completed: a turn stopped during its first
+ * model call, or a failed compaction. Without it such a session never proves
+ * idle again, so it could not be released for a harness switch, a rewind
+ * replacement or a restart. A prompt writes its `user` row at admission, so a
+ * newer run always hides the marker.
+ *
+ * The order shares the completed-answer domain on purpose: both are the
+ * runtime's own message clock, and another domain would make the observation
+ * incomparable with a stored checkpoint and leave the state `unknown`. */
+const v2SettledRunTerminalState = (
+  rows: unknown[],
+): RuntimeSnapshot["state"] | undefined => {
+  const latest = [...rows].reverse().map(asRecord).find((message) =>
+    typeof message?.type !== "string" || !V2_SELECTION_MESSAGE_TYPES.has(message.type));
+  const created = asRecord(latest?.time)?.created;
+  if (
+    latest?.type !== "idle"
+    || typeof created !== "number"
+    || !Number.isSafeInteger(created)
+    || created < 0
+  ) return undefined;
+  return {
+    value: "idle",
+    watermark: String(created),
+    comparison: { domain: "v2-history:assistant-completed", order: created },
   };
 };
 
@@ -1298,6 +1336,10 @@ export const createV2ProtocolAdapter = (
         // text answer with no unresolved native work is newer turn evidence.
         snapshotState = historyTerminal;
       }
+      // Only when the active map does not name the session at all: an entry
+      // of any kind is the runtime saying the session is still in use.
+      const settledRun = activeSession ? undefined : v2SettledRunTerminalState(messageRows);
+      if (snapshotState.value === "unknown" && settledRun) snapshotState = settledRun;
       const createOperationId = freshSessionEvidence.get(backendSessionId);
       if (snapshotState.value === "unknown" && createOperationId) {
         snapshotState = { value: "idle", causalOperationId: createOperationId };

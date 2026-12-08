@@ -116,6 +116,65 @@ test("whisper adapter handles plain-text responses and HTTP errors", async () =>
   }
 });
 
+const promptField = (body: Buffer): string | undefined =>
+  /name="prompt"\r\n\r\n([\s\S]*?)\r\n--/.exec(body.toString("utf8"))?.[1];
+
+test("whisper prompt stays inside Whisper's 224-token window and keeps the newest words", async () => {
+  const { server, url, seen } = await stubServer(() => ({ status: 200, body: JSON.stringify({ text: "ok" }) }));
+  try {
+    const older = "старе слово ".repeat(200);
+    const lexicalContext = `${older}найновіше речення перед диктуванням`;
+    const adapter = createWhisperSttAdapter({ baseUrl: url });
+    const stream = adapter.createStream({ format: DICTATION_FORMAT, context: { language: "auto", lexicalContext, keywords: ["Polyth"] } });
+    stream.push(new Uint8Array([1, 2]));
+    assert.equal(await stream.finalize(), "ok");
+    const prompt = promptField(seen[0]!.body);
+    assert.ok(prompt, "a prompt is still sent");
+    // Every non-ASCII character counted as a token stays under 224.
+    assert.ok([...prompt].filter((ch) => ch.charCodeAt(0) >= 128).length + Math.ceil([...prompt].filter((ch) => ch.charCodeAt(0) < 128).length / 3) <= 224);
+    assert.ok(Buffer.byteLength(prompt.replace(/\r\n/g, "\n"), "utf8") <= 896, "under Groq's 896-byte prompt limit");
+    assert.match(prompt, /найновіше речення перед диктуванням\r?\nTerms: Polyth$/);
+    assert.ok(prompt.length < 400, "the old words were dropped");
+    assert.doesNotMatch(prompt, /^\s|^[а-яі]{1,4}\s/u, "starts at a word boundary, not mid-word");
+  } finally {
+    server.close();
+  }
+});
+
+test("whisper upload refused with HTTP 400 is sent once more without the prompt", async () => {
+  const { server, url, seen } = await stubServer((s) => promptField(s.body) === undefined
+    ? { status: 200, body: JSON.stringify({ text: "без підказки" }) }
+    : { status: 400, body: JSON.stringify({ error: { message: "prompt is too long", type: "invalid_request_error" } }) });
+  try {
+    const stream = createWhisperSttAdapter({ baseUrl: url }).createStream({ format: DICTATION_FORMAT, context: { language: "auto", lexicalContext: "hello" } });
+    stream.push(new Uint8Array([1]));
+    assert.equal(await stream.finalize(), "без підказки");
+    assert.equal(seen.length, 2);
+    assert.equal(promptField(seen[0]!.body), "hello");
+    assert.equal(promptField(seen[1]!.body), undefined);
+  } finally {
+    server.close();
+  }
+});
+
+test("whisper HTTP error names the provider's reason and masks key-shaped text", async () => {
+  const { server, url, seen } = await stubServer(() => ({
+    status: 400,
+    body: JSON.stringify({ error: { message: "file is too short (key gsk_abcdefghijklmnop)" } }),
+  }));
+  try {
+    const stream = createWhisperSttAdapter({ baseUrl: url }).createStream({ format: DICTATION_FORMAT });
+    stream.push(new Uint8Array([1]));
+    await assert.rejects(() => stream.finalize(), (error: Error) => {
+      assert.equal(error.message, "speech-to-text server returned HTTP 400: file is too short (key [redacted])");
+      return true;
+    });
+    assert.equal(seen.length, 1, "no prompt, so no retry");
+  } finally {
+    server.close();
+  }
+});
+
 test("dictation service adapter provider flips capability without recreation", () => {
   let adapter: SttAdapter | null = null;
   const svc = createDictationService({ adapter: () => adapter, unavailableReason: "not configured" });

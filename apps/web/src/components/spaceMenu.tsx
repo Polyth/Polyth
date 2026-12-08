@@ -77,7 +77,9 @@ export function SpaceGlyph({ space, className, bare = false }: {
       style={color ? { "--space-mark-fill": color } as CSSProperties : undefined}
       aria-hidden="true"
     >
-      {initial}
+      {/* SVG text is not snapped to the pixel grid as HTML text is, so the
+          letter keeps the ring's centre at any offset (styles.css). */}
+      <svg className="space-mark-letter"><text x="50%" y="50%" textAnchor="middle">{initial}</text></svg>
     </span>
   );
   return (

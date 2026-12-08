@@ -22,7 +22,7 @@ import { useTimelineProjectId, useTimelineSessionId } from "../timelineSession.t
 import { tr } from "../i18n/index.ts";
 import MessageActionBar, { useActionConfirmation, type MessageActionDef } from "./MessageActionBar.tsx";
 import { MESSAGE_ACTION_ICONS, messageActionName } from "./messageActionCatalog.ts";
-import { startSessionFromText } from "./chatActionHandoffs.ts";
+import { startSessionFromMessage } from "./chatActionHandoffs.ts";
 import { useMessagePin } from "./messagePin.ts";
 
 const unavailableReason = (availability?: ActionAvailability): string | undefined =>
@@ -114,7 +114,7 @@ export default function MessageQuickActions({
       label: tr("messageActions.startSessionFromPrompt"),
       menuLabel: messageActionName("session"),
       run: () => {
-        if (startSessionFromText(projectId, message.text)) confirm("session");
+        if (startSessionFromMessage(projectId, { role: "user", text: message.text })) confirm("session");
       },
     });
   }

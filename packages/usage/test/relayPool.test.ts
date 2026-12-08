@@ -6,6 +6,7 @@ register("./tsxHooks.mjs", import.meta.url);
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { RelayPoolCard, relayPoolSentence } = await import("../widgets/usage/RelayPoolCard.tsx");
+const { placeRelayBlocks, relayBlockId } = await import("../widgets/usage/limitsModel.ts");
 const { relayBadgeFor, nextRefill, includedMembers, relayMemberHarnesses, withDefaultName } = await import("../widgets/usage/relayClient.ts");
 
 const now = new Date(2026, 10, 25, 12, 0).getTime();
@@ -69,4 +70,53 @@ test("the family's own login reads Default in the pool", () => {
   const named = withDefaultName(input);
   assert.equal(named.members.find((member) => member.harnessId === "claude")?.name, "Default");
   assert.equal(named.members.find((member) => member.harnessId === "claude-iryna")?.name, input.members.find((member) => member.harnessId === "claude-iryna")?.name);
+});
+
+test("a Relay's card sits above its first account until it is moved, then at its saved place", () => {
+  const sources = ["codex", "claude", "claude-iryna", "gemini"];
+  const relays = [{ id: relayBlockId("Claude-Relay"), members: ["claude-iryna", "claude"] }];
+  assert.equal(relays[0]!.id, "relay:claude-relay");
+  assert.deepEqual(placeRelayBlocks(sources, relays), ["codex", "relay:claude-relay", "claude", "claude-iryna", "gemini"]);
+  // No account reported yet: the card leads the list.
+  assert.deepEqual(placeRelayBlocks(sources, [{ id: "relay:x", members: [] }]), ["relay:x", ...sources]);
+  // Saved below every source.
+  assert.deepEqual(
+    placeRelayBlocks(sources, relays, [...sources, "relay:claude-relay"]),
+    [...sources, "relay:claude-relay"],
+  );
+  // Saved between two sources.
+  assert.deepEqual(
+    placeRelayBlocks(sources, relays, ["codex", "claude", "relay:claude-relay", "claude-iryna", "gemini"]),
+    ["codex", "claude", "relay:claude-relay", "claude-iryna", "gemini"],
+  );
+});
+
+test("several Relays each start beside their own accounts and each can be saved anywhere", () => {
+  const sources = ["codex", "codex-work", "claude", "claude-max", "gemini"];
+  const relays = [
+    { id: relayBlockId("claude-relay"), members: ["claude", "claude-max"] },
+    { id: relayBlockId("codex-relay"), members: ["codex-work", "codex"] },
+  ];
+  assert.deepEqual(
+    placeRelayBlocks(sources, relays),
+    ["relay:codex-relay", "codex", "codex-work", "relay:claude-relay", "claude", "claude-max", "gemini"],
+  );
+  // One Relay moved to the end, the other above it: both read back from the saved order.
+  const saved = ["codex", "codex-work", "claude", "claude-max", "gemini", "relay:claude-relay", "relay:codex-relay"];
+  assert.deepEqual(placeRelayBlocks(sources, relays, saved), saved);
+});
+
+test("a signed-out account says so and draws no fill", () => {
+  const signedOut = {
+    ...(relay as object),
+    members: [
+      { harnessId: "claude", name: "Claude Code", included: true, position: 1, state: "now", tightest: { label: "5h", remaining: 0.5 } },
+      { harnessId: "claude-iryna", name: "Claude Code · Iryna", included: true, position: 2, state: "skipped", reason: "signed-out", tightest: { label: "5h", remaining: 0.9 } },
+    ],
+  } as never;
+  const html = renderToStaticMarkup(createElement(RelayPoolCard, { relay: signedOut, now }));
+  const row = html.slice(html.indexOf('data-member="claude-iryna"'));
+  assert.match(row, /signed out/);
+  assert.doesNotMatch(row, /90% left|inline-size/);
+  assert.doesNotMatch(row, /data-unknown/);
 });

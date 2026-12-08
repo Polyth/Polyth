@@ -357,6 +357,7 @@ export const fr: UsageMessages = {
   "usage.relayNow": "maintenant",
   "usage.relayNext": "ensuite",
   "usage.relayNoReading": "aucune mesure",
+  "usage.relaySignedOut": "déconnecté",
   "usage.relayRefills": "réinitialisation {time}",
   "usage.relayBadge": "Relay n° {n}",
   "usage.relayBadgeNow": "Relay n° {n} · maintenant",
@@ -366,5 +367,4 @@ export const fr: UsageMessages = {
   "usage.relaySentenceRefill": "{name} se réinitialise {time}",
   "usage.relaySentenceNoRefill": "Aucun compte n’a de marge pour l’instant",
   "usage.relaySentenceAllOut": "Tous les comptes sont à court de limite",
-  "usage.relaySingle": "Relay a besoin de deux comptes pour tourner.",
 };

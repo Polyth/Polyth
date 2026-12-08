@@ -73,6 +73,7 @@ export const fr: OrchestrationMessages = {
   "orchestration.now.agentText": "Ce que voit l'agent",
   "orchestration.now.agentTextCopy": "Copier",
   "orchestration.now.refresh": "Actualiser",
+  "orchestration.now.loadError": "Impossible de charger l’état actuel des modèles",
   "orchestration.now.updated": "Mis à jour {time}",
   "orchestration.now.emptyTitle": "Aucun modèle à classer pour l'instant",
   "orchestration.now.emptyBody": "Mettez des modèles en favori dans le sélecteur de modèle d'un chat, ou utilisez-en — ils apparaissent ici.",

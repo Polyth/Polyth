@@ -299,8 +299,20 @@ export default function AttachmentPreview({
     return () => content.removeEventListener("keydown", onKeyDown);
   }, [modeOn]);
 
+  // Centre the current thumbnail by scrolling the strip alone. scrollIntoView
+  // would also scroll every ancestor, and right after a swipe the incoming
+  // slide still sits a full width off the edge, so the clipped dialog had
+  // overflow to scroll into: the whole viewer slid sideways and stayed there
+  // (a thumbnail the strip could not centre by itself, one near the end or
+  // in a strip too short to scroll, pushed the rest onto the dialog).
   useEffect(() => {
-    strip.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    const row = strip.current;
+    const thumb = row?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!row || !thumb) return;
+    const rowBox = row.getBoundingClientRect();
+    const thumbBox = thumb.getBoundingClientRect();
+    const offset = thumbBox.left + thumbBox.width / 2 - (rowBox.left + row.clientLeft + row.clientWidth / 2);
+    if (Math.abs(offset) >= 1) row.scrollBy?.({ left: offset });
   }, [index]);
 
   const go = (target: number, dir: "prev" | "next", bySwipe = false) => {

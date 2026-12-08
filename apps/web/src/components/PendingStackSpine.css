@@ -12,13 +12,18 @@
   justify-content: flex-end;
 }
 
-/* The fold-all tab: a small pill of the card's own material centred on the
-   composer card's top edge, half in the lane the card leaves above itself
-   for it, half over the card's own top padding. It belongs to the card, so
-   it stands in one place whatever line is on top, folded or open, and no
-   line's own chevron ever moves for it. */
+/* The fold-all tab: a coin centred on the composer card's top edge, half in
+   the lane the card leaves above itself for it, half over the card's own top
+   padding. It belongs to the card, so it stands in one place whatever line is
+   on top, folded or open, and no line's own chevron ever moves for it.
+   The coin wears the card's surface: its material on a solid base of the
+   same material, its edge as the ring and its rim highlight. Solid, it covers
+   the card's edge (border, rim, any theme's top line) where it stands, so the
+   edge runs into its ring and nothing shows through it. A look whose card is
+   not the glass material gives the base (--pending-stack-tab-base) and the
+   ring (shellLooks.css). */
 .composer-card:has(> .pending-stack-tab) {
-  --pending-stack-tab-h: 20px;
+  --pending-stack-tab-h: 24px;
   --composer-stack-gap: calc(var(--pending-stack-tab-h) / 2 + var(--space-1));
 }
 .pending-stack-tab {
@@ -30,36 +35,42 @@
   translate: -50% -50%;
   display: block;
   box-sizing: border-box;
-  inline-size: calc(var(--pending-stack-tab-h) * 1.8);
+  inline-size: var(--pending-stack-tab-h);
   block-size: var(--pending-stack-tab-h);
-  padding: 0;
-  /* A piece of the card, never a plate of its own: the card's edge, fill and
-     glass, whatever the theme, Transparency setting or focus paints there,
-     and no shadow of its own. Over a see-through card the tab is the same
-     see-through glass, so a wallpaper shows through both alike; the card's
-     top edge under it is lost in that glass and the doubled fill. A flat
-     look, whose card is no slab, backs the tab with its canvas instead
-     (shellLooks.css). */
-  border: inherit;
-  border-radius: var(--radius-island);
+  border: 1px solid;
+  border-color: inherit;
+  border-radius: 50%;
   background: inherit;
-  -webkit-backdrop-filter: inherit;
-  backdrop-filter: inherit;
-  /* The plate is the button's: a press on its rim is the button's too. */
-  pointer-events: none;
+  background-color: var(--pending-stack-tab-base, var(--material-glass-strong));
+  background-clip: border-box;
+  box-shadow: var(--material-glass-highlight);
+}
+/* Borderless clears every border but keeps the card's contour: the ring is
+   that contour. */
+@layer appearance {
+  body[data-hide-borders="true"] .pending-stack-tab { border-color: inherit; }
 }
 .pending-stack-tab > .ui-icon-btn {
-  inline-size: 100%;
-  block-size: 100%;
+  position: absolute;
+  inset: -1px;
   border: 0;
-  border-radius: inherit;
+  border-radius: 50%;
   color: var(--muted);
-  pointer-events: auto;
 }
 .pending-stack-tab > .ui-icon-btn::after {
-  inline-size: calc(100% + 2px);
-  block-size: calc(100% + 2px);
+  inline-size: 100%;
+  block-size: 100%;
 }
+/* One chevron pointing where the lines go: down onto the card to fold them,
+   up to open them. Between the two it folds flat and opens the other way, as
+   the lines do, never turning on its side. */
+.pending-stack-tab > .ui-icon-btn svg {
+  inline-size: 14px;
+  block-size: 14px;
+  stroke-width: 2.25;
+  transition: scale var(--motion-surface) var(--motion-ease);
+}
+.pending-stack-tab > .ui-icon-btn[aria-expanded="false"] svg { scale: 1 -1; }
 @media (hover: hover) {
   .pending-stack-tab > .ui-icon-btn:hover:where(:not(:disabled)) { color: var(--text); }
 }

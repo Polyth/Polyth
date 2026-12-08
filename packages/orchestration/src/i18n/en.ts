@@ -75,6 +75,7 @@ export const en = {
   "orchestration.now.agentText": "What the agent sees",
   "orchestration.now.agentTextCopy": "Copy",
   "orchestration.now.refresh": "Refresh",
+  "orchestration.now.loadError": "Could not load live model status",
   "orchestration.now.updated": "Updated {time}",
   "orchestration.now.emptyTitle": "No models to rank yet",
   "orchestration.now.emptyBody": "Star models in a chat's model picker, or use some — they appear here.",

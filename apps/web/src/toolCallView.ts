@@ -37,9 +37,22 @@ export interface McpCall {
   args: JsonObject;
 }
 
-export type McpIcon =
-  | "plan" | "session" | "brain" | "globe" | "file" | "shield" | "home"
-  | "usage" | "chat" | "plug" | "search" | "check" | "github" | "events";
+/** The glyph an agent's action step is drawn with (`components/ExecutionIcon.tsx`
+ *  maps each to one icon). Named by what the step is, never by the picture. */
+export type ActionGlyph =
+  // native steps
+  | "shell" | "read" | "edit" | "create" | "delete" | "move" | "search"
+  | "web" | "webSearch" | "browser" | "mcp" | "subagent" | "test" | "git"
+  | "image" | "tool" | "code"
+  // the agent's own books
+  | "plan" | "planMode" | "ask" | "skill" | "think" | "loadTools"
+  | "watch" | "stopTask" | "output" | "wakeUp" | "wait"
+  // Polyth tools and services
+  | "chat" | "send" | "peer" | "memory" | "credential" | "vault" | "monitoring"
+  | "home" | "mail" | "calendar" | "drive" | "trackerTask" | "agents" | "markers"
+  | "workflow" | "package" | "publish" | "pullRequest" | "link" | "voice" | "apps"
+  | "creative" | "project" | "space" | "api" | "system" | "permission" | "queue"
+  | "help" | "find" | "github";
 
 export interface McpField {
   label: string;
@@ -73,7 +86,11 @@ export interface McpCallView {
   activeTitle: string;
   /** Collapsed-row detail. */
   preview: string;
-  icon: McpIcon;
+  icon: ActionGlyph;
+  /** Set when the icon and the preview already say what the call did (a web
+   *  search and its query, a page and its address). A line that draws the
+   *  icon then leaves the title out; one with no icon says this one word. */
+  brief?: ActionWords;
   /** Text the call carried (a message sent, a memory saved). */
   message?: { label: string; text: string };
   /** Readable request arguments not already said by title/preview/message. */
@@ -640,6 +657,24 @@ const CONTROL_TITLES: Readonly<Record<string, ActionKey>> = {
   help: "toolcall.control.help",
 };
 
+/** What a control action is about: a chat, an agent or model, a project... */
+function controlGlyph(action: string): ActionGlyph {
+  if (action === "session.send") return "send";
+  const area = action.split(".")[0];
+  switch (area) {
+    case "agent": case "catalog": case "model": case "backend": case "harness": return "agents";
+    case "project": return "project";
+    case "space": return "space";
+    case "package": return "package";
+    case "api": return "api";
+    case "system": return "system";
+    case "permission": return "permission";
+    case "queue": return "queue";
+    case "capabilities": case "help": return "help";
+    default: return "chat";
+  }
+}
+
 function sessionLabel(id: string | undefined, context: McpDescribeContext): string | undefined {
   if (!id) return undefined;
   return context.sessionTitle?.(id);
@@ -669,7 +704,7 @@ function describeControl(call: McpCall, value: JsonValue | undefined, context: M
   return {
     ...titled(words),
     preview,
-    icon: "session",
+    icon: controlGlyph(action),
     ...(text && action !== "api.request" ? { message: { label: action === "session.send" ? tr("composer.message") : tr("settings.pages.prompt"), text } } : {}),
     request: fieldsOf(parameters, skip, 6),
     // A send only acknowledges delivery; the message above is the content.
@@ -687,7 +722,7 @@ function describePeer(call: McpCall, value: JsonValue | undefined, context: McpD
     return {
       ...titled(kind ? actionWords("toolcall.sharedKind", { kind: humanizeName(kind).toLowerCase() }) : actionWords("toolcall.sharedUpdate")),
       preview: firstLine(content, 84) || target || "",
-      icon: "chat",
+      icon: "peer",
       ...(content ? { message: { label: target ? tr("toolcall.toTarget", { target }) : tr("toolcall.update"), text: content } } : {}),
       request: [],
       result: [],
@@ -697,7 +732,7 @@ function describePeer(call: McpCall, value: JsonValue | undefined, context: McpD
   return {
     ...titled(action === "session.observations" ? actionWords("toolcall.readUpdates") : actionWords("toolcall.peer")),
     preview: [target, total === undefined ? undefined : total === 0 ? tr("toolcall.noNewUpdates") : count(total, "update")].filter(Boolean).join(" · "),
-    icon: "chat",
+    icon: "peer",
     request: [],
     result: mcpResultBodies(value, tr("toolcall.noNewUpdates")),
   };
@@ -711,7 +746,7 @@ function describeMemory(tool: string, call: McpCall, value: JsonValue | undefine
     return {
       ...titled(actionWords("toolcall.memorySearch")),
       preview: [query && quoted(query), total === undefined ? undefined : count(total, "result")].filter(Boolean).join(" · "),
-      icon: "brain",
+      icon: "memory",
       request: fieldsOf(call.args, new Set(["query"]), 4),
       result: mcpResultBodies(value, tr("toolcall.nothingRemembered")),
     };
@@ -722,7 +757,7 @@ function describeMemory(tool: string, call: McpCall, value: JsonValue | undefine
     return {
       ...titled(actionWords("toolcall.savedToMemory")),
       preview: title ? oneLine(title, 84) : firstLine(body, 84),
-      icon: "brain",
+      icon: "memory",
       ...(body ? { message: { label: title || tr("toolcall.memory"), text: body } } : {}),
       request: fieldsOf(call.args, new Set(["title", "body", "content"]), 3),
       result: [],
@@ -732,7 +767,7 @@ function describeMemory(tool: string, call: McpCall, value: JsonValue | undefine
   return {
     ...titled(verb === "get" ? actionWords("toolcall.openedMemory") : verb === "feedback" ? actionWords("toolcall.memoryFeedback") : actionWords("toolcall.usedTool", { tool: humanizeName(`memory ${verb}`) })),
     preview: memoryTitle ? oneLine(memoryTitle, 84) : str(call.args.rating) ?? "",
-    icon: "brain",
+    icon: "memory",
     request: fieldsOf(call.args, new Set(["id", "memoryId"]), 4),
     result: mcpResultBodies(value),
   };
@@ -760,8 +795,9 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     const total = resultTotal(value);
     return {
       ...titled(actionWords("toolcall.webSearch")),
+      brief: actionWords("execution.action.searched"),
       preview: [query && quoted(query), total === undefined ? undefined : count(total, "result")].filter(Boolean).join(" · "),
-      icon: "globe",
+      icon: "webSearch",
       request: [],
       result: mcpResultBodies(value, tr("toolcall.noResults")),
     };
@@ -777,8 +813,9 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     const body = text !== undefined && split >= 0 ? text.slice(split).trim() : undefined;
     return {
       ...titled(actionWords("toolcall.readWebPage")),
+      brief: actionWords("execution.action.read"),
       preview: [pageTitle ? oneLine(pageTitle, 72) : undefined, host].filter(Boolean).join(" · "),
-      icon: "globe",
+      icon: "web",
       request: page ? [{ label: tr("toolcall.page"), value: page, ...(isHref(page) ? { href: page } : {}) }] : [],
       result: body !== undefined
         ? body ? [{ kind: "text", text: body }] : [{ kind: "empty", text: tr("toolcall.noReadableText") }]
@@ -791,8 +828,9 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     const text = typeof value === "string" ? value.replace(/^polyth:\/\/\S+ lines \d+-\d+ of \d+\s*/, "") : undefined;
     return {
       ...titled(actionWords(cached ? "toolcall.readSavedResult" : "toolcall.readFile")),
+      ...(cached ? {} : { brief: actionWords("execution.action.read") }),
       preview: cached ? tr("toolcall.earlierToolOutput") : path,
-      icon: "file",
+      icon: "read",
       request: [],
       result: text !== undefined ? mcpResultBodies(mcpResultValue(text)) : mcpResultBodies(value),
     };
@@ -801,7 +839,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     return {
       ...titled(actionWords("toolcall.credentialRequest")),
       preview: "",
-      icon: "shield",
+      icon: "credential",
       request: fieldsOf(call.args, new Set(["kind"]), 4),
       result: mcpResultBodies(value),
     };
@@ -811,9 +849,19 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     return {
       ...titled(actionWords("toolcall.checkedVault")),
       preview: total === undefined ? tr("toolcall.savedCredentials") : count(total, "savedCredential"),
-      icon: "shield",
+      icon: "vault",
       request: [],
       result: mcpResultBodies(value, tr("toolcall.noSavedCredentials")),
+    };
+  }
+  if (tool === "polyth_credential_vault_run") {
+    // The command shows in the request; the purpose says why it ran.
+    return {
+      ...titled(actionWords("toolcall.credentialRun")),
+      preview: oneLine(str(call.args.purpose) ?? str(call.args.command) ?? "", 84),
+      icon: "credential",
+      request: fieldsOf(call.args, new Set(["purpose"]), 4),
+      result: mcpResultBodies(value),
     };
   }
   if (tool === "monitoring_read") {
@@ -821,7 +869,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     return {
       ...titled(actionWords("toolcall.monitoring")),
       preview: humanizeName(action),
-      icon: "usage",
+      icon: "monitoring",
       request: fieldsOf(call.args, new Set(["action"]), 4),
       result: mcpResultBodies(value),
     };
@@ -832,7 +880,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     return {
       ...titled(inner ? actionWords("toolcall.usedTool", { tool: humanizeName(inner) }) : action === "list" ? actionWords("toolcall.mcpTools") : actionWords("toolcall.usedTool", { tool: humanizeName(action || "MCP") })),
       preview: inner ? tr("toolcall.mcpTool") : "",
-      icon: "plug",
+      icon: "mcp",
       request: fieldsOf(record(call.args.arguments) ?? {}, new Set(), 6),
       result: mcpResultBodies(value),
     };
@@ -861,7 +909,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     return {
       ...titled(actionWords("toolcall.usedService", { service: GOOGLE_SERVICE[google[1]!]! })),
       preview: [humanizeName(action ?? google[2]!), target && oneLine(target, 72)].filter(Boolean).join(" · "),
-      icon: google[1] === "gmail" ? "chat" : google[1] === "calendar" ? "events" : "file",
+      icon: google[1] === "gmail" ? "mail" : google[1] === "calendar" ? "calendar" : "drive",
       request: fieldsOf(call.args, new Set(["action", "query", "subject", "title", "name", "to", "body"]), 5),
       ...(str(call.args.body) ? { message: { label: tr("toolcall.body"), text: str(call.args.body)! } } : {}),
       result: mcpResultBodies(value),
@@ -871,7 +919,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     return {
       ...titled(actionWords(tool === "polyth_tasks" ? "toolcall.linkedTask" : "toolcall.updateLinkedTask")),
       preview: str(call.args.status) ?? str(call.args.comment)?.slice(0, 80) ?? "",
-      icon: "check",
+      icon: "trackerTask",
       ...(str(call.args.comment) ? { message: { label: tr("toolcall.comment"), text: str(call.args.comment)! } } : {}),
       request: fieldsOf(call.args, new Set(["comment", "status"]), 4),
       result: mcpResultBodies(value),
@@ -882,7 +930,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
     return {
       ...titled(actionWords(known)),
       preview: primaryArgument(call.args),
-      icon: "plug",
+      icon: POLYTH_TOOL_GLYPHS[tool] ?? "package",
       request: fieldsOf(call.args, new Set(), 6),
       result: mcpResultBodies(value),
     };
@@ -892,7 +940,7 @@ function describePolyth(call: McpCall, value: JsonValue | undefined, context: Mc
   return {
     ...titled(actionWords("toolcall.usedTool", { tool: packageTool ? humanizeName(packageTool[1]!) : humanizeName(tool.replace(/^polyth_/, "")) })),
     preview: packageTool ? humanizeName(packageTool[2]!) : primaryArgument(call.args),
-    icon: "plug",
+    icon: POLYTH_TOOL_GLYPHS[tool] ?? (/^creative_/.test(tool) ? "creative" : "package"),
     request: fieldsOf(call.args, new Set(), 6),
     result: mcpResultBodies(value),
   };
@@ -912,6 +960,24 @@ const POLYTH_TOOL_TITLES: Readonly<Record<string, ActionKey>> = {
   polyth_git_publish: "toolcall.gitPublish",
   watch_pull_request: "toolcall.watchPullRequest",
   shared_chat: "toolcall.sharedChat",
+};
+
+/** The glyph of a Polyth tool named only by its title, or by none. */
+const POLYTH_TOOL_GLYPHS: Readonly<Record<string, ActionGlyph>> = {
+  polyth_wait: "wait",
+  polyth_agents: "agents",
+  polyth_skills: "skill",
+  polyth_skills_manage: "skill",
+  polyth_session_markers: "markers",
+  polyth_workflow: "workflow",
+  polyth_workflow_manage: "workflow",
+  polyth_packages: "package",
+  polyth_planner: "calendar",
+  polyth_git_publish: "publish",
+  watch_pull_request: "pullRequest",
+  shared_chat: "link",
+  polyth_say: "voice",
+  polyth_apps: "apps",
 };
 
 /** The argument a person would name the call by. */
@@ -944,7 +1010,8 @@ export function describeMcpCall(
       title: described.title ?? fallback.done,
       activeTitle: described.activeTitle ?? fallback.active,
       preview: described.preview ?? "",
-      icon: described.icon ?? "plug",
+      icon: described.icon ?? "package",
+      ...(described.brief ? { brief: described.brief } : {}),
       ...(described.message ? { message: described.message } : {}),
       request: described.request ?? [],
       result: described.result ?? mcpResultBodies(value),
@@ -969,7 +1036,7 @@ export function describeMcpCall(
     ...titled(used),
     preview: [sentence(action), target, total === undefined || target === "" ? undefined : count(total, "result")]
       .filter(Boolean).join(" · "),
-    icon: call.server?.toLowerCase() === "github" ? "github" : /search|find|query/i.test(bareTool) ? "search" : "plug",
+    icon: call.server?.toLowerCase() === "github" ? "github" : /search|find|query/i.test(bareTool) ? "find" : "mcp",
     request: fieldsOf(call.args, new Set(["description"]), 6),
     result: mcpResultBodies(value),
   };

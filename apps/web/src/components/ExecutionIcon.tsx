@@ -1,26 +1,133 @@
 // The glyph of one action step (a command, a file read, a search, an MCP
 // call...). Shared by the chat's action rows and live line, and by package
 // views that present an agent's steps the same way (an agent's live turn).
-import type { ExecutionKind } from "../execution.ts";
-import type { McpIcon } from "../toolCallView.ts";
+// Every glyph is a curated Lucide icon, so steps share one stroke and size;
+// GitHub alone keeps its mark from the legacy set, which Lucide does not ship.
+import type { ComponentType } from "react";
+import type { ActionGlyph } from "../toolCallView.ts";
 import { Icon } from "../icons.tsx";
-import { McpGlyph } from "./ToolCallDetail.tsx";
+import {
+  AppsIcon,
+  AskIcon,
+  AwaitingIcon,
+  BotIcon,
+  BranchIcon,
+  BrainIcon,
+  CalendarIcon,
+  ChatIcon,
+  CloudIcon,
+  CodeIcon,
+  CommandStepIcon,
+  CompassIcon,
+  CreativeStudioIcon,
+  DeleteIcon,
+  FileCreateIcon,
+  FileEditIcon,
+  FileMoveIcon,
+  FindInTextIcon,
+  FlaskIcon,
+  FolderIcon,
+  GlobeIcon,
+  HelpIcon,
+  HomeIcon,
+  ImageIcon,
+  JsonIcon,
+  KeyIcon,
+  LayersIcon,
+  LightbulbIcon,
+  LinkIcon,
+  ListViewIcon,
+  LoadToolsIcon,
+  LockIcon,
+  MailIcon,
+  MonitoringIcon,
+  PackageIcon,
+  PeerIcon,
+  PlanModeIcon,
+  PlugIcon,
+  PullRequestIcon,
+  ReadFileIcon,
+  SearchIcon,
+  SendIcon,
+  ServerIcon,
+  ShieldIcon,
+  SpeakerIcon,
+  StopTaskIcon,
+  TagIcon,
+  TasksIcon,
+  TrackerTaskIcon,
+  UploadIcon,
+  WakeUpIcon,
+  WandIcon,
+  WebSearchIcon,
+  WorkflowIcon,
+  WrenchIcon,
+  type LucideIcon,
+} from "./ui/icons.ts";
 
-export function ExecutionIcon({ kind, image = false, mcp }: { kind: ExecutionKind; image?: boolean; mcp?: McpIcon }) {
-  if (mcp) return <McpGlyph icon={mcp} />;
-  const Glyph = image ? Icon.image
-    : kind === "shell" ? Icon.term
-    : kind === "read" ? Icon.files
-      : kind === "edit" || kind === "write" ? Icon.fileEdit
-        : kind === "create" ? Icon.plus
-          : kind === "delete" ? Icon.trash
-            : kind === "move" ? Icon.branch
-              : kind === "search" ? Icon.search
-                : kind === "web" || kind === "browser" ? Icon.globe
-                  : kind === "mcp" ? Icon.plug
-                    : kind === "subagent" ? Icon.hierarchy
-                      : kind === "test" ? Icon.flask
-                        : kind === "git" ? Icon.branch
-                          : Icon.events;
+const GLYPHS: Readonly<Record<ActionGlyph, LucideIcon | ComponentType>> = {
+  shell: CommandStepIcon,
+  read: ReadFileIcon,
+  edit: FileEditIcon,
+  create: FileCreateIcon,
+  delete: DeleteIcon,
+  move: FileMoveIcon,
+  search: FindInTextIcon,
+  web: GlobeIcon,
+  webSearch: WebSearchIcon,
+  browser: CompassIcon,
+  mcp: PlugIcon,
+  subagent: BotIcon,
+  test: FlaskIcon,
+  git: BranchIcon,
+  image: ImageIcon,
+  tool: WrenchIcon,
+  code: CodeIcon,
+  plan: TasksIcon,
+  planMode: PlanModeIcon,
+  ask: AskIcon,
+  skill: WandIcon,
+  think: LightbulbIcon,
+  loadTools: LoadToolsIcon,
+  watch: MonitoringIcon,
+  stopTask: StopTaskIcon,
+  output: CommandStepIcon,
+  wakeUp: WakeUpIcon,
+  wait: AwaitingIcon,
+  chat: ChatIcon,
+  send: SendIcon,
+  peer: PeerIcon,
+  memory: BrainIcon,
+  credential: KeyIcon,
+  vault: LockIcon,
+  monitoring: MonitoringIcon,
+  home: HomeIcon,
+  mail: MailIcon,
+  calendar: CalendarIcon,
+  drive: CloudIcon,
+  trackerTask: TrackerTaskIcon,
+  agents: BotIcon,
+  markers: TagIcon,
+  workflow: WorkflowIcon,
+  package: PackageIcon,
+  publish: UploadIcon,
+  pullRequest: PullRequestIcon,
+  link: LinkIcon,
+  voice: SpeakerIcon,
+  apps: AppsIcon,
+  creative: CreativeStudioIcon,
+  project: FolderIcon,
+  space: LayersIcon,
+  api: JsonIcon,
+  system: ServerIcon,
+  permission: ShieldIcon,
+  queue: ListViewIcon,
+  help: HelpIcon,
+  find: SearchIcon,
+  github: Icon.github,
+};
+
+export function ExecutionIcon({ glyph, image = false }: { glyph: ActionGlyph; image?: boolean }) {
+  const Glyph = GLYPHS[image ? "image" : glyph];
   return <Glyph />;
 }

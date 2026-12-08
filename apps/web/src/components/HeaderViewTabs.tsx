@@ -1,15 +1,24 @@
 // The header's view tabs (Chat, Canvas, Tasks, Creative Studio…): one
 // customizable rail. Drag a tab (long-press on touch, Alt+←/→ on keyboard) to
 // reorder it; the Customize pencil (Shift or Edit mode) opens the shared rail
-// editor to reorder, hide and bring tabs back. The model is viewTabs.ts.
-import { createElement, useRef, useState } from "react";
+// editor to reorder, hide and bring tabs back. Settings → Appearance opens the
+// same editor (ViewTabsSettingsButton). The model is viewTabs.ts.
+import { createElement, useRef, useState, type RefObject } from "react";
 import { tr } from "../i18n/index.ts";
 import { useRailDragZone } from "../railDrag.ts";
 import { railIconFor } from "../railIcons.ts";
 import type { RailEditorEntry } from "../railEditorModel.ts";
 import { useShellMode } from "../responsiveShell.ts";
-import { CANVAS_TAB_ID, CHAT_TAB_ID, useViewTabs, type ResolvedViewTab, type ViewTabsModel } from "../viewTabs.ts";
-import { ChatIcon, EditIcon, GridViewIcon, IconButton } from "./ui/index.ts";
+import { useShiftArmed } from "../useShiftArmed.ts";
+import {
+  CANVAS_TAB_ID,
+  CHAT_TAB_ID,
+  useViewTabs,
+  viewTabsRailMounted,
+  type ResolvedViewTab,
+  type ViewTabsModel,
+} from "../viewTabs.ts";
+import { Button, ChatIcon, EditIcon, GridViewIcon, IconButton } from "./ui/index.ts";
 import ResponsiveOverlay from "./ui/ResponsiveOverlay.tsx";
 import RailEditor from "./RailEditor.tsx";
 
@@ -50,8 +59,11 @@ function ViewTabsEditor({ model }: { model: ViewTabsModel }) {
   );
 }
 
-function CustomizeViewTabsButton({ model }: { model: ViewTabsModel }) {
-  const [open, setOpen] = useState(false);
+function CustomizeViewTabsButton({ model, open, setOpen }: {
+  model: ViewTabsModel;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const label = tr("raileditor.customizeZone", { zone: tr("raileditor.zoneViewTabs") });
   return (
@@ -65,29 +77,65 @@ function CustomizeViewTabsButton({ model }: { model: ViewTabsModel }) {
         label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setOpen(!open)}
       />
-      <ResponsiveOverlay
-        open={open}
-        onClose={() => setOpen(false)}
-        title={label}
-        anchorRef={anchorRef}
-        align="start"
-        side="down"
-        phone="sheet"
-        sheetSize="tall"
-        className="rail-editor-overlay"
-      >
-        <ViewTabsEditor model={model} />
-      </ResponsiveOverlay>
+      <ViewTabsOverlay model={model} open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} />
     </>
   );
 }
 
-/** `editing` keeps the rail mounted with a single tab so its pencil can
- *  bring the others back; otherwise a lone tab is no choice and is omitted. */
+function ViewTabsOverlay({ model, open, onClose, anchorRef }: {
+  model: ViewTabsModel;
+  open: boolean;
+  onClose: () => void;
+  anchorRef: RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <ResponsiveOverlay
+      open={open}
+      onClose={onClose}
+      title={tr("raileditor.customizeZone", { zone: tr("raileditor.zoneViewTabs") })}
+      anchorRef={anchorRef}
+      align="start"
+      side="down"
+      phone="sheet"
+      sheetSize="tall"
+      className="rail-editor-overlay"
+    >
+      <ViewTabsEditor model={model} />
+    </ResponsiveOverlay>
+  );
+}
+
+/** Settings' way into the same editor: it stays reachable when every tab is
+ *  hidden and the header draws no rail, and on touch, which has no pencil. */
+export function ViewTabsSettingsButton({ label }: { label: string }) {
+  const model = useViewTabs();
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button
+        ref={anchorRef}
+        size="sm"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {label}
+      </Button>
+      <ViewTabsOverlay model={model} open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} />
+    </>
+  );
+}
+
+/** A lone tab is no choice and is omitted. Edit mode, a held Shift (while
+ *  some tab is hidden) and an open editor keep the rail mounted with that one
+ *  tab, so its pencil can bring the others back. */
 export default function HeaderViewTabs({ editing }: { editing: boolean }) {
   const model = useViewTabs();
+  const [open, setOpen] = useState(false);
+  const shift = useShiftArmed();
   const drawn = model.tabs.filter((tab) => tab.drawn);
   const byDragId = new Map(drawn.map((tab) => [dragIdOf(tab.id), tab]));
   const drag = useRailDragZone({
@@ -99,7 +147,7 @@ export default function HeaderViewTabs({ editing }: { editing: boolean }) {
     canLeave: () => false,
     commit: (order) => model.reorder(order.map(tabIdOf)),
   });
-  if (drawn.length < 2 && !editing) return null;
+  if (!viewTabsRailMounted(model.tabs, { editing, editorOpen: open, shiftHeld: shift })) return null;
   return (
     <div className="workspace-mode-switch-zone customize-zone">
       <div
@@ -128,7 +176,7 @@ export default function HeaderViewTabs({ editing }: { editing: boolean }) {
           );
         })}
       </div>
-      <CustomizeViewTabsButton model={model} />
+      <CustomizeViewTabsButton model={model} open={open} setOpen={setOpen} />
     </div>
   );
 }

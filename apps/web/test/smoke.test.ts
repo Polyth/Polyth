@@ -928,7 +928,7 @@ test("setUiSettings persists and applies visual data attributes", () => {
     },
   });
 
-  setUiSettings({ density: "compact", fontSize: "s", rounding: 10, chatWidth: "wide" });
+  setUiSettings({ density: "compact", fontSize: "s", cornerRounding: 10, chatWidth: "wide" });
   // Exact set on purpose: a visual preference that publishes a data attribute
   // without appearing here has no guard against being silently dropped.
   assert.deepEqual(dataset, {
@@ -948,7 +948,9 @@ test("setUiSettings persists and applies visual data attributes", () => {
     topRailSurface: UI_DEFAULTS.topRailSurface,
   });
   assert.deepEqual(parseUiSettings(values.get(UI_SETTINGS_KEY) ?? null), getUiSettings());
-  assert.equal(styles.get("--corner-radius-scale"), "2.25", "the last notch is one even step past the default");
+  assert.equal(styles.get("--corner-radius-scale"), "1.8", "past the middle notch a style keeps its own radii as the base");
+  assert.equal(styles.get("--corner-full"), "1", "the last notch is the fully rounded shape");
+  assert.equal(getUiSettings().rounding, 10, "an older shell is given the closest value on its own scale");
   assert.equal(styles.has("--corner-max"), false, "no separate last-notch geometry jumps past the curve");
   assert.equal(styles.has("--radius-control"), false, "semantic radii derive from the shared scale");
 
@@ -956,7 +958,13 @@ test("setUiSettings persists and applies visual data attributes", () => {
   assert.equal(getUiSettings().thinkingDisplayMode, "collapsed", "ungrouped actions cannot contain Thinking blocks");
   setUiSettings({ actionGrouping: "grouped", thinkingDisplayMode: "collapsed" });
 
-  setUiSettings({ rounding: 0 });
+  // An older shell's value still moves the shape: 7 there drew what 3 draws.
+  setUiSettings({ rounding: 7 });
+  assert.equal(getUiSettings().cornerRounding, 3);
+  assert.equal(styles.get("--corner-radius-scale"), "1.08");
+  assert.equal(styles.get("--corner-full"), "0");
+  setUiSettings({ cornerRounding: 0 });
+  assert.equal(getUiSettings().rounding, 0);
   assert.equal(styles.get("--corner-radius-scale"), "0");
   assert.equal(styles.has("--radius-control"), false);
 

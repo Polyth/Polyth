@@ -73,6 +73,7 @@ export const zhCN: OrchestrationMessages = {
   "orchestration.now.agentText": "代理看到的内容",
   "orchestration.now.agentTextCopy": "复制",
   "orchestration.now.refresh": "刷新",
+  "orchestration.now.loadError": "无法加载模型的当前状态",
   "orchestration.now.updated": "更新于 {time}",
   "orchestration.now.emptyTitle": "还没有可排序的模型",
   "orchestration.now.emptyBody": "在聊天的模型选择器中收藏模型，或使用一些模型——它们会出现在这里。",

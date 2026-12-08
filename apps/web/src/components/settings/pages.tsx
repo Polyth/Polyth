@@ -72,6 +72,7 @@ import { Badge, Button, IconButton, Popover, ProjectPicker, Select, TextInput, T
 import { useShellMode } from "../../responsiveShell.ts";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, DeleteIcon, EditIcon, PlusIcon, SearchIcon } from "../ui/icons.ts";
 import { BackgroundPicker } from "../BackgroundPicker.tsx";
+import { ViewTabsSettingsButton } from "../HeaderViewTabs.tsx";
 import { AppearanceThemePicker, useAppearanceThemeId } from "./AppearanceThemePicker.tsx";
 import { APPEARANCE_THEMES } from "../../appearanceThemes.ts";
 import ProjectAppearanceDialogCore from "../ProjectAppearanceDialogCore.tsx";
@@ -1125,12 +1126,12 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
         </Row>
         <Row label={tr("settings.pages.cornerRounding")} hint={tr("settings.pages.cornerRoundingHint")} itemId="appearance.rounding">
           <SizeStepper
-            value={ui.rounding}
+            value={ui.cornerRounding}
             min={0}
             max={10}
             label={tr("settings.pages.cornerRounding")}
             unit=""
-            onChange={(rounding) => setUiSettings({ rounding })}
+            onChange={(cornerRounding) => setUiSettings({ cornerRounding })}
           />
         </Row>
       </Section>
@@ -1210,6 +1211,13 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
           ]} onChange={(density) => { setUiSettings({ density }); updateSettings({ density }); }} />
         </Row>
         {blocksOnDevice([railsBlock], device)}
+        {/* The header's own pencil disappears with its last hidden tab and on
+            touch; this row is the way back to the same editor. */}
+        {device !== "phone" && (
+          <Row label={tr("raileditor.zoneViewTabs")} hint={tr("settings.pages.viewTabsHint")} itemId="appearance.viewTabs">
+            <ViewTabsSettingsButton label={tr("settings.pages.viewTabsCustomize")} />
+          </Row>
+        )}
       </Section>
       {blocksOnDevice([tabletBlock], device)}
       {showAppearanceSync && (

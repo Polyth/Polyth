@@ -454,6 +454,7 @@ export const uk: UsageMessages = {
   "usage.relayNow": "зараз",
   "usage.relayNext": "далі",
   "usage.relayNoReading": "немає даних",
+  "usage.relaySignedOut": "вийшов з акаунта",
   "usage.relayRefills": "скидання {time}",
   "usage.relayBadge": "Relay №{n}",
   "usage.relayBadgeNow": "Relay №{n} · зараз",
@@ -463,5 +464,4 @@ export const uk: UsageMessages = {
   "usage.relaySentenceRefill": "{name} — скидання {time}",
   "usage.relaySentenceNoRefill": "Зараз жоден акаунт не має запасу",
   "usage.relaySentenceAllOut": "Усі акаунти вичерпали ліміт",
-  "usage.relaySingle": "Relay потребує двох акаунтів для ротації.",
 };

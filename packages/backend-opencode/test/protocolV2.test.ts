@@ -590,6 +590,57 @@ test("V2 completed assistant history closes a stale running status", async () =>
     "running", "a completed tool-only message may precede the final answer");
 });
 
+test("V2 reconcile between two steps of one run is not terminal evidence", async () => {
+  // Production 2026-12-07: a quiet-turn reconcile landed in the ~70 ms gap
+  // after a step that ended in tool calls, while the active map no longer
+  // named the session. Reading it as idle closed a live turn; OpenCode ran ten
+  // more steps that the chat never showed.
+  let active: Record<string, unknown> = {};
+  let messages: unknown[] = [
+    { id: "user-1", type: "user", text: "fix it", time: { created: 1 } },
+    { id: "assistant-1", type: "assistant", finish: "tool-calls", time: { created: 2, completed: 3 },
+      content: [
+        { type: "text", text: "Running the capture now." },
+        { type: "tool", id: "tool-1", name: "shell", state: { status: "completed", input: {}, content: [] } },
+      ] },
+  ];
+  const fake = transportDouble({
+    query: (path) => {
+      if (path.includes("/message?")) return httpResponse({ data: messages, cursor: {} });
+      if (path.startsWith("/api/session/active?")) return httpResponse({ data: active });
+      if (path.includes("/permission?") || path.includes("/form?")) return httpResponse({ data: [] });
+      if (path.includes("/todo?")) return httpResponse({ data: [] });
+      if (path.startsWith("/api/session/ses_steps?")) return httpResponse({ data: { id: "ses_steps" } });
+      throw new Error(`unexpected query ${path}`);
+    },
+  });
+  const adapter = createV2ProtocolAdapter({ transport: fake.transport, endpoint });
+  assert.equal((await adapter.reconcile({ ...binding("ses_steps"), reconciliationOrdinal: 1 })).state.value,
+    "unknown", "a step that ended in tool calls is mid-run, even with the active map empty");
+
+  active = { ses_steps: { type: "running" } };
+  assert.equal((await adapter.reconcile({ ...binding("ses_steps"), reconciliationOrdinal: 2 })).state.value,
+    "running", "a completed tool-calls step never overrides a running status");
+
+  active = {};
+  messages = [
+    ...messages,
+    { id: "assistant-2", type: "assistant", finish: "stop", time: { created: 4, completed: 5 },
+      content: [{ type: "text", text: "Done." }] },
+  ];
+  assert.deepEqual((await adapter.reconcile({ ...binding("ses_steps"), reconciliationOrdinal: 3 })).state, {
+    value: "idle", watermark: "5",
+    comparison: { domain: "v2-history:assistant-completed", order: 5 },
+  }, "the final answer of the run is terminal");
+
+  messages = [
+    ...messages.slice(0, 2),
+    { id: "idle-1", type: "idle", outcome: "succeeded", time: { created: 6 } },
+  ];
+  assert.equal((await adapter.reconcile({ ...binding("ses_steps"), reconciliationOrdinal: 4 })).state.value,
+    "idle", "OpenCode's own end-of-run marker still settles a run whose last step was tool calls");
+});
+
 test("V2 fork and native command preserve exact released request and history evidence", async () => {
   const sourceRows = [
     { id: "msg_user", type: "user", text: "one", time: { created: 1 } },
@@ -792,6 +843,88 @@ test("V2 history and reconcile never send OpenCode's rejected message limit", as
   for (const path of messageQueries) {
     assert.equal(new URL(path, "http://opencode.test").searchParams.get("limit"), "200");
   }
+});
+
+const settledRunSnapshot = async (rows: unknown[], active: Record<string, unknown> = {}) => {
+  const fake = transportDouble({
+    query: (path) => {
+      if (path.includes("/message?")) return httpResponse({ data: rows, cursor: {} });
+      if (path.startsWith("/api/session/active?")) return httpResponse({ data: active });
+      if (path.startsWith("/api/session/ses_stopped/todo?")) return httpResponse({ message: "not available" }, 404);
+      if (path.startsWith("/api/session/ses_stopped/permission?")) return httpResponse({ data: [] });
+      if (path.startsWith("/api/session/ses_stopped/form?")) return httpResponse({ data: [] });
+      if (path.startsWith("/api/session/ses_stopped?")) return httpResponse({ data: { id: "ses_stopped" } });
+      throw new Error(`unexpected query ${path}`);
+    },
+  });
+  const adapter = createV2ProtocolAdapter({ transport: fake.transport, endpoint });
+  return adapter.reconcile({ ...binding("ses_stopped"), reconciliationOrdinal: 1 });
+};
+
+// Rows as OpenCode 2.4.5 stored them for a turn stopped during its first
+// model call: no assistant message was ever written.
+const stoppedBeforeAnswer = [
+  { id: "msg_model", type: "model-switched", time: { created: 10 }, model: { id: "m", providerID: "p" } },
+  { id: "msg_user", type: "user", time: { created: 20 }, text: "hello" },
+  {
+    id: "msg_compaction",
+    type: "compaction",
+    time: { created: 30 },
+    status: "failed",
+    reason: "auto",
+    error: { type: "compaction.interrupted", message: "Compaction was interrupted" },
+  },
+  { id: "msg_idle", type: "idle", time: { created: 40 }, outcome: "interrupted" },
+];
+
+test("V2 reconcile proves idle from the native idle marker of a turn stopped before any answer", async () => {
+  const snapshot = await settledRunSnapshot(stoppedBeforeAnswer);
+  assert.deepEqual(snapshot.state, {
+    value: "idle",
+    watermark: "40",
+    comparison: { domain: "v2-history:assistant-completed", order: 40 },
+  });
+
+  // A selection written afterwards starts nothing.
+  const reselected = await settledRunSnapshot([
+    ...stoppedBeforeAnswer,
+    { id: "msg_model_2", type: "model-switched", time: { created: 50 }, model: { id: "n", providerID: "p" } },
+    { id: "msg_agent", type: "agent-switched", time: { created: 51 }, agent: "build" },
+  ]);
+  assert.equal(reselected.state.value, "idle");
+  assert.equal(reselected.state.watermark, "40");
+});
+
+test("V2 reconcile keeps a stopped session unproven once anything follows its idle marker", async () => {
+  // A newer prompt: its user row is written at admission.
+  const prompted = await settledRunSnapshot([
+    ...stoppedBeforeAnswer,
+    { id: "msg_user_2", type: "user", time: { created: 50 }, text: "again" },
+  ]);
+  assert.deepEqual(prompted.state, { value: "unknown" });
+
+  // A run row of a kind this adapter does not classify is not idle evidence.
+  const unclassified = await settledRunSnapshot([
+    ...stoppedBeforeAnswer,
+    { id: "msg_shell", type: "shell", time: { created: 50 }, command: "sleep 60", status: "running" },
+  ]);
+  assert.deepEqual(unclassified.state, { value: "unknown" });
+
+  // No marker at all, as before.
+  assert.deepEqual((await settledRunSnapshot(stoppedBeforeAnswer.slice(0, 2))).state, { value: "unknown" });
+  // A marker without a usable time carries no ordering evidence.
+  assert.deepEqual((await settledRunSnapshot([
+    ...stoppedBeforeAnswer.slice(0, 3),
+    { id: "msg_idle", type: "idle", time: {}, outcome: "interrupted" },
+  ])).state, { value: "unknown" });
+});
+
+test("V2 reconcile never lets an old idle marker outrank the active-session map", async () => {
+  const running = await settledRunSnapshot(stoppedBeforeAnswer, { ses_stopped: { type: "running" } });
+  assert.deepEqual(running.state, { value: "running" });
+  // Any other entry still means the runtime is using the session.
+  const listed = await settledRunSnapshot(stoppedBeforeAnswer, { ses_stopped: { type: "retry" } });
+  assert.deepEqual(listed.state, { value: "unknown" });
 });
 
 test("released V2 pull identities use the text and reasoning ordinals independently", () => {

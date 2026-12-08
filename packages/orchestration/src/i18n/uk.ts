@@ -73,6 +73,7 @@ export const uk: OrchestrationMessages = {
   "orchestration.now.agentText": "Що бачить агент",
   "orchestration.now.agentTextCopy": "Копіювати",
   "orchestration.now.refresh": "Оновити",
+  "orchestration.now.loadError": "Не вдалося завантажити поточний стан моделей",
   "orchestration.now.updated": "Оновлено {time}",
   "orchestration.now.emptyTitle": "Поки немає моделей для списку",
   "orchestration.now.emptyBody": "Позначте моделі зіркою в обиранні моделі чату або скористайтеся ними — вони з'являться тут.",

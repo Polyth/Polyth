@@ -17,6 +17,23 @@ interface WorkspaceInstructionsPolicy {
   enabled: boolean;
 }
 
+/** One named part of the effective behavior text, in delivery order. */
+export interface BehaviorSection {
+  /** Stable within the text: `custom`, a server section, or a package's
+   *  registration id. */
+  id: string;
+  /** `person` for the editable text, `polyth` for the server, else a package id. */
+  owner: string;
+  title: string;
+  text: string;
+  /** Server-owned default that nothing may leave out. */
+  locked: boolean;
+}
+
+/** A section's own markdown heading, else `fallback`. */
+export const behaviorSectionTitle = (text: string, fallback: string): string =>
+  /^#{1,6}\s+(.+?)\s*$/m.exec(text)?.[1] ?? fallback;
+
 export interface BehaviorService {
   get(): Promise<BehaviorState>;
   put(text: string, expectedRevision: string): Promise<BehaviorState>;
@@ -30,8 +47,11 @@ export interface BehaviorService {
   current(): Promise<{ revision: string; digest: string } | null>;
   /** Decorated model-visible text: the editable text, server-owned sections
    *  (credential boundary, package rules), the privacy default and, unless
-   *  turned off, favorite-subagent routing. */
-  effectiveText(): Promise<string>;
+   *  turned off, favorite-subagent routing. `keep` leaves sections out for
+   *  one projection; a locked section stays whatever it answers. */
+  effectiveText(keep?: (section: BehaviorSection) => boolean): Promise<string>;
+  /** The effective text's parts, unfiltered. */
+  sections(): Promise<BehaviorSection[]>;
 }
 
 const MAX_BYTES = 256 * 1024;
@@ -70,9 +90,9 @@ export function createBehaviorService(opts: {
   policyFile?: string;
   /** Fired after canonical persistence. Projector failure must not roll the file back. */
   onChanged?: () => Promise<void>;
-  /** Server-owned instructions appended at apply/digest time but not exposed
-   *  as editable behavior text. */
-  decorate?(text: string): string;
+  /** Server- and package-owned sections placed after the editable text at
+   *  apply/digest time; never exposed as editable behavior text. */
+  sections?(): BehaviorSection[];
 }): BehaviorService {
   mkdirSync(dirname(opts.file), { recursive: true });
 
@@ -110,10 +130,22 @@ export function createBehaviorService(opts: {
     if (!opts.policyFile) return;
     await atomicWrite(opts.policyFile, `${JSON.stringify(policy, null, 2)}\n`);
   };
-  const effective = async (text: string): Promise<string> => {
-    const sections = [(opts.decorate?.(text) ?? text).trimEnd(), privacyBehaviorSection, longRunningWorkBehaviorSection, shellToolsBehaviorSection];
-    if ((await readPolicy()).enabled) sections.push(favoriteSubagentRoutingSection);
-    return `${sections.filter(Boolean).join("\n\n")}\n`;
+  const serverSection = (id: string, text: string, locked = false): BehaviorSection =>
+    ({ id, owner: "polyth", title: behaviorSectionTitle(text, id), text, locked });
+  const sectionsOf = async (text: string): Promise<BehaviorSection[]> => {
+    const sections: BehaviorSection[] = [
+      { id: "custom", owner: "person", title: "Your global behavior text", text: text.trimEnd(), locked: false },
+      ...(opts.sections?.() ?? []),
+      serverSection("privacy", privacyBehaviorSection, true),
+      serverSection("long-running", longRunningWorkBehaviorSection),
+      serverSection("shell-tools", shellToolsBehaviorSection),
+    ];
+    if ((await readPolicy()).enabled) sections.push(serverSection("delegation-routing", favoriteSubagentRoutingSection));
+    return sections.filter((section) => section.text);
+  };
+  const effective = async (text: string, keep?: (section: BehaviorSection) => boolean): Promise<string> => {
+    const sections = (await sectionsOf(text)).filter((section) => section.locked || !keep || keep(section));
+    return `${sections.map((section) => section.text).join("\n\n")}\n`;
   };
   const apply = async (): Promise<void> => {
     try {
@@ -181,7 +213,8 @@ export function createBehaviorService(opts: {
     },
 
     refresh: apply,
-    effectiveText: async () => effective(await readText()),
+    effectiveText: async (keep) => effective(await readText(), keep),
+    sections: async () => sectionsOf(await readText()),
 
     async current(): Promise<{ revision: string; digest: string } | null> {
       const text = await effective(await readText());
@@ -196,7 +229,7 @@ export function createBehaviorService(opts: {
  *  throwing section drops only itself, never the global behavior text. */
 export function createBehaviorSectionRegistry(): {
   registry(changed: () => Promise<void>): ServerBehaviorSectionRegistry;
-  sections(): string[];
+  sections(): BehaviorSection[];
 } {
   const sections = new Map<string, () => string>();
   return {
@@ -219,7 +252,7 @@ export function createBehaviorSectionRegistry(): {
       .flatMap(([id, section]) => {
         try {
           const text = section().trim();
-          return text ? [text] : [];
+          return text ? [{ id, owner: id, title: behaviorSectionTitle(text, id), text, locked: false }] : [];
         } catch (error) {
           console.error(`[polyth] behavior section failed: ${id}`, error);
           return [];

@@ -66,7 +66,9 @@ function readPersistedPurposeOwners(): void {
 }
 readPersistedPurposeOwners();
 
-function rememberPurpose(purpose: string | undefined, ownerPackageId: string | undefined): void {
+/** Record the package owning a session purpose: a profile's lane or a
+ *  package's session kind (`sessionKinds.ts`). Host-only. */
+export function rememberPurpose(purpose: string | undefined, ownerPackageId: string | undefined): void {
   if (!purpose || !ownerPackageId) return;
   if (purposeOwners.get(purpose) === ownerPackageId) return;
   purposeOwners.set(purpose, ownerPackageId);

@@ -154,6 +154,8 @@ import {
   rubberBandOffset, settleDuration, settleRowSwipe, swipeOwnership, trayWidth,
   type RowSwipeActionId, type VelocitySample,
 } from "./sessionRowSwipe.ts";
+import { useSessionKind } from "../../sessionKinds.ts";
+import { PackageGlyph } from "../settings/packageIcons.tsx";
 import "./MobileNavigator.css";
 
 const LONG_PRESS_MS = 550;
@@ -290,8 +292,10 @@ function statusIcon(kind: MobileStatusKind) {
  *  rest shows its pin. Decorative: the open button's accessible name already
  *  carries the status label and pinned-ness. `mark` comes from
  *  sessionLeadMark, the same decision that sets the row's `data-lead`. */
-function leadMark(mark: SessionLeadMark | null) {
+function leadMark(mark: SessionLeadMark | null, kindIcon?: string) {
   switch (mark) {
+    case "kind":
+      return <span className="mobile-nav-session-state ui-meta is-kind"><PackageGlyph icon={kindIcon} size={16} strokeWidth={1.8} /></span>;
     case "people":
       return <span className="mobile-nav-session-state ui-meta is-conversation"><UiIcon icon={PeopleIcon} size="sm" /></span>;
     case "opening":
@@ -400,7 +404,8 @@ function SessionRow({
   const selection = useContext(RowSelection);
   const selecting = selection.active;
   // One decision for the status slot's mark and the row's data-lead flag.
-  const rowLead = sessionLeadMark({ status: rowStatus, opening, conversation, pinned: session.pinned !== undefined });
+  const kind = useSessionKind(session.purpose);
+  const rowLead = sessionLeadMark({ status: rowStatus, opening, conversation, pinned: session.pinned !== undefined, kind: kind !== undefined });
   const selected = selecting && selection.ids.has(session.id);
 
   useEffect(() => setTitle(session.title), [session.title]);
@@ -885,7 +890,7 @@ function SessionRow({
               <span className="mobile-nav-session-lead" aria-hidden="true">
                 {selecting
                   ? <span className={`mobile-nav-select-mark${selected ? " is-selected" : ""}`}>{selected && <UiIcon icon={CheckIcon} size="sm" />}</span>
-                  : leadMark(rowLead)}
+                  : leadMark(rowLead, kind?.icon)}
               </span>
               <span className="mobile-nav-session-heading">
                 {/* dir="auto": a title in the other script direction truncates

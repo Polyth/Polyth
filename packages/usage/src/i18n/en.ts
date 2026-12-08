@@ -452,6 +452,7 @@ export const en = {
   "usage.relayNow": "now",
   "usage.relayNext": "next",
   "usage.relayNoReading": "no reading",
+  "usage.relaySignedOut": "signed out",
   "usage.relayRefills": "refills {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · now",
@@ -461,7 +462,6 @@ export const en = {
   "usage.relaySentenceRefill": "{name} refills {time}",
   "usage.relaySentenceNoRefill": "No account has room right now",
   "usage.relaySentenceAllOut": "Every account is out of limit",
-  "usage.relaySingle": "Relay needs two accounts to rotate.",
 } as const;
 
 export type UsageMessages = { [K in keyof typeof en]: string };

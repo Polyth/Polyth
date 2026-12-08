@@ -4,11 +4,11 @@
 // leaves Polyth like a link in the chat, with the popover still open on return.
 import { useState } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import { BookmarkIcon, ChevronDownIcon, ChevronRightIcon, Icon, IconButton, PlusIcon, QuoteIcon, MarkdownIcon, type LucideIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { BookmarkIcon, ChevronDownIcon, ChevronRightIcon, Icon, IconButton, QuoteIcon, MarkdownIcon, type LucideIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { deriveBookmarkTitle, extractBookmarkSection, type BookmarkKind, type BookmarkView } from "../src/bookmarks.ts";
-import { getSessionBookmarks, setBookmarkWalk, useSessionBookmarks } from "./client.ts";
-import { openBookmarksPane, reportMissingPlace, revealBookmark, saveWithUndo } from "./commands.ts";
+import type { BookmarkKind, BookmarkView } from "../src/bookmarks.ts";
+import { setBookmarkWalk, useSessionBookmarks } from "./client.ts";
+import { openBookmarksPane, reportMissingPlace, revealBookmark } from "./commands.ts";
 import { LinkRow, SavedText } from "./SavedText.tsx";
 
 type Context = Readonly<Record<string, unknown>>;
@@ -22,67 +22,6 @@ const KIND_ICONS: Record<BookmarkKind, LucideIcon> = {
 
 const sessionOf = (context: Context): string | null => (typeof context.sessionId === "string" ? context.sessionId : null);
 const closerOf = (context: Context): (() => void) => (typeof context.closePromptPopover === "function" ? context.closePromptPopover as () => void : () => {});
-
-interface Place {
-  kind: "answer" | "section";
-  eventSeq: number;
-  body: string;
-  title: string;
-}
-
-const answerText = (event: { data: unknown }): string | null => {
-  const text = (event.data as { text?: unknown }).text;
-  return typeof text === "string" && text.trim() ? text : null;
-};
-
-/** What the row offers to save: the section being read, else the answer being
- *  read, else the newest finished answer. Nothing once that is already saved. */
-function placeToBookmark(host: WebPackageHost, sessionId: string, context: Context): Place | null {
-  const events = host.sessions.events(sessionId);
-  const position = typeof context.promptReadingPosition === "function"
-    ? (context.promptReadingPosition as () => { eventSeq: number; heading?: string } | null)()
-    : null;
-  const read = position ? events.find((event) => event.seq === position.eventSeq && event.type === "assistant/message") : undefined;
-  const answer = read ?? events.findLast((event) => event.type === "assistant/message" && answerText(event) !== null);
-  const text = answer ? answerText(answer) : null;
-  if (!answer || !text) return null;
-  const saved = getSessionBookmarks(sessionId).filter((bookmark) => bookmark.eventSeq === answer.seq);
-  const section = read && position?.heading ? extractBookmarkSection(text, position.heading) : null;
-  if (section && position?.heading) {
-    return saved.some((bookmark) => bookmark.kind === "section" && bookmark.title === position.heading)
-      ? null
-      : { kind: "section", eventSeq: answer.seq, body: section, title: position.heading };
-  }
-  if (saved.some((bookmark) => bookmark.kind === "answer")) return null;
-  const title = deriveBookmarkTitle(text);
-  return title ? { kind: "answer", eventSeq: answer.seq, body: text, title } : null;
-}
-
-function AddRow({ host, sessionId, context }: { host: WebPackageHost; sessionId: string; context: Context }) {
-  const [busy, setBusy] = useState(false);
-  const place = placeToBookmark(host, sessionId, context);
-  if (!place) return null;
-  return (
-    <button
-      type="button"
-      className="bm-peek-add"
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void saveWithUndo(host, {
-          kind: place.kind,
-          sessionId,
-          eventSeq: place.eventSeq,
-          body: place.body,
-          ...(place.kind === "section" ? { title: place.title } : {}),
-        }).finally(() => setBusy(false));
-      }}
-    >
-      <Icon icon={PlusIcon} size="sm" />
-      <bdi className="bm-peek-add-text">{tr("bookmarks.peek.add", { title: place.title.length > 48 ? `${place.title.slice(0, 47)}…` : place.title })}</bdi>
-    </button>
-  );
-}
 
 function PeekRow({ host, bookmark, close }: { host: WebPackageHost; bookmark: BookmarkView; close: () => void }) {
   const [open, setOpen] = useState(false);
@@ -125,9 +64,7 @@ export function PeekBookmarks({ host, context }: { host: WebPackageHost; context
   const sessionId = sessionOf(context);
   const bookmarks = useSessionBookmarks(sessionId);
   if (!sessionId) return null;
-  if (context.promptTabPlacement === "footer") {
-    return <div className="bm-peek-foot"><AddRow host={host} sessionId={sessionId} context={context} /></div>;
-  }
+  if (context.promptTabPlacement === "footer") return null;
   const close = closerOf(context);
   return (
     <>
@@ -135,7 +72,6 @@ export function PeekBookmarks({ host, context }: { host: WebPackageHost; context
         {bookmarks.map((bookmark) => <PeekRow key={bookmark.id} host={host} bookmark={bookmark} close={close} />)}
       </ul>
       <div className="bm-peek-foot">
-        <AddRow host={host} sessionId={sessionId} context={context} />
         <button
           type="button"
           className="bm-peek-all"

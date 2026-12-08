@@ -9,6 +9,15 @@ export const Activity: IconNode = [
   ["path", { d: "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2", key: "169zse" }],
 ];
 
+export const AlarmClock: IconNode = [
+  ["circle", { cx: "12", cy: "13", r: "8", key: "circle-0" }],
+  ["path", { d: "M12 9v4l2 2", key: "path-1" }],
+  ["path", { d: "M5 3 2 6", key: "path-2" }],
+  ["path", { d: "m22 6-3-3", key: "path-3" }],
+  ["path", { d: "M6.38 18.7 4 21", key: "path-4" }],
+  ["path", { d: "M17.64 18.67 20 21", key: "path-5" }],
+];
+
 export const AppWindow: IconNode = [
   ["rect", { x: "2", y: "4", width: "20", height: "16", rx: "2", key: "rect-0" }],
   ["path", { d: "M10 4v4", key: "path-1" }],
@@ -218,16 +227,6 @@ export const ChevronUp: IconNode = [
   ["path", { d: "m18 15-6-6-6 6", key: "153udz" }],
 ];
 
-export const ChevronsDownUp: IconNode = [
-  ["path", { d: "m7 20 5-5 5 5", key: "path-0" }],
-  ["path", { d: "m7 4 5 5 5-5", key: "path-1" }],
-];
-
-export const ChevronsUpDown: IconNode = [
-  ["path", { d: "m7 15 5 5 5-5", key: "path-0" }],
-  ["path", { d: "m7 9 5-5 5 5", key: "path-1" }],
-];
-
 export const CircleAlert: IconNode = [
   ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
   ["line", { x1: "12", x2: "12", y1: "8", y2: "12", key: "1pkeuh" }],
@@ -249,6 +248,11 @@ export const CirclePlus: IconNode = [
   ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
   ["path", { d: "M8 12h8", key: "1wcyev" }],
   ["path", { d: "M12 8v8", key: "napkw2" }],
+];
+
+export const CircleStop: IconNode = [
+  ["circle", { cx: "12", cy: "12", r: "10", key: "circle-0" }],
+  ["rect", { x: "9", y: "9", width: "6", height: "6", rx: "1", key: "rect-1" }],
 ];
 
 export const Clapperboard: IconNode = [
@@ -435,6 +439,20 @@ export const FileInput: IconNode = [
   ["path", { d: "m9 18 3-3-3-3", key: "112psh" }],
 ];
 
+export const FilePenLine: IconNode = [
+  ["path", { d: "M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z", key: "path-0" }],
+  ["path", { d: "M14.487 7.858A1 1 0 0 1 14 7V2", key: "path-1" }],
+  ["path", { d: "M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516", key: "path-2" }],
+  ["path", { d: "M8 18h1", key: "path-3" }],
+];
+
+export const FilePlus: IconNode = [
+  ["path", { d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z", key: "path-0" }],
+  ["path", { d: "M14 2v5a1 1 0 0 0 1 1h5", key: "path-1" }],
+  ["path", { d: "M9 15h6", key: "path-2" }],
+  ["path", { d: "M12 18v-6", key: "path-3" }],
+];
+
 export const FileText: IconNode = [
   ["path", { d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z", key: "1oefj6" }],
   ["path", { d: "M14 2v5a1 1 0 0 0 1 1h5", key: "wfsgrz" }],
@@ -466,6 +484,12 @@ export const FolderGit2: IconNode = [
   ["path", { d: "M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5", key: "1w6njk" }],
   ["circle", { cx: "13", cy: "12", r: "2", key: "1j92g6" }],
   ["circle", { cx: "20", cy: "19", r: "2", key: "1obnsp" }],
+];
+
+export const FolderInput: IconNode = [
+  ["path", { d: "M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1", key: "path-0" }],
+  ["path", { d: "M2 13h10", key: "path-1" }],
+  ["path", { d: "m9 16 3-3-3-3", key: "path-2" }],
 ];
 
 export const FolderOpen: IconNode = [
@@ -728,6 +752,12 @@ export const Mail: IconNode = [
   ["rect", { x: "2", y: "4", width: "20", height: "16", rx: "2", key: "izxlao" }],
 ];
 
+export const Map: IconNode = [
+  ["path", { d: "M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z", key: "path-0" }],
+  ["path", { d: "M15 5.764v15", key: "path-1" }],
+  ["path", { d: "M9 3.236v15", key: "path-2" }],
+];
+
 export const Maximize2: IconNode = [
   ["path", { d: "M15 3h6v6", key: "1q9fwt" }],
   ["path", { d: "m21 3-7 7", key: "1l2asr" }],
@@ -741,6 +771,12 @@ export const Menu: IconNode = [
   ["path", { d: "M4 19h16", key: "1djgab" }],
 ];
 
+export const MessageCircleQuestionMark: IconNode = [
+  ["path", { d: "M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719", key: "path-0" }],
+  ["path", { d: "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", key: "path-1" }],
+  ["path", { d: "M12 17h.01", key: "path-2" }],
+];
+
 export const MessageSquare: IconNode = [
   ["path", { d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z", key: "18887p" }],
 ];
@@ -749,6 +785,11 @@ export const MessageSquarePlus: IconNode = [
   ["path", { d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z", key: "18887p" }],
   ["path", { d: "M12 8v6", key: "1ib9pf" }],
   ["path", { d: "M9 11h6", key: "1fldmi" }],
+];
+
+export const MessagesSquare: IconNode = [
+  ["path", { d: "M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z", key: "path-0" }],
+  ["path", { d: "M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1", key: "path-1" }],
 ];
 
 export const Mic: IconNode = [
@@ -816,6 +857,15 @@ export const Package: IconNode = [
   ["path", { d: "M12 22V12", key: "d0xqtd" }],
   ["polyline", { points: "3.29 7 12 12 20.71 7", key: "ousv84" }],
   ["path", { d: "m7.5 4.27 9 5.15", key: "1c824w" }],
+];
+
+export const PackageSearch: IconNode = [
+  ["path", { d: "M12 22V12", key: "path-0" }],
+  ["path", { d: "M20.27 18.27 22 20", key: "path-1" }],
+  ["path", { d: "M21 10.498V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l.98-.559", key: "path-2" }],
+  ["path", { d: "M3.29 7 12 12l8.71-5", key: "path-3" }],
+  ["path", { d: "m7.5 4.27 8.997 5.148", key: "path-4" }],
+  ["circle", { cx: "18.5", cy: "16.5", r: "2.5", key: "circle-5" }],
 ];
 
 export const Palette: IconNode = [
@@ -1103,6 +1153,12 @@ export const SquareKanban: IconNode = [
 export const SquarePen: IconNode = [
   ["path", { d: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", key: "1m0v6g" }],
   ["path", { d: "M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z", key: "ohrbg2" }],
+];
+
+export const SquareTerminal: IconNode = [
+  ["path", { d: "m7 11 2-2-2-2", key: "path-0" }],
+  ["path", { d: "M11 13h4", key: "path-1" }],
+  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", ry: "2", key: "rect-2" }],
 ];
 
 export const Star: IconNode = [

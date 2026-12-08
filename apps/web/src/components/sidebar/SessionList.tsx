@@ -54,6 +54,8 @@ import {
   type SessionDateFilter,
 } from "../../sessionDates.ts";
 import { Icon } from "../../icons.tsx";
+import { useSessionKind } from "../../sessionKinds.ts";
+import { PackageGlyph } from "../settings/packageIcons.tsx";
 import UiIcon from "../ui/Icon.tsx";
 import Badge from "../ui/Badge.tsx";
 import { ArchiveIcon, AwaitingIcon, ChevronRightIcon, MentionIcon, NewWindowIcon, PeopleIcon, SharedIcon, SplitViewIcon, TimerIcon } from "../ui/icons.ts";
@@ -131,9 +133,13 @@ function ProjectLeadMark({ projectMark, mark }: { projectMark: SessionProjectMar
  *  align down the list whatever the state; an idle row leaves it empty and a
  *  pinned one at rest shows its pin. `mark` comes from sessionLeadMark, the
  *  same decision that sets the row's `data-lead`. */
-function LeadMark({ mark, projectMark }: { mark: SessionLeadMark | null; projectMark?: SessionProjectMark }) {
+function LeadMark({ mark, projectMark, kindIcon }: { mark: SessionLeadMark | null; projectMark?: SessionProjectMark; kindIcon?: string }) {
   if (projectMark) return <ProjectLeadMark projectMark={projectMark} mark={mark} />;
   switch (mark) {
+    // A package's session kind (a Creative Studio video): its icon names
+    // what the chat is, like a conversation's people glyph.
+    case "kind":
+      return <span className="session-lead-mark kind" aria-hidden="true"><PackageGlyph icon={kindIcon} size={16} strokeWidth={1.8} /></span>;
     case "people":
       return <span className="session-lead-mark people" aria-hidden="true"><UiIcon icon={PeopleIcon} size="sm" /></span>;
     case "opening":
@@ -295,6 +301,7 @@ export function SessionRow({
     && typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches;
   const splitDraggable = splitAvailable && !selectMode && rowDragPointer;
   const conversation = s.purpose === "conversation";
+  const kind = useSessionKind(s.purpose);
   const unreadMessages = conversationUnread(s);
 
   const cancelLongPress = () => {
@@ -454,7 +461,7 @@ export function SessionRow({
   const draftLabel = tr("sidebar.sessionlist.draft");
   const leadDescription = conversation ? undefined : statusDescription(rowStatus, opening);
   // One decision for the state column's mark and the row's data-lead flag.
-  const leadMark = sessionLeadMark({ status: rowStatus, opening, conversation, pinned: s.pinned !== undefined });
+  const leadMark = sessionLeadMark({ status: rowStatus, opening, conversation, pinned: s.pinned !== undefined, kind: kind !== undefined });
   const pinnedLabel = tr("sidebar.sessionlist.pinnedChats");
   const actionsLabel = tr("sidebar.sessionlist.actionsForValue", { value: sessionDisplayTitle(s) || tr("sidebar.sessionlist.session") });
   const checkedLabels = s.labelIds ?? [];
@@ -687,7 +694,7 @@ export function SessionRow({
         <span className="session-row-body">
           <span className="session-lead" id={statusId}>
             {leadDescription && <span className="sr-only">{leadDescription}</span>}
-            <LeadMark mark={leadMark} projectMark={projectMark} />
+            <LeadMark mark={leadMark} projectMark={projectMark} kindIcon={kind?.icon} />
           </span>
           {/* Pinned-ness is named here whatever the state column shows, since
               live state hides the lead pin. */}

@@ -14,6 +14,7 @@ import * as nodes from "./iconNodes.ts";
 // name, so the rendered `lucide-<name>` classes stay identical to upstream; the
 // alias list preserves the extra legacy classes Lucide emits for renamed icons.
 const Activity = createIcon("activity", nodes.Activity);
+const AlarmClock = createIcon("alarm-clock", nodes.AlarmClock);
 const Archive = createIcon("archive", nodes.Archive);
 const AppWindow = createIcon("app-window", nodes.AppWindow);
 const ArchiveRestore = createIcon("archive-restore", nodes.ArchiveRestore);
@@ -46,12 +47,11 @@ const ChevronDown = createIcon("chevron-down", nodes.ChevronDown);
 const ChevronLeft = createIcon("chevron-left", nodes.ChevronLeft);
 const ChevronRight = createIcon("chevron-right", nodes.ChevronRight);
 const ChevronUp = createIcon("chevron-up", nodes.ChevronUp);
-const ChevronsDownUp = createIcon("chevrons-down-up", nodes.ChevronsDownUp);
-const ChevronsUpDown = createIcon("chevrons-up-down", nodes.ChevronsUpDown);
 const CircleAlert = createIcon("circle-alert", nodes.CircleAlert, ["alert-circle"]);
 const CircleCheck = createIcon("circle-check", nodes.CircleCheck, ["check-circle-2"]);
 const CircleHelp = createIcon("circle-question-mark", nodes.CircleHelp, ["help-circle","circle-help"]);
 const CirclePlus = createIcon("circle-plus", nodes.CirclePlus, ["plus-circle"]);
+const CircleStop = createIcon("circle-stop", nodes.CircleStop, ["stop-circle"]);
 const Clapperboard = createIcon("clapperboard", nodes.Clapperboard);
 const ClipboardCheck = createIcon("clipboard-check", nodes.ClipboardCheck);
 const Clock = createIcon("clock", nodes.Clock);
@@ -80,12 +80,15 @@ const EyeOff = createIcon("eye-off", nodes.EyeOff);
 const File = createIcon("file", nodes.File);
 const FileDiff = createIcon("file-diff", nodes.FileDiff);
 const FileInput = createIcon("file-input", nodes.FileInput);
+const FilePenLine = createIcon("file-pen-line", nodes.FilePenLine, ["file-signature"]);
+const FilePlus = createIcon("file-plus", nodes.FilePlus);
 const FileText = createIcon("file-text", nodes.FileText);
 const Flag = createIcon("flag", nodes.Flag);
 const Flame = createIcon("flame", nodes.Flame);
 const FlaskConical = createIcon("flask-conical", nodes.FlaskConical);
 const Folder = createIcon("folder", nodes.Folder);
 const FolderGit2 = createIcon("folder-git-2", nodes.FolderGit2);
+const FolderInput = createIcon("folder-input", nodes.FolderInput);
 const FolderOpen = createIcon("folder-open", nodes.FolderOpen);
 const FolderPlus = createIcon("folder-plus", nodes.FolderPlus);
 const Folders = createIcon("folders", nodes.Folders);
@@ -125,10 +128,14 @@ const Loader = createIcon("loader", nodes.Loader);
 const Lock = createIcon("lock", nodes.Lock);
 const LogOut = createIcon("log-out", nodes.LogOut);
 const Mail = createIcon("mail", nodes.Mail);
+// Not `Map`: that name is the global the module may still need.
+const MapGlyph = createIcon("map", nodes.Map);
 const Maximize2 = createIcon("maximize-2", nodes.Maximize2);
 const Menu = createIcon("menu", nodes.Menu);
+const MessageCircleQuestionMark = createIcon("message-circle-question-mark", nodes.MessageCircleQuestionMark, ["message-circle-question"]);
 const MessageSquare = createIcon("message-square", nodes.MessageSquare);
 const MessageSquarePlus = createIcon("message-square-plus", nodes.MessageSquarePlus);
+const MessagesSquare = createIcon("messages-square", nodes.MessagesSquare);
 const Mic = createIcon("mic", nodes.Mic);
 const MicOff = createIcon("mic-off", nodes.MicOff);
 const Minimize2 = createIcon("minimize-2", nodes.Minimize2);
@@ -139,6 +146,7 @@ const Music = createIcon("eighth-notes", nodes.Music, ["music"]);
 const Network = createIcon("network", nodes.Network);
 const NotebookPen = createIcon("notebook-pen", nodes.NotebookPen);
 const Package = createIcon("package", nodes.Package);
+const PackageSearch = createIcon("package-search", nodes.PackageSearch);
 const Palette = createIcon("palette", nodes.Palette);
 const PanelBottom = createIcon("panel-bottom", nodes.PanelBottom);
 const PanelLeftClose = createIcon("panel-left-close", nodes.PanelLeftClose, ["sidebar-close"]);
@@ -187,6 +195,7 @@ const Square = createIcon("square", nodes.Square);
 const SquareCheckBig = createIcon("square-check-big", nodes.SquareCheckBig, ["check-square"]);
 const SquareKanban = createIcon("square-kanban", nodes.SquareKanban, ["kanban-square"]);
 const SquarePen = createIcon("square-pen", nodes.SquarePen, ["pen-box","edit","pen-square"]);
+const SquareTerminal = createIcon("square-terminal", nodes.SquareTerminal, ["terminal-square"]);
 const Star = createIcon("star", nodes.Star);
 const Tag = createIcon("tag", nodes.Tag);
 const Target = createIcon("target", nodes.Target);
@@ -285,9 +294,6 @@ export {
   ChevronUp as ChevronUpIcon,
   ChevronRight as ChevronRightIcon,
   ChevronLeft as ChevronLeftIcon,
-  // the pending stack's fold-all tab: fold every line / open them again
-  ChevronsDownUp as FoldAllIcon,
-  ChevronsUpDown as UnfoldAllIcon,
   SkipBack as SkipBackIcon,
   SkipForward as SkipForwardIcon,
   ArrowLeft as BackIcon,
@@ -501,4 +507,18 @@ export {
   ThumbsDown as ThumbsDownIcon,
   NotebookPen as NotebookIcon,
   HeartPulse as HeartbeatIcon,
+  // An agent's action steps in the chat (components/ExecutionIcon.tsx); the
+  // other step glyphs reuse the semantic names above.
+  SquareTerminal as CommandStepIcon,
+  FileText as ReadFileIcon,
+  FilePenLine as FileEditIcon,
+  FilePlus as FileCreateIcon,
+  FolderInput as FileMoveIcon,
+  MessageCircleQuestionMark as AskIcon,
+  AlarmClock as WakeUpIcon,
+  CircleStop as StopTaskIcon,
+  PackageSearch as LoadToolsIcon,
+  MessagesSquare as PeerIcon,
+  MapGlyph as PlanModeIcon,
+  SquareKanban as TrackerTaskIcon,
 };

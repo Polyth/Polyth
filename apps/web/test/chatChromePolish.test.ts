@@ -102,6 +102,42 @@ test("prompt bookmark opens bounded conversation history using the desktop promp
   assert.match(bookmark, /prompts\.slice\(start, end\)/);
 });
 
+test("prompt island is a floating island, not a copy of the user bubble", () => {
+  const tokens = read("../src/tokens.css");
+  const css = read("../src/styles.css");
+  const looks = read("../src/shellLooks.css");
+  const bookmark = read("../src/components/PromptBookmark.tsx");
+  // One set of island tokens; interface styles restate them.
+  for (const role of ["fill", "under", "line", "ink", "corner"]) assert.match(tokens, new RegExp(`--prompt-island-${role}:`));
+  assert.match(css, /--prompt-dock-radius:\s*min\(var\(--prompt-island-corner\), calc\(var\(--prompt-dock-h\) \/ 2\)\)/);
+  const face = css.match(/\.prompt-island-face\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(face, /border:\s*1px solid var\(--prompt-island-line\)/);
+  assert.match(face, /background:\s*var\(--prompt-island-fill\)/);
+  assert.match(face, /color:\s*var\(--prompt-island-ink\)/);
+  // The fold turns the bubble into the island: its material over the whole bubble, its edge and words
+  // on the pill, so the pill the bubble leaves is the island's.
+  const foldMaterial = css.match(/\.bubble::before\s*\{[^}]*content:\s*""[^}]*\}/)?.[0] ?? "";
+  assert.match(foldMaterial, /background:\s*linear-gradient\(var\(--prompt-island-fill\) 0 0\) var\(--prompt-island-under\)/);
+  const foldFace = css.match(/\.bubble::after\s*\{[^}]*content:\s*attr\(data-prompt-words\)[^}]*\}/)?.[0] ?? "";
+  assert.match(foldFace, /box-shadow:\s*inset 0 0 0 1px var\(--prompt-island-line\)/);
+  assert.match(foldFace, /border-radius:\s*var\(--prompt-dock-radius\)/);
+  // Neither the island nor its open history re-tints itself with the bubble.
+  const islandRules = [...css.matchAll(/[^{}]*prompt-island[^{}]*\{[^}]*\}/g)].map((m) => m[0]).join("\n");
+  assert.doesNotMatch(islandRules, /--bubble-user|--material-glass:|--sidebar-glass-surface:/);
+  // The header islands' platform rules paint it with them.
+  for (const theme of ["../src/fluentTheme.css", "../src/liquidGlassTheme.css"]) {
+    assert.match(read(theme), /\.mobile-session-floats \.ui-glass-island:not\(\[data-attention\]\), \.prompt-island \.prompt-island-button\)/);
+  }
+  // Borderless keeps its edge: the theme's contour by default, a look's line where a look draws one.
+  assert.match(css, /body\[data-hide-borders="true"\] \.prompt-island-face:not\(:focus-visible\) \{ border-color: var\(--prompt-island-line\); \}/);
+  // Monolith's island is its header islands' veil, laid on the sheet so no text reads through it.
+  assert.match(looks, /--prompt-island-fill:\s*var\(--look-island\);\s*--prompt-island-under:\s*var\(--look-sheet\);/);
+  assert.match(looks, /\.prompt-island \.prompt-island-button \{\s*background: linear-gradient\([^;]*\) var\(--prompt-island-under\);/);
+  assert.match(looks, /\.mobile-float-actions\)[^{]*\{[^}]*background:\s*var\(--look-island\)/);
+  // The unfold starts from the island's own corner.
+  assert.match(bookmark, /getComputedStyle\(island\)\.borderTopLeftRadius/);
+});
+
 test("generic Menu contains no response-footer special case", () => {
   const menu = read("../src/components/ui/Menu.tsx");
   assert.doesNotMatch(menu, /response-footer|RESPONSE_QUICK_ICON|isResponseFooterOverflowTrigger|ChatIcon/);

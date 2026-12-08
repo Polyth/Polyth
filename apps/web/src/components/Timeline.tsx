@@ -22,8 +22,9 @@ const activeBrowserAccountId = (): string => selfInOpenSpace(localAccountId());
 import { markSessionPerformance } from "../sessionPerformance.ts";
 import { requestComposerReplace } from "../composerInsert.ts";
 import {
-  applyEvent, dismissUiError, focusComposer, getState, oldestSeq, reduceSessionModel, setUiError, usePendingSends, useStore, type PendingSend,
+  applyEvent, dismissUiError, focusComposer, getState, oldestSeq, reduceSessionModel, setUiError, usePendingPersonMessages, usePendingSends, useStore, workspaceProjectId, type PendingSend,
 } from "../store.ts";
+import { rememberPendingPersonRows, withPendingPersonRows } from "../pendingPersonRows.ts";
 import { chatAmongOthers } from "../privateRoom.ts";
 import { api } from "@polyth/session/web-api";
 import {
@@ -85,6 +86,7 @@ import {
   type RailBox,
 } from "../promptRail.ts";
 import { captureTimelineAnchor, loadTimelineAnchor, restoreScrollDelta, saveTimelineAnchor, type TimelineAnchor } from "../timelineAnchor.ts";
+import { noteScroll, signedPx } from "../scrollJournal.ts";
 import { useTimelineCompanion, useTimelineSessionId } from "../timelineSession.ts";
 import { publishPromptVisibility } from "../promptVisibility.ts";
 import { landOnPassage, readingPositionIn } from "../conversationPassage.ts";
@@ -151,7 +153,7 @@ import TurnIncompleteNotice, { continueIncompleteTurn } from "./TurnIncompleteNo
 import ExecutionRow, { ComposerShellRow, ExecutionIcon, useCollapsePresence, useExecutionStop, useExecutionSummary, type ExecutionSummary } from "./ExecutionRow.tsx";
 import ActivityTicker, { useTickerKey } from "./ActivityTicker.tsx";
 import { useSettledFlag } from "../activityTicker.ts";
-import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
+import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, QuoteIcon, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
 import { PlayIcon } from "./ui/icons.ts";
 import PausedMark from "./PausedMark.tsx";
 import type { TurnLimitState } from "../reduce.ts";
@@ -639,6 +641,18 @@ const PREPEND_FADE_MS = 180;
 /** A finger's scroll has come to rest once no scroll event (momentum
  *  included) arrived for this long after it lifted. */
 const TOUCH_SCROLL_REST_MS = 150;
+/** Whether this window's reader scrolls by touch: the last scroll input was
+ *  a finger, not a wheel or a mouse. Earlier history then mounts held, never
+ *  with a scroll write (see the reveal effect): the next swipe may have begun
+ *  before the commit is over, in a chat the finger has not touched yet too
+ *  (the tap that opened it counts). */
+let touchReader = false;
+if (typeof window !== "undefined") {
+  const listen = { passive: true, capture: true };
+  window.addEventListener("touchstart", () => { touchReader = true; }, listen);
+  window.addEventListener("wheel", () => { touchReader = false; }, listen);
+  window.addEventListener("pointerdown", (event) => { if (event.pointerType === "mouse") touchReader = false; }, listen);
+}
 /** Content below the tail shorter than this is layout rounding, not a card. */
 const TRAILING_CARD_MIN_PX = 2;
 /** A short beat after a turn ends before its reserve is handed over. */
@@ -713,9 +727,10 @@ function tickerStep(items: readonly ActivityItem[], thinkingInActivity: boolean)
 /** The words of a step's live line, exactly as the folded step reads them,
  *  and the same words as plain text for the block's accessible name (the
  *  visible line is always part of the name). */
-function stepLine(item: ActivityItem, summary: ExecutionSummary | null): { glyph?: ExecutionSummary; label?: string; preview: string; command: boolean } {
+function stepLine(item: ActivityItem, summary: ExecutionSummary | null): { glyph?: ExecutionSummary; label?: string; preview: string; command: boolean; spoken?: string } {
   if (item.kind === "tool" && summary) {
-    return { glyph: summary, label: summary.title, preview: summary.preview, command: summary.kind === "shell" || summary.kind === "test" };
+    // A step whose glyph names the action has no label: its content leads.
+    return { glyph: summary, label: summary.title, preview: summary.preview, command: summary.kind === "shell" || summary.kind === "test", spoken: summary.spoken };
   }
   if (item.kind === "assistant") {
     return item.text.trim() !== ""
@@ -727,9 +742,9 @@ function stepLine(item: ActivityItem, summary: ExecutionSummary | null): { glyph
 
 function StepLineView({ line, tail }: { line: ReturnType<typeof stepLine>; tail?: ReactNode }) {
   return <span className="activity-ticker-step live">
-    {line.glyph && <span className="activity-ticker-glyph" aria-hidden="true"><ExecutionIcon kind={line.glyph.kind} image={line.glyph.image} mcp={line.glyph.mcp} /></span>}
+    {line.glyph && <span className="activity-ticker-glyph" aria-hidden="true"><ExecutionIcon glyph={line.glyph.glyph} image={line.glyph.image} /></span>}
     {line.label && <strong>{line.label}</strong>}
-    {line.preview && <span className={`activity-ticker-preview${line.command ? " command" : ""}`}>{line.preview}</span>}
+    {line.preview && <span className={`activity-ticker-preview${line.command ? " command" : ""}${line.glyph && !line.label ? " lead" : ""}`}>{line.preview}</span>}
     {tail}
   </span>;
 }
@@ -844,7 +859,7 @@ export function ActivityGroupView({
     stopFocused.current = false;
     sectionRef.current?.querySelector<HTMLElement>(":scope > .ui-run-summary")?.focus();
   }, [showStop]);
-  const lineText = shownLine ? [shownLine.label, shownLine.preview].filter(Boolean).join(" ") : "";
+  const lineText = shownLine ? shownLine.spoken ?? [shownLine.label, shownLine.preview].filter(Boolean).join(" ") : "";
   const labelValue = lineText ? `${lineText} · ${title} · ${meta}` : `${title} · ${meta}`;
   return (
     <section ref={sectionRef} className={`msg assistant activity-group${entering ? " timeline-row-enter" : ""}${open ? " open" : ""}${active ? " current" : ""}${leaving ? " rewind-leaving" : ""}${showStop ? " has-live-stop" : ""}`} aria-label={tr("timeline.agentActivity")}>
@@ -956,6 +971,56 @@ export function UserPrompt({ text, id, resourceContext }: { text: string; id: st
   );
 }
 
+/** Lines a start message keeps while folded. */
+const SEED_FOLD_LINES = 4;
+
+/** The message a chat starts from (`session/seed`, or the unsent chat's own
+ *  before it exists): shown as it was — a prompt bubble or answer prose —
+ *  folded to a few lines with the rest one tap away, under a quiet caption
+ *  saying where it came from. Always folded at first, whatever the prompt
+ *  fold setting: it is context, and the person's own words follow it. */
+export function SessionSeedPreview({ role, text, id, eventSeq, resourceContext }: {
+  role: "user" | "assistant";
+  text: string;
+  id: string;
+  eventSeq?: number;
+  resourceContext?: TimelineResourceContext;
+}) {
+  const [open, setOpen] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const clipped = useClipped(bodyRef, !open, SEED_FOLD_LINES);
+  const caption = tr(role === "assistant" ? "timeline.seed.fromAnswer" : "timeline.seed.fromPrompt");
+  return (
+    <div className={`msg ${role} session-seed`} data-msg-id={id} data-message-seq={eventSeq} data-seed-role={role}
+      role="article" aria-label={caption}>
+      <div className="session-seed-caption ui-meta" dir="auto">
+        <UiIcon icon={QuoteIcon} size="sm" />
+        <span>{caption}</span>
+      </div>
+      <div className="bubble" dir="auto">
+        <div
+          className={`session-seed-body${open ? " open" : clipped ? " clipped" : ""}`}
+          style={{ "--prompt-fold-lines": SEED_FOLD_LINES } as CSSProperties}
+          ref={bodyRef}
+        >
+          {renderMarkdown(text, id, { ...(role === "assistant" ? { conversation: true } : {}), ...(resourceContext ? { resourceContext } : {}) })}
+        </div>
+        {clipped && (
+          <button
+            type="button"
+            className="user-prompt-toggle"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+          >
+            {open ? tr("timeline.collapse") : tr("timeline.expand")}
+            <span aria-hidden="true">{open ? <Icon.chevronUp /> : <Icon.chevronDown />}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** The prompt the reader just submitted, shown at the tail while admission is
  *  still in flight. Deliberately the same row shape as a canonical user turn —
  *  the canonical event replaces it in one commit with no reflow — but it owns
@@ -984,7 +1049,8 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
     }
   };
   useEffect(() => clearLongPress, []);
-  const selectable = selection.selectable;
+  // A message still on its way has no place in the log to choose yet.
+  const selectable = selection.selectable && !m.pending;
   const selected = selection.active && selection.selected.has(m.eventSeq);
   const self = activeBrowserAccountId();
   const authorName = m.author?.name?.trim() || tr("timeline.anotherPerson");
@@ -1026,7 +1092,8 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
       </div>
     )}
     <div
-      className={`msg person-message${own ? " is-own" : ""}${mediaOnly ? " is-media-only" : ""}${m.continuation ? " is-continuation" : ""}${m.continued ? " is-continued" : ""}${identity ? " is-named" : ""}${entering ? " is-entering" : ""}${selectable ? " is-selectable" : ""}${selection.active ? " is-selecting" : ""}${selected ? " is-selected" : ""}`}
+      className={`msg person-message${own ? " is-own" : ""}${mediaOnly ? " is-media-only" : ""}${m.continuation ? " is-continuation" : ""}${m.continued ? " is-continued" : ""}${identity ? " is-named" : ""}${entering ? " is-entering" : ""}${selectable ? " is-selectable" : ""}${selection.active ? " is-selecting" : ""}${selected ? " is-selected" : ""}${m.pending ? " is-sending" : ""}`}
+      {...(m.pending ? { "aria-busy": true } : {})}
       data-msg-id={m.id}
       data-message-seq={m.eventSeq}
       role={selection.active ? "checkbox" : "article"}
@@ -1036,11 +1103,13 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
         : tr("timeline.personMessageFrom", { name: authorName })}
       onClick={selection.active ? () => {
         if (longPressed.current) { longPressed.current = false; return; }
+        if (m.pending) return;
         selection.toggle(m.eventSeq);
       } : undefined}
       onKeyDown={selection.active ? (event) => {
         if (event.key !== " " && event.key !== "Enter") return;
         event.preventDefault();
+        if (m.pending) return;
         selection.toggle(m.eventSeq);
       } : undefined}
       onPointerDown={selectable && !selection.active ? (event) => {
@@ -1232,6 +1301,9 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
 }) {
   if (m.kind === "person-message") return <PersonMessageView m={m} entering={entering} />;
   if (m.kind === "conversation-started") return <ConversationStartedView m={m} />;
+  if (m.kind === "seed") {
+    return <SessionSeedPreview role={m.role} text={m.text} id={m.id} eventSeq={m.eventSeq} resourceContext={resourceContext} />;
+  }
   if (m.kind === "question") {
     if (m.status === "pending" && sessionId) {
       return <QuestionPrompt m={m} sessionId={sessionId} entering={entering} leaving={leaving} />;
@@ -1363,6 +1435,7 @@ function sameMessage(a: RenderMessage, b: RenderMessage): boolean {
   }
   if (a.kind === "person-message" && b.kind === "person-message") {
     return a.text === b.text && a.carryToAgent === b.carryToAgent && a.replyToSeq === b.replyToSeq
+      && a.pending === b.pending && a.eventSeq === b.eventSeq
       && a.accessRequest?.outcome === b.accessRequest?.outcome && !a.accessRequest === !b.accessRequest
       && a.delivered === b.delivered && a.continuation === b.continuation
       && a.continued === b.continued && a.timeBreak === b.timeBreak
@@ -2220,6 +2293,18 @@ export default function Timeline({
   const latestUserMessage = [...model.messages].reverse()
     .find((message) => message.kind === "user" && !message.undone);
   const pendingSends = usePendingSends(sessionId);
+  const pendingPeople = usePendingPersonMessages(sessionId);
+  const pendingPersonRowIds = useRef(new Map<string, string>());
+  const newestPendingPersonId = pendingPeople[pendingPeople.length - 1]?.id ?? null;
+  const observedPendingPerson = useRef<string | null>(null);
+  // The message an unsent chat starts from stands at its top already, and its
+  // first prompt's echo keeps it there until the chat's own `session/seed`
+  // lands (that event comes before the prompt's).
+  const newChatSeed = useStore((s) => sessionId === null && s.activeSessionId === null
+    && s.newSessionIntent?.projectId === workspaceProjectId(s)
+    ? s.newSessionIntent.seedMessage ?? null : null);
+  const seedCandidate = pendingSends.find((send) => send.seedMessage)?.seedMessage ?? newChatSeed;
+  const draftSeed = seedCandidate && !model.messages.some((message) => message.kind === "seed") ? seedCandidate : null;
   // A starting chat's first prompt waits on the server queue; it reads as the
   // prompt (not a queue chip) here, also after a reload or on another device.
   // The submit-frame echo hands over to it when its queue row lands.
@@ -2284,6 +2369,12 @@ export default function Timeline({
   // the fresh-turn spacer. iOS WebKit can otherwise cancel the overflow
   // gesture, stop its glide dead, or leave the transcript layer unresponsive.
   const touchActive = useRef(false);
+  // Layout above the reader that changed while a finger owned the scroll, in
+  // px (positive: the rows above grew). It is held as a block-start offset of
+  // the scroller's top runway (`--timeline-touch-hold`), which keeps every
+  // row where the reader sees it without a scroll write, and is folded into
+  // scrollTop once the gesture has come to rest (holdUnderTouch).
+  const touchHold = useRef(0);
   const scrollbarPointer = useRef(false);
   const readerIntent = useRef<{
     direction: "toward-history" | "toward-tail";
@@ -2466,6 +2557,8 @@ export default function Timeline({
     trailingBase.current = null;
     heldTailScroll.current = null;
     el?.style.removeProperty("--timeline-extent-floor");
+    touchHold.current = 0;
+    el?.style.removeProperty("--timeline-touch-hold");
     turnSheetStarted.current = false;
     turnSettleDue.current = false;
     readerAnchor.current = null;
@@ -2548,6 +2641,7 @@ export default function Timeline({
     const delta = anchor.row.offsetTop - anchor.offset;
     if (Math.abs(delta) < 0.5) return;
     anchor.offset = anchor.row.offsetTop;
+    if (Math.abs(delta) >= 16) noteScroll(`anchor write st${signedPx(delta)}`);
     expectedScrollTop.current = el.scrollTop + delta;
     el.scrollTop += delta;
     lastScrollTop.current = el.scrollTop;
@@ -2643,6 +2737,40 @@ export default function Timeline({
     absorbLayoutAbove(shift);
     return shift;
   }, [absorbLayoutAbove]);
+
+  // A finger owns the scroll (touchActive): touch WebKit scrolls off the main
+  // thread, and a scroll write under the gesture is dropped, stops the glide
+  // or lands a frame late, which shows the reader text from far above. Layout
+  // that moves the transcript from above meanwhile (history revealed above,
+  // a row settling, the window sliding) is therefore taken back out at the
+  // top runway instead: the reader's row returns to its layout offset, no
+  // pixel moves and the scroll position is not touched. False when no row
+  // can measure the shift.
+  const holdUnderTouch = useCallback((el: HTMLElement): boolean => {
+    const anchor = readerAnchor.current;
+    if (anchor === null || anchor.row.parentElement !== el || anchor.row.offsetHeight <= 0) return false;
+    const shift = anchor.row.offsetTop - anchor.offset;
+    if (Math.abs(shift) < 0.5) return true;
+    touchHold.current += shift;
+    el.style.setProperty("--timeline-touch-hold", `${-touchHold.current}px`);
+    if (Math.abs(shift) >= 16) noteScroll(`hold lay${signedPx(shift)} total${signedPx(touchHold.current)}`);
+    return true;
+  }, []);
+  // The gesture rested: the held layout becomes scroll position, in one step
+  // that changes no pixel, and the follow engine's geometry moves with it.
+  const foldTouchHold = useCallback((el: HTMLElement | null) => {
+    const held = touchHold.current;
+    if (held === 0) return;
+    touchHold.current = 0;
+    if (!el) return;
+    const top = el.scrollTop;
+    el.style.removeProperty("--timeline-touch-hold");
+    if (foldLayoutShift(el) === 0) absorbLayoutAbove(held);
+    noteScroll(`rest: hold folded st${signedPx(held)}@${Math.round(top + held)}`);
+    expectedScrollTop.current = top + held;
+    el.scrollTop = top + held;
+    lastScrollTop.current = el.scrollTop;
+  }, [absorbLayoutAbove, foldLayoutShift]);
 
   const setTurnSheetPadding = useCallback((value: number) => {
     const el = ref.current;
@@ -3196,6 +3324,21 @@ export default function Timeline({
     if (freshTurnPending.current) armFreshTurnTimer();
   }, [newestPendingSendId, newestPendingDelivery, model.turn?.status, cancelTurnEndMotion, resetTimelineExtent, syncTurnSheet, scrollToTail, setTurnSheetPadding, armFreshTurnTimer]);
 
+  // A message to people returns its author to the tail the moment it is sent,
+  // wherever they were reading: the new bubble is what they look at next.
+  useLayoutEffect(() => {
+    if (observedPendingPerson.current === newestPendingPersonId) return;
+    observedPendingPerson.current = newestPendingPersonId;
+    if (!newestPendingPersonId) return;
+    readerIntent.current = null;
+    scrollbarPointer.current = false;
+    readerDetached.current = false;
+    readerSoftLock.current = false;
+    atBottom.current = true;
+    setShowJump(false);
+    scrollToTail();
+  }, [newestPendingPersonId, scrollToTail]);
+
   // Model commits cover durable/streamed rows. Resize observation additionally
   // covers local disclosure animation and streamed text renders, so an open
   // live action cannot grow underneath the composer/status dock.
@@ -3386,7 +3529,11 @@ export default function Timeline({
       // While fresh-turn FLIP transforms distort getBoundingClientRect(),
       // or while a finger owns native scrolling, skip geometry writes. The
       // touch-end settle below catches up after WebKit releases the gesture.
-      if (freshTurnPending.current || touchActive.current) return;
+      if (freshTurnPending.current) return;
+      if (touchActive.current) {
+        holdUnderTouch(el);
+        return;
+      }
       // A lift animates rows by transform; measuring the sheet against those
       // rects would reserve the wrong tail. The numeric tail follow below is
       // transform-independent, so growth still tracks while the lift plays.
@@ -3479,7 +3626,7 @@ export default function Timeline({
     };
     // Stable callbacks: turn status reaches them through refs, so a status
     // change never re-subscribes these observers.
-  }, [sessionId, scrollToTail, syncTurnSheet, handOverTurnTail, holdReaderAnchor]);
+  }, [sessionId, scrollToTail, syncTurnSheet, handOverTurnTail, holdReaderAnchor, holdUnderTouch]);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noteReaderIntent = (direction: "toward-history" | "toward-tail") => {
@@ -3487,6 +3634,13 @@ export default function Timeline({
     // touch inertia, scrollbar drag). Keep its direction briefly, but never
     // infer intent from geometry alone: reflow emits the same scroll event.
     readerIntent.current = { direction, until: Date.now() + 700 };
+    // A saved reading position still waiting for its row (history not loaded
+    // yet) is no longer where the reader is: they have moved on by hand, so
+    // the row arriving later must not pull the view back to it.
+    if (restoreRef.current !== null) {
+      restoreRef.current = null;
+      noteScroll("restore dropped: reader moved");
+    }
   };
 
   // The tail is fully visible above blank runway that a live (or not yet
@@ -3517,6 +3671,9 @@ export default function Timeline({
     if (touchActive.current) {
       touchScrolled.current = true;
       if (touchRestTimer.current !== null) armTouchRest();
+      // Layout that moved from above since the last scroll step is held
+      // before the reader anchor below is taken again.
+      holdUnderTouch(el);
     }
     const delta = el.scrollTop - lastScrollTop.current;
     if (scrollbarPointer.current && delta < -0.25) stopFollowing();
@@ -3594,6 +3751,7 @@ export default function Timeline({
   const releaseTouch = useCallback(() => {
     touchRestTimer.current = null;
     touchActive.current = false;
+    foldTouchHold(ref.current);
     if (turnSheetPromptId.current === null && turnSheetPadding.current > 0) setTurnSheetPadding(0);
     else syncTurnSheet();
     if (turnSettleDue.current) handOverTurnTail();
@@ -3601,10 +3759,35 @@ export default function Timeline({
     if (atBottom.current) setShowJump(false);
     // Earlier rows the gesture scrolled toward are revealed at its rest.
     revealEarlierSoon();
-  }, [handOverTurnTail, revealEarlierSoon, scrollToTail, setTurnSheetPadding, syncTurnSheet]);
+  }, [foldTouchHold, handOverTurnTail, revealEarlierSoon, scrollToTail, setTurnSheetPadding, syncTurnSheet]);
   const armTouchRest = useCallback(() => {
     if (touchRestTimer.current !== null) clearTimeout(touchRestTimer.current);
-    touchRestTimer.current = setTimeout(releaseTouch, TOUCH_SCROLL_REST_MS);
+    const timer = setTimeout(() => {
+      // A busy main thread (history landing, a long render) holds back the
+      // glide's scroll events but not this timer, which then fires first:
+      // touch WebKit scrolls off the main thread, so the transcript can still
+      // be gliding. Rest is confirmed against the scroll itself, two frames
+      // later; a scroll event or a moved position in between re-arms it.
+      const el = ref.current;
+      const rested = el?.scrollTop ?? 0;
+      let frames = typeof requestAnimationFrame === "function" ? 2 : 0;
+      const confirm = () => {
+        if (touchRestTimer.current !== timer) return;
+        if (ref.current !== el) {
+          releaseTouch();
+        } else if (el && Math.abs(el.scrollTop - rested) >= 0.5) {
+          noteScroll(`rest early: still gliding st${signedPx(el.scrollTop - rested)}`);
+          armTouchRest();
+        } else if (frames > 0) {
+          frames -= 1;
+          requestAnimationFrame(confirm);
+        } else {
+          releaseTouch();
+        }
+      };
+      confirm();
+    }, TOUCH_SCROLL_REST_MS);
+    touchRestTimer.current = timer;
   }, [releaseTouch]);
   const finishTouchScroll = useCallback(() => {
     touchY.current = null;
@@ -3752,8 +3935,18 @@ export default function Timeline({
   const turn = model.turn;
   const turnWorking = turn?.status === "working";
   const deriveRows = useRef(createTimelineDerivation());
-  const derived = useMemo(() => deriveRows.current(model, prefs.thinkingDisplayMode, prefs.actionGrouping,
+  const canonicalRows = useMemo(() => deriveRows.current(model, prefs.thinkingDisplayMode, prefs.actionGrouping,
     (message) => !message.undone && !blankAssistant(message)), [model, prefs.thinkingDisplayMode, prefs.actionGrouping]);
+  // A message to people stands in the transcript from the moment it is sent;
+  // its canonical row then keeps the stand-in's id (`pendingPersonRows.ts`).
+  rememberPendingPersonRows(pendingPersonRowIds.current, pendingPeople);
+  const derived = useMemo(() => {
+    const messages = withPendingPersonRows(canonicalRows.messages, pendingPeople, pendingPersonRowIds.current);
+    const rows = withPendingPersonRows(canonicalRows.rows, pendingPeople, pendingPersonRowIds.current);
+    return messages === canonicalRows.messages && rows === canonicalRows.rows
+      ? canonicalRows
+      : { ...canonicalRows, messages: messages as typeof canonicalRows.messages, rows: rows as typeof canonicalRows.rows };
+  }, [canonicalRows, pendingPeople]);
   const visibleMessages = derived.messages;
   // Between admission and `turn/started` the newest prompt already owns a
   // turn in progress, so no completed-turn panel may flash on the answer
@@ -4017,6 +4210,13 @@ export default function Timeline({
   const windowLimit = rows.length - start;
   const shownRows = start > 0 ? rows.slice(start) : rows;
   useLayoutEffect(() => {
+    const before = committedWindow.current;
+    if (before !== null && before.sessionId === sessionId) {
+      // Diagnostic only (scrollJournal.ts): history landed above the window,
+      // or a hold was lost and its rows mounted by themselves.
+      if (windowHeld && start > before.start + 1) noteScroll(`history +${start - before.start} rows above, held${touchActive.current ? " under touch" : ""}`);
+      else if (before.held && !windowHeld && start < before.start) noteScroll(`hold lost: ${before.start - start} rows mounted above${touchActive.current ? " under touch" : ""}`);
+    }
     committedWindow.current = {
       sessionId,
       ids: shownRows.slice(0, TIMELINE_HEAD_KEYS).map((row) => row.id),
@@ -4124,12 +4324,32 @@ export default function Timeline({
       // a row that arrived at the tail in the same commit); the follow
       // engine's held geometry moves with it, so a later lift starts from the
       // pixels the reader saw rather than from this unpainted layout.
-      const folded = foldLayoutShift(el);
-      const grown = folded !== 0 ? folded : el.scrollHeight - a.scrollHeight;
-      if (folded === 0) absorbLayoutAbove(grown);
-      el.scrollTop = a.scrollTop + grown;
-      expectedScrollTop.current = el.scrollTop;
-      lastScrollTop.current = el.scrollTop;
+      //
+      // For a reader who scrolls by touch the rows mount held instead
+      // (holdUnderTouch), with or without a finger down right now: this
+      // commit can take long enough for the next swipe to have begun,
+      // and touch WebKit, which scrolls off the main thread, reports neither
+      // that finger nor its scroll until the commit is over. The scroll write
+      // would then land in the new gesture and be dropped, leaving the reader
+      // a whole chunk of history above where they were. The gesture state is
+      // re-entered so the hold is folded at a confirmed rest (armTouchRest).
+      if ((touchActive.current || touchReader) && holdUnderTouch(el)) {
+        noteScroll(`reveal rows=${el.childElementCount} held${signedPx(touchHold.current)}${touchActive.current ? " under touch" : ""}`);
+        if (!touchActive.current) {
+          touchActive.current = true;
+          touchScrolled.current = true;
+          armTouchRest();
+        }
+      } else {
+        const folded = foldLayoutShift(el);
+        const grown = folded !== 0 ? folded : el.scrollHeight - a.scrollHeight;
+        if (folded === 0) absorbLayoutAbove(grown);
+        noteScroll(`reveal rows=${el.childElementCount} lay${signedPx(grown)} st${Math.round(a.scrollTop)}>${Math.round(a.scrollTop + grown)}`
+          + `${Math.abs(el.scrollTop - a.scrollTop) >= 1 ? ` moved${signedPx(el.scrollTop - a.scrollTop)}` : ""}`);
+        el.scrollTop = a.scrollTop + grown;
+        expectedScrollTop.current = el.scrollTop;
+        lastScrollTop.current = el.scrollTop;
+      }
     }
     // Visible rows never move on a prepend; the revealed rows that land in
     // view fade in together, opacity only.
@@ -4171,7 +4391,8 @@ export default function Timeline({
       }
     }
     if (el) captureReaderAnchor(el);
-    // captureReaderAnchor, foldLayoutShift and absorbLayoutAbove are stable.
+    // captureReaderAnchor, foldLayoutShift, absorbLayoutAbove, holdUnderTouch
+    // and armTouchRest are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [limit, windowRevision]);
 
@@ -4251,7 +4472,9 @@ export default function Timeline({
       return;
     }
     restoreRef.current = null;
-    el.scrollTop += restoreScrollDelta(el, node, a);
+    const restoreDelta = restoreScrollDelta(el, node, a);
+    if (Math.abs(restoreDelta) >= 16) noteScroll(`restore saved row st${signedPx(restoreDelta)}${touchActive.current ? " under touch" : ""}`);
+    el.scrollTop += restoreDelta;
     captureReaderAnchor(el);
   });
   const jump = (id: string, opts?: { focus?: boolean; smooth?: boolean }) => {
@@ -4813,7 +5036,7 @@ export default function Timeline({
         onTouchCancelCapture={(event) => { if (event.touches.length === 0) finishTouchScroll(); }}
       >
         <SlotHost slot="session.timeline.before" context={slotSummary} customizable />
-        {model.messages.length === 0 && !model.workflowRun && pendingSends.length === 0 && startingPrompts.length === 0 && !model.startFailure && (
+        {model.messages.length === 0 && !model.workflowRun && pendingSends.length === 0 && pendingPeople.length === 0 && startingPrompts.length === 0 && !model.startFailure && !draftSeed && (
           <div className="empty">
             <div>{emptyCopy}</div>
           </div>
@@ -4831,6 +5054,9 @@ export default function Timeline({
                 {olderBusy ? tr("timeline.loadingEarlierHistory") : tr("timeline.loadEarlierHistory")}</Button>
             )}
           </div>
+        )}
+        {draftSeed && (
+          <SessionSeedPreview key="draft-seed" role={draftSeed.role} text={draftSeed.text} id="draft-seed" />
         )}
         {chronologicalRows.map((entry, index) => {
           if (entry.kind === "timeline-event") {

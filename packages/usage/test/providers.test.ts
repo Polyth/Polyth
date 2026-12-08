@@ -1235,7 +1235,7 @@ test("Codex gracefully handles plans without 5-hour limit and exposes plan name"
     })) as typeof fetch,
   }), "codex");
   const snapshot = await codex.fetch(new AbortController().signal);
-  assert.equal(snapshot.accountLabel, "Codex (pro)");
+  assert.equal(snapshot.accountLabel, "Pro · personal · from OpenCode");
   assert.equal(snapshot.windows.length, 1);
   assert.equal(snapshot.windows[0]?.id, "7d");
   assert.equal(snapshot.windows[0]?.used, 25);

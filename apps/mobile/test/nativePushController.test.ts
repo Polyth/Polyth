@@ -92,3 +92,50 @@ test("direct mode: the APNs token goes to the server, and a foreground re-sends 
   await controller.setForeground(input, false);
   assert.deepEqual(sent, [registration, { ...registration, providerToken: "cd".repeat(32) }]);
 });
+
+test("back in the foreground the token upsert and the status read share a round trip", async () => {
+  const { bridge, server, calls } = setup();
+  bridge.status = async () => ({ state: "enabled", subscriptionId: claim.subscriptionId, registration: claim });
+  let releaseClaim!: () => void;
+  const claimHeld = new Promise<void>((resolve) => { releaseClaim = resolve; });
+  server.claim = async () => { calls.push("claim"); await claimHeld; calls.push("claimed"); return { subscriptionId: claim.subscriptionId }; };
+  server.status = async () => { calls.push("status"); return { enabled: true, subscribed: true, subscriptionId: claim.subscriptionId }; };
+  const resumed = new NativePushController(bridge, server).resumeForeground(input);
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  // The status was read while the upsert was still out, after the native mapping.
+  assert.deepEqual(calls, ["foreground:true", "claim", "status"]);
+  releaseClaim();
+  assert.deepEqual(await resumed, { state: "enabled", subscriptionId: claim.subscriptionId, registration: claim });
+  assert.deepEqual(calls, ["foreground:true", "claim", "status", "claimed"], "one status read is enough");
+});
+
+test("a registration the server had lost is confirmed only after the upsert restores it", async () => {
+  const { bridge, server } = setup();
+  bridge.status = async () => ({ state: "enabled", subscriptionId: claim.subscriptionId, registration: claim });
+  let restored = false;
+  let reads = 0;
+  server.claim = async () => { await new Promise<void>((resolve) => setTimeout(resolve, 5)); restored = true; return { subscriptionId: claim.subscriptionId }; };
+  server.status = async () => { reads += 1; return { enabled: true, subscribed: restored, subscriptionId: restored ? claim.subscriptionId : undefined }; };
+  const status = await new NativePushController(bridge, server).resumeForeground(input);
+  assert.equal(status.state, "enabled");
+  assert.equal(reads, 2, "read again after the upsert");
+});
+
+test("an upsert that failed confirms nothing", async () => {
+  const { bridge, server } = setup();
+  bridge.status = async () => ({ state: "enabled", subscriptionId: claim.subscriptionId, registration: claim });
+  let reads = 0;
+  server.claim = async () => { throw new Error("offline"); };
+  server.status = async () => { reads += 1; return { enabled: true, subscribed: false }; };
+  assert.deepEqual(await new NativePushController(bridge, server).resumeForeground(input), { state: "disabled" });
+  assert.equal(reads, 1);
+});
+
+test("with push off on this phone, coming to the foreground asks the server nothing", async () => {
+  const { bridge, server, calls } = setup();
+  bridge.status = async () => ({ state: "disabled" });
+  server.claim = async () => { calls.push("claim"); return { subscriptionId: claim.subscriptionId }; };
+  server.status = async () => { calls.push("status"); return { enabled: true, subscribed: true, subscriptionId: claim.subscriptionId }; };
+  assert.deepEqual(await new NativePushController(bridge, server).resumeForeground(input), { state: "disabled" });
+  assert.deepEqual(calls, ["foreground:true"]);
+});

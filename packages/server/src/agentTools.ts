@@ -18,6 +18,7 @@ import type {
 } from "@polyth/contracts";
 import { semanticCapabilityRevision } from "@polyth/harness-runtime";
 import { READ_FILE_TOOL_NAME, type SessionOutputCache } from "@polyth/session/output-cache";
+import { MORE_TOOLS_ID, readMoreToolsRequest } from "./contextSources.ts";
 
 export const AGENT_TOOLS_MCP_NAME = "polyth-agent-tools";
 export const AGENT_TOOLS_PATH = "/internal/agent-tools";
@@ -45,6 +46,9 @@ interface AgentToolGrant {
   harnessId?: string;
   sessionId?: string;
   tools: Array<Extract<AgentCapabilityDescriptor, { kind: "tool" }>>;
+  /** Callable but never listed: the model reaches these through the
+   *  `polyth_more_tools` stand-in, which is itself one of `tools`. */
+  lazyTools?: Array<Extract<AgentCapabilityDescriptor, { kind: "tool" }>>;
   bindings: AgentToolBinding[];
 }
 
@@ -351,7 +355,7 @@ export function createAgentToolBridge(opts: {
       status,
       body: { error: { code, message } },
     });
-    const tool = grant.tools.find((item) => item.id === id);
+    const tool = grant.tools.find((item) => item.id === id) ?? grant.lazyTools?.find((item) => item.id === id);
     const binding = grant.bindings.find((item) => item.id === id);
     const contribution = opts.contribution?.(id);
     const descriptor = contribution?.descriptor.kind === "tool" ? contribution.descriptor : undefined;
@@ -423,6 +427,24 @@ export function createAgentToolBridge(opts: {
       return fail(400, "tool-failed", (error as Error).message);
     }
   };
+  /** `invoke`, plus the stand-in for lazy tools. A lazy tool runs through
+   *  `invoke` under its own id, so it is authorized exactly as if listed. */
+  const dispatch = async (
+    token: string,
+    grant: AgentToolGrant,
+    id: string,
+    input: JsonObject,
+    signal: AbortSignal,
+    runtimeSessionId?: string,
+  ): Promise<InvocationResult> => {
+    if (id !== MORE_TOOLS_ID || !grant.tools.some((item) => item.id === MORE_TOOLS_ID)) {
+      return invoke(token, grant, id, input, signal, runtimeSessionId);
+    }
+    const request = readMoreToolsRequest(grant.lazyTools ?? [], input);
+    if (request.kind === "error") return { status: 400, body: { error: { code: "invalid-input", message: request.message } } };
+    if (request.kind === "text") return { status: 200, body: { output: request.text } };
+    return invoke(token, grant, request.tool.id, request.input as JsonObject, signal, runtimeSessionId);
+  };
   const pendingMcp = new Map<string, AbortController>();
   const mcpRequestKey = (token: string, id: unknown): string => `${token}\0${JSON.stringify(id)}`;
 
@@ -432,7 +454,10 @@ export function createAgentToolBridge(opts: {
       const grant: AgentToolGrant = {
         ...input,
         token,
-        bindings: input.tools.map(bindingOf),
+        // The stand-in is answered here and is no registered contribution.
+        bindings: [...input.tools, ...(input.lazyTools ?? [])]
+          .filter((tool) => tool.id !== MORE_TOOLS_ID)
+          .map(bindingOf),
       };
       grants.set(token, grant);
       return grant;
@@ -543,7 +568,7 @@ export function createAgentToolBridge(opts: {
           const input = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments)
             ? params.arguments as JsonObject
             : {};
-          const outcome = await invoke(
+          const outcome = await dispatch(
             token!,
             grant,
             id,
@@ -600,7 +625,7 @@ export function createAgentToolBridge(opts: {
       rc.res?.once?.("close", abort);
       try {
         const input = (body.arguments ?? {}) as JsonObject;
-        const outcome = await invoke(
+        const outcome = await dispatch(
           token!,
           grant,
           id,

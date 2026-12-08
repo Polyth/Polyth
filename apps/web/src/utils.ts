@@ -297,6 +297,7 @@ export function messageMarkdown(m: RenderMessage): string {
   if (m.kind === "conversation-started") {
     return tr("timeline.sessionStartedBy", { name: m.startedBy?.name || tr("timeline.anotherPerson"), title: m.title });
   }
+  if (m.kind === "seed") return m.text;
   if (m.kind === "question") {
     return questionsToMarkdown(normalizeQuestions(m.questions), (m.answers ?? {}) as AnswerMap);
   }
@@ -368,6 +369,9 @@ export function messageJson(m: RenderMessage): string {
       null,
       2,
     );
+  }
+  if (m.kind === "seed") {
+    return JSON.stringify({ role: "seed", from: m.role, text: m.text, time: m.time }, null, 2);
   }
   return JSON.stringify({ role: "task", taskId: m.taskId, action: m.action, text: m.text, time: m.time }, null, 2);
 }
@@ -529,7 +533,8 @@ export function groupActivity(
     // their answer to the agent's question, which stays in the conversation.
     if (message.kind === "user" || message.kind === "github-conflict" || message.kind === "notice"
       || message.kind === "question" || message.kind === "person-message"
-      || message.kind === "conversation-started" || (message.kind === "tool" && message.composerShell)) {
+      || message.kind === "conversation-started" || message.kind === "seed"
+      || (message.kind === "tool" && message.composerShell)) {
       flush();
       out.push(message);
     } else {

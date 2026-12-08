@@ -34,6 +34,7 @@
 //   supplies the inset (its WebView already ends at the keyboard), otherwise
 //   "viewport"; data-band="short" | "tall". data-keyboard-frame is "native"
 //   while the frame is the native WebView's dynamic viewport (below).
+// On <html>, once at start in a native shell: data-native-webview.
 //
 // Cost model (measured, docs/dev/mobile-viewport.md "Restyle cost"): any
 // style change of <html> or <body> — an inline write, a custom property, an
@@ -55,7 +56,7 @@ import { useSyncExternalStore } from "react";
 import { revealFieldInScrollers } from "./mobileFieldReveal.ts";
 import { keyboardMotion, motionIsReduced } from "./motionPresence.ts";
 import { keyboardMoveElapsedMs, recordNativeKeyboardMotion, syncKeyboardRiders, type NativeKeyboardMotion } from "./keyboardMotion.ts";
-import { captureRide, focusRidesKeyboard, holdRidesAcrossFrame, primeKeyboardRide, retimeKeyboardRide, rideKeyboard, type RideSnapshot } from "./keyboardRide.ts";
+import { captureRide, focusRidesKeyboard, holdRidesAcrossFrame, primeKeyboardRide, releaseHeldRide, retimeKeyboardRide, rideKeyboard, type RideSnapshot } from "./keyboardRide.ts";
 
 export interface ViewportMetrics {
   /** Visible height in CSS px (visualViewport.height, layout height as fallback). */
@@ -321,6 +322,17 @@ function publish(
   }
   // A keyboard closed by its own key (no field left first) sets off now.
   if (metrics.covering && !state.covering && now() - keyboardDismissedAt > KEYBOARD_CLOSE_MAX_MS) keyboardDismissedAt = now();
+  // A browser learns of its keyboard only from this resize: there is no
+  // announcement to ride. Applied bare, the frame moved in one step and the
+  // composer and the transcript's tail jumped a keyboard's height in a single
+  // frame. Where they are is captured here and they glide to the new layout
+  // below. Only where the engine purely resizes: under a Safari pan the band
+  // is already placed by the pan, and a native shell rides its own keyboard.
+  const glide = units === "px" && !frameEqual && !nativeFrame && !followNativeKeyboard
+    && publishedFrame !== null && frameCovering !== null && frameCovering !== frame.covering
+    && publishedFrame.top === 0 && frameTop === 0
+    && !motionIsReduced() && (!frame.covering || focusRidesKeyboard())
+    ? captureRide() : null;
   metrics = state;
   publishedSource = source;
   publishedBand = band;
@@ -365,6 +377,7 @@ function publish(
     syncData(document.body, "keyboardSource", source);
     syncData(document.body, "band", band);
   }
+  if (glide) rideKeyboard(glide, { dockOffset: 0, mode: "residual", afterCommit: true });
   // Layers fill this frame now, so a focused field may have fallen out of its
   // scroll container; Safari's own pan reveal already ran before this shrink.
   if (!geometryEqual && frame.covering && textEntryFocused) scheduleFieldReveal();
@@ -598,6 +611,10 @@ export function startMobileViewport(options: MobileViewportOptions = {}): void {
   if (started || typeof window === "undefined") return;
   started = true;
   nativeFrame = options.nativeFrame === true;
+  // Set once before the first paint, so it never restyles the app later: the
+  // root colour is what a native WebView shows where the page has not
+  // painted yet (styles.css "band below the document").
+  if (nativeFrame) document.documentElement.dataset.nativeWebview = "";
   watchShortViewport();
   measure();
   const onChange = () => {
@@ -755,6 +772,7 @@ function landGrowth(): void {
   const grown = dynamicHeight - growthFrom;
   growthFrom = null;
   holdRidesAcrossFrame(grown);
+  releaseHeldRide();
 }
 
 /** The keyboard has landed: whatever the WebView did, the docks end on the
@@ -808,13 +826,18 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
   }
   measure();
   if (snapshot) {
-    // A dynamic frame committed nothing, so a closing glide sets off with the
-    // keyboard toward where the WebView about to grow back will put the
-    // docks; that growth leaves the ride when it lands (landGrowth).
+    // A dynamic frame committed nothing, so a closing glide is aimed at where
+    // the WebView about to grow back will put the docks. It waits at its
+    // start until that growth lands (landGrowth takes the growth out of it
+    // and sets it off): until the page commits at the grown size the WebView
+    // shows only the frame it had, and a dock gliding down at once left it
+    // (device report 2026-12-07: the composer vanished while the keyboard
+    // closed). It trails the keyboard by that wait, as a pixel frame's does.
     const growth = !opening && dynamic ? awaitGrowth() : 0;
     rideKeyboard(snapshot, {
       dockOffset: growth - (nativeKeyboardInset - frameNativeInset),
       mode: "keyboard",
+      held: growth > 0,
       // An opening ride starts from the frame the keyboard is already on,
       // and so does a closing one on a dynamic frame; on a pixel frame the
       // closing glide starts after this commit's restyle, from where the

@@ -131,6 +131,7 @@ const sessionStartRequestInput = (value: unknown): SessionStartRequest => {
     ...(value.agentProfileId !== undefined ? { agentProfileId: value.agentProfileId } : {}),
     ...(value.autoAccept !== undefined ? { autoAccept: value.autoAccept } : {}),
     ...(value.extensions !== undefined ? { extensions: value.extensions } : {}),
+    ...(value.seed !== undefined ? { seed: { role: value.seed.role, text: value.seed.text } } : {}),
   };
 };
 

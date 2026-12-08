@@ -72,7 +72,7 @@ const eventFixtures = new Map<string, unknown[]>();
 };
 
 const store = await import("../src/store.ts");
-const { createSession, focusSession, openSession, pollSessionTail, prefetchSessionTail } = await import("../src/init.ts");
+const { createSession, focusSession, openSession, pollSessionTail, prefetchSessionTail, preloadSessionOpen } = await import("../src/init.ts");
 const { registerSurface } = await import("../src/surfaces.ts");
 const { setClientPersistenceBackend } = await import("../src/clientPersistence.ts");
 const { getWorkspacePanePrefs, workspacePaneKey } = await import("../src/workspace/panePrefs.ts");
@@ -486,6 +486,61 @@ test("a streamed event applies as a delta without a REST history request", () =>
   });
   assert.deepEqual(store.getState().events.prefetched?.map((event) => event.seq), [1, 2]);
   assert.deepEqual(requestedPaths, []);
+});
+
+test("an open takes the reads asked for ahead of it instead of asking again", async () => {
+  // A tapped notification names its chat before the launch can open it.
+  const sessionId = "preloaded";
+  eventFixtures.set(sessionId, [{
+    id: "preloaded-1", sessionId, seq: 1, time: 1, type: "user/message", data: { text: "ready" }, v: 1,
+  }]);
+  requestedPaths = [];
+  blockSession(sessionId);
+
+  preloadSessionOpen(sessionId);
+  preloadSessionOpen(sessionId);
+  await Promise.resolve();
+  const preloaded = [
+    `/api/sessions/${sessionId}`,
+    `/api/sessions/${sessionId}/events?afterSeq=0&limit=400&prefetch=1`,
+  ];
+  assert.deepEqual(requestedPaths, preloaded, "the record and the newest window, once");
+  assert.equal(store.getState().events[sessionId], undefined, "a preload leaves the store alone");
+
+  const opening = openSession(sessionId);
+  await Promise.resolve();
+  assert.deepEqual(requestedPaths, preloaded, "the open waits for the reads already out");
+
+  blockFetches();
+  unblockSession();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  assert.equal(store.getState().activeSessionId, sessionId);
+  assert.deepEqual(store.getState().events[sessionId]?.map((event) => event.seq), [1]);
+  assert.equal(
+    requestedPaths.filter((path) => path === preloaded[1]).length, 1,
+    "the newest window is never read twice",
+  );
+
+  unblockFetches();
+  await opening;
+  eventFixtures.delete(sessionId);
+});
+
+test("a preload that failed is read again by the open", async () => {
+  const sessionId = "preload-failed";
+  const tail = `/api/sessions/${sessionId}/events`;
+  requestedPaths = [];
+  timedOutPath = tail;
+  preloadSessionOpen(sessionId);
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  timedOutPath = null;
+
+  await openSession(sessionId);
+  assert.equal(store.getState().activeSessionId, sessionId);
+  assert.equal(
+    requestedPaths.filter((path) => path.startsWith(`${tail}?afterSeq=0&limit=400`)).length, 2,
+    "the failed window and the open's own",
+  );
 });
 
 test("a slower earlier open cannot replace a newer selected session", async () => {

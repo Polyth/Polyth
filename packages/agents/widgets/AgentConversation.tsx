@@ -695,7 +695,7 @@ function StepWords({ run, projectRoot }: { run: ScheduleRunDto; projectRoot: str
     const preview = parts ? [presentation.label, parts.directory].filter(Boolean).join(" · ") : presentation.preview;
     return (
       <span className="agent-live-step">
-        <span className="agent-live-glyph" aria-hidden="true"><ExecutionIcon kind={presentation.kind} {...(presentation.mcp?.icon ? { mcp: presentation.mcp.icon } : {})} /></span>
+        <span className="agent-live-glyph" aria-hidden="true"><ExecutionIcon glyph={presentation.glyph} /></span>
         <strong>{title}</strong>
         {preview && <span className="agent-live-preview">{preview}</span>}
       </span>

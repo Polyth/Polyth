@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { JsonObject } from "@polyth/contracts";
-import { classifyTool, executionGroupLabel, executionPresentation, executionSummaryWords } from "../src/execution.ts";
+import { classifyTool, executionGroupLabel, executionLineWords, executionPresentation, executionSummaryWords, sessionFilesRoot } from "../src/execution.ts";
 import { describeMcpCall, effectiveToolCall, mcpCallOf, todoItemsFromOutput } from "../src/toolCallView.ts";
 import type { ToolMsg } from "../src/reduce.ts";
 
@@ -63,6 +63,47 @@ test("wrapped calls classify by the tool they carry", () => {
   }));
   assert.equal(spawn.label, "Delegated");
   assert.equal(spawn.preview, "Reviewer");
+});
+
+test("every step is drawn by what it is, not one generic glyph", () => {
+  const glyph = (name: string, input: JsonObject = {}) => executionPresentation(tool({ tool: name, input })).glyph;
+  // Native steps by kind; the web splits a search from a page read.
+  assert.equal(glyph("bash", { command: "ls -la" }), "shell");
+  assert.equal(glyph("Read", { file_path: "/repo/a.ts" }), "read");
+  assert.equal(glyph("Edit", { file_path: "/repo/a.ts", old_string: "a", new_string: "b" }), "edit");
+  assert.equal(glyph("Grep", { pattern: "needle" }), "search");
+  assert.equal(glyph("WebSearch", { query: "lucide icons" }), "webSearch");
+  assert.equal(glyph("WebFetch", { url: "https://example.com" }), "web");
+  // The agent's own books each have their own glyph instead of a list.
+  assert.equal(glyph("AskUserQuestion", { questions: [{ question: "Which one?" }] }), "ask");
+  assert.equal(glyph("TaskCreate", { subject: "Ship it" }), "plan");
+  assert.equal(glyph("TodoWrite", { todos: [] }), "plan");
+  assert.equal(glyph("Skill", { skill: "polyth-guide" }), "skill");
+  assert.equal(glyph("ToolSearch", { query: "select:Read" }), "loadTools");
+  assert.equal(glyph("TaskStop", {}), "stopTask");
+  assert.equal(glyph("EnterPlanMode", {}), "planMode");
+  assert.equal(glyph("SomethingNew", {}), "tool");
+  // Polyth tools and other servers.
+  assert.equal(glyph("mcp__polyth-agent-tools__memory_search", { query: "icons" }), "memory");
+  assert.equal(glyph("mcp__polyth-agent-tools__polyth_credential_vault_list", {}), "vault");
+  assert.equal(glyph("mcp__polyth-agent-tools__polyth_wait", {}), "wait");
+  assert.equal(glyph("mcp__polyth-agent-tools__polyth", { action: "session.send", parameters: { text: "hi" } }), "send");
+  assert.equal(glyph("mcp__polyth-agent-tools__polyth", { action: "project.list" }), "project");
+  assert.equal(glyph("mcp__polyth-agent-tools__google_gmail_read", { query: "invoice" }), "mail");
+  assert.equal(glyph("mcp__polyth-agent-tools__some-package_do_thing", {}), "package");
+  assert.equal(glyph("mcp__linear__list_issues", {}), "mcp");
+  assert.equal(glyph("mcp__linear__search_issues", { query: "bug" }), "find");
+});
+
+test("a credential vault run names the command it ran, not the tool", () => {
+  const run = executionPresentation(tool({
+    tool: "mcp__polyth-agent-tools__polyth_credential_vault_run",
+    input: { command: "curl -H \"Authorization: Bearer $POLYTH_SAFE_GH\" https://api.github.com/user", purpose: "Check the GitHub token" },
+  }));
+  assert.equal(run.label, "Ran a command with saved credentials");
+  assert.equal(run.activeLabel, "Running a command with saved credentials");
+  assert.equal(run.preview, "Check the GitHub token");
+  assert.equal(run.glyph, "credential");
 });
 
 test("a todo call reads as the plan it left behind", () => {
@@ -384,6 +425,69 @@ test("a step reads in progress while it runs and as done once finished", () => {
   assert.deepEqual(executionSummaryWords(edit), { title: "a.ts", preview: "Edited · src" });
 });
 
+test("a line that draws the glyph leaves out the word its content already says", () => {
+  // A search and its query, a page and its address, a command, a file: the
+  // glyph names the action, the content gets the line, the words stay spoken.
+  const search = executionPresentation(tool({ tool: "WebSearch", input: { query: "node 24 release" } }));
+  assert.deepEqual(executionLineWords(search), {
+    title: "",
+    preview: "“node 24 release”",
+    spoken: { title: "Searched the web", preview: "“node 24 release”" },
+  });
+  const page = executionPresentation(tool({ tool: "WebFetch", input: { url: "https://example.com/docs" } }));
+  assert.deepEqual(executionLineWords(page, null, true), {
+    title: "",
+    preview: "example.com/docs",
+    spoken: { title: "Reading a web page", preview: "example.com/docs" },
+  });
+  const command = executionPresentation(tool({ input: { command: "ls -la", description: "List files" } }));
+  assert.deepEqual(executionLineWords(command), { title: "", preview: "List files", spoken: { title: "Ran", preview: "List files" } });
+  const grep = executionPresentation(tool({ tool: "grep", input: { pattern: "needle" } }));
+  assert.equal(executionLineWords(grep).title, "");
+  assert.equal(executionLineWords(grep).spoken.title, "Searched");
+  // A file keeps its name as the title; only the action leaves the preview.
+  const edit = executionPresentation(tool({ tool: "edit", input: { filePath: "src/a.ts", oldString: "a", newString: "b" } }));
+  assert.deepEqual(executionLineWords(edit), { title: "a.ts", preview: "src", spoken: { title: "a.ts", preview: "Edited · src" } });
+  // Polyth's own web tools read the same as a harness's.
+  const polythSearch = executionPresentation(tool({ tool: "mcp__polyth-agent-tools__web_search", input: { query: "fx login config" } }));
+  assert.equal(executionLineWords(polythSearch).title, "");
+  assert.equal(executionLineWords(polythSearch).preview, "“fx login config”");
+  assert.equal(executionLineWords(polythSearch).spoken.title, "Searched the web");
+  const polythFile = executionPresentation(tool({ tool: "mcp__polyth-agent-tools__read_file", input: { path: "docs/dev/ui.md" } }));
+  assert.deepEqual(executionLineWords(polythFile), { title: "ui.md", preview: "docs/dev", spoken: { title: "ui.md", preview: "Read a file · docs/dev" } });
+
+  // Words that say more than the glyph does stay on the line.
+  for (const [patch, title] of [
+    [{ input: { command: "npm test" } }, "Ran tests"],
+    [{ input: { command: "git status" } }, "Checked the working tree"],
+    [{ tool: "mcp__polyth-agent-tools__polyth", input: { action: "agent.models" } }, "Picked a subagent model"],
+  ] as Array<[Partial<ToolMsg>, string]>) {
+    const presentation = executionPresentation(tool(patch));
+    assert.equal(presentation.wordless, undefined, title);
+    assert.equal(executionLineWords(presentation).title, title);
+  }
+  // A saved result is not the file its path names: its line keeps the words.
+  const saved = executionPresentation(tool({ tool: "mcp__polyth-agent-tools__read_file", input: { path: "polyth://cache/abc" } }));
+  assert.equal(saved.wordless, undefined);
+  assert.match(executionLineWords(saved).preview, /^Read a saved result\b/);
+  // With no content the word is all the line has.
+  const bare = executionPresentation(tool({ tool: "WebSearch", input: {} }));
+  assert.equal(bare.wordless, undefined);
+  assert.equal(executionLineWords(bare).title, "Used the web");
+});
+
+test("a line with no glyph names a web step in one word", () => {
+  const page = executionPresentation(tool({ tool: "WebFetch", input: { url: "https://example.com/docs" } }));
+  assert.deepEqual(executionSummaryWords(page, null, true, true), { title: "Reading", preview: "example.com/docs" });
+  assert.deepEqual(executionSummaryWords(page, null, false, true), { title: "Read", preview: "example.com/docs" });
+  const search = executionPresentation(tool({ tool: "mcp__polyth-agent-tools__web_search", input: { query: "fx login config" } }));
+  assert.equal(executionSummaryWords(search, null, true, true).title, "Searching");
+  // The full words stay everywhere else, and for steps with no shorter form.
+  assert.equal(executionSummaryWords(page, null, true).title, "Reading a web page");
+  const tests = executionPresentation(tool({ input: { command: "npm test" } }));
+  assert.equal(executionSummaryWords(tests, null, true, true).title, "Running tests");
+});
+
 test("a collapsed shell row shows the agent's description, else only the program name", () => {
   const command = "curl -H 'Authorization: Bearer example-token' https://example.com";
   const described = executionPresentation(tool({ input: { command, description: "Check the endpoint" } }));
@@ -445,4 +549,24 @@ test("TaskCreate reads as adding a task, not creating a file", () => {
   assert.equal(added.label, "Added a task");
   assert.equal(added.activeLabel, "Adding a task");
   assert.equal(added.preview, "Write the notes");
+});
+
+test("a file row in an isolated chat names the folder inside its own copy", () => {
+  const copy = "/data/projects/app-isolate/929c";
+  const state = {
+    sessions: [
+      { id: "main", projectId: "p" },
+      { id: "isolated", projectId: "p", isolation: { worktreePath: copy } },
+      { id: "worktree", projectId: "p", worktreePath: "/data/wt" },
+    ],
+    projectRegistry: { projects: [{ id: "p", path: "/data/projects/app" }] },
+  };
+  assert.equal(sessionFilesRoot(state, "main"), "/data/projects/app");
+  assert.equal(sessionFilesRoot(state, "isolated"), copy);
+  assert.equal(sessionFilesRoot(state, "worktree"), "/data/wt");
+  assert.equal(sessionFilesRoot(state, "gone"), null);
+  const read = executionPresentation({ tool: "read", input: { filePath: `${copy}/apps/web/src/chatMotion.ts` } });
+  const line = executionLineWords(read, sessionFilesRoot(state, "isolated"), true);
+  assert.equal(line.title, "chatMotion.ts");
+  assert.equal(line.preview, "apps/web/src");
 });

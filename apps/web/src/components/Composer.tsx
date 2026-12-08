@@ -6,11 +6,15 @@ import { reportComposerDraft } from "@polyth/web-sdk/answer-later";
 import {
   activateProject,
   moveNewSessionDraftToProject,
+  beginPendingPersonMessage,
+  confirmPendingPersonMessage,
   beginPendingSend,
+  endPendingPersonMessage,
   beginSessionSpawn,
   bindPendingSend,
   bindSessionSpawn,
   clearNewSessionDraft,
+  holdNewSessionSend,
   endPendingSend,
   finishSessionSpawn,
   getState,
@@ -108,6 +112,7 @@ import {
 } from "../composer/transcriptSpan.ts";
 import { activeToken, completeToken, hostPathQuery, shellCommand, type PromptToken } from "../composer/language.ts";
 import { isTransportFailure } from "../errorPresentation.ts";
+import { newLogicalOperationId } from "../mutationIntent.ts";
 import { copyErrorAction, errorReportText } from "../errorReport.ts";
 
 /** A new-chat failure keeps its short notice; "Copy error" carries the rest. */
@@ -223,7 +228,7 @@ import { getUiSettings, setUiSettings, useUiSettings } from "../uiPrefs.ts";
 import { sendHoldMs } from "../sendHold.ts";
 import { attachSendPress } from "../composer/sendPress.ts";
 import { captureDraftTakeoff, draftFirstLine, flyDraft } from "../composer/draftFlight.ts";
-import { notify } from "../notify/store.ts";
+import { dismissNotification, notify, updateNotification } from "../notify/store.ts";
 import { isResizableImage, shouldAskImageSize } from "../imageUploadSize.ts";
 import ImageSizePrompt, { useImageSizeChoice } from "./ImageSizePrompt.tsx";
 import { migrateFavoritesOnce, profilesLoaded, useProfiles } from "../profiles.ts";
@@ -296,7 +301,7 @@ import { activeLanePurpose } from "../workbench/profileNavigation.ts";
 import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
-import { chatMentionSpans, collapseChatMentions, expandChatMentions, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
 import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
@@ -304,8 +309,8 @@ import {
   useConversationSelectionActions,
 } from "../conversationSelection.ts";
 import {
-  cachedMentionOutsiders, forgetPersonMessageOperation, loadChatMentionCandidates, loadMentionCandidates, loadMentionOutsiders, loadNewChatPeople, personInitials, personMessageOperationId,
-  postPersonMessage, useSessionPeople,
+  beginPersonMessageOperation, cachedMentionOutsiders, endPersonMessageOperation, forgetPersonMessageOperation, loadChatMentionCandidates, loadMentionCandidates, loadMentionOutsiders, loadNewChatPeople, personInitials, personMessageOperationId,
+  postPersonMessage, postPersonMessageInOrder, selfPersonId, useSessionPeople,
 } from "../sessionPeople.ts";
 import {
   addressedMentions, awaitingAccessAnswer, conversationSendLabel, defaultMentionLevel, livePersonMentions, mentionAccessLine,
@@ -337,19 +342,35 @@ const MODEL_WARNING_DELAY_MS = 8_000;
 /** How long Send shows its "kept as a draft" check after a hold. */
 const SEND_PARKED_MS = 1_400;
 
-/** The words after a held Send's draft has landed (composer/draftFlight.ts):
- *  that it was kept, its first line, and for a new chat the way to it. They
- *  come from the notification stack, which also reads them out. */
-function announceDraftKept(sessionId: string, text: string, created: boolean): void {
+const DRAFT_KEPT_NOTICE = "composer.draft-kept";
+
+/** The words for a held Send's draft: that it was kept and its first line.
+ *  They appear the moment the hold is decided, beside the flight rather than
+ *  after it (composer/draftFlight.ts); the text is already in the local draft
+ *  store by then. A new chat's notice gains its way to the chat
+ *  (`offerDraftChat`) once the chat exists; a draft the server refuses takes
+ *  the notice back (`withdrawDraftKept`) and shows the error. They come from
+ *  the notification stack, which also reads them out. */
+function announceDraftKept(text: string, created: boolean): void {
   const line = draftFirstLine(text);
   notify({
-    id: "composer.draft-kept",
+    id: DRAFT_KEPT_NOTICE,
     kind: "success",
     title: tr("composer.savedAsDraft"),
     ...(line ? { body: line } : {}),
     duration: created ? 5_000 : 2_500,
-    ...(created ? { actions: [{ label: tr("composer.openDraft"), primary: true, run: () => focusSession(sessionId) }] } : {}),
   });
+}
+
+function offerDraftChat(sessionId: string): void {
+  updateNotification(DRAFT_KEPT_NOTICE, {
+    duration: 5_000,
+    actions: [{ label: tr("composer.openDraft"), primary: true, run: () => focusSession(sessionId) }],
+  });
+}
+
+function withdrawDraftKept(): void {
+  dismissNotification(DRAFT_KEPT_NOTICE);
 }
 /** How long a typed host path must hold still before the server is asked. */
 const HOST_PATH_LOOKUP_DELAY_MS = 150;
@@ -1569,7 +1590,8 @@ function ComposerBody({
     saveChatMentions(sessionIdRef.current ?? null, refs);
     inputRef.current?.redraw();
   }, []);
-  const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current), []);
+  const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current)
+    .map(({ start, end, ref }) => ref.path !== undefined ? { start, end, folder: true } : { start, end }), []);
   // A pasted chat id is linked by code that reads the `@` list declared below.
   const linkPastedChatsRef = useRef<(pasted: string) => boolean>(() => false);
   // A recalled prompt (history or palette) arrives with tokens: show `@Title`
@@ -1725,6 +1747,7 @@ function ComposerBody({
   // writes them back into the draft: not a blur, not the autosave, and not this
   // composer's unmount when the first message of an empty chat replaces it.
   const peopleSendingTextRef = useRef<string | null>(null);
+  const peopleSendsInFlightRef = useRef(0);
 
   // Blur commits the local copy. An unchanged blur must not restart the idle
   // server timer; toolbar taps can otherwise generate needless broadcasts.
@@ -2221,70 +2244,85 @@ function ComposerBody({
     // A person message carries its pills exactly as a prompt does; an
     // attachment alone is a complete message.
     const attachmentsAtSend = target ? pendingAttachments(target) : [];
-    if (!target || (raw === "" && attachmentsAtSend.length === 0) || peopleSendingRef.current) return;
+    // A message already on its way does not hold the next one back: the words
+    // leave the field at once and messages are posted in the order written.
+    if (!target || (raw === "" && attachmentsAtSend.length === 0)) return;
     if (peopleSendAwaitsAnswer()) return;
-    const recipients = personMessageRecipients(personMentionsRef.current, mentionOutsidersRef.current?.action, mentionLevelRef.current);
+    const mentionsAtSend = personMentionsRef.current;
+    const recipients = personMessageRecipients(mentionsAtSend, mentionOutsidersRef.current?.action, mentionLevelRef.current);
     const opensChat = Boolean(recipients.shareWith?.length);
     const carry = carryToAgentRef.current && !peopleOnly;
-    const operationKey = [target, raw, attachmentsAtSend.map((attachment) => attachment.id).join(","), JSON.stringify(recipients), carry ? "carry" : ""].join("\u0000");
-    const clientOperationId = personMessageOperationId(operationKey);
-    peopleSendingRef.current = true;
-    setPeopleSending(true);
+    const operation = beginPersonMessageOperation([target, raw, attachmentsAtSend.map((attachment) => attachment.id).join(","), JSON.stringify(recipients), carry ? "carry" : ""].join("\u0000"));
     const scopeKeyAtSend = scopedDraftCacheKey(target);
-    const textAtSend = raw;
-    // The message's own event can reach this client before the response, and in
-    // an empty chat that event swaps this composer for the transcript's. The
-    // newcomer reads the draft as it mounts, so the words leave it now.
+    // The bubble stands in the transcript now; the message's own event takes
+    // its place when it lands (`pendingPersonRows.ts`).
+    const named = new Set(recipients.mentions ?? []);
+    beginPendingPersonMessage({
+      id: operation.id,
+      sessionId: target,
+      text: raw,
+      attachments: attachmentsAtSend,
+      mentions: mentionsAtSend.filter((mention) => named.has(mention.userId)).map((mention) => ({ userId: mention.userId, name: mention.name })),
+      author: { userId: selfPersonId() },
+      time: Date.now(),
+      ...(carry ? { carryToAgent: true } : {}),
+    });
+    // The draft follows: a composer mounting for this chat (an empty chat
+    // swaps this one for the transcript's) must not read the sent words back.
+    peopleSendsInFlightRef.current += 1;
     peopleSendingTextRef.current = raw;
     pendingLocalTextRef.current = null;
     saveDraft(target, "");
     cancelDraftSync(target);
-    void postPersonMessage(target, {
+    clearAttachments(target);
+    setText("");
+    inputRef.current?.replaceText("");
+    setPersonMentions([]);
+    setChosenMentionLevel(null);
+    setMentionAccessAttention(0);
+    setAgentMentionOverride(false);
+    setCarryToAgent(false);
+    void postPersonMessageInOrder(target, {
       text: raw,
       ...(attachmentsAtSend.length > 0 ? { attachments: attachmentsAtSend } : {}),
       ...recipients,
       ...(carry ? { carryToAgent: true } : {}),
-      clientOperationId,
-    }).then(() => {
-      forgetPersonMessageOperation(operationKey);
+      clientOperationId: operation.id,
+    }).then((result) => {
+      endPersonMessageOperation(operation.key, true);
+      // The event normally retires the stand-in itself; otherwise it goes as
+      // soon as the log holds the seq the server gave the message.
+      confirmPendingPersonMessage(operation.id, result.seq);
       if (opensChat) refreshMentionPeople(target);
-      if (scopedDraftCacheKey(target) !== scopeKeyAtSend) return;
-      // Only the pills that travelled go away; a new attachment added while
-      // the request was in flight belongs to the next message. Pills belong to
-      // the chat, so this holds whichever composer shows it by now.
-      const currentAttachments = pendingAttachments(target);
-      if (currentAttachments.length === attachmentsAtSend.length
-        && currentAttachments.every((attachment, index) => attachment.id === attachmentsAtSend[index]?.id)) {
-        clearAttachments(target);
-      }
-      if (getState().activeSessionId !== target) return;
-      // The editor may still hold composition whitespace around the sent
-      // words; compare the committed text, not its raw spelling.
-      if ((inputRef.current?.getText() ?? "").trim() !== textAtSend) return;
-      setText("");
-      inputRef.current?.replaceText("");
-      setPersonMentions([]);
-      setChosenMentionLevel(null);
-      setMentionAccessAttention(0);
-      setAgentMentionOverride(false);
-      setCarryToAgent(false);
-      saveDraft(target, "");
-      cancelDraftSync(target);
     }).catch((error) => {
-      // The words did not leave: the draft takes them back (the operation id
-      // stays, so a retry is idempotent) unless newer typing has replaced them.
-      // A refused share usually means the rules moved, so the line must say
-      // what is true now.
-      if (raw && scopedDraftCacheKey(target) === scopeKeyAtSend && loadDraft(target) === "") {
-        saveDraft(target, raw);
-        syncDraftToServer(target, raw);
+      endPersonMessageOperation(operation.key, false);
+      // The words did not leave: the bubble goes and the field takes them back
+      // (the operation id stays, so a retry is idempotent) unless newer typing
+      // has replaced them. A refused share usually means the rules moved, so
+      // the line must say what is true now.
+      endPendingPersonMessage(operation.id);
+      if (scopedDraftCacheKey(target) === scopeKeyAtSend) {
+        if (pendingAttachments(target).length === 0) {
+          for (const attachment of attachmentsAtSend) addAttachment(target, attachment);
+        }
+        if (raw && loadDraft(target) === "") {
+          saveDraft(target, raw);
+          syncDraftToServer(target, raw);
+          if (getState().activeSessionId === target && (inputRef.current?.getText() ?? "").trim() === "") {
+            setText(raw);
+            inputRef.current?.replaceText(raw);
+            setPersonMentions(mentionsAtSend);
+          }
+        }
       }
       setUiError(friendlyError(tr("composer.people.sendFailed"), error));
       if (recipients.shareWith || recipients.requestAccessFor) refreshMentionPeople(target);
     }).finally(() => {
-      peopleSendingTextRef.current = null;
-      peopleSendingRef.current = false;
-      setPeopleSending(false);
+      peopleSendsInFlightRef.current -= 1;
+      if (peopleSendsInFlightRef.current <= 0) {
+        peopleSendsInFlightRef.current = 0;
+        peopleSendingTextRef.current = null;
+      }
     });
   }, [peopleOnly, peopleSendAwaitsAnswer, refreshMentionPeople, text]);
 
@@ -2338,6 +2376,21 @@ function ComposerBody({
     const projectId = attachmentProjectOf(sessionIdRef.current);
     if (projectId && files.length > 0) attachFilesTo(projectId, sessionIdRef.current, files);
   }, [attachFilesTo]);
+  // A dropped folder is named in the text as `@Name`, drawn as a folder mark;
+  // the send writes its absolute path for the agent (chatMentionDraft.ts). A
+  // path a ref cannot hold goes in as plain text.
+  const insertFolderPaths = useCallback((paths: string[]) => {
+    const input = inputRef.current;
+    if (!input) return;
+    if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+    const inserts = paths.map((path) => ({ path, ...folderMentionInsert(path) }));
+    const draft = input.getText();
+    const { start } = input.getSelection();
+    const lead = start > 0 && !/\s/.test(draft[start - 1] ?? "") ? " " : "";
+    const kept = inserts.filter((item) => isChatMentionRef(item.ref));
+    input.insertText(lead + inserts.map((item) => kept.includes(item) ? item.text.trim() : folderPathText(item.path)).join(" ") + " ");
+    rememberChatLinks(kept.map((item) => item.ref));
+  }, [rememberChatLinks]);
   const attachPastedText = useCallback((pasted: string, projectId: string, sessionId: string | null) => {
     if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
     void attachText(projectId, sessionId, pasted).then((r) => {
@@ -3063,18 +3116,16 @@ function ComposerBody({
     if (parkAsDraft && target) {
       // An open chat already owns its composer text as its draft: save it to
       // the server now, so every client's navigator marks the chat at once.
-      // The text stays; a copy flies to the chat's row once the server holds
-      // it, so the flight is the answer that it was kept (draftFlight.ts).
+      // The text stays; the words and a copy flying to the chat's row
+      // (draftFlight.ts) answer at once, beside the server save.
       const keptText = inputRef.current?.getText() ?? text;
       saveDraft(target, keptText);
-      const takeoff = captureDraftTakeoff(inputRef.current?.element(), keptText);
-      void saveDraftToServerNow(target).then(async (saved) => {
-        if (!saved) {
-          setUiError(tr("composer.couldNotSaveDraft"));
-          return;
-        }
-        await flyDraft(takeoff, target).catch(() => null);
-        announceDraftKept(target, keptText, false);
+      announceDraftKept(keptText, false);
+      void flyDraft(captureDraftTakeoff(inputRef.current?.element(), keptText), target).catch(() => null);
+      void saveDraftToServerNow(target).then((saved) => {
+        if (saved) return;
+        withdrawDraftKept();
+        setUiError(tr("composer.couldNotSaveDraft"));
       });
       return;
     }
@@ -3275,6 +3326,9 @@ function ComposerBody({
     type StagedDraft = { revision: number; scopeKey: string; scope: PersistenceScope };
     const lanePurpose = activeLanePurpose();
     const laneDraftId = newSessionLaneDraftId(lanePurpose);
+    // A package's session kind (Creative Studio…) names the chat it starts on
+    // the new-chat intent; it is not a lane, so the draft key stays ordinary.
+    const createPurpose = getState().newSessionIntent?.purpose ?? lanePurpose;
     const reliabilityScopeAtSend = clientPersistenceScope({
       ...(activeProjectId ? { projectId: activeProjectId } : {}),
       ...(laneDraftId ? { sessionId: laneDraftId } : {}),
@@ -3296,11 +3350,16 @@ function ComposerBody({
     // canonical `user/message` still establishes the fact and replaces this row
     // the moment it lands. A queued prompt is excluded because it belongs to
     // the queue list, and a shell command produces no user turn at all.
+    // A chat started from a message carries it with its first prompt only.
+    const intentAtSend = getState().newSessionIntent;
+    const seedMessage = target === null && intentAtSend?.projectId === activeProjectId
+      ? intentAtSend.seedMessage : undefined;
     const echoId = command === null && delivery !== "queue" && !hiddenUserMessage && !noTurn
       ? beginPendingSend({
         sessionId: target,
         text: t,
         attachments: atts,
+        ...(seedMessage ? { seedMessage } : {}),
         ...(sentModel ? { model: sentModel } : {}),
         ...(cfgSent.harness ? { harness: cfgSent.harness } : {}),
         ...(delivery === "steer" || delivery === "interrupt" ? { delivery } : {}),
@@ -3432,7 +3491,10 @@ function ComposerBody({
       projectId: string,
       activate: (id: string) => boolean,
       start?: SessionStartRequest,
+      // The create's key when the caller marked the new-chat record with it.
+      createKey?: string,
     ): Promise<StartSessionResult> => {
+      const keyed = start && createKey ? { clientOperationId: createKey } : {};
       if (start && (newSessionTarget.kind === "new-worktree" || newSessionTarget.kind === "branch")) {
         try {
           return await startWorktreeSession(projectId, newSessionTarget.kind === "branch"
@@ -3443,9 +3505,10 @@ function ComposerBody({
             ...(newSessionIntent?.title ? { title: newSessionIntent.title } : {}),
             ...(sentModel ? { model: sentModel } : {}),
             ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
-            ...(lanePurpose ? { purpose: lanePurpose } : {}),
+            ...(createPurpose ? { purpose: createPurpose } : {}),
             ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
             start,
+            ...keyed,
             precache: true,
             activate,
           });
@@ -3476,9 +3539,10 @@ function ComposerBody({
           ...(sentModel ? { model: sentModel } : {}),
           ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
           ...(newSessionTarget.base ? { targetBranch: newSessionTarget.base } : {}),
-          ...(lanePurpose ? { purpose: lanePurpose } : {}),
+          ...(createPurpose ? { purpose: createPurpose } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
+          ...keyed,
           precache: true,
           activate,
         });
@@ -3511,9 +3575,10 @@ function ComposerBody({
           ...(sentModel ? { model: sentModel } : {}),
           ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
           ...(worktreePath ? { worktreePath } : {}),
-          ...(lanePurpose ? { purpose: lanePurpose } : {}),
+          ...(createPurpose ? { purpose: createPurpose } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
+          ...keyed,
           precache: true,
           activate,
         });
@@ -3537,6 +3602,10 @@ function ComposerBody({
       const projectId = activeProjectId;
       const surface = sendSurfaceKey(null, projectId);
       markSendPending(surface, true);
+      // The message is this send's from here on (store.ts holdNewSessionSend).
+      const sentHold = holdNewSessionSend(projectId, reliabilityScopeAtSend);
+      // The words come at once; the way to the chat joins them once it exists.
+      announceDraftKept(inputRef.current?.getText() || t, true);
       void (async () => {
         const created = await createNewChat(projectId, () => false);
         assertScopeStillCurrent();
@@ -3550,11 +3619,11 @@ function ComposerBody({
         const takeoffHere = scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend);
         const keptText = (takeoffHere ? inputRef.current?.getText() : undefined) || t;
         const takeoff = takeoffHere ? captureDraftTakeoff(inputRef.current?.element(), keptText) : null;
-        clearNewSessionDraft(projectId, reliabilityScopeAtSend);
+        sentHold.consume();
         if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
           clearAttachments(null);
         }
-        const landed = flyDraft(takeoff, created, { waitForRow: true }).catch(() => null);
+        void flyDraft(takeoff, created, { waitForRow: true }).catch(() => null);
         clearDraftExecutionConfig(projectId);
         if (newSessionAutoApprove !== "inherit") {
           assertScopeStillCurrent();
@@ -3568,18 +3637,20 @@ function ComposerBody({
           () => saveDraftToServerNow(created, scope),
         );
         if (!saved) {
+          withdrawDraftKept();
           setUiError(tr("composer.couldNotSaveDraft"));
           return;
         }
-        await landed;
-        announceDraftKept(created, keptText, true);
+        offerDraftChat(created);
       })()
         .catch((error) => {
+          withdrawDraftKept();
           const transport = isTransportFailure(error);
           if (transport) reconnectSync();
           setNewChatError(transport || isMutationOutcomeUnknown(error)
             ? `${tr("composer.newChatNotConfirmed")}: ${tr("composer.newChatOutcomeUnknown")}`
             : friendlyError(tr("composer.couldNotSaveDraft"), error), error);
+          sentHold.release();
           // Hand the message back to the new chat it was taken from, unless
           // the person has moved on or typed something new there.
           const current = getState();
@@ -3595,7 +3666,10 @@ function ComposerBody({
             for (const attachment of atts) addAttachment(null, attachment);
           }
         })
-        .finally(() => markSendPending(surface, false));
+        .finally(() => {
+          sentHold.release();
+          markSendPending(surface, false);
+        });
     } else if (activeProjectId && firstPeopleMessage) {
       // The chat exists first and holds the words as its draft, so nothing can
       // lose them; then the message goes, with no turn, and only then does the
@@ -3681,6 +3755,15 @@ function ComposerBody({
       });
       const spawnSurface = sendSurfaceKey(null, activeProjectId);
       markSendPending(spawnSurface, true);
+      // From here the stored new-chat words are this send's recovery copy,
+      // not an unsent draft: a New chat entered while the create is pending
+      // (its control, a shortcut, profile navigation) starts empty instead of
+      // showing the sent message again (store.ts holdNewSessionSend).
+      // A create that carries the first turn is keyed here, and the key marks
+      // the record: after a reload the page asks the server about this create
+      // instead of offering the sent words again (interruptedFirstSend.ts).
+      const createKey = command === null ? newLogicalOperationId() : undefined;
+      const sentHold = holdNewSessionSend(activeProjectId, reliabilityScopeAtSend, createKey);
       carriedStartInput.set(spawnInputKey(spawnRequestId), "");
       let created: string | undefined;
       let carriedDraft: string | undefined;
@@ -3740,8 +3823,9 @@ function ComposerBody({
           ...(wire !== undefined ? { agentProfileId: wire } : {}),
           ...(newSessionAutoApprove !== "inherit" ? { autoAccept: newSessionAutoApprove } : {}),
           ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
+          ...(seedMessage ? { seed: seedMessage } : {}),
         } : undefined;
-        const result = await createNewChatWith(activeProjectId, stillOnSpawnSurface, start);
+        const result = await createNewChatWith(activeProjectId, stillOnSpawnSurface, start, createKey);
         created = result.id;
         markCreatedAdmitting(created);
         assertScopeStillCurrent();
@@ -3760,7 +3844,7 @@ function ComposerBody({
           // The server owns the rest of the start: the prompt is queued
           // durably with the chat, so only local state follows the send.
           carryDraft(created);
-          clearNewSessionDraft(activeProjectId, reliabilityScopeAtSend);
+          sentHold.consume();
           if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
             clearAttachments(null);
           }
@@ -3786,8 +3870,8 @@ function ComposerBody({
           // durably before clearing its project-scoped recovery record.
           await flushClientPersistence();
         }
-        clearNewSessionDraft(activeProjectId, reliabilityScopeAtSend);
-        // clearNewSessionDraft updates persistence directly; clear the live
+        sentHold.consume();
+        // Clearing the record updates persistence directly; clear the live
         // hero entry too, or a later New Chat would resurrect the sent pill.
         if (scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
           clearAttachments(null);
@@ -3831,10 +3915,14 @@ function ComposerBody({
           // Restore only while still on the fresh-session surface — never into
           // another session's draft.
           const current = getState();
-          if (current.sessionSpawn?.requestId === spawnRequestId
-            && current.activeProjectId === activeProjectId
+          const onNewChat = current.activeProjectId === activeProjectId
             && current.activeSessionId === null
-            && scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend)) {
+            && scopedDraftCacheKey(null) === scopedDraftCacheKey(null, reliabilityScopeAtSend);
+          const onSpawnSurface = onNewChat && current.sessionSpawn?.requestId === spawnRequestId;
+          // A fresh new chat opened meanwhile keeps its own input; the failed
+          // message waits on its shelf of previous drafts instead.
+          sentHold.release(onNewChat && !onSpawnSurface, transport || isMutationOutcomeUnknown(error));
+          if (onSpawnSurface) {
             startNewSession(activeProjectId, {
               draft: t,
               ...(newSessionIntent?.title ? { title: newSessionIntent.title } : {}),
@@ -3844,6 +3932,7 @@ function ComposerBody({
           }
         })
         .finally(() => {
+          sentHold.release();
           carriedStartInput.delete(spawnInputKey(spawnRequestId));
           finishSessionSpawn(spawnRequestId);
           markSendPending(spawnSurface, false);
@@ -3924,8 +4013,8 @@ function ComposerBody({
       return;
     }
     if (!cued) successFeedback();
-    // What happened is said where the draft lands (announceDraftKept), once
-    // it is kept: a held Send that fails to keep says that instead.
+    // What happened is said at once (announceDraftKept); a held Send the
+    // server fails to keep takes the words back and says that instead.
     sendRef.current?.(undefined, undefined, false, true);
     if (parkedTimerRef.current !== null) clearTimeout(parkedTimerRef.current);
     setParked(true);
@@ -5287,7 +5376,8 @@ function ComposerBody({
           if (!k || !dropProjectId) return;
           e.preventDefault();
           void dropIntoSession(e.dataTransfer, dropProjectId, sessionIdRef.current,
-            (reason) => setUiError(tr("composer.couldNotAttach", { reason })), attachFiles);
+            (reason) => setUiError(tr("composer.couldNotAttach", { reason })), attachFiles,
+            insertFolderPaths);
         }}
       >
       {/* The stack's fold-all tab, centred on the card's top edge. */}

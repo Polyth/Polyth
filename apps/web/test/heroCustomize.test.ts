@@ -392,8 +392,9 @@ test("Apps tiles hover as icons, not as button slabs, and stay squircles", async
   // Edge drawn as a box-shadow, so Hide interface borders cannot erase it.
   assert.match(rule, /border: 0;/);
   assert.match(rule, /inset 0 0 0 1px/);
-  // ~25% of the side at the default Rounding (scale 1.8): a squircle, not the
-  // 0.3 factor that turned every tile into a circle.
-  const factor = Number(/border-radius: calc\(var\(--hero-app-tile\) \* ([\d.]+) \* var\(--corner-radius-scale\)\)/.exec(rule)?.[1]);
+  // ~25% of the side at a theme's own Rounding (scale 1.8): a squircle, not
+  // the 0.3 factor that turned every tile into a circle. Only the upper half
+  // of the setting blends it toward half the side, the fully rounded tile.
+  const factor = Number(/border-radius: calc\(var\(--hero-app-tile\) \* ([\d.]+) \* var\(--corner-radius-scale\) \* var\(--corner-keep\) \+ var\(--hero-app-tile\) \* \.5 \* var\(--corner-full\)\)/.exec(rule)?.[1]);
   assert.ok(factor * 1.8 > 0.2 && factor * 1.8 < 0.3, `default radius is ${factor * 1.8} of the tile`);
 });

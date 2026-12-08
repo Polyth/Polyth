@@ -10,19 +10,19 @@
 html[data-theme-style="fluent"] {
   /* Two radii, as in Windows 11: 4px for in-page controls and rows, 8px for
      everything that frames or floats (cards, flyouts, dialogs, the composer).
-     Rounding is measured from its default (9 → scale 1.8, uiPrefs.ts),
-     which draws these radii exactly; lower squares them, and the last notch
-     is one even ×1.25 step past them (cornerRadiusScale). */
-  --fluent-round: calc(var(--corner-radius-scale) / 1.8);
-  --radius-control: calc(4px * var(--fluent-round));
-  --radius-card: calc(8px * var(--fluent-round));
-  --radius-surface: calc(8px * var(--fluent-round));
-  --radius-sheet: calc(8px * var(--fluent-round));
-  --radius-activity: calc(4px * var(--fluent-round));
-  --radius-island: calc(8px * var(--fluent-round));
-  --radius-dock: calc(8px * var(--fluent-round));
-  --radius-composer: calc(8px * var(--fluent-round));
-  --radius-round: calc(8px * var(--fluent-round));
+     Corner rounding draws these radii exactly at its middle notch
+     (5 → scale 1.8, uiPrefs.ts); lower squares them, and higher blends each
+     toward its fully rounded tier (--radius-full-*, tokens.css). */
+  --fluent-round: calc(var(--corner-radius-scale) / 1.8 * var(--corner-keep));
+  --radius-control: calc(4px * var(--fluent-round) + var(--radius-full-control));
+  --radius-card: calc(8px * var(--fluent-round) + var(--radius-full-card));
+  --radius-surface: calc(8px * var(--fluent-round) + var(--radius-full-surface));
+  --radius-sheet: calc(8px * var(--fluent-round) + var(--radius-full-sheet));
+  --radius-activity: calc(4px * var(--fluent-round) + var(--radius-full-card));
+  --radius-island: calc(8px * var(--fluent-round) + var(--radius-full-card));
+  --radius-dock: calc(8px * var(--fluent-round) + var(--radius-full-card));
+  --radius-composer: calc(8px * var(--fluent-round) + var(--radius-full-sheet));
+  --radius-round: calc(8px * var(--fluent-round) + var(--radius-full-control));
 
   /* 32px is the Windows standard control, 40px a list row; compact controls
      keep their --hit-min floor on coarse pointers. */
@@ -463,10 +463,11 @@ html[data-theme-style="fluent"] .composer-card:focus-within {
   border-color: var(--contour) var(--contour) var(--hair-strong);
   box-shadow: var(--shadow-md), inset 0 -1px 0 var(--hair-strong);
 }
-/* Fluent floats the phone composer on its shadow too; the top islands are the
-   same floating glass, so they take the composer's contour and shadow. */
+/* Fluent floats the phone composer on its shadow too; the top islands and the
+   prompt island under them are the same floating glass, so they take the
+   composer's contour and shadow. */
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
-  html[data-theme-style="fluent"] .mobile-session-floats .ui-glass-island:not([data-attention]) { box-shadow: var(--shadow-md); }
+  html[data-theme-style="fluent"] :is(.mobile-session-floats .ui-glass-island:not([data-attention]), .prompt-island .prompt-island-button) { box-shadow: var(--shadow-md); }
 }
 html[data-theme-style="fluent"] .msg.user .bubble { box-shadow: none; }
 

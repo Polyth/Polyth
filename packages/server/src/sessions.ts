@@ -72,7 +72,11 @@ import {
   SESSION_PROJECT_MOVED_EVENT,
   SESSION_START_FAILED_EVENT,
   SESSION_STARTING_QUEUE_REASON,
+  SESSION_SEED_EVENT,
+  SESSION_SEED_MAX_CHARS,
   normalizeSessionOrigin,
+  normalizeSessionSeed,
+  type SessionSeedData,
 } from "@polyth/contracts";
 import { chatMentionCandidates, mentionedChatsBlock, sessionMentionCandidates, sessionAudience, sessionOutsiders, sessionShareApprover, sharingRootId, steerPeopleLine, turnPeopleBlock } from "./sessionSharing.ts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
@@ -81,6 +85,7 @@ import type { ProjectService } from "@polyth/contracts";
 import { directConversationKey, directPeoplePair } from "./directConversation.ts";
 import { compactionDue, compactionDueForNextModel, effectiveCompactionPreference, parseCompactionPreference, type CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { extractSecureSafeEnvRefs, runWithSecureSafeSpace, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
+import { redactSecrets } from "@polyth/plugins";
 import type { SessionStartStep, WorkspaceCheckpointService } from "@polyth/plugins";
 import type { RewindFilesOutcome, RewindFilesPreview, RewindFilesUnavailableReason, RewindRestorePreview } from "@polyth/contracts";
 import { createApprovalPolicy, type PermissionDecisionInput } from "./sessions/approvalPolicy.ts";
@@ -178,7 +183,7 @@ import {
 } from "./sessionWorkspace.ts";
 import { autoAcceptFlags, canonicalRuntimeEvent, delegatedPermissionPrompt, freshBackendSessionOperation, incompleteContinueOperationId, isStreamingRuntimeObservation, observationIngestionInput, observationMatchesCurrentBinding, openCodeQuestionReply, openRequestCount, polythAgentToolName, runtimeRequestMissing, runtimeWakeOperationId, secureSafeKind, toolWatchdogKey } from "./sessions/runtimeEvents.ts";
 import { answeredWork, clipWaitText, delegatedChildHasWork, delegatedChildRecordedFailure, factsEpochRecoveryPending, factsPendingContextPressure, forkableProjection, hasPersistedStoppedTurn, launchSelectionMatches, needsDelegatedSettlement, openTurnFromEvents, retryChainAnchorSeq, rolledBackFiles, stateComparison, turnCancelled, withWaits } from "./sessions/facts.ts";
-import { activeSpaceMemberIds, conversationContextBlock, conversationStartFromEvent, dialogueThrough, isConversation, personName } from "./sessions/conversations.ts";
+import { activeSpaceMemberIds, conversationContextBlock, conversationStartFromEvent, dialogueThrough, isConversation, personName, sessionSeedPrompt } from "./sessions/conversations.ts";
 import { assertIsolationExecutable, materializationLogText, projectMoveContext, releaseVanishedRow, releasedExecutionOf, releasedTargetBranch, sourceExecutionReleased, workspaceManifestContext } from "./sessions/workspace.ts";
 import { isMutationOutcome, knownRejection, outcomeError } from "./sessions/outcomes.ts";
 /** Bounds one move's transaction; a chat with more delegated work stays put. */
@@ -881,7 +886,8 @@ interface CreatedSessionRow {
   checkLaunchModel?: boolean;
 }
 
-const START_REQUEST_KEYS = new Set(["firstTurn", "agentProfileId", "autoAccept", "extensions"]);
+const START_REQUEST_KEYS = new Set(["firstTurn", "agentProfileId", "autoAccept", "extensions", "seed"]);
+const START_SEED_KEYS = new Set(["role", "text"]);
 const START_FIRST_TURN_KEYS = new Set(["text", "attachments", "command", "autoTitle"]);
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value)
@@ -911,6 +917,14 @@ export function validateStartRequest(start: unknown): asserts start is SessionSt
     if (!isPlainObject(extensions)) throw invalid("start.extensions must be an object");
     for (const [id, payload] of Object.entries(extensions)) {
       if (!isPlainObject(payload)) throw invalid(`start.extensions.${id} must be an object`);
+    }
+  }
+  if (start.seed !== undefined) {
+    if (firstTurn === undefined) throw invalid("start.seed needs start.firstTurn");
+    if (!isPlainObject(start.seed)) throw invalid("start.seed must be an object");
+    for (const key of Object.keys(start.seed)) if (!START_SEED_KEYS.has(key)) throw invalid(`start.seed.${key} is not supported`);
+    if (!normalizeSessionSeed(start.seed)) {
+      throw invalid(`start.seed needs role user or assistant and a non-empty text of at most ${SESSION_SEED_MAX_CHARS} characters`);
     }
   }
 }
@@ -998,6 +1012,8 @@ export function createSessionService(deps: {
     provisioned: boolean;
     contributions?: string[];
     verification?: "applied" | "unverifiable";
+    /** Set when this target's behavior text is shorter than the global one. */
+    effective?: { revision: string; digest: string };
   }>;
   /** Guarded local/remote read of a workspace-root AGENTS.md. Missing returns
    * null; malformed, oversized, or escaping files reject before admission. */
@@ -1181,10 +1197,20 @@ export function createSessionService(deps: {
   /** Silence after which a working turn that already delivered assistant
    *  output is reconciled against its runtime. Defaults to five seconds. */
   quietTurnCheckMs?: number;
+  /** How long a compaction started before a queued message may take to
+   *  reach its own start (lock, runtime wiring, capability probe) before the
+   *  queue stops waiting for it. Defaults to two minutes. */
+  compactionStartMaxMs?: number;
   /** Backoff for re-probing a session whose reconciliation settled `unknown`
    *  for lack of runtime status evidence. Defaults to 5 s, 15 s, 1 min, 5 min;
    *  an empty list disables the automatic re-probe. */
   reconcileRetryDelaysMs?: readonly number[];
+  /** Bound for the runtime calls that start a native leg: a new chat's native
+   *  create and, after a runtime epoch replacement, the fresh-session reset
+   *  and the epoch's first turn admission. Each can pay the cold process
+   *  start. Defaults to three minutes; every other runtime mutation keeps the
+   *  one-minute bound. */
+  runtimeStartupAwaitMs?: number;
   /** Harness registry lookup for static features on idle sessions. */
   harnesses?: {
     staticFeatures(harnessId: string): RuntimeCapabilities | undefined;
@@ -1548,6 +1574,15 @@ export function createSessionService(deps: {
 
 
   const RUNTIME_AWAIT_MS = 60_000;
+  // A new chat's native create, and a fresh leg's reset and first admission
+  // after an epoch replacement, start the native process (and, for Claude
+  // Code, its MCP servers and first request). A cold start on a slow machine
+  // can outlast the ordinary bound, and a timeout there is an unknown mutation:
+  // it holds the prompt, or leaves a new chat that can never start.
+  const RUNTIME_STARTUP_AWAIT_MS = Math.max(
+    RUNTIME_AWAIT_MS,
+    Math.floor(deps.runtimeStartupAwaitMs ?? 3 * 60_000),
+  );
   // Stop is a recovery control, not a background submission: fail it promptly
   // so reconciliation can take over instead of leaving the control disabled.
   const ABORT_AWAIT_MS = 8_000;
@@ -1891,9 +1926,13 @@ export function createSessionService(deps: {
         : {
             kind: "unknown",
             operationId: operation.operationId,
+            // What the runtime threw is the only record of why a mutation
+            // (a new chat's create above all) ended uncertain: keep it beside
+            // the stable line instead of dropping it.
             message: timedOut && error instanceof Error
               ? error.message
-              : "the runtime did not provide a definitive mutation outcome",
+              : `the runtime did not provide a definitive mutation outcome${
+                error instanceof Error && error.message.trim() ? `: ${redactSecrets(error.message.trim()).slice(0, 400)}` : ""}`,
           };
     }
     await settle(outcome, unknownCode);
@@ -3811,6 +3850,11 @@ export function createSessionService(deps: {
   const deferredRuntimeWakes = new Map<string, Array<{ wakeId: string; text: string }>>();
   const requestRuntimeWake = (sessionId: string, wakeId: string, text: string): void => {
     const clientOperationId = runtimeWakeOperationId(sessionId, wakeId);
+    // A runtime asks for a wake only when it runs no turn of its own. Polyth
+    // still holding one open means the two disagree: check the runtime as
+    // soon as the log goes quiet instead of waiting for an event that the
+    // runtime will no longer send.
+    if (lastTurnId.has(sessionId)) scheduleQuietTurnCheck(sessionId);
     void Promise.resolve()
       .then(async () => {
         if ((await store.projection(sessionId))?.resume) {
@@ -4898,6 +4942,12 @@ export function createSessionService(deps: {
   // so a crash or a lost event cannot leave a session wedged behind it.
   const compactions = new Map<string, ReturnType<typeof setTimeout> | undefined>();
   const NATIVE_COMPACTION_MAX_MS = 10 * 60_000;
+  // A compaction started ahead of a queued message holds the queue until it
+  // ends. Its own phase replaces this backstop (native: the 10 min above; a
+  // Polyth summary always ends itself), so this bounds only the stretch
+  // before it gets there. Without it a compaction that never started left the
+  // queue, a person's own message included, waiting forever after a Stop.
+  const COMPACTION_START_MAX_MS = Math.max(1, deps.compactionStartMaxMs ?? 2 * 60_000);
   /** Sessions whose background native compaction, when it fails, is replaced
    *  by a Polyth compaction (see `compactLocked`'s `fallback`). */
   const nativeCompactionFallbacks = new Set<string>();
@@ -4905,7 +4955,7 @@ export function createSessionService(deps: {
     clearTimeout(compactions.get(sessionId));
     const timer = maxMs === undefined ? undefined : setTimeout(() => {
       if (compactions.get(sessionId) !== timer) return;
-      console.warn(`[polyth] native compaction of ${sessionId} reported no end; releasing its queue`);
+      console.warn(`[polyth] compaction of ${sessionId} reported no end; releasing its queue`);
       void publishCompactionState(sessionId, { active: false }).catch(() => undefined);
       endCompaction(sessionId);
     }, maxMs);
@@ -5361,7 +5411,7 @@ export function createSessionService(deps: {
       at: Date.now(),
       fraction: fraction ?? projectionContextWindow(sessionId, proj)?.fraction ?? 0,
     });
-    beginCompaction(sessionId);
+    beginCompaction(sessionId, COMPACTION_START_MAX_MS);
     void withSessionLock(sessionId, () => compactLocked(sessionId, {
       background: true,
       beforeQueuedTurn: true,
@@ -5498,18 +5548,30 @@ export function createSessionService(deps: {
   // idle notification while their event stream stays connected. Check the
   // exact bound runtime after a quiet interval; reconciliation supplies the
   // terminal evidence and fences newer turns through the session lock.
+  //
+  // A check that finds the turn still running is repeated on a growing delay
+  // for as long as that turn stays open and quiet. Without it one early
+  // "running" answer was the last look: a runtime that then dropped the rest
+  // of the turn's events left the session working for an hour with nothing
+  // left to notice (2026-12-07, OpenCode). New activity starts over at the
+  // short delay.
   const quietTurnChecks = new Map<string, NodeJS.Timeout>();
+  // 15 s, 30 s, then every 60 s at the default 5 s check.
+  const QUIET_TURN_RECHECK_MS = [3, 6, 12].map((factor) => factor * QUIET_TURN_CHECK_MS);
   const clearQuietTurnCheck = (sessionId: string): void => {
     const timer = quietTurnChecks.get(sessionId);
     if (timer) clearTimeout(timer);
     quietTurnChecks.delete(sessionId);
   };
-  const scheduleQuietTurnCheck = (sessionId: string): void => {
+  const scheduleQuietTurnCheck = (sessionId: string, recheck = 0): void => {
     const runtime = sessionRuntime.get(sessionId);
     const turnId = lastTurnId.get(sessionId);
     if (!runtime?.reconcile || !turnId) return;
     clearQuietTurnCheck(sessionId);
     const wireGeneration = sessionWireGeneration.get(sessionId);
+    const delay = recheck === 0
+      ? QUIET_TURN_CHECK_MS
+      : QUIET_TURN_RECHECK_MS[Math.min(recheck, QUIET_TURN_RECHECK_MS.length) - 1]!;
     const check = () => {
       const timer = setTimeout(() => {
         if (quietTurnChecks.get(sessionId) !== timer) return;
@@ -5518,7 +5580,10 @@ export function createSessionService(deps: {
           if (sessionRuntime.get(sessionId) !== runtime
             || sessionWireGeneration.get(sessionId) !== wireGeneration) return;
           const projection = await store.projection(sessionId);
-          if (projection?.status !== "working") return;
+          // `idle` with the turn still open in the log is the same split a
+          // check exists for (a reconciliation settled the status but nothing
+          // closed the turn); waiting/unknown sessions have their own paths.
+          if (projection?.status !== "working" && projection?.status !== "idle") return;
           // Cached incremental facts, not a replay: this runs every few
           // seconds for as long as a turn keeps streaming.
           const facts = await logFacts(sessionId);
@@ -5528,10 +5593,17 @@ export function createSessionService(deps: {
             return;
           }
           await reconcileSession(sessionId, projection, runtime, "quiet-completed-message");
+          return true;
+        }).then((reconciled) => {
+          // Still the same open turn after the check: look again later.
+          // scheduleQuietTurnCheck itself declines once the turn has ended.
+          if (reconciled !== true || serviceDisposed || deps.isShuttingDown?.()) return;
+          if (lastTurnId.get(sessionId) !== turnId || quietTurnChecks.has(sessionId)) return;
+          scheduleQuietTurnCheck(sessionId, recheck + 1);
         }).catch((error) => {
           console.error(`[polyth] quiet turn reconciliation failed for ${sessionId}`, error);
         });
-      }, QUIET_TURN_CHECK_MS);
+      }, delay);
       timer.unref?.();
       quietTurnChecks.set(sessionId, timer);
     };
@@ -8403,6 +8475,17 @@ export function createSessionService(deps: {
 
   /** Dispatch the next queued message iff the session is idle. Never enters an
    *  active stream: re-checked after every await. */
+  // Why a waiting queue does not move, once per reason: the server's own logs
+  // are not always readable, and a queue that silently stops (2026-12-07) left
+  // nothing in the session to say which gate held it. Diagnostic only.
+  const dispatchHeldNoted = new Map<string, string>();
+  const noteDispatchHeld = async (sessionId: string, reason: string): Promise<void> => {
+    if (dispatchHeldNoted.get(sessionId) === reason) return;
+    const head = (await deps.queue?.queueList(sessionId))?.[0];
+    if (!head) return;
+    dispatchHeldNoted.set(sessionId, reason);
+    await appendAndBroadcast(sessionId, "queue/dispatch-held", { reason, queueId: head.id }, { ignorable: true });
+  };
   const dispatchQueue = async (sessionId: string): Promise<void> => {
     if (!deps.queue) return;
     // A start's first turn refused at dispatch (e.g. invalid-model) is a start
@@ -8426,10 +8509,17 @@ export function createSessionService(deps: {
         }
         if (deps.isShuttingDown?.() || deps.admission?.fenced()) return;
         if (lastTurnId.has(sessionId)) await releaseRecordedStoppedTurn(sessionId);
-        if (turnActive(sessionId)) return;
+        if (turnActive(sessionId)) {
+          // Idle with a turn still held is the split that strands a queue.
+          if (proj?.status === "idle") await noteDispatchHeld(sessionId, "turn-open");
+          return;
+        }
         if (!proj || proj.harnessTransition || proj.status !== "idle") return;
         // Drained once the compaction ends.
-        if (compactions.has(sessionId)) return;
+        if (compactions.has(sessionId)) {
+          await noteDispatchHeld(sessionId, "compaction");
+          return;
+        }
         // An idle transition fires this dispatcher even with nothing to send.
         // Reading the queue head first keeps a transient rebind window from
         // logging "isolation needs recovery" for a session that has no work.
@@ -8456,7 +8546,10 @@ export function createSessionService(deps: {
         const reconciliation = await durable.reconciliation(sessionId);
         if (reconciliation?.state === "reconciling"
           || reconciliation?.state === "blocked"
-          || reconciliation?.state === "unknown") return;
+          || reconciliation?.state === "unknown") {
+          if (reconciliation.state !== "reconciling") await noteDispatchHeld(sessionId, `reconciliation-${reconciliation.state}`);
+          return;
+        }
         // Ending the compaction runs this dispatcher again.
         const toCompact = !queued[0].command
           ? await compactionDueBeforeTurn(sessionId, proj, { harnessId: proj.resolvedHarnessId, model: proj.model })
@@ -8499,6 +8592,7 @@ export function createSessionService(deps: {
         if (reserved.kind === "held") return;
         if (reserved.kind === "blocked" && reserved.reservation.operation.state !== "prepared") return;
         dispatchedQueueId = reserved.reservation.queueItem.id;
+        dispatchHeldNoted.delete(sessionId);
         rt ??= await ensureWired(sessionId, proj, reserved.reservation.operation.operationId);
         const current = await store.projection(sessionId);
         if (!current || current.status !== "idle" || turnActive(sessionId)) return;
@@ -8868,13 +8962,16 @@ export function createSessionService(deps: {
       const live = snapshot === true || (typeof snapshot === "object" && snapshot.provisioned);
       const contributions = typeof snapshot === "object" ? snapshot.contributions : undefined;
       const verification = typeof snapshot === "object" ? snapshot.verification : undefined;
-      if (cur && live && behaviorLogged.get(sessionId) !== cur.revision) {
+      // A context-source policy may deliver this chat a shorter text than the
+      // global one; the event names the text that was actually applied.
+      const applied = (typeof snapshot === "object" ? snapshot.effective : undefined) ?? cur;
+      if (applied && cur && live && behaviorLogged.get(sessionId) !== applied.revision) {
         await appendAndBroadcast(sessionId, "behavior/instructions-applied", {
-          revision: cur.revision, digest: cur.digest, scope: "global",
+          revision: applied.revision, digest: applied.digest, scope: "global",
           ...(contributions?.length ? { contributions } : {}),
           ...(verification ? { verification } : {}),
         }, { ignorable: true });
-        behaviorLogged.set(sessionId, cur.revision);
+        behaviorLogged.set(sessionId, applied.revision);
       }
     }
     const firstTurnOfRuntimeLeg = proj.runtimeLeg
@@ -9381,6 +9478,9 @@ export function createSessionService(deps: {
             }
           }
       : undefined,
+      // The epoch's first prompt goes to a leg whose native process may still
+      // be starting; an unconfirmed admission past this bound is unknown.
+      epochRecovery ? RUNTIME_STARTUP_AWAIT_MS : RUNTIME_AWAIT_MS,
     ));
     if (memoryContribution && memoryPreparedEventSeq !== undefined) {
       const status = outcome.kind === "confirmed"
@@ -9820,6 +9920,8 @@ export function createSessionService(deps: {
           ...(projection.agent ? { agent: projection.agent } : {}),
         }, operationId, "epoch"),
         (backendSessionId) => ({ backendSessionId }),
+        undefined,
+        RUNTIME_STARTUP_AWAIT_MS,
       );
       if (outcome.kind !== "confirmed") throw outcomeError(outcome);
       reset = (await durable.operation(reset.operationId))!;
@@ -10633,12 +10735,17 @@ export function createSessionService(deps: {
     const current = (await store.projection(sessionId))?.harnessTransition;
     if (current?.id !== transitionId || current.phase !== "requested") return;
     const code = (error as { code?: unknown }).code;
+    // The harness's own reason for an unproven release ("Old execution has not
+    // been proven idle"); `outcomeError` already redacted and capped it. The
+    // stable message alone does not say which proof was missing.
+    const details = (error as { details?: unknown }).details;
     await commitHarnessIntent(sessionId, { harnessTransition: undefined }, "harness/switch-cancelled", {
       transitionId,
       targetHarnessId: current.targetHarnessId,
       reason,
       ...(typeof code === "string" ? { code } : {}),
       message: error instanceof Error ? error.message : String(error),
+      ...(typeof details === "string" && details ? { details } : {}),
     });
   };
 
@@ -12810,6 +12917,11 @@ export function createSessionService(deps: {
             : rt.ensureSession(request));
         },
         (backendSessionId) => ({ backendSessionId }),
+        undefined,
+        // A new chat's native create starts the native process when the
+        // runtime is cold. A timeout here is an unknown create that is never
+        // run again, so the chat could never start.
+        RUNTIME_STARTUP_AWAIT_MS,
       );
     } catch (error) {
       await updateProjection(sessionId, { status: "failed" });
@@ -13667,12 +13779,29 @@ export function createSessionService(deps: {
         await failNewRow(error);
         throw error;
       }
+      // The message the chat starts from is on record before its first turn,
+      // once: a resend under the same id finds it there.
+      const seed = normalizeSessionSeed(start.seed);
+      if (seed && firstTurn) {
+        try {
+          const recorded = !row && (await store.events(sessionId)).some((event) => event.type === SESSION_SEED_EVENT);
+          if (!recorded) {
+            const data: SessionSeedData = { ...seed, ...(author ? { carriedBy: author } : {}) };
+            await appendAndBroadcast(sessionId, SESSION_SEED_EVENT, data as unknown as JsonObject, { ignorable: true });
+          }
+        } catch (error) {
+          await failNewRow(error);
+          throw error;
+        }
+      }
       let result: StartSessionResult = { id: sessionId };
       if (firstTurn && turnKey) {
         startAdmitting.add(sessionId);
         try {
           const sent = await service.send(sessionId, {
-            text: firstTurn.text,
+            ...(seed
+              ? { text: sessionSeedPrompt(seed, firstTurn.text), displayText: firstTurn.text }
+              : { text: firstTurn.text }),
             ...(firstTurn.attachments?.length ? { attachments: firstTurn.attachments } : {}),
             ...(firstTurn.command ? { command: firstTurn.command } : {}),
             ...(firstTurn.autoTitle === true ? { autoTitle: true } : {}),

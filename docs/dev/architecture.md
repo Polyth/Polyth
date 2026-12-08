@@ -555,7 +555,13 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   but stay silent while the parent will act on them itself (its own status is
   not idle, or it holds a `wake` watch on that child for that outcome, read
   from `watches(source)` the instant the turn stops); an idle, unwatched parent
-  still gets the push so the person knows. Aborted turns stay silent, and auto-accepted permissions never reach the seam.
+  still gets the push so the person knows. A fork (`forkOf`) is not a
+  subagent even though it keeps `parentId`: it announces its own turns under
+  its own `turn:` keys, like the in-page notifier. A completion waits
+  `settleMs` (2 s in the server) and is dropped when the chat, or for a child
+  the parent, is working again by then (the queue or a wake watch started the
+  next turn): its Live Activity still says Working, and the turn that ends
+  last announces. A failure is announced regardless. Aborted turns stay silent, and auto-accepted permissions never reach the seam.
   A stop that says the provider's window is used up (a `rate`/`quota` retry
   hint, a rate/quota stop code, or limit/quota prose without one) is one
   account-wide episode, not one chat's news: `limitEpisode` keys it by harness,
@@ -690,7 +696,8 @@ leave the server; never creates a notification-centre row), `/api/notifications`
 `{items, unread}` oldest-first from the server-owned inbox in
 `data/notifications.json`, optional `after=<ts>` cursor over strictly
 increasing timestamps while `unread` stays global; rows whose project the
-caller can no longer open (not in its scoped `projects.list()`) are left out of
+caller can no longer open (not in its scoped `projects.list()`, nor its own
+private room in one of those projects, nor the Space's people room) are left out of
 `items`, `unread` and `GET /:id` but retained; POST `read {ids}`,
 `read-all`, `clear` — bodies carry opaque notification ids only, never a
 project/session scope; rows are recorded at the push notifier's send sink,
@@ -1017,7 +1024,13 @@ User-attached files still ride with the command. The builtin `/compact` is not
 a native command: it is the host action above, even on Claude Code.
 
 Delivery: `queue/enqueued`, `queue/dispatched`, `queue/reordered`, `queue/removed`,
-`delivery/steered`, `delivery/fallback-queued`. Queued items keep their
+`delivery/steered`, `delivery/fallback-queued`, and the diagnostic
+`queue/dispatch-held` `{ reason, queueId }` (ignorable), written once per reason
+while a waiting queue stays held: `turn-open` (idle with a turn still held),
+`compaction`, `reconciliation-blocked` / `reconciliation-unknown`. A compaction
+started before a queued message holds the queue until it ends; until its own
+phase takes over (native: 10 min backstop; a Polyth summary ends itself) it is
+bounded by `compactionStartMaxMs` (default 2 min). Queued items keep their
 attachments and memory narrowing durably (queue table columns); steering is text-only, so a steer
 with attachments falls back to queue (`steer-attachments`).
 
@@ -1151,7 +1164,7 @@ and user aborts remain recoverable.
   (`applyTheme`); 38 bundled palettes. New installations start from the
   Polyth theme in `DEFAULT_SETTINGS`/`UI_DEFAULTS` (the Polyth scheme — id
   `fluent` — drawn with its own controls, following the system's light/dark
-  mode, compact density, Inter 14px menus / 15px chat, rounding 9, the bare
+  mode, compact density, Inter 14px menus / 15px chat, Corner rounding 5, the bare
   window layout with flush columns, no glass and no backdrop); a
   saved record that lacks one of those fields keeps its earlier value
   (`midnight`/`Midnight`, `appearanceMode: "system"` following

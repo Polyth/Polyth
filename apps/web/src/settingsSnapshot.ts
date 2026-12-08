@@ -30,7 +30,7 @@ const LOOK_PRODUCT_KEYS = [
   "relativeTime", "defaultVisibleSessionCount",
 ] as const satisfies readonly (keyof PolythSettings)[];
 const LOOK_UI_KEYS = [
-  "density", "headerFontSize", "subheaderFontSize", "terminalFontSize", "editorFontSize", "rounding",
+  "density", "headerFontSize", "subheaderFontSize", "terminalFontSize", "editorFontSize", "cornerRounding", "rounding",
   "glassEffect", "hideBorders", "shellLook", "mirrorLayout", "chatWidth",
   // What the first screen is made of: phone header and composer buttons,
   // message chrome, the rails and the shell layout.

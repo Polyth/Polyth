@@ -180,7 +180,14 @@ truth. Electron retains its original frame and transparent-window handling.
     difference to where the transcript itself goes — up by the amount
     Timeline's follow will scroll when the reader is at the tail (the
     difference is then ~0), nowhere when the reader is away from it (they
-    ride back and the rows keep their place). A dock that slid over a still
+    ride back and the rows keep their place). That amount comes from the
+    height the rows really take (`contentExtent`), not from `scrollHeight`,
+    which is never less than the scroller's own height: a transcript shorter
+    than its view (a new chat with a person) has nothing to scroll and keeps
+    its place, and one that only overflows once the keyboard is up rides by
+    the overflow alone. Read from `scrollHeight`, it rode up by the whole
+    keyboard and every row left the top of the screen until the frame
+    landed. A dock that slid over a still
     transcript left the two layers' paint order to the engine, and iOS WebKit
     painted the transcript over the composer (device report 2026-11-02, an
     older chat scrolled up from its end; pixel-sampled: the text kept full
@@ -236,11 +243,16 @@ truth. Electron retains its original frame and transparent-window handling.
     is never advanced into the stall: it trails the keyboard by the stall
     rather than jumping. The dynamic frame is never projected: it grows with
     the WebView (10 ms after `keyboardWillHide`), and nothing is written.
-    A ridden dock sets off with the keyboard at once, on its clock, toward
-    where the grown WebView will put it (the keyboard-closed layout minus
-    the remaining keyboard, minus the WebView now); when the WebView has
-    grown, `landGrowth` takes the growth out of the rides with
-    `holdRidesAcrossFrame`, and a residual glide cleans up after
+    A ridden dock's ride is aimed at where the grown WebView will put it
+    (the keyboard-closed layout minus the remaining keyboard, minus the
+    WebView now) but waits at its start (`held`): until the page commits a
+    frame at the grown size the WebView shows only the frame it had, and a
+    dock that set off with the keyboard at once glided out of it (device
+    report 2026-12-07: the composer vanished while the keyboard closed).
+    When the WebView has grown, `landGrowth` takes the growth out of the
+    rides with `holdRidesAcrossFrame` and sets them off from where they
+    waited (`releaseHeldRide`), so the glide trails the keyboard by that
+    wait, as the pixel frame's does; a residual glide cleans up after
     `max(slide + 80 ms, 1 s)` in case the WebView never grew back. The
     column grows with the WebView at its tail, which clamps the scroll
     offset of a transcript at (or near) its tail: those rows ride down with
@@ -265,7 +277,13 @@ truth. Electron retains its original frame and transparent-window handling.
     only the boxes that use the frame variables; on a pixel frame the
     closed projection's whole-app restyle is still in front of it.
     Source-checked in `apps/mobile/test/nativeBridgeLifecycle.test.ts`; the
-    Swift is compiled only in CI and is not device-verified.
+    Swift is compiled only in CI and is not device-verified. That canvas
+    colour is the root's `background-color`, which with a wallpaper used to
+    be the system-bar colour: device report 2026-12-07 (Signal Bloom dark,
+    chat with the keyboard closing) showed a flat `#173a3b` teal strip under
+    the dark wallpaper. The native app's root therefore keeps the
+    wallpaper's bottom-edge tone (see "the band below the document" below);
+    guarded in `apps/web/test/mobileViewportFrame.test.ts`.
   - **No system edge band.** On iOS 26+ a scroll view draws a scroll edge
     effect (a blurred, tinted band) over its content under the status bar and
     home indicator. Device report 2026-11-10 (build #231): a grey band the
@@ -474,7 +492,11 @@ truth. Electron retains its original frame and transparent-window handling.
   when an image changes; a theme-following preset has one per appearance's
   art) and samples a custom image's bottom rows at runtime;
   until a sample exists the band falls back to `--bg`. The closed state keeps
-  the system-bar colour, which the status-bar strip uses. That the band
+  the system-bar colour, which the status-bar strip uses; the native app
+  (`html[data-native-webview]`, set once by `startMobileViewport` before the
+  first paint) has no such strip and keeps the edge tone closed too, because
+  its root colour is what the WebView shows in the strip a closing keyboard
+  uncovers (below "Following the native keyboard"). That the band
   follows the root colour is inferred from the device capture, not from a
   WebKit trace; confirm on the next device check.
 - Do not use screen-height guesses or hardcoded status-bar sizes to substitute a
@@ -560,6 +582,20 @@ This is reasoned from the code and the documented two-event Safari behavior
 above, not yet confirmed against a fresh installed-iOS keyboard-open capture;
 treat it the same as the rest of this file's device-acceptance items below.
 
+**A browser keyboard glides.** A browser never announces its keyboard: the
+resize is the first the page hears of it, so there is nothing to ride ahead
+of. Published bare, the frame moved the composer and the transcript's tail a
+keyboard's height in one frame. When the published covering state flips on a
+pixel frame outside a native shell, `publish()` captures the riders first
+(`captureRide`) and glides them to the new layout after the write
+(`rideKeyboard`, `mode: "residual"`, `afterCommit`), the same landing glide a
+native keyboard ends with. It applies only where the engine purely resizes
+(no pan offset before or after: a Safari pan has already placed the band),
+with motion allowed, and on opening only when the focused field sits in a
+dock. `nativeKeyboardMotion.test.ts` pins both directions in Chromium with a
+stubbed `visualViewport.height`; it is not checked on a device browser, and
+the delay before the resize itself is the engine's and stays.
+
 Anchored phone pickers (`Picker`, the model picker, the composer Add menu,
 the approval level switch in `packages/permissions`) never measure their
 anchor under a keyboard that is about to close: they `dismissKeyboard()` and
@@ -581,10 +617,52 @@ native shell reports a closing keyboard as it starts), plus two frames; at
 most `KEYBOARD_CLOSE_MAX_MS` (1 s). With no keyboard up the layer opens
 synchronously; a newer request while the keyboard is leaving replaces a
 pending one. A chat swipe cannot wait for the finger, so `PhoneShellSwipes`
-calls `releaseKeyboard()` as either swipe claims the touch, while the peek is
-still at the edge; an abandoned pull therefore leaves the keyboard down.
-`phoneLayerKeyboard.test.ts` and `phoneShellSwipes.test.ts` pin this; it has
-not been checked on a device keyboard yet.
+calls `releaseKeyboardForLayer()` as either swipe claims the touch, while the
+peek is still at the edge; an abandoned pull therefore leaves the keyboard
+down. `phoneLayerKeyboard.test.ts` and `phoneShellSwipes.test.ts` pin this; it
+has not been checked on a device keyboard yet.
+
+**Chat dips under a keyboard that leaves for a layer** (`keyboardDip.ts`,
+called by both paths above; the keyboard may be up or already sliding away,
+since a tap takes focus from the editor before its click everywhere but on
+iOS). Chat does not ride
+the keyboard down in front of the person and then send the layer in: three
+motions in a row, the first of them the expensive one. Only the keyboard and
+the layer travel:
+
+1. What the keyboard would move fades out in `KEYBOARD_DIP_OUT_MS` (100 ms,
+   opacity only, on the compositor) while it still rides the first part of
+   the slide. The movers come from `keyboardRideMovers()`: every dock on
+   show, a new-chat hero's body, and the transcript column **only** when it
+   is already riding or the reader is within the keyboard's height of its
+   tail. A transcript scrolled further
+   up keeps its place when the keyboard goes, so it stays on show; so does the
+   header. The page must never read as emptied.
+2. Once out of sight, `landKeyboardRide()` finishes every ride and the
+   composer morph, and for the rest of the slide (plus 150 ms) riders placed
+   later are finished as they start (`keyboardRidersLanded()` in
+   `keyboardMotion.ts`; `syncKeyboardRiders` and `retimeKeyboardRide` leave
+   landed riders alone, the morph takes the switch at once). Rides keep their
+   bookkeeping, so a WebView that grows back under them is still handled. A
+   landed morph presents its resting row from its `finish` event, a frame or
+   two later, and until then the card it no longer holds stands at full
+   height: the dip waits for the morph marker (`data-composer-morph`) to go,
+   at most 150 ms, before it lets the page back.
+3. Once the frame has let go of the keyboard for two frames (34 ms, for the
+   transcript's follow; the viewport metrics read closed, which a native
+   shell reports as the keyboard sets off: usually before the fade-out has
+   ended, so the dip turns at once), the movers fade back in at rest in
+   `KEYBOARD_DIP_IN_MS` (160 ms). The keyboard uncovers a settled page and the
+   layer arrives over it. Where the frame follows the keyboard only once it
+   has gone (a browser's visual viewport), the page comes back as the layer
+   arrives; a frame that never reports closing brings it back after the slide
+   plus 400 ms.
+
+Focus returning to a text field ends the dip at once and lets riders travel
+again (the keyboard is coming back up). Nothing dips without a keyboard, with
+no composer dock on show, or with motion reduced (the layout then
+jumps, as before). `keyboardDip.test.ts` pins the sequence in happy-dom; it
+has not been checked on a device keyboard yet.
 
 **Keep-keyboard surfaces.** A surface marked `data-keep-keyboard` (the
 composer; the terminal's touch chrome and hidden input, see
@@ -653,9 +731,35 @@ The frame variables are correct in both models, so the contract is:
   value (never reproduced in Chromium). For the ~0.45 s before the deferred iOS
   resize lands, the layer's foot sits behind the keyboard. Pinned in
   `mobileViewportLayers.test.ts` ("in the native app … keeps the WebView's
-  edges"). A temporary three-finger-tap geometry overlay (`viewportProbe.ts`,
-  native app only) collects the device values. Remove it once the cause is
-  confirmed.
+  edges"). A temporary three-finger-tap overlay (`viewportProbe.ts`,
+  native app only) collects the device values: the geometry, every full-screen
+  layer with its visibility, `pointer-events`, z-index and `INERT` ancestry,
+  a `state` line (view, package layer, Workspace stack phase, Navigator,
+  composer `engaged`/`+focus`, inert roots), `hit` (the elements under the last
+  touch, top first), `tap` (the last touches and whether a click followed) and
+  `was` (the previous `state` values, recorded from boot). Since 2026-12-06
+  it also prints `scr`, the transcript's scroll journal (`scrollJournal.ts`),
+  for "the chat jumped while I scrolled up" reports: tap with three fingers
+  right after the jump. `JUMP` is a painted frame in which the row being read
+  moved by layout above it (`lay`) and the scroll did not follow (`st`, then
+  `@` position, `h` extent change, `n` child count, the time since the last
+  measure); `held` is the same shift followed by the scroll; `LEAP` is a
+  scroll that travelled most of a screen in one step; `finger` / `lift+ms` /
+  `rest` say who owned the scroll. The other lines are the Timeline naming
+  its own decisions: `history +N rows above, held`, `reveal … held` or
+  `reveal … st a>b`, `hold lay…`, `rest: hold folded`, `rest early: still
+  gliding`, `anchor write`, `restore …`, `hold lost`. Remove it once the
+  causes are confirmed.
+- **Composition never hides a layer it cannot be focused under.** The rule that
+  hides the drawer, package windows, panel sheets and Settings while the chat
+  composer is in use is keyed on `.composer-input-active:focus-within`, not on
+  the class alone. The class means "engaged": it outlives the keyboard and only
+  a click outside the composer drops it. A swipe to the Workspace and a tap
+  inside its sheet are not such clicks, so a package window opened that way was
+  mounted but hidden, and its transparent full-screen host swallowed every tap
+  over a chat that looked idle (iOS app report, 2026-12-06; the probe read
+  `vis=hidden op=0`, an 8px offset, `kb=closed`, `active=body`). Pinned in
+  `mobileViewportLayers.test.ts` ("an engaged composer without focus …").
 - **Keyboard closed**: untouched. `inset: 0` is the one box that reaches the
   physical screen edge no measurement can, which is the same reason the
   installed-app `100vh` fill exists.

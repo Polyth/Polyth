@@ -46,7 +46,7 @@ Full catalog in `docs/dev/styles.md`. The roles new UI reaches for:
 | Signals | `--green/--amber/--red/--blue/--purple` + `--*-wash` surfaces + `--green-on-wash`/`--amber-on-wash`/`--red-on-wash` ink |
 | Spacing | `--space-1..6` (4/8/12/16/24/32), `--gutter`, `--screen-gutter` |
 | Control geometry | `--control-h-sm/-h/-h-lg` (32/40/48), `--control-pad-x(-sm)`, `--control-gap`, `--tap`, `--hit-min` |
-| Radius | `--radius-control/card/surface/sheet` (+ `--radius-composer`), all × `--corner-radius-scale` |
+| Radius | `--radius-control/card/surface/sheet` (+ `--radius-composer`), all following Corner rounding (`--corner-radius-scale`, `--corner-full`) |
 | Type | `--ui-font-size` (menu), `--chat-font-size` (conversation), `--header-font-size`, `--subheader-font-size`, `--terminal-font-size`, `--editor-font-size`, semantic `--font-*` roles resolved against `--text-scale`, `--font-input` (16px coarse-pointer floor), `--mono` |
 | Icons | `--icon-sm/md/lg/xl` (16/18/20/24) |
 | Elevation | `--shadow-sm/md/lg`, `--inset-hi`, `--scrim` |
@@ -127,8 +127,8 @@ co-class of the element makes the swap unsafe: check before migrating a site.
   substantial panels 12px (`--radius-surface`), sheets/dialogs/composer 16px
   (`--radius-sheet`/`--radius-composer`). Pills are `--radius-round` and square
   with the setting; `--radius-circle`/`50%` only for true circles (spinners,
-  avatars, radios, status dots). Rounding notches are even ×1.25 steps, native
-  at the default 9 and 1.25× native at 10 ([styles](styles.md#radius)).
+  avatars, radios, status dots). Corner rounding is square at 0, a theme's
+  own shape at the default 5 and fully rounded at 10, in even steps ([styles](styles.md#radius)).
 - **Shadows** climb with detachment: `--shadow-sm` cards, `--shadow-md`
   (= `--overlay-shadow`) popovers/menus, `--shadow-lg` modals/sheets. Never
   hand-rolled `box-shadow` colors.
@@ -201,6 +201,10 @@ and every other motion keep playing. Browsers have no such signal.
   `xl` 24 (mobile emphasis, empty-state marks). Stroke width 1.75.
 - Decorative icons are `aria-hidden`; pass `label` only when the icon is the
   content.
+- An agent's action steps in the chat are drawn by `ActionGlyph`
+  (`toolCallView.ts`, set on `executionPresentation().glyph`), named by what the
+  step is; `components/ExecutionIcon.tsx` maps each glyph to one curated icon.
+  Give a new tool its own glyph there instead of the generic wrench or package.
 - Domain identity assets stay: project icons (`assets/project-icons`),
   provider logos, the brand mark, and the legacy domain set in `src/icons.tsx`
   until its call sites migrate.

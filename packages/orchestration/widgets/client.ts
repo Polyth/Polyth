@@ -4,6 +4,7 @@ import { createApiTransport } from "@polyth/web-sdk";
 import {
   ORCHESTRATION_API,
   type ModelOptionsResponse,
+  type OrchestrationPolicyResponse,
   type OrchestrationState,
   type RoutingPolicy,
 } from "../src/contracts.ts";
@@ -11,6 +12,11 @@ import {
 const api = createApiTransport();
 const BEHAVIOR_SUBAGENTS = "/api/settings/behavior/subagents";
 
+/** The policy and the harness list alone: answers at once. */
+export const getPolicy = (): Promise<OrchestrationPolicyResponse> =>
+  api.get<OrchestrationPolicyResponse>(`${ORCHESTRATION_API}/policy`);
+
+/** The policy with its live facts (statuses, quota, ranked list). */
 export const getState = (): Promise<OrchestrationState> => api.get<OrchestrationState>(ORCHESTRATION_API);
 
 export const previewPolicy = (policy: RoutingPolicy): Promise<OrchestrationState> =>

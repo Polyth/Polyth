@@ -357,6 +357,7 @@ export const it: UsageMessages = {
   "usage.relayNow": "ora",
   "usage.relayNext": "poi",
   "usage.relayNoReading": "nessuna lettura",
+  "usage.relaySignedOut": "disconnesso",
   "usage.relayRefills": "si azzera {time}",
   "usage.relayBadge": "Relay n. {n}",
   "usage.relayBadgeNow": "Relay n. {n} · ora",
@@ -366,5 +367,4 @@ export const it: UsageMessages = {
   "usage.relaySentenceRefill": "{name} si azzera {time}",
   "usage.relaySentenceNoRefill": "Nessun account ha margine in questo momento",
   "usage.relaySentenceAllOut": "Tutti gli account hanno esaurito il limite",
-  "usage.relaySingle": "Relay richiede due account per ruotare.",
 };

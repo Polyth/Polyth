@@ -257,6 +257,8 @@ export function modelToMarkdown(model: RenderModel): string {
       lines.push(`## ${m.author?.name || "Person"}\n\n${m.text}`);
     } else if (m.kind === "conversation-started") {
       lines.push(`## ${m.startedBy?.name || "Person"} started a session: ${m.title}`);
+    } else if (m.kind === "seed") {
+      lines.push(`## Started from ${m.role === "assistant" ? "an earlier answer" : "an earlier prompt"}\n\n${m.text}`);
     } else {
       lines.push(`### Task ${m.action}: ${m.text}`);
     }

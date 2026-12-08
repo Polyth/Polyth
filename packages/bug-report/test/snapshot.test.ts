@@ -3,7 +3,12 @@ import test from "node:test";
 
 import { parseBugReport } from "@polyth/contracts/bug-report";
 
-import { contactName, enabledPackages, recentErrors, uiSettings, viewName, viewport, webFacts, withoutHomePaths } from "../src/snapshot.ts";
+import { SESSION_START_FAILED_EVENT } from "@polyth/contracts";
+
+import {
+  contactName, enabledPackages, recentErrors, START_FAILED_EVENT, startFailureNotice, uiSettings, viewName, viewport,
+  webFacts, withoutHomePaths,
+} from "../src/snapshot.ts";
 import { reportBridge } from "../widgets/bridge.ts";
 import { en } from "../src/i18n/en.ts";
 import { bugReportLocales } from "../src/i18n/index.ts";
@@ -74,6 +79,84 @@ test("recent errors keep their report, lose home folders and stray control chara
   ]);
   assert.equal(recentErrors(Array.from({ length: 14 }, (_, index) => ({ time: "2026-11-19T11:00:00.000Z", text: `e${index}` }))).at(0)?.text, "e4");
   assert.equal(withoutHomePaths("/home/ann/.config and /home/bob"), "~/.config and ~");
+});
+
+test("the open chat's start failure travels as a notice: code and message only", () => {
+  assert.equal(START_FAILED_EVENT, SESSION_START_FAILED_EVENT);
+  const now = Date.parse("2026-12-07T08:20:00.000Z");
+  const failed = {
+    type: SESSION_START_FAILED_EVENT,
+    time: Date.parse("2026-12-07T08:09:30.000Z"),
+    data: {
+      code: "outcome-unknown",
+      message: "runtime operation 3f2b8c1e-5a4d-4e6f-9a1b-2c3d4e5f6a7b exceeded 60000ms\nfor ann@example.com in /Users/ann/work",
+      text: "my private prompt",
+      attachments: [{ id: "a1", name: "secret.pdf" }],
+    },
+  };
+  const notice = startFailureNotice([{ type: "session/created", time: failed.time - 5 }, failed], now);
+  assert.deepEqual(notice, {
+    time: "2026-12-07T08:09:30.000Z",
+    text: "Chat start failed (outcome-unknown): runtime operation [id] exceeded 60000ms for [email] in /Users/ann/work",
+  });
+  // The prompt and its attachments are never read.
+  assert.doesNotMatch(JSON.stringify(notice), /private prompt|secret\.pdf/);
+
+  // A malformed event still says the chat did not start, and nothing else.
+  assert.deepEqual(
+    startFailureNotice([{ type: SESSION_START_FAILED_EVENT, time: failed.time, data: { code: "bad code\n", message: 7 } }], now),
+    { time: "2026-12-07T08:09:30.000Z", text: "Chat start failed (start-failed)" },
+  );
+  // A later prompt replaced the failure, as in the chat itself.
+  assert.equal(startFailureNotice([failed, { type: "user/message", time: failed.time + 1 }], now), undefined);
+  // The latest failure wins.
+  assert.match(
+    startFailureNotice([failed, { ...failed, time: failed.time + 60_000, data: { code: "process-restarted", message: "" } }], now)?.text ?? "",
+    /^Chat start failed \(process-restarted\)$/,
+  );
+  // Older than a report may wait, or from the future: the intake would refuse the whole report.
+  assert.equal(startFailureNotice([{ ...failed, time: now - 8 * 86_400_000 }], now), undefined);
+  assert.equal(startFailureNotice([{ ...failed, time: now + 2 * 86_400_000 }], now), undefined);
+  assert.equal(startFailureNotice([], now), undefined);
+});
+
+test("a start failure keeps its slot among the recent errors, in time order, and the report still parses", () => {
+  const now = Date.parse("2026-12-07T08:20:00.000Z");
+  const notice = startFailureNotice([{
+    type: SESSION_START_FAILED_EVENT,
+    time: Date.parse("2026-12-07T08:09:30.000Z"),
+    data: { code: "outcome-unknown", message: "spawn /Users/ann/bin/claude failed" },
+  }], now)!;
+  const toasts = Array.from({ length: 14 }, (_, index) => ({
+    time: `2026-12-07T08:${String(index).padStart(2, "0")}:00.000Z`, text: `e${index}`,
+  }));
+  const errors = recentErrors(toasts, notice);
+  assert.equal(errors.length, 10);
+  // Nine newest notices (e5..e13) and the failure between 08:09 and 08:10.
+  assert.deepEqual(errors.map((entry) => entry.text), [
+    "e5", "e6", "e7", "e8", "e9", "Chat start failed (outcome-unknown): spawn ~/bin/claude failed", "e10", "e11", "e12", "e13",
+  ]);
+  assert.deepEqual(recentErrors([], notice).map((entry) => entry.time), ["2026-12-07T08:09:30.000Z"]);
+  assert.equal(recentErrors(toasts).length, 10);
+
+  const payload = {
+    version: 1,
+    reportId: "11111111-2222-4333-8444-555555555555",
+    install: "0123456789abcdef0123456789abcdef",
+    createdAt: "2026-12-07T08:20:00.000Z",
+    app: {
+      version: "1.2.397-nightly", channel: "nightly", edition: "workstation", platform: "darwin", arch: "arm64",
+      osVersion: "26.7.1", electron: "45.6.1", chromium: "156.0.8078.129", packaged: true, locale: "en-GB",
+    },
+    web: webFacts({ build: "", serverVersion: "1.2.397-nightly", view: "session", viewport: viewport(1877, 1177, 2.19) }),
+    settings: {},
+    packages: [],
+    errors,
+    text: "",
+    contact: "",
+    screenshot: null,
+  };
+  assert.deepEqual(parseBugReport(payload, now)?.errors, errors);
 });
 
 test("enabled packages come from the package list, bounded and sorted", () => {

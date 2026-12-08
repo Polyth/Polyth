@@ -12,7 +12,8 @@ export const Icon = {
   keyboard: () => <svg {...s}><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h.01M11 9h.01M15 9h.01M18 9h.01M7 13h.01M11 13h.01M15 13h3M8 16h8"/></svg>,
   widgets: () => <svg {...s}><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/></svg>,
   package: () => <svg {...s}><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 9 5 9-5M3 8v8l9 5 9-5V8M12 13v8"/></svg>,
-  plug: () => <svg {...s}><path d="m8 12 8-8M14 2l8 8M5 15l4 4M2 22l6-6M11 9l4 4-6 6-4-4Z"/></svg>,
+  // Lucide "plug": the old drawing read as a syringe.
+  plug: () => <svg {...s}><path d="M12 22v-5M15 8V2M9 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/></svg>,
   link: () => <svg {...s}><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1-1"/></svg>,
   home: () => <svg {...s}><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/></svg>,
   puzzle: () => <svg {...s}><path d="M19 13h-2.2a2 2 0 1 1 0-4H19V5a2 2 0 0 0-2-2h-4v2.2a2 2 0 1 1-4 0V3H5a2 2 0 0 0-2 2v4h2.2a2 2 0 1 1 0 4H3v4a2 2 0 0 0 2 2h4v-2.2a2 2 0 1 1 4 0V19h4a2 2 0 0 0 2-2Z"/></svg>,

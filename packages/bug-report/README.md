@@ -34,7 +34,11 @@ The package and capability ids (`bug-report`) are legacy names kept for compatib
 - `src/snapshot.ts` builds the page's part of a feedback: allowlisted `ui.*` settings
   (free text such as the product name or prompts is never included), the view name,
   the viewport, enabled package ids and the tab's recent error notices with home
-  folders replaced by `~`, and the contact check. The whole feedback is validated against
+  folders replaced by `~`, and the contact check. When the chat on screen never
+  started, its latest `session/start-failed` joins those notices as
+  `Chat start failed (<code>): <message>` (`startFailureNotice`): the code and the
+  message only, ids and email addresses masked, never the prompt or its attachments,
+  and only while the event is at most a week old. The whole feedback is validated against
   `@polyth/contracts/feedback` by the desktop shell and again by the intake.
 - `src/serverEntry.ts` and `src/sender.ts` are the server sender for browsers:
   `GET /api/bug-report/state`, `POST /api/bug-report/send` and `POST /api/bug-report/forget`,

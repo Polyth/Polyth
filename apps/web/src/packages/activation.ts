@@ -271,6 +271,12 @@ export function createPackageActivation(
           return track(host.sessions.claimListing!(purpose));
         },
       } : {}),
+      ...(host.sessions?.registerKind ? {
+        registerKind: (kind) => {
+          if (disposed) return reject("sessions.registerKind");
+          return track(host.sessions.registerKind!({ ...kind, ownerPackageId }));
+        },
+      } : {}),
       ...(host.sessions?.registerGrouping ? {
         registerGrouping: (grouping) => {
           if (disposed) return reject("sessions.registerGrouping");

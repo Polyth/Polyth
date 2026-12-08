@@ -25,13 +25,81 @@ private final class PolythPendingNavigation {
     }
 }
 
+/// Servers the person connected to by address. capacitor.config.ts lets the
+/// WebView load only the Link loopback proxy (127.0.0.1); every other host is
+/// handed to the system browser. An origin here is one the person typed on the
+/// bundled connection screen, so the WebView may load it as the app. Only the
+/// bundled shell can add or remove one: a remote page cannot widen its own
+/// reach.
+private enum PolythAddressServers {
+    private static let key = "polyth.mobile.address-servers.v1"
+    private static let limit = 16
+
+    /// scheme://host[:port] for http(s) URLs without credentials, else nil.
+    static func origin(of url: URL?) -> String? {
+        guard let url,
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host?.lowercased(), !host.isEmpty,
+              url.user == nil, url.password == nil else { return nil }
+        let shownHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        if let port = url.port { return "\(scheme)://\(shownHost):\(port)" }
+        return "\(scheme)://\(shownHost)"
+    }
+
+    static func all() -> [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+
+    static func contains(_ origin: String) -> Bool {
+        all().contains(origin)
+    }
+
+    static func add(_ origin: String) {
+        let next = [origin] + all().filter { $0 != origin }
+        UserDefaults.standard.set(Array(next.prefix(limit)), forKey: key)
+    }
+
+    static func remove(_ origin: String) {
+        UserDefaults.standard.set(all().filter { $0 != origin }, forKey: key)
+    }
+}
+
 @objc(PolythNavigationPlugin)
 final class PolythNavigationPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "PolythNavigationPlugin"
     let jsName = "PolythNavigation"
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "consumePendingUrl", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "allowServer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forgetServer", returnType: CAPPluginReturnPromise),
     ]
+
+    /// Lets a load of a server the person connected to by address stay in the
+    /// WebView. Anything else keeps Capacitor's default policy
+    /// (allowNavigation, then the system browser).
+    override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
+        guard let origin = PolythAddressServers.origin(of: navigationAction.request.url),
+              PolythAddressServers.contains(origin) else { return nil }
+        return false
+    }
+
+    @objc func allowServer(_ call: CAPPluginCall) {
+        guard trusted(call) else { return }
+        guard let origin = PolythAddressServers.origin(of: URL(string: call.getString("origin") ?? "")) else {
+            call.reject("invalid-origin", "invalid-origin")
+            return
+        }
+        PolythAddressServers.add(origin)
+        call.resolve(["origin": origin])
+    }
+
+    @objc func forgetServer(_ call: CAPPluginCall) {
+        guard trusted(call) else { return }
+        if let origin = PolythAddressServers.origin(of: URL(string: call.getString("origin") ?? "")) {
+            PolythAddressServers.remove(origin)
+        }
+        call.resolve([:])
+    }
 
     private func trusted(_ call: CAPPluginCall) -> Bool {
         guard let url = webView?.url,

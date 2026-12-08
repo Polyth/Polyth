@@ -39,8 +39,6 @@ export const ar: BookmarksMessages = {
   "bookmarks.walk.previous": "الإشارة المرجعية السابقة",
   "bookmarks.walk.next": "الإشارة المرجعية التالية",
   "bookmarks.walk.end": "إنهاء التنقل",
-  "bookmarks.selection.title": "حفظ التحديد مع روابطه",
-  "bookmarks.peek.add": "إضافة إشارة مرجعية «{title}»",
   "bookmarks.peek.all": "كل الإشارات المرجعية",
   "bookmarks.row.expand": "إظهار نص {title}",
   "bookmarks.row.collapse": "إخفاء نص {title}",

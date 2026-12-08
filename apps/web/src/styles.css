@@ -553,9 +553,14 @@ body[data-shift-held] [data-shift-quiet]:focus-visible {
 }
 
 /* Touch shells cannot hover to arm a customization zone, so the inline edit
-   pencils are permanent clutter there — zone customization stays in Settings. */
-@media (hover: none), (pointer: coarse) {
+   pencils are permanent clutter there — zone customization stays in Settings.
+   Tablet Edit mode (above) and an open editor are the exceptions: hiding
+   them here would leave a touch tablet no pencil at all. */
+@media (hover: none) and (max-width: 480px), (pointer: coarse) and (max-width: 480px) {
   .zone-customize-trigger { display: none; }
+}
+@media (hover: none) and (min-width: 481px), (pointer: coarse) and (min-width: 481px) {
+  body:not([data-ui-editing]) .zone-customize-trigger:not([aria-expanded="true"]) { display: none; }
 }
 
 code {
@@ -2412,8 +2417,9 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 .session-lead-mark.awaiting { background: none; box-shadow: none; color: var(--muted); }
 .session-lead-mark.awaiting svg { width: calc(var(--icon-sm) - 3px); height: calc(var(--icon-sm) - 3px); }
 /* A conversation's people glyph is a kind mark, not a status badge: no disc. */
-.session-lead-mark.people { background: none; box-shadow: none; }
-.session-lead-mark.people svg { width: 100%; height: 100%; }
+/* So is a package's session kind (a Creative Studio video). */
+.session-lead-mark:is(.people, .kind) { background: none; box-shadow: none; }
+.session-lead-mark:is(.people, .kind) svg { width: 100%; height: 100%; }
 /* A pinned chat at rest: its pin sits centred in the state column (live
    state wins). Pinning is a place, not a state, so the pin stays smaller and
    quieter than the spinner or unread dot that may replace it. */
@@ -3201,6 +3207,11 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   inherits: false;
   initial-value: 0px;
 }
+@property --timeline-touch-hold {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 @property --timeline-pad-bottom {
   syntax: "<length>";
   inherits: false;
@@ -3269,6 +3280,11 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   --timeline-pad-top: inherit;
   flex-basis: var(--timeline-pad-top);
   margin-block-end: calc(-1 * var(--timeline-gap));
+  /* Layout above the reader that changed under a finger, taken back out here
+     until the gesture rests (Timeline.tsx, holdUnderTouch): negative while
+     rows mounted above wait beyond the scroll origin. */
+  --timeline-touch-hold: inherit;
+  margin-block-start: var(--timeline-touch-hold);
 }
 .timeline::after {
   --timeline-pad-bottom: inherit;
@@ -3401,14 +3417,14 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 /* A sent prompt keeps --prompt-fold-lines lines in the log (Settings → Chat,
    4 by default); the rest is one tap away. The fade covers the last line
    whatever the clamp, and only appears once the text really is taller. */
-.user-prompt { max-height: calc(var(--prompt-fold-lines, 4) * 1lh); overflow: hidden; }
-.user-prompt.clipped {
+.user-prompt, .session-seed-body { max-height: calc(var(--prompt-fold-lines, 4) * 1lh); overflow: hidden; }
+:is(.user-prompt, .session-seed-body).clipped {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1lh), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1lh), transparent 100%);
 }
-.user-prompt.open { max-height: none; }
-.user-prompt > :first-child { margin-block-start: 0; }
-.user-prompt > :last-child { margin-block-end: 0; }
+:is(.user-prompt, .session-seed-body).open { max-height: none; }
+:is(.user-prompt, .session-seed-body) > :first-child { margin-block-start: 0; }
+:is(.user-prompt, .session-seed-body) > :last-child { margin-block-end: 0; }
 .user-prompt-toggle {
   min-height: max(var(--control-h-sm), var(--hit-min));
   display: inline-flex;
@@ -3426,6 +3442,25 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
   .user-prompt-toggle:hover:where(:not(:disabled)) { color: var(--text); background: transparent; }
 }
 .user-prompt-toggle svg { width: var(--icon-sm); height: var(--icon-sm); }
+
+/* The message a chat starts from: the prompt bubble or answer prose it was,
+   folded, under a quiet caption. An answer keeps a quote rail so it never
+   reads as this chat's own reply. */
+.session-seed-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-block-end: var(--space-1);
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-response-meta);
+  line-height: var(--font-response-meta-lh);
+}
+.session-seed-caption svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+.msg.assistant.session-seed > .bubble {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--border-soft);
+}
 
 /* Assistant answers are document prose on the content canvas. Reasoning stays
    quiet and technical output keeps the only opaque boundaries in the turn. */
@@ -7551,6 +7586,15 @@ textarea[data-quote-mirror]::grammar-error {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+/* A dropped folder (`@Name`, its path sent to the agent): the `@` keeps its
+   advance, so the field's glyphs and caret stay put, and its ink becomes a
+   folder in the mention's colour. */
+.quote-mirror-folder-glyph {
+  color: transparent;
+  background-color: var(--accent-text);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E") left .02em center / .78em no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E") left .02em center / .78em no-repeat;
+}
 .md-hr {
   border: 0;
   block-size: 1px;
@@ -7930,14 +7974,16 @@ li > .md-quote { margin-block: calc(var(--prose-gap) * 0.6); }
 @keyframes attachment-preview-zoom { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes attachment-preview-from-next { from { opacity: 0; transform: translateX(var(--space-6)); } to { opacity: 1; transform: none; } }
 @keyframes attachment-preview-from-prev { from { opacity: 0; transform: translateX(calc(-1 * var(--space-6))); } to { opacity: 1; transform: none; } }
-.dialog-backdrop.attachment-preview-backdrop { padding: 0; align-items: stretch; justify-content: stretch; overflow: hidden; }
+/* `clip`, not `hidden`: a hidden box still scrolls from script and focus, and
+   a paging slide off the edge gave the viewer overflow to slide into. */
+.dialog-backdrop.attachment-preview-backdrop { padding: 0; align-items: stretch; justify-content: stretch; overflow: clip; }
 .dialog-backdrop.attachment-preview-backdrop > .attachment-preview-dialog.dialog-panel {
   container-type: normal;
   position: relative;
   display: block;
   width: 100%; min-width: 0; max-width: none;
   height: 100%; max-height: none;
-  margin: 0; padding: 0; overflow: hidden;
+  margin: 0; padding: 0; overflow: clip;
   border: 0; border-radius: 0; box-shadow: none;
   background: transparent;
   animation: attachment-preview-in var(--motion-surface) var(--motion-ease);
@@ -8494,11 +8540,17 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
    below a floating header); the island is that pill, floating where it folded, with
    the prompt's opening words. One set of measures serves the fold, the island
    and the island's face inside the open history (portaled to the body), so
-   each hand-over lands exactly. */
+   each hand-over lands exactly.
+   The island is one of the floating islands (the phone header's menu and
+   actions), not a small copy of the user bubble: their corner, never rounder
+   than a capsule, their material and their quiet ink (`--prompt-island-*`,
+   tokens.css; interface styles restate them). The phone and platform rules
+   that paint the header islands name `.prompt-island-button` too. */
 :where(.timeline-viewport, .prompt-island-panel) {
   --prompt-dock-h: calc(var(--font-response) * 2.3);
   --prompt-dock-pad: 13px;
   --prompt-dock-font: calc(var(--font-response) - 1px);
+  --prompt-dock-radius: min(var(--prompt-island-corner), calc(var(--prompt-dock-h) / 2));
 }
 
 /* The fold, tied to the scroll by a view timeline inset by the scroll
@@ -8559,31 +8611,42 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
       animation-timeline: --prompt-dock;
       animation-range: exit 0% exit 30%;
     }
-    /* The island's face, drawn by the bubble itself over its top inline-end
-       corner (border box), as wide as the pill and outlined where the fold
-       cuts through the bubble. */
+    /* The island, drawn by the bubble itself as the words come up: its
+       material over the whole bubble (border box), so the bubble turns into
+       the island as it closes in, and its face, edge and words, over the top
+       inline-end corner, as wide as the pill. The pill it leaves is the
+       island's. */
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::before,
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::after {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+      animation: var(--prompt-dock-words, none) linear forwards;
+      animation-timeline: --prompt-dock;
+      animation-range: exit 32% exit 60%;
+    }
+    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::before {
+      content: "";
+      inset: -1px;
+      border-radius: inherit;
+      background: linear-gradient(var(--prompt-island-fill) 0 0) var(--prompt-island-under);
+    }
     html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::after {
       content: attr(data-prompt-words);
-      position: absolute;
       top: -1px;
       right: -1px;
       box-sizing: border-box;
       inline-size: calc(100% + 2px - var(--prompt-dock-cut, 0px));
       block-size: var(--prompt-dock-h);
       padding-inline: var(--prompt-dock-pad);
-      border-radius: calc(var(--prompt-dock-h) / 2);
-      box-shadow: inset 0 0 0 1px var(--bubble-user-line);
-      color: color-mix(in srgb, var(--text) 88%, transparent);
+      border-radius: var(--prompt-dock-radius);
+      box-shadow: inset 0 0 0 1px var(--prompt-island-line);
+      color: var(--prompt-island-ink);
       font-size: var(--prompt-dock-font);
       line-height: var(--prompt-dock-h);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      opacity: 0;
-      pointer-events: none;
-      animation: var(--prompt-dock-words, none) linear forwards;
-      animation-timeline: --prompt-dock;
-      animation-range: exit 32% exit 60%;
     }
     .timeline[data-prompt-bookmark]:dir(rtl) > .msg.user > .bubble::after { right: auto; left: -1px; }
   }
@@ -8594,11 +8657,11 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
     translate: 0 0;
     clip-path: inset(-12px round calc(var(--radius-card) + 12px));
   }
-  80% { clip-path: inset(0 0 calc(100% - var(--prompt-dock-h)) var(--prompt-dock-cut, 0px) round calc(var(--prompt-dock-h) / 2)); }
+  80% { clip-path: inset(0 0 calc(100% - var(--prompt-dock-h)) var(--prompt-dock-cut, 0px) round var(--prompt-dock-radius)); }
   92% { opacity: 1; }
   100% {
     translate: 0 100%;
-    clip-path: inset(0 0 calc(100% - var(--prompt-dock-h)) var(--prompt-dock-cut, 0px) round calc(var(--prompt-dock-h) / 2));
+    clip-path: inset(0 0 calc(100% - var(--prompt-dock-h)) var(--prompt-dock-cut, 0px) round var(--prompt-dock-radius));
     opacity: 0;
     visibility: hidden;
   }
@@ -8608,11 +8671,11 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
     translate: 0 0;
     clip-path: inset(-12px round calc(var(--radius-card) + 12px));
   }
-  80% { clip-path: inset(0 var(--prompt-dock-cut, 0px) calc(100% - var(--prompt-dock-h)) 0 round calc(var(--prompt-dock-h) / 2)); }
+  80% { clip-path: inset(0 var(--prompt-dock-cut, 0px) calc(100% - var(--prompt-dock-h)) 0 round var(--prompt-dock-radius)); }
   92% { opacity: 1; }
   100% {
     translate: 0 100%;
-    clip-path: inset(0 var(--prompt-dock-cut, 0px) calc(100% - var(--prompt-dock-h)) 0 round calc(var(--prompt-dock-h) / 2));
+    clip-path: inset(0 var(--prompt-dock-cut, 0px) calc(100% - var(--prompt-dock-h)) 0 round var(--prompt-dock-radius));
     opacity: 0;
     visibility: hidden;
   }
@@ -8633,8 +8696,7 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   inline-size: var(--prompt-island-w, fit-content);
   max-inline-size: 100%;
   block-size: var(--prompt-dock-h);
-  border-radius: calc(var(--prompt-dock-h) / 2);
-  box-shadow: var(--material-glass-shadow);
+  border-radius: var(--prompt-dock-radius);
   transform-origin: 50% 0;
   opacity: 0;
   visibility: hidden;
@@ -8667,24 +8729,29 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
 .prompt-island[data-open] { opacity: 0; transition: none; }
 .prompt-island[data-landed] { transition: none; }
 
-/* The pill's face: the user bubble's own fill, edge and highlight, the words
-   where the folded bubble draws them. */
+/* The pill's face: a floating island's fill, edge and elevation (the glass
+   island's; on a phone the header islands' rules paint it with them), the
+   words where the folded bubble draws them. */
 .prompt-island-face {
   display: flex;
   align-items: center;
   box-sizing: border-box;
   min-inline-size: 0;
   padding: 0 calc(var(--prompt-dock-pad) - 1px);
-  border: 1px solid var(--bubble-user-line);
-  border-radius: calc(var(--prompt-dock-h) / 2);
-  background: var(--bubble-user-bg);
-  box-shadow: var(--material-glass-highlight);
-  color: color-mix(in srgb, var(--text) 88%, transparent);
+  border: 1px solid var(--prompt-island-line);
+  border-radius: var(--prompt-dock-radius);
+  background: var(--prompt-island-fill);
+  box-shadow: var(--material-glass-highlight), var(--material-glass-shadow);
+  color: var(--prompt-island-ink);
   font: inherit;
   font-size: var(--prompt-dock-font);
   line-height: 1.2;
   text-align: start;
+  background-clip: padding-box;
 }
+/* The elevation is the island's own, so it is stated where the core press
+   wash (`button:active`) cannot replace it: a press never lays a plate. */
+.prompt-island .prompt-island-button { box-shadow: var(--material-glass-highlight), var(--material-glass-shadow); }
 .prompt-island-words {
   flex: 1 1 auto;
   min-inline-size: 0;
@@ -8702,7 +8769,7 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  transition: scale var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+  transition: color var(--motion-normal) var(--motion-ease);
 }
 /* A finger's reach around the slim pill. */
 .prompt-island-button::before {
@@ -8711,9 +8778,11 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   inset: min(0px, calc((var(--prompt-dock-h) - var(--tap)) / 2)) 0;
 }
 .prompt-island-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.prompt-island-button:active { scale: 0.97; }
+/* Pressed, as the header islands' buttons: the words take the accent at once,
+   with no plate or settle, and release fades them back. */
+.prompt-island-button:active { color: var(--accent-text); transform: none; transition: none; }
 @media (hover: hover) {
-  .prompt-island-button:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bubble-user-line)); }
+  .prompt-island-button:hover { color: var(--text); }
 }
 /* A package tab has something saved in this chat. */
 .prompt-island[data-filled] .prompt-island-button::after {
@@ -8729,8 +8798,8 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .prompt-island-face {
     background: radial-gradient(140% 140% at 50% 50%,
-      color-mix(in srgb, var(--bubble-user-bg) var(--material-glass-readable-fill), transparent) 0%,
-      color-mix(in srgb, var(--bubble-user-bg) var(--material-glass-readable-edge), transparent) 100%);
+      color-mix(in srgb, var(--prompt-island-fill) var(--material-glass-readable-fill), transparent) 0%,
+      color-mix(in srgb, var(--prompt-island-fill) var(--material-glass-readable-edge), transparent) 100%);
     background-clip: padding-box;
     -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
     backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
@@ -8755,38 +8824,34 @@ body[data-desktop-low-resource="true"] :is(.prompt-island, .prompt-island-button
   scale: none;
 }
 
-/* The open island: one soft bubble of the island's own material (the user
-   bubble's tint in glass, grown from the pill), the prompts inside it as quiet
-   lines of text, newest last; the one that folded in reads in full ink on a
-   soft wash. PromptBookmark.tsx lifts and clips its first frame to the
-   island, then lets it grow; the island's own line grows out of the pill to
-   its place while the pill's face rides along onto it, and the others open
-   out around it. Themes shape popovers through tokens (`--radius-surface`,
-   `--look-float-radius`, the glass tint), so the bubble sets those here
-   rather than outranking their rules. */
+/* The open island: the theme's own popover material grown from the pill, in
+   the island's corner plus its inset, so the island's line inside keeps the
+   island's corner. The prompts inside it are quiet lines of text, newest
+   last; the one that folded in reads in full ink on a soft wash.
+   PromptBookmark.tsx lifts and clips its first frame to the island, then lets
+   it grow; the island's own line grows out of the pill to its place while the
+   pill's face rides along onto it, and the others open out around it. Themes
+   shape popovers through tokens (`--radius-surface`, `--look-float-radius`),
+   so the panel sets those here rather than outranking their rules. */
 .ui-popover.prompt-island-panel {
-  --prompt-island-radius: calc(var(--prompt-dock-h) / 2 + 5px);
   --prompt-island-pad: 5px;
+  --prompt-island-radius: calc(var(--prompt-dock-radius) + var(--prompt-island-pad));
   --radius-surface: var(--prompt-island-radius);
   --look-float-radius: var(--prompt-island-radius);
-  --material-glass: var(--bubble-user-bg);
-  --material-glass-strong: var(--bubble-user-bg);
-  --sidebar-glass-surface: var(--bubble-user-bg);
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: var(--prompt-island-pad);
   overflow: hidden;
-  border-color: var(--bubble-user-line);
   border-radius: var(--prompt-island-radius);
   animation: none;
 }
 .ui-popover.prompt-bookmark-peek.prompt-island-panel {
   inline-size: min(300px, calc(100vw - var(--safe-left) - var(--safe-right) - 2 * var(--screen-gutter)));
 }
-/* Over the bubble's own tint the face is only its edge and words. */
+/* Over the open history's own material the face is only its edge and words. */
 .prompt-island-seed {
-  --bubble-user-bg: transparent;
+  --prompt-island-fill: transparent;
   position: absolute;
   inset-block-start: 0;
   right: var(--prompt-island-seed-right, 0px);
@@ -10046,6 +10111,13 @@ color: var(--text-dim);
   color: var(--muted); font-size: var(--font-label); font-weight: 500;
 }
 .space-crumb--drawer .space-mark { width: 15px; height: 15px; font-size: 8.5px; }
+/* Beside its name the glyph stands in the band of the lowercase letters, as
+   a round letter would: a centred flex row puts it on the capitals' middle,
+   which reads as hanging above the word, so it drops by half the gap between
+   cap height and x-height of the name's font. The title capsule's mark is not
+   moved: it is centred on the capsule's cap. */
+.space-crumb:not(.space-crumb--mark) .space-glyph,
+.space-menu .space-glyph.ui-icon { translate: 0 calc((1cap - 1ex) / 2); }
 
 /* A Space's glyph (spaceMenu.tsx SpaceGlyph): an outlined monogram in the
    project glyph's ink (`.project-glyph`), so a Space reads as a project one
@@ -10064,6 +10136,14 @@ color: var(--text-dim);
   user-select: none;
 }
 .space-mark[data-filled] { box-shadow: none; background: var(--space-mark-fill); color: var(--bg); }
+/* The letter is SVG text over the whole mark: its baseline at the centre,
+   lowered by half the font's cap height, so the capital's middle is the
+   ring's middle in any font. HTML text would centre the font's line box
+   (which sits a capital high) and snap its baseline to the pixel grid while
+   the ring keeps its sub-pixel place: a pixel off at 1x. */
+.space-mark { position: relative; }
+.space-mark-letter { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.space-mark-letter text { fill: currentColor; transform: translateY(0.5cap); text-rendering: geometricPrecision; }
 /* In a menu row the glyph takes the row's icon box, in the row's dim ink. */
 .space-menu .space-glyph.ui-icon { width: var(--icon-sm); height: var(--icon-sm); color: var(--text-dim); }
 .space-menu .space-glyph .space-mark { width: 15px; height: 15px; font-size: 8.5px; }
@@ -13725,7 +13805,7 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   display: inline-grid;
   place-items: center;
   border: 0;
-  border-radius: calc(var(--hero-app-tile) * .14 * var(--corner-radius-scale));
+  border-radius: calc(var(--hero-app-tile) * .14 * var(--corner-radius-scale) * var(--corner-keep) + var(--hero-app-tile) * .5 * var(--corner-full));
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--accent) 15%, transparent), color-mix(in srgb, var(--accent) 6%, transparent)),
     var(--elevated);
@@ -17193,12 +17273,14 @@ color: var(--text);
   .mobile-view-title { cursor: default; }
 }
 
-/* The top islands wear the composer's phone edge (see the shared floating
-   chrome fill); a theme that restores a rim restores it on both. */
+/* The top islands and the prompt island under them wear the composer's phone
+   edge (see the shared floating chrome fill); a theme that restores a rim
+   restores it on all of them. */
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
   .composer-mobile .composer-card,
   .composer-mobile .composer-card:focus-within,
-  .mobile-session-floats .ui-glass-island:not([data-attention]) { box-shadow: none; }
+  .mobile-session-floats .ui-glass-island:not([data-attention]),
+  .prompt-island .prompt-island-button { box-shadow: none; }
 }
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
   body[data-keyboard="open"] .app.mode-chat.view-session .workspace { padding-bottom: 0; }
@@ -17208,7 +17290,14 @@ color: var(--text);
    while that specific editor is active; a keyboard opened inside Settings,
    Files, or another workspace surface must never hide its own container.
    Visibility changes immediately, while opacity and transform are retained
-   for the gentle return once chat composition ends. */
+   for the gentle return once chat composition ends.
+   `:focus-within` is part of the condition on purpose. The class alone means
+   "engaged": it outlives the keyboard and is dropped only by a click outside
+   the composer, which a swipe to the Workspace and a tap inside that sheet
+   never are. A package window opened that way was mounted, hidden by this
+   rule, and its transparent full-screen host swallowed every tap over a chat
+   that looked idle. A layer the composer cannot be focused under is never
+   hidden. */
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
   :is(.sidebar.open, .rail-fullscreen, .panel-sheet, .settings-scrim) {
     transition:
@@ -17217,20 +17306,20 @@ color: var(--text);
       visibility 0s linear;
   }
 
-  body:has(.composer-mobile.composer-input-active)
+  body:has(.composer-mobile.composer-input-active:focus-within)
     :is(.sidebar.open, .rail-fullscreen, .panel-sheet, .settings-scrim),
-  body:has(.composer-mobile.composer-input-active)
+  body:has(.composer-mobile.composer-input-active:focus-within)
     :is(.sidebar-backdrop, .panel-sheet-backdrop) {
     visibility: hidden;
     pointer-events: none;
     opacity: 0;
   }
 
-  body:has(.composer-mobile.composer-input-active) .sidebar.open {
+  body:has(.composer-mobile.composer-input-active:focus-within) .sidebar.open {
     transform: translateX(-102%);
   }
 
-  body:has(.composer-mobile.composer-input-active)
+  body:has(.composer-mobile.composer-input-active:focus-within)
     :is(.rail-fullscreen, .panel-sheet, .settings-scrim) {
     transform: translateY(var(--space-2));
   }
@@ -18622,6 +18711,7 @@ html[dir="rtl"] .reasoning-preview {
     font-size: calc(12.5px * var(--text-scale, 1));
     text-overflow: clip;
   }
+  .execution-main .tool-preview.lead { margin-inline-start: 0; }
   .execution-status { width: 67px; gap: 4px; font-size: calc(11.5px * var(--text-scale, 1)); }
   .execution-details.tool-body { padding: 0 0 5px; }
   .execution-command, .execution-output { font-size: calc(12.5px * var(--text-scale, 1)); }
@@ -20427,6 +20517,12 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
   font-size: var(--font-technical);
   line-height: var(--font-technical-lh);
 }
+/* A step whose glyph names the action (a search, a page, a command, a file)
+   shows its content alone. The content is then the line's name and takes the
+   name's ink. */
+.execution-main .tool-preview.lead { color: var(--text-dim); }
+.activity-group-items .execution-row.current .execution-main .tool-preview.lead,
+.activity-group .activity-ticker-line .activity-ticker-preview.lead { color: var(--text); }
 .execution-status { font-size: var(--font-response-meta); }
 .task-list { margin-block-start: var(--conversation-group-gap); }
 .task-list ul { padding: 0 var(--space-3) var(--space-2); border-top: 1px solid var(--border-soft); }
@@ -21047,8 +21143,13 @@ html[data-background]:not([data-background="none"]) .app {
      the image above is (`--bg` 76%). The closed state keeps the system-bar
      colour, which the status-bar strip still uses. The switch follows the
      published frame (`html[data-keyboard-frame]`), not the body's keyboard
-     state: a rule on <html> that reacts to <body> restyles every element. */
-  html:not([data-desktop-app])[data-background]:not([data-background="none"])[data-keyboard-frame="open"] {
+     state: a rule on <html> that reacts to <body> restyles every element.
+     A native WebView (`data-native-webview`) keeps that tone all the time: it
+     has no status-bar strip, and the strip a closing keyboard uncovers stays
+     unpainted until the page commits at the grown size, so the WebView shows
+     the canvas colour WebKit reports for the page (the root colour) there.
+     Device report 2026-12-07: that strip was the flat system-bar teal. */
+  html:not([data-desktop-app])[data-background]:not([data-background="none"]):is([data-keyboard-frame="open"], [data-native-webview]) {
     background-color: color-mix(in srgb, var(--bg) 76%, var(--app-background-edge-color, var(--bg)));
   }
 }
@@ -21327,7 +21428,8 @@ body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
 body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(
       .composer.composer-simple.composer-mobile .ui-glass-dock.composer-card,
-      .mobile-session-floats .ui-glass-island:not([data-attention])
+      .mobile-session-floats .ui-glass-island:not([data-attention]),
+      .prompt-island .prompt-island-button
     ) {
        background: radial-gradient(140% 140% at 50% 50%,
           color-mix(in srgb, var(--material-glass) calc(42% + var(--material-glass-fill) * .42), transparent) 0%,
@@ -22939,6 +23041,8 @@ body[data-hide-borders="true"] :is(
 ):not(:focus-visible) {
   border-color: var(--contour);
 }
+/* The prompt island keeps its own edge: the contour, or a look's line. */
+body[data-hide-borders="true"] .prompt-island-face:not(:focus-visible) { border-color: var(--prompt-island-line); }
 @media (min-width: 961px) {
   /* The wide top rail is a card; flat drops only its bottom edge (by width). */
   body[data-hide-borders="true"] .app > .header:not([data-top-rail-surface="floating"]) {

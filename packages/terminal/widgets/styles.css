@@ -125,9 +125,11 @@ flex: 1; margin: 0; border: 0; border-radius: 0; background: var(--term-bg);
   overscroll-behavior: contain; outline: none; cursor: text;
   -webkit-user-select: none; user-select: none;
 }
-.term-body:focus-visible {
-outline: 2px solid var(--focus-ring); outline-offset: -2px;
-}
+/* No focus ring around the output: a frame around the whole terminal reads as
+   an error state and clashes with the window. The cursor's focused and
+   unfocused styles already show where typing goes. The explicit rule beats
+   the host's global :focus-visible ring. */
+.term-body:focus-visible { outline: none; }
 .term-body.touch-input {
 /* Touch selects through the terminal's own selection (long press, handles,
    selection bar); the platform's long-press callout stays out of it. */
@@ -534,11 +536,6 @@ flex: 1; min-width: 0; font-family: var(--mono);
 }
 @media (pointer: coarse) {
   .term-text-input .ui-input { font-size: var(--font-input); }
-}
-@media (pointer: coarse) {
-  /* A ring around the whole output reads as an error state on a phone; the
-     cursor's focused and unfocused styles already show where typing goes. */
-  .term-body:focus-visible { outline: none; }
 }
 /* Screen-owning programs (vim, less, htop) take touch drags as scroll input. */
 .term-body.app-scroll.touch-input {

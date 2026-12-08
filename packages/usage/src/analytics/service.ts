@@ -112,6 +112,17 @@ const shardOf = (sessionId: string): number => {
 
 const yieldToLoop = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 const MAX_CACHED_REPORTS = 32;
+/**
+ * How long one reader's synced view answers `observations`. Model routing asks
+ * several times per action: the Orchestration page reads the role facts and
+ * the ranked list together, then again for each preview, save and model list.
+ * A full sync lists every chat of the Space twice (once for the index, once
+ * for what the reader may open), about half a second each on the event loop in
+ * a Space of 4,000 chats. Use counts over days do not move in seconds; callers
+ * read quota headroom, favorites, the catalog and harness availability live.
+ */
+const OBSERVATIONS_REUSE_MS = 30_000;
+const MAX_OBSERVATION_VIEWS = 16;
 /** A range nobody opened yet is prepared in slices this long, yielding between them. */
 const BUILD_SLICE_MS = 12;
 
@@ -186,8 +197,10 @@ export interface UsageAnalyticsService {
     projects: readonly Project[],
     query: UsageStatsQuery,
   ): Promise<UsageStatsReport>;
-  /** Every Space observation at or after `from`, from the same synced index
-   *  the dashboard reads. Callers aggregate; the array is a fresh copy. */
+  /** Every observation at or after `from` in the chats the reader may open,
+   *  from the same synced index the dashboard reads. One reader's view is
+   *  shared by concurrent calls and reused for up to 30 s. Callers aggregate;
+   *  the array is a fresh copy. */
   observations(space: SpaceContext, from: number): Promise<UsageObservation[]>;
   /** Clear a tenant index after an external destructive lifecycle change. */
   invalidate(spaceId?: string): void;
@@ -597,6 +610,30 @@ export function createUsageAnalyticsService(
     }
   };
 
+  /** One reader's synced view, shared by concurrent and back-to-back
+   *  `observations` calls (see OBSERVATIONS_REUSE_MS). */
+  const observationViews = new Map<string, {
+    spaceId: string;
+    at: number;
+    sessions: Promise<ReadonlyMap<string, SessionState>>;
+  }>();
+  const observationView = (space: SpaceContext): Promise<ReadonlyMap<string, SessionState>> => {
+    // What a reader may open follows who reads and as what.
+    const key = JSON.stringify([space.spaceId, space.userId, space.role]);
+    const at = now();
+    const cached = observationViews.get(key);
+    if (cached && at >= cached.at && at - cached.at < OBSERVATIONS_REUSE_MS) return cached.sessions;
+    const sessions = Promise.all([options.source.visibleSessions?.(space), syncSpace(space)])
+      .then(([visible, synced]) => readable(synced, visible).sessions);
+    const entry = { spaceId: space.spaceId, at, sessions };
+    observationViews.delete(key);
+    observationViews.set(key, entry);
+    while (observationViews.size > MAX_OBSERVATION_VIEWS) observationViews.delete(observationViews.keys().next().value!);
+    // A failed read is not reused.
+    sessions.catch(() => { if (observationViews.get(key) === entry) observationViews.delete(key); });
+    return sessions;
+  };
+
   return {
     serverInstanceId,
     identity(space) {
@@ -682,10 +719,9 @@ export function createUsageAnalyticsService(
       return request;
     },
     async observations(space, from) {
-      const visible = await options.source.visibleSessions?.(space);
-      const synced = await syncSpace(space);
+      const sessions = await observationView(space);
       const observations: UsageObservation[] = [];
-      for (const session of readable(synced, visible).sessions.values()) {
+      for (const session of sessions.values()) {
         for (const observation of session.observations) {
           if (observation.timestamp >= from) observations.push(observation);
         }
@@ -699,6 +735,9 @@ export function createUsageAnalyticsService(
         clearTimeout(timer);
         timers.delete(id);
       }
+      for (const [key, view] of observationViews) {
+        if (!spaceId || view.spaceId === spaceId) observationViews.delete(key);
+      }
       if (spaceId) {
         spaces.delete(spaceId);
         loading.delete(spaceId);
@@ -710,6 +749,7 @@ export function createUsageAnalyticsService(
     stop() {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
+      observationViews.clear();
       for (const [spaceId, state] of spaces) {
         const space = contexts.get(spaceId);
         if (space) persist(space, state);

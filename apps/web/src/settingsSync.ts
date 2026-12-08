@@ -144,7 +144,7 @@ export const APPEARANCE_PRODUCT_KEYS = [
 /** UI settings that shape the look, from the Appearance page. */
 export const APPEARANCE_UI_KEYS = [
   "density", "fontSize", "headerFontSize", "subheaderFontSize", "terminalFontSize",
-  "editorFontSize", "rounding", "glassEffect", "hideBorders", "shellLook",
+  "editorFontSize", "cornerRounding", "rounding", "glassEffect", "hideBorders", "shellLook",
   "mirrorLayout", "chatWidth", "topRailSurface", "shellLayout", "shellBarStyle",
   "floatingColumns", "shellToolsDock", "shellActionsDock", "shellTitle",
   "topRailSize", "rightRailSize", "leftRailSize", "railSpacing",
@@ -694,7 +694,7 @@ function applyRemote(dto: ClientSettingsDto): void {
   applying = true;
   try {
     if (isObject(mergedProduct) && !sameJson(mergedProduct, before.product)) updateSettings(normalizeSettings(mergedProduct));
-    if (isObject(mergedUi) && !sameJson(mergedUi, before.ui)) setUiSettings(parseUiSettings(JSON.stringify(mergedUi)));
+    if (isObject(mergedUi) && !sameJson(mergedUi, before.ui)) setUiSettings(parseUiSettings(JSON.stringify(mergedUi), getUiSettings()));
     if (isObject(mergedDefaults) && !sameJson(mergedDefaults, before.sessionDefaults)) {
       setSessionDefaults(parseSessionDefaults(JSON.stringify(mergedDefaults)));
     }
@@ -875,7 +875,7 @@ function undoFor(previousJson: string, sentJson: string): (() => void) | undefin
     const product = back("product");
     if (isObject(product) && !sameJson(product, now.product)) updateSettings(normalizeSettings(product));
     const ui = back("ui");
-    if (isObject(ui) && !sameJson(ui, now.ui)) setUiSettings(parseUiSettings(JSON.stringify(ui)));
+    if (isObject(ui) && !sameJson(ui, now.ui)) setUiSettings(parseUiSettings(JSON.stringify(ui), getUiSettings()));
     const defaults = back("sessionDefaults");
     if (isObject(defaults) && !sameJson(defaults, now.sessionDefaults)) setSessionDefaults(parseSessionDefaults(JSON.stringify(defaults)));
     const models = back("modelPrefs");

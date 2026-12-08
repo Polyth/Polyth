@@ -65,10 +65,22 @@ export function isNativeMobile(): boolean {
     && (Capacitor.getPlatform() === "android" || Capacitor.getPlatform() === "ios");
 }
 
+/** A typed address without a scheme: a plain domain is a server on the
+ *  internet (HTTPS); an IP, `localhost`, a `.local` name or an explicit port is
+ *  a computer on the local network, where Polyth usually serves plain HTTP. */
+function defaultScheme(value: string): "http" | "https" {
+  const authority = value.split(/[/?#]/, 1)[0] ?? "";
+  if (/^\[[\d:a-f.]+\]/i.test(authority)) return "http";
+  const host = authority.replace(/:\d+$/, "");
+  if (host !== authority) return "http";
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || /^localhost$/i.test(host) || /\.local$/i.test(host)) return "http";
+  return "https";
+}
+
 export function normalizePolythHost(input: string): string {
   const value = input.trim();
   if (!value) throw new Error("Enter the address of your Polyth server.");
-  const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `http://${value}`;
+  const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `${defaultScheme(value)}://${value}`;
   let url: URL;
   try {
     url = new URL(withScheme);

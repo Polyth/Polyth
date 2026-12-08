@@ -48,6 +48,7 @@ import { shouldRefreshRuntimeFeatures } from "./runtimeFeaturesSync.ts";
 import { flushClientPersistence, type PersistenceScope } from "./clientPersistence.ts";
 import { hydrateLocalMutationIntent, loadLocalMutationIntent, reconcileLocalMutationIntent, submitDirectPrompt } from "./mutationIntent.ts";
 import { createSessionWithRecovery } from "./sessionCreateRecovery.ts";
+import { reconcileInterruptedFirstSend } from "./interruptedFirstSend.ts";
 import { isNativeMobile, isPolythLinkLoopbackOrigin } from "@polyth/mobile/runtime";
 import { isLinkClientPage, returnToConnectionHub } from "./nativeConnections.ts";
 import { loadScopedDraftRecord, scopedDraftCacheKey, updateScopedDraftRecord, type ScopedDraftRecord } from "./draftRecord.ts";
@@ -869,6 +870,24 @@ export function firstScreenRestored(): Promise<void> {
   return firstScreen ?? Promise.resolve();
 }
 
+// A reload during a first send leaves a marked new-chat record; the page that
+// finds it asks the server what became of that create (interruptedFirstSend.ts).
+store.setInterruptedNewSessionSendReconciler((send) => {
+  void reconcileInterruptedFirstSend(send, {
+    status: (operationId) => api.sessionCreateOperation(operationId),
+    firstEvents: (sessionId, beforeSeq) => api.getEvents(sessionId, 0, { beforeSeq, prefetch: true }),
+    settle: store.settleInterruptedNewSessionSend,
+    open: (sessionId, projectId) => {
+      void refreshSessions(projectId);
+      void openSession(sessionId).catch((error) => console.error("open of a chat created before the reload failed", error));
+    },
+    list: (projectId) => { void refreshSessions(projectId); },
+  }).catch((error) => {
+    console.error("interrupted first send could not be reconciled", error);
+    store.settleInterruptedNewSessionSend(send, "restore", false);
+  });
+});
+
 export function init(): Promise<void> {
   bootReadsAt ??= typeof performance !== "undefined" ? performance.now() : Date.now();
   // Boot canonicalizes the address bar (syncUrl) before the plugin bridge is
@@ -919,6 +938,7 @@ export function init(): Promise<void> {
       if (!bootRestored) await initialHydration;
     })
     .catch(() => initialHydration);
+  holdWarmsForLaunch(firstScreen);
   watchNavigatorSnapshot(() => branchLabelOwner);
   const desktop = desktopBridge();
   if (desktop) {
@@ -1528,6 +1548,67 @@ const backfillInFlight = new Map<string, Promise<boolean>>();
 const tailRequests = new Map<string, { passive: boolean; promise: Promise<SessionEvent[]> }>();
 const prefetchedSessions = new Set<string>();
 
+/** The two reads an open starts with, asked for before the launch can open
+ *  the chat: a tapped notification names its chat while the navigator, the
+ *  projects and the device's records are still loading. The open takes them
+ *  instead of asking again. Nothing here touches the store, so a chat that is
+ *  never opened leaves no trace. */
+type PreloadedOpen = { session?: Promise<SessionProjection>; tail?: Promise<SessionEvent[]> };
+const preloadedOpens = new Map<string, PreloadedOpen>();
+/** An unclaimed preload is dropped after this; a later open reads afresh
+ *  rather than start from a window that old. */
+const PRELOADED_OPEN_TTL_MS = 20_000;
+
+export function preloadSessionOpen(sessionId: string): void {
+  if (preloadedOpens.has(sessionId) || tailRequests.has(sessionId)
+    || (hydratedSessions.has(sessionId) && store.getState().events[sessionId] !== undefined)) return;
+  const entry: PreloadedOpen = {
+    session: api.getSession(sessionId, boundedRead()),
+    tail: api.getEvents(sessionId, 0, { limit: INITIAL_EVENT_WINDOW, prefetch: true }, boundedRead()),
+  };
+  // A failed preload is the open's to report, when its own read fails too.
+  entry.session?.catch(() => undefined);
+  entry.tail?.catch(() => undefined);
+  preloadedOpens.set(sessionId, entry);
+  setTimeout(() => {
+    if (preloadedOpens.get(sessionId) === entry) preloadedOpens.delete(sessionId);
+  }, PRELOADED_OPEN_TTL_MS);
+}
+
+function takePreloadedOpen<K extends keyof PreloadedOpen>(sessionId: string, part: K): PreloadedOpen[K] {
+  const entry = preloadedOpens.get(sessionId);
+  if (!entry) return undefined;
+  const taken = entry[part];
+  delete entry[part];
+  if (!entry.session && !entry.tail) preloadedOpens.delete(sessionId);
+  return taken;
+}
+
+/** While the launch restores its first chat, warming other rows waits. The
+ *  phone's page has six connections to its server and the launch's own reads
+ *  queue for them; four warmed tails ahead of the chat's reads cost it a round
+ *  trip each. Held warms run a moment after the first screen is restored:
+ *  right at it, four windows were applied to the store while the launch veil
+ *  was lifting, and the lift stuttered. */
+let launchOpenSettled = true;
+const warmsHeldForLaunch = new Set<string>();
+const LAUNCH_WARM_AFTER_FIRST_SCREEN_MS = 2_000;
+const LAUNCH_WARM_HOLD_CAP_MS = 8_000;
+
+function holdWarmsForLaunch(firstScreenRestored: Promise<unknown>): void {
+  launchOpenSettled = false;
+  const settle = (): void => {
+    if (launchOpenSettled) return;
+    launchOpenSettled = true;
+    const held = [...warmsHeldForLaunch];
+    warmsHeldForLaunch.clear();
+    for (const sessionId of held) prefetchSessionTail(sessionId);
+  };
+  const soon = (): void => { setTimeout(settle, LAUNCH_WARM_AFTER_FIRST_SCREEN_MS); };
+  void firstScreenRestored.then(soon, soon);
+  setTimeout(settle, LAUNCH_WARM_HOLD_CAP_MS);
+}
+
 /** `bounded` gives every page the same deadline as the cold tail read, so a
  *  stalled connection fails the poll instead of pinning its `tailRequests` slot. */
 async function applyForwardReplay(sessionId: string, afterSeq: number, isCurrent: () => boolean, bounded = false): Promise<void> {
@@ -1579,8 +1660,14 @@ function requestSessionTail(
   // a poll reads the complete suffix so it cannot create a sequence gap when
   // a busy background session emits more than one window between polls.
   const scope = scopedDraftCacheKey(sessionId);
+  const readNewestWindow = (): Promise<SessionEvent[]> => {
+    const fresh = () => api.getEvents(sessionId, 0, { limit: INITIAL_EVENT_WINDOW, prefetch: passive }, boundedRead());
+    // A window asked for before the launch could open this chat. It was a
+    // passive read, so only a passive one may stand in for it.
+    return (passive ? takePreloadedOpen(sessionId, "tail") : undefined)?.catch(fresh) ?? fresh();
+  };
   const request = (afterSeq === 0
-    ? api.getEvents(sessionId, 0, { limit: INITIAL_EVENT_WINDOW, prefetch: passive }, boundedRead())
+    ? readNewestWindow()
     : applyForwardReplay(sessionId, afterSeq, () => scopedDraftCacheKey(sessionId) === scope, true).then(() => [] as SessionEvent[]))
     .then((events) => {
       if (scopedDraftCacheKey(sessionId) !== scope) return [];
@@ -1613,6 +1700,11 @@ const warmedTails = new Set<string>();
 export function prefetchSessionTail(sessionId: string): void {
   const s = store.getState();
   if (warmedTails.has(sessionId) || (hydratedSessions.has(sessionId) && s.events[sessionId] !== undefined)) return;
+  if (!launchOpenSettled) {
+    // As at the in-flight cap below: past the first four the row stays unwarmed.
+    if (warmsHeldForLaunch.size < 4) warmsHeldForLaunch.add(sessionId);
+    return;
+  }
   // At the in-flight cap the row stays unwarmed, so a later intent can warm it.
   if (tailRequests.size >= 4 && !tailRequests.has(sessionId)) return;
   rememberSessionHint(warmedTails, sessionId);
@@ -1752,6 +1844,14 @@ async function loadSessionForOpen(sessionId: string): Promise<SessionProjection>
     session.id === sessionId || session.backendSessionId === sessionId;
   const cached = store.getState().sessions.find(matches);
   if (cached && !cached.summary) return cached;
+  const preloaded = takePreloadedOpen(sessionId, "session");
+  if (preloaded) {
+    try {
+      return await preloaded;
+    } catch {
+      // The reads below report it.
+    }
+  }
   try {
     return await api.getSession(sessionId, boundedRead());
   } catch (firstError) {
@@ -2204,6 +2304,9 @@ interface CreateSessionOptions {
   worktreePath?: string;
   /** What the chat does once it exists, sent with the create (one request). */
   start?: SessionStartRequest;
+  /** The create's key, chosen by a caller that must be able to ask about this
+   *  create after a reload (`holdNewSessionSend`). Default: a fresh one. */
+  clientOperationId?: string;
   /** Start loading the chat without waiting for its initial replay. */
   precache?: boolean;
   /** Decided once the id is authoritative: open the new chat (default) or
@@ -2232,6 +2335,8 @@ export interface IsolatedSessionOptions {
   sourceSessionId?: string;
   /** As for `createSession`. */
   start?: SessionStartRequest;
+  /** As for `createSession`. */
+  clientOperationId?: string;
   precache?: boolean;
   activate?: (sessionId: string) => boolean;
   /** As for `createSession`. An isolated chat is created by the server's
@@ -2280,7 +2385,7 @@ export async function startIsolatedSessionWithStart(
   projectId: string,
   opts: IsolatedSessionOptions = {},
 ): Promise<StartSessionResult> {
-  const { precache = false, activate, personDefaultHarnessId, start, ...requested } = opts;
+  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, ...requested } = opts;
   const input: typeof requested = personDefaultHarnessId
     ? { ...withoutRoute(requested), harness: { mode: "pinned", harnessId: personDefaultHarnessId } }
     : requested;
@@ -2307,6 +2412,7 @@ export async function startIsolatedSessionWithStart(
       create: (clientOperationId) => api.createIsolatedSession({ ...isolated, clientOperationId }),
       status: (clientOperationId) => api.sessionCreateOperation(clientOperationId),
       ...(start ? { resendWhenCreated: true } : {}),
+      ...(createKey ? { newOperationId: () => createKey } : {}),
     });
   } catch (error) {
     cleanupFailedStartupSessionFromError(error);
@@ -2412,7 +2518,7 @@ export async function createSession(projectId: string, opts: CreateSessionOption
 
 /** `createSession` that also answers whether the server took `start`. */
 export async function createSessionWithStart(projectId: string, opts: CreateSessionOptions = {}): Promise<StartSessionResult> {
-  const { precache = false, activate, personDefaultHarnessId, start, ...requested } = opts;
+  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, ...requested } = opts;
   const input: typeof requested = personDefaultHarnessId ? withoutRoute(requested) : requested;
   const project = store.getState().projectRegistry.projects.find((candidate) => candidate.id === projectId);
   const { model, agent } = personDefaultHarnessId ? {} : compatibleCreationDefaults(project, opts);
@@ -2453,6 +2559,7 @@ export async function createSessionWithStart(projectId: string, opts: CreateSess
       }),
       status: (clientOperationId) => api.sessionCreateOperation(clientOperationId),
       ...(start ? { resendWhenCreated: true } : {}),
+      ...(createKey ? { newOperationId: () => createKey } : {}),
     });
   } catch (error) {
     cleanupFailedStartupSessionFromError(error);
@@ -2480,7 +2587,7 @@ export async function startWorktreeSession(
   target: StartWorktreeSessionInput["target"],
   opts: Omit<CreateSessionOptions, "worktreePath"> = {},
 ): Promise<StartSessionResult> {
-  const { precache = false, activate, personDefaultHarnessId, start, ...requested } = opts;
+  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, ...requested } = opts;
   const input: typeof requested = personDefaultHarnessId ? withoutRoute(requested) : requested;
   const project = store.getState().projectRegistry.projects.find((candidate) => candidate.id === projectId);
   const { model, agent } = personDefaultHarnessId ? {} : compatibleCreationDefaults(project, opts);
@@ -2498,6 +2605,7 @@ export async function startWorktreeSession(
       }),
       status: (clientOperationId) => api.sessionCreateOperation(clientOperationId),
       ...(start ? { resendWhenCreated: true } : {}),
+      ...(createKey ? { newOperationId: () => createKey } : {}),
     });
   } catch (error) {
     cleanupFailedStartupSessionFromError(error);

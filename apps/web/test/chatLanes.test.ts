@@ -64,9 +64,12 @@ test("composer and session creation pass the active lane purpose", async () => {
     readFile(new URL("../src/components/sidebar/SessionList.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(composer, /const lanePurpose = activeLanePurpose\(\)/);
-  assert.match(composer, /startIsolatedSessionWithStart\([\s\S]*purpose: lanePurpose/);
-  assert.match(composer, /createSessionWithStart\([\s\S]*purpose: lanePurpose/);
-  assert.match(composer, /startWorktreeSession\([\s\S]*purpose: lanePurpose/);
+  // A session kind's new chat (sessionKinds.ts) names its purpose on the
+  // intent; otherwise the chat takes the active lane's.
+  assert.match(composer, /const createPurpose = getState\(\)\.newSessionIntent\?\.purpose \?\? lanePurpose/);
+  assert.match(composer, /startIsolatedSessionWithStart\([\s\S]*purpose: createPurpose/);
+  assert.match(composer, /createSessionWithStart\([\s\S]*purpose: createPurpose/);
+  assert.match(composer, /startWorktreeSession\([\s\S]*purpose: createPurpose/);
   assert.match(composer, /newSessionLaneDraftId\(lanePurpose\)/);
   assert.match(init, /purpose\?: string/);
   assert.match(init, /purpose: input\.purpose/);

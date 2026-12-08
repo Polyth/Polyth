@@ -28,6 +28,7 @@
 // moves before any script runs: holdRidesAcrossFrame() takes that move out of
 // the rides (the docks', their columns' and the columns' children's), so the
 // same rides hold across it.
+import { keyboardRidersLanded, landKeyboardRiders } from "./keyboardMotion.ts";
 import { keyboardMotion } from "./motionPresence.ts";
 
 /** Id of the transform animations this module runs (keyboardMotion.ts leaves them alone). */
@@ -96,6 +97,12 @@ interface RideTarget {
    *  advanced into it: an animation timed from before the stall would land at
    *  its end in one step. */
   afterCommit?: boolean;
+  /** The ride waits at its start until releaseHeldRide(), then sets off from
+   *  there. A native WebView growing back under a dynamic frame shows only
+   *  what the page last committed at the keyboard's size until it commits at
+   *  the grown one: a dock gliding down at once rode out of that frame, and
+   *  the composer vanished until the commit. */
+  held?: boolean;
 }
 
 const animations = new Map<HTMLElement, Animation>();
@@ -154,7 +161,7 @@ function visible(el: HTMLElement): boolean {
 }
 
 function docks(): HTMLElement[] {
-  if (typeof document === "undefined") return [];
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return [];
   return Array.from(document.querySelectorAll<HTMLElement>(DOCKS)).filter(visible);
 }
 
@@ -211,10 +218,82 @@ export function focusRidesKeyboard(): boolean {
   return !!dock && visible(dock) && typeof dock.animate === "function";
 }
 
+/**
+ * What a keyboard that leaves is about to move, or is already moving: every
+ * dock on show (a dock hangs from the frame's lower edge whichever field the
+ * keyboard serves), a new-chat hero's body, and a transcript that is riding
+ * or will: one whose reader is within the keyboard's height of its tail (a
+ * column that grows back by `inset` clamps that much of its scroll offset; a
+ * reader further up keeps their place, and so does a transcript too short to
+ * scroll). Not read from focus: a tap on a button has already taken it from
+ * the editor everywhere but on iOS.
+ */
+export function keyboardRideMovers(inset: number): HTMLElement[] {
+  const movers: HTMLElement[] = [];
+  for (const dock of docks()) {
+    movers.push(dock);
+    const hero = heroFor(dock);
+    if (hero) movers.push(hero);
+    const content = contentFor(dock);
+    const scroller = content ? scrollerOf(content) : null;
+    if (!content || !scroller) continue;
+    const riding = animations.has(content) || innerOf(content).some((child) => animations.has(child));
+    const settledMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight - Math.max(0, inset));
+    if (riding || (inset > 0 && scroller.scrollTop > settledMax + TAIL_EPSILON)) movers.push(content);
+  }
+  return movers;
+}
+
+/**
+ * Land every ride now and, for `forMs`, every ride placed later: each rider
+ * jumps to where its ride ends (keyboardDip.ts hides them first). The rides
+ * keep their bookkeeping, so a WebView that grows back under them and the
+ * commit that follows still find them.
+ */
+export function landKeyboardRide(forMs: number): void {
+  landKeyboardRiders(forMs);
+  for (const animation of [...animations.values()]) {
+    try {
+      animation.finish();
+    } catch {
+      // Nothing to land.
+    }
+  }
+}
+
 /** True while any rider still has a ride (or residual glide) running. */
 function keyboardRideActive(): boolean {
-  for (const animation of animations.values()) if (animation.playState === "running") return true;
+  for (const animation of animations.values()) if (animation.playState === "running" || animation.playState === "paused") return true;
   return false;
+}
+
+/** The rides placed with `held` wait at their start. */
+let heldRide = false;
+
+/** Set the held rides off from their start, on the next frame. */
+export function releaseHeldRide(): void {
+  if (!heldRide) return;
+  heldRide = false;
+  for (const animation of animations.values()) if (animation.playState === "paused") animation.play();
+}
+
+/** The height the scroller's content really takes. `scrollHeight` is never
+ *  less than the scroller's own height, so a transcript shorter than its view
+ *  (a new chat with a person, three messages) read as one that fills it: the
+ *  ride then carried it up by the whole keyboard, off the top of the screen,
+ *  although its rows keep their place when the frame shrinks under them. A
+ *  scroller that does not overflow is measured by its last child (the rows
+ *  sit in normal flow from the top) and the trailing runway after it. */
+function contentExtent(scroller: HTMLElement): number {
+  const { scrollHeight, clientHeight } = scroller;
+  if (scrollHeight - clientHeight > TAIL_EPSILON) return scrollHeight;
+  const last = scroller.lastElementChild;
+  if (!last) return scrollHeight;
+  const runway = scroller.ownerDocument.defaultView?.getComputedStyle?.(scroller, "::after");
+  const trailing = runway ? (Number.parseFloat(runway.height) || 0) + (Number.parseFloat(runway.marginTop) || 0) : 0;
+  const extent = last.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top
+    + scroller.scrollTop + Math.max(0, trailing);
+  return Number.isFinite(extent) ? Math.max(0, Math.min(scrollHeight, extent)) : scrollHeight;
 }
 
 /** Where every rider is right now, before the layout under it changes. */
@@ -230,9 +309,9 @@ export function captureRide(): RideSnapshot | null {
     const content = contentFor(dock);
     const scroller = content ? scrollerOf(content) : null;
     if (content && scroller) {
-      scrollHeight = scroller.scrollHeight;
       clientHeight = scroller.clientHeight;
-      following = scrollHeight - clientHeight - scroller.scrollTop <= TAIL_EPSILON;
+      following = scroller.scrollHeight - clientHeight - scroller.scrollTop <= TAIL_EPSILON;
+      scrollHeight = contentExtent(scroller);
       riders.push({ el: content, role: "content", edge: contentEdge(content), scrollTop: scroller.scrollTop });
     }
   }
@@ -345,6 +424,7 @@ function stop(el: HTMLElement): void {
 export function cancelKeyboardRide(): void {
   for (const el of [...animations.keys()]) stop(el);
   contentRides = [];
+  heldRide = false;
   residualObserver?.done();
   if (releaseTimer) clearTimeout(releaseTimer);
   releaseTimer = null;
@@ -374,9 +454,13 @@ function play(el: HTMLElement, from: number, to: number, target: RideTarget): vo
     id: KEYBOARD_RIDE_TRANSFORM_ID,
   });
   const elapsed = residual ? 0 : Math.max(0, Math.min(target.elapsedMs?.() ?? 0, duration));
-  if (!target.afterCommit && elapsed > 0) alignWithKeyboard(animation, elapsed);
+  if (target.held) animation.pause();
+  else if (!target.afterCommit && elapsed > 0) alignWithKeyboard(animation, elapsed);
   animations.set(el, animation);
   if (Math.abs(to) < MIN_OFFSET) releaseOnFinish(el, animation);
+  // Landed (keyboardDip.ts): the rider is not on show and goes straight to
+  // where this ride ends, holding what the layout does not reflect yet.
+  if (keyboardRidersLanded()) animation.finish();
 }
 
 /** A ride that ends with no offset left has nothing to hold. */
@@ -434,8 +518,10 @@ function shiftRide(el: HTMLElement, by: number, clock?: Animation): void {
       easing: "linear",
       id: KEYBOARD_RIDE_TRANSFORM_ID,
     });
-    if (typeof clock.startTime === "number") held.startTime = clock.startTime;
+    if (clock.playState === "paused") held.pause();
+    else if (typeof clock.startTime === "number") held.startTime = clock.startTime;
     animations.set(el, held);
+    if (keyboardRidersLanded()) held.finish();
     return;
   }
   const effect = animation.effect as KeyframeEffect | null;
@@ -457,6 +543,7 @@ function shiftRide(el: HTMLElement, by: number, clock?: Animation): void {
  */
 export function rideKeyboard(snapshot: RideSnapshot | null, target: RideTarget): void {
   if (!snapshot) return;
+  heldRide = target.held === true;
   residualObserver?.done();
   const contents: ContentRide[] = [];
   // The move of the dock a transcript column belongs to (captureRide lists
@@ -588,6 +675,8 @@ function nextFrame(callback: () => void): void {
 /** Re-time running keyboard rides to a newly reported keyboard curve, and
  *  catch them up with how far the keyboard has travelled (read per ride). */
 export function retimeKeyboardRide(elapsedMs: () => number): void {
+  // A landed ride is at its end; a longer curve would set it moving again.
+  if (keyboardRidersLanded()) return;
   for (const [el, animation] of [...animations]) {
     const effect = animation.effect as KeyframeEffect | null;
     const frames = effect?.getKeyframes?.();
@@ -603,7 +692,8 @@ export function retimeKeyboardRide(elapsedMs: () => number): void {
     effect.updateTiming({ duration: motion.duration });
     const current = typeof animation.currentTime === "number" ? animation.currentTime : 0;
     const elapsed = elapsedMs();
-    if (elapsed > current) alignWithKeyboard(animation, Math.min(elapsed, motion.duration));
+    // A held ride sets off from its start when released.
+    if (!heldRide && elapsed > current) alignWithKeyboard(animation, Math.min(elapsed, motion.duration));
     animations.set(el, animation);
   }
 }

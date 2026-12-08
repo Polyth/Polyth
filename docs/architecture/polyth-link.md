@@ -335,7 +335,8 @@ diagnostics and identity reset live under Advanced. The host card's **Name on
 other devices** field sets the server name (see below). The phone connection screen
 has one primary action (Scan QR code, or tapping a known computer). Nearby/code
 pairing are quiet links, network failures render on the affected server card,
-and manual/insecure URLs stay under Advanced. Phones cannot edit grants.
+**Connect by address** sits below pairing (see `docs/mobile/architecture.md`),
+and only the pasted pairing link stays behind a toggle. Phones cannot edit grants.
 
 ## Pairing for another person
 

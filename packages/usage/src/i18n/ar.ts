@@ -357,6 +357,7 @@ export const ar: UsageMessages = {
   "usage.relayNow": "الآن",
   "usage.relayNext": "التالي",
   "usage.relayNoReading": "لا قراءة",
+  "usage.relaySignedOut": "تم تسجيل الخروج",
   "usage.relayRefills": "إعادة الضبط {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · الآن",
@@ -366,5 +367,4 @@ export const ar: UsageMessages = {
   "usage.relaySentenceRefill": "{name}: إعادة الضبط {time}",
   "usage.relaySentenceNoRefill": "لا يوجد حساب لديه متسع الآن",
   "usage.relaySentenceAllOut": "كل الحسابات نفد حدها",
-  "usage.relaySingle": "يحتاج Relay إلى حسابين للتناوب.",
 };

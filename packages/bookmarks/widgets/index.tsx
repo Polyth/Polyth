@@ -4,14 +4,13 @@
 // package leaves the chat exactly as it was.
 import "./styles.css";
 import { createElement } from "react";
-import { defineWebPackage, type MessageActionSlotMeta, type PromptTabSlotMeta, type SelectionActionSlotMeta } from "@polyth/web-sdk";
+import { defineWebPackage, type MessageActionSlotMeta, type PromptTabSlotMeta } from "@polyth/web-sdk";
 import { BookmarkIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { BOOKMARK_LIMITS } from "../src/bookmarks.ts";
 import BookmarkAction, { answerActionAvailable, answerActionMenuLabel } from "./BookmarkAction.tsx";
 import BookmarksPanel from "./BookmarksPanel.tsx";
 import { connectBookmarks, getSessionBookmarks, subscribeBookmarks } from "./client.ts";
-import { openBookmarksPane, saveWithUndo } from "./commands.ts";
+import { openBookmarksPane } from "./commands.ts";
 import { BOOKMARKS_SURFACE_ID } from "./ids.ts";
 import { PeekBookmarks, PeekLinks } from "./PeekTabs.tsx";
 import WalkBar from "./WalkBar.tsx";
@@ -65,29 +64,6 @@ export default defineWebPackage((host) => () => {
           menu: true,
           available: answerActionAvailable,
         } satisfies MessageActionSlotMeta,
-      },
-    }),
-    host.slots.register({
-      slot: "session.selection.actions",
-      id: "bookmarks.selection",
-      order: 10,
-      render: () => null,
-      meta: {
-        selectionAction: {
-          label: () => tr("bookmarks.action.add"),
-          title: () => tr("bookmarks.selection.title"),
-          icon: BookmarkIcon,
-          available: (context) => Boolean(context.sessionId) && context.eventSeq !== null,
-          run: async (context) => {
-            await saveWithUndo(host, {
-              kind: "fragment",
-              sessionId: context.sessionId!,
-              eventSeq: context.eventSeq!,
-              body: context.markdown,
-              quote: context.text.slice(0, BOOKMARK_LIMITS.quoteChars),
-            });
-          },
-        } satisfies SelectionActionSlotMeta,
       },
     }),
     host.slots.register({

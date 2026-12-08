@@ -244,26 +244,38 @@
 
   /* One scalable radius vocabulary: controls → cards → surfaces → sheets. */
   --corner-radius-scale: 1;
-  --radius-control: calc(8px * var(--corner-radius-scale));
-  --radius-card: calc(10px * var(--corner-radius-scale));
-  --radius-surface: calc(12px * var(--corner-radius-scale));
-  --radius-sheet: calc(16px * var(--corner-radius-scale));
-  --radius-activity: calc(15px * var(--corner-radius-scale));
-  --radius-island: calc(23px * var(--corner-radius-scale));
-  --radius-dock: calc(23px * var(--corner-radius-scale));
+  /* Past the style's own shape (the middle notch) every role blends toward one
+     shared fully rounded geometry: --corner-full runs 0 → 1 over the upper
+     half of Corner rounding and --corner-keep is what is left of the native
+     radius. A control ends as a capsule; frames stop at their tier. */
+  --corner-full: 0;
+  --corner-keep: calc(1 - var(--corner-full));
+  --radius-full-detail: calc(10px * var(--corner-full));
+  --radius-full-control: calc(24px * var(--corner-full));
+  --radius-full-card: calc(24px * var(--corner-full));
+  --radius-full-surface: calc(28px * var(--corner-full));
+  --radius-full-sheet: calc(32px * var(--corner-full));
+  --radius-full-island: calc(44px * var(--corner-full));
+  --radius-full-bubble: calc(34px * var(--corner-full));
+  --radius-control: calc(8px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-control));
+  --radius-card: calc(10px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-card));
+  --radius-surface: calc(12px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-surface));
+  --radius-sheet: calc(16px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-sheet));
+  --radius-activity: calc(15px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-surface));
+  --radius-island: calc(23px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-island));
+  --radius-dock: calc(23px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-island));
   --radius-composer: var(--radius-sheet);
-  --radius-bubble: calc(18px * var(--corner-radius-scale));
+  --radius-bubble: calc(18px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-bubble));
   /* A pill: anything capsule-shaped that a person reads as a control, tag or
-     track. Full at the default rounding, squares with the setting, and each
+     track. Full from a theme's own rounding, squares with the setting, and each
      platform style sets how far its own pills go (a Fluent chip is not a
      capsule). --radius-circle is a shape that carries meaning and stays round
      at every setting: spinners, avatars, radios, status dots. */
-  --radius-round: calc(14px * var(--corner-radius-scale));
+  --radius-round: calc(14px * var(--corner-radius-scale) * var(--corner-keep) + var(--radius-full-island));
   --radius-circle: 999px;
-  /* A switch track and its thumb: full from the default rounding up, and they
+  /* A switch track and its thumb: full from a theme's own rounding up, and they
      square together as Rounding drops. 6.25px only becomes the track
-     half-height at the default 1.8 scale; the last notch's 1.25× stays a full
-     pill. */
+     half-height at the 1.8 scale, which the upper half of the setting keeps. */
   --radius-switch: calc(6.25px * var(--corner-radius-scale));
 
   /* Deprecated radius aliases. Do not use in new CSS. */
@@ -428,6 +440,13 @@
   --bubble-user-line: #364565;
   /* People's chat bubbles: someone else's on a quiet fill; one's own take the accent. */
   --bubble-person-bg: color-mix(in srgb, var(--text) 8%, var(--elevated));
+  /* The prompt island (styles.css): a floating island's fill, edge, ink and
+     corner, never the bubble's tint; interface styles restate them. */
+  --prompt-island-fill: var(--material-glass);
+  --prompt-island-under: transparent; /* what a translucent fill lies on */
+  --prompt-island-line: var(--material-glass-border);
+  --prompt-island-ink: var(--text-dim);
+  --prompt-island-corner: var(--radius-island);
   --syntax-kw: var(--purple);
   --syntax-str: var(--green);
   --syntax-cmt: var(--faint);

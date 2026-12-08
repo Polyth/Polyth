@@ -176,6 +176,9 @@ async function mount(mode: "island" | "movable", { bubbles = false }: { bubbles?
   scroller.className = "timeline";
   Object.defineProperty(scroller, "clientWidth", { value: 390, configurable: true });
   Object.defineProperty(scroller, "scrollTop", { value: 0, writable: true, configurable: true });
+  // No layout here: a transcript long enough for every offset the tests scroll to.
+  Object.defineProperty(scroller, "scrollHeight", { value: 5000, configurable: true });
+  Object.defineProperty(scroller, "clientHeight", { value: 800, configurable: true });
   for (const { id } of SECTIONS) {
     const row = document.createElement("div");
     row.className = "msg user";
@@ -387,4 +390,26 @@ test("the legacy bookmark keeps the plain history rows", async () => {
     assert.equal(document.querySelector(".prompt-island-list"), null, "its rows sit directly in the surface");
     assert.equal(document.querySelector(".prompt-bookmark-heading")?.textContent, "Prompt navigation");
   } finally { await t.cleanup(); }
+});
+
+test("the end of the transcript does not bring a tucked island back", () => {
+  const max = 2000;
+  let intent = followScrollIntent(scrollIntent(1900), max, max);
+  assert.equal(intent.tucked, true, "scrolled down to the end");
+  // A rubber band: the offset runs past the end and comes back to it.
+  for (const top of [max + 30, max + 62, max + 40, max + 8, max]) intent = followScrollIntent(intent, top, max);
+  assert.equal(intent.tucked, true, "the bounce back is not a look back");
+  assert.equal(intent.top, max);
+  // The content gets shorter under a reader resting on the end.
+  intent = followScrollIntent(intent, max - 40, max - 40);
+  assert.equal(intent.tucked, true, "the end moved up, the reader did not");
+  intent = followScrollIntent(intent, max - 40 - UNTUCK_AFTER_PX, max - 40);
+  assert.equal(intent.tucked, false, "a real move up from the end brings it out at once");
+});
+
+test("a rubber band at the top does not tuck the island", () => {
+  let intent = scrollIntent(0);
+  for (const top of [-20, -48, -30, -6, 0]) intent = followScrollIntent(intent, top, 2000);
+  assert.equal(intent.tucked, false);
+  assert.equal(intent.travel, 0);
 });

@@ -141,12 +141,23 @@ test("Claude native skill discovery lists project, user and enabled plugin skill
         await prefs.skills.update(ctx, { inherit: true });
         const muted = await prefs.skills.update(ctx, { skill: { name: "pdf", enabled: false } });
         assert.deepEqual(muted.skills.map((skill) => [skill.name, skill.enabled]), [["deploy", true], ["pdf", false], ["tools:lint", true]]);
-        assert.deepEqual(await prefs.launch(ctx), { promptSuggestions: true, inheritSkills: true, mutedSkills: ["pdf"] });
+        assert.deepEqual(await prefs.launch(ctx), { promptSuggestions: true, inheritSkills: true, mutedSkills: ["pdf"], claudeAiConnectors: true });
 
         await prefs.applyControl(ctx, "prompt-suggestions", false);
         assert.equal((await prefs.launch(ctx)).promptSuggestions, false);
-        assert.deepEqual((await prefs.controls(ctx)).map((control) => [control.id, control.value]), [["prompt-suggestions", false]]);
+        assert.deepEqual((await prefs.controls(ctx)).map((control) => [control.id, control.value]),
+            [["prompt-suggestions", false], ["claude-ai-connectors", true]]);
         await assert.rejects(prefs.applyControl(ctx, "prompt-suggestions", "yes"), /on or off/);
+
+        // The two toggles share one file: changing one keeps the other.
+        await prefs.applyControl(ctx, "claude-ai-connectors", false);
+        assert.deepEqual((await prefs.controls(ctx)).map((control) => [control.id, control.value]),
+            [["prompt-suggestions", false], ["claude-ai-connectors", false]]);
+        assert.equal((await prefs.launch(ctx)).claudeAiConnectors, false);
+        await prefs.applyControl(ctx, "prompt-suggestions", true);
+        assert.equal((await prefs.launch(ctx)).claudeAiConnectors, false);
+        await assert.rejects(prefs.applyControl(ctx, "claude-ai-connectors", 0), /on or off/);
+        await assert.rejects(prefs.applyControl(ctx, "other", true), { code: "unsupported" });
 
         const shared = { ...ctx, space: { spaceId: "s", deployment: "self-hosted-shared" } } as unknown as HarnessContext;
         const refused = await prefs.skills.list(shared);

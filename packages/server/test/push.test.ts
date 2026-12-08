@@ -347,6 +347,30 @@ test("notifier supplies stable keys, durable attention counts, and the trusted p
   ]);
 });
 
+test("notifier: a fork is notified as itself, never routed to its source", async () => {
+  const sent: PushPayload[] = [];
+  const projections = new Map<string, SessionProjection>([
+    ["source", { id: "source", projectId: "p", title: "Source", status: "idle", createdAt: 1, updatedAt: 1 } as SessionProjection],
+    ["fork", { id: "fork", projectId: "p", parentId: "source", forkOf: "source", title: "Source (fork)", status: "idle", createdAt: 1, updatedAt: 1 } as SessionProjection],
+  ]);
+  const notifier = createPushNotifier({
+    send: async (p) => { sent.push(p); },
+    projection: async (id) => projections.get(id),
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 10));
+  notifier.turnStopped("fork", "completed");
+  await settle();
+  notifier.waitingForPerson("fork");
+  await settle();
+  notifier.report("fork", "completed", "done", "run-1");
+  await settle();
+  assert.deepEqual(sent.map((p) => [p.kind, p.sessionId, p.key]), [
+    ["completed", "fork", "fork:turn:idle"],
+    ["question", "fork", "fork:turn:idle"],
+    ["completed", "fork", "fork:report:run-1"],
+  ]);
+});
+
 test("notifier: attention pushes, aborts stay silent, subagents attribute to parent", async () => {
   const sent: PushPayload[] = [];
   const projections = new Map<string, SessionProjection>([
@@ -424,6 +448,38 @@ test("notifier: a child's end is quiet when the parent will act on it, loud when
     "c-observed:subagent:idle",
     "c-broken:subagent:idle",
     "c-asking:subagent:idle",
+  ]);
+});
+
+test("notifier: after the settle, a chat working again is not announced as finished; a failure still is", async () => {
+  const sent: PushPayload[] = [];
+  const mk = (id: string, status: string, extra: Partial<SessionProjection> = {}) => [id, {
+    id, projectId: "p", title: id, status, createdAt: 1, updatedAt: 1, ...extra,
+  } as SessionProjection] as const;
+  const projections = new Map<string, SessionProjection>([
+    mk("next", "idle"), mk("done", "idle"), mk("fork", "idle", { parentId: "done", forkOf: "done" }),
+    mk("parent", "idle"), mk("child", "idle", { parentId: "parent" }), mk("rewoken", "idle", { parentId: "parent" }),
+  ]);
+  const notifier = createPushNotifier({
+    send: async (p) => { sent.push(p); },
+    projection: async (id) => projections.get(id),
+    settleMs: 20,
+  });
+  // Each stop sees its chat idle; before the settle ends, some start again.
+  notifier.turnStopped("next", "completed");
+  notifier.turnStopped("next", "error");
+  notifier.turnStopped("fork", "completed");
+  notifier.turnStopped("done", "completed");
+  notifier.turnStopped("child", "completed");
+  notifier.turnStopped("rewoken", "completed");
+  projections.set(...mk("next", "working"));
+  projections.set(...mk("fork", "working", { parentId: "done", forkOf: "done" }));
+  projections.set(...mk("rewoken", "working", { parentId: "parent" }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepEqual(sent.map((p) => p.key).sort(), [
+    "child:subagent:idle",
+    "done:turn:idle",
+    "next:turn:failed",
   ]);
 });
 

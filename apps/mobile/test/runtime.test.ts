@@ -13,6 +13,10 @@ import {
 test("normalizes a Polyth host without retaining paths or credentials", () => {
   assert.equal(normalizePolythHost("polyth.example.test:4400/path?x=1"), "http://polyth.example.test:4400");
   assert.equal(normalizePolythHost("https://polyth.example.test/"), "https://polyth.example.test");
+  assert.equal(normalizePolythHost("demo.polyth.app"), "https://demo.polyth.app");
+  assert.equal(normalizePolythHost("192.168.1.10"), "http://192.168.1.10");
+  assert.equal(normalizePolythHost("studio.local/"), "http://studio.local");
+  assert.equal(normalizePolythHost("[::1]:4400"), "http://[::1]:4400");
   assert.throws(() => normalizePolythHost("ftp://polyth.example.test"), /HTTP or HTTPS/);
   assert.throws(() => normalizePolythHost("https://name:secret@polyth.example.test"), /credentials/);
 });

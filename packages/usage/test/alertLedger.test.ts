@@ -78,6 +78,9 @@ const call = async (route: ReturnType<typeof usageRoutes>, space: SpaceContext, 
 };
 
 test("the route keeps each person's ledger in their Space and merges writes", async (t) => {
+  // The route merges on the server's own clock and drops what is older than
+  // the retention window, so its ledgers are dated from now, not from NOW.
+  const T = Date.now();
   const root = mkdtempSync(join(tmpdir(), "usage-alert-ledger-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const analytics = createUsageAnalyticsService({
@@ -92,11 +95,11 @@ test("the route keeps each person's ledger in their Space and merges writes", as
   const empty = await call(route, ana, "GET");
   assert.deepEqual(empty, { status: 200, body: { serverInstanceId: "server-1", spaceId: "space-a", host: null, space: null } });
 
-  const phone = ledger({ "claude/5h": { remaining: 0, exhausted: true, low: 5, pace: 2, resetsAt: NOW + HOUR, at: NOW } });
+  const phone = ledger({ "claude/5h": { remaining: 0, exhausted: true, low: 5, pace: 2, resetsAt: T + HOUR, at: T } }, {}, T);
   const first = await call(route, ana, "PUT", { host: phone });
   assert.equal(first.status, 200);
   assert.deepEqual(first.body.previous, { host: null, space: null }, "the first write found nothing announced");
-  const desktop = ledger({ "codex/7d": { remaining: .1, low: 10, resetsAt: NOW + 90 * HOUR, at: NOW + 1_000 } }, {}, NOW + 1_000);
+  const desktop = ledger({ "codex/7d": { remaining: .1, low: 10, resetsAt: T + 90 * HOUR, at: T + 1_000 } }, {}, T + 1_000);
   const merged = await call(route, ana, "PUT", { host: desktop });
   const host = merged.body.host as UsageAlertLedger;
   assert.equal(host.windows["claude/5h"]?.exhausted, true, "a second device's write keeps the first one's announcement");
@@ -110,7 +113,7 @@ test("the route keeps each person's ledger in their Space and merges writes", as
   assert.equal((await call(route, spaceFor("ana", "space-b"), "GET")).body.host, null);
 
   // A per-Space ledger is kept only when it names this server and Space.
-  const estimate = ledger({ "alibaba-coding-plan/5h": { remaining: .08, low: 10, at: NOW } });
+  const estimate = ledger({ "alibaba-coding-plan/5h": { remaining: .08, low: 10, at: T } }, {}, T);
   await call(route, ana, "PUT", { space: estimate, serverInstanceId: "server-1", spaceId: "space-b" });
   assert.equal((await call(route, ana, "GET")).body.space, null);
   await call(route, ana, "PUT", { space: estimate, serverInstanceId: "server-1", spaceId: "space-a" });

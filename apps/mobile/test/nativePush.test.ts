@@ -37,7 +37,7 @@ test("local notification suppression requires matching authoritative server stat
   // A backgrounded page keeps its registration: re-reading the status there
   // (native answers "disabled" off the foreground) brought the local copies
   // back beside the server's pushes.
-  assert.match(web, /export async function reconcileNativePushForeground[\s\S]*?if \(!active\) return;\n[\s\S]*?await authoritativeStatus\(\);\n  void syncNotificationSounds\(\);\n\}/);
+  assert.match(web, /export async function reconcileNativePushForeground[\s\S]*?if \(!active\) \{\n    await controller\(\)\.setForeground\(\{ accountId: current \}, false\);\n    return;\n  \}\n[\s\S]*?await authoritativeStatus\(\(\) => controller\(\)\.resumeForeground\(\{ accountId: current \}\)\);\n  void syncNotificationSounds\(\);\n\}/);
 });
 
 test("native push pending opens accept only a known mapping and canonical notification UUID", () => {
@@ -347,8 +347,12 @@ test("a tapped notification's chat is looked up before the launch restores anyth
   ]);
   // Only with this device's registration already confirmed: the inbox is
   // never read on the word of a landing address alone.
-  assert.match(web, /export function startNativePushOpen\(\): void \{[\s\S]*?!nativePushLocalProjectionEnabled\(\)\) return;[\s\S]*?offerNativePushBootTarget\(/);
+  assert.match(web, /function tappedRecord\(\): Promise<InboxRecord> \| undefined \{\n  const id = landedOpen;\n  if \(!id \|\| !nativePushAvailable\(\) \|\| !nativePushLocalProjectionEnabled\(\)\) return undefined;[\s\S]*?const record = inboxRecord\(id\);[\s\S]*?offerNativePushBootTarget\(/);
+  // The launch's two entries read the row through that gate and nowhere else.
+  assert.equal(web.match(/inboxRecord\(/g)?.length, 3, "its definition, the gated launch read and the opened tap's own");
   assert.match(bootstrap, /startNativePushOpen\(\);\s*const hydrated = init\(\);/);
-  assert.match(bootstrap, /const tapClaimed = claimNativePushOpenAtBoot\(\)[\s\S]*?await reconcileNativePushForeground\(true\)[\s\S]*?await tapClaimed;/);
+  // Claimed ahead of the reconcile's round trips, and both settled before
+  // the launch starts: the tapped chat's reads then go out first.
+  assert.match(bootstrap, /const tapClaimed = claimNativePushOpenAtBoot\(\)[\s\S]*?const pushReconciled = reconcileNativePushForeground\(true\)[\s\S]*?await pushReconciled;\s*await tapClaimed;[\s\S]*?await headStartNativePushOpen\(\)[\s\S]*?setPhase\(nextPhase\)/);
   assert.match(init, /const tappedSessionId = fromUrl\.sessionId \? undefined : await takeNativePushBootTarget\(\);/);
 });

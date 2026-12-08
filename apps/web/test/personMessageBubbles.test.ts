@@ -36,7 +36,9 @@ register("./tsxHooks.mjs", import.meta.url);
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: Timeline } = await import("../src/components/Timeline.tsx");
-const { activateProject, activateSession, applyEvent, getState, reduceSessionModel, setSessions } = await import("../src/store.ts");
+const {
+  activateProject, activateSession, applyEvent, beginPendingPersonMessage, endPendingPersonMessage, getState, reduceSessionModel, setSessions,
+} = await import("../src/store.ts");
 const { tr } = await import("../src/i18n/index.ts");
 
 const ANN = { userId: "usr_ann", name: "Ann Lee" };
@@ -60,6 +62,9 @@ async function mount(sessionId: string, messages: Array<[number, typeof ANN, str
   });
   return {
     host,
+    rerender() {
+      root.render(createElement(Timeline, { model: reduceSessionModel(sessionId, getState().events[sessionId] ?? []) }));
+    },
     async unmount() {
       await act(async () => { activateSession(null); setSessions("family", []); });
       await act(async () => root.unmount());
@@ -274,4 +279,54 @@ test("the answer replaces the request, for both of them", async () => {
   assert.equal(declined.note(), tr("timeline.personAccess.declined", { names: "Cara" }));
   assert.deepEqual(declined.buttons(), []);
   await declined.unmount();
+});
+
+test("a sent message stands in the transcript at once and its own event takes its place", async () => {
+  const sessionId = "instant-chat";
+  const chat = await mount(sessionId, [[0, BEA, "Hi"], [1, ANN, "Hello"]]);
+  const bubbles = () => [...chat.host.querySelectorAll<HTMLElement>(".msg.person-message")];
+  const texts = () => bubbles().map((row) => row.querySelector(".person-message-text")?.textContent);
+
+  await act(async () => beginPendingPersonMessage({
+    id: "op-1", sessionId, text: "On my way", attachments: [], mentions: [], author: { userId: ANN.userId }, time: start + 2 * 60_000,
+  }));
+  assert.deepEqual(texts(), ["Hi", "Hello", "On my way"], "the bubble is there before the server answers");
+  const standIn = bubbles()[2]!;
+  assert.ok(standIn.classList.contains("is-own") && standIn.classList.contains("is-sending"));
+  assert.ok(standIn.classList.contains("is-continuation"), "it joins its author's run");
+  assert.ok(bubbles()[1]!.classList.contains("is-continued"), "and the bubble before hands it the tail");
+
+  // Someone else's message lands first, then the sent message's own event.
+  await act(async () => {
+    applyEvent({
+      id: `${sessionId}-3`, sessionId, seq: 3, time: start + 2 * 60_000 + 500,
+      type: "person/message", data: { text: "Where are you?", author: BEA, mentions: [] } as JsonObject, v: 1,
+    } satisfies SessionEvent);
+  });
+  await act(async () => {
+    applyEvent({
+      id: `${sessionId}-4`, sessionId, seq: 4, time: start + 2 * 60_000 + 900,
+      type: "person/message", data: { text: "On my way", author: ANN, mentions: [], clientOperationId: "op-1" } as JsonObject, v: 1,
+    } satisfies SessionEvent);
+    assert.deepEqual(getState().pendingPersonMessages, [], "the event retires the stand-in in the same store transition");
+    chat.rerender();
+  });
+  assert.deepEqual(texts(), ["Hi", "Hello", "Where are you?", "On my way"], "one row, never two");
+  const landed = bubbles()[3]!;
+  assert.ok(landed === standIn, "the same DOM row: nothing remounts or enters again");
+  assert.ok(!landed.classList.contains("is-sending"));
+  assert.equal(landed.getAttribute("data-message-seq"), "4");
+  await chat.unmount();
+});
+
+test("a failed send takes its bubble back", async () => {
+  const sessionId = "failed-chat";
+  const chat = await mount(sessionId, [[0, BEA, "Hi"]]);
+  await act(async () => beginPendingPersonMessage({
+    id: "op-2", sessionId, text: "Lost", attachments: [], mentions: [], author: { userId: ANN.userId }, time: start + 60_000,
+  }));
+  assert.equal(chat.host.querySelectorAll(".msg.person-message").length, 2);
+  await act(async () => endPendingPersonMessage("op-2"));
+  assert.equal(chat.host.querySelectorAll(".msg.person-message").length, 1);
+  await chat.unmount();
 });

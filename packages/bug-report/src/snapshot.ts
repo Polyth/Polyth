@@ -6,6 +6,7 @@
 
 import {
   BUG_REPORT_LIMITS,
+  BUG_REPORT_MAX_AGE_MS,
   type BugReportError,
   type BugReportPackage,
   type BugReportSettingValue,
@@ -128,17 +129,65 @@ export function withoutHomePaths(text: string): string {
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
-/** The tab's recent error notices as the wire carries them (newest kept). */
-export function recentErrors(entries: ReadonlyArray<{ time: string; text: string }>): BugReportError[] {
-  return entries
-    .filter((entry) => ISO.test(entry.time) && typeof entry.text === "string" && entry.text.trim() !== "")
-    .slice(-BUG_REPORT_LIMITS.errors)
-    .map((entry) => ({
-      time: entry.time,
-      // Lines and tabs survive; other control characters would refuse the report.
-      // eslint-disable-next-line no-control-regex
-      text: withoutHomePaths(entry.text).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, BUG_REPORT_LIMITS.errorChars),
-    }));
+/** `SESSION_START_FAILED_EVENT` of `@polyth/contracts`, named here so this
+ *  module stays free of the contracts root (the test holds the two equal). */
+export const START_FAILED_EVENT = "session/start-failed";
+
+const DAY = 86_400_000;
+const FAILURE_CODE = /^[A-Za-z0-9._:-]{1,64}$/;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const EMAIL = /[^\s@<>"'`()[\]]+@[^\s@<>"'`()[\]]+\.[A-Za-z]{2,}/g;
+
+/** Why the chat on screen never started, as one more error notice: its latest
+ *  `session/start-failed`, unless a later prompt replaced it (the chat then no
+ *  longer shows it either). Only the failure's code and message travel, with
+ *  ids and email addresses masked. The prompt the event returned to the draft
+ *  and its attachments are never read. Left out when the event is older than
+ *  a report may wait, because the intake refuses a notice that old. */
+export function startFailureNotice(
+  events: ReadonlyArray<{ type: string; time: number; data?: unknown }>,
+  now: number,
+): { time: string; text: string } | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]!;
+    if (event.type === "user/message") return undefined;
+    if (event.type !== START_FAILED_EVENT) continue;
+    if (!Number.isFinite(event.time) || event.time < now - BUG_REPORT_MAX_AGE_MS || event.time > now + DAY) return undefined;
+    const data = typeof event.data === "object" && event.data !== null ? event.data as { code?: unknown; message?: unknown } : {};
+    const code = typeof data.code === "string" && FAILURE_CODE.test(data.code) ? data.code : "start-failed";
+    const message = typeof data.message === "string"
+      ? data.message.replace(UUID, "[id]").replace(EMAIL, "[email]").replace(/\s+/g, " ").trim()
+      : "";
+    return {
+      time: new Date(event.time).toISOString(),
+      text: `Chat start failed (${code})${message ? `: ${message}` : ""}`,
+    };
+  }
+  return undefined;
+}
+
+/** The tab's recent error notices as the wire carries them (newest kept),
+ *  with the open chat's start failure, when there is one, in its place in
+ *  time. The start failure always keeps its slot. */
+export function recentErrors(
+  entries: ReadonlyArray<{ time: string; text: string }>,
+  startFailure?: { time: string; text: string },
+): BugReportError[] {
+  const valid = (entry: { time: string; text: string }) =>
+    ISO.test(entry.time) && typeof entry.text === "string" && entry.text.trim() !== "";
+  const failure = startFailure && valid(startFailure) ? startFailure : undefined;
+  const notices = entries.filter(valid).slice(-(BUG_REPORT_LIMITS.errors - (failure ? 1 : 0)));
+  if (failure) {
+    const at = Date.parse(failure.time);
+    const after = notices.findIndex((entry) => Date.parse(entry.time) > at);
+    notices.splice(after < 0 ? notices.length : after, 0, failure);
+  }
+  return notices.map((entry) => ({
+    time: entry.time,
+    // Lines and tabs survive; other control characters would refuse the report.
+    // eslint-disable-next-line no-control-regex
+    text: withoutHomePaths(entry.text).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, BUG_REPORT_LIMITS.errorChars),
+  }));
 }
 
 const PACKAGE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;

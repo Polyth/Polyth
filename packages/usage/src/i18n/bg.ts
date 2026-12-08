@@ -357,6 +357,7 @@ export const bg: UsageMessages = {
   "usage.relayNow": "сега",
   "usage.relayNext": "следващ",
   "usage.relayNoReading": "няма отчитане",
+  "usage.relaySignedOut": "излязъл от профила",
   "usage.relayRefills": "нулиране {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · сега",
@@ -366,5 +367,4 @@ export const bg: UsageMessages = {
   "usage.relaySentenceRefill": "{name}: нулиране {time}",
   "usage.relaySentenceNoRefill": "Сега никой акаунт няма запас",
   "usage.relaySentenceAllOut": "Всички акаунти са с изчерпан лимит",
-  "usage.relaySingle": "Relay се нуждае от два акаунта за ротация.",
 };

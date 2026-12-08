@@ -7,14 +7,15 @@ import { fmtDuration, fmtMs } from "../format.ts";
 import {
   executionPresentation,
   executionPathParts,
-  executionSummaryWords,
+  executionLineWords,
+  sessionFilesRoot,
   isImagePath,
   normalizedInputEntries,
   outputLineCount,
   readFragment,
   type ExecutionKind,
 } from "../execution.ts";
-import { effectiveToolCall, nativeTodoItems, type McpIcon } from "../toolCallView.ts";
+import { effectiveToolCall, nativeTodoItems, type ActionGlyph } from "../toolCallView.ts";
 import { applyUnifiedDiff, visibleDiffRows, type DiffApplyDirection, type FileDiff } from "../diff.ts";
 import { highlight, highlightLines, langOf } from "../highlight.ts";
 import { getLocale, tr, type TranslationKey } from "../i18n/index.ts";
@@ -979,19 +980,19 @@ export function useExecutionStop(message: ToolMsg | undefined, sessionIdProp: st
 export interface ExecutionSummary {
   kind: ExecutionKind;
   image: boolean;
-  mcp?: McpIcon;
+  glyph: ActionGlyph;
   title: string;
   preview: string;
+  /** The full words of the step, for the line's accessible name: a line whose
+   *  glyph names the action shows no title. */
+  spoken: string;
   path?: string;
 }
 
 export function useExecutionSummary(message: ToolMsg | undefined, sessionIdProp?: string | null): ExecutionSummary | null {
   const activeSessionId = useTimelineSessionId();
   const sessionId = sessionIdProp ?? activeSessionId;
-  const projectRoot = useStore((state) => {
-    const projectId = sessionId ? state.sessions.find((candidate) => candidate.id === sessionId)?.projectId : undefined;
-    return projectId ? state.projectRegistry.projects.find((project) => project.id === projectId)?.path ?? null : null;
-  });
+  const projectRoot = useStore((state) => sessionFilesRoot(state, sessionId));
   const sessions = useStore((state) => state.sessions);
   const presentation = useMemo(() => message ? executionPresentation(message, {
     sessionTitle: (id) => sessions.find((session) => session.id === id || session.backendSessionId === id)?.title,
@@ -999,16 +1000,17 @@ export function useExecutionSummary(message: ToolMsg | undefined, sessionIdProp?
   // A running step reads in progress ("Searching"), a settled one as done.
   const active = message?.status === "pending" || message?.status === "running";
   const words = useMemo(
-    () => presentation ? executionSummaryWords(presentation, projectRoot, active) : null,
+    () => presentation ? executionLineWords(presentation, projectRoot, active) : null,
     [presentation, projectRoot, active],
   );
   if (!presentation || !words) return null;
   return {
     kind: presentation.kind,
     image: isImagePath(presentation.path) && !presentation.files?.length,
-    ...(presentation.mcp?.icon ? { mcp: presentation.mcp.icon } : {}),
+    glyph: presentation.glyph,
     title: words.title,
     preview: words.preview,
+    spoken: [words.spoken.title, words.spoken.preview].filter(Boolean).join(" "),
     ...(presentation.path ? { path: presentation.path } : {}),
   };
 }
@@ -1087,9 +1089,7 @@ export function ExecutionRow({
     return id ? state.sessions.find((candidate) => candidate.id === id) ?? null : null;
   });
   const projectId = currentSession?.projectId ?? null;
-  const projectRoot = useStore((state) => {
-    return projectId ? state.projectRegistry.projects.find((project) => project.id === projectId)?.path ?? null : null;
-  });
+  const projectRoot = useStore((state) => sessionFilesRoot(state, sessionId));
   const [openState, setOpen] = useState(false);
   const open = headless || openState;
   const [revertedPaths, setRevertedPaths] = useState<ReadonlySet<string>>(() => new Set());
@@ -1179,7 +1179,10 @@ export function ExecutionRow({
   const summaryPreview = pathParts
     ? [actionLabel, pathParts.directory].filter(Boolean).join(" · ")
     : presentation.preview;
-  const typedPreview = usePrintText(summaryPreview, entering);
+  // The line itself: the glyph names the action where the content says the
+  // rest, so the content gets the row. The accessible name keeps the words.
+  const line = executionLineWords(presentation, projectRoot, status === "pending" || status === "running");
+  const typedPreview = usePrintText(line.preview, entering);
   const hasOutput = Boolean(message.output?.trim());
   const terminalCommand = presentation.kind !== "subagent" && !presentation.files?.length ? presentation.command : undefined;
 
@@ -1237,12 +1240,12 @@ export function ExecutionRow({
                 : tr(open ? "execution.collapseTitle" : "execution.expandTitle", { title: summaryTitle })}
             onClick={() => setOpen((value) => !value)}
           >
-            <span className="tool-icon execution-icon" aria-hidden="true"><ExecutionIcon kind={presentation.kind} image={image} mcp={presentation.mcp?.icon} /></span>
+            <span className="tool-icon execution-icon" aria-hidden="true"><ExecutionIcon glyph={presentation.glyph} image={image} /></span>
             <span className="execution-main" title={presentation.path}>
-              <span className="tool-name">
-                {summaryTitle}
-              </span>
-              <span className={`tool-preview${presentation.kind === "shell" || presentation.kind === "test" ? " command" : ""}`}>{typedPreview}</span>
+              {line.title && <span className="tool-name">
+                {line.title}
+              </span>}
+              <span className={`tool-preview${presentation.kind === "shell" || presentation.kind === "test" ? " command" : ""}${line.title ? "" : " lead"}`}>{typedPreview}</span>
             </span>
             <span className="execution-diff-stat-slot">{hasLineChanges(stats) ? <DiffStat add={stats.add} del={stats.del} /> : null}</span>
             <StatusMark message={message} childStatus={effectiveSubagent?.status} />

@@ -421,3 +421,42 @@ test("directory drops attach a scoped reference without reading directory conten
     assert.equal(calls.filter((path) => !path.startsWith("_inbox/")).length, 1);
   } finally { api.filesUpload = oldUpload; api.filesStat = oldStat; clearAttachments(null); }
 });
+
+test("a desktop folder drop puts its local path in the draft instead of uploading it", async () => {
+  const { dropIntoSession } = await import("../src/dnd.ts");
+  const { pendingAttachments, clearAttachments } = await import("../src/attachments.ts");
+  store.applyProjectUpsert(project);
+  store.activateProject(project.id);
+  store.activateSession(null);
+  clearAttachments(null);
+  const folder = new File([], "Personal");
+  const note = new File(["hi"], "note.txt", { type: "text/plain" });
+  const item = (file: File, isDirectory: boolean) => ({ kind: "file", getAsFile: () => file, webkitGetAsEntry: () => ({ isDirectory }) });
+  const transfer = {
+    getData: () => "",
+    files: [folder, note],
+    items: [item(folder, true), item(note, false)],
+  } as unknown as DataTransfer;
+  const host = window as unknown as { polythDesktop?: unknown };
+  const errors: string[] = [];
+  const inserted: string[][] = [];
+  const attached: string[] = [];
+  try {
+    host.polythDesktop = { surface: "local", pathForFile: (file: File) => file === folder ? "/Users/me/My Personal" : "" };
+    await dropIntoSession(transfer, project.id, null, (message) => errors.push(message),
+      (files) => attached.push(...files.map((file) => file.name)), (paths) => inserted.push(paths));
+    assert.equal(errors.length, 0);
+    assert.deepEqual(inserted, [["/Users/me/My Personal"]]);
+    assert.deepEqual(attached, ["note.txt"]);
+
+    // Another computer's server (or a browser) has no path to give: say so, never read the folder.
+    host.polythDesktop = { surface: "remote", pathForFile: () => "/should/not/be/used" };
+    inserted.length = 0; attached.length = 0;
+    await dropIntoSession(transfer, project.id, null, (message) => errors.push(message),
+      (files) => attached.push(...files.map((file) => file.name)), (paths) => inserted.push(paths));
+    assert.deepEqual(inserted, []);
+    assert.deepEqual(attached, ["note.txt"]);
+    assert.match(errors[0] ?? "", /Personal is a folder/);
+    assert.equal(pendingAttachments(null).length, 0);
+  } finally { delete host.polythDesktop; clearAttachments(null); }
+});

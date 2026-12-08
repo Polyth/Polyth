@@ -771,6 +771,17 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   const subagentsRunning = useStore((state) => sessionId !== null && runningSubagents(state.sessions, sessionId).length > 0);
   const sessionWorking = session ? isolationBlocksUserMutation(session.status) || subagentsRunning : false;
   const promptPending = useStore((state) => sessionId !== null && promptOwnsNextTurn(state, sessionId));
+  // A turn the provider cut short is not over: the server holds its resume
+  // timer and re-sends it, and the chat shows that limit window meanwhile.
+  // The work is that unfinished turn's, so the card stays out of the way
+  // rather than offering to integrate half-done changes next to it.
+  const resumePending = useStore((state) => sessionId !== null
+    && state.sessions.find((candidate) => candidate.id === sessionId)?.resume !== undefined);
+  // A person paused the turn: the session reads idle meanwhile, but its work
+  // is unfinished until they continue it (or stop it for good), so the card
+  // stays out of the way exactly as it does for a held resume.
+  const pausedPending = useStore((state) => sessionId !== null
+    && state.sessions.find((candidate) => candidate.id === sessionId)?.paused !== undefined);
   // What a status answer describes: read while the agent worked, for an
   // earlier isolation state or for a target since changed, it says nothing
   // about the session now.
@@ -970,7 +981,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
     };
   }
 
-  const working = sessionWorking || promptPending;
+  const working = sessionWorking || promptPending || resumePending || pausedPending;
   // A new prompt hands the work back to the agent, and the server answers
   // "working" for a running turn. Until the session status and a fresh read
   // say so, an answer read while it rested must not keep offering Integrate:

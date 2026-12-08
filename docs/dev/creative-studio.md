@@ -3,17 +3,18 @@
 `@polyth/creative-studio` turns an idea and a song into a music video with an
 agent. Polyth runs the process; the user makes the creative decisions. The
 package owns the audio analyzer, the scene runtime, the renderer, the agent
-tools and skill, the studio surface and its workbench profile. It does not own
+tools and skill, the studio surface and its session kind. It does not own
 a model runtime or a video generator: scenes are code (Canvas 2D, SVG or
 Three.js) that the agent writes, and the package renders them deterministically.
 
 It ships **disabled**; enable it under `Settings → Packages` (Workspace).
-Enabling it adds a `Creative Studio` view tab, a searchable capability and the
-`creative-studio` session purpose. The tab is not a chat with a side panel: the
-studio is the whole workspace (a `homeSurface` profile with its own chat lane,
-see [ui.md §4.7](ui.md#47-workspace-layout-package-lifecycle-and-project-context)).
-Each video is one chat of that lane; the studio covers it, talks to it and
-reveals it on request.
+Enabling it adds a searchable capability, the studio window and the
+`creative-studio` session kind (`host.sessions.registerKind`, see
+[ui.md §4.1](ui.md#41-slot-contributions-hostslotsregister)).
+Each video is one chat of that kind: it lists among every other chat with a
+clapperboard icon, and opening it opens the studio over it; the studio talks
+to that chat and reveals it on request. There is no separate tab or chat lane,
+so ordinary chats never disappear while a studio is open.
 
 ## Data model
 
@@ -97,13 +98,13 @@ phone the poster appears once, on Review. Steps validate before moving on
 
 **Starting.** With a chat (the studio chat exists): create the studio, upload
 the song/lyrics into the chat's checkout, then send the brief. Without one (a
-fresh lane chat, the usual start): the song can only be uploaded once the chat
+fresh studio chat, the usual start): the song can only be uploaded once the chat
 and its checkout exist, so `widgets/start.ts` keeps the choices in a pending
-start, seeds the brief into the lane's new-chat composer
-(`host.conversation.startNewSession`) and asks that composer to send it
+start, seeds the brief into a new chat of the studio's kind
+(`host.conversation.startNewSession` with `purpose: "creative-studio"`) and asks that composer to send it
 (`host.conversation.submitDraft`, the canonical path: the person's harness,
 model and isolation choice). The studio shows a setup screen; when a studio
-lane chat created after the seed appears without a studio, the studio adopts
+chat created after the seed appears without a studio, the studio adopts
 it: creates the studio, uploads the song and lyrics (`adoptable`). The brief
 says the song is being uploaded (`buildBrief(spec, { uploading })`), so the
 agent waits for `creative_studio_state` to list it; `creative_studio_init` is
@@ -292,16 +293,19 @@ person or the agent wrote is direction-isolated (`dir="auto"`). Polling backs
 off when the surface is inactive and speeds up while the agent works or a
 render runs.
 
-**Profile and conversation.** The `creative-studio` profile is `homeSurface`
-with `sessionPurpose` (the lane-home contract in ui.md §4.7): the studio stays
-the home while navigation moves between the lane's chats, a new video is a new
-lane chat (`host.conversation.startNewSession`), and closing the studio or
-"Open conversation" reveals the video's chat — needed for approvals,
-questions, model choice and the full transcript. That chat shows a "Back to the
-studio" control above its composer (`widgets/ReturnToStudio.tsx` in
-`session.composer.before`). Studio data is only shown for the chat it was
-loaded for (`useStudio`), and re-entering the lane shows the loading state
-while its remembered video opens.
+**Session kind and conversation.** Videos are chats of the `creative-studio`
+session kind: the host opens the studio fullscreen over such a chat, keeps it
+while navigation moves between video chats, and closes it for any other chat.
+A new video (the capability, the studio menu: `startStudioChat` in
+`widgets/start.ts`) is a new chat with `purpose: "creative-studio"` under the
+studio's new-video screen. Over an ordinary chat the studio never takes that
+conversation over: its wizard starts a new video chat (a studio an older build
+created inside an ordinary chat still opens). Closing the studio or "Open
+conversation" reveals the video's chat — needed for approvals, questions,
+model choice and the full transcript. That chat shows a "Back to the studio"
+control above its composer (`widgets/ReturnToStudio.tsx` in
+`session.composer.before`), which opens the studio over it again. Studio data
+is only shown for the chat it was loaded for (`useStudio`).
 
 ## Models
 
@@ -352,8 +356,8 @@ scenes, stills, QA findings for a throwing and a blank scene, preview MP4 with
 an audio stream, cancellation, and an autonomous 720p/24 fps final that passes
 the delivery check, is copied to `final/music-video.mp4` and closes export with
 the report). The e2e test skips without Chromium/FFmpeg and needs the `three`
-dependency installed for its Three.js scene. The lane-home navigation is pinned
-by `apps/web/test/laneHomeSurface.test.ts`. Model settings are pinned by
+dependency installed for its Three.js scene. The session-kind navigation is pinned
+by `apps/web/test/sessionKinds.test.ts`. Model settings are pinned by
 `test/modelCatalog.test.ts` (catalog flattening, route/variant handling,
 summaries), the state and brief tests (validation, patch merge, persistence,
 routing lines) and the mounted surface tests (the Expert Models step, the

@@ -112,7 +112,9 @@ test("client settings round-trip through the server and apply on inbound frames"
   assert.match(settingsSync, /if \(json === lastSyncedJson\) \{\s*trackSettled\(CLIENT_SETTINGS_CHANNEL\);\s*return;/);
   assert.match(settingsSync, /if \(dto\.revision <= localRevision\) return;/);
   assert.match(settingsSync, /updateSettings\(normalizeSettings\(mergedProduct\)\)/);
-  assert.match(settingsSync, /setUiSettings\(parseUiSettings\(JSON\.stringify\(mergedUi\)\)\)/);
+  // The shell's own settings ride along: an older shell re-saves the record
+  // without cornerRounding, and the notch held here must survive that.
+  assert.match(settingsSync, /setUiSettings\(parseUiSettings\(JSON\.stringify\(mergedUi\), getUiSettings\(\)\)\)/);
 
   // Session defaults ride along so server-side small-model generation (commit
   // messages, next-action, task brief) honours the model the user picked.

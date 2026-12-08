@@ -3,8 +3,30 @@
 // way as live-stream failures. Works in Node and browsers (fetch is global).
 import { DictationError } from "./providers.ts";
 
-export const statusFailure = (provider: string, status: number, retryAfter: string | null): DictationError => {
-  const message = `${provider} returned HTTP ${status}`;
+/** The provider's own short reason from an error body, single-line, bounded,
+ *  with anything key-shaped masked: it is shown to the person. */
+export const errorDetail = (body: string): string => {
+  let text = body;
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown; detail?: unknown };
+    const error = parsed.error;
+    const picked = typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string"
+      ? (error as { message: string }).message
+      : [error, parsed.message, parsed.detail].find((value) => typeof value === "string");
+    if (typeof picked === "string") text = picked;
+  } catch {
+    // Not JSON: an HTML error page carries no reason worth showing.
+    if (/^\s*</.test(body)) return "";
+  }
+  const line = text
+    .replace(/\b(?:Bearer\s+)?(?:sk|gsk|key|xai)[-_][A-Za-z0-9_-]{8,}/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+};
+
+export const statusFailure = (provider: string, status: number, retryAfter: string | null, detail = ""): DictationError => {
+  const message = detail ? `${provider} returned HTTP ${status}: ${detail}` : `${provider} returned HTTP ${status}`;
   if (status === 401 || status === 403) return new DictationError("invalid_credentials", message, { status });
   if (status === 429) {
     const seconds = Number(retryAfter);
@@ -42,7 +64,8 @@ export async function postRecording(
   }
   const raw = await response.text();
   if (!response.ok) {
-    throw failure?.(response.status, raw) ?? statusFailure(provider, response.status, response.headers.get("retry-after"));
+    throw failure?.(response.status, raw)
+      ?? statusFailure(provider, response.status, response.headers.get("retry-after"), errorDetail(raw));
   }
   return raw;
 }

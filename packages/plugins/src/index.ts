@@ -70,6 +70,7 @@ export {
   SESSION_START_STEPS,
   SERVER_BEHAVIOR_SECTIONS,
   TURN_CONTEXT,
+  CONTEXT_SOURCES,
   serverServiceKey,
   type AppendEventOptions,
   type DiscoveredServerPackage,
@@ -134,6 +135,13 @@ export {
   type TurnContextContributor,
   type TurnContextInput,
   type TurnContextRegistry,
+  type ContextSourceKind,
+  type ContextSourcePolicy,
+  type ContextSourceRef,
+  type ContextSourceRegistry,
+  type ContextSourceReport,
+  type ContextSourceScope,
+  type ContextSourceState,
   type SessionRuntimeBinding,
 } from "./serverPackage.ts";
 export {

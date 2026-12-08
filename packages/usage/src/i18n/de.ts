@@ -357,6 +357,7 @@ export const de: UsageMessages = {
   "usage.relayNow": "jetzt",
   "usage.relayNext": "als Nächstes",
   "usage.relayNoReading": "kein Messwert",
+  "usage.relaySignedOut": "abgemeldet",
   "usage.relayRefills": "Zurücksetzung {time}",
   "usage.relayBadge": "Relay #{n}",
   "usage.relayBadgeNow": "Relay #{n} · jetzt",
@@ -366,5 +367,4 @@ export const de: UsageMessages = {
   "usage.relaySentenceRefill": "{name}: Zurücksetzung {time}",
   "usage.relaySentenceNoRefill": "Gerade hat kein Konto Luft",
   "usage.relaySentenceAllOut": "Alle Konten sind über dem Limit",
-  "usage.relaySingle": "Relay braucht zwei Konten zum Rotieren.",
 };
