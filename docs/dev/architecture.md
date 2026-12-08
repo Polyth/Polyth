@@ -555,7 +555,13 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   but stay silent while the parent will act on them itself (its own status is
   not idle, or it holds a `wake` watch on that child for that outcome, read
   from `watches(source)` the instant the turn stops); an idle, unwatched parent
-  still gets the push so the person knows. Aborted turns stay silent, and auto-accepted permissions never reach the seam.
+  still gets the push so the person knows. A fork (`forkOf`) is not a
+  subagent even though it keeps `parentId`: it announces its own turns under
+  its own `turn:` keys, like the in-page notifier. A completion waits
+  `settleMs` (2 s in the server) and is dropped when the chat, or for a child
+  the parent, is working again by then (the queue or a wake watch started the
+  next turn): its Live Activity still says Working, and the turn that ends
+  last announces. A failure is announced regardless. Aborted turns stay silent, and auto-accepted permissions never reach the seam.
   A stop that says the provider's window is used up (a `rate`/`quota` retry
   hint, a rate/quota stop code, or limit/quota prose without one) is one
   account-wide episode, not one chat's news: `limitEpisode` keys it by harness,

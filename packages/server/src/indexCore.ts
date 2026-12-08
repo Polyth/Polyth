@@ -2663,6 +2663,9 @@ export async function boot(opts: BootOptions = {}) {
       ...(beforeSeq !== undefined ? { beforeSeq } : {}),
     }),
     watches: (sourceSessionId) => store.sessionWatches({ sourceSessionId }),
+    // Long enough for the queue or a wake watch to start the next turn, so a
+    // chat that keeps working is not announced as finished.
+    settleMs: 2_000,
     claimed: (sessionId) => {
       for (const owns of turnNotificationClaims) {
         try {

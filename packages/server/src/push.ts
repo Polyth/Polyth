@@ -777,8 +777,9 @@ export function createPushService(opts: {
 // ---- session-event notifier -----------------------------------------------------------
 
 /** Bridges the session service's notify seam to push payloads. Subagent
- *  completions attribute to the parent session (same as the in-page router);
- *  aborted turns stay silent. Fire-and-forget: push must never block a turn.
+ *  completions attribute to the parent session (same as the in-page router;
+ *  a fork is not a subagent); aborted turns stay silent, and so does a
+ *  completion whose chat is working again once `settleMs` has passed. Fire-and-forget: push must never block a turn.
  *
  *  NTF-01: this seam is the ONLY producer of notification-centre records —
  *  every payload it emits carries the stable transition `key` and the trusted
@@ -807,6 +808,11 @@ export function createPushNotifier(deps: {
    *  pages backwards (see the store's `events` keyset contract). Any failure
    *  degrades to the status text. */
   tail?(sessionId: string, beforeSeq?: number): Promise<readonly SessionEvent[]>;
+  /** How long a stopped turn settles before its completion is announced
+   *  (0 = at once). A chat that is working again by then (the queue started
+   *  its next turn, a watch woke it) gets no "finished" alert: its Live
+   *  Activity still says Working, and the turn that ends last announces. */
+  settleMs?: number;
 }): {
   attention(sessionId: string, kind: "permission" | "question", requestId?: string, questions?: JsonObject[]): void;
   turnStopped(sessionId: string, reason: "completed" | "aborted" | "error"): void;
@@ -820,6 +826,14 @@ export function createPushNotifier(deps: {
   // A fork carries `parentId` (its source) only as lineage: it is a chat of
   // its own, notified and opened as itself, never routed to its source.
   const delegated = (proj: SessionProjection): boolean => Boolean(proj.parentId && !proj.forkOf);
+  const settleMs = Math.max(0, deps.settleMs ?? 0);
+  const settle = (): Promise<void> => settleMs > 0 ? new Promise((resolve) => setTimeout(resolve, settleMs)) : Promise.resolve();
+  /** A live turn: the chat is at work, not finished. */
+  const running = (proj: SessionProjection): boolean =>
+    proj.status === "working" || proj.status === "reconciling" || proj.status === "epoch-pending";
+  /** Working again once the stop has settled; without a settle there is no
+   *  "again" to see. */
+  const resumed = (proj: SessionProjection): boolean => settleMs > 0 && running(proj);
 
   // Content is read for the notified session only (a subagent's reply only
   // after the same-project parent check) and never throws. A tool-heavy turn
@@ -915,9 +929,11 @@ export function createPushNotifier(deps: {
       // consume a one-shot watch for this stop.
       const watching = deps.watches?.(sessionId).catch(() => []);
       fire((async () => {
+        await settle();
         const proj = await deps.projection(sessionId);
         if (!proj) return;
         if (proj.parentId && delegated(proj)) {
+          if (resumed(proj)) return;
           const parent = await deps.projection(proj.parentId);
           // Parent and child must resolve to the same project before the
           // payload is published (NTF-01); a missing/mismatched parent stays
@@ -929,7 +945,7 @@ export function createPushNotifier(deps: {
           // parent nobody will wake still needs the person to know, and so
           // does one that cannot act (failed, finished, unknown, waiting on
           // the person): only a live turn counts as "acting".
-          if (parent.status === "working" || parent.status === "reconciling" || parent.status === "epoch-pending") return;
+          if (running(parent)) return;
           const outcome = reason === "error" ? "error" : "completed";
           const woken = (await watching ?? []).some((w) =>
             w.targetSessionId === proj.parentId && w.delivery === "wake"
@@ -967,6 +983,7 @@ export function createPushNotifier(deps: {
           }));
           return;
         }
+        if (resumed(proj)) return;
         const content = await replyExcerpt(sessionId);
         await deps.send(buildPushPayload("completed", {
           sessionId,

@@ -716,8 +716,13 @@ recent. It shows nothing else. A question, an approval, a finished or a failed
 turn reaches the phone as a [notification](#notifications), which carries the
 words and stays in Notification Centre; the activity ends at that moment, with
 no card left behind, so one event is never shown twice on the Lock Screen (it
-used to be: the notification and a "Reply needed" or "Done" card). Child
-(subagent/workflow) chats never compete with their parent. The pure projection lives in
+used to be: the notification and a "Reply needed" or "Done" card). The other
+way round, a turn whose chat is working again within two seconds sends no
+"finished" alert beside a Working activity, and a fork's turns are announced on
+the fork itself, not as "delegated agent finished" on the chat it came from
+(both seen together on a device, 2026-12-08; see the push notifier in
+[architecture](../dev/architecture.md)). Child (subagent/workflow) chats never
+compete with their parent. The pure projection lives in
 `apps/web/src/liveActivity.ts`, the host wiring in
 `apps/web/src/nativeLiveActivity.ts` (installed after hydration), the bridge in
 `apps/mobile/src/nativeLiveActivity.ts`, and the native side in
