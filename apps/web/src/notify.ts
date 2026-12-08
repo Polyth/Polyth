@@ -508,6 +508,7 @@ export function installNotify(): void {
       title: p.title,
       status: p.status,
       ...(p.parentId ? { parentId: p.parentId } : {}),
+      ...(p.forkOf ? { forkOf: p.forkOf } : {}),
       ...(p.attention ? { attention: { questions: p.attention.questions, permissions: p.attention.permissions } } : {}),
       ...(p.backgroundWork ? { backgroundWork: p.backgroundWork } : {}),
       updatedAt: p.updatedAt,

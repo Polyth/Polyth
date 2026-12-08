@@ -17,7 +17,7 @@ interface PackageNotifyInput {
 }
 
 interface PackageNotifyDeps {
-  projection(sessionId: string): Promise<{ spaceId?: string; parentId?: string } | undefined>;
+  projection(sessionId: string): Promise<{ spaceId?: string; parentId?: string; forkOf?: string } | undefined>;
   /** Idempotent; refuses an account without access to the Space. */
   registerSessionRecipient(sessionId: string, recipient: NotificationAccount): Promise<boolean>;
   recipientForSession(sessionId: string, account: Pick<NotificationAccount, "spaceId">): Promise<NotificationAccount | undefined>;
@@ -29,7 +29,9 @@ export function createPackageNotify(deps: PackageNotifyDeps): (sessionId: string
   const warn = deps.warn ?? ((message: string) => console.warn(message));
   return async (sessionId, input) => {
     const proj = await deps.projection(sessionId);
-    if (!proj?.spaceId || proj.parentId) {
+    // A delegated child is reported through its parent; a fork's `parentId`
+    // is only lineage, so a fork is a chat of its own.
+    if (!proj?.spaceId || (proj.parentId && !proj.forkOf)) {
       deps.report(sessionId, input.kind, input.statusText, input.key);
       return;
     }

@@ -817,6 +817,9 @@ export function createPushNotifier(deps: {
   const fire = (p: Promise<unknown>): void => {
     void p.catch((err: unknown) => console.error("[polyth] push send failed", err));
   };
+  // A fork carries `parentId` (its source) only as lineage: it is a chat of
+  // its own, notified and opened as itself, never routed to its source.
+  const delegated = (proj: SessionProjection): boolean => Boolean(proj.parentId && !proj.forkOf);
 
   // Content is read for the notified session only (a subagent's reply only
   // after the same-project parent check) and never throws. A tool-heavy turn
@@ -893,7 +896,7 @@ export function createPushNotifier(deps: {
         const proj = await deps.projection(sessionId);
         // Only an idle top-level chat: a running or waiting session already
         // has its own, more precise notification.
-        if (!proj || proj.parentId || proj.status !== "idle") return;
+        if (!proj || delegated(proj) || proj.status !== "idle") return;
         const content = await replyExcerpt(sessionId);
         await deps.send(buildPushPayload("question", {
           sessionId,
@@ -914,7 +917,7 @@ export function createPushNotifier(deps: {
       fire((async () => {
         const proj = await deps.projection(sessionId);
         if (!proj) return;
-        if (proj.parentId) {
+        if (proj.parentId && delegated(proj)) {
           const parent = await deps.projection(proj.parentId);
           // Parent and child must resolve to the same project before the
           // payload is published (NTF-01); a missing/mismatched parent stays
@@ -977,7 +980,7 @@ export function createPushNotifier(deps: {
     report(sessionId, kind, statusText, key) {
       fire((async () => {
         const proj = await deps.projection(sessionId);
-        if (!proj || proj.parentId) return;
+        if (!proj || delegated(proj)) return;
         await deps.send(buildPushPayload(kind, {
           sessionId,
           sessionTitle: proj.title,
