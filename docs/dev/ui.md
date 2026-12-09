@@ -4477,8 +4477,9 @@ not reach the strip (a split pane, a mirrored shell) gets no lane. Pinned by
 
 **First-send surface handoff:** a prompt submitted from the fresh-session hero
 replaces that surface with the transcript in one commit. The hero holds on
-screen for one motion beat with `data-leaving` — its body fades to the composer
-edge while the composer itself stays put — then the transcript mounts with
+screen for one motion beat with `data-leaving` — its body fades while the
+composer reaches the place the transcript's composer rests at — then the
+transcript mounts with
 `data-first-send`. That attribute keeps the arriving `timeline-wrap` and
 composer dock opaque instead of fading up from blank, and suppresses the
 session reveal for the id the spawn produced so it does not replay mid-handoff.
@@ -4487,7 +4488,26 @@ status dock is a text handover rather than a fresh entrance, so a short turn
 cannot blink back to "Spawning agent…". The suppression is bound to the spawn
 request and resulting session and is cleared by the next session switch; a
 recent send can therefore never animate another chat's mounted history.
-Reduced motion skips the hold and still suppresses the blank fade. Pinned by
+Reduced motion skips the hold and still suppresses the blank fade.
+
+Where the composer rests on that screen depends on the on-screen keyboard.
+The greeting and starters always rest on the composer
+(`margin-block-start: auto` on `.hero-stage`, so a tall board still scrolls).
+Wider than a phone (`min-width: 481px`, and taller than 480px or a fine
+pointer) the hero's bottom inset (`min(36dvh, max(0px, 100dvh - 560px))`)
+lifts the composer a little below the middle, so the group reads as a chat
+app's home. The composer's bottom edge is the anchor, never the group's
+centre: a card that grows (a file row, a long draft) grows upwards with the
+editor and Send in place, as everywhere else. During the hold the composer
+glides down by
+`--hero-dock-travel` (the stage's bottom minus the dock's, measured by
+`SessionHero` when the hold starts) with `--chat-motion-ease-in-out`, a
+transform only, finishing inside the hold. The home dock has no bottom inset
+there, like the transcript's dock, so the glide ends exactly on the
+transcript's composer. On a phone the composer stays pinned above the
+keyboard; the travel is 0 and nothing moves but the fade.
+
+Pinned by
 `apps/web/test/firstSendHandoff.test.ts` and the self-booting
 `apps/web/test/firstSendHandoff.live.ts` geometry gate.
 

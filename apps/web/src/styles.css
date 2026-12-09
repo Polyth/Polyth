@@ -13216,6 +13216,9 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
    bar. It takes the screen's old gap so nothing moves at rest. */
 .hero-stage {
   --hero-zone-pad: var(--space-3);
+  /* The greeting and starters rest on the composer. A margin, not flex-end,
+     so a tall board still scrolls to its top. */
+  margin-block-start: auto;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -13928,6 +13931,20 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   background: transparent;
 }
 .hero-dock > * { width: 100%; margin-inline: auto; }
+/* On a phone the composer stays at the bottom, under the thumb and above the
+   keyboard. Where there is no on-screen keyboard (wider than a phone) it
+   stands a little below the middle, with the greeting and starters resting on
+   it, as a chat app's home; the first send glides it to its transcript place
+   (motion.css). Its bottom edge is the anchor, never the group's centre, so
+   a card that grows (a file row, a long draft) grows upwards and the editor
+   and Send stay put, as everywhere else. The dock has no bottom inset here,
+   like the transcript's, so the glide ends on the transcript's composer. */
+@media (min-width: 481px) and (min-height: 481px), (min-width: 481px) and (pointer: fine) {
+  /* A short window gives the lift back to the board before it scrolls. */
+  .stage-new .hero { padding-block-end: min(36dvh, max(0px, 100dvh - 560px)); }
+  .stage-new .hero-body { padding-block-end: var(--space-3); }
+  .hero-dock { padding-block-end: 0; }
+}
 
 /* ---- project / branch context bar (§5/§6/§8) ---------------------------- */
 .session-context-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
