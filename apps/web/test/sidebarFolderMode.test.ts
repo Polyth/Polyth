@@ -1342,7 +1342,7 @@ test("one click on a rail project enters it instead of collapsing the sessions",
   }
 });
 
-test("one click on a wide tree project enters it, even one with no chats yet", async () => {
+test("one click on a tree project only folds or unfolds its list and never switches project", async () => {
   const ticket = store.beginProjectListRequest();
   store.publishProjectList(ticket, [project("alpha"), project("beta"), project("empty")]);
   store.activateProject("alpha");
@@ -1368,36 +1368,37 @@ test("one click on a wide tree project enters it, even one with no chats yet", a
     await act(async () => { root.render(createElement(Sidebar)); });
     assert.equal(card("empty").getAttribute("aria-expanded"), "false");
 
-    // A project with no chats opens on its own New chat page, so its files
-    // and panes are one click away; its (empty) list opens with it.
+    // A click on another project's name unfolds its list; the active project
+    // and the open chat stay as they were.
     await press(card("empty"));
-    assert.equal(store.getState().activeProjectId, "empty", "the first click enters the project");
-    assert.equal(store.getState().activeSessionId, null);
-    assert.equal(store.getState().newSessionIntent?.projectId, "empty", "New chat moves to the project");
-    assert.equal(card("empty").classList.contains("active"), true, "the clicked project carries the active mark");
-    assert.equal(card("empty").getAttribute("aria-current"), "true");
-    assert.equal(card("empty").getAttribute("aria-expanded"), "true");
-    assert.equal(card("alpha").classList.contains("active"), false, "the previous project loses it");
+    assert.equal(card("empty").getAttribute("aria-expanded"), "true", "the click unfolds the list");
+    assert.equal(store.getState().activeProjectId, "alpha", "the click does not switch project");
+    assert.equal(store.getState().newSessionIntent?.projectId ?? null, null, "no New chat is started");
+    assert.equal(card("empty").classList.contains("active"), false);
+    assert.equal(card("alpha").classList.contains("active"), true);
 
-    // Inside the project already, clicks close and reopen its list without
-    // leaving it.
+    // A second click folds it again, still without leaving the project.
     await press(card("empty"));
     assert.equal(card("empty").getAttribute("aria-expanded"), "false");
-    assert.equal(store.getState().activeProjectId, "empty");
-    await press(card("empty"));
-    assert.equal(card("empty").getAttribute("aria-expanded"), "true");
+    assert.equal(store.getState().activeProjectId, "alpha");
+
+    // The active project's own name folds and unfolds its list too.
+    await press(card("alpha"));
+    assert.equal(card("alpha").getAttribute("aria-expanded"), "false", "the active project folds");
+    assert.equal(store.getState().activeProjectId, "alpha");
+    await press(card("alpha"));
+    assert.equal(card("alpha").getAttribute("aria-expanded"), "true");
 
     // A double-click's second click does not act again (it renames).
     await press(card("beta"), 2);
-    assert.equal(store.getState().activeProjectId, "empty", "a double-click's second click does not enter");
+    assert.equal(card("beta").getAttribute("aria-expanded"), "false", "a double-click's second click does not toggle");
+    assert.equal(store.getState().activeProjectId, "alpha");
 
-    // With another project's chat open, one click opens the project's latest
-    // chat. A first open's reads never answer here: only its start is observed.
-    await act(async () => { store.activateSession("b1"); });
-    globalThis.fetch = (() => new Promise(() => {})) as typeof fetch;
-    await press(card("alpha"));
-    const opened = store.getState().openingSessionId ?? store.getState().activeSessionId;
-    assert.ok(opened === "a1" || opened === "a2", "the project's latest chat opens");
+    // With a chat open, clicking another project's name leaves that chat open.
+    await act(async () => { store.activateSession("a1"); });
+    await press(card("beta"));
+    assert.equal(store.getState().activeSessionId, "a1", "the open chat stays");
+    assert.equal(store.getState().activeProjectId, "alpha");
   } finally {
     globalThis.fetch = realFetch;
     store.setOpeningSession(null);

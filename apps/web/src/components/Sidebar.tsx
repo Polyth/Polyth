@@ -788,14 +788,13 @@ export default function Sidebar() {
       setRailProjectId(projectId);
     }
   };
-  /** The wide tree enters a project it is not in yet (the active project's
-   *  list opens with it) and opens or closes the list of the project it is
-   *  already in. The compact drawer's tree only browses. */
+  /** A tree project's name only opens or closes its own list of worktrees and
+   *  sessions; it never switches the active project. Entering a project is
+   *  done by opening one of its sessions. */
   const clickTreeProject = (projectId: string, clickCount: number) => {
     // A double-click's second click (the rename gesture) does not act again.
     if (clickCount > 1) return;
-    if (!compact && projectId !== activeProjectId) enterProject(projectId);
-    else toggleTree(projectId);
+    toggleTree(projectId);
   };
   const focusedProject = effectiveViewMode === "rail" && query.trim() === ""
     ? visibleProjects.find((candidate) => candidate.id === focusProjectId) ?? null
