@@ -8,7 +8,13 @@
      at metadata size. Metadata (times, counts) keeps --font-meta. */
   --agents-hint: calc(var(--font-body) * .9);
   container: agents-page / inline-size;
-  --agents-column: min(var(--chat-measure), calc(100% - 2 * var(--conversation-inset)));
+  /* The frame of a chat: a centred measure, and at each edge at least the
+     inset plus the lane the host keeps clear of its floating launcher strip
+     (--page-lane-inline-*, 0 when the strip is in flow). `100%` resolves where
+     a column is laid out, so every column below shares this one frame. */
+  --agents-frame-start: max(calc(var(--conversation-inset) + var(--page-lane-inline-start, 0px)), calc((100% - var(--chat-measure)) / 2));
+  --agents-frame-end: max(calc(var(--conversation-inset) + var(--page-lane-inline-end, 0px)), calc((100% - var(--chat-measure)) / 2));
+  --agents-column: calc(100% - var(--agents-frame-start) - var(--agents-frame-end));
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -28,7 +34,7 @@
   gap: var(--space-4);
   width: var(--agents-column);
   min-width: 0;
-  margin-inline: auto;
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
   padding-block: var(--space-4) var(--space-6);
 }
 
@@ -45,7 +51,8 @@
   display: grid;
   gap: var(--space-3);
   width: var(--agents-column);
-  margin: var(--space-6) auto;
+  margin-block: var(--space-6);
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
 }
 
 /* The top of a simple page (home, a new agent). */
@@ -59,7 +66,7 @@
   gap: var(--space-2);
   width: var(--agents-column);
   min-height: var(--control-h);
-  margin-inline: auto;
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
 }
 .agents-page .agents-bar-title {
   flex: 1 1 auto;
@@ -1194,7 +1201,7 @@
   gap: var(--space-3);
   width: var(--agents-column);
   min-width: 0;
-  margin-inline: auto;
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
 }
 .agents-page .agent-head-glyph { display: grid; flex: none; place-items: center; }
 .agents-page .agent-head-glyph .agent-mark { --mark: 32px; --mark-ring: 2px; }
@@ -1262,7 +1269,8 @@
   display: grid;
   gap: var(--space-2);
   width: var(--agents-column);
-  margin: var(--space-3) auto 0;
+  margin-block: var(--space-3) 0;
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
 }
 
 /* ---- Conversation --------------------------------------------------------- */
@@ -1290,7 +1298,7 @@
   gap: var(--conversation-message-gap);
   width: var(--agents-column);
   min-height: 100%;
-  margin-inline: auto;
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
   padding-block: var(--space-5);
   /* A short history rests on the composer, as a chat does. */
   justify-content: flex-end;
@@ -1918,7 +1926,7 @@
   display: grid;
   gap: var(--space-2);
   width: var(--agents-column);
-  margin-inline: auto;
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
   padding-block-end: var(--space-3);
   border-bottom: 1px solid var(--surface-divider);
 }
@@ -2101,7 +2109,7 @@
   flex-direction: column;
   gap: var(--space-2);
   width: var(--agents-column);
-  margin-inline: auto;
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
 }
 
 /* A permission request is the chat's own card; this line above it holds what
@@ -2533,7 +2541,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-5) var(--space-5) var(--space-5) var(--space-2);
+  padding-block: var(--space-5);
+  padding-inline: var(--space-2) calc(var(--space-5) + var(--page-lane-inline-end, 0px));
 }
 /* The name is the menu: what it remembers, its settings, its actions. */
 .agents-page .agent-head-name { display: flex; min-width: 0; }
@@ -2593,7 +2602,8 @@
   align-items: center;
   gap: var(--space-3);
   width: var(--agents-column);
-  margin: var(--space-3) auto 0;
+  margin-block: var(--space-3) 0;
+  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
 }
 .agents-page .agent-section-back {
   display: inline-flex;
@@ -2913,7 +2923,16 @@
      side do together. */
   .agents-page .agent-screen:has(> .agent-body[data-aside]) :is(.agent-head-inner, .agent-section-bar) {
     width: auto;
-    margin-inline: var(--space-5);
+    margin-inline:
+      calc(var(--space-5) + var(--page-lane-inline-start, 0px))
+      calc(var(--space-5) + var(--page-lane-inline-end, 0px));
+  }
+  /* The aside clears the launcher strip's lane, so the stream beside it keeps
+     only its inset. Re-declared here: the page resolved its frame with the
+     lane in it. */
+  .agents-page .agent-body[data-aside] > .agent-conversation {
+    --agents-frame-end: max(var(--conversation-inset), calc((100% - var(--chat-measure)) / 2));
+    --agents-column: calc(100% - var(--agents-frame-start) - var(--agents-frame-end));
   }
 }
 

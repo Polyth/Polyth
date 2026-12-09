@@ -511,7 +511,9 @@ export interface PageComponentProps {
  * way a chat opens from the navigator (an agent's own screen). The host owns
  * the canvas, navigation in and out and failure isolation; the page owns
  * everything inside it, its header included. Opening a chat, starting a new
- * one or switching project returns the canvas to Chat. */
+ * one or switching project returns the canvas to Chat. The canvas publishes
+ * the lane its content keeps clear of the floating launcher strip as the CSS
+ * lengths `--page-lane-inline-start` / `--page-lane-inline-end`. */
 export interface PageDefinition {
   id: string;
   /** Host-bound owner package id. Package callers should omit this. */

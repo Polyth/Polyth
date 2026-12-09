@@ -3087,8 +3087,13 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 /* ---------- main column ---------- */
 .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 /* A package page in place of Chat (an agent opened from the navigator). The
-   page fills the canvas and owns everything inside it, its header included. */
+   page fills the canvas and owns everything inside it, its header included.
+   The host publishes only the lane the page keeps clear of the floating
+   launcher strip (--page-lane-inline-start/-end, set below with Chat's own
+   lane); the page builds its frame from it. */
 .page-canvas {
+  --page-lane-inline-start: 0px;
+  --page-lane-inline-end: 0px;
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -20702,6 +20707,15 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
       calc((100% - var(--chat-measure)) / 2)
     );
     --conversation-frame-inline-end: max(var(--gutter), (100% - var(--chat-measure)) / 2);
+  }
+  /* A package page in place of Chat gets the same lane, as a plain length:
+     it owns its frame (see .page-canvas). */
+  .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .page-canvas {
+    --page-lane-inline-end: calc(var(--control-h-sm) + var(--space-5));
+  }
+  .app[data-shell-mirror="true"] .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .page-canvas {
+    --page-lane-inline-start: calc(var(--control-h-sm) + var(--space-5));
+    --page-lane-inline-end: 0px;
   }
 }
 @media (min-width: 961px) {

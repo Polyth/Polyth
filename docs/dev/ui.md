@@ -6064,6 +6064,14 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
   chat row current.
 - `host.store.getSnapshot().activePage` reports the open page; disposing a
   package's registration closes its open page.
+- On a wide shell (≥961px) the idle launcher strip floats over the canvas.
+  Chat keeps a lane clear of it; a page gets the same lane as
+  `--page-lane-inline-start` / `--page-lane-inline-end` on `.page-canvas`
+  (a length, 0px while a docked window puts the strip in flow or no strip
+  shows; the start side in a mirrored shell) and keeps its content out of it.
+  The Agents page adds it to its frame inset (`--agents-frame-*`,
+  `packages/agents/widgets/styles.css`), so the column stays centred like a
+  chat's until the lane would cut it.
 
 #### What waits for the person on an agent's page
 
