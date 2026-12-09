@@ -998,7 +998,8 @@ export function registerPolythSessionControl(
         if (parameters.query !== undefined && typeof parameters.query !== "string") return invalid("query must be a string");
         const query = text(parameters.query)?.toLowerCase();
         if (query && query.length > SESSION_QUERY_MAX) return invalid(`query must be ${SESSION_QUERY_MAX} characters or fewer`);
-        const matching = (await scoped.sessions.events(session.id))
+        const events = await scoped.sessions.events(session.id);
+        const matching = events
           .filter((event) => event.type === "user/message" || event.type === "assistant/message")
           .flatMap((event) => {
             const messageText = object(event.data).text;
@@ -1018,6 +1019,22 @@ export function registerPolythSessionControl(
         const to = Math.max(from, found < 0 ? matching.length : found);
         const start = afterSeq === undefined ? Math.max(from, to - limit) : from;
         const messages = matching.slice(start, Math.min(to, start + limit));
+        const newer = matching.length - start - messages.length;
+        // A caller that has just read this chat's newest messages already
+        // has the result a completion wake queued behind its running turn
+        // would announce; delivering that wake would only start another turn.
+        let wakeWithdrawn = 0;
+        if (ctx.sessionId && ctx.sessionId !== session.id && !query && messages.length > 0 && newer === 0) {
+          const throughSeq = events.reduce((latest, event) => Math.max(latest, event.seq), 0);
+          wakeWithdrawn = await watchService().withdrawObserved?.(space, {
+            sourceSessionId: session.id,
+            targetSessionId: ctx.sessionId,
+            throughSeq,
+          }).catch((error: unknown) => {
+            console.warn(`[polyth] queued wake for ${ctx.sessionId} was not revalidated: ${error instanceof Error ? error.message : String(error)}`);
+            return 0;
+          }) ?? 0;
+        }
         return {
           output: rowsJson({
             session: publicSession(session),
@@ -1026,7 +1043,10 @@ export function registerPolythSessionControl(
             total: matching.length,
             returned: messages.length,
             older: start,
-            newer: matching.length - start - messages.length,
+            newer,
+            ...(wakeWithdrawn > 0
+              ? { notice: "This page already shows the finished turn your watch reported, so its queued wake was withdrawn: no separate wake will follow for it." }
+              : {}),
             messages,
           }),
           metadata: { action, projectId: targetProjectId },

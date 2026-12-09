@@ -802,3 +802,146 @@ test("boot recovery lists a watch armed before chats listed waits, and a later c
   const next = await h.coordinator.create(space, { sourceSessionId: "other", targetSessionId: "target" });
   assert.deepEqual((await h.store.projection("target"))?.waits?.map((wait) => wait.id), [next.id]);
 });
+
+// A wake queued behind the target's running turn, as delivered in production:
+// the target holds a claimed turn operation, so the real send path queues it.
+function busyTargetHarness(loseFirstResponse = false) {
+  const h = harness();
+  const sessions = createSessionService({
+    store: h.store,
+    queue: h.store,
+    projects: {
+      get: async () => ({ id: "project-watch", name: "Watch", path: tmpdir(), createdAt: 1 }),
+    } as ProjectService,
+    permissions: { evaluate: () => "ask", addRule() {}, rules: () => [] } as unknown as PermissionService,
+    broadcast: { event() {}, projection() {} },
+    runtimes: { forProject: async () => { throw new Error("a queued wake must not launch a runtime"); } },
+  });
+  let loseResponse = loseFirstResponse;
+  const coordinator = createSessionWatchCoordinator({
+    store: h.store,
+    sessions: () => ({
+      queueList: (sessionId: string) => sessions.queueList(sessionId),
+      queueRemove: (sessionId: string, queueId: string) => sessions.queueRemove(sessionId, queueId),
+      async send(sessionId: string, input: UserTurnInput) {
+        const result = await sessions.send(sessionId, input);
+        if (loseResponse) {
+          loseResponse = false;
+          throw new Error("lost response after durable queue admission");
+        }
+        return result;
+      },
+    }) as unknown as SessionService,
+    broadcast: { event() {} },
+  });
+  const occupy = async (sessionId: string): Promise<void> => {
+    const operation = await h.store.prepareOperation({
+      sessionId,
+      mutationKind: "turn-submit",
+      intentEvent: { type: "user/message", data: { text: "the target's own turn is running" } },
+    });
+    await h.store.claimOperation(operation.operation.operationId);
+  };
+  const dispose = async (): Promise<void> => {
+    await coordinator.close();
+    await h.coordinator.close();
+    sessions.dispose();
+    await h.store.close();
+  };
+  return { ...h, coordinator, occupy, dispose };
+}
+
+test("a completion wake the busy target already read is withdrawn from its queue", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  await seed(h.store, "child", "other", "failing", "target");
+  await h.occupy("target");
+  for (const source of ["child", "other", "failing"]) {
+    await h.coordinator.create(space, { sourceSessionId: source, targetSessionId: "target" });
+  }
+  const stop = await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "turn-child" });
+  await h.store.append("other", "turn/stopped", { reason: "completed", turnId: "turn-other" });
+  await h.store.append("failing", "turn/stopped", { reason: "error", turnId: "turn-failing" });
+  for (const source of ["child", "other", "failing"]) await h.coordinator.kick(source);
+  assert.equal((await h.store.queueList("target")).length, 3, "every wake waits behind the running turn");
+
+  // A read that ended before the stop has not seen the result.
+  assert.equal(await h.coordinator.withdrawObserved(space, {
+    sourceSessionId: "child", targetSessionId: "target", throughSeq: stop.seq - 1,
+  }), 0);
+  assert.equal((await h.store.queueList("target")).length, 3);
+
+  assert.equal(await h.coordinator.withdrawObserved(space, {
+    sourceSessionId: "child", targetSessionId: "target", throughSeq: await h.store.latestSeq("child"),
+  }), 1);
+  const left = await h.store.queueList("target");
+  assert.deepEqual(left.map((item) => item.text.split("\n")[1]).sort(), ["Session: failing", "Session: other"],
+    "only the read source's completion wake is withdrawn");
+  assert.ok((await h.store.events("target")).some((event) => event.type === "queue/removed"));
+
+  // A failure is news its messages need not show: that wake stays.
+  assert.equal(await h.coordinator.withdrawObserved(space, {
+    sourceSessionId: "failing", targetSessionId: "target", throughSeq: await h.store.latestSeq("failing"),
+  }), 0);
+  assert.equal((await h.store.queueList("target")).length, 2);
+});
+
+test("a completion wake that reports live background work is not withdrawn by a read", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  await seed(h.store, "child", "target");
+  await h.occupy("target");
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  await h.store.append("child", "turn/stopped", {
+    reason: "completed",
+    turnId: "turn-child",
+    background: { count: 1, names: ["npm test"] },
+  });
+  await h.coordinator.kick("child");
+  const [queued] = await h.store.queueList("target");
+  assert.match(queued?.text ?? "", /Background work: /);
+
+  assert.equal(await h.coordinator.withdrawObserved(space, {
+    sourceSessionId: "child", targetSessionId: "target", throughSeq: await h.store.latestSeq("child"),
+  }), 0);
+  assert.equal((await h.store.queueList("target")).length, 1);
+});
+
+test("a withdrawn wake whose delivery is retried stays withdrawn", async (t) => {
+  const h = busyTargetHarness(true);
+  t.after(h.dispose);
+  await seed(h.store, "child", "target");
+  await h.occupy("target");
+  const watch = await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "turn-child" });
+  await h.coordinator.kick("child").catch(() => {});
+  assert.ok((await h.store.sessionWatch(watch.id))?.pendingOperationId, "the lost acknowledgement leaves the wake pending");
+  assert.equal((await h.store.queueList("target")).length, 1);
+
+  assert.equal(await h.coordinator.withdrawObserved(space, {
+    sourceSessionId: "child", targetSessionId: "target", throughSeq: await h.store.latestSeq("child"),
+  }), 1);
+  await h.coordinator.kick("child");
+  assert.equal((await h.store.queueList("target")).length, 0, "the retry replays the withdrawn operation");
+  assert.equal(await h.store.sessionWatch(watch.id), undefined);
+});
+
+test("a read cannot withdraw wakes across Spaces", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  await seed(h.store, "child", "target");
+  await h.store.upsertProjection({ ...projection("foreign"), spaceId: "space-other" });
+  await h.occupy("target");
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "turn-child" });
+  await h.coordinator.kick("child");
+  const foreign: SpaceContext = { ...space, spaceId: "space-other", spaceSlug: "space-other" };
+
+  await assert.rejects(h.coordinator.withdrawObserved(space, {
+    sourceSessionId: "child", targetSessionId: "foreign", throughSeq: 99,
+  }), { code: "not-found" });
+  await assert.rejects(h.coordinator.withdrawObserved(foreign, {
+    sourceSessionId: "child", targetSessionId: "target", throughSeq: 99,
+  }), { code: "not-found" });
+  assert.equal((await h.store.queueList("target")).length, 1);
+});

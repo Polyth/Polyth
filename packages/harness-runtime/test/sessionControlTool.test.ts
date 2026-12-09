@@ -1277,7 +1277,13 @@ test("agent.spawn refuses a model or thinking level the pinned harness does not 
 const readingHost = (
   rows: SessionProjection[],
   events: Array<{ seq: number; time: number; type: string; data: unknown }>,
-  extras: { projects?: Project[]; debug?: object; watches?: ServerSessionWatchDto[]; isolated?: DelegatedIsolationDto[] } = {},
+  extras: {
+    projects?: Project[];
+    debug?: object;
+    watches?: ServerSessionWatchDto[];
+    isolated?: DelegatedIsolationDto[];
+    withdrawObserved?: (input: { sourceSessionId: string; targetSessionId: string; throughSeq: number }) => Promise<number>;
+  } = {},
 ) => {
   const project: Project = { id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 };
   const projects = extras.projects ?? [project];
@@ -1288,6 +1294,7 @@ const readingHost = (
     async create() { throw new Error("this host only reads"); },
     async list() { return extras.watches ?? []; },
     async remove() { return false; },
+    ...(extras.withdrawObserved ? { withdrawObserved: (_space: SpaceContext, input: Parameters<NonNullable<typeof extras.withdrawObserved>>[0]) => extras.withdrawObserved!(input) } : {}),
   });
   services.provide(SERVER_SESSION_ISOLATION, {
     async delegatedChildren() { return extras.isolated ?? []; },
@@ -1421,6 +1428,57 @@ test("session.messages pages and searches a long chat, one message per line", as
       JSON.stringify(parameters),
     );
   }
+  await registration.dispose();
+});
+
+test("reading a chat's newest messages withdraws the completion wake queued for it", async () => {
+  const events = [
+    { seq: 4, time: 1, type: "user/message", data: { text: "inventory the agent page" } },
+    { seq: 9, time: 2, type: "assistant/message", data: { text: "Report: twelve controls" } },
+    { seq: 11, time: 3, type: "turn/stopped", data: { reason: "completed" } },
+    { seq: 12, time: 4, type: "workspace/checkpoint", data: {} },
+  ];
+  const calls: Array<{ sourceSessionId: string; targetSessionId: string; throughSeq: number }> = [];
+  let withdrawn = 1;
+  let failing = false;
+  const { execute, registration } = readingHost([projection("child")], events, {
+    async withdrawObserved(input) {
+      calls.push(input);
+      if (failing) throw new Error("store unavailable");
+      return withdrawn;
+    },
+  });
+  const read = async (parameters: JsonObject = {}) => JSON.parse((await execute(
+    { action: "session.messages", parameters: { sessionId: "child", ...parameters } },
+    toolContext,
+  )).output) as MessagesOutput & { notice?: string };
+
+  const newest = await read({ limit: 1 });
+  assert.deepEqual(calls, [{ sourceSessionId: "child", targetSessionId: "caller", throughSeq: 12 }],
+    "the whole log read so far is what the caller has seen");
+  assert.match(newest.notice ?? "", /queued wake was withdrawn/);
+  assert.deepEqual(newest.messages.map((message) => message.seq), [9]);
+
+  // Pages that stop short of the newest message, or a search, have not shown the result.
+  await read({ beforeSeq: 9 });
+  await read({ query: "inventory" });
+  await read({ afterSeq: 0, limit: 1 });
+  assert.equal(calls.length, 1);
+
+  // Nothing was queued, or the withdrawal failed: the read still answers, without a notice.
+  withdrawn = 0;
+  assert.equal((await read()).notice, undefined);
+  failing = true;
+  const answered = await read();
+  assert.equal(answered.notice, undefined);
+  assert.equal(answered.returned, 2);
+  assert.equal(calls.length, 3);
+
+  // A chat reading its own log has no wake from itself to withdraw.
+  const self = readingHost([projection("caller")], events, { async withdrawObserved(input) { calls.push(input); return 1; } });
+  await self.execute({ action: "session.messages", parameters: { sessionId: "caller" } }, toolContext);
+  assert.equal(calls.length, 3);
+  await self.registration.dispose();
   await registration.dispose();
 });
 

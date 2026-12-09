@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   JsonObject,
+  QueueItemDto,
   SessionEvent,
   SessionProjection,
   SessionLiveBackgroundWork,
@@ -30,6 +31,7 @@ const DELIVERIES = ["observe", "wake"] as const satisfies readonly ServerSession
 const SESSION_WATCH_WAIT_KIND = "session";
 
 interface SessionWatchCoordinator extends ServerSessionWatchService {
+  withdrawObserved: NonNullable<ServerSessionWatchService["withdrawObserved"]>;
   /** Event-driven kick from the canonical turnStopped seam. */
   kick(sourceSessionId: string): Promise<void>;
   /** The target's pause ended: deliver the wakes held for it. */
@@ -101,6 +103,26 @@ const dto = (watch: DurableSessionWatch): ServerSessionWatchDto => ({
   createdAt: watch.createdAt,
 });
 
+// Lines of a terminal wake that `observedCompletionWake` reads back.
+const WAKE_HEADER = "A watched Polyth session has terminated.";
+const WAKE_SESSION = "Session: ";
+const WAKE_COMPLETED = "Result: completed successfully";
+const WAKE_BACKGROUND = "Background work: ";
+const WAKE_STOP_SEQ = "Terminal event seq: ";
+
+/** A wake this module queued for a completed stop of `sourceSessionId` at or
+ *  before `throughSeq`. One that carries live background work is never
+ *  matched: that note is news the source's messages do not show. */
+const observedCompletionWake = (item: QueueItemDto, sourceSessionId: string, throughSeq: number): boolean => {
+  if (item.hiddenUserMessage !== true) return false;
+  const lines = item.text.split("\n");
+  if (lines[0] !== WAKE_HEADER || lines[1] !== `${WAKE_SESSION}${sourceSessionId}`) return false;
+  if (!lines.includes(WAKE_COMPLETED) || lines.some((line) => line.startsWith(WAKE_BACKGROUND))) return false;
+  const stopLine = lines.find((line) => line.startsWith(WAKE_STOP_SEQ));
+  const stopSeq = stopLine ? Number(stopLine.slice(WAKE_STOP_SEQ.length)) : Number.NaN;
+  return Number.isSafeInteger(stopSeq) && stopSeq > 0 && stopSeq <= throughSeq;
+};
+
 // The text is a pure function of immutable facts (ids, stop, parentage): a
 // retried wake reuses its client operation id and must replay the same text.
 const messageFor = (
@@ -121,16 +143,16 @@ const messageFor = (
       "Its turn was interrupted, but its work is neither finished nor failed: the person will continue it or stop it. Do not replace, restart or message it, and do not treat its partial result as final; agents cannot continue it. This watch stays armed and reports again when it ends. Meanwhile continue whatever does not depend on it.",
     ].join("\n");
   }
-  const status = reason === "completed" ? "completed successfully" : reason === "error" ? "failed" : "was aborted";
+  const result = reason === "completed" ? WAKE_COMPLETED : `Result: ${reason === "error" ? "failed" : "was aborted"}`;
   return [
-    "A watched Polyth session has terminated.",
-    `Session: ${source.id}`,
+    WAKE_HEADER,
+    `${WAKE_SESSION}${source.id}`,
     `Project: ${source.projectId}`,
-    `Result: ${status}`,
+    result,
     ...(reason === "completed" && background
-      ? [`Background work: ${liveBackgroundWorkNote(background)}. It is not finished: wait for it or check on it before treating the child's result as final.`]
+      ? [`${WAKE_BACKGROUND}${liveBackgroundWorkNote(background)}. It is not finished: wait for it or check on it before treating the child's result as final.`]
       : []),
-    `Terminal event seq: ${stopSeq}`,
+    `${WAKE_STOP_SEQ}${stopSeq}`,
     "",
     "Inspect that session with the Polyth session tools if its result matters, then continue your orchestration task.",
     ...(source.parentId === targetSessionId
@@ -404,6 +426,35 @@ export function createSessionWatchCoordinator(deps: {
       });
       if (removed && watch) await reconcileTarget(watch.targetSessionId);
       return removed;
+    },
+
+    // A wake into a busy target waits in its queue until that turn ends. If
+    // the turn meanwhile read the source's finished result, delivering the
+    // wake would start a second turn only to announce it. The queue row id is
+    // the wake's client operation id, so a retried send of the same stop
+    // replays the withdrawn operation instead of queueing it again.
+    async withdrawObserved(space, input) {
+      open();
+      const { sourceSessionId, targetSessionId, throughSeq } = input;
+      if (!Number.isSafeInteger(throughSeq) || throughSeq <= 0 || sourceSessionId === targetSessionId) return 0;
+      await Promise.all([
+        assertSpaceSession(space, sourceSessionId, "source"),
+        assertSpaceSession(space, targetSessionId, "target"),
+      ]);
+      const sessions = deps.sessions();
+      if (!sessions.queueList || !sessions.queueRemove) return 0;
+      const observed = (await sessions.queueList(targetSessionId))
+        .filter((item) => observedCompletionWake(item, sourceSessionId, throughSeq));
+      let withdrawn = 0;
+      for (const item of observed) {
+        try {
+          await sessions.queueRemove(targetSessionId, item.id);
+          withdrawn += 1;
+        } catch {
+          // Dispatched or removed meanwhile: nothing left to withdraw.
+        }
+      }
+      return withdrawn;
     },
 
     async kick(sourceSessionId) {

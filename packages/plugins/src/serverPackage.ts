@@ -587,6 +587,16 @@ export interface ServerSessionWatchService {
   }): Promise<ServerSessionWatchDto[]>;
   /** targetSessionId scopes agent-owned deletion to its own receiving session. */
   remove(space: SpaceContext, id: string, targetSessionId?: string): Promise<boolean>;
+  /** The target has just read the source's newest messages, its log through
+   *  `throughSeq`: withdraws wakes still waiting in the target's queue that
+   *  report a completed stop of the source at or before that seq, which
+   *  would otherwise start a turn to announce what it has already read.
+   *  Resolves to how many were withdrawn. */
+  withdrawObserved?(space: SpaceContext, input: {
+    sourceSessionId: string;
+    targetSessionId: string;
+    throughSeq: number;
+  }): Promise<number>;
 }
 
 export const SERVER_SESSION_WATCHES =
