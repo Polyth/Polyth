@@ -190,6 +190,7 @@ export const zhCN: GitMessages = {
   "gitview.reviewNotesValue": "审查笔记（{count}）",
   "gitview.savedWorkInProgressChanges": "已保存的进行中更改将显示在这里。",
   "gitview.searchBranches": "搜索分支",
+  "gitview.switchBranch": "切换分支",
   "gitview.searchCommitLog": "搜索提交日志",
   "gitview.searchCommitsAuthorsOrRefs": "搜索提交、作者或引用",
   "gitview.searchLocalAndRemoteBranches": "搜索本地和远程分支",

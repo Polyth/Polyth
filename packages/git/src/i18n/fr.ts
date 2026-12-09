@@ -190,6 +190,7 @@ export const fr: GitMessages = {
   "gitview.reviewNotesValue": "Notes de revue ({count})",
   "gitview.savedWorkInProgressChanges": "Les modifications en cours enregistrées apparaîtront ici.",
   "gitview.searchBranches": "Rechercher des branches",
+  "gitview.switchBranch": "Changer de branche",
   "gitview.searchCommitLog": "Rechercher dans le journal des commits",
   "gitview.searchCommitsAuthorsOrRefs": "Rechercher des commits, auteurs ou références",
   "gitview.searchLocalAndRemoteBranches": "Rechercher des branches locales et distantes",

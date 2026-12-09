@@ -39,6 +39,7 @@ import CopyButton from "../../../apps/web/src/components/CopyButton.tsx";
 import EmptyState, { ProjectRequiredEmpty } from "../../../apps/web/src/components/EmptyState.tsx";
 import { isImeComposing, type ResourceRef, type SurfaceComponentProps, type WebPackageHost } from "@polyth/web-sdk";
 import { summarizeUnifiedDiff, totalDiffStats, type DiffLineStats } from "./PendingChangesBar.tsx";
+import Picker from "../../../apps/web/src/components/Picker.tsx";
 import "./repository-scope.css";
 import RepoStackPanel from "./RepoStackPanel.tsx";
 import LandingBar from "./LandingBar.tsx";
@@ -1797,6 +1798,43 @@ export default function GitView({
         </div>
   );
 
+  /** The linked checkout that already has this local branch checked out. */
+  const worktreeOfBranch = (branch: GitBranches["branches"][number]) =>
+    branch.remote ? undefined : trees.find((tree) => tree.branch === branch.name);
+
+  /** Switch this checkout to `branch`. Git refuses a branch checked out in
+   *  another worktree, so that one opens the worktree's latest chat instead. */
+  const switchToBranch = (branch: GitBranches["branches"][number]) => {
+    const elsewhere = worktreeOfBranch(branch);
+    if (!elsewhere) {
+      void run(() => api.gitCheckout(projectId, branch.name, sessionId ?? undefined, repositoryId));
+      return;
+    }
+    const here = normalizeCheckoutPath(elsewhere.path);
+    const chat = getState().sessions
+      .filter((candidate) => candidate.projectId === projectId && candidate.status !== "archived"
+        && (candidate.worktreePath ? normalizeCheckoutPath(candidate.worktreePath) === here : elsewhere.isMain))
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
+    if (chat) void openSession(chat.id); else openWorktreeSessionDialog(projectId, elsewhere.path);
+  };
+
+  /** The header's branch switcher: this checkout's local branches, then the
+   *  remote ones, the same set the Branches tab lists. */
+  const branchSwitchItems = branches.branches
+    .filter((branch) => !branch.name.startsWith("polyth/isolate/")
+      && (!branch.remote || (branch.name !== branch.remote && !branch.name.endsWith("/HEAD"))))
+    .map((branch) => {
+      const elsewhere = branch.current ? undefined : worktreeOfBranch(branch);
+      return {
+        id: branch.name,
+        label: branch.name,
+        group: branch.remote ? tr("gitview.remote") : tr("gitview.local"),
+        ...(elsewhere ? { detail: tr("gitview.inWorktree", { worktree: worktreeFolder(elsewhere.path) }) } : {}),
+      };
+    })
+    // Picker draws a group heading whenever the group changes: keep local first.
+    .sort((a, b) => Number(a.group === tr("gitview.remote")) - Number(b.group === tr("gitview.remote")));
+
   /** Create the typed branch; `checkout` also switches this checkout to it in one Git call.
    *  Whichever button was used becomes the remembered default. */
   const createBranch = (checkout: boolean) => {
@@ -1919,18 +1957,9 @@ export default function GitView({
                         {!loadError && rows.length === 0 && <div className="git-group-empty">{emptyText}</div>}
                         {shown.map((branch) => {
                           const slash = remote && branch.remote ? branch.remote.length + 1 : 0;
-                          const elsewhere = remote ? undefined : trees.find((tree) => tree.branch === branch.name);
-                          const openElsewhere = () => {
-                            if (!elsewhere) return;
-                            const here = normalizeCheckoutPath(elsewhere.path);
-                            const chat = getState().sessions
-                              .filter((candidate) => candidate.projectId === projectId && candidate.status !== "archived"
-                                && (candidate.worktreePath ? normalizeCheckoutPath(candidate.worktreePath) === here : elsewhere.isMain))
-                              .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
-                            if (chat) void openSession(chat.id); else openWorktreeSessionDialog(projectId, elsewhere.path);
-                          };
+                          const elsewhere = worktreeOfBranch(branch);
                           return (
-                            <button type="button" key={branch.name} className="git-branch-row" disabled={busy} title={branch.name} onClick={() => elsewhere ? openElsewhere() : void run(() => api.gitCheckout(projectId, branch.name, sessionId ?? undefined, repositoryId))}>
+                            <button type="button" key={branch.name} className="git-branch-row" disabled={busy} title={branch.name} onClick={() => switchToBranch(branch)}>
                               <UiIcon icon={BranchIcon} size="sm" />
                               <span className="mono git-branch-row-name">
                                 {slash > 0 && <span className="git-branch-row-remote">{branch.name.slice(0, slash)}</span>}
@@ -2337,10 +2366,25 @@ export default function GitView({
         /> : undefined}
         context={<div className="source-control-title">
           {/* Title + close come from the shared ContextRail / ModuleView header. */}
-          <span className="source-branch" title={status?.upstream ? tr("gitview.trackingValue", { upstream: status.upstream }) : status?.branch || undefined}>
-            <UiIcon icon={BranchIcon} size="sm" />
-            <span className="mono">{status?.branch || tr("gitview.detachedHead")}</span>
-          </span>
+          {/* The branch capsule is the switcher: same look, one caret more. */}
+          <Picker
+            className="source-branch source-branch-picker"
+            popoverClassName="source-branch-picker-pop"
+            label={tr("gitview.switchBranch")}
+            ariaLabel={status?.upstream
+              ? `${tr("gitview.switchBranch")} · ${tr("gitview.trackingValue", { upstream: status.upstream })}`
+              : tr("gitview.switchBranch")}
+            searchPlaceholder={tr("gitview.searchBranches")}
+            items={branchSwitchItems}
+            value={status?.branch ?? ""}
+            disabled={busy || branchSwitchItems.length === 0}
+            triggerIcon={<UiIcon icon={BranchIcon} size="sm" />}
+            displayValue={<span className="mono">{status?.branch || tr("gitview.detachedHead")}</span>}
+            onPick={(name) => {
+              const branch = branches.branches.find((candidate) => candidate.name === name);
+              if (branch && !branch.current && name !== status?.branch) switchToBranch(branch);
+            }}
+          />
           {status && statusMatchesSelectedRemote && (status.ahead > 0 || status.behind > 0) && (
             <span className="git-ahead-behind">
               {status.ahead > 0 && <span className="ahead" title={tr("gitview.commitsToPushValue", { count: status.ahead })}>↑ {status.ahead}</span>}

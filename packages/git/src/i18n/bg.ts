@@ -190,6 +190,7 @@ export const bg: GitMessages = {
   "gitview.reviewNotesValue": "Бележки за преглед ({count})",
   "gitview.savedWorkInProgressChanges": "Запазените незавършени промени ще се появят тук.",
   "gitview.searchBranches": "Търсене на клонове",
+  "gitview.switchBranch": "Смяна на клон",
   "gitview.searchCommitLog": "Търсене в дневника на комитите",
   "gitview.searchCommitsAuthorsOrRefs": "Търсене на комити, автори или препратки",
   "gitview.searchLocalAndRemoteBranches": "Търсене на локални и отдалечени клонове",

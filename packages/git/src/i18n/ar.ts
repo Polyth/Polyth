@@ -190,6 +190,7 @@ export const ar: GitMessages = {
   "gitview.reviewNotesValue": "ملاحظات المراجعة ({count})",
   "gitview.savedWorkInProgressChanges": "ستظهر تغييرات العمل الجاري المحفوظة هنا.",
   "gitview.searchBranches": "البحث في الفروع",
+  "gitview.switchBranch": "تبديل الفرع",
   "gitview.searchCommitLog": "البحث في سجل الإيداعات",
   "gitview.searchCommitsAuthorsOrRefs": "البحث في الإيداعات أو المؤلفين أو المراجع",
   "gitview.searchLocalAndRemoteBranches": "ابحث في الفروع المحلية والبعيدة",

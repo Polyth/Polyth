@@ -2668,7 +2668,11 @@ identity label must never imply that it changed credentials or selected a
 provider login, and the identity editor never stores or asks for a secret.
 
 The desktop header says each fact once: the branch capsule (with ahead/behind),
-the identity chip, then Sync, the remote menu and Refresh. The chip names who
+the identity chip, then Sync, the remote menu and Refresh. The branch capsule is
+also the branch switcher: a quiet caret, and a searchable list of the local then
+remote branches the Branches tab shows; picking one checks it out, and a branch
+already checked out in another worktree opens that worktree's chat instead. The
+identity chip names who
 commits, nothing more: a chosen profile by its label, System Git by the name
 its Git config gives. Provider, source, e-mail and provider accounts wait in the
 menu it opens. The header prints no remote name and no pull-request chip: Sync's

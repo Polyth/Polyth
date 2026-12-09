@@ -268,6 +268,40 @@
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
+/* The capsule is the branch switcher. The Picker root stays the capsule (it
+   joins ahead/behind and takes the narrow-layout order); its trigger fills it
+   and drops the generic chip look, so only a quiet caret is new. */
+.git-page .source-control-title > .source-branch-picker { padding: 0; }
+.git-page .source-branch-picker > .picker-chip {
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  min-height: var(--sc-head-h);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--text);
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: normal;
+}
+.git-page .source-control-title > .source-branch-picker:has(+ .git-ahead-behind) > .picker-chip { padding-inline-end: var(--space-2); }
+.git-page .source-branch-picker .picker-trigger-icon,
+.git-page .source-branch-picker .picker-trigger-icon svg { color: var(--accent-text); }
+.git-page .source-branch-picker .picker-caret svg { color: var(--muted); }
+@media (hover: hover) {
+  .git-page .source-branch-picker > .picker-chip:hover:not(:disabled) {
+    background: var(--surface-overlay-hover);
+    color: var(--text);
+    transform: none;
+  }
+}
+.git-page .source-branch-picker > .picker-chip:disabled { opacity: 1; }
+/* Branch names run long: the list is as wide as the capsule, within reason. */
+.picker-pop.source-branch-picker-pop { width: min(420px, calc(100vw - 2 * var(--space-2))); }
 .git-page .source-control-title > .git-ahead-behind {
   position: relative;
   gap: var(--space-2);

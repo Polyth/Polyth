@@ -190,6 +190,7 @@ export const ptBR: GitMessages = {
   "gitview.reviewNotesValue": "Notas de revisão ({count})",
   "gitview.savedWorkInProgressChanges": "As alterações em andamento salvas aparecerão aqui.",
   "gitview.searchBranches": "Buscar branches",
+  "gitview.switchBranch": "Trocar de branch",
   "gitview.searchCommitLog": "Buscar no log de commits",
   "gitview.searchCommitsAuthorsOrRefs": "Buscar commits, autores ou refs",
   "gitview.searchLocalAndRemoteBranches": "Buscar branches locais e remotas",

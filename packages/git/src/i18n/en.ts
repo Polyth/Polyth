@@ -192,6 +192,7 @@ export const en = {
   "gitview.reviewNotesValue": "Review notes ({count})",
   "gitview.savedWorkInProgressChanges": "Saved work-in-progress changes will appear here.",
   "gitview.searchBranches": "Search branches",
+  "gitview.switchBranch": "Switch branch",
   "gitview.searchCommitLog": "Search commit log",
   "gitview.searchCommitsAuthorsOrRefs": "Search commits, authors, or refs",
   "gitview.searchLocalAndRemoteBranches": "Search local and remote branches",

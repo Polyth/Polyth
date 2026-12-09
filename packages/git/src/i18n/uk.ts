@@ -190,6 +190,7 @@ export const uk: GitMessages = {
   "gitview.reviewNotesValue": "Примітки рецензії ({count})",
   "gitview.savedWorkInProgressChanges": "Збережені незавершені зміни з’являться тут.",
   "gitview.searchBranches": "Пошук гілок",
+  "gitview.switchBranch": "Змінити гілку",
   "gitview.searchCommitLog": "Пошук у журналі комітів",
   "gitview.searchCommitsAuthorsOrRefs": "Пошук комітів, авторів або посилань",
   "gitview.searchLocalAndRemoteBranches": "Пошук локальних і віддалених гілок",
