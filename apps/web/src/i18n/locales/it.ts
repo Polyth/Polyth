@@ -2362,6 +2362,7 @@ export const it: AppMessages = {
   "sidebar.sessionlist.sessionIdCopied": "ID sessione copiato",
   "sidebar.sessionlist.sessionRenamedToValue": "Sessione rinominata in {t}",
   "sidebar.sessionlist.showMoreSessions": "Mostra altro",
+  "sidebar.sessionlist.showOlderSessions": "Mostra meno recenti",
   "sidebar.sessionlist.showLessSessions": "Mostra meno",
   "sidebar.sessionlist.theAgentIsStillRunningOr": "L’agente è ancora in esecuzione o in attesa di te.",
   "sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted": "Anche lo spazio di lavoro isolato locale e tutti i file al suo interno verranno eliminati definitivamente.",

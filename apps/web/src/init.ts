@@ -2395,6 +2395,8 @@ interface CreateSessionOptions {
   agent?: string;
   /** Active chat lane. Omitted for an ordinary conversation. */
   purpose?: string;
+  /** Session folder of the project the chat is filed in from the start. */
+  folderId?: string;
   worktreePath?: string;
   /** What the chat does once it exists, sent with the create (one request). */
   start?: SessionStartRequest;
@@ -2425,6 +2427,8 @@ export interface IsolatedSessionOptions {
   agent?: string;
   /** Active chat lane. Omitted for an ordinary conversation. */
   purpose?: string;
+  /** As for `createSession`; filed right after the create. */
+  folderId?: string;
   targetBranch?: string;
   sourceSessionId?: string;
   /** As for `createSession`. */
@@ -2521,7 +2525,9 @@ export async function startIsolatedSessionWithStart(
     ...(model ? { model } : {}),
     ...(agent ? { agent } : {}),
     ...(input.purpose ? { purpose: input.purpose } : {}),
+    ...(input.folderId ? { folderId: input.folderId } : {}),
   }, { precache, activate, starting: startTaken(result) });
+  fileCreatedSession(sessionId, input.folderId);
   return result;
 }
 
@@ -2628,6 +2634,7 @@ export async function createSessionWithStart(projectId: string, opts: CreateSess
       ...(opts.model ? { model: opts.model } : {}),
       ...(opts.agent ? { agent: opts.agent } : {}),
       ...(opts.purpose ? { purpose: opts.purpose } : {}),
+      ...(opts.folderId ? { folderId: opts.folderId } : {}),
       ...(personDefaultHarnessId ? { personDefaultHarnessId } : {}),
       ...(opts.sharing ? { sharing: opts.sharing } : {}),
       ...(start ? { start } : {}),
@@ -2668,9 +2675,17 @@ export async function createSessionWithStart(projectId: string, opts: CreateSess
     ...(model ? { model } : {}),
     ...(agent ? { agent } : {}),
     ...(input.purpose ? { purpose: input.purpose } : {}),
+    ...(input.folderId ? { folderId: input.folderId } : {}),
     ...(worktreePath ? { worktreePath } : {}),
   }, { precache, activate, starting: startTaken(result) });
   return result;
+}
+
+/** The isolated and worktree creates take no folder: file the new chat right
+ *  after. Best effort: a folder deleted meanwhile leaves the chat loose. */
+function fileCreatedSession(sessionId: string, folderId: string | undefined): void {
+  if (!folderId) return;
+  void api.organizeSession(sessionId, { folderId }).catch(() => undefined);
 }
 
 /** Start a chat in a linked worktree the server allocates (`new-worktree` or
@@ -2681,7 +2696,7 @@ export async function startWorktreeSession(
   target: StartWorktreeSessionInput["target"],
   opts: Omit<CreateSessionOptions, "worktreePath"> = {},
 ): Promise<StartSessionResult> {
-  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, ...requested } = opts;
+  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, folderId, ...requested } = opts;
   const input: typeof requested = personDefaultHarnessId ? withoutRoute(requested) : requested;
   const project = store.getState().projectRegistry.projects.find((candidate) => candidate.id === projectId);
   const { model, agent } = personDefaultHarnessId ? {} : compatibleCreationDefaults(project, opts);
@@ -2713,7 +2728,9 @@ export async function startWorktreeSession(
     ...(model ? { model } : {}),
     ...(agent ? { agent } : {}),
     ...(input.purpose ? { purpose: input.purpose } : {}),
+    ...(folderId ? { folderId } : {}),
   }, { precache, activate, starting: startTaken(result) });
+  fileCreatedSession(result.id, folderId);
   return result;
 }
 

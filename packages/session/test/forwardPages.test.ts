@@ -62,6 +62,26 @@ test("summaries page stable ties, query the whole Space, and never disclose runt
   } finally { await store.close(); }
 });
 
+test("summaries list one folder's own chats, in its Space only, paged by cursor", async () => {
+  const store = createStore(":memory:");
+  try {
+    for (let i = 0; i < 5; i++) await store.upsertProjection({
+      id: `f${i}`, spaceId: "a", projectId: "p", folderId: "folder-1", title: `Filed ${i}`, status: "idle", createdAt: 1, updatedAt: 10 + i,
+    });
+    await store.upsertProjection({ id: "sub", spaceId: "a", projectId: "p", folderId: "folder-2", title: "Subfolder", status: "idle", createdAt: 1, updatedAt: 50 });
+    await store.upsertProjection({ id: "loose", spaceId: "a", projectId: "p", title: "Loose", status: "idle", createdAt: 1, updatedAt: 60 });
+    await store.upsertProjection({ id: "foreign", spaceId: "b", projectId: "p", folderId: "folder-1", title: "Foreign", status: "idle", createdAt: 1, updatedAt: 70 });
+    const first = await store.summaries!({ spaceId: "a", projectId: "p", folderId: "folder-1", limit: 3 });
+    assert.deepEqual(first.sessions.map((row) => row.id), ["f4", "f3", "f2"]);
+    assert.equal(first.complete, false);
+    const rest = await store.summaries!({ spaceId: "a", projectId: "p", folderId: "folder-1", limit: 3, cursor: first.next });
+    assert.deepEqual(rest.sessions.map((row) => row.id), ["f1", "f0"]);
+    assert.equal(rest.complete, true);
+    assert.deepEqual((await store.summaries!({ spaceId: "b", folderId: "folder-1" })).sessions.map((row) => row.id), ["foreign"]);
+    assert.equal((await store.summaries!({ spaceId: "a", folderId: "absent" })).sessions.length, 0);
+  } finally { await store.close(); }
+});
+
 test("summary search folds Cyrillic case and matches words across title, branch and path", async () => {
   const store = createStore(":memory:");
   try {

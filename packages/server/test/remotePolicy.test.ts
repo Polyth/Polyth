@@ -148,3 +148,22 @@ test("the native app's package-asset mirror is a read-only route under the packa
   }
   assert.equal(findRemoteHttpRule(policies, "GET", "/api/package-assets/a/b/c/d.js"), null, "no deeper paths");
 });
+
+test("core remote policy covers folder writes and session organize", () => {
+  const owners: OwnedRemotePolicy[] = [{ owner: "core", policy: CORE_REMOTE_ACCESS }];
+  const cases: Array<["POST" | "PATCH" | "DELETE", string]> = [
+    ["POST", "/api/folders"],
+    ["PATCH", "/api/folders/f1"],
+    ["DELETE", "/api/folders/f1"],
+    ["PATCH", "/api/sessions/s1/organize"],
+  ];
+  for (const [method, path] of cases) {
+    const found = findRemoteHttpRule(owners, method, path);
+    assert.ok(found, `${method} ${path} must be reachable from a paired device`);
+    assert.equal(found!.rule.mutation, true, `${method} ${path} is a mutation`);
+  }
+  assert.equal(findRemoteHttpRule(owners, "POST", "/api/folders")!.rule.capability, REMOTE_CAPABILITY.coreProjectsWrite);
+  assert.equal(findRemoteHttpRule(owners, "PATCH", "/api/folders/f1")!.rule.capability, REMOTE_CAPABILITY.coreProjectsWrite);
+  assert.equal(findRemoteHttpRule(owners, "DELETE", "/api/folders/f1")!.rule.capability, REMOTE_CAPABILITY.coreProjectsWrite);
+  assert.equal(findRemoteHttpRule(owners, "PATCH", "/api/sessions/s1/organize")!.rule.capability, REMOTE_CAPABILITY.coreSessionsControl);
+});

@@ -58,10 +58,10 @@ import { useSessionKind } from "../../sessionKinds.ts";
 import { PackageGlyph } from "../settings/packageIcons.tsx";
 import UiIcon from "../ui/Icon.tsx";
 import Badge from "../ui/Badge.tsx";
-import { ArchiveIcon, AwaitingIcon, ChevronRightIcon, MentionIcon, NewWindowIcon, PeopleIcon, SharedIcon, SplitViewIcon, TimerIcon } from "../ui/icons.ts";
+import { ArchiveIcon, AwaitingIcon, ChevronRightIcon, FolderIcon, MentionIcon, NewWindowIcon, PeopleIcon, SharedIcon, SplitViewIcon, TimerIcon } from "../ui/icons.ts";
 import { getLocale, tr } from "../../i18n/index.ts";
 import {
-  arrangeSessions, getVisibleSessionCount, isIsolatedSession, sessionGroupsOf, setVisibleSessionCount,
+  arrangeSessions, BUILTIN_GROUPINGS, getVisibleSessionCount, isIsolatedSession, sessionGroupsOf, setVisibleSessionCount,
   SESSION_MAIN_WORKTREE_KEY, useSessionGrouping, useSessionSortMode, useSidebarViewMode,
 } from "../../sidebarPrefs.ts";
 import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
@@ -70,7 +70,16 @@ import { useShiftArmed } from "../../useShiftArmed.ts";
 import { useShellMode } from "../../responsiveShell.ts";
 import { companionSessionId, openSessionInSplit, useSessionSplit, useSessionSplitPresented } from "../../sessionSplit.ts";
 import { isSecondaryWindow, openChatWindow, useChatWindowSessions } from "../../secondWindow.ts";
-import { setDragSession } from "../../dnd.ts";
+import { getDragSession, SESSION_MIME, setDragSession } from "../../dnd.ts";
+import {
+  arrangeContainers,
+  containerHolds,
+  setContainerOpen,
+  useContainerOpen,
+  useSessionContainers,
+  type ContainerNode,
+} from "../../sessionContainers.ts";
+import { ContainerOlderRow, pageQueryOf } from "./ContainerOlderRow.tsx";
 import { beginSessionMoveDrag, canMoveSession, canMoveSessionAnywhere, endSessionMoveDrag, useCheckoutDropOver, useDraggedSession } from "../../sessionMove.ts";
 import { useInlineRename } from "../input/inlineRename.ts";
 import { useLaneSessions } from "../../workbench/profileNavigation.ts";
@@ -947,6 +956,9 @@ export default function SessionList({
   const defaultVisibleSessionCount = useStore((st) => st.settings.defaultVisibleSessionCount);
   const grouping = useSessionGrouping();
   const sessionSort = useSessionSortMode();
+  const containerDefinition = useSessionContainers();
+  const containerOpen = useContainerOpen();
+  const [containerDropOver, setContainerDropOver] = useState<string | null>(null);
   const shellMode = useShellMode();
   const sidebarViewMode = useSidebarViewMode();
   // The project rail now renders in compact drawers too, so pagination follows
@@ -1088,7 +1100,20 @@ export default function SessionList({
   const nestedChildren = new Map([...childrenByParent(matchingActive)]
     .map(([parentId, children]) => [parentId, children.filter((child) => child.pinned === undefined)] as const)
     .filter(([, children]) => children.length > 0));
-  const unpinnedRoots = unpinnedActive.filter((session) => isNavigatorRoot(session, listedIds, parentPending));
+  const navigatorRoots = unpinnedActive.filter((session) => isNavigatorRoot(session, listedIds, parentPending));
+  // A package's containers (session folders) hold their chats at the top of
+  // the project; the rest stay loose in the worktree lists below. A search
+  // lists flat results instead.
+  const containerLayout = containerDefinition && !searchMode
+    ? arrangeContainers(
+      containerDefinition.containersOf(projectId),
+      navigatorRoots,
+      (session) => containerDefinition.containerOf(session),
+    )
+    : null;
+  const unpinnedRoots = containerLayout ? containerLayout.loose : navigatorRoots;
+  // A narrowed list hides the containers with nothing that matches.
+  const listNarrowed = attentionOnly || !!activeRepository || dateFilter.mode === "date" || dateFilter.mode === "range";
   const listedById = new Map(matchingActive.map((session) => [session.id, session]));
   // The open chat may be a nested child: its ancestors open around it and its
   // top ancestor holds a visible slot.
@@ -1296,6 +1321,78 @@ export default function SessionList({
       </div>
     ));
   };
+  const plainGrouping = BUILTIN_GROUPINGS.find((candidate) => candidate.id === "none") ?? grouping;
+  // A container (session folder) heading in the worktree heading's form:
+  // +/− sign, folder glyph, name and count, with the package's actions
+  // (`sidebar.container.actions`) on hover. Its chats keep the sort but no
+  // "Group by" headings; a chat dragged onto the heading is filed there.
+  const containerSection = (node: ContainerNode<SessionProjection>): ReactNode => {
+    if (listNarrowed && node.total === 0) return null;
+    const key = node.container.key;
+    const open = containerOpen(projectId, key, containerHolds(node, (session) => session.id === activeRootId));
+    const drop = containerDefinition?.drop;
+    return (
+      <div
+        className="session-worktree-group session-container"
+        key={key}
+        data-container={key}
+        data-depth={node.depth > 0 ? Math.min(node.depth, 3) : undefined}
+      >
+        <div
+          className="session-worktree-head session-container-head"
+          data-session-drop-over={containerDropOver === key ? "true" : undefined}
+          onDragOver={(event) => {
+            if (!drop || !event.dataTransfer.types.includes(SESSION_MIME)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            if (containerDropOver !== key) setContainerDropOver(key);
+          }}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setContainerDropOver((over) => (over === key ? null : over));
+          }}
+          onDrop={(event) => {
+            setContainerDropOver(null);
+            const sessionId = getDragSession(event.dataTransfer);
+            if (!drop || !sessionId || !projectSessions.some((session) => session.id === sessionId)) return;
+            event.preventDefault();
+            drop(projectId, key, [sessionId]);
+            setContainerOpen(projectId, key, true);
+          }}
+        >
+          <button
+            type="button"
+            className="session-worktree-toggle session-container-toggle"
+            aria-expanded={open}
+            onClick={() => setContainerOpen(projectId, key, !open)}
+          >
+            <span className="session-worktree-toggle-sign" aria-hidden="true">{open ? "−" : "+"}</span>
+            <UiIcon icon={FolderIcon} size="sm" />
+            <span className="session-worktree-name ui-ellipsis">{node.container.label}</span>
+            {node.total > 0 && <span className="session-container-count ui-meta" aria-hidden="true">{node.total}</span>}
+          </button>
+          <span className="session-worktree-actions session-container-actions">
+            <SlotHost
+              slot="sidebar.container.actions"
+              context={{ projectId, containerKey: key, surface: "desktop", expand: () => setContainerOpen(projectId, key, true) }}
+            />
+          </span>
+        </div>
+        {open && (
+          <div className="session-worktree-sessions session-container-sessions">
+            {node.children.map(containerSection)}
+            {arrangeSessions(node.items, plainGrouping, sessionSort).map((session) => renderNode(session))}
+            <ContainerOlderRow
+              className="session-container-older"
+              query={containerDefinition?.pageQuery ? pageQueryOf(summaryQuery, containerDefinition.pageQuery(projectId, key)) : undefined}
+              listMore={pages.hasMore}
+              listBusy={pages.busy}
+            />
+          </div>
+        )}
+      </div>
+    );
+  };
   const datedRows = (
     items: readonly SessionProjection[],
     render: (session: SessionProjection) => ReturnType<typeof row> = (session) => row(session),
@@ -1401,6 +1498,11 @@ export default function SessionList({
             undefined,
             isIsolatedSession(session) ? undefined : worktreeNameForSession(session),
           ))}
+        </div>
+      )}
+      {containerLayout && containerLayout.roots.length > 0 && (
+        <div className="session-containers">
+          {containerLayout.roots.map(containerSection)}
         </div>
       )}
       {mainDropOffered && (

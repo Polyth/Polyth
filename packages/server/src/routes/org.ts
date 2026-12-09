@@ -1,7 +1,7 @@
 // Organization routes: session rename/organize, folders,
 // labels, bulk archive/restore with partial-failure reporting, richer search.
 import type { BulkSessionResult, PersonMessageInput, PersonMessageShare } from "@polyth/contracts";
-import { isSessionAccessLevel } from "@polyth/contracts";
+import { isSessionAccessLevel, roleAtLeast } from "@polyth/contracts";
 import type { Store } from "@polyth/session";
 import type { RouteHandler } from "../http.ts";
 import type { SpaceServicesFor } from "../spaceScope.ts";
@@ -57,12 +57,20 @@ export function orgRoutes(deps: {
       || path.startsWith("/api/search/")
     )) return false;
     const space = rc.space;
-    const { projects, sessions, guard } = deps.spaces(space);
+    const { projects, sessions, guard, refileFolder } = deps.spaces(space);
     const spaceId = space.spaceId;
-    const assertFolderInSpace = (folderId: string): void => {
+    // Folder ids carry no Space or owner of their own: the folder's project
+    // must be one this caller may open (never another person's private room
+    // or personal project), and changing its folders takes a member.
+    const assertFolderProject = async (projectId: string, write: boolean): Promise<void> => {
+      guard.assertProject(space, projectId);
+      if (!(await projects.get(projectId))) throw Object.assign(new Error("project not found"), { code: "not-found" });
+      if (write && !roleAtLeast(space.role, "member")) throw Object.assign(new Error("forbidden"), { code: "forbidden" });
+    };
+    const assertFolderInSpace = async (folderId: string): Promise<void> => {
       const projectId = store.folderProject(folderId);
       if (!projectId) throw Object.assign(new Error("folder not found"), { code: "not-found" });
-      guard.assertProject(space, projectId);
+      await assertFolderProject(projectId, true);
     };
     let m = path.match(/^\/api\/sessions\/([^/]+)\/rename$/);
     if (m && method === "POST") {
@@ -279,31 +287,40 @@ export function orgRoutes(deps: {
     if (path === "/api/folders" && method === "GET") {
       const projectId = url.searchParams.get("projectId");
       if (!projectId) { json(400, { error: "invalid-input", message: "projectId required" }); return true; }
-      guard.assertProject(space, projectId);
+      await assertFolderProject(projectId, false);
       json(200, await store.folderList(projectId));
       return true;
     }
     if (path === "/api/folders" && method === "POST") {
       const b = await body();
       const projectId = String(b.projectId ?? "");
-      guard.assertProject(space, projectId);
+      await assertFolderProject(projectId, true);
       json(200, await store.folderCreate(projectId, String(b.name ?? ""), b.parentId ? String(b.parentId) : undefined));
       return true;
     }
     m = path.match(/^\/api\/folders\/([^/]+)$/);
     if (m && method === "PATCH") {
-      assertFolderInSpace(m[1]!);
+      await assertFolderInSpace(m[1]!);
       const b = await body();
       json(200, await store.folderUpdate(m[1]!, {
         ...(typeof b.name === "string" ? { name: b.name } : {}),
         ...(b.parentId !== undefined ? { parentId: b.parentId === null ? null : String(b.parentId) } : {}),
         ...(typeof b.position === "number" ? { position: b.position } : {}),
+        ...(b.note !== undefined ? { note: b.note === null ? null : String(b.note) } : {}),
       }, Number(b.revision ?? 0)));
       return true;
     }
     if (m && method === "DELETE") {
-      assertFolderInSpace(m[1]!);
-      const removed = await store.folderRemove(m[1]!);
+      await assertFolderInSpace(m[1]!);
+      const folderId = m[1]!;
+      const projectId = store.folderProject(folderId);
+      const folder = projectId ? (await store.folderList(projectId)).find((f) => f.id === folderId) : undefined;
+      if (!projectId || !folder) { json(404, { error: "not-found" }); return true; }
+      // Keeping chats filed under a deleted folder would leave a dangling id.
+      // Move every chat of the project (including other people's private ones,
+      // which this caller cannot list) into the removed folder's parent first.
+      await refileFolder(projectId, folderId, folder.parentId);
+      const removed = await store.folderRemove(folderId);
       json(removed ? 200 : 404, removed ? { ok: true } : { error: "not-found" });
       return true;
     }

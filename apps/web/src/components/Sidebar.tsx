@@ -569,6 +569,16 @@ export default function Sidebar() {
     if (!activeProjectId) return;
     setExpandedTrees((prev) => (prev.has(activeProjectId) ? prev : new Set(prev).add(activeProjectId)));
   }, [activeProjectId, viewMode]);
+  // `sidebar.project.create`'s openList: a row a package adds at the top of
+  // the project's list (a new folder's name) must be in view.
+  const openProjectList = (id: string) => {
+    setRailProjectId(id);
+    setExpandedTrees((prev) => {
+      if (prev.has(id)) return prev;
+      void refreshSessions(id);
+      return new Set(prev).add(id);
+    });
+  };
   const toggleTree = (id: string) => {
     setExpandedTrees((prev) => {
       const next = new Set(prev);
@@ -1543,6 +1553,7 @@ export default function Sidebar() {
               closeDrawer();
             }}
           ><Icon.plus /></button>
+          <SlotHost slot="sidebar.project.create" context={{ projectId: p.id, surface: "desktop", openList: () => openProjectList(p.id) }} />
           {tools}
           <Menu
             label={tr("sidebar.actionsForValue", { value: p.name || p.path })}

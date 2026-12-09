@@ -2362,6 +2362,7 @@ export const ptBR: AppMessages = {
   "sidebar.sessionlist.sessionIdCopied": "ID da sessão copiado",
   "sidebar.sessionlist.sessionRenamedToValue": "Sessão renomeada para {t}",
   "sidebar.sessionlist.showMoreSessions": "Mostrar mais",
+  "sidebar.sessionlist.showOlderSessions": "Mostrar mais antigas",
   "sidebar.sessionlist.showLessSessions": "Mostrar menos",
   "sidebar.sessionlist.theAgentIsStillRunningOr": "O agente ainda está em execução ou aguardando você.",
   "sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted": "O workspace isolado local e todos os arquivos nele também serão excluídos permanentemente.",

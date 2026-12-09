@@ -122,6 +122,9 @@ export interface NewSessionIntent {
    *  `sessions.registerKind`). In memory only: a reloaded draft is an
    *  ordinary chat again, as it was never sent. */
   purpose?: string;
+  /** Session folder the chat is created in (`ConversationSeed.folderId`, a
+   *  folder's New chat). In memory only, like `purpose`. */
+  folderId?: string;
   /** The message the chat starts from (Start a new session from this answer
    *  or prompt): shown at the top of the unsent chat as a folded preview and
    *  sent with its first prompt (`SessionStartRequest.seed`). In memory only,
@@ -2162,6 +2165,7 @@ export function startNewSession(
         recovered ?? (saved?.draft ? saved : null),
       )),
     ...(options.purpose && !options.recovery ? { purpose: options.purpose } : {}),
+    ...(options.folderId && !options.recovery ? { folderId: options.folderId } : {}),
     ...(options.seedMessage && !options.recovery ? { seedMessage: options.seedMessage } : {}),
   };
   // Native records live behind an async loopback adapter. Enter the surface
@@ -2208,6 +2212,7 @@ export function startNewSession(
         draft ? persisted : null,
       ),
       ...(intent.purpose ? { purpose: intent.purpose } : {}),
+      ...(intent.folderId ? { folderId: intent.folderId } : {}),
     };
     saveNewSessionDraft(next);
     set({ newSessionIntent: next });
@@ -2802,6 +2807,12 @@ export function upsertSession(p: SessionProjection): void {
   set({ sessions: withOptimisticSessionChanges(sessions) });
   followActiveSessionTo(movedTo);
   reconcileWorkspaceProjectFromSession();
+}
+
+/** Whether the client holds each chat now; one snapshot per call. */
+export function shownSessions(): (id: string) => boolean {
+  const ids = new Set(getState().sessions.map((session) => session.id));
+  return (id) => ids.has(id);
 }
 
 /** Batched projection snapshot (WS `projections` frame): one store update —

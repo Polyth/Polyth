@@ -1183,7 +1183,7 @@ export const api = {
    *  the server answers only for a Space this person belongs to. */
   listSessionSummaries: (input: import("@polyth/contracts").SessionSummaryQuery, signal?: AbortSignal, spaceId?: string) => {
     const query = new URLSearchParams();
-    for (const key of ["projectId", "worktreePath", "revision", "query", "limit", "archived", "attentionOnly", "pinned", "fromTime", "toTime", "repositoryId"] as const) {
+    for (const key of ["projectId", "worktreePath", "revision", "query", "limit", "archived", "attentionOnly", "pinned", "fromTime", "toTime", "repositoryId", "folderId"] as const) {
       if (input[key] !== undefined) query.set(key, String(input[key]));
     }
     if (input.cursor) { query.set("cursorId", input.cursor.id); query.set("cursorTime", String(input.cursor.updatedAt)); }
@@ -1196,7 +1196,7 @@ export const api = {
     jfetch<SessionProjection>(`/api/sessions/${encodeURIComponent(sessionId)}/workspace`, json("PUT", selection)),
   /** `clientOperationId` makes the create idempotent: a resend with the same
    *  key returns the session the first request made instead of a second one. */
-  createSession: (input: { projectId: string; repositoryIds?: readonly string[]; harness?: HarnessSelection; title?: string; purpose?: string; model?: ModelRef; agent?: string; worktreePath?: string; clientOperationId?: string; start?: SessionStartRequest; sharing?: SessionCreationSharing }) =>
+  createSession: (input: { projectId: string; repositoryIds?: readonly string[]; harness?: HarnessSelection; title?: string; purpose?: string; model?: ModelRef; agent?: string; worktreePath?: string; folderId?: string; clientOperationId?: string; start?: SessionStartRequest; sharing?: SessionCreationSharing }) =>
     jfetch<StartSessionResult>("/api/sessions", json("POST", input)),
   /** Outcome of one keyed create whose response was lost. Servers without
    *  idempotent create answer 404, which callers must treat as unresolvable. */
@@ -1336,7 +1336,7 @@ export const api = {
     ),
   createFolder: (projectId: string, name: string, parentId?: string) =>
     jfetch<SessionFolderDto>(`/api/folders`, json("POST", { projectId, name, parentId })),
-  updateFolder: (id: string, patch: { name?: string; parentId?: string | null; position?: number }, revision: number) =>
+  updateFolder: (id: string, patch: { name?: string; parentId?: string | null; position?: number; note?: string | null }, revision: number) =>
     jfetch<SessionFolderDto>(`/api/folders/${encodeURIComponent(id)}`, json("PATCH", { ...patch, revision })),
   deleteFolder: (id: string) =>
     jfetch<{ ok: true }>(`/api/folders/${encodeURIComponent(id)}`, { method: "DELETE" }),

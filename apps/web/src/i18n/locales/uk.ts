@@ -2362,6 +2362,7 @@ export const uk: AppMessages = {
   "sidebar.sessionlist.sessionIdCopied": "ID сесії скопійовано",
   "sidebar.sessionlist.sessionRenamedToValue": "Сесію перейменовано на «{t}»",
   "sidebar.sessionlist.showMoreSessions": "Показати більше",
+  "sidebar.sessionlist.showOlderSessions": "Показати старіші",
   "sidebar.sessionlist.showLessSessions": "Показати менше",
   "sidebar.sessionlist.theAgentIsStillRunningOr": "Агент усе ще працює або чекає на вас.",
   "sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted": "Локальний робочий простір ізоляції та всі файли в ньому також буде остаточно видалено.",

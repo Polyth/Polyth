@@ -2266,6 +2266,64 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 }
 /* Under a worktree heading the state column shares the heading's +/− axis. */
 .session-worktree-group { --nav-indent-session: var(--nav-worktree-row-indent, var(--nav-indent-worktree)); }
+/* Session containers (a package's folders, `sessions.registerContainers`)
+   reuse the worktree heading; each nesting level steps its sign, pill and
+   rows in by one sign width. */
+.session-container { --nav-container-step: 14px; }
+.session-container[data-depth="1"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + var(--nav-container-step)); }
+.session-container[data-depth="2"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + 2 * var(--nav-container-step)); }
+.session-container[data-depth="3"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + 3 * var(--nav-container-step)); }
+.session-container-count {
+  flex: none;
+  margin-inline-start: 2px;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-variant-numeric: tabular-nums;
+}
+/* "Show older" closes a container whose older chats are not loaded yet: no
+   pill or fill, the chevron in the chats' state column, the label on their
+   title line. */
+.session-container-older {
+  display: flex;
+  align-items: center;
+  gap: var(--session-lead-gap);
+  width: 100%;
+  min-height: max(24px, var(--hit-min));
+  margin: 0;
+  padding: 0 8px 0 var(--nav-indent-session);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 500;
+  line-height: 1;
+  text-align: start;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease;
+}
+.session-container-older-mark {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  width: var(--session-lead-size);
+  opacity: 0.7;
+}
+.session-container-older-mark svg { width: 12px; height: 12px; }
+@media (hover: hover) {
+  .session-container-older:hover:where(:not(:disabled)) { color: var(--text); }
+  .session-container-older:hover:where(:not(:disabled)) .session-container-older-mark { opacity: 1; }
+}
+.session-container-older:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Loading keeps the line and breathes the chevron instead of greying it out. */
+.session-container-older:disabled { opacity: 1; filter: none; }
+.session-container-older[aria-busy="true"] .session-container-older-mark {
+  animation: session-container-older-wait 900ms ease-in-out infinite alternate;
+}
+@keyframes session-container-older-wait {
+  from { opacity: 0.25; transform: translateY(-1px); }
+  to { opacity: 0.85; transform: translateY(1px); }
+}
 .session-org,
 .session-worktree-group {
   --session-title-start: calc(var(--nav-indent-session) + var(--session-lead-size) + var(--session-lead-gap));

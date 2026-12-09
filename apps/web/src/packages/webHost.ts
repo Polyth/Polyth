@@ -77,6 +77,7 @@ import { notifications } from "../notify/store.ts";
 import { claimSessionListing } from "../sessionListing.ts";
 import { registerSessionKind } from "../sessionKinds.ts";
 import { registerGrouping } from "../sidebarPrefs.ts";
+import { registerContainers } from "../sessionContainers.ts";
 import { capabilityRailState, placeCapability, subscribeCapabilityPlacement, unplaceCapability } from "../railPlacement.ts";
 import type { CapabilityTier } from "../capabilityLayout.ts";
 import { notifyCapabilities, registerCapability, type CapabilityDescriptor } from "../capabilities.ts";
@@ -295,6 +296,7 @@ export const webPackageHost: WebPackageHost = {
     claimListing: claimSessionListing,
     registerKind: registerSessionKind,
     registerGrouping: (grouping) => registerGrouping(grouping),
+    registerContainers: (containers) => registerContainers(containers),
   },
   execution: {
     describe: (tool, input) => describeToolActivity(tool, input as JsonObject),

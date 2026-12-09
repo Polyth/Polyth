@@ -24,7 +24,7 @@ import {
   type SessionCreationSharing,
   type SessionStartRequest,
 } from "@polyth/contracts";
-import type { ProjectService } from "@polyth/contracts";
+import { SESSION_FOLDER_ID_MAX, type ProjectService } from "@polyth/contracts";
 import type { CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { REPOSITORY_SCOPE_ID_MAX } from "@polyth/contracts/workspace";
 import { validateStartRequest, type RuntimePool } from "./sessions.ts";
@@ -925,9 +925,16 @@ async function dispatchHttp(
           && repositoryProject.repositories!.some((repository) => repository.id === repositoryIdParam)
           ? { repositoryId: repositoryIdParam!, projectRepositoryIds: repositoryProject.repositories!.map((repository) => repository.id) }
           : {};
+        // Unlike the repository chip, a malformed folder is refused: dropping
+        // the filter would answer the whole Project as the folder's chats.
+        const folderIdParam = url.searchParams.get("folderId");
+        if (folderIdParam !== null && (!folderIdParam || folderIdParam.length > SESSION_FOLDER_ID_MAX || !/^[^\u0000-\u001f]+$/.test(folderIdParam))) {
+          throw Object.assign(new Error("invalid summary folder"), { code: "invalid-input" });
+        }
         const readSummaries = () => summaries({
           projectId: projectIdParam,
           ...repositoryFilter,
+          ...(folderIdParam !== null ? { folderId: folderIdParam } : {}),
           worktreePath: url.searchParams.get("worktreePath") ?? undefined,
           ...(url.searchParams.has("revision") ? { revision: Number(url.searchParams.get("revision")) } : {}),
           query: url.searchParams.get("query") ?? undefined,
@@ -984,6 +991,7 @@ async function dispatchHttp(
           ...(b.model ? { model: b.model as { providerID: string; modelID: string } } : {}),
           ...(b.agent ? { agent: String(b.agent) } : {}),
           ...(b.worktreePath ? { worktreePath: String(b.worktreePath) } : {}),
+          ...(b.folderId ? { folderId: String(b.folderId) } : {}),
           ...(b.sharing !== undefined ? { sharing: sessionCreationSharingInput(b.sharing)! } : {}),
         };
         const recordRecipient = (sessionId: string) => recordNotificationRecipient(deps.notificationRecipients

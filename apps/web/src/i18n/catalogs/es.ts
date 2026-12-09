@@ -39,6 +39,7 @@ import { es as p_personal_coach } from "@polyth/personal-coach/i18n/es";
 import { es as p_playground } from "@polyth/playground/i18n/es";
 import { es as p_plugins } from "@polyth/plugins/i18n/es";
 import { es as p_secure_safe } from "@polyth/credential-vault/i18n/es";
+import { es as p_session_folders } from "@polyth/session-folders/i18n/es";
 import { es as p_session_markers } from "@polyth/session-markers/i18n/es";
 import { es as p_ssh } from "@polyth/ssh/i18n/es";
 import { es as p_task_trackers } from "@polyth/task-trackers/i18n/es";
@@ -88,6 +89,7 @@ const parts: Array<Record<string, string>> = [app,
   p_playground,
   p_plugins,
   p_secure_safe,
+  p_session_folders,
   p_session_markers,
   p_ssh,
   p_task_trackers,

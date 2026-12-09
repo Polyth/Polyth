@@ -569,6 +569,11 @@ export interface RuntimeEpochSessionService extends RestartSafetySessionService 
     clientOperationId: string,
   ): Promise<StartSessionFromConversationResult | undefined>;
   recoverPendingWork(): Promise<void>;
+  /** Server-internal folder organizer seam: refile every chat of `projectId`
+   *  filed under `fromFolderId` into `toFolderId`, or no folder when omitted.
+   *  Runs over the store's project projections so it covers chats the caller
+   *  cannot see (another person's private chats). Returns how many moved. */
+  refileFolder(projectId: string, fromFolderId: string, toFolderId?: string): Promise<number>;
   /** Persist stream deltas still buffered in checkpoint windows. Await before dispose(). */
   flushPendingStreams(): Promise<void>;
   /** Cancel service-owned delayed work before the persistence owner shuts down. */
@@ -12719,6 +12724,16 @@ export function createSessionService(deps: {
     }
     const project = await projects.get(input.projectId);
     if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
+    if (input.folderId !== undefined) {
+      // Same rule as organize: the folder must belong to this project. Absent
+      // and cross-project ids answer identically so neither leaks existence.
+      if (!deps.org) throw Object.assign(new Error("folders unavailable"), { code: "unsupported" });
+      const folderId = input.folderId;
+      const folders = await deps.org.folderList(project.id);
+      if (!folders.some((folder) => folder.id === folderId)) {
+        throw Object.assign(new Error("folder not found in this project"), { code: "invalid-input" });
+      }
+    }
     const projectProfileId = project.defaults?.agentProfileId ?? undefined;
     const projectProfile = projectProfileId ? await deps.profiles?.profileGet(projectProfileId) : undefined;
     // Stored profiles from before harness qualification retain a NULL
@@ -12877,6 +12892,7 @@ export function createSessionService(deps: {
       ...(parent?.actor ? { actor: { ...parent.actor, via: "delegation" as const } }
         : actor ? { actor } : {}),
       ...(input.purpose ? { purpose: input.purpose } : {}),
+      ...(input.folderId ? { folderId: input.folderId } : {}),
       ...(origin ? { origin } : {}),
       ...(startAutoAccept
         ? { autoAcceptSetting: startAutoAccept, ...autoAcceptFlags(startAutoAccept === "on" ? "routine" : startAutoAccept) }
@@ -16123,6 +16139,27 @@ export function createSessionService(deps: {
       if (patch.pinned === null && !personalPin) delete merged.pinned;
       await store.upsertProjection(merged);
       publishProjection(merged);
+    },
+
+    async refileFolder(projectId, fromFolderId, toFolderId) {
+      let moved = 0;
+      for (const proj of await store.projections(projectId)) {
+        if (proj.folderId !== fromFolderId) continue;
+        // Same two writes as organize: a model-invisible metadata event, then
+        // the projection. The store's project projections are the authority,
+        // so this also moves chats this caller cannot see.
+        await appendAndBroadcast(proj.id, "session/metadata-changed",
+          toFolderId === undefined ? { folderId: null } : { folderId: toFolderId },
+          { ignorable: true });
+        const current = await store.projection(proj.id);
+        if (!current) continue;
+        const merged = { ...current, ...(toFolderId === undefined ? {} : { folderId: toFolderId }) };
+        if (toFolderId === undefined) delete merged.folderId;
+        await store.upsertProjection(merged);
+        publishProjection(merged);
+        moved++;
+      }
+      return moved;
     },
 
     async markWorktreeMissing(projectId, worktreePath) {

@@ -3329,6 +3329,8 @@ function ComposerBody({
     // A package's session kind (Creative Studio…) names the chat it starts on
     // the new-chat intent; it is not a lane, so the draft key stays ordinary.
     const createPurpose = getState().newSessionIntent?.purpose ?? lanePurpose;
+    // A folder's New chat files the chat in that folder from its create.
+    const createFolderId = getState().newSessionIntent?.folderId;
     const reliabilityScopeAtSend = clientPersistenceScope({
       ...(activeProjectId ? { projectId: activeProjectId } : {}),
       ...(laneDraftId ? { sessionId: laneDraftId } : {}),
@@ -3506,6 +3508,7 @@ function ComposerBody({
             ...(sentModel ? { model: sentModel } : {}),
             ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
             ...(createPurpose ? { purpose: createPurpose } : {}),
+            ...(createFolderId ? { folderId: createFolderId } : {}),
             ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
             start,
             ...keyed,
@@ -3540,6 +3543,7 @@ function ComposerBody({
           ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
           ...(newSessionTarget.base ? { targetBranch: newSessionTarget.base } : {}),
           ...(createPurpose ? { purpose: createPurpose } : {}),
+          ...(createFolderId ? { folderId: createFolderId } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
           ...keyed,
@@ -3576,6 +3580,7 @@ function ComposerBody({
           ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
           ...(worktreePath ? { worktreePath } : {}),
           ...(createPurpose ? { purpose: createPurpose } : {}),
+          ...(createFolderId ? { folderId: createFolderId } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
           ...keyed,

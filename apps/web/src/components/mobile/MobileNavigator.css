@@ -2160,6 +2160,91 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
   min-width: 0;
 }
 
+/* Session containers (a package's folders) above the loose chats: a heading
+   row with the folder, its name and count, the package's actions trailing;
+   a container's body (its chats and subfolders) steps in by one tree indent. */
+.mobile-nav-container-head {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.mobile-nav-container-toggle {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--nav-row-inset);
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+}
+.mobile-nav-container-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-nav-container-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-variant-numeric: tabular-nums;
+}
+.mobile-nav-container-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.mobile-nav-container-body {
+  padding-inline-start: var(--nav-tree-indent);
+}
+/* "Show older" ends a folder whose older chats are not loaded yet: no pill
+   or fill, the chevron in the chats' state column, the label on their title
+   line. */
+.mobile-navigator .mobile-nav-container-older {
+  display: flex;
+  align-items: center;
+  gap: var(--nav-lead-gap);
+  width: 100%;
+  min-height: var(--tap);
+  margin: 0;
+  padding: 0 var(--nav-row-inset);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: .01em;
+  text-align: start;
+  transition: color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.mobile-nav-container-older-mark {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  width: var(--nav-lead-col);
+  opacity: .7;
+}
+.mobile-nav-container-older-mark svg { width: 12px; height: 12px; stroke-width: 2.2; }
+@media (hover: hover) {
+  .mobile-navigator .mobile-nav-container-older:hover:not(:disabled) { color: var(--text); }
+}
+.mobile-navigator .mobile-nav-container-older:active:not(:disabled) { opacity: .6; }
+/* Loading keeps the line and breathes the chevron instead of greying it out. */
+.mobile-navigator .mobile-nav-container-older:disabled { opacity: 1; filter: none; }
+.mobile-nav-container-older[aria-busy="true"] .mobile-nav-container-older-mark {
+  animation: session-container-older-wait 900ms ease-in-out infinite alternate;
+}
+.mobile-navigator .mobile-nav-container-older:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
 /* A date is a quiet centred caption, not a rule across the list: two short
    hairlines fade in toward the label from either side, so the eye lands on
    the label and the list keeps its full width of calm. */

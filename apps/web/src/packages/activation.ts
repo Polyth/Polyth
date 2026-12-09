@@ -283,6 +283,12 @@ export function createPackageActivation(
           return track(host.sessions.registerGrouping!(grouping));
         },
       } : {}),
+      ...(host.sessions?.registerContainers ? {
+        registerContainers: (containers) => {
+          if (disposed) return reject("sessions.registerContainers");
+          return track(host.sessions.registerContainers!(containers));
+        },
+      } : {}),
     },
     ...(host.conversation?.registerSelectionAction ? {
       conversation: {

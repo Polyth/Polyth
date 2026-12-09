@@ -518,6 +518,16 @@ export interface SpaceServices {
   projects: ProjectService;
   sessions: SessionService;
   guard: SpaceGuard;
+  /** Server-internal organizer seam for a folder route: refile every chat of
+   *  one project from a removed folder into its parent (or none), including
+   *  chats this caller cannot see. Never exposed to a package or a person. */
+  refileFolder(projectId: string, fromFolderId: string, toFolderId?: string): Promise<number>;
+}
+
+/** Structural shape of the raw session service's organizer method. The gateway
+ *  keeps the unscoped service private; only this seam reaches its projections. */
+interface FolderRefileService {
+  refileFolder(projectId: string, fromFolderId: string, toFolderId?: string): Promise<number>;
 }
 
 export function createSpaceServices(deps: {
@@ -551,6 +561,12 @@ export function createSpaceServices(deps: {
         deps.harnessAccess,
       ), undefined, deps.harnessAccess), deps.personHarnessDefault)),
       guard: deps.guard,
+      async refileFolder(projectId, fromFolderId, toFolderId) {
+        deps.guard.assertProject(ctx, projectId);
+        const raw = deps.sessions() as SessionService & Partial<FolderRefileService>;
+        if (!raw.refileFolder) throw Object.assign(new Error("folders unavailable"), { code: "unsupported" });
+        return raw.refileFolder(projectId, fromFolderId, toFolderId);
+      },
     };
   };
 }

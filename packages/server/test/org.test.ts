@@ -11,6 +11,7 @@ import type { AgentRuntime, FeatureSupport, Project, ProjectDefaults, ProjectSer
 import { titleFromPrompt } from "@polyth/harness-runtime";
 import { createSessionService, type Broadcaster } from "../src/sessions.ts";
 import { createProjectService } from "../src/projects.ts";
+import { orgRoutes } from "../src/routes/org.ts";
 import type { PermissionService } from "@polyth/permissions";
 
 function fakeRuntime(generatedTitle?: string, polledTitle?: string, polledTitleAfter = 0, harnessId = "opencode", titleSupport: FeatureSupport = "native", completeTurn = true): AgentRuntime {
@@ -560,4 +561,113 @@ test("a stored project model is not a default while model memory is off", async 
   });
   const { id } = await sessions.create({ projectId: "p1", title: "No memory" });
   assert.equal((await sessions.snapshot(id)).model, undefined);
+});
+
+test("create files a new chat into a folder of its own project and refuses any other", async () => {
+  const { sessions, store } = makeService();
+  const folder = await store.folderCreate("p1", "Inbox");
+  const { id } = await sessions.create({ projectId: "p1", title: "Filed", folderId: folder.id });
+  assert.equal((await sessions.snapshot(id)).folderId, folder.id);
+
+  const foreign = await store.folderCreate("p2", "Elsewhere");
+  const refused = (error: Error & { code?: string }) => error.code === "invalid-input" && /folder not found in this project/.test(error.message);
+  await assert.rejects(
+    () => sessions.create({ projectId: "p1", title: "Foreign", folderId: foreign.id }),
+    refused,
+  );
+  await assert.rejects(
+    () => sessions.create({ projectId: "p1", title: "Ghost", folderId: "ghost" }),
+    refused,
+  );
+});
+
+test("DELETE /api/folders/:id refiles every chat of the project into the parent, or into none at top level", async () => {
+  const { sessions, store } = makeService();
+  const parent = await store.folderCreate("p1", "Parent");
+  const removed = await store.folderCreate("p1", "Removed", parent.id);
+  const top = await store.folderCreate("p1", "Top");
+  const filed = await sessions.create({ projectId: "p1", title: "Filed", folderId: removed.id });
+  const hidden = await sessions.create({ projectId: "p1", title: "Hidden", folderId: removed.id });
+  // A chat the caller cannot see: a direct conversation between two other people.
+  await store.upsertProjection({ ...(await store.projection(hidden.id))!, directPeople: ["person-a", "person-b"] });
+  const loose = await sessions.create({ projectId: "p1", title: "Loose", folderId: top.id });
+
+  const services = {
+    ctx: { spaceId: "s1", userId: "u1" } as never,
+    projects: { get: async (id: string) => (id === "hidden" ? undefined : { id }) } as never,
+    sessions,
+    guard: { assertSession: () => {}, assertProject: () => {}, owns: () => true },
+    refileFolder: (projectId: string, fromFolderId: string, toFolderId?: string) =>
+      sessions.refileFolder(projectId, fromFolderId, toFolderId),
+  };
+  const route = orgRoutes({ spaces: (() => services) as never, store });
+  const del = async (folderId: string): Promise<{ status: number; body: unknown }> => {
+    let status = 0;
+    let body: unknown;
+    const handled = await route({
+      path: `/api/folders/${folderId}`,
+      method: "DELETE",
+      space: { spaceId: "s1", role: "member" } as never,
+      body: async () => ({}),
+      json: (code: number, data: unknown) => { status = code; body = data; },
+    } as never);
+    assert.equal(handled, true);
+    return { status, body };
+  };
+
+  assert.deepEqual(await del(removed.id), { status: 200, body: { ok: true } });
+  assert.equal((await sessions.snapshot(filed.id)).folderId, parent.id);
+  assert.equal((await sessions.snapshot(hidden.id)).folderId, parent.id, "an invisible chat is refiled too");
+  assert.equal((await sessions.snapshot(loose.id)).folderId, top.id, "other folders are untouched");
+
+  assert.deepEqual(await del(top.id), { status: 200, body: { ok: true } });
+  assert.equal((await sessions.snapshot(loose.id)).folderId, undefined, "top-level removal clears the folder");
+  assert.deepEqual((await store.folderList("p1")).map((folder) => folder.name), ["Parent"]);
+});
+
+test("folder routes answer only for a project the caller may open, and changes take a member", async () => {
+  const folders = [{ id: "f1", projectId: "p1", name: "Voice", position: 0, revision: 1 }];
+  const created: string[] = [];
+  const store = {
+    folderList: async (projectId: string) => folders.filter((folder) => folder.projectId === projectId),
+    folderProject: (id: string) => folders.find((folder) => folder.id === id)?.projectId,
+    folderCreate: async (projectId: string, name: string) => {
+      created.push(`${projectId}:${name}`);
+      return { id: "f2", projectId, name, position: 1, revision: 1 };
+    },
+  };
+  const route = orgRoutes({
+    spaces: (() => ({
+      projects: { get: async (id: string) => (id === "p1" ? { id } : undefined) },
+      sessions: {},
+      guard: { assertSession: () => {}, assertProject: () => {}, owns: () => true },
+      refileFolder: async () => 0,
+    })) as never,
+    store: store as never,
+  });
+  const call = async (method: string, path: string, role: string, payload: Record<string, unknown> = {}) => {
+    let status = 0;
+    try {
+      await route({
+        path: path.split("?")[0],
+        method,
+        url: new URL(`http://polyth.test${path}`),
+        space: { spaceId: "s1", role } as never,
+        body: async () => payload,
+        json: (code: number) => { status = code; },
+      } as never);
+    } catch (error) {
+      return (error as { code?: string }).code;
+    }
+    return status;
+  };
+
+  assert.equal(await call("GET", "/api/folders?projectId=p1", "viewer"), 200);
+  assert.equal(await call("GET", "/api/folders?projectId=hidden", "member"), "not-found");
+  assert.equal(await call("POST", "/api/folders", "viewer", { projectId: "p1", name: "Design" }), "forbidden");
+  assert.equal(await call("POST", "/api/folders", "member", { projectId: "hidden", name: "Design" }), "not-found");
+  assert.equal(await call("PATCH", "/api/folders/f1", "viewer", { name: "Renamed", revision: 1 }), "forbidden");
+  assert.equal(await call("DELETE", "/api/folders/f1", "viewer"), "forbidden");
+  assert.equal(await call("POST", "/api/folders", "member", { projectId: "p1", name: "Design" }), 200);
+  assert.deepEqual(created, ["p1:Design"]);
 });

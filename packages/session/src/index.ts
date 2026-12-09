@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { installWorkspaceReferences, projectionUsesWorkspace, workspaceReferences } from "./workspaceReferences.ts";
 
-import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson } from "@polyth/contracts";
+import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson } from "@polyth/contracts";
 import { withImmediateTransaction, type SyncOnly } from "./syncTransaction.ts";
 import { REPOSITORY_SCOPE_ID_MAX, sessionRepositoryScope, type SessionRepositoryScope, type SessionWorkspace } from "@polyth/contracts/workspace";
 import type {
@@ -551,7 +551,7 @@ export interface Store extends SessionPersistence {
   folderProject(id: string): string | undefined;
   folderCreate(projectId: string, name: string, parentId?: string): Promise<SessionFolderDto>;
   /** Stale expectedRevision → conflict; parent move validates same-project + acyclic. */
-  folderUpdate(id: string, patch: { name?: string; parentId?: string | null; position?: number }, expectedRevision: number): Promise<SessionFolderDto>;
+  folderUpdate(id: string, patch: { name?: string; parentId?: string | null; position?: number; note?: string | null }, expectedRevision: number): Promise<SessionFolderDto>;
   /** Children reparent to the removed folder's parent. Returns false when absent. */
   folderRemove(id: string): Promise<boolean>;
   /** `spaceId` scopes the listing to one tenant; callers holding a
@@ -759,7 +759,7 @@ export async function executeDurableRuntimeMutation<T>(
 }
 
 /** How many forward-only migrations createStore applies (its MIGRATIONS list). */
-export const SESSION_SCHEMA_VERSION = 24;
+export const SESSION_SCHEMA_VERSION = 25;
 
 /** Migrations createStore would apply to an existing sessions database, read
  *  without changing it; 0 for a current or empty one. A host snapshots the
@@ -1447,6 +1447,14 @@ export function createStore(dbPath: string): Store {
       const queueColumns = sqlitePrepare("PRAGMA table_info(session_queue)").all() as Array<{ name: string }>;
       if (!queueColumns.some((column) => column.name === "display_text")) {
         sqliteExec("ALTER TABLE session_queue ADD COLUMN display_text TEXT");
+      }
+    },
+    // v25: a folder's optional short note (`SessionFolderDto.note`), cleared by
+    // an empty/null patch. NULL keeps it absent, as before.
+    () => {
+      const folderColumns = sqlitePrepare("PRAGMA table_info(folders)").all() as Array<{ name: string }>;
+      if (!folderColumns.some((column) => column.name === "note")) {
+        sqliteExec("ALTER TABLE folders ADD COLUMN note TEXT");
       }
     },
   ];
@@ -3116,6 +3124,7 @@ export function createStore(dbPath: string): Store {
     const args: Array<string | number> = [input.spaceId ?? ""];
     if (input.projectId !== undefined) { conditions.push("project_id = ?"); args.push(input.projectId); }
     if (input.worktreePath !== undefined) { conditions.push("json_extract(data, '$.worktreePath') = ?"); args.push(input.worktreePath); }
+    if (input.folderId !== undefined) { conditions.push("json_extract(data, '$.folderId') = ?"); args.push(input.folderId); }
     if (input.ids !== undefined) {
       const ids = [...new Set(input.ids)].slice(0, 100);
       conditions.push(ids.length > 0 ? `session_id IN (${ids.map(() => "?").join(", ")})` : "0");
@@ -4497,12 +4506,13 @@ export function createStore(dbPath: string): Store {
 
   // ------------------------------------------------------------- folders + labels
 
-  interface FolderRow { id: string; project_id: string; parent_id: string | null; name: string; position: number; revision: number }
+  interface FolderRow { id: string; project_id: string; parent_id: string | null; name: string; note: string | null; position: number; revision: number }
   const rowToFolder = (r: FolderRow): SessionFolderDto => ({
     id: r.id,
     projectId: r.project_id,
     ...(r.parent_id !== null ? { parentId: r.parent_id } : {}),
     name: r.name,
+    ...(r.note !== null && r.note !== "" ? { note: r.note } : {}),
     position: Number(r.position),
     revision: Number(r.revision),
   });
@@ -4568,7 +4578,7 @@ export function createStore(dbPath: string): Store {
 
   async function folderUpdate(
     id: string,
-    patch: { name?: string; parentId?: string | null; position?: number },
+    patch: { name?: string; parentId?: string | null; position?: number; note?: string | null },
     expectedRevision: number,
   ): Promise<SessionFolderDto> {
     return transaction(() => {
@@ -4600,9 +4610,17 @@ export function createStore(dbPath: string): Store {
         }
       }
       assertUniqueFolderName(row.project_id, parentId, name, [id]);
+      let note = row.note;
+      if (patch.note !== undefined) {
+        note = patch.note === null ? null : patch.note.trim();
+        if (note !== null && note.length > SESSION_FOLDER_NOTE_MAX) {
+          throw Object.assign(new Error(`folder note must be ≤${SESSION_FOLDER_NOTE_MAX} characters`), { code: "invalid-input" });
+        }
+        if (note === "") note = null;
+      }
       const position = patch.position !== undefined ? patch.position : Number(row.position);
-      sqlitePrepare("UPDATE folders SET name = ?, parent_id = ?, position = ?, revision = revision + 1 WHERE id = ?")
-        .run(name, parentId, position, id);
+      sqlitePrepare("UPDATE folders SET name = ?, parent_id = ?, position = ?, note = ?, revision = revision + 1 WHERE id = ?")
+        .run(name, parentId, position, note, id);
       return rowToFolder(folderRow(id)!);
     });
   }

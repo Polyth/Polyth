@@ -2362,6 +2362,7 @@ export const bg: AppMessages = {
   "sidebar.sessionlist.sessionIdCopied": "ID на сесията е копиран",
   "sidebar.sessionlist.sessionRenamedToValue": "Сесията е преименувана на {t}",
   "sidebar.sessionlist.showMoreSessions": "Показване на още",
+  "sidebar.sessionlist.showOlderSessions": "Показване на по-стари",
   "sidebar.sessionlist.showLessSessions": "Показване на по-малко",
   "sidebar.sessionlist.theAgentIsStillRunningOr": "Агентът все още работи или ви чака.",
   "sidebar.sessionlist.theLocalIsolationWorkspaceAndEveryFileInItWillAlsoBePermanentlyDeleted": "Локалното изолирано работно пространство и всички файлове в него също ще бъдат изтрити окончателно.",

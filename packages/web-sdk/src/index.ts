@@ -4,6 +4,7 @@ import type {
   JsonObject,
   SessionEvent,
   SessionProjection,
+  SessionSummaryQuery,
   PackageOnboardingTour,
   UiSlot,
   WidgetKind,
@@ -153,6 +154,27 @@ export interface NavigatorSectionSlotContext {
   placement: "project" | "action";
   folded?: boolean;
   reportContent?: (hasContent: boolean) => void;
+}
+
+/** Context of a `sidebar.project.create` contribution: a compact icon button
+ *  drawn right after the project's New chat. */
+export interface ProjectCreateSlotContext {
+  projectId: string;
+  surface: "desktop" | "phone";
+  /** Open the project's session list (and the phone navigator) so a row the
+   *  package adds through `sidebar.project.leading` is in view. */
+  openList(): void;
+}
+
+/** Context of a `sidebar.container.actions` contribution: trailing icon
+ *  buttons on one container heading (see `SessionContainerDefinition`). */
+export interface ContainerActionsSlotContext {
+  projectId: string;
+  /** `SessionContainer.key` of the heading. */
+  containerKey: string;
+  surface: "desktop" | "phone";
+  /** Expand the container (for example after starting a chat in it). */
+  expand(): void;
 }
 
 /** `meta.promptTab` on a `session.prompt.tabs` contribution: a tab beside the
@@ -1635,6 +1657,9 @@ export interface ConversationSeed {
    *  `sessionPurpose` it opens no lane: the chat lists among ordinary chats.
    *  Older hosts ignore it. */
   purpose?: string;
+  /** File the chat in this session folder of the project when it is created
+   *  (`CreateSessionInput.folderId`). Older hosts ignore it. */
+  folderId?: string;
 }
 
 /** A kind of chat a package starts (`sessions.registerKind`). Its chats list
@@ -1922,6 +1947,42 @@ export interface SessionGroupingDefinition {
   subscribe?(listener: () => void): Unregister;
 }
 
+/** One container (for example a folder) in a project's session list. */
+export interface SessionContainer {
+  /** Stable key, unique within the project. */
+  key: string;
+  /** The enclosing container's key; absent at the top level. A key that is
+   *  not among the project's containers puts it at the top level. */
+  parentKey?: string;
+  label: string;
+}
+
+/** A package's way to file a project's chats into nested, collapsible
+ *  containers drawn at the top of the project's session list, above the
+ *  loose chats (which keep the person's "Group by" and sort). Pure reads of
+ *  the package's own state: the host draws the headings, rows, counts,
+ *  collapse state and drag-and-drop, and mounts `sidebar.container.actions`
+ *  on each heading. One definition is active at a time (the first
+ *  registered). While the person searches, the lists are flat. */
+export interface SessionContainerDefinition {
+  id: string;
+  /** The project's containers, parents before children, in display order.
+   *  An empty list (or one not loaded yet) draws no containers. */
+  containersOf(projectId: string): readonly SessionContainer[];
+  /** The key of the container a chat sits in; undefined, or a key that is not
+   *  among its project's containers, leaves the chat loose. */
+  containerOf(session: SessionProjection): string | undefined;
+  /** The summaries filter listing the chats filed directly in a container.
+   *  With it, an open container whose older chats the project list has not
+   *  loaded yet offers to load them; without it, a container shows only the
+   *  loaded chats. */
+  pageQuery?(projectId: string, containerKey: string): Pick<SessionSummaryQuery, "folderId"> | undefined;
+  /** Chats dragged onto a container heading; the package files them. */
+  drop?(projectId: string, containerKey: string, sessionIds: readonly string[]): void;
+  /** Called when the containers or the filing change, so the lists redraw. */
+  subscribe?(listener: () => void): Unregister;
+}
+
 export interface WebPackageHost {
   /** Markdown extension seams. Optional for older hosts. */
   markdown?: {
@@ -2035,6 +2096,10 @@ export interface WebPackageHost {
     /** Offer a way to group the session lists (their "Group by" menu).
      *  Optional for older hosts. */
     registerGrouping?(grouping: SessionGroupingDefinition): Unregister;
+    /** File a project's chats into containers drawn at the top of its
+     *  session list (see `SessionContainerDefinition`). Optional for older
+     *  hosts. */
+    registerContainers?(containers: SessionContainerDefinition): Unregister;
   };
   /** The host's reading of a tool call, as the timeline cards show it.
    *  Optional for older hosts; package entries should feature-detect it. */

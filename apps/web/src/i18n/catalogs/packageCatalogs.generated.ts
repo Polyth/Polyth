@@ -38,6 +38,7 @@ import type { PersonalCoachMessageKey } from "@polyth/personal-coach/i18n";
 import type { PlaygroundMessageKey } from "@polyth/playground/i18n";
 import type { PluginsMessageKey } from "@polyth/plugins/i18n";
 import type { SecureSafeMessageKey } from "@polyth/credential-vault/i18n";
+import type { SessionFoldersMessageKey } from "@polyth/session-folders/i18n";
 import type { SessionMarkersMessageKey } from "@polyth/session-markers/i18n";
 import type { SshMessageKey } from "@polyth/ssh/i18n";
 import type { TaskTrackersMessageKey } from "@polyth/task-trackers/i18n";
@@ -86,6 +87,7 @@ import { en as p_personal_coach } from "@polyth/personal-coach/i18n/en";
 import { en as p_playground } from "@polyth/playground/i18n/en";
 import { en as p_plugins } from "@polyth/plugins/i18n/en";
 import { en as p_secure_safe } from "@polyth/credential-vault/i18n/en";
+import { en as p_session_folders } from "@polyth/session-folders/i18n/en";
 import { en as p_session_markers } from "@polyth/session-markers/i18n/en";
 import { en as p_ssh } from "@polyth/ssh/i18n/en";
 import { en as p_task_trackers } from "@polyth/task-trackers/i18n/en";
@@ -135,6 +137,7 @@ export type PackageMessageKey =
   | PlaygroundMessageKey
   | PluginsMessageKey
   | SecureSafeMessageKey
+  | SessionFoldersMessageKey
   | SessionMarkersMessageKey
   | SshMessageKey
   | TaskTrackersMessageKey
@@ -184,6 +187,7 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_playground,
   p_plugins,
   p_secure_safe,
+  p_session_folders,
   p_session_markers,
   p_ssh,
   p_task_trackers,

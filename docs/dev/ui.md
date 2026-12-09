@@ -3456,6 +3456,36 @@ host draws headings and rows. When every chat in a list has the empty key (no
 marker, no agent…), that lone group draws no heading. A stored package grouping waits for its package
 to register and reads as None meanwhile. Chat markers add "Marker".
 
+Containers are a second, structural layer that works whatever the "Group by"
+choice: `host.sessions.registerContainers({ id, containersOf(projectId),
+containerOf(session), pageQuery?, drop?, subscribe? })` (`SessionContainerDefinition`)
+files a project's chats into nested, collapsible containers drawn at the top
+of its list, under Pinned and above the loose chats, on the desktop list
+(`SessionList`, in the worktree heading's form) and the phone navigator. One
+definition is active at a time; a key that names no container leaves the chat
+loose, and a container with an unknown or cyclic parent stands at the top.
+Containers hold their chats outside the paged worktree lists and sort them
+without group headings; a search lists flat results; a narrowed list (chip,
+date, attention) hides containers with nothing that matches. Each container's
+open/closed choice is device-local (`polyth.sidebar.containerOpen`); without
+one it is open only while it holds the open chat. A container draws only the
+chats the project's pages have loaded; with `pageQuery(projectId, key)` (the
+summaries filter of its own chats, `{ folderId }` for folders) an open
+container, while the project list still has pages, checks its own pages for
+chats the client does not hold (`sessionContainerPages.ts`, which walks by
+cursor alone, ignoring the catalog revision, and stops after a few pages of
+shown chats) and only then ends with a quiet "Show older" row
+(`ContainerOlderRow`: chevron in the chats' state column, label on their title
+line) that loads the next page and checks again. Drag a chat onto a heading
+to call `drop`. Each heading mounts `sidebar.container.actions`
+(`ContainerActionsSlotContext`: projectId, containerKey, surface, expand()),
+and `sidebar.project.create` (`ProjectCreateSlotContext`: projectId, surface,
+openList()) puts a package's compact button right after a project's New chat
+on the desktop and phone project rows. `ConversationSeed.folderId` starts a
+chat filed in a session folder (`CreateSessionInput.folderId`; the isolated
+and worktree creates file it right after). Session folders
+(`@polyth/session-folders`) are the first user.
+
 `session.code.actions` adds a button to a completed code fence's header (see
 *Code frame* in the markdown section); it is rendered by the host with
 `CodeBlockActionSlotContext`.

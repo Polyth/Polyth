@@ -1768,6 +1768,9 @@ export interface CreateSessionInput {
   worktreeId?: string;
   /** absolute path of a git worktree; when set the session's runtime uses it as cwd */
   worktreePath?: string;
+  /** Session folder (`SessionFolderDto.id`) of the same project the chat is
+   * created in; any other id is refused. See `SessionProjection.folderId`. */
+  folderId?: string;
   /**
    * Internal seam: isolation allocates this so the managed worktree marker
    * matches the session. HTTP session-create must not accept a client id.
@@ -4015,6 +4018,9 @@ export interface SessionSummaryQuery {
    *  match. A delegated child follows its root parent. Requires `projectId`;
    *  at most `REPOSITORY_SCOPE_ID_MAX` characters. */
   repositoryId?: string;
+  /** Only chats filed directly in this session folder (`SessionFolderDto.id`),
+   *  not in its subfolders. At most `SESSION_FOLDER_ID_MAX` characters. */
+  folderId?: string;
   /** Internal, never read from HTTP: the Project's current repository ids,
    *  which the route reads from the gateway-scoped project. A subset listing
    *  every one of them is the whole Project and does not match. */
@@ -7412,6 +7418,14 @@ export const UI_SLOTS = [
   // `meta.navigatorSection` (NavigatorSectionSlotMeta in @polyth/web-sdk)
   // makes it hideable and lets it unfold from its capability's action row.
   "sidebar.project.leading",
+  // Buttons right beside a project's New chat in the navigator (the desktop
+  // and phone project rows). Context:
+  // ProjectCreateSlotContext in @polyth/web-sdk (projectId, surface, openList).
+  "sidebar.project.create",
+  // Trailing actions on a container heading in a project's session list
+  // (`sessions.registerContainers` in @polyth/web-sdk, for example a folder's
+  // New chat and ⋯). Context: ContainerActionsSlotContext in @polyth/web-sdk.
+  "sidebar.container.actions",
   // Package-owned floating layers over the whole shell, mounted once (for
   // example transient result cards). A contribution renders nothing until it
   // has something to show and positions itself.
@@ -7803,9 +7817,19 @@ export interface SessionFolderDto {
   projectId: string;
   parentId?: string;
   name: string;
+  /** Optional short description of what the folder holds (agents read it
+   * beside the name; the name stays the main cue). At most
+   * SESSION_FOLDER_NOTE_MAX characters; absent when empty. */
+  note?: string;
   position: number;
   revision: number;
 }
+
+/** Longest `SessionFolderDto.note`, in characters. */
+export const SESSION_FOLDER_NOTE_MAX = 500;
+
+/** Longest `SessionSummaryQuery.folderId` a summaries read accepts. */
+export const SESSION_FOLDER_ID_MAX = 128;
 
 export interface WorkspaceLabel {
   id: string;

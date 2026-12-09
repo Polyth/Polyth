@@ -115,7 +115,8 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   runner (visible sessions per target mode), walkthrough/review/review-flow jobs,
   usage service, browser/dictation services, the `routes` array, HTTP+WS attach, shutdown.
 - `sessions.ts` — canonical session service: create/fork/archive/restore/rename/organize/move to project
-  (folder/labels plus projection-only pin positions),
+  (folder/labels plus projection-only pin positions; removing a folder refiles every chat of the project
+  into its parent, or none at top level, including chats the caller cannot see),
   authoritative worktree-path validation + branch/state projection metadata,
   send with **delivery admission** (`normal` | `steer` | `queue` | `interrupt`,
   steer falls back to queue with `delivery/fallback-queued`, or to interrupt when the

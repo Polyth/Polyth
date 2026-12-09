@@ -99,7 +99,18 @@ import {
   PinIcon,
   SelectIcon,
   SharedIcon,
+  FolderIcon,
+  FolderOpenIcon,
 } from "../ui/icons.ts";
+import {
+  arrangeContainers,
+  containerHolds,
+  setContainerOpen,
+  useContainerOpen,
+  useSessionContainers,
+  type ContainerNode,
+} from "../../sessionContainers.ts";
+import { ContainerOlderRow, pageQueryOf } from "../sidebar/ContainerOlderRow.tsx";
 import { activeJoinedSpace, activeSpace, getSpacesState, loadSpaces, useSpaces } from "../../spaces.ts";
 import { spaceName } from "../spaceMenu.tsx";
 import { canSwitchMobileServer, switchMobileServer } from "../../nativeConnections.ts";
@@ -139,6 +150,7 @@ import {
   useProjectSortMode,
   useSessionGrouping,
   useSessionSortMode,
+  BUILTIN_GROUPINGS,
   type ProjectSortMode,
 } from "../../sidebarPrefs.ts";
 import { activityByProject, useRecentlyActiveProjects, useSpaceActivity } from "../../projectRecency.ts";
@@ -1162,6 +1174,9 @@ export default function MobileNavigator() {
   const projectOrder = useProjectOrder();
   const grouping = useSessionGrouping();
   const sessionSort = useSessionSortMode();
+  const containerDefinition = useSessionContainers();
+  const containerOpen = useContainerOpen();
+  const plainGrouping = BUILTIN_GROUPINGS.find((candidate) => candidate.id === "none") ?? grouping;
   const arrangementEntries = useSessionArrangementEntries();
   // Package sections (agents) the list options can hide. The phone has no
   // action rows, so nothing moves under one.
@@ -1644,6 +1659,12 @@ export default function MobileNavigator() {
     });
     void refreshSessions(projectId);
   };
+  // `sidebar.project.create`'s openList: the row a package adds at the top of
+  // the project's list must be in view.
+  const openProjectList = (projectId: string) => {
+    setExpandedProjects((current) => (current.has(projectId) ? current : new Set(current).add(projectId)));
+    void refreshSessions(projectId);
+  };
 
   // Each project's status pills, as its header shows them, for All projects
   // (filled while the sections render below).
@@ -2054,8 +2075,19 @@ export default function MobileNavigator() {
             // Only rows of their own take page slots: a delegated child rides
             // with its listed parent, pinned or not.
             const listedIds = new Set(matching.map((session) => session.id));
+            const rootCandidates = normal.filter((session) => isNavigatorRoot(session, listedIds, parentPending));
+            // A package's containers (session folders) hold their chats above
+            // the loose, paged list; a search lists flat results.
+            const containerLayout = containerDefinition && !searchMode
+              ? arrangeContainers(
+                containerDefinition.containersOf(project.id),
+                rootCandidates,
+                (session) => (session.projectId === project.id ? containerDefinition.containerOf(session) : undefined),
+              )
+              : null;
+            const listNarrowed = !!activeRepository || dateFilter.mode === "date" || dateFilter.mode === "range";
             const normalRoots = arrangeSessions(
-              normal.filter((session) => isNavigatorRoot(session, listedIds, parentPending)),
+              containerLayout ? containerLayout.loose : rootCandidates,
               grouping,
               sessionSort,
             );
@@ -2179,6 +2211,61 @@ export default function MobileNavigator() {
                   </div>
                 );
               });
+            };
+            // A folder's chats keep the sort but no "Group by" headings.
+            const renderFiled = (items: readonly SessionProjection[]): ReactNode => {
+              const roots = buildSessionTree(includeSessionTreeContext(normalTreeItems, items));
+              const rootById = new Map(roots.map((node) => [node.item.id, node]));
+              return arrangeSessions(roots.map((node) => node.item), plainGrouping, sessionSort).map((session) => {
+                const node = rootById.get(session.id);
+                return node ? renderNode(node, 0) : null;
+              });
+            };
+            const containerSection = (node: ContainerNode<SessionProjection>): ReactNode => {
+              if (listNarrowed && node.total === 0) return null;
+              const key = node.container.key;
+              const open = containerOpen(project.id, key, containerHolds(node, (session) => session.id === activeSessionId));
+              return (
+                <div className="mobile-nav-container" key={key} data-container={key}>
+                  <div className="mobile-nav-container-head">
+                    <button
+                      type="button"
+                      className="mobile-nav-container-toggle"
+                      aria-expanded={open}
+                      onClick={() => setContainerOpen(project.id, key, !open)}
+                    >
+                      <UiIcon icon={open ? FolderOpenIcon : FolderIcon} size="sm" />
+                      <span className="mobile-nav-container-name" dir="auto">{node.container.label}</span>
+                      {node.total > 0 && <span className="mobile-nav-container-count" aria-hidden="true">{node.total}</span>}
+                    </button>
+                    <span className="mobile-nav-container-actions">
+                      <SlotHost
+                        slot="sidebar.container.actions"
+                        context={{ projectId: project.id, containerKey: key, surface: "phone", expand: () => setContainerOpen(project.id, key, true) }}
+                      />
+                    </span>
+                  </div>
+                  {open && (
+                    <div className="mobile-nav-container-body">
+                      {node.children.map(containerSection)}
+                      {renderFiled(node.items)}
+                      <ContainerOlderRow
+                        className="mobile-nav-container-older"
+                        query={containerDefinition?.pageQuery ? pageQueryOf({
+                          projectId: project.id,
+                          attentionOnly,
+                          archived: false,
+                          ...(from ? { fromTime: new Date(`${from}T00:00:00`).getTime() } : {}),
+                          ...(to ? { toTime: new Date(`${to}T23:59:59.999`).getTime() } : {}),
+                          ...(activeRepository ? { repositoryId: activeRepository } : {}),
+                        }, containerDefinition.pageQuery(project.id, key)) : undefined}
+                        listMore={pages.hasMore}
+                        listBusy={pages.busy}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
             };
 
             const projectEntries: MenuEntry[] = [
@@ -2316,6 +2403,7 @@ export default function MobileNavigator() {
                     >
                       <UiIcon icon={NewChatIcon} size="lg" />
                     </button>
+                    <SlotHost slot="sidebar.project.create" context={{ projectId: project.id, surface: "phone", openList: () => openProjectList(project.id) }} />
                     <Menu
                       label={tr("sidebar.actionsForValue", { value: project.name || project.path })}
                       align="end"
@@ -2365,8 +2453,11 @@ export default function MobileNavigator() {
                         ))}
                       </div>
                     )}
+                    {containerLayout && containerLayout.roots.length > 0 && (
+                      <div className="mobile-nav-containers">{containerLayout.roots.map(containerSection)}</div>
+                    )}
                     {renderTreeGroups(visibleNormal)}
-                    {pinned.length === 0 && visibleNormal.length === 0 && hiddenCount === 0 && (
+                    {pinned.length === 0 && visibleNormal.length === 0 && hiddenCount === 0 && !containerLayout?.roots.length && (
                       <p className="mobile-nav-project-empty">
                         {tr(soloPersonal ? "sidebar.sessionlist.noChatsYet" : "sidebar.sessionlist.noSessions")}
                       </p>
