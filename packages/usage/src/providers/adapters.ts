@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { QuotaSnapshot } from "@polyth/contracts";
 import type { QuotaProvider } from "../index.ts";
@@ -16,6 +17,7 @@ import {
 import { mapProviderUsage, usageWindow, type ProviderUsage, type ProviderUsageWindow } from "../ocWindows.ts";
 import { createCodex } from "./codex.ts";
 import { antigravityClientHeaders } from "./antigravityClient.ts";
+import { loadDshDeepSeekKey } from "./deepseek.ts";
 
 export type DiscoverableProvider = QuotaProvider & { isConfigured(): boolean };
 
@@ -320,52 +322,40 @@ const createCrof = (runtime: QuotaRuntime): DiscoverableProvider =>
     },
   });
 
-const DSH_ENV_KEY = /^\s*(?:export\s+)?DEEPSEEK_API_KEY\s*=\s*(.*)$/;
-
-/**
- * The `DEEPSEEK_API_KEY` assignment in `$DSH_HOME/.env` (default `~/.dsh/.env`),
- * the file the DeepSeek harness's sign-in writes. The last assignment wins,
- * as in a dotenv file; quotes and a trailing comment are not part of the key.
- */
-const dshEnvFileKey = (runtime: QuotaRuntime): string | null => {
-  const configured = runtime.env.DSH_HOME?.trim();
-  const home = configured ? resolve(configured) : join(runtime.home, ".dsh");
-  let text: string;
-  try {
-    text = runtime.readFile(join(home, ".env"));
-  } catch {
-    return null;
-  }
-  let key: string | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const raw = DSH_ENV_KEY.exec(line)?.[1]?.trim();
-    if (raw === undefined) continue;
-    const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(raw);
-    key = stringValue(quoted ? quoted[2] : raw.replace(/\s+#.*$/, ""));
-  }
-  return key;
-};
-
-/**
- * DeepSeek's balance belongs to the API key, wherever this host keeps it: the
- * server's `DEEPSEEK_API_KEY`, an OpenCode login, then the DeepSeek
- * harness's own `.env`. dsh's write-only `.credentials.yaml` is not read.
- */
-const createDeepSeek = (runtime: QuotaRuntime): DiscoverableProvider =>
-  createBalanceProvider(runtime, {
-    id: "deepseek",
-    name: "DeepSeek",
-    aliases: ["deepseek"],
-    key: () => providerKey(runtime, ["deepseek"], ["DEEPSEEK_API_KEY"]) ?? dshEnvFileKey(runtime),
-    url: "https://api.deepseek.com/user/balance",
-    balance: (payload) => {
-      const balances = Array.isArray(payload.balance_infos) ? payload.balance_infos : [];
-      const selected = balances.map(objectValue).find((item) => item?.currency === "USD")
-        ?? balances.map(objectValue).find((item) => item?.currency === "CNY");
-      const amount = numberValue(selected?.total_balance);
-      return amount === null ? null : { amount, symbol: selected?.currency === "CNY" ? "¥" : "$" };
+/** The default source reads the server's `DEEPSEEK_API_KEY`, the default DeepSeek
+ *  Harness `.env`, then the auth stores; with `source`, only that account's `<configDir>/.env`. The key is sent
+ *  only to api.deepseek.com. */
+export const createDeepSeekProvider = (
+  runtime: QuotaRuntime,
+  source?: { configDir: string; account(): UsageLimitAccount },
+): DiscoverableProvider => {
+  const aliases = ["deepseek"];
+  const key = source
+    ? () => loadDshDeepSeekKey(runtime, source.configDir)
+    : () => loadDshDeepSeekKey(runtime, undefined, () => authSecret(runtime, aliases));
+  return {
+    ...createBalanceProvider(runtime, {
+      id: source ? source.account().harnessId : "deepseek",
+      name: "DeepSeek",
+      aliases,
+      key,
+      url: "https://api.deepseek.com/user/balance",
+      balance: (payload) => {
+        const balances = Array.isArray(payload.balance_infos) ? payload.balance_infos : [];
+        const selected = balances.map(objectValue).find((item) => item?.currency === "USD")
+          ?? balances.map(objectValue).find((item) => item?.currency === "CNY");
+        const amount = numberValue(selected?.total_balance);
+        return amount === null ? null : { amount, symbol: selected?.currency === "CNY" ? "¥" : "$" };
+      },
+    }),
+    ...(source ? { account: source.account } : {}),
+    // A key saved by a later sign-in is read at once, not after the backoff.
+    credentialFingerprint() {
+      const secret = key();
+      return secret ? createHash("sha256").update(secret).digest("hex") : null;
     },
-  });
+  };
+};
 
 const duration = (value: unknown, unit: unknown): number | null => {
   const amount = numberValue(value);
@@ -1412,7 +1402,7 @@ export const createStandardProviders = (runtime: QuotaRuntime): DiscoverableProv
   createCursorProvider(runtime),
   createCrof(runtime),
   createChutes(runtime),
-  createDeepSeek(runtime),
+  createDeepSeekProvider(runtime),
   createGoogle(runtime),
   createCopilot(runtime),
   createKilo(runtime),

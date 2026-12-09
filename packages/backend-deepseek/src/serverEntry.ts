@@ -197,6 +197,7 @@ export default function registerPackage(host: ServerPackageHost) {
         family: "deepseek",
         label: "DeepSeek",
         relay: { policy: "unsupported" },
+        limitsFamily: "deepseek",
         packageId: "backend-deepseek",
         storageDir: host.storageDir,
         deployment: host.deployment,

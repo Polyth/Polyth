@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  createHarnessAccountLimits,
+  createUsageLimitService,
   discoverQuotaProviders,
   listConfiguredQuotaProviders,
   mapProviderUsage,
@@ -603,6 +605,125 @@ test("Kilo Gateway reports Kilo Pass credits and falls back to the gateway balan
   assert.deepEqual(balance.windows.map((window) => [window.id, window.used, window.limit, window.unit]), [
     ["balance", 0, 4.25, "currency"],
   ]);
+});
+
+/** A fake DeepSeek balance API that records every request; files are an in-memory map. */
+const deepSeekDiscovery = (
+  files: Record<string, string>,
+  overrides: Pick<QuotaDiscoveryOptions, "env" | "readAuth"> = {},
+) => {
+  const requests: Array<[string, string]> = [];
+  const opts: QuotaDiscoveryOptions = {
+    readAuth: () => ({}),
+    env: { PATH: "" },
+    homedir: "/home/test",
+    readFile: (path) => {
+      const found = files[path];
+      if (found === undefined) throw Object.assign(new Error("missing"), { code: "ENOENT" });
+      return found;
+    },
+    fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+      requests.push([String(input), new Headers(init?.headers).get("authorization") ?? ""]);
+      return jsonResponse({
+        is_available: true,
+        balance_infos: [
+          { currency: "CNY", total_balance: "70.00" },
+          { currency: "USD", total_balance: "12.50" },
+        ],
+      });
+    }) as typeof fetch,
+    ...overrides,
+  };
+  return { opts, requests };
+};
+
+const BALANCE_URL = "https://api.deepseek.com/user/balance";
+
+test("DeepSeek reads the DeepSeek Harness sign-in from DSH_HOME/.env and reports the available balance", async () => {
+  const { opts, requests } = deepSeekDiscovery(
+    { "/data/dsh/.env": "# saved by sign-in\r\n\r\nOTHER=1\r\nexport DEEPSEEK_API_KEY=\"dsh-file-key\"\r\n" },
+    { env: { PATH: "", DSH_HOME: "/data/dsh" } },
+  );
+  const deepseek = provider(discoverQuotaProviders(opts), "deepseek");
+  const snapshot = await deepseek.fetch(new AbortController().signal);
+  assert.deepEqual(requests, [[BALANCE_URL, "Bearer dsh-file-key"]]);
+  assert.deepEqual(snapshot.windows.map((window) => [window.id, window.used, window.limit, window.unit]), [
+    ["credits_balance", 0, 12.5, "currency"],
+  ]);
+  assert.match(snapshot.windows[0]?.label ?? "", /\$12\.50 available/);
+  assert.ok(!JSON.stringify(snapshot).includes("dsh-file-key"));
+});
+
+test("DeepSeek prefers the environment, then ~/.dsh/.env, then the auth store", async () => {
+  const files = { "/home/test/.dsh/.env": "DEEPSEEK_API_KEY=home-key\n" };
+  const cases: Array<[Pick<QuotaDiscoveryOptions, "env" | "readAuth">, string]> = [
+    [{ readAuth: () => ({ deepseek: { key: "store-key" } }), env: { DEEPSEEK_API_KEY: "env-key" } }, "env-key"],
+    [{ readAuth: () => ({ deepseek: { key: "store-key" } }) }, "store-key"],
+    [{ env: { DEEPSEEK_API_KEY: "env-key" } }, "env-key"],
+    [{ env: { DEEPSEEK_API_KEY: "", DSH_HOME: " " } }, "home-key"],
+  ];
+  for (const [overrides, key] of cases) {
+    const { opts, requests } = deepSeekDiscovery(files, overrides);
+    await provider(discoverQuotaProviders(opts), "deepseek").fetch(new AbortController().signal);
+    assert.deepEqual(requests, [[BALANCE_URL, `Bearer ${key}`]]);
+  }
+});
+
+test("DeepSeek is not configured without a store key, environment key or .env key", () => {
+  for (const files of [{}, { "/home/test/.dsh/.env": "# DEEPSEEK_API_KEY=commented\nDEEPSEEK_API_KEY=\n" }] as Record<string, string>[]) {
+    const { opts } = deepSeekDiscovery(files);
+    assert.ok(!listConfiguredQuotaProviders(opts).includes("deepseek"));
+  }
+});
+
+test("DeepSeek never sends a custom gateway's key to api.deepseek.com", () => {
+  const gateway = "https://gateway.example/v1";
+  const fromEnv = deepSeekDiscovery({}, { env: { DEEPSEEK_API_KEY: "gateway-key", DEEPSEEK_BASE_URL: gateway } });
+  assert.ok(!listConfiguredQuotaProviders(fromEnv.opts).includes("deepseek"));
+  const fromFile = deepSeekDiscovery({
+    "/home/test/.dsh/.env": `DEEPSEEK_API_KEY=gateway-key\nDEEPSEEK_BASE_URL=${gateway}\n`,
+  });
+  assert.ok(!listConfiguredQuotaProviders(fromFile.opts).includes("deepseek"));
+  const official = deepSeekDiscovery({}, {
+    env: { DEEPSEEK_API_KEY: "env-key", DEEPSEEK_BASE_URL: "https://api.deepseek.com/v1" },
+  });
+  assert.ok(listConfiguredQuotaProviders(official.opts).includes("deepseek"));
+});
+
+test("an added DeepSeek account reports its own balance from its own .env only", async () => {
+  const files: Record<string, string> = {
+    "/home/test/.dsh/.env": "DEEPSEEK_API_KEY=home-key\n",
+    "/data/deepseek-accounts/work/.env": "DEEPSEEK_API_KEY=work-key\n",
+  };
+  const { opts, requests } = deepSeekDiscovery(files, {
+    readAuth: () => ({ deepseek: { key: "store-key" } }),
+    env: { DEEPSEEK_API_KEY: "env-key" },
+  });
+  const limits = createUsageLimitService({ jitterMs: 0 });
+  createHarnessAccountLimits({
+    limits,
+    harnesses: () => ["work", "empty"].map((name) => ({
+      descriptor: { id: `deepseek-${name}`, name: "DeepSeek", integration: "test", priority: 0, accountLabel: name },
+      probe: async () => ({ harnessId: `deepseek-${name}`, installed: true, healthy: true, authenticated: "unknown" as const }),
+      createRuntime: async () => { throw new Error("not used"); },
+      limitsAccount: () => ({ family: "deepseek", configDir: `/data/deepseek-accounts/${name}` }),
+    })),
+    reserved: new Set(),
+    discovery: opts,
+  }).reconcile();
+  assert.deepEqual(limits.providerIds(), ["deepseek-work", "deepseek-empty"]);
+
+  const work = await limits.refresh("deepseek-work");
+  assert.deepEqual(requests, [[BALANCE_URL, "Bearer work-key"]]);
+  assert.equal(work.providerId, "deepseek-work");
+  assert.deepEqual(work.account, { family: "deepseek", harnessId: "deepseek-work", label: "work" });
+  assert.deepEqual(work.windows, []);
+  assert.deepEqual(work.balances.map((balance) => balance.id), ["credits_balance"]);
+
+  // An account without its own key never borrows the default login.
+  const empty = await limits.refresh("deepseek-empty");
+  assert.equal(requests.length, 1);
+  assert.match(empty.error?.message ?? "", /not configured/);
 });
 
 test("Kimi Code Global and CN keep their regional hosts and keys", async () => {
