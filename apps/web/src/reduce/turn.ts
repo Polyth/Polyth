@@ -83,9 +83,16 @@ export function reduceTurn(model: RenderModel, ev: SessionEvent, { d }: ReduceCo
         }
         if (retry) markProviderNotice(model, t.startedAt);
       } else {
-        // Unmatched stop (copied/partial log): no startedAt, so no duration.
+        // Unmatched stop: a partial log, or a long turn whose turn/started lies
+        // before the loaded tail. The server copies the turn's identity onto
+        // its stop; an older log has none, so no model and no duration.
+        const startedAt = num(d, "startedAt");
+        const stopModel = obj(d, "model") as ModelRef | undefined;
         model.turn = {
           turnId: str(d, "turnId") ?? "", status, reason, error: str(d, "error"), stoppedAt: ev.time,
+          ...(stopModel ? { model: stopModel } : {}),
+          ...(str(d, "harnessId") ? { harnessId: str(d, "harnessId") } : {}),
+          ...(startedAt !== undefined && startedAt <= ev.time ? { startedAt } : {}),
           ...(limit ? { limit, providerLimited: true as const } : {}),
           ...(str(d, "code") === "context-full" ? { contextFull: true as const } : {}),
         };

@@ -2072,6 +2072,10 @@ export function createSessionService(deps: {
     /** The open turn's id as `openTurnFromEvents` reads it: absent when no
      *  turn is open or its turn/started carried no usable id. */
     openTurnId?: string;
+    /** The open turn's identity from its turn/started, copied onto its
+     *  turn/stopped: a client that loads only the tail of a long turn still
+     *  labels the answer with the model that ran it and the turn's duration. */
+    openTurnStart?: { model?: JsonObject; harnessId?: string; startedAt: number };
     // Facts a send and a turn end read on every call. Each mirrors a fold
     // over the whole log (named on the field), so those paths need no replay.
     /** Newest user/message of any kind (`lastUserMessage`). */
@@ -2257,6 +2261,13 @@ export function createSessionService(deps: {
           facts.turnOpen = true;
           facts.turnBoundarySeq = ev.seq;
           facts.openTurnId = typeof data.turnId === "string" && data.turnId ? data.turnId : undefined;
+          facts.openTurnStart = {
+            ...(data.model && typeof data.model === "object" && !Array.isArray(data.model)
+              ? { model: data.model as JsonObject }
+              : {}),
+            ...(typeof data.harnessId === "string" && data.harnessId ? { harnessId: data.harnessId } : {}),
+            startedAt: ev.time,
+          };
           facts.turnContextFree = facts.lastUserContextFree;
           if (!facts.lastUserContextFree) facts.contextTurnStarted = true;
           facts.abortPause = false;
@@ -2274,6 +2285,7 @@ export function createSessionService(deps: {
           facts.turnOpen = false;
           facts.turnBoundarySeq = ev.seq;
           facts.openTurnId = undefined;
+          facts.openTurnStart = undefined;
           break;
         }
         case "session/rewound": {
@@ -5988,7 +6000,13 @@ export function createSessionService(deps: {
         }
         // Whichever leg reports the stop (the runtime, Stop's local fallback,
         // reconciliation), Pause's abort request makes it a paused one.
-        const pausing = effectiveReason === "aborted" && (await logFacts(sessionId)).abortPause;
+        const stopFacts = await logFacts(sessionId);
+        const pausing = effectiveReason === "aborted" && stopFacts.abortPause;
+        const stoppedTurnId = ev.turnId ?? lastTurnId.get(sessionId) ?? ev.type;
+        // Copied before the next await: the cache entry is mutated by later folds.
+        const turnStart = stopFacts.openTurnStart && stopFacts.openTurnId === stoppedTurnId
+          ? { ...stopFacts.openTurnStart }
+          : undefined;
         // Background work the child still has when its turn completes, frozen
         // into the terminal fact: a parent's wake text is derived from it and
         // must replay identically on retry, whatever the child does later.
@@ -5996,8 +6014,11 @@ export function createSessionService(deps: {
           ? liveBackgroundWork((await store.projection(sessionId)) ?? {})
           : undefined;
         const stopped = await persist(sessionId, "turn/stopped", {
-          turnId: ev.turnId ?? lastTurnId.get(sessionId) ?? ev.type,
+          turnId: stoppedTurnId,
           reason: effectiveReason,
+          ...(turnStart?.model ? { model: turnStart.model } : {}),
+          ...(turnStart?.harnessId ? { harnessId: turnStart.harnessId } : {}),
+          ...(turnStart ? { startedAt: turnStart.startedAt } : {}),
           ...(ev.error ? { error: ev.error } : {}),
           ...(ev.code ? { code: ev.code } : {}),
           ...(retry ? { retry: retry as unknown as JsonObject } : {}),

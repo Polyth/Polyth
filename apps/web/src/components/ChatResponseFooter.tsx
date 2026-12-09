@@ -131,7 +131,10 @@ export default function ChatResponseFooter({
   const viaAccount = m.viaAccount ?? turn?.viaAccount;
   const presentation = resolveModelPresentation(modelRef, models, harnessId);
   const descriptor = presentation.descriptor;
-  const modelName = presentation.name;
+  // No model is recorded for this answer (an older log whose turn started
+  // before the loaded tail): name none rather than the resolver's "Auto",
+  // which reads as a model that never ran.
+  const modelName = modelRef ? presentation.name : null;
   const agent = (turn?.agent ?? m.agent ?? sessionAgent ?? tr("composer.build")).replace(/[-_]+/g, " ");
   const agentName = agent ? agent[0]!.toUpperCase() + agent.slice(1) : tr("composer.build");
   const wholeTurnDuration = turnDurationMs(turn ?? null);
@@ -306,7 +309,7 @@ export default function ChatResponseFooter({
       setMetadataOpen((open) => !open);
     }, { pressed: metadataOpen, expanded: metadataOpen }),
     action("image", tr("timeline.saveAsImage"), () => {
-      const ok = downloadAnswerImage(m.text, modelName);
+      const ok = downloadAnswerImage(m.text, modelName ?? "Polyth");
       if (ok) showConfirmation("image");
       announce?.(
         ok ? tr("timeline.answerImageSaved") : tr("timeline.couldnTSaveAnswerImage"),
@@ -345,7 +348,7 @@ export default function ChatResponseFooter({
           size="regular"
           className="chat-response-logo"
         />
-        <span className="chat-response-model ui-ellipsis" title={modelName}>{modelName}</span>
+        {modelName && <span className="chat-response-model ui-ellipsis" title={modelName}>{modelName}</span>}
         {viaAccount && (
           <span className="chat-response-account ui-ellipsis" title={tr("timeline.viaAccount", { name: viaAccount })}>
             ({viaAccount})
@@ -389,7 +392,7 @@ export default function ChatResponseFooter({
         restoreFocus={false}
       >
         <dl>
-          <dt>{tr("timeline.metaModel")}</dt><dd>{modelName}</dd>
+          {modelName && <><dt>{tr("timeline.metaModel")}</dt><dd>{modelName}</dd></>}
           {effort && <><dt>{tr("timeline.metaEffort")}</dt><dd>{effort}</dd></>}
           {harnessId && <><dt>{tr("timeline.metaHarness")}</dt><dd>{harnessId}</dd></>}
           {(m.profileId ?? turn?.profileId) && <><dt>{tr("timeline.metaProfile")}</dt><dd><code>{m.profileId ?? turn?.profileId}</code></dd></>}

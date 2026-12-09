@@ -504,6 +504,13 @@ the row of the harness that ran it (exact id, then `aliases`, then
 `claude-relay`), then a harness-less row. A row that only another harness lists
 may lend its model name but never its identity, so a Claude Code turn that
 reported `claude-opus-5-5` does not wear the Pi mark of Pi's row with that id.
+A finished answer is labelled with the model recorded for it (its message, then
+its turn), never the chat's current selection. The server copies the turn's
+`model`, `harnessId` and `startedAt` from its `turn/started` onto its
+`turn/stopped`, so a client holding only the tail of a long turn still names the
+model and the whole turn's duration. An answer with no recorded model (an older
+log whose start is outside the loaded tail) shows no model name, not the
+resolver's "Auto".
 
 #### OpenCode free auto-picks
 

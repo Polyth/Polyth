@@ -1882,6 +1882,27 @@ test("an unmatched copied stop yields no duration and inherited totals never lea
   assert.equal(turnFooterLine(working), null);
 });
 
+test("a tail window without the turn's start labels it from the identity its stop carries", () => {
+  // A long turn's turn/started lies before the loaded tail: the server copies
+  // the turn's model, harness and start onto turn/stopped.
+  const stop = ev("turn/stopped", {
+    turnId: "long",
+    reason: "completed",
+    model: { providerID: "opencode-go", modelID: "deepseek-v4.1-flash" },
+    harnessId: "pi",
+    startedAt: 1_000,
+  });
+  stop.time = 91_000;
+  const m = buildModel([ev("assistant/message", { partId: "p", text: "done" }), stop]);
+  assert.deepEqual(m.turn?.model, { providerID: "opencode-go", modelID: "deepseek-v4.1-flash" });
+  assert.equal(m.turn?.harnessId, "pi");
+  assert.equal(turnDurationMs(m.turn), 90_000);
+  // A start that would come after the stop is not trusted.
+  const skewed = ev("turn/stopped", { turnId: "x", reason: "completed", startedAt: 99_000 });
+  skewed.time = 91_000;
+  assert.equal(turnDurationMs(buildModel([skewed]).turn), null);
+});
+
 test("assistant completion time is the final assistant/message time, not the first chunk", () => {
   const chunk = ev("assistant/chunk", { partId: "pt", text: "he" });
   const fin = ev("assistant/message", { partId: "pt", text: "hello" });

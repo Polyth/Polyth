@@ -458,14 +458,15 @@ test("idle reconciliation closes a turn whose terminal event was missed", async 
     createdAt: 1,
     updatedAt: 1,
   });
-  await store.append(sessionId, "turn/started", { turnId: "turn-missed" }, { ignorable: true });
+  const started = await store.append(sessionId, "turn/started", { turnId: "turn-missed" }, { ignorable: true });
 
   await sessions.activate!(sessionId);
 
   assert.equal((await store.projection(sessionId))?.status, "idle");
   const stops = (await store.events(sessionId)).filter((event) => event.type === "turn/stopped");
   assert.equal(stops.length, 1);
-  assert.deepEqual(stops[0]?.data, { turnId: "turn-missed", reason: "completed" });
+  // The stop carries its turn's start, so a tail-only client still times it.
+  assert.deepEqual(stops[0]?.data, { turnId: "turn-missed", reason: "completed", startedAt: started.time });
   await store.close();
 });
 
