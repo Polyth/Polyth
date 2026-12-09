@@ -8,11 +8,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { REMOTE_CAPABILITY, type AuthPrincipal } from "@polyth/contracts";
 import type { JoinedSpace, JoinedSpacesService } from "@polyth/plugins";
 import { createHttpHandler, createPublicHttpServer } from "../src/http.ts";
 import { spaceRoutes } from "../src/routes/spaces.ts";
 import { spaceCookieHeader } from "../src/spaces.ts";
-import { joinedSpaceRoute } from "../src/joinedSpaceRouting.ts";
+import { joinedSpaceRoute, mayUseJoinedSpaces } from "../src/joinedSpaceRouting.ts";
 import { CORE_REMOTE_ACCESS } from "../src/remotePolicy.ts";
 import { testTenancy } from "./support/spaces.ts";
 
@@ -116,6 +117,24 @@ test("routing: the person's own things stay, this computer's secrets are refused
     { owner: "pkg", policy: { routeScopes: ["pkg"], http: [{ methods: ["GET"], path: "/api/package-assets/*", capability: "core.sessions.read", mutation: false }] } as never },
   ]), "local");
   assert.equal(joinedSpaceRoute("GET", "/api/plugins", policies), "local");
+});
+
+test("the person here and their full-access phone open joined Spaces; grant-bound devices, tokens and services do not", () => {
+  const device = (grants: string[], extra: Partial<AuthPrincipal> = {}): AuthPrincipal => ({
+    kind: "paired-device", deviceId: "d", deviceEndpointId: "e", connectionId: "c",
+    transport: "direct", grants, grantRevision: 1, ...extra,
+  } as AuthPrincipal);
+  assert.equal(mayUseJoinedSpaces({ kind: "ui-session" } as AuthPrincipal), true);
+  assert.equal(mayUseJoinedSpaces({ kind: "local-user", trustedLoopback: true } as AuthPrincipal), true);
+  assert.equal(mayUseJoinedSpaces(device([REMOTE_CAPABILITY.deviceFullAccess])), true, "the person's own phone");
+  assert.equal(mayUseJoinedSpaces(device([REMOTE_CAPABILITY.coreSessionsRead, REMOTE_CAPABILITY.coreNotificationsRead])), false);
+  assert.equal(
+    mayUseJoinedSpaces(device([REMOTE_CAPABILITY.deviceFullAccess], { accountGrants: [REMOTE_CAPABILITY.coreSessionsRead] } as Partial<AuthPrincipal>)),
+    false,
+    "a guarded account's ceiling binds its devices",
+  );
+  assert.equal(mayUseJoinedSpaces({ kind: "access-token", tokenId: "t" } as unknown as AuthPrincipal), false);
+  assert.equal(mayUseJoinedSpaces({ kind: "internal-service", serviceId: "s" } as unknown as AuthPrincipal), false);
 });
 
 test("a joined Space's requests go to the Link service; local ones resolve in the person's own Space", async () => {

@@ -419,6 +419,18 @@ moved on. The same person and device in another Space keeps its own row.
 Duplicates a server stored before this rule go when it next starts (the
 token's most recently updated owner stays).
 
+A registration belongs to one Space, and the server pushes a Space's notices
+only to devices registered in it. The phone shows one Space at a time, so the
+page registers the same token in each of the person's other Spaces on that
+server too (`X-Polyth-Space`, best effort, after the open Space's own
+registration), every time it registers. A chat in a Space the person joined
+reaches the phone without that Space ever being opened there, and a Space
+joined later is covered from the next return to the foreground. Each Space
+checks membership and the device's notification grant itself. Turning push off
+on the phone removes the registration from every Space. Spaces joined on
+another server are not registered separately: their notices land in the
+person's own inbox here (`joinedSpace`).
+
 The server sends through [Polyth's push service](#polyths-push-service)
 (`https://push.polyth.app`), which holds the app's APNs key and Firebase
 account; a server whose owner placed the app's own APNs key sends iOS pushes
@@ -449,6 +461,15 @@ Where a tap goes depends on the page on screen:
   (`settlePendingOpen`), so a page that is loaded again in between (its
   process was ended in the background, the connection was rebuilt) claims it
   once more while it boots (`claimNativePushOpenAtBoot`).
+
+  A notice is kept in the inbox of the Space its chat belongs to. When the
+  Space open on the phone does not have the row, the page asks the person's
+  other Spaces on the server for it, each by name, and a found row moves the
+  phone into its Space and onto the chat (`switchSpace`); it is marked read in
+  the inbox that holds it. A notice from a Space joined on another server goes
+  the way the inbox takes it (`openNotificationRecord`,
+  `apps/web/src/notificationTarget.ts`). Boot restoration lands only on a chat
+  of the Space it restores; the other Space's chat opens after hydration.
 - **Everything else** (the app was not running, the hub or another server's
   page is on screen) returns to the bundled Connection Hub, which consumes the
   mapping and reconnects that saved server before the authenticated server

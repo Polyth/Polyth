@@ -465,7 +465,13 @@ dropped and the Space stays listed.
 - **Who.** Every account, for itself only. `/api/tunnel/joined/*` needs a
   signed-in session (or the verified loopback user) on public HTTP; paired
   devices, access tokens and internal services are refused, and the routes are
-  not in the paired-device table. Servers, pairing attempts and Space ids
+  not in the paired-device table. *Using* a joined Space (it is listed in
+  `/api/spaces`, can be activated, and its requests and `/ws` are forwarded)
+  is open to the person signed in here and to a paired device its owner gave
+  full access, without an account ceiling (`principalHasFullAccess`): the
+  person's own phone sees the Spaces they joined. A grant-bound device, a token
+  or an internal service is not (`mayUseJoinedSpaces`). The phone's identity
+  does not travel: the other server sees this server's device for the person. Servers, pairing attempts and Space ids
   (`rmt_` + hash of account, connection and remote Space) answer 404 to anyone
   else.
 - **Where.** Settings → Spaces: the package's `settings.spaces.sections`
