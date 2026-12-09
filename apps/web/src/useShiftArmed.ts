@@ -3,7 +3,8 @@ import { useSyncExternalStore } from "react";
 // One shared Shift-modifier store for every Shift+hover quick-action surface
 // (session rows, the new-chat hero, the right rail, the sidebar gear). Shift
 // is tracked at the window before any hover begins, so pressing Shift and
-// then pointing at a row still arms it; keyup or window blur disarms.
+// then pointing at a row still arms it; keyup or window blur disarms, and the
+// modifier state on every mouse event corrects a lost key event.
 let shiftKeyDown = false;
 let listening = false;
 /** In a text field Shift is mostly a capital letter or Shift+Enter, so it
@@ -20,10 +21,6 @@ export const ANY_COARSE_POINTER_QUERY = "(any-pointer: coarse)";
 
 const snapshot = (): boolean => shiftKeyDown;
 
-function shouldArmShift(key: string, editingText: boolean): boolean {
-  return key === "Shift" && !editingText;
-}
-
 /** Desktop Shift+hover customization needs a mouse-only pointer environment.
  *  Hybrid tablets (any-pointer:coarse + pointer:fine) and pure touch shells
  *  must not latch this mode from a virtual Shift key or stuck modifier. */
@@ -35,9 +32,9 @@ export function canArmShiftPointer(): boolean {
 
 function isTextEditing(target: EventTarget | null): boolean {
   const element = target && "closest" in target ? target as Element : document.activeElement;
-  return element?.closest(
+  return (element?.closest(
     "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], [data-composer-input]",
-  ) !== null;
+  ) ?? null) !== null;
 }
 
 // Chrome retroactively marks the pointer-focused element :focus-visible on
@@ -80,49 +77,87 @@ function setKeyDown(down: boolean): void {
   for (const notify of [...subscribers]) notify();
 }
 
-function disarmIfTouchPointer(event: Event): void {
-  if (event.type === "touchstart" || ("pointerType" in event && (event as PointerEvent).pointerType === "touch")) cancelPendingArm();
-  if (event.type === "touchstart") {
-    setKeyDown(false);
+/** Another key was pressed during this Shift hold (Shift+letter, Shift+Tab):
+ *  the hold is typing or navigation, so a mouse move with Shift still held
+ *  must not re-arm it. Cleared once Shift is seen released. */
+let holdSuppressed = false;
+
+function disarm(): void {
+  cancelPendingArm();
+  holdSuppressed = false;
+  setKeyDown(false);
+}
+
+/** Start a bare-Shift hold: at once, or after the text-field hold. */
+function beginHold(textEditing: boolean): void {
+  if (!textEditing) {
+    setKeyDown(true);
     return;
   }
-  if ("pointerType" in event && (event as PointerEvent).pointerType === "touch") {
-    setKeyDown(false);
+  setKeyDown(false);
+  pendingArm = setTimeout(() => {
+    pendingArm = null;
+    setKeyDown(true);
+  }, SHIFT_HOLD_IN_TEXT_MS);
+}
+
+/** Keyboard events alone are not a reliable picture of the Shift key: a key
+ *  pressed while focus sits in an iframe (a package sandbox, a ```page block,
+ *  a PDF preview) or in another window never reaches this document, and a
+ *  keyup can be lost the same way, leaving the mode stuck on. Every mouse
+ *  event carries the real modifier state, so the pointer reconciles it: Shift
+ *  seen released disarms, Shift seen held alone arms (still through the
+ *  text-field hold, and not after another key turned the hold into typing). */
+function syncFromPointer(event: PointerEvent): void {
+  if (event.pointerType === "touch") {
+    disarm();
+    return;
   }
+  if (!event.shiftKey) {
+    holdSuppressed = false;
+    if (shiftKeyDown || pendingArm !== null) disarm();
+    return;
+  }
+  if (shiftKeyDown || pendingArm !== null || holdSuppressed) return;
+  if (event.pointerType !== "mouse" || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (!canArmShiftPointer()) return;
+  beginHold(isTextEditing(null));
 }
 
 function ensureListeners(): void {
   if (listening || typeof window === "undefined") return;
   listening = true;
+  // Capture phase: a component that stops a key event's propagation (a
+  // picker field, the terminal search, an editor) must not hide Shift from
+  // this store, or a swallowed keyup leaves the mode stuck on.
   window.addEventListener("keydown", (event) => {
     // A held Shift auto-repeats on some platforms; a repeat keeps the hold.
     if (event.key === "Shift" && event.repeat && (pendingArm !== null || shiftKeyDown)) return;
     cancelPendingArm();
+    if (event.key !== "Shift") {
+      holdSuppressed = event.shiftKey;
+      setKeyDown(false);
+      return;
+    }
+    holdSuppressed = false;
     if (!canArmShiftPointer()) {
       setKeyDown(false);
       return;
     }
-    if (event.key === "Shift" && isTextEditing(event.target)) {
-      setKeyDown(false);
-      pendingArm = setTimeout(() => {
-        pendingArm = null;
-        setKeyDown(true);
-      }, SHIFT_HOLD_IN_TEXT_MS);
-      return;
-    }
-    setKeyDown(shouldArmShift(event.key, isTextEditing(event.target)));
-  });
+    beginHold(isTextEditing(event.target));
+  }, true);
   window.addEventListener("keyup", (event) => {
     if (event.key !== "Shift") return;
-    cancelPendingArm();
-    setKeyDown(false);
+    disarm();
+  }, true);
+  window.addEventListener("blur", disarm);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") disarm();
   });
-  window.addEventListener("blur", () => {
-    cancelPendingArm();
-    setKeyDown(false);
-  });
-  window.addEventListener("pointerdown", disarmIfTouchPointer);
-  window.addEventListener("touchstart", disarmIfTouchPointer);
+  for (const type of ["pointermove", "pointerover", "pointerdown"] as const) {
+    window.addEventListener(type, syncFromPointer, { capture: true, passive: true });
+  }
+  window.addEventListener("touchstart", disarm, { capture: true, passive: true });
   if (typeof window.matchMedia === "function") {
     for (const query of [SHIFT_MOUSE_POINTER_QUERY, ANY_COARSE_POINTER_QUERY]) {
       const list = window.matchMedia(query);

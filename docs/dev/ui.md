@@ -1851,7 +1851,13 @@ mouse (`useShiftArmed.ts`, which raises `body[data-shift-held]`). While a text
 field has focus, Shift is mostly a capital letter or Shift+Enter, so there it
 arms only after `SHIFT_HOLD_IN_TEXT_MS` (500 ms) held alone; any other key
 cancels the hold. Without that, the new chat — whose composer keeps focus —
-could never be customized with Shift (`customizeZones.test.ts`).
+could never be customized with Shift (`customizeZones.test.ts`). Key events
+are read in the capture phase, so a component that stops propagation cannot
+hide them. They still miss a Shift pressed while focus is in an iframe or
+another window, and a lost keyup leaves the mode on. So every mouse event
+also reconciles the state from its `shiftKey`: released disarms, held alone
+arms (with the same text-field hold, and not after another key made the hold
+typing).
 
 One home per icon (`railPlacement.ts`): a capability launcher lives in exactly
 one place — the top rail (primary tier), the right rail (more tier) or one
