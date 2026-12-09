@@ -489,6 +489,14 @@ The opposite case, a harness that offers one model under several ids over time
 otherwise the one row that claims the alias, so a saved selection passes the
 server preflight and the adapter; the ACP adapter then applies the matched row's
 id. ACP profiles supply aliases through `AcpModelIdCodec.aliases`.
+An ACP agent announces its selection once per session instead of per turn, so
+the shared adapter publishes the model and thinking level a turn actually runs
+with `turn/started`: the applied row (an alias runs the row it names), or the
+session's current selection when the prompt names no model. An `auto`/`default`
+thought level means "the agent decides" and stays unnamed. Without that record
+every ACP turn (Cursor, DeepSeek, Copilot, Vibe…) would be labelled as the
+native Auto row in the live status line and the answer footer even while a
+concrete model ran.
 The answer footer, the live status line and subagent rows label a reported
 model through `resolveModelPresentation` (`packages/contracts/src/modelPresentation.ts`):
 the row of the harness that ran it (exact id, then `aliases`, then

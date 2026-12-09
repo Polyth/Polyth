@@ -8,7 +8,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import type { HarnessProbe } from "@polyth/contracts";
+import type { HarnessProbe, RuntimeEvent } from "@polyth/contracts";
 import { dedupeModelDescriptors } from "@polyth/contracts/model-context";
 import { acpModelDescriptors, parseSessionConfig } from "@polyth/backend-acp";
 import registerCursorPackage, { cursorModels } from "../src/serverEntry.ts";
@@ -16,6 +16,7 @@ import { createHarnessRegistry } from "@polyth/harness-runtime";
 import { serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { discoverAcpModels, invalidateAcpDiscovery } from "../../backend-acp/src/discovery.ts";
 import { createAcpRuntime } from "../../backend-acp/src/index.ts";
+import { resolveModelPresentation } from "@polyth/contracts/model-presentation";
 import { fakeRpc } from "../../harness-runtime/test/rpcPeer.ts";
 import { buildModelContextIndex, enrichModelsWithContext } from "../../models/src/contextCatalog.ts";
 import { cursorModelDiscoverySupport } from "../src/version.ts";
@@ -212,6 +213,39 @@ test("selecting a Cursor model drives set_model on the live session before the p
         f.calls.filter((call) => call.method === "session/set_model").map((call) => call.params),
         [{ sessionId: "native", modelId: "claude-4.5-sonnet" }],
     );
+});
+
+test("a Cursor turn publishes the model it runs, so the answer is never labelled Auto", async () => {
+    const f = fakeRpc();
+    f.handle(async (method) => {
+        if (method === "session/new") return legacySession;
+        if (method === "session/prompt") return { stopReason: "end_turn" };
+        return {};
+    });
+    const rt = createAcpRuntime(context, f.rpc, "cursor", {}, "Cursor");
+    const events: RuntimeEvent[] = [];
+    rt.onEvent((_sid, event) => events.push(event));
+    await rt.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, "create");
+    await rt.startTurnOperation!({
+        sessionId: "canonical",
+        text: "task",
+        model: { providerID: "cursor", modelID: "claude-4.5-sonnet" },
+    }, "submit");
+    const started = events.find((event) => event.type === "turn/started");
+    const reported = started?.type === "turn/started" ? started.model : undefined;
+    assert.deepEqual(reported, { providerID: "cursor", modelID: "claude-4.5-sonnet" });
+    // What the answer footer and the live status line then show: the row's own
+    // name instead of the "Auto" fallback for an unrecorded model.
+    const catalog = cursorModels({ models: [{ value: "claude-4.5-sonnet", name: "Claude 4.5 Sonnet" }] }) ?? [];
+    assert.equal(resolveModelPresentation(reported, catalog, "cursor").name, "Claude 4.5 Sonnet");
+    assert.equal(resolveModelPresentation(undefined, catalog, "cursor").name, "Auto");
+    // A turn that inherits the session's selection still names it.
+    events.length = 0;
+    await rt.startTurnOperation!({ sessionId: "canonical", text: "again" }, "submit-2");
+    const inherited = events.find((event) => event.type === "turn/started");
+    assert.deepEqual(inherited?.type === "turn/started" ? inherited.model : undefined,
+        { providerID: "cursor", modelID: "claude-4.5-sonnet" });
+    await rt.dispose();
 });
 
 test("the ACP runtime preserves discovered context metadata for the active model catalog", async () => {

@@ -8,8 +8,10 @@ export {
 } from "./discovery.ts";
 export {
     acpModelDescriptors,
+    acpTurnModelRef,
     applyConfigOptionUpdate,
     currentModelId,
+    currentThoughtLevel,
     explicitThoughtLevelReset,
     modelControl,
     nativeOptionValue,
@@ -23,7 +25,7 @@ import { randomUUID } from "node:crypto";
 import { open, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AgentRuntime, HarnessContext, HarnessDescriptor, HarnessProvider, JsonObject, ModelDescriptor, MutationOutcome, RateLimitRetryHint, RuntimeCommandDescriptor, RuntimeErrorCode, RuntimeEvent, RuntimeSnapshot } from "@polyth/contracts";
+import type { AgentRuntime, HarnessContext, HarnessDescriptor, HarnessProvider, JsonObject, ModelDescriptor, ModelRef, MutationOutcome, RateLimitRetryHint, RuntimeCommandDescriptor, RuntimeErrorCode, RuntimeEvent, RuntimeSnapshot } from "@polyth/contracts";
 import { createToolProgressThrottle } from "@polyth/contracts";
 import {
     acknowledgeCapabilityApplication,
@@ -48,6 +50,7 @@ export const isAcpStdioMcpServer = (server: AcpMcpServer): server is AcpStdioMcp
     typeof (server as { command?: unknown }).command === "string";
 import {
     acpModelDescriptors,
+    acpTurnModelRef,
     applyConfigOptionUpdate,
     currentModelId,
     explicitThoughtLevelReset,
@@ -447,6 +450,8 @@ export function createAcpRuntime(
     let sessionConfig: AcpSessionConfig = {};
     let desiredModelId: string | undefined;
     let desiredVariant: string | undefined;
+    /** The model the admitting turn runs, published with `turn/started`. */
+    let admittedModel: ModelRef | undefined;
     /** Model control failure must not erase an independent thought control. */
     let modelSelectionUnavailable = false;
     const thoughtDefaults = new Map<string, string>();
@@ -558,6 +563,7 @@ export function createAcpRuntime(
         const pendingAdmission = resolveAdmission;
         resolveAdmission = undefined;
         active = false;
+        admittedModel = undefined;
         connected = false;
         order++;
         if (pendingAdmission) {
@@ -614,7 +620,7 @@ export function createAcpRuntime(
         const done = resolveAdmission;
         resolveAdmission = undefined;
         accepted.push({ operationId: turnId, mutationKind: "turn-submit", receipt: turnId });
-        emit({ type: "turn/started", turnId });
+        emit({ type: "turn/started", turnId, ...(admittedModel ? { model: admittedModel } : {}) });
         done({ kind: "confirmed", value: { admissionId: turnId }, receipt: turnId });
     } };
     rpc.onClose(() => { connected = false; for (const cb of lifecycle)
@@ -1135,6 +1141,17 @@ export function createAcpRuntime(
                 desiredModelId = modelId;
                 desiredVariant = selection.variant;
             }
+            // ACP announces its model once per session, not per turn, so the
+            // canonical turn has to publish the one that actually runs: without
+            // it the live dock and the answer footer fall back to "Auto" for
+            // every ACP harness even while a concrete model and level are set.
+            admittedModel = acpTurnModelRef(harnessId, sessionConfig, request.model && desiredModelId
+                ? {
+                    providerID: request.model.providerID,
+                    modelID: desiredModelId,
+                    ...(desiredVariant ? { variant: desiredVariant } : {}),
+                }
+                : undefined);
             active = true;
             turnId = operationId;
             progressThrottle.clear();
@@ -1197,6 +1214,7 @@ export function createAcpRuntime(
                     if (!active || turnId !== operationId) return;
                     for (const event of extra) emit(event);
                     active = false;
+                    admittedModel = undefined;
                     order++;
                     const failed = result.stopReason === "cancelled" ? undefined : noticedFailure;
                     noticedFailure = undefined;
@@ -1239,6 +1257,7 @@ export function createAcpRuntime(
                             : rejected ? { kind: "rejected", code: "runtime-rejected", message: "ACP rejected the prompt" } : { kind: "unknown", operationId, message: "ACP response was lost" });
                     }
                     active = false;
+                    admittedModel = undefined;
                     order++;
                     // Once admission was observed, every failed prompt must
                     // close the canonical turn even when the native outcome is
