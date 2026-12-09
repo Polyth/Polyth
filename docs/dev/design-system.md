@@ -205,6 +205,12 @@ and every other motion keep playing. Browsers have no such signal.
   (`toolCallView.ts`, set on `executionPresentation().glyph`), named by what the
   step is; `components/ExecutionIcon.tsx` maps each glyph to one curated icon.
   Give a new tool its own glyph there instead of the generic wrench or package.
+  A shell command is drawn by what it runs (`shellCommandGlyph.ts`: `ls` a
+  folder, `curl` the web, `rm` a bin, `polyth-tools call <tool>` that tool's
+  glyph), seen through wrappers (`sudo`, `timeout`, `npx`, `bash -c`), `cd`
+  and pipelines; only the glyph changes, the row still reads as the command,
+  and a program it does not know keeps the terminal. Teach it a new program
+  there rather than in the row.
 - Domain identity assets stay: project icons (`assets/project-icons`),
   provider logos, the brand mark, and the legacy domain set in `src/icons.tsx`
   until its call sites migrate.

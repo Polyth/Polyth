@@ -44,6 +44,8 @@ export type ActionGlyph =
   | "shell" | "read" | "edit" | "create" | "delete" | "move" | "search"
   | "web" | "webSearch" | "browser" | "mcp" | "subagent" | "test" | "git"
   | "image" | "tool" | "code"
+  // what a shell command does (`shellCommandGlyph.ts`)
+  | "list" | "copy" | "build" | "container" | "database"
   // the agent's own books
   | "plan" | "planMode" | "ask" | "skill" | "think" | "loadTools"
   | "watch" | "stopTask" | "output" | "wakeUp" | "wait"
