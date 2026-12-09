@@ -5572,9 +5572,17 @@ host.surfaces.register({
     entirely (`swipeZoneInHost` returns `null`): the browser's gesture wins
     cleanly instead of two layers fighting for the same touch. A fine-pointer
     desktop browser keeps the tablet drawer's swipe (no competing system
-    gesture), and the installed Capacitor app keeps every swipe. This is a
-    capability decision (`isNativeMobile()` plus `(any-pointer: coarse)`), not
-    user-agent or device sniffing, and it is independent of the setting above.
+    gesture), and the installed Capacitor app keeps every swipe. The installed
+    app is recognised by its own signals, never by device sniffing: a live
+    Capacitor bridge (`isNativeMobile()`) or the `PolythMobile` token the app
+    appends to its WebView user agent (`installedPhoneApp`). The token is
+    needed on Android, where Capacitor exposes its bridge only to the bundled
+    `https://localhost` origin, so the shell loaded from the Polyth Link
+    loopback (`http://127.0.0.1:<port>`) reports the web platform. Without
+    the token every swipe was off in the Android app. The token is an unaudited
+    client claim, used only to keep swipes on. Together with
+    `(any-pointer: coarse)` this decides the host, independent of the setting
+    above.
   - *Session-row quick actions (phone Navigator):* a row reveals an icon tray
     per side — leading (swipe toward the inline end) and trailing (toward the
     inline start) — configured in General (`ui.rowSwipeLeading` default
