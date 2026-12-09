@@ -39,6 +39,7 @@ test("session retention can delete sessions and purge old or all archives", asyn
   const rows: SessionProjection[] = [
     { id: "old", projectId: "p", title: "old", status: "idle", createdAt: 1, updatedAt: now - 40 * DAY },
     { id: "old-archive", projectId: "p", title: "old archive", status: "archived", createdAt: 1, updatedAt: now - 40 * DAY },
+    { id: "pinned-archive", projectId: "p", title: "pinned archive", status: "archived", createdAt: 1, updatedAt: now - 40 * DAY, pinned: { position: 1 } },
     { id: "recent-archive", projectId: "p", title: "recent archive", status: "archived", createdAt: 1, updatedAt: now - DAY },
   ];
   const deleted: string[] = [];
@@ -66,7 +67,7 @@ test("session retention can delete sessions and purge old or all archives", asyn
   assert.deepEqual(deleted, ["old"]);
 
   await request("POST", "/api/session-retention", { target: "archives", days: 30 });
-  assert.deepEqual(deleted, ["old", "old-archive"]);
+  assert.deepEqual(deleted, ["old", "old-archive"], "a pinned archive is not a purge candidate");
 
   await request("POST", "/api/session-retention", { target: "archives", all: true });
   assert.deepEqual(deleted, ["old", "old-archive", "old-archive", "recent-archive"]);

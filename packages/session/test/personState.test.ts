@@ -65,6 +65,21 @@ test("drafts and pins are stored per person and only once chosen", async () => {
   } finally { await store.close(); }
 });
 
+test("anyone's pin is visible to cleanup that decides for a whole Space", async () => {
+  const store = tmpStore();
+  try {
+    await store.upsertProjection(proj("pinned"));
+    await store.upsertProjection(proj("unpinned"));
+    assert.deepEqual([...store.pinnedSessionIds(["pinned", "unpinned"])], []);
+    await store.setPersonPin("pinned", "usr_bea", { position: 2 });
+    // An explicit unpin is a choice, not a pin.
+    await store.setPersonPin("unpinned", "usr_ann", { position: 0 });
+    await store.setPersonPin("unpinned", "usr_ann", null);
+    assert.deepEqual([...store.pinnedSessionIds(["pinned", "unpinned"])], ["pinned"]);
+    assert.deepEqual([...store.pinnedSessionIds([])], []);
+  } finally { await store.close(); }
+});
+
 test("mention and mute state is per person, monotonic, and released with the session", async () => {
   const store = tmpStore();
   try {

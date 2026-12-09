@@ -935,11 +935,12 @@ const isBlankStartupRow = (p: SessionProjection): boolean =>
   !p.parentId && !p.historyImport && p.lastTurnAt == null
   && (p.status === "failed" || p.status === "unknown");
 
-/** Work no automatic cleanup may remove: the person's unsent draft, a checkout
- *  the chat owns, a package lifecycle. A row holding one is never a blank
- *  remnant, so no listing may hide it away. */
+/** Work no automatic cleanup may remove: the person's unsent draft, a pin, a
+ *  checkout the chat owns, a package lifecycle. A row holding one is never a
+ *  blank remnant, so no listing may hide it away. A pin that lives per person
+ *  is read separately by the caller (`store.pinnedSessionIds`). */
 const ownsStartupWork = (p: SessionProjection): boolean =>
-  Boolean(p.draft?.trim()) || Boolean(p.purpose) || Boolean(p.worktreePath) || Boolean(p.isolation)
+  Boolean(p.draft?.trim()) || Boolean(p.pinned) || Boolean(p.purpose) || Boolean(p.worktreePath) || Boolean(p.isolation)
   || Boolean(p.workspace?.repositories.some((repository) => repository.isolation));
 
 export function createSessionService(deps: {
@@ -2740,6 +2741,10 @@ export function createSessionService(deps: {
   ): Promise<boolean> => {
     const projection = await store.projection(childSessionId);
     if (!projection?.parentId || projection.status === "archived") return false;
+    // A pinned chat is one someone asked to come back to. Automatic settlement
+    // never takes it, whether the pin is the shared pre-v21 one or any
+    // person's own.
+    if (projection.pinned || store.pinnedSessionIds?.([childSessionId]).has(childSessionId)) return false;
     if (keptFailedDelegatedChildren.get(childSessionId) === projection.updatedAt) return false;
     // The user's "Delete failed startup sessions" choice is authoritative for
     // every automatic removal, including a never-prompted child.
@@ -16979,7 +16984,10 @@ export function createSessionService(deps: {
       // remain visible with their explicit failure/pending state; reads never
       // settle children.
       const rows = projections.filter((p): p is SessionProjection => Boolean(p));
-      const blank = rows.filter((p) => isBlankStartupRow(p) && !ownsStartupWork(p));
+      // A row holding nothing else may still be one somebody pinned: a pin keeps
+      // it visible (and the sweeps never delete it), so hiding it would strand it.
+      const pinnedByPerson = store.pinnedSessionIds?.(rows.map((row) => row.id));
+      const blank = rows.filter((p) => isBlankStartupRow(p) && !ownsStartupWork(p) && !pinnedByPerson?.has(p.id));
       const hidden = new Set<string>();
       for (const row of blank) {
         const allowed = deps.failedStartupCleanupAllowed

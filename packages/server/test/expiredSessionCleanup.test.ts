@@ -256,6 +256,7 @@ test("old archives are deleted only where the owner turned it on, as whole settl
     row("other-project", { status: "archived", projectId: "q", updatedAt: NOW - 40 * DAY }),
     row("pinned-archive", { status: "archived", updatedAt: NOW - 40 * DAY }),
     row("isolated-archive", { status: "archived", updatedAt: NOW - 40 * DAY, isolation: isolation() }),
+    row("shared-pin-archive", { status: "archived", updatedAt: NOW - 40 * DAY, pinned: { position: 0 } }),
     row("archived-parent", { status: "archived", updatedAt: NOW - 40 * DAY }),
     row("live-child", { parentId: "archived-parent", status: "idle", updatedAt: NOW - DAY }),
     row("archive-root", { status: "archived", updatedAt: NOW - 40 * DAY }),

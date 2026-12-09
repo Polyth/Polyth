@@ -3603,6 +3603,14 @@ export async function boot(opts: BootOptions = {}) {
     }
     return sessionsImpl.releaseArchivedCheckouts(sessionId, options);
   };
+  // Automatic cleanup decides for a whole Space, so it never looks at one
+  // member's view: a pin or a draft anyone left keeps a session whatever its
+  // age, because that state lives outside the shared projection row.
+  const keptByPeople = (spaceId: string, sessionIds: readonly string[]): ReadonlySet<string> =>
+    new Set([
+      ...sessionsKeptByPeople(sessionIds, sessionAccounts.members(spaceId), store.personStates),
+      ...(store.pinnedSessionIds?.(sessionIds) ?? []),
+    ]);
   const expiredSessionCleanup = startExpiredSessionCleanup({
     spaceIds: () => spaceGateway.store.allSpaces().map((space) => space.id),
     sessionsFor: (spaceId) => spaceServices(spaceGateway.resolveInternal(spaceId)).sessions,
@@ -3612,7 +3620,7 @@ export async function boot(opts: BootOptions = {}) {
       ...sessionAccounts,
       settingsProjectOf: (projectId) => projects.parentOfRoom(projectId) ?? projectId,
     }),
-    keep: (spaceId, sessionIds) => sessionsKeptByPeople(sessionIds, sessionAccounts.members(spaceId), store.personStates),
+    keep: (spaceId, sessionIds) => keptByPeople(spaceId, sessionIds),
     stopped: isShuttingDown,
   });
   const settingsRoute = settingsRoutes({
@@ -3663,6 +3671,7 @@ export async function boot(opts: BootOptions = {}) {
             const result = await sweepPristineSessions({
               sessions: spaceServices(spaceGateway.resolveInternal(space.id)).sessions,
               allowDelete: failedStartupCleanupAllowed,
+              keep: (sessionIds) => keptByPeople(space.id, sessionIds),
             });
             if (result.deleted.length > 0) {
               console.log(`[polyth] pristine session sweep removed ${result.deleted.length} empty session(s) in space ${space.id}`);

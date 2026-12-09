@@ -62,8 +62,9 @@ export function normalizedRetentionDays(days: number): number {
 }
 
 /** A person or a package still expects to come back to this session, however
- *  long it has been quiet. Age alone must never take it away. */
-function sessionStillInUse(session: SessionProjection): boolean {
+ *  long it has been quiet. Age alone must never take it away. Exported so every
+ *  cleanup — including an explicit "delete all archives" — reads one rule. */
+export function sessionStillInUse(session: SessionProjection): boolean {
   const background = session.backgroundWork;
   return session.status === "working"
     || session.status === "waiting"
@@ -150,7 +151,9 @@ export function sessionRetentionSummary(
   return { days: normalized, cutoff, eligible, checkouts };
 }
 
-/** Archived sessions become purge candidates based on their archive timestamp. */
+/** Archived sessions become purge candidates based on their archive timestamp.
+ *  A session still in use stays: a pin, a draft or a pause is someone's
+ *  promise to come back, and automatic cleanup must never break it. */
 export function archivedSessionRetentionSummary(
   sessions: readonly SessionProjection[],
   days: number,
@@ -159,6 +162,6 @@ export function archivedSessionRetentionSummary(
   const normalized = normalizedRetentionDays(days);
   const cutoff = now - normalized * 24 * 60 * 60_000;
   const eligible = sessions.filter((session) =>
-    session.status === "archived" && session.updatedAt <= cutoff);
+    session.status === "archived" && session.updatedAt <= cutoff && !sessionStillInUse(session));
   return { days: normalized, cutoff, eligible, checkouts: [] };
 }

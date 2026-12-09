@@ -14,7 +14,6 @@ import { createSessionService, type Broadcaster } from "../src/sessions.ts";
 import type { PermissionService } from "@polyth/permissions";
 
 import { after } from "node:test";
-import { rmSync } from "node:fs";
 
 const tempDirs: string[] = [];
 const tempDir = (prefix: string): string => {

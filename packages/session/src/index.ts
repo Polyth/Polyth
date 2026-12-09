@@ -93,7 +93,7 @@ const PROMPT_HISTORY_CHUNK = 32;
 export { redactContinuity } from "./continuity.ts";
 export type { ContinuityWorkspace } from "./continuity.ts";
 export type { SessionPersonState } from "@polyth/contracts";
-export { archivedSessionRetentionSummary, isPristineSessionLog, normalizedRetentionDays, sessionOwnsIsolatedCheckout, sessionRetentionSummary } from "./retention.ts";
+export { archivedSessionRetentionSummary, isPristineSessionLog, normalizedRetentionDays, sessionOwnsIsolatedCheckout, sessionRetentionSummary, sessionStillInUse } from "./retention.ts";
 export type { SessionRetentionOptions, SessionRetentionSummary } from "./retention.ts";
 
 /** Unresolved-request counters derived from durable events (never cached). */
@@ -570,6 +570,10 @@ export interface Store extends SessionPersistence {
   unreadFor(sessionIds: readonly string[], personId: string): Record<string, number>;
   /** Synchronous: each person's own draft, read cursor and pin (v21). */
   personStates(sessionIds: readonly string[], personId: string): Record<string, SessionPersonState>;
+  /** Synchronous: the ids among these that any person pinned. Automatic
+   *  cleanup decides for a whole Space, so it cannot scan `personStates` one
+   *  member at a time. */
+  pinnedSessionIds(sessionIds: readonly string[]): ReadonlySet<string>;
   /** Monotonic; returns whether that person's cursor moved. */
   setPersonReadCursor(sessionId: string, personId: string, seq: number): Promise<boolean>;
   /** An empty text records a clear; the stamp orders concurrent writers. */
@@ -4898,6 +4902,21 @@ export function createStore(dbPath: string): Store {
     return out;
   }
 
+  /** Every id among these that any person pinned. One indexed read, so cleanup
+   *  that decides for a whole Space does not scan member by member; an explicit
+   *  unpin (`pin_position` -1) is not a pin. */
+  function pinnedSessionIds(sessionIds: readonly string[]): ReadonlySet<string> {
+    const pinned = new Set<string>();
+    if (sessionIds.length === 0) return pinned;
+    const rows = prep(
+      `SELECT DISTINCT p.session_id AS sessionId
+       FROM session_person_state p JOIN json_each(?) s ON s.value = p.session_id
+       WHERE p.pin_position >= 0`,
+    ).all(JSON.stringify(sessionIds)) as Array<{ sessionId: string }>;
+    for (const row of rows) pinned.add(row.sessionId);
+    return pinned;
+  }
+
   function setPersonReadCursor(sessionId: string, personId: string, seq: number): Promise<boolean> {
     if (!personId || !Number.isSafeInteger(seq) || seq <= 0) return Promise.resolve(false);
     return Promise.resolve(transaction(() => {
@@ -5374,6 +5393,7 @@ export function createStore(dbPath: string): Store {
     setReadCursor,
     unreadFor,
     personStates,
+    pinnedSessionIds,
     setPersonReadCursor,
     savePersonDraft,
     setPersonPin,

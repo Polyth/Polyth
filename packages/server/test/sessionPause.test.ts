@@ -9,7 +9,6 @@ import type { PermissionService } from "@polyth/permissions";
 import { PAUSE_CONTINUE_PROMPT, createSessionService } from "../src/sessions.ts";
 
 import { after } from "node:test";
-import { rmSync } from "node:fs";
 
 const tempDirs: string[] = [];
 const tempDir = (prefix: string): string => {

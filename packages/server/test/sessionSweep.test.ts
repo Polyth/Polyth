@@ -162,3 +162,20 @@ test("sweep keeps every pristine session its owner chose not to auto-delete", as
   assert.deepEqual(sessions.removed, ["allowed"]);
   assert.deepEqual(asked.sort(), ["allowed", "kept-a", "kept-b"]);
 });
+
+test("a pinned chat is never pristine garbage, whether the pin is shared or a person's own", async () => {
+  const sessions = source({
+    rows: [
+      projection("shared-pin", { pinned: { position: 0 } }),
+      projection("person-pin"),
+      projection("unpinned"),
+    ],
+  });
+  const result = await sweepPristineSessions({
+    sessions,
+    now: () => NOW,
+    keep: (ids) => new Set(ids.filter((id) => id === "person-pin")),
+  });
+  assert.deepEqual(result.deleted, ["unpinned"]);
+  assert.deepEqual(sessions.removed, ["unpinned"]);
+});

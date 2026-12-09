@@ -4090,6 +4090,12 @@ export interface SessionPersistence {
   // -- each person's own view of a shared session (optional for fakes) --
   /** Synchronous: one person's draft, read cursor and pin per session. */
   personStates?(sessionIds: readonly string[], personId: string): Record<string, SessionPersonState>;
+  /** Synchronous: the ids among these that any person pinned (v21). A pin is a
+   *  promise to come back, so no automatic cleanup may take such a session;
+   *  readers that decide for the whole Space rather than for one person use
+   *  this instead of scanning `personStates` per member. Optional so fakes
+   *  remain valid. */
+  pinnedSessionIds?(sessionIds: readonly string[]): ReadonlySet<string>;
   /** Synchronous: one person's unread assistant messages per session. */
   unreadFor?(sessionIds: readonly string[], personId: string): Record<string, number>;
   setPersonReadCursor?(sessionId: string, personId: string, seq: number): Promise<boolean>;

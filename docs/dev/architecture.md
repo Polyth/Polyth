@@ -457,12 +457,15 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   worktree, isolation or package purpose are retained. Deletion carries the
   observed event/projection versions so a concurrent draft, queue or status
   change wins. Delegated children are excluded; their lifecycle belongs to the
-  parent's settlement path.
+  parent's settlement path. A pinned chat is never garbage: the shared row's
+  pre-v21 pin is read directly and the caller passes `keep` for pins that live
+  per person, the same rule every other cleanup follows.
 - The session list (`SessionService.list`, which feeds the navigator sync)
   hides a failed or uncertain startup row only while it is a blank remnant —
   no parent, no imported history, no admitted turn — and only while the owning
   account's "Delete failed startup sessions" allows removing it. A row that
-  still holds a draft, a checkout the chat owns or a package lifecycle is never
+  still holds a draft, a pin (the row's or, through `pinnedSessionIds`, any
+  person's own), a checkout the chat owns or a package lifecycle is never
   hidden: the startup sweep refuses to delete those, so listing them away would
   strand real work. Hidden is not deleted; nothing in the list removes data.
 - `failedStartupCleanup.ts` — every automatic removal of a failed or
@@ -473,7 +476,10 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   Space member to allow it; an unresolvable Space keeps the session. A
   delegated child whose delivered prompt ended in a recorded turn error
   (`turn/failed`, `turn/stopped` reason `error`, e.g. `rate-limited`) is never
-  auto-deleted. Forensics for a vanished session: `deletion_tombstones` and
+  auto-deleted. A pinned chat — the row's shared pre-v21 pin or any person's own
+  pin (`store.pinnedSessionIds`) — is never removed either; an orphaned
+delegated child is still settled to `failed`, but its chat stays. Forensics for
+  a vanished session: `deletion_tombstones` and
   `runtime_operations` rows with `mutation_kind` `session-delete`.
 - `expiredSessionCleanup.ts` — "Clean up automatically" (Settings → Projects →
   Cleanup), chosen by each person for each project and reaching only that
@@ -491,7 +497,10 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   `archiveDays` (only a project's own entry can turn it on; every deciding
   account must opt in, on the longest period; a tree with a live member, a pin,
   a draft, queued delivery, a change since the list, or an isolated checkout
-  while `skipIsolated` holds stays). Passes run 10 minutes after
+  while `skipIsolated` holds stays). A pin protects an archive too: an archived
+  chat still in use (pinned, drafted, paused — `sessionStillInUse` in
+  `retention.ts`) is never a purge candidate, and even "Delete all archives"
+  leaves it; the person unpins to remove one. Passes run 10 minutes after
   boot, hourly, and 30 seconds after a changed choice, one session at a time and
   paced. With nobody opted in, a pass ends before listing anything. Whose choice
   applies is resolved per session as in `failedStartupCleanup.ts`; a session with

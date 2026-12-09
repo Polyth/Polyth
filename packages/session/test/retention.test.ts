@@ -107,6 +107,19 @@ test("archived retention includes only old archived sessions", () => {
   assert.deepEqual(result.eligible.map((item) => item.id), ["old-archive"]);
 });
 
+test("archived retention never counts a pinned archive someone is coming back to", () => {
+  const now = 100 * DAY;
+  const old = now - 90 * DAY;
+  const result = archivedSessionRetentionSummary([
+    session("plain-archive", "archived", old),
+    { ...session("pinned-archive", "archived", old), pinned: { position: 1 } },
+    { ...session("drafted-archive", "archived", old), draft: "half a thought" },
+    { ...session("paused-archive", "archived", old), paused: { at: old } as SessionProjection["paused"] },
+  ], 30, now);
+
+  assert.deepEqual(result.eligible.map((item) => item.id), ["plain-archive"]);
+});
+
 const event = (type: string, data: Record<string, unknown> = {}): Pick<SessionEvent, "type" | "data"> =>
   ({ type, data }) as Pick<SessionEvent, "type" | "data">;
 
