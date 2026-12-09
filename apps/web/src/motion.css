@@ -8,8 +8,6 @@
   --chat-motion-surface: 240ms;
   --chat-motion-distance: 8px;
   --chat-motion-ease-out: cubic-bezier(0, 0, 0.2, 1);
-  /* A move that starts from rest: eases away and settles, no sudden drop. */
-  --chat-motion-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -34,14 +32,6 @@
 
   .stage-new[data-leaving="true"] .hero-body {
     opacity: 0;
-  }
-
-  /* A centred home composer glides to where the transcript's composer rests
-     (SessionHero measures --hero-dock-travel) while the body fades, inside the
-     same hold. On a phone it already rests there: the travel is 0. */
-  .stage-new[data-leaving="true"] .hero-dock {
-    transform: translate3d(0, var(--hero-dock-travel, 0px), 0);
-    transition: transform var(--chat-motion-surface) var(--chat-motion-ease-in-out);
   }
 
   /* The transcript's own arrival belongs to the host session reveal

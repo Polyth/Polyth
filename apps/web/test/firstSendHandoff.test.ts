@@ -52,44 +52,6 @@ test("the first-send hero dissolves before the transcript arrives", async () => 
   assert.match(css, /\[data-first-send\] > \.conversation-composer-dock/);
 });
 
-test("the home composer glides to the transcript's composer, and rests on the phone", async () => {
-  const surface = await read("../src/components/workspace/builtinSurfaces.tsx");
-  const motion = await read("../src/motion.css");
-  const styles = await read("../src/styles.css");
-
-  // The travel is measured when the hold starts: the stage's bottom minus the
-  // dock's, never negative, so a dock already at the bottom does not move.
-  assert.match(surface, /stage\.getBoundingClientRect\(\)\.bottom - dock\.getBoundingClientRect\(\)\.bottom/);
-  assert.match(surface, /setProperty\("--hero-dock-travel"/);
-  assert.match(surface, /<div ref=\{stageRef\} className="stage stage-new"/);
-
-  // A transform-only glide on an ease that starts from rest, inside the hold,
-  // and only where motion is allowed.
-  const block = motion.slice(motion.indexOf("@media (prefers-reduced-motion: no-preference)"));
-  assert.match(block, /\.stage-new\[data-leaving="true"\] \.hero-dock \{\s*transform: translate3d\(0, var\(--hero-dock-travel, 0px\), 0\);\s*transition: transform var\(--chat-motion-surface\) var\(--chat-motion-ease-in-out\);/);
-  assert.match(motion, /--chat-motion-surface: 240ms;/, "the glide ends inside the 260 ms hold");
-
-  // Without an on-screen keyboard the composer is lifted by a bottom inset on
-  // the hero, so its bottom edge is the anchor and a growing card grows
-  // upwards (never centred by the group's height, which would move the
-  // editor). The home dock has no bottom inset there, like the transcript's
-  // dock, so the glide lands on it exactly.
-  const wide = styles.indexOf(
-    "@media (min-width: 481px) and (min-height: 481px), (min-width: 481px) and (pointer: fine) {",
-    styles.indexOf("like the transcript's, so the glide ends on the transcript's composer"),
-  );
-  assert.ok(wide > 0, "the lifted home has its own media block");
-  const wideBlock = styles.slice(wide, styles.indexOf("\n}\n", wide));
-  assert.match(wideBlock, /\.stage-new \.hero \{ padding-block-end: min\(36dvh, max\(0px, 100dvh - 560px\)\); \}/);
-  assert.doesNotMatch(wideBlock, /justify-content: center/, "the group is never centred by its own height");
-  assert.match(wideBlock, /\.hero-dock \{ padding-block-end: 0; \}/);
-  assert.doesNotMatch(styles, /\.conversation-composer-dock \{[^}]*padding-bottom/, "the transcript's dock has no bottom inset on a wide shell");
-
-  // The empty state rests on the composer with a margin, so a tall board
-  // still scrolls to its top.
-  assert.match(styles, /\.hero-stage \{\s*--hero-zone-pad: var\(--space-3\);[\s\S]{0,200}?margin-block-start: auto;/);
-});
-
 test("the first-send prompt keeps its composer→timeline flight", async () => {
   const controller = await read("../src/chatMotion.ts");
 

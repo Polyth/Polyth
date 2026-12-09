@@ -75,12 +75,10 @@ import { resolveModelPresentation } from "@polyth/contracts/model-presentation";
 const NOOP_STARTER = (_starter: Starter): void => {};
 
 // The fresh-session screen is three zones — top navigation
-// (Header), a calm empty state with quick starters, and ONE interaction zone
-// (project/branch context + composer). Without an on-screen keyboard the empty
-// state and the composer stand together a little above the middle; on a phone
-// the composer is pinned above the keyboard and the empty state rests on it.
-// Project and branch never split the page between the headline and the
-// composer any more.
+// (Header), a calm centered empty state with quick starters, and ONE sticky
+// interaction zone (project/branch context + composer) pinned above the
+// keyboard. Project and branch never split the page between the headline and
+// the composer any more.
 function SessionHeroBody({ starterContext }: { starterContext: StarterContext }) {
   const projects = useStore((s) => s.projectRegistry.projects);
   const projectId = useStore(workspaceProjectId);
@@ -175,21 +173,8 @@ function SessionHeroBody({ starterContext }: { starterContext: StarterContext })
  *  body before the transcript replaces the surface, leaving the composer in
  *  its resting place instead of duplicating it. */
 function SessionHero({ starterContext, leaving = false }: { starterContext: StarterContext; leaving?: boolean }) {
-  // Where a centred composer leaves for on the first send: the transcript's
-  // composer rests at the bottom of the same stage, so the dock glides by the
-  // distance between its bottom and the stage's (motion.css). On a phone the
-  // dock already rests there, the distance is 0 and nothing moves.
-  const stageRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const stage = stageRef.current;
-    if (!leaving || !stage) return;
-    const dock = stage.querySelector<HTMLElement>(".hero-dock");
-    if (!dock) return;
-    const travel = Math.max(0, Math.round(stage.getBoundingClientRect().bottom - dock.getBoundingClientRect().bottom));
-    stage.style.setProperty("--hero-dock-travel", `${travel}px`);
-  }, [leaving]);
   return (
-    <div ref={stageRef} className="stage stage-new" data-leaving={leaving ? "true" : undefined}>
+    <div className="stage stage-new" data-leaving={leaving ? "true" : undefined}>
       <div className="hero">
         <SessionHeroBody starterContext={starterContext} />
         <div className="hero-dock">
