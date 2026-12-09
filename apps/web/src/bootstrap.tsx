@@ -48,6 +48,7 @@ import { exposeAreas } from "./widgets/areas.ts";
 import { installBuiltinAreas } from "./widgets/builtinAreas.ts";
 import { installCapabilityWidgets } from "./widgets/capabilityWidgets.tsx";
 import { installNotificationCentre } from "./components/NotificationCentre.tsx";
+import { installAccountRailWidget } from "./components/ShellDock.tsx";
 import { installRuntimeEpochBanner } from "./components/RuntimeEpochBanner.tsx";
 import { installDesktopIntegration, installDesktopWindowChrome } from "./desktop.tsx";
 import { exposeWidgets } from "./widgets/catalog.ts";
@@ -126,6 +127,7 @@ installStatusbarWidgets();
 installSystemWidgets();
 installCapabilityWidgets();
 installNotificationCentre();
+installAccountRailWidget();
 installRuntimeEpochBanner();
 installDesktopIntegration();
 // A Desktop second window has only its own caption-control bridge.

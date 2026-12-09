@@ -133,6 +133,9 @@ body[data-shell-layout="columns"][data-shell-bar="island"] .app > .header {
   border-radius: var(--radius-round);
 }
 .shell-island > .header-spacer { display: none; }
+/* With search, notifications and the account docked in a column, a bar
+   with no tools and no chat title has nothing to carry: no empty capsule. */
+.app > .header > .shell-island:not(:has(> :not(:empty, .header-spacer))) { display: none; }
 .app > .header > .shell-island :is(.header-left-cluster, .header-trailing-cluster) {
   flex: none;
   max-width: none;
@@ -481,17 +484,18 @@ body[data-shell-floating="true"]:is([data-shell-layout="columns"], [data-shell-l
 }
 
 /* ---- the navigator column: docked groups, account -------------------------- */
-/* The account at the foot of a rail is one tile: the avatar alone. */
-.shell-column-account.header-user-menu { flex: none; display: grid; place-items: center; }
-.shell-column-account .header-profile {
-  width: var(--rail-project-item, var(--control-h));
-  height: var(--rail-project-item, var(--control-h));
+/* The account at the foot of a rail, or as an item in one, is one tile: the
+   avatar alone, at the host's control height. */
+:is(.shell-column-account, .rail-account).header-user-menu { flex: none; display: grid; place-items: center; }
+:is(.shell-column-account, .rail-account) .header-profile {
+  width: var(--shell-control-h, var(--control-h));
+  height: var(--shell-control-h, var(--control-h));
   justify-content: center;
   padding: 0;
   border-radius: var(--radius-round);
 }
-.shell-column-account .header-profile b { display: none; }
-.shell-column-account .header-profile-avatar {
+:is(.shell-column-account, .rail-account) .header-profile b { display: none; }
+:is(.shell-column-account, .rail-account) .header-profile-avatar {
   width: var(--rail-icon-glyph-left, var(--icon-rail));
   height: var(--rail-icon-glyph-left, var(--icon-rail));
   min-width: calc(var(--control-h-sm) * 0.875);
@@ -570,14 +574,12 @@ body:is([data-shell-layout="columns"], [data-shell-layout="bare"]) .sidebar-proj
 .plugin-strip > .shell-dock--actions { margin-block-start: auto; padding-block-end: var(--space-1); }
 .plugin-strip > .shell-dock--tools { padding-block-start: var(--space-1); }
 /* The account travels with the actions: it closes the strip under them, in
-   the strip's tile size. */
+   the strip's tile size, and Edit mode's Undo/Done follow at that size. */
+.plugin-strip { --shell-control-h: var(--rail-icon-size-right, var(--control-h-sm)); }
 .plugin-strip > .shell-dock--actions:has(+ .shell-column-account) { padding-block-end: 0; }
 .plugin-strip > .shell-column-account { padding-block-end: var(--space-1); }
-.plugin-strip > .shell-column-account .header-profile {
-  width: var(--rail-icon-size-right, var(--control-h-sm));
-  height: var(--rail-icon-size-right, var(--control-h-sm));
-}
-.plugin-strip > .shell-column-account .header-profile-avatar {
+.plugin-strip > .shell-column-account .header-profile-avatar,
+.plugin-strip .rail-account .header-profile-avatar {
   width: var(--rail-icon-glyph-right, var(--icon-rail));
   height: var(--rail-icon-glyph-right, var(--icon-rail));
 }

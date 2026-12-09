@@ -91,6 +91,21 @@ test("the resolver gives every top-bar group one home per layout", () => {
   }
   // In the bar layouts no column hosts a group.
   assert.deepEqual(shellColumnGroups(columns, "end"), { tools: false, actions: false, account: false });
+  // Between the columns, search, notifications and the account may leave the
+  // bar for either column's foot, together; the tools stay in the bar, and
+  // the No-bar choice does not leak in.
+  for (const side of ["start", "end"] as const) {
+    const docked = resolveShellLayout({
+      ...prefs, shellLayout: "columns", shellBarActionsDock: side, shellActionsDock: "hidden", shellToolsDock: "start",
+    }, "wide");
+    assert.deepEqual([docked.layout, docked.tools, docked.actions, docked.account], ["columns", "bar", side, side]);
+    assert.deepEqual(shellColumnGroups(docked, side), { tools: false, actions: true, account: true });
+  }
+  assert.equal(UI_DEFAULTS.shellBarActionsDock, "bar", "the bar keeps them until the person moves them");
+  assert.equal(parseUiSettings(JSON.stringify({ shellBarActionsDock: "nowhere" })).shellBarActionsDock, "bar");
+  assert.equal(parseUiSettings(JSON.stringify({ shellBarActionsDock: "end" })).shellBarActionsDock, "end");
+  // Tablets keep their header whatever the wide window chose.
+  assert.equal(resolveShellLayout({ ...prefs, shellLayout: "columns", shellBarActionsDock: "end" }, "compact").account, "bar");
   // The full-height navigators start with their own controls: the Polyth mark
   // has no home outside the classic bar, in Columns as well as No bar.
   assert.equal(Object.hasOwn(columns, "brand"), false);

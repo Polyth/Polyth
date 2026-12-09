@@ -249,6 +249,7 @@ when the locale switches between LTR and RTL.
 | `--composer-max-input-height` | Font-scaled five-line composer input ceiling. |
 | `--package-window-header-h` | Shared compact package-window header height. |
 | `--package-window-resize-hit` | In-frame resize hit area; host-owned, never package-overridden. |
+| `--shell-control-h` | One control height per shell bar, set by the bar (not in `tokens.css`): `--control-h-sm` on the desktop top bar, `--tap` on the tablet bar (`.header.header-compact`), the rail tile in the navigator (`.sidebar`, `--rail-project-item`) and the launcher strip (`.plugin-strip`). Every control of that bar reads it — the drawer, the title capsule, the tablet tab group and tool group (their segments fill the group), the bar's edit pencil, the column account, Edit mode's Undo and Done — so none carries a size of its own. |
 | `--hit-min` | Density seam: extra hit-area floor. 0px on fine pointers; core raises it to `--tap` under coarse pointers. Use in `max()` with the control's visual size. |
 | `--nav-pill-air` | Navigator highlight pills (chat, agent and action rows; the phone row fill): the air between the pill edge and its first and last content, the same on both sides. Desktop pills reach it by growing outward into the list gutters, so content never moves. |
 | `--nav-tool-step` | Phone Navigator only (set on `.mobile-navigator`): width of the toolbar's inner tools: the full `--tap` floor, so each tool keeps a 44px box. Their glyphs are placed by ink (`--nav-tool-gap`), not centred in it. |
@@ -1064,7 +1065,9 @@ at ≥ 6.6:1.
 Settings → Appearance → Window (`WindowLayoutRows`: the **Columns** and **Top
 bar** rows) chooses whether the side columns run the full window height. The account preferences live in
 `uiPrefs.ts` (`shellLayout`, `shellBarStyle`, `floatingColumns`,
-`shellToolsDock`, `shellActionsDock`, `shellTitle`); `shellLayout.ts` resolves
+`shellToolsDock`, `shellActionsDock`, `shellTitle`, and `shellBarActionsDock`,
+which lets the `columns` bar hand search, notifications and the account to
+either column's foot); `shellLayout.ts` resolves
 them to the layout in effect, and `App` publishes it on `<body>` **for the wide
 shell only** — tablet and phone always resolve to `classic` and keep their
 headers:
@@ -1114,6 +1117,8 @@ and the absence of colour literals.
   `bare` does the same; its bar is only a quiet chat title line (and the Space
   switcher with several Spaces), and without either the workspace reaches the
   top.
+- An island with nothing left in it (no tools, no title, the actions docked in
+  a column) is not drawn at all, rather than as an empty capsule.
 - A docked group with nothing on it draws no bar, padding or seam, and the
   navigator row that carries it goes with it (`shellLayout.css`: an empty
   `.shell-dock`, a `.shell-dock--actions` without a launcher, an empty

@@ -544,6 +544,8 @@ body[data-shift-held] [data-shift-quiet]:focus-visible {
   .customize-zone > .zone-edit-button[aria-expanded="true"] {
     position: static;
   }
+  /* In the bar a finger gets the bar's control size, not the 24px desktop pencil. */
+  .header .customize-zone > .zone-edit-button { width: var(--shell-control-h); height: var(--shell-control-h); }
 }
 @media (hover: hover) and (pointer: fine) {
   body[data-shift-held] .customize-zone:hover [draggable="true"],
@@ -561,6 +563,20 @@ body[data-shift-held] [data-shift-quiet]:focus-visible {
 }
 @media (hover: none) and (min-width: 481px), (pointer: coarse) and (min-width: 481px) {
   body:not([data-ui-editing]) .zone-customize-trigger:not([aria-expanded="true"]) { display: none; }
+}
+/* Holding the top bar turns Edit mode on (editModeLongPress.ts): the hold
+   must not start a text selection or the system callout first. */
+@media (pointer: coarse) {
+  .header {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* iOS will not type into a field under user-select: none. */
+  .header :where(input, textarea, [contenteditable]:not([contenteditable="false"])) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
 }
 
 code {
@@ -648,6 +664,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   --rail-project-track: calc(49px * var(--rail-scale-left, 1));
   --rail-project-item: calc(36px * var(--rail-scale-left, 1));
   --rail-collapsed-item: calc(36px * var(--rail-scale-left, 1));
+  /* The navigator's account and Edit mode's Undo/Done stand at its tile. */
+  --shell-control-h: var(--rail-project-item);
   --rail-project-glyph-box: calc(28px * var(--rail-scale-left, 1));
   /* The compact drawer uses the same sheet-grade surface as mobile Workspace;
      the glass cascade below reads this value for both translucent and opaque
@@ -9677,11 +9695,8 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
 
   /* Header shelf: bounded fixed controls around one flexible title column. */
   .header { gap: 8px; padding: 0 10px; }
-  .header-drawer-btn, .narrow-panel-trigger { width: 44px; height: 44px; flex: none; }
-.header-drawer-btn,
-.narrow-panel-trigger {
-color: var(--text-dim);
-}
+  /* Icon boundaries at 3:1 in every bundled theme (muted misses in solar). */
+  .narrow-panel-trigger { width: var(--tap); height: var(--tap); flex: none; color: var(--text-dim); }
 
   .header-view-picker { flex: none; }
   .header-view-picker .picker-chip { height: 44px; max-width: 190px; }
@@ -9689,8 +9704,6 @@ color: var(--text-dim);
      theme (muted/dim tokens fall short in the light themes). */
   .header-view-picker .picker-chip-text { color: var(--text); }
   .header-view-picker .picker-pop { max-width: min(360px, calc(100vw - 2 * var(--screen-gutter))); }
-  /* Icon boundaries at 3:1 in every bundled theme (muted misses in solar). */
-  .header-drawer-btn, .narrow-panel-trigger { color: var(--text-dim); }
   
 
   /* Registered panel sheet: overlays the workspace above the status bar. */
@@ -11831,8 +11844,13 @@ min-height: var(--tap);
 .session-list-empty { padding: 10px 8px; font-size: var(--font-meta); }
 /* Chat header + metrics ---------------------------------------------------- */
 .header-chat { border-color: var(--chat-border); background: var(--chat-surface); }
-/* The drawer trigger is a ui/IconButton; this only sets its tint. */
-.ui-icon-btn.header-drawer-btn { color: var(--text-dim); }
+/* The drawer trigger is a ui/IconButton at the bar's control height, in the
+   3:1 icon ink (muted misses in solar). */
+.ui-icon-btn.header-drawer-btn {
+  width: var(--shell-control-h);
+  height: var(--shell-control-h);
+  color: var(--text-dim);
+}
 
 /* Conversation, command cards, workspace state --------------------------- */
 .app .workspace { background: transparent; }
@@ -12016,11 +12034,6 @@ min-height: var(--tap);
     padding: 0 7px;
     background: color-mix(in srgb, var(--chat-surface) 88%, transparent);
   }
-.header-chat .header-drawer-btn {
-width: 44px;
-    height: 44px;
-}
-
   .header-chat .header-spacer { display: none; }
   .timeline { --timeline-pad-top: 28px; --timeline-pad-bottom: 34px; padding-inline: 16px; gap: 20px; }
   .composer-chat { padding: 0 var(--screen-gutter) 14px; }
@@ -12163,6 +12176,7 @@ html[dir="rtl"] .projects-settings-path { text-align: start; }
 .mobile-shortcut-track {
   display: flex;
   align-items: center;
+  height: var(--shell-control-h);
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--material-glass-border);
@@ -12170,12 +12184,15 @@ html[dir="rtl"] .projects-settings-path { text-align: start; }
   background: var(--material-glass);
   box-shadow: var(--material-glass-highlight), var(--material-glass-shadow);
 }
+/* Each tool fills the group's height as a square, so the capsule is exactly
+   the bar's control height whatever its edge and inset. Its corner is every
+   bar icon's (`.header .ui-icon-btn`, which a theme style reshapes). */
 .header .mobile-shortcut-track > .ui-icon-btn.mobile-shortcut {
   flex: none;
-  width: var(--control-h);
-  height: var(--control-h);
+  width: auto;
+  height: 100%;
+  aspect-ratio: 1;
   border-color: transparent;
-  border-radius: var(--radius-control);
   background: none;
   box-shadow: none;
   color: var(--text-dim);
@@ -12228,24 +12245,6 @@ html[dir="rtl"] .projects-settings-path { text-align: start; }
     gap: var(--space-2);
     padding-inline: max(12px, var(--safe-left)) max(12px, var(--safe-right));
   }
-  .header-compact .desktop-session-status,
-  .header-chat .desktop-session-status {
-    position: relative;
-    inset: auto;
-    flex: 1 1 auto;
-    width: auto;
-    max-width: none;
-    min-width: 0;
-    z-index: auto;
-  }
-  .header-compact .desktop-session-status-trigger,
-  .header-chat .desktop-session-status-trigger {
-    width: 100%;
-    height: var(--tap);
-    padding-inline: var(--space-3) var(--space-2);
-  }
-  .header-compact .desktop-session-status-row,
-  .header-chat .desktop-session-status-row { --session-title-h: var(--tap); }
   .header-compact .header-trailing-cluster {
     flex: none;
     max-width: none;
@@ -12462,6 +12461,31 @@ color: var(--green);
 .app > .header {
   height: 56px; min-height: 56px; padding-inline: var(--space-3); gap: var(--space-2);
 }
+/* One control height per shell bar. The top bar's controls read
+   --shell-control-h: the small control height on desktop, a finger's --tap on
+   the tablet bar (set with the compact header), and the navigator and
+   launcher columns set it to their tile. Edit mode's Undo and Done
+   (EditModeDone in Header.tsx) take it wherever they stand, so they always
+   match the controls beside them. */
+:where(.header) { --shell-control-h: var(--control-h-sm); }
+.ui-icon-btn:is(.header-edit-undo, .header-edit-done) {
+  width: var(--shell-control-h, var(--control-h-sm));
+  height: var(--shell-control-h, var(--control-h-sm));
+}
+.ui-btn.header-edit-done {
+  position: relative;
+  min-height: 0;
+  height: var(--shell-control-h, var(--control-h-sm));
+}
+/* Done's box follows the bar; its reach stays a finger's, as IconButton's ::after gives Undo. */
+.ui-btn.header-edit-done::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: max(100%, var(--hit-min));
+  transform: translateY(-50%);
+}
 .header-left-cluster {
   position: relative;
   z-index: 3;
@@ -12547,13 +12571,19 @@ color: var(--green);
   );
   width: auto; max-width: var(--chat-measure); min-width: 0; z-index: 2;
 }
-.desktop-session-status-trigger { width: 100%; height: var(--control-h); max-width: 100%; padding-inline: var(--space-4); }
+.desktop-session-status-trigger { width: 100%; height: var(--shell-control-h); max-width: 100%; padding-inline: var(--space-4); }
 /* The capsule's height and corner, for the Space mark that sits in its
    leading cap (`.space-crumb--mark`): the same values the trigger's rules
    use. Every rule that sets the trigger's height sets `--session-title-h`
    on the row beside it, here and in shellLayout.css (pinned by
    spaces.test.ts); a theme or look that reshapes the capsule sets the corner. */
-.desktop-session-status-row { --session-title-h: var(--control-h); --session-title-radius: var(--radius-control); }
+.desktop-session-status-row { --session-title-h: var(--shell-control-h); --session-title-radius: var(--radius-control); }
+/* The tablet bar (Header.tsx `header-compact`, the compact and phone shell
+   modes): every control stands at a finger's reach, the title capsule
+   included. Its tab group fills that height and its segments fill the group. */
+.header.header-compact { --shell-control-h: var(--tap); }
+.header-compact .workspace-mode-switch { height: var(--shell-control-h); }
+.header-compact .workspace-mode-switch button { height: 100%; }
 .header-compact .desktop-session-status {
   position: relative;
   inset: auto;
@@ -12565,10 +12595,8 @@ color: var(--green);
 }
 .header-compact .desktop-session-status-trigger {
   width: 100%;
-  height: var(--tap);
   padding-inline: var(--space-2);
 }
-.header-compact .desktop-session-status-row { --session-title-h: var(--tap); }
 /* The Space mark (`.space-crumb--mark`, the trigger's previous sibling) sits
    inside the capsule's leading edge: the trigger keeps its slot clear. After
    every rule that sets the trigger's inline padding, so it holds in each. */

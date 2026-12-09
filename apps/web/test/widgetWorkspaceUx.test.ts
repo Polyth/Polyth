@@ -165,7 +165,10 @@ test("Edit workspace is a configurable capability pinned to the header profile m
   assert.match(sessionSurface, /function SessionSurface\(\) \{\s*return useWorkspaceContentMode\(\) === "chat" \? <SessionSplitHost focused=\{<ChatSessionSurface \/>\} \/> : <WidgetCanvas \/>;\s*\}/);
   assert.doesNotMatch(sessionSurface.slice(sessionSurface.indexOf("function ChatSessionSurface")), /return <WidgetCanvas/);
   assert.match(workspaceMode, /const WORKSPACE_EDITING_KEY = "polyth\.workspaceEditing\.v1"/);
-  assert.doesNotMatch(header, /tr\("common\.done"\)/);
+  // Done exists only as Edit mode's way out, drawn while the mode is on.
+  const editDone = header.slice(header.indexOf("export function EditModeDone("), header.indexOf("export function UserMenu("));
+  assert.match(editDone, /if \(!editing\) return null;/);
+  assert.doesNotMatch(header.replace(editDone, ""), /tr\("common\.done"\)/);
   assert.match(app, /document\.body\.dataset\.uiEditing = "true"/);
   assert.match(styles, /\.widget-drag\s*\{[^}]*display:\s*none/s);
   assert.match(styles, /\.widget-resize-handle\s*\{[^}]*display:\s*none/s);

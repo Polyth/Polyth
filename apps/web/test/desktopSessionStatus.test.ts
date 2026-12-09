@@ -18,7 +18,7 @@ test("desktop status shares the live chat column geometry", async () => {
   assert.match(styles, /\.desktop-session-status[^}]+--sidebar-inline-size[^}]+--workspace-pane-inline-size/);
   assert.match(styles, /\.desktop-session-status[^}]+--header-leading-inline-end[^}]+--header-trailing-inline-size/s);
   assert.match(styles, /\.desktop-session-status-row\s*\{[^}]*display: flex;[^}]*align-items: center;/s);
-  assert.match(styles, /\.header-chat \.desktop-session-status\s*\{[^}]*position: relative;[^}]*flex: 1 1 auto;/s);
+  assert.match(styles, /\.header-compact \.desktop-session-status\s*\{[^}]*position: relative;[^}]*flex: 1 1 auto;/s);
   assert.match(styles, /\.app > \.header\s*\{[^}]*--conversation-frame-inline-start:[^}]*--conversation-frame-inline-end:/s);
   assert.doesNotMatch(styles, /\.app > \.header\.header-chat\s*\{[^}]*--conversation-frame-inline-start:/s);
   assert.match(styles, /body\[data-chatwidth="wide"\]\s*\{\s*--chat-measure:\s*1180px;/);

@@ -21,8 +21,10 @@ import {
   useWorkspaceMode,
 } from "../widgets/workspaceMode.ts";
 import {
-  CompassIcon, EditIcon, GlobeIcon, IconButton, InfoIcon, LinkIcon, Menu, MenuIcon, ServerIcon, SessionIcon, SettingsIcon,
+  Button, CheckIcon, CompassIcon, EditIcon, GlobeIcon, IconButton, InfoIcon, LinkIcon, Menu, MenuIcon, ServerIcon, SessionIcon, SettingsIcon, UndoIcon,
 } from "./ui/index.ts";
+import { undoEditModeChange, useEditModeCanUndo } from "../editModeHistory.ts";
+import { useEditModeLongPress } from "./editModeLongPress.ts";
 import { SPACES_SECTIONS_SLOT, SPACES_SETTINGS_PAGE } from "./spaceMenu.tsx";
 import { onRemoteDesktopSurface } from "../desktopBridge.ts";
 import { canSwitchDesktopServer, switchDesktopServer } from "../nativeConnections.ts";
@@ -52,9 +54,11 @@ import {
   removeRailItem,
   topRailCapabilities,
 } from "../railPlacement.ts";
-import { useWidgetLayout } from "../widgets/widgetLayout.ts";
+import { ensureWidgets, useWidgetLayout } from "../widgets/widgetLayout.ts";
 import { useRailDragZone } from "../railDrag.ts";
-import { CAPABILITY_MIME } from "../dnd.ts";
+import { CAPABILITY_MIME, setDragCapability } from "../dnd.ts";
+import { ACCOUNT_RAIL_ITEM_ID, ACCOUNT_WIDGET_ID, useAccountInRail } from "../accountRailPresence.ts";
+import { listWidgets } from "../widgets/catalog.ts";
 import { isAutomaticSidebarRailApplied, useAutomaticSidebarRail, useSidebarLayout } from "../sidebarLayout.ts";
 import { useSessionSplitPresented } from "../sessionSplit.ts";
 import { useUiSettings } from "../uiPrefs.ts";
@@ -463,14 +467,59 @@ function ShellBrand({ className = "header-brand" }: { className?: string }) {
   );
 }
 
-export function UserMenu({ account, editing, className = "" }: {
+/** Edit mode is a state, so it shows its way out beside the account menu
+ *  that holds its switch (and, on tablet chat, where that menu is absent):
+ *  touch has no Shift to let go of. Undo steps back this session's changes
+ *  (editModeHistory.ts); it stays in place, disabled, until there is one, so
+ *  Done never shifts. A narrow rail gets a check button. */
+export function EditModeDone({ iconOnly = false }: { iconOnly?: boolean }) {
+  const editing = useWorkspaceMode() === "edit";
+  const canUndo = useEditModeCanUndo();
+  if (!editing) return null;
+  const finish = () => setWorkspaceEditing(false);
+  const undo = <IconButton className="header-edit-undo" icon={UndoIcon} variant="quiet" label={tr("header.editUndo")} disabled={!canUndo} onClick={() => { undoEditModeChange(); }} />;
+  if (iconOnly) {
+    return (
+      <>
+        {undo}
+        <IconButton className="header-edit-done" icon={CheckIcon} variant="quiet" label={tr("common.done")} onClick={finish} />
+      </>
+    );
+  }
+  return (
+    <>
+      {undo}
+      <Button variant="primary" size="md" className="header-edit-done" onClick={finish}>
+        {tr("common.done")}
+      </Button>
+    </>
+  );
+}
+
+/** Lift the account from its layout home onto a rail (a mouse drag, like
+ *  any rail icon): the rails take it as their `shell.account` item. */
+function liftAccountToRail(event: React.DragEvent<HTMLDivElement>): void {
+  const definition = listWidgets().find((widget) => widget.id === ACCOUNT_WIDGET_ID);
+  if (!definition) { event.preventDefault(); return; }
+  ensureWidgets([definition]);
+  setDragCapability(event.dataTransfer, ACCOUNT_RAIL_ITEM_ID);
+  event.dataTransfer.effectAllowed = "move";
+}
+
+export function UserMenu({ account, editing, className = "", railSource = false }: {
   account: ProfileAccount | null;
   editing: boolean;
   className?: string;
+  /** Its layout home: it can be dragged from there onto a rail. */
+  railSource?: boolean;
 }) {
   const canJoinServer = useSlotHasContent(SPACES_SECTIONS_SLOT);
   return (
-    <div className={`header-user-menu${className ? ` ${className}` : ""}`}>
+    <div
+      className={`header-user-menu${className ? ` ${className}` : ""}`}
+      draggable={railSource || undefined}
+      onDragStart={railSource ? liftAccountToRail : undefined}
+    >
       <Menu
         label={tr("header.userAndSystem")}
         align="end"
@@ -527,6 +576,8 @@ export default function Header() {
   // The GitHub account behind the avatar; a local account icon when GitHub is
   // unavailable or unsigned-in (profileAccount.ts).
   const account = useProfileAccount(project?.id ?? null);
+  // Put on a rail as its own item, the account leaves the bar.
+  const accountInRail = useAccountInRail();
 
   const mode = useShellMode();
   const compact = mode !== "wide";
@@ -562,6 +613,8 @@ export default function Header() {
   // bringing back the legacy compact bar.
   const windowControls = <SlotHost slot="app.window.controls" />;
   const showSessionStatus = (mode === "wide" || mode === "compact") && !splitPresented;
+  // Holding the bar with a finger turns Edit mode on (editModeLongPress.ts).
+  const editLongPress = useEditModeLongPress();
 
   const barContent = (
     <>
@@ -573,7 +626,8 @@ export default function Header() {
           <DesktopServerSwitcher />
         </div>
       )}
-      {shell.layout !== "bare" && !(compact && chatSurface) && <div ref={occupancy.leadingRef} className="header-left-cluster">
+      {/* Edit mode brings the view tabs (and their pencil) back to tablet chat. */}
+      {shell.layout !== "bare" && !(compact && chatSurface && workspaceMode !== "edit") && <div ref={occupancy.leadingRef} className="header-left-cluster">
         {shell.layout === "classic" && <ShellBrand />}
         <DesktopServerSwitcher />
         {/* Chat, Canvas and the workbench profiles, in the person's order;
@@ -610,7 +664,10 @@ export default function Header() {
           <HeaderActionsRail projectId={project?.id ?? null} sessionId={pageOpen ? null : scopedSessionId} workspaceMode={workspaceMode} />
         )}
         {compact && <MobileNavigationRail />}
-        {(!compact || !chatSurface) && shell.account === "bar" && <UserMenu account={account} editing={workspaceMode === "edit"} />}
+        {(!compact || !chatSurface) && shell.account === "bar" && !accountInRail && (
+          <UserMenu account={account} editing={workspaceMode === "edit"} railSource />
+        )}
+        {(shell.account === "bar" || compact) && <EditModeDone />}
       </div>}
     </>
   );
@@ -654,6 +711,7 @@ export default function Header() {
         // Between full-height columns the bar already starts after the
         // navigator, so the title's chat frame needs no sidebar offset.
         style={{ "--sidebar-inline-size": compact || fullHeight ? "0px" : `${sidebarLayout.collapsed || sidebarAutoRail ? 46 : sidebarLayout.width}px` } as React.CSSProperties}
+        {...editLongPress}
       >
         {island ? <div className="shell-island ui-glass-island">{barContent}</div> : barContent}
       </header>

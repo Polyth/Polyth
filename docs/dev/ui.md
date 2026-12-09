@@ -1876,9 +1876,16 @@ button, can be reordered, moved to another rail or hidden (a hidden launcher
 stays reachable from search, its shortcut and the rail editor's tiles).
 Right-rail panel buttons that are not capabilities (slot-contributed panels,
 `railPanelSurfaces`) reorder within the right rail and hide through a
-Technical placement under their id. The account menu beside the header rail
-is not a rail item: it holds Edit mode, Your account (Settings → Users, own
-account view), About, the tour and All settings, not a launcher.
+Technical placement under their id. The account menu (Edit mode, Your
+account, About, the tour, All settings) has a home the window layout gives it
+(the bar, or a column's foot: `shellLayout.ts`) and can also be one rail item,
+`shell.account` (`ShellDock.tsx`), hidden until the person drags it from that
+home (an HTML5 drag carrying `widget:shell.account`) or adds it from a rail
+editor. While a rail draws it, its home stands down; the home counts the
+mounted rail item (`accountRailPresence.ts`), not the layout record, so a rail
+the window does not draw (a collapsed or tree navigator, a tablet without the
+launcher strip) leaves the account at home and the menu is never out of reach.
+Edit mode's Undo/Done stay at the home.
 
 **Four draggable rails.** The top rail (left of the header), the right rail,
 the top-right header rail (`HeaderActionsRail` in `Header.tsx`, areas
@@ -1893,8 +1900,10 @@ tier icon or launcher widget — under its capability id, any other widget as
 move. Drag (long-press on touch) or Alt+Arrow reorders; dropping on another
 rail moves the item there through `commitRailZoneOrder`, which leaves the old
 home first. A rail accepts a widget only where its definition supports one of
-the rail's areas (`railWidgetFits`); Search and Settings support the top,
-right and Project rails; the header and Project rails accept any launchable
+the rail's areas (`railWidgetFits`); Search, Settings, History, the bell and
+the account support the header, top, right and Project rails. The bell
+arrives on a tier rail as its own widget, not as a Notifications tier icon,
+so it keeps its unread count; the header and Project rails accept any launchable
 capability whose launcher widget fits them. The Project rail stores its order
 as the `sidebar.rail` placement order. A header order is
 mapped onto its two areas with the fewest moves (`headerRailSlots`). The top
@@ -2079,7 +2088,8 @@ switch with a single drawn tab is omitted unless the person can bring hidden
 tabs back from it (`viewTabsRailMounted`): Edit mode, its editor open, or a
 held Shift while some tab is hidden. Settings → Appearance → Density and
 rails → *View tabs* opens the same editor (`ViewTabsSettingsButton`), the way
-back on touch, which has no pencil outside tablet Edit mode. Drag ids are
+back on touch, which has no pencil outside tablet Edit mode, and in the
+wide `bare` layout, which draws no tab rail at all. Drag ids are
 `tab:<id>`, so a tab never lands on a launcher rail. The tab group wraps its
 26px segments instead of taking `--control-h-sm`, so it is exactly as tall
 as the top rail's pill beside it in every style and a selected segment never
@@ -2090,7 +2100,34 @@ short of room, scrolls sideways from its start while the session title keeps
 240px.
 
 Edit mode reveals the pencils on touch tablets too (`min-width: 481px` with a
-coarse pointer); the transient Shift reveal stays mouse-only. Settings →
+coarse pointer; header pencils take a 40px target there); the transient Shift
+reveal stays mouse-only. Edit mode is one switch (`header.editMode`) in the
+account menu and, on the tablet bar, at the top of the More (⋯) menu, which
+is tablet chat's only way in since its bar has no account menu; the plain
+`workspace-edit` tool row is not repeated under More tools. Tablet chat in
+Edit mode brings back the brand and view tabs, so their pencil is reachable.
+While editing, **Done** (`EditModeDone`, `Header.tsx`) stands beside the
+account menu wherever the layout puts it (bar, navigator foot; a check
+button in a narrow rail) and on the tablet bar, and turns Edit mode off.
+**Undo** (`header.editUndo`) sits just before it, disabled until there is a
+step. Both stand at the height of the controls beside them, whichever bar
+hosts them (`--shell-control-h`, [styles](styles.md)); Done keeps a finger's
+reach through `::after` where that height is under `--tap`.
+Ctrl/Cmd+Z does what Undo does outside text fields. Undo's history
+(`editModeHistory.ts`) holds this editing session of one project: every
+local write of a shared presentation record
+(`subscribeProjectPresentationWrites`) keeps the raw records from before it,
+and Undo restores the last snapshot as an ordinary local edit that the
+stores re-read and that syncs (`restoreProjectPresentationSnapshot`). So it
+covers view tabs, rail buttons and placement, Canvas widgets and the
+Canvas/profile offers; leaving the mode or the project, or a change arriving
+from another device, tab or the shared-interface switch, starts it over. The
+new chat's touch edit mode (`HeroEditMode.tsx`, device-local hero board) and
+the phone Workspace (its own Undo) are outside it. On touch, holding the top
+bar for 550 ms — a tab, a tool or empty space, not a text field, open menu or
+pencil — turns Edit mode on (`editModeLongPress.ts`) and swallows the tap that
+ends the hold; coarse pointers get no text selection or callout in the bar.
+Settings →
 Appearance → Layout → Rail size and spacing → *Set each rail* → **Icon spacing** (`ui.railSpacing`, 0–20 px,
 default 6; records saved before the setting existed keep 4) publishes `--rail-gap`, the gap of the left, right and top rails;
 coarse pointers never go below 8 px. The left rail applies it between its

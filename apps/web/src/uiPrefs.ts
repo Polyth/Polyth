@@ -76,6 +76,10 @@ const SHELL_BAR_STYLES: readonly ShellBarStyle[] = ["spread", "island"];
  *  navigator's column (`start`), the launcher strip (`end`), or nowhere. */
 export type ShellDockSide = "start" | "end" | "hidden";
 const SHELL_DOCK_SIDES: readonly ShellDockSide[] = ["start", "end", "hidden"];
+/** Where the header actions and the account live in the `columns` layout:
+ *  the bar between the columns, or the foot of one column. */
+export type ShellBarDock = "bar" | "start" | "end";
+const SHELL_BAR_DOCKS: readonly ShellBarDock[] = ["bar", "start", "end"];
 /** The `bare` layout's chat title: a quiet line over the chat, or none. */
 export type ShellTitlePlacement = "chat" | "hidden";
 const SHELL_TITLE_PLACEMENTS: readonly ShellTitlePlacement[] = ["chat", "hidden"];
@@ -253,6 +257,9 @@ export interface UiSettings {
   shellToolsDock: ShellDockSide;
   /** `bare` layout: where the header actions (search, notifications…) go. */
   shellActionsDock: ShellDockSide;
+  /** `columns` layout: the header actions and the account in the bar or a
+   *  column. */
+  shellBarActionsDock: ShellBarDock;
   /** `bare` layout: the chat title over the conversation, or none. */
   shellTitle: ShellTitlePlacement;
   /** Percentage scale of the top rail controls and their icons. */
@@ -378,6 +385,7 @@ export const UI_DEFAULTS: UiSettings = {
   floatingColumns: false,
   shellToolsDock: "end",
   shellActionsDock: "start",
+  shellBarActionsDock: "bar",
   // A fresh window draws no top bar at all: the active chat is named by its
   // navigator row. Settings can put the title back over the chat.
   shellTitle: "hidden",
@@ -598,6 +606,7 @@ export function parseUiSettings(raw: string | null, previous?: Pick<UiSettings, 
       floatingColumns: typeof data.floatingColumns === "boolean" ? data.floatingColumns : LEGACY_FLOATING_COLUMNS,
       shellToolsDock: oneOf(data.shellToolsDock, SHELL_DOCK_SIDES, UI_DEFAULTS.shellToolsDock),
       shellActionsDock: oneOf(data.shellActionsDock, SHELL_DOCK_SIDES, LEGACY_SHELL_ACTIONS_DOCK),
+      shellBarActionsDock: oneOf(data.shellBarActionsDock, SHELL_BAR_DOCKS, UI_DEFAULTS.shellBarActionsDock),
       shellTitle: oneOf(data.shellTitle, SHELL_TITLE_PLACEMENTS, LEGACY_SHELL_TITLE),
       // The discrete topRailIconSize/rightRailIconSize records predate the
       // sliders; read them as a migration source only.

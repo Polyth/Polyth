@@ -146,7 +146,7 @@ export const APPEARANCE_UI_KEYS = [
   "density", "fontSize", "headerFontSize", "subheaderFontSize", "terminalFontSize",
   "editorFontSize", "cornerRounding", "rounding", "glassEffect", "hideBorders", "shellLook",
   "mirrorLayout", "chatWidth", "topRailSurface", "shellLayout", "shellBarStyle",
-  "floatingColumns", "shellToolsDock", "shellActionsDock", "shellTitle",
+  "floatingColumns", "shellToolsDock", "shellActionsDock", "shellBarActionsDock", "shellTitle",
   "topRailSize", "rightRailSize", "leftRailSize", "railSpacing",
 ] as const satisfies readonly (keyof UiSettings)[];
 

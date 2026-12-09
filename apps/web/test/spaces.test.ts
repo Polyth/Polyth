@@ -220,8 +220,8 @@ test("space crumb and glyph styles use canonical tokens only", () => {
       }
     }
   }
-  assert.ok(sized >= 5, `the trigger's height rules were found (${sized})`);
-  assert.match(styles, /\.desktop-session-status-row \{ --session-title-h: var\(--control-h\); --session-title-radius: var\(--radius-control\);/);
+  assert.ok(sized >= 3, `the trigger's height rules were found (${sized})`);
+  assert.match(styles, /\.desktop-session-status-row \{ --session-title-h: var\(--shell-control-h\); --session-title-radius: var\(--radius-control\);/);
   assert.match(styles, /\.desktop-session-status-trigger \{[^}]*border-radius: var\(--radius-control\);/);
   const looks = source("../src/shellLooks.css");
   assert.match(looks, /\.desktop-session-status-trigger[^{}]*\{\s*border-radius: var\(--look-control-radius\);\s*\}[^]*?\.desktop-session-status-row \{ --session-title-radius: var\(--look-control-radius\); \}/);

@@ -148,7 +148,7 @@ html[data-theme-style="liquid-glass"] :is(.sidebar, .app > .header, .railbar, .s
 /* ---- toolbar: glass capsules and circles --------------------------------- */
 /* Toolbar items float as Liquid Glass: grouped items share one capsule, a
    lone glyph is a circle, the session title is a capsule. */
-html[data-theme-style="liquid-glass"] :is(.view-switcher-pill, .workspace-mode-switch, .desktop-session-status-trigger) {
+html[data-theme-style="liquid-glass"] :is(.view-switcher-pill, .workspace-mode-switch, .mobile-shortcut-track, .desktop-session-status-trigger) {
   border-radius: var(--lg-radius-capsule);
 }
 /* The Space mark in the title capsule's cap follows the capsule's corner. */

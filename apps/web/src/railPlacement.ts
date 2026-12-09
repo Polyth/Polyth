@@ -506,10 +506,17 @@ export function commitRailZoneOrder(zone: RailZoneKey, order: readonly string[])
     // only reordered: converting it to a tier icon would drop launchers this
     // rail cannot draw as tier icons (no right-pane destination).
     const placedHere = (id: string) => instanceOfRailItem(id) === null ? launcherInstanceIn(layout, id, [slot]) : null;
-    const capabilities = ids.filter((id) => instanceOfRailItem(id) === null && placedHere(id) === null);
+    // A dedicated launcher (the bell) shows more than its icon, an unread
+    // count, so it arrives as its own widget wherever that widget may live.
+    const keepsWidget = (id: string) => instanceOfRailItem(id) === null && placedHere(id) === null
+      && DEDICATED_LAUNCHER_WIDGETS[id] !== undefined && widgetSupports(capabilityWidgetId(id), [slot]);
+    const dedicated = ids.filter(keepsWidget);
+    for (const id of dedicated) leaveTierRails(id);
+    const capabilities = ids.filter((id) => instanceOfRailItem(id) === null && placedHere(id) === null && !keepsWidget(id));
     const instances = ids.flatMap((id) => {
       const launcher = placedHere(id);
       if (launcher !== null) return [launcher];
+      if (dedicated.includes(id)) return [ensureLauncherWidget(id)];
       const instanceId = instanceOfRailItem(id);
       return instanceId !== null && railWidgetFits(zone, id) ? [instanceId] : [];
     });
@@ -517,12 +524,17 @@ export function commitRailZoneOrder(zone: RailZoneKey, order: readonly string[])
       // A launcher widget arriving from another area becomes this rail's
       // tier icon.
       ...capabilities.flatMap((id) => hideLauncherWidgets(layout, id)),
+      // A dedicated launcher leaves its other homes as it moves here.
+      ...dedicated.flatMap((id) => hideLauncherWidgets(layout, id)
+        .filter((mutation) => mutation.type !== "visibility" || mutation.id !== capabilityWidgetId(id))),
+      // A widget that was off every rail (the account) shows as it lands.
+      ...instances.map((instanceId) => ({ type: "visibility" as const, id: instanceId, visible: true })),
       // Re-placing each widget at the slot's end in sequence rebuilds the order.
       ...instances.map((instanceId) => ({ type: "place" as const, id: instanceId, slot })),
     ];
     if (mutations.length > 0) updateWidgetLayout((current) => applyWidgetLayoutMutations(current, mutations, widgets));
     // The rail's one mixed order, exactly as dropped.
-    const fits = new Set([...capabilities, ...ids.filter((id) => placedHere(id) !== null),
+    const fits = new Set([...capabilities, ...dedicated, ...ids.filter((id) => placedHere(id) !== null),
       ...instances.map((instanceId) => `${WIDGET_ITEM_PREFIX}${instanceId}`)]);
     setCapabilityTierOrder(tier, capabilities, { zone, order: ids.filter((id) => fits.has(id)) });
     return;
@@ -555,6 +567,7 @@ export function commitRailZoneOrder(zone: RailZoneKey, order: readonly string[])
     return applyWidgetLayoutMutations(current, [
       ...rows.flatMap((row) => row.capabilityId === null ? [] : hideLauncherWidgets(current, row.capabilityId)
         .filter((mutation) => mutation.type !== "visibility" || mutation.id !== row.instanceId)),
+      ...rows.map((row) => ({ type: "visibility" as const, id: row.instanceId, visible: true })),
       ...rows.map((row, index) => ({ type: "place" as const, id: row.instanceId, slot: slots[index]! })),
     ], widgets);
   });

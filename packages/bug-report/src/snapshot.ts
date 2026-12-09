@@ -41,6 +41,7 @@ export const UI_SETTING_KEYS = [
   "floatingColumns",
   "shellToolsDock",
   "shellActionsDock",
+  "shellBarActionsDock",
   "shellTitle",
   "topRailSurface",
   "statusBar",

@@ -280,7 +280,9 @@ test("the header bell and the Notifications rail icon are one item with one home
 
   placement.commitRailZoneOrder("right", ["notification-centre", "hr-git"]);
   assert.equal(homeOf("notification-centre"), "workspace.rail");
-  assert.equal(getWidgetLayout().widgets["notification.bell"]?.visible, false, "the bell left the header");
+  // It stays the bell, unread count included, in its new rail.
+  assert.equal(widgetSlotOf(getWidgetLayout(), "notification.bell"), "workspace.rail", "the bell left the header");
+  assert.ok(!headerOrder().includes("notification-centre"));
 
   placement.commitRailZoneOrder("header", ["widget:shell.search", "widget:shell.settings", "notification-centre"]);
   assert.equal(homeOf("notification-centre"), "app.header.actions");

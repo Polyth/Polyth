@@ -229,6 +229,16 @@ if (typeof window !== "undefined") {
   });
 }
 
+/** The project whose mode this is (the active workspace project). */
+export function getWorkspaceModeProjectId(): string | null {
+  return projectId;
+}
+
+export function subscribeWorkspaceMode(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 export function useWorkspaceMode(): WorkspaceMode {
   return useSyncExternalStore(
     (listener) => {
