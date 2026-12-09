@@ -190,6 +190,30 @@ test("the Space list carries the person's joined Spaces, and activating one sets
   });
 });
 
+test("coming back to an own Space, and changing one, answers with the joined Spaces still listed", async () => {
+  // The client takes every answer as the whole list (web spaces.ts `apply`):
+  // one without `joined` dropped the other server's Spaces from the navigator.
+  await withServer(async (base, seen) => {
+    const back = await fetch(`${base}/api/spaces/${seen.ownSpace}/activate`, { method: "POST", headers: cookie(JOINED) });
+    assert.equal(back.status, 200);
+    const state = await back.json() as { joined?: Array<{ id: string }>; activeSpaceId: string; serverName?: string };
+    assert.equal(state.activeSpaceId, seen.ownSpace);
+    assert.deepEqual(state.joined?.map((space) => space.id), [JOINED]);
+    assert.equal(state.serverName, "Home box");
+
+    const renamed = await fetch(`${base}/api/spaces/${seen.ownSpace}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Mine" }),
+    });
+    assert.equal(renamed.status, 200);
+    const afterRename = await renamed.json() as { joined?: Array<{ id: string }>; activeSpaceId: string };
+    assert.deepEqual(afterRename.joined?.map((space) => space.id), [JOINED]);
+    assert.equal(afterRename.activeSpaceId, seen.ownSpace);
+    assert.equal(seen.forwarded.length, 0);
+  }, { serverName: "Home box" });
+});
+
 test("an explicit own-Space header beats a joined cookie, and a stale joined cookie falls back to the own Space", async () => {
   await withServer(async (base, seen) => {
     const own = await fetch(`${base}/api/settings/client`, { headers: { ...cookie(JOINED), "x-polyth-space": seen.ownSpace } });

@@ -223,6 +223,13 @@ test("rail: every Space's tiles keep their place across the switch", async () =>
     assert.equal(store.getState().activeProjectId, "delta");
     assert.deepEqual(railReading(), before, "delta's chats loaded and gamma's did not: still gamma first");
     assert.equal(document.querySelector(".sidebar-project-rail-item.active")?.getAttribute("data-session-drop-project"), "delta");
+
+    // Coming back to a project of the Space first open keeps Work's tiles.
+    await openAndSettle("alpha");
+    assert.deepEqual(loads, []);
+    assert.equal(getSpacesState().activeSpaceId, "spc_home");
+    assert.equal(store.getState().activeProjectId, "alpha");
+    assert.deepEqual(railReading(), before, "back home, Work's tiles still stand after Home's");
   } finally {
     await unmount();
     setSidebarViewMode("tree");

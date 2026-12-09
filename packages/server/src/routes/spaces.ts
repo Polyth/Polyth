@@ -103,26 +103,35 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
     };
   };
 
+  /** The whole list as the client keeps it, joined Spaces included: every
+   *  answer replaces the client's list (spaces.ts `apply`), so one without
+   *  them would drop another server's Spaces from the navigator. The open
+   *  Space is the joined one the cookie names, else this request's own. */
+  const current = (rc: RouteRequest, activeSpaceId?: string): SpacesStateDto => {
+    const ctx = rc.space;
+    const joined = joinedFor(rc, ctx.userId);
+    if (activeSpaceId) return state(ctx.userId, activeSpaceId, joined);
+    const cookie = deps.joinedSpaceCookie?.(rc) ?? null;
+    const active = cookie && joined.some((space) => space.id === cookie) ? cookie : ctx.spaceId;
+    return state(ctx.userId, active, joined);
+  };
+
   return async (rc) => {
     const { path, method } = rc;
     if (!path.startsWith("/api/spaces")) return false;
     const ctx = rc.space;
 
     if (path === "/api/spaces" && method === "GET") {
-      const joined = joinedFor(rc, ctx.userId);
-      const cookie = deps.joinedSpaceCookie?.(rc) ?? null;
-      const active = cookie && joined.some((space) => space.id === cookie) ? cookie : ctx.spaceId;
-      rc.json(200, state(ctx.userId, active, joined));
+      rc.json(200, current(rc));
       return true;
     }
 
     if (path === "/api/spaces" && method === "POST") {
       const op = operationId(rc);
-      const current = state(ctx.userId, ctx.spaceId);
       // An idempotent retry may arrive after the first create reached the
       // ownership limit. Let the canonical receipt replay before enforcing the
       // limit again; the store checks maxOwnedSpaces on first execution only.
-      if (!op && !current.canCreate) throw invalid(`a user may own at most ${limit} spaces`);
+      if (!op && !state(ctx.userId, ctx.spaceId).canCreate) throw invalid(`a user may own at most ${limit} spaces`);
       const body = await rc.body();
       const space = mutations.createSpace({
         name: String(body.name ?? ""),
@@ -131,7 +140,7 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
         ...(body.icon !== undefined ? { icon: await visual(body.icon, "icon") } : {}),
       }, op ? { operationId: op, maxOwnedSpaces: limit } : undefined);
       audit.record(ctx, AUDIT.spaceCreated, { resource: { kind: "space", id: space.id } });
-      rc.json(200, state(ctx.userId, ctx.spaceId));
+      rc.json(200, current(rc));
       return true;
     }
 
@@ -146,7 +155,7 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
         ...(body.icon !== undefined ? { icon: await visual(body.icon, "icon") } : {}),
       }, op ? { operationId: op } : undefined);
       audit.record(ctx, AUDIT.spaceRenamed, { resource: { kind: "space", id: space.id } });
-      rc.json(200, state(ctx.userId, ctx.spaceId));
+      rc.json(200, current(rc));
       return true;
     }
 
@@ -160,7 +169,7 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
       const op = operationId(rc);
       mutations.deleteSpace(ctx.userId, spaceId, op ? { operationId: op } : undefined);
       audit.record(ctx, AUDIT.spaceDeleted, { resource: { kind: "space", id: spaceId } });
-      rc.json(200, state(ctx.userId, ctx.spaceId));
+      rc.json(200, current(rc));
       return true;
     }
 
@@ -185,7 +194,7 @@ export function spaceRoutes(deps: SpaceRoutesDeps): RouteHandler {
       resolver.remember(rc.principal, spaceId);
       deps.setActiveSpaceCookie(rc, spaceId);
       audit.record(ctx, AUDIT.spaceSwitched, { resource: { kind: "space", id: spaceId } });
-      rc.json(200, state(ctx.userId, spaceId));
+      rc.json(200, current(rc, spaceId));
       return true;
     }
 

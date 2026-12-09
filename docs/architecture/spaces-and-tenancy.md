@@ -161,6 +161,12 @@ New:
 - `POST /api/spaces/:id/activate` (remembers the choice, sets `polyth_space`)
 - `GET|POST /api/spaces/:id/members`, `DELETE /api/spaces/:id/members/:userId`
 
+Every one of the first four answers with the whole `SpacesStateDto`, joined
+Spaces (`joined`, `serverName`) included (`current()` in
+`packages/server/src/routes/spaces.ts`): the client replaces its list with each
+answer, so one without them would drop the other servers' Spaces from the
+navigator.
+
 A person's first Space is called by this server's name: every Space list
 (`state()` in `packages/server/src/routes/spaces.ts`, `namedAfterServer`)
 reports the default Space that still carries its created name ("Personal")
