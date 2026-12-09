@@ -42,6 +42,8 @@ export {
   SERVER_SESSION_WATCHES,
   SERVER_SESSION_ISOLATION,
   SERVER_WORKSPACE_CHECKPOINTS,
+  SERVER_NATIVE_SKELETONS,
+  type NativeSkeletonService,
   type WorkspaceCheckpointCaptureResult,
   type WorkspaceCheckpointService,
   type WorkspaceCheckpointTurn,

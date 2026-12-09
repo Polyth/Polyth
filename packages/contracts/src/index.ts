@@ -5513,6 +5513,19 @@ export interface HarnessContext {
    * it with `withLaunchEnv` from `@polyth/harness-runtime`, never to a remote
    * launch. Holds a file path, never a credential. */
   launchEnv?: HarnessLaunchEnv;
+  /** Set by the runtime pool for a chat's runtime while Polyth records native
+   * transcripts: whether a later process may continue the native session this
+   * one runs, so the runtime may declare `verified` endpoint continuity.
+   * `verified: true`: the runtime starts without a native session of its own
+   * harness, or Polyth checked the existing one against what it recorded
+   * (docs/architecture/multi-harness.md#verified-native-continuity).
+   * `verified: false`: `nativeSessionId` failed that check; the runtime stays
+   * `generation-only` while bound to it, and becomes `verified` once it starts
+   * a new one. Absent: nothing was checked; stay `generation-only`. A provider
+   * that cannot reopen its native session in a new process ignores it. */
+  nativeContinuity?:
+    | { readonly verified: true }
+    | { readonly verified: false; readonly nativeSessionId: string };
 }
 
 /** See {@link HarnessContext.launchEnv}. */
@@ -5844,6 +5857,20 @@ export interface HarnessProvider {
    * authority over validation and native config ownership. */
   applyControl?(context: HarnessContext, controlId: string, value: JsonValue): Promise<void>;
   createRuntime(context: HarnessContext): Promise<AgentRuntime>;
+  /** The local file that holds one native session's transcript (Claude Code's
+   * `projects/<cwd>/<id>.jsonl`, a Codex rollout, a Pi session file), found
+   * from the native session id alone. Undefined when this machine holds none:
+   * a private session, a harness running on a remote host, an unknown id.
+   * Read-only; it never starts a process. Used to record native transcript
+   * skeletons (docs/architecture/multi-harness.md#native-transcript-skeletons). */
+  nativeTranscriptPath?(nativeSessionId: string): Promise<string | undefined>;
+  /** Whether one complete line of such a transcript is the harness's own
+   * bookkeeping (a title, cost or ownership state it writes when a process
+   * ends), never conversation the model sees. Lines like that may follow the
+   * last turn Polyth recorded without ending native continuity
+   * (docs/architecture/multi-harness.md#verified-native-continuity). Absent:
+   * no line is. */
+  nativeTranscriptBookkeeping?(line: string): boolean;
   /** Release/fence a persisted execution without constructing a runtime in
    * its workspace. Required for recovery when that workspace vanished. */
   releaseExecution?(context: HarnessContext, binding: RuntimeSessionBinding, operationId: string): Promise<MutationOutcome<ExecutionReleaseProof>>;
@@ -5949,6 +5976,12 @@ export interface HarnessRegistry {
    * the context's Space: its preference is on and it declares
    * `privateSessions`. No probe. */
   privateSessions?(context: HarnessContext, harnessId: string): Promise<boolean>;
+  /** Before the pool creates a runtime of `harnessId` for a chat: rebuild the
+   * session's native transcript if Polyth removed it, then answer what that
+   * runtime gets as `HarnessContext.nativeContinuity`. Never throws; a
+   * transcript that cannot be rebuilt stays missing and the session recovers
+   * as it would without one (docs/architecture/multi-harness.md#native-transcript-skeletons). */
+  prepareNativeResume?(projection: SessionProjection, harnessId: string): Promise<HarnessContext["nativeContinuity"]>;
 }
 export interface RuntimeLeg {
   id: string;

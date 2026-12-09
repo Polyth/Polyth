@@ -55,6 +55,12 @@ const LIST_READ_AHEAD = 1000;
  *  rows that all need repair does not re-read the remainder each time. */
 const LIST_READ_AFTER_REPAIR = 16;
 
+/** Archives this process is running, by canonical authority and session id.
+ *  Module-wide because every request builds its own session service. */
+const archivesInFlight = new WeakMap<object, Map<string, Promise<void>>>();
+/** Restores this process is running, keyed the same way. */
+const restoresInFlight = new WeakMap<object, Map<string, Promise<void>>>();
+
 export function canonicalSessionService(
   ctx: SpaceContext,
   base: SessionService,
@@ -71,6 +77,10 @@ export function canonicalSessionService(
   );
   if (!org) throw recovery();
   const scope = { orgId: org.id, spaceId: ctx.spaceId };
+  const archives = archivesInFlight.get(security) ?? new Map<string, Promise<void>>();
+  archivesInFlight.set(security, archives);
+  const restores = restoresInFlight.get(security) ?? new Map<string, Promise<void>>();
+  restoresInFlight.set(security, restores);
 
   const requireMutation = (): void => {
     if (!roleAtLeast(ctx.role, "member")) throw forbidden();
@@ -145,10 +155,16 @@ export function canonicalSessionService(
       row = finalizeProvisioning(projection, row);
     }
     if (row.lifecycle === "archiving") {
-      row = projection.status === "archived"
-        ? transition(row.id, ["archiving"], "archived", row.revision, "resource.archived", true)
-        : transition(row.id, ["archiving"], "active", row.revision, "resource.archive-rolled-back", true);
-    } else if (row.lifecycle === "archived" && projection.status !== "archived") {
+      if (projection.status === "archived") {
+        row = transition(row.id, ["archiving"], "archived", row.revision, "resource.archived", true);
+      } else if (!archives.has(row.id)) {
+        // While this process is still committing the archive, a read must not
+        // undo it: the row keeps fencing mutations until the domain answers.
+        row = transition(row.id, ["archiving"], "active", row.revision, "resource.archive-rolled-back", true);
+      }
+    } else if (row.lifecycle === "archived" && projection.status !== "archived" && !restores.has(row.id)) {
+      // While this process is still restoring, the restore moves the row
+      // itself; until then the row keeps fencing mutations.
       row = transition(row.id, ["archived"], "active", row.revision, "resource.restored", true);
     }
     // A delete removes the domain projection before it settles its runtime
@@ -753,37 +769,86 @@ export function canonicalSessionService(
     // Like the base archive this is idempotent: a subtree archive revisits
     // members that were archived earlier and must not fail on them.
     if ((await readProjection(sessionId)).status === "archived" && resource(sessionId)?.lifecycle === "archived") return;
-    const projection = await requireActive(sessionId);
+    // A repeat that overlaps a running archive shares that run's outcome.
+    const running = (): Promise<void> | undefined =>
+      resource(sessionId)?.lifecycle === "archiving" ? archives.get(sessionId) : undefined;
+    let projection: SessionProjection;
+    try {
+      projection = await requireActive(sessionId);
+    } catch (cause) {
+      if (resource(sessionId)?.lifecycle === "archived") return;
+      const pending = running();
+      if (pending) return pending;
+      throw cause;
+    }
+    const pending = running();
+    if (pending) return pending;
     let row = reconcileReadable(projection);
     row = transition(sessionId, ["active"], "archiving", row.revision, "resource.archiving", true);
+    // Deferred one tick so the run is registered before the domain call starts.
+    const run: Promise<void> = Promise.resolve()
+      .then(() => commitArchive(sessionId, () => archives.get(sessionId) === run))
+      .finally(() => { if (archives.get(sessionId) === run) archives.delete(sessionId); });
+    archives.set(sessionId, run);
+    return run;
+  };
+
+  /** `base.archive` commits the projection and then releases the runtime, which
+   *  takes long enough for a read to finalize the row, and for a restore or a
+   *  delete to move it on. Only a row still `archiving` for this run is this
+   *  run's to finish. */
+  const commitArchive = async (sessionId: string, owns: () => boolean): Promise<void> => {
     try {
       await base.archive(sessionId);
     } catch (cause) {
-      const current = resource(sessionId) ?? row;
-      if (current.lifecycle === "archiving") {
+      const current = resource(sessionId);
+      if (owns() && current?.lifecycle === "archiving") {
         try { transition(sessionId, ["archiving"], "active", current.revision, "resource.archive-rolled-back", true); } catch { /* fail closed */ }
       }
       throw cause;
     }
     const current = resource(sessionId);
-    if (!current) throw recovery();
-    transition(sessionId, ["archiving"], "archived", current.revision, "resource.archived", true);
+    if (!current || current.lifecycle === "provisioning" || current.lifecycle === "quarantined") throw recovery();
+    if (owns() && current.lifecycle === "archiving") {
+      transition(sessionId, ["archiving"], "archived", current.revision, "resource.archived", true);
+    }
   };
 
   const restore: SessionService["restore"] = async (sessionId): Promise<void> => {
     requireMutation();
+    // A repeat that overlaps a running restore shares that run's outcome.
+    const pending = restores.get(sessionId);
+    if (pending) return pending;
     const before = await readProjection(sessionId);
+    const again = restores.get(sessionId);
+    if (again) return again;
     const row = reconcileReadable(before);
     if (row.lifecycle !== "archived" || before.status !== "archived") throw recovery();
+    // Registered before the domain call starts, so a read that sees the
+    // restored projection leaves the row to this run.
+    const run: Promise<void> = Promise.resolve()
+      .then(() => commitRestore(sessionId))
+      .finally(() => { if (restores.get(sessionId) === run) restores.delete(sessionId); });
+    restores.set(sessionId, run);
+    return run;
+  };
+
+  const commitRestore = async (sessionId: string): Promise<void> => {
     await base.restore(sessionId);
     const current = resource(sessionId);
     if (!current) throw recovery();
+    // Already moved by a reader that saw the restored chat first.
+    if (current.lifecycle === "active") return;
     transition(sessionId, ["archived"], "active", current.revision, "resource.restored", true);
   };
 
   const remove: NonNullable<SessionService["delete"]> | undefined = base.delete
     ? async (sessionId): Promise<void> => {
         requireMutation();
+        // Let an uncommitted archive or restore settle first; its failure is
+        // its caller's.
+        if (resource(sessionId)?.lifecycle === "archiving") await archives.get(sessionId)?.catch(() => {});
+        await restores.get(sessionId)?.catch(() => {});
         const projection = await projectionIfPresent(sessionId);
         let row = resource(sessionId);
         if (!projection) {

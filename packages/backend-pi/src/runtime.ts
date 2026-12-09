@@ -20,6 +20,7 @@ import {
   composeTurnPrompt,
   contextWindowTelemetry,
   isPlaceholderTitle,
+  recordedNativeContinuity,
   unsupportedAttachmentMessage,
 } from "@polyth/harness-runtime";
 import type { PiRpc, PiRpcEvent, PiRpcModel, PiRpcSessionStats, PiRpcState } from "./rpc.ts";
@@ -289,6 +290,8 @@ export function createPiRuntime(context: HarnessContext, rpc: PiRpc, options: Pi
     config: { kind: "read-only" as const },
     authentication: { kind: "none" as const },
   };
+  /** Continuity of the native session this runtime runs now (HarnessContext.nativeContinuity). */
+  const endpointNow = () => ({ ...endpoint, continuity: recordedNativeContinuity(context, nativeId) });
 
   const emit = (event: RuntimeEvent) => {
     const sessionId = activeSessionId || context.sessionId || "";
@@ -746,7 +749,7 @@ export function createPiRuntime(context: HarnessContext, rpc: PiRpc, options: Pi
     replyQuestion: async () => {
       throw Object.assign(new Error("Pi question bridge is not exposed by this adapter"), { code: "unsupported" });
     },
-    endpoint: async () => endpoint,
+    endpoint: async () => endpointNow(),
     protocol: async () => "legacy",
     async reconcile(binding) {
       if (binding.canonicalSessionId) activeSessionId = binding.canonicalSessionId;
@@ -764,7 +767,7 @@ export function createPiRuntime(context: HarnessContext, rpc: PiRpc, options: Pi
       if (currentNative) nativeId = currentNative;
       const matches = connected && !!state && !!binding.backendSessionId && currentNative === binding.backendSessionId;
       return {
-        ...endpoint,
+        ...endpointNow(),
         backendSessionId: binding.backendSessionId ?? currentNative ?? nativeId,
         reconciliationOrdinal: binding.reconciliationOrdinal ?? 0,
         state: {

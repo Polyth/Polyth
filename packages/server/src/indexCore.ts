@@ -86,6 +86,7 @@ import {
   SESSION_START_STEPS,
   SERVER_BEHAVIOR_SECTIONS,
   CONTEXT_SOURCES,
+  SERVER_NATIVE_SKELETONS,
   TURN_CONTEXT,
   serverServiceKey,
   type HttpServerContext,
@@ -3206,6 +3207,10 @@ export async function boot(opts: BootOptions = {}) {
           console.warn(`[polyth] could not drop checkpoints of ${projection.id}`, error);
         });
       }
+      // Its native transcript skeletons go too (harness-runtime records them).
+      await services.get(SERVER_NATIVE_SKELETONS)?.forget(projection).catch((error: unknown) => {
+        console.warn(`[polyth] could not drop native skeletons of ${projection.id}`, error);
+      });
       if (projection.isolation?.kind !== "git-worktree" && !projection.workspace?.repositories.some((row) => row.isolation)) return;
       const isolation = svc<{
         cleanupForSessionDelete(

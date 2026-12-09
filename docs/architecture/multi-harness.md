@@ -575,7 +575,9 @@ A config restart of a shared OpenCode runtime assesses safety only for sessions 
 
 Per-session runtimes (one native process tree per canonical session: Claude, Pi, Antigravity, ...) are released when idle; the shared OpenCode facade keeps its own warm policy. The session service sweeps wired sessions every minute and releases a runtime only when it is safe-idle (no active or admitting turn, no lifecycle flight, projection `idle`/`archived`, no blocking operation, open request or non-held queued message) and unused for 15 min. It releases every such runtime unused for 2 h, and beyond 6 idle runtimes the oldest first (`DEFAULT_IDLE_SESSION_RUNTIME_POLICY` in `sessions.ts`). A runtime that has started no turn since it was wired (warmed by an open, a draft, or session creation, then left) is released after 3 min idle instead (`unusedIdleMs`), regardless of the 15 min floor and the budget; its first `turn/started` moves it to the ordinary rules. Every warm counts as runtime activity, so a person who keeps typing keeps it. Opening a quiet idle chat no longer starts a runtime at all; see [session reading](session-reading.md#reads-and-activation). Release unwires the session and retires its lease; the durable binding is untouched. The next open reattaches, or, where the adapter's authority is per process (Claude: `continuity: "generation-only"`), detects the epoch break and recovers on use from confirmed canonical history, as after a Polyth restart. A failed automatic epoch recovery likewise releases the per-session runtime it started instead of leaving that process resident.
 
-"Blocking operation" means the same gate as send admission (`operationAdmission.ts`): prepared/executing work, or an `unknown` outcome that no later confirmed epoch reset (`runtime/epoch-replaced`) or `runtime/restart-recovered` marker has superseded. Boot status recovery uses that gate too, so a prior-epoch unknown stays in the log for fork/rewind/audit but neither republishes the session as `unknown` after a restart nor keeps its process resident (on 2026-10-07 five Pi workers survived 3 h idle on exactly such 2026-10-06 remnants). An archived session owns no further turn: archiving a session without an active turn retires its per-session runtime immediately, and the sweep ignores open requests and queued prompts for archived projections; restore re-materializes lazily and the epoch transition expires stale requests.
+"Blocking operation" means the same gate as send admission (`operationAdmission.ts`): prepared/executing work, or an `unknown` outcome that no later confirmed epoch reset (`runtime/epoch-replaced`) or `runtime/restart-recovered` marker has superseded. Boot status recovery uses that gate too, so a prior-epoch unknown stays in the log for fork/rewind/audit but neither republishes the session as `unknown` after a restart nor keeps its process resident (on 2026-10-07 five Pi workers survived 3 h idle on exactly such 2026-10-06 remnants). An archived session owns no further turn: archiving a session without an active turn retires its per-session runtime immediately, and the sweep ignores open requests and queued prompts for archived projections; restore re-materializes lazily and the epoch transition expires stale requests. Archive also cancels a pending provider-limit resume, and a limit stop in an archived session plans none. A turn already running at archive time (an automatic resume included) is left to finish; its terminal stop releases the runtime at once, also after a restore and a second archive. A turn that waits on a person, at archive time or later, is stopped instead, because replies and Stop are refused for an archived session.
+
+The canonical resource row is `archiving` from the start of an archive until it is finalized (`sessionResourceAuthority.ts`). The domain commits the projection first and then releases the runtime, so a read that sees the committed projection may finalize the row, and a restore or delete may move it on, before the archive call returns; the archive still answers success. While this process is committing the archive, a read neither rolls the row back nor hides the chat, mutations stay refused, a repeated archive shares that run's outcome and a delete waits for it. An `archiving` row with no running archive is repaired from the projection by the next read or at boot. A restore keeps the row `archived` until its own call has restored the projection: while this process runs it, a read that already sees the restored chat leaves the row to the restore instead of finalizing it (which used to fail the restore with "Resource lifecycle changed"), mutations stay refused, a repeated restore shares that run's outcome and a delete waits for it. An `archived` row whose projection is no longer archived and that no running restore owns is repaired by the next read.
 
 Sessions that were dormant across a Polyth restart are not eagerly materialized
 by a list request. Warming one (typing, a dwell, or an intent-less activate)
@@ -629,8 +631,9 @@ supplies execution-release proof. See the
 [warm-retention contract](../agents/performance.md#opencode-warm-retention).
 
 A harness that keeps a stable owned authority id but advances its generation
-across its own restart (generation-only continuity, e.g. Pi/CommandCode) cannot
-reattach the previous native session. A strict successor generation starts a
+across its own restart cannot reattach the previous native session while its
+binding is generation-only (CommandCode; a Claude Code or Pi leg whose native
+session failed the [continuity check](#verified-native-continuity)). A strict successor generation starts a
 fresh native context on the live authority and restores confirmed canonical
 history; it does not destroy that successor to obtain a session-release proof.
 A non-successor generation remains blocked. An idle child that is the last
@@ -1511,7 +1514,7 @@ The runtime pool decides (`forSession` in `packages/harness-runtime/src/index.ts
 
 | Harness | Native seam | Notes |
 | --- | --- | --- |
-| Claude Code (all accounts) | Agent SDK `persistSession: false` | No `getSessionInfo` reads. The authority is per process (`generation-only`), so a new process always takes the epoch path with canonical continuity. |
+| Claude Code (all accounts) | Agent SDK `persistSession: false` | No `getSessionInfo` reads. The endpoint stays `generation-only`, so a new process always takes the epoch path with canonical continuity. |
 | Codex (all accounts) | `thread/start` `ephemeral: true` | Its binding is `generation-only` instead of `verified`. Codex 0.163 refuses `thread/resume` ("no rollout found"), `includeTurns` and `thread/name/set` on these threads. So `ensureSession` refuses a foreign thread id, reconcile falls back to the turn-less read (`partial`), and the hidden title turn is skipped (`title: "emulated"`). |
 | Pi (all accounts) | `--no-session` | The native id is `get_state.sessionId` (there is no session file). `ensureSession` never calls `switch_session`. |
 | OpenCode, ACP profiles, Antigravity, Command Code, DeepSeek, GitHub Copilot, Mistral Vibe | none | Not offered. Command Code has `--no-session`, but it starts a process per turn that resumes from disk, so no context would survive between turns. |
@@ -1533,6 +1536,172 @@ Checks: `packages/harness-runtime/test/privateSessions.test.ts`,
 `packages/server/test/harnessSwitch.test.ts` (the two private-session
 tests), and `test/privateSessions.test.ts` in `backend-claude`,
 `backend-codex` and `backend-pi`.
+
+## Native transcript skeletons
+
+A harness's own transcript file mostly repeats canonical history: tool
+output, long replies, file contents. A skeleton is that file with every such
+string replaced by a reference to the canonical event that holds it, so the
+file can be rebuilt byte for byte from the skeleton plus Polyth's history.
+This lets conversations live only in Polyth while keeping full native resume:
+the harness's copy can go, and comes back when a leg resumes.
+
+Recording (always on):
+
+- After every terminal turn stop (`SERVER_TURN_STOPPED_BUS`), harness-runtime
+  (`src/nativeSkeletonRecorder.ts`) asks the session's provider for
+  `HarnessProvider.nativeTranscriptPath(nativeSessionId)`. Claude Code
+  searches its account's `projects/*/<id>.jsonl`; Codex reads the
+  `sessions/YYYY/MM/DD` folders that a v7 thread id's creation time names;
+  Pi checks that its session-file id resolves, links included, inside its
+  agent directory's `sessions/`. Other harnesses do not declare the method,
+  and a private session, a remote leg or a missing file is skipped.
+- The recorder reads only the bytes appended since the last capture, up to
+  the last newline, and appends one Brotli-compressed frame to
+  `spaceStorage(space).packageDir("harness-runtime")/native-skeletons/<sessionId>/<key>.skel`,
+  with a `<key>.json` cursor beside it. It never writes the harness's file.
+  Captures run one at a time across the server. A failure is logged and the
+  next turn tries again; it never touches the turn. A file the harness
+  rewrote or shortened restarts its skeleton. A long capture is written as
+  frames of about 2 MiB of whole lines with a yield between them, so a large
+  transcript never blocks the server for long. A capture over 128 MiB is
+  skipped for good. `POLYTH_NATIVE_SKELETONS=off` turns recording off.
+- Chats from before recording: ten minutes after the package is enabled, a
+  one-time backfill walks every session (`host.store.projections()`) and
+  records the current native transcript of each one that has no skeleton,
+  one session at a time with a 250 ms pause. It stops when the package is
+  disabled and writes `packageDataDir(host)/native-skeleton-backfill.json`
+  when it finishes, so it never runs again.
+- References come from canonical `tool/result`, `tool/started`,
+  `assistant/message` and `user/message` data (`skeletonRefSources`, keys
+  `<seq><JSON pointer>`). A string literal in a native line is referenced
+  when it equals a canonical string or contains one (found by a rolling hash
+  over 64-character anchors), for strings of at least 256 characters. Both
+  JSON.stringify escaping and Python's `ensure_ascii` escaping are recognized.
+- Exactness is proven when encoding (`src/nativeSkeleton.ts`): a line keeps
+  its references only if it rebuilds to the identical text, and a line that
+  is not valid UTF-8 is kept as base64. Each frame stores the SHA-256 of the
+  bytes it stands for. `rebuildNativeFile` returns nothing when any frame
+  fails that check or the frames do not cover the file from offset 0, so a
+  changed or deleted canonical event can never produce a wrong transcript.
+- Deleting a chat drops its skeletons through `SERVER_NATIVE_SKELETONS`,
+  called from `cleanupSessionResources` next to the file checkpoints.
+
+Removing and restoring:
+
+- A Space's policy is `spaceStorage(space).path("harnesses/history.json")`:
+  `{ "mode": "auto" | "polyth" | "both", "warmBytes": number, "minIdleMs": number }`
+  (`readNativeHistoryPolicy`). Missing or invalid means `auto`. Defaults:
+  1 GiB warm, 30 minutes.
+  - `auto` removes only copies Polyth never reads again: an earlier leg's
+    transcript, or the current leg's when its binding continuity is
+    `generation-only` (a leg that failed the
+    [continuity check](#verified-native-continuity), a private or remote one,
+    a harness that never continues across processes). A new process for such
+    a chat starts a new native session from canonical history
+    (`canRebindPersistedSession`, `packages/server/src/sessions.ts`) and
+    never reads the old file. `auto` keeps no warm budget.
+  - `polyth` removes any copy outside the warm budget (most recently written
+    first) and relies on restore. `both` removes nothing.
+  Settings has no control for it yet. `POST /api/harnesses/native-history/sweep`
+  (harness managers) sweeps the caller's Space now and answers with the
+  report (`removed`, `freedBytes`, `keptBytes`, `skipped` by reason).
+- Every 15 minutes, for each Space that holds skeletons (ids kept in
+  `packageDataDir(host)/native-skeleton-spaces.json`), the sweep removes a
+  transcript its policy allows only when all of these hold: Polyth created the
+  chat (no `historyImport`, no `session/imported` event: an imported
+  terminal session is never removed); the pool has no runtime for it, cached,
+  starting or releasing (`ServerRuntimePool.hasSessionRuntime`; a pool
+  without it counts as busy); no process holds the file open (Linux
+  `/proc/*/fd`); it has not changed for `minIdleMs`; the file ends at a
+  complete line and the skeleton covers all of it; and a full rebuild was
+  just compared equal to the file. The file must also be unchanged between
+  that comparison and the removal. The sidecar records `removedAt`.
+- Before the pool creates a runtime for a session with a native id (resume,
+  reconcile, import of history, switch, fork, compaction all go through
+  `forSession`), it calls `HarnessRegistry.prepareNativeResume`. The recorder
+  rebuilds a transcript Polyth removed at its old path, writes it to a
+  temporary file and renames it into place, and never replaces a file that
+  appeared meanwhile. A transcript Polyth would not read (see `auto`) is not
+  rebuilt. Any other missing transcript of a recorded native session
+  comes back, whoever removed it: a sweep, the harness's own cleanup (Claude
+  Code deletes transcripts after 30 days), a person. A rebuilt file has a
+  fresh mtime, so such a cleanup does not take it again at the next start.
+  A rebuild that does not verify leaves the file missing and the
+  session recovers as it would without one. A failing restore never blocks
+  the resume, and a live runtime is reused without one.
+
+### Verified native continuity
+
+Claude Code and Pi keep their native session in a local file Polyth records,
+so a new process may continue it with the full native context instead of
+starting a new native session from bounded canonical continuity. The server
+rule stays `canRebindPersistedSession`: a new generation rebinds only when the
+persisted binding and the new endpoint are both `verified` and the authority id
+is the same. Both adapters keep a stable authority id per Space, project,
+working directory, chat and account (`stableAuthority`, the per-chat state
+file under `spaceStorage(space).path("runtime/<harnessId>/")`) and declare
+`verified` only when Polyth checked the native session:
+
+- `prepareNativeResume` runs the recorder's `continuity(sessionId, harnessId)`
+  right after the restore, and the pool hands the answer to `createRuntime` as
+  `HarnessContext.nativeContinuity`. The adapters apply it with
+  `recordedNativeContinuity` (`src/nativeContinuity.ts`): never for a remote
+  leg (harness here, tools on the host included) or a private chat.
+- `{ verified: true }` when the chat has no native session of that harness yet
+  (whatever the runtime starts is recorded from its first turn), and when the
+  check passes. The check requires all of these:
+  1. A skeleton of exactly that native session (the binding's
+     `backendSessionId`, also the current leg) and every frame's SHA-256
+     matching the file. Bytes past the skeleton are allowed only when the
+     file last changed within `TURN_FLUSH_GRACE_MS` (10 s) of the recorded
+     stop (Polyth writing Pi's title, a late flush), or when every one of
+     those lines is the harness's own bookkeeping
+     (`HarnessProvider.nativeTranscriptBookkeeping`). Claude Code writes
+     such lines whenever a process ends (`last-prompt`, `ai-title`,
+     `cost-state`, `session-owner`, `atis-latch`, `api-request-route`, …;
+     `isClaudeBookkeepingLine`); Pi's is the session name (`session_info`,
+     `isPiBookkeepingLine`). An unknown type is never bookkeeping.
+  2. The last capture followed a `turn/stopped` (`turnSeq`, `turnAt`,
+     `turnTo` in the sidecar). Bytes a later capture read (sweep, backfill)
+     count as Polyth's only under the same grace or bookkeeping rule;
+     anything else, such as a terminal `claude --resume`, refuses until
+     Polyth's next turn records the file again.
+  3. Since that stop, canonical history holds only events on the
+     `CONTINUITY_NEUTRAL_EVENT_TYPES` list: a prompt waiting for delivery,
+     titles, usage, waits, queue, presence, dictation and similar records that
+     are not model history. Another turn (one a crash cut included, so nothing
+     with an unknown outcome is replayed), a rewind, a compaction, a reset, a
+     harness switch, an import, an uncertain operation or any unlisted type
+     refuses.
+  4. The persisted binding is already `verified` for that native session; the
+     same working directory and account follow from the server rule (the
+     authority's state file is per account harness and directory).
+- `{ verified: false, nativeSessionId }` otherwise. The runtime stays
+  `generation-only` while bound to that session, so the server takes the
+  epoch path (fresh native session, canonical continuity) exactly as before,
+  and declares `verified` again once it starts the new native session, so the
+  next process may continue that one. The pool logs the refusal reason
+  (`[polyth] native session of <id> starts over in a new process: <reason>`).
+- A verified session is marked `resumedAt`; the sweep leaves it for
+  `minIdleMs` so the new process can open it.
+
+A chat bound before this rule has a `generation-only` binding and takes the
+epoch path once more; its next binding is `verified`. The first turn after a
+continued native session sends the whole native context to the model, so it
+can cost more than bounded continuity when the prompt cache is cold.
+
+A chat that moves to another Space leaves its skeletons under the old Space
+until that Space's storage goes.
+Checks: `packages/harness-runtime/test/nativeSkeleton.test.ts`,
+`packages/harness-runtime/test/nativeSkeletonRecorder.test.ts`,
+`packages/harness-runtime/test/nativeRestoreHook.test.ts`,
+`packages/harness-runtime/test/nativeContinuity.test.ts`, the continuity
+cases in `packages/backend-claude/test/protocol.test.ts` and
+`packages/backend-pi/test/protocol.test.ts`, the epoch case "a leg that failed
+its native continuity check…" in `packages/server/test/runtimeEpoch.test.ts`,
+and `test/nativeTranscriptPath.test.ts` in `backend-claude`, `backend-codex`
+and `backend-pi`.
 
 ## Harness setup and sign-in UX
 

@@ -133,7 +133,7 @@ by default* section of Global behavior (`privacyBehaviorSection`,
   provider/turn error, and any uncertain or evidenced child, is preserved and
   reported.
 
-Timeout, abort acknowledgement, disconnected stream or missing PID is **not execution-release proof**. A supervisor receipt, a verified-empty Polyth-owned kernel containment boundary, or a host boot-identity change may prove release; a guessed PID or successful signal may not. Preserve durable receipts, reconciliation and generation/epoch fences. Never replay an uncertain mutation. After proven destruction, replace the runtime and recover canonical sessions from confirmed Polyth history rather than native transcript guesses.
+Timeout, abort acknowledgement, disconnected stream or missing PID is **not execution-release proof**. A supervisor receipt, a verified-empty Polyth-owned kernel containment boundary, or a host boot-identity change may prove release; a guessed PID or successful signal may not. Preserve durable receipts, reconciliation and generation/epoch fences. Never replay an uncertain mutation. After proven destruction, replace the runtime and recover canonical sessions from confirmed Polyth history rather than native transcript guesses (a native transcript Polyth verified against its own recorded skeleton is not a guess: [verified native continuity](docs/architecture/multi-harness.md#verified-native-continuity)).
 
 ## Dependencies
 

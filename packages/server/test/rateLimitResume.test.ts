@@ -17,7 +17,9 @@ import { createSessionService, type Broadcaster } from "../src/sessions.ts";
 import { REQUEST_RETRY_MAX_ATTEMPTS } from "../src/resume.ts";
 import type { PermissionService } from "@polyth/permissions";
 
-const flush = () => new Promise((r) => setTimeout(r, 20));
+// Captured so `flush` keeps real time while a test mocks the resume timer.
+const realSetTimeout = setTimeout;
+const flush = () => new Promise((r) => realSetTimeout(r, 20));
 
 function harness(existingDbPath?: string, options: { compaction?: boolean } = {}) {
   const calls: string[] = [];
@@ -178,6 +180,39 @@ test("a limit stop without a parsed wait honours the reset its error text states
   const retry = (stop!.data as { retry?: { resumeAt?: number; retryAfterSec?: number } }).retry;
   assert.equal(retry?.retryAfterSec, 6660);
   assert.equal(retry?.resumeAt, proj!.resume!.resumeAt);
+  await h.store.close();
+});
+
+test("a repeated identical limit stop with no stated reset backs off instead of resending every 30 s", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const h = harness();
+  const { id } = await h.sessions.create({ projectId: "p1", title: "T" });
+  await h.sessions.send(id, { text: "keep going" });
+  await flush();
+  const waitFor = async (done: () => boolean | Promise<boolean>) => {
+    for (let i = 0; i < 100 && !await done(); i += 1) await flush();
+    assert.ok(await done(), "timed out");
+  };
+
+  for (const [index, waitSec] of [30, 60, 120, 300, 600, 900, 900].entries()) {
+    const reconciliation = await h.store.reconciliation(id);
+    h.observe(id, {
+      type: "turn/stopped",
+      turnId: `t${index + 1}`,
+      reason: "error",
+      error: "You've hit your usage limit.",
+      retry: { scope: "quota", provider: "openai" },
+    }, reconciliation!.ordinal);
+    await waitFor(async () => (await h.store.projection(id))?.resume?.attempt === index + 1);
+    assert.equal((await h.store.projection(id))!.resume!.resumeAt, Date.now() + waitSec * 1000);
+
+    t.mock.timers.tick(waitSec * 1000 - 1);
+    await flush();
+    assert.equal(h.startedTexts.length, index + 1, "no resend before the wait elapses");
+    t.mock.timers.tick(1);
+    await waitFor(async () => h.startedTexts.length === index + 2
+      && (await h.store.projection(id))?.resume === undefined);
+  }
   await h.store.close();
 });
 

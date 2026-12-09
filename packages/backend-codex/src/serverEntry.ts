@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -46,6 +47,45 @@ const accountEnv = (account?: ResolvedHarnessAccount): Record<string, string> =>
 /** The `CODEX_HOME` the CLI uses for this login. */
 const codexHomeOf = (account?: ResolvedHarnessAccount): string =>
     account?.dir ?? (process.env.CODEX_HOME?.trim() || join(homedir(), ".codex"));
+
+/** A thread id that is safe to look up as part of a file name. */
+const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+const DAY_MS = 86_400_000;
+const two = (value: number) => String(value).padStart(2, "0");
+
+/** Codex keeps a thread as `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
+ * A v7 thread id carries its creation time, so only the day folders around it
+ * (local and UTC) are read; any other id is looked for in every day folder. */
+export async function findCodexRollout(codexHome: string, threadId: string): Promise<string | undefined> {
+    if (!THREAD_ID.test(threadId)) return undefined;
+    const root = join(codexHome, "sessions");
+    const suffix = `-${threadId}.jsonl`;
+    const inDay = async (day: string): Promise<string | undefined> => {
+        const names = await readdir(join(root, day)).catch(() => [] as string[]);
+        const name = names.find((entry) => entry.startsWith("rollout-") && entry.endsWith(suffix));
+        if (!name) return undefined;
+        const file = join(root, day, name);
+        return await stat(file).then((info) => info.isFile() ? file : undefined, () => undefined);
+    };
+    const hex = threadId.replace(/-/g, "");
+    const created = /^[0-9a-f]{12}7/i.test(hex) ? Number.parseInt(hex.slice(0, 12), 16) : Number.NaN;
+    const days = new Set<string>();
+    if (Number.isFinite(created)) {
+        for (const offset of [0, -1, 1]) {
+            const at = new Date(created + offset * DAY_MS);
+            days.add(join(String(at.getFullYear()), two(at.getMonth() + 1), two(at.getDate())));
+            days.add(join(String(at.getUTCFullYear()), two(at.getUTCMonth() + 1), two(at.getUTCDate())));
+        }
+    } else {
+        const list = async (dir: string) => (await readdir(join(root, dir)).catch(() => [] as string[])).filter((name) => /^\d+$/.test(name)).sort().reverse();
+        for (const year of await list("")) for (const month of await list(year)) for (const day of await list(join(year, month))) days.add(join(year, month, day));
+    }
+    for (const day of days) {
+        const hit = await inDay(day);
+        if (hit) return hit;
+    }
+    return undefined;
+}
 
 const codexEnv = async (command: string, account?: ResolvedHarnessAccount): Promise<NodeJS.ProcessEnv> =>
     ({ ...await harnessExecutableChildEnv(command), ...accountEnv(account) });
@@ -128,7 +168,18 @@ export function createCodexProvider(host: ServerPackageHost, account?: ResolvedH
         if (account) throw Object.assign(new Error("Extra Codex accounts run on this machine only"), { code: "unsupported" });
         return resolveRemoteHarnessHost(host, context);
     };
+    // Rollouts found so far, re-checked on each use.
+    const rollouts = new Map<string, string>();
     return {
+        // A remote leg's rollout lives on its host, so it is not found here.
+        nativeTranscriptPath: async (threadId) => {
+            const known = rollouts.get(threadId);
+            if (known && await stat(known).then((info) => info.isFile(), () => false)) return known;
+            const found = await findCodexRollout(codexHomeOf(account), threadId);
+            if (found) rollouts.set(threadId, found);
+            else rollouts.delete(threadId);
+            return found;
+        },
         descriptor: { id: harnessId, name: "Codex", integration: "App Server", priority: 50, setupUrl: "https://developers.openai.com/codex/cli/", installCommand: npmCliInstallCommand("@openai/codex", process.platform), signInCommand: "codex login", deviceSignInCommand: "codex login --device-auth", updateCommand: ["codex", "update"], releaseSource: { kind: "npm", package: "@openai/codex" }, externalApps: [{ pathIncludes: "\\OpenAI\\Codex\\", name: "Codex" }], remoteHost: { binary: CODEX_REMOTE_BINARY, installCommand: npmCliInstallCommand("@openai/codex"), signInCommand: "codex login --device-auth", ...(account ? {} : { sessions: true }) }, privateSessions: true },
         // Polyth now reproduces the Codex client's semantic metadata turn, so
         // canonical sessions can wait briefly for the native thread name event.

@@ -19,6 +19,7 @@ export {
 export { releaseHarnessProcessExecution } from "./processAuthority.ts";
 export { createStdioRpc, type RpcPeer } from "./rpc.ts";
 export { withLaunchEnv } from "./launchEnv.ts";
+export { recordedNativeContinuity } from "./nativeContinuity.ts";
 export {
   acknowledgeCapabilityApplication,
   captureCapabilityLaunch,
@@ -199,6 +200,7 @@ export function createHarnessRegistry(options: {
         if (options.refusesProject?.(context.projectId)) throw harnessError("not-found", "project not found");
     };
     let policy: (context: HarnessContext) => Promise<HarnessPreferences> = async () => ({});
+    let nativeResume: ((projection: SessionProjection, harnessId: string) => Promise<HarnessContext["nativeContinuity"]>) | undefined;
     const providers = new Map<string, HarnessProvider>();
     const unregistering = new Set<HarnessProvider>();
     const unregistrationListeners = new Set<(provider: HarnessProvider) => void | Promise<void>>();
@@ -660,6 +662,20 @@ export function createHarnessRegistry(options: {
                 entry.pending = undefined;
             }
         },
+        /** Set by the harness-runtime package while it is enabled: rebuilds a
+         *  native transcript Polyth removed, then checks whether a new process
+         *  of `harnessId` may continue the session's native session. */
+        configureNativeResume(prepare: ((projection: SessionProjection, harnessId: string) => Promise<HarnessContext["nativeContinuity"]>) | undefined) { nativeResume = prepare; },
+        async prepareNativeResume(projection: SessionProjection, harnessId: string): Promise<HarnessContext["nativeContinuity"]> {
+            try {
+                return await nativeResume?.(projection, harnessId);
+            }
+            catch {
+                // A failed rebuild or check never blocks a resume; the runtime
+                // only promises no continuity for that native session.
+                return projection.backendSessionId ? { verified: false, nativeSessionId: projection.backendSessionId } : undefined;
+            }
+        },
         async privateSessions(context: HarnessContext, harnessId: string) {
             admit(context);
             const provider = providers.get(harnessId);
@@ -1037,6 +1053,14 @@ export function createHarnessPool(options: {
                     ? { ...context, privateSession: true }
                     : context;
             };
+            /** A native transcript Polyth removed comes back, byte for byte,
+             *  before a new runtime resumes or reads it; the check after it
+             *  decides whether that runtime may promise continuity. */
+            const launchContext = async (provider: HarnessProvider): Promise<HarnessContext> => {
+                const base = await sessionContext(provider);
+                const nativeContinuity = await options.registry.prepareNativeResume?.(projection, provider.descriptor.id);
+                return nativeContinuity ? { ...base, nativeContinuity } : base;
+            };
             const existingId = targetHarnessId ?? projection.resolvedHarnessId
                 ?? (projection.backendSessionId ? options.legacyHarnessId : undefined);
             const selection = existingId ? { mode: "pinned" as const, harnessId: existingId } : projection.harness ?? { mode: "auto" as const };
@@ -1048,11 +1072,11 @@ export function createHarnessPool(options: {
                 const provider = options.registry.providers().find((p) => p.descriptor.id === existingId);
                 if (!provider)
                     throw harnessError("runtime-unavailable", `Harness ${existingId} is not registered`);
-                return get(await sessionContext(provider), provider);
+                return get(await launchContext(provider), provider);
             }
             const first = await options.registry.resolve(context, selection);
             try {
-                return await get(await sessionContext(first), first);
+                return await get(await launchContext(first), first);
             }
             catch (error) {
                 if (selection.mode === "pinned")
@@ -1064,7 +1088,7 @@ export function createHarnessPool(options: {
                         continue;
                     try {
                         const ready = await options.registry.resolve(context, { mode: "pinned", harnessId: other.descriptor.id });
-                        return await get(await sessionContext(ready), ready);
+                        return await get(await launchContext(ready), ready);
                     }
                     catch { /* isolate a broken optional factory */ }
                 }
@@ -1123,6 +1147,14 @@ export function createHarnessPool(options: {
             }));
             const errors = results.flatMap(result => result.status === "rejected" ? [result.reason] : []);
             if (errors.length) throw new AggregateError(errors, "session runtime release failed");
+        },
+        /** Whether any runtime of this canonical session is cached, starting,
+         *  or still being released: its native transcript may be in use. */
+        hasSessionRuntime(sessionId: string): boolean {
+            const ofSession = (entry: HarnessCacheEntry) => entry.sessionId === sessionId;
+            return [...cached.values()].some(ofSession)
+                || [...retiringEntries].some(ofSession)
+                || (failedRetirements.get(sessionId)?.length ?? 0) > 0;
         },
         /** Every live lease of this canonical session is session-lifetime. */
         isSessionScoped(sessionId: string): boolean {

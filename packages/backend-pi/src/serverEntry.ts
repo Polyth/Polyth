@@ -21,7 +21,7 @@ import { createPiNativePlugins, piAgentDir, piProjectTrusted } from "./nativePlu
 import { createPiProvisioner, piOverlays } from "./provisioner.ts";
 import { PI_BOOTSTRAP_SOURCE } from "./bootstrapSource.ts";
 import { PI_WORKER_SOURCE } from "./workerSource.ts";
-import { listPiSessions, readPiSession } from "./history.ts";
+import { isPiBookkeepingLine, listPiSessions, piTranscriptPath, readPiSession } from "./history.ts";
 import { remotePiEnv } from "./remoteConfig.ts";
 
 const exec = promisify(execFile);
@@ -187,6 +187,10 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
       privateSessions: true,
     },
     staticFeatures: PI_CAPABILITIES,
+    // A remote leg's session file names a path on its host, which this check
+    // cannot find here.
+    nativeTranscriptPath: (sessionFile) => piTranscriptPath(sessionFile, agentDir),
+    nativeTranscriptBookkeeping: isPiBookkeepingLine,
     async probe(context) {
       if (context.remote) {
         if (account) return { harnessId, installed: false, authenticated: "unknown", healthy: false, message: "Extra Pi accounts run on this machine only" };

@@ -6,7 +6,7 @@ import { createToolProgressThrottle, runtimeEventHasTurnContent } from "@polyth/
 import { createTodoToolTracker } from "@polyth/todos";
 import { redactSecrets } from "@polyth/plugins";
 import { claudeForkPoint } from "./history.ts";
-import { agentBetaEnabled, attachmentModality, composeTurnPrompt, contextWindowTelemetry, createProcessAuthority, deltaCost, deltaTokenUsage, isPlaceholderTitle, normalizeTokenUsage, resolveModelSelection, unsupportedAttachmentMessage, withLaunchEnv } from "@polyth/harness-runtime";
+import { agentBetaEnabled, attachmentModality, recordedNativeContinuity, composeTurnPrompt, contextWindowTelemetry, createProcessAuthority, deltaCost, deltaTokenUsage, isPlaceholderTitle, normalizeTokenUsage, resolveModelSelection, unsupportedAttachmentMessage, withLaunchEnv } from "@polyth/harness-runtime";
 import type { EffortLevel, SDKUserMessage, Query, PermissionResult, Settings, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import {
     acknowledgeCapabilityApplication,
@@ -498,6 +498,8 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         items: JsonObject[];
     }>();
     const endpoint = { authorityId: authority.authorityId, generation: authority.generation, continuity: "generation-only" as const, url: "sdk:", location: { directory: context.cwd }, control: { kind: "owned" as const, instanceToken: authority.authorityId }, config: { kind: "read-only" as const }, authentication: { kind: "none" as const } };
+    /** Continuity of the native session this runtime runs now (HarnessContext.nativeContinuity). */
+    const endpointNow = () => ({ ...endpoint, continuity: recordedNativeContinuity(context, nativeId) });
     const progressThrottle = createToolProgressThrottle();
     const emit = (event: RuntimeEvent, key: string) => {
         const revision = digest(event);
@@ -508,7 +510,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         if (event.type !== "tool/progress") events.push({ entityKey: key, revision, artifactKind, events: [event] });
         if (observations.size && reconciliationOrdinal > 0)
             for (const cb of observations)
-                cb(sid, { channel: "sse", entityKey: key, identity: { ...endpoint, backendSessionId: nativeId, artifactKind, entityId: key, revision }, reconciliationOrdinal, events: [event] });
+                cb(sid, { channel: "sse", entityKey: key, identity: { ...endpointNow(), backendSessionId: nativeId, artifactKind, entityId: key, revision }, reconciliationOrdinal, events: [event] });
         else
             for (const cb of listeners)
                 cb(sid, event);
@@ -1644,8 +1646,8 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                 return { kind: "unknown", operationId, message: "Claude Code did not confirm the question answer" };
             }
         },
-        endpoint: async () => endpoint, protocol: async () => "legacy",
-        reconcile: async (binding) => { reconciliationOrdinal = binding.reconciliationOrdinal ?? 0; return ({ ...endpoint, backendSessionId: binding.backendSessionId!, reconciliationOrdinal: binding.reconciliationOrdinal ?? 0, state: { value: !connected || nativeId !== binding.backendSessionId ? "unknown" : active ? "running" : "idle", comparison: { domain: authority.authorityId, order: ++order }, ...(createId && !accepted.length ? { causalOperationId: createId } : {}) }, completeness: { events: "partial", permissions: connected ? "complete" : "unverifiable", questions: connected ? "complete" : "unverifiable" }, events, permissions: [...permissions].map(([requestId, p]) => ({ requestId, permission: p.tool, patterns: [p.tool] })), questions: [...questions].map(([requestId, q]) => ({ requestId, questions: q.items })), acceptedOperations: accepted }); },
+        endpoint: async () => endpointNow(), protocol: async () => "legacy",
+        reconcile: async (binding) => { reconciliationOrdinal = binding.reconciliationOrdinal ?? 0; return ({ ...endpointNow(), backendSessionId: binding.backendSessionId!, reconciliationOrdinal: binding.reconciliationOrdinal ?? 0, state: { value: !connected || nativeId !== binding.backendSessionId ? "unknown" : active ? "running" : "idle", comparison: { domain: authority.authorityId, order: ++order }, ...(createId && !accepted.length ? { causalOperationId: createId } : {}) }, completeness: { events: "partial", permissions: connected ? "complete" : "unverifiable", questions: connected ? "complete" : "unverifiable" }, events, permissions: [...permissions].map(([requestId, p]) => ({ requestId, permission: p.tool, patterns: [p.tool] })), questions: [...questions].map(([requestId, q]) => ({ requestId, questions: q.items })), acceptedOperations: accepted }); },
         releaseExecution: (binding, operationId) => mutate(operationId, async () => { if ((binding.authorityId !== authority.authorityId || binding.generation !== authority.generation) && !authority.releasedAuthorities.some(p => p.authorityId === binding.authorityId && p.generation === binding.generation))
             throw new Error("Authority mismatch"); if (!binding.backendSessionId || binding.backendSessionId !== nativeId)
             throw Object.assign(new Error("release requires the native backend session"), { code: "unknown-session" }); await runtime.dispose(); return { authorityId: binding.authorityId, generation: binding.generation, backendSessionId: binding.backendSessionId }; }),

@@ -1102,3 +1102,26 @@ test("the CLI version is probed once per executable", async (t) => {
     assert.deepEqual(await claudeCliVersion(bin), [2, 1, 321]);
     assert.equal((await readFile(log, "utf8")).trim().split("\n").length, 1);
 });
+
+test("Claude promises continuity across processes only for a native session Polyth checked or starts itself", async () => {
+    const continuity = async (over: Record<string, unknown>, create = false) => {
+        const sdk = { query() {
+                return { async *[Symbol.asyncIterator]() { }, initializationResult: async () => ({}), supportedModels: async () => [], setModel: async () => { }, interrupt: async () => { }, close() { } } as any;
+            }, getSessionInfo: async () => undefined, getSessionMessages: async () => [] };
+        const receipts: Record<string, string> = {};
+        const authority = { authorityId: "owned", generation: 2, receipts, releasedAuthorities: [], spawn() { throw new Error("no"); }, receipt: async (op: string, id: string) => { receipts[op] = id; }, close: async () => { } } as Awaited<ReturnType<typeof createProcessAuthority>>;
+        const rt = await createClaudeRuntime({ ...context, ...over }, sdk as any, authority);
+        if (create)
+            assert.equal((await rt.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, randomUUID())).kind, "confirmed");
+        const value = (await rt.endpoint!()).continuity;
+        await rt.dispose?.();
+        return value;
+    };
+    assert.equal(await continuity({}), "generation-only", "nothing was checked");
+    assert.equal(await continuity({ nativeContinuity: { verified: true } }), "verified");
+    assert.equal(await continuity({ nativeContinuity: { verified: true }, remote: true }), "generation-only");
+    assert.equal(await continuity({ nativeContinuity: { verified: true }, privateSession: true }), "generation-only");
+    const failed = { nativeContinuity: { verified: false, nativeSessionId: "old-native" } };
+    assert.equal(await continuity(failed), "generation-only", "the session that failed the check");
+    assert.equal(await continuity(failed, true), "verified", "the new session it starts instead");
+});

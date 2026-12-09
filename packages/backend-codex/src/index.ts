@@ -54,6 +54,7 @@ type Turn = {
         message?: string;
         codexErrorInfo?: unknown;
     };
+    completedAt?: number | null;
 };
 type Thread = {
     historyMode?: string;
@@ -381,10 +382,9 @@ type RateLimitSnapshot = {
     rateLimitReachedType?: string | null;
 };
 const CODEX_LIMIT_PROVIDER = "openai";
-const limitRetry = (scope: RateLimitRetryHint["scope"], resetAt?: number): RateLimitRetryHint => ({
+const limitRetry = (scope: RateLimitRetryHint["scope"]): RateLimitRetryHint => ({
     scope,
     provider: CODEX_LIMIT_PROVIDER,
-    ...(resetAt ? { resetAt } : {}),
 });
 const rateLimitWindows = (snapshot: RateLimitSnapshot): Array<{ usedPercent: number; resetAt?: number }> => {
     const rows: Array<{ usedPercent: number; resetAt?: number }> = [];
@@ -408,24 +408,70 @@ const rateLimitWindows = (snapshot: RateLimitSnapshot): Array<{ usedPercent: num
     }
     return rows;
 };
-/** Wait until every exhausted Codex window has reset; otherwise the soonest future reset. */
-const resetAtFromSnapshot = (snapshot: RateLimitSnapshot | undefined, now: number): number | undefined => {
-    if (!snapshot) return undefined;
-    const future = rateLimitWindows(snapshot).filter((row): row is { usedPercent: number; resetAt: number } =>
-        typeof row.resetAt === "number" && row.resetAt > now);
-    const exhausted = future.filter((row) => row.usedPercent >= 100);
-    if (exhausted.length) return Math.max(...exhausted.map((row) => row.resetAt));
-    if (future.length) return Math.min(...future.map((row) => row.resetAt));
-    return undefined;
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** "try again at Dec 2nd, 2026 4:45 PM", or "try again at 4:45 PM" for a reset
+ * on the same day; an explicit "UTC"/"GMT+2" may follow. */
+const STATED_RESET = /\btry again at\s+(?:([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,\s*(\d{4}),?\s+(?:at\s+)?)?(\d{1,2}):(\d{2})\s*([ap])\.?m\b\.?(?:\s*\(?(?:UTC|GMT)(?:\s?([+-])(\d{1,2})(?::?(\d{2}))?)?(?![a-z]))?/i;
+const MAX_STATED_RESET_MS = 366 * 86_400_000;
+/** Start of the minute Codex's usage-limit text names. Without a stated zone it
+ * is read in this process's local time: the App Server formats it in its own
+ * local time, which a locally launched Codex shares. `reference` is when the
+ * turn ended and dates the time-only form. */
+const statedReset = (text: string, reference: number): number | undefined => {
+    const match = text.match(STATED_RESET);
+    if (!match) return undefined;
+    const [matched, month, day, year, hour12, minute, half, sign, offsetHours, offsetMinutes] = match;
+    const hours = Number(hour12);
+    const minutes = Number(minute);
+    if (hours < 1 || hours > 12 || minutes > 59) return undefined;
+    const offset = /(?:UTC|GMT)/i.test(matched!)
+        ? (sign === "-" ? -1 : 1) * (Number(offsetHours ?? 0) * 60 + Number(offsetMinutes ?? 0)) * 60_000
+        : undefined;
+    const today = new Date(reference + (offset ?? 0));
+    const y = year ? Number(year) : offset === undefined ? today.getFullYear() : today.getUTCFullYear();
+    const m = month ? MONTHS.indexOf(month.slice(0, 3).toLowerCase())
+        : offset === undefined ? today.getMonth() : today.getUTCMonth();
+    const d = day ? Number(day) : offset === undefined ? today.getDate() : today.getUTCDate();
+    const wall = Date.UTC(y, m, d, hours % 12 + (half!.toLowerCase() === "p" ? 12 : 0), minutes);
+    const date = new Date(wall);
+    if (m < 0 || date.getUTCMonth() !== m || date.getUTCDate() !== d) return undefined;
+    return offset === undefined
+        ? new Date(y, m, d, date.getUTCHours(), minutes).getTime()
+        : wall - offset;
 };
-const reachedTypeFailure = (snapshot: RateLimitSnapshot | undefined, error: string, resetAt?: number): CodexFailure | undefined => {
+/** When to retry a Codex limit stop. A provider-stated reset is a lower bound:
+ * every exhausted snapshot window, and the error text's time (which drops the
+ * seconds, so its whole minute has to pass unless an exhausted window is more
+ * precise). Only when neither exists is the soonest future window a guess. */
+const limitResetAt = (
+    snapshot: RateLimitSnapshot | undefined,
+    texts: ReadonlyArray<string | undefined>,
+    reference: number,
+    now: number,
+): number | undefined => {
+    const future = (snapshot ? rateLimitWindows(snapshot) : []).filter((row): row is { usedPercent: number; resetAt: number } =>
+        typeof row.resetAt === "number" && row.resetAt > now);
+    const full = future.filter((row) => row.usedPercent >= 100);
+    const exhausted = full.length ? Math.max(...full.map((row) => row.resetAt)) : undefined;
+    const minutes = texts.flatMap((text) => {
+        const at = text ? statedReset(text, reference) : undefined;
+        return at !== undefined && at + 60_000 > now && at - now <= MAX_STATED_RESET_MS ? [at] : [];
+    });
+    if (minutes.length) {
+        const minute = Math.max(...minutes);
+        return exhausted !== undefined && exhausted >= minute ? exhausted : minute + 60_000;
+    }
+    if (exhausted !== undefined) return exhausted;
+    return future.length ? Math.min(...future.map((row) => row.resetAt)) : undefined;
+};
+const reachedTypeFailure = (snapshot: RateLimitSnapshot | undefined, error: string): CodexFailure | undefined => {
     const reached = snapshot?.rateLimitReachedType;
     if (typeof reached !== "string" || !reached) return undefined;
     if (reached === "rate_limit_reached") {
-        return { error, code: "rate-limited", retry: limitRetry("rate", resetAt) };
+        return { error, code: "rate-limited", retry: limitRetry("rate") };
     }
     if (reached.includes("usage_limit") || reached.includes("credits_depleted")) {
-        return { error, code: "quota-exhausted", retry: limitRetry("quota", resetAt) };
+        return { error, code: "quota-exhausted", retry: limitRetry("quota") };
     }
     return undefined;
 };
@@ -459,10 +505,7 @@ const usageBreakdown = (value: unknown): TokenUsage | undefined => {
         reasoning: row.reasoningOutputTokens,
     });
 };
-const classifyFailure = (
-    turn: Turn,
-    resetAt?: number,
-): CodexFailure => {
+const classifyFailure = (turn: Turn): CodexFailure => {
     const error = turn.error?.message?.trim() || "Codex turn failed";
     const info = turn.error?.codexErrorInfo;
     const kind = errorKind(info);
@@ -472,10 +515,10 @@ const classifyFailure = (
                 return { error, code: "auth-expired" };
             case "ratelimit":
             case "ratelimitexceeded":
-                return { error, code: "rate-limited", retry: limitRetry("rate", resetAt) };
+                return { error, code: "rate-limited", retry: limitRetry("rate") };
             case "usagelimitexceeded":
             case "sessionbudgetexceeded":
-                return { error, code: "quota-exhausted", retry: limitRetry("quota", resetAt) };
+                return { error, code: "quota-exhausted", retry: limitRetry("quota") };
             case "contextwindowexceeded":
             case "badrequest":
             case "sandboxerror":
@@ -504,10 +547,10 @@ const classifyFailure = (
         return { error, code: "auth-expired" };
     }
     if (matches(/quota|insufficient.?quota|usage.?limit/)) {
-        return { error, code: "quota-exhausted", retry: limitRetry("quota", resetAt) };
+        return { error, code: "quota-exhausted", retry: limitRetry("quota") };
     }
     if (matches(/rate.?limit|too.?many.?requests/)) {
-        return { error, code: "rate-limited", retry: limitRetry("rate", resetAt) };
+        return { error, code: "rate-limited", retry: limitRetry("rate") };
     }
     if (matches(/overload|capacity|temporarily.?unavailable/)) {
         return { error, code: "overloaded", retry: limitRetry("overloaded") };
@@ -515,22 +558,23 @@ const classifyFailure = (
     return { error, code: "unknown" };
 };
 const withReset = (failure: CodexFailure, resetAt?: number): CodexFailure => {
-    if (!failure.retry || !resetAt || failure.retry.resetAt) return failure;
+    if (!failure.retry || !resetAt) return failure;
     return { ...failure, retry: { ...failure.retry, resetAt } };
 };
 const stopped = (
     turn: Turn,
-    resetAt?: number,
     snapshot?: RateLimitSnapshot,
     pending?: CodexFailure,
 ): RuntimeEvent => {
     if (turn.status === "failed") {
-        let failure = classifyFailure(turn, resetAt);
+        const now = Date.now();
+        const resetAt = limitResetAt(snapshot, [turn.error?.message, pending?.error], timestampMs(turn.completedAt) ?? now, now);
+        let failure = classifyFailure(turn);
         if (failure.code === "unknown" && pending && pending.code !== "unknown") {
-            failure = withReset({ ...pending, error: failure.error }, resetAt);
+            failure = { ...pending, error: failure.error };
         }
         if (failure.code === "unknown") {
-            const reached = reachedTypeFailure(snapshot, failure.error, resetAt);
+            const reached = reachedTypeFailure(snapshot, failure.error);
             if (reached) failure = reached;
         }
         failure = withReset(failure, resetAt);
@@ -720,7 +764,6 @@ export async function createCodexRuntime(context: HarnessContext, rpc: RpcPeer, 
         if (params.threadId !== nativeId)
             return;
         if (method === "error") {
-            const resetAt = resetAtFromSnapshot(lastRateLimits, Date.now());
             const turnId = typeof params.turnId === "string" ? params.turnId : "";
             pendingFailure = {
                 turnId,
@@ -728,7 +771,7 @@ export async function createCodexRuntime(context: HarnessContext, rpc: RpcPeer, 
                     id: turnId,
                     status: "failed",
                     error: isRecord(params.error) ? params.error as Turn["error"] : { message: String(params.error ?? "") },
-                }, resetAt),
+                }),
             };
             return;
         }
@@ -803,11 +846,10 @@ export async function createCodexRuntime(context: HarnessContext, rpc: RpcPeer, 
                 compactionPending = false;
                 emit({ type: "session/compaction-failed" }, `${params.turn.id}:compaction-failed`);
             }
-            const resetAt = resetAtFromSnapshot(lastRateLimits, Date.now());
             const pending = pendingFailure && pendingFailure.turnId === params.turn.id
                 ? pendingFailure.failure
                 : undefined;
-            const event = stopped(params.turn, resetAt, lastRateLimits, pending);
+            const event = stopped(params.turn, lastRateLimits, pending);
             pendingFailure = undefined;
             emit(event, params.turn.id + ":stop");
         }
@@ -1331,7 +1373,6 @@ export async function createCodexRuntime(context: HarnessContext, rpc: RpcPeer, 
                 if (turn.status !== "inProgress") {
                     const event = stopped(
                         turn,
-                        resetAtFromSnapshot(lastRateLimits, Date.now()),
                         lastRateLimits,
                         pendingFailure && pendingFailure.turnId === turn.id
                             ? pendingFailure.failure

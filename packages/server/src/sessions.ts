@@ -2515,7 +2515,9 @@ export function createSessionService(deps: {
     timedOutCallId?: string,
   ): Promise<void> => {
     const projection = await store.projection(sessionId);
-    if (!projection || projection.status === "archived") return;
+    // An archived chat at rest has nothing to close; one whose turn outlived
+    // the archive does.
+    if (!projection || (projection.status === "archived" && !turnActive(sessionId))) return;
     const events = await store.events(sessionId);
     const open = openTurnFromEvents(events);
     const activeTools = activeToolsFromEvents(events);
@@ -4790,7 +4792,10 @@ export function createSessionService(deps: {
     const last = anchors.last;
     if (!last) return undefined;
     const anchorSeq = anchors.chainAnchorSeq ?? last.seq;
-    const chain = (await store.projection(sessionId))?.autoRetry;
+    const projection = await store.projection(sessionId);
+    // An archived chat runs no further turn: its limit stop plans no resume.
+    if (projection?.status === "archived") return undefined;
+    const chain = projection?.autoRetry;
     const previous = chain && chain.anchorSeq === anchorSeq
       ? { attempt: chain.attempts, userMessageSeq: anchorSeq }
       : undefined;
@@ -4829,20 +4834,26 @@ export function createSessionService(deps: {
     const state = await plannedResumeState(sessionId, hint, anchors);
     if (!state) return undefined;
     const anchorSeq = anchors.chainAnchorSeq;
-    await applyProjection(sessionId, (current) => ({
-      ...current,
-      resume: state,
-      ...(anchorSeq !== undefined
-        ? {
-            autoRetry: {
-              anchorSeq,
-              attempts: state.attempt,
-              ...(state.maxAttempts !== undefined ? { maxAttempts: state.maxAttempts } : {}),
-            },
-          }
-        : {}),
-      updatedAt: Date.now(),
-    }));
+    let planned = false;
+    await applyProjection(sessionId, (current) => {
+      // Archived while the plan was computed.
+      planned = current.status !== "archived";
+      return !planned ? current : {
+        ...current,
+        resume: state,
+        ...(anchorSeq !== undefined
+          ? {
+              autoRetry: {
+                anchorSeq,
+                attempts: state.attempt,
+                ...(state.maxAttempts !== undefined ? { maxAttempts: state.maxAttempts } : {}),
+              },
+            }
+          : {}),
+        updatedAt: Date.now(),
+      };
+    });
+    if (!planned) return undefined;
     resumeScheduler.arm(sessionId, state.resumeAt);
     return retryFromResumeState(state);
   };
@@ -5658,6 +5669,12 @@ export function createSessionService(deps: {
     // poll observed a late provider title.
     beginAutomaticTitleResolution(sessionId, sessionRuntime.get(sessionId));
     const current = await store.projection(sessionId);
+    // The turn outlived the archive: nothing else will release its runtime.
+    // Detached, as release unwires the subscription that delivered this stop.
+    if (current?.status === "archived" && !deps.isShuttingDown?.()) {
+      void releaseRuntimeAfterArchivedTurn(sessionId)
+        .catch((error) => console.warn(`[polyth] archived session runtime release failed for ${sessionId}`, error));
+    }
     if (current?.harnessTransition && !deps.isShuttingDown?.()) {
       // A switch that cannot prove release is withdrawn; the dispatch below
       // then runs the queue on the harness that kept the chat.
@@ -6453,6 +6470,11 @@ export function createSessionService(deps: {
       }
     }
     if (sideEffects) await updateToolWatchdog(sessionId, ev);
+    if (sideEffects && (ev.type === "permission/requested" || ev.type === "question/asked" || ev.type === "secret/requested")) {
+      // Detached: the stop takes the session lock, which the event path must not wait on.
+      void stopArchivedTurnWaitingOnPerson(sessionId)
+        .catch((error) => console.warn(`[polyth] could not stop the waiting turn of archived session ${sessionId}`, error));
+    }
   };
 
   const captureRuntimeEvent = async (
@@ -12335,6 +12357,7 @@ export function createSessionService(deps: {
       reconcileFlights.get(sessionId),
       ownedEpochRecoveryFlights.get(sessionId),
     ]);
+    if ((await store.projection(sessionId))?.status !== "archived") return;
     if (turnActive(sessionId) || admitting.has(sessionId) || !runtimes.isSessionScoped(sessionId)) return;
     try {
       await runtimes.retireSession(sessionId);
@@ -12342,6 +12365,48 @@ export function createSessionService(deps: {
     } catch (error) {
       console.warn(`[polyth] archived session runtime release failed for ${sessionId}`, error);
     }
+  };
+  /** The archive and the stop of a turn that outlived it can both find the chat
+   *  at rest; they share one release. */
+  const archivedReleases = new Map<string, Promise<void>>();
+  const releaseArchivedResources = (sessionId: string): Promise<void> => {
+    let flight = archivedReleases.get(sessionId);
+    if (!flight) {
+      flight = retireArchivedSessionRuntime(sessionId)
+        // An archived chat at rest keeps no checkout that holds nothing. The
+        // archive is the person's intent: a failure here never undoes it, and
+        // the cleanup timer retries what stays.
+        .then(() => releaseEmptyArchivedCheckouts(sessionId))
+        .finally(() => { archivedReleases.delete(sessionId); });
+      archivedReleases.set(sessionId, flight);
+    }
+    return flight;
+  };
+  /** What an archived chat whose turn just stopped still holds. Rechecked under
+   *  the session lock: a restore may already have started the next turn. */
+  const releaseRuntimeAfterArchivedTurn = async (sessionId: string): Promise<void> => {
+    const release = await withSessionLock(sessionId, async () => {
+      if (serviceDisposed || turnActive(sessionId)) return false;
+      if ((await store.projection(sessionId))?.status !== "archived") return false;
+      await unwire(sessionId);
+      return true;
+    });
+    if (release) await releaseArchivedResources(sessionId);
+  };
+  /** Nobody can answer an archived chat (replies and Stop are refused there),
+   *  so a turn waiting on a person would hold its runtime for good. Stop it;
+   *  its terminal stop releases the runtime. */
+  const stopArchivedTurnWaitingOnPerson = async (sessionId: string): Promise<void> => {
+    const stuck = async (): Promise<boolean> =>
+      !serviceDisposed && !deps.isShuttingDown?.() && turnActive(sessionId)
+      && (await store.projection(sessionId))?.status === "archived"
+      && blockingRequestTotal(await logFacts(sessionId)) > 0;
+    // Checked first without the lock: nearly every call has nothing to stop.
+    if (!await stuck()) return;
+    await withSessionLock(sessionId, async () => {
+      if (!await stuck()) return;
+      await abortTurnUnderLock(sessionId, "user", "Stopped because the chat was archived.", "archive");
+    });
   };
   /** Idle age below which the session's runtime is never released, and the
    *  age at which it is released regardless of the idle budget. A runtime
@@ -15797,17 +15862,20 @@ export function createSessionService(deps: {
       const releaseNow = !turnActive(sessionId);
       if (releaseNow) await unwire(sessionId);
       await updateProjection(sessionId, { status: "archived" });
+      // A pending provider-limit resume goes with the archive, as with Stop.
+      await clearResume(sessionId, "user");
       // An archived session runs no further turns, so its cached tool output can
       // only ever be released by the TTL. Release it with the archive.
       deps.outputCache?.clear(sessionId);
       // Unwiring alone leaves a session-lifetime process (Claude, Pi, Codex…)
       // running until shutdown: it is no longer in the idle sweep's view.
-      if (releaseNow) {
-        await retireArchivedSessionRuntime(sessionId);
-        // An archived chat at rest keeps no checkout that holds nothing. The
-        // archive is the person's intent: a failure here never undoes it, and
-        // the cleanup timer retries what stays.
-        await releaseEmptyArchivedCheckouts(sessionId);
+      // A turn still running keeps it until its stop; one that stopped while
+      // the status was being written is released here.
+      if (releaseNow || !turnActive(sessionId)) {
+        if (!releaseNow) await unwire(sessionId);
+        await releaseArchivedResources(sessionId);
+      } else {
+        await stopArchivedTurnWaitingOnPerson(sessionId);
       }
     },
     async restore(sessionId) {

@@ -1,5 +1,5 @@
 import { createReadStream, existsSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
@@ -12,6 +12,28 @@ const MAX_LISTED = 100;
 
 export const piAgentDir = (): string =>
     process.env.POLYTH_PI_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
+
+/** Pi's native session id is its session file. It counts as this agent
+ * directory's transcript only when it is a `.jsonl` file that, with every
+ * link resolved, still sits under `<agentDir>/sessions/`. */
+export async function piTranscriptPath(sessionFile: string, agentDir = piAgentDir()): Promise<string | undefined> {
+    if (!sessionFile.endsWith(".jsonl")) return undefined;
+    const [root, file] = await Promise.all([realpath(join(agentDir, "sessions")), realpath(sessionFile)].map((path) => path.catch(() => undefined)));
+    if (!root || !file || !file.startsWith(root + sep)) return undefined;
+    return await stat(file).then((info) => info.isFile() ? file : undefined, () => undefined);
+}
+
+/** Whether one session-file line is Pi's own bookkeeping
+ * (HarnessProvider.nativeTranscriptBookkeeping): the display name Pi or
+ * Polyth's title writes (`session_info`), never conversation. */
+export function isPiBookkeepingLine(line: string): boolean {
+    try {
+        return (JSON.parse(line) as { type?: unknown }).type === "session_info";
+    }
+    catch {
+        return false;
+    }
+}
 
 /** Mirror of Pi's own cwd encoding for its `sessions/` directory. Only path
  * separators/colons are rewritten after the leading separator is dropped. */

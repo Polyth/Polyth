@@ -1812,6 +1812,54 @@ test("a fresh epoch leg that outlasts its startup budget stays unknown and is ne
   }
 });
 
+test("a leg that failed its native continuity check records verified continuity for the fresh session it starts", async () => {
+  const endpoint: RuntimeEndpoint = {
+    authorityId: "owned:stable",
+    continuity: "generation-only",
+    generation: 2,
+    url: "http://runtime.invalid",
+    location: { directory: "/project" },
+    control: { kind: "owned", instanceToken: "stable-instance" },
+    config: { kind: "read-only" },
+    authentication: { kind: "none" },
+  };
+  const submitted: string[] = [];
+  const base = borrowedConfirmRuntime(endpoint, submitted);
+  // Like Claude Code and Pi with HarnessContext.nativeContinuity
+  // `{ verified: false }`: no promise for the old native session, a promise
+  // for the one the reset starts.
+  let resetDone = false;
+  const runtime: AgentRuntime = {
+    ...base,
+    endpoint: async () => ({ ...endpoint, continuity: resetDone ? "verified" : "generation-only" }),
+    resetSessionOperation: async (input, operationId) => {
+      const outcome = await base.resetSessionOperation!(input, operationId);
+      resetDone = true;
+      return outcome;
+    },
+  };
+  const { dir, store, project, sessions } = harness(runtime, "polyth-epoch-continuity-");
+  const sessionId = "session-continuity-refused";
+  try {
+    const projection = projectionFor(project, endpoint, sessionId, "backend-old", "owned:stable");
+    projection.status = "epoch-pending";
+    projection.runtimeControl = "owned";
+    projection.runtimeBinding = { ...projection.runtimeBinding!, generation: 1, continuity: "verified" };
+    await store.upsertProjection(projection);
+
+    await sessions.send(sessionId, { text: "continue after a failed check" });
+
+    const after = await store.projection(sessionId);
+    assert.equal(after?.backendSessionId, "backend-borrowed-new");
+    assert.equal(after?.runtimeBinding?.generation, 2);
+    assert.equal(after?.runtimeBinding?.continuity, "verified", "the next process may continue the fresh session");
+    assert.equal(submitted.length, 1);
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("stable owned authority refuses a non-successor generation", async () => {
   const endpoint: RuntimeEndpoint = {
     authorityId: "owned:stable",

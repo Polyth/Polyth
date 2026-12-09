@@ -58,6 +58,8 @@ const TURN_METHODS = new Set<PropertyKey>([
 const RECOVERY_METHODS = new Set<PropertyKey>(["archive", "restore", "delete"]);
 const RECOVERY_LIFECYCLES: readonly ResourceLifecycle[] = ["active", "archived", "archiving", "deleting"];
 const DELETE_LIFECYCLES: readonly ResourceLifecycle[] = [...RECOVERY_LIFECYCLES, "deleted"];
+/** What a read may show: a chat does not vanish while its archive commits. */
+const VIEW_LIFECYCLES: readonly ResourceLifecycle[] = ["active", "archiving", "archived"];
 /** Rows that canonical reconciliation finalizes once the domain projection is durable. */
 const PROVISIONING_LIFECYCLES: readonly ResourceLifecycle[] = ["provisioning", "quarantined"];
 /** A resent start may reach its row before canonical reconciliation finalized it. */
@@ -113,16 +115,17 @@ export function accessControlledSessionService(ctx: SpaceContext, base: SessionS
    */
   const requireReadableAfterReconcile = async (sessionId: string): Promise<void> => {
     try {
-      require(sessionId, "view");
+      require(sessionId, "view", VIEW_LIFECYCLES);
       return;
     } catch (cause) {
       if (!isNotFound(cause)) throw cause;
     }
     require(sessionId, "view", PROVISIONING_LIFECYCLES);
     await base.snapshot(sessionId);
-    require(sessionId, "view");
+    require(sessionId, "view", VIEW_LIFECYCLES);
   };
-  const mine = (rows: readonly SessionProjection[]): SessionProjection[] => rowsForReader(rows, ctx.userId, ctx.spaceId);
+  const mine = (rows: readonly SessionProjection[]): SessionProjection[] =>
+    rowsForReader(rows, ctx.userId, ctx.spaceId, VIEW_LIFECYCLES);
 
   /** The reader's page of the Space index. The store pages by recency without
    *  knowing who reads; chats this person cannot open are skipped and the page
@@ -203,8 +206,8 @@ export function accessControlledSessionService(ctx: SpaceContext, base: SessionS
           // interrupted archiving/deleting transition.
           if (property === "snapshot") {
             const result = await value.call(target, sessionId, ...rest) as SessionProjection;
-            require(sessionId, "view");
-            return rowForReader(result, ctx.userId, ctx.spaceId) ?? result;
+            require(sessionId, "view", VIEW_LIFECYCLES);
+            return rowForReader(result, ctx.userId, ctx.spaceId, VIEW_LIFECYCLES) ?? result;
           }
           if (property === "events" || property === "replayPage") {
             await requireReadableAfterReconcile(sessionId);

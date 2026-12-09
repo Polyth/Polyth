@@ -4285,6 +4285,21 @@ failure — the generic failed-turn notice with its explicit retry — so a
 persistent rejection can never loop resends. Provider capacity stops keep
 their unbounded wait policy.
 
+**When a capacity stop resumes** (`packages/server/src/resume.ts`): the
+adapter's `resetAt`, else its `retryAfterSec`, else a wait the stop text states
+("resets in 1h 51m"), else the 30 s → 15 min backoff ladder, which climbs with
+each resend of the same prompt, so a repeated identical limit error does not
+resend every 30 s. Provider wording belongs to its adapter. Codex App Server
+puts no reset on the turn error, only in `account/rateLimits/updated` windows
+and in prose ("try again at Dec 2nd, 2026 4:45 PM", or the time alone for the
+same day). `backend-codex` never reports a `resetAt` earlier than either the
+latest exhausted window or that stated time; the text drops seconds, so without
+a precise window inside or after that minute it waits for the minute to end.
+A time with no zone is read as the Polyth server's local time, the zone a local
+Codex process formats it in (a Codex on a host in another zone can be off by the
+difference when no exhausted window covers it). The soonest reset of a
+non-exhausted window is only used when neither is available.
+
 When the runtime reports the `compaction` capability, an auto-resumable notice
 also offers **Compact before proceeding**: a row of the card in a quiet well
 (label at the start, the canonical switch at the end, the whole row the switch

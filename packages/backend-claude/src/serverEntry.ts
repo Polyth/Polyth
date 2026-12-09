@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { HarnessProvider, HarnessRegistry, HarnessVersionStore, SmallModelCompletionRequest } from "@polyth/contracts";
@@ -22,7 +22,7 @@ import { createClaudeNativePlugins } from "./nativePlugins.ts";
 import { claudeConfigDir, createClaudePreferences, nativeSkillsUnsupported } from "./preferences.ts";
 import { createClaudeProvisioner } from "./provisioner.ts";
 import { createClaudeSmallModelRunner } from "./smallModel.ts";
-import { claudeProjectsDir, listClaudeSessions, readClaudeSession } from "./history.ts";
+import { claudeProjectsDir, findClaudeTranscript, isClaudeBookkeepingLine, listClaudeSessions, readClaudeSession } from "./history.ts";
 const exec = promisify(execFile);
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
 /** Local report commands. A shim left on `cmd.exe` gets its path quoted: the
@@ -309,7 +309,18 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
     };
     /** Model-cache identity of a remote host's own sign-in. */
     const remoteFingerprint = (remote: RemoteProcessHost) => `remote:${remote.label}`;
+    // Transcripts found so far, re-checked on each use (a file can be removed).
+    const transcripts = new Map<string, string>();
     return {
+        nativeTranscriptPath: async (nativeSessionId) => {
+            const known = transcripts.get(nativeSessionId);
+            if (known && await stat(known).then((info) => info.isFile(), () => false)) return known;
+            const found = await findClaudeTranscript(nativeSessionId, projectsDir);
+            if (found) transcripts.set(nativeSessionId, found);
+            else transcripts.delete(nativeSessionId);
+            return found;
+        },
+        nativeTranscriptBookkeeping: isClaudeBookkeepingLine,
         // Private sessions run with the SDK's `persistSession: false`.
         descriptor: { id: harnessId, name: "Claude Code", integration: "Agent SDK", priority: 0, setupUrl: "https://code.claude.com/docs/en/setup", installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER, process.platform), signInCommand: "claude auth login", updateCommand: ["claude", "update"], releaseSource: { kind: "npm", package: "@anthropic-ai/claude-code" }, remoteHost: { binary: CLAUDE_REMOTE_BINARY, installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER), signInCommand: "claude auth login", ...(account ? {} : { sessions: true, localPlacement: true }) }, privateSessions: true },
         // SDK-hosted sessions do not guarantee a semantic native title. The
@@ -454,7 +465,9 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
                 }
             }
             const { command, sdkCommand, env } = await resolveBinary();
-            const authority = await createHarnessProcessAuthority(stateFile(context));
+            // A stable id across processes lets a checked native session
+            // continue in the next one (HarnessContext.nativeContinuity).
+            const authority = await createHarnessProcessAuthority(stateFile(context), true);
             try {
                 const runtime = await createClaudeRuntime(context, await loadTitleSafeClaudeSdk(sdkCommand, env), authority, {
                     harnessId,

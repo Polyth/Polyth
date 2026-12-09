@@ -110,6 +110,9 @@ export interface ServerRuntimePool {
   /** Release project-scoped utility runtimes acquired in `cwd` before that
    *  directory is deleted. Canonical session leases are not affected. */
   retireWorkspace?(cwd: string): Promise<void>;
+  /** Whether any runtime of this canonical session is cached, starting or
+   *  still being released (its native files may be in use). Reads only. */
+  hasSessionRuntime?(sessionId: string): boolean;
 }
 
 /** A session's runtime plus the context needed to run one-shot completions on it. */
@@ -734,6 +737,16 @@ export interface WorkspaceCheckpointService {
 
 export const SERVER_WORKSPACE_CHECKPOINTS =
   serverServiceKey<WorkspaceCheckpointService>("workspace.checkpoints");
+
+/** Native transcript skeletons a harness package records per session
+ *  (docs/architecture/multi-harness.md#native-transcript-skeletons). */
+export interface NativeSkeletonService {
+  /** Drop a deleted session's skeletons. */
+  forget(session: { id: string; spaceId?: string }): Promise<void>;
+}
+
+export const SERVER_NATIVE_SKELETONS =
+  serverServiceKey<NativeSkeletonService>("harness.native-skeletons");
 
 /** The account's starred model-picker entries as harness-qualified
  *  `harness::provider/model` keys, in the user's saved order. Read-only and

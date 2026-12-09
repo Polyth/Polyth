@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -33,7 +33,8 @@ import {
     requireHarnessManagerAuthority,
     requireInstanceOwnerAuthority,
 } from "@polyth/contracts/instance-authority";
-import { atomicWrite, localOnlyRemoteAccess, packageDataDir, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
+import { atomicWrite, localOnlyRemoteAccess, packageDataDir, SERVER_NATIVE_SKELETONS, SERVER_TURN_STOPPED_BUS, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
+import { createNativeSkeletonRecorder, openFilePaths, readNativeHistoryPolicy, type NativeSkeletonRecorder } from "./nativeSkeletonRecorder.ts";
 import { discoverHarnessExecutable, harnessExecutableChildEnv, windowsCmdShimFile, windowsCmdWrapperTarget } from "./executableDiscovery.ts";
 import { createHarnessRegistry, type HarnessPreferences, harnessError } from "./index.ts";
 import { createNativePluginRoutes } from "./nativePluginRoutes.ts";
@@ -587,7 +588,7 @@ export function personDefaults(host: ServerPackageHost) {
 export function harnessRoutes(
     host: ServerPackageHost,
     installs: HarnessInstallJobs = createHarnessInstallJobs(),
-    options: { installContainment?: InstallContainment; updateChecker?: HarnessUpdateChecker; autoUpdates?: HarnessAutoUpdater } = {},
+    options: { installContainment?: InstallContainment; updateChecker?: HarnessUpdateChecker; autoUpdates?: HarnessAutoUpdater; nativeHistory?: Pick<NativeSkeletonRecorder, "sweep"> } = {},
 ): RouteHandler {
     const nativePlugins = createNativePluginRoutes();
     const updateChecker = options.updateChecker ?? createHarnessUpdateChecker();
@@ -871,6 +872,15 @@ export function harnessRoutes(
         // New conversations on this harness run as private sessions: Polyth
         // keeps them, the harness saves nothing to its own history. Sessions
         // that already exist keep how they started.
+        // Remove the harness copies this Space's history policy allows now,
+        // instead of at the next scheduled sweep. Reports what it did.
+        if (request.path === "/api/harnesses/native-history/sweep" && request.method === "POST") {
+            requireHarnessManagerAuthority(request);
+            if (!options.nativeHistory)
+                throw harnessError("unsupported", "Conversation history cleanup is unavailable");
+            request.json(200, await options.nativeHistory.sweep([request.space.spaceId]));
+            return true;
+        }
         const privateSessions = request.path.match(/^\/api\/harnesses\/([a-z][a-z0-9-]*)\/private-sessions$/);
         if (privateSessions && request.method === "PUT") {
             requireHarnessManagerAuthority(request);
@@ -1379,6 +1389,35 @@ function harnessSystemPromptContribution(
     };
 }
 
+/** How often idle native transcripts are checked against each Space's history policy. */
+const NATIVE_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
+/** The one-time backfill of older chats starts this long after boot and
+ *  pauses this long between sessions. */
+const NATIVE_BACKFILL_DELAY_MS = 10 * 60 * 1000;
+const NATIVE_BACKFILL_PAUSE_MS = 250;
+
+/** Spaces that hold recorded skeletons, kept beside the package's data so a
+ *  sweep after a restart still finds them. Ids only, no tenant content. */
+function knownSpaceIds(file: () => string) {
+    let ids: Set<string> | undefined;
+    const load = (): Set<string> => {
+        if (ids) return ids;
+        let saved: unknown = [];
+        try { saved = JSON.parse(readFileSync(file(), "utf8")); } catch { /* none yet */ }
+        ids = new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []);
+        return ids;
+    };
+    return {
+        list: (): string[] => [...load()],
+        add(spaceId: string) {
+            const known = load();
+            if (known.has(spaceId)) return;
+            known.add(spaceId);
+            void writeFile(file(), JSON.stringify([...known])).catch((error: unknown) => console.warn("[polyth] could not save native skeleton Spaces", error));
+        },
+    };
+}
+
 export default function registerPackage(host: ServerPackageHost) {
     let promptContribution: Disposable | undefined;
     const installs = createHarnessInstallJobs();
@@ -1395,8 +1434,42 @@ export default function registerPackage(host: ServerPackageHost) {
     host.services.provide(serverServiceKey<HarnessPersonDefaults>(HARNESS_PERSON_DEFAULTS_SERVICE), {
         usableDefault: async (ctx) => active ? defaults.usableDefault(ctx) : undefined,
     });
+    // Native transcript skeletons, recorded beside the harness's own files
+    // after every turn (docs/architecture/multi-harness.md#native-transcript-skeletons).
+    // Resolved on first use: registration touches no storage.
+    const skeletonSpaces = knownSpaceIds(() => join(packageDataDir(host), "native-skeleton-spaces.json"));
+    const skeletons = createNativeSkeletonRecorder({
+        projection: (sessionId) => host.store.projection(sessionId),
+        events: async (sessionId, types, afterSeq, limit) => host.store.eventsOfTypes
+            ? host.store.eventsOfTypes(sessionId, types, afterSeq, Number.MAX_SAFE_INTEGER, limit)
+            : (await host.store.events(sessionId, afterSeq)).filter((event) => types.includes(event.type)).slice(0, limit),
+        eventsAfter: async (sessionId, afterSeq, limit) => (await host.store.events(sessionId, afterSeq, { direction: "forward", limit })).slice(0, limit),
+        transcriptPath: async (harnessId, nativeSessionId) =>
+            host.services.get(serverServiceKey<HarnessRegistry>("harnesses"))?.get(harnessId)?.nativeTranscriptPath?.(nativeSessionId),
+        bookkeepingLine: (harnessId, line) =>
+            host.services.get(serverServiceKey<HarnessRegistry>("harnesses"))?.get(harnessId)?.nativeTranscriptBookkeeping?.(line) === true,
+        storageDir: (spaceId) => join(host.spaceStorage(host.systemSpaceContext(spaceId)).packageDir(host.pluginId), "native-skeletons"),
+        // A pool without the check counts as busy, so nothing is removed.
+        isLive: (sessionId) => host.runtimes.hasSessionRuntime?.(sessionId) ?? true,
+        // Only Polyth's own chats: an imported session is the person's own
+        // terminal history, and it is never removed.
+        ownsNative: async (projection) => {
+            if (projection.historyImport || !host.store.eventsOfTypes) return false;
+            return (await host.store.eventsOfTypes(projection.id, ["session/imported"], 0, Number.MAX_SAFE_INTEGER, 1)).length === 0;
+        },
+        openFiles: openFilePaths,
+        spaceIds: async () => skeletonSpaces.list(),
+        allProjections: () => host.store.projections(),
+        noteSpace: (spaceId) => skeletonSpaces.add(spaceId),
+        policy: (spaceId) => readNativeHistoryPolicy(host.spaceStorage(host.systemSpaceContext(spaceId)).path("harnesses/history.json")),
+    });
+    // Deleting a chat drops its skeletons even while the package is off.
+    host.services.provide(SERVER_NATIVE_SKELETONS, { forget: (session) => skeletons.forget(session) });
+    let turnStops: Disposable | undefined;
+    let sweepTimer: ReturnType<typeof setInterval> | undefined;
+    let backfillTimer: ReturnType<typeof setTimeout> | undefined;
     return {
-        routes: harnessRoutes(host, installs, { installContainment, updateChecker, autoUpdates }),
+        routes: harnessRoutes(host, installs, { installContainment, updateChecker, autoUpdates, nativeHistory: skeletons }),
         remoteAccess: HARNESS_REMOTE_ACCESS,
         onEnable() {
             active = true;
@@ -1404,6 +1477,41 @@ export default function registerPackage(host: ServerPackageHost) {
             if (!workstationEdition()) autoUpdates.start();
             // An installer a crashed Polyth left running is released, never adopted.
             void installContainment.recover().catch((error: unknown) => console.warn("[polyth] harness install recovery failed", error));
+            turnStops ??= host.services.get(SERVER_TURN_STOPPED_BUS)?.subscribe(({ sessionId }) => { void skeletons.capture(sessionId); });
+            // A transcript a sweep removed comes back before a runtime resumes
+            // it, and the runtime may continue it only when it checks out.
+            host.services.require(serverServiceKey<ReturnType<typeof createHarnessRegistry>>("harnesses"))
+                .configureNativeResume(async (projection, harnessId) => {
+                    if (projection.backendSessionId) await skeletons.restore(projection.id);
+                    const verdict = await skeletons.continuity(projection.id, harnessId);
+                    if (verdict.verified) return { verified: true };
+                    if (!projection.backendSessionId) return undefined;
+                    if (verdict.reason !== "disabled" && verdict.reason !== "binding-generation-only") {
+                        console.info(`[polyth] native session of ${projection.id} starts over in a new process: ${verdict.reason}${verdict.detail ? ` (${verdict.detail})` : ""}`);
+                    }
+                    return { verified: false, nativeSessionId: projection.backendSessionId };
+                });
+            sweepTimer ??= setInterval(() => {
+                void skeletons.sweep().catch((error: unknown) => console.warn("[polyth] native transcript sweep failed", error));
+            }, NATIVE_SWEEP_INTERVAL_MS);
+            sweepTimer.unref?.();
+            // Chats from before recording get their skeletons once, slowly,
+            // well after boot; a marker keeps it from running again.
+            if (!backfillTimer) {
+                backfillTimer = setTimeout(() => {
+                    // Resolved here, not at enable: enabling touches no storage.
+                    const backfillMarker = join(packageDataDir(host), "native-skeleton-backfill.json");
+                    if (existsSync(backfillMarker)) return;
+                    void skeletons.backfill({ pauseMs: NATIVE_BACKFILL_PAUSE_MS, shouldStop: () => !active })
+                        .then(async (report) => {
+                            if (!active) return;
+                            await writeFile(backfillMarker, JSON.stringify({ ...report, finishedAt: Date.now() }));
+                            console.info(`[polyth] native skeleton backfill: ${report.recorded} recorded, ${report.skipped} skipped`);
+                        })
+                        .catch((error: unknown) => console.warn("[polyth] native skeleton backfill failed", error));
+                }, NATIVE_BACKFILL_DELAY_MS);
+                backfillTimer.unref?.();
+            }
             if (promptContribution) return;
             const registry = host.services.require(serverServiceKey<ReturnType<typeof createHarnessRegistry>>("harnesses"));
             registry.configurePolicy(async (context) => context.space
@@ -1415,6 +1523,14 @@ export default function registerPackage(host: ServerPackageHost) {
         async onDisable() {
             active = false;
             autoUpdates.stop();
+            turnStops?.dispose();
+            turnStops = undefined;
+            if (sweepTimer) clearInterval(sweepTimer);
+            sweepTimer = undefined;
+            if (backfillTimer) clearTimeout(backfillTimer);
+            backfillTimer = undefined;
+            host.services.get(serverServiceKey<ReturnType<typeof createHarnessRegistry>>("harnesses"))?.configureNativeResume(undefined);
+            await skeletons.idle();
             // No installer outlives the package that started it.
             await installs.interruptAll();
             const contribution = promptContribution;
