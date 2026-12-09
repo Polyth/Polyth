@@ -300,6 +300,34 @@ test("changes-ready stays away while a person has the turn paused", async () => 
   }
 });
 
+test("changes-ready stays away while the agent waits to continue", async () => {
+  const originalStatus = api.isolationStatus;
+  const isolation: SessionIsolation = { ...base, state: "merge-ready" };
+  api.isolationStatus = async () => ({
+    isolation, effectiveState: isolation.state, suggestion: readySuggestion,
+    actions: { canReview: true, canMerge: true, canKeep: true, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false },
+  });
+  // The turn ended on a polyth_wait (a test run in the background): the chat
+  // reads idle, but the agent continues when the wait fires.
+  const waiting: SessionProjection = projection("waiting-card", isolation, {
+    lastTurnAt: 10,
+    waits: [{ id: "w1", kind: "file", label: "full-test.exit", since: Date.now() }],
+  });
+  const mounted = await mount(waiting);
+  try {
+    assert.equal(mounted.container.querySelector(".isolation-card"), null);
+    await act(async () => {
+      seedSessionCache(projection("waiting-card", isolation, { lastTurnAt: 10 }));
+      await wait();
+    });
+    const text = mounted.container.textContent ?? "";
+    assert.ok(text.includes(tr("isolation.changesAreReady")));
+  } finally {
+    await mounted.close();
+    api.isolationStatus = originalStatus;
+  }
+});
+
 test("changes-ready hides until the session's next turn", async () => {
   const originalStatus = api.isolationStatus;
   const isolation: SessionIsolation = { ...base, state: "merge-ready" };

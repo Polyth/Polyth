@@ -782,6 +782,11 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   // stays out of the way exactly as it does for a held resume.
   const pausedPending = useStore((state) => sessionId !== null
     && state.sessions.find((candidate) => candidate.id === sessionId)?.paused !== undefined);
+  // The agent armed a wake (a polyth_wait on a test run, a watch on a child
+  // chat): its turn ended, but it will continue when the wait fires, so the
+  // work is unfinished and the card stays out of the way meanwhile.
+  const waitPending = useStore((state) => sessionId !== null
+    && (state.sessions.find((candidate) => candidate.id === sessionId)?.waits?.length ?? 0) > 0);
   // What a status answer describes: read while the agent worked, for an
   // earlier isolation state or for a target since changed, it says nothing
   // about the session now.
@@ -981,7 +986,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
     };
   }
 
-  const working = sessionWorking || promptPending || resumePending || pausedPending;
+  const working = sessionWorking || promptPending || resumePending || pausedPending || waitPending;
   // A new prompt hands the work back to the agent, and the server answers
   // "working" for a running turn. Until the session status and a fresh read
   // say so, an answer read while it rested must not keep offering Integrate:

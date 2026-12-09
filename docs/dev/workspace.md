@@ -443,7 +443,10 @@ Changes ready card next to that countdown. The card returns when the resumed
 turn ends and its changes are read again. A turn a person paused
 (`SessionProjection.paused`) reads the same way: the session status is idle,
 but the work waits for Continue, so no Changes ready card shows until the pause
-ends (`session/pause-ended`) or a final Stop finishes the turn.
+ends (`session/pause-ended`) or a final Stop finishes the turn. A turn that
+ended on an armed wake (`SessionProjection.waits`: a `polyth_wait`, a watch on
+a child chat) is likewise unfinished: the agent continues when the wait fires,
+so the card stays away until every wait has ended.
 Callers authorize the session first: Judges' `merge-isolated` action calls them
 only for an idle chat its owner manages and only when `actions.canMerge` is true.
 
