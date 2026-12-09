@@ -244,12 +244,72 @@ delegated child sessions and pasted code never count. See
 
 ## Upkeep
 
-**Settings → Upkeep** keeps a project's memory tidy: a free pass that spends no
-tokens, and opt-in model passes that spend a capped few. The server runs it once a day per project (first run an hour
-after the project's upkeep state is created, then every 24 hours plus up to 30
-minutes of jitter; a 10-minute tick checks what is due) and on **Run now**. It
-never runs while project memory is `off`, and touches only the project layer:
-personal, Space and agent notes are left alone.
+Upkeep ("Tidying" in the UI) keeps memory tidy: a free pass that spends no
+tokens, and opt-in model passes that spend a capped few. **Settings → Memory**
+holds the Space's rules: the schedule, the limits and what the free pass does.
+Every project follows them unless **Project settings → Memory → Settings →
+Tidying → Own rules for this project** is on; the model passes are always each
+project's own (`MEMORY_UPKEEP_MODEL_KEYS`), see below. A 10-minute tick checks
+what is due. A run starts:
+
+- **On the schedule** (`enabled`, `cadence`; pure `src/upkeepSchedule.ts`; the
+  UI offers "No schedule" as a choice of *How often*, which is `enabled: false`):
+  every `everyHours` (1/3/6/12/24/48/168) after the last run ended (the default
+  is every 24 hours, with up to 30 minutes of jitter, capped at 1/12 of the
+  interval), or every day / once a week (`weekday`) at `hour`, read on the
+  `timeZone` clock of whoever set it ("" = the server's; the web sends the
+  browser's zone with every schedule change). A fixed-time run waits at least
+  90 minutes after the last run ended, so the doubled hour when clocks go back
+  runs once. The first run of a new project comes an hour after its upkeep
+  state is created on an interval, or at the next fixed time. Changing the
+  schedule moves the next run at once (an overdue interval is due at the next
+  tick); changing the Space's schedule moves it for every project and person
+  that follows the rules, in the same transaction.
+- **When the notes outgrow a limit** (`maxNotes`, `maxKib` over live notes'
+  title + body bytes; 0 = off), schedule or not: only an hour after any run,
+  and only when the notes grew since the last run ended (`report.usage.after`),
+  so notes upkeep may not touch never make it run again and again. Such a run
+  reports `trigger: "threshold"`.
+- **On Run now.**
+
+Any run starts the interval again; a daily or weekly time stays the next one.
+It never runs while project memory is `off`. A project's run touches only its
+project layer.
+
+**Settings → Memory** (the package's `host.settings.registerPage`, Workspace
+group) has two sections. **Tidying** edits the Space's rules
+(`GET|PUT /api/memory/upkeep/defaults`, a `@defaults` row in `memory_upkeep`
+that never runs and never holds a model pass), with **My personal notes** as
+its last group. **Project memory** lists every project the person can open
+(`GET /api/memory/upkeep/overview` reads `host.forSpace(rc.space).projects.list()`,
+so it names nothing they cannot open; sub-projects and the people room are left
+out) as settings list rows: the project's own mark, its live notes and size,
+`own rules` when it has them, and when it was last tidied; memory that is off
+comes last. A row opens the project's Memory page.
+
+A project row's `own_rules` column says whether its stored settings are its
+own; while it is 0 the store answers the Space's rules with the row's model
+passes, and an update changes only the model passes (plus `ownRules`). Turning
+own rules on starts from the Space's rules as they stand; turning them off
+follows the Space again. The column arrived after projects had held full
+copies of the defaults: on that migration a project whose stored schedule,
+limits or rules differ from the built-in defaults (someone changed them) got
+`own_rules = 1`, every other follows the Space.
+
+The model passes are not part of the Space's rules because they send notes to
+someone's model: a member turns them on per project, and that project's
+`model_user` is who did.
+
+**My personal notes** tidies the signed-in person's own layer
+(`/api/memory/upkeep/personal*`, state row `@person:<userId>` holding only
+`{ included }`). The person is always `rc.space.userId`, never the body; the
+store accepts a personal upkeep scope only exactly as `personalUpkeepScope`
+builds it (one person grant for the same principal) and refuses any other
+`@`-prefixed project id. Nothing runs until the person includes their notes;
+then the Space's rules apply without the file check or a model (their notes
+name no project folder and model passes need one). It plans per project a note
+is bound to, so a note bound to one project and its twin bound to another never
+retire each other. Space and agent notes are never touched.
 
 The **free pass** (`src/upkeep.ts`, no model, no network) plans over the newest
 3,000 live (active and candidate) project notes, and the store applies each
@@ -302,7 +362,8 @@ marked outdated. Each change keeps the note's previous revision and is recorded
 per run (`memory_upkeep_changes`); **Undo last run** puts back every change no one
 has touched since and reports the rest as kept. Only the last run can be undone.
 
-The **model passes** are off by default and share **Model calls per run**
+The **model passes** (**Model help** on a project's page, whatever rules it
+follows) are off by default and share **Model calls per run**
 (default 5, at most 20). They use the project's utility model when one is chosen
 under Harvesting, else the Small model (Settings → Sessions) of whoever last
 turned a pass on (`memory_upkeep.model_user`; the server default when nobody
@@ -355,9 +416,11 @@ the next day.
 
 The settings autosave with their own revision (`GET|PUT /api/memory/upkeep`);
 `POST /api/memory/upkeep/run` and `POST /api/memory/upkeep/undo` (`runId` of the
-last run) need Space member access, like other memory writes. A run reports
-counts per action, model calls and estimated tokens, look-alike groups and
-notes still waiting, and why a part did not run (`utility-not-ready`: no model;
+last run), like the defaults and personal writes, need Space member access,
+like other memory writes. A view carries the live `usage` (notes, bytes). A
+run reports its trigger, the usage before and after, counts per action, model
+calls and estimated tokens, look-alike groups and notes still waiting, and why
+a part did not run (`utility-not-ready`: no model;
 `utility-failed`: no usable answer; `model-unsupported`: the model has no
 tool-less transport; `utility-budget-exhausted` only on older reports).
 

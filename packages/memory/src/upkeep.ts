@@ -44,6 +44,8 @@ interface UpkeepPlanInput {
   flaggedByUpkeep?: ReadonlyMap<string, MemoryFreshness>;
   /** Notes whose upkeep change a person undid: left as they are. */
   held?: ReadonlySet<string>;
+  /** The layer being tidied: a project's (default) or one person's own notes. */
+  layer?: "project" | "person";
 }
 
 const MAX_GROUP = 5;
@@ -237,7 +239,8 @@ export function fileReferences(record: Pick<MemoryRecordDto, "title" | "body" | 
 
 export function planUpkeep(input: UpkeepPlanInput): UpkeepPlan {
   const { settings, now } = input;
-  const records = input.records.filter((record) => (record.layer ?? "project") === "project" && (record.lifecycle === "active" || record.lifecycle === "candidate") && !input.held?.has(record.id));
+  const layer = input.layer ?? "project";
+  const records = input.records.filter((record) => (record.layer ?? "project") === layer && (record.lifecycle === "active" || record.lifecycle === "candidate") && !input.held?.has(record.id));
   const changes: UpkeepChange[] = [];
   const touched = new Set<string>();
   const shapes = records.map(shapeOf);

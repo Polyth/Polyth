@@ -18,6 +18,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   const stores = createSpaceMemoryStores(host);
   const source: ScopedMemorySource = {
     async prepareProject(space) { return { memory: stores.forSpace(space) }; },
+    async prepareSpace(space) { return { memory: stores.forSpace(space) }; },
   };
   const service = createMemoryService(host, source);
   host.services.provide(serverServiceKey("memory"), service);

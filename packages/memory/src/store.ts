@@ -31,8 +31,13 @@ import type {
   MemoryUpkeepAction,
   MemoryUpkeepReport,
   MemoryUpkeepSettings,
+  MemoryUpkeepUsage,
 } from "./contracts.ts";
-import { MEMORY_CROSS_PROJECT_IDS_MAX, MEMORY_UPKEEP_DEFAULTS, MEMORY_UPKEEP_MAX_MODEL_CALLS } from "./contracts.ts";
+import {
+  MEMORY_CROSS_PROJECT_IDS_MAX, MEMORY_UPKEEP_CADENCES, MEMORY_UPKEEP_DEFAULTS, MEMORY_UPKEEP_MAX_MODEL_CALLS, MEMORY_UPKEEP_MODEL_KEYS,
+  type MemoryUpkeepPatch,
+} from "./contracts.ts";
+import { nextScheduledRun, scheduleChanged, validTimeZone } from "./upkeepSchedule.ts";
 
 export type { MemoryApplicability, MemoryApproval, MemoryAuthor, MemoryCategory, MemoryContribution, MemoryCreateInput,
   MemoryCrossProjectRecall, MemoryEvidence, MemoryExport, MemoryFreshness, MemoryHarvestJobDto, MemoryImportMode, MemoryImportPreview, MemoryLayer, MemoryLayerGrant, MemoryLifecycle,
@@ -48,6 +53,23 @@ export interface MemoryScope {
   /** Layers this caller may read and write. Absent = the project layer only,
    * which is everything a store held before layers existed. */
   layers?: readonly MemoryLayerGrant[];
+}
+
+/** Upkeep state rows that are not a project's: a person's own notes and the
+ * Space's rules. No project id starts with `@`. */
+const PERSONAL_UPKEEP_KEY = "@person:";
+const UPKEEP_DEFAULTS_KEY = "@defaults";
+
+/** The scope personal upkeep runs in: every note of `userId`'s own layer in
+ * this Space, whatever project it is bound to, and nothing else. `userId`
+ * must come from the gateway (`rc.space.userId`) or the store's own list. */
+export function personalUpkeepScope(spaceId: string, userId: string): MemoryScope {
+  return { spaceId, projectId: `${PERSONAL_UPKEEP_KEY}${userId}`, principalId: userId, layers: [{ layer: "person", userId }] };
+}
+
+/** A scope for the Space's upkeep rules; it reaches no notes. */
+export function spaceUpkeepScope(spaceId: string, principalId: string): MemoryScope {
+  return { spaceId, projectId: UPKEEP_DEFAULTS_KEY, principalId: principalId || "system", layers: [] };
 }
 
 /** Trusted write options. Kept out of MemoryCreateInput, which route handlers
@@ -100,10 +122,15 @@ interface MemoryUtilityReservation {
   maxOutputTokens: number;
 }
 
-/** A project's upkeep settings, schedule and last report. */
+/** A project's or a person's upkeep: what runs, the schedule and last report. */
 interface MemoryUpkeepState {
+  /** What runs: the Space's rules unless the project has its own. */
   settings: MemoryUpkeepSettings;
   revision: string;
+  /** A project only: its rules are its own. */
+  ownRules?: boolean;
+  /** A person only: their own notes are tidied. */
+  included?: boolean;
   trackingSince: number;
   nextRunAt?: number;
   lastRun?: MemoryUpkeepReport;
@@ -190,8 +217,20 @@ export interface MemoryStore {
   /** Upkeep state of the scope's project; created on first sight, which is
    * when its usage starts to count. Project layer only. */
   upkeepState(scope: MemoryScope): MemoryUpkeepState;
-  /** `actor` is remembered as the model's owner while a model pass is on. */
-  updateUpkeep(scope: MemoryScope, expectedRevision: string, patch: Partial<MemoryUpkeepSettings>, actor?: string): MemoryUpkeepState;
+  /** The live notes upkeep looks after in this scope (a project, or a person's own). */
+  upkeepUsage(scope: MemoryScope): MemoryUpkeepUsage;
+  /** The Space's upkeep rules: what every project without its own follows,
+   * and people's own notes they include. Never a model pass. */
+  upkeepDefaults(scope: MemoryScope): { settings: MemoryUpkeepSettings; revision: string };
+  /** A schedule change moves the next run of everything that follows the
+   * rules, counted from `at`. */
+  updateUpkeepDefaults(scope: MemoryScope, expectedRevision: string, patch: Partial<MemoryUpkeepSettings>, at: number): { settings: MemoryUpkeepSettings; revision: string };
+  /** People in this Space who have personal upkeep state. */
+  personalUpkeepOwners(): string[];
+  /** `actor` is remembered as the model's owner while a model pass is on.
+   * A project that follows the Space's rules takes only its model passes and
+   * `ownRules` from the patch; a person, only `included`. */
+  updateUpkeep(scope: MemoryScope, expectedRevision: string, patch: MemoryUpkeepPatch, actor?: string): MemoryUpkeepState;
   scheduleUpkeep(scope: MemoryScope, nextRunAt: number): void;
   finishUpkeep(scope: MemoryScope, report: MemoryUpkeepReport, nextRunAt: number): MemoryUpkeepState;
   /** Live (active and candidate) project-layer notes with their use, newest first. */
@@ -830,6 +869,7 @@ const MEMORY_SCHEMA = `
     next_run_at INTEGER,
     last_run TEXT,
     model_user TEXT,
+    own_rules INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(space_id, project_id)
   ) WITHOUT ROWID;
   -- What an upkeep run changed, so the run can be undone.
@@ -886,6 +926,30 @@ export function adoptMemoryOnByDefault(db: DatabaseSync, now = nowDefault): numb
   return Number(db.prepare("UPDATE memory_policy SET mode='auto', settings_revision=settings_revision+1, updated_at=? WHERE mode='off' AND settings_revision=1").run(now()).changes);
 }
 
+/** The settings a project's own rules hold; the rest (model passes) are always its own. */
+const upkeepRulesOf = (settings: MemoryUpkeepSettings): Omit<MemoryUpkeepSettings, typeof MEMORY_UPKEEP_MODEL_KEYS[number]> => {
+  const rules: Partial<MemoryUpkeepSettings> = { ...settings };
+  for (const key of MEMORY_UPKEEP_MODEL_KEYS) delete rules[key];
+  return rules as Omit<MemoryUpkeepSettings, typeof MEMORY_UPKEEP_MODEL_KEYS[number]>;
+};
+
+/** Projects follow the Space's upkeep rules unless they have their own. Each
+ * project once held a full copy of the defaults; one whose schedule, limits
+ * or rules someone changed keeps them as its own, every other follows the
+ * Space. Runs once, when the column arrives. */
+function adoptSpaceUpkeepRules(db: DatabaseSync): void {
+  const columns = new Set((db.prepare("PRAGMA table_info(memory_upkeep)").all() as Array<{ name: string }>).map((column) => column.name));
+  if (columns.has("own_rules")) return;
+  db.exec("ALTER TABLE memory_upkeep ADD COLUMN own_rules INTEGER NOT NULL DEFAULT 0");
+  const defaults = Object.entries(upkeepRulesOf(MEMORY_UPKEEP_DEFAULTS));
+  const rows = db.prepare("SELECT space_id, project_id, settings FROM memory_upkeep WHERE revision > 1 AND substr(project_id, 1, 1) <> '@'").all() as Array<{ space_id: string; project_id: string; settings: string }>;
+  const own = db.prepare("UPDATE memory_upkeep SET own_rules=1 WHERE space_id=? AND project_id=?");
+  for (const row of rows) {
+    const stored = parse<Record<string, unknown>>(row.settings, {});
+    if (defaults.some(([key, value]) => (stored[key] ?? value) !== value)) own.run(row.space_id, row.project_id);
+  }
+}
+
 export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, now = nowDefault): MemoryStore {
   db.exec(`
     PRAGMA busy_timeout = 5000;
@@ -897,6 +961,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
   for (const [name, ddl] of LATER_POLICY_COLUMNS) {
     if (!policyColumns.has(name)) db.exec(`ALTER TABLE memory_policy ADD COLUMN ${name} ${ddl}`);
   }
+  adoptSpaceUpkeepRules(db);
   adoptMemoryOnByDefault(db, now);
   db.function("memory_fold", { deterministic: true }, (value: unknown) => typeof value === "string" ? foldText(value) : "");
   // A settled harvest job is only a record of work already done: the session
@@ -1047,42 +1112,113 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       if (typeof next !== "boolean") fail(`${key} must be true or false`);
       return next as boolean;
     };
-    const whole = (key: "archiveUnusedDays" | "expireCandidatesDays" | "archiveLogsDays" | "modelCallsPerRun", min: number, max: number): number => {
+    const whole = (key: "archiveUnusedDays" | "expireCandidatesDays" | "archiveLogsDays" | "modelCallsPerRun" | "everyHours" | "hour" | "weekday" | "maxNotes" | "maxKib", min: number, max: number): number => {
       const next = input[key] ?? base[key];
       if (!Number.isSafeInteger(next) || (next as number) < min || (next as number) > max) fail(`${key} must be between ${min} and ${max}`);
       return next as number;
     };
+    const cadence = input.cadence ?? base.cadence;
+    if (!MEMORY_UPKEEP_CADENCES.includes(cadence as MemoryUpkeepSettings["cadence"])) fail(`cadence must be one of ${MEMORY_UPKEEP_CADENCES.join(", ")}`);
+    const timeZone = input.timeZone ?? base.timeZone;
+    if (typeof timeZone !== "string" || !validTimeZone(timeZone)) fail("timeZone must be an IANA time zone");
     return {
       enabled: flag("enabled"), mergeDuplicates: flag("mergeDuplicates"), checkFileReferences: flag("checkFileReferences"), modelConsolidation: flag("modelConsolidation"), modelReview: flag("modelReview"),
       archiveUnusedDays: whole("archiveUnusedDays", 0, 3650), expireCandidatesDays: whole("expireCandidatesDays", 0, 3650), archiveLogsDays: whole("archiveLogsDays", 0, 3650),
       modelCallsPerRun: whole("modelCallsPerRun", 1, MEMORY_UPKEEP_MAX_MODEL_CALLS),
+      cadence: cadence as MemoryUpkeepSettings["cadence"], everyHours: whole("everyHours", 1, 24 * 7), hour: whole("hour", 0, 23), weekday: whole("weekday", 0, 6),
+      timeZone: timeZone as string, maxNotes: whole("maxNotes", 0, 100_000), maxKib: whole("maxKib", 0, 1024 * 1024),
     };
   };
+  /** The person whose own notes this upkeep scope covers, or undefined for a
+   * project. A scope that names a person must be exactly the one
+   * `personalUpkeepScope` builds, so no other caller reaches their notes. */
+  const upkeepPerson = (scope: MemoryScope): string | undefined => {
+    if (!scope.projectId.startsWith("@")) return undefined;
+    const userId = scope.projectId.startsWith(PERSONAL_UPKEEP_KEY) ? scope.projectId.slice(PERSONAL_UPKEEP_KEY.length) : "";
+    const grant = scope.layers?.length === 1 ? scope.layers[0] : undefined;
+    if (!userId || userId !== scope.principalId || grant?.layer !== "person" || grant.userId !== userId || grant.projectId !== undefined) {
+      fail("upkeep scope is invalid", "forbidden");
+    }
+    return userId;
+  };
+  /** Model passes need a project folder and runtime; a person's notes have none. */
+  const personalSettings = (settings: MemoryUpkeepSettings): MemoryUpkeepSettings =>
+    ({ ...settings, modelReview: false, modelConsolidation: false, checkFileReferences: false });
+  /** The Space's rules never hold a model pass: those are each project's own. */
+  const withoutModel = (settings: MemoryUpkeepSettings): MemoryUpkeepSettings =>
+    ({ ...settings, modelReview: false, modelConsolidation: false, modelCallsPerRun: MEMORY_UPKEEP_DEFAULTS.modelCallsPerRun });
   /** The first run waits a little: not every project at server start. */
   const FIRST_UPKEEP_DELAY = 60 * 60 * 1000;
-  type UpkeepRow = { settings: string; revision: number; tracking_since: number; next_run_at: number | null; last_run: string | null; model_user: string | null };
+  type UpkeepRow = { settings: string; revision: number; tracking_since: number; next_run_at: number | null; last_run: string | null; model_user: string | null; own_rules: number };
+  const readUpkeepRow = (spaceId: string, key: string): UpkeepRow | undefined =>
+    db.prepare("SELECT settings, revision, tracking_since, next_run_at, last_run, model_user, own_rules FROM memory_upkeep WHERE space_id=? AND project_id=?").get(spaceId, key) as UpkeepRow | undefined;
+  const settingsOfRow = (row: UpkeepRow | undefined, base: MemoryUpkeepSettings): MemoryUpkeepSettings => {
+    if (!row) return { ...base };
+    try { return upkeepSettingsOf(parse<unknown>(row.settings, {}), base); } catch { return { ...base }; }
+  };
+  /** The Space's upkeep rules: the built-in ones until someone changes them. */
+  const spaceRules = (spaceId: string): MemoryUpkeepSettings => withoutModel(settingsOfRow(readUpkeepRow(spaceId, UPKEEP_DEFAULTS_KEY), MEMORY_UPKEEP_DEFAULTS));
+  /** A person's row holds one thing: whether their own notes are tidied. */
+  const includedOf = (row: Pick<UpkeepRow, "settings">): boolean => parse<{ included?: unknown }>(row.settings, {}).included === true;
+  /** The Space's rules row, created on first sight; it never runs. */
+  const defaultsRow = (spaceId: string): UpkeepRow => {
+    const existing = readUpkeepRow(spaceId, UPKEEP_DEFAULTS_KEY);
+    if (existing) return existing;
+    db.prepare("INSERT OR IGNORE INTO memory_upkeep(space_id, project_id, settings, revision, tracking_since, next_run_at) VALUES(?,?,?,1,?,NULL)").run(spaceId, UPKEEP_DEFAULTS_KEY, json(withoutModel(MEMORY_UPKEEP_DEFAULTS)), now());
+    return readUpkeepRow(spaceId, UPKEEP_DEFAULTS_KEY)!;
+  };
   const upkeepRow = (scope: MemoryScope): UpkeepRow => {
-    const read = () => db.prepare("SELECT settings, revision, tracking_since, next_run_at, last_run, model_user FROM memory_upkeep WHERE space_id=? AND project_id=?").get(scope.spaceId, scope.projectId) as UpkeepRow | undefined;
-    const existing = read();
+    const person = upkeepPerson(scope);
+    const existing = readUpkeepRow(scope.spaceId, scope.projectId);
     if (existing) return existing;
     const t = now();
-    db.prepare("INSERT OR IGNORE INTO memory_upkeep(space_id, project_id, settings, revision, tracking_since, next_run_at) VALUES(?,?,?,1,?,?)").run(scope.spaceId, scope.projectId, json(MEMORY_UPKEEP_DEFAULTS), t, t + FIRST_UPKEEP_DELAY);
-    return read()!;
+    if (person) {
+      // Not included until the person turns it on, so nothing is scheduled yet.
+      db.prepare("INSERT OR IGNORE INTO memory_upkeep(space_id, project_id, settings, revision, tracking_since, next_run_at) VALUES(?,?,?,1,?,NULL)").run(scope.spaceId, scope.projectId, json({ included: false }), t);
+    } else {
+      // A new project follows the Space's rules, its model passes off. An
+      // interval's first run waits a little; a fixed time keeps its time.
+      const rules = spaceRules(scope.spaceId);
+      const first = !rules.enabled ? null : rules.cadence === "interval" ? t + FIRST_UPKEEP_DELAY : nextScheduledRun(rules, t);
+      db.prepare("INSERT OR IGNORE INTO memory_upkeep(space_id, project_id, settings, revision, tracking_since, next_run_at, own_rules) VALUES(?,?,?,1,?,?,0)")
+        .run(scope.spaceId, scope.projectId, json(MEMORY_UPKEEP_DEFAULTS), t, first);
+    }
+    return readUpkeepRow(scope.spaceId, scope.projectId)!;
   };
-  const upkeepStateOf = (row: UpkeepRow): MemoryUpkeepState => {
-    let settings: MemoryUpkeepSettings;
-    try { settings = upkeepSettingsOf(parse<unknown>(row.settings, {}), MEMORY_UPKEEP_DEFAULTS); } catch { settings = { ...MEMORY_UPKEEP_DEFAULTS }; }
+  /** What runs: a project's own rules or the Space's with its own model
+   * passes; a person's notes by the Space's rules, without model or file
+   * checks, and nothing at all while not included. */
+  const upkeepStateOf = (row: UpkeepRow, scope: MemoryScope): MemoryUpkeepState => {
+    const rules = spaceRules(scope.spaceId);
     const lastRun = storedJson<MemoryUpkeepReport>(row.last_run);
-    return {
-      settings, revision: String(row.revision), trackingSince: Number(row.tracking_since),
+    const base = {
+      revision: String(row.revision), trackingSince: Number(row.tracking_since),
       ...(row.next_run_at === null ? {} : { nextRunAt: Number(row.next_run_at) }),
       ...(lastRun ? { lastRun } : {}),
-      ...(row.model_user ? { modelUser: row.model_user } : {}),
     };
+    if (upkeepPerson(scope) !== undefined) {
+      const included = includedOf(row);
+      return { settings: personalSettings(included ? rules : { ...rules, enabled: false, maxNotes: 0, maxKib: 0 }), included, ...base };
+    }
+    const own = settingsOfRow(row, MEMORY_UPKEEP_DEFAULTS);
+    const ownRules = Number(row.own_rules) === 1;
+    const settings = ownRules ? own : { ...rules, modelReview: own.modelReview, modelConsolidation: own.modelConsolidation, modelCallsPerRun: own.modelCallsPerRun };
+    return { settings, ownRules, ...base, ...(row.model_user ? { modelUser: row.model_user } : {}) };
   };
-  /** A live project-layer note of this scope, by exact id. */
-  const projectRow = (scope: MemoryScope, id: string): MemoryRow | undefined =>
-    db.prepare("SELECT * FROM memory_records WHERE id=? AND space_id=? AND project_id=? AND layer='project'").get(id, scope.spaceId, scope.projectId) as unknown as MemoryRow | undefined;
+  const stateOf = (scope: MemoryScope): MemoryUpkeepState => upkeepStateOf(upkeepRow(scope), scope);
+  /** Which notes an upkeep scope covers: the project's layer, or every note
+   * of the person's own layer, whatever project it is bound to. */
+  const upkeepTarget = (scope: MemoryScope, alias = ""): { where: string; params: string[] } => {
+    const person = upkeepPerson(scope);
+    return person
+      ? { where: `${alias}space_id=? AND ${alias}layer='person' AND ${alias}owner_id=?`, params: [scope.spaceId, person] }
+      : { where: `${alias}space_id=? AND ${alias}project_id=? AND ${alias}layer='project'`, params: [scope.spaceId, scope.projectId] };
+  };
+  /** A note upkeep may change in this scope, by exact id. */
+  const projectRow = (scope: MemoryScope, id: string): MemoryRow | undefined => {
+    const target = upkeepTarget(scope);
+    return db.prepare(`SELECT * FROM memory_records WHERE id=? AND ${target.where}`).get(id, ...target.params) as unknown as MemoryRow | undefined;
+  };
   const recordChange = (scope: MemoryScope, runId: string, item: MemoryRecordDto, action: MemoryUpkeepAction, at: number): void => {
     db.prepare("INSERT OR REPLACE INTO memory_upkeep_changes(run_id, space_id, project_id, record_id, action, before_lifecycle, before_freshness, before_revision, after_revision, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
       .run(runId, scope.spaceId, scope.projectId, item.id, action, item.lifecycle, item.freshness, item.revision, item.revision + 1, at);
@@ -1695,18 +1831,81 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     flushUse() { flushUse(); },
     upkeepState(scope) {
       assertScope(scope);
-      return upkeepStateOf(upkeepRow(scope));
+      return stateOf(scope);
+    },
+    upkeepUsage(scope) {
+      assertScope(scope);
+      const target = upkeepTarget(scope);
+      const row = db.prepare(`SELECT count(*) AS notes, coalesce(sum(length(CAST(title AS BLOB)) + length(CAST(body AS BLOB))), 0) AS bytes
+        FROM memory_records WHERE ${target.where} AND lifecycle IN ('active','candidate')`).get(...target.params) as { notes: number; bytes: number };
+      return { notes: Number(row.notes), bytes: Number(row.bytes) };
+    },
+    upkeepDefaults(scope) {
+      assertScope(scope);
+      const row = defaultsRow(scope.spaceId);
+      return { settings: spaceRules(scope.spaceId), revision: String(row.revision) };
+    },
+    updateUpkeepDefaults(scope, expectedRevision, patch, at) {
+      assertScope(scope);
+      const current = defaultsRow(scope.spaceId);
+      if (String(current.revision) !== expectedRevision) fail("upkeep rules changed since they were loaded", "conflict");
+      const before = spaceRules(scope.spaceId);
+      const settings = withoutModel(upkeepSettingsOf(patch, before));
+      return tx(db, () => {
+        const result = db.prepare("UPDATE memory_upkeep SET settings=?, model_user=NULL, revision=revision+1 WHERE space_id=? AND project_id=? AND revision=?")
+          .run(json(settings), scope.spaceId, UPKEEP_DEFAULTS_KEY, current.revision);
+        if (Number(result.changes) !== 1) fail("upkeep rules changed since they were loaded", "conflict");
+        if (scheduleChanged(before, settings)) {
+          // Whatever follows the rules moves to their new schedule at once.
+          const rows = db.prepare("SELECT project_id, settings, last_run, own_rules FROM memory_upkeep WHERE space_id=? AND project_id <> ?")
+            .all(scope.spaceId, UPKEEP_DEFAULTS_KEY) as Array<Pick<UpkeepRow, "settings" | "last_run" | "own_rules"> & { project_id: string }>;
+          const move = db.prepare("UPDATE memory_upkeep SET next_run_at=? WHERE space_id=? AND project_id=?");
+          for (const row of rows) {
+            const follows = row.project_id.startsWith(PERSONAL_UPKEEP_KEY) ? includedOf(row) : !row.project_id.startsWith("@") && Number(row.own_rules) !== 1;
+            if (follows) move.run(nextScheduledRun(settings, at, storedJson<MemoryUpkeepReport>(row.last_run)?.finishedAt), scope.spaceId, row.project_id);
+          }
+        }
+        return { settings: spaceRules(scope.spaceId), revision: String(defaultsRow(scope.spaceId).revision) };
+      });
+    },
+    personalUpkeepOwners() {
+      assertOpen();
+      // A range scan, not LIKE: user ids may hold `%` or `_`.
+      const rows = db.prepare("SELECT space_id, project_id FROM memory_upkeep WHERE project_id >= ? AND project_id < ?")
+        .all(PERSONAL_UPKEEP_KEY, `${PERSONAL_UPKEEP_KEY}￿`) as Array<{ space_id: string; project_id: string }>;
+      return rows.filter((row) => !expectedSpaceId || row.space_id === expectedSpaceId).map((row) => row.project_id.slice(PERSONAL_UPKEEP_KEY.length)).filter(Boolean);
     },
     updateUpkeep(scope, expectedRevision, patch, actor) {
       assertScope(scope);
+      const person = upkeepPerson(scope) !== undefined;
       const current = upkeepRow(scope);
       if (String(current.revision) !== expectedRevision) fail("upkeep settings changed since they were loaded", "conflict");
-      const settings = upkeepSettingsOf(patch, upkeepStateOf(current).settings);
-      const modelUser = (settings.modelReview || settings.modelConsolidation) && actor ? actor : current.model_user;
+      if (!patch || typeof patch !== "object" || Array.isArray(patch)) fail("upkeep settings must be an object");
+      let stored: string;
+      let ownRules = Number(current.own_rules) === 1;
+      let modelUser = current.model_user;
+      if (person) {
+        const included = patch.included ?? includedOf(current);
+        if (typeof included !== "boolean") fail("included must be true or false");
+        stored = json({ included });
+      } else {
+        const nextOwn = patch.ownRules ?? ownRules;
+        if (typeof nextOwn !== "boolean") fail("ownRules must be true or false");
+        const own = settingsOfRow(current, MEMORY_UPKEEP_DEFAULTS);
+        // Own rules start from the Space's as they stand; while it follows
+        // them, a project changes only its model passes.
+        const base = nextOwn && !ownRules ? { ...spaceRules(scope.spaceId), modelReview: own.modelReview, modelConsolidation: own.modelConsolidation, modelCallsPerRun: own.modelCallsPerRun } : own;
+        const changes = nextOwn ? patch : Object.fromEntries(MEMORY_UPKEEP_MODEL_KEYS.filter((key) => key in patch).map((key) => [key, patch[key]]));
+        const settings = upkeepSettingsOf(changes, base);
+        stored = json(settings);
+        ownRules = nextOwn;
+        if ((settings.modelReview || settings.modelConsolidation) && actor) modelUser = actor;
+      }
       return tx(db, () => {
-        const result = db.prepare("UPDATE memory_upkeep SET settings=?, model_user=?, revision=revision+1 WHERE space_id=? AND project_id=? AND revision=?").run(json(settings), modelUser, scope.spaceId, scope.projectId, current.revision);
+        const result = db.prepare("UPDATE memory_upkeep SET settings=?, model_user=?, own_rules=?, revision=revision+1 WHERE space_id=? AND project_id=? AND revision=?")
+          .run(stored, modelUser, ownRules ? 1 : 0, scope.spaceId, scope.projectId, current.revision);
         if (Number(result.changes) !== 1) fail("upkeep settings changed since they were loaded", "conflict");
-        return upkeepStateOf(upkeepRow(scope));
+        return stateOf(scope);
       });
     },
     scheduleUpkeep(scope, nextRunAt) {
@@ -1720,14 +1919,15 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         // Only the last run can be undone. Flags stay: they say which
         // `needs-review` marks upkeep may lift again.
         db.prepare("DELETE FROM memory_upkeep_changes WHERE space_id=? AND project_id=? AND run_id != ? AND action != 'flagged'").run(scope.spaceId, scope.projectId, report.runId);
-        return upkeepStateOf(upkeepRow(scope));
+        return stateOf(scope);
       });
     },
     upkeepRecords(scope, limit = 3_000) {
       assertScope(scope); flushUse();
+      const target = upkeepTarget(scope, "m.");
       const rows = db.prepare(`SELECT m.*, coalesce(u.uses, 0) AS uses, u.last_used_at AS last_used_at FROM memory_records m LEFT JOIN memory_usage u ON u.record_id=m.id
-        WHERE m.space_id=? AND m.project_id=? AND m.layer='project' AND m.lifecycle IN ('active','candidate') ORDER BY m.updated_at DESC LIMIT ?`)
-        .all(scope.spaceId, scope.projectId, Math.max(1, Math.min(limit, 20_000))) as unknown as Array<MemoryRow & { uses: number; last_used_at: number | null }>;
+        WHERE ${target.where} AND m.lifecycle IN ('active','candidate') ORDER BY m.updated_at DESC LIMIT ?`)
+        .all(...target.params, Math.max(1, Math.min(limit, 20_000))) as unknown as Array<MemoryRow & { uses: number; last_used_at: number | null }>;
       return rows.map((row) => ({ ...itemFrom(row), uses: Number(row.uses), ...(row.last_used_at === null ? {} : { lastUsedAt: Number(row.last_used_at) }) }));
     },
     upkeepFlags(scope) {
@@ -1822,7 +2022,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
           reverted++;
         }
         db.prepare("DELETE FROM memory_upkeep_changes WHERE run_id=? AND space_id=? AND project_id=?").run(runId, scope.spaceId, scope.projectId);
-        const state = upkeepStateOf(upkeepRow(scope));
+        const state = stateOf(scope);
         if (state.lastRun?.runId === runId) {
           db.prepare("UPDATE memory_upkeep SET last_run=? WHERE space_id=? AND project_id=?").run(json({ ...state.lastRun, undone: { at: t, reverted, kept } }), scope.spaceId, scope.projectId);
         }

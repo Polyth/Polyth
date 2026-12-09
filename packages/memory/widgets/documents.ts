@@ -2,7 +2,10 @@
 // and one of the person's own notes. None has a Save button: each change is sent whole with the
 // revision it was made on, and the host rebases a stale one.
 import type { SettingsDocumentSpec, SettingsSnapshot } from "../../../apps/web/src/components/settings/parts.tsx";
-import { memoryApi, memoryError, personalMemoryApi, upkeepApi, type MemoryDto, type MemoryPolicy, type MemoryUpkeepSettings, type MemoryUpkeepView } from "../src/client.ts";
+import {
+  memoryApi, memoryError, personalMemoryApi, personalUpkeepApi, upkeepApi,
+  type MemoryDto, type MemoryPolicy, type MemoryUpkeepDefaultsView, type MemoryUpkeepSettings, type MemoryUpkeepView,
+} from "../src/client.ts";
 import type { MemorySourceRef } from "../src/contracts.ts";
 import type { Translate } from "./i18n.ts";
 import { byteLength, LIMITS, type EditorDraft } from "./MemoryEditor.tsx";
@@ -56,21 +59,70 @@ export function policySpec(projectId: string, onPolicy: (policy: MemoryPolicy) =
 
 // ---- upkeep -------------------------------------------------------------------
 
-export const upkeepSnapshot = (view: MemoryUpkeepView): SettingsSnapshot<MemoryUpkeepSettings> => ({ value: { ...view.settings }, revision: Number(view.revision) });
+/** A project's upkeep as a person sets it: whether its rules are its own,
+ * and what runs (the Space's rules while they are not). */
+export type UpkeepValue = MemoryUpkeepSettings & { ownRules: boolean };
 
-/** The project's upkeep settings. The report and readiness come with every
- * read and write and go to `onView`. */
-export function upkeepSpec(projectId: string, onView: (view: MemoryUpkeepView) => void, t: Translate): SettingsDocumentSpec<MemoryUpkeepSettings> {
-  const record = (view: MemoryUpkeepView) => { onView(view); return upkeepSnapshot(view); };
+export const upkeepSnapshot = (view: MemoryUpkeepView): SettingsSnapshot<UpkeepValue> =>
+  ({ value: { ...view.settings, ownRules: view.ownRules === true }, revision: Number(view.revision) });
+
+/** The requests a project's upkeep answers. */
+export function upkeepEndpoints(projectId: string) {
   return {
     id: `memory.upkeep.${projectId}`,
-    load: async () => record(await explained(t, upkeepApi.view(projectId))),
-    save: async (value, revision) => record(await explained(t, upkeepApi.update(projectId, String(revision), value))),
-    labels: () => ({
-      enabled: t("memory.upkeep.enabled"), mergeDuplicates: t("memory.upkeep.merge"), archiveUnusedDays: t("memory.upkeep.archiveUnused"),
-      expireCandidatesDays: t("memory.upkeep.expireCandidates"), archiveLogsDays: t("memory.upkeep.archiveLogs"), checkFileReferences: t("memory.upkeep.checkFiles"),
-      modelConsolidation: t("memory.upkeep.model"), modelReview: t("memory.upkeep.review"), modelCallsPerRun: t("memory.upkeep.modelCalls"),
-    }),
+    view: () => upkeepApi.view(projectId),
+    update: (revision: string, patch: Partial<UpkeepValue>) => upkeepApi.update(projectId, revision, patch),
+    run: () => upkeepApi.run(projectId),
+    undo: (runId: string) => upkeepApi.undo(projectId, runId),
+  };
+}
+
+const upkeepLabels = (t: Translate): Partial<Record<keyof UpkeepValue, string>> => ({
+  ownRules: t("memory.upkeep.ownRules"),
+  enabled: t("memory.upkeep.cadence"), mergeDuplicates: t("memory.upkeep.merge"), archiveUnusedDays: t("memory.upkeep.archiveUnused"),
+  expireCandidatesDays: t("memory.upkeep.expireCandidates"), archiveLogsDays: t("memory.upkeep.archiveLogs"), checkFileReferences: t("memory.upkeep.checkFiles"),
+  modelConsolidation: t("memory.upkeep.model"), modelReview: t("memory.upkeep.review"), modelCallsPerRun: t("memory.upkeep.modelCalls"),
+  cadence: t("memory.upkeep.cadence"), everyHours: t("memory.upkeep.cadence"), hour: t("memory.upkeep.hour"), weekday: t("memory.upkeep.weekday"),
+  timeZone: t("memory.upkeep.hour"), maxNotes: t("memory.upkeep.maxNotes"), maxKib: t("memory.upkeep.maxKib"),
+});
+
+/** A project's upkeep. The report and readiness come with every read and
+ * write and go to `onView`. */
+export function upkeepSpec(projectId: string, onView: (view: MemoryUpkeepView) => void, t: Translate): SettingsDocumentSpec<UpkeepValue> {
+  const endpoints = upkeepEndpoints(projectId);
+  const record = (view: MemoryUpkeepView) => { onView(view); return upkeepSnapshot(view); };
+  return {
+    id: endpoints.id,
+    load: async () => record(await explained(t, endpoints.view())),
+    save: async (value, revision) => record(await explained(t, endpoints.update(String(revision), value))),
+    labels: () => upkeepLabels(t),
+  };
+}
+
+/** Whether the signed-in person's own notes are tidied by the Space's rules. */
+export type PersonalUpkeepValue = { included: boolean };
+
+export const personalUpkeepSnapshot = (view: MemoryUpkeepView): SettingsSnapshot<PersonalUpkeepValue> =>
+  ({ value: { included: view.included === true }, revision: Number(view.revision) });
+
+export function personalUpkeepSpec(onView: (view: MemoryUpkeepView) => void, t: Translate): SettingsDocumentSpec<PersonalUpkeepValue> {
+  const record = (view: MemoryUpkeepView) => { onView(view); return personalUpkeepSnapshot(view); };
+  return {
+    id: "memory.upkeep.personal",
+    load: async () => record(await explained(t, personalUpkeepApi.view())),
+    save: async (value, revision) => record(await explained(t, personalUpkeepApi.update(String(revision), value))),
+    labels: () => ({ included: t("memory.upkeep.personalInclude") }),
+  };
+}
+
+/** The Space's upkeep rules: what every project without its own follows. */
+export function upkeepRulesSpec(t: Translate): SettingsDocumentSpec<MemoryUpkeepSettings> {
+  const record = (view: MemoryUpkeepDefaultsView): SettingsSnapshot<MemoryUpkeepSettings> => ({ value: { ...view.settings }, revision: Number(view.revision) });
+  return {
+    id: "memory.upkeep.rules",
+    load: async () => record(await explained(t, upkeepApi.defaults())),
+    save: async (value, revision) => record(await explained(t, upkeepApi.updateDefaults(String(revision), value))),
+    labels: () => upkeepLabels(t),
   };
 }
 

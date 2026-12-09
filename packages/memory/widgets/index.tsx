@@ -1,5 +1,6 @@
 import "./styles.css";
 import { defineWebPackage } from "@polyth/web-sdk";
+import MemoryOverviewPage from "./MemoryOverviewPage.tsx";
 import MemorySettings from "./MemorySettings.tsx";
 import { ChatMemoryScope, InvitationNotice, ShareOffer, type Notify } from "./MyNotes.tsx";
 import { MemoryUiContext, type MemoryUi } from "./ui.tsx";
@@ -47,6 +48,30 @@ export default defineWebPackage((host) => () => {
       render: () => <InvitationNotice translate={translate} />,
     }),
   ];
+  // Settings → Memory: the Space's tidying rules, the projects they apply to
+  // and the person's own notes. Each project's notes stay in its own dialog.
+  const unregisterPage = host.settings.registerPage({
+    id: "memory",
+    packageId: "memory",
+    label: translate("memory.name"),
+    group: "Workspace",
+    icon: "brain",
+    order: 44,
+    component: () => (
+      <MemoryUiContext.Provider value={ui}>
+        <MemoryOverviewPage
+          t={host.ui.locale.translate}
+          locale={host.ui.locale.get()}
+          {...(host.projectSettings.open ? { openProject: (projectId: string) => host.projectSettings.open?.(projectId, "memory") } : {})}
+          announce={(text) => notify({ kind: "success", title: text })}
+        />
+      </MemoryUiContext.Provider>
+    ),
+    settingsItems: [
+      { id: "memory.upkeep.schedule", pageId: "memory", label: translate("memory.upkeep.whenHeading"), description: translate("memory.overview.searchSchedule"), keywords: ["memory", "upkeep", "cleanup", "schedule", "threshold", "notes", "tidy"], focusTarget: "memory.upkeep.schedule" },
+      { id: "memory.upkeep.personal", pageId: "memory", label: translate("memory.upkeep.personalHeading"), description: translate("memory.upkeep.personalDescription"), keywords: ["memory", "personal", "notes", "upkeep"], focusTarget: "memory.upkeep.personal" },
+    ],
+  });
   const unregister = host.projectSettings.register({
     id: "memory",
     order: 30,
@@ -65,6 +90,7 @@ export default defineWebPackage((host) => () => {
           notify={notify}
           onBack={onBack}
           onClose={onClose}
+          openRules={() => host.navigation.openSettingsPage("memory", { itemId: "memory.upkeep.schedule" })}
         />
       </MemoryUiContext.Provider>
     ),
@@ -81,6 +107,7 @@ export default defineWebPackage((host) => () => {
     phone: { body: "memory.intro.phoneBody", anchors: [".mobile-float-navigation"] },
   });
   return () => {
+    unregisterPage();
     unregister();
     unregisterIntro?.();
     for (const dispose of slots) dispose();

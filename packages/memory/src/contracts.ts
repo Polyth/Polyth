@@ -264,7 +264,7 @@ export interface MemoryImportPreview {
  * `modelCallsPerRun` times a run. Notes a person wrote, approved or pinned are
  * never merged, archived or rewritten. */
 export interface MemoryUpkeepSettings {
-  /** The daily free pass (merge, archive, expire, flag). */
+  /** Runs on the schedule below. Off, only the limits and Run now start one. */
   enabled: boolean;
   /** Retire exact and near-exact duplicates of agent and harvest notes. */
   mergeDuplicates: boolean;
@@ -284,7 +284,34 @@ export interface MemoryUpkeepSettings {
   modelReview: boolean;
   /** Most model calls one run may make, both passes together. */
   modelCallsPerRun: number;
+  /** How scheduled runs repeat (when `enabled`): `interval` = `everyHours`
+   * after the last run; `daily` = every day at `hour`; `weekly` = on
+   * `weekday` at `hour`. Hours and days are read in `timeZone`. */
+  cadence: MemoryUpkeepCadence;
+  everyHours: number;
+  /** 0-23, local to `timeZone`. */
+  hour: number;
+  /** 0 = Sunday … 6 = Saturday, local to `timeZone`. */
+  weekday: number;
+  /** IANA zone the hour and weekday are read in; "" = the server's zone. */
+  timeZone: string;
+  /** Also run when the live notes outgrow this many, schedule or not; 0 = never. */
+  maxNotes: number;
+  /** Also run when the live notes' text outgrows this many KiB; 0 = never. */
+  maxKib: number;
 }
+
+export type MemoryUpkeepCadence = "interval" | "daily" | "weekly";
+export const MEMORY_UPKEEP_CADENCES: readonly MemoryUpkeepCadence[] = ["interval", "daily", "weekly"];
+
+/** The settings that stay a project's own even while it follows the Space's
+ * rules: the model passes send notes to someone's model, so each project's
+ * members turn them on for that project alone. */
+export const MEMORY_UPKEEP_MODEL_KEYS = ["modelReview", "modelConsolidation", "modelCallsPerRun"] as const satisfies ReadonlyArray<keyof MemoryUpkeepSettings>;
+
+/** A change to an upkeep: settings, plus for a project whether it keeps its
+ * own rules and for a person whether their own notes are tidied. */
+export type MemoryUpkeepPatch = Partial<MemoryUpkeepSettings> & { ownRules?: boolean; included?: boolean };
 
 export const MEMORY_UPKEEP_DEFAULTS: Readonly<MemoryUpkeepSettings> = Object.freeze({
   enabled: true,
@@ -296,18 +323,43 @@ export const MEMORY_UPKEEP_DEFAULTS: Readonly<MemoryUpkeepSettings> = Object.fre
   modelConsolidation: false,
   modelReview: false,
   modelCallsPerRun: 5,
+  // Every 24 hours after the last run: what upkeep did before a schedule
+  // could be chosen, so a project nobody configured keeps its rhythm.
+  cadence: "interval",
+  everyHours: 24,
+  hour: 3,
+  weekday: 1,
+  timeZone: "",
+  maxNotes: 0,
+  maxKib: 0,
 });
 export const MEMORY_UPKEEP_UNUSED_DAYS: readonly number[] = [0, 30, 90, 180, 365];
 export const MEMORY_UPKEEP_CANDIDATE_DAYS: readonly number[] = [0, 7, 30, 90];
 export const MEMORY_UPKEEP_LOG_DAYS: readonly number[] = [0, 7, 14, 30, 90];
 export const MEMORY_UPKEEP_MAX_MODEL_CALLS = 20;
+export const MEMORY_UPKEEP_EVERY_HOURS: readonly number[] = [1, 3, 6, 12, 24, 48, 168];
+export const MEMORY_UPKEEP_NOTE_LIMITS: readonly number[] = [0, 100, 250, 500, 1000, 2000];
+export const MEMORY_UPKEEP_KIB_LIMITS: readonly number[] = [0, 64, 128, 256, 512, 1024];
+/** A threshold run waits this long after any run, and only for notes that
+ * grew since: notes upkeep may not touch never make it run again and again. */
+export const MEMORY_UPKEEP_THRESHOLD_GAP_MS = 60 * 60 * 1000;
+
+/** What upkeep tidies: notes alive now (active and candidate) and their text. */
+export interface MemoryUpkeepUsage {
+  notes: number;
+  /** UTF-8 bytes of their titles and bodies. */
+  bytes: number;
+}
 
 /** `rewritten`, `restructured`, `pruned` and `doubted` are the model review's. */
 export type MemoryUpkeepAction = "merged" | "archived" | "aged" | "expired" | "flagged" | "unflagged" | "consolidated" | "rewritten" | "restructured" | "pruned" | "doubted";
 
 export interface MemoryUpkeepReport {
   runId: string;
-  trigger: "schedule" | "manual";
+  /** `threshold`: the notes outgrew `maxNotes` or `maxKib`. */
+  trigger: "schedule" | "manual" | "threshold";
+  /** The live notes before and after the run; absent on older reports. */
+  usage?: { before: MemoryUpkeepUsage; after: MemoryUpkeepUsage };
   startedAt: number;
   finishedAt: number;
   /** Notes looked at. */
@@ -344,9 +396,16 @@ export interface MemoryUpkeepReport {
   undone?: { at: number; reverted: number; kept: number };
 }
 
+/** `settings` are what runs: for a project that follows the Space's rules,
+ * those rules with its own model passes; for a person, the Space's rules
+ * without model passes or file checks, and nothing while not `included`. */
 export interface MemoryUpkeepView {
   settings: MemoryUpkeepSettings;
   revision: string;
+  /** A project: its schedule, limits and rules are its own, not the Space's. Absent for a person. */
+  ownRules?: boolean;
+  /** A person: their own notes are tidied, by the Space's rules. Absent for a project. */
+  included?: boolean;
   /** Usage is counted from here; nothing counts as unused before it. */
   trackingSince: number;
   nextRunAt?: number;
@@ -357,4 +416,36 @@ export interface MemoryUpkeepView {
    * one is chosen, else the quick model of whoever turned a pass on. */
   model?: { providerID: string; modelID: string; source: "utility" | "account" };
   memoryOff: boolean;
+  /** The notes upkeep looks after, now. */
+  usage?: MemoryUpkeepUsage;
+}
+
+/** The Space's upkeep rules (Settings → Memory): every project follows them
+ * unless it has its own, and so do people's own notes they include. The
+ * model passes are never part of them (see `MEMORY_UPKEEP_MODEL_KEYS`). */
+export interface MemoryUpkeepDefaultsView {
+  settings: MemoryUpkeepSettings;
+  revision: string;
+}
+
+/** One project in Settings → Memory. */
+export interface MemoryUpkeepProjectSummary {
+  projectId: string;
+  name: string;
+  memoryOff: boolean;
+  usage: MemoryUpkeepUsage;
+  /** The project's mark, as the navigator draws it. */
+  icon?: string;
+  color?: string;
+  remote?: { kind: "ssh"; connectionId: string };
+  /** What runs; see `MemoryUpkeepView.settings`. */
+  settings: MemoryUpkeepSettings;
+  ownRules: boolean;
+  nextRunAt?: number;
+  lastRun?: MemoryUpkeepReport;
+}
+
+/** Settings → Memory's list: every project the person can open. */
+export interface MemoryUpkeepOverview {
+  projects: MemoryUpkeepProjectSummary[];
 }
