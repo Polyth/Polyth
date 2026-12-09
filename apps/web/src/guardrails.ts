@@ -73,8 +73,10 @@ export const guardedShellAllowed = (g: AccountGuardrails | null): boolean => g =
 export const guardedAutoApproveAllowed = (g: AccountGuardrails | null): boolean => g === null;
 /** Adding projects and browsing server folders. */
 export const guardedProjectAddAllowed = (g: AccountGuardrails | null): boolean => g === null;
-/** An owner-set project list also rules out adding projects. */
-export const limitedProjectAddAllowed = (limits: AccountLimits | null): boolean => !limits?.projects;
+/** An owner-set project list also rules out adding projects, and so does the
+ *  explicit "can create projects" ceiling. */
+export const limitedProjectAddAllowed = (limits: AccountLimits | null): boolean =>
+  !limits?.projects && limits?.createProjects !== false;
 /** Permission card: whether she may answer "Allow" (once); never "always". */
 export const guardedMayAllow = (g: AccountGuardrails | null): boolean => g === null || g.approvals === "once";
 export const guardedMayAlways = (g: AccountGuardrails | null): boolean => g === null;

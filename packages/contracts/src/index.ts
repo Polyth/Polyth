@@ -9446,12 +9446,16 @@ export function guardrailModel(
  * "no limit" for that field.
  * - `projects`: the only project ids the account can see or use, in any
  *   Space; sessions follow their project. Empty = no project.
+ * - `createProjects`: `false` stops the account adding, creating or cloning
+ *   projects; `null` allows it. A project list also rules out adding projects,
+ *   because a new project could never be on that list.
  * - `harnesses`: the only harness ids its chats may run on. The first entry is
  *   used when a chat does not pin one. Empty = no assistant.
  * - `messagesPerDay` / `chatsPerDay`: counted per server-local day.
  */
 export interface AccountLimits {
   projects: string[] | null;
+  createProjects: boolean | null;
   harnesses: string[] | null;
   messagesPerDay: number | null;
   chatsPerDay: number | null;
@@ -9488,6 +9492,12 @@ const limitCount = (value: unknown, label: string): number | null => {
   }
   return value;
 };
+/** `false` limits; `true` and `null` both mean no limit, stored as null. */
+const limitFlag = (value: unknown, label: string): boolean | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "boolean") throw guardrailError(`limits ${label} must be true, false or null`);
+  return value ? null : false;
+};
 
 /** Validate untrusted input into canonical limits. Throws `invalid-input`. */
 export function normalizeAccountLimits(raw: unknown): AccountLimits {
@@ -9495,6 +9505,7 @@ export function normalizeAccountLimits(raw: unknown): AccountLimits {
   const input = raw as Record<string, unknown>;
   return {
     projects: limitIds(input.projects ?? null, "projects"),
+    createProjects: limitFlag(input.createProjects ?? null, "createProjects"),
     harnesses: limitIds(input.harnesses ?? null, "harnesses"),
     messagesPerDay: limitCount(input.messagesPerDay ?? null, "messagesPerDay"),
     chatsPerDay: limitCount(input.chatsPerDay ?? null, "chatsPerDay"),
@@ -9503,7 +9514,7 @@ export function normalizeAccountLimits(raw: unknown): AccountLimits {
 
 /** Limits with every field null restrict nothing; store them as removed. */
 export const accountLimitsEmpty = (limits: AccountLimits): boolean =>
-  limits.projects === null && limits.harnesses === null
+  limits.projects === null && limits.createProjects === null && limits.harnesses === null
   && limits.messagesPerDay === null && limits.chatsPerDay === null;
 
 export const accountLimitAllowsProject = (limits: AccountLimits | null, projectId: string): boolean =>

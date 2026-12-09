@@ -702,6 +702,19 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                   onChange={(projectScope) => updateLimits({ projectScope })}
                 />
               </Row>
+              <Row
+                label={tr("settings.users.canCreateProjects")}
+                hint={limitsDraft.projectScope === "selected"
+                  ? tr("settings.users.projectsLockedNote")
+                  : tr("settings.users.canCreateProjectsHint")}
+              >
+                <Toggle
+                  on={limitsDraft.createProjects && limitsDraft.projectScope !== "selected"}
+                  disabled={busy || limitsDraft.projectScope === "selected"}
+                  label={tr("settings.users.canCreateProjects")}
+                  onChange={(createProjects) => updateLimits({ createProjects })}
+                />
+              </Row>
               {limitsDraft.projectScope === "selected" && (
                 projects === null ? (
                   <EmptyState compact busy title={tr("settings.users.loadingProjects")} />

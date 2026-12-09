@@ -54,14 +54,18 @@ async function fixture(t: test.TestContext, clock = { now: Date.UTC(2026, 9, 4, 
   return { control, identity, owner, member, memberToken: memberSession.token, clock };
 }
 
-const LIMITS: AccountLimits = { projects: ["prj_a"], harnesses: ["claude", "codex"], messagesPerDay: 2, chatsPerDay: 1 };
+const LIMITS: AccountLimits = { projects: ["prj_a"], createProjects: null, harnesses: ["claude", "codex"], messagesPerDay: 2, chatsPerDay: 1 };
 
 test("limits validate untrusted input and treat all-null as no limits", () => {
   assert.deepEqual(normalizeAccountLimits({ projects: ["p", "p"], harnesses: null, messagesPerDay: 5 }), {
-    projects: ["p"], harnesses: null, messagesPerDay: 5, chatsPerDay: null,
+    projects: ["p"], createProjects: null, harnesses: null, messagesPerDay: 5, chatsPerDay: null,
   });
-  assert.equal(normalizeLimits({ projects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null }), null);
-  for (const bad of [null, [], { projects: "p" }, { messagesPerDay: -1 }, { chatsPerDay: 1.5 }, { harnesses: [""] }, { projects: ["a\u0000"] }]) {
+  assert.deepEqual(normalizeAccountLimits({ createProjects: false }), {
+    projects: null, createProjects: false, harnesses: null, messagesPerDay: null, chatsPerDay: null,
+  });
+  assert.equal(normalizeAccountLimits({ createProjects: true }).createProjects, null);
+  assert.equal(normalizeLimits({ projects: null, createProjects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null }), null);
+  for (const bad of [null, [], { projects: "p" }, { createProjects: "no" }, { messagesPerDay: -1 }, { chatsPerDay: 1.5 }, { harnesses: [""] }, { projects: ["a\u0000"] }]) {
     assert.throws(() => normalizeAccountLimits(bad), { code: "invalid-input" }, JSON.stringify(bad));
   }
 });
@@ -82,7 +86,7 @@ test("only the instance owner sets limits, with revisions, never on an owner", a
   assert.throws(() => f.identity.limits.set(f.owner.token, f.member.id, LIMITS, 0), { code: "conflict" });
   assert.throws(() => f.identity.limits.set(f.owner.token, f.owner.userId, LIMITS, 0), { code: "invalid-input" });
   // Limits that restrict nothing are stored as removed; the revision still moves.
-  const cleared = f.identity.limits.set(f.owner.token, f.member.id, { projects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null }, 1);
+  const cleared = f.identity.limits.set(f.owner.token, f.member.id, { projects: null, createProjects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null }, 1);
   assert.equal(cleared.limits, null);
   assert.equal(cleared.revision, 2);
   assert.equal(f.identity.limits.forUser(f.member.id).limits, null);
@@ -121,7 +125,7 @@ test("a corrupt stored policy fails closed", async t => {
   // The process cache is only invalidated by `set`; a fresh service reads the row.
   const fresh = createIdentityService(f.control, { passwords, normalizeLimits });
   t.after(() => fresh.close());
-  assert.deepEqual(fresh.limits.forUser(f.member.id).limits, { projects: [], harnesses: [], messagesPerDay: 0, chatsPerDay: 0 });
+  assert.deepEqual(fresh.limits.forUser(f.member.id).limits, { projects: [], createProjects: false, harnesses: [], messagesPerDay: 0, chatsPerDay: 0 });
 });
 
 test("daily use is counted per server-local day, capped and refundable", async t => {
@@ -224,7 +228,7 @@ test("a harness list pins new chats and every turn to an allowed harness", async
 });
 
 test("daily caps refuse with limit-reached and refund failed work", async () => {
-  const authority = fakeAuthority({ projects: null, harnesses: null, messagesPerDay: 1, chatsPerDay: 1 });
+  const authority = fakeAuthority({ projects: null, createProjects: null, harnesses: null, messagesPerDay: 1, chatsPerDay: 1 });
   const fake = fakeSessions();
   const limited = limitedSessionService(fake.base, { userId: "usr_m", spaceId: "home" }, authority);
   await limited.send("s1", { text: "one" } as never);
@@ -234,7 +238,7 @@ test("daily caps refuse with limit-reached and refund failed work", async () => 
   await assert.rejects(limited.fork("s1"), { code: "limit-reached" });
 
   const failing = fakeSessions();
-  const again = fakeAuthority({ projects: null, harnesses: null, messagesPerDay: 1, chatsPerDay: null });
+  const again = fakeAuthority({ projects: null, createProjects: null, harnesses: null, messagesPerDay: 1, chatsPerDay: null });
   const retry = limitedSessionService(failing.base, { userId: "usr_m", spaceId: "home" }, again);
   failing.failNext();
   await assert.rejects(retry.send("s1", { text: "x" } as never), /boom/);
@@ -273,6 +277,33 @@ test("a project list narrows the navigator listing and refuses adding projects",
   assert.deepEqual(added, []);
   await limitedProjectsForActor(ctx, projects, () => null).add("/srv/ok");
   assert.deepEqual(added, ["/srv/ok"]);
+});
+
+test("an account not allowed to create projects keeps its reads but cannot add one", async () => {
+  const blocked: AccountLimits = { ...LIMITS, projects: null, createProjects: false };
+  const ctx = { userId: "usr_m", spaceId: "spc" } as SpaceContext;
+  const added: string[] = [];
+  const projects = {
+    list: async () => [], get: async () => undefined, remove: async () => {},
+    add: async (path: string) => { added.push(path); return { id: "p" }; },
+    create: async (path: string) => { added.push(path); return { id: "p" }; },
+    addRemote: async (path: string) => { added.push(path); return { id: "p" }; },
+    clone: async (repository: string) => { added.push(repository); return { id: "p" }; },
+    createManaged: async (input: { name: string }) => { added.push(input.name); return { id: "p" }; },
+    ensurePersonal: async () => { added.push("personal"); return { id: "p" }; },
+    ensurePrivateRoom: async (parentId: string) => { added.push(`room:${parentId}`); return { id: "p" }; },
+  } as unknown as ProjectService;
+  const scoped = limitedProjectsForActor(ctx, projects, () => blocked);
+  await assert.rejects(scoped.add("/srv/x"), { code: "forbidden" });
+  await assert.rejects(scoped.create("/srv/y"), { code: "forbidden" });
+  await assert.rejects(scoped.addRemote!("/srv/z", { connectionId: "c" } as never), { code: "forbidden" });
+  await assert.rejects(scoped.clone!("/srv/repo"), { code: "forbidden" });
+  await assert.rejects(scoped.createManaged!({ name: "New" }), { code: "forbidden" });
+  await assert.rejects(scoped.ensurePersonal!(), { code: "forbidden" });
+  assert.deepEqual(added, []);
+  // A room inside a project the account can already use is not a new project.
+  await scoped.ensurePrivateRoom!("prj_a");
+  assert.deepEqual(added, ["room:prj_a"]);
 });
 
 test("the catalog keeps only models on allowed harnesses", () => {

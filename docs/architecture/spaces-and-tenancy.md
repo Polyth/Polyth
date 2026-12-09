@@ -614,10 +614,13 @@ Known limits:
 
 Status: **implemented** for canonical identity mode. Independent of §11: any
 account except an instance owner may be limited, protected, both or neither.
-`AccountLimits` (`@polyth/contracts`) has four nullable fields — `projects`,
-`harnesses` (ordered; the first is the default for chats that do not pin one),
-`messagesPerDay`, `chatsPerDay`; `null` means no limit and all-null is stored as
-removed. Set only by the instance owner (elevated) in Settings → Users, stored
+`AccountLimits` (`@polyth/contracts`) has five nullable fields — `projects`,
+`createProjects`, `harnesses` (ordered; the first is the default for chats that
+do not pin one), `messagesPerDay`, `chatsPerDay`; `null` means no limit and
+all-null is stored as removed. `createProjects: false` (Settings → Users →
+Projects → "Can create projects") closes off adding, creating, cloning and
+Polyth-folder projects without narrowing which projects the account can see.
+Set only by the instance owner (elevated) in Settings → Users, stored
 in the control plane (`account_limits` + per-day counters `account_usage`,
 migration v9; NULL row = removed, revision monotonic, audited as
 `identity.limits-*`), served by `GET|POST /api/auth/accounts/:id/limits`
@@ -649,7 +652,7 @@ remembered sign-in login follows its own person's move (`changeCurrentLogin`).
 |---|---|---|
 | Canonical read policy | a project off the list is not readable, and neither is any resource under it (its sessions, including the account's own); every project/session/package route reads through it | `resourceAccess.ts` `projectAllowed`, wired in `canonicalSecurity.ts` |
 | Listings that bypass per-resource reads | navigator `summaries` filtered; WS `projection`, `worktrees/changed`, `project-presentation/changed` fan-out skips hidden projects | `accountLimits.ts`, `ws.ts` |
-| Projects | an account with a list cannot add/create/clone projects | `limitedProjectsForActor` |
+| Projects | an account with a list cannot add/create/clone projects; `createProjects: false` refuses the same writes without narrowing reads (a private room inside a project the account can already use is not blocked) | `limitedProjectsForActor` |
 | Harnesses | the list names shared harnesses; the account's own private logins (§13) are always allowed, other users' never. Create pins the first allowed harness when none is pinned; Auto or a disallowed pin is refused; a turn on a chat not pinned to an allowed harness is pinned first (to the harness it already runs on when allowed, so no switch); switch/resume checked; model catalogs drop models on other harnesses | `limitedSessionService`, `harnessAllowedFor`, `limitedCatalog` in `httpCore.ts` |
 | Harness listings | the gateway mints `allowedHarnesses` into the request context per resolution; `/api/harnesses`, `/roster`, `/snapshots`, maintenance routes and each family's `/api/<package>/accounts` rows show only allowed shared harnesses plus the account's own logins (`harnessUsableByUser`) | `canonicalSpaces.ts`, `harness-runtime` `serverEntry.ts`/`accounts.ts` |
 | New-chat route | the composer drops a remembered harness/model/agent pick or a pinned project default that is missing from the caller's `/roster` (nothing is rewritten) and quietly takes the harness of the first favorite, then recent, model the caller may use, else the first available one; the model falls back to a favorite, then a recent, then the first shown one. A pinned preview the server answers `harness not found` shows the first available harness instead of an error and drops the stored roster once. The chat is created on the harness the picker shows | `newChatDraftRoute`/`preferredVisibleHarness` (`executionDraft.ts`), `visibleFallbackModel` (`composer/discovery.ts`), `useVisibleHarnessIds` (`models` `runtimeCatalog.ts`) |

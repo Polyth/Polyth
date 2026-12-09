@@ -166,7 +166,7 @@ test("two people in one Space keep their own harness profiles and defaults; a fo
   ]);
   const limits: Record<string, AccountLimits | null> = {
     usr_ira: null,
-    usr_bob: { projects: null, harnesses: ["claude", "claude-team"], messagesPerDay: null, chatsPerDay: null },
+    usr_bob: { projects: null, createProjects: null, harnesses: ["claude", "claude-team"], messagesPerDay: null, chatsPerDay: null },
   };
   const authority: LimitsAuthority = { forUser: (id) => limits[id] ?? null, consume: () => "day", refund: () => {} };
   // Each person's saved default, already filtered by the resolver to what is

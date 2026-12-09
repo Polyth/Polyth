@@ -177,7 +177,7 @@ test("a viewer and a project-limited account cannot create one", async t => {
   const limited = limitedProjectsForActor(
     f.ctx("usr_member"),
     canonicalProjectService(f.ctx("usr_member"), f.registry),
-    () => ({ projects: ["some-other-project"], harnesses: null, messagesPerDay: null, chatsPerDay: null }),
+    () => ({ projects: ["some-other-project"], createProjects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null }),
   );
   await assert.rejects(limited.createManaged!({ name: "Ні" }), (error: { code?: string }) => error.code === "forbidden");
 

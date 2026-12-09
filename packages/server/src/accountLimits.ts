@@ -232,7 +232,9 @@ export function limitedSessionsForActor(
 /**
  * Projects for an actor. Reads are already narrowed by the canonical read
  * policy; an account with a project list may not add projects, because a new
- * project could never be on the owner's list.
+ * project could never be on the owner's list. `createProjects: false` is the
+ * owner's explicit "use only what you have" ceiling and refuses the same
+ * writes without narrowing what the account can see.
  */
 /** The project a private room belongs to. A room follows its project under an
  *  owner-set project list: an account limited to a project keeps its own room
@@ -256,9 +258,14 @@ export function limitedProjectsForActor(
   base: ProjectService,
   lookup: (userId: string) => AccountLimits | null = limitsForUser,
 ): ProjectService {
-  const allowed = <T>(run: () => Promise<T>): Promise<T> => lookup(ctx.userId)?.projects
-    ? Promise.reject(forbidden("This account can only use the projects the server owner chose"))
-    : run();
+  const allowed = <T>(run: () => Promise<T>): Promise<T> => {
+    const limits = lookup(ctx.userId);
+    if (limits?.projects) return Promise.reject(forbidden("This account can only use the projects the server owner chose"));
+    if (limits?.createProjects === false) {
+      return Promise.reject(forbidden("This account can't create projects; the server owner can allow it in Settings → Users"));
+    }
+    return run();
+  };
   const scoped: ProjectService = {
     ...base,
     add: (path, name) => allowed(() => base.add(path, name)),

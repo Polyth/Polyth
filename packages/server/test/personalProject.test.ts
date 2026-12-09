@@ -120,7 +120,7 @@ test("viewers, system principals and project-limited accounts get no personal pr
   const limited = limitedProjectsForActor(
     f.ctx("usr_member"),
     canonicalProjectService(f.ctx("usr_member"), f.registry),
-    () => ({ projects: ["some-other-project"], harnesses: null, messagesPerDay: null, chatsPerDay: null }),
+    () => ({ projects: ["some-other-project"], createProjects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null }),
   );
   await assert.rejects(limited.ensurePersonal!(), (error: { code?: string }) => error.code === "forbidden");
   assert.equal(f.registry.personalProject("spc_home", "usr_member"), undefined);

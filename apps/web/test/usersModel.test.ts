@@ -23,7 +23,7 @@ import {
 
 test("limits draft round-trips; 'all' and no caps save as no limits", () => {
   assert.equal(buildLimits(limitsDraftFrom(null)), null);
-  const limits = { projects: ["a"], harnesses: ["claude", "codex"], messagesPerDay: 40, chatsPerDay: null };
+  const limits = { projects: ["a"], createProjects: null, harnesses: ["claude", "codex"], messagesPerDay: 40, chatsPerDay: null };
   assert.deepEqual(buildLimits(limitsDraftFrom(limits)), limits);
   // Switching scope back to "all" keeps the earlier selection in the draft only.
   const draft = { ...limitsDraftFrom(limits), projectScope: "all" as const };
@@ -31,11 +31,20 @@ test("limits draft round-trips; 'all' and no caps save as no limits", () => {
   assert.deepEqual(draft.projects, ["a"]);
 });
 
+test("the create-projects ceiling round-trips independently of the project list", () => {
+  const limits = { projects: null, createProjects: false, harnesses: null, messagesPerDay: null, chatsPerDay: null };
+  const draft = limitsDraftFrom(limits);
+  assert.equal(draft.createProjects, false);
+  assert.equal(draft.projectScope, "all");
+  assert.deepEqual(buildLimits(draft), limits);
+});
+
 test("changes compare projects as a set and assistants in order", () => {
-  const base = limitsDraftFrom({ projects: ["a", "b"], harnesses: ["x", "y"], messagesPerDay: null, chatsPerDay: null });
+  const base = limitsDraftFrom({ projects: ["a", "b"], createProjects: null, harnesses: ["x", "y"], messagesPerDay: null, chatsPerDay: null });
   assert.equal(limitsChanged({ ...base, projects: ["b", "a"] }, base), false);
   assert.equal(limitsChanged({ ...base, harnesses: ["y", "x"] }, base), true);
   assert.equal(limitsChanged({ ...base, messagesPerDay: 5 }, base), true);
+  assert.equal(limitsChanged({ ...base, createProjects: false }, base), true);
   assert.equal(limitsChanged(limitsDraftFrom(null), { ...limitsDraftFrom(null), projects: ["z"] }), false);
 });
 
@@ -55,10 +64,11 @@ test("ordered selection helpers", () => {
 test("summaries and usage read as plain sentences", () => {
   assert.deepEqual(limitsSummary(null), []);
   assert.deepEqual(
-    limitsSummary({ projects: ["a", "b"], harnesses: ["claude"], messagesPerDay: 50, chatsPerDay: 1 }, (id) => id === "claude" ? "Claude Code" : id),
+    limitsSummary({ projects: ["a", "b"], createProjects: null, harnesses: ["claude"], messagesPerDay: 50, chatsPerDay: 1 }, (id) => id === "claude" ? "Claude Code" : id),
     ["2 projects", "Claude Code only", "50 messages a day", "1 new chats a day"],
   );
-  assert.deepEqual(limitsSummary({ projects: null, harnesses: ["a", "b", "c"], messagesPerDay: null, chatsPerDay: null }), ["3 assistants"]);
+  assert.deepEqual(limitsSummary({ projects: null, createProjects: null, harnesses: ["a", "b", "c"], messagesPerDay: null, chatsPerDay: null }), ["3 assistants"]);
+  assert.deepEqual(limitsSummary({ projects: null, createProjects: false, harnesses: null, messagesPerDay: null, chatsPerDay: null }), ["Can't create projects"]);
   assert.equal(usageLine({ day: "2026-10-04", messages: 3, chats: 1 }, 50, "message", "messages"), "3 of 50 messages today");
   assert.equal(usageLine({ day: "2026-10-04", messages: 3, chats: 1 }, null, "chat", "chats"), "1 chat today");
 });
