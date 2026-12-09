@@ -1246,10 +1246,13 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   path, an address, a query or a file name. Three places act on it:
   - **Pasting into the composer** (`composer/sessionPaste.ts`,
     `linkPastedChatsRef` in `Composer.tsx`). A paste that is nothing but
-    references (ids, links, mention tokens, this app's chat addresses
-    `/p/<project>/s/<chat>` or `?session=<chat>`; up to 8, separated by spaces,
-    commas or line breaks) is written as `@Title` and remembered exactly like a
-    chat picked from the `@` list. A sentence, a log line or code that merely
+    references (ids, links, mention tokens, addresses of this app — the
+    address bar's `/p/<project>/s/<chat>` or `?session=<chat>` on any host and
+    under any base path, and the same chat as `polyth://open/p/…/s/…` or
+    `polyth://open?session=…`; up to 8, separated by spaces, commas or line
+    breaks) is written as `@Title` and remembered exactly like a chat picked
+    from the `@` list, so a copied browser URL and "Copy session ID" give the
+    same object. A sentence, a log line or code that merely
     contains an id is pasted as written, and so is an id pasted into a shell
     command, a code fence, inline code, or right against the characters of a
     path, a query or a quoted string (`pasteLandsInProse`): there it is an
@@ -1269,7 +1272,15 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
     ink and a fill only, because padding, weight or an icon would move the
     layer's glyphs off the field's own. The spans drawn are the spans the send
     rewrites (`chatMentionSpans`), so a label edited away loses the pill the
-    moment it loses its link. The expanded editor draws the same.
+    moment it loses its link. The expanded editor draws the same. A pill is one
+    object to the keyboard (`mentionKeyEdit`, `composer/chatMentionDraft.ts`):
+    Backspace or Delete at its edge, or anywhere inside it, removes the whole
+    `@Title` (and closes the gap it leaves between two spaces), ArrowLeft and
+    ArrowRight step over it instead of walking its letters, and either arrow
+    moves to its edge from inside it; a selection and a modifier chord still
+    edit as usual. Inserting one always leaves a space after it — picked from
+    `@`, pasted, or swapped in after the server confirms an id — so the next
+    word does not glue to the label.
   - **The timeline.** A chat id standing alone in a message's prose, or a code
     span that holds nothing else, becomes that chat's chip (`ChatIdText`,
     `chatRuns`) when the reader's own list holds the chat and it is not the

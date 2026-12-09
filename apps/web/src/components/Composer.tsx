@@ -301,7 +301,7 @@ import { activeLanePurpose } from "../workbench/profileNavigation.ts";
 import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
-import { chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
 import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
@@ -4339,6 +4339,30 @@ function ComposerBody({
       }
       if (e.key === "Escape") {
         setDismissedSuggestion(promptSuggestion);
+        return true;
+      }
+    }
+    // A linked `@Title` is one object in the field: Backspace/Delete remove it
+    // whole and the arrows step over it instead of the caret walking its
+    // letters. A selection, a popup's keys and a modifier chord keep their own
+    // meaning.
+    if (!e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey
+      && (e.key === "Backspace" || e.key === "Delete" || e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const input = inputRef.current;
+      const current = input?.getText();
+      const edit = input && current !== undefined
+        ? chatMentionKeyEdit(current, chatMentionsRef.current, input.getSelection(), e.key)
+        : null;
+      if (input && current !== undefined && edit) {
+        if (edit.kind === "move") {
+          input.select(edit.caret);
+        } else {
+          const next = current.slice(0, edit.from) + current.slice(edit.to);
+          input.replaceText(next, { anchor: edit.from });
+          // The label is gone with the object: so is its link.
+          const live = liveChatMentions(next, chatMentionsRef.current);
+          if (live.length !== chatMentionsRef.current.length) setDraftChatMentions(live);
+        }
         return true;
       }
     }

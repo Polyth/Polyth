@@ -83,6 +83,60 @@ export function chatMentionSpans(text: string, refs: readonly ChatMentionRef[]):
   return used.sort((a, b) => a.start - b.start);
 }
 
+/** A mention is one object in the field: these keys act on the whole pill. */
+export type MentionKey = "Backspace" | "Delete" | "ArrowLeft" | "ArrowRight";
+
+/** What a key does at the caret: remove the mention, or step the caret over it. */
+export type MentionKeyEdit =
+  | { kind: "delete"; from: number; to: number }
+  | { kind: "move"; caret: number };
+
+const spaceBetween = (char: string | undefined): boolean => char === " ";
+
+/** The edit a Backspace/Delete/ArrowLeft/ArrowRight makes when the caret
+ *  touches a mention: the whole `@label` goes at once, the arrows jump over it
+ *  instead of walking its letters. A collapsed caret only; a selection deletes
+ *  as usual. Deleting a mention between two spaces also takes one of them, so
+ *  the sentence does not close up around a double space. */
+export function mentionKeyEdit(
+  text: string,
+  spans: ReadonlyArray<{ start: number; end: number }>,
+  selection: { start: number; end: number },
+  key: MentionKey,
+): MentionKeyEdit | null {
+  if (selection.start !== selection.end) return null;
+  const caret = selection.start;
+  for (const span of spans) {
+    if (span.end <= span.start) continue;
+    if (key === "Backspace") {
+      if (caret > span.start && caret <= span.end) {
+        const to = spaceBetween(text[span.start - 1]) && spaceBetween(text[span.end]) ? span.end + 1 : span.end;
+        return { kind: "delete", from: span.start, to };
+      }
+    } else if (key === "Delete") {
+      if (caret >= span.start && caret < span.end) {
+        const to = spaceBetween(text[span.start - 1]) && spaceBetween(text[span.end]) ? span.end + 1 : span.end;
+        return { kind: "delete", from: span.start, to };
+      }
+    } else if (key === "ArrowLeft") {
+      if (caret > span.start && caret <= span.end) return { kind: "move", caret: span.start };
+    } else if (caret >= span.start && caret < span.end) {
+      return { kind: "move", caret: span.end };
+    }
+  }
+  return null;
+}
+
+/** The same for a draft's linked mentions, with the spans the field draws. */
+export function chatMentionKeyEdit(
+  text: string,
+  refs: readonly ChatMentionRef[],
+  selection: { start: number; end: number },
+  key: MentionKey,
+): MentionKeyEdit | null {
+  return mentionKeyEdit(text, chatMentionSpans(text, refs), selection, key);
+}
+
 /** Rewrites the first not-yet-used `@label` of each ref into its token, in
  *  ref order. A ref whose label is gone is dropped: plain text, no link. */
 export function expandChatMentions(text: string, refs: readonly ChatMentionRef[]): string {

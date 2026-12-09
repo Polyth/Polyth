@@ -56,6 +56,7 @@ interface Flow {
   /** Paste as a browser does: the handler may take it, or the text lands as written. */
   paste(text: string): Promise<boolean>;
   type(text: string): Promise<void>;
+  key(key: string): Promise<void>;
   settle(): Promise<void>;
   requests: string[];
   mentions(): string[];
@@ -133,11 +134,17 @@ async function composer(sessionId: string | null, options: {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     const type = async (text: string) => { await act(async () => { typeNow(text); }); };
+    const key = async (key: string) => {
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      });
+    };
     await run({
       input,
       requests,
       settle,
       type,
+      key,
       paste: async (text) => {
         const event = new Event("paste", { bubbles: true, cancelable: true });
         Object.defineProperty(event, "clipboardData", { value: { files: [], getData: (kind: string) => kind === "text/plain" ? text : "" } });
@@ -191,6 +198,54 @@ test("a pasted chat id is written as @Title at once, drawn as a mention and sent
   });
 });
 
+test("a chat's browser address is pasted as the same mention a copied id makes", async () => {
+  await composer("paste-url", {}, async (flow) => {
+    await flow.type("see ");
+    assert.equal(await flow.paste(`http://127.0.0.1:4400/p/${PROJECT}/s/${TAX}`), true, "the address bar of a chat");
+    assert.equal(flow.input.value, "see @Tax rounding bug ");
+    assert.deepEqual(flow.mentions(), [`Tax rounding bug=${TAX}`]);
+    assert.equal(flow.wire(), `see [@Tax rounding bug](polyth://session/${TAX}) `);
+    // A chat window's address carries its role; a project without a chat segment is no chat.
+    await flow.type("and ");
+    assert.equal(await flow.paste(`http://127.0.0.1:4400/p/${PROJECT}/s/${BILL}?window=chat`), true);
+    assert.equal(flow.input.value, "see @Tax rounding bug and @Billing export ");
+    assert.equal(await flow.paste(`http://127.0.0.1:4400/p/${PROJECT}`), false, "a project, not a chat");
+  });
+});
+
+test("a linked mention is one object to Backspace, Delete and the arrows", async () => {
+  await composer("paste-keys", {}, async (flow) => {
+    const label = "@Tax rounding bug";
+    const start = 4;
+    const end = start + label.length;
+    await flow.type("see ");
+    assert.equal(await flow.paste(TAX), true);
+    assert.equal(flow.input.value, "see @Tax rounding bug ");
+    // ArrowLeft at the pill's right edge jumps over it whole; ArrowRight back.
+    await act(async () => { flow.input.setSelectionRange(end, end); });
+    await flow.key("ArrowLeft");
+    assert.deepEqual([flow.input.selectionStart, flow.input.selectionEnd], [start, start]);
+    await flow.key("ArrowRight");
+    assert.deepEqual([flow.input.selectionStart, flow.input.selectionEnd], [end, end]);
+    // ArrowRight from inside the pill steps to its end, not one letter on.
+    await act(async () => { flow.input.setSelectionRange(start + 4, start + 4); });
+    await flow.key("ArrowRight");
+    assert.equal(flow.input.selectionStart, end);
+    // Backspace at that edge removes the whole pill (and closes the gap it left).
+    await flow.key("Backspace");
+    assert.equal(flow.input.value, "see ");
+    assert.deepEqual(flow.mentions(), [], "the link goes with the pill");
+    // Delete at the pill's left edge does the same.
+    assert.equal(await flow.paste(TAX), true);
+    await flow.type("and ");
+    assert.equal(flow.input.value, "see @Tax rounding bug and ");
+    await act(async () => { flow.input.setSelectionRange(start, start); });
+    await flow.key("Delete");
+    assert.equal(flow.input.value, "see and ");
+    assert.deepEqual(flow.mentions(), [], "both pills are gone");
+  });
+});
+
 test("this chat's own id, an unknown id and a document are pasted as written", async () => {
   const SELF = "0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b";
   await composer(SELF, {}, async (flow) => {
@@ -214,10 +269,11 @@ test("a new chat links a pasted id once it is known that only its author will re
     assert.equal(flow.input.value, TAX);
     server.open();
     await flow.settle();
-    assert.equal(flow.input.value, "@Tax rounding bug", "nobody else is in it: the author's own chat may be named");
-    assert.equal(expandChatMentions(flow.input.value, loadChatMentions(null)), `[@Tax rounding bug](polyth://session/${TAX})`, "saved beside the new chat's draft");
-    // The answer is kept: the next paste is immediate.
-    await flow.type(" and ");
+    assert.equal(flow.input.value, "@Tax rounding bug ", "nobody else is in it: the author's own chat may be named, with room for the next word");
+    assert.equal(expandChatMentions(flow.input.value, loadChatMentions(null)), `[@Tax rounding bug](polyth://session/${TAX}) `, "saved beside the new chat's draft");
+    // The answer is kept: the next paste is immediate, and typing continues
+    // after the space the mention left.
+    await flow.type("and ");
     assert.equal(await flow.paste(BILL), true);
     assert.equal(flow.input.value, "@Tax rounding bug and @Billing export ");
   });

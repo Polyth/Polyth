@@ -14,8 +14,13 @@ milestones are named after what shipped.
 - Paste a chat's id ("Copy session ID"), a `polyth://session/…` link or a
   chat's address into the composer and it becomes a mention of that chat:
   `@Title`, drawn as a pill in the field, exactly as if picked from the `@`
-  list. A sentence, a log or a command that merely contains an id is pasted as
+  list. The address bar's `/p/<project>/s/<chat>` URL (any host, any base
+  path) and the same chat's `polyth://open/…` link give the identical result.
+  A sentence, a log or a command that merely contains an id is pasted as
   written.
+- A mention in the composer is one object: Backspace and Delete remove the
+  whole pill instead of its last letter, the arrow keys step over it, and a
+  space always follows it so the next word does not glue to the label.
 - A chat id written out in a message (by a person or an agent) shows as that
   chat's pill in the conversation and opens it; the pill carries a small light
   while that chat is working or waiting for an answer. Messages between people

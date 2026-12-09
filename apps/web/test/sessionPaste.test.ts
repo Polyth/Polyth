@@ -28,6 +28,10 @@ test("a paste that is only chat references is recognised in every form an id tra
   // The address bar of a chat, on whichever host the server answers.
   assert.deepEqual(ids(`https://polyth.example/p/${BILL}/s/${TAX}`), [TAX], "the project's id in the address is not the chat");
   assert.deepEqual(ids(`http://127.0.0.1:4400/?session=${TAX}`), [TAX]);
+  // The same chat as a scheme link, and behind a base path a proxy adds.
+  assert.deepEqual(ids(`polyth://open/p/${BILL}/s/${TAX}`), [TAX]);
+  assert.deepEqual(ids(`polyth://open?session=${TAX}`), [TAX]);
+  assert.deepEqual(ids(`https://polyth.example/base/p/${BILL}/s/${TAX}/`), [TAX], "a base path and a trailing slash");
 });
 
 test("anything that reads as a document is pasted as written", () => {
@@ -51,12 +55,12 @@ test("anything that reads as a document is pasted as written", () => {
 test("the paste is written as @Title and the send turns exactly that into the link token", () => {
   const pasted = `${TAX}, ${NONE} ${BILL}`;
   const linked = linkChatReferences(pasted, pastedChatReferences(pasted)!, lookup);
-  assert.equal(linked.text, `@Tax rounding bug, ${NONE} @Billing export`, "the label is the token's own sanitised title");
+  assert.equal(linked.text, `@Tax rounding bug, ${NONE} @Billing export `, "the label is the token's own sanitised title, with room for the next word");
   assert.deepEqual(linked.refs, [{ label: "Tax rounding bug", sessionId: TAX }, { label: "Billing export", sessionId: BILL }]);
   assert.deepEqual(linked.unresolved, [NONE]);
   assert.equal(
     expandChatMentions(linked.text, linked.refs),
-    `[@Tax rounding bug](polyth://session/${TAX}), ${NONE} [@Billing export](polyth://session/${BILL})`,
+    `[@Tax rounding bug](polyth://session/${TAX}), ${NONE} [@Billing export](polyth://session/${BILL}) `,
   );
   // Nothing known: the text is untouched and every id is reported.
   const blind = linkChatReferences(pasted, pastedChatReferences(pasted)!, () => undefined);
@@ -67,10 +71,10 @@ test("the paste is written as @Title and the send turns exactly that into the li
 
 test("a chat without a title still links, and the same chat twice links twice", () => {
   const untitled = linkChatReferences(TAX, pastedChatReferences(TAX)!, () => ({ sessionId: TAX, title: "" }));
-  assert.equal(untitled.text, "@chat");
+  assert.equal(untitled.text, "@chat ");
   const pasted = `${TAX} ${TAX}`;
   const twice = linkChatReferences(pasted, pastedChatReferences(pasted)!, lookup);
-  assert.equal(twice.text, "@Tax rounding bug @Tax rounding bug");
+  assert.equal(twice.text, "@Tax rounding bug @Tax rounding bug ");
   assert.equal(chatMentionSpans(twice.text, twice.refs).length, 2);
 });
 

@@ -2,6 +2,7 @@
 // the text back to the inline editor; IME safety comes from AdaptiveTextInput.
 import { useRef } from "react";
 import AdaptiveTextInput, { type TextInputHandle } from "./input/AdaptiveTextInput.tsx";
+import { mentionKeyEdit } from "../composer/chatMentionDraft.ts";
 import { tr } from "../i18n/index.ts";
 import { Dialog } from "./ui/index.ts";
 
@@ -57,6 +58,18 @@ export default function ComposerFocusDialog({
               onSend(t);
               onClose();
             }
+            return true;
+          }
+          // A linked `@Title` is one object here too.
+          if (!e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey
+            && (e.key === "Backspace" || e.key === "Delete" || e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+            const input = inputRef.current;
+            const text = input?.getText();
+            if (!input || text === undefined) return false;
+            const edit = mentionKeyEdit(text, mentionSpans?.(text) ?? [], input.getSelection(), e.key);
+            if (!edit) return false;
+            if (edit.kind === "move") input.select(edit.caret);
+            else input.replaceText(text.slice(0, edit.from) + text.slice(edit.to), { anchor: edit.from });
             return true;
           }
           return false;

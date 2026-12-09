@@ -35,6 +35,8 @@ export interface TextInputHandle {
   replaceText(text: string, selection?: TextSelection, opts?: { silent?: boolean }): void;
   /** Insert at the caret (or over the selection). Deferred while composing. */
   insertText(text: string): void;
+  /** Move the caret without editing the text (stepping over a mention). */
+  select(start: number, end?: number): void;
   focus(): void;
   getText(): string;
   getSelection(): { start: number; end: number };
@@ -212,6 +214,14 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
     },
     insertText(text) {
       runOrDefer({ kind: "insert", text, generation: gate.current.generation });
+    },
+    select(start, end) {
+      const el = taRef.current;
+      if (!el) return;
+      const at = Math.max(0, Math.min(start, el.value.length));
+      const head = Math.max(at, Math.min(end ?? at, el.value.length));
+      el.setSelectionRange(at, head);
+      ghostRef.current?.sync();
     },
     focus() {
       taRef.current?.focus();

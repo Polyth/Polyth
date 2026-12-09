@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  chatMentionInsert, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, liveChatMentions,
+  chatMentionInsert, chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert,
+  liveChatMentions, mentionKeyEdit,
 } from "../src/composer/chatMentionDraft.ts";
 import { mirrorLines } from "../src/components/input/quoteMirror.ts";
 import { chatMentionOptions } from "../src/composer/discovery.ts";
@@ -117,3 +118,36 @@ test("a draft keeps a dropped folder's path across a reload and refuses malforme
   storage.values.set(key, JSON.stringify(record));
   assert.deepEqual(loadScopedDraftRecord("s1").chatMentions, [folder.ref]);
 }));
+
+test("a mention is one object to Backspace, Delete and the arrow keys", () => {
+  const refs = [{ label: "Tax rounding bug", sessionId: ID }];
+  const text = "look at @Tax rounding bug, and more";
+  const start = text.indexOf("@");
+  const end = start + "@Tax rounding bug".length;
+  const key = (caret: number, k: "Backspace" | "Delete" | "ArrowLeft" | "ArrowRight") =>
+    chatMentionKeyEdit(text, refs, { start: caret, end: caret }, k);
+  // Backspace at the right edge (or anywhere inside) removes the whole pill.
+  assert.deepEqual(key(end, "Backspace"), { kind: "delete", from: start, to: end });
+  assert.deepEqual(key(start + 4, "Backspace"), { kind: "delete", from: start, to: end });
+  assert.equal(key(start, "Backspace"), null, "one letter before the pill is just a letter");
+  // Delete at the left edge (or inside) does the same; after it, ordinary text.
+  assert.deepEqual(key(start, "Delete"), { kind: "delete", from: start, to: end });
+  assert.deepEqual(key(start + 2, "Delete"), { kind: "delete", from: start, to: end });
+  assert.equal(key(end, "Delete"), null);
+  // The arrows step over it rather than through its letters.
+  assert.deepEqual(key(end, "ArrowLeft"), { kind: "move", caret: start });
+  assert.deepEqual(key(start, "ArrowRight"), { kind: "move", caret: end });
+  assert.equal(key(start, "ArrowLeft"), null);
+  assert.equal(key(end, "ArrowRight"), null);
+  // A selection deletes as usual; a mention between two spaces takes one with it.
+  assert.equal(chatMentionKeyEdit(text, refs, { start, end: end - 1 }, "Backspace"), null);
+  assert.equal(key(end + 1, "Backspace"), null, "a space after the pill is just a space");
+  const tight = "a @A b";
+  assert.deepEqual(chatMentionKeyEdit(tight, [{ label: "A", sessionId: ID }], { start: 4, end: 4 }, "Backspace"), { kind: "delete", from: 2, to: 5 });
+  // A folder rides the same spans.
+  const folder = "see @Docs here";
+  assert.deepEqual(
+    mentionKeyEdit(folder, [{ start: 4, end: 9 }], { start: 9, end: 9 }, "Backspace"),
+    { kind: "delete", from: 4, to: 10 },
+  );
+});
