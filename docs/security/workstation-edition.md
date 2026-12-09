@@ -158,6 +158,7 @@ is always present.
 - plugins
 - prompt-context
 - secure-safe
+- session-folders
 - session-import
 - session-markers
 - terminal
