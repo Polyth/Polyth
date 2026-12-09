@@ -47,13 +47,20 @@ export function useDismissibleMenu({
       requestAnimationFrame(() => focusUnlessKeyboardHeld(restoreRef?.current ?? triggerRef.current));
     };
     // Dialogs render through a body portal and sit outside the menu DOM, but
-    // they are still a nested surface opened from the menu: let such a dialog
-    // own dismissal instead of unmounting it as an outside press. A dialog
-    // that hosts the trigger (the phone Navigator) is not nested; a press
-    // elsewhere in it is an ordinary outside press.
+    // a dialog opened *from* the menu (a confirmation, a picker) is still a
+    // nested surface: it owns dismissal, so an outside press in it must not
+    // unmount it as if the parent menu were the target. Only dialogs that
+    // appeared after the menu opened are nested. A dialog that was already on
+    // screen is an ordinary surface hosting the menu — the Settings dialog,
+    // the phone Navigator, or the package window a click-anchored context menu
+    // portals its trigger out of — so a press elsewhere in it dismisses, even
+    // though the portaled trigger is not one of its DOM descendants.
+    const dialogsAtOpen = new WeakSet<Element>();
+    for (const dialog of document.querySelectorAll('[role="dialog"]')) dialogsAtOpen.add(dialog);
     const inNestedDialog = (target: EventTarget | null) => {
       const dialog = (target as Element | null)?.closest?.('[role="dialog"]');
-      return !!dialog && !(triggerRef.current && dialog.contains(triggerRef.current));
+      return !!dialog && !dialogsAtOpen.has(dialog)
+        && !(triggerRef.current && dialog.contains(triggerRef.current));
     };
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;

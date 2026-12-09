@@ -383,6 +383,12 @@ All from `apps/web/src/components/ui` (see `index.ts`):
   the session the phone ⋮ menu acts on (interactive rows take
   `role="menuitem"` to join arrow keys). `anchorRef` places the menu against
   another element than its trigger, e.g. the island that holds it.
+  An outside press, Escape or a window blur dismisses it, including a press
+  inside the dialog that hosts it (a package window or the phone Navigator);
+  only a dialog opened after the menu itself keeps its presses. A
+  click-anchored context menu portals its trigger to the body, so its host
+  window is not its DOM ancestor: `ContextMenuAnchor` exists for that case and
+  dismissal must not depend on the trigger's ancestry.
   ```tsx
   <Menu label="Session actions" entries={[
     { id: "rename", label: "Rename", icon: EditIcon, onSelect: rename },

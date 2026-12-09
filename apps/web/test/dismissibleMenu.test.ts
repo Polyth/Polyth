@@ -19,6 +19,7 @@ Object.defineProperty(globalThis, "requestAnimationFrame", {
 
 const { act, createElement, useRef, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
+const { createPortal } = await import("react-dom");
 const { useDismissibleMenu } = await import("../src/components/a11y/Menu.ts");
 
 function Harness() {
@@ -76,6 +77,41 @@ function DialogHostHarness({ stopPresses = false }: { stopPresses?: boolean }) {
       "aria-expanded": open,
       onClick: () => setOpen((value) => !value),
     }, "Open"),
+    open
+      ? createElement("div", { ref: menuRef, role: "menu", onKeyDown },
+          createElement("button", { role: "menuitem" }, "First"))
+      : null,
+  );
+}
+
+// A package window: the Files pane is itself a role="dialog", while a
+// click-anchored context menu portals its invisible 1px trigger to the body
+// (`.rail-dynamic` would otherwise place `position: fixed` against the pane).
+// The trigger is therefore not a DOM descendant of the dialog that hosts it.
+function PortaledTriggerInDialogHarness() {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const onKeyDown = useDismissibleMenu({
+    open,
+    triggerRef,
+    menuRef,
+    onClose: () => setOpen(false),
+  });
+  return createElement(
+    "div",
+    { role: "dialog", "aria-label": "Package window" },
+    createElement("button", { "aria-label": "Another row" }, "Another row"),
+    createPortal(
+      createElement("button", {
+        ref: triggerRef,
+        "aria-label": "Context anchor",
+        "aria-hidden": "true",
+        tabIndex: -1,
+        onClick: () => setOpen((value) => !value),
+      }, "anchor"),
+      document.body,
+    ),
     open
       ? createElement("div", { ref: menuRef, role: "menu", onKeyDown },
           createElement("button", { role: "menuitem" }, "First"))
@@ -170,6 +206,36 @@ test("a menu hosted by a dialog closes on an outside press inside that dialog", 
       other.dispatchEvent(new KeyboardEventCtor("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });
     assert.equal(!!container.querySelector('[role="menu"]'), false, "Escape in the host dialog closes the menu");
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+// The Files pane is a dialog and its context menu is opened from a trigger
+// portaled to the body, so no ancestor dialog "contains" the trigger. A press
+// elsewhere in that window (the file tree beside the menu) must still close it.
+test("a click-anchored menu in a package window closes on a press inside it", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(PortaledTriggerInDialogHarness)); });
+    const trigger = document.body.querySelector<HTMLButtonElement>('[aria-label="Context anchor"]')!;
+    const other = container.querySelector<HTMLButtonElement>('[aria-label="Another row"]')!;
+
+    await act(async () => { trigger.click(); });
+    assert.equal(!!container.querySelector('[role="menu"]'), true, "the context menu opens over the package window");
+    await act(async () => {
+      other.dispatchEvent(new MouseEventCtor("pointerdown", { bubbles: true, cancelable: true }));
+    });
+    assert.equal(!!container.querySelector('[role="menu"]'), false, "a press elsewhere in the window closes it");
+
+    await act(async () => { trigger.click(); });
+    await act(async () => {
+      other.dispatchEvent(new KeyboardEventCtor("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    assert.equal(!!container.querySelector('[role="menu"]'), false, "Escape in the window closes it");
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
