@@ -66,10 +66,11 @@ const MouseEventCtor = (dom as unknown as { MouseEvent: typeof MouseEvent }).Mou
 const click = (el: Element) => el.dispatchEvent(new MouseEventCtor("click", { bubbles: true }));
 const project = (id: string): Project => ({ id, path: `/work/${id}`, name: id, createdAt: 1 });
 
+const opened: string[] = [];
 for (const [id, label] of [["schedule", "Agents"], ["planner", "Planner"]] as const) {
   registerCapability({
     id, label, plainDescription: label, keywords: [], standardTier: "more", standardRank: 50,
-    open: () => {}, available: () => true,
+    open: () => { opened.push(id); }, available: () => true,
   });
 }
 
@@ -148,15 +149,20 @@ test("with the Agents row shown, the section unfolds from it and leaves the proj
     assert.equal(item.querySelector(".sidebar-nav-section .fixture-section")?.getAttribute("data-project"), "alpha");
     assert.ok(container.querySelector(".session-org .fixture-plain"), "a plain leading contribution stays in the list");
 
-    const chevron = item.querySelector<HTMLElement>(".sidebar-nav-disclosure")!;
-    assert.equal(chevron.getAttribute("aria-expanded"), "true", "unfolded by default");
-    assert.equal(chevron.getAttribute("aria-controls"), item.querySelector(".sidebar-nav-section")?.id);
-    await act(async () => { click(chevron); });
+    // Like Team's row, the whole row folds; the chevron only shows which way.
+    const row = item.querySelector<HTMLElement>(".sidebar-nav-action")!;
+    assert.equal(item.querySelector(".sidebar-nav-disclosure")?.getAttribute("aria-hidden"), "true");
+    assert.equal(row.getAttribute("aria-expanded"), "true", "unfolded by default");
+    assert.equal(row.getAttribute("aria-controls"), item.querySelector(".sidebar-nav-section")?.id);
+    opened.length = 0;
+    await act(async () => { click(row); });
+    assert.deepEqual(opened, [], "folding does not open the capability");
     assert.deepEqual(placements(container), ["action:folded"], "folded, only the summary, inside the row");
     assert.ok(item.querySelector(".sidebar-nav-action .sidebar-nav-summary .fixture-section"));
     assert.equal(item.querySelector(".sidebar-nav-section"), null);
+    assert.equal(row.getAttribute("aria-expanded"), "false");
     assert.deepEqual(JSON.parse(localStorage.getItem(NAVIGATOR_SECTIONS_KEY)!), { hidden: [], folded: ["fixture.agents"] });
-    await act(async () => { click(item.querySelector(".sidebar-nav-disclosure")!); });
+    await act(async () => { click(item.querySelector(".sidebar-nav-action")!); });
     assert.deepEqual(placements(container), ["action"]);
   } finally {
     await unmount();
@@ -171,6 +177,12 @@ test("a section with nothing to show drops the row's chevron", async () => {
     const item = container.querySelector<HTMLElement>(".sidebar-nav-item")!;
     assert.ok(item.hasAttribute("data-empty"));
     assert.equal(item.querySelector(".sidebar-nav-disclosure"), null);
+    // Nothing to fold: the row opens the capability instead.
+    const row = item.querySelector<HTMLElement>(".sidebar-nav-action")!;
+    assert.equal(row.hasAttribute("aria-expanded"), false);
+    opened.length = 0;
+    await act(async () => { click(row); });
+    assert.deepEqual(opened, ["schedule"]);
   } finally {
     await unmount();
     sectionHasContent = true;

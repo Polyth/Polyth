@@ -1531,15 +1531,19 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   margin-inline-start: var(--space-2);
   font-weight: 450;
 }
-/* Centred on the row's slot and on the chat rows' trailing axis. */
+/* A row that folds a section (Agents, Team) takes the press itself; its
+   chevron, centred on the row's slot and on the chat rows' trailing axis,
+   only shows which way the fold goes. */
 .sidebar-nav-item > .sidebar-nav-disclosure {
   position: absolute;
   inset-block-start: calc(var(--nav-row-session) / 2 - 14px);
   inset-inline-end: calc(var(--nav-trailing-axis) - 14px);
+  display: grid;
+  place-items: center;
   width: 28px;
   height: 28px;
-  min-width: 28px;
   color: var(--muted);
+  pointer-events: none;
 }
 .sidebar-nav-disclosure svg {
   width: 14px;
@@ -1547,8 +1551,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   transform: rotate(90deg);
   transition: transform var(--motion-normal) var(--motion-ease);
 }
-.sidebar-nav-disclosure[aria-expanded="false"] svg { transform: none; }
-.sidebar-nav-disclosure[aria-expanded="false"]:dir(rtl) svg { transform: scaleX(-1); }
+.sidebar-nav-item[data-folded] > .sidebar-nav-disclosure svg { transform: none; }
+.sidebar-nav-item[data-folded] > .sidebar-nav-disclosure:dir(rtl) svg { transform: scaleX(-1); }
 /* The block sits above the scrolling list, so a long section scrolls in
    place instead of pushing the chats away. */
 .sidebar-nav-section {
@@ -1569,8 +1573,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
      is expanded at rest and is not. */
   .sidebar-nav-action:hover:where(:not(:disabled)),
   .sidebar-nav-action[aria-haspopup][aria-expanded="true"] { background: var(--elevated); color: var(--text); }
-  .sidebar-nav-actions-edit:hover:where(:not(:disabled)),
-  .sidebar-nav-disclosure:hover:where(:not(:disabled)) { background: var(--elevated); color: var(--text); }
+  .sidebar-nav-actions-edit:hover:where(:not(:disabled)) { background: var(--elevated); color: var(--text); }
+  .sidebar-nav-row:hover:where(:not(:disabled)) + .sidebar-nav-disclosure { color: var(--text); }
 }
 /* Collapsed navigator rails: a soft square New chat under the expand toggle,
    then a short divider before the project glyphs. */

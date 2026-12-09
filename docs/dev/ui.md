@@ -3268,8 +3268,10 @@ A contribution with `meta.navigatorSection` (`NavigatorSectionSlotMeta` in
 options (desktop list options panel and phone sort/filter menu) list it under "Show in
 list" and hide it from every list, and while its capability's row is among the
 wide navigator's header rows it leaves that project's list and unfolds from the
-row instead (a chevron on the row's trailing edge; folded, the row carries the
-section's summary). There it renders with `placement: "action"`, `folded` and
+row instead. Like Team's row, the whole row folds and unfolds it and the
+chevron on its trailing edge only shows which way; folded, the row carries the
+section's summary. A section with nothing to show has no chevron, and its row
+opens the capability. There it renders with `placement: "action"`, `folded` and
 `reportContent(hasContent)` (`NavigatorSectionSlotContext`); `false` drops the
 chevron. Both choices are device-local under `polyth.sidebar.navigatorSections`
 (`{hidden, folded}`, `navigatorState.ts`); the host never names the package

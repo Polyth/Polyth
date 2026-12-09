@@ -123,7 +123,7 @@ export default function TeamSection({ onOpenChat, onStartChat, renderChats, layo
         <span className="sidebar-nav-label">{tr("team.title")}</span>
         {unreadMark && <span className="sidebar-nav-summary">{unreadMark}</span>}
       </button>
-      <span className="sidebar-nav-disclosure team-nav-chevron" aria-hidden="true">
+      <span className="sidebar-nav-disclosure" aria-hidden="true">
         <ChevronRightIcon />
       </span>
     </>

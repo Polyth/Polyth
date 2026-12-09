@@ -271,10 +271,10 @@ interface AttachedNavigatorSection {
   context: SlotContext;
 }
 
-/** An action row that owns a section: the row opens the capability, the
- *  chevron unfolds the section's rows under it. Folded, the row carries the
- *  section's short summary. A section that reports nothing to show drops the
- *  chevron. */
+/** An action row that owns a section. Like Team's row, the whole row folds
+ *  the section's rows under it and the chevron only shows which way; folded,
+ *  the row carries the section's short summary. A section that reports
+ *  nothing to show drops the chevron, and its row opens the capability. */
 function NavigatorSectionItem({ descriptor, attached, onOpen }: {
   descriptor: CapabilityDescriptor;
   attached: AttachedNavigatorSection;
@@ -290,34 +290,33 @@ function NavigatorSectionItem({ descriptor, attached, onOpen }: {
     item: section.item,
     context: { ...context, placement: "action", folded, reportContent },
   });
-  const toggleLabel = tr(folded ? "contextrail.expandValue" : "contextrail.collapseValue", { value: section.label });
+  const toggle = () => setNavigatorSectionFolded(section.id, !folded);
+  const foldable = hasContent ? {
+    "aria-expanded": !folded,
+    ...(folded ? {} : { "aria-controls": regionId }),
+    title: tr(folded ? "contextrail.expandValue" : "contextrail.collapseValue", { value: section.label }),
+    onKeyDown: (event: ReactKeyboardEvent) => {
+      if ((event.key === "ArrowLeft" && !folded) || (event.key === "ArrowRight" && folded)) {
+        event.preventDefault();
+        toggle();
+      }
+    },
+  } : {};
   return (
     <div className="sidebar-nav-item" data-folded={folded || undefined} data-empty={hasContent ? undefined : ""}>
       <button
         type="button"
         className="sidebar-nav-row sidebar-nav-action"
         data-capability={descriptor.id}
-        onClick={onOpen}
+        onClick={hasContent ? toggle : onOpen}
+        {...foldable}
       >
         <span className="sidebar-nav-glyph" aria-hidden="true"><Mark /></span>
         <span className="sidebar-nav-label">{descriptor.label}</span>
         {folded && <span className="sidebar-nav-summary">{content}</span>}
       </button>
       {hasContent && (
-        <IconButton
-          icon={ChevronRightIcon}
-          label={toggleLabel}
-          className="sidebar-nav-disclosure"
-          aria-expanded={!folded}
-          {...(folded ? {} : { "aria-controls": regionId })}
-          onClick={() => setNavigatorSectionFolded(section.id, !folded)}
-          onKeyDown={(event: ReactKeyboardEvent) => {
-            if ((event.key === "ArrowLeft" && !folded) || (event.key === "ArrowRight" && folded)) {
-              event.preventDefault();
-              setNavigatorSectionFolded(section.id, !folded);
-            }
-          }}
-        />
+        <span className="sidebar-nav-disclosure" aria-hidden="true"><ChevronRightIcon /></span>
       )}
       {!folded && <div id={regionId} className="sidebar-nav-section">{content}</div>}
     </div>
