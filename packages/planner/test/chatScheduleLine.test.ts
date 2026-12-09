@@ -265,3 +265,49 @@ test("the open list and its line are one tray, not a card above a line", async (
   // The rows start on the line's mark column.
   assert.match(css, /\.planner-chat-task\s*\{[^}]*padding-inline:\s*calc\(var\(--planner-chat-inset\) - var\(--space-1\)\)/);
 });
+
+test("the line folds with the pending stack and its open list folds with it", async (t) => {
+  resetPlannerTasksForTest();
+  const disconnect = connectPlannerTasks(host);
+  t.after(disconnect);
+  tasks = [task("soon", { nextRunAt: NOW + 2 * HOUR }), task("later", { nextRunAt: NOW + 30 * HOUR })];
+  const { PENDING_STACK_CONTAINER, PendingStackProvider, PendingStackStore, usePendingStackToken } =
+    await import("@polyth/web-sdk/pending-stack");
+  localStorage.removeItem("polyth.composerStack.folded.v1");
+  const store = new PendingStackStore({ defaultFolded: false, motion: () => false });
+  t.after(() => store.dispose());
+  // Another line of the stack, so the stack takes two rows and can fold.
+  const OtherLine = () => {
+    const ref = usePendingStackToken({ id: "queue", icon: null, value: "2", label: "Queued" });
+    return createElement("div", { ref }, "queued");
+  };
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  t.after(async () => { await act(async () => { root.unmount(); }); container.remove(); });
+  await act(async () => {
+    root.render(createElement(PendingStackProvider, { store },
+      createElement("div", { [PENDING_STACK_CONTAINER]: "" },
+        createElement("div", null, createElement(ChatScheduleLine, { host, sessionId: "s1" })),
+        createElement(OtherLine))));
+    await delay(20);
+  });
+  await flush();
+  const schedule = store.getSnapshot().entries.find((entry) => entry.token.id === "schedule");
+  assert.ok(schedule, "the schedule line registers a token, so folding the stack hides it");
+  assert.equal(schedule.token.lead?.rank, 40, "it speaks after the agent, the suggestion and the wait");
+  assert.ok(schedule.token.value, "folded, the spine shows when the next run comes");
+
+  const toggle = container.querySelector<HTMLButtonElement>(".planner-chat-toggle");
+  assert.ok(toggle);
+  await act(async () => { toggle.click(); await delay(10); });
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  await act(async () => { store.setFolded(true); await delay(20); });
+  assert.equal(store.getSnapshot().active, true);
+  assert.equal(
+    container.querySelector(".planner-chat-toggle")?.getAttribute("aria-expanded"),
+    "false",
+    "folding the stack folds the open list too",
+  );
+  localStorage.removeItem("polyth.composerStack.folded.v1");
+});

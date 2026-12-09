@@ -4990,7 +4990,7 @@ through `plannerOpen.ts`) and Delete (confirmed), then a closing note that each
 run arrives as the person's own message. Paused tasks list after the upcoming
 ones; a finished one-time task has left. While open, the line stays even when
 its last upcoming task is paused; folded, it leaves once nothing is upcoming.
-Escape folds the list and returns focus to the line. Line and list enter and
+Escape folds the list and returns focus to the line. The line folds with the pending stack: it registers a `schedule` token (the calendar-clock mark and when the next run comes, ranked after the wait), and folding the stack also folds its open list. Line and list enter and
 leave through `ComposerNoticeRow`. Folded, the line is plateless text. Open,
 list and line are one faint tray that fades with the fold: the line closes it
 under an inset-shadow hairline (so `hideBorders` keeps the seam)
