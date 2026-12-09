@@ -98,13 +98,24 @@ export const fakeSpaceContext = (overrides: Partial<SpaceContext> = {}): SpaceCo
 export const passthroughSpaces = (services: {
   sessions?: SessionService;
   projects?: ProjectService;
-}) => (ctx: SpaceContext): SpaceServices => ({
-  ctx,
-  sessions: services.sessions as SessionService,
-  projects: services.projects as ProjectService,
-  guard: {
-    assertSession: () => {},
-    assertProject: () => {},
-    owns: () => true,
-  },
-});
+}) => (ctx: SpaceContext): SpaceServices => {
+  // Folder refiling is an organizer seam, not a tenancy check; forward when the
+  // test supplies a real session service, otherwise report nothing to move.
+  const sessions = services.sessions as RefilingSessions | undefined;
+  return {
+    ctx,
+    sessions: services.sessions as SessionService,
+    projects: services.projects as ProjectService,
+    guard: {
+      assertSession: () => {},
+      assertProject: () => {},
+      owns: () => true,
+    },
+    refileFolder: async (projectId, fromFolderId, toFolderId) =>
+      sessions?.refileFolder?.(projectId, fromFolderId, toFolderId) ?? 0,
+  };
+};
+
+type RefilingSessions = SessionService & {
+  refileFolder?(projectId: string, fromFolderId: string, toFolderId?: string): Promise<number>;
+};
