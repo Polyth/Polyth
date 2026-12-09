@@ -9,15 +9,20 @@
 // message), and the turns it wakes are the run's too. Its report is the
 // final message of the last of them.
 import type { JsonObject, SessionEvent, TokenUsage } from "@polyth/contracts";
-import { parseAgentReport } from "./agentReport.ts";
+import { extractChangedFiles } from "@polyth/contracts/tool-edits";
+import { parseAgentReport, safeArtifactLink, safeArtifactPath } from "./agentReport.ts";
 import type {
-  AgentBackgroundWait, AgentRunActivity, AgentRunCause, AgentRunMoment, AgentWaitingRequest, ScheduleRunRecord,
-  ScheduleRunSettlement,
+  AgentBackgroundWait, AgentRunActivity, AgentRunArtifact, AgentRunCause, AgentRunMoment, AgentWaitingRequest,
+  ScheduleRunRecord, ScheduleRunSettlement,
 } from "./index.ts";
 
 export interface RunSettlementOptions {
   /** Canonical events of `sessionId` with seq > afterSeq, oldest first. */
   events(sessionId: string, afterSeq: number): Promise<SessionEvent[]>;
+  /** The run's project folder: a file the turn wrote under it by absolute
+   *  path becomes a project-relative artifact. Absent = absolute paths are
+   *  left out. */
+  projectRoot?: () => Promise<string | undefined>;
   signal: AbortSignal;
   now?: () => number;
   /** Observation limit measured from the run's start. */
@@ -103,6 +108,12 @@ const APPROVAL_STOP_SOURCE = "agent-approval-timeout";
 const MOMENTS_KEPT = 20;
 const MOMENT_CHARS = 160;
 const WAIT_TASKS = 3;
+/** Files a run wrote or edited that its record keeps. */
+const AUTO_FILES_LIMIT = 20;
+/** Links its own final words point at that its record keeps. */
+const AUTO_LINKS_LIMIT = 8;
+/** A bare or Markdown link in the run's final words. */
+const SUMMARY_LINK = /\[[^\]]*\]\((https?:\/\/[^\s)]+)\)|<?\bhttps?:\/\/[^\s<>()"']+>?/gi;
 
 const TOOL_INPUT_KEYS = 8;
 const TOOL_INPUT_CHARS = 240;
@@ -241,6 +252,34 @@ const defaultSleep = (ms: number, signal: AbortSignal): Promise<void> =>
     signal.addEventListener("abort", onAbort, { once: true });
   });
 
+/** A tool call's file writes, from the canonical rule the session's Changes
+ *  view reads (`contracts/tool-edits`). An absolute path counts only inside
+ *  the run's project folder, made relative to it. */
+function changedFiles(event: SessionEvent, projectRoot: string | undefined): string[] {
+  const data = event.data as JsonObject | undefined;
+  const tool = typeof data?.tool === "string" ? data.tool : undefined;
+  const input = data?.input;
+  if (!tool || !input || typeof input !== "object" || Array.isArray(input)) return [];
+  return extractChangedFiles(tool, input as JsonObject)
+    .map((path) => safeArtifactPath(path, projectRoot))
+    .filter((path): path is string => !!path);
+}
+
+/** http(s) links the run's own final words point at, minus what it listed. */
+function summaryLinks(body: string | undefined, listed: ReadonlySet<string>): AgentRunArtifact[] {
+  if (!body) return [];
+  const links: AgentRunArtifact[] = [];
+  const seen = new Set<string>();
+  for (const match of body.matchAll(SUMMARY_LINK)) {
+    const ref = safeArtifactLink(match[1] ?? match[0]);
+    if (!ref || listed.has(ref) || seen.has(ref)) continue;
+    seen.add(ref);
+    links.push({ kind: "link", ref, source: "auto" });
+    if (links.length >= AUTO_LINKS_LIMIT) break;
+  }
+  return links;
+}
+
 export async function settleScheduledRun(
   run: Pick<ScheduleRunRecord, "sessionId" | "markerSeq" | "queueId" | "startedAt"> & { runId?: string },
   opts: RunSettlementOptions,
@@ -321,8 +360,12 @@ export async function settleScheduledRun(
   let summary: string | undefined;
   let tokens: TokenUsage | undefined;
   let cost: number | undefined;
+  // What the run produced beyond its report: the files its turn wrote or
+  // edited (ref → when) and the links its final words point at.
+  const written = new Map<string, number>();
   let backup = opts.backup ?? 0;
   const startedOn = backup;
+  const projectRoot = await opts.projectRoot?.().catch(() => undefined);
   // Live activity: distinct tool calls, the newest step, the streamed part.
   // A step keeps its id (the tool call or message part) and the time it
   // began while its words grow, so the page animates only a new step.
@@ -381,6 +424,12 @@ export async function settleScheduledRun(
       .filter((moment) => moment.seq === undefined || moment.seq !== summarySeq)
       .slice(-MOMENTS_KEPT)
       .map(({ seq: _seq, ...moment }) => moment);
+    const report = summary === undefined ? undefined : parseAgentReport(summary);
+    const listed = new Set(report?.artifacts.map((artifact) => artifact.ref) ?? []);
+    const artifacts: AgentRunArtifact[] = [
+      ...[...written].map(([ref, at]) => ({ kind: "file" as const, ref, source: "auto" as const, at })),
+      ...summaryLinks(report?.body, listed),
+    ];
     return {
       ...settled,
       ...(resumed ? { resumed } : {}),
@@ -390,6 +439,7 @@ export async function settleScheduledRun(
       ...(tokens ? { tokens } : {}),
       ...(cost !== undefined ? { cost } : {}),
       ...(timeline.length ? { timeline } : {}),
+      ...(artifacts.length ? { artifacts } : {}),
     };
   };
   const eventTime = (event: SessionEvent): number =>
@@ -534,6 +584,12 @@ export async function settleScheduledRun(
         const launch = backgroundLaunch(event);
         const callId = str(event, "callId");
         if (launch !== undefined && callId) launched.set(callId, launch || launched.get(callId) || "");
+        if (event.type === "tool/started" || (event.type === "tool/call" && str(event, "status") !== "pending")) {
+          for (const ref of changedFiles(event, projectRoot)) {
+            if (written.size >= AUTO_FILES_LIMIT) break;
+            if (!written.has(ref)) written.set(ref, eventTime(event));
+          }
+        }
       }
       if (phase === "turn" && event.type === "assistant/message") {
         const text = str(event, "text")?.trim();

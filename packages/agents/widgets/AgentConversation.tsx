@@ -1,6 +1,6 @@
 import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
-  type DragEvent, type FormEvent, type MouseEvent,
+  type DragEvent, type FormEvent,
 } from "react";
 import type { AttachmentRef } from "@polyth/contracts";
 import { api, type AgentRunAttachmentDto, type ScheduleRunDto, type ScheduleTaskDto } from "@polyth/session/web-api";
@@ -17,7 +17,8 @@ import AttachmentPills from "../../../apps/web/src/components/AttachmentPills.ts
 import { ExecutionIcon } from "../../../apps/web/src/components/ExecutionIcon.tsx";
 import {
   Button, GlassDock, Icon, IconButton,
-  ChevronRightIcon, CloseIcon, ExternalLinkIcon, ClockIcon, SessionIcon, ShieldAlertIcon, TextInput, ThumbsDownIcon, ThumbsUpIcon,
+  ChevronDownIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, ClockIcon, HistoryIcon, LinkIcon, ReplyIcon, SessionIcon,
+  ShieldAlertIcon, StopIcon, TextInput, ThumbsDownIcon, ThumbsUpIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { AgentMark } from "./AgentGlyph.tsx";
 import { budgetWords, tokenTotal } from "../src/agentPrompt.ts";
@@ -32,57 +33,17 @@ import AgentAttention from "./AgentAttention.tsx";
 import { failureDetail, failureTitle, runCause } from "./agentFailure.ts";
 import { formatWake } from "./agentTime.ts";
 import {
-  bareDay, carries, conversationDays, dayItems, queues,
-  type ConversationDay, type ConversationItem, type ConversationThread, type PendingMessage, type ThreadOpening,
+  carries, continuesInto, conversationDays, dayItems, queues, type ConversationItem, type PendingMessage,
 } from "./agentThreads.ts";
-
-/** A one-line row of the ledger: a read report or quiet checks. */
-const isRow = (item: ConversationItem | undefined): boolean =>
-  item?.kind === "quiet" || (item?.kind === "report" && !!item.compact);
-const entries = (day: ConversationDay): ConversationItem[] =>
-  day.threads.flatMap((thread) => thread.items).filter((item) => item.kind !== "new");
-
-/** How a day without a divider meets the day above it. Its rows say their
- *  day, so it adds no air of its own: after a row its first row stacks under
- *  it ("row"), after anything else it keeps an entry's gap ("entry"). A day
- *  that begins with a report keeps the air of a new day (undefined). */
-function dayJoin(day: ConversationDay, above: ConversationDay | undefined, bare: boolean): "row" | "entry" | undefined {
-  if (!bare || !above || !isRow(entries(day)[0])) return undefined;
-  return isRow(entries(above).at(-1)) ? "row" : "entry";
-}
+import { openByDefault, segmentOfRun, streamSegments, type StreamSegment } from "./agentStream.ts";
+import { ArtifactChips } from "./AgentArtifacts.tsx";
+import { runIcon } from "./agentRunIcon.ts";
+import { dayHeading, daySpan, timeOf, whenOf } from "./agentDates.ts";
 
 export { conversationDays } from "./agentThreads.ts";
 export type { ConversationDay, ConversationItem, ConversationThread } from "./agentThreads.ts";
 
 const UNITS = () => ({ s: tr("agents.unitSeconds"), min: tr("agents.unitMinutes"), h: tr("agents.unitHours") });
-const timeOf = (at: number): string =>
-  new Date(at).toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
-
-/** "Today", "Yesterday", or "Mon, 12 Oct". */
-function dayLabel(at: number, now = Date.now()): string {
-  const locale = getLocale();
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  const days = Math.round((today.getTime() - at) / (24 * 60 * 60_000));
-  if (days === 0 || days === 1) {
-    const text = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-days, "day");
-    return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
-  }
-  return new Date(at).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
-}
-
-/** "Fri 13" for an earlier day; the time for today. A row says its own day
- *  where no divider above it does. */
-function whenOf(at: number, now = Date.now()): string {
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  if (at >= today.getTime()) return timeOf(at);
-  // Weekday first in every language, so the column reads down the same way.
-  const parts = new Intl.DateTimeFormat(getLocale(), { weekday: "short", day: "numeric" }).formatToParts(new Date(at));
-  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
-  return `${part("weekday").replace(/[.,]$/, "")} ${part("day")}`.trim();
-}
-
 /** "1:00 – 1:58 AM": when a run began and ended. */
 function spanOf(run: ScheduleRunDto): string {
   if (!run.finishedAt || run.finishedAt - run.startedAt < 60_000) return timeOf(run.startedAt);
@@ -97,15 +58,6 @@ function spanOf(run: ScheduleRunDto): string {
 /** How long a finished run took. */
 const durationOf = (run: ScheduleRunDto): string | null =>
   run.finishedAt ? shortDuration(run.finishedAt - run.startedAt, UNITS()) : null;
-
-/** "26 Oct, 08:20" (or just the time today). */
-function momentOf(at: number, now = Date.now()): string {
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  if (at >= today.getTime()) return timeOf(at);
-  const date = new Date(at).toLocaleDateString(getLocale(), { day: "numeric", month: "short" });
-  return `${date}, ${timeOf(at)}`;
-}
 
 /** Why the run woke, when that is worth a word: a schedule is how an agent
  *  usually wakes, and an answer sits right under the person's own words. */
@@ -133,8 +85,6 @@ function toneOf(run: ScheduleRunDto): Tone {
   return run.status === "skipped" || run.signal === "quiet" ? "quiet" : "update";
 }
 
-/** The mark itself; the words around it say what it means to a reader. */
-const ToneMark = ({ tone }: { tone: Tone }) => <span className="agent-tone" data-tone={tone} aria-hidden="true" />;
 
 /** Words as they read, without the Markdown around them. */
 const plainWords = (text: string): string =>
@@ -145,6 +95,7 @@ const webLink = (url: string | undefined): string | undefined =>
   url && /^https?:\/\/[^\s]+$/i.test(url) ? url : undefined;
 
 function headlineOf(run: ScheduleRunDto): string {
+  if (run.closing && run.status === "ok") return tr("agents.closingRun");
   if (run.headline) return run.headline;
   // What happened, in plain words; the error itself reads as a detail under them.
   if (run.status === "failed") return failureTitle(run);
@@ -337,17 +288,6 @@ function Timeline({ moments }: { moments: NonNullable<ScheduleRunDto["timeline"]
   );
 }
 
-/** A plain click on a report's words: not the end of a selection, not on a
- *  link, a control or a code block, and no modifier held. Only then may the
- *  words act. */
-function plainClick(event: MouseEvent<HTMLElement>): boolean {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
-  const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
-  if (selection && !selection.isCollapsed && selection.toString().trim()) return false;
-  const target = event.target as Element | null;
-  return !target?.closest?.("a, button, input, textarea, select, summary, pre, [role='button'], [contenteditable='true']");
-}
-
 /** What a report says, as the page shows it. A report kept before reports were
  *  cut whole may end inside a code block: it ends where its last whole part
  *  does, and "…" says there was more. */
@@ -358,19 +298,18 @@ function shownSummary(summary: string | undefined): string {
   return whole ? `${whole}\n\n…` : "";
 }
 
-/** What a run said, as a ledger entry. Its first line says when it ran and
- *  how long (and, when one is due, a status word); the headline follows, then
- *  its opening paragraph. The rest of the report (how the run went, the notes
- *  it kept) opens in place from one quiet link, and its session from another;
- *  what only the person can do closes the entry. A report read before, with
- *  newer ones after it, is one row until opened: its mark, its day, its
- *  headline, its length. It opens under that row, which stays where it is
- *  and closes it again. `dated`: no divider above says the day, so the entry
- *  does. */
-function Report({ task, run, compact, latest, dated, onFeedback, onOpenSession }: {
+/** What a run said. A report is one row (what woke it, its headline, its
+ *  time) that opens in place into the whole message, the quiet line of how
+ *  the run went, what it produced, what only the person can do and the
+ *  verdict buttons. A report read before, with newer ones after it, starts
+ *  folded. An answer to the person's words is no row: it reads on under
+ *  them as a conversation does. `focus` opens it (a jump to this run). */
+function Report({ host, task, run, compact, focus, latest, dated, onFeedback, onOpenSession }: {
+  host?: WebPackageHost;
   task: ScheduleTaskDto;
   run: ScheduleRunDto;
   compact?: boolean;
+  focus?: number;
   /** The newest report on the page: on touch, the one that offers feedback. */
   latest?: boolean;
   dated?: boolean;
@@ -381,6 +320,12 @@ function Report({ task, run, compact, latest, dated, onFeedback, onOpenSession }
   const more = useFold(false);
   const moreLink = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const reply = !!(run.input || run.attachments?.length);
+  // A jump here opens the report.
+  useEffect(() => {
+    if (focus) card.toggle(true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
   const feedback = useFeedback(run, onFeedback);
   const signal = signalOf(run);
   const tone = toneOf(run);
@@ -391,15 +336,15 @@ function Report({ task, run, compact, latest, dated, onFeedback, onOpenSession }
   const said = plainWords(headline).replace(/…$/, "");
   const repeats = !!said && (plainWords(firstLine) === said || (headline.endsWith("…") && plainWords(firstLine).startsWith(said)));
   const shownBody = repeats ? body.split("\n").slice(1).join("\n").trim() : body;
-  const { lead, rest } = reportLead(shownBody);
+  const { lead } = reportLead(shownBody);
   const facts = runFacts(run);
   const notes = run.remembered ?? [];
   const moments = run.timeline ?? [];
   const wake = wakeLabel(run);
   const duration = durationOf(run);
   const at = new Date(run.startedAt).toISOString();
-  const markdown = (text: string, part: string, onClick?: (event: MouseEvent<HTMLElement>) => void) => (
-    <div className={`msg assistant agent-report-body agent-report-${part}`} {...(onClick ? { "data-action": "more", onClick } : {})}>
+  const markdown = (text: string, part: string) => (
+    <div className={`msg assistant agent-report-body agent-report-${part}`}>
       <div className="bubble">
         <MarkdownDoc
           text={text}
@@ -431,47 +376,70 @@ function Report({ task, run, compact, latest, dated, onFeedback, onOpenSession }
     && !task.tripped && task.enabled && !task.manualOnly && typeof task.nextRunAt === "number"
     ? tr("agents.fail.nextWakeValue", { when: formatWake(task.nextRunAt) })
     : "";
-  // One link: the rest of the report (how it went, its notes last), or the notes alone.
-  const hasMore = !!rest || moments.length > 1 || notes.length > 0;
-  const moreLabel = more.open ? tr("agents.showLess")
-    : rest || moments.length > 1 ? tr("agents.readFullReport")
-      : tr(notes.length === 1 ? "agents.notesOneValue" : "agents.notesValue", { count: notes.length });
   // The whole run (every step, the whole message) is in its session.
   const session = run.sessionId && onOpenSession ? run.sessionId : undefined;
   const tools = run.status === "ok" || !!facts;
   const needs = run.status === "ok" ? run.needs ?? [] : [];
-  const restId = `${id}-rest`;
-  // The words are a pointer's shortcut to the foot's links (which keyboards
-  // and screen readers use): the opening paragraph reads on into the full
-  // report, the headline opens the run's session.
-  const readOn = hasMore && !more.open
-    ? (event: MouseEvent<HTMLElement>) => { if (plainClick(event)) more.toggle(true); }
-    : undefined;
-  const openRun = session
-    ? (event: MouseEvent<HTMLElement>) => { if (plainClick(event)) onOpenSession!(session); }
-    : undefined;
   // The raw event lines are the agent's prompt, not its report: a run with a
   // session keeps them there (Open session). Only a run that never got one
   // (a dropped or skipped wake) shows them, as the one trace of what came in.
   const events = session ? [] : run.events ?? [];
+  // The run's own story (its passing words, waits and the notes it kept)
+  // folds under one quiet line that says how much work it was.
+  const eventsList = run.note || events.length || run.carried?.length || run.setAside?.length;
+  const hasMore = moments.length > 0 || notes.length > 0 || !!eventsList;
+  const workLabel = [
+    reply && duration ? tr("agents.workedValue", { duration }) : null,
+    run.steps ? tr("agents.stepsValue", { count: run.steps }) : null,
+    !reply ? duration : null,
+  ].filter(Boolean).join(" · ") || tr("agents.howItWent");
+  const restId = `${id}-rest`;
+  const artifacts = run.artifacts?.length ?? 0;
+  const work = hasMore ? (
+    <div className="agent-run-work">
+      <button
+        ref={moreLink}
+        type="button"
+        className="agent-run-work-toggle"
+        aria-expanded={more.open}
+        {...(more.present ? { "aria-controls": restId } : {})}
+        onClick={() => more.toggle(!more.open, more.open ? moreLink.current : null)}
+      >
+        <Icon icon={more.open ? ChevronDownIcon : ChevronRightIcon} size="sm" />
+        <span>{workLabel}</span>
+      </button>
+      {more.present && (
+        <div ref={more.region} id={restId} className="agent-fold agent-report-rest">
+          {eventsList ? (
+            <ul className="agent-report-events">
+              {/* What this wake was asked for, and what a conversation kept for the next one. */}
+              {run.carried?.map((note) => (
+                <li key={note.id} className="agent-report-wake-note" title={note.text}>{tr("agents.carriedValue", { text: note.text })}</li>
+              ))}
+              {run.setAside?.map((text) => (
+                <li key={text} className="agent-report-wake-note" title={text}>{tr("agents.setAsideValue", { text })}</li>
+              ))}
+              {/* The wake script's words, which may quote event data: what woke
+                  the agent, never the person speaking. */}
+              {run.note && <li className="agent-report-wake-note" title={run.note}>{tr("agents.wakeNoteValue", { note: run.note })}</li>}
+              {events.slice(0, 3).map((line, index) => <li key={index}>{line}</li>)}
+              {events.length > 3 && <li>{tr("agents.moreEventsValue", { count: events.length - 3 })}</li>}
+            </ul>
+          ) : null}
+          {moments.length > 0 && <Timeline moments={moments} />}
+          {notes.length > 0 && (
+            <section className="agent-report-notes" aria-label={tr("agents.remembered")}>
+              <h4 className="agent-report-notes-label">{tr("agents.remembered")}</h4>
+              <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  ) : null;
   const details = (
     <>
-      {run.note || events.length || run.carried?.length || run.setAside?.length ? (
-        <ul className="agent-report-events">
-          {/* What this wake was asked for, and what a conversation kept for the next one. */}
-          {run.carried?.map((note) => (
-            <li key={note.id} className="agent-report-wake-note" title={note.text}>{tr("agents.carriedValue", { text: note.text })}</li>
-          ))}
-          {run.setAside?.map((text) => (
-            <li key={text} className="agent-report-wake-note" title={text}>{tr("agents.setAsideValue", { text })}</li>
-          ))}
-          {/* The wake script's words, which may quote event data: what woke
-              the agent, never the person speaking. */}
-          {run.note && <li className="agent-report-wake-note" title={run.note}>{tr("agents.wakeNoteValue", { note: run.note })}</li>}
-          {events.slice(0, 3).map((line, index) => <li key={index}>{line}</li>)}
-          {events.length > 3 && <li>{tr("agents.moreEventsValue", { count: events.length - 3 })}</li>}
-        </ul>
-      ) : null}
+      {reply && work}
       {failed ? (
         <>
           {why && <p className="agent-report-error">{why}</p>}
@@ -484,39 +452,16 @@ function Report({ task, run, compact, latest, dated, onFeedback, onOpenSession }
           )}
           {retries && <p className="agent-report-next">{retries}</p>}
         </>
-      ) : lead && markdown(lead, "lead", readOn)}
-      {hasMore && more.present && (
-        <div ref={more.region} id={restId} className="agent-fold agent-report-rest">
-          {rest && markdown(rest, "full")}
-          {moments.length > 1 && <Timeline moments={moments} />}
-          {notes.length > 0 && (
-            <section className="agent-report-notes" aria-label={tr("agents.remembered")}>
-              <h4 className="agent-report-notes-label">{tr("agents.remembered")}</h4>
-              <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>
-            </section>
-          )}
-        </div>
-      )}
+      ) : shownBody && markdown(shownBody, "full")}
+      {!reply && work}
       {run.error && !failed && signal !== "stopped" && <p className="agent-report-error">{run.error}</p>}
-      {(hasMore || session || tools) && (
-        <footer className="agent-report-foot" data-link={hasMore || !!session || undefined}>
-          {hasMore && (
-            <button
-              ref={moreLink}
-              type="button"
-              className="agent-report-more"
-              aria-expanded={more.open}
-              {...(more.present ? { "aria-controls": restId } : {})}
-              // Closing keeps this link where it is on screen: the reader stays at the report.
-              onClick={() => more.toggle(!more.open, more.open ? moreLink.current : null)}
-            >
-              {moreLabel}
-            </button>
-          )}
+      <ArtifactChips {...(host ? { host } : {})} task={task} run={run} />
+      {needs.length > 0 && <Needs needs={needs} />}
+      {(session || tools) && (
+        <footer className="agent-report-foot" data-link={session ? "" : undefined}>
           {session && (
             <button type="button" className="agent-report-more agent-report-session" onClick={() => onOpenSession!(session)}>
               {tr("agents.openSession")}
-              <Icon icon={ChevronRightIcon} size="sm" className="agent-report-session-arrow" />
             </button>
           )}
           {tools && (
@@ -528,60 +473,61 @@ function Report({ task, run, compact, latest, dated, onFeedback, onOpenSession }
         </footer>
       )}
       {feedback.noteOpen && <FeedbackNote feedback={feedback} />}
-      {needs.length > 0 && <Needs needs={needs} />}
     </>
   );
 
-  if (compact) {
-    // Alerts and failures say so in words too, for a reader who cannot see the mark.
-    const word = signal === "alert" ? tr("agents.signalAlert") : signal === "failed" ? tr("agents.runFailed") : null;
-    const cardId = `${id}-card`;
+  // The person's words were above: the answer reads as the conversation does.
+  if (reply) {
     return (
-      <li
-        className="agent-turn agent-report"
-        data-signal={signal}
-        data-compact={card.present ? "open" : "line"}
-        data-latest={latest || undefined}
-      >
-        <button
-          type="button"
-          className="agent-report-line"
-          aria-expanded={card.open}
-          {...(card.present ? { "aria-controls": cardId } : {})}
-          onClick={() => card.toggle(!card.open)}
-        >
-          <ToneMark tone={tone} />
-          <time className="agent-row-when" dateTime={at}>{dated ? whenOf(run.startedAt) : timeOf(run.startedAt)}</time>
-          <span className="agent-report-line-title">
-            {word && <span className="agent-sr">{word}: </span>}
-            {headline}
-          </span>
-          {duration && <span className="agent-row-length">{duration}</span>}
-        </button>
-        {card.present && (
-          <div ref={card.region} id={cardId} className="agent-fold agent-report-card">
-            <p className="agent-report-meta">
-              <time className="agent-report-when" dateTime={at}>{spanOf(run)}</time>
-              {status}
-            </p>
-            {details}
-          </div>
-        )}
+      <li className="agent-turn agent-report agent-reply" data-signal={signal} data-run={run.runId} data-latest={latest || undefined}>
+        {status.length > 0 && <p className="agent-report-meta">{status}</p>}
+        {/* The report's headline stands above its words (the agent is told so). */}
+        {(run.headline || failed) && <p className="agent-reply-headline">{headline}</p>}
+        {details}
       </li>
     );
   }
 
-  const midnight = new Date(run.startedAt).setHours(0, 0, 0, 0);
-  const when = [dated ? dayLabel(midnight) : null, spanOf(run), duration].filter(Boolean).join(" · ");
+  // Alerts and failures say so in words too, for a reader who cannot see the mark.
+  const word = signal === "alert" ? tr("agents.signalAlert") : signal === "failed" ? tr("agents.runFailed") : null;
+  const cardId = `${id}-card`;
+  const gist = !card.open ? plainWords((failed ? reached : shownBody).split("\n").find((line) => line.trim()) ?? "").slice(0, 160) : "";
   return (
-    <li className="agent-turn agent-report" data-signal={signal} data-latest={latest || undefined}>
-      <p className="agent-report-meta">
-        <ToneMark tone={tone} />
-        <time className="agent-report-when" dateTime={at}>{when}</time>
-        {status}
-      </p>
-      <h3 className="agent-report-headline" {...(openRun ? { "data-action": "session", onClick: openRun } : {})}>{headline}</h3>
-      {details}
+    <li
+      className="agent-turn agent-report agent-run"
+      data-signal={signal}
+      data-tone={tone}
+      data-open={card.present || undefined}
+      data-run={run.runId}
+      data-latest={latest || undefined}
+    >
+      <button
+        type="button"
+        className="agent-run-row"
+        aria-expanded={card.open}
+        {...(card.present ? { "aria-controls": cardId } : {})}
+        onClick={() => card.toggle(!card.open)}
+      >
+        <Icon icon={runIcon(run)} size="sm" className="agent-run-icon" />
+        <span className="agent-run-text">
+          {word && <span className="agent-sr">{word}: </span>}
+          <span className="agent-run-headline">{headline}</span>
+          {gist && <span className="agent-run-gist">{" — "}{gist}</span>}
+        </span>
+        {artifacts > 0 && !card.open && (
+          <span className="agent-run-clip" aria-label={tr("agents.artifactsCountValue", { count: artifacts })}>
+            <Icon icon={LinkIcon} size="sm" />{artifacts}
+          </span>
+        )}
+        <time className="agent-run-when" dateTime={at}>{dated ? whenOf(run.startedAt) : card.open ? spanOf(run) : timeOf(run.startedAt)}</time>
+        <Icon icon={card.open ? ChevronDownIcon : ChevronRightIcon} size="sm" className="agent-run-chev" />
+      </button>
+      {card.present && (
+        <div ref={card.region} id={cardId} className="agent-fold agent-run-card">
+          {status.length > 0 && <p className="agent-report-meta">{status}</p>}
+          {details}
+        </div>
+      )}
     </li>
   );
 }
@@ -632,21 +578,23 @@ function QuietFold({ runs, dated }: { runs: ScheduleRunDto[]; dated?: boolean })
     repeated ? tr("agents.repeatedCountValue", { count: repeated }) : "",
     skipped ? tr("agents.skippedCountValue", { count: skipped }) : "",
   ].filter(Boolean).join(" · ");
-  const end = !lone ? `${timeOf(first.startedAt)}–${timeOf(last.startedAt)}`
-    : first.status === "skipped" ? null : durationOf(first);
+  const end = !lone ? `${timeOf(first.startedAt)} – ${timeOf(last.startedAt)}` : null;
   const at = new Date(first.startedAt).toISOString();
+  const ids = runs.map((run) => run.runId).join(" ");
   const row = (
     <>
-      <ToneMark tone="quiet" />
-      <time className="agent-row-when" dateTime={at}>{dated ? whenOf(first.startedAt) : timeOf(first.startedAt)}</time>
+      <Icon icon={runIcon(first)} size="sm" className="agent-run-icon" />
       <span className="agent-quiet-label">{label}</span>
-      {end && <span className="agent-row-length">{end}</span>}
+      <time className="agent-run-when" dateTime={at}>
+        {dated ? `${whenOf(first.startedAt)}${lone ? "" : ` · ${end ?? ""}`}` : lone ? timeOf(first.startedAt) : end}
+      </time>
+      {!lone && <Icon icon={fold.open ? ChevronDownIcon : ChevronRightIcon} size="sm" className="agent-run-chev" />}
     </>
   );
   // A lone check has nothing more to open.
-  if (lone) return <li className="agent-turn agent-quiet"><div className="agent-quiet-toggle" data-static="">{row}</div></li>;
+  if (lone) return <li className="agent-turn agent-quiet" data-run={ids}><div className="agent-quiet-toggle" data-static="">{row}</div></li>;
   return (
-    <li className="agent-turn agent-quiet" data-open={fold.present || undefined}>
+    <li className="agent-turn agent-quiet" data-run={ids} data-open={fold.present || undefined}>
       <button
         type="button"
         className="agent-quiet-toggle"
@@ -711,11 +659,13 @@ function StepWords({ run, projectRoot }: { run: ScheduleRunDto; projectRoot: str
 
 /** The run working now, at the end of its conversation: what it is doing,
  *  step by step, and for how long. */
-function LiveTurn({ agent, run, onOpenSession }: {
+function LiveTurn({ agent, run, onOpenSession, onStop }: {
   agent: ScheduleTaskDto;
   run: ScheduleRunDto;
   onOpenSession?: (sessionId: string) => void;
+  onStop?: () => Promise<void>;
 }) {
+  const [stopping, setStopping] = useState(false);
   const now = useNow(true);
   const projectRoot = useStore((state) => state.projectRegistry.projects.find((project) => project.id === agent.projectId)?.path ?? null);
   // One step keeps its line while its words grow; only a new step rises in.
@@ -734,6 +684,7 @@ function LiveTurn({ agent, run, onOpenSession }: {
   return (
     <li
       className="agent-turn agent-live"
+      data-run={run.runId}
       data-waiting={wait ? "" : undefined}
       aria-label={tr("agents.workingForValue", { duration: shortDuration(elapsed, UNITS()) })}
     >
@@ -759,6 +710,20 @@ function LiveTurn({ agent, run, onOpenSession }: {
               {tr("agents.watchInSession")}
             </button>
           )}
+          {onStop && (
+            <button
+              type="button"
+              className="agent-live-stop"
+              disabled={stopping}
+              onClick={() => {
+                setStopping(true);
+                void onStop().finally(() => setStopping(false));
+              }}
+            >
+              <Icon icon={StopIcon} size="sm" />
+              {tr("agents.stop")}
+            </button>
+          )}
         </div>
       </div>
     </li>
@@ -772,64 +737,8 @@ const FRESH_KEYS: Partial<Record<string, Parameters<typeof tr>[0]>> = {
   "context-full": "agents.freshContextFull",
   compacted: "agents.freshCompacted",
   unavailable: "agents.freshUnavailable",
+  closed: "agents.freshClosed",
 };
-
-/** Why a conversation begins here, or that an earlier one comes back. */
-function openingWords(opening: ThreadOpening): { title: string; detail: string } {
-  if (opening.kind === "start") {
-    const run = opening.run;
-    // The run that opened it says when and why it woke right below; the head
-    // only says why a new conversation began when one could have gone on.
-    const reason = run.fresh && run.fresh !== "none" ? run.fresh : run.rotated;
-    const why = reason ? FRESH_KEYS[reason] : undefined;
-    return { title: tr("agents.threadStarted"), detail: why ? tr(why) : "" };
-  }
-  if (opening.kind === "resume") {
-    return {
-      title: tr("agents.threadResumed"),
-      detail: opening.since ? tr("agents.threadSinceValue", { time: momentOf(opening.since, Date.now()) }) : "",
-    };
-  }
-  return { title: tr("agents.threadStarting"), detail: "" };
-}
-
-/** A divider across the conversation: a day, where a conversation begins, or
- *  both on one line when a conversation opens the day. */
-function Divider({ day, opening, sessionId, onOpenSession, heading }: {
-  day?: string;
-  opening?: ThreadOpening;
-  sessionId?: string;
-  onOpenSession?: (sessionId: string) => void;
-  heading?: boolean;
-}) {
-  const words = opening ? openingWords(opening) : null;
-  const locale = getLocale();
-  // After the day, the opening reads on as part of one phrase.
-  const title = words && day ? words.title.charAt(0).toLocaleLowerCase(locale) + words.title.slice(1) : words?.title;
-  const Label = heading ? "h2" : "p";
-  return (
-    <div className="agent-divider" data-opening={opening?.kind}>
-      <Label className="agent-divider-label">
-        {/* One phrase, so a narrow column wraps it as words, not as columns. */}
-        <span className="agent-divider-text">
-          {day && <span className="agent-divider-day">{day}</span>}
-          {title && <span className="agent-divider-opening">{day ? " · " : ""}{title}</span>}
-          {words?.detail && <span className="agent-divider-detail">{" — "}{words.detail}</span>}
-        </span>
-      </Label>
-      {sessionId && onOpenSession && (
-        <span className="agent-divider-open">
-          <ChatActionButton
-            icon={SessionIcon}
-            className="agent-thread-open"
-            label={tr("agents.openConversation")}
-            onClick={() => onOpenSession(sessionId)}
-          />
-        </span>
-      )}
-    </div>
-  );
-}
 
 type WaitingRequest = NonNullable<ScheduleRunDto["waiting"]>[number];
 
@@ -963,81 +872,158 @@ function PermissionRequests({ host, task, run, requests, onOpenSession }: {
   );
 }
 
-function Thread({ agent, thread, headless, dated, latest, onOpenSession, onFeedback }: {
+interface StreamProps {
+  host?: WebPackageHost;
   agent: ScheduleTaskDto;
-  thread: ConversationThread;
-  /** No divider says the day: each row does. */
-  dated?: boolean;
   /** The key of the newest report on the page. */
   latest?: string;
-  /** Its opening is said on the day's divider above it. */
-  headless?: boolean;
+  /** A jump to this run: it opens. */
+  focus?: { runId: string; nonce: number };
   onOpenSession?: (sessionId: string) => void;
   onFeedback: OnFeedback;
-}) {
-  const live = thread.items.some((item) => item.kind === "live");
+  onStop: () => Promise<void>;
+}
+
+/** One day's entries in order. */
+function DayItems({ items, host, agent, latest, focus, onOpenSession, onFeedback, onStop }: StreamProps & { items: ConversationItem[] }) {
   return (
-    <section
-      className="agent-thread"
-      data-session={thread.sessionId ? "" : undefined}
-      data-loose={thread.loose || undefined}
-      data-live={live || undefined}
-      data-opening={thread.loose ? undefined : thread.opening?.kind ?? "continued"}
-    >
-      {thread.opening && !headless && (
-        <Divider
-          opening={thread.opening}
-          {...(thread.sessionId ? { sessionId: thread.sessionId } : {})}
-          {...(onOpenSession ? { onOpenSession } : {})}
-        />
-      )}
-      <ol className="agent-thread-items">
-        {thread.items.map((item) => {
-          if (item.kind === "new") {
-            // No rule: the page opens here, and a reader of the page hears it.
-            return <li key={item.key} className="agent-turn agent-new" role="separator" aria-label={tr("agents.newBadge")} />;
-          }
-          if (item.kind === "you") {
-            return (
-              <YouBubble
-                key={item.key}
-                id={item.key}
-                text={item.text}
-                at={item.at}
-                {...(item.pending ? { pending: item.pending } : {})}
-                {...(item.attachments ? { attachments: item.attachments } : {})}
-                {...(item.attachmentCount ? { attachmentCount: item.attachmentCount } : {})}
-              />
-            );
-          }
-          if (item.kind === "quiet") return <QuietFold key={item.key} runs={item.runs} {...(dated ? { dated } : {})} />;
-          if (item.kind === "live") {
-            return <LiveTurn key={item.key} agent={agent} run={item.run} {...(onOpenSession ? { onOpenSession } : {})} />;
-          }
+    <ol className="agent-thread-items">
+      {items.map((item) => {
+        if (item.kind === "new") {
+          // No rule: the page opens here, and a reader of the page hears it.
+          return <li key={item.key} className="agent-turn agent-new" role="separator" aria-label={tr("agents.newBadge")} />;
+        }
+        if (item.kind === "you") {
           return (
-            <Report
+            <YouBubble
               key={item.key}
-              task={agent}
-              run={item.run}
-              compact={!!item.compact}
-              latest={item.key === latest}
-              {...(dated ? { dated } : {})}
-              {...(onOpenSession ? { onOpenSession } : {})}
-              onFeedback={onFeedback}
+              id={item.key}
+              text={item.text}
+              at={item.at}
+              {...(item.pending ? { pending: item.pending } : {})}
+              {...(item.attachments ? { attachments: item.attachments } : {})}
+              {...(item.attachmentCount ? { attachmentCount: item.attachmentCount } : {})}
             />
           );
-        })}
-      </ol>
+        }
+        if (item.kind === "quiet") return <QuietFold key={item.key} runs={item.runs} />;
+        if (item.kind === "live") {
+          return <LiveTurn key={item.key} agent={agent} run={item.run} onStop={onStop} {...(onOpenSession ? { onOpenSession } : {})} />;
+        }
+        return (
+          <Report
+            key={item.key}
+            {...(host ? { host } : {})}
+            task={agent}
+            run={item.run}
+            compact={!!item.compact}
+            {...(focus?.runId === item.run.runId ? { focus: focus.nonce } : {})}
+            latest={item.key === latest}
+            {...(onOpenSession ? { onOpenSession } : {})}
+            onFeedback={onFeedback}
+          />
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A part of the stream: a conversation, or a span of lone wakes. Folded it
+ *  is one line (what it was about, its days, how much happened, its newest
+ *  news); open, its days follow. `headless`: the whole stream is this one
+ *  part, so nothing needs naming. */
+function SegmentView({ segment, open, headless, ongoing, onToggle, onContinue, ...props }: StreamProps & {
+  segment: StreamSegment;
+  open: boolean;
+  headless?: boolean;
+  /** The person's next message goes on here, or it works now. */
+  ongoing: boolean;
+  onToggle: () => void;
+  /** Send the next message into this conversation. */
+  onContinue?: () => void;
+}) {
+  // Open, its first row already says what it began with: the line names
+  // only what it is.
+  const named = segment.topic ?? segment.gist;
+  const title = open
+    ? (segment.loose ? tr("agents.streamQuietSpan") : segment.upcoming ? tr("agents.threadStarting") : tr("agents.streamConversation"))
+    : named ?? (segment.upcoming ? tr("agents.threadStarting") : tr("agents.streamQuietSpan"));
+  const sub = segment.topic ? segment.gist : undefined;
+  const first = segment.runs[0];
+  const reason = first?.fresh && first.fresh !== "none" ? first.fresh : first?.rotated;
+  const why = open && reason && FRESH_KEYS[reason] ? tr(FRESH_KEYS[reason]!) : "";
+  const meta = [
+    open && ongoing ? tr("agents.streamSinceValue", { day: daySpan(segment.from, segment.from) }) : daySpan(segment.from, segment.to),
+    segment.runs.length ? tr("agents.streamEventsValue", { count: segment.runs.length }) : "",
+    segment.artifacts ? tr("agents.artifactsCountValue", { count: segment.artifacts }) : "",
+    why,
+  ].filter(Boolean).join(" · ");
+  return (
+    <section
+      className="agent-seg"
+      data-open={open || undefined}
+      data-loose={segment.loose || undefined}
+      data-headless={headless || undefined}
+      aria-label={headless ? undefined : title}
+    >
+      {!headless && (
+        <div className="agent-seg-head">
+          <button type="button" className="agent-seg-toggle" aria-expanded={open} onClick={onToggle}>
+            <Icon icon={open ? ChevronDownIcon : ChevronRightIcon} size="sm" className="agent-seg-chev" />
+            <span className="agent-seg-line">
+              <span className="agent-seg-title">{title}</span>
+              <span className="agent-seg-meta">
+                {meta}
+                {ongoing && <span className="agent-seg-ongoing">{meta ? " · " : ""}{tr("agents.streamOngoing")}</span>}
+              </span>
+            </span>
+            {!open && sub && <span className="agent-seg-gist">{sub}</span>}
+          </button>
+          <span className="agent-seg-actions">
+            {onContinue && (
+              <button type="button" className="agent-seg-continue" onClick={onContinue}>
+                <Icon icon={ReplyIcon} size="sm" />
+                {tr("agents.continueHere")}
+              </button>
+            )}
+            {segment.sessionId && props.onOpenSession && (
+              <ChatActionButton
+                icon={SessionIcon}
+                className="agent-thread-open"
+                label={tr("agents.openConversation")}
+                onClick={() => props.onOpenSession!(segment.sessionId!)}
+              />
+            )}
+          </span>
+        </div>
+      )}
+      {open && (
+        <div className="agent-seg-body">
+          {segment.days.map((day) => (
+            <section key={day.key} className="agent-day" data-day={day.at} aria-label={dayHeading(day.at)}>
+              <h3 className="agent-day-label">{dayHeading(day.at)}</h3>
+              <DayItems items={day.items} {...props} />
+            </section>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
 
+/** Older folded parts shown before "Earlier" hides the rest. */
+const FOLDED_SHOWN = 3;
+
 // ---- the conversation ----------------------------------------------------------------
 
-export default function AgentConversation({ host, agent, live, onReview, onRun, onStop }: {
+export default function AgentConversation({ host, agent, live, jump, onShownDay, onReview, onRun, onStop }: {
   host?: WebPackageHost;
   agent: ScheduleTaskDto;
   live: AgentLive;
+  /** Scroll to this run and open it (the calendar, an artifact). */
+  jump?: { runId: string; nonce: number };
+  /** The day at the top of the stream as it scrolls (local midnight). */
+  onShownDay?: (day: number) => void;
   onReview: (action: "trust-current" | "run-once" | "reject") => void;
   onRun: (message: AgentMessage) => Promise<boolean>;
   onStop: () => Promise<void>;
@@ -1088,6 +1074,77 @@ export default function AgentConversation({ host, agent, live, onReview, onRun, 
   const days = useMemo(() => conversationDays(agent, openedSeenAt, pending), [agent, openedSeenAt, pending]);
   const empty = days.length === 0;
   const latestReport = days.flatMap(dayItems).findLast((item) => item.kind === "report")?.key;
+  const segments = useMemo(() => streamSegments(days), [days]);
+  // What finished folds; the newest part and any with news open by
+  // themselves once, then stay as the person leaves them.
+  const [openSegments, setOpenSegments] = useState<Set<string>>(() => openByDefault(segments));
+  const autoOpened = useRef<Set<string> | null>(null);
+  if (autoOpened.current === null) autoOpened.current = new Set(openByDefault(segments));
+  useEffect(() => {
+    const seen = autoOpened.current!;
+    const add = [...openByDefault(segments)].filter((key) => !seen.has(key));
+    if (!add.length) return;
+    for (const key of add) seen.add(key);
+    setOpenSegments((current) => new Set([...current, ...add]));
+  }, [segments]);
+  const [showEarlier, setShowEarlier] = useState(false);
+  const toggleSegment = (key: string) => setOpenSegments((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  const folded = segments.filter((segment) => !openSegments.has(segment.key));
+  const hidden = new Set(showEarlier ? [] : folded.slice(0, Math.max(0, folded.length - FOLDED_SHOWN)).map((segment) => segment.key));
+  const fixed = agent.target?.mode === "existing-session";
+  const into = continuesInto(agent.followUp);
+  // "Continue here" hands the composer a conversation to go on in.
+  const [pick, setPick] = useState<{ sessionId: string; label: string; nonce: number }>();
+
+  // A jump opens the run's part and the run, then brings it into view.
+  const [focus, setFocus] = useState<{ runId: string; nonce: number }>();
+  useEffect(() => {
+    if (!jump) return;
+    const segment = segmentOfRun(segments, jump.runId);
+    if (segment) {
+      setOpenSegments((current) => current.has(segment.key) ? current : new Set([...current, segment.key]));
+      setShowEarlier(true);
+    }
+    setFocus(jump);
+    atBottom.current = false;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const target = scroller.current?.querySelector<HTMLElement>(`[data-run~="${CSS.escape(jump.runId)}"]`);
+        if (!target) return;
+        const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        target.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+        target.dataset.flash = "";
+        window.setTimeout(() => { delete target.dataset.flash; }, 1_600);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump?.nonce]);
+
+  // The day at the top of the stream, for the calendar's label.
+  const shownFrame = useRef(0);
+  const reportShownDay = () => {
+    if (!onShownDay || shownFrame.current) return;
+    shownFrame.current = requestAnimationFrame(() => {
+      shownFrame.current = 0;
+      const element = scroller.current;
+      if (!element) return;
+      const top = element.getBoundingClientRect().top + 8;
+      const sections = element.querySelectorAll<HTMLElement>(".agent-day[data-day]");
+      for (const section of sections) {
+        if (section.getBoundingClientRect().bottom > top) {
+          onShownDay(Number(section.dataset.day));
+          return;
+        }
+      }
+    });
+  };
+  useEffect(() => () => cancelAnimationFrame(shownFrame.current), []);
 
   // Read a moment after the reports are on screen.
   const newest = newestReportAt(agent);
@@ -1140,6 +1197,7 @@ export default function AgentConversation({ host, agent, live, onReview, onRun, 
       at,
       ...(files.length ? { attachments: files } : {}),
       ...(message.continuation !== "auto" ? { continuation: message.continuation } : {}),
+      ...(message.continuation === "continue" && message.sessionId ? { sessionId: message.sessionId } : {}),
     }]);
     atBottom.current = true;
     const ok = await onRun(message);
@@ -1155,7 +1213,6 @@ export default function AgentConversation({ host, agent, live, onReview, onRun, 
   return (
     <div
       className="agent-conversation"
-      role="tabpanel"
       data-color={agent.color ?? "neutral"}
       data-dragging={dragging || undefined}
       onDragEnter={(event) => {
@@ -1195,6 +1252,7 @@ export default function AgentConversation({ host, agent, live, onReview, onRun, 
         onScroll={(event) => {
           const element = event.currentTarget;
           atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+          reportShownDay();
         }}
       >
         <div className="agent-feed-column">
@@ -1206,45 +1264,32 @@ export default function AgentConversation({ host, agent, live, onReview, onRun, 
               <p>{tr("agents.feedEmptyBody")}</p>
             </div>
           )}
-          {days.map((day, index) => {
-            // A conversation that opens the day is said on the day's line.
-            const first = day.threads[0];
-            const joined = first?.opening && first.opening.kind !== "upcoming" ? first : undefined;
-            // A day of the agent's own entries, with no conversation to open or
-            // person speaking, needs no divider: each row says its day.
-            const bare = bareDay(day);
-            return (
-              <section
-                className="agent-day"
-                key={day.key}
-                aria-label={dayLabel(day.at)}
-                data-bare={bare || undefined}
-                data-join={dayJoin(day, days[index - 1], bare)}
-              >
-                {!bare && (
-                  <Divider
-                    heading
-                    day={dayLabel(day.at)}
-                    {...(joined?.opening ? { opening: joined.opening } : {})}
-                    {...(joined?.sessionId ? { sessionId: joined.sessionId } : {})}
-                    {...(joined && openSession ? { onOpenSession: openSession } : {})}
-                  />
-                )}
-                {day.threads.map((thread) => (
-                  <Thread
-                    key={thread.key}
-                    agent={agent}
-                    thread={thread}
-                    headless={thread === joined}
-                    {...(bare ? { dated: true } : {})}
-                    {...(latestReport ? { latest: latestReport } : {})}
-                    {...(openSession ? { onOpenSession: openSession } : {})}
-                    onFeedback={feedback}
-                  />
-                ))}
-              </section>
-            );
-          })}
+          {hidden.size > 0 && (
+            <button type="button" className="agent-seg-earlier" onClick={() => setShowEarlier(true)}>
+              <Icon icon={HistoryIcon} size="sm" />
+              {tr("agents.streamEarlierValue", { count: hidden.size })}
+            </button>
+          )}
+          {segments.map((segment) => hidden.has(segment.key) ? null : (
+            <SegmentView
+              key={segment.key}
+              segment={segment}
+              open={segments.length === 1 || openSegments.has(segment.key)}
+              {...(segments.length === 1 ? { headless: true } : {})}
+              ongoing={segment.live || (!!segment.sessionId && segment.sessionId === into && segment === segments.at(-1))}
+              onToggle={() => toggleSegment(segment.key)}
+              {...(!fixed && segment.sessionId && !segment.live && segment.sessionId !== into ? {
+                onContinue: () => setPick({ sessionId: segment.sessionId!, label: segment.topic ?? daySpan(segment.from, segment.to), nonce: Date.now() }),
+              } : {})}
+              {...(host ? { host } : {})}
+              agent={agent}
+              {...(latestReport ? { latest: latestReport } : {})}
+              {...(focus ? { focus } : {})}
+              {...(openSession ? { onOpenSession: openSession } : {})}
+              onFeedback={feedback}
+              onStop={onStop}
+            />
+          ))}
         </div>
       </div>
 
@@ -1296,6 +1341,7 @@ export default function AgentConversation({ host, agent, live, onReview, onRun, 
             onSend={send}
             onStop={onStop}
             files={dropped}
+            {...(pick ? { pick } : {})}
           />
         </div>
       </div>

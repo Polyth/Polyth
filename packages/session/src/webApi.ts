@@ -663,6 +663,11 @@ export interface ScheduleRunDto {
   fresh?: AgentFreshReasonDto;
   /** Files the person attached to the message that started this run. */
   attachments?: AgentRunAttachmentDto[];
+  /** Once finished: what the run produced, agent-listed first, bounded. */
+  artifacts?: AgentRunArtifactDto[];
+  /** The person closed the conversation this run went on in: the run only
+   *  wrote what the next conversation must know into the notebook. */
+  closing?: boolean;
   /** While running: the newest step the agent took, read from its session. */
   activity?: AgentRunActivityDto;
   /** Tool steps taken: so far while running, in all once finished. */
@@ -701,11 +706,29 @@ export interface AgentWakeNoteDto {
   runId?: string;
 }
 
-/** What the person asked for with a message: `auto` lets the agent judge. */
-export type AgentContinuationDto = "auto" | "continue" | "new";
-/** Why a run started a new session when it could have continued one. */
+/** What the person asked for with a message: `auto` lets the agent judge;
+ *  `continue` goes on in the current conversation (or the one named by
+ *  `sessionId`); `new` starts a new one; `close` first has the agent write
+ *  what matters from the current one into its notebook, then starts a new
+ *  one from that. */
+export type AgentContinuationDto = "auto" | "continue" | "new" | "close";
+/** Why a run started a new session when it could have continued one.
+ *  `closed`: the person closed the conversation before it. */
 export type AgentFreshReasonDto =
-  | "asked" | "idle" | "instructions-changed" | "context-full" | "compacted" | "unavailable" | "none";
+  | "asked" | "idle" | "instructions-changed" | "context-full" | "compacted" | "unavailable" | "none" | "closed";
+/** Something a run produced that the person may want to open. */
+export interface AgentRunArtifactDto {
+  kind: "file" | "link";
+  /** `file`: project-relative POSIX path; `link`: an http(s) URL. */
+  ref: string;
+  /** The agent's label for it; absent = shown by file name or URL host. */
+  title?: string;
+  /** `agent`: its report listed it; `auto`: Polyth found it (a file the run
+   *  wrote or edited, a link in its report). */
+  source: "agent" | "auto";
+  /** When the run produced it; absent = when the run finished. */
+  at?: number;
+}
 export interface AgentRunAttachmentDto {
   name: string;
   mime: string;
@@ -2042,11 +2065,12 @@ export const api = {
    *  says whether it goes on in the agent's current conversation (`auto`
    *  lets the agent judge, as `followUp` previews) or starts a new one;
    *  `attachments` are files already uploaded into the project's `_inbox/`. */
-  scheduleRun: (id: string, input?: string, options?: { continuation?: AgentContinuationDto; attachments?: AttachmentRef[] }) =>
+  scheduleRun: (id: string, input?: string, options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[] }) =>
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/run`, input || options?.attachments?.length
       ? json("POST", {
         ...(input ? { input } : {}),
         ...(options?.continuation ? { continuation: options.continuation } : {}),
+        ...(options?.continuation === "continue" && options.sessionId ? { sessionId: options.sessionId } : {}),
         ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
       })
       : { method: "POST" }),

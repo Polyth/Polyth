@@ -29,6 +29,7 @@ import {
   appendToNotebook,
   clipReport,
   headlineFrom,
+  mergeArtifacts,
   NOTEBOOK_LIMIT,
   parseAgentReport,
   type AgentNeed,
@@ -217,6 +218,12 @@ export interface ScheduleRunRecord {
   fresh?: AgentFreshReason;
   /** Files the person attached to the message that started this run. */
   attachments?: AgentRunAttachment[];
+  /** Once finished: what the run produced (see `AgentRunArtifact`),
+   *  agent-listed first, bounded. */
+  artifacts?: AgentRunArtifact[];
+  /** The person closed the conversation (session) this run went on in: the
+   *  run only wrote what the next conversation must know into the notebook. */
+  closing?: boolean;
   /** While running: the newest step the agent took, read from its session. */
   activity?: AgentRunActivity;
   /** Tool steps the run's turn took (distinct tool calls). */
@@ -277,6 +284,22 @@ export interface AgentRunAttachment {
   kind?: "file" | "image";
   /** Project-relative path of the uploaded copy (under `_inbox/`). */
   path?: string;
+}
+
+/** Something a run produced that the person may want to open. */
+export interface AgentRunArtifact {
+  kind: "file" | "link";
+  /** `file`: project-relative POSIX path, never escaping the project
+   *  (no `..`, not absolute); `link`: an http(s) URL. */
+  ref: string;
+  /** The agent's label for it; absent = shown by file name or URL host. */
+  title?: string;
+  /** `agent`: its report listed it (an `Artifact:` line); `auto`: Polyth
+   *  found it (a file the run wrote or edited, a link in its report). */
+  source: "agent" | "auto";
+  /** When the run produced it (the tool call's time); absent = when the
+   *  run finished. */
+  at?: number;
 }
 
 /** A run's newest step. `tool`: the tool and a bounded copy of its input;
@@ -377,6 +400,9 @@ export interface RunStart {
   /** Where the person's message goes, fixed when it waited for the run in
    *  progress. Absent = the run decides when it starts. */
   thread?: ThreadTarget;
+  /** This run only closes the conversation it goes on in: it writes down
+   *  what the next conversation must know and does nothing else. */
+  closing?: boolean;
   events?: AgentEvent[];
   chainDepth?: number;
 }
@@ -680,9 +706,13 @@ export function validateFallbackModels(raw: unknown): ScheduleExecutionModel[] {
 export const MAX_RUN_ATTACHMENTS = 50;
 const ATTACHMENT_MIME = /^[\w.+-]+\/[\w.+-]+$/;
 
-export const AGENT_CONTINUATIONS: readonly AgentContinuation[] = ["auto", "continue", "new"];
+export const AGENT_CONTINUATIONS: readonly AgentContinuation[] = ["auto", "continue", "new", "close"];
 export const isAgentContinuation = (value: unknown): value is AgentContinuation =>
   AGENT_CONTINUATIONS.includes(value as AgentContinuation);
+
+/** Wording for every refusal of a `continuation` value and of the resume
+ *  pair (`sessionId` only with `continue`). */
+export const CONTINUATION_VALUES = "auto, continue, new or close";
 
 /** Files the person sent with a message, rebuilt from untrusted input: only
  *  uploads in the project's `_inbox/` (file or image), with the same path
@@ -734,7 +764,7 @@ interface WaitingStart {
   messages: AgentQueuedMessage[];
 }
 
-const FRESH_REASONS: readonly AgentFreshReason[] = ["asked", "idle", "instructions-changed", "context-full", "compacted", "unavailable", "none"];
+const FRESH_REASONS: readonly AgentFreshReason[] = ["asked", "idle", "instructions-changed", "context-full", "compacted", "unavailable", "none", "closed"];
 
 /** Saved waiting messages as the page lists them; malformed ones are dropped. */
 function restoreQueued(raw: unknown): AgentQueuedMessage[] {
@@ -776,6 +806,7 @@ function restoreQueuedStart(raw: unknown): RunStart | undefined {
         sessionId: savedThread.sessionId,
         ...(typeof savedThread.key === "string" ? { key: savedThread.key } : {}),
         ...(typeof savedThread.at === "number" && Number.isFinite(savedThread.at) ? { at: savedThread.at } : {}),
+        ...(savedThread.resume === true ? { resume: true } : {}),
       }
       : FRESH_REASONS.includes(savedThread.reason as AgentFreshReason) ? { reason: savedThread.reason as AgentFreshReason } : undefined;
   const chainDepth = saved.chainDepth;
@@ -787,6 +818,7 @@ function restoreQueuedStart(raw: unknown): RunStart | undefined {
     ...(attachments.length ? { attachments } : {}),
     ...(saved.continuation === "continue" || saved.continuation === "new" ? { continuation: saved.continuation } : {}),
     ...(thread ? { thread } : {}),
+    ...(saved.closing === true ? { closing: true } : {}),
     ...(Array.isArray(events) && events.length ? { events: events as AgentEvent[] } : {}),
     ...(typeof chainDepth === "number" && Number.isSafeInteger(chainDepth) && chainDepth > 0 ? { chainDepth } : {}),
   };
@@ -821,6 +853,9 @@ export interface ScheduleRunSettlement {
   /** 1-based backup the run moved to while it ran. */
   backup?: number;
   timeline?: AgentRunMoment[];
+  /** What the run produced besides its report: the files its turn wrote or
+   *  edited and the links its final words point at (`source: "auto"`). */
+  artifacts?: AgentRunArtifact[];
   /** See the run record's fields of the same names. */
   cause?: AgentRunCause;
   resumed?: number;
@@ -934,8 +969,20 @@ export interface ScheduleService {
    *  an agent bound to a chosen session (invalid-input), a message that would
    *  join a loop's waiting one-off version (conflict), one the waiting run
    *  could not carry whole (payload-too-large), and a wake without the
-   *  person's words while stopped (unavailable). */
-  runNow(id: string, opts?: { input?: string; attachments?: unknown[]; continuation?: AgentContinuation }): Promise<ScheduleTask>;
+   *  person's words while stopped (unavailable). `sessionId` resumes exactly
+   *  that conversation; it is accepted only with `continue`, never for an
+   *  agent bound to a chosen session (invalid-input). The caller checks that
+   *  the session is one of the agent's own (see the run route). */
+  runNow(id: string, opts?: { input?: string; attachments?: unknown[]; continuation?: AgentContinuation; sessionId?: string }): Promise<ScheduleTask>;
+  /** Close `sessionId`, the agent's current conversation, and start a new one
+   *  for the person's message in a single step under the agent's message
+   *  lock. A closing run goes into that session (`closing: true`, no person
+   *  input); the person's words are saved as the durable waiting start whose
+   *  fixed target is a new session (`fresh: "closed"`), and it runs once the
+   *  closing run settles, whatever its outcome. Refuses `busy` while a run
+   *  works or a start already waits, `invalid-input` for an agent bound to a
+   *  chosen session, and the usual refusals of `runNow`. */
+  closeConversation(id: string, opts: { sessionId: string; input?: string; attachments?: unknown[] }): Promise<ScheduleTask>;
   /** Offer a Polyth event to every agent whose event wake matches it. */
   dispatchEvent(event: AgentEvent): void;
   /** Agent (and chain depth) whose run owns `sessionId`, if any. `trigger`
@@ -1691,12 +1738,18 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     else delete rec.setAside;
   };
 
-  /** A run's final message, as its record keeps it. The report line and
-   *  notes are protocol, not prose: they are kept apart. */
+  /** A run's final message, as its record keeps it. The report line, notes
+   *  and listed artifacts are protocol, not prose: they are kept apart. */
   const applyReport = (task: ScheduleTask, rec: ScheduleRunRecord, text: string, ok: boolean): void => {
     const report = parseAgentReport(text);
     if (report.body) rec.summary = clipReport(report.body, SUMMARY_LIMIT);
     else delete rec.summary;
+    // The report owns what the agent listed; what Polyth found in the run
+    // (an earlier settlement, before a late report) stays behind it.
+    const found = (rec.artifacts ?? []).filter((artifact) => artifact.source === "auto");
+    const artifacts = mergeArtifacts(report.artifacts, found);
+    if (artifacts.length) rec.artifacts = artifacts;
+    else delete rec.artifacts;
     const signal = report.signal ?? (ok ? "update" : undefined);
     if (signal) rec.signal = signal;
     else delete rec.signal;
@@ -1750,6 +1803,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (result.cost !== undefined) rec.cost = result.cost;
     if (result.backup) rec.backup = result.backup;
     if (result.timeline?.length) rec.timeline = result.timeline;
+    if (result.artifacts?.length) {
+      // Agent-listed first, then what the turn wrote, then the links it gave.
+      const artifacts = mergeArtifacts(rec.artifacts ?? [], result.artifacts);
+      if (artifacts.length) rec.artifacts = artifacts;
+    }
     if (result.stopped) rec.stopped = true;
     if (result.resumed) rec.resumed = result.resumed;
     if (result.steered) rec.steered = true;
@@ -1930,7 +1988,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     dequeued = false,
   ): { admitted: Promise<void>; settled: Promise<void> } => {
     const runId = randomUUID();
-    const { trigger, late, input, note, attachments, continuation, thread, events, chainDepth } = start;
+    const { trigger, late, input, note, attachments, continuation, thread, events, chainDepth, closing } = start;
     // Mark before running so a slow runner can never double-fire. An event
     // wake leaves the schedule's own clock alone; a beat moves only its own.
     if (trigger === "heartbeat") {
@@ -1954,6 +2012,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       ...(attachments?.length ? { attachments: attachmentSummary(attachments) } : {}),
       ...(events?.length ? { events: events.map(describeEvent), marks: eventMarks(events) } : {}),
       ...(chainDepth ? { chainDepth } : {}),
+      ...(closing ? { closing: true } : {}),
     };
     const wake: AgentWake = {
       trigger,
@@ -1965,6 +2024,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       ...(continuation ? { continuation } : {}),
       ...(thread ? { thread } : {}),
       ...(events?.length ? { events } : {}),
+      ...(closing ? { closing: true } : {}),
     };
     // Requests set aside for the next wake: the next wake that is not a
     // conversation with the person carries them; such a conversation is only
@@ -2196,51 +2256,55 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   /** The person's message runs now, or waits for the run in progress. One
    *  message at a time per agent, so each sees where the one before went.
    *  Where a waiting message goes is fixed when it queues (what the page
-   *  promised), and it is saved with the task until its run is recorded. */
+   *  promised), and it is saved with the task until its run is recorded.
+   *  `sendPersonal` is this under the agent's message lock; the close flow
+   *  runs it inside the same lock, after the closing run it waits behind. */
+  const sendPersonalOp = async (task: ScheduleTask, executable: ScheduleTask, start: RunStart): Promise<void> => {
+    const gen = generation;
+    // Stopped, restarting, or a saved start nobody waits on yet (before
+    // the first start()): nothing runs ahead of it. The message joins the
+    // saved start, which start() sends once the run before it has ended.
+    if (paused() || (task.queuedStart && !queuedNext.has(task.id))) {
+      const saved = task.queuedStart;
+      const joined = saved ? joinStart(saved, start) : start;
+      const thread = start.thread ?? (saved?.thread && !start.continuation ? saved.thread : await decideThread(task, joined));
+      keepWaiting(task, { ...joined, ...(thread ? { thread } : {}) }, [...messagesOf(task), queuedMessage(start)]);
+      if (phase === "running") resumeWaiting(task);
+      return;
+    }
+    if (!running.get(task.id)) {
+      const run = execute(task, executable, start);
+      track(task.id, run.settled);
+      await admittedOrLate(run.admitted);
+      return;
+    }
+    const waiting = queuedNext.get(task.id);
+    if (waiting && waiting.executable !== executable) {
+      throw err("A one-off run of this loop's file version waits for the run in progress. Send your message once it has started.", "conflict");
+    }
+    const joined = waiting ? joinStart(waiting.start, start) : start;
+    const entry: WaitingStart = waiting ?? { start, executable, messages: [] };
+    // Seen by scheduled wakes, and by a stop(), as the person's while the
+    // decision below is read.
+    entry.start = joined;
+    if (!waiting) queuedNext.set(task.id, entry);
+    const kept = waiting && personal(waiting.start) ? waiting.start.thread : undefined;
+    const thread = start.thread ?? (kept && !start.continuation ? kept : await decideThread(task, joined));
+    entry.start = { ...joined, ...(thread ? { thread } : {}) };
+    entry.messages = [...entry.messages, queuedMessage(start)];
+    if (entry.executable === task) keepWaiting(task, entry.start, entry.messages);
+    else save();
+    if (gen !== generation) {
+      // Stopped meanwhile: the saved start waits for start(), or now if
+      // that already ran.
+      if (phase === "running") resumeWaiting(task);
+      return;
+    }
+    if (!waiting) waitBehind(task, entry);
+  };
+
   const sendPersonal = (task: ScheduleTask, executable: ScheduleTask, start: RunStart): Promise<void> =>
-    serially(task.id, async () => {
-      const gen = generation;
-      // Stopped, restarting, or a saved start nobody waits on yet (before
-      // the first start()): nothing runs ahead of it. The message joins the
-      // saved start, which start() sends once the run before it has ended.
-      if (paused() || (task.queuedStart && !queuedNext.has(task.id))) {
-        const saved = task.queuedStart;
-        const joined = saved ? joinStart(saved, start) : start;
-        const thread = saved?.thread && !start.continuation ? saved.thread : await decideThread(task, joined);
-        keepWaiting(task, { ...joined, ...(thread ? { thread } : {}) }, [...messagesOf(task), queuedMessage(start)]);
-        if (phase === "running") resumeWaiting(task);
-        return;
-      }
-      if (!running.get(task.id)) {
-        const run = execute(task, executable, start);
-        track(task.id, run.settled);
-        await admittedOrLate(run.admitted);
-        return;
-      }
-      const waiting = queuedNext.get(task.id);
-      if (waiting && waiting.executable !== executable) {
-        throw err("A one-off run of this loop's file version waits for the run in progress. Send your message once it has started.", "conflict");
-      }
-      const joined = waiting ? joinStart(waiting.start, start) : start;
-      const entry: WaitingStart = waiting ?? { start, executable, messages: [] };
-      // Seen by scheduled wakes, and by a stop(), as the person's while the
-      // decision below is read.
-      entry.start = joined;
-      if (!waiting) queuedNext.set(task.id, entry);
-      const kept = waiting && personal(waiting.start) ? waiting.start.thread : undefined;
-      const thread = kept && !start.continuation ? kept : await decideThread(task, joined);
-      entry.start = { ...joined, ...(thread ? { thread } : {}) };
-      entry.messages = [...entry.messages, queuedMessage(start)];
-      if (entry.executable === task) keepWaiting(task, entry.start, entry.messages);
-      else save();
-      if (gen !== generation) {
-        // Stopped meanwhile: the saved start waits for start(), or now if
-        // that already ran.
-        if (phase === "running") resumeWaiting(task);
-        return;
-      }
-      if (!waiting) waitBehind(task, entry);
-    });
+    serially(task.id, () => sendPersonalOp(task, executable, start));
 
   /** Fire honoring the overlap policy (default: skip while a run is active).
    * Resolves at admission; a run's own settlement never blocks the tick. */
@@ -2858,9 +2922,14 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       const input = runOpts?.input?.trim().slice(0, INPUT_LIMIT);
       const attachments = validateRunAttachments(runOpts?.attachments);
       const continuation = runOpts?.continuation;
-      if (continuation !== undefined && !isAgentContinuation(continuation)) throw err("continuation must be auto, continue or new");
-      if (continuation === "new" && targetModeOf(t) === "existing-session") {
-        throw err("This agent always works in the session chosen for it, so a message cannot start a new conversation.");
+      if (continuation !== undefined && !isAgentContinuation(continuation)) throw err(`continuation must be ${CONTINUATION_VALUES}`);
+      // An explicit session is the person resuming a conversation: only with
+      // `continue`, and never for an agent bound to a chosen session.
+      const chosen = typeof runOpts?.sessionId === "string" && runOpts.sessionId ? runOpts.sessionId : undefined;
+      if (runOpts?.sessionId !== undefined && !chosen) throw err("sessionId must be a session id");
+      if (chosen && continuation !== "continue") throw err("sessionId is only accepted with continuation continue");
+      if ((continuation === "new" || continuation === "close" || chosen) && targetModeOf(t) === "existing-session") {
+        throw err("This agent always works in the session chosen for it, so a message cannot start or close a new conversation.");
       }
       await fire(t, t, {
         trigger: "manual",
@@ -2868,8 +2937,52 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         ...(attachments.length ? { attachments } : {}),
         // `auto` is the default, not a choice: it never overrides one.
         ...(continuation && continuation !== "auto" ? { continuation } : {}),
+        ...(chosen ? { thread: { sessionId: chosen, resume: true } } : {}),
       });
       return t;
+    },
+    async closeConversation(id, closeOpts) {
+      const t = mustGet(id);
+      if (t.source === "loop-file" && t.trustState !== "trusted-current-version") {
+        throw err("this repository-managed loop version is blocked pending trust", "content-trust-required");
+      }
+      const input = closeOpts.input?.trim().slice(0, INPUT_LIMIT);
+      const attachments = validateRunAttachments(closeOpts.attachments);
+      if (targetModeOf(t) === "existing-session") {
+        throw err("This agent always works in the session chosen for it, so its conversation cannot be closed.");
+      }
+      return serially(t.id, async () => {
+        if (paused()) throw err("Agents are not running right now (Polyth is stopping or restarting them). Try again in a moment.", "unavailable");
+        // One conversation at a time: a closing run must not land beside a
+        // run in progress, and the message must not overtake a waiting start.
+        if (running.get(t.id) || queuedNext.has(t.id) || t.queuedStart) {
+          throw err("The agent is working or a message already waits for it. Try again once it has started.", "busy");
+        }
+        if (!closeOpts.sessionId) throw err("There is no conversation to close");
+        // The closing run is the only run the person gets here, and the
+        // message waits behind it: started directly, not through the
+        // overlap policy, which could skip it.
+        const closing = execute(t, t, {
+          trigger: "manual",
+          closing: true,
+          thread: { sessionId: closeOpts.sessionId, resume: true },
+        });
+        track(t.id, closing.settled);
+        await admittedOrLate(closing.admitted);
+        // Nothing to carry (a close on its own): the closing run is the only
+        // thing that starts.
+        if (!input && !attachments.length) return t;
+        // The person's message: a durable waiting start whose target is a new
+        // conversation with the reason "closed". sendPersonalOp joins the
+        // queue behind the closing run (or starts it if that already ended).
+        await sendPersonalOp(t, t, {
+          trigger: "manual",
+          ...(input ? { input } : {}),
+          ...(attachments.length ? { attachments } : {}),
+          thread: { reason: "closed" },
+        });
+        return t;
+      });
     },
     async tick() {
       // Stopped: due runs fire after start(); their clocks did not move.

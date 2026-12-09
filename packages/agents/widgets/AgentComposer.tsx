@@ -19,13 +19,15 @@ import { isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, uploadInbo
 import AttachmentPills from "../../../apps/web/src/components/AttachmentPills.tsx";
 import ImageSizePrompt, { useImageSizeChoice } from "../../../apps/web/src/components/ImageSizePrompt.tsx";
 import {
-  AttachmentIcon, ChevronDownIcon, ClockIcon, Icon, IconButton, Menu, NewChatIcon, QueueSendIcon, ReplyIcon, SendIcon,
+  AttachmentIcon, ChevronDownIcon, ClockIcon, HistoryIcon, Icon, IconButton, Menu, NewChatIcon, NotebookIcon, QueueSendIcon,
+  ReplyIcon, SendIcon,
   Spinner, StopIcon, Textarea, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
 // The box takes no more than the agent keeps, so what was sent is what the
 // run shows.
 import { AGENT_INPUT_LIMIT } from "../src/agentThread.ts";
-import { continuesInto } from "./agentThreads.ts";
+import { agentConversations, continuesInto } from "./agentThreads.ts";
+import { daySpan } from "./agentDates.ts";
 
 // ---- the kept draft ----------------------------------------------------------
 // Presentation only: the unsent words for each agent, on this device.
@@ -111,18 +113,32 @@ const REASON_KEYS: Partial<Record<string, Parameters<typeof tr>[0]>> = {
   compacted: "agents.freshCompacted",
   unavailable: "agents.freshUnavailable",
   asked: "agents.freshAsked",
+  closed: "agents.freshClosed",
 };
 
+/** A conversation's name on the chip and in the menu, kept short. */
+const clip = (text: string, max = 32): string => text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+/** An older conversation the person chose to go back to. */
+export interface ChosenConversation { sessionId: string; label: string }
+
 /** The quiet chip under the editor: where the message goes, and the menu to
- *  send it the other way, or to keep it for the agent's next wake. */
-function ThreadChip({ agent, continuation, later, files, onChange, onLater }: {
+ *  send it elsewhere: on in the current conversation, a new one, closing the
+ *  current one first (the agent sums it up into its notebook), the agent's
+ *  next wake, or back into an older conversation. */
+function ThreadChip({ agent, continuation, chosen, later, files, running, onChange, onChoose, onLater }: {
   agent: ScheduleTaskDto;
   continuation: AgentContinuationDto;
+  /** An older conversation the message goes back to. */
+  chosen: ChosenConversation | null;
   /** The message is set aside for the next wake instead of sent now. */
   later: boolean;
   /** Files are attached: they go with a message now, never later. */
   files: boolean;
+  /** A run works now: closing waits for nothing, so it is not offered. */
+  running: boolean;
   onChange: (next: AgentContinuationDto) => void;
+  onChoose: (conversation: ChosenConversation) => void;
   onLater: () => void;
 }) {
   // The chip changes by itself only when the follow-up window lapses.
@@ -141,12 +157,21 @@ function ThreadChip({ agent, continuation, later, files, onChange, onLater }: {
   // An agent that works in one chosen chat has nowhere else to go now.
   const fixed = agent.target?.mode === "existing-session";
   const when = choice.at ? exchangeLabel(choice.at, now) : "";
+  const conversations = agentConversations(agent, 50);
+  const currentId = agent.followUp?.sessionId;
+  const current = conversations.find((conversation) => conversation.sessionId === currentId);
+  const currentName = current?.topic ? clip(current.topic) : "";
+  const older = conversations.filter((conversation) => conversation.sessionId !== currentId && !conversation.live);
+  const closing = !later && !chosen && continuation === "close";
   const label = later ? tr("agents.threadNextWake")
     : fixed ? tr("agents.threadNow")
-      : choice.target === "continue"
-        ? (rolling || !when ? tr("agents.threadContinues") : tr("agents.threadContinuesValue", { time: when }))
-        : tr("agents.threadNew");
-  const why = !later && !fixed && choice.target === "new" && choice.reason && REASON_KEYS[choice.reason] ? tr(REASON_KEYS[choice.reason]!) : "";
+      : chosen ? tr("agents.threadIntoValue", { name: clip(chosen.label, 24) })
+        : closing ? tr("agents.threadClosing")
+          : choice.target === "continue"
+            ? (currentName ? tr("agents.threadIntoValue", { name: clip(currentName, 24) })
+              : rolling || !when ? tr("agents.threadContinues") : tr("agents.threadContinuesValue", { time: when }))
+            : tr("agents.threadNew");
+  const why = !later && !fixed && !chosen && !closing && choice.target === "new" && choice.reason && REASON_KEYS[choice.reason] ? tr(REASON_KEYS[choice.reason]!) : "";
   const nextWake: MenuEntry = {
     id: "next-wake",
     kind: "radio",
@@ -156,6 +181,17 @@ function ThreadChip({ agent, continuation, later, files, onChange, onLater }: {
     label: tr("agents.threadNextWakeAction"),
     detail: files ? tr("agents.threadNextWakeNoFiles") : tr("agents.threadNextWakeDetail"),
     onSelect: onLater,
+  };
+  const olderEntry = (conversation: (typeof older)[number]): MenuEntry => {
+    const name = conversation.topic ? clip(conversation.topic, 40) : daySpan(conversation.startedAt, conversation.lastAt);
+    return {
+      id: `older-${conversation.sessionId}`,
+      kind: "radio",
+      checked: !later && chosen?.sessionId === conversation.sessionId,
+      label: name,
+      detail: daySpan(conversation.startedAt, conversation.lastAt),
+      onSelect: () => onChoose({ sessionId: conversation.sessionId, label: conversation.topic ?? name }),
+    };
   };
   const entries: MenuEntry[] = fixed ? [
     {
@@ -169,28 +205,52 @@ function ThreadChip({ agent, continuation, later, files, onChange, onLater }: {
     },
     nextWake,
   ] : [
+    { heading: tr("agents.threadMenu") },
     {
       id: "continue",
       kind: "radio",
-      checked: !later && choice.target === "continue",
+      checked: !later && !chosen && !closing && choice.target === "continue",
       disabled: !choice.canContinue,
       icon: ReplyIcon,
-      label: rolling || !when ? tr("agents.threadContinueAction") : tr("agents.threadContinueActionValue", { time: when }),
+      label: currentName ? tr("agents.threadContinueNamedValue", { name: currentName })
+        : rolling || !when ? tr("agents.threadContinueAction") : tr("agents.threadContinueActionValue", { time: when }),
       detail: choice.canContinue ? tr("agents.threadContinueDetail") : why || tr("agents.threadNothingToContinue"),
       onSelect: () => onChange("continue"),
     },
     {
       id: "new",
       kind: "radio",
-      checked: !later && choice.target === "new",
+      checked: !later && !chosen && !closing && choice.target === "new",
       icon: NewChatIcon,
       label: tr("agents.threadNewAction"),
       detail: tr("agents.threadNewDetail"),
       onSelect: () => onChange("new"),
     },
+    ...(currentId ? [{
+      id: "close",
+      kind: "radio",
+      checked: closing,
+      disabled: running,
+      icon: NotebookIcon,
+      label: currentName ? tr("agents.threadCloseNamedValue", { name: currentName }) : tr("agents.threadCloseAction"),
+      detail: running ? tr("agents.threadCloseBusy") : tr("agents.threadCloseDetail"),
+      onSelect: () => onChange("close"),
+    } satisfies MenuEntry] : []),
     nextWake,
+    ...(older.length ? [
+      "separator" as const,
+      { heading: tr("agents.threadBackTo") },
+      ...older.slice(0, 3).map(olderEntry),
+      ...(older.length > 3 ? [{
+        id: "older-all",
+        icon: HistoryIcon,
+        label: tr("agents.threadAllConversations"),
+        entries: older.slice(3).map(olderEntry),
+        onSelect: () => {},
+      } satisfies MenuEntry] : []),
+    ] : []),
   ];
-  const icon = later ? ClockIcon : fixed || choice.target === "continue" ? ReplyIcon : NewChatIcon;
+  const icon = later ? ClockIcon : closing ? NotebookIcon : fixed || chosen || choice.target === "continue" ? ReplyIcon : NewChatIcon;
   return (
     <Menu label={tr("agents.threadMenu")} title={tr("agents.threadMenu")} align="start" entries={entries}>
       {(trigger) => (
@@ -198,7 +258,7 @@ function ThreadChip({ agent, continuation, later, files, onChange, onLater }: {
           {...trigger}
           type="button"
           className="config-chip agent-thread-chip"
-          data-target={later ? "next-wake" : fixed ? "continue" : choice.target}
+          data-target={later ? "next-wake" : fixed || chosen ? "continue" : closing ? "close" : choice.target}
           title={why ? `${label} · ${why}` : label}
         >
           <span className="config-chip-icon" aria-hidden="true">
@@ -218,6 +278,8 @@ export interface AgentMessage {
   text: string;
   attachments: AttachmentRef[];
   continuation: AgentContinuationDto;
+  /** With `continue`: the older conversation the person chose. */
+  sessionId?: string;
   /** Set aside for the agent's next wake: nothing runs now. */
   later?: boolean;
 }
@@ -227,7 +289,7 @@ export interface DroppedFiles { batch: number; agentId: string; files: File[] }
 
 /** One agent's composer. The page keys it by agent, so nothing typed,
  *  attached or in flight carries over to another agent. */
-export default function AgentComposer({ agent, name, placeholder, disabled, running, onSend, onStop, files }: {
+export default function AgentComposer({ agent, name, placeholder, disabled, running, onSend, onStop, files, pick }: {
   agent: ScheduleTaskDto;
   name: string;
   placeholder: string;
@@ -239,6 +301,8 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
   onStop: () => Promise<void>;
   /** Files dropped on the conversation, handed in by the page. */
   files?: DroppedFiles | null;
+  /** "Continue here" on a conversation in the stream: the next message goes there. */
+  pick?: ChosenConversation & { nonce: number };
 }) {
   const phone = useShellMode() === "phone";
   const settings = useStore((state) => state.settings);
@@ -246,6 +310,7 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
   const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
   const [uploading, setUploading] = useState(0);
   const [continuation, setContinuation] = useState<AgentContinuationDto>("auto");
+  const [chosen, setChosen] = useState<ChosenConversation | null>(null);
   const [later, setLater] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -294,6 +359,16 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files]);
 
+  const picked = useRef<number | null>(pick?.nonce ?? null);
+  useEffect(() => {
+    if (!pick || picked.current === pick.nonce) return;
+    picked.current = pick.nonce;
+    setLater(false);
+    setContinuation("continue");
+    setChosen({ sessionId: pick.sessionId, label: pick.label });
+    field.current?.focus();
+  }, [pick]);
+
   // What waits for the next wake is words only: files go with a message now.
   const empty = later ? !text.trim() : !text.trim() && attachments.length === 0;
   const submit = async (): Promise<void> => {
@@ -302,9 +377,11 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
     const message: AgentMessage = {
       text: text.trim().slice(0, AGENT_INPUT_LIMIT).trimEnd(),
       attachments,
-      continuation,
+      continuation: chosen ? "continue" : continuation,
+      ...(chosen && !later ? { sessionId: chosen.sessionId } : {}),
       ...(later ? { later: true } : {}),
     };
+    const chosenBefore = chosen;
     const target = agent.id;
     // The feed shows the words from this moment while the server admits the
     // run, so the box empties now. A refused message comes back ahead of
@@ -313,6 +390,7 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
     setText("");
     setAttachments([]);
     setContinuation("auto");
+    setChosen(null);
     setLater(false);
     setSending(true);
     const ahead = (current: string) => current.trim() ? `${message.text}\n\n${current}` : message.text;
@@ -322,6 +400,7 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
         setText(ahead);
         setAttachments((current) => [...message.attachments, ...current].slice(0, MAX_PENDING_ATTACHMENTS));
         setContinuation(message.continuation);
+        setChosen(chosenBefore);
         setLater(!!message.later);
       } else if (message.text) {
         writeAgentDraft(target, ahead(readAgentDraft(target)));
@@ -455,10 +534,13 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
         <ThreadChip
           agent={agent}
           continuation={continuation}
+          chosen={chosen}
           later={later}
           files={attachments.length + uploading > 0}
-          onChange={(next) => { setLater(false); setContinuation(next); }}
-          onLater={() => setLater(true)}
+          running={running}
+          onChange={(next) => { setLater(false); setChosen(null); setContinuation(next); }}
+          onChoose={(conversation) => { setLater(false); setContinuation("continue"); setChosen(conversation); }}
+          onLater={() => { setChosen(null); setLater(true); }}
         />
         <span className="agent-composer-actions">
           {running && (

@@ -352,10 +352,10 @@ test("the composer says the message goes on in the conversation, and sends a new
   await act(async () => { await delay(30); });
   const chip = () => view.container.querySelector<HTMLButtonElement>(".agent-thread-chip")!;
   assert.equal(chip().dataset.target, "continue");
-  assert.match(chip().textContent ?? "", /Continues from \d\d:\d\d/);
-  assert.ok(view.container.querySelector('.agent-thread[data-opening="start"]'), "the answered alert opens a conversation");
-  assert.match(view.container.querySelector('.agent-day .agent-divider[data-opening="start"]')?.textContent ?? "", /new conversation/,
-    "a conversation that opens the day is said on the day's line");
+  assert.match(chip().textContent ?? "", /Into “Disk 91%”/, "the chip names the conversation it continues into");
+  const streamSegment = view.container.querySelector(".agent-seg")!;
+  assert.equal(streamSegment.hasAttribute("data-loose"), false, "the answered alert opens a conversation, not a lone wake");
+  assert.ok(streamSegment.querySelector(".agent-you"), "and the person's words are in it");
 
   await act(async () => { chip().click(); await delay(10); });
   const fresh = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((item) => /Start a new conversation/.test(item.textContent ?? ""))!;
@@ -489,6 +489,7 @@ test("a wake script's note says what woke the agent; it never speaks as the pers
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(30); });
   assert.equal(view.container.querySelectorAll(".agent-you").length, 0);
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".agent-run-work-toggle")!.click(); await delay(10); });
   assert.equal(view.container.querySelector(".agent-report-wake-note")?.textContent, "Wake script: db-2 disk at 93%");
   // The raw event lines are the run's prompt: they stay in its session.
   assert.ok(!view.container.textContent?.includes("Monitoring: memory-high"), "no raw event line in the report");
@@ -537,8 +538,9 @@ test("while the agent works, its step shows at the end of its conversation, a me
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(30); });
-  const liveTurn = view.container.querySelector('.agent-thread[data-live] .agent-live')!;
-  assert.ok(liveTurn, "the run at work closes its conversation");
+  const liveTurn = view.container.querySelector(".agent-seg .agent-day .agent-live")!;
+  assert.ok(liveTurn, "the run at work shows in its conversation");
+  assert.equal(liveTurn.parentElement!.lastElementChild, liveTurn, "the run at work closes its conversation");
   assert.ok(liveTurn.querySelector('.agent-mark[data-working]'), "its glyph has the travelling arc");
   assert.match(liveTurn.textContent ?? "", /Steps: 4/);
   assert.match(liveTurn.querySelector(".agent-live-line")?.textContent ?? "", /journalctl|Shell/, "the step reads as the chat's live line");
@@ -581,23 +583,26 @@ test("nights read as one row each; the newest report says when and how long, and
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(30); });
   const feed = view.container.querySelector(".agent-feed")!;
-  assert.equal(feed.querySelectorAll(".agent-divider").length, 0, "days of the agent's own rows need no divider");
-  assert.deepEqual([...feed.querySelectorAll(".agent-day")].map((day) => day.getAttribute("data-join")), [null, "row", null],
-    "a night's row stacks under the night before, with no air of a new day; the day that opens a report keeps it");
+  const dayHeadings = [...feed.querySelectorAll(".agent-day")].map((day) => day.querySelector(".agent-day-label")!.textContent);
+  assert.equal(dayHeadings.length, 3, "each night is a labelled day of the stream");
+  assert.ok(dayHeadings.every(Boolean), "every day says which day it is");
 
   const quiet = feed.querySelector(".agent-quiet")!;
-  assert.ok(quiet.querySelector('.agent-tone[data-tone="quiet"]'), "a quiet night has a ring");
+  assert.ok(quiet.querySelector(".agent-run-icon"), "a quiet night has its quiet mark");
   assert.equal(quiet.querySelector(".agent-quiet-label")!.textContent, "Nothing new");
-  const alert = feed.querySelector('.agent-report[data-compact="line"]')!;
-  assert.ok(alert.querySelector('.agent-tone[data-tone="alert"]'), "an alert has a red dot");
-  assert.doesNotMatch(alert.querySelector(".agent-row-when")!.textContent ?? "", /:/, "an earlier night says its day, not its time");
-  assert.equal(alert.querySelector(".agent-row-length")!.textContent, "2 min");
-  assert.match(alert.querySelector(".agent-report-line-title")!.textContent ?? "", /^Needs attention: Apple agreement expired$/,
+  const alert = feed.querySelector('.agent-report[data-tone="alert"]')!;
+  assert.equal(alert.querySelector(".agent-run-row")!.getAttribute("aria-expanded"), "false",
+    "a report read before, with newer ones after it, is one line");
+  assert.doesNotMatch(alert.closest(".agent-day")!.querySelector(".agent-day-label")!.textContent ?? "", /^Today$/,
+    "an earlier night says its day on the day's line");
+  assert.match(alert.querySelector(".agent-run-text")!.textContent ?? "", /^Needs attention: Apple agreement expired$/,
     "the alert says so in words too");
 
   const latest = feed.querySelector('.agent-report[data-latest]')!;
-  assert.match(latest.querySelector(".agent-report-when")!.textContent ?? "", /^(Today|Yesterday) · .+ · 58 min$/);
-  assert.equal(latest.querySelector(".agent-report-headline")!.textContent, "devel fixed; 2 PRs merged");
+  assert.match(latest.querySelector(".agent-run-when")!.textContent ?? "", /^\d{1,2}:\d\d\s?(AM|PM)?\s?–\s?\d{1,2}:\d\d/,
+    "the newest report says from when to when it ran");
+  assert.match(latest.querySelector(".agent-run-work-toggle")!.textContent ?? "", /58 min/, "and how long it worked");
+  assert.equal(latest.querySelector(".agent-run-headline")!.textContent, "devel fixed; 2 PRs merged");
   // What waits for the person is listed once, above the conversation, with
   // the way to do it; the report keeps only the record of what it asked.
   const attention = view.container.querySelector(".agent-attention")!;
@@ -629,18 +634,16 @@ test("nights read as one row each; the newest report says when and how long, and
   );
   assert.equal(latest.querySelector('.agent-need[data-done="user"]')?.textContent, "Rotate the deploy keyDone");
 
-  // The words act like the foot's links for a pointer: the headline opens the
-  // run's session, the opening paragraph reads on into the full report.
-  await act(async () => { latest.querySelector<HTMLElement>(".agent-report-headline")!.click(); });
-  assert.deepEqual(sessions, ["s-3"], "the headline opens the run's session");
-  const lead = latest.querySelector<HTMLElement>(".agent-report-lead[data-action]")!;
-  await act(async () => { (lead.querySelector("p") ?? lead).click(); });
-  assert.equal(buttonNamed(latest, "Show less")?.getAttribute("aria-expanded"), "true", "a click on the words opens the full report");
-  assert.equal(latest.querySelector(".agent-report-lead[data-action]"), null, "an open report's words are only words");
-  await act(async () => { lead.click(); });
-  assert.ok(buttonNamed(latest, "Show less"), "a click on them never closes it again");
-  await act(async () => { buttonNamed(latest, "Show less")!.click(); await delay(500); });
-  await act(async () => { buttonNamed(latest, "Full report")!.click(); });
+  // The open card leads to the run's whole session; its words are whole
+  // there, and how it went folds under its own line.
+  await act(async () => { latest.querySelector<HTMLElement>(".agent-report-session")!.click(); });
+  assert.deepEqual(sessions, ["s-3"], "the report opens the run's session");
+  assert.match(latest.querySelector(".agent-report-body")!.textContent ?? "", /Security is clear and devel is green\./,
+    "the open report's words are all there");
+  await act(async () => {
+    latest.querySelector<HTMLButtonElement>(".agent-run-work-toggle")!.click();
+    await delay(10);
+  });
   const steps = latest.querySelector(".agent-steps")!;
   assert.match(steps.textContent ?? "", /CI on devel is red\./);
   assert.match(steps.querySelector('li[data-kind="wait"]')!.textContent ?? "", /Waited 21 min · CI on devel/);

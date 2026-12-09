@@ -57,6 +57,7 @@ import {
   type AgentEvent,
   type AgentEventTrigger,
   isAgentContinuation,
+  CONTINUATION_VALUES,
   rollingKeyOf,
   scanLoopsDir,
   harnessSignInRefusal,
@@ -352,6 +353,7 @@ export async function chooseThread(
   let continuation = input.continuation;
   let run: ScheduleRunRecord | undefined;
   let candidate: AgentThreadChoice["candidate"];
+  let resume = false;
   if (mode === "rolling") {
     if (task.lastSessionId) {
       const last = task.history?.find((record) => record.sessionId === task.lastSessionId && record.status !== "skipped");
@@ -372,6 +374,8 @@ export async function chooseThread(
     };
     // The follow-up window was judged when the message queued, not now.
     continuation = "continue";
+    // The person chose this exact session (resuming an older conversation).
+    resume = fixed.resume === true;
   } else if (input.personal) {
     // Only the person's words follow up a fresh agent's run; nothing else reads a session.
     run = followUpRun(task.history?.filter((record) => record.runId !== input.excludeRunId));
@@ -389,6 +393,7 @@ export async function chooseThread(
     // Rolling-only settings: a fresh agent never rotates or compacts by them.
     ...(mode === "rolling" && task.rotateAt !== undefined ? { rotateAt: task.rotateAt } : {}),
     ...(mode === "rolling" && task.whenFull ? { whenFull: task.whenFull } : {}),
+    ...(resume ? { resume: true } : {}),
   });
   return { decision, currentKey, ...(candidate ? { candidate } : {}), ...(run ? { run } : {}) };
 }
@@ -939,24 +944,59 @@ export function scheduleRoutes(deps: {
       }
       const continuation = input.continuation ?? undefined;
       if (continuation !== undefined && !isAgentContinuation(continuation)) {
-        json(400, { error: "invalid-input", message: "continuation must be auto, continue or new" });
+        json(400, { error: "invalid-input", message: `continuation must be ${CONTINUATION_VALUES}` });
         return true;
       }
-      if (continuation === "new" && contextModeOf(task) === "existing-session") {
-        json(400, { error: "invalid-input", message: "This agent always works in the session chosen for it, so a message cannot start a new conversation." });
+      // Resuming: an explicit session, and only with `continue`.
+      const rawSession = input.sessionId;
+      if (rawSession !== undefined && (typeof rawSession !== "string" || !rawSession.trim() || continuation !== "continue")) {
+        json(400, { error: "invalid-input", message: "sessionId is only accepted with continuation continue" });
         return true;
+      }
+      const chosen = typeof rawSession === "string" ? rawSession.trim() : undefined;
+      if ((continuation === "new" || continuation === "close" || chosen) && contextModeOf(task) === "existing-session") {
+        json(400, { error: "invalid-input", message: "This agent always works in the session chosen for it, so a message cannot start or close a new conversation." });
+        return true;
+      }
+      // An unknown, foreign and unhealthy session are one answer: the page
+      // must not learn whether another agent's or another project's ids exist.
+      if (chosen) {
+        const own = (task.history ?? []).some((record) => record.sessionId === chosen);
+        const session = own ? await sessionOf(task, chosen).catch(() => undefined) : undefined;
+        if (!session || session.status === "archived" || session.purpose !== AGENT_SESSION_PURPOSE) {
+          json(409, { error: "conversation-unavailable" });
+          return true;
+        }
       }
       let updated: ScheduleTask;
       try {
-        updated = await deps.schedule.runNow(id, {
-          ...(text ? { input: text } : {}),
-          ...(attachments.length ? { attachments } : {}),
-          ...(continuation ? { continuation } : {}),
-        });
+        if (continuation === "close") {
+          // What the agent would continue now: with none, closing is a plain
+          // new conversation (nothing to hand over).
+          const current = await agentFollowUp(task, sessionOf).catch((): AgentFollowUp => ({ reason: "unavailable" }));
+          updated = current.sessionId
+            ? await deps.schedule.closeConversation(id, {
+              sessionId: current.sessionId,
+              ...(text ? { input: text } : {}),
+              ...(attachments.length ? { attachments } : {}),
+            })
+            : await deps.schedule.runNow(id, {
+              ...(text ? { input: text } : {}),
+              ...(attachments.length ? { attachments } : {}),
+              continuation: "new",
+            });
+        } else {
+          updated = await deps.schedule.runNow(id, {
+            ...(text ? { input: text } : {}),
+            ...(attachments.length ? { attachments } : {}),
+            ...(continuation ? { continuation } : {}),
+            ...(chosen ? { sessionId: chosen } : {}),
+          });
+        }
       } catch (error) {
         // A refused message: the page keeps the person's text and shows why.
         const code = (error as { code?: unknown })?.code;
-        const status = code === "invalid-input" ? 400 : code === "conflict" ? 409 : code === "payload-too-large" ? 413
+        const status = code === "invalid-input" ? 400 : code === "conflict" || code === "busy" ? 409 : code === "payload-too-large" ? 413
           : code === "unavailable" ? 503 : undefined;
         if (!status) throw error;
         json(status, { error: code, message: error instanceof Error ? error.message : String(error) });
@@ -1206,7 +1246,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const notebookChanged = continuing && (followedAt !== undefined
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
-      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged });
+      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}) });
       const sender = sessions;
       const target = sessionId;
       // The session validates the files again and hands them to the model.
@@ -1238,6 +1278,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     settle: (task, run, signal, onWaiting, onActivity, onBackground, stopRequested, recovery) => settleScheduledRun(run, {
       signal,
       events: (sessionId, afterSeq) => host.store.events(sessionId, afterSeq),
+      projectRoot: async () => (await host.projects.get(task.projectId))?.path,
       ...(onWaiting ? { onWaiting } : {}),
       ...(onActivity ? { onActivity } : {}),
       ...(onBackground ? { onBackground } : {}),

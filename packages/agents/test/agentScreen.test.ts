@@ -216,31 +216,33 @@ test("the conversation shows reports, folds quiet checks, marks what is new and 
   assert.match(view.container.querySelector(".agent-head-status")!.textContent ?? "", /Next .* · Checks every 30 min 08:00–22:00|Checks every 30 min 08:00–22:00/i);
   const feed = view.container.querySelector(".agent-feed")!;
   const alert = feed.querySelector('.agent-report[data-signal="alert"]')!;
-  assert.match(alert.querySelector(".agent-report-headline")!.textContent ?? "", /Build broken by PR #412/);
+  assert.match(alert.querySelector(".agent-run-headline")!.textContent ?? "", /Build broken by PR #412/);
   assert.match(alert.textContent ?? "", /Needs attention/);
   assert.ok(alert.previousElementSibling?.classList.contains("agent-new"), "New sits right before the unread report");
-  assert.doesNotMatch(alert.querySelector(".agent-report-meta")!.textContent ?? "", /Scheduled/, "a scheduled wake goes without saying");
-  assert.equal(alert.querySelector(".agent-report-notes"), null, "the notes wait behind the report's one link");
-  assert.equal(alert.querySelectorAll(".agent-report-more:not(.agent-report-session)").length, 1,
-    "one link for the rest, never a second one for the notes");
+  assert.equal(alert.querySelector(".agent-report-wake"), null, "a scheduled wake goes without saying");
+  assert.equal(alert.querySelector(".agent-report-notes"), null, "the notes wait behind the report's one line");
+  assert.equal(alert.querySelectorAll(".agent-run-work-toggle").length, 1, "one line for the rest, never a second one for the notes");
   await act(async () => { buttonNamed(alert, "Open session")!.click(); });
   assert.deepEqual(sessions, ["ses-1"], "the whole run opens from the report, in its session");
-  const notes = buttonNamed(alert, /^(1 note|Full report)$/)!;
+  const notes = alert.querySelector<HTMLButtonElement>(".agent-run-work-toggle")!;
   assert.equal(notes.getAttribute("aria-expanded"), "false");
   await act(async () => { notes.click(); });
   const kept = alert.querySelector(".agent-report-notes")!;
   assert.equal(kept.querySelector(".agent-report-notes-label")!.textContent, "Noted", "the notes are a labelled section");
   assert.equal(kept.querySelector("li")!.textContent, "the user owns PR #412");
-  const when = alert.querySelector(".agent-report-meta .agent-report-when")!.textContent ?? "";
+  const when = alert.querySelector(".agent-run-when")!.textContent ?? "";
   assert.doesNotMatch(when, /(^|\s)0\d:/, "no zero-padded hour");
-  assert.match(when, /2 min$/, "how long the run took ends its first line");
-  assert.ok(alert.querySelector('.agent-report-meta .agent-tone[data-tone="alert"]'), "its mark leads the first line");
+  assert.match(alert.querySelector(".agent-run-work-toggle")!.textContent ?? "", /2 min$/, "how long the run took ends its line");
+  assert.equal(alert.getAttribute("data-tone"), "alert", "its mark leads the row");
   assert.match(feed.querySelector(".agent-quiet-toggle")!.textContent ?? "", /Quiet checks: 2/);
   const update = [...feed.querySelectorAll(".agent-report")].find((entry) => /3 commits landed/.test(entry.textContent ?? ""))!;
-  assert.equal(update.getAttribute("data-compact"), "line", "a report read before, with a newer one after it, is one line");
-  assert.doesNotMatch(update.textContent ?? "", /Rail drag fix/);
-  await act(async () => { update.querySelector<HTMLButtonElement>(".agent-report-line")!.click(); });
-  assert.match(update.textContent ?? "", /Rail drag fix/, "it opens in place");
+  assert.equal(update.querySelector(".agent-run-row")!.getAttribute("aria-expanded"), "false",
+    "a report read before, with a newer one after it, is one line");
+  assert.equal(update.querySelector(".agent-run-card"), null, "the folded row keeps no card");
+  await act(async () => { update.querySelector<HTMLButtonElement>(".agent-run-row")!.click(); });
+  const opened = update.querySelector(".agent-run-card")!;
+  assert.ok(opened, "it opens in place");
+  assert.match(opened.textContent ?? "", /Rail drag fix/, "with the whole report");
   assert.match(update.textContent ?? "", /Heard/, "delivered feedback says so");
   assert.ok(update.compareDocumentPosition(alert) & 4, "older reports come first");
 
@@ -272,7 +274,10 @@ test("writing to the agent starts a run with the words; its memory is editable",
   assert.match(view.container.querySelector(".agent-you[data-pending]")?.textContent ?? "", /Check PR #412 again/,
     "the words show at once, until their run carries them");
 
-  const memoryTab = [...view.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "Memory")!;
+  const nameMenu = view.container.querySelector<HTMLButtonElement>(".agent-head-name-button")!;
+  await act(async () => { nameMenu.click(); await delay(10); });
+  const memoryTab = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    .find((item) => item.textContent?.trim() === "Memory")!;
   await act(async () => { memoryTab.click(); await delay(20); });
   const text = view.container.querySelector<HTMLTextAreaElement>(".agent-memory-text")!;
   assert.equal(text.value, "- prefers short reports");

@@ -31,7 +31,8 @@ import {
   type ScheduleTask,
   type ThreadInput,
 } from "../src/index.ts";
-import registerPackage, { scheduleRoutes } from "../src/serverEntry.ts";
+import registerPackage, { chooseThread, scheduleRoutes, type ThreadSessionReader } from "../src/serverEntry.ts";
+import type { ThreadSession } from "../src/agentThread.ts";
 
 const HOUR = 60 * 60_000;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -1258,4 +1259,172 @@ test("only the owner sees where their next message goes and what waits", async (
   }
   await held.finish();
   await held.finish();
+});
+
+// ---- closing a conversation and resuming one --------------------------------
+
+const bare = (over: Partial<ScheduleTask> = {}): ScheduleTask => ({
+  id: "a", projectId: "prj", spaceId: "spc", title: "Agent", prompt: "You review merged pull requests.",
+  kind: "every", everyMinutes: 60, cadence: { kind: "every", everyMinutes: 60 },
+  target: { mode: "new-session-per-run" }, history: [],
+  ...over,
+} as unknown as ScheduleTask);
+
+const reading = (sessions: Record<string, ThreadSession | undefined>): ThreadSessionReader =>
+  async (_task, sessionId) => sessions[sessionId];
+
+test("an explicitly chosen session is resumed: health only, never the window or a changed key", async () => {
+  const now = 100 * HOUR;
+  const task = bare({ prompt: "You review merged pull requests and releases." });
+  const healthy: ThreadSession = { status: "idle", purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction: 0.9, compaction: { lastAt: 5 } } };
+  const old = { sessionId: "s", at: now - 9 * HOUR, key: "stale-key", resume: true };
+  const { decision, candidate } = await chooseThread(task, { continuation: "continue", personal: true, now, fixed: old }, reading({ s: healthy }));
+  assert.deepEqual(decision, { continue: true, sessionId: "s", resendCharter: true },
+    "nine hours and a changed key do not take the person's choice away");
+  assert.equal(candidate?.sessionId, "s");
+
+  const unknown = await chooseThread(task, { continuation: "continue", personal: true, now, fixed: old }, reading({}));
+  assert.deepEqual(unknown.decision, { continue: false, reason: "unavailable" }, "an id that is gone");
+  const foreignPurpose = await chooseThread(task, { continuation: "continue", personal: true, now, fixed: old },
+    reading({ s: { status: "idle", purpose: "chat" } }));
+  assert.deepEqual(foreignPurpose.decision, { continue: false, reason: "unavailable" }, "a person's chat is not the agent's conversation");
+  const archived = await chooseThread(task, { continuation: "continue", personal: true, now, fixed: old },
+    reading({ s: { status: "archived", purpose: AGENT_SESSION_PURPOSE } }));
+  assert.deepEqual(archived.decision, { continue: false, reason: "unavailable" }, "an archived session");
+});
+
+test("auto never follows up a conversation its newest run closed", async (t) => {
+  const { agents, sent, say, followUp, call, settled } = await host(t);
+  const agent = fresh(agents);
+  await say(agent.id, "First topic"); // ses1
+  assert.deepEqual(followUpRun([{ runId: "c", startedAt: 1, status: "ok", sessionId: "s", closing: true }]), undefined);
+  assert.deepEqual(followUpRun([
+    { runId: "new", startedAt: 2, status: "ok", sessionId: "s2", input: "hi" },
+    { runId: "c", startedAt: 1, status: "ok", sessionId: "s", closing: true },
+  ])?.runId, "new", "a newer conversation of its own is still offered");
+
+  // Close it with no message: only the closing run happens.
+  const closed = await call(`/api/schedule/${agent.id}/run`, "POST", { continuation: "close" });
+  assert.equal(closed.status, 200);
+  await settled(agent.id);
+  assert.equal(sent.length, 2, "the closing run only");
+  assert.equal(agents.runsOf(agent.id)[0]!.closing, true, "the closing run is the newest");
+  assert.deepEqual(await followUp(agent.id), { reason: "none" }, "auto does not reopen a closed conversation");
+
+  await say(agent.id, "New topic");
+  assert.equal(sent[2]!.sessionId, "ses2", "a plain message starts a new conversation");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "none");
+});
+
+test("closing starts a handover run in the old conversation and the message in a new one", async (t) => {
+  const { agents, sent, call, say, followUp, settled } = await host(t);
+  const agent = fresh(agents, { notebook: "Prefers short reports." });
+  await say(agent.id, "First topic"); // ses1
+  const runs = () => agents.runsOf(agent.id);
+
+  const closed = await call(`/api/schedule/${agent.id}/run`, "POST", { input: "Now the flaky test", continuation: "close" });
+  assert.equal(closed.status, 200);
+  assert.deepEqual(closed.payload.followUp, { reason: "closed" },
+    "the message waits for a conversation the closing run has yet to end");
+  await settled(agent.id);
+  assert.equal(sent.length, 3);
+  // The handover went into the old conversation, told to do nothing else.
+  assert.equal(sent[1]!.sessionId, "ses1");
+  assert.match(sent[1]!.text, /closed this conversation/);
+  assert.match(sent[1]!.text, /Remember:/);
+  assert.match(sent[1]!.text, /At most 8 lines/);
+  assert.match(sent[1]!.text, /Report: quiet — /);
+  assert.equal(sent[1]!.displayText, "", "the handover is the agent's machinery, not the person's words");
+  // The person's message started a new conversation and says why.
+  assert.equal(sent[2]!.sessionId, "ses2");
+  assert.equal(sent[2]!.displayText, "Now the flaky test");
+  assert.match(sent[2]!.text, /^You review merged pull requests/, "a new conversation gets the charter");
+  assert.match(sent[2]!.text, /Your notebook[^\n]*\nPrefers short reports\./);
+  assert.match(sent[2]!.text, /The person closed your previous conversation; what matters from it is in your notebook below\./);
+  assert.match(sent[2]!.text, /Input from the user:\nNow the flaky test/);
+
+  const closingRun = runs()[1]!;
+  assert.equal(runs()[0]!.input, "Now the flaky test");
+  assert.equal(runs()[0]!.fresh, "closed");
+  assert.equal(runs()[0]!.sessionId, "ses2");
+  assert.equal(runs()[0]!.continued, undefined);
+  assert.equal(closingRun.closing, true);
+  assert.equal(closingRun.trigger, "manual");
+  assert.equal(closingRun.input, undefined, "the person wrote nothing into the closing run");
+  assert.equal(closingRun.sessionId, "ses1");
+  assert.equal(closingRun.status, "ok", "it settles before the message's run starts");
+  assert.deepEqual(await followUp(agent.id), { sessionId: "ses2", at: runs()[0]!.finishedAt, until: runs()[0]!.finishedAt! + FOLLOW_UP_WINDOW_MS });
+});
+
+test("closing or resuming is refused while busy, and for an agent bound to a session", async (t) => {
+  const { agents, sent, call, say, hold, release, until } = await host(t);
+  const agent = fresh(agents);
+  const runPath = `/api/schedule/${agent.id}/run`;
+  await say(agent.id, "First topic"); // ses1
+
+  hold.on = true;
+  await call(runPath, "POST");
+  await until(() => sent.length === 2);
+  const busy = await call(runPath, "POST", { input: "x", continuation: "close" });
+  assert.equal(busy.status, 409);
+  assert.equal(busy.payload.error, "busy");
+  const waiting = await call(runPath, "POST", { input: "y" }); // queues behind the working run
+  assert.equal(waiting.status, 200);
+  const queuedBusy = await call(runPath, "POST", { input: "z", continuation: "close" });
+  assert.equal(queuedBusy.status, 409);
+  assert.equal(queuedBusy.payload.error, "busy");
+  // A message may still join with the conversation it names.
+  const joined = await call(runPath, "POST", { input: "resume", continuation: "continue", sessionId: "ses1" });
+  assert.equal(joined.status, 200);
+  hold.on = false;
+  release("Done.\nReport: update — done");
+  await until(() => sent.length === 3);
+  assert.equal(sent[2]!.sessionId, "ses1", "the resumed conversation, as the message fixed it");
+
+  const bound = agents.create({
+    projectId: "prj", spaceId: "spc", prompt: "You triage.", kind: "every", everyMinutes: 60,
+    manualOnly: true, target: { mode: "existing-session", sessionId: "chat1" },
+  });
+  const closeRefused = await call(`/api/schedule/${bound.id}/run`, "POST", { input: "x", continuation: "close" });
+  assert.equal(closeRefused.status, 400);
+  assert.equal(closeRefused.payload.error, "invalid-input");
+  const resumeRefused = await call(`/api/schedule/${bound.id}/run`, "POST", { input: "x", continuation: "continue", sessionId: "chat1" });
+  assert.equal(resumeRefused.status, 400);
+  assert.equal(resumeRefused.payload.error, "invalid-input");
+});
+
+test("the page can resume one of the agent's own conversations, not another chat or a broken one", async (t) => {
+  const { agents, sent, states, call, say, chat, settled } = await host(t);
+  const agent = fresh(agents);
+  await say(agent.id, "First topic"); // ses1
+  const runPath = `/api/schedule/${agent.id}/run`;
+  const refused = async (sessionId: string) => {
+    const answer = await call(runPath, "POST", { input: "again", continuation: "continue", sessionId });
+    assert.equal(answer.status, 409, sessionId);
+    assert.deepEqual(answer.payload, { error: "conversation-unavailable" }, "unknown, foreign and unhealthy ids answer alike");
+  };
+
+  for (const bad of ["nope", "chat1", "prj-elsewhere"]) await refused(bad);
+  chat("chat1");
+  states.set("chat1", {});
+  await refused("chat1");
+  states.set("ses1", { status: "archived" });
+  await refused("ses1");
+  states.set("ses1", { status: "idle" });
+
+  // The window no longer decides: nine hours later the chosen session opens.
+  age(agents.runsOf(agent.id)[0]!, 9);
+  agents.update(agent.id, { prompt: "You review merged pull requests and releases." });
+  const resumed = await call(runPath, "POST", { input: "Pick it up", continuation: "continue", sessionId: "ses1" });
+  assert.equal(resumed.status, 200);
+  await settled(agent.id);
+  assert.equal(sent[1]!.sessionId, "ses1");
+  assert.equal(agents.runsOf(agent.id)[0]!.continued, true);
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, undefined);
+
+  const unpaired = await call(runPath, "POST", { input: "x", sessionId: "ses1" });
+  assert.equal(unpaired.status, 400);
+  assert.equal(unpaired.payload.error, "invalid-input");
+  const withNew = await call(runPath, "POST", { input: "x", continuation: "new", sessionId: "ses1" });
+  assert.equal(withNew.status, 400);
 });

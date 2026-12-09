@@ -3,7 +3,7 @@
 // exact text a run would send. Browser-safe: no Node imports.
 import type { AttachmentRef, TokenUsage } from "@polyth/contracts";
 import type { AgentWakeNote, ScheduleRunRecord, ScheduleTask } from "./index.ts";
-import type { AgentContinuation, ThreadTarget } from "./agentThread.ts";
+import type { AgentContinuation, AgentFreshReason, ThreadTarget } from "./agentThread.ts";
 import { describeEvent, type AgentEvent } from "./agentEvents.ts";
 import { openNeeds, REPORT_INSTRUCTIONS, REPORT_REMINDER } from "./agentReport.ts";
 
@@ -35,6 +35,9 @@ export interface AgentWake {
   /** A conversation with the person: what already waits for the next wake,
    *  so the agent neither does it now nor sets it aside twice. */
   setAside?: AgentWakeNote[];
+  /** This run only closes the conversation it goes on in: it writes down
+   *  what the next conversation must know and does nothing else. */
+  closing?: boolean;
 }
 
 /** How many journal notes a fresh session starts with, and their bound. */
@@ -109,7 +112,22 @@ interface ComposeOptions {
   /** A continuing session gets the notebook again because it changed since
    *  the session last saw it (the person edited it). */
   notebookChanged?: boolean;
+  /** Why this run starts a new conversation, when it could have continued
+   *  one (see `AgentFreshReason`). */
+  fresh?: AgentFreshReason;
 }
+
+/** The one sentence a run that follows a closed conversation starts with. */
+const CLOSED_FRESH_NOTE = "The person closed your previous conversation; what matters from it is in your notebook below.";
+
+/** What a closing run is for: nothing but the handover to the next
+ *  conversation. */
+const CLOSING_INSTRUCTIONS = [
+  "The person closed this conversation; a new one starts next, so this is your last turn here and the next conversation cannot read this one.",
+  "Write what the next conversation must know as lines beginning with \"Remember:\" — decisions made, where things stand, open threads. At most 8 lines, each standing on its own.",
+  "Do no other work: no tools, no research, no new tasks.",
+  "Finish with: Report: quiet — <the headline of what the next conversation continues from>",
+].join("\n");
 
 /** The message one run sends. A new session gets the charter, the notebook,
  *  the latest journal notes, the wake and the report protocol; a continuing
@@ -130,6 +148,7 @@ export function composeAgentPrompt(
   } else if (!notebook && opts.continuing && opts.notebookChanged) {
     lines.push("", "The user cleared your notebook; notes you kept before no longer apply.");
   }
+  if (!opts.continuing && opts.fresh === "closed") lines.push("", CLOSED_FRESH_NOTE);
   if (!opts.continuing) {
     const notes = journalNotes(task.history);
     if (notes.length) {
@@ -192,6 +211,11 @@ export function composeAgentPrompt(
       lines.push("The user had asked that run for:");
       for (const note of unfinished.carried) lines.push(`- ${wakeNoteLine(note, zone)}`);
     }
+  }
+  if (wake.closing) {
+    // Closing is a handover, not a turn of the conversation's own work.
+    lines.push("", CLOSING_INSTRUCTIONS);
+    return `${lines.join("\n")}\n\n${REPORT_REMINDER}`;
   }
   if (opts.continuing) {
     lines.push("", "Continue following your standing instructions from the start of this conversation.", WORKING_REMINDER, REPORT_REMINDER);
