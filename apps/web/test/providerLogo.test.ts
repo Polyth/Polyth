@@ -268,6 +268,16 @@ test("DeepSeek uses the official whale mark", async () => {
   assert.doesNotMatch(html, /#(?:[\da-f]{3,8})\b/i);
 });
 
+test("Hermes Agent and its added logins use the winged-H mark", async () => {
+  for (const harnessId of ["hermes", "hermes-work"]) {
+    const html = await render({ providerID: "custom", providerName: "mock-model", harnessId });
+    assert.match(html, /data-provider="hermes"/, harnessId);
+    assert.match(html, /stroke="currentColor"/, harnessId);
+    assert.match(html, /M8\.5 6v13M15\.5 6v13/, harnessId);
+    assert.doesNotMatch(html, /#(?:[\da-f]{3,8})\b/i, harnessId);
+  }
+});
+
 test("Grok Build uses the official Grok swirl mark", async () => {
   const html = await render({ providerID: "xai", providerName: "Grok", harnessId: "grok" });
   assert.match(html, /data-provider="xai"/);

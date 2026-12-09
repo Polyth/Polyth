@@ -78,6 +78,7 @@ const SHARED_ROOT_WRITERS: Readonly<Record<string, string>> = {
   "backend-cursor": "passes the root to harness-runtime",
   "backend-deepseek": "passes the root to harness-runtime",
   "backend-grok": "passes the root to harness-runtime",
+  "backend-hermes": "passes the root to harness-runtime",
   "backend-omp": "passes the root to harness-runtime",
   "backend-pi": "passes the root to harness-runtime",
   "backend-vibe": "passes the root to harness-runtime",

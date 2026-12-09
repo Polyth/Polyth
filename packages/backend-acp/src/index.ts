@@ -22,7 +22,8 @@ export {
 } from "./sessionConfig.ts";
 export { acpToolName, type AcpToolCallOptions } from "./acpToolCall.ts";
 import { randomUUID } from "node:crypto";
-import { open, readFile, realpath, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, realpath, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentRuntime, HarnessContext, HarnessDescriptor, HarnessProvider, JsonObject, ModelDescriptor, ModelRef, MutationOutcome, RateLimitRetryHint, RuntimeCommandDescriptor, RuntimeErrorCode, RuntimeEvent, RuntimeSnapshot } from "@polyth/contracts";
@@ -134,6 +135,24 @@ export interface AcpProfile {
      * The file is removed when the runtime is disposed.
      */
     launchStdioMcp?(input: { servers: AcpStdioMcpServer[]; file: string }): Promise<string[]>;
+    /**
+     * Prepares every local launch of the agent (sessions, model discovery and
+     * sign-in checks alike) before its process starts. `dir` is an empty
+     * directory private to that launch; `env` is the environment and `command`
+     * the executable it would get. The returned entries are merged over that
+     * environment and the arguments appended to `args`. Once the process is
+     * closed, `release` runs (best effort) and the directory is removed.
+     * Remote legs are never prepared.
+     */
+    prepareLaunch?(input: { dir: string; env: NodeJS.ProcessEnv; cwd: string; command: string }): Promise<AcpPreparedLaunch>;
+}
+
+/** What {@link AcpProfile.prepareLaunch} adds to one local launch. */
+export interface AcpPreparedLaunch {
+    env?: Record<string, string>;
+    args?: string[];
+    /** Runs after the launch's process is closed, before its directory goes. */
+    release?(): Promise<void>;
 }
 
 /** What {@link AcpRuntimeOptions.settleTurn} is told about a finished turn. */
@@ -371,6 +390,41 @@ const parseAuthMethods = (value: unknown): AcpAuthMethod[] =>
             ...(typeof row!.description === "string" ? { description: row!.description } : {}),
         }];
     });
+/** One local launch's private directory, environment and arguments
+ *  ({@link AcpProfile.prepareLaunch}); undefined for a profile without the hook. */
+async function prepareLocalLaunch(profile: AcpProfile, context: HarnessContext, stateFile?: string) {
+    if (!profile.prepareLaunch) return undefined;
+    // A runtime's directory sits beside its state file, so the next launch of
+    // the same runtime clears what a crashed one left; a launch without state
+    // (model discovery, a sign-in check) gets a temporary one.
+    let dir: string;
+    if (stateFile) {
+        dir = `${stateFile.replace(/\.json$/, "")}.launch`;
+        await rm(dir, { recursive: true, force: true });
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+    } else {
+        dir = await mkdtemp(join(tmpdir(), "polyth-acp-launch-"));
+    }
+    const env = withLaunchEnv(profile.env ?? process.env, context);
+    let added: AcpPreparedLaunch;
+    try {
+        added = await profile.prepareLaunch({ dir, env, cwd: context.cwd, command: profile.command });
+    } catch (error) {
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+        throw error;
+    }
+    let released: Promise<void> | undefined;
+    return {
+        env: added.env ? { ...env, ...added.env } : env,
+        args: [...profile.args, ...(added.args ?? [])],
+        release: (): Promise<void> => released ??= (async () => {
+            try { await added.release?.(); }
+            catch { /* best effort: the directory goes regardless */ }
+            finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+        })(),
+    };
+}
+
 /** ACP v1 is deliberately version-pinned. V2 changes prompt admission and
  * session lifecycle; it must not be guessed from a superficially similar API. */
 export async function connectAcp(
@@ -381,16 +435,32 @@ export async function connectAcp(
     /** Replaces the local launch, e.g. the agent running on a remote host. */
     launch?: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv },
 ): Promise<AcpConnection> {
-    const rpc = await createStdioRpc(launch
-        ? { ...launch, stateFile }
-        : {
-            command: profile.command,
-            args: profile.args,
-            cwd: context.cwd,
-            stateFile,
-            // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
-            ...(profile.env || context.launchEnv ? { env: withLaunchEnv(profile.env ?? process.env, context) } : {}),
-        });
+    const prepared = launch ? undefined : await prepareLocalLaunch(profile, context, stateFile);
+    let rpc: RpcPeer;
+    try {
+        rpc = await createStdioRpc(launch
+            ? { ...launch, stateFile }
+            : {
+                command: profile.command,
+                args: prepared?.args ?? profile.args,
+                cwd: context.cwd,
+                stateFile,
+                // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
+                ...(prepared
+                    ? { env: prepared.env }
+                    : profile.env || context.launchEnv ? { env: withLaunchEnv(profile.env ?? process.env, context) } : {}),
+            });
+    } catch (error) {
+        await prepared?.release();
+        throw error;
+    }
+    if (prepared) {
+        const close = rpc.close.bind(rpc);
+        rpc.close = async () => {
+            try { await close(); }
+            finally { await prepared.release(); }
+        };
+    }
     const abort = () => { void rpc.close().catch(() => {}); };
     signal?.addEventListener("abort", abort, { once: true });
     try {

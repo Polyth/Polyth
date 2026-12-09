@@ -1,0 +1,29 @@
+{
+  "name": "@polyth/backend-hermes",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@polyth/backend-acp": "0.1.0",
+    "@polyth/contracts": "1.2.0",
+    "@polyth/harness-runtime": "0.1.0",
+    "@polyth/plugins": "0.1.0"
+  },
+  "polyth": {
+    "editions": ["workstation"],
+    "serverEntry": "./src/serverEntry.ts",
+    "descriptor": {
+      "name": "Hermes Agent harness",
+      "description": "Nous Research Hermes Agent through its native ACP stdio server",
+      "core": false,
+      "enabled": true,
+      "icon": "hermes",
+      "hasSettings": false,
+      "category": "system",
+      "projectAffinity": {}
+    }
+  }
+}

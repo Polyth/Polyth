@@ -20,6 +20,7 @@ const HARNESS_PROVIDER_IDS = new Set([
   "cursor",
   "fx",
   "grok",
+  "hermes",
   "omp",
   "opencode",
   "pi",
@@ -28,7 +29,7 @@ const HARNESS_PROVIDER_IDS = new Set([
 
 /** Harnesses whose extra native logins register as `<family>-<account>`; an
  * ACP account catalog uses that harness id as its provider id. */
-const ACCOUNT_HARNESS_FAMILIES = new Set(["antigravity", "claude", "codex", "commandcode", "copilot", "cursor", "deepseek", "grok", "omp", "pi", "vibe"]);
+const ACCOUNT_HARNESS_FAMILIES = new Set(["antigravity", "claude", "codex", "commandcode", "copilot", "cursor", "deepseek", "grok", "hermes", "omp", "pi", "vibe"]);
 /** The harness provider id a provider id stands for (`grok-work` → `grok`). */
 const harnessProviderId = (providerID: string): string => {
   const normalized = providerID.trim().toLowerCase();

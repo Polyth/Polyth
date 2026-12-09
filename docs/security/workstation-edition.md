@@ -115,6 +115,7 @@ is always present.
 - backend-copilot
 - backend-cursor
 - backend-deepseek
+- backend-hermes
 - backend-opencode
 - backend-pi
 - backend-vibe

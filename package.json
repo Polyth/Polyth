@@ -12,6 +12,7 @@
     "!packages/backend-copilot",
     "!packages/backend-deepseek",
     "!packages/backend-grok",
+    "!packages/backend-hermes",
     "!packages/backend-omp",
     "!packages/backend-pi",
     "!packages/backend-vibe",
