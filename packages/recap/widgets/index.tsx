@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { defineWebPackage, type ComposerDraftContext } from "@polyth/web-sdk";
 import RecapSettings from "./RecapSettings.tsx";
 import CalloutStrip from "./CalloutStrip.tsx";
+import ComposerDraftBridge from "./ComposerDraftBridge.tsx";
 import RecapStrip from "./RecapStrip.tsx";
 import PromptAssist from "./PromptAssist.tsx";
 import NextPromptSource from "./NextPromptSource.tsx";
@@ -27,20 +28,33 @@ export default defineWebPackage((host) => () => {
         ? createElement(NextPromptSource, { host, draft: context.composerDraft as ComposerDraftContext })
         : null,
     }),
+    // Headless: the callouts strip is in the timeline, which gets no composer
+    // draft, so its "Draft a reply" reads and replaces the draft through here.
+    host.slots.register({
+      slot: "composer.suggestion",
+      id: "recap.composer-draft",
+      order: 3,
+      render: (context) => context.composerDraft
+        ? createElement(ComposerDraftBridge, { draft: context.composerDraft as ComposerDraftContext })
+        : null,
+    }),
+    // The idle recap caption comes first, directly under the answer; the
+    // callouts list reads as a quiet section below it (slots sort by order,
+    // then id).
     host.slots.register({
       slot: "session.timeline.after",
-      id: "recap.callouts",
+      id: "recap.session-tail",
       order: 4,
       render: (context) => typeof context.sessionId === "string"
-        ? createElement(CalloutStrip, { host, sessionId: context.sessionId })
+        ? createElement(RecapStrip, { host, sessionId: context.sessionId })
         : null,
     }),
     host.slots.register({
       slot: "session.timeline.after",
-      id: "recap.session-tail",
+      id: "recap.callouts",
       order: 5,
       render: (context) => typeof context.sessionId === "string"
-        ? createElement(RecapStrip, { host, sessionId: context.sessionId })
+        ? createElement(CalloutStrip, { host, sessionId: context.sessionId })
         : null,
     }),
     host.widgets.registerPlugin({

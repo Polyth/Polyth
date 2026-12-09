@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { RouteHandler, SessionProjection } from "@polyth/contracts";
+import type { RouteHandler, SessionProjection, SpaceContext } from "@polyth/contracts";
 import { deriveMessages } from "@polyth/session";
 import { assistFreshnessSeq } from "@polyth/session/next-action";
 import {
@@ -22,6 +22,11 @@ import {
   sanitizeNextActionReply,
 } from "./prompt.ts";
 import { buildCalloutPrompt, latestTurnSources, parseCalloutReply } from "./callouts.ts";
+import {
+  buildCalloutDraftPrompt,
+  lastTurnTranscript,
+  sanitizeCalloutDraftReply,
+} from "./calloutDraft.ts";
 import { promptRoutes } from "./promptRoutes.ts";
 
 export function recapRoutes(deps: {
@@ -161,6 +166,26 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
   });
   let generation = 0;
+  // One small-model path for the explicit Session Assist requests: the
+  // requester's own small model, else the session's, on the owning harness.
+  const smallModelReply = async (space: SpaceContext, sessionId: string, prompt: string) => {
+    const projection = await host.store.projection(sessionId);
+    const project = projection && await host.projects.get(projection.projectId);
+    if (!projection || !project) throw Object.assign(new Error("unknown session"), { code: "not-found" });
+    const configured = host.smallModel(space.userId);
+    const model = configured ?? projection.model;
+    const harnessId = configured?.harnessId ?? (configured ? undefined : projection.resolvedHarnessId);
+    const runtime = await host.runtimes.forProject(projection.projectId, project.path, harnessId);
+    const result = await host.smallModelComplete(runtime, {
+      cwd: project.path,
+      prompt,
+      ...(model ? { model } : {}),
+      maxOutputTokens: 1_024,
+      timeoutMs: 90_000,
+      purpose: "recap",
+    });
+    return result.text;
+  };
   const prompts = promptRoutes({
     projection: async (space, sessionId) => {
       try { return await host.forSpace(space).sessions.snapshot(sessionId); }
@@ -176,24 +201,26 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const sources = latestTurnSources(events);
       const atSeq = sources.at(-1)?.seq ?? 0;
       if (!sources.length) throw Object.assign(new Error("no completed turn"), { code: "no-completed-turn" });
-      const projection = await host.store.projection(sessionId);
-      const project = projection && await host.projects.get(projection.projectId);
-      if (!projection || !project) throw Object.assign(new Error("unknown session"), { code: "not-found" });
-      const configured = host.smallModel(space.userId);
-      const model = configured ?? projection.model;
-      const harnessId = configured?.harnessId ?? (configured ? undefined : projection.resolvedHarnessId);
-      const runtime = await host.runtimes.forProject(projection.projectId, project.path, harnessId);
-      const result = await host.smallModelComplete(runtime, {
-        cwd: project.path,
-        prompt: buildCalloutPrompt(sources),
-        ...(model ? { model } : {}),
-        maxOutputTokens: 1_024,
-        timeoutMs: 90_000,
-        purpose: "recap",
-      });
+      const text = await smallModelReply(space, sessionId, buildCalloutPrompt(sources));
       const latest = latestTurnSources(await host.store.events(sessionId));
       if ((latest.at(-1)?.seq ?? 0) !== atSeq) throw Object.assign(new Error("stale"), { code: "stale" });
-      return { callouts: parseCalloutReply(result.text, sources), atSeq };
+      return { callouts: parseCalloutReply(text, sources), atSeq };
+    },
+    // Draft one message the person can send that answers every open item. The
+    // request's items only shape the prompt; the transcript comes from history.
+    calloutDraft: async (space, sessionId, items, claimedSeq) => {
+      const { atSeq, transcript } = lastTurnTranscript(await host.store.events(sessionId));
+      if (!atSeq) throw Object.assign(new Error("no completed turn"), { code: "no-completed-turn" });
+      if (claimedSeq !== undefined && claimedSeq !== atSeq) {
+        throw Object.assign(new Error("stale"), { code: "stale" });
+      }
+      const text = await smallModelReply(space, sessionId, buildCalloutDraftPrompt(transcript, items));
+      if (lastTurnTranscript(await host.store.events(sessionId)).atSeq !== atSeq) {
+        throw Object.assign(new Error("stale"), { code: "stale" });
+      }
+      const draft = sanitizeCalloutDraftReply(text);
+      if (!draft) throw Object.assign(new Error("the model returned no draft"), { code: "upstream" });
+      return { draft, atSeq };
     },
     improve: async (space, projectId, draft) => {
       const admittedGeneration = generation;

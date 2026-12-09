@@ -107,38 +107,37 @@
   max-width: min(14rem, 48vw);
 }
 
-/* Key callouts: a light checklist card at the transcript tail, in the
-   conversation's own material. Every row has one shape: a ring, the quoted
-   sentence, a quiet kind tag. The ring ticks the row off; the next step
-   (Reply, Ask to fix) takes the tag's place under a pointer and sits beside it
-   on touch. Only a decision or a failed check carries colour, as a dot beside
-   its name. Lays out by its own width (it can sit in narrow placements). */
+/* Key callouts: a quiet list under the idle recap caption, on the transcript's
+   own canvas and text edge, at the caption's measure. No plate: no fill, edge
+   or lift. Every row has one shape: a leading mark, the quoted sentence, a quiet
+   kind tag. A to-do or a manual step gets the ring, which ticks it off; a
+   decision, failed check, unverified check or risk has nothing to finish, so it
+   gets a small dot in the same column. Only a decision or a failed check carries
+   colour, in that dot, and shows its next step (Reply, Ask to fix) in the tag's
+   place at all times, because it waits on the person, while other kinds reveal
+   it under a pointer and sit beside the tag on touch. Lays out by its own width
+   (it can sit in narrow placements). */
 .callout-strip {
   container: callout-strip / inline-size;
-  --callout-lh: calc(var(--font-label) * 1.45);
+  --callout-lh: calc(var(--font-meta) * 1.5);
   --callout-meta-lh: calc(var(--font-meta) * var(--font-meta-lh));
   --callout-col: var(--icon-md);
   --callout-gap: var(--space-3);
   --callout-text-start: calc(var(--callout-col) + var(--callout-gap));
   --callout-dot: calc(var(--space-1) * 1.5);
   gap: 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-surface);
-  background: color-mix(in srgb, var(--material-glass-medium) var(--material-glass-readable-fill), transparent);
-  /* The theme's contour, which *Hide interface borders* keeps, and the card
-     lift: the edge holds on a plain canvas as well as on a wallpaper. */
-  box-shadow: var(--material-glass-highlight), inset 0 0 0 1px var(--contour), var(--shadow-sm);
+  max-inline-size: min(100%, 72ch);
 }
 @media (prefers-reduced-motion: no-preference) {
   .callout-strip {
     animation: callout-strip-in var(--motion-surface) var(--motion-ease) both;
   }
 }
+/* A plain fade: the list is not a surface that arrives. */
 @keyframes callout-strip-in {
-  from { opacity: 0; transform: translate3d(0, 6px, 0); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.callout-strip[data-collapsed] { padding-block: var(--space-2); }
 .callout-head {
   display: flex;
   align-items: center;
@@ -160,15 +159,17 @@
   color: var(--text);
   text-align: start;
 }
+/* The heading is a quiet section label, not a title in a card. */
 .callout-title {
   min-width: 0;
-  font-size: var(--font-label);
-  font-weight: 600;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 500;
   line-height: var(--callout-lh);
 }
 .callout-total {
   color: var(--faint);
-  font-size: var(--font-label);
+  font-size: var(--font-meta);
   line-height: var(--callout-lh);
   font-variant-numeric: tabular-nums;
 }
@@ -206,11 +207,12 @@
 }
 .callout-head-actions .callout-ask { color: var(--muted); }
 .callout-head-actions .callout-dismiss-all { color: var(--faint); }
-/* Rows reach into the card's padding so the hover wash has room around the
-   ring and the tag; their content stays on the card's edges. */
+/* Rows reach a little past the text edge so the hover wash has room around the
+   ring and the tag; their content stays on that edge. */
 .callout-list {
   display: grid;
-  margin: var(--space-1) calc(var(--space-2) * -1) 0;
+  margin-block-start: 0;
+  margin-inline: calc(var(--space-2) * -1);
   padding: 0;
   list-style: none;
 }
@@ -221,7 +223,7 @@
   column-gap: var(--callout-gap);
   align-items: start;
   min-width: 0;
-  padding: var(--space-2);
+  padding: calc(var(--space-1) * 1.5) var(--space-2);
   border-radius: var(--radius-control);
   transition: background-color var(--motion-fast) var(--motion-ease);
 }
@@ -273,6 +275,28 @@
   block-size: calc(var(--icon-sm) * 0.62);
   stroke-width: 3;
 }
+/* Rows the person cannot tick keep the same text edge: a small dot where the
+   ring would be, centred on the first line. Decorative, no target or hover. */
+.callout-mark {
+  grid-area: check;
+  position: relative;
+  justify-self: center;
+  align-self: start;
+  inline-size: 100%;
+  block-size: var(--callout-lh);
+}
+.callout-mark::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  inline-size: calc(var(--callout-dot) * 1.25);
+  block-size: calc(var(--callout-dot) * 1.25);
+  border-radius: 50%;
+  background: var(--faint);
+  translate: -50% -50%;
+}
+.callout-strip .callout[data-urgent] .callout-mark::before { background: var(--callout-tone); }
 /* The whole sentence opens its message. */
 .callout-text {
   grid-area: text;
@@ -283,7 +307,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-size: var(--font-label);
+  font-size: var(--font-meta);
   line-height: var(--callout-lh);
   text-align: start;
   overflow-wrap: anywhere;
@@ -318,14 +342,13 @@
 .callout-kind {
   display: inline-flex;
   align-items: center;
-  gap: var(--callout-dot);
   color: var(--faint);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
   white-space: nowrap;
   transition: opacity var(--motion-fast) var(--motion-ease);
 }
-:is(.callout[data-urgent] .callout-kind, .callout-count[data-urgent])::before {
+.callout-count[data-urgent]::before {
   content: "";
   flex: none;
   inline-size: var(--callout-dot);
@@ -344,6 +367,10 @@
   .callout-act { opacity: 0; }
   .callout:is(:hover, :focus-within) .callout-act { opacity: 1; }
   .callout[data-next]:is(:hover, :focus-within) .callout-kind { opacity: 0; }
+  /* What waits on the person shows its step without waiting for a pointer;
+     the kind tag stays for assistive technology only. */
+  .callout[data-urgent][data-next] .callout-act { opacity: 1; }
+  .callout[data-urgent][data-next] .callout-kind { opacity: 0; }
 }
 /* Touch has no hover: the tag and the next step sit side by side. */
 @media (hover: none) {
@@ -354,12 +381,21 @@
   text-decoration: line-through;
   text-decoration-color: var(--faint);
 }
-.callout[data-done] .callout-kind::before { background: var(--faint); }
 /* "Show more" and the status line start on the sentences' edge. */
 .callout-more {
   align-self: flex-start;
   margin-inline-start: calc(var(--callout-text-start) - var(--control-pad-x-sm));
   color: var(--text-dim);
+}
+/* Finding more is a quiet afterthought, a step below "Show N more" (scoped past
+   the theme styles' `html[data-theme-style] .ui-btn--ghost`). */
+.callout-more .ui-btn.callout-find {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: var(--font-meta);
+}
+@media (hover: hover) {
+  .callout-more .ui-btn.callout-find:hover:not(:disabled) { color: var(--text-dim); }
 }
 .callout-status {
   margin: var(--space-1) 0 0;
@@ -371,14 +407,14 @@
 .callout-status:empty { display: none; }
 .callout-status-failed { color: var(--red); }
 /* Narrow: the tag and the next step move under the sentence, both shown.
-   The card's own padding cannot be set from its container query (a container
-   does not match itself), so the rows take the tighter rhythm instead. */
+   Only the block padding changes: the inline padding must keep matching the
+   list's negative margin, or the ring and the text slip past the text edge. */
 @container callout-strip (max-width: 480px) {
   .callout {
     grid-template-columns: var(--callout-col) minmax(0, 1fr);
     grid-template-areas: "check text" ". trail";
     row-gap: 2px;
-    padding: var(--space-2) var(--space-1);
+    padding-block: var(--space-2);
   }
   .callout-trail {
     display: flex;
@@ -393,15 +429,6 @@
   }
   .callout-strip .callout[data-next] .callout-kind { opacity: 1; }
   .callout-kind:not(.sr-only) + .callout-act { margin-inline-start: 0; }
-  .callout-head-actions .callout-ask { padding-inline: var(--space-1); }
-  .callout-head-actions .callout-ask .ui-btn-label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 }
 
 /* Settings page: separators between groups, consistent spacing. */

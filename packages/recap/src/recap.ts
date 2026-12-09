@@ -140,7 +140,15 @@ export function isFresh(
   return latestSeq === undefined || assist.atSeq <= latestSeq;
 }
 
-export function buildRecapPrompt(transcript: string, maxWords: number = RECAP_MAX_WORDS): string {
+export function buildRecapPrompt(
+  transcript: string,
+  maxWords: number = RECAP_MAX_WORDS,
+  opts: {
+    /** The "Before you continue" callouts list is shown under this recap, so
+     *  the caption leaves every open item to that list. */
+    calloutsListOpenItems?: boolean;
+  } = {},
+): string {
   return [
     "You are reviewing a coding-assistant conversation that just went idle.",
     "Output EXACTLY two lines and nothing else:",
@@ -153,6 +161,14 @@ export function buildRecapPrompt(transcript: string, maxWords: number = RECAP_MA
     "fill the line: no \"add tests\" when the tests already passed, no",
     "\"implement it\" after it was implemented, no new requirements, no",
     "speculative cleanup, and no choice the user already made.",
+    ...(opts.calloutsListOpenItems
+      ? [
+          "In the recap line, say only what was done or decided and the state",
+          "reached. Do not enumerate what is still left to do, open questions,",
+          "failures or risks: the callouts list shown below the recap already",
+          "lists those open items.",
+        ]
+      : []),
     "Write the recap and the suggestion in the language the user writes in;",
     "keep the labels `Recap:` and `Suggestion:` in English.",
     "Do not use tools. Do not wrap the answer in code fences.",
@@ -196,7 +212,7 @@ export interface RecapService {
 }
 
 export function createRecapService(deps: {
-  settings: () => Pick<RecapSettings, "idleSeconds"> & Partial<Pick<RecapSettings, "showRecap" | "recapLength">>;
+  settings: () => Pick<RecapSettings, "idleSeconds"> & Partial<Pick<RecapSettings, "showRecap" | "recapLength" | "showCallouts">>;
   latestSeq(sessionId: string): Promise<number>;
   eventsAfter(sessionId: string, afterSeq: number): Promise<SessionEvent[]>;
   transcript(sessionId: string): Promise<string>;
@@ -238,7 +254,13 @@ export function createRecapService(deps: {
       if (!transcript.trim() || scheduledEpoch !== epoch) return;
       const maxWords = RECAP_LENGTH_WORDS[deps.settings().recapLength ?? "medium"] ?? RECAP_MAX_WORDS;
       const parsed = parseRecapReply(
-        await deps.complete(sessionId, buildRecapPrompt(transcript, maxWords), userId),
+        await deps.complete(
+          sessionId,
+          buildRecapPrompt(transcript, maxWords, {
+            calloutsListOpenItems: deps.settings().showCallouts === true,
+          }),
+          userId,
+        ),
         maxWords,
       );
       if (!parsed || scheduledEpoch !== epoch) return;

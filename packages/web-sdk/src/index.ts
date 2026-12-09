@@ -51,7 +51,10 @@ export interface ComposerCompletionOffer {
 export interface ComposerDraftContext extends ComposerDraftSnapshot {
   busy: boolean;
   read(): ComposerDraftSnapshot;
-  replace(text: string): void;
+  /** Replace the draft. The caret lands at the end unless `caret: "start"`,
+   * which opens a long inserted draft at its first line. Older hosts ignore
+   * `options`. */
+  replace(text: string, options?: { caret?: "start" | "end" }): void;
   /** Offer a next prompt the host shows exactly like a harness suggestion: one
    * chip above an idle, empty composer that click or Tab takes as an editable
    * draft (never sent) and × or Esc dismisses. The harness's own suggestion

@@ -96,6 +96,7 @@ import {
   COMPOSER_INSERT,
   COMPOSER_QUOTE,
   COMPOSER_REPLACE,
+  type ComposerReplaceRequest,
   COMPOSER_COMPARE_REPLACE,
   drainComposerReplacement,
   drainInserts,
@@ -2746,11 +2747,11 @@ function ComposerBody({
   // the event consumed; anything queued while unmounted drains now. Inserts go
   // through the command handle so an active composition is never interrupted.
   useEffect(() => {
-    const replaceText = (detail: string) => {
+    const replaceText = (detail: string, caretAtStart = false) => {
       draftRevisionRef.current += 1;
       const visible = sessionIdRef.current === null ? stripRecoveryContextBlocks(detail) : detail;
       setText(visible);
-      inputRef.current?.replaceText(visible);
+      inputRef.current?.replaceText(visible, caretAtStart ? { anchor: 0 } : undefined);
     };
     const insert = (detail: string) => {
       const h = inputRef.current;
@@ -2815,10 +2816,16 @@ function ComposerBody({
       insert(detail);
     };
     const replace = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (typeof detail !== "string") return;
+      const detail = (e as CustomEvent).detail as unknown;
+      if (typeof detail === "string") {
+        e.preventDefault();
+        replaceText(detail);
+        return;
+      }
+      const request = detail as Partial<ComposerReplaceRequest> | null;
+      if (typeof request?.text !== "string") return;
       e.preventDefault();
-      replaceText(detail);
+      replaceText(request.text, request.caret === "start");
     };
     const dictation = (e: Event) => {
       const detail = (e as CustomEvent).detail as Partial<ComposerDictationUpdate> | undefined;

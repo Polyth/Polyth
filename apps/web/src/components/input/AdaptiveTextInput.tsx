@@ -166,6 +166,9 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
       const r = replaceAll(cmd.text, cmd.selection);
       el.value = r.value;
       el.setSelectionRange(r.caret, r.selEnd);
+      // An unfocused field keeps its old scroll: a caret placed at the start
+      // must also bring the first line into view.
+      if (cmd.selection && r.caret === 0) el.scrollTop = 0;
       if (cmd.silent) historyTick.current++;
       else arrowGen.current++;
     } else {

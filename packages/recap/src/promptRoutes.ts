@@ -1,5 +1,6 @@
 // Explicit, ephemeral Session Assist requests. Authorization is resolved before model work.
 import type { RouteHandler, SessionProjection, SpaceContext } from "@polyth/contracts";
+import { parseCalloutDraftRequest, type CalloutDraftItem } from "./calloutDraft.ts";
 
 export function promptRoutes(deps: {
   projection(space: SpaceContext, sessionId: string): Promise<SessionProjection | undefined>;
@@ -7,6 +8,9 @@ export function promptRoutes(deps: {
     space: SpaceContext, sessionId: string, draft?: string, options?: { regenerate?: boolean },
   ) => Promise<{ suggestion: string; atSeq: number }>;
   callouts?: (space: SpaceContext, sessionId: string) => Promise<{ callouts: unknown[]; atSeq: number }>;
+  calloutDraft?: (
+    space: SpaceContext, sessionId: string, items: readonly CalloutDraftItem[], atSeq?: number,
+  ) => Promise<{ draft: string; atSeq: number }>;
   improve?: (space: SpaceContext, projectId: string, draft: string) => Promise<string>;
 }): RouteHandler {
   return async (rc) => {
@@ -72,6 +76,36 @@ export function promptRoutes(deps: {
           ? (error as { code: string }).code : "upstream";
         if (code === "stale" || code === "no-completed-turn") json(409, { error: code, message: code });
         else json(502, { error: "upstream", message: error instanceof Error ? error.message : String(error) });
+      }
+      return true;
+    }
+
+    m = path.match(/^\/api\/sessions\/([^/]+)\/assist\/callouts\/draft$/);
+    if (m && method === "POST") {
+      const sessionId = decodeURIComponent(m[1]!);
+      const proj = await deps.projection(rc.space, sessionId);
+      if (!proj) { json(404, { error: "not-found", message: "unknown session" }); return true; }
+      if (!deps.calloutDraft) {
+        json(503, { error: "unavailable", message: "no small model configured for callouts" });
+        return true;
+      }
+      let request: ReturnType<typeof parseCalloutDraftRequest>;
+      try {
+        request = parseCalloutDraftRequest(await rc.body());
+      } catch (error) {
+        json(400, { error: "invalid-input", message: error instanceof Error ? error.message : "invalid request" });
+        return true;
+      }
+      try {
+        json(200, await deps.calloutDraft(rc.space, sessionId, request.items, request.atSeq));
+      } catch (error) {
+        const code = typeof (error as { code?: unknown })?.code === "string"
+          ? (error as { code: string }).code : "upstream";
+        if (code === "stale" || code === "no-completed-turn" || code === "invalid-input") {
+          json(code === "invalid-input" ? 400 : 409, { error: code, message: code });
+        } else {
+          json(502, { error: "upstream", message: error instanceof Error ? error.message : String(error) });
+        }
       }
       return true;
     }

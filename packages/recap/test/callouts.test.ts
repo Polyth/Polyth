@@ -65,6 +65,66 @@ test("expected failures, zero counts, sign-offs and negations are not callouts",
   assert.equal(kindOf("The form input is not escaped, so the page stays vulnerable to XSS."), "risk");
 });
 
+test("Ukrainian answers hit every kind with the same precision bar as English", () => {
+  const cases: ReadonlyArray<readonly [string, string | null]> = [
+    // credential / manual step
+    ["Потрібно задати секрет `STRIPE_API_KEY`, інакше вебхук не працюватиме.", "credential"],
+    ["Токен прострочений, тож увійдіть заново й вкажіть новий.", "credential"],
+    ["Додай API-ключ у змінні середовища, його бракує.", "credential"],
+    // failed check
+    ["Тести впали: 3 помилки в модулі оплати.", "failed-check"],
+    ["Типчек падає на новому типі, збірка не пройшла.", "failed-check"],
+    ["Перевірка показала помилки в конфігурації.", "failed-check"],
+    // not verified / skipped check
+    ["Я не запускав тести на Windows.", "unverified"],
+    ["Не вдалося перевірити збірку через відсутній SDK.", "unverified"],
+    ["Пропустив e2e, бо не було часу.", "unverified"],
+    // decision (a question to the person)
+    ["Чи треба зберігати старі міграції?", "decision"],
+    ["Треба вирішити, який варіант кешу залишити.", "decision"],
+    ["Обери, будь ласка: видалити старий маршрут чи залишити.", "decision"],
+    ["Хочеш, щоб я також оновив документацію?", "decision"],
+    // action for the person
+    ["Перезапусти dev-сервер, щоб зміни набули чинності.", "action"],
+    ["Тобі потрібно вручну задеплоїти зміну.", "action"],
+    ["Не забудь оновити .env перед запуском.", "action"],
+    // risk
+    ["Увага: ця міграція видалить стару колонку, і це незворотно.", "risk"],
+    ["Зміна може зламати сумісність із плагінами.", "risk"],
+    ["Ця зміна призведе до втрати даних.", "risk"],
+    // ordinary reporting prose stays quiet
+    ["Тести пройшли.", null],
+    ["Додав перевірку помилок.", null],
+    ["Ризику немає.", null],
+    ["Секрет уже задано.", null],
+    ["Секрет не потрібен для локального запуску.", null],
+    ["Жоден тест не впав.", null],
+    ["Аудит показав 0 уразливостей.", null],
+    ["Все готово й працює.", null],
+    // the same exclusions the English rules carry
+    ["Мутаційна перевірка: з видаленим виправленням новий тест має впасти.", null],
+    ["Виправив тест, який падав у store.test.ts.", null],
+    ["Ця зміна не зачіпає публічного API.", null],
+    ["Скажи, якщо щось ще потрібно.", null],
+  ];
+  for (const [text, kind] of cases) {
+    assert.equal(extractCalloutsFromText({ seq: 1, text })[0]?.kind ?? null, kind, text);
+  }
+  const stripe = extractCalloutsFromText({ seq: 1, text: cases[0]![0] })[0];
+  assert.equal(stripe?.quote, cases[0]![0], "the Ukrainian quote is kept verbatim");
+});
+
+test("splitUnits splits before a Cyrillic capital, not only before [A-Z]", () => {
+  assert.deepEqual(
+    splitUnits("Перше речення досить довге. Друге речення також досить довге!"),
+    ["Перше речення досить довге.", "Друге речення також досить довге!"],
+  );
+  assert.deepEqual(
+    splitUnits("The first sentence is long enough. Друге речення досить довге."),
+    ["The first sentence is long enough.", "Друге речення досить довге."],
+  );
+});
+
 test("code fences are ignored and nothing is invented for quiet turns", () => {
   assert.deepEqual(extractCalloutsFromText({ seq: 1, text: "```\nwarning: you must restart\n```\nAll done and working." }), []);
   assert.deepEqual(extractCallouts(turn("Everything is finished and passes.")).callouts, []);

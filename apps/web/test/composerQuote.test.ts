@@ -28,7 +28,7 @@ const { createRoot } = await import("react-dom/client");
 const AdaptiveTextInput = (await import("../src/components/input/AdaptiveTextInput.tsx")).default;
 type TextInputHandle = import("../src/components/input/AdaptiveTextInput.tsx").TextInputHandle;
 const { caretReachLine, hasQuote, mirrorLines, QUOTE_MIRROR_ATTR } = await import("../src/components/input/quoteMirror.ts");
-const { COMPOSER_QUOTE, drainInserts, joinComposerInsert, requestComposerQuote } = await import("../src/composerInsert.ts");
+const { COMPOSER_QUOTE, COMPOSER_REPLACE, drainInserts, joinComposerInsert, requestComposerQuote, requestComposerReplace } = await import("../src/composerInsert.ts");
 const { quoteForReply } = await import("../src/selectionActions.ts");
 const { parseMarkdown, quoteLineMask } = await import("../src/markdown/parse.ts");
 const EventCtor = (dom as unknown as { Event: typeof Event }).Event;
@@ -264,5 +264,35 @@ test("a quote with no composer mounted queues for the next one", () => {
     assert.deepEqual(drainInserts(), [], "an empty quote is not queued");
   } finally {
     window.removeEventListener(COMPOSER_QUOTE, listen);
+  }
+});
+
+test("a replacement asked to open at its start puts the caret and the scroll on line 1", async () => {
+  const { handle, ta, unmount } = await mount(false);
+  try {
+    const long = Array.from({ length: 12 }, (_, i) => `${i + 1}. item`).join("\n");
+    await act(async () => { handle.current!.replaceText(long); });
+    assert.equal(ta.selectionStart, long.length, "by default the caret ends the draft");
+    ta.scrollTop = 120;
+    await act(async () => { handle.current!.replaceText(long, { anchor: 0 }); });
+    assert.equal(ta.selectionStart, 0);
+    assert.equal(ta.selectionEnd, 0);
+    assert.equal(ta.scrollTop, 0, "an unfocused field does not keep the old scroll");
+  } finally {
+    await unmount();
+  }
+});
+
+test("a replace event carries the caret request only when one is asked for", () => {
+  const seen: unknown[] = [];
+  const listen = (e: Event) => { seen.push((e as CustomEvent).detail); };
+  window.addEventListener(COMPOSER_REPLACE, listen);
+  try {
+    requestComposerReplace("plain");
+    requestComposerReplace("draft", { caret: "start" });
+    requestComposerReplace("end", { caret: "end" });
+    assert.deepEqual(seen, ["plain", { text: "draft", caret: "start" }, "end"]);
+  } finally {
+    window.removeEventListener(COMPOSER_REPLACE, listen);
   }
 });

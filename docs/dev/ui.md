@@ -483,7 +483,9 @@ person typed after the send, or another person's draft, is never touched.
 Composer mini-widgets receive `context.composerDraft`, the browser-safe
 `ComposerDraftContext` exported by `@polyth/web-sdk`. It carries project/session
 identity, draft text and revision, conversation sequence, and busy state.
-`read()` returns the current draft; `replace(text)` edits without sending.
+`read()` returns the current draft; `replace(text, { caret? })` edits without
+sending (the caret lands at the end, or at the start with `caret: "start"` so a
+long inserted draft opens at its first line).
 `offerSuggestion({ sessionId, text, preferred? } | null)` puts a suggested next
 prompt on the host's suggestion chip (the one harness hints use: click or Tab
 fills the draft, × or Esc dismisses it); `harnessSuggestion` and
