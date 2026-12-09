@@ -13,6 +13,8 @@ import {
   promptReveal,
   promptRowBoxes,
   scrollIntent,
+  SURFACE_AFTER_REST_MS,
+  surfaceScrollIntent,
   type PromptReveal,
   type ScrollIntent,
 } from "../promptBookmarkReveal.ts";
@@ -79,7 +81,7 @@ interface Drag {
   moved: boolean;
 }
 
-/** Where the island rests: as wide as the bubble that folds into it (capped)
+/** Where the island rests: as wide as the bubble it stands in for (capped)
  * and on that bubble's inline-end edge, in px from the free area's edge. */
 interface Dock {
   width: number;
@@ -187,12 +189,13 @@ function writeFoldPaths(surface: HTMLElement, island: DOMRect, dy: number): void
  * At most eight render, regardless of transcript length. `narrow`/`wide` say
  * which side of the rail breakpoint shows it; CSS hides it on the other.
  *
- * Following (`island`), each prompt bubble folds into a pill at the top of
- * the reading area as it leaves (styles.css `prompt-bubble-dock`), and the
- * island is that pill: the prompt's opening words, on the bubble's own edge.
- * It is out while that prompt is gone and the reader is going back up or
- * resting, tucks away while the chat scrolls down, and gives the place back
- * once the bubble returns (promptBookmarkReveal.ts). A tap unfolds the island
+ * Following (`island`), each prompt bubble scrolls on past the top of the
+ * reading area, and once it is gone the island surfaces from behind that
+ * line as a pill on the bubble's own edge, with the prompt's opening words
+ * (styles.css `prompt-island-surface`). It is out while that prompt is gone
+ * and the reader is going back up, or has come to rest just after the prompt
+ * went; it dives away while the chat scrolls down and when the bubble
+ * returns (promptBookmarkReveal.ts). A tap unfolds the island
  * itself into the history, and closing folds the history back into it.
  * Open or focused from the keyboard, it stays. The movable toggle can be
  * dragged anywhere in the conversation viewport; its placement is remembered
@@ -289,9 +292,12 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
 
   // The island watches the prompt bubbles against the dock line (the top of
   // the reading area, below a floating header) and which way the transcript
-  // goes, once a frame at most while it scrolls or resizes. Every rendered
-  // bubble learns how much of its inline-start side its fold cuts away
-  // (`--prompt-dock-cut`), so it lands exactly on the island's width.
+  // goes, once a frame at most while it scrolls or resizes. A bubble simply
+  // scrolls on past the line; once it is gone its island surfaces there.
+  // Scrolling down keeps the island tucked out of the text, but a prompt
+  // that has just gone up still surfaces once the reader comes to rest
+  // (SURFACE_AFTER_REST_MS) — unless a followed tail growing at the end
+  // carried it away, which is the answer streaming in, not a reader pausing.
   const openRef = useRef(false);
   openRef.current = open;
   const awayRef = useRef(false);
@@ -307,6 +313,13 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
     const ids = sectionIds === "" ? [] : sectionIds.split("\n");
     intentRef.current = scrollIntent(scroller.scrollTop);
     let frame = 0;
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    let ownerIndex = -1;
+    /** A prompt went up past the line and its island has not surfaced yet. */
+    let departed = false;
+    /** The last move was a followed tail growing at the end, not the reader. */
+    let carried = false;
+    let height = scroller.scrollHeight;
     const measure = () => {
       frame = 0;
       const area = freeArea.current;
@@ -316,16 +329,17 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
         ? promptReveal(boxes, timelineVisibleArea(scroller).top, awayRef.current)
         : NO_PROMPT_ABOVE;
       const column = scroller.clientWidth;
-      const bubbles = Array.from(scroller.querySelectorAll<HTMLElement>(".msg.user > .bubble"));
-      const cuts = bubbles.map((bubble) => `${Math.max(0, bubble.offsetWidth - promptDockWidth(bubble.offsetWidth, column))}px`);
       const areaBox = area?.getBoundingClientRect();
       const rtl = area ? getComputedStyle(area).direction === "rtl" : false;
       const top = scroller.scrollTop;
-      const maxTop = scroller.scrollHeight - scroller.clientHeight;
-      // Writes only after every read.
-      bubbles.forEach((bubble, i) => {
-        if (bubble.style.getPropertyValue("--prompt-dock-cut") !== cuts[i]) bubble.style.setProperty("--prompt-dock-cut", cuts[i]!);
-      });
+      const scrollHeight = scroller.scrollHeight;
+      const maxTop = scrollHeight - scroller.clientHeight;
+      const grew = scrollHeight > height;
+      height = scrollHeight;
+      if (Math.min(Math.max(0, top), Math.max(0, maxTop)) !== intentRef.current.top) carried = grew && top >= maxTop - 1;
+      if (!next.away) departed = false;
+      else if (!awayRef.current || next.index !== ownerIndex) departed = true;
+      ownerIndex = next.index;
       awayRef.current = next.away;
       setReveal((current) => (current.index === next.index && current.away === next.away ? current : next));
       // Open, the history holds the island; its scroll offset still follows.
@@ -333,6 +347,15 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
         ? scrollIntent(top)
         : followScrollIntent(intentRef.current, top, maxTop);
       setTucked(intentRef.current.tucked);
+      if (!intentRef.current.tucked) departed = false;
+      clearTimeout(rest);
+      if (departed && !carried) {
+        rest = setTimeout(() => {
+          departed = false;
+          intentRef.current = surfaceScrollIntent(intentRef.current);
+          setTucked(intentRef.current.tucked);
+        }, SURFACE_AFTER_REST_MS);
+      }
       const box = next.index >= 0 ? boxes[next.index] : null;
       if (box?.width !== undefined && box.left !== undefined && box.right !== undefined && areaBox) {
         const width = promptDockWidth(box.width, column);
@@ -351,6 +374,7 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       observer?.disconnect();
       window.removeEventListener("resize", schedule);
       if (frame !== 0) cancelAnimationFrame(frame);
+      clearTimeout(rest);
     };
   }, [movable, scrollerRef, sectionIds]);
   // Keyboard focus keeps it out, so focus is never dropped from under someone;
@@ -624,7 +648,6 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
           data-shown={islandOut || undefined}
           data-open={open || folding || undefined}
           data-landed={landed || undefined}
-          data-leave={reveal.away ? "tuck" : "return"}
           data-filled={tabbed || undefined}
           style={dock ? { "--prompt-island-w": `${dock.width}px`, "--prompt-island-end": `${dock.end}px` } as CSSProperties : undefined}
         >

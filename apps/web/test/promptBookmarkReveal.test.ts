@@ -6,11 +6,13 @@ import { api } from "@polyth/session/web-api";
 import {
   followScrollIntent,
   PROMPT_DOCK_MAX_PX,
-  PROMPT_DOCK_SETTLE_SHARE,
+  PROMPT_RETURN_SLACK_PX,
   promptDockWidth,
   promptReveal,
   promptRowBoxes,
   scrollIntent,
+  SURFACE_AFTER_REST_MS,
+  surfaceScrollIntent,
   TUCK_AFTER_PX,
   UNTUCK_AFTER_PX,
 } from "../src/promptBookmarkReveal.ts";
@@ -30,9 +32,8 @@ test("the prompt owning the top is away only once its whole row has passed the l
   assert.deepEqual(promptReveal([box(40, 100)], 100), { index: 0, away: true }, "a bottom exactly on the line is gone");
 });
 
-test("a returning prompt must reach back past its settled pill before the island gives way", () => {
-  // 60px tall: the pill is whole over its last 12px through the line.
-  const slack = 60 * PROMPT_DOCK_SETTLE_SHARE;
+test("a returning prompt must be a little way back before the island gives way", () => {
+  const slack = PROMPT_RETURN_SLACK_PX;
   const edge = [box(40 + slack - 1, 100 + slack - 1)];
   assert.equal(promptReveal(edge, 100, false).away, false, "coming out needs the whole row gone");
   assert.equal(promptReveal(edge, 100, true).away, true, "going back in needs more than a sliver");
@@ -54,13 +55,13 @@ test("row boxes come from message and pending rows, in prompt order", () => {
   assert.deepEqual(promptRowBoxes(timeline, ["gone", "a", "p"]), [null, box(10, 60), box(90, 140)]);
 });
 
-test("a tall returning prompt takes the place back only while its folded pill is whole", () => {
-  // The pill is whole over the last fifth of the bubble's way (styles.css 80% → 100%).
-  assert.equal(promptReveal([box(-145, 155)], 100, true).away, true, "300px tall: still inside its settled pill");
-  assert.equal(promptReveal([box(-139, 161)], 100, true).away, false);
+test("a tall returning prompt takes the place back as soon as a short one does", () => {
+  // A share of a tall bubble's height would leave it coming back a long way under the island.
+  assert.equal(promptReveal([box(-200, 100 + PROMPT_RETURN_SLACK_PX)], 100, true).away, true, "300px tall: only the slack back");
+  assert.equal(promptReveal([box(-199, 101 + PROMPT_RETURN_SLACK_PX)], 100, true).away, false);
 });
 
-test("a row with a bubble reports the bubble's layout box, never its folded translate", () => {
+test("a row with a bubble reports the bubble's layout box, never its entrance transform", () => {
   const row = (id: string, top: number, bubble: Record<string, unknown> | null) => {
     const node: Record<string, unknown> = {
       getAttribute: (name: string) => (name === "data-msg-id" ? id : null),
@@ -97,6 +98,16 @@ test("scrolling down tucks the island away; the first deliberate move back up br
   const resting = followScrollIntent(intent, intent.top);
   assert.equal(resting, intent, "no movement, no change");
   assert.equal(followScrollIntent(intent, intent.top + 3).tucked, false, "jitter the other way does not toggle it");
+});
+
+test("coming to rest after a prompt went up brings the island out, and reading on tucks it again", () => {
+  let intent = followScrollIntent(scrollIntent(0), 400);
+  assert.equal(intent.tucked, true);
+  intent = surfaceScrollIntent(intent);
+  assert.deepEqual(intent, { top: 400, travel: 0, tucked: false }, "out, with the travel restarted");
+  assert.equal(surfaceScrollIntent(intent), intent, "already out: unchanged");
+  assert.equal(followScrollIntent(intent, 400 + TUCK_AFTER_PX - 1).tucked, false);
+  assert.equal(followScrollIntent(intent, 400 + TUCK_AFTER_PX).tucked, true);
 });
 
 test("the island is as wide as the bubble that folds into it, capped", () => {
@@ -235,11 +246,9 @@ test("the island comes out once its prompt has folded away, and gives the place 
     await scrollTo(t.scroller, { p1: [60, 120], p2: [840, 900] });
     assert.equal(shown(), false, "still partly in place");
     await scrollTo(t.scroller, { p1: [-200, -140], p2: [580, 640] });
-    assert.equal(shown(), true, "folded through the dock line");
-    assert.equal(island().getAttribute("data-leave"), "tuck");
+    assert.equal(shown(), true, "gone up past the dock line");
     await scrollTo(t.scroller, { p1: [-700, -640], p2: [80, 140] });
     assert.equal(shown(), false, "the next prompt is in its place");
-    assert.equal(island().getAttribute("data-leave"), "return", "a returning prompt takes the place where it stands");
     await scrollTo(t.scroller, { p1: [-1200, -1140], p2: [-420, -360] });
     assert.equal(shown(), true);
   } finally { await t.cleanup(); }
@@ -257,7 +266,45 @@ test("the island tucks away while the chat scrolls down and drops back in on the
     assert.equal(shown(), false);
     await scrollTo(t.scroller, { p1: [-622, -562], p2: [578, 638] }, 322);
     assert.equal(shown(), true, "the first move back up brings it out");
-    assert.equal(island().getAttribute("data-leave"), "tuck", "hidden by the scroll, it tucks up");
+  } finally { await t.cleanup(); }
+});
+
+test("a prompt scrolled up past the line surfaces once the reader comes to rest, once", async () => {
+  rows.set("p1", { top: 300, bottom: 360 });
+  rows.set("p2", { top: 1500, bottom: 1560 });
+  const t = await mount("island");
+  try {
+    await scrollTo(t.scroller, { p1: [80, 140], p2: [1280, 1340] }, 220);
+    assert.equal(shown(), false, "still partly below the line");
+    await scrollTo(t.scroller, { p1: [-60, 0], p2: [1140, 1200] }, 360);
+    assert.equal(shown(), false, "moving down: out of the text");
+    await settle(SURFACE_AFTER_REST_MS - 120);
+    assert.equal(shown(), false, "not while the reader may still be moving");
+    await settle(160);
+    assert.equal(shown(), true, "at rest, its island surfaces in its place");
+    await scrollTo(t.scroller, { p1: [-260, -200], p2: [940, 1000] }, 560);
+    assert.equal(shown(), false, "reading on tucks it away again");
+    await settle(SURFACE_AFTER_REST_MS + 60);
+    assert.equal(shown(), false, "only a departure surfaces it at rest");
+    await scrollTo(t.scroller, { p1: [-1500, -1440], p2: [-300, -240] }, 1800);
+    await settle(SURFACE_AFTER_REST_MS + 60);
+    assert.equal(shown(), true, "the next prompt's departure does");
+  } finally { await t.cleanup(); }
+});
+
+test("a prompt carried up by a followed tail growing at the end does not surface at rest", async () => {
+  rows.set("p1", { top: 300, bottom: 360 });
+  rows.set("p2", { top: 600, bottom: 660 });
+  const t = await mount("island");
+  try {
+    const grow = async (height: number, place: Record<string, [number, number]>) => {
+      Object.defineProperty(t.scroller, "scrollHeight", { value: height, configurable: true });
+      await scrollTo(t.scroller, place, height - 800);
+    };
+    await grow(5100, { p1: [200, 260], p2: [500, 560] });
+    await grow(5400, { p1: [-100, -40], p2: [200, 260] });
+    await settle(SURFACE_AFTER_REST_MS + 60);
+    assert.equal(shown(), false, "the answer streaming in keeps it tucked");
   } finally { await t.cleanup(); }
 });
 
@@ -306,16 +353,15 @@ test("the island carries the opening words of the prompt it stands in for", asyn
   } finally { await t.cleanup(); }
 });
 
-test("every bubble learns its fold's cut, and the island rests on the bubble's edge at the pill's width", async () => {
+test("the island rests on its bubble's inline-end edge at the bubble's width, capped", async () => {
   rows.set("p1", { top: -300, bottom: -240 });
   rows.set("p2", { top: 400, bottom: 460 });
   const t = await mount("island", { bubbles: true });
   try {
-    const cut = PROMPT_DOCK_MAX_PX < 390 * 0.64 ? 300 - PROMPT_DOCK_MAX_PX : 300 - 390 * 0.64;
     for (const bubble of document.querySelectorAll<HTMLElement>(".msg.user > .bubble")) {
-      assert.equal(bubble.style.getPropertyValue("--prompt-dock-cut"), `${cut}px`);
+      assert.equal(bubble.style.length, 0, "the bubbles themselves are left alone");
     }
-    assert.equal(island().style.getPropertyValue("--prompt-island-w"), `${300 - cut}px`);
+    assert.equal(island().style.getPropertyValue("--prompt-island-w"), `${Math.min(300, PROMPT_DOCK_MAX_PX, 390 * 0.64)}px`);
     assert.equal(island().style.getPropertyValue("--prompt-island-end"), "16px", "the bubble's inline-end edge");
   } finally { await t.cleanup(); }
 });
