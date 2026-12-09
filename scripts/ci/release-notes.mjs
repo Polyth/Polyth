@@ -59,6 +59,9 @@ const BRACKET_SECTIONS = {
   docs: "maintenance", doc: "maintenance", test: "maintenance", tests: "maintenance", ci: "maintenance",
   build: "maintenance", chore: "maintenance", refactor: "maintenance", deps: "maintenance",
   infra: "maintenance", maintenance: "maintenance", release: "maintenance",
+  // A removal deletes something rather than shipping it: it reads as work, not
+  // as a new behaviour, so it belongs under "Under the hood".
+  remove: "maintenance", removed: "maintenance",
   // Investigation tags name work, not a shipped change: they belong under
   // "Under the hood", and `[Debug]` is a fix. A tag nobody listed here keeps
   // its brackets in the title and falls back to the verb/path rules.
