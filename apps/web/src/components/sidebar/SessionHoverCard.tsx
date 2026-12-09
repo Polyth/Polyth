@@ -47,7 +47,7 @@ export default function SessionHoverCard({
       content={(
         <div className="session-hover-card">
           <div className="session-hover-card-head">
-            <strong className="session-hover-card-title ui-ellipsis">{title}</strong>
+            <strong className="session-hover-card-title">{title}</strong>
             {isolated && <span className="session-hover-card-chip">{tr("sidebar.hoverIsolated")}</span>}
           </div>
           {status && <div className="session-hover-card-status" data-tone={status.tone}>{status.label}</div>}
