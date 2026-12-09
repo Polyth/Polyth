@@ -2431,7 +2431,7 @@ export const en = {
   "spaces.renameTitle": "Rename space",
   "spaces.show.all": "All projects",
   "spaces.show.chosen": "Chosen",
-  "spaces.show.current": "Open now: all its projects show",
+  "spaces.show.current": "Open now",
   "spaces.show.hidden": "Hide",
   "spaces.show.hint": "Every space's projects show in the navigator at once, each space under its mark. Opening a project opens its space. This applies to this device.",
   "spaces.show.label": "Projects of {name} in the navigator",

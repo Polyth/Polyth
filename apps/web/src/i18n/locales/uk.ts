@@ -2428,7 +2428,7 @@ export const uk: AppMessages = {
   "spaces.renameTitle": "Перейменувати простір",
   "spaces.show.all": "Усі проєкти",
   "spaces.show.chosen": "Вибрані",
-  "spaces.show.current": "Відкритий зараз: показано всі його проєкти",
+  "spaces.show.current": "Відкритий зараз",
   "spaces.show.hidden": "Сховати",
   "spaces.show.hint": "Проєкти всіх просторів видно в навігаторі одночасно, кожен простір під своїм знаком. Відкрити проєкт означає відкрити його простір. Діє на цьому пристрої.",
   "spaces.show.label": "Проєкти {name} у навігаторі",

@@ -7,9 +7,11 @@ import { api } from "@polyth/session/web-api";
 import {
   activeSpace,
   getSpacesState,
+  installInPlaceSpaceSwitch,
   loadSpaces,
   switchSpace,
   __setSpacesStateForTest,
+  type SpaceSwitch,
 } from "../src/spaces.ts";
 
 const source = (path: string) => readFileSync(resolve(import.meta.dirname, path), "utf8");
@@ -71,13 +73,74 @@ test("switching is a server call, and a failure leaves the previous Space active
   }
 });
 
-test("a Space switch reloads the shell instead of patching state in place", () => {
-  const spaces = source("../src/spaces.ts");
-  // Anything a previous Space put in memory (sessions, drafts, model catalog,
-  // package state, the WS subscription) must not survive the switch.
-  assert.match(spaces, /window\.location\.assign\("\/"\)/);
+/** A page with the running app's in-place switch, or none (a test, a boot). */
+function withWindow<T>(run: (assigned: string[]) => Promise<T>): Promise<T> {
+  const holder = globalThis as { window?: unknown };
+  const previous = holder.window;
+  const assigned: string[] = [];
+  holder.window = {
+    location: { assign: (url: string) => { assigned.push(url); } },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  };
+  return run(assigned).finally(() => { holder.window = previous; });
+}
+
+test("a Space switch moves the running app in place: nothing reloads, the new Space is published with the swap", async () => {
+  const original = api.activateSpace;
+  __setSpacesStateForTest({ status: "ready", spaces: dto("spc_home").spaces, activeSpaceId: "spc_home", switching: false, canCreate: true });
+  api.activateSpace = async () => dto("spc_work");
+  const seen: Array<{ change: Omit<SpaceSwitch, "commit">; atCall: string | null; afterCommit: string | null; switching: boolean }> = [];
+  const uninstall = installInPlaceSpaceSwitch(async ({ commit, ...change }) => {
+    const atCall = getSpacesState().activeSpaceId;
+    commit();
+    seen.push({ change, atCall, afterCommit: getSpacesState().activeSpaceId, switching: getSpacesState().switching });
+  });
+  try {
+    await withWindow(async (assigned) => {
+      await switchSpace("spc_work", "/p/prj_w1", "new-chat");
+      assert.deepEqual(assigned, [], "no page load: the shell stays mounted");
+    });
+    assert.equal(seen.length, 1);
+    assert.deepEqual(seen[0]!.change, { from: "spc_home", to: "spc_work", destination: "/p/prj_w1", landing: "new-chat" });
+    // The navigator must never draw the new Space over the old projects: the
+    // answer is published only by the handler, in the step that swaps them.
+    assert.equal(seen[0]!.atCall, "spc_home");
+    assert.equal(seen[0]!.afterCommit, "spc_work");
+    assert.equal(seen[0]!.switching, true, "the switch holds until the app has moved");
+    assert.equal(getSpacesState().switching, false);
+    assert.equal(getSpacesState().activeSpaceId, "spc_work");
+  } finally {
+    uninstall();
+    api.activateSpace = original;
+  }
+});
+
+test("a switch the app cannot follow in place loads the Space afresh, as one with no app running does", async () => {
+  const original = api.activateSpace;
+  __setSpacesStateForTest({ status: "ready", spaces: dto("spc_home").spaces, activeSpaceId: "spc_home", switching: false, canCreate: true });
+  api.activateSpace = async (id: string) => dto(id);
+  const uninstall = installInPlaceSpaceSwitch(async () => { throw new Error("socket refused"); });
+  try {
+    await withWindow(async (assigned) => {
+      const quiet = console.error;
+      console.error = () => {};
+      try { await switchSpace("spc_work", "/p/prj_w1"); } finally { console.error = quiet; }
+      assert.deepEqual(assigned, ["/p/prj_w1"]);
+      assert.equal(getSpacesState().activeSpaceId, "spc_work", "the client follows the server's Space");
+    });
+    uninstall();
+    await withWindow(async (assigned) => {
+      await switchSpace("spc_home");
+      assert.deepEqual(assigned, ["/"], "no app: the shell root of the new Space");
+    });
+  } finally {
+    uninstall();
+    api.activateSpace = original;
+  }
   assert.ok(
-    !/localStorage/.test(spaces),
+    !/localStorage/.test(source("../src/spaces.ts")),
     "the active Space is server-side state, never a client-side preference",
   );
 });
@@ -94,12 +157,17 @@ test("there is no Space switcher: the navigator lists every Space, the chat titl
   // sign: no menu, no button.
   assert.ok(header.includes("mark={<ActiveSpaceTitleMark />}"));
   assert.match(zones, /export function ActiveSpaceTitleMark[^]*?layout\.activeIsHome[^]*?<span className="space-crumb space-crumb--mark space-crumb--static"/);
-  // Tree, rail and phone list draw the other Spaces before and after the open one's projects.
+  // Tree, rail and phone list draw the other Spaces before and after the open
+  // one's projects, the phone with its own project rows.
   for (const where of ["before", "after"]) {
     assert.ok(sidebar.includes(`<SpaceZonesTree where="${where}" />`), `tree ${where}`);
     assert.ok(sidebar.includes(`<SpaceZonesRail where="${where}" side={projectRailTooltipSide} />`), `rail ${where}`);
-    assert.ok(phone.includes(`<SpaceZonesTree where="${where}" />`), `phone ${where}`);
+    assert.ok(phone.includes(`<SpaceZonesTree where="${where}" variant="phone" />`), `phone ${where}`);
   }
+  // Add project follows every Space group, so it stands in one place
+  // whichever Space is open.
+  assert.ok(sidebar.indexOf('<SpaceZonesTree where="after" />') < sidebar.indexOf('className="sidebar-add-project"'));
+  assert.ok(phone.indexOf('<SpaceZonesTree where="after" variant="phone" />') < phone.indexOf('className="mobile-nav-add-project"'));
 });
 
 test("space crumb and glyph styles use canonical tokens only", () => {

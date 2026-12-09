@@ -677,3 +677,32 @@ test("the first retry after a settled connection can go at once; the ladder then
   assert.equal(timers[2]!.delay, 10);
   client.close();
 });
+
+test("a Space switch drops the old Space's socket: restart dials afresh, or closes it while dialing must wait", () => {
+  const sockets: FakeSocket[] = [];
+  const client = new SyncClient({ webSocket: () => { const socket = new FakeSocket(); sockets.push(socket); return socket; } });
+  const received: number[] = [];
+  client.onEvent((msg) => { if (msg.type === "event") received.push(msg.event.seq); });
+  client.setSubscription("s1", 0, "old-project");
+  client.connect("ws://test/ws");
+  sockets[0]!.open();
+  // The server binds a socket to the Space active when it opened.
+  client.restart();
+  assert.equal(sockets[0]!.closed, true, "the old Space's socket is closed");
+  assert.equal(sockets.length, 2, "and a new one is dialed at once");
+  client.setSubscription(undefined, 0, "new-project");
+  sockets[1]!.open();
+  assert.equal(JSON.parse(sockets[1]!.sent.at(-1)!).projectId, "new-project", "the new socket names the new Space's project");
+  sockets[0]!.message({ type: "event", event: event(1) });
+  assert.deepEqual(received, [], "nothing the old socket still says is taken");
+
+  // Offline: no dial, but the old socket still goes.
+  client.setRetryHints({ online: false });
+  client.restart();
+  assert.equal(sockets[1]!.closed, true);
+  assert.equal(sockets.length, 2);
+  assert.equal(client.getStatus(), "offline");
+  client.setRetryHints({ online: true });
+  assert.equal(sockets.length, 3, "the next allowed dial opens the new Space's socket");
+  client.close();
+});

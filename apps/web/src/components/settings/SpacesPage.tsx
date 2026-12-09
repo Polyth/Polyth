@@ -19,6 +19,7 @@ import { tr } from "../../i18n/index.ts";
 import { Icon as AppIcon } from "../../icons.tsx";
 import { confirmAlert, promptAlert } from "../../alerts.ts";
 import { deleteSpace, loadSpaces, renameSpace, useSpaces } from "../../spaces.ts";
+import { useStore } from "../../store.ts";
 import {
   setSpacePref,
   spacePref,
@@ -202,11 +203,13 @@ export default function SpacesPage({ settingsTarget }: { settingsTarget?: Settin
 }
 
 /** Which of each Space's projects the navigator lists: all, the chosen ones,
- *  or none. A preference of this device, kept per Space (spaceZones.ts). The
- *  open Space always shows all of its projects. */
+ *  or none. A preference of this device, kept per Space (spaceZones.ts), and
+ *  the same whether the Space is open or not, so opening it never changes the
+ *  list; only "Hide" waits until another Space is open. */
 function NavigatorShowSection() {
   const state = useSpaces();
   const zones = useSpaceZonesState();
+  const openProjects = useStore((s) => s.projectRegistry.projects);
   useEffect(() => { startSpaceZones(); }, []);
   const modes: Array<[SpaceShowMode, string]> = [
     ["all", tr("spaces.show.all")],
@@ -217,7 +220,7 @@ function NavigatorShowSection() {
     const current = space.id === state.activeSpaceId;
     const pref = spacePref(zones.prefs, space.id);
     const mode: SpaceShowMode = pref.mode ?? "all";
-    const projects = rootProjects(zones.lists[space.id]?.projects ?? []);
+    const projects = rootProjects(current ? openProjects : zones.lists[space.id]?.projects ?? []);
     const note = isJoinedSpace(space) ? spaceRemoteNote(space) : "";
     return (
       <li key={space.id}>
@@ -229,16 +232,14 @@ function NavigatorShowSection() {
               {current ? tr("spaces.show.current") : note || null}
             </span>
           </span>
-          {!current && (
-            <Seg
-              value={mode}
-              options={modes}
-              label={tr("spaces.show.label", { name: spaceName(space) })}
-              onChange={(next) => setSpacePref(space.id, { mode: next })}
-            />
-          )}
+          <Seg
+            value={mode}
+            options={modes}
+            label={tr("spaces.show.label", { name: spaceName(space) })}
+            onChange={(next) => setSpacePref(space.id, { mode: next })}
+          />
         </div>
-        {!current && mode === "chosen" && (
+        {mode === "chosen" && (
           <div className="space-show-projects">
             {projects.length === 0 ? (
               <span className="ui-meta">{tr(zones.lists[space.id]?.status === "error" ? "spaces.zone.loadFailed" : "spaces.zone.noProjects")}</span>

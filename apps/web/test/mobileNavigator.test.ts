@@ -367,6 +367,11 @@ test("phone navigator state goes through navigatorState, not bare localStorage",
 
   // The mobile app serves its shell from a new loopback port on every launch,
   // so a bare localStorage read or write is forgotten at the next start.
-  assert.match(source, /writeNavigatorState\(EXPANDED_PROJECTS_KEY, JSON\.stringify\(\[\.\.\.expandedProjects\]\)\)/);
+  // Open projects are one set shared with the tree and other Spaces' groups.
+  const shared = await read("../src/expandedProjects.ts");
+  assert.match(source, /useExpandedProjects\(activeProjectId\)/);
+  assert.match(shared, /writeNavigatorState\(EXPANDED_PROJECTS_KEY, raw\)/);
+  assert.match(shared, /readNavigatorState\(EXPANDED_PROJECTS_KEY\)/);
+  assert.doesNotMatch(shared, /localStorage/);
   assert.doesNotMatch(source, /localStorage\.(?:get|set)Item\((?:EXPANDED|SHOW_ALL)_PROJECTS_KEY/);
 });

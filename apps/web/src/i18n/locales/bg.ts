@@ -2428,7 +2428,7 @@ export const bg: AppMessages = {
   "spaces.renameTitle": "Преименуване на пространството",
   "spaces.show.all": "Всички проекти",
   "spaces.show.chosen": "Избрани",
-  "spaces.show.current": "Отворено сега: показват се всички проекти",
+  "spaces.show.current": "Отворено сега",
   "spaces.show.hidden": "Скрий",
   "spaces.show.hint": "Проектите на всички пространства се виждат заедно в навигатора, всяко пространство под своя знак. Отварянето на проект отваря пространството му. Важи за това устройство.",
   "spaces.show.label": "Проекти на {name} в навигатора",

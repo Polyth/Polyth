@@ -356,3 +356,23 @@ test("a limit notice shows the provider's clock reading in the card's own time f
   // Anything but a limit notice is the server's payload as written.
   assert.equal(notificationBody({ ...record, key: "s1:turn:failed" }, "uk"), record.body);
 });
+
+test("reload drops the left Space's inbox and ignores its answer still on its way", async () => {
+  const f = fakeRemote();
+  const centre: NotificationCentre = createNotificationCentre(f.remote);
+  const boot = centre.bootstrap();
+  f.lists[0]!.resolve({ items: [rec({ id: "home-1", ts: 1 })], unread: 1 });
+  await boot;
+  const late = centre.catchUp(); // the left Space's read, still out
+  const reload = centre.reload();
+  assert.deepEqual(centre.getState().items, [], "nothing of the left Space stays on screen");
+  assert.equal(centre.getState().unread, 0);
+  assert.equal(f.calls.at(-1)?.arg, undefined, "the next Space's inbox is read whole");
+  f.lists[1]!.resolve({ items: [rec({ id: "home-2", ts: 2 })], unread: 2 });
+  await late;
+  assert.deepEqual(centre.getState().items, [], "the left Space's late answer is ignored");
+  f.lists[2]!.resolve({ items: [rec({ id: "work-1", ts: 5 })], unread: 1 });
+  await reload;
+  assert.deepEqual(centre.getState().items.map((r) => r.id), ["work-1"]);
+  assert.equal(centre.getState().unread, 1);
+});

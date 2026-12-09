@@ -53,6 +53,7 @@ import {
   beginListRequest,
   initialProjectRegistry,
   mutationVersionOf,
+  normalizeProjects,
   publishListFailure,
   publishListSuccess,
   removeProject,
@@ -1268,6 +1269,65 @@ export function publishProjectList(ticket: ProjectListTicket, projects: Project[
     reconcileWorkspaceProjectFromSession();
   }
   return result.outcome;
+}
+
+/**
+ * The client moves into another Space in place (init.ts `enterSpaceInPlace`).
+ * One publish drops everything the Space being left put in memory — its
+ * project registry, chats, events, catalogs, unsent work in flight, dialogs
+ * and workspace resources — and installs the next Space's projects (already
+ * read by the navigator) as a list the server's answer then confirms, with
+ * `projectId` open. Nothing in between draws an empty or a mixed navigator.
+ * Any list request still out for the old Space is outdated by the new id.
+ */
+export function enterSpace(spaceId: string, projects: readonly Project[], projectId: string | null): void {
+  const requestId = ++nextProjectRequestId;
+  const listed = normalizeProjects(projects);
+  const projectRegistry: ProjectRegistryState = listed.length > 0
+    ? { status: "ready", requestId, projects: listed, mutationVersion: 0, refreshing: true, refreshError: null, provisional: true }
+    : { status: "loading", requestId, projects: [] };
+  const target = listed.find((project) => project.id === projectId && !project.people)
+    ?? listed.find((project) => !project.people && project.parentProjectId === undefined)
+    ?? null;
+  const targetId = target?.id ?? null;
+  setClientReliabilitySpace(target?.spaceId ?? spaceId);
+  setClientReliabilityProject(targetId);
+  saveNavigationHint("polyth.activeProjectId", targetId ?? "");
+  set({
+    projectRegistry,
+    sessions: [],
+    events: {},
+    models: [],
+    agents: [],
+    runtimeUnavailable: null,
+    activeProjectId: targetId,
+    activeSessionId: null,
+    openingSessionId: null,
+    activePage: null,
+    gitBranch: "",
+    overlay: null,
+    worktreeSessionRequest: null,
+    archivedSessionsProjectId: null,
+    sessionSearchSeed: null,
+    sharingSessionId: null,
+    movingSessionId: null,
+    newSessionIntent: null,
+    sessionSpawn: null,
+    pendingSends: [],
+    pendingPersonMessages: [],
+    editorFile: null,
+    editorOpenRequest: null,
+    editorRepositoryId: null,
+    editorLocation: null,
+    gitDiffPath: null,
+    paneResource: null,
+    runtimeFeatures: {},
+    worktreeTopology: {},
+    ...(targetId ? projectPanePresentation(targetId) : {}),
+  });
+  persistClientNavigation(targetId, null);
+  setWorkspaceModeProject(targetId);
+  setWorkbenchProject(targetId);
 }
 
 /** Show a remembered project list while the boot request is still out (see

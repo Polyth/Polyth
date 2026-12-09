@@ -2428,7 +2428,7 @@ export const ar: AppMessages = {
   "spaces.renameTitle": "إعادة تسمية المساحة",
   "spaces.show.all": "كل المشاريع",
   "spaces.show.chosen": "المختارة",
-  "spaces.show.current": "مفتوحة الآن: تظهر كل مشاريعها",
+  "spaces.show.current": "مفتوحة الآن",
   "spaces.show.hidden": "إخفاء",
   "spaces.show.hint": "تظهر مشاريع كل المساحات معًا في المتصفّح الجانبي، كل مساحة تحت علامتها. فتح مشروع يفتح مساحته. ينطبق على هذا الجهاز.",
   "spaces.show.label": "مشاريع {name} في المتصفّح الجانبي",

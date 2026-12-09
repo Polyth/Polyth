@@ -39,6 +39,7 @@ import { isImeComposing } from "../input/editorCore.ts";
 import ProjectGlyph from "../ProjectGlyph.tsx";
 import { ServerZonesTree } from "../sidebar/ServerZones.tsx";
 import { ActiveSpaceHeading, SpaceZonesTree } from "../sidebar/SpaceZones.tsx";
+import { useOpenSpaceProjects, useRememberedSpaceOrder } from "../../spaceZones.ts";
 import { soloPersonalProject } from "../../personalProject.ts";
 import { chatReadByOthers, offersPrivateRoom, privateRoomOf, rootProjectId, rootProjects, startPrivateChat } from "../../privateRoom.ts";
 import { searchTerms } from "@polyth/session/search-text";
@@ -131,7 +132,7 @@ import {
   PINNED_PROJECTS_CHOICES,
   sessionGroupsOf,
   setPinnedProjects,
-  setProjectOrder,
+  arrangeProjectOrder,
   setProjectSortMode,
   usePinnedProjects,
   useProjectOrder,
@@ -140,10 +141,11 @@ import {
   useSessionSortMode,
   type ProjectSortMode,
 } from "../../sidebarPrefs.ts";
-import { useRecentlyActiveProjects } from "../../projectRecency.ts";
+import { activityByProject, useRecentlyActiveProjects, useSpaceActivity } from "../../projectRecency.ts";
+import { orderProjectsByAttention, statusPriority } from "../../projectAttentionOrder.ts";
+import { useExpandedProjects } from "../../expandedProjects.ts";
 import { guardedProjectAddAllowed, limitedProjectAddAllowed, useAccountLimits, useGuardrails } from "../../guardrails.ts";
 import {
-  EXPANDED_PROJECTS_KEY,
   readNavigatorState,
   SHOW_ALL_PROJECTS_KEY,
   writeNavigatorState,
@@ -217,18 +219,6 @@ function revealProjectInList(scroller: HTMLElement, section: HTMLElement, row: H
   scroller.scrollTop = Math.min(max, Math.max(0, next));
 }
 
-function loadExpanded(activeProjectId: string | null): ReadonlySet<string> {
-  try {
-    const raw = JSON.parse(readNavigatorState(EXPANDED_PROJECTS_KEY) ?? "[]") as unknown;
-    if (Array.isArray(raw)) {
-      const ids = raw.filter((value): value is string => typeof value === "string");
-      if (ids.length > 0) return new Set(ids);
-    }
-  } catch {
-    // Best-effort UI persistence only.
-  }
-  return new Set(activeProjectId ? [activeProjectId] : []);
-}
 
 /** Projects whose session list the user opened up with "Show more". */
 function loadShowAll(): ReadonlySet<string> {
@@ -239,34 +229,6 @@ function loadShowAll(): ReadonlySet<string> {
     // Best-effort UI persistence only.
   }
   return new Set();
-}
-
-/** A projection is never changed in place and its rank does not depend on the
- *  time, so each one is ranked once however often the navigator renders. */
-const statusPriorityCache = new WeakMap<SessionProjection, number>();
-
-function statusPriority(session: SessionProjection): number {
-  let priority = statusPriorityCache.get(session);
-  if (priority === undefined) {
-    priority = rankSessionStatus(session);
-    statusPriorityCache.set(session, priority);
-  }
-  return priority;
-}
-
-function rankSessionStatus(session: SessionProjection): number {
-  const status = resolveSessionStatus(session);
-  if (status.kind === "working") return 0;
-  if (
-    status.kind === "needs-approval"
-    || status.kind === "needs-reply"
-    || status.kind === "failed"
-    || status.kind === "epoch-pending"
-    || status.kind === "reconciling"
-    || status.kind === "unknown"
-  ) return 1;
-  if ((session.attention?.unread ?? 0) > 0) return 2;
-  return 3;
 }
 
 function workingDuration(ms: number): string {
@@ -1206,7 +1168,8 @@ export default function MobileNavigator() {
   const navSections = useNavigatorSections();
   const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const hiddenSections = excludedSections(navSections.sections, navSections.state, []);
-  const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(() => loadExpanded(activeProjectId));
+  // Shared with the desktop tree and other Spaces' groups (expandedProjects.ts).
+  const [expandedProjects, setExpandedProjects] = useExpandedProjects(activeProjectId);
   const [showAllProjects, setShowAllProjects] = useState<ReadonlySet<string>>(loadShowAll);
   const [expandedSubagents, setExpandedSubagents] = useState<ReadonlySet<string>>(new Set());
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
@@ -1305,9 +1268,6 @@ export default function MobileNavigator() {
   });
 
   // Remembered across drawer remounts, reloads and, in the mobile app, launches.
-  useEffect(() => {
-    writeNavigatorState(EXPANDED_PROJECTS_KEY, JSON.stringify([...expandedProjects]));
-  }, [expandedProjects]);
 
   useEffect(() => {
     writeNavigatorState(SHOW_ALL_PROJECTS_KEY, JSON.stringify([...showAllProjects]));
@@ -1413,6 +1373,20 @@ export default function MobileNavigator() {
     for (const list of result.values()) list.sort(compareSessionNavigation);
     return result;
   }, [sessions]);
+  // An open project with no rows asks for them once, as the tree's list does
+  // when it mounts: after a launch or on entering another Space, an open
+  // project shows its chats rather than "No sessions".
+  const askedLists = useRef<{ projects: readonly unknown[]; ids: Set<string> }>({ projects, ids: new Set() });
+  useEffect(() => {
+    if (!drawerOpen) return;
+    if (askedLists.current.projects !== projects) askedLists.current = { projects, ids: new Set() };
+    const asked = askedLists.current.ids;
+    for (const project of projects) {
+      if (!expandedProjects.has(project.id) || projectSessions.has(project.id) || asked.has(project.id)) continue;
+      asked.add(project.id);
+      void ensureSessionsListed(project.id);
+    }
+  }, [drawerOpen, expandedProjects, projectSessions, projects]);
   const sessionsById = useMemo(() => new Map(sessions.map((session) => [session.id, session])), [sessions]);
   // Each multi-repository project's chosen repository chip (repositoryFilter.ts).
   const repositoryFilters = useRepositoryFilters(projects);
@@ -1432,25 +1406,26 @@ export default function MobileNavigator() {
   // projectArrange). Manual and name order are the sidebar's, so a drag lands
   // in the same list the sidebar saves; "frequent" is the new-chat ranking.
   const spaceId = useSpaces().activeSpaceId ?? "";
-  const frequentProjects = useRecentlyActiveProjects(projects, sort === "frequent", spaceId);
-  const orderedProjects = useMemo(() => {
+  // Ties keep the order the person last saw this Space in (spaceZones.ts).
+  const rememberedProjects = useRememberedSpaceOrder(projects);
+  const frequentProjects = useRecentlyActiveProjects(rememberedProjects, sort === "frequent", spaceId);
+  // The Space's recent chats stand in for the ones not loaded, so a project
+  // does not jump when its chats load (projectRecency.ts).
+  const recentActivity = useSpaceActivity(spaceId, sort === "recent");
+  const sortedProjects = useMemo(() => {
+    const projects = rememberedProjects;
     if (sort === "manual") return applyManualProjectOrder(projects, projectOrder);
     if (sort === "frequent") return frequentProjects;
     if (sort === "name") return [...projects].sort((a, b) => (a.name || a.path).localeCompare(b.name || b.path));
-    // Scored once per project, not once per comparison: a sort compares each
-    // project several times and a score reads every chat of the project.
-    const scores = new Map(projects.map((project) => {
-      const list = (projectSessions.get(project.id) ?? []).filter((session) => sessionMatchesDateFilter(session, dateFilter));
-      const bestPriority = list.reduce((best, session) => Math.min(best, statusPriority(session)), 4);
-      const latest = list.reduce((value, session) => Math.max(value, session.lastTurnAt ?? session.updatedAt ?? session.createdAt), 0);
-      return [project.id, { bestPriority, latest }] as const;
-    }));
-    return [...projects].sort((a, b) => {
-      const left = scores.get(a.id)!;
-      const right = scores.get(b.id)!;
-      return left.bestPriority - right.bestPriority || right.latest - left.latest;
-    });
-  }, [dateFilter, frequentProjects, projectOrder, projectSessions, projects, sort]);
+    const unloaded = activityByProject(recentActivity, sessionsById);
+    return orderProjectsByAttention(projects, (projectId) => [
+      ...(projectSessions.get(projectId) ?? []),
+      ...(unloaded.get(projectId) ?? []),
+    ].filter((session) => sessionMatchesDateFilter(session, dateFilter)));
+  }, [dateFilter, frequentProjects, projectOrder, projectSessions, recentActivity, rememberedProjects, sessionsById, sort]);
+  // The open Space's group follows the same "In the navigator" choice and
+  // keeps the same order as it does while another Space is open.
+  const orderedProjects = useOpenSpaceProjects(sortedProjects, activeProjectId ?? null);
 
   const searchTermList = useMemo(() => searchTerms(query), [query]);
   // The same query asks the one chat search for chats that match only in
@@ -1487,7 +1462,7 @@ export default function MobileNavigator() {
   const reorderable = !searchMode && query.trim() === "";
   const saveProjectMove = (shown: readonly string[]) => {
     const custom = sort === "manual";
-    setProjectOrder(permuteManualProjects(orderedProjects.map((project) => project.id), shown));
+    arrangeProjectOrder(permuteManualProjects(orderedProjects.map((project) => project.id), shown));
     if (!custom) setProjectSortMode("manual");
     announce(tr(custom ? "sidebar.projectsReordered" : "sidebar.projectsReorderedCustom"));
   };
@@ -2041,7 +2016,7 @@ export default function MobileNavigator() {
             <div className="mobile-nav-empty">{tr("sidebar.noMatchingSessions")}</div>
           )}
           {/* Every Space at once (spaceZones.ts), as on the desktop tree. */}
-          {!searchMode && !selectMode && registry.status === "ready" && <SpaceZonesTree where="before" />}
+          {!searchMode && !selectMode && registry.status === "ready" && <SpaceZonesTree where="before" variant="phone" />}
           {!searchMode && !selectMode && registry.status === "ready" && <ActiveSpaceHeading />}
           {shownProjects.map((project, projectIndex) => {
             const roomSessions = projectSessions.get(privateRoomOf(registry.projects, project.id)?.id ?? "") ?? [];
@@ -2449,6 +2424,9 @@ export default function MobileNavigator() {
               </Fragment>
             );
           })}
+          {/* The Spaces after the open one close the Space groups, so Add
+              project stands in one place whichever Space is open. */}
+          {!searchMode && !selectMode && registry.status === "ready" && <SpaceZonesTree where="after" variant="phone" />}
           {showRemotePages && pages.hasMore && <button className="mobile-nav-more-sessions" disabled={pages.busy} onClick={() => void pages.more()}>{tr("mobile.island.loadMore")}</button>}
           {searchMode && (
             <ChatSearchMessageHits
@@ -2476,7 +2454,6 @@ export default function MobileNavigator() {
           )}
           {/* The other paired servers, each a zone with the projects it
               listed on its last visit (serverZones.ts). */}
-          {!searchMode && !selectMode && registry.status === "ready" && <SpaceZonesTree where="after" />}
           {!searchMode && !selectMode && registry.status === "ready" && <ServerZonesTree />}
         </div>
         </RowSelection.Provider>

@@ -2428,7 +2428,7 @@ export const it: AppMessages = {
   "spaces.renameTitle": "Rinomina spazio",
   "spaces.show.all": "Tutti i progetti",
   "spaces.show.chosen": "Scelti",
-  "spaces.show.current": "Aperto ora: tutti i suoi progetti sono visibili",
+  "spaces.show.current": "Aperto ora",
   "spaces.show.hidden": "Nascondi",
   "spaces.show.hint": "I progetti di tutti gli spazi compaiono insieme nel navigatore, ogni spazio sotto il suo segno. Aprire un progetto apre il suo spazio. Vale per questo dispositivo.",
   "spaces.show.label": "Progetti di {name} nel navigatore",

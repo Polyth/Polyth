@@ -311,7 +311,9 @@ test("the wide navigator and the boot sequence use the same durable state", asyn
     readFile(new URL("../src/components/Sidebar.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/bootstrap.tsx", import.meta.url), "utf8"),
   ]);
-  assert.match(sidebar, /writeNavigatorState\(EXPANDED_PROJECTS_KEY, JSON\.stringify\(\[\.\.\.expandedTrees\]\)\)/);
+  const shared = await readFile(new URL("../src/expandedProjects.ts", import.meta.url), "utf8");
+  assert.match(sidebar, /useExpandedProjects\(activeProjectId\)/);
+  assert.match(shared, /writeNavigatorState\(EXPANDED_PROJECTS_KEY, raw\)/);
   assert.doesNotMatch(sidebar, /localStorage\.(?:get|set)Item\(EXPANDED_PROJECTS_KEY/);
 
   // Restored before the app is allowed to render, after the app-owned store

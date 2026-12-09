@@ -429,6 +429,21 @@ export class SyncClient {
     this.startConnect(this.url, true);
   }
 
+  /** Drop the socket and dial afresh. The server binds a socket to the Space
+   *  that was active when it opened, so a Space switch needs a new one: the
+   *  old Space's socket must not outlive the switch, even while dialing has
+   *  to wait (offline, hidden); the next allowed dial opens the new one. */
+  restart(): void {
+    if (this.closed || this.url === null) return;
+    if (this.canRetry()) {
+      this.startConnect(this.url, true);
+      return;
+    }
+    this.clearTimer();
+    this.suspendSocket();
+    this.publishStatus(this.inactiveStatus());
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;

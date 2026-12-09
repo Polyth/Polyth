@@ -3,8 +3,9 @@
 // Deliberately thin: a Space is a SERVER-side boundary, so the client never
 // filters anything by it. It knows which Space is active to place it among
 // the navigator's Space zones (spaceZones.ts), and opening another Space's
-// project is a server call followed by a full reload of client state —
-// nothing from the previous Space may survive it.
+// project is a server call followed by a move of the client into that Space
+// in place (init.ts `enterSpaceInPlace`): the Space's data is replaced, the
+// shell and the navigator stay.
 import { useSyncExternalStore } from "react";
 import type { JoinedSpaceDto, SpaceSummaryDto, SpacesStateDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
@@ -83,33 +84,76 @@ export async function loadSpaces(): Promise<void> {
   }
 }
 
+/** Where a Space switch lands: a chat, a project, or a new chat in it. */
+export type SpaceLanding = "open" | "new-chat";
+
+export interface SpaceSwitch {
+  /** The Space being left (null before the list first loaded). */
+  from: string | null;
+  to: string;
+  /** `/p/<project>[/s/<session>]` made for the new Space, or none. */
+  destination?: string;
+  landing: SpaceLanding;
+  /** Publishes the server's answer (the new active Space). The in-place
+   *  switch calls it in the same synchronous step that swaps the project
+   *  registry, so nothing ever draws the new Space over the old projects. */
+  commit: () => void;
+}
+
+type InPlaceSwitch = (change: SpaceSwitch) => Promise<void>;
+let inPlaceSwitch: InPlaceSwitch | null = null;
+
+/** The app installs the in-place switch once it runs (init.ts). Returns the
+ *  uninstall. */
+export function installInPlaceSpaceSwitch(handler: InPlaceSwitch): () => void {
+  inPlaceSwitch = handler;
+  return () => { if (inPlaceSwitch === handler) inPlaceSwitch = null; };
+}
+
 /**
  * Switch the active Space.
  *
- * A hard reload is intentional and is the honest implementation of "a
- * different environment": projects, sessions, events, drafts, model catalogs,
- * package state, and the WebSocket subscription are all per-Space, and a
- * partial in-place swap would leave whichever of those a future feature forgot
- * to reset showing the previous tenant's data. The switch itself is cheap —
- * the server does not restart, and the reload is a warm SPA boot.
+ * Like opening a project of the same Space: the server remembers the choice
+ * (cookie + device selection), then the running app moves into the Space in
+ * place — new project registry, new live socket, the previous Space's chats,
+ * events and catalogs dropped — while the shell and the navigator stay
+ * mounted (init.ts `enterSpaceInPlace`). Without the app (a test, a page
+ * still booting) it falls back to loading the destination afresh.
  */
-export async function switchSpace(spaceId: string, destination?: string): Promise<void> {
+export async function switchSpace(spaceId: string, destination?: string, landing: SpaceLanding = "open"): Promise<void> {
   if (spaceId === state.activeSpaceId || state.switching) return;
+  const from = state.activeSpaceId;
   set({ switching: true });
   try {
-    apply(await api.activateSpace(spaceId));
+    const answer = await api.activateSpace(spaceId);
     if (typeof window !== "undefined") {
       // The remembered project and chat belong to the Space being left: in
       // the next one (here or on another server) they name nothing, and
       // recovering them asks that Space for ids it does not have.
       try { (await import("./store.ts")).forgetNavigationHints(); } catch { /* keep switching */ }
+      const handler = inPlaceSwitch;
+      if (handler) {
+        try {
+          await handler({ from, to: answer.activeSpaceId ?? spaceId, ...(destination ? { destination } : {}), landing, commit: () => apply(answer) });
+        } catch (error) {
+          // The server is in the new Space already; a client that could not
+          // follow in place loads it afresh rather than show the old one.
+          console.error("in-place Space switch failed; loading the Space afresh", error);
+          apply(answer);
+          window.location.assign(destination || "/");
+          return;
+        }
+        if (state.activeSpaceId !== (answer.activeSpaceId ?? spaceId)) apply(answer);
+        return;
+      }
+      apply(answer);
       // Land on the shell root: a deep link to /p/<project>/s/<session> from
       // the old Space is meaningless (and 404s) in the new one.
       // The one exception is a link the caller made for the new Space.
-      if (destination) window.location.assign(destination);
-      else window.location.assign("/");
+      window.location.assign(destination || "/");
       return;
     }
+    apply(answer);
   } catch (error) {
     set({ error: (error as Error).message });
   } finally {

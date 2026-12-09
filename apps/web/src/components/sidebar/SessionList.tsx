@@ -133,7 +133,7 @@ function ProjectLeadMark({ projectMark, mark }: { projectMark: SessionProjectMar
  *  align down the list whatever the state; an idle row leaves it empty and a
  *  pinned one at rest shows its pin. `mark` comes from sessionLeadMark, the
  *  same decision that sets the row's `data-lead`. */
-function LeadMark({ mark, projectMark, kindIcon }: { mark: SessionLeadMark | null; projectMark?: SessionProjectMark; kindIcon?: string }) {
+export function LeadMark({ mark, projectMark, kindIcon }: { mark: SessionLeadMark | null; projectMark?: SessionProjectMark; kindIcon?: string }) {
   if (projectMark) return <ProjectLeadMark projectMark={projectMark} mark={mark} />;
   switch (mark) {
     // A package's session kind (a Creative Studio video): its icon names
@@ -183,7 +183,7 @@ const statusDescription = (status: SessionRowStatus, opening: boolean): string |
 
 /** Running clock: the one piece of status that is a measurement, so it sits
  *  in the trailing meta column rather than the leading state slot. */
-function ElapsedBadge({ status }: { status: SessionRowStatus }) {
+export function ElapsedBadge({ status }: { status: SessionRowStatus }) {
   if (status.kind !== "working") return null;
   return <span className="session-elapsed" aria-hidden="true">{fmtSessionElapsed(status.elapsedMs)}</span>;
 }

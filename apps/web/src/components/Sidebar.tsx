@@ -43,9 +43,9 @@ import { attachSwipeSurface } from "../swipeSurface.ts";
 import { swipeZoneInHost } from "../shellSwipe.ts";
 import { guardedProjectAddAllowed, limitedProjectAddAllowed, useAccountLimits, useGuardrails } from "../guardrails.ts";
 import {
-  DEFAULT_NAVIGATOR_ACTIONS, EXPANDED_PROJECTS_KEY, NAVIGATOR_ACTIONS_VISIBLE_MAX,
-  readNavigatorActions, readNavigatorState, setNavigatorSectionFolded, setNavigatorSectionHidden,
-  subscribeNavigatorActions, writeNavigatorActions, writeNavigatorState,
+  DEFAULT_NAVIGATOR_ACTIONS, NAVIGATOR_ACTIONS_VISIBLE_MAX,
+  readNavigatorActions, setNavigatorSectionFolded, setNavigatorSectionHidden,
+  subscribeNavigatorActions, writeNavigatorActions,
 } from "../navigatorState.ts";
 import {
   excludedSections, NAVIGATOR_SECTION_SLOT, useNavigatorSections, type NavigatorSection,
@@ -56,12 +56,14 @@ import { commandHint, listCommands } from "../commands.ts";
 import {
   GROUPING_DEFAULT, PINNED_PLACEMENT_DEFAULT, PROJECT_SORT_DEFAULT, SESSION_SORT_DEFAULT, SESSION_SORT_MODES,
   permuteManualProjects, sessionSortLabel, setGroupingMode, setSessionSortMode,
-  setProjectOrder, setProjectSortMode,
+  arrangeProjectOrder, setProjectSortMode,
   setPinnedPlacement, setSidebarViewMode, useGroupings, usePinnedPlacement, useProjectSortMode,
   useSessionGrouping, useSessionSortMode, useSidebarViewMode, type SidebarViewMode,
   type ProjectSortMode, type SessionSortMode,
 } from "../sidebarPrefs.ts";
-import { useOrderedProjects } from "../projectRecency.ts";
+import { latestProjectSession, useOrderedProjects, useSpaceActivity, withSpaceActivity } from "../projectRecency.ts";
+import { useSpaces } from "../spaces.ts";
+import { useExpandedProjects } from "../expandedProjects.ts";
 import EmptyState from "./EmptyState.tsx";
 import {
   ChevronRightIcon, CloseIcon, ComposeIcon, EditIcon, FilterIcon, Icon as UiIcon, IconButton, Menu, MoreIcon, PlusIcon,
@@ -81,6 +83,7 @@ import ProjectAppearanceDialog from "./ProjectAppearanceDialog.tsx";
 import ConversationCreateDialog from "./ConversationCreateDialog.tsx";
 import SharedChatDialog from "./SharedChatDialog.tsx";
 import { ActiveSpaceHeading, ActiveSpaceRailMark, SpaceZonesRail, SpaceZonesTree } from "./sidebar/SpaceZones.tsx";
+import { useOpenSpaceProjects, useRememberedSpaceOrder } from "../spaceZones.ts";
 import DesktopServerSwitcher from "./DesktopServerSwitcher.tsx";
 import { tr } from "../i18n/index.ts";
 import { confirmAlert } from "../alerts.ts";
@@ -110,23 +113,7 @@ import { ARRANGE_LIST_LIFT_MS, useArrange, type ArrangeItem } from "../workspace
 /** Grace period an untouched peek keeps after the pointer leaves the sidebar. */
 export const PEEK_LEAVE_MS = 5000;
 
-/** A project's latest top-level chat, the one a rail click opens from a chat
- *  in another project. */
-export function latestProjectSession(
-  sessions: readonly SessionProjection[],
-  projects: readonly Project[],
-  projectId: string,
-): SessionProjection | null {
-  let latest: SessionProjection | null = null;
-  let latestAt = -Infinity;
-  for (const session of sessions) {
-    if (session.status === "archived" || (session.parentId && !session.forkOf)) continue;
-    if (rootProjectId(projects, session.projectId) !== projectId) continue;
-    const at = session.lastTurnAt ?? session.createdAt;
-    if (at > latestAt) { latest = session; latestAt = at; }
-  }
-  return latest;
-}
+export { latestProjectSession };
 
 /**
  * Narrowest sessions column that still fits the full "Search sessions…"
@@ -140,19 +127,6 @@ export function latestProjectSession(
  * label instead of clipping it.
  */
 export const SEARCH_FULL_LABEL_MIN_WIDTH = 235;
-
-function loadExpandedProjects(activeProjectId: string | null): ReadonlySet<string> {
-  try {
-    const raw = JSON.parse(readNavigatorState(EXPANDED_PROJECTS_KEY) ?? "[]") as unknown;
-    if (Array.isArray(raw)) {
-      const ids = raw.filter((id): id is string => typeof id === "string");
-      if (ids.length > 0) return new Set(ids);
-    }
-  } catch {
-    // Corrupt or unavailable UI storage falls back to revealing the active project.
-  }
-  return new Set(activeProjectId ? [activeProjectId] : []);
-}
 
 /** Close the drawer only when it is actually open (avoids no-op re-renders
  *  in wide mode, where the sidebar is a plain inline column). */
@@ -564,13 +538,17 @@ export default function Sidebar() {
   const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const [dateFilter, setDateFilter] = useState<SessionDateFilter>(EMPTY_SESSION_DATE_FILTER);
   // Newest session activity per project, for the shared "recent" ordering.
-  const latestProjectActivity = useCallback((projectId: string) => sessions.reduce(
+  // The Space's recent chats stand in for the ones not loaded, so a project
+  // does not jump when its chats load (projectRecency.ts).
+  const recentActivity = useSpaceActivity(useSpaces().activeSpaceId ?? "", sort === "recent");
+  const activitySessions = useMemo(() => withSpaceActivity(sessions, recentActivity), [recentActivity, sessions]);
+  const latestProjectActivity = useCallback((projectId: string) => activitySessions.reduce(
     (value, session) => session.projectId === projectId
       && sessionMatchesDateFilter(session, dateFilter)
       ? Math.max(value, session.lastTurnAt ?? session.createdAt)
       : value,
     0,
-  ), [dateFilter, sessions]);
+  ), [activitySessions, dateFilter]);
   const queryFrom = dateFilter.mode === "date" ? dateFilter.date : dateFilter.from;
   const queryTo = dateFilter.mode === "date" ? dateFilter.date : dateFilter.to;
   const searchPages = useSessionSummaryPages({ query, attentionOnly,
@@ -585,12 +563,8 @@ export default function Sidebar() {
   const viewMode = useSidebarViewMode();
   const [railProjectId, setRailProjectId] = useState(activeProjectId);
   useEffect(() => { setRailProjectId(activeProjectId); }, [activeProjectId]);
-  const [expandedTrees, setExpandedTrees] = useState<ReadonlySet<string>>(
-    () => loadExpandedProjects(activeProjectId),
-  );
-  useEffect(() => {
-    writeNavigatorState(EXPANDED_PROJECTS_KEY, JSON.stringify([...expandedTrees]));
-  }, [expandedTrees]);
+  // Shared with the phone list and other Spaces' groups (expandedProjects.ts).
+  const [expandedTrees, setExpandedTrees] = useExpandedProjects(activeProjectId);
   useEffect(() => {
     // The active project always reveals its worktree/session branch.
     if (!activeProjectId) return;
@@ -607,7 +581,9 @@ export default function Sidebar() {
       return next;
     });
   };
-  const orderedProjects = useOrderedProjects(projects, latestProjectActivity);
+  // The open Space's group follows the same "In the navigator" choice and
+  // keeps the same order as it does while another Space is open.
+  const orderedProjects = useOpenSpaceProjects(useOrderedProjects(useRememberedSpaceOrder(projects), latestProjectActivity), activeProjectId ?? null);
   const searchTermList = useMemo(() => searchTerms(query), [query]);
   // The same query asks the one chat search what this list cannot show:
   // chats not paged in yet, and chats that match only in their messages.
@@ -1039,7 +1015,7 @@ export default function Sidebar() {
   const arrangeProjects = railArrange ? orderedProjects : visibleProjects;
   const saveProjectMove = (shown: readonly string[]) => {
     const custom = sort === "manual";
-    setProjectOrder(permuteManualProjects(orderedProjects.map((p) => p.id), shown));
+    arrangeProjectOrder(permuteManualProjects(orderedProjects.map((p) => p.id), shown));
     if (!custom) setProjectSortMode("manual");
     announce(tr(custom ? "sidebar.projectsReordered" : "sidebar.projectsReorderedCustom"));
   };
@@ -2208,6 +2184,10 @@ export default function Sidebar() {
               </div>
             );
           })}
+          {/* The Spaces after the open one close the Space groups, so what
+              follows (contributed navigation, Add project) stands in one place
+              whichever Space is open. */}
+          {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <SpaceZonesTree where="after" />}
           {/* Contributed navigation belongs with the workspaces it sits beside,
               not underneath the "add project" affordance. A package workspace
               (Personal Coach) is a peer of a project here, never a project. */}
@@ -2223,7 +2203,6 @@ export default function Sidebar() {
           )}
           {/* Every other server this app can open, as a zone with its
               projects (serverZones.ts). The rail draws them as icons. */}
-          {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <SpaceZonesTree where="after" />}
           {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <ServerZonesTree />}
         </div>
         {/* Footer widgets render only when placed; no reserved empty bar. */}

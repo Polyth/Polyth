@@ -2531,9 +2531,22 @@ Space switcher: the navigator lists every Space's projects at once
   its name, the server in faint ink when the name does not say it, and a
   chevron that folds it. The open Space, when it is not home, gets the same
   heading (`ActiveSpaceHeading`) above its own projects, which keep every
-  navigator feature; Spaces before it in the order stay above it. A section
-  that cannot be read says so ("Couldn't load its projects", "Offline") and
-  stays.
+  navigator feature; Spaces before it in the order stay above it. Another
+  Space's projects use the open Space's own rows (the tree's project card,
+  the phone's project header, the rail tile) with no row cap, and Add project
+  comes after every group, so the list reads the same whichever Space is
+  open. A section that cannot be read says so ("Couldn't load its projects",
+  "Offline") and stays.
+- **Order.** A Space's group is listed in the order its own list would have
+  if it were open (`spaceZones.ts` `orderSpaceGroup`): the same sort, over the
+  same chats. For the activity sorts ("recent", "frequent") those are one
+  bounded read of the Space's recent chats per Space (last 30 days, at most
+  100; `projectRecency.ts` `refreshSpaceActivity`, `X-Polyth-Space` for a
+  closed Space), which the open list also uses for projects whose chats are
+  not loaded, so opening a project or its Space never reorders the list.
+  Ties keep the order the Space was last listed in while open
+  (`polyth.spaces.projectOrder.v1`, this device only). Without the read a
+  group keeps that last order.
 - **Rail.** Each other Space's group starts with its mark on a hairline
   (`.space-zone-rail-mark`), then its projects' icons. The mark folds the
   group into one tile, the Space's own mark at a project icon's size, which
@@ -2544,12 +2557,41 @@ Space switcher: the navigator lists every Space's projects at once
   tenancy. Lists refresh when the Spaces list changes and on window focus
   (at most every 30 s).
 - **Opening.** A project of another Space opens through
-  `switchSpace(space, /p/<project>)`: stage 1 still reloads into that Space,
-  because events, packages and drafts are one Space at a time in the client.
+  `switchSpace(space, /p/<project>)` like a project of the open Space: no
+  reload. After the server activates the Space, `init.ts` `enterSpaceInPlace`
+  moves the running app in one synchronous step: the next Space's projects
+  (the navigator read them already) take the registry's place in the same
+  publish that names the open Space (`store.enterSpace`), the left Space's
+  projects, chats and recent chats stay with its group, the live socket is
+  dialed again (the server binds it to the Space active at upgrade), the
+  notification inbox (per Space) is read afresh, and the destination opens: its latest chat when a chat was open, else a new chat.
+  Reads started for the left Space are fenced off by a Space epoch. Coming
+  back paints the rows that Space last showed in this tab at once. If the
+  move fails, or no handler is installed, `switchSpace` falls back to a page
+  load. Module state bound to a Space must follow the switch: listen to
+  `polyth:space-changed` or `subscribeSpaces` (as `team.ts` does), or key
+  the state by Space.
+- **Chats of a closed Space.** Which projects are open is one set for every
+  navigator and every Space (`expandedProjects.ts`, project ids are unique),
+  so leaving a Space folds nothing. A closed Space's open project lists its
+  chats under it as the open list would: the same sort, date groups, row
+  count and Archived entry (`SpaceZones.tsx` `TreeZoneChats` /
+  `PhoneZoneChats`). The rows come first from the Space being left
+  (`spaceZones.ts` `handOverSpaceRows`, with what its archive entries
+  showed), then from one read of the project's first page and an archive
+  probe naming the Space (`readSpaceProjectRows`, `X-Polyth-Space`, at most
+  every 30 s); they live in this tab's memory, never in the store, and the
+  Space takes them back when it opens (`takeSpaceRows`). The rows are
+  read-only: a chat or Archived opens in its Space through `switchSpace`.
+  On the phone a tap on another Space's project header opens or closes its
+  chats, as on the list's own projects; the wide tree's card still enters
+  the project.
 - **What shows.** Settings → Spaces, "In the navigator": per Space All
   projects / Chosen (a project checklist) / Hide. A preference of this
   device (`polyth.spaces.navigator.v1`, per Space id), never sent to a
-  server. The open Space always shows all of its projects.
+  server. It applies to the open Space too, so opening a Space does not
+  change its rows: Chosen keeps the open project listed, and Hide never hides
+  the open Space.
 - **Names.** A Space is shown under the name the person calls it
   (`spaceName`): this server's Spaces keep their name; a Space on another
   server answers with `displayName` — the person's own label for it, else

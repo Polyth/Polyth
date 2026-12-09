@@ -2428,7 +2428,7 @@ export const zhCN: AppMessages = {
   "spaces.renameTitle": "重命名 Space",
   "spaces.show.all": "全部项目",
   "spaces.show.chosen": "已选",
-  "spaces.show.current": "当前打开：显示其全部项目",
+  "spaces.show.current": "当前打开",
   "spaces.show.hidden": "隐藏",
   "spaces.show.hint": "所有 Space 的项目同时显示在导航中，每个 Space 在其标记下。打开项目即打开它所在的 Space。仅对此设备生效。",
   "spaces.show.label": "{name} 在导航中的项目",

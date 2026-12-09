@@ -2428,7 +2428,7 @@ export const ptBR: AppMessages = {
   "spaces.renameTitle": "Renomear espaço",
   "spaces.show.all": "Todos os projetos",
   "spaces.show.chosen": "Escolhidos",
-  "spaces.show.current": "Aberto agora: todos os projetos aparecem",
+  "spaces.show.current": "Aberto agora",
   "spaces.show.hidden": "Ocultar",
   "spaces.show.hint": "Os projetos de todos os espaços aparecem juntos no navegador, cada espaço sob sua marca. Abrir um projeto abre o espaço dele. Vale para este dispositivo.",
   "spaces.show.label": "Projetos de {name} no navegador",

@@ -1156,13 +1156,18 @@ export const api = {
   }),
 
   listSessions: (projectId: string, init?: RequestInit) => jfetch<SessionProjection[]>(`/api/sessions?projectId=${encodeURIComponent(projectId)}`, init),
-  listSessionSummaries: (input: import("@polyth/contracts").SessionSummaryQuery, signal?: AbortSignal) => {
+  /** `spaceId` names the Space to list, as for listProjectsInSpace: a request
+   *  the server answers only for a Space this person belongs to. */
+  listSessionSummaries: (input: import("@polyth/contracts").SessionSummaryQuery, signal?: AbortSignal, spaceId?: string) => {
     const query = new URLSearchParams();
     for (const key of ["projectId", "worktreePath", "revision", "query", "limit", "archived", "attentionOnly", "pinned", "fromTime", "toTime", "repositoryId"] as const) {
       if (input[key] !== undefined) query.set(key, String(input[key]));
     }
     if (input.cursor) { query.set("cursorId", input.cursor.id); query.set("cursorTime", String(input.cursor.updatedAt)); }
-    return jfetch<import("@polyth/contracts").SessionSummaryPage>(`/api/sessions/summaries?${query}`, { signal });
+    return jfetch<import("@polyth/contracts").SessionSummaryPage>(`/api/sessions/summaries?${query}`, {
+      signal,
+      ...(spaceId ? { headers: { "x-polyth-space": spaceId } } : {}),
+    });
   },
   updateSessionWorkspace: (sessionId: string, selection: import("@polyth/contracts").SessionWorkspaceSelection) =>
     jfetch<SessionProjection>(`/api/sessions/${encodeURIComponent(sessionId)}/workspace`, json("PUT", selection)),

@@ -1,6 +1,15 @@
 /* Space zones (SpaceZones.tsx) ride on the server zones' look
    (ServerZones.css). Only what a Space adds is here: its mark in place of the
-   server icon, the server note, and the rail's folded tile. */
+   server icon, the server note, and the rail's folded tile. Their projects use
+   the navigator's own rows, so nothing here styles a project. */
+
+/* Every Space's group spaces itself the same way open or not: home leads
+   flush, any other Space's heading stands one section gap below what is
+   above it, whether that heading is a zone's or the open Space's own. */
+.space-zones { display: flex; flex-direction: column; }
+.space-zone:not(.space-zone--home),
+.server-zone-head--own.space-zone-head { margin-top: var(--space-3); }
+.space-zone-head { margin-bottom: 2px; }
 
 /* In a heading the Space's mark fills the glyph column, like the server icon,
    so the name starts on the text axis. */
