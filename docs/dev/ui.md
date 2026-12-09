@@ -1308,7 +1308,17 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   device all show nothing. The card is a fact, not a choice: it is not a
   listbox, so Enter still sends, arrows and prompt history behave as with no
   popup, and Esc hides it. A one-segment `/Users` is still a command being
-  typed. The message text is sent unchanged.
+  typed. A typed path is sent unchanged.
+- **A pasted path the host has becomes `@Name`**: a paste that is one path and
+  nothing else (`pastedHostPath`, quotes and edge whitespace dropped) lands as
+  written, and the composer asks `GET /api/browse/stat` at once. When the host
+  has a file or folder there and the pasted text is still where it landed, it
+  is swapped for `@Name`, whose `@` is drawn as a file or folder mark — the
+  same ref a dropped folder makes (`{ label, path, kind? }` in
+  `composer/chatMentionDraft.ts`, kept with the draft). The send writes the
+  absolute path, quoted when it holds whitespace; a label edited away sends as
+  written. A path that isn't there, shell mode, a code span, a hosted
+  deployment and a paired device keep the pasted text.
 - **Mentioning someone outside the chat**: one plateless line of the pending
   stack above the composer (`MentionAccessLine.tsx`, decisions in
   `composer/people.ts`) asks once, with a wrapping sentence, a primary action

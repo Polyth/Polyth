@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   chatMentionInsert, chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert,
-  liveChatMentions, mentionKeyEdit,
+  isChatMentionRef, liveChatMentions, mentionKeyEdit, pastedHostPath,
 } from "../src/composer/chatMentionDraft.ts";
 import { mirrorLines } from "../src/components/input/quoteMirror.ts";
 import { chatMentionOptions } from "../src/composer/discovery.ts";
@@ -105,6 +105,22 @@ test("a dropped folder shows as @Name and sends its absolute path", () => {
     { from: 8, to: 20, folder: true },
     { from: 26, to: 43 },
   ]);
+});
+
+test("a pasted host path is recognised alone, and a file shows as @name.ext with a file mark", () => {
+  assert.equal(pastedHostPath("/Users/me/Downloads/stage/met-mlcs-oh-sxb1.yml"), "/Users/me/Downloads/stage/met-mlcs-oh-sxb1.yml");
+  assert.equal(pastedHostPath("  '/Users/me/My Docs/a b.txt'\n"), "/Users/me/My Docs/a b.txt", "quotes and edge whitespace drop");
+  assert.equal(pastedHostPath("~/notes.md"), "~/notes.md");
+  for (const prose of ["/compact", "/compact now", "//x/y", "~/", "see /Users/me/a.txt", "/a/b\n/c/d", ""]) {
+    assert.equal(pastedHostPath(prose), null, prose);
+  }
+  const file = folderMentionInsert("/Users/me/Downloads/met-mlcs-oh-sxb1.yml", "file");
+  assert.deepEqual(file, { text: "@met-mlcs-oh-sxb1.yml ", ref: { label: "met-mlcs-oh-sxb1.yml", path: "/Users/me/Downloads/met-mlcs-oh-sxb1.yml", kind: "file" } });
+  assert.ok(isChatMentionRef(file.ref));
+  assert.equal(isChatMentionRef({ label: "x", path: "/a/b", kind: "socket" }), false);
+  const text = `Fix ${file.text}please`;
+  assert.equal(expandChatMentions(text, [file.ref]), "Fix /Users/me/Downloads/met-mlcs-oh-sxb1.yml please");
+  assert.deepEqual(mirrorLines(text, [{ start: 4, end: 25, file: true }])[0]?.marks, [{ from: 4, to: 25, file: true }]);
 });
 
 test("a draft keeps a dropped folder's path across a reload and refuses malformed folder refs", () => withDraftStorage((storage) => {

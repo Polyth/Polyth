@@ -302,7 +302,7 @@ import { activeLanePurpose } from "../workbench/profileNavigation.ts";
 import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
-import { chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, pastedHostPath, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
 import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
@@ -1592,9 +1592,12 @@ function ComposerBody({
     inputRef.current?.redraw();
   }, []);
   const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current)
-    .map(({ start, end, ref }) => ref.path !== undefined ? { start, end, folder: true } : { start, end }), []);
+    .map(({ start, end, ref }) => ref.path === undefined ? { start, end }
+      : ref.kind === "file" ? { start, end, file: true } : { start, end, folder: true }), []);
   // A pasted chat id is linked by code that reads the `@` list declared below.
   const linkPastedChatsRef = useRef<(pasted: string) => boolean>(() => false);
+  // A pasted host path is swapped for `@Name` by the host-path lookup below.
+  const swapPastedPathRef = useRef<(pasted: string) => void>(() => {});
   // A recalled prompt (history or palette) arrives with tokens: show `@Title`
   // and remember the links, so sending it again writes the same tokens.
   const applyHistoryDraft = useCallback((draft: { text: string }) => {
@@ -2500,7 +2503,10 @@ function ComposerBody({
     const pasteHandler = listComposerPasteHandlers().find((handler) => {
       try { return handler.match(pasted); } catch { return false; }
     });
-    if (!pasteHandler) return;
+    if (!pasteHandler) {
+      swapPastedPathRef.current(pasted);
+      return;
+    }
     e.preventDefault();
     void pasteHandler.handle(buildContributionContext(pasteHandler.id), pasted)
       .then((consumed) => { if (!consumed) inputRef.current?.insertText(pasted); })
@@ -2732,6 +2738,45 @@ function ComposerBody({
         });
     }, HOST_PATH_LOOKUP_DELAY_MS);
   }, []);
+  // A pasted path is pasted as written; when the host says it is a file or
+  // folder, it becomes `@Name` drawn with that mark, like a dropped folder,
+  // and the send writes the absolute path (chatMentionDraft.ts). A path that
+  // isn't there, or a draft that moved on meanwhile, keeps the text as is.
+  swapPastedPathRef.current = (pasted: string): void => {
+    const input = inputRef.current;
+    if (!input || activeModeRef.current || hostPathUnsupported.current) return;
+    const path = pastedHostPath(pasted);
+    if (!path) return;
+    const selection = input.getSelection();
+    if (!pasteLandsInProse(input.getText(), selection.start, selection.end)) return;
+    const typed = pasted.trim();
+    const from = selection.start + pasted.indexOf(typed);
+    const forSession = sessionIdRef.current;
+    const scopeKey = scopedDraftCacheKey(forSession);
+    void api.browseStat(path)
+      .catch((cause: unknown) => {
+        if (errorCodeOf(cause) === "unsupported" || httpStatusOf(cause) === 403) hostPathUnsupported.current = true;
+        return null;
+      })
+      .then((found) => {
+        const current = inputRef.current;
+        if (!found || !current || sessionIdRef.current !== forSession || scopedDraftCacheKey(forSession) !== scopeKey) return;
+        const draft = current.getText();
+        const to = from + typed.length;
+        if (draft.slice(from, to) !== typed) return;
+        const insert = folderMentionInsert(found.path, found.kind === "file" ? "file" : undefined);
+        if (!isChatMentionRef(insert.ref)) return;
+        // Like a picked mention, one at a line's end leaves the caret ready
+        // for the next word.
+        const after = draft[to];
+        const shown = insert.text.trim() + (after === undefined || after === "\n" ? " " : "");
+        const delta = shown.length - typed.length;
+        const caret = (at: number) => at <= from ? at : at >= to ? at + delta : from + shown.length;
+        const sel = current.getSelection();
+        current.replaceText(draft.slice(0, from) + shown + draft.slice(to), { anchor: caret(sel.start), head: caret(sel.end) });
+        rememberChatLinks([insert.ref]);
+      });
+  };
 
   // One-time favorites → profiles migration once models are known.
   useEffect(() => {
