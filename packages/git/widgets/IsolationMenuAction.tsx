@@ -27,11 +27,13 @@ export function isolationMenuChoice(status: IsolationStatusDto, sessionStatus: S
   const isolation = status.isolation;
   if (!isolation || !status.suggestion) return null;
   const state = status.effectiveState ?? isolation.state;
-  if (state !== "active" && state !== "merge-ready" && state !== "conflict") return null;
+  if (state !== "active" && state !== "merge-ready" && state !== "conflict" && state !== "missing") return null;
   if (sessionStatus && isolationBlocksUserMutation(sessionStatus)) return null;
   // Servers predating `actions` (and `/return`) get no menu entry.
   if (!status.actions) return null;
   const branch = targetLabel(isolation.targetBranch);
+  // A vanished checkout has nothing left to integrate: it can only return.
+  if (state === "missing") return status.actions.canDiscard ? { kind: "return", branch } : null;
   if (!status.suggestion.hasChanges) return status.actions.canDiscard ? { kind: "return", branch } : null;
   return status.actions.canMerge && state !== "conflict" ? { kind: "integrate", branch } : { kind: "open", branch };
 }

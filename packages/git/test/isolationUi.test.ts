@@ -831,6 +831,84 @@ test("missing source offers no Keep action; published recovery stays visible and
   }
 });
 
+test("a vanished workspace offers isolating again or returning, with deleting behind the overflow", async () => {
+  const { beginProjectListRequest, publishProjectList } = await import("../../../apps/web/src/store.ts");
+  const originalStatus = api.isolationStatus;
+  const originalReturn = api.isolationReturn;
+  const originalIsolate = api.isolationIsolate;
+  const isolation: SessionIsolation = { ...base, state: "active" };
+  const vanished: IsolationStatusDto = {
+    isolation,
+    effectiveState: "missing",
+    suggestion: { eligible: false, hasChanges: false, targetBranch: "main", targetDirty: false, revision: "", reason: "missing" },
+    actions: { canReview: false, canMerge: false, canKeep: false, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false },
+  };
+  const calls: string[] = [];
+  let refuseIsolate = false;
+  api.isolationStatus = async () => vanished;
+  api.isolationReturn = async (id) => {
+    calls.push(`return:${id}`);
+    return { ...projection(id, isolation), isolation: undefined };
+  };
+  api.isolationIsolate = async (id) => {
+    calls.push(`isolate:${id}`);
+    if (refuseIsolate) throw Object.assign(new Error("repository checkout is unavailable"), { code: "conflict" });
+    return { ok: true as const, targetBranch: "main", originUncommitted: 0, session: projection(id, { ...base, worktreePath: "/repo-isolated-again", state: "active" }) };
+  };
+  const isolatedAt = (id: string) => getState().sessions.find((candidate) => candidate.id === id)?.isolation?.worktreePath;
+  let mounted: Awaited<ReturnType<typeof mount>> | undefined;
+  try {
+    publishProjectList(beginProjectListRequest(), [{ id: "ui-test", name: "UI", path: "/repo", createdAt: 1, defaults: { isolation: "workspace" } }]);
+    mounted = await mount(projection("vanished-again", isolation));
+    assert.ok(mounted.container.textContent?.includes(tr("isolation.missingWorkspace")));
+    assert.ok(mounted.container.textContent?.includes(tr("isolation.missingDetail", { branch: "main" })));
+    assert.ok(mounted.container.textContent?.includes(base.worktreePath));
+    const again = named(mounted.container, tr("isolation.isolateAgain"));
+    const back = named(mounted.container, tr("isolation.returnTo", { branch: "main" }));
+    assert.equal(again?.disabled, false);
+    assert.equal(back?.disabled, false);
+    assert.equal(named(mounted.container, tr("sidebar.sessionlist.deleteSession")) === undefined, true, "deleting the chat is not the card's lead any more");
+    const more = named(mounted.container, tr("common.more"));
+    await act(async () => { more!.click(); await wait(); });
+    const deleteEntry = [...document.querySelectorAll('[role="menuitem"]')]
+      .find((entry) => entry.textContent === tr("sidebar.sessionlist.deleteSession"));
+    assert.equal(deleteEntry !== undefined, true, "deleting stays reachable behind the overflow");
+    await act(async () => { more!.click(); await wait(); });
+
+    // Isolating again leaves the vanished workspace first, then isolates anew.
+    await act(async () => { again!.click(); await wait(); await wait(); });
+    assert.deepEqual(calls, ["return:vanished-again", "isolate:vanished-again"]);
+    assert.equal(isolatedAt("vanished-again"), "/repo-isolated-again");
+    await mounted.close();
+
+    // A refused second step leaves the chat out of isolation, and it says so.
+    calls.length = 0;
+    refuseIsolate = true;
+    mounted = await mount(projection("vanished-refused", isolation));
+    await act(async () => { named(mounted!.container, tr("isolation.isolateAgain"))!.click(); await wait(); await wait(); });
+    assert.deepEqual(calls, ["return:vanished-refused", "isolate:vanished-refused"]);
+    assert.equal(isolatedAt("vanished-refused"), undefined);
+    await mounted.close();
+
+    // Returning alone is one request; without isolation in the project it is
+    // the card's only way forward.
+    calls.length = 0;
+    publishProjectList(beginProjectListRequest(), [{ id: "ui-test", name: "UI", path: "/repo", createdAt: 1, defaults: {} }]);
+    mounted = await mount(projection("vanished-return", isolation));
+    assert.equal(named(mounted.container, tr("isolation.isolateAgain")) === undefined, true);
+    assert.equal(mounted.container.textContent?.includes(tr("isolation.missingDetail", { branch: "main" })), false);
+    await act(async () => { named(mounted!.container, tr("isolation.returnTo", { branch: "main" }))!.click(); await wait(); await wait(); });
+    assert.deepEqual(calls, ["return:vanished-return"]);
+    assert.equal(isolatedAt("vanished-return"), undefined);
+  } finally {
+    await mounted?.close();
+    publishProjectList(beginProjectListRequest(), []);
+    api.isolationStatus = originalStatus;
+    api.isolationReturn = originalReturn;
+    api.isolationIsolate = originalIsolate;
+  }
+});
+
 test("a late status response cannot enable actions or show another session's branch", async () => {
   const originalStatus = api.isolationStatus;
   let finishOld!: (status: IsolationStatusDto) => void;
@@ -1512,6 +1590,16 @@ test("session menu sends blocked or busy isolations to the card instead of integ
   assert.equal(isolationMenuChoice(status({ ...base, state: "merge-ready" }), "working"), null);
   assert.equal(isolationMenuChoice(status({ ...base, state: "cleanup-pending" } as SessionIsolation), "idle"), null);
   assert.equal(isolationMenuChoice({ isolation: null, suggestion: null }, "idle"), null);
+  // A vanished workspace holds nothing to integrate: the menu only returns it.
+  const vanished = (actions = allowAll): IsolationStatusDto => ({
+    isolation: { ...base, state: "active" },
+    effectiveState: "missing",
+    suggestion: { eligible: false, hasChanges: false, targetBranch: "main", targetDirty: false, revision: "", reason: "missing" },
+    actions,
+  });
+  assert.equal(isolationMenuChoice(vanished(), "idle")?.kind, "return");
+  assert.equal(isolationMenuChoice(vanished({ ...allowAll, canDiscard: false }), "idle"), null);
+  assert.equal(isolationMenuChoice(vanished(), "working"), null);
 });
 
 test("an ordinary chat in a project with isolation is offered the move into an isolated workspace", async () => {

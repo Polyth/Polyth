@@ -558,6 +558,8 @@ export const bg: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "Непровереното пространство и клон ще бъдат запазени и тази сесия повече няма да ги управлява.",
   "isolation.dirtyTarget": "{branch} има локални промени. Комитирай или отхвърли ги преди да интегрираш тази сесия.",
   "isolation.missingWorkspace": "Липсва изолирано пространство",
+  "isolation.missingDetail": "Създайте ново изолирано пространство от {branch} или продължете чата направо в {branch}.",
+  "isolation.isolateAgain": "Изолирай отново",
   "isolation.workInIsolation": "Работа в изолация",
   "isolation.isolate": "Изолирай",
   "isolation.workInIsolationHint": "Използва временно Git пространство, което може да се слее след приключване.",

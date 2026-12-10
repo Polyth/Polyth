@@ -2990,6 +2990,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           } catch { return undefined; }
         };
         const allocations: IsolationAllocation[] = [];
+        const preservedBranches: string[] = [];
         let originUncommitted = 0;
         try {
           for (const member of members) {
@@ -3003,6 +3004,10 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
             // an isolated parent nests into that parent's managed checkout.
             const origin = await resolveDelegatedOrigin(project, repository, session, { path: member.path });
             const parentPath = parentCheckout(repository.id);
+            // Isolating again after a vanished checkout: the branch it left
+            // with commits of its own is kept under a preserved name.
+            const preserved = await managed.preserveStrayBranch(repository.path, sessionId);
+            if (preserved) preservedBranches.push(preserved);
             const worktree = await managed.create({
               root: repository.path,
               sessionId,
@@ -3049,6 +3054,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
             from: executionPath,
             to: execution.path,
             repositories: allocations.map((allocation) => allocation.repositoryId).join(","),
+            ...(preservedBranches.length ? { preservedBranches: preservedBranches.join(",") } : {}),
           });
           const rebound = await rebind(sessionId, {
             workspace,
@@ -3060,6 +3066,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           await notice(sessionId, "isolation/started", {
             targetBranch: execution.isolation.targetBranch,
             ...(originUncommitted ? { originUncommitted } : {}),
+            ...(preservedBranches.length ? { preservedBranches } : {}),
           });
           return { ok: true, session: rebound, targetBranch: execution.isolation.targetBranch, originUncommitted };
         } catch (error) {
@@ -3992,14 +3999,23 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
      *  back to its original workspace and the managed checkout is removed.
      *  Unlike `discard`, it refuses — under the session lock, against the live
      *  checkout — when any commit or uncommitted change exists, so a
-     *  stale client view can never throw work away. */
+     *  stale client view can never throw work away. A checkout that vanished
+     *  has nothing left to lose: the session leaves it the same way, and a
+     *  branch that still holds commits of its own stays where it is. */
     async returnUnchanged(sessionId: string): Promise<SessionProjection> {
       return withSession(sessionId, async () => {
         const { session, isolation } = await load(sessionId);
         assertNotBusy(session);
         assertOp(isolation.state, "discard");
         if (!existsSync(isolation.worktreePath)) {
-          throw unpublished(err("not-found", "the isolated workspace is no longer available"));
+          // Only a proven absence counts; an unowned path or a Git error
+          // refuses as before.
+          const source = await inspectSource(sessionId, isolation).catch(() => undefined);
+          if (source?.status !== "missing") {
+            throw unpublished(err("not-found", "the isolated workspace is no longer available"));
+          }
+          isolationLog("return-vanished", { sessionId, projectId: session.projectId, worktreePath: isolation.worktreePath });
+          return discardLocked(sessionId, { returned: true });
         }
         await assertOwnedSource(sessionId, isolation);
         let targetHead = isolation.baseCommit;

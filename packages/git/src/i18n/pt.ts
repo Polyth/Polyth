@@ -558,6 +558,8 @@ export const pt: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "O workspace e o ramo não verificados serão preservados e deixarão de ser geridos por esta sessão.",
   "isolation.dirtyTarget": "{branch} tem alterações locais. Faça commit ou descarte-as antes de integrar esta sessão.",
   "isolation.missingWorkspace": "Workspace isolado em falta",
+  "isolation.missingDetail": "Crie um novo workspace isolado a partir de {branch} ou continue o chat diretamente em {branch}.",
+  "isolation.isolateAgain": "Isolar novamente",
   "isolation.workInIsolation": "Trabalhar em isolamento",
   "isolation.isolate": "Isolar",
   "isolation.workInIsolationHint": "Usa um workspace Git temporário que pode ser fundido quando terminar.",

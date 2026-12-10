@@ -558,6 +558,8 @@ export const fr: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "L’espace et la branche non vérifiés seront conservés et ne seront plus gérés par cette session.",
   "isolation.dirtyTarget": "{branch} a des modifications locales. Validez-les ou abandonnez-les avant d’intégrer cette session.",
   "isolation.missingWorkspace": "L’espace isolé est manquant",
+  "isolation.missingDetail": "Démarrez un nouvel espace isolé à partir de {branch}, ou poursuivez la discussion directement dans {branch}.",
+  "isolation.isolateAgain": "Isoler à nouveau",
   "isolation.workInIsolation": "Travailler isolément",
   "isolation.isolate": "Isoler",
   "isolation.workInIsolationHint": "Utilise un espace Git temporaire qui peut être fusionné une fois terminé.",

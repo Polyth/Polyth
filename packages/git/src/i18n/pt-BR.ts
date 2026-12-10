@@ -558,6 +558,8 @@ export const ptBR: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "O espaço e a ramificação não verificados serão preservados e deixarão de ser gerenciados por esta sessão.",
   "isolation.dirtyTarget": "{branch} tem alterações locais. Faça commit ou descarte-as antes de integrar esta sessão.",
   "isolation.missingWorkspace": "Espaço isolado ausente",
+  "isolation.missingDetail": "Comece um novo espaço isolado a partir de {branch} ou continue o chat diretamente em {branch}.",
+  "isolation.isolateAgain": "Isolar novamente",
   "isolation.workInIsolation": "Trabalhar em isolamento",
   "isolation.isolate": "Isolar",
   "isolation.workInIsolationHint": "Usa um espaço Git temporário que pode ser mesclado ao terminar.",

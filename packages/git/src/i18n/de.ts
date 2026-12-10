@@ -558,6 +558,8 @@ export const de: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "Der nicht überprüfte Arbeitsbereich und Branch bleiben erhalten und werden nicht mehr von dieser Sitzung verwaltet.",
   "isolation.dirtyTarget": "{branch} hat lokale Änderungen. Committen oder verwerfen Sie diese, bevor Sie diese Sitzung integrieren.",
   "isolation.missingWorkspace": "Isolierter Arbeitsbereich fehlt",
+  "isolation.missingDetail": "Starten Sie einen neuen isolierten Arbeitsbereich ab {branch} oder setzen Sie den Chat direkt in {branch} fort.",
+  "isolation.isolateAgain": "Erneut isolieren",
   "isolation.workInIsolation": "Isoliert arbeiten",
   "isolation.isolate": "Isolieren",
   "isolation.workInIsolationHint": "Nutzt einen temporären Git-Arbeitsbereich, der sich nach Abschluss zurückmergen lässt.",

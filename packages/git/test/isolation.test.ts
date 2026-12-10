@@ -2198,6 +2198,45 @@ test("return leaves an unchanged isolation and refuses one holding work", async 
   assert.equal(notice?.data.returned, true);
 });
 
+test("a vanished workspace returns, then isolates again with its committed branch preserved", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const first = (await sessions.snapshot(created.id)).isolation!;
+  writeFileSync(join(first.worktreePath, "kept.txt"), "committed work\n");
+  runGit(first.worktreePath, "add", "kept.txt");
+  runGit(first.worktreePath, "commit", "-m", "kept");
+  const committed = runGit(root, "rev-parse", first.worktreeBranch);
+  rmSync(first.worktreePath, { recursive: true, force: true });
+
+  const status = await isolation.getStatus(created.id);
+  assert.equal(status.effectiveState, "missing");
+  assert.equal(status.actions?.canDiscard, true);
+
+  // Returning loses nothing: the checkout is gone, and the branch that holds
+  // a commit of its own stays where it is.
+  const returned = await isolation.returnUnchanged(created.id);
+  assert.equal(returned.isolation, undefined);
+  await assertBoundTo(returned, root, root, "main");
+  assert.equal(runGit(root, "rev-parse", first.worktreeBranch), committed);
+  assert.equal(sessions.events.filter((event) => event.type === "isolation/discarded").at(-1)?.data.returned, true);
+
+  // Isolating again starts fresh from the checkout it returned to; the old
+  // branch moves to a preserved name instead of blocking the new one.
+  const again = await isolation.isolateSession(created.id);
+  const second = again.session.isolation!;
+  assert.equal(second.state, "active");
+  assert.equal(second.worktreeBranch, first.worktreeBranch);
+  assert.equal(existsSync(second.worktreePath), true);
+  assert.equal(runGit(second.worktreePath, "rev-parse", "HEAD"), runGit(root, "rev-parse", "main"));
+  assert.equal(existsSync(join(second.worktreePath, "kept.txt")), false);
+  const started = sessions.events.filter((event) => event.type === "isolation/started").at(-1);
+  const preserved = started?.data.preservedBranches as string[] | undefined;
+  assert.equal(preserved?.length, 1);
+  assert.match(preserved![0]!, /^polyth-preserved\//u);
+  assert.equal(runGit(root, "rev-parse", preserved![0]!), committed);
+});
+
 test("explicit session deletion removes the complete owned isolation workspace", async () => {
   const root = repo();
   const { isolation, sessions, closeCalls } = harness(root);

@@ -558,6 +558,8 @@ export const es: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "El espacio y la rama no verificados se conservarán y esta sesión dejará de gestionarlos.",
   "isolation.dirtyTarget": "{branch} tiene cambios locales. Confírmalos o descártalos antes de integrar esta sesión.",
   "isolation.missingWorkspace": "Falta el espacio aislado",
+  "isolation.missingDetail": "Crea un nuevo espacio aislado desde {branch} o continúa el chat directamente en {branch}.",
+  "isolation.isolateAgain": "Aislar de nuevo",
   "isolation.workInIsolation": "Trabajar en aislamiento",
   "isolation.isolate": "Aislar",
   "isolation.workInIsolationHint": "Usa un espacio Git temporal que se puede fusionar al terminar.",

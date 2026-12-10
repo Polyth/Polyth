@@ -558,6 +558,8 @@ export const uk: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "Неперевірені робочий простір і гілку буде збережено, і ця сесія більше не керуватиме ними.",
   "isolation.dirtyTarget": "У {branch} є локальні зміни. Закомітьте або відкиньте їх перед інтеграцією цієї сесії.",
   "isolation.missingWorkspace": "Ізольований робочий простір відсутній",
+  "isolation.missingDetail": "Почніть новий ізольований робочий простір від {branch} або продовжуйте чат прямо в {branch}.",
+  "isolation.isolateAgain": "Ізолювати заново",
   "isolation.workInIsolation": "Працювати ізольовано",
   "isolation.isolate": "Ізолювати",
   "isolation.workInIsolationHint": "Використовує тимчасовий робочий простір Git, який після завершення можна злити назад.",

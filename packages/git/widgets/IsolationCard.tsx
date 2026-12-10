@@ -3,10 +3,12 @@ import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, 
 import type { IsolationStatusDto, ModelRef, SessionIsolation, SessionProjection } from "@polyth/contracts";
 import ModelPicker from "@polyth/models/model-picker";
 import { useRuntimeCatalog } from "@polyth/models/runtime-catalog";
-import { delegatedChildRunning, isManagedIsolationBranch, isolationActions, isolationBlocksUserMutation, isolationNeedsRecovery, isolationRuntimeUnsettled, runningSubagents } from "@polyth/contracts";
+import { delegatedChildRunning, isManagedIsolationBranch, isolationActions, isolationBlocksUserMutation, isolationNeedsRecovery, isolationRuntimeUnsettled, runningSubagents, SESSION_PURPOSE_CONVERSATION } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { reportGitError } from "./gitRefusal.ts";
+import { canIsolateSession } from "./IsolationMenuAction.tsx";
 import { activateSession, clearRuntimeFeatures, getState, openChanges, setSessions, upsertSession, useStore, workspacePresentationKey, type AppState } from "../../../apps/web/src/store.ts";
+import { announce } from "../../../apps/web/src/components/a11y/announce.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { createIsolationClient } from "./isolationClient.ts";
 import { useIntegrationMark } from "./isolationIntegrating.ts";
@@ -64,7 +66,7 @@ const ISOLATION_STATE_KEYS = {
 const STALLED_PHASE_MS = 4_000;
 const RESOLVE_START_GRACE_MS = 15_000;
 
-type BusyKind = "merge" | "resolve" | "recover" | "delete" | "abandon" | "push";
+type BusyKind = "merge" | "resolve" | "recover" | "delete" | "abandon" | "push" | "return" | "reisolate";
 
 /** Backoff for a status read that failed in transit. A phone resumed from the
  *  background can spend longer than the shared read retry (about 4 s) getting
@@ -787,6 +789,13 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   // work is unfinished and the card stays out of the way meanwhile.
   const waitPending = useStore((state) => sessionId !== null
     && (state.sessions.find((candidate) => candidate.id === sessionId)?.waits?.length ?? 0) > 0);
+  // Isolating again needs a project that still offers isolation on this
+  // machine. The server re-checks the checkout, membership and runtime.
+  const isolatable = useStore((state) => {
+    if (!session || session.purpose === SESSION_PURPOSE_CONVERSATION) return false;
+    const project = state.projectRegistry.projects.find((candidate) => candidate.id === session.projectId);
+    return canIsolateSession(project, session.status);
+  });
   // What a status answer describes: read while the agent worked, for an
   // earlier isolation state or for a target since changed, it says nothing
   // about the session now.
@@ -1074,6 +1083,15 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   const otherTargets = allTargets.filter((target) => !target.current);
   const originSwitched = destinationUnavailable ? otherTargets.find((target) => target.origin) : undefined;
   const canDelete = status !== null && !working && !recovering && !ownershipUnverified;
+  // A vanished checkout holds nothing left to lose: the chat can start over
+  // in a fresh isolated workspace, or leave isolation for the checkout it
+  // came from. Only the live server answer offers this, and the server
+  // re-checks the absence under the session lock. A wait, held resume or
+  // paused turn owns no work here, so only a running turn or a prompt about
+  // to start holds these back.
+  const vanished = unavailable && !ownershipUnverified && status?.actions?.canDiscard === true;
+  const canReisolate = vanished && isolatable;
+  const vanishedBlocked = busy !== null || sessionWorking || promptPending;
   // Once resolving is handed to the agent, the conflict is its work in
   // progress: the card steps aside until the turn ends and the merge runs.
   const resolving = conflict && (busy === "resolve" || pendingAutoMerge || working);
@@ -1086,7 +1104,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   const stranded = destinationUnavailable && !originSwitched;
   const warn = conflict || unavailable || dirtyBlocked || stranded || delegatedPending || runtimeRecovering;
 
-  const run = async (kind: "merge" | "resolve" | "recover" | "abandon", action: () => Promise<void>) => {
+  const run = async (kind: "merge" | "resolve" | "recover" | "abandon" | "return" | "reisolate", action: () => Promise<void>) => {
     markBusy(sessionId, kind);
     try {
       await action();
@@ -1129,6 +1147,29 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
       applySession(await api.isolationAbandon(sessionId));
     });
   };
+
+  // Leave the vanished workspace: the chat goes on in the checkout it came
+  // from, and a branch that still holds commits stays in the repository.
+  const returnFromVanished = () => run("return", async () => {
+    applySession(await api.isolationReturn(sessionId));
+    announce(tr("timeline.returnedFromIsolation"));
+  });
+
+  // Start over in a fresh isolated workspace: leave the vanished one, then
+  // isolate again from the checkout the chat returned to. When the second
+  // step is refused the chat stays out of isolation, which is what it shows.
+  const reisolate = () => run("reisolate", async () => {
+    const returned = await api.isolationReturn(sessionId);
+    let result: Awaited<ReturnType<typeof api.isolationIsolate>>;
+    try {
+      result = await api.isolationIsolate(sessionId);
+    } catch (cause) {
+      applySession(returned);
+      throw cause;
+    }
+    applySession(result.session);
+    announce(tr("isolation.moved", { branch: targetLabel(result.targetBranch) }));
+  });
 
   const openPushDialog = () => {
     // A branch the agent made in the checkout is the one to publish.
@@ -1206,6 +1247,8 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
       ? tr("isolation.cleanupPendingDetail")
       : ownershipUnverified
         ? tr("isolation.ownershipDetail")
+        : canReisolate
+          ? tr("isolation.missingDetail", { branch: targetBranch })
         : recovering
           ? null
           : runtimeRecovering
@@ -1288,7 +1331,9 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
     icon: HideIcon,
     onSelect: () => setHiddenFor({ sessionId, turn }),
   });
-  if (canDelete && !unavailable) {
+  // A vanished workspace's card leads with starting over or returning, so
+  // deleting the chat moves behind the overflow there too.
+  if (canDelete && (!unavailable || vanished)) {
     overflow.push({
       id: "delete",
       label: tr("sidebar.sessionlist.deleteSession"),
@@ -1332,7 +1377,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
           {tr("isolation.commitAndPush")}
         </Button>
       )}
-      {unavailable && canDelete && (
+      {unavailable && canDelete && !vanished && (
         <Button
           size="sm"
           variant="danger"
@@ -1342,6 +1387,31 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
           onClick={() => setConfirmingDelete(true)}
         >
           {tr("sidebar.sessionlist.deleteSession")}
+        </Button>
+      )}
+      {vanished && (
+        <Button
+          size="sm"
+          variant={canReisolate ? "quiet" : "primary"}
+          className={canReisolate ? undefined : "ui-dock-card-lead"}
+          disabled={vanishedBlocked}
+          busy={busy === "return"}
+          onClick={() => void returnFromVanished()}
+        >
+          {tr("isolation.returnTo", { branch: targetBranch })}
+        </Button>
+      )}
+      {canReisolate && (
+        <Button
+          size="sm"
+          variant="primary"
+          className="ui-dock-card-lead"
+          iconStart={LockIcon}
+          disabled={vanishedBlocked}
+          busy={busy === "reisolate"}
+          onClick={() => void reisolate()}
+        >
+          {tr("isolation.isolateAgain")}
         </Button>
       )}
       {recoveryNeeded && actions?.canRecover === true && (

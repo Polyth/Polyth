@@ -560,6 +560,8 @@ export const en = {
   "isolation.finishWithoutCleanupConfirm": "The unverified workspace and branch will be preserved and no longer managed by this session.",
   "isolation.dirtyTarget": "{branch} has local changes. Commit or discard them before integrating this session.",
   "isolation.missingWorkspace": "Isolated workspace is missing",
+  "isolation.missingDetail": "Start a fresh isolated workspace from {branch}, or continue the chat directly in {branch}.",
+  "isolation.isolateAgain": "Isolate again",
   "isolation.workInIsolation": "Work in isolation",
   "isolation.isolate": "Isolate",
   "isolation.workInIsolationHint": "Uses a temporary Git workspace that can be merged back when finished.",

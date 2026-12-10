@@ -558,6 +558,8 @@ export const pl: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "Niezweryfikowany obszar i gałąź zostaną zachowane i nie będą już zarządzane przez tę sesję.",
   "isolation.dirtyTarget": "{branch} ma lokalne zmiany. Zatwierdź je lub odrzuć przed integracją tej sesji.",
   "isolation.missingWorkspace": "Brak izolowanego obszaru roboczego",
+  "isolation.missingDetail": "Utwórz nowy izolowany obszar roboczy od {branch} albo kontynuuj czat bezpośrednio w {branch}.",
+  "isolation.isolateAgain": "Izoluj ponownie",
   "isolation.workInIsolation": "Pracuj w izolacji",
   "isolation.isolate": "Izoluj",
   "isolation.workInIsolationHint": "Używa tymczasowego obszaru roboczego Git, który można scalić po zakończeniu.",

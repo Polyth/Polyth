@@ -558,6 +558,8 @@ export const ar: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "سيتم الاحتفاظ بمساحة العمل والفرع غير المتحقق منهما ولن تديرهما هذه الجلسة بعد الآن.",
   "isolation.dirtyTarget": "توجد تغييرات محلية في {branch}. قم بإيداعها أو تجاهلها قبل دمج هذه الجلسة.",
   "isolation.missingWorkspace": "المساحة المعزولة مفقودة",
+  "isolation.missingDetail": "أنشئ مساحة معزولة جديدة من {branch}، أو تابع المحادثة مباشرةً في {branch}.",
+  "isolation.isolateAgain": "اعزل من جديد",
   "isolation.workInIsolation": "العمل في مساحة معزولة",
   "isolation.isolate": "عزل",
   "isolation.workInIsolationHint": "يستخدم مساحة Git مؤقتة يمكن دمجها عند الانتهاء.",

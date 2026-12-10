@@ -142,11 +142,16 @@ variant of discard for a single-repository isolation: under the session lock it
 refuses (409, rejected) when the managed checkout has any commit ahead of the
 target or any uncommitted change, otherwise it runs the discard path and
 records `isolation/discarded` with `returned: true`, which the timeline shows as
-a return rather than a discard. The Git package contributes the matching
+a return rather than a discard. A checkout that vanished (its directory is gone
+and managed inspection proves `missing`, not `unowned` or a Git error) has
+nothing left to lose, so `/return` accepts it too: the session rebinds to its
+origin, and a managed branch that still holds commits of its own stays in the
+repository. The Git package contributes the matching
 session-menu entry through `sidebar.session.actions` (desktop row menu and the
 phone Navigator's and overview Recent rows' hold menus): it reads isolation status when the menu
-opens and offers **Return to {branch}** with nothing to integrate,
-**Integrate into {branch}** (confirm, then the full merge-back) whenever there
+opens and offers **Return to {branch}** with nothing to integrate (a vanished
+checkout included, so the selection bar's **Move out of isolation** returns
+those too), **Integrate into {branch}** (confirm, then the full merge-back) whenever there
 are changes. The entry always merges, even when the status read predicted a
 refusal (conflict, overlapping edits in the destination, delegated work, an
 unavailable destination): the server re-checks. While the request runs the
@@ -154,6 +159,18 @@ row's `IsolationListBadge` swaps its lock for a spinner, then lands as the
 green merged mark (`isolationIntegrating.ts`); a refusal shows the server's
 reason with **Open chat**, which opens the session as a row tap does so its
 isolation card can offer the way forward.
+
+The isolation card for a vanished checkout ("Isolated workspace is missing",
+with its path) leads with **Isolate again** when the live status allows
+`canDiscard` and the project still offers isolation on this machine: it calls
+`/return`, then `/isolate`, so the chat starts over in a fresh managed checkout
+from its origin's HEAD. **Return to {branch}** stays beside it (the only
+action when isolation is off), and **Delete session** moves behind the overflow.
+Only a running turn or a prompt about to start disables them; a wait, held
+resume or paused turn owns no work in a vanished checkout. When `/isolate` is
+refused after the return, the chat stays out of isolation and the card reports
+the server's reason. Without `canDiscard` (an unavailable origin, delegated
+work, an older server) the card keeps **Delete session** as its only action.
 
 An existing ordinary chat can move into isolation:
 `POST /api/isolation/:sessionId/isolate` (`isolateSession`). The session menu
@@ -167,7 +184,11 @@ that checkout is its recorded origin, so merge-back returns there. The flow
 uses the delegated-origin rule: a shared child of an isolated parent nests
 into the parent's managed checkout. A parent that executes in the origin
 becomes `sourceSessionId`, so it lists and merges the child like delegated
-work and cannot merge before it.
+work and cannot merge before it. The session's managed branch name is fixed
+(`polyth/isolate/<id>`), so a branch an earlier, vanished isolation left behind
+with commits would block the new checkout; when no worktree checks it out,
+`preserveStrayBranch` renames it to `polyth-preserved/<id>-<nonce>` first, and
+the `isolation/started` notice lists it in `preservedBranches`.
 
 The canonical runtime rebind then releases the old execution and starts a
 fresh epoch in the managed checkout. History and parent links stay intact.

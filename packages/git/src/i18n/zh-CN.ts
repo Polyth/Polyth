@@ -558,6 +558,8 @@ export const zhCN: GitMessages = {
   "isolation.finishWithoutCleanupConfirm": "未验证的工作区和分支将被保留，并且不再由此会话管理。",
   "isolation.dirtyTarget": "{branch} 有本地更改。请先提交或丢弃它们，然后再集成此会话。",
   "isolation.missingWorkspace": "隔离工作区缺失",
+  "isolation.missingDetail": "从 {branch} 新建一个隔离工作区，或直接在 {branch} 中继续此对话。",
+  "isolation.isolateAgain": "重新隔离",
   "isolation.workInIsolation": "隔离工作",
   "isolation.isolate": "隔离",
   "isolation.workInIsolationHint": "使用可在完成后合并回去的临时 Git 工作区。",
