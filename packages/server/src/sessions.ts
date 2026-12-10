@@ -4745,12 +4745,13 @@ export function createSessionService(deps: {
 
   const lastUserMessage = (
     events: readonly SessionEvent[],
-  ): { seq: number; text: string; attachments?: JsonObject[]; memory?: MemoryNarrowing } | undefined => {
+  ): { seq: number; text: string; attachments?: JsonObject[]; memory?: MemoryNarrowing; keepAlive?: true } | undefined => {
     for (let i = events.length - 1; i >= 0; i--) {
       const ev = events[i]!;
       if (ev.type !== "user/message") continue;
       const data = ev.data as {
         text?: unknown; raw?: unknown; attachments?: unknown; memory?: unknown; githubConflictResolution?: unknown;
+        keepAlive?: unknown;
       };
       if (data.githubConflictResolution === true) return undefined;
       const text = typeof data.raw === "string" && data.raw.trim()
@@ -4763,6 +4764,7 @@ export function createSessionService(deps: {
           ? { attachments: data.attachments as JsonObject[] }
           : {}),
         ...(data.memory !== undefined ? { memory: storedMemoryNarrowing(data.memory) } : {}),
+        ...(data.keepAlive === true ? { keepAlive: true as const } : {}),
       };
     }
     return undefined;
@@ -4790,7 +4792,9 @@ export function createSessionService(deps: {
     anchors: ResumeAnchors,
   ) => {
     const last = anchors.last;
-    if (!last) return undefined;
+    // Resending a keep-alive would only run it as an ordinary turn on a cache
+    // long gone cold: a limit it met plans nothing.
+    if (!last || last.keepAlive) return undefined;
     const anchorSeq = anchors.chainAnchorSeq ?? last.seq;
     const projection = await store.projection(sessionId);
     // An archived chat runs no further turn: its limit stop plans no resume.
@@ -4881,6 +4885,16 @@ export function createSessionService(deps: {
     return true;
   };
 
+  /** A resend an older server planned for a keep-alive that met a limit
+   *  (plannedResumeState now plans none): drop it and the failure that stop
+   *  left, so the chat reads as the idle, finished one it was. */
+  const settleKeepAliveResume = async (sessionId: string): Promise<void> => {
+    await clearResume(sessionId, "user");
+    await applyProjection(sessionId, (current) => current.status === "failed"
+      ? { ...current, status: "idle", updatedAt: Date.now() }
+      : current);
+  };
+
   /** Rate-limit half of the Relay: refuse the member that was just limited,
    *  ask the registry again and, when another member qualifies, switch to it
    *  and fire the already-planned resume immediately. None left (the registry
@@ -4916,6 +4930,10 @@ export function createSessionService(deps: {
       const last = await latestUserMessage(sessionId);
       if (!last || last.seq !== proj.resume.userMessageSeq || !last.text.trim()) {
         await clearResume(sessionId, "user");
+        return null;
+      }
+      if (last.keepAlive) {
+        await settleKeepAliveResume(sessionId);
         return null;
       }
       const compact = proj.resume.compactFirst === true;
@@ -5498,6 +5516,10 @@ export function createSessionService(deps: {
           && retryData.provider === row.resume.provider;
         const last = lastUserMessage(events);
         const targetMatches = last?.seq === row.resume.userMessageSeq;
+        if (targetMatches && last?.keepAlive) {
+          await settleKeepAliveResume(row.id);
+          continue;
+        }
         if (!hasMatchingStop && targetMatches) {
           await appendAndBroadcast(row.id, "turn/stopped", {
             turnId: openTurnFromEvents(events)?.turnId
@@ -5994,6 +6016,12 @@ export function createSessionService(deps: {
           ? (await deps.queue.queueList(sessionId))[0]?.delivery === "interrupt"
           : false;
         const effectiveReason = ev.reason === "error" && interruptQueued ? "aborted" : ev.reason;
+        const anchorsForResume = resumeAnchorsOf(await logFacts(sessionId));
+        // A keep-alive only refreshed the prompt cache of an idle chat whose
+        // work was done. A limit or error it ran into is not the chat's: it
+        // plans no resend (plannedResumeState) and leaves the chat idle. Read
+        // from the durable prompt, so a stop replayed after a restart agrees.
+        const keepAliveStop = anchorsForResume.last?.keepAlive === true;
         // A provider capacity stop is recoverable: plan the auto-resume before
         // persisting so its resumeAt/attempt travel with the terminal event
         // (the UI renders a countdown instead of a generic failure). Capture
@@ -6001,7 +6029,6 @@ export function createSessionService(deps: {
         // then arms the durable timer.
         let retry: RateLimitRetry | undefined;
         if (effectiveReason === "error" && ev.retry) {
-          const anchorsForResume = resumeAnchorsOf(await logFacts(sessionId));
           // Adapters that only classify the failure leave the wait to us; the
           // provider usually states it in the message ("resets in 1h 51m").
           const hint = withProviderStatedWait(ev.retry, ev.error);
@@ -6062,7 +6089,8 @@ export function createSessionService(deps: {
           if (effectiveReason !== "aborted") toolTimeoutContinues.delete(sessionId);
           const stopFacts = await logFacts(sessionId);
           const requestsOpen = blockingRequestTotal(stopFacts) > 0;
-          const nextStatus = stoppedStatus(effectiveReason, stopFacts, requestsOpen);
+          // A keep-alive was admitted only into an idle chat: it returns there.
+          const nextStatus = stoppedStatus(keepAliveStop ? "completed" : effectiveReason, stopFacts, requestsOpen);
           // Copied before any await: the cache entry moves on with the log.
           const stopTurn: StopTurnFacts = {
             throughSeq: stopFacts.seq,
@@ -14168,6 +14196,11 @@ export function createSessionService(deps: {
       // never wait in the queue to land later as an ordinary turn.
       if (input.keepAlive === true && (proj.status !== "idle" || compactions.has(sessionId))) {
         throw Object.assign(new Error("a keep-alive needs an idle session"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
+      }
+      // A chat answered before its provider limit stopped it is idle with a
+      // resend still planned; the keep-alive's turn would settle that plan.
+      if (input.keepAlive === true && proj.resume) {
+        throw Object.assign(new Error("a session waiting out a limit takes no keep-alive"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
       }
       // Its turn would lift the held queue of a session a person paused.
       if (input.keepAlive === true && proj.paused) {

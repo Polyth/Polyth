@@ -408,6 +408,45 @@ test("server restart repairs a pending resume that lacks its terminal event", as
   await second.store.close();
 });
 
+test("server restart drops a resend an older server planned for a keep-alive, and its failure", async () => {
+  const first = harness();
+  const { id } = await first.sessions.create({ projectId: "p1", title: "T" });
+  await first.sessions.send(id, { text: "real work" });
+  await flush();
+  first.emit(id, { type: "assistant/message", partId: "p1", text: "done" });
+  first.emit(id, { type: "turn/stopped", turnId: "t1", reason: "completed" });
+  await flush();
+  await first.sessions.send(id, { text: "keep-alive", keepAlive: true });
+  await flush();
+  first.emit(id, { type: "turn/stopped", turnId: "t2", reason: "completed" });
+  await flush();
+
+  // What an older server left once the keep-alive met a limit: a failed chat
+  // with the keep-alive planned for resending.
+  const keepAlive = (await first.store.events(id)).findLast((event) => event.type === "user/message");
+  assert.equal((keepAlive?.data as { keepAlive?: unknown }).keepAlive, true);
+  const projection = await first.store.projection(id);
+  assert.ok(projection && keepAlive);
+  await first.store.upsertProjection({
+    ...projection,
+    status: "failed",
+    resume: { scope: "rate", provider: "anthropic", resumeAt: Date.now() + 50, attempt: 1, userMessageSeq: keepAlive.seq },
+  });
+  await first.store.close();
+
+  const second = harness(first.dbPath);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  const healed = await second.store.projection(id);
+  assert.equal(healed?.resume, undefined);
+  assert.equal(healed?.status, "idle");
+  assert.deepEqual(second.startedTexts, [], "the keep-alive is not resent as an ordinary turn");
+  const events = await second.store.events(id);
+  assert.equal(events.findLast((event) => event.type === "user/message")?.seq, keepAlive.seq);
+  assert.ok(events.some((event) => event.type === "turn/resume-cancelled"));
+  await second.store.close();
+});
+
 test("compact before proceeding: resumeNow compacts the native context, then resends", async () => {
   const h = harness(undefined, { compaction: true });
   const { id } = await h.sessions.create({ projectId: "p1", title: "T" });

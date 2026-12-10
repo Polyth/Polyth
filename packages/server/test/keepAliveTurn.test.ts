@@ -61,8 +61,14 @@ function fixture() {
     emit(sessionId, { type: "turn/stopped", turnId: `turn-${turns}`, reason: "completed" });
     await waitUntil(async () => (await store.projection(sessionId))?.status === "idle");
   };
-  return { store, sessions, stops, completions, finish };
+  return { store, sessions, stops, completions, finish, emit, turn: () => `turn-${turns}` };
 }
+
+const LIMIT_STOP = {
+  reason: "error" as const,
+  error: "You've hit your weekly limit · resets 11am (Europe/Kyiv)",
+  retry: { scope: "rate" as const, provider: "anthropic", retryAfterSec: 3_600 },
+};
 
 test("a keep-alive turn is maintenance: hidden, silent and not the latest turn", async () => {
   const f = fixture();
@@ -89,6 +95,47 @@ test("a keep-alive turn is maintenance: hidden, silent and not the latest turn",
   await f.finish(session.id, "more");
   await waitUntil(() => f.completions.length === 2);
   assert.equal(f.stops.length, 2);
+  await f.store.close();
+});
+
+test("a keep-alive that meets a provider limit plans no resend and leaves the finished chat idle", async () => {
+  const f = fixture();
+  const session = await f.sessions.create({ projectId: "p" });
+  await f.sessions.send(session.id, { text: "real work" });
+  await f.finish(session.id, "done");
+  await waitUntil(() => f.completions.length === 1);
+  await sleep(5);
+
+  await f.sessions.send(session.id, { text: "keep-alive", keepAlive: true });
+  await waitUntil(async () => (await f.store.projection(session.id))?.status === "working");
+  f.emit(session.id, { type: "turn/stopped", turnId: f.turn(), ...LIMIT_STOP });
+  await waitUntil(async () => (await f.store.events(session.id)).at(-1)?.type !== "turn/started");
+  await sleep(30);
+
+  const projection = await f.store.projection(session.id);
+  assert.equal(projection?.status, "idle", "the keep-alive's limit is not the chat's failure");
+  assert.equal(projection?.resume, undefined, "no resend of the keep-alive is planned");
+  const stop = (await f.store.events(session.id)).findLast((event) => event.type === "turn/stopped");
+  assert.equal((stop?.data as { reason?: unknown }).reason, "error");
+  assert.equal((stop?.data as { retry?: unknown }).retry, undefined);
+  assert.deepEqual(f.stops, [`${session.id}:completed`], "no notification for the keep-alive");
+  await f.store.close();
+});
+
+test("a keep-alive is refused while a limit resend is pending", async () => {
+  const f = fixture();
+  const session = await f.sessions.create({ projectId: "p" });
+  await f.sessions.send(session.id, { text: "real work" });
+  await waitUntil(async () => (await f.store.projection(session.id))?.status === "working");
+  // Answered, then cut by the limit: idle, with the resend still planned.
+  f.emit(session.id, { type: "assistant/message", partId: "p-1", text: "halfway" });
+  f.emit(session.id, { type: "turn/stopped", turnId: f.turn(), ...LIMIT_STOP });
+  await waitUntil(async () => (await f.store.projection(session.id))?.resume !== undefined);
+  assert.equal((await f.store.projection(session.id))?.status, "idle");
+
+  await assert.rejects(f.sessions.send(session.id, { text: "keep-alive", keepAlive: true }), { code: "conflict" });
+  assert.ok((await f.store.projection(session.id))?.resume, "the planned resend survives");
+  assert.equal((await f.store.events(session.id)).filter((event) => event.type === "user/message").length, 1);
   await f.store.close();
 });
 

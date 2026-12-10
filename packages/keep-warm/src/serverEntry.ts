@@ -50,7 +50,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (!owner) throw Object.assign(new Error("keep-warm owner missing"), { code: "not-found" });
       const sessions = host.forSpace(owner).sessions;
       const projection = await sessions.snapshot(sessionId);
-      if (projection.status !== "idle") return false;
+      // A planned limit resend owns the next turn (the server refuses one then).
+      if (projection.status !== "idle" || projection.resume) return false;
       return ((await sessions.queueList?.(sessionId)) ?? []).length === 0;
     },
     async send(sessionId) {
