@@ -384,7 +384,7 @@ export function createWsGateway(
         view = spaces.people ? spaces.people.personalize([p], userId)[0] ?? p : p;
       } catch (error) {
         console.error("[polyth] per-person projection view failed", error);
-        const { draft: _draft, draftUpdatedAt: _stamp, ...shared } = p;
+        const { draft: _draft, draftUpdatedAt: _stamp, draftAttachments: _pills, ...shared } = p;
         view = shared;
       }
       try {

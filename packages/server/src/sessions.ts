@@ -8129,6 +8129,22 @@ export function createSessionService(deps: {
    *  session's execution root; staged `_inbox/*` uploads are materialized
    *  into that root (a linked worktree or remote host needs its own copy).
    *  Failures raise a typed, name-only error — no path or file contents. */
+  /** A draft's pills from an untrusted body: the same shape check and
+   *  people-room rule as a sent turn (URLs recomputed, no `..`, no other
+   *  chat's files), but no existence check or staging; a file that is gone
+   *  by send time is refused then. */
+  const draftAttachmentsFor = async (
+    proj: SessionProjection, sessionId: string, raw: readonly unknown[],
+  ): Promise<AttachmentRef[]> => {
+    const refs = sanitizeAttachments(raw, { projectId: proj.projectId, sessionId });
+    if (refs.length === 0) return refs;
+    const foreign = foreignRoomAttachment(await projects.get(proj.projectId), refs, sessionId);
+    if (foreign) {
+      throw Object.assign(new Error(`attachment could not be kept: ${foreign.name}`), { code: "invalid-input" });
+    }
+    return refs;
+  };
+
   const prepareAttachments = async (
     proj: SessionProjection, raw: unknown, sessionId: string,
   ): Promise<AttachmentRef[] | undefined> => {
@@ -8782,18 +8798,25 @@ export function createSessionService(deps: {
    *  another device can lose it; the stale draft would then mark a working
    *  chat as Draft and put an already-sent prompt back into its composer. Only
    *  the author's own draft changes, and only while it still holds exactly the
-   *  submitted bytes (newer typing is never discarded). */
+   *  submitted bytes (newer typing is never discarded). A draft of pills only
+   *  is consumed when every pill went out with the prompt. */
   const consumeAdmittedDraft = async (
     sessionId: string,
     author: SessionPerson | undefined,
     submitted: readonly string[],
+    submittedAttachments: readonly { id: string }[] = [],
   ): Promise<void> => {
     const personId = author?.userId;
     if (!personId) return;
     const bytes = new Set(submitted.map((text) => text.trim()).filter(Boolean));
-    if (bytes.size === 0) return;
+    const sentIds = new Set(submittedAttachments.map((ref) => ref.id));
+    if (bytes.size === 0 && sentIds.size === 0) return;
+    const consumed = (draft: string | undefined, pills: readonly AttachmentRef[] | undefined): boolean =>
+      draft?.trim()
+        ? bytes.has(draft.trim())
+        : !!pills?.length && pills.every((ref) => sentIds.has(ref.id));
     const own = store.personStates?.([sessionId], personId)[sessionId];
-    if (own?.draft && bytes.has(own.draft.trim()) && store.savePersonDraft) {
+    if (own && consumed(own.draft, own.draftAttachments) && store.savePersonDraft) {
       const now = Math.max(Date.now(), (own.draftUpdatedAt ?? 0) + 1);
       await store.savePersonDraft(sessionId, personId, "", now);
       const refreshed = await store.projection(sessionId);
@@ -8803,9 +8826,9 @@ export function createSessionService(deps: {
     // reader's text is never cleared through it.
     if (!ownsLegacySessionState(sessionId, personId)) return;
     const current = await store.projection(sessionId);
-    if (!current?.draft || !bytes.has(current.draft.trim())) return;
+    if (!current || !consumed(current.draft, current.draftAttachments)) return;
     const now = Math.max(Date.now(), (current.draftUpdatedAt ?? 0) + 1);
-    await applyProjection(sessionId, ({ draft: _draft, ...rest }) => ({
+    await applyProjection(sessionId, ({ draft: _draft, draftAttachments: _pills, ...rest }) => ({
       ...rest,
       draftUpdatedAt: now,
       updatedAt: Date.now(),
@@ -9348,7 +9371,7 @@ export function createSessionService(deps: {
       }
     }
     if (messageAdmittedHere && !hiddenUserMessage) {
-      await consumeAdmittedDraft(sessionId, turnAuthor, [input.text, text, raw]);
+      await consumeAdmittedDraft(sessionId, turnAuthor, [input.text, text, raw], input.attachments ?? []);
     }
 
     const recordedWorkspace = (message?.data as { workspace?: WorkspaceContext } | undefined)?.workspace;
@@ -16656,7 +16679,7 @@ export function createSessionService(deps: {
         // Written in the same composer as a prompt and consumed the same way:
         // a reload or another device must not offer the sent words again.
         try {
-          await consumeAdmittedDraft(sessionId, author, [text]);
+          await consumeAdmittedDraft(sessionId, author, [text], attachments ?? []);
         } catch (error) {
           console.warn("[polyth] person message draft consume failed", error);
         }
@@ -17647,26 +17670,32 @@ export function createSessionService(deps: {
       });
     },
 
-    async saveDraft(sessionId, text, expectedDraftUpdatedAt, person?: SessionPersonScope) {
+    async saveDraft(sessionId, text, expectedDraftUpdatedAt, person?: SessionPersonScope, rawAttachments?: readonly unknown[]) {
       if (person && store.savePersonDraft && store.personStates) {
         const personId = person.userId;
         return withSessionLock(sessionId, async () => {
           const proj = await store.projection(sessionId);
           if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+          const attachments = rawAttachments === undefined ? undefined : await draftAttachmentsFor(proj, sessionId, rawAttachments);
           // Until a person saves their own draft, the pre-v21 shared draft is
           // the session owner's, so it is the owner's ordering witness too.
-          const own = store.personStates!([sessionId], personId)[sessionId]?.draftUpdatedAt;
+          const ownState = store.personStates!([sessionId], personId)[sessionId];
+          const own = ownState?.draftUpdatedAt;
           const legacyOwner = own === undefined && ownsLegacySessionState(sessionId, personId);
           const currentStamp = own ?? (legacyOwner ? proj.draftUpdatedAt ?? null : null);
           if (expectedDraftUpdatedAt !== undefined && expectedDraftUpdatedAt !== currentStamp) {
             throw Object.assign(new Error("draft changed on another client"), { code: "draft-conflict" });
           }
           const now = Math.max(Date.now(), (currentStamp ?? 0) + 1);
-          await store.savePersonDraft!(sessionId, personId, text, now);
-          if (legacyOwner && (proj.draft !== undefined || proj.draftUpdatedAt !== undefined)) {
+          // Omitted pills keep the current ones (a server-side text restore).
+          const kept = attachments ?? (own !== undefined
+            ? ownState?.draftAttachments
+            : legacyOwner ? proj.draftAttachments : undefined) ?? [];
+          await store.savePersonDraft!(sessionId, personId, text, now, kept);
+          if (legacyOwner && (proj.draft !== undefined || proj.draftUpdatedAt !== undefined || proj.draftAttachments !== undefined)) {
             // The owner's draft has moved to their own row; drop the shared
             // copy so no other read path can still show it to someone else.
-            await applyProjection(sessionId, ({ draft: _draft, draftUpdatedAt: _stamp, ...rest }) => rest);
+            await applyProjection(sessionId, ({ draft: _draft, draftUpdatedAt: _stamp, draftAttachments: _pills, ...rest }) => rest);
           } else {
             const current = await store.projection(sessionId);
             if (current) publishProjection(current);
@@ -17677,14 +17706,16 @@ export function createSessionService(deps: {
       return withSessionLock(sessionId, async () => {
         const proj = await store.projection(sessionId);
         if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+        const attachments = rawAttachments === undefined ? undefined : await draftAttachmentsFor(proj, sessionId, rawAttachments);
         const currentStamp = proj.draftUpdatedAt ?? null;
         if (expectedDraftUpdatedAt !== undefined && expectedDraftUpdatedAt !== currentStamp) {
           throw Object.assign(new Error("draft changed on another client"), { code: "draft-conflict" });
         }
         const now = Math.max(Date.now(), (currentStamp ?? 0) + 1);
-        const next = await applyProjection(sessionId, (current) => ({
+        const next = await applyProjection(sessionId, ({ draftAttachments: currentPills, ...current }) => ({
           ...current,
           draft: text || undefined,
+          ...((attachments ?? currentPills)?.length ? { draftAttachments: attachments ?? currentPills } : {}),
           // Retain a clear's timestamp: it is the authoritative ordering
           // witness needed to reject a stale writer after a remote clear.
           draftUpdatedAt: now,

@@ -6,14 +6,16 @@ import type { SessionProjection } from "@polyth/contracts";
 import { sessionDraftPreview } from "@polyth/contracts";
 import { collapseChatMentions } from "./composer/chatMentionDraft.ts";
 
-type DraftFields = Pick<SessionProjection, "summary" | "draft" | "draftPreview" | "lastTurnAt">;
+type DraftFields = Pick<SessionProjection, "summary" | "draft" | "draftPreview" | "lastTurnAt"> & Partial<Pick<SessionProjection, "draftAttachments">>;
 
 /** The reader's unsent draft, first line only. A summary carries just the
  *  preview (any `draft` on it is stale cached detail); a full projection
  *  carries the text itself. */
 export function sessionDraftLine(session: DraftFields): string | undefined {
   // The server holds link tokens; the navigator shows `@Title`.
-  const line = session.summary ? session.draftPreview : session.draftPreview || sessionDraftPreview(session.draft);
+  const line = session.summary
+    ? session.draftPreview
+    : session.draftPreview || sessionDraftPreview(session.draft, session.draftAttachments);
   return line ? collapseChatMentions(line).text || undefined : undefined;
 }
 

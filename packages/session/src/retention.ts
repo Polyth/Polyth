@@ -69,7 +69,7 @@ export function sessionStillInUse(session: SessionProjection): boolean {
   return session.status === "working"
     || session.status === "waiting"
     || Boolean(session.pinned)
-    || Boolean(session.draft?.trim() || session.draftPreview)
+    || Boolean(session.draft?.trim() || session.draftAttachments?.length || session.draftPreview)
     || Boolean(session.resume)
     || Boolean(session.paused)
     || Boolean(session.attention?.questions || session.attention?.permissions)

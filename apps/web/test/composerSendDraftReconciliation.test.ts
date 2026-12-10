@@ -36,7 +36,7 @@ const { createRoot } = await import("react-dom/client");
 const { default: Composer } = await import("../src/components/Composer.tsx");
 const { api } = await import("@polyth/session/web-api");
 const { activateProject, activateSession, applyEvent, applyProjectRemoved, applyProjectUpsert, endPendingSend, getState, seedSessionCache, setModels, startNewSession, useStore } = await import("../src/store.ts");
-const { loadScopedDraftRecord, trackOutboundDraftWrite } = await import("../src/draftRecord.ts");
+const { draftWireKey, loadScopedDraftRecord, trackOutboundDraftWrite } = await import("../src/draftRecord.ts");
 const { clientPersistenceScope } = await import("../src/reliabilityContext.ts");
 const { cancelDraftSync } = await import("../src/utils.ts");
 
@@ -123,7 +123,7 @@ async function withComposer(
     seedSessionCache(projection);
     activateSession(sessionId);
   }
-  const settleOutbound = trackOutboundDraftWrite(sessionId, sentText, clientPersistenceScope({ sessionId }));
+  const settleOutbound = trackOutboundDraftWrite(sessionId, draftWireKey(sentText, []), clientPersistenceScope({ sessionId }));
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);

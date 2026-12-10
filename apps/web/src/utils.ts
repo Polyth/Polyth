@@ -6,7 +6,7 @@ import { tr } from "./i18n/index.ts";
 import { isNativeMobile } from "@polyth/mobile/runtime";
 import { writeNativeClipboard } from "@polyth/mobile/native";
 import { expandChatMentions } from "./composer/chatMentionDraft.ts";
-import { acknowledgeDraftRevision, loadScopedDraftRecord, recordLocalDraftEdit, scopedDraftCacheKey, trackOutboundDraftWrite } from "./draftRecord.ts";
+import { acknowledgeDraftRevision, draftWireKey, loadScopedDraftRecord, recordLocalDraftEdit, scopedDraftCacheKey, trackOutboundDraftWrite } from "./draftRecord.ts";
 import { clientPersistenceScope } from "./reliabilityContext.ts";
 import type { PersistenceScope } from "./clientPersistence.ts";
 import type { ActionGrouping, ThinkingDisplayMode } from "./uiPrefs.ts";
@@ -697,11 +697,12 @@ async function sendDraftRevision(
   if (record.text !== text || !record.dirty) return "skipped";
   // The server holds the link tokens; the record keeps `@Title` plus refs.
   const wire = expandChatMentions(record.text, record.chatMentions ?? []);
-  const settleOutbound = trackOutboundDraftWrite(sessionId, wire, capturedScope);
+  // The pills go with the text: another device opens the whole draft.
+  const settleOutbound = trackOutboundDraftWrite(sessionId, draftWireKey(wire, record.attachments), capturedScope);
   let definitive = false;
   try {
     const { api } = await import("@polyth/session/web-api");
-    const result = await api.saveDraft(sessionId, wire, record.serverUpdatedAt ?? null);
+    const result = await api.saveDraft(sessionId, wire, record.serverUpdatedAt ?? null, record.attachments);
     acknowledgeDraftRevision(sessionId, record.revision, result.draftUpdatedAt, capturedScope);
     definitive = true;
     return "sent";

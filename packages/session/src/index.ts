@@ -144,6 +144,20 @@ export interface MessageSearchOptions {
   broaden?: { sessions: number; scanMessages: number };
 }
 
+/** A stored draft's pills (v26 `draft_attachments`, or a projection's
+ *  `draftAttachments`). They were sanitized on write; a damaged value reads as
+ *  none rather than failing the row. */
+function parseDraftAttachments(raw: unknown): AttachmentRef[] {
+  let value = raw;
+  if (typeof raw === "string") {
+    try { value = JSON.parse(raw); } catch { return []; }
+  }
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is AttachmentRef =>
+    typeof item === "object" && item !== null
+    && typeof (item as AttachmentRef).id === "string" && typeof (item as AttachmentRef).name === "string");
+}
+
 /** One folded term as an FTS5 expression: a phrase, or a prefix that also accepts its stem. */
 function ftsTermExpression(term: string): string {
   if (term.includes(" ")) return `"${term}"`;
@@ -591,7 +605,7 @@ export interface Store extends SessionPersistence {
   /** Monotonic; returns whether that person's cursor moved. */
   setPersonReadCursor(sessionId: string, personId: string, seq: number): Promise<boolean>;
   /** An empty text records a clear; the stamp orders concurrent writers. */
-  savePersonDraft(sessionId: string, personId: string, text: string, draftUpdatedAt: number): Promise<void>;
+  savePersonDraft(sessionId: string, personId: string, text: string, draftUpdatedAt: number, attachments?: readonly AttachmentRef[]): Promise<void>;
   /** `null` records an explicit unpin that hides any pre-v21 shared pin. */
   setPersonPin(sessionId: string, personId: string, pinned: { position: number } | null): Promise<void>;
   /** Compatibility wrapper over `searchMessages`: one bounded snippet per hit,
@@ -773,7 +787,7 @@ export async function executeDurableRuntimeMutation<T>(
 }
 
 /** How many forward-only migrations createStore applies (its MIGRATIONS list). */
-export const SESSION_SCHEMA_VERSION = 25;
+export const SESSION_SCHEMA_VERSION = 26;
 
 /** Migrations createStore would apply to an existing sessions database, read
  *  without changing it; 0 for a current or empty one. A host snapshots the
@@ -1469,6 +1483,15 @@ export function createStore(dbPath: string): Store {
       const folderColumns = sqlitePrepare("PRAGMA table_info(folders)").all() as Array<{ name: string }>;
       if (!folderColumns.some((column) => column.name === "note")) {
         sqliteExec("ALTER TABLE folders ADD COLUMN note TEXT");
+      }
+    },
+    // v26: a person's draft keeps its attachment pills (JSON AttachmentRef[],
+    // server-sanitized) beside its text, so another device opens the same
+    // draft. NULL means none, as before.
+    () => {
+      const personColumns = sqlitePrepare("PRAGMA table_info(session_person_state)").all() as Array<{ name: string }>;
+      if (!personColumns.some((column) => column.name === "draft_attachments")) {
+        sqliteExec("ALTER TABLE session_person_state ADD COLUMN draft_attachments TEXT");
       }
     },
   ];
@@ -3277,9 +3300,9 @@ export function createStore(dbPath: string): Store {
       }
     }
     const limit = Math.min(input.railStatus ? RAIL_STATUS_LIMIT_MAX : 100, Math.max(1, Number.isSafeInteger(input.limit) ? input.limit! : 50));
-    const sql = `SELECT json_object('isolationSummary', json_extract(data, '$.isolation.kind'), ${fields.map((key) => `'${key}', json_extract(data, '$.${key}')`).join(",")}) AS summary, substr(json_extract(data, '$.draft'), 1, 4096) AS draft, json_extract(data, '$.workspace') AS workspace${find ? ", json_extract(data, '$.isolation.state') AS isolation" : ""} FROM projections
+    const sql = `SELECT json_object('isolationSummary', json_extract(data, '$.isolation.kind'), ${fields.map((key) => `'${key}', json_extract(data, '$.${key}')`).join(",")}) AS summary, substr(json_extract(data, '$.draft'), 1, 4096) AS draft, json_extract(data, '$.draftAttachments') AS draftAttachments, json_extract(data, '$.workspace') AS workspace${find ? ", json_extract(data, '$.isolation.state') AS isolation" : ""} FROM projections
       WHERE ${conditions.join(" AND ")} ORDER BY CAST(json_extract(data, '$.updatedAt') AS INTEGER) DESC, session_id DESC LIMIT ?`;
-    type SummaryRow = { summary: string; draft: string | null; workspace: string | null; isolation?: string | null };
+    type SummaryRow = { summary: string; draft: string | null; draftAttachments: string | null; workspace: string | null; isolation?: string | null };
     let rows: SummaryRow[];
     try {
       rows = prepShaped(sql).all(...args, limit + 1) as SummaryRow[];
@@ -3290,7 +3313,7 @@ export function createStore(dbPath: string): Store {
       rows = [];
     }
     const sessions = rows.slice(0, limit).map((row) => {
-      const draftPreview = sessionDraftPreview(row.draft);
+      const draftPreview = sessionDraftPreview(row.draft, parseDraftAttachments(row.draftAttachments));
       const repositoryScope = summaryRepositoryScope(row.workspace);
       return {
         ...Object.fromEntries(Object.entries(JSON.parse(row.summary)).filter(([, value]) => value !== null)), summary: true,
@@ -4992,20 +5015,22 @@ export function createStore(dbPath: string): Store {
     if (sessionIds.length === 0 || !personId) return out;
     const rows = prep(
       `SELECT p.session_id AS sessionId, p.read_seq AS readSeq, p.draft, p.draft_updated_at AS draftUpdatedAt,
-              p.pin_position AS pinPosition, p.last_mention_seq AS lastMentionSeq, p.muted AS muted
+              p.draft_attachments AS draftAttachments, p.pin_position AS pinPosition, p.last_mention_seq AS lastMentionSeq, p.muted AS muted
        FROM session_person_state p JOIN json_each(?) s ON s.value = p.session_id
        WHERE p.user_id = ?`,
     ).all(JSON.stringify(sessionIds), personId) as Array<{
       sessionId: string; readSeq: number | null; draft: string | null;
-      draftUpdatedAt: number | null; pinPosition: number | null;
+      draftUpdatedAt: number | null; draftAttachments: string | null; pinPosition: number | null;
       lastMentionSeq: number | null; muted: number | null;
     }>;
     for (const row of rows) {
+      const draftAttachments = parseDraftAttachments(row.draftAttachments);
       out[row.sessionId] = {
         ...(row.readSeq !== null ? { readSeq: Number(row.readSeq) } : {}),
         ...(row.draftUpdatedAt !== null ? {
           draftUpdatedAt: Number(row.draftUpdatedAt),
           ...(row.draft ? { draft: row.draft } : {}),
+          ...(draftAttachments.length ? { draftAttachments } : {}),
         } : {}),
         ...(row.pinPosition !== null
           ? { pinned: Number(row.pinPosition) >= 0 ? { position: Number(row.pinPosition) } : null }
@@ -5047,14 +5072,17 @@ export function createStore(dbPath: string): Store {
   }
 
   /** The caller owns ordering (the session lock) and the stamp. */
-  function savePersonDraft(sessionId: string, personId: string, text: string, draftUpdatedAt: number): Promise<void> {
+  function savePersonDraft(
+    sessionId: string, personId: string, text: string, draftUpdatedAt: number, attachments: readonly AttachmentRef[] = [],
+  ): Promise<void> {
     if (!personId || !Number.isSafeInteger(draftUpdatedAt)) {
       return Promise.reject(Object.assign(new Error("invalid draft owner"), { code: "invalid-input" }));
     }
     prep(
-      `INSERT INTO session_person_state (session_id, user_id, draft, draft_updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(session_id, user_id) DO UPDATE SET draft = excluded.draft, draft_updated_at = excluded.draft_updated_at`,
-    ).run(sessionId, personId, text || null, draftUpdatedAt);
+      `INSERT INTO session_person_state (session_id, user_id, draft, draft_updated_at, draft_attachments) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(session_id, user_id) DO UPDATE SET draft = excluded.draft, draft_updated_at = excluded.draft_updated_at,
+         draft_attachments = excluded.draft_attachments`,
+    ).run(sessionId, personId, text || null, draftUpdatedAt, attachments.length ? JSON.stringify(attachments) : null);
     return Promise.resolve();
   }
 

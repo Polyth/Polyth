@@ -131,19 +131,22 @@ function personalizeRow(
   if (state?.draftUpdatedAt !== undefined) {
     const own = edit();
     if (row.summary) {
-      const preview = sessionDraftPreview(state.draft);
+      const preview = sessionDraftPreview(state.draft, state.draftAttachments);
       if (preview) own.draftPreview = preview;
       else delete own.draftPreview;
     } else {
       if (state.draft) own.draft = state.draft;
       else delete own.draft;
+      if (state.draftAttachments?.length) own.draftAttachments = state.draftAttachments;
+      else delete own.draftAttachments;
       own.draftUpdatedAt = state.draftUpdatedAt;
     }
-  } else if ((row.draft !== undefined || row.draftUpdatedAt !== undefined || row.draftPreview !== undefined)
-    && !ownsLegacy(row.id, personId)) {
+  } else if ((row.draft !== undefined || row.draftUpdatedAt !== undefined || row.draftPreview !== undefined
+    || row.draftAttachments !== undefined) && !ownsLegacy(row.id, personId)) {
     const own = edit();
     delete own.draft;
     delete own.draftUpdatedAt;
+    delete own.draftAttachments;
     delete own.draftPreview;
   }
   // No choice yet keeps the pre-v21 shared pin as everyone's default.

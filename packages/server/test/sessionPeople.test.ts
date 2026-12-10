@@ -350,3 +350,34 @@ test("the first person who types into a chat is offered as its owner; delegated 
   await failing.gateway.services(failing.bea).sessions.send(failing.sessionId, { text: "still sent" });
   assert.deepEqual(authors(await failing.store.events(failing.sessionId)), [{ userId: failing.beaId, name: "Bea" }]);
 });
+
+test("draft pills sync per person: recomputed url, hidden from others, bad paths refused", async () => {
+  const h = await harness();
+  const ann = h.gateway.services(h.ann).sessions;
+  const bea = h.gateway.services(h.bea).sessions;
+  const pill = { id: "p1", name: "shot.png", mime: "image/png", size: 4, kind: "image", path: "_inbox/shot.png", url: "/evil" };
+  const saved = await ann.saveDraft!(h.sessionId, "", null, undefined, [pill]);
+  const mine = (await ann.snapshot(h.sessionId)).draftAttachments;
+  assert.equal(mine?.length, 1);
+  assert.equal(mine![0]!.id, "p1");
+  assert.notEqual(mine![0]!.url, "/evil", "the url is recomputed, never trusted");
+  assert.equal((await bea.snapshot(h.sessionId)).draftAttachments, undefined);
+  assert.equal((await h.store.projection(h.sessionId))?.draftAttachments, undefined);
+
+  await assert.rejects(
+    () => ann.saveDraft!(h.sessionId, "", saved.draftUpdatedAt, undefined, [{ ...pill, path: "../x" }]),
+    { code: "invalid-input" },
+  );
+  await assert.rejects(
+    () => ann.saveDraft!(h.sessionId, "", saved.draftUpdatedAt - 1, undefined, [pill]),
+    { code: "draft-conflict" },
+  );
+  // A text-only restore (no attachments argument) keeps the pills.
+  const kept = await ann.saveDraft!(h.sessionId, "typed", saved.draftUpdatedAt);
+  const after = await ann.snapshot(h.sessionId);
+  assert.equal(after.draft, "typed");
+  assert.equal(after.draftAttachments?.length, 1);
+  // An explicit empty list clears them.
+  await ann.saveDraft!(h.sessionId, "typed", kept.draftUpdatedAt, undefined, []);
+  assert.equal((await ann.snapshot(h.sessionId)).draftAttachments, undefined);
+});

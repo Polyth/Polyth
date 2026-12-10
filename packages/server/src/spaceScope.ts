@@ -401,7 +401,9 @@ function scopeSessions(
   assign("confirmBorrowedRuntimeEpoch", bySession(base.confirmBorrowedRuntimeEpoch));
   if (base.saveDraft) {
     const saveDraft = base.saveDraft.bind(base);
-    scoped.saveDraft = (sessionId, text, expected) => guarded(() => saveDraft(g(sessionId), text, expected, personScope));
+    // The caller's own person scope always wins over one in the arguments.
+    scoped.saveDraft = (sessionId, text, expected, _person, attachments) =>
+      guarded(() => saveDraft(g(sessionId), text, expected, personScope, attachments));
   }
   if (base.markRead) {
     const markRead = base.markRead.bind(base);

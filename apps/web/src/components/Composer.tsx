@@ -87,7 +87,7 @@ import { activeBrowserAccountId } from "../accountStorage.ts";
 import { assignPersonTones, personToneOf } from "../personIdentity.ts";
 import { dragKind, dropIntoSession, getDragSession } from "../dnd.ts";
 import {
-  addAttachment, attachNativeStagedUpload, attachText, attachUpload, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, pendingAttachments, recoverNativeStagedUploads, seedAttachments, usePendingAttachments,
+  addAttachment, attachNativeStagedUpload, attachText, attachUpload, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, pendingAttachments, recoverNativeStagedUploads, reloadPendingAttachments, seedAttachments, usePendingAttachments,
 } from "../attachments.ts";
 import {
   COMPOSER_DICTATION,
@@ -1886,11 +1886,14 @@ function ComposerBody({
     // first); the stored text is still the recovery copy until it does.
     const inFlight = hasInFlightPrompt(getState(), session?.id ?? null) || sessionAdmitting(session?.id);
     const serverDraft = session?.draft;
-    const localDraft = session?.id
-      ? (serverDraft !== undefined || session.draftUpdatedAt !== undefined
-        ? adoptServerDraft(session.id, serverDraft ?? "", session.draftUpdatedAt).text
-        : loadDraft(session.id))
-      : newSessionIntent?.draft ?? "";
+    let localDraft = newSessionIntent?.draft ?? "";
+    if (session?.id && (serverDraft !== undefined || session.draftUpdatedAt !== undefined)) {
+      // Text and pills come back together, whichever device wrote them.
+      localDraft = adoptServerDraft(session.id, serverDraft ?? "", session.draftUpdatedAt, session.draftAttachments).text;
+      reloadPendingAttachments(session.id);
+    } else if (session?.id) {
+      localDraft = loadDraft(session.id);
+    }
     // Typed on the new-chat surface while this chat was being created.
     const carriedKey = session?.id ?? unboundSpawnKey();
     const carried = (carriedKey ? carriedStartInput.get(carriedKey) : undefined) || undefined;
@@ -2052,7 +2055,8 @@ function ComposerBody({
     // projection must not replay it into the input or advance its revision.
     // The shared spawn also protects a freshly remounted first-send Composer.
     if (creatingSession || sendPending || inFlightPrompt) return;
-    const fingerprint = `${session.id}\0${session.draftUpdatedAt ?? "legacy"}\0${serverDraft ?? ""}`;
+    const serverPills = session.draftAttachments;
+    const fingerprint = `${session.id}\0${session.draftUpdatedAt ?? "legacy"}\0${serverDraft ?? ""}\0${serverPills?.map((ref) => ref.id).join("\n") ?? ""}`;
     if (fingerprint === lastServerDraftRef.current) return;
     lastServerDraftRef.current = fingerprint;
     // The input has a committed edit that the 250ms local timer has not yet
@@ -2062,14 +2066,15 @@ function ComposerBody({
       if (loadDraft(session.id) !== pending.text) saveDraft(session.id, pending.text);
       pendingLocalTextRef.current = null;
     }
-    const reconciled = adoptServerDraft(session.id, serverDraft ?? "", session.draftUpdatedAt);
+    const reconciled = adoptServerDraft(session.id, serverDraft ?? "", session.draftUpdatedAt, serverPills);
     chatMentionsRef.current = reconciled.chatMentions ?? [];
+    reloadPendingAttachments(session.id);
     if (reconciled.conflict) return;
     if (reconciled.text !== text) {
       setText(reconciled.text);
       inputRef.current?.replaceText(reconciled.text);
     }
-  }, [session?.draft, session?.draftUpdatedAt, session?.id, text, creatingSession, sendPending, inFlightPrompt]);
+  }, [session?.draft, session?.draftUpdatedAt, session?.draftAttachments, session?.id, text, creatingSession, sendPending, inFlightPrompt]);
 
   // Drag-and-drop: tree paths and desktop files become attachment pills; a
   // navigator chat row becomes a mention of that chat (`dropChat`).
@@ -2107,6 +2112,15 @@ function ComposerBody({
   // History browsing overlays recalled refs locally; the canonical store is
   // untouched until a genuine edit or send.
   const pending = usePendingAttachments(session?.id ?? null);
+  // A pill added or removed is a draft edit like typing: the server copy
+  // catches up on the same idle timer (it sends only a dirty record, so a
+  // pill adopted from another device is not written back).
+  const pendingIds = pending.map((ref) => ref.id).join("\n");
+  useEffect(() => {
+    const id = session?.id;
+    if (!id || queueEdit?.sessionId === id || creatingSession || sendPending || inFlightPrompt) return;
+    syncDraftToServer(id, loadDraft(id));
+  }, [session?.id, pendingIds, queueEdit, creatingSession, sendPending, inFlightPrompt]);
   // Submitted attachments remain in the scoped draft until admission finishes
   // so a failed request can be recovered, but they are no longer composer UI.
   const attachments = creatingSession || sendPending || inFlightPrompt
@@ -3746,7 +3760,7 @@ function ComposerBody({
           await api.autoAcceptSet(created, newSessionAutoApprove);
           setNewSessionAutoApprove("inherit");
         }
-        const preview = sessionDraftPreview(t);
+        const preview = sessionDraftPreview(t, atts);
         const saved = await withOptimisticSessionChange(
           created,
           { kind: "patch", patch: preview ? { draftPreview: preview } : {} },

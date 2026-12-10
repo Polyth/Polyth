@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import type { SessionProjection } from "@polyth/contracts";
+import { sessionDraftPreview } from "@polyth/contracts";
 import { draftTitleSource, sessionDraftLine, sessionDraftMark } from "../src/sessionDraft.ts";
 
 const base: SessionProjection = { id: "s", projectId: "p", title: "", status: "idle", createdAt: 1, updatedAt: 1 };
@@ -50,4 +51,12 @@ test("holding Send parks a new chat through the same creation path as sending it
   assert.doesNotMatch(park, /deliver\(|beginSessionSpawn|beginPendingSend/, "parking starts no turn, echo or spawn surface");
   assert.match(composer, /const noTurn = parkAsDraft \|\| firstPeopleMessage;/);
   assert.match(composer, /const echoId = command === null && delivery !== "queue" && !hiddenUserMessage && !noTurn/);
+});
+
+test("a draft of pills only previews as their names", () => {
+  const pills = [{ id: "a", name: "a.png", mime: "image/png", size: 1 }, { id: "b", name: "notes.txt", mime: "text/plain", size: 1 }];
+  assert.equal(sessionDraftLine({ ...base, draftAttachments: pills }), "📎 a.png, notes.txt");
+  assert.equal(sessionDraftLine({ ...base, draft: "text wins", draftAttachments: pills }), "text wins");
+  assert.equal(sessionDraftLine({ ...base, draftAttachments: [] }), undefined);
+  assert.equal(sessionDraftPreview(undefined, [{ name: "x".repeat(300) }])?.length, 120);
 });

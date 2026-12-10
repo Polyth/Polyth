@@ -1241,7 +1241,16 @@ and user aborts remain recoverable.
   Models toggles the same way, in the server-owned `modelVisibility` section.
   Server-owned settings go through `/api/settings/*` routes.
 - `attachments.ts` (F2) — pending composer pills per session
-  (`polyth.draft.att.<sessionId>`; the draft store owns text + pills): stat-verified
+  (`polyth.draft.att.<sessionId>`; the draft store owns text + pills). A chat's
+  pills sync with its text: `PATCH /api/sessions/:id/draft` carries
+  `{ text, attachments }` under one `draftUpdatedAt` witness (a body without
+  `attachments` means none), the server sanitizes them like a sent turn's
+  (`sanitizeAttachments`, people-room rule; URLs recomputed, no existence
+  check) and keeps them per person (`session_person_state.draft_attachments`,
+  store v26) or in the projection's `draftAttachments`. Another device adopts
+  text and pills together (`adoptServerDraft`); a pills-only draft previews in
+  the navigator as `📎 <names>`. Native-staged files not yet uploaded stay on
+  their device until the upload lands. Stat-verified
   project-file/range refs, `_inbox/` uploads for drops/pastes and annotated browser
   captures, GitHub PR/issue URL pills gated on the project's remote
   (`/api/github/repo`). Rendered by `AttachmentPills` (composer: removable;

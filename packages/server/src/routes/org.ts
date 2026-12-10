@@ -150,7 +150,14 @@ export function orgRoutes(deps: {
         json(400, { error: "invalid-input", message: "expectedDraftUpdatedAt must be a timestamp or null" });
         return true;
       }
-      const saved = await sessions.saveDraft(m[1]!, b.text, expected);
+      // The body is the whole draft: no `attachments` (an older client) means
+      // no pills. The service sanitizes each one.
+      if (b.attachments !== undefined && !Array.isArray(b.attachments)) {
+        json(400, { error: "invalid-input", message: "attachments must be an array" });
+        return true;
+      }
+      const attachments = Array.isArray(b.attachments) ? b.attachments as unknown[] : [];
+      const saved = await sessions.saveDraft(m[1]!, b.text, expected, undefined, attachments);
       json(200, saved);
       return true;
     }

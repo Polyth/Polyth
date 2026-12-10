@@ -1273,9 +1273,11 @@ export const api = {
   /** Advance the user's read cursor so navigator unread bold clears. */
   markSessionRead: (id: string, seq: number) =>
     jfetch<{ ok: true }>(`/api/sessions/${id}/read`, json("POST", { seq })),
-  saveDraft: (id: string, text: string, expectedDraftUpdatedAt?: number | null) =>
+  /** The whole draft: its text and its pending pills (metadata only). */
+  saveDraft: (id: string, text: string, expectedDraftUpdatedAt?: number | null, attachments: readonly AttachmentRef[] = []) =>
     jfetch<DraftSaveResult>(`/api/sessions/${id}/draft`, json("PATCH", {
       text,
+      attachments,
       ...(expectedDraftUpdatedAt !== undefined ? { expectedDraftUpdatedAt } : {}),
     })),
 

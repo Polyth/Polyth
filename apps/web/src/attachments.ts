@@ -1,5 +1,7 @@
 // Pending composer attachments. The per-session draft owns text AND pills:
 // pills survive session switches via localStorage and clear together on send.
+// A chat's pills sync to the server with its text (metadata only; the bytes
+// are already uploaded), so another device opens the same draft.
 // Key "" holds the no-session (hero) composer's pills until a session exists.
 import { useCallback, useSyncExternalStore } from "react";
 import type { AttachmentRef, BrowserContext } from "@polyth/contracts";
@@ -11,6 +13,7 @@ import { flushClientPersistence } from "./clientPersistence.ts";
 import {
   hydrateScopedDraftRecord,
   loadScopedDraftRecord,
+  recordLocalAttachmentEdit,
   registerNativeStagedAttachment,
   removeNativeStagedAttachment,
   scopedDraftCacheKey,
@@ -51,7 +54,10 @@ function loadPersisted(sessionId: string | null | undefined): AttachmentRef[] {
 }
 
 function persist(sessionId: string | null | undefined, refs: AttachmentRef[]): void {
-  updateScopedDraftRecord(sessionId, { attachments: refs });
+  // A chat's pills are a draft edit the server must catch up with; the
+  // new-chat composer has no server draft yet.
+  if (sessionId) recordLocalAttachmentEdit(sessionId, refs);
+  else updateScopedDraftRecord(sessionId, { attachments: refs });
 }
 
 function entry(key: string, sessionId: string | null | undefined): Entry {
@@ -167,6 +173,17 @@ export async function hydratePendingAttachments(sessionId: string | null): Promi
   e.refs = refs;
   for (const listener of [...e.listeners]) listener();
   return refs;
+}
+
+/** Show what the draft record now holds (a draft adopted from another
+ *  device). Listeners hear only a real change. */
+export function reloadPendingAttachments(sessionId: string): void {
+  const e = entries.get(keyOf(sessionId));
+  if (!e) return;
+  const refs = loadPersisted(sessionId);
+  if (refs.length === e.refs.length && refs.every((ref, index) => ref.id === e.refs[index]!.id)) return;
+  e.refs = refs;
+  for (const listener of [...e.listeners]) listener();
 }
 
 /** Read-and-clear for send: the returned refs go on the wire, the pills go away. */

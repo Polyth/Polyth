@@ -3431,6 +3431,11 @@ export interface SessionProjection {
   /** Timestamp (ms) of the last authoritative draft write; clients use it as
    * a compare-and-set witness and preserve unordered local/server variants. */
   draftUpdatedAt?: number;
+  /** The draft's pending attachment pills (metadata only; the bytes already
+   *  live on the server, e.g. under `_inbox/`). Written with `draft` under the
+   *  same `draftUpdatedAt` witness, so text and pills never drift apart across
+   *  devices. Absent means none. Server-sanitized: URLs are recomputed. */
+  draftAttachments?: AttachmentRef[];
   /** Navigator-only: the first line of the reader's own unsent draft, at
    *  most `SESSION_DRAFT_PREVIEW_MAX` characters. Present only on summaries,
    *  where the full `draft` stays out; absent means no draft. Derived, never
@@ -3439,13 +3444,21 @@ export interface SessionProjection {
 }
 
 export const SESSION_DRAFT_PREVIEW_MAX = 120;
+/** Most pills a synced draft keeps; the same bound a sent turn has. */
+export const MAX_DRAFT_ATTACHMENTS = 50;
 
 /** First non-blank line of a draft, bounded for the navigator; undefined for
- *  a blank draft. Shared by every summary producer so they agree. */
-export function sessionDraftPreview(draft: string | undefined | null): string | undefined {
-  if (!draft) return undefined;
-  const line = draft.split("\n").find((candidate) => candidate.trim())?.trim();
-  return line ? line.slice(0, SESSION_DRAFT_PREVIEW_MAX) : undefined;
+ *  a blank draft. A draft of attachments only previews as their names, so a
+ *  chat whose draft is a photo still reads as a draft on every device. Shared
+ *  by every summary producer so they agree. */
+export function sessionDraftPreview(
+  draft: string | undefined | null,
+  attachments?: readonly Pick<AttachmentRef, "name">[] | null,
+): string | undefined {
+  const line = draft?.split("\n").find((candidate) => candidate.trim())?.trim();
+  if (line) return line.slice(0, SESSION_DRAFT_PREVIEW_MAX);
+  const names = (attachments ?? []).map((ref) => ref.name.trim()).filter(Boolean);
+  return names.length ? `📎 ${names.join(", ")}`.slice(0, SESSION_DRAFT_PREVIEW_MAX) : undefined;
 }
 
 /** Per-session auto-accept policy. "inherit" (the default) walks to the
@@ -3851,8 +3864,13 @@ export interface SessionService {
   confirmBorrowedRuntimeEpoch?(sessionId: string): Promise<SessionProjection>;
   /** Persist a per-session composer draft server-side (synced via projection).
    *  With `person` the draft is that person's own: other people reading the
-   *  same session never see it. */
-  saveDraft?(sessionId: string, text: string, expectedDraftUpdatedAt?: number | null, person?: SessionPersonScope): Promise<DraftSaveResult>;
+   *  same session never see it. `attachments` is untrusted input the service
+   *  sanitizes; it replaces the draft's pills, and omitted keeps them (a
+   *  server-side text restore). An HTTP client always sends the whole draft. */
+  saveDraft?(
+    sessionId: string, text: string, expectedDraftUpdatedAt?: number | null, person?: SessionPersonScope,
+    attachments?: readonly unknown[],
+  ): Promise<DraftSaveResult>;
   /** Advance the user's read cursor (highest seen event seq) and broadcast the
    *  updated attention so navigator unread bold reflects what was viewed.
    *  With `person` the cursor is that person's own. */
@@ -4112,7 +4130,7 @@ export interface SessionPersistence {
   /** Synchronous: one person's unread assistant messages per session. */
   unreadFor?(sessionIds: readonly string[], personId: string): Record<string, number>;
   setPersonReadCursor?(sessionId: string, personId: string, seq: number): Promise<boolean>;
-  savePersonDraft?(sessionId: string, personId: string, text: string, draftUpdatedAt: number): Promise<void>;
+  savePersonDraft?(sessionId: string, personId: string, text: string, draftUpdatedAt: number, attachments?: readonly AttachmentRef[]): Promise<void>;
   setPersonPin?(sessionId: string, personId: string, pinned: { position: number } | null): Promise<void>;
   close(): Promise<void>;
 }
@@ -4123,6 +4141,8 @@ export interface SessionPersonState {
   readSeq?: number;
   draft?: string;
   draftUpdatedAt?: number;
+  /** The draft's pills, present only when it holds any. */
+  draftAttachments?: AttachmentRef[];
   pinned?: { position: number } | null;
   /** Seq of the newest `person/message` that mentions this person. */
   lastMentionSeq?: number;

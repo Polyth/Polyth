@@ -214,3 +214,35 @@ test("the rail query returns every active chat and each project's newest truly u
     assert.deepEqual(await rail("usr_bea"), ["busy"]);
   } finally { await store.close(); }
 });
+
+test("draft pills are stored beside the text, per person, and a clear drops them", async () => {
+  const store = tmpStore();
+  try {
+    await store.upsertProjection(proj("s"));
+    const pill = { id: "a1", name: "photo.png", mime: "image/png", size: 5, kind: "image" as const, path: "_inbox/photo.png" };
+    await store.savePersonDraft("s", "usr_ann", "look", 10, [pill]);
+    assert.deepEqual(store.personStates(["s"], "usr_ann"), { s: { draft: "look", draftUpdatedAt: 10, draftAttachments: [pill] } });
+    assert.deepEqual(store.personStates(["s"], "usr_bea"), {});
+    // Pills only (no text) still round-trip.
+    await store.savePersonDraft("s", "usr_ann", "", 11, [pill]);
+    assert.deepEqual(store.personStates(["s"], "usr_ann").s?.draftAttachments, [pill]);
+    // Default and [] both clear them; no empty array is reported.
+    await store.savePersonDraft("s", "usr_ann", "look", 12, []);
+    assert.equal("draftAttachments" in store.personStates(["s"], "usr_ann").s!, false);
+    await store.savePersonDraft("s", "usr_ann", "x", 13, [pill]);
+    await store.savePersonDraft("s", "usr_ann", "x", 14);
+    assert.equal(store.personStates(["s"], "usr_ann").s?.draftAttachments, undefined);
+  } finally { await store.close(); }
+});
+
+test("session_person_state has the draft_attachments column (v26)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-person-"));
+  const store = createStore(join(dir, "s.db"));
+  await store.close();
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(dir, "s.db"));
+  try {
+    const cols = (db.prepare("PRAGMA table_info(session_person_state)").all() as { name: string }[]).map((c) => c.name);
+    assert.ok(cols.includes("draft_attachments"));
+  } finally { db.close(); }
+});

@@ -17,7 +17,7 @@ export interface ScopedDraftRecord {
   /** Authoritative projection timestamp last incorporated locally. */
   serverUpdatedAt?: number;
   /** A newer or unordered server value is retained alongside a dirty draft. */
-  conflict?: { text: string; serverUpdatedAt?: number; chatMentions?: ChatMentionRef[] };
+  conflict?: { text: string; serverUpdatedAt?: number; chatMentions?: ChatMentionRef[]; attachments?: AttachmentRef[] };
   seed?: { key: string; seedText: string };
   attachments: AttachmentRef[];
   /** Chats the text names as `@label` (composer/chatMentionDraft.ts); the
@@ -88,8 +88,19 @@ function scope(sessionId: string | null | undefined, capturedScope?: Persistence
 
 export const scopedDraftCacheKey = (sessionId: string | null | undefined, capturedScope?: PersistenceScope): string => JSON.stringify(scope(sessionId, capturedScope));
 
+/** The pills part of a draft's identity. A pill never changes once made, so
+ *  its id stands for it; order matters because the composer shows it. */
+const attachmentIdsKey = (attachments: readonly Pick<AttachmentRef, "id">[] | undefined): string =>
+  (attachments ?? []).map((ref) => ref.id).join("\n");
+
+/** What the server holds for a draft, compared as one value: the wire text
+ *  and its pills travel together under one CAS witness. */
+export const draftWireKey = (wireText: string, attachments: readonly Pick<AttachmentRef, "id">[] | undefined): string =>
+  `${wireText}\u0000${attachmentIdsKey(attachments)}`;
+
 /** Retain an uncertain write until its projection is observed. A successful
- * response or a definitive CAS rejection can release it immediately. */
+ * response or a definitive CAS rejection can release it immediately. `text`
+ * is the write's `draftWireKey` (wire text plus pills). */
 export function trackOutboundDraftWrite(
   sessionId: string,
   text: string,
@@ -279,20 +290,35 @@ export function recordLocalDraftEdit(sessionId: string, text: string, capturedSc
   return updateScopedDraftRecord(sessionId, { text, dirty: true, conflict: undefined }, capturedScope);
 }
 
+/** A pill added, removed or reordered in a chat's draft is an edit like
+ *  typing: the server copy (other devices) must catch up. A change that leaves
+ *  the same pills is not one. */
+export function recordLocalAttachmentEdit(sessionId: string, attachments: AttachmentRef[]): ScopedDraftRecord {
+  const current = loadScopedDraftRecord(sessionId);
+  if (attachmentIdsKey(current.attachments) === attachmentIdsKey(attachments)) {
+    return updateScopedDraftRecord(sessionId, { attachments });
+  }
+  return updateScopedDraftRecord(sessionId, { attachments, dirty: true, conflict: undefined });
+}
+
 /** Incorporate a projection draft only when it cannot clobber local typing.
  * Any differing server value while dirty is preserved as a bounded sibling
  * payload for the composer to resolve; there is no implicit last-writer win. */
 export function adoptServerDraft(
   sessionId: string,
-  wireText: string,
+  serverText: string,
   serverUpdatedAt?: number,
+  serverAttachments: AttachmentRef[] = [],
 ): ScopedDraftRecord {
   const current = loadScopedDraftRecord(sessionId);
   // The server holds the wire form (`[@Title](polyth://session/<id>)`); the
   // record holds `@Title` plus refs. Every comparison below uses the wire form
   // of the local draft, so an unedited round trip is never a difference.
-  const currentWire = expandChatMentions(current.text, current.chatMentions ?? []);
-  const shown = collapseChatMentions(wireText);
+  // Text and pills are one value: both are compared, and adopted, together.
+  const currentWireText = expandChatMentions(current.text, current.chatMentions ?? []);
+  const currentKey = draftWireKey(currentWireText, current.attachments);
+  const serverKey = draftWireKey(serverText, serverAttachments);
+  const shown = collapseChatMentions(serverText);
   const text = shown.text;
   const refsFor = () => {
     const merged = liveChatMentions(text, [...shown.refs, ...(current.chatMentions ?? [])]);
@@ -302,6 +328,7 @@ export function adoptServerDraft(
     text,
     ...(stamp !== undefined ? { serverUpdatedAt: stamp } : {}),
     ...(shown.refs.length ? { chatMentions: shown.refs.slice(-MAX_DRAFT_CHAT_MENTIONS) } : {}),
+    ...(serverAttachments.length ? { attachments: serverAttachments } : {}),
   });
   if (current.dirty) {
     // Session projections are broadcast for many unrelated mutations. When
@@ -311,16 +338,16 @@ export function adoptServerDraft(
     // newer local base.
     if (serverUpdatedAt !== undefined && current.serverUpdatedAt !== undefined) {
       if (serverUpdatedAt < current.serverUpdatedAt) return current;
-      if (serverUpdatedAt === current.serverUpdatedAt && wireText !== currentWire) return current;
+      if (serverUpdatedAt === current.serverUpdatedAt && serverKey !== currentKey) return current;
     }
-    if (serverUpdatedAt !== undefined && consumeOutboundDraftEcho(sessionId, wireText)) {
+    if (serverUpdatedAt !== undefined && consumeOutboundDraftEcho(sessionId, serverKey)) {
       return updateScopedDraftRecord(sessionId, {
-        dirty: wireText !== currentWire,
+        dirty: serverKey !== currentKey,
         serverUpdatedAt,
         conflict: undefined,
       });
     }
-    if (wireText !== currentWire) {
+    if (serverKey !== currentKey) {
       return updateScopedDraftRecord(sessionId, {
         // Keep the newer server value as the CAS base for an explicit local
         // continuation without overwriting the preserved local text.
@@ -342,13 +369,19 @@ export function adoptServerDraft(
   if (serverUpdatedAt !== undefined && current.serverUpdatedAt !== undefined && serverUpdatedAt < current.serverUpdatedAt) {
     return current;
   }
-  if (wireText !== currentWire && current.updatedAt > 0 && serverUpdatedAt === undefined) {
+  if (serverKey !== currentKey && current.updatedAt > 0 && serverUpdatedAt === undefined) {
     return updateScopedDraftRecord(sessionId, { conflict: conflictOf() });
   }
-  if (wireText !== currentWire && serverUpdatedAt !== undefined && current.serverUpdatedAt === serverUpdatedAt) {
+  if (serverKey !== currentKey && serverUpdatedAt !== undefined && current.serverUpdatedAt === serverUpdatedAt
+    && serverText === currentWireText && serverAttachments.length === 0 && current.attachments.length > 0) {
+    // Pills added before the server kept any: the server's copy is the same
+    // base, so they are a local edit still to push, not another writer's.
+    return updateScopedDraftRecord(sessionId, { dirty: true, conflict: undefined });
+  }
+  if (serverKey !== currentKey && serverUpdatedAt !== undefined && current.serverUpdatedAt === serverUpdatedAt) {
     return updateScopedDraftRecord(sessionId, { conflict: conflictOf(serverUpdatedAt) });
   }
-  if (wireText !== currentWire && current.updatedAt > 0 && (
+  if (serverKey !== currentKey && current.updatedAt > 0 && (
     serverUpdatedAt === undefined
     || (current.serverUpdatedAt !== undefined && serverUpdatedAt === current.serverUpdatedAt)
   )) {
@@ -356,7 +389,8 @@ export function adoptServerDraft(
   }
   return updateScopedDraftRecord(sessionId, {
     // An identical wire form keeps the local text (and its refs) untouched.
-    ...(wireText === currentWire ? {} : { text, ...refsFor() }),
+    ...(serverText === currentWireText ? {} : { text, ...refsFor() }),
+    ...(attachmentIdsKey(serverAttachments) === attachmentIdsKey(current.attachments) ? {} : { attachments: serverAttachments }),
     dirty: false,
     ...(serverUpdatedAt !== undefined ? { serverUpdatedAt } : {}),
     conflict: undefined,
