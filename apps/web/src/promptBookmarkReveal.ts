@@ -1,9 +1,11 @@
 /** When the following prompt island shows (Settings → Chat → Prompt
  * navigation): it stands in for the prompt whose answer is at the top of the
  * reading area once that prompt's bubble has scrolled past the dock line,
+ * coming out of that line as the bubble goes behind it (promptHandoff),
  * gives the place back once the bubble comes back below that line, and
- * tucks away while the chat scrolls down (followScrollIntent) until the
- * reader stops right after a prompt has gone (surfaceScrollIntent). */
+ * tucks away while the chat scrolls down (followScrollIntent) after the
+ * hand-over has held it out a while (HANDOFF_HOLD_PX), or until the reader
+ * stops right after a prompt has gone (surfaceScrollIntent). */
 
 export interface PromptRowBox {
   top: number;
@@ -102,6 +104,33 @@ export function promptReveal(
   if (firstRendered < 0 && rows.length > 0) return { index: rows.length - 1, away: true };
   return { index: -1, away: false };
 }
+
+/** How far the island is out of the dock line, 0 (behind it) to 1 (whole),
+ * following the scroll: the prompt's bubble goes up behind the line and the
+ * island comes out of that same line at the same pace, whole once the
+ * bubble's bottom is `rise` px past it; the next prompt's bubble, coming up
+ * to the line, pushes it back behind the line the same way (still whole
+ * while that bubble is `rise` px below it). A prompt that is not rendered is
+ * long gone, so its island is whole unless pushed. */
+export function promptHandoff(
+  rows: ReadonlyArray<PromptRowBox | null>,
+  index: number,
+  readingTop: number,
+  rise: number,
+): number {
+  if (index < 0 || index >= rows.length) return 0;
+  const span = Math.max(1, rise);
+  const fraction = (value: number) => Math.min(1, Math.max(0, value / span));
+  const own = rows[index];
+  const out = own ? fraction(readingTop - own.bottom) : 1;
+  const next = rows.slice(index + 1).find((row): row is PromptRowBox => row !== null);
+  return Math.min(out, next ? fraction(next.top - readingTop) : 1);
+}
+
+/** Once its prompt has gone up past the dock line while the reader goes
+ * down, the island stays out over this much more reading before it tucks
+ * away, so the hand-over is seen. */
+export const HANDOFF_HOLD_PX = 280;
 
 /** Which way the reader is going, from the transcript's scroll offsets. */
 export interface ScrollIntent {

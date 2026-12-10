@@ -229,6 +229,9 @@ export interface UiSettings {
   pinLatestPrompt: boolean;
   /** Show the same bookmark in wide windows, alongside the rail when that is on. */
   promptBookmarkDesktop: boolean;
+  /** Which default `promptBookmarkDesktop` was chosen against (see
+   * PROMPT_BOOKMARK_DESKTOP_VERSION); written with every record. */
+  promptBookmarkDesktopVersion: number;
   /** The legacy bookmark: always on screen and dragged anywhere, its place
    * remembered per device (promptBookmarkPosition.ts). Off, the prompt island
    * follows the prompts (PromptBookmark.tsx). */
@@ -324,6 +327,10 @@ const LEGACY_UI_SETTINGS_KEY = "polyth.settings";
  *  never silently restyles an existing profile. */
 /** Bumped when a notification kind that should default on is added. */
 const NOTIFY_KINDS_VERSION = 4;
+/** The wide-window island turned on by default (version 2) when a prompt's
+ * bubble began handing over to it as the chat scrolls. A record from before
+ * holds the old default `false`, not a choice, so it reads as on. */
+const PROMPT_BOOKMARK_DESKTOP_VERSION = 2;
 /** Bumped when the kept pinned frame became the default. */
 const SHARED_PINNED_WINDOW_VERSION = 2;
 
@@ -369,7 +376,8 @@ export const UI_DEFAULTS: UiSettings = {
   collapseLongPrompts: true,
   collapsePromptLines: 4,
   pinLatestPrompt: true,
-  promptBookmarkDesktop: false,
+  promptBookmarkDesktop: true,
+  promptBookmarkDesktopVersion: PROMPT_BOOKMARK_DESKTOP_VERSION,
   promptBookmarkMovable: false,
   messageCopyFormat: "markdown",
   userMessageActions: USER_MESSAGE_ACTIONS_DEFAULT,
@@ -584,7 +592,10 @@ export function parseUiSettings(raw: string | null, previous?: Pick<UiSettings, 
       // prompts. A record from before that (no `promptBookmarkMovable`) holds
       // the old default `false`, not a choice, so it reads as on.
       pinLatestPrompt: data.pinLatestPrompt === true || data.promptBookmarkMovable === undefined,
-      promptBookmarkDesktop: data.promptBookmarkDesktop === true,
+      promptBookmarkDesktop: typeof data.promptBookmarkDesktopVersion === "number" && data.promptBookmarkDesktopVersion >= PROMPT_BOOKMARK_DESKTOP_VERSION
+        ? data.promptBookmarkDesktop === true
+        : true,
+      promptBookmarkDesktopVersion: PROMPT_BOOKMARK_DESKTOP_VERSION,
       promptBookmarkMovable: data.promptBookmarkMovable === true,
       messageCopyFormat: data.messageCopyFormat === "json" ? "json" : "markdown",
       userMessageActions: parseMessageActionLayout(data.userMessageActions, USER_MESSAGE_ACTION_IDS, UI_DEFAULTS.userMessageActions),

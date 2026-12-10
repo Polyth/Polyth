@@ -9,7 +9,9 @@ import {
 } from "../promptBookmarkPosition.ts";
 import {
   followScrollIntent,
+  HANDOFF_HOLD_PX,
   promptDockWidth,
+  promptHandoff,
   promptReveal,
   promptRowBoxes,
   scrollIntent,
@@ -40,6 +42,12 @@ export interface PromptBookmarkTarget {
 export type PromptBookmarkMode = "island" | "movable";
 
 const NO_PROMPT_ABOVE: PromptReveal = { index: -1, away: false };
+/** Where the island's face is in the scroll-linked hand-over: behind the dock
+ * line, on its way out (or back), or whole. */
+type HandoffPhase = "in" | "partial" | "out";
+/** The gap under the island that its face's rise adds to its height
+ * (styles.css `--prompt-island-rise`: the dock height plus `--space-2`). */
+const RISE_GAP_PX = 8;
 
 /** The island unfolding into the history, and folding back. The fold is the
  * Popover's exit ghost (styles.css `prompt-island-fold`, same length). */
@@ -48,11 +56,19 @@ const FOLD_MS = 340;
 const UNFOLD_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 /** How far past its own edges the open history is unclipped, for its shadow. */
 const SHADOW_ROOM_PX = 32;
-/** The other bubbles open out around the island's own one after another,
- * outward from it: from this far toward it, at this size. */
-const SPREAD_STAGGER_MS = 22;
-const SPREAD_PX = 14;
-const SPREAD_SCALE = 0.94;
+/** The island's words hand over to the same words on its bubble's first line,
+ * which sits right under them; then the island's edge leaves that line. */
+const HANDOVER_MS = 140;
+const FACE_FADE_DELAY_MS = 40;
+const FACE_FADE_MS = 160;
+/** The other bubbles are there from the first frame, a little faint, and
+ * brighten outward from the island's own one. */
+const OTHERS_FROM_OPACITY = 0.35;
+const OTHERS_BRIGHTEN_MS = 260;
+const OTHERS_STAGGER_MS = 16;
+/** The own bubble's wash comes in under it once the words have handed over. */
+const WASH_DELAY_MS = 60;
+const WASH_MS = 260;
 
 /** Pointer travel, in CSS px, before a press becomes a drag: a slightly
  * sloppy tap must still open the history. */
@@ -88,101 +104,68 @@ interface Dock {
   end: number;
 }
 
-/** The island's rect inside the open history: the history's first frame is
- * clipped to it, in the island's own corner (the floating islands' role, never
- * past a capsule), and lifted onto it, and its fold lands back on it. */
-function seedOf(surface: HTMLElement, island: HTMLElement) {
+function finite(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+/** How the open history sits on the island at the unfold's first frame and
+ * the fold's last: lifted by `dy` and clipped to the island's rect, in the
+ * island's own corner (the floating islands' role, never past a capsule),
+ * with the island's own bubble moved along its line by `dx`, so that
+ * bubble's first line lies exactly under the island's words (with no such
+ * bubble, the history's top meets the island's). The pill is then a window
+ * onto that line: opening widens the window while the line rides to its
+ * place in the list, and closing narrows it back onto the pill, so no bubble
+ * is ever squeezed into the pill or crosses another. Only that line and the
+ * face travel sideways; the history keeps its own inline edges, so it never
+ * swings past the island's edge or the screen's. The face
+ * (`.prompt-island-seed`) sits on the island inside the lifted frame. */
+function liftOf(surface: HTMLElement, island: HTMLElement) {
   const s = surface.getBoundingClientRect();
   const i = island.getBoundingClientRect();
-  const right = s.right - i.right;
-  const left = i.left - s.left;
-  const bottom = s.height - i.height;
+  const words = island.querySelector<HTMLElement>(".prompt-island-words")?.getBoundingClientRect() ?? null;
+  const line = surface.querySelector<HTMLElement>(".prompt-island-row[data-here] .prompt-island-row-text");
+  let dx = 0;
+  let dy = i.top - s.top;
+  const text = line?.getBoundingClientRect();
+  const style = line ? getComputedStyle(line) : null;
+  const lineHeight = style ? finite(Number.parseFloat(style.lineHeight), finite(Number.parseFloat(style.fontSize), 16) * 1.38) : 0;
+  // Only a line the list shows (it scrolls) can be the window's.
+  const list = line?.closest(".prompt-island-list")?.getBoundingClientRect();
+  const shown = text && (!list || list.height === 0 || (text.top >= list.top - 1 && text.top + lineHeight <= list.bottom + 1));
+  if (words && text && style && shown) {
+    dx = style.direction === "rtl" ? words.right - text.right : words.left - text.left;
+    dy = words.top + words.height / 2 - (text.top + Math.min(lineHeight, text.height || lineHeight) / 2);
+  }
+  const top = s.top + dy;
+  const inset = { top: i.top - top, right: s.right - i.right, bottom: top + s.height - i.bottom, left: i.left - s.left };
   const corner = Number.parseFloat(getComputedStyle(island).borderTopLeftRadius);
   const round = Math.min(i.height / 2, Number.isFinite(corner) ? corner : i.height / 2);
+  const frame = getComputedStyle(surface);
   return {
-    dy: i.top - s.top,
-    clip: `inset(0px ${right}px ${bottom}px ${left}px round ${round}px)`,
-    right,
+    dx,
+    dy,
+    clip: `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px round ${round}px)`,
+    /** The face's place in the history's padding box. */
+    top: inset.top - finite(Number.parseFloat(frame.borderTopWidth)),
+    right: inset.right - finite(Number.parseFloat(frame.borderRightWidth)),
     width: i.width,
     height: i.height,
   };
 }
 
-function writeSeed(surface: HTMLElement, island: HTMLElement): ReturnType<typeof seedOf> {
-  const seed = seedOf(surface, island);
-  surface.style.setProperty("--prompt-island-seed-dy", `${seed.dy}px`);
-  surface.style.setProperty("--prompt-island-seed-clip", seed.clip);
-  surface.style.setProperty("--prompt-island-seed-right", `${seed.right}px`);
-  surface.style.setProperty("--prompt-island-seed-w", `${seed.width}px`);
-  surface.style.setProperty("--prompt-island-seed-h", `${seed.height}px`);
-  return seed;
-}
-
-interface PourRow {
-  row: HTMLElement;
-  /** The row's own move onto its start, and its size there. */
-  x: number;
-  y: number;
-  scale: number;
-  /** Rows between it and the island's own bubble. */
-  distance: number;
-}
-
-/** Where each bubble of the open history sets off from (unfolding) or lands
- * (folding back): the island's own bubble exactly on the island, the others
- * a little way toward it, smaller, so they open out around it like an
- * accordion and never cross. The history rides its own lift `dy` meanwhile,
- * so the own bubble's move leaves that out. The island's face travels the
- * other way, onto its bubble: `face` is that move and the size it ends at. */
-function pourPaths(surface: HTMLElement, island: DOMRect, dy: number) {
-  const centre = (r: DOMRect) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-  const from = centre(island);
-  const rows = [...surface.querySelectorAll<HTMLElement>(".prompt-island-row")];
-  const anchor = rows.findIndex((row) => row.hasAttribute("data-here"));
-  const pivot = anchor >= 0 ? anchor : rows.findIndex((row) => row.hasAttribute("data-focus"));
-  const paths: PourRow[] = rows.map((row, index) => {
-    if (index !== anchor) {
-      const toward = pivot >= 0 ? Math.sign(pivot - index) : -1;
-      return {
-        row,
-        x: 0,
-        y: toward * SPREAD_PX,
-        scale: SPREAD_SCALE,
-        distance: pivot >= 0 ? Math.abs(index - pivot) : rows.length - 1 - index,
-      };
-    }
-    const rect = row.getBoundingClientRect();
-    const at = centre(rect);
-    return {
-      row,
-      x: from.x - at.x,
-      y: from.y - at.y - dy,
-      scale: island.width / Math.max(1, rect.width),
-      distance: 0,
-    };
-  });
-  const own = anchor >= 0 ? rows[anchor]!.getBoundingClientRect() : null;
-  const face = own
-    ? { x: centre(own).x - from.x, y: centre(own).y - from.y + dy, scale: own.width / Math.max(1, island.width) }
-    : null;
-  return { rows: paths, own: anchor >= 0 ? rows[anchor]! : null, face };
-}
-
-/** The fold's paths, left on the history for its exit ghost (a copy) to read. */
-function writeFoldPaths(surface: HTMLElement, island: DOMRect, dy: number): void {
-  const { rows, own, face } = pourPaths(surface, island, dy);
-  for (const path of rows) {
-    path.row.style.setProperty("--prompt-island-fold-x", `${path.x}px`);
-    path.row.style.setProperty("--prompt-island-fold-y", `${path.y}px`);
-    path.row.style.setProperty("--prompt-island-fold-scale", String(path.scale));
-  }
-  const seed = surface.querySelector<HTMLElement>(".prompt-island-seed");
-  if (!seed) return;
-  seed.toggleAttribute("data-travels", Boolean(own && face));
-  if (!face) return;
-  seed.style.setProperty("--prompt-island-face-x", `${face.x}px`);
-  seed.style.setProperty("--prompt-island-face-y", `${face.y}px`);
-  seed.style.setProperty("--prompt-island-face-scale", String(face.scale));
+/** The lift, left on the history for its fold (an exit ghost: a copy of the
+ * last frame, which reads it from these values) and for the face. */
+function writeLift(surface: HTMLElement, island: HTMLElement): ReturnType<typeof liftOf> {
+  const lift = liftOf(surface, island);
+  surface.style.setProperty("--prompt-island-seed-dx", `${lift.dx}px`);
+  surface.style.setProperty("--prompt-island-seed-dy", `${lift.dy}px`);
+  surface.style.setProperty("--prompt-island-seed-clip", lift.clip);
+  surface.style.setProperty("--prompt-island-seed-top", `${lift.top}px`);
+  surface.style.setProperty("--prompt-island-seed-right", `${lift.right}px`);
+  surface.style.setProperty("--prompt-island-seed-w", `${lift.width}px`);
+  surface.style.setProperty("--prompt-island-seed-h", `${lift.height}px`);
+  return lift;
 }
 
 /** The history as a few of the prompts' own bubbles, or (legacy) plain rows.
@@ -190,13 +173,17 @@ function writeFoldPaths(surface: HTMLElement, island: DOMRect, dy: number): void
  * which side of the rail breakpoint shows it; CSS hides it on the other.
  *
  * Following (`island`), each prompt bubble scrolls on past the top of the
- * reading area, and once it is gone the island surfaces from behind that
- * line as a pill on the bubble's own edge, with the prompt's opening words
- * (styles.css `prompt-island-surface`). It is out while that prompt is gone
- * and the reader is going back up, or has come to rest just after the prompt
- * went; it dives away while the chat scrolls down and when the bubble
- * returns (promptBookmarkReveal.ts). A tap unfolds the island
- * itself into the history, and closing folds the history back into it.
+ * reading area, and as it goes up behind that line the island comes out of
+ * the same line, at the scroll's own pace, as a pill on the bubble's own
+ * edge with the prompt's opening words (`promptHandoff`,
+ * `--prompt-island-reveal`); scrolling back, the pill goes back into the
+ * line as the bubble comes out of it, and the next prompt coming up to the
+ * line pushes it in the same way. It stays out while the reader reads on
+ * for `HANDOFF_HOLD_PX`, then dives away while the chat scrolls down; looking
+ * back up, or resting just after a prompt went, it surfaces on its own time
+ * (styles.css `prompt-island-surface`; promptBookmarkReveal.ts).
+ * A tap opens the island itself into the history as a window onto its own
+ * bubble, and closing narrows the history back into it (writeLift).
  * Open or focused from the keyboard, it stays. The movable toggle can be
  * dragged anywhere in the conversation viewport; its placement is remembered
  * on this device (see promptBookmarkPosition.ts). */
@@ -220,6 +207,7 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
   const anchor = useRef<HTMLButtonElement>(null);
   const freeArea = useRef<HTMLDivElement>(null);
   const seedRef = useRef<HTMLDivElement>(null);
+  const islandRef = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const jumpGeneration = useRef(0);
   const drag = useRef<Drag | null>(null);
@@ -239,9 +227,21 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
   const position = live ?? saved;
   const [reveal, setReveal] = useState<PromptReveal>(NO_PROMPT_ABOVE);
   const [tucked, setTucked] = useState(false);
+  const [phase, setPhase] = useState<HandoffPhase>("out");
   const [dock, setDock] = useState<Dock | null>(null);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
-  const islandOut = following && ((reveal.away && !tucked) || keyboardFocus || open || folding);
+  const held = keyboardFocus || open || folding;
+  const islandOut = following && ((reveal.away && !tucked && phase !== "in") || held);
+  // Out by the scroll, the face follows it; out any other way (the reader
+  // looking back, or resting after a prompt went), it surfaces on its own time.
+  const wasOut = useRef(false);
+  const timedSurface = useRef(false);
+  if (islandOut !== wasOut.current) {
+    timedSurface.current = islandOut && phase === "out";
+    wasOut.current = islandOut;
+  }
+  // Once the scroll takes the face over, it has no time of its own any more.
+  if (phase !== "out") timedSurface.current = false;
   const shown = movable || islandOut;
   const sectionIds = sections.map((section) => section.id).join("\n");
   // The island fetches the history once it is out, so a tap unfolds the whole
@@ -319,15 +319,16 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
     let departed = false;
     /** The last move was a followed tail growing at the end, not the reader. */
     let carried = false;
+    /** Where the reader was when the prompt they read on from went up. */
+    let holdFrom: number | null = null;
     let height = scroller.scrollHeight;
     const measure = () => {
       frame = 0;
       const area = freeArea.current;
       const rendered = scroller.querySelector("[data-msg-id], [data-pending-send]") !== null;
       const boxes = rendered ? promptRowBoxes(scroller, ids) : [];
-      const next = rendered
-        ? promptReveal(boxes, timelineVisibleArea(scroller).top, awayRef.current)
-        : NO_PROMPT_ABOVE;
+      const readingTop = rendered ? timelineVisibleArea(scroller).top : 0;
+      const next = rendered ? promptReveal(boxes, readingTop, awayRef.current) : NO_PROMPT_ABOVE;
       const column = scroller.clientWidth;
       const areaBox = area?.getBoundingClientRect();
       const rtl = area ? getComputedStyle(area).direction === "rtl" : false;
@@ -336,16 +337,37 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       const maxTop = scrollHeight - scroller.clientHeight;
       const grew = scrollHeight > height;
       height = scrollHeight;
-      if (Math.min(Math.max(0, top), Math.max(0, maxTop)) !== intentRef.current.top) carried = grew && top >= maxTop - 1;
-      if (!next.away) departed = false;
-      else if (!awayRef.current || next.index !== ownerIndex) departed = true;
+      const moved = Math.min(Math.max(0, top), Math.max(0, maxTop)) !== intentRef.current.top;
+      if (moved) carried = grew && top >= maxTop - 1;
+      let handedOver = false;
+      if (!next.away) {
+        departed = false;
+        holdFrom = null;
+      } else if (!awayRef.current || next.index !== ownerIndex) {
+        departed = true;
+        // The reader's own move took the prompt up: its island comes out of
+        // the line as it goes, and stays out a while as they read on.
+        if (moved && !carried) { holdFrom = top; handedOver = true; }
+      }
       ownerIndex = next.index;
       awayRef.current = next.away;
       setReveal((current) => (current.index === next.index && current.away === next.away ? current : next));
+      // How far the island is out of the line, written straight to its style
+      // once a frame; only the phase is state.
+      const rise = (islandRef.current?.offsetHeight ?? 0) + RISE_GAP_PX;
+      const handoff = rendered ? promptHandoff(boxes, next.index, readingTop, rise) : 0;
+      islandRef.current?.style.setProperty("--prompt-island-reveal", String(Math.round(handoff * 1000) / 1000));
+      const nextPhase: HandoffPhase = handoff >= 1 ? "out" : handoff <= 0 ? "in" : "partial";
+      setPhase((current) => (current === nextPhase ? current : nextPhase));
       // Open, the history holds the island; its scroll offset still follows.
+      const wasTucked = intentRef.current.tucked;
       intentRef.current = openRef.current
         ? scrollIntent(top)
         : followScrollIntent(intentRef.current, top, maxTop);
+      const holding = holdFrom !== null && top - holdFrom < HANDOFF_HOLD_PX;
+      if (!openRef.current && (handedOver || (holding && !wasTucked)) && intentRef.current.tucked) {
+        intentRef.current = { ...intentRef.current, travel: 0, tucked: false };
+      }
       setTucked(intentRef.current.tucked);
       if (!intentRef.current.tucked) departed = false;
       clearTimeout(rest);
@@ -386,12 +408,14 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
   };
   const focusHandlers = { onFocus: noteFocus, onBlur: () => setKeyboardFocus(false) };
 
-  // The history pours out of the island: its first painted frame is clipped
-  // to the island's rect and lifted onto it, then it grows into place while
-  // the island's own bubble grows out of the pill to its place in the list
-  // (the island's face riding along and handing over to it) and the other
-  // bubbles leave the island after it, outward from it. The frame callback
-  // runs once the anchored position has been committed, before paint.
+  // The island opens into the history as a window onto its own bubble: the
+  // first painted frame is the island's rect, with the first line of that
+  // bubble lying right under the island's words (writeLift). Those words
+  // hand over to the same words beneath and the island's edge leaves, while
+  // the window widens to the whole history and the line rides to its place.
+  // The other bubbles are there from the first frame, a little faint, and
+  // brighten outward from it, so the growing window is never empty. The frame
+  // callback runs once the anchored position has been committed, before paint.
   useLayoutEffect(() => {
     if (!open || movable) return;
     const frame = requestAnimationFrame(() => {
@@ -399,36 +423,40 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       const island = anchor.current;
       const face = seedRef.current;
       if (!surface || !island || !face || motionIsReduced() || typeof surface.animate !== "function") return;
-      const seed = writeSeed(surface, island);
-      const paths = pourPaths(surface, island.getBoundingClientRect(), seed.dy);
+      const lift = writeLift(surface, island);
       const radius = Number.parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0;
       const moving = { duration: UNFOLD_MS, easing: UNFOLD_EASE };
       surface.animate([
-        { translate: `0 ${seed.dy}px`, clipPath: seed.clip },
+        { translate: `0 ${lift.dy}px`, clipPath: lift.clip },
         { translate: "0 0", clipPath: `inset(-${SHADOW_ROOM_PX}px round ${radius + SHADOW_ROOM_PX}px)` },
       ], moving);
-      if (paths.face) {
-        face.animate([
-          { translate: "0 0", scale: "1" },
-          { translate: `${paths.face.x}px ${paths.face.y}px`, scale: String(paths.face.scale) },
-        ], { ...moving, fill: "forwards" });
-      }
-      // The face's words go first, so only the pill hands over to the bubble.
+      if (lift.dx !== 0) face.animate([{ translate: "0 0" }, { translate: `${-lift.dx}px 0` }], moving);
       face.querySelector<HTMLElement>(".prompt-island-words")?.animate(
-        [{ opacity: 1 }, { opacity: 0 }], { duration: 80, delay: 20, easing: "linear", fill: "both" });
-      face.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, delay: 90, easing: "linear", fill: "both" });
-      for (const path of paths.rows) {
-        const own = path.row === paths.own;
-        // The others follow once the island's own line has mostly arrived.
-        const delay = own ? 0 : 90 + SPREAD_STAGGER_MS * Math.min(Math.max(0, path.distance - 1), 6);
-        path.row.animate([
-          { translate: `${path.x}px ${path.y}px`, scale: String(path.scale) },
-          { translate: "0 0", scale: "1" },
-        ], own ? moving : { duration: 340, easing: UNFOLD_EASE, delay, fill: "backwards" });
-        path.row.animate([{ opacity: 0 }, { opacity: 1 }], own
-          ? { duration: 140, delay: 60, easing: "linear", fill: "backwards" }
-          : { duration: 220, delay, easing: "ease-out", fill: "backwards" });
-      }
+        [{ opacity: 1 }, { opacity: 0 }], { duration: HANDOVER_MS, easing: "linear", fill: "both" });
+      face.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FACE_FADE_MS, delay: FACE_FADE_DELAY_MS, easing: "linear", fill: "both" });
+      const rows = [...surface.querySelectorAll<HTMLElement>(".prompt-island-row")];
+      const own = rows.findIndex((row) => row.hasAttribute("data-here"));
+      const pivot = own >= 0 ? own : rows.findIndex((row) => row.hasAttribute("data-focus"));
+      rows.forEach((row, index) => {
+        if (index === own) {
+          if (lift.dx !== 0) row.animate([{ translate: `${lift.dx}px 0` }, { translate: "0 0" }], moving);
+          row.querySelector<HTMLElement>(".prompt-island-row-text")?.animate(
+            [{ opacity: 0 }, { opacity: 1 }], { duration: HANDOVER_MS, easing: "linear", fill: "backwards" });
+          const wash = getComputedStyle(row).backgroundColor;
+          if (wash) {
+            row.animate([{ backgroundColor: "transparent" }, { backgroundColor: wash }],
+              { duration: WASH_MS, delay: WASH_DELAY_MS, easing: "ease-out", fill: "backwards" });
+          }
+          return;
+        }
+        const distance = pivot >= 0 ? Math.abs(index - pivot) : rows.length - 1 - index;
+        row.animate([{ opacity: OTHERS_FROM_OPACITY }, { opacity: 1 }], {
+          duration: OTHERS_BRIGHTEN_MS,
+          delay: FACE_FADE_DELAY_MS + OTHERS_STAGGER_MS * Math.min(distance, 6),
+          easing: "ease-out",
+          fill: "backwards",
+        });
+      });
       // Paging, status and package tabs settle in once the bubbles are out.
       for (const extra of surface.querySelectorAll<HTMLElement>(":scope > :not(.prompt-island-seed, .prompt-island-list), .prompt-island-list > :not(.prompt-island-row)")) {
         extra.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 160, easing: "ease-out", fill: "backwards" });
@@ -465,7 +493,8 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
     promptReadingPosition: () => readingPosition?.() ?? null,
   });
   // Closing folds the history back into the island: its exit ghost (a copy of
-  // the last frame) plays the fold toward the island's rect, measured now.
+  // the last frame) narrows the window back onto the island's rect, measured
+  // now, its own bubble's first line landing under the island's words.
   const close = () => {
     jumpGeneration.current += 1;
     onCancelJump();
@@ -481,8 +510,7 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
           try { animation.finish(); } catch { /* endless */ }
         }
       }
-      const seed = writeSeed(surface, anchor.current);
-      writeFoldPaths(surface, anchor.current.getBoundingClientRect(), seed.dy);
+      writeLift(surface, anchor.current);
       surface.setAttribute("data-fold", "island");
       setFolding(true);
     }
@@ -644,8 +672,13 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
     >
       {following ? (
         <div
+          ref={islandRef}
           className="prompt-island"
           data-shown={islandOut || undefined}
+          data-phase={phase}
+          data-surface={(islandOut && timedSurface.current) || undefined}
+          data-held={held || undefined}
+          data-exit={islandOut ? undefined : phase !== "out" ? "handoff" : reveal.away ? undefined : "return"}
           data-open={open || folding || undefined}
           data-landed={landed || undefined}
           data-filled={tabbed || undefined}

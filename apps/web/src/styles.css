@@ -8696,12 +8696,49 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
    island takes over from the landed fold at once. */
 .prompt-island[data-open] { opacity: 0; transition: none; }
 .prompt-island[data-landed] { transition: none; }
+/* The hand-over follows the scroll (PromptBookmark.tsx, `promptHandoff`):
+   as the prompt's bubble goes up behind the dock line, the face comes out of
+   that line at the same pace, cut exactly along it, and goes back in the same
+   way when the bubble returns or the next prompt comes up to the line.
+   `--prompt-island-reveal` (0 behind the line, 1 whole) is written once a
+   frame; whole (`data-phase="out"`) the cut steps out of the shadow's way.
+   Open or focused from the keyboard (`data-held`) it is always whole. */
+.prompt-island > .prompt-island-button {
+  translate: 0 calc(-1 * var(--prompt-island-rise) * (1 - var(--prompt-island-reveal, 1)));
+}
+.prompt-island:not([data-phase="out"]) > .prompt-island-button {
+  clip-path: inset(calc(var(--prompt-island-rise) * (1 - var(--prompt-island-reveal, 1))) -40px -40px -40px);
+}
+.prompt-island[data-held] > .prompt-island-button { translate: none; clip-path: none; }
+/* Out or in by the scroll, the cut is the whole of its coming and going: no
+   fade over it. */
+.prompt-island[data-shown]:not([data-surface]):not([data-held]),
+.prompt-island[data-exit="handoff"] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .prompt-island > .prompt-island-button { translate: none; clip-path: none; }
+}
+html[data-reduce-animations="true"] .prompt-island > .prompt-island-button,
+body[data-desktop-low-resource="true"] .prompt-island > .prompt-island-button { translate: none; clip-path: none; }
+/* Its prompt coming back where the scroll did not carry it in (a jump), the
+   island melts into that bubble where it stands instead of sliding up across
+   the bubble's words. */
+.prompt-island[data-exit="return"] { transition: opacity 140ms ease-out, visibility 0s linear 160ms; }
+/* Out or in by the scroll, the face is where the scroll puts it, with no
+   time of its own; out any other way it surfaces (`data-surface`), and
+   tucking away it dives. */
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island > .prompt-island-button {
     transform-origin: 50% 0;
     animation: prompt-island-dive 220ms var(--motion-window-exit-ease) forwards;
   }
+  html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island[data-exit="return"] > .prompt-island-button {
+    animation: prompt-island-melt 160ms var(--motion-window-exit-ease) forwards;
+  }
+  html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island[data-exit="handoff"] > .prompt-island-button,
   html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island[data-shown] > .prompt-island-button {
+    animation: none;
+  }
+  html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island[data-shown][data-surface] > .prompt-island-button {
     animation: prompt-island-surface 620ms linear backwards;
   }
 }
@@ -8743,6 +8780,9 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
     translate: 0 calc(-1 * var(--prompt-island-rise));
     clip-path: inset(var(--prompt-island-rise) -40px -40px -40px);
   }
+}
+@keyframes prompt-island-melt {
+  to { translate: 0 4px; scale: 0.97; }
 }
 
 /* The pill's face: a floating island's fill, edge and elevation (the glass
@@ -8821,9 +8861,11 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
     backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
   }
 }
-/* Scrolling on to another prompt's answer changes the words in place. */
+/* Scrolling on to another prompt's answer changes the words in place. Open
+   and folding the island keeps them as they are, so the words never come in
+   again once the fold has landed on them. */
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-reduce-animations="true"]) .prompt-island[data-shown]:not([data-open]) .prompt-island-words {
+  html:not([data-reduce-animations="true"]) .prompt-island[data-shown] .prompt-island-words {
     animation: prompt-island-words-in var(--motion-surface) var(--motion-ease);
   }
 }
@@ -8856,11 +8898,13 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
 .ui-popover.prompt-bookmark-peek.prompt-island-panel {
   inline-size: min(300px, calc(100vw - var(--safe-left) - var(--safe-right) - 2 * var(--screen-gutter)));
 }
-/* Over the open history's own material the face is only its edge and words. */
+/* Over the open history's own material the face is only its edge and words,
+   on the island's rect in the history's lifted first frame (writeLift): on
+   its own bubble's first line once the history is in place. */
 .prompt-island-seed {
   --prompt-island-fill: transparent;
   position: absolute;
-  inset-block-start: 0;
+  top: var(--prompt-island-seed-top, 0px);
   right: var(--prompt-island-seed-right, 0px);
   inline-size: var(--prompt-island-seed-w, 0px);
   block-size: var(--prompt-island-seed-h, var(--prompt-dock-h));
@@ -8960,14 +9004,17 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   background: transparent;
   color: color-mix(in srgb, var(--text) 45%, transparent);
 }
-/* Closing pours the history back into the island: the exit ghost (a copy of
-   the last frame, exitGhost.ts) shrinks to the island's rect, measured at the
-   close, while every bubble goes back the way it came out (PromptBookmark.tsx
-   writeFoldPaths): the island's own bubble onto the island, handing over to
-   the island's face riding in from it, the others closing in on it as they
-   fade. A copy runs no animations of its own, so its children read the
-   fold's progress from inherited values: `--prompt-island-fold` (eased) for
-   their moves, `--prompt-island-fold-fade` (linear) for their fades. */
+/* Closing narrows the history back onto the island: the exit ghost (a copy of
+   the last frame, exitGhost.ts) closes its window down to the island's rect
+   and rides the lift, its own bubble's first line moving along onto the
+   island's words (both measured at the close, PromptBookmark.tsx writeLift)
+   with the face riding in on it; nothing else moves sideways. The other
+   bubbles fade as the window closes over them; the own one keeps its words
+   until the island's face, coming in over that line, takes them over, and
+   loses its wash so the landed frame is the island itself. A copy runs no
+   animations of its own, so its children read the fold's progress from
+   inherited values: `--prompt-island-fold` (eased) for the line's and the
+   face's move, `--prompt-island-fold-fade` (linear) for the fades. */
 @property --prompt-island-fold {
   syntax: "<number>";
   inherits: true;
@@ -8984,28 +9031,24 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
     prompt-island-fold-fade 340ms linear both !important;
 }
 .prompt-island-panel[data-exit-ghost] .prompt-island-row {
-  translate:
-    calc(var(--prompt-island-fold-x, 0px) * var(--prompt-island-fold))
-    calc(var(--prompt-island-fold-y, 0px) * var(--prompt-island-fold));
-  scale: calc(1 + (var(--prompt-island-fold-scale, 1) - 1) * var(--prompt-island-fold));
-  opacity: clamp(0, calc(1 - var(--prompt-island-fold-fade) * 2.4), 1);
+  opacity: clamp(0, calc(1 - var(--prompt-island-fold-fade) * 1.6), 1);
   transition: none;
 }
 .prompt-island-panel[data-exit-ghost] .prompt-island-row[data-here] {
-  opacity: clamp(0, calc((0.62 - var(--prompt-island-fold-fade)) * 4.2), 1);
+  translate: calc(var(--prompt-island-seed-dx, 0px) * var(--prompt-island-fold)) 0;
+  opacity: 1;
+  background: color-mix(in srgb, var(--text) clamp(0%, calc((1 - var(--prompt-island-fold-fade) * 1.6) * 7%), 7%), transparent);
 }
-/* The pill hands over first, its words once the bubble's text is gone. */
+.prompt-island-panel[data-exit-ghost] .prompt-island-row[data-here] .prompt-island-row-text {
+  opacity: clamp(0, calc((0.8 - var(--prompt-island-fold-fade)) * 4), 1);
+}
+/* The pill's edge comes first, its words as the bubble's own go. */
 .prompt-island-panel[data-exit-ghost] .prompt-island-seed {
-  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.35) * 4), 1);
+  translate: calc(var(--prompt-island-seed-dx, 0px) * (var(--prompt-island-fold) - 1)) 0;
+  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.3) * 2.5), 1);
 }
 .prompt-island-panel[data-exit-ghost] .prompt-island-seed .prompt-island-words {
-  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.6) * 4), 1);
-}
-.prompt-island-panel[data-exit-ghost] .prompt-island-seed[data-travels] {
-  translate:
-    calc(var(--prompt-island-face-x, 0px) * (1 - var(--prompt-island-fold)))
-    calc(var(--prompt-island-face-y, 0px) * (1 - var(--prompt-island-fold)));
-  scale: calc(var(--prompt-island-face-scale, 1) + (1 - var(--prompt-island-face-scale, 1)) * var(--prompt-island-fold));
+  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.5) * 3.4), 1);
 }
 .prompt-island-panel[data-exit-ghost] > :not(.prompt-island-seed, .prompt-island-list),
 .prompt-island-panel[data-exit-ghost] .prompt-island-list > :not(.prompt-island-row) {

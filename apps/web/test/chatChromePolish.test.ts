@@ -73,7 +73,8 @@ test("prompt bookmark opens bounded conversation history using the desktop promp
   assert.match(settings, /itemId="chat\.promptBookmarkMovable"/);
   assert.match(settings, /itemId="chat\.pinLatestPrompt"/);
   assert.match(settings, /setUiSettings\(\{ pinLatestPrompt \}\)/);
-  assert.match(prefs, /promptBookmarkDesktop:\s*data\.promptBookmarkDesktop === true/);
+  // On by default in wide windows; a record from before the version reads as on.
+  assert.match(prefs, /promptBookmarkDesktop: typeof data\.promptBookmarkDesktopVersion === "number" && data\.promptBookmarkDesktopVersion >= PROMPT_BOOKMARK_DESKTOP_VERSION\s*\?\s*data\.promptBookmarkDesktop === true\s*:\s*true,/);
   assert.match(settings, /itemId="chat\.promptBookmarkDesktop"/);
   assert.match(settings, /itemId="chat\.promptNavigator"/);
   assert.match(settings, /setUiSettings\(\{ promptNavigator: on \? "auto" : "off" \}\)/);
@@ -123,7 +124,10 @@ test("prompt island is a floating island, not a copy of the user bubble", () => 
   assert.match(surface, /translate: 0 3px;[^}]*clip-path: inset\(-3px /, "running past its place, the cut follows it");
   const dive = css.match(/@keyframes prompt-island-dive\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
   assert.match(dive, /to \{\s*translate: 0 calc\(-1 \* var\(--prompt-island-rise\)\);\s*clip-path: inset\(var\(--prompt-island-rise\) /);
-  assert.match(css, /\.prompt-island\[data-shown\] > \.prompt-island-button \{\s*animation: prompt-island-surface /);
+  assert.match(css, /\.prompt-island\[data-shown\]\[data-surface\] > \.prompt-island-button \{\s*animation: prompt-island-surface /);
+  // Out or in by the scroll, the face follows it: it rides `--prompt-island-reveal`, cut along the line.
+  assert.match(css, /\.prompt-island > \.prompt-island-button \{\s*translate: 0 calc\(-1 \* var\(--prompt-island-rise\) \* \(1 - var\(--prompt-island-reveal, 1\)\)\);/);
+  assert.match(css, /\.prompt-island\[data-exit="handoff"\] > \.prompt-island-button,[^{]*\{\s*animation: none;/);
   const islandBox = css.match(/\n\.prompt-island \{[^}]*\}/)?.[0] ?? "";
   assert.doesNotMatch(islandBox, /translate|scale|clip-path|filter/, "the island itself only fades");
   // Neither the island nor its open history re-tints itself with the bubble.

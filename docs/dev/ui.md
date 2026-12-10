@@ -571,7 +571,9 @@ navigation): `pinLatestPrompt` for phones and narrow windows (on by default; the
 persisted field keeps its migration name, and a record saved before
 `promptBookmarkMovable` existed reads as on, because its `false` was the old
 default rather than a choice) and `promptBookmarkDesktop` for wide windows
-(off by default). The component mounts when either is on and carries
+(on by default since `promptBookmarkDesktopVersion` 2: a record without that
+version reads as on, because its `false` was the old default rather than a
+choice; one saved since keeps an explicit off). The component mounts when either is on and carries
 `data-narrow="off"`/`data-wide="off"` so CSS hides it on the disabled side.
 
 By default the bookmark is the prompt island (`PromptBookmark` `mode`
@@ -584,8 +586,21 @@ prompt until the prompt comes back.
   line, a prompt taller than the reading area would lie over the header with
   a hole under it). The dock
   line is the top of the reading area: the transcript's scroll padding, below
-  a floating header. The island's resting top is that line, and it comes out
-  from behind it: `prompt-island-surface` (620ms) slides the face
+  a floating header. The island's resting top is that line. **The hand-over
+  follows the scroll** (`promptHandoff`): as the bubble goes up behind the
+  line, the face comes out of that same line at the same pace, cut exactly
+  along it, whole once the bubble's bottom is a rise (`--prompt-island-rise`,
+  the island's height plus 8px) past the line; the next prompt's bubble
+  coming up to the line pushes it back in the same way, and scrolling back
+  the pill goes into the line as the bubble comes out of it, so the island
+  and a bubble never overlap. The component writes the fraction
+  (`--prompt-island-reveal`, 0–1) straight to the island's style once a frame
+  and keeps only its phase as state (`data-phase` `in`/`partial`/`out`); the
+  face's `translate` and cut are computed from it, with no transition,
+  animation or fade of their own (`data-exit="handoff"` when it goes in that way).
+  Out any other way (looking back up, resting after a departure, keyboard
+  focus), it surfaces on its own time (`data-surface`):
+  `prompt-island-surface` (620ms) slides the face
   (`.prompt-island-button`) down from `--prompt-island-rise` above its place
   with a `clip-path` cut kept exactly on its resting top (the inset is always
   the distance it still has to go, so no part of it shows above the line),
@@ -593,11 +608,16 @@ prompt until the prompt comes back.
   1.012 → 1); once whole the cut steps up out of its shadow's way, and the
   animation fills only backwards, so nothing is left on the face at rest.
   `prompt-island-dive` (220ms, `--motion-window-exit-ease`) slides it back up
-  behind the line when its prompt comes back or the reader reads on. Only the
+  behind the line when the reader reads on. When its prompt comes back
+  without the scroll carrying it in (a jump, `data-exit="return"`) it
+  instead melts into that bubble where it stands
+  (`prompt-island-melt`, 160ms: 4px down, 0.97, with a 140ms fade and no
+  delay), so it never slides up across the returning bubble's words. Only the
   face moves, by its own `translate` and `clip-path`, so its glass keeps
   sampling the transcript; `.prompt-island` itself only fades. Reduced
   motion, the reduce-animations setting and low-resource mode leave the fade
-  alone.
+  alone, with the face whole. Open or focused from the keyboard
+  (`data-held`), the face is always whole.
 - **When it shows** (`apps/web/src/promptBookmarkReveal.ts`). `promptReveal`
   finds the prompt owning the top of the reading area (the last one starting
   above the dock line; unrendered prompts sit above the rendered suffix) and
@@ -619,9 +639,13 @@ prompt until the prompt comes back.
   `surfaceScrollIntent`; travel restarts, so reading on tucks it again); only
   a departure does that, once per prompt, and not when a followed tail
   growing at the end carried the prompt away (the answer streaming in, told
-  apart by the scroll height growing with the offset on the end). The island
-  is out while its prompt is away and the transcript is not going down, or
-  has rested since the prompt went; open, or focused
+  apart by the scroll height growing with the offset on the end). A
+  departure the reader's own scroll made is the hand-over: the island comes
+  out with it even while tucked, and stays out for `HANDOFF_HOLD_PX` (280px)
+  more reading down before tucking, so it is seen; its departure then needs
+  no rest to surface. The island is out while its prompt is away, its face is
+  not all the way in, and the transcript is not going down (or the hand-over
+  holds it), or has rested since the prompt went; open, or focused
   from the keyboard (`:focus-visible`), it stays; a tap's focus does not hold
   it. The component measures on scroll and resize, once a frame at most.
 - **The island** (`.prompt-island`) rests on the dock line at the bubble's
@@ -645,35 +669,47 @@ prompt until the prompt comes back.
   translucent it lies on the sheet (`--prompt-island-under: var(--look-sheet)`)
   so no text reads through the words. The island shows the prompt's opening words on one line; a dot marks
   package-tab content. It
-  surfaces and dives as described above, whether it leaves for the scroll or
-  for its returning prompt.
+  surfaces, dives and melts as described above. Its words come in
+  (`prompt-island-words-in`) when it surfaces or they change, never again when
+  the history folds back onto it.
 - **Open and close.** A tap unfolds the island itself into the history: one
   soft surface in the theme's own popover material, untinted
   (`.prompt-island-panel`: a radius of the pill's plus 5px, 300px wide).
   Themes shape popovers through tokens, so the panel sets `--radius-surface`
   and `--look-float-radius` locally rather than outranking theme rules. Its
   first painted frame is clipped to the island's rect, in the island's
-  computed corner, and lifted onto it (`clip-path` + `translate`, WAAPI,
-  460ms), so the pill visibly swells into the surface. The prompts inside are quiet lines of
+  computed corner, and lifted (`clip-path` + `translate`, WAAPI, 460ms) so
+  the first line of the prompt that folded in lies exactly under the island's
+  words (`writeLift`: its start edge on theirs, line centre on line centre;
+  without that line in view, the surface's top on the island's). The surface
+  only lifts; that line and the face carry the sideways move
+  (`--prompt-island-seed-dx`), so the surface keeps its inline edges and never
+  swings past the island's or the screen's edge. The pill is
+  a window onto that line, and the surface grows out of it. The prompts inside are quiet lines of
   text (`.prompt-island-row`: no box, muted ink, two lines, a wash on hover),
   newest last; the prompt that folded in (`data-here`) reads in full ink on a
   soft wash, up to three lines, and takes focus (`data-focus`, else the
   newest). The list fades into the bubble's edges where it runs on (a
-  scroll-driven mask). That line grows out of the island to its place (a
-  shared-element move from the island's rect, `pourPaths`) while the
-  island's face (`.prompt-island-seed`, only its edge and words over the
-  surface's own material) rides along onto it, its words going first; the other lines
-  open out around it like an accordion (14px toward it, 0.94, staggered
-  outward once the own line has mostly arrived), so none crosses another.
-  Closing measures again, writes each line's way back on it
-  (`writeFoldPaths`: `--prompt-island-fold-x/-y/-scale`, the face's
-  `--prompt-island-face-*`) and marks the surface `data-fold="island"`, so
-  its exit ghost plays `prompt-island-fold` (340ms) back onto the island:
-  the own line lands on it and hands over to the face, the others close in
-  and fade. Ghost children cannot animate, so they read registered
-  `--prompt-island-fold` (eased, moves) and `--prompt-island-fold-fade`
-  (linear, fades). The island waits (`data-open`) underneath and takes over
-  without its own fade (`data-landed`) just before the ghost's settled last
+  scroll-driven mask). The island's face (`.prompt-island-seed`, only its
+  edge and words over the surface's own material, placed on the island inside
+  the lifted frame by `--prompt-island-seed-top/-right/-w/-h`) hands its words
+  over to the same words beneath (140ms crossfade), then its edge leaves
+  (160ms after 40ms); the own line's wash comes in under it. The window
+  widens while the line rides to its place; nothing is scaled, so no bubble
+  is squeezed into the pill or crosses another. The other lines are there
+  from the first frame at 0.35 and brighten outward from the own line (260ms,
+  16ms apart), so the growing surface is never an empty frame.
+  Closing measures the lift again (`--prompt-island-seed-dx/-dy/-clip`) and
+  marks the surface `data-fold="island"`, so its exit ghost plays
+  `prompt-island-fold` (340ms): the window narrows back onto the island's
+  rect while the own line rides back under the island's words. The other
+  lines fade as the window closes over them; the own line keeps its words
+  until the face, coming in over it (edge first, then words), takes them
+  over, and loses its wash so the landed frame is the island itself. Ghost
+  children cannot animate, so they read the registered
+  `--prompt-island-fold-fade` (linear). The island waits (`data-open`)
+  underneath and takes over without its own fade (`data-landed`) just before
+  the ghost's settled last
   frame ends. A jump closes with the ordinary popover exit.
 
 `promptBookmarkMovable` (Settings → "Movable bookmark (legacy)") restores the
