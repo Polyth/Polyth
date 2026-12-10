@@ -277,7 +277,10 @@ firms its contour (`is-drop-ready`, an accent border and `--focus-wash`
 outline, so each style recipe keeps its own rim); over the card an opaque
 accent sheet with the dashed drop-target edge, an upload mark and "Drop to
 attach · Any format · up to 50 files" fades in (`is-drop-target`,
-`.composer-drop-overlay`, always mounted and never taking the pointer). Below them the labelled rows (Add context: mention
+`.composer-drop-overlay`, always mounted and never taking the pointer). A chat
+row dragged from the navigator lights the card the same way; over it the
+sheet shows the chat mark and "Drop to mention this chat", and the drop writes
+that chat's mention ("A chat's id is that chat" below). Below them the labelled rows (Add context: mention
 and package contributions; Compose: commands, snippets, shell) retain
 capability reasons and catalog states, and a hairline closes the list with
 **More composer tools**. Labels and supporting copy wrap with the menu font
@@ -1253,7 +1256,7 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   chat (`sessionReferences`, `@polyth/contracts`): the mention token, a bare
   `polyth://session/<id>` link, and a UUID that is not glued into a longer
   word; `standalone` says whether it is a word of its own or sits inside a
-  path, an address, a query or a file name. Three places act on it:
+  path, an address, a query or a file name. Four places act on it:
   - **Pasting into the composer** (`composer/sessionPaste.ts`,
     `linkPastedChatsRef` in `Composer.tsx`). A paste that is nothing but
     references (ids, links, mention tokens, addresses of this app — the
@@ -1276,6 +1279,17 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
     pasted as written and swapped in place when the answer arrives, the caret
     kept where it was (`confirmPastedChats`). The chat's own id, an id that is
     no chat, and a chat the rule does not allow stay as pasted.
+  - **Dropping a chat row on the composer** is that paste without the
+    clipboard: a navigator row's `SESSION_MIME` drag (`dragKind` "chat",
+    `dnd.ts`; `dropChat` in `Composer.tsx`, `droppedChatInsert` in
+    `composer/sessionPaste.ts`) writes the chat at the caret with the same
+    lookup and the same later swap. Unlike a paste it never lands glued to the
+    word before it: a space keeps it a word of its own (an opening parenthesis
+    may stay before it). Inside a shell command or code it is the id. The card
+    takes the drag (`preventDefault`, drop effect `link`), so the split view
+    around it shows no "open beside" zone there (it skips a dragover an inner
+    target already took). The open chat's own row carries no `SESSION_MIME`,
+    and a drop of the composer's own chat writes nothing.
   - **The draft shows the link.** The field draws each linked `@Title` as the
     transcript's pill (accent ink on the accent wash) through the quote-mirror
     text layer (`mentionSpans` on `AdaptiveTextInput`, `.quote-mirror-mention`):
@@ -6302,7 +6316,8 @@ live in `apps/web/src/sessionSplit.ts` (pure, tested by
   during the read wins over the open.
 - **Entry points.** Navigator row menu *Open in split view* (hint
   *Alt+click*), Alt-click a row, drag a row onto the workspace (end half, or
-  onto the companion to replace it; `SESSION_MIME` in `dnd.ts`), `Mod+\`
+  onto the companion to replace it; `SESSION_MIME` in `dnd.ts`; dropped on the
+  composer instead, the row is mentioned there), `Mod+\`
   (*split with the previous chat*, toggles), palette commands (toggle, focus
   the other chat, swap sides, close).
 - **One title per pane.** While the pair is on screen the host publishes

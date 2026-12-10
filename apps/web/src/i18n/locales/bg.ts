@@ -343,6 +343,7 @@ export const bg: AppMessages = {
   "composer.discovery.valueAvailable": "{value} налични",
   "composer.dismiss": "отхвърляне",
   "composer.dropToAttach": "Пуснете, за да прикачите",
+  "composer.dropToMentionChat": "Пуснете, за да споменете този чат",
   "composer.dropAnyFormat": "Всякакъв формат · до {count} файла",
   "composer.editProfile": "Редактиране на профил",
   "composer.editProfileValue": "Редактиране на профил {name}",

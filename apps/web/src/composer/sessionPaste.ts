@@ -11,6 +11,9 @@
 // is pasted as written; the server still tells the agent about the chats such
 // a message names, and the timeline still draws them (docs/dev/ui.md
 // "Mentioning a chat").
+//
+// A chat row dragged from the navigator onto the composer is the same paste
+// without the clipboard (`droppedChatInsert`).
 import { sessionReferences } from "@polyth/contracts";
 import { chatMentionLabel, type ChatMentionRef } from "./chatMentionDraft.ts";
 import { composerMode, fencedSpans } from "./language.ts";
@@ -108,19 +111,56 @@ export function pastedChatReferences(pasted: string): DraftChatReference[] | nul
   return ONLY_SEPARATORS.test(pasted.slice(at)) ? refs : null;
 }
 
+/** Whether `start` of a draft is outside a shell command, a code fence and
+ *  inline code. */
+function outsideCode(draft: string, start: number): boolean {
+  if (composerMode(draft) === "shell") return false;
+  if (fencedSpans(draft).some((span) => start > span.from && start < span.to)) return false;
+  const lineStart = draft.lastIndexOf("\n", start - 1) + 1;
+  return (draft.slice(lineStart, start).split("`").length - 1) % 2 === 0;
+}
+
 /** Whether a reference pasted over `[start, end)` of a draft lands in prose: not
  *  in a shell command, a code fence or inline code, and not glued to the
  *  characters of a path, a query or a quoted string (where an id is an
  *  argument, to be kept as typed). */
 export function pasteLandsInProse(draft: string, start: number, end: number): boolean {
-  if (composerMode(draft) === "shell") return false;
-  if (fencedSpans(draft).some((span) => start > span.from && start < span.to)) return false;
-  const lineStart = draft.lastIndexOf("\n", start - 1) + 1;
-  const ticks = draft.slice(lineStart, start).split("`").length - 1;
-  if (ticks % 2 === 1) return false;
+  if (!outsideCode(draft, start)) return false;
   const before = draft[start - 1];
   const after = draft[end];
   return (space(before) || before === "(") && (space(after) || ")].,;:!?".includes(after!));
+}
+
+interface DroppedChat {
+  text: string;
+  /** The mention to remember, when `text` is one. */
+  ref?: ChatMentionRef;
+  /** Whether it landed outside code, where a confirmed id may still be
+   *  swapped for its mention. */
+  prose: boolean;
+}
+
+/** What a chat row dropped on the composer writes over `[start, end)`: the
+ *  chat's `@Title` when `chat` (the lookup a paste uses) allows it and the drop
+ *  lands outside code, else the chat's id, as a paste of "Copy session ID"
+ *  would leave it. Unlike a paste it is never glued to the word before it: a
+ *  space keeps it a word of its own (an opening parenthesis may stay), and one
+ *  follows it unless a space or closing punctuation already does, so the next
+ *  word does not glue to it. */
+export function droppedChatInsert(
+  draft: string,
+  start: number,
+  end: number,
+  sessionId: string,
+  chat: PasteChat | undefined,
+): DroppedChat {
+  const before = draft[start - 1];
+  const lead = start > 0 && !space(before) && before !== "(" ? " " : "";
+  const trail = /^(?:[^\S\n]|[)\].,;:!?])$/.test(draft[end] ?? "") ? "" : " ";
+  const prose = outsideCode(draft, start);
+  if (!prose || !chat) return { text: `${lead}${sessionId}${trail}`, prose };
+  const label = chatMentionLabel(chat.sessionId, chat.title);
+  return { text: `${lead}@${label}${trail}`, ref: { label, sessionId: chat.sessionId }, prose };
 }
 
 interface LinkedChats {

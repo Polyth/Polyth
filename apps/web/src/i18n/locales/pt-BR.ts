@@ -343,6 +343,7 @@ export const ptBR: AppMessages = {
   "composer.discovery.valueAvailable": "{value} disponível",
   "composer.dismiss": "liberar",
   "composer.dropToAttach": "Solte para anexar",
+  "composer.dropToMentionChat": "Solte para mencionar este chat",
   "composer.dropAnyFormat": "Qualquer formato · até {count} arquivos",
   "composer.editProfile": "Editar perfil",
   "composer.editProfileValue": "Editar perfil {name}",

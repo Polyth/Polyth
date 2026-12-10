@@ -85,7 +85,7 @@ import { setNewChatModel } from "../composer/newChatModel.ts";
 import { useHeroWidgetPrefs } from "./mobile/HeroWidgets.tsx";
 import { activeBrowserAccountId } from "../accountStorage.ts";
 import { assignPersonTones, personToneOf } from "../personIdentity.ts";
-import { dragKind, dropIntoSession } from "../dnd.ts";
+import { dragKind, dropIntoSession, getDragSession } from "../dnd.ts";
 import {
   addAttachment, attachNativeStagedUpload, attachText, attachUpload, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, pendingAttachments, recoverNativeStagedUploads, seedAttachments, usePendingAttachments,
 } from "../attachments.ts";
@@ -290,7 +290,7 @@ import { openProjectSettings } from "../projectSettings.ts";
 import { soloPersonalProject } from "../personalProject.ts";
 import { chatAmongOthers, rootProjects } from "../privateRoom.ts";
 import { ChatAudienceChip } from "./ChatAudience.tsx";
-import { AssistIcon, BotIcon, Button, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
+import { AssistIcon, BotIcon, Button, ChatIcon, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
 import { canCollaborateSession, ownerName } from "../sessionSharing.ts";
 import { getSendFailure, subscribeSendFailures } from "../sendFailure.ts";
 import { isNativeMobile } from "@polyth/mobile/runtime";
@@ -303,7 +303,7 @@ import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
 import { chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, pastedHostPath, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
-import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
+import { droppedChatInsert, linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
   beginConversationSelection, endConversationSelection, openConversationStart, useConversationSelection,
@@ -2040,9 +2040,10 @@ function ComposerBody({
     }
   }, [session?.draft, session?.draftUpdatedAt, session?.id, text, creatingSession, sendPending, inFlightPrompt]);
 
-  // Drag-and-drop: tree paths and desktop files become attachment pills.
-  const [dropHint, setDropHint] = useState<"path" | "files" | null>(null);
-  // Files dragged anywhere over the window: the composer says it takes them
+  // Drag-and-drop: tree paths and desktop files become attachment pills; a
+  // navigator chat row becomes a mention of that chat (`dropChat`).
+  const [dropHint, setDropHint] = useState<"path" | "files" | "chat" | null>(null);
+  // Files or a chat dragged anywhere over the window: the composer says it takes them
   // before the pointer reaches it. Enter/leave pair up per element, so a depth
   // count (not relatedTarget) tells when the drag has left the window.
   const [windowDrag, setWindowDrag] = useState(false);
@@ -2700,6 +2701,22 @@ function ComposerBody({
     input.insertText(`${linked.text.trim()}${next === undefined || next === "\n" ? " " : ""}`);
     rememberChatLinks(linked.refs);
     return true;
+  };
+  // A navigator chat row dropped here is that chat's id pasted at the caret,
+  // without the trip through "Copy session ID": the same lookup decides
+  // whether it becomes `@Title` now, after the server answers, or stays the id.
+  const dropChat = (sessionId: string) => {
+    const input = inputRef.current;
+    if (!input || sessionId === sessionIdRef.current) return;
+    if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+    const inMode = Boolean(activeModeRef.current);
+    const selection = input.getSelection();
+    const chat = inMode ? undefined : pastedChatLookup(ownChatRef.current === true)(sessionId);
+    const dropped = droppedChatInsert(input.getText(), selection.start, selection.end, sessionId, chat);
+    input.insertText(dropped.text);
+    if (dropped.ref) rememberChatLinks([dropped.ref]);
+    else if (dropped.prose && !inMode) confirmPastedChats([sessionId]);
+    input.focus();
   };
   const fileSearchSeq = useRef(0);
   const [fileSearch, setFileSearch] = useState<{ query: string; phase: "pending" | "done"; hits: Array<{ path: string; kind: "file" | "dir" }> }>(
@@ -5475,11 +5492,24 @@ function ComposerBody({
       <GlassDock
         className={`composer-card${selectingConversation ? " is-choosing-messages" : ""}${activeMode ? " is-composer-mode" : ""}${dropHint ? " is-drop-target" : windowDrag && activeProjectId ? " is-drop-ready" : ""}`}
         {...(activeMode ? { "data-composer-mode": activeMode.id } : {})}
-        onDragOver={(e) => { const k = dragKind(e.dataTransfer); if (k) { e.preventDefault(); setDropHint(k); } }}
+        onDragOver={(e) => {
+          const k = dragKind(e.dataTransfer);
+          if (!k) return;
+          // Taken here, the split view around the chat leaves it alone.
+          e.preventDefault();
+          if (k === "chat") e.dataTransfer.dropEffect = "link";
+          setDropHint(k);
+        }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropHint(null); }}
         onDrop={(e) => {
           const k = dragKind(e.dataTransfer);
           setDropHint(null);
+          if (k === "chat") {
+            e.preventDefault();
+            const dropped = getDragSession(e.dataTransfer);
+            if (dropped) dropChat(dropped);
+            return;
+          }
           const dropProjectId = attachmentProjectOf(sessionIdRef.current);
           if (!k || !dropProjectId) return;
           e.preventDefault();
@@ -5493,9 +5523,9 @@ function ComposerBody({
       {/* Always mounted so it can fade out as well as in; it never takes the
           pointer, so the drag keeps landing on the card underneath. */}
       <div className="composer-drop-overlay" data-active={dropHint ? "true" : "false"} aria-hidden={dropHint ? undefined : true}>
-        <span className="composer-drop-mark" aria-hidden="true"><UploadIcon /></span>
+        <span className="composer-drop-mark" aria-hidden="true">{dropHint === "chat" ? <ChatIcon /> : <UploadIcon />}</span>
         <span className="composer-drop-copy" role="status">
-          {dropHint && <span className="composer-drop-title">{dropHint === "path" ? tr("composer.attachToChat") : tr("composer.dropToAttach")}</span>}
+          {dropHint && <span className="composer-drop-title">{dropHint === "chat" ? tr("composer.dropToMentionChat") : dropHint === "path" ? tr("composer.attachToChat") : tr("composer.dropToAttach")}</span>}
           {dropHint === "files" && <span className="composer-drop-meta ui-meta">{tr("composer.dropAnyFormat", { count: MAX_PENDING_ATTACHMENTS })}</span>}
         </span>
       </div>

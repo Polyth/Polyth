@@ -14,7 +14,8 @@ export const PATH_MIME = "application/x-polyth-path";
 export const RESOURCE_MIME = "application/x-polyth-resource";
 export const WIDGET_MIME = "application/x-polyth-widget";
 export const CAPABILITY_MIME = "application/x-polyth-capability";
-/** A navigator chat row dragged onto the workspace opens it in split view. */
+/** A navigator chat row dragged onto the workspace opens it in split view;
+ *  dropped on the composer, it is mentioned there. */
 export const SESSION_MIME = "application/x-polyth-session";
 /** A navigator chat row dragged onto a project row moves it there. Its own type:
  *  the open chat can move, yet can't open beside itself. */
@@ -176,10 +177,12 @@ export function installExternalCapabilityDrag(): () => void {
   };
 }
 
-/** What a dragover carries: a tree path, desktop files, or nothing we accept. */
-export function dragKind(dt: { types: readonly string[] }): "path" | "files" | null {
+/** What a dragover carries: a tree path, desktop files, a navigator chat row
+ *  (the composer mentions it), or nothing we accept. */
+export function dragKind(dt: { types: readonly string[] }): "path" | "files" | "chat" | null {
   if (dt.types.includes(RESOURCE_MIME) || dt.types.includes(PATH_MIME)) return "path";
   if (dt.types.includes("Files")) return "files";
+  if (hasDragSession(dt)) return "chat";
   return null;
 }
 

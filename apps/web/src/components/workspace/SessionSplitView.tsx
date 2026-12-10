@@ -523,7 +523,8 @@ export default function SessionSplitHost({ focused }: { focused: ReactNode }) {
   };
   const onDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
     if (!hasDragSession(event.dataTransfer)) return;
-    const zone = zoneFor(event);
+    // A target inside the pane took it already: the composer mentions the chat.
+    const zone = event.isDefaultPrevented() ? null : zoneFor(event);
     if (zone) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "link";
@@ -536,7 +537,7 @@ export default function SessionSplitHost({ focused }: { focused: ReactNode }) {
   const onDrop = (event: ReactDragEvent<HTMLDivElement>) => {
     const zone = dropZone;
     setDropZone(null);
-    if (!zone || !hasDragSession(event.dataTransfer)) return;
+    if (!zone || event.isDefaultPrevented() || !hasDragSession(event.dataTransfer)) return;
     const sessionId = getDragSession(event.dataTransfer);
     if (!sessionId) return;
     event.preventDefault();

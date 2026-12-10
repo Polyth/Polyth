@@ -343,6 +343,7 @@ export const uk: AppMessages = {
   "composer.discovery.valueAvailable": "Доступно: {value}",
   "composer.dismiss": "закрити",
   "composer.dropToAttach": "Відпустіть, щоб прикріпити",
+  "composer.dropToMentionChat": "Відпустіть, щоб згадати цей чат",
   "composer.dropAnyFormat": "Будь-який формат · до {count} файлів",
   "composer.editProfile": "Редагувати профіль",
   "composer.editProfileValue": "Редагувати профіль {name}",

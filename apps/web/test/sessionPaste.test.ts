@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatMentionSpans, expandChatMentions } from "../src/composer/chatMentionDraft.ts";
 import {
-  draftChatReferences, linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences,
+  draftChatReferences, droppedChatInsert, linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences,
   type PasteChat,
 } from "../src/composer/sessionPaste.ts";
+import { dragKind, getDragSession, PATH_MIME, SESSION_MIME, SESSION_MOVE_MIME } from "../src/dnd.ts";
 
 const TAX = "4e5ec855-28a1-4e3f-b3a3-28b86aa486e8";
 const BILL = "9b2f6c1e-7d34-4c58-a1e9-3f0b5d7c2a46";
@@ -144,4 +145,53 @@ test("the spans the field draws are the spans the send rewrites", () => {
   assert.equal(expandChatMentions(text, refs), "[@A](polyth://session/id-1), then [@A b](polyth://session/id-2) and @A again, not x@A or @Ab");
   assert.deepEqual(chatMentionSpans("no mention here", refs), []);
   assert.deepEqual(chatMentionSpans("@A", []), []);
+});
+
+test("a chat row dropped on the composer is the paste of its id, kept apart from the words around it", () => {
+  const drop = (draft: string, chat: PasteChat | undefined, marker = "|") => {
+    const at = draft.indexOf(marker);
+    const text = draft.replace(marker, "");
+    const dropped = droppedChatInsert(text, at, at, TAX, chat);
+    return { ...dropped, draft: text.slice(0, at) + dropped.text + text.slice(at) };
+  };
+  const known = chats[TAX];
+  // Written as the picker writes it, and sent as the link token.
+  const empty = drop("|", known);
+  assert.equal(empty.draft, "@Tax rounding bug ");
+  assert.deepEqual(empty.ref, { label: "Tax rounding bug", sessionId: TAX });
+  assert.equal(expandChatMentions(empty.draft, [empty.ref!]), `[@Tax rounding bug](polyth://session/${TAX}) `);
+  // A drop is no argument typed against a word: a space keeps it its own.
+  assert.equal(drop("compare with|", known).draft, "compare with @Tax rounding bug ");
+  assert.equal(drop("see | now", known).draft, "see @Tax rounding bug now", "no second space");
+  assert.equal(drop("see |, then", known).draft, "see @Tax rounding bug, then", "punctuation may follow it");
+  assert.equal(drop("(|)", known).draft, "(@Tax rounding bug)");
+  assert.equal(drop("first|\nsecond", known).draft, "first @Tax rounding bug \nsecond", "room before a line break too");
+  // Not known yet (or not allowed): the id, a word of its own, so a later
+  // confirmation can still swap it.
+  const blind = drop("compare with|", undefined);
+  assert.equal(blind.draft, `compare with ${TAX} `);
+  assert.equal(blind.ref, undefined);
+  assert.equal(blind.prose, true);
+  assert.deepEqual(swappableChatReferences(blind.draft, new Set([TAX])).map((ref) => ref.id), [TAX]);
+  // Inside a shell command or code the id is an argument, never a mention.
+  for (const draft of ["!cat |", "run `tool |`", "```\n|\n```"]) {
+    const coded = drop(draft, known);
+    assert.equal(coded.ref, undefined, draft);
+    assert.equal(coded.prose, false, draft);
+    assert.ok(coded.text.includes(TAX), draft);
+  }
+  // Over a selection, what stands around the selection decides.
+  const over = droppedChatInsert("see OLD now", 4, 7, TAX, known);
+  assert.equal(over.text, "@Tax rounding bug");
+});
+
+test("the composer takes a navigator chat row and reads only an id-shaped payload", () => {
+  assert.equal(dragKind({ types: [SESSION_MIME, SESSION_MOVE_MIME] }), "chat");
+  assert.equal(dragKind({ types: [SESSION_MOVE_MIME] }), null, "the open chat only moves: nothing to mention");
+  assert.equal(dragKind({ types: [PATH_MIME, "text/plain"] }), "path");
+  assert.equal(dragKind({ types: ["Files"] }), "files");
+  const payload = (value: string) => getDragSession({ getData: (type) => (type === SESSION_MIME ? value : "") });
+  assert.equal(payload(` ${TAX} `), TAX);
+  assert.equal(payload("<img src=x onerror=alert(1)>"), null);
+  assert.equal(payload("x".repeat(129)), null);
 });

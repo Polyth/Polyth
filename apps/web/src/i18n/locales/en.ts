@@ -346,6 +346,7 @@ export const en = {
   "composer.discovery.valueAvailable": "{value} available",
   "composer.dismiss": "dismiss",
   "composer.dropToAttach": "Drop to attach",
+  "composer.dropToMentionChat": "Drop to mention this chat",
   "composer.dropAnyFormat": "Any format · up to {count} files",
   "composer.editProfile": "Edit profile",
   "composer.editProfileValue": "Edit profile {name}",

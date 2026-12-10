@@ -343,6 +343,7 @@ export const zhCN: AppMessages = {
   "composer.discovery.valueAvailable": "{value} 可用",
   "composer.dismiss": "忽略",
   "composer.dropToAttach": "拖放以附加",
+  "composer.dropToMentionChat": "拖放以提及此聊天",
   "composer.dropAnyFormat": "任意格式 · 最多 {count} 个文件",
   "composer.editProfile": "编辑配置档案",
   "composer.editProfileValue": "编辑配置档案 {name}",

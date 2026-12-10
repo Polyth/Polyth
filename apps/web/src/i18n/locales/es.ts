@@ -343,6 +343,7 @@ export const es: AppMessages = {
   "composer.discovery.valueAvailable": "{value} disponible",
   "composer.dismiss": "descartar",
   "composer.dropToAttach": "Soltar para adjuntar",
+  "composer.dropToMentionChat": "Suelta para mencionar este chat",
   "composer.dropAnyFormat": "Cualquier formato · hasta {count} archivos",
   "composer.editProfile": "Editar perfil",
   "composer.editProfileValue": "Editar perfil {name}",
