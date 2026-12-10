@@ -796,8 +796,16 @@ constant card size, the no-jump and no-step depth rules and the per-edge
 limits). The driver (`navigatorPins.ts`) works outside React renders:
 - Every project header is `position: sticky` on its own dock line, so the
   header a finger presses, and the menu it opens, stand where the card is drawn.
+  The project's body is a stacking context of its own (`isolation: isolate`),
+  so nothing in it (chat rows, ⋯, a package's Agents group) rises over the
+  pinned header: a tap there is the header's under every motion setting, not
+  only while the body's entrance animation happens to hold the rows below it
+  (`mobileNavigatorLayout.test.ts`).
 - The cards are a picture in `.mobile-nav-pins`, a layer over the list that
-  takes no touch.
+  takes no touch. The list scrolls natively while the cards and the mask follow
+  from scroll events, a frame or more late (more on a phone saving battery), so
+  a real header whose card is shown is hidden (`data-pin-covered`): the stale
+  mask never shows a clipped second copy of it beside its card.
 - The list is masked under both stacks, so it vanishes on any material,
   translucent glass included. On an island look (`--nav-pin-islands: 1`)
   an island running on under the bottom stack ends one section gap

@@ -19,7 +19,14 @@
  *
  * The cards only move while a section docks or leaves; then they follow the
  * scroll event of the same frame. Every card has one size (a closed project);
- * nothing folds or scales. */
+ * nothing folds or scales.
+ *
+ * The list scrolls natively; the cards and the mask follow it from a scroll
+ * event, a frame or more late (on a phone saving battery the page draws at
+ * half rate). A real header its card stands for is therefore hidden
+ * (`data-pin-covered`): in step it lies under its card or the mask anyway,
+ * and in the late frames the stale mask no longer shows a second, clipped
+ * copy of the header beside its card. */
 
 import {
   layoutPins,
@@ -63,6 +70,8 @@ export interface NavigatorPins {
 
 interface Measure {
   sections: HTMLElement[];
+  /** Each section's own header (what sticks and what a card pictures). */
+  heads: (HTMLElement | null)[];
   ids: string[];
   metrics: PinMetrics;
   inset: { left: number; right: number }[];
@@ -113,6 +122,7 @@ export function attachNavigatorPins(
   const shown = new Set<HTMLElement>();
   const written = new WeakMap<HTMLElement, string>();
   let shieldState = "";
+  const covered = new Set<HTMLElement>();
   const cards = new Map<string, HTMLElement>();
   const shieldTop = shield.ownerDocument.createElement("div");
   const shieldBottom = shield.ownerDocument.createElement("div");
@@ -169,10 +179,11 @@ export function attachNavigatorPins(
     // phone). The dock line goes on the header itself, which is what sticks;
     // set on the section it was inherited by every chat row under it.
     rememberedDock = { slot, offset: pad - listPad, max: options.max };
-    sections.forEach((section, index) => {
+    const heads = sections.map((section, index) => {
       const top = px(pinDockLine(index, options.max, slot) + pad - listPad);
       const sectionHead = section.querySelector<HTMLElement>(":scope > .mobile-nav-project-head");
       if (sectionHead && sectionHead.style.getPropertyValue("--nav-pin-top") !== top) sectionHead.style.setProperty("--nav-pin-top", top);
+      return sectionHead;
     });
     // The layer sits exactly over the list's box.
     layer.style.top = px(scrollerTop);
@@ -188,6 +199,7 @@ export function attachNavigatorPins(
     }
     return {
       sections,
+      heads,
       ids: sections.map((section) => section.dataset.projectId!),
       metrics: { card, slot, height, floor },
       inset,
@@ -238,16 +250,22 @@ export function attachNavigatorPins(
     const layout = layoutPins(boxes, m.metrics, options.max);
     last = layout;
     const now = new Set<HTMLElement>();
+    const hide = new Set<HTMLElement>();
     for (const pin of layout.cards) {
       const card = cards.get(m.ids[pin.index]!);
       if (!card || pin.opacity <= 0) continue;
       place(card, pin, m);
       now.add(card);
+      const head = m.heads[pin.index];
+      if (head) hide.add(head);
     }
     for (const card of shown) if (!now.has(card)) card.classList.remove("is-on");
     for (const card of now) if (!shown.has(card)) card.classList.add("is-on");
     shown.clear();
     for (const card of now) shown.add(card);
+    // Written in the same frame as the cards, so a header shows again exactly
+    // when its card leaves.
+    coverHeads(hide);
 
     // Mask the list under both stacks (a soft edge where the look asks). An
     // island cut short above the bottom stack ends in round corners: the
@@ -332,9 +350,19 @@ export function attachNavigatorPins(
     }
   }
 
+  /** Hides exactly these headers (their cards stand for them); written only
+   *  where it changes. */
+  function coverHeads(next: ReadonlySet<HTMLElement>) {
+    for (const head of covered) if (!next.has(head)) head.removeAttribute("data-pin-covered");
+    for (const head of next) if (!covered.has(head)) head.setAttribute("data-pin-covered", "");
+    covered.clear();
+    for (const head of next) covered.add(head);
+  }
+
   function clear() {
     for (const card of shown) card.classList.remove("is-on");
     shown.clear();
+    coverHeads(new Set());
     last = null;
     if (mask !== "none" && mask !== "") setMask(null);
     mask = "";

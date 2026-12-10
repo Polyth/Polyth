@@ -1306,8 +1306,15 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 }
 
 /* An open project closes with a little more air than a row step, so its
-   last line never reads as part of the next project. */
+   last line never reads as part of the next project.
+   The body is a stacking context of its own, so nothing in it (a chat row,
+   ⋯, a package's Agents group, each `z-index: 1`) can rise over the header
+   pinned above it: a tap on the pinned name, New chat or ⋯ opened whatever
+   row had scrolled under it. The entrance animation's fill made the body
+   one by accident; with entrances off (battery saving, reduced motion) the
+   rows took the header's taps. */
 .mobile-nav-project-body {
+  isolation: isolate;
   padding: 0 0 var(--space-2);
   animation: mobile-nav-section-in var(--motion-normal) var(--motion-ease) both;
 }
@@ -1405,6 +1412,14 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   position: sticky;
   top: var(--nav-pin-top, 0px);
   z-index: 1;
+}
+
+/* A header whose card stands for it is not drawn (navigatorPins.ts): the
+   cards and the mask follow the native scroll a frame late, and the stale
+   mask showed a clipped second copy of the header beside its card. It still
+   takes the taps its card shows. */
+.mobile-nav-scroll[data-pins] > .mobile-nav-project > .mobile-nav-project-head[data-pin-covered] {
+  opacity: 0;
 }
 
 /* Invisible, over the two stacks, inside the list: a touch there scrolls the

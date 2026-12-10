@@ -9,6 +9,8 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { register } from "node:module";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import type { Browser, Page } from "playwright-core";
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -577,3 +579,119 @@ for (const dir of ["ltr", "rtl"] as const) for (const width of [390, 360]) {
     assert.ok(Math.abs(empty.titleStart - mark.titleStart) < 0.5, "the title never moves");
   });
 }
+
+// While the list scrolls, a project's header is pinned (sticky) on its dock
+// line and its own rows run on under it, hidden by the list's mask. A tap on
+// the pinned name, New chat or ⋯ is the header's, never a chat row's, an
+// Agents group's (a package, `z-index: 1`) or anything else a package stacks
+// in the body. The body's entrance animation used to keep the rows under the
+// header by accident; with entrances off (battery saving, reduced
+// animations) a tap on the pinned header opened the row beneath it.
+for (const motion of ["", ` data-low-power="true"`, ` data-reduce-animations="true"`]) {
+  test(`a pinned project header takes its own taps over the rows under it (${motion.trim() || "entrances on"})`, { skip: !CHROME }, async () => {
+    assert.ok(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const rows = Array.from({ length: 14 }, (_, i) => session(`Chat ${i + 1}`, "")).join("");
+    const packageGroup = `<div style="position:relative;z-index:5"><button class="mobile-nav-more-sessions" data-hit="package">A package's group</button></div>`;
+    await page.setContent(`<!doctype html><html dir="ltr"${motion}><head><style>${css}</style><style>html,body{margin:0}.mobile-navigator{position:fixed;inset:0;display:flex;flex-direction:column}</style></head><body>
+      <nav class="mobile-navigator" style="animation:none"><div class="mobile-nav-scroll" data-pins="" style="animation:none">
+        <div class="mobile-nav-pin-shield"></div>
+        ${project("first", "polyth", "", packageGroup + rows).replace(`class="mobile-nav-project-head"`, `class="mobile-nav-project-head" style="--nav-pin-top:0px"`)}
+        ${project("second", "second", "", rows).replace(`class="mobile-nav-project-head"`, `class="mobile-nav-project-head" style="--nav-pin-top:56px"`)}
+      </div></nav></body></html>`);
+    // Past the body's entrance, so the case with entrances on is the rest state.
+    await page.waitForTimeout(400);
+    const taps = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>(".mobile-nav-scroll")!;
+      const head = document.querySelector<HTMLElement>("#first > .mobile-nav-project-head")!;
+      const name = (el: Element | null) => {
+        if (!el) return "-";
+        if (head.contains(el)) return el.closest(".mobile-nav-project-action") ? "header action" : "header name";
+        return (el.closest("[data-hit]") as HTMLElement | null)?.dataset.hit ?? String((el as HTMLElement).className || el.tagName);
+      };
+      return [24, 140, 420].map((scroll) => {
+        scroller.scrollTop = scroll;
+        const main = head.querySelector(".mobile-nav-project-main")!.getBoundingClientRect();
+        const actions = [...head.querySelectorAll(".mobile-nav-project-action")].map((el) => el.getBoundingClientRect());
+        return {
+          scroll,
+          pinned: Math.round(head.getBoundingClientRect().top - scroller.getBoundingClientRect().top),
+          name: name(document.elementFromPoint(main.left + 24, main.top + main.height / 2)),
+          actions: actions.map((r) => name(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))),
+        };
+      });
+    });
+    for (const tap of taps) {
+      assert.ok(tap.pinned < 24, `the header is pinned at scroll ${tap.scroll} (${tap.pinned}px)`);
+      assert.equal(tap.name, "header name", `a tap on the pinned name at scroll ${tap.scroll}`);
+      assert.deepEqual(tap.actions, ["header action", "header action"], `taps on New chat and ⋯ at scroll ${tap.scroll}`);
+    }
+  });
+}
+
+// The pin driver (navigatorPins.ts) draws the cards and the list's mask from
+// scroll events, a frame or more after the native scroll moved the list. A
+// real header whose card stands for it is hidden, so in those late frames
+// the stale mask never shows a clipped second copy of the header beside its
+// card. Exactly the headers with a card shown are hidden, a hidden pinned
+// header still takes its taps, and detaching shows every header again.
+test("the pin driver hides exactly the headers its cards stand for", { skip: !CHROME }, async () => {
+  assert.ok(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const driver = (await build({
+    stdin: {
+      contents: `export { attachNavigatorPins } from "./navigatorPins.ts";`,
+      resolveDir: fileURLToPath(new URL("../src/components/mobile/", import.meta.url)),
+      loader: "ts",
+    },
+    bundle: true, format: "iife", globalName: "NavigatorPins", write: false, logLevel: "silent",
+  })).outputFiles[0]!.text;
+  const shape: [string, number][] = [["polyth", 10], ["site", 0], ["notes", 0], ["home", 0], ["garden", 8], ["music", 0]];
+  const sections = shape.map(([name, chats], i) => project(`p${i}`, name, "", chats ? Array.from({ length: chats }, (_, n) => session(`${name} chat ${n + 1}`, "")).join("") : "")
+    .replace(`id="p${i}"`, `data-project-id="p${i}"`)).join("");
+  const cards = shape.map(([name], i) => `<div class="mobile-nav-pin" data-pin-id="p${i}"><div class="mobile-nav-project-head mobile-nav-pin-head">
+    <span class="project-glyph">${svg}</span><button class="mobile-nav-project-main" tabindex="-1"><span class="mobile-nav-project-name">${name}</span></button>
+    <span class="mobile-nav-pin-more ui-meta" hidden></span></div></div>`).join("");
+  await page.setContent(`<!doctype html><html dir="ltr"><head><style>${css}</style><style>html,body{margin:0}.mobile-navigator{position:fixed;inset:0;display:flex;flex-direction:column}</style></head><body>
+    <nav class="mobile-navigator" style="animation:none">
+      <div class="mobile-nav-scroll" data-pins="" style="animation:none"><div class="mobile-nav-pin-shield"><div class="mobile-nav-pin-shield-hits"></div></div>${sections}</div>
+      <div class="mobile-nav-pins" style="animation:none">${cards}</div>
+    </nav>
+    <script>${driver}
+      window.pins = NavigatorPins.attachNavigatorPins(document.querySelector(".mobile-nav-scroll"), document.querySelector(".mobile-nav-pins"), document.querySelector(".mobile-nav-pin-shield-hits"), { max: 2 });
+    </script></body></html>`);
+  const at = (scroll: number) => page!.evaluate((scroll) => new Promise<{ covered: string[]; carded: string[]; hidden: string[]; tap: string }>((done) => {
+    const scroller = document.querySelector<HTMLElement>(".mobile-nav-scroll")!;
+    scroller.scrollTop = scroll;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const heads = [...document.querySelectorAll<HTMLElement>(".mobile-nav-scroll > .mobile-nav-project > .mobile-nav-project-head")];
+      const idOf = (head: Element) => (head.parentElement as HTMLElement).dataset.projectId!;
+      const first = document.querySelector<HTMLElement>('[data-project-id="p0"] > .mobile-nav-project-head')!;
+      const name = first.querySelector(".mobile-nav-project-main")!.getBoundingClientRect();
+      const hit = document.elementFromPoint(name.left + 24, name.top + name.height / 2);
+      done({
+        covered: heads.filter((head) => head.hasAttribute("data-pin-covered")).map(idOf),
+        carded: [...document.querySelectorAll<HTMLElement>(".mobile-nav-pin.is-on")].map((card) => card.dataset.pinId!),
+        hidden: heads.filter((head) => getComputedStyle(head).opacity === "0").map(idOf),
+        tap: first.contains(hit) ? "p0 header" : String((hit as HTMLElement | null)?.className ?? "-"),
+      });
+    }));
+  }), scroll);
+  const sorted = (ids: string[]) => [...ids].sort();
+  const rest = await at(0);
+  assert.ok(rest.carded.length > 0, "the projects ahead wait in the bottom stack");
+  assert.deepEqual(sorted(rest.covered), sorted(rest.carded), "at rest, the headers in the bottom stack are hidden");
+  assert.ok(!rest.covered.includes("p0"), "the first project is the list's own and shows its header");
+  const pinned = await at(160);
+  assert.ok(pinned.carded.includes("p0"), "the first project is pinned under the toolbar");
+  assert.deepEqual(sorted(pinned.covered), sorted(pinned.carded), "pinned, exactly the carded headers are hidden");
+  assert.deepEqual(sorted(pinned.hidden), sorted(pinned.covered), "a hidden header is not drawn; every other header is");
+  assert.equal(pinned.tap, "p0 header", "the pinned header under its card still takes its taps");
+  const further = await at(900);
+  assert.deepEqual(sorted(further.covered), sorted(further.carded), "further on, the hidden headers follow the cards");
+  const detached = await page.evaluate(() => {
+    (window as unknown as { pins: { detach(): void } }).pins.detach();
+    return document.querySelectorAll("[data-pin-covered]").length;
+  });
+  assert.equal(detached, 0, "detaching shows every header again");
+});
