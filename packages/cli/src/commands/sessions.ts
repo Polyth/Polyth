@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { bool, int, seconds, str, UsageError, type FlagSpec } from "../args.ts";
 import {
   highWater, listProjects, modelRef, openRequests, operationIdFor, resolveProject, resolveSessionId, session, summaries, tail,
-  type SessionEvent, type SessionSummary,
+  type FoundFacts, type SessionEvent, type SessionSummary,
 } from "../api.ts";
 import { PolythError, type Client } from "../client.ts";
 import type { Command, Context } from "../context.ts";
@@ -23,11 +23,28 @@ const attentionBadge = (o: Output, s: SessionSummary): string => {
   return parts.join(" ");
 };
 
+/** The facts a finder row shows after its title. */
+const foundTags = (o: Output, s: SessionSummary, facts: FoundFacts | undefined): string => [
+  s.parentId ? style.dim(o.color, "sub") : "",
+  s.pinned ? "pinned" : "",
+  facts?.isolation ? `iso:${facts.isolation}` : "",
+  ...(facts?.labels ?? []).map((label) => `#${label.replace(/\s+/g, "-")}`),
+  facts?.error ? style.red(o.color, `error: ${facts.error}`) : "",
+].filter(Boolean).join(" ");
+
 export const sessions: Command = {
   name: "sessions",
-  aliases: ["ls"],
-  summary: "List recent sessions",
-  usage: "polyth sessions [-p PROJECT | --all] [--archived] [--attention] [-q TEXT] [-n N]",
+  aliases: ["ls", "find"],
+  summary: "List or find sessions",
+  usage: "polyth sessions [FILTER…] [-p PROJECT | --all] [--archived] [--attention] [-q TEXT] [-n N]",
+  details: [
+    "FILTER words match titles, branches and worktree paths; key:value filters narrow by state:",
+    "  is:working|waiting|idle|done|failed|archived|pinned|isolated|paused|attention|top|child  (negate: -is:)",
+    "  status:<status>  iso:merge-ready|conflict|missing…  label:<name>  harness:<id>  model:<part>",
+    "  parent:<id>  id:<prefix>  since:30m|6h|3d|2w|<date>  text:\"words in one message\"  in:all  before:<cursor>",
+    "Archived sessions are left out unless asked (is:archived, in:all).",
+    "Examples: polyth ls is:isolated is:top · polyth find is:failed since:2d · polyth ls label:bug text:\"rate limit\"",
+  ].join("\n"),
   flags: [
     { name: "project", short: "p", value: true, description: "Project id, name or path (default: the one containing this directory)" },
     { name: "all", short: "a", description: "Every project" },
@@ -43,18 +60,30 @@ export const sessions: Command = {
       if (str(args, "project")) throw error;
       return undefined; // Outside any project: show everything.
     });
+    // Filters make a finder read; the flags join its line so they keep
+    // their meaning there.
+    const find = args.positionals.length
+      ? [
+        ...args.positionals,
+        ...(bool(args, "archived") ? ["is:archived"] : []),
+        ...(bool(args, "attention") ? ["is:attention"] : []),
+        ...(str(args, "query") ? [str(args, "query")!] : []),
+      ].join(" ")
+      : undefined;
     const page = await summaries(client, {
       ...(project ? { projectId: project.id } : {}),
       limit: int(args, "limit", 20, 1, 200),
-      archived: bool(args, "archived"),
-      attentionOnly: bool(args, "attention"),
-      ...(str(args, "query") ? { query: str(args, "query")! } : {}),
+      ...(find !== undefined ? { find } : {
+        archived: bool(args, "archived"),
+        attentionOnly: bool(args, "attention"),
+        ...(str(args, "query") ? { query: str(args, "query")! } : {}),
+      }),
     });
-    if (ctx.o.json) { ctx.o.data(page.sessions); return; }
+    if (ctx.o.json) { ctx.o.data(find !== undefined ? { sessions: page.sessions, found: page.found ?? {}, next: page.next ?? null } : page.sessions); return; }
     const o = ctx.o;
     if (!page.sessions.length) { o.err("No sessions."); return; }
     const names = new Map(projects.map((p) => [p.id, p.name]));
-    table(o, project ? ["ID", "STATUS", "UPDATED", "", "TITLE"] : ["ID", "STATUS", "UPDATED", "", "PROJECT", "TITLE"],
+    table(o, [...(project ? ["ID", "STATUS", "UPDATED", "", "TITLE"] : ["ID", "STATUS", "UPDATED", "", "PROJECT", "TITLE"]), ...(find !== undefined ? [""] : [])],
       page.sessions.map((s) => [
         style.dim(o.color, s.id.slice(0, 8)),
         statusColor(o, s.status),
@@ -62,7 +91,9 @@ export const sessions: Command = {
         attentionBadge(o, s),
         ...(project ? [] : [names.get(s.projectId) ?? s.projectId.slice(0, 8)]),
         s.title ?? style.dim(o.color, "(untitled)"),
+        ...(find !== undefined ? [foundTags(o, s, page.found?.[s.id])] : []),
       ]));
+    if (find !== undefined && page.next) o.err(style.dim(o.color, `more: add before:${page.next.updatedAt}~${page.next.id}`));
   },
 };
 

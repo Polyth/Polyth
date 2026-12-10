@@ -24,7 +24,7 @@ import {
   type SessionCreationSharing,
   type SessionStartRequest,
 } from "@polyth/contracts";
-import { SESSION_FOLDER_ID_MAX, type ProjectService } from "@polyth/contracts";
+import { SESSION_FOLDER_ID_MAX, parseSessionFind, sessionFindSummaryQuery, type ProjectService } from "@polyth/contracts";
 import type { CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { REPOSITORY_SCOPE_ID_MAX } from "@polyth/contracts/workspace";
 import { validateStartRequest, type RuntimePool } from "./sessions.ts";
@@ -931,6 +931,12 @@ async function dispatchHttp(
         if (folderIdParam !== null && (!folderIdParam || folderIdParam.length > SESSION_FOLDER_ID_MAX || !/^[^\u0000-\u001f]+$/.test(folderIdParam))) {
           throw Object.assign(new Error("invalid summary folder"), { code: "invalid-input" });
         }
+        // `find`: one finder line (`polyth ls is:failed label:bug`); what it
+        // names wins over the plain parameters it overlaps.
+        const findParam = url.searchParams.get("find");
+        const parsedFind = findParam === null ? undefined : parseSessionFind(findParam);
+        if (parsedFind && !parsedFind.ok) throw Object.assign(new Error(parsedFind.error), { code: "invalid-input" });
+        const finder = parsedFind?.ok ? sessionFindSummaryQuery(parsedFind.query) : {};
         const readSummaries = () => summaries({
           projectId: projectIdParam,
           ...repositoryFilter,
@@ -945,6 +951,7 @@ async function dispatchHttp(
           ...(url.searchParams.get("pinned") === "true" ? { pinned: true } : {}),
           ...(url.searchParams.has("fromTime") ? { fromTime: Number(url.searchParams.get("fromTime")) } : {}),
           ...(url.searchParams.has("toTime") ? { toTime: Number(url.searchParams.get("toTime")) } : {}),
+          ...finder,
         });
         const changed = (current: Awaited<ReturnType<typeof readSummaries>>) =>
           updatedAfter === undefined || current.sessions.some((session) => session.updatedAt > updatedAfter);

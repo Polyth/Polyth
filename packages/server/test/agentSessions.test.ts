@@ -384,6 +384,36 @@ test("agent inventory discovers projects and recent cross-project session activi
   }
 });
 
+test("agent finder answers one text line per chat from a finder line", async () => {
+  const app = await makeApp();
+  try {
+    const broken = await app.sessions.create({ projectId: "p1", title: "Broken run" });
+    await app.sessions.send(broken.id, { text: "investigate" });
+    await settle();
+    app.runtime.emit(broken.id, { type: "turn/stopped", reason: "error", error: "runtime failed" });
+    await settle();
+    await app.sessions.create({ projectId: "p1", title: "Quiet chat" });
+    const archived = await app.sessions.create({ projectId: "p2", title: "Old work" });
+    await app.sessions.archive(archived.id);
+
+    const failed = await jsonFetch<string>(app.base, `/api/agent/sessions/find?query=${encodeURIComponent("is:failed")}`);
+    assert.equal(failed.status, 200);
+    const [head, ...rows] = failed.body.split("\n");
+    assert.equal(head, "1 chat in this Space");
+    assert.match(rows[0]!, new RegExp(`^${broken.id} · failed · \\d+m · Broken run · @One · error: runtime failed$`));
+
+    // Archived chats only when asked; a project narrows the read and the head names it.
+    assert.match((await jsonFetch<string>(app.base, "/api/agent/sessions/find?projectId=p2")).body, /^No chats match in /);
+    const all = await jsonFetch<string>(app.base, "/api/agent/sessions/find?projectId=p2&query=in:all");
+    assert.match(all.body, new RegExp(`^1 chat in .*\\n${archived.id} · archived · `));
+
+    const refused = await jsonFetch<{ error?: string }>(app.base, "/api/agent/sessions/find?query=is:sleepy");
+    assert.equal(refused.status, 400);
+  } finally {
+    await app.close();
+  }
+});
+
 test("agent detail exposes messages, paged events, state, errors, and runtime diagnostics", async () => {
   const app = await makeApp();
   try {

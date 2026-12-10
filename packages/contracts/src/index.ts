@@ -9,6 +9,8 @@ export type { CompactionMode, CompactionPreference } from "./compactionPolicy.ts
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [k: string]: JsonValue };
 export { readErrorDiagnostics, type ErrorDiagnostics } from "./errorDiagnostics.ts";
+import type { SessionFindFilter, SessionFoundFacts } from "./sessionFind.ts";
+export { keepFound, parseSessionFind, sessionFindCursor, sessionFindSummaryQuery, sessionFindText, sessionFoundLine, type ParsedSessionFind, type SessionFindFilter, type SessionFindParse, type SessionFoundFacts } from "./sessionFind.ts";
 export type JsonObject = { [k: string]: JsonValue };
 
 export interface Disposable { dispose(): void | Promise<void> }
@@ -4025,10 +4027,15 @@ export interface SessionSummaryQuery {
    *  which the route reads from the gateway-scoped project. A subset listing
    *  every one of them is the whole Project and does not match. */
   projectRepositoryIds?: readonly string[];
+  /** Finder narrowing (`parseSessionFind`). A read with it also answers
+   *  `SessionSummaryPage.found`. */
+  find?: SessionFindFilter;
 }
 
 export interface SessionSummaryPage {
   sessions: SessionProjection[];
+  /** Finder reads only: isolation state, label names and last error by id. */
+  found?: Record<string, SessionFoundFacts>;
   next?: { updatedAt: number; id: string };
   complete: boolean;
   /** Space-scoped catalog revision at this page read. Pages are not a deletion snapshot. */

@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { installWorkspaceReferences, projectionUsesWorkspace, workspaceReferences } from "./workspaceReferences.ts";
 
-import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson } from "@polyth/contracts";
+import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_START_FAILED_EVENT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson } from "@polyth/contracts";
 import { withImmediateTransaction, type SyncOnly } from "./syncTransaction.ts";
 import { REPOSITORY_SCOPE_ID_MAX, sessionRepositoryScope, type SessionRepositoryScope, type SessionWorkspace } from "@polyth/contracts/workspace";
 import type {
@@ -25,6 +25,7 @@ import type {
   EventPage,
   SessionSummaryQuery,
   SessionSummaryPage,
+  SessionFoundFacts,
   JsonObject,
   ModelMessage,
   MutationOutcome,
@@ -162,6 +163,19 @@ export function toFtsMatchQuery(raw: string): string {
 }
 
 const SNIPPET_MAX_CHARS = 160;
+/** Statuses of a chat whose work is under way; any other is at rest. */
+const BUSY_SESSION_STATUSES: ReadonlySet<string> = new Set(["working", "reconciling", "waiting", "epoch-pending"]);
+/** 1 when a projection row failed, or rests after a turn (or a start) that
+ *  ended in an error; 0 otherwise. The newest stop is found walking the
+ *  session's log back from its end, so it reads few rows. */
+const ERRORED_SESSION_SQL = `json_extract(data, '$.status') = 'failed' OR (json_extract(data, '$.status') NOT IN (${[...BUSY_SESSION_STATUSES].map((status) => `'${status}'`).join(", ")})
+  AND COALESCE((SELECT e.type = '${SESSION_START_FAILED_EVENT}' OR json_extract(e.data, '$.reason') = 'error' FROM events e
+    WHERE e.session_id = projections.session_id AND e.type IN ('turn/stopped', '${SESSION_START_FAILED_EVENT}') ORDER BY e.seq DESC LIMIT 1), 0) = 1)`;
+/** One line of at most 160 characters. */
+const shortError = (error: string): string => {
+  const line = error.replace(/\s+/g, " ").trim();
+  return line.length > 160 ? `${line.slice(0, 159)}…` : line;
+};
 const SNIPPET_OPEN = "\u0001";
 const SNIPPET_CLOSE = "\u0002";
 
@@ -3212,10 +3226,69 @@ export function createStore(dbPath: string): Store {
         conditions.push("json_extract(data, '$.pinned') IS NOT NULL");
       }
     }
+    const find = input.find;
+    let labelNames: Map<string, string> | undefined;
+    if (find) {
+      const placeholders = (values: readonly unknown[]): string => values.map(() => "?").join(", ");
+      const status = "json_extract(data, '$.status')";
+      if (find.statuses?.length) { conditions.push(`${status} IN (${placeholders(find.statuses)})`); args.push(...find.statuses); }
+      if (find.notStatuses?.length) { conditions.push(`${status} NOT IN (${placeholders(find.notStatuses)})`); args.push(...find.notStatuses); }
+      if (find.topLevel !== undefined) conditions.push(`json_extract(data, '$.parentId') IS ${find.topLevel ? "" : "NOT "}NULL`);
+      if (find.parentId !== undefined) { conditions.push("json_extract(data, '$.parentId') = ?"); args.push(find.parentId); }
+      if (find.isolated !== undefined) conditions.push(`json_extract(data, '$.isolation') IS ${find.isolated ? "NOT " : ""}NULL`);
+      if (find.isolationStates?.length) { conditions.push(`json_extract(data, '$.isolation.state') IN (${placeholders(find.isolationStates)})`); args.push(...find.isolationStates); }
+      if (find.paused !== undefined) conditions.push(`json_extract(data, '$.paused') IS ${find.paused ? "NOT " : ""}NULL`);
+      if (find.harness !== undefined) {
+        conditions.push("(json_extract(data, '$.resolvedHarnessId') = ? OR json_extract(data, '$.harness.harnessId') = ?)");
+        args.push(find.harness, find.harness);
+      }
+      if (find.model !== undefined) {
+        conditions.push("instr(lower(COALESCE(json_extract(data, '$.model.providerID'), '') || '/' || COALESCE(json_extract(data, '$.model.modelID'), '')), ?) > 0");
+        args.push(find.model.toLowerCase());
+      }
+      if (find.idPrefix !== undefined) { conditions.push("lower(substr(session_id, 1, ?)) = ?"); args.push(find.idPrefix.length, find.idPrefix.toLowerCase()); }
+      if (find.unpinned) {
+        // The negation of the `pinned` rule above, for the same reader.
+        if (input.personId !== undefined) {
+          conditions.push(`NOT COALESCE(
+            (SELECT p.pin_position >= 0 FROM session_person_state p WHERE p.session_id = projections.session_id AND p.user_id = ? AND p.pin_position IS NOT NULL),
+            json_extract(data, '$.pinned') IS NOT NULL)`);
+          args.push(input.personId);
+        } else {
+          conditions.push("json_extract(data, '$.pinned') IS NULL");
+        }
+      }
+      // This Space's labels name the found rows' labels too. Names fold in
+      // JS (SQLite's lower() is ASCII-only); a name no label carries matches
+      // nothing.
+      labelNames = new Map((prep("SELECT id, name FROM labels WHERE COALESCE(space_id, '') = ?").all(input.spaceId ?? "") as Array<{ id: string; name: string }>)
+        .map((label) => [label.id, label.name]));
+      for (const wanted of find.labels ?? []) {
+        const folded = wanted.toLowerCase();
+        const ids = [...labelNames].filter(([, name]) => name.toLowerCase() === folded).map(([id]) => id);
+        conditions.push(ids.length ? `EXISTS(SELECT 1 FROM json_each(projections.data, '$.labelIds') j WHERE j.value IN (${placeholders(ids)}))` : "0");
+        args.push(...ids);
+      }
+      if (find.errored !== undefined) { conditions.push(`(${ERRORED_SESSION_SQL}) = ?`); args.push(find.errored ? 1 : 0); }
+      if (find.text) {
+        const match = toFtsMatchQuery(find.text.slice(0, 200));
+        // Every word in one indexed message of the chat.
+        if (match) { conditions.push("session_id IN (SELECT f.session_id FROM events_fts f WHERE events_fts MATCH ?)"); args.push(match); }
+      }
+    }
     const limit = Math.min(input.railStatus ? RAIL_STATUS_LIMIT_MAX : 100, Math.max(1, Number.isSafeInteger(input.limit) ? input.limit! : 50));
-    const sql = `SELECT json_object('isolationSummary', json_extract(data, '$.isolation.kind'), ${fields.map((key) => `'${key}', json_extract(data, '$.${key}')`).join(",")}) AS summary, substr(json_extract(data, '$.draft'), 1, 4096) AS draft, json_extract(data, '$.workspace') AS workspace FROM projections
+    const sql = `SELECT json_object('isolationSummary', json_extract(data, '$.isolation.kind'), ${fields.map((key) => `'${key}', json_extract(data, '$.${key}')`).join(",")}) AS summary, substr(json_extract(data, '$.draft'), 1, 4096) AS draft, json_extract(data, '$.workspace') AS workspace${find ? ", json_extract(data, '$.isolation.state') AS isolation" : ""} FROM projections
       WHERE ${conditions.join(" AND ")} ORDER BY CAST(json_extract(data, '$.updatedAt') AS INTEGER) DESC, session_id DESC LIMIT ?`;
-    const rows = prepShaped(sql).all(...args, limit + 1) as Array<{ summary: string; draft: string | null; workspace: string | null }>;
+    type SummaryRow = { summary: string; draft: string | null; workspace: string | null; isolation?: string | null };
+    let rows: SummaryRow[];
+    try {
+      rows = prepShaped(sql).all(...args, limit + 1) as SummaryRow[];
+    } catch (error) {
+      // As in searchMessages: a MATCH only a tokenizer edge case could break
+      // finds nothing rather than failing the read.
+      if (!find?.text || !(error instanceof Error && /fts5/i.test(error.message))) throw error;
+      rows = [];
+    }
     const sessions = rows.slice(0, limit).map((row) => {
       const draftPreview = sessionDraftPreview(row.draft);
       const repositoryScope = summaryRepositoryScope(row.workspace);
@@ -3228,7 +3301,31 @@ export function createStore(dbPath: string): Store {
     const last = sessions.at(-1);
     return Promise.resolve({ sessions, revision, complete: rows.length <= limit,
       ...(rows.length > limit && last ? { next: { updatedAt: last.updatedAt, id: last.id } } : {}),
+      ...(find ? { found: foundFacts(sessions, rows, labelNames ?? new Map()) } : {}),
     });
+  }
+
+  /** What a finder row shows beyond the summary: isolation state, label
+   *  names and the error its last turn (or start) ended with. */
+  function foundFacts(sessions: readonly SessionProjection[], rows: readonly { isolation?: string | null }[], labelNames: ReadonlyMap<string, string>): Record<string, SessionFoundFacts> {
+    const lastStop = prep(`SELECT type, data FROM events WHERE session_id = ? AND type IN ('turn/stopped', '${SESSION_START_FAILED_EVENT}') ORDER BY seq DESC LIMIT 1`);
+    const found: Record<string, SessionFoundFacts> = {};
+    sessions.forEach((session, index) => {
+      const facts: SessionFoundFacts = {};
+      const isolation = rows[index]?.isolation;
+      if (isolation) facts.isolation = isolation;
+      const labels = (session.labelIds ?? []).flatMap((id) => labelNames.get(id) ?? []);
+      if (labels.length) facts.labels = labels;
+      if (!BUSY_SESSION_STATUSES.has(session.status)) {
+        const stop = lastStop.get(session.id) as { type: string; data: string } | undefined;
+        const data = stop ? JSON.parse(stop.data) as { reason?: string; error?: string; code?: string; message?: string } : undefined;
+        const error = stop?.type === SESSION_START_FAILED_EVENT ? data?.message ?? data?.code
+          : data?.reason === "error" ? data.error ?? data.code ?? "error" : undefined;
+        if (error) facts.error = shortError(error);
+      }
+      if (Object.keys(facts).length) found[session.id] = facts;
+    });
+    return found;
   }
 
   function exportJsonl(sessionId: string): Promise<string> {

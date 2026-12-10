@@ -10,6 +10,8 @@ import type {
   ProjectService,
   SessionProjection,
   SessionService,
+  SessionSummaryPage,
+  SessionSummaryQuery,
   SpaceContext,
   ToolExecutionContext,
   UserTurnInput,
@@ -1283,6 +1285,7 @@ const readingHost = (
     watches?: ServerSessionWatchDto[];
     isolated?: DelegatedIsolationDto[];
     withdrawObserved?: (input: { sourceSessionId: string; targetSessionId: string; throughSeq: number }) => Promise<number>;
+    summaries?: (query: SessionSummaryQuery) => Promise<SessionSummaryPage>;
   } = {},
 ) => {
   const project: Project = { id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 };
@@ -1315,6 +1318,7 @@ const readingHost = (
         },
         async events() { return events; },
         ...(extras.debug ? { async debug() { return extras.debug; } } : {}),
+        ...(extras.summaries ? { summaries: extras.summaries } : {}),
       } as unknown as SessionService,
     }),
   } as unknown as ServerPackageHost;
@@ -1545,6 +1549,35 @@ test("session.list keeps to a limit and lists one chat per line", async () => {
   const emptyList = JSON.parse((await none.execute({ action: "session.list" }, toolContext)).output) as ListOutput;
   assert.deepEqual([emptyList.sessions, emptyList.total, emptyList.returned], [[], 0, 0]);
   await none.registration.dispose();
+  await registration.dispose();
+});
+
+test("session.find reads one finder line through summaries and answers one line per chat", async () => {
+  const reads: SessionSummaryQuery[] = [];
+  const now = Date.now();
+  const { execute, registration } = readingHost([], [], {
+    async summaries(query) {
+      reads.push(query);
+      return {
+        sessions: [
+          { ...projection("iso"), title: "Isolated work", updatedAt: now - 2 * 3_600_000, parentId: "caller" },
+          { ...projection("elsewhere", "p2") },
+        ],
+        found: { iso: { isolation: "merge-ready", labels: ["bug"], error: "rate limited" }, elsewhere: { error: "leak" } },
+        next: { updatedAt: 5, id: "iso" },
+        complete: false,
+        revision: 1,
+      };
+    },
+  });
+  const { output, metadata } = await execute({ action: "session.find", parameters: { query: "is:isolated parent:me auth", limit: 5 } }, toolContext);
+  assert.deepEqual(reads[0], {
+    find: { isolated: true, parentId: "caller" }, query: "auth", archived: false, projectId: "p1", limit: 5,
+  });
+  // Rows of another project never print, even when a summaries read returns them.
+  assert.equal(output, "1 chat in Current · more: add before:5~iso\niso · idle · 2h · Isolated work · sub · iso:merge-ready · #bug · error: rate limited");
+  assert.equal(metadata?.returned, 1);
+  await assert.rejects(execute({ action: "session.find", parameters: { query: "is:sleepy" } }, toolContext), { code: "invalid-input", message: /unknown is:sleepy/ });
   await registration.dispose();
 });
 

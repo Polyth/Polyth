@@ -1,4 +1,5 @@
 import {
+  keepFound,
   RAIL_STATUS_LIMIT_MAX,
   sessionAccessAtLeast,
   type SessionAccessLevel,
@@ -137,18 +138,20 @@ export function accessControlledSessionService(ctx: SpaceContext, base: SessionS
         const sessions: SessionProjection[] = [];
         let cursor = query.cursor;
         let page: SessionSummaryPage | undefined;
+        let found: SessionSummaryPage["found"];
         for (let round = 0; round < SUMMARY_FILL_PAGES; round += 1) {
           page = await base.summaries!({ ...query, limit, ...(cursor ? { cursor } : {}) });
           sessions.push(...mine(page.sessions));
+          if (page.found) found = { ...found, ...page.found };
           if (sessions.length >= limit || page.complete || !page.next) break;
           cursor = page.next;
         }
         if (sessions.length > limit) {
           const kept = sessions.slice(0, limit);
           const last = kept.at(-1)!;
-          return { sessions: kept, revision: page!.revision, complete: false, next: { updatedAt: last.updatedAt, id: last.id } };
+          return { sessions: kept, revision: page!.revision, complete: false, next: { updatedAt: last.updatedAt, id: last.id }, ...keepFound(found, kept) };
         }
-        return { ...page!, sessions };
+        return { ...page!, sessions, ...keepFound(found, sessions) };
       }
     : undefined;
 

@@ -823,6 +823,11 @@ text with a line per candidate. `session.messages`
 also narrows what it returns (`query`, `beforeSeq`, `afterSeq`, `limit`) and
 counts the matching messages older and newer than the page; `session.list` takes
 `limit` for the most recently updated chats and reports the total.
+`session.find` returns text, one line per chat (`sessionFindText` in
+`packages/contracts/src/sessionFind.ts`): it reads a finder line
+(`parameters.query`, the syntax `polyth ls` takes) through the paged summaries
+index, so it never loads the whole project, and a head line names the
+`before:` cursor that continues it.
 
 The cache is process memory only and never a persistence boundary. Entries are
 keyed by the bridge-resolved Polyth session, so a URI resolves only for that

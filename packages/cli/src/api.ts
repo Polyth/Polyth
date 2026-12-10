@@ -45,8 +45,12 @@ interface ReplayPage {
   complete: boolean;
 }
 
+/** Finder reads only (`find`): what a row knows beyond its summary. */
+export interface FoundFacts { isolation?: string; labels?: string[]; error?: string }
+
 interface SummaryPage {
   sessions: SessionSummary[];
+  found?: Record<string, FoundFacts>;
   next?: { updatedAt: number; id: string };
   complete: boolean;
   revision: number;
@@ -97,6 +101,8 @@ export async function resolveProject(client: Client, wanted: string | undefined,
 
 export async function summaries(client: Client, query: {
   projectId?: string; limit?: number; archived?: boolean; attentionOnly?: boolean; query?: string;
+  /** One finder line (`is:failed label:bug auth`); the server parses it. */
+  find?: string;
   waitMs?: number; updatedAfter?: number;
 } = {}, signal?: AbortSignal): Promise<SummaryPage> {
   return client.get<SummaryPage>("/api/sessions/summaries", {
@@ -106,6 +112,7 @@ export async function summaries(client: Client, query: {
       ...(query.archived !== undefined ? { archived: query.archived } : {}),
       ...(query.attentionOnly ? { attentionOnly: true } : {}),
       ...(query.query ? { query: query.query } : {}),
+      ...(query.find !== undefined ? { find: query.find } : {}),
       ...(query.waitMs ? { waitMs: query.waitMs, updatedAfter: query.updatedAfter ?? 0 } : {}),
     },
     ...(signal ? { signal } : {}),

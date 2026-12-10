@@ -21,6 +21,7 @@ import {
   type SessionService,
   type SpaceContext,
 } from "@polyth/contracts";
+import { keepFound } from "@polyth/contracts";
 import type { HarnessAccess, HarnessActor } from "./accountPermissions.ts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
 
@@ -213,7 +214,8 @@ export function limitedSessionService(
       if (!limits?.projects) return summaries(input);
       if (input.projectId && !accountMayUseProject(limits, input.projectId)) throw notFound();
       const page = await summaries(input);
-      return { ...page, sessions: page.sessions.filter((session) => accountMayUseProject(limits, session.projectId)) };
+      const sessions = page.sessions.filter((session) => accountMayUseProject(limits, session.projectId));
+      return { ...page, sessions, ...keepFound(page.found, sessions) };
     };
   }
   return limited;

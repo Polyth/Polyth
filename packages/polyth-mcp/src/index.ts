@@ -71,6 +71,7 @@ export const ACTIONS: Record<string, Action> = {
   "backend.list": action("sessions", "List backend sessions available to import.", "GET", (i) => `/api/agent/backend-sessions${query(i, ["projectId"])}`),
   "backend.import": action("sessions", "Import selected backend sessions.", "POST", () => "/api/agent/backend-sessions/import"),
   "session.list": action("sessions", "List sessions across projects with filters and recent events.", "GET", (i) => `/api/agent/sessions${query(i, ["projectId", "status", "archived", "limit", "offset", "recentEvents", "updatedAfter"])}`),
+  "session.find": action("sessions", "Find chats with one line in query, one text line per chat, newest first: words match title, branch or worktree; filters is:working|waiting|idle|done|failed|archived|pinned|isolated|paused|attention|top|child (negate with -is:), iso:<state>, label:<name>, harness:<id>, model:<part>, parent:<id>, id:<prefix>, since:3d, text:\"words in one message\", in:all. Optional projectId, limit (default 20).", "GET", (i) => `/api/agent/sessions/find${query(i, ["query", "projectId", "limit"])}`),
   "session.create": {
     group: "sessions",
     description: "Create a session and optionally send its first message. A concise human-readable title is required.",

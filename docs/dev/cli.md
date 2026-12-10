@@ -99,6 +99,18 @@ socket; Desktop manages its own server, except `polyth --target desktop server
 break-glass [inspect]`, which runs the reset bundled in the app with Polyth
 quit), `completion bash|zsh|fish`.
 
+`polyth sessions` (`ls`, `find`) takes a finder line: plain words match a
+title, branch or worktree path, and `key:value` filters narrow by state —
+`is:working|waiting|idle|done|failed|archived|pinned|isolated|paused|attention|top|child`
+(negated with `-is:`), `status:`, `iso:<isolation state>`, `label:<name>`,
+`harness:`, `model:<part>`, `parent:<id>`, `id:<prefix>`, `since:3d`,
+`text:"words in one message"`, `in:all`, `before:<cursor>`. `is:failed` means
+failed, or at rest after a turn or start that ended in an error; archived chats
+are left out unless asked. Rows then show isolation state, labels and the last
+error. The one parser is `parseSessionFind` (`packages/contracts/src/sessionFind.ts`),
+shared with the agent `polyth` tool's `session.find` and polyth-mcp's
+`session.find`; markers stay with `polyth_session_markers`.
+
 Projects resolve by id, name or path, defaulting to the project that contains
 the working directory. Sessions resolve by full id, a unique ≥ 4-character
 prefix among recent sessions, or `last`.
@@ -130,6 +142,10 @@ from any principal the server allows.
 ## Server additions used by the CLI
 
 - `GET /api/cli/whoami` — principal kind, account, Space, deployment, grants.
+- `GET /api/sessions/summaries?find=<line>` — finder read: the store filters
+  in SQL and the page adds `found` (isolation state, label names, last error)
+  for the rows the reader keeps. `GET /api/agent/sessions/find?query=` answers
+  the same read as one text line per chat (polyth-mcp).
 - Long-poll: `GET /api/sessions/:id/events/forward?afterSeq=N&waitMs=…` and
   `GET /api/sessions/summaries?…&waitMs=…&updatedAfter=T` (max 30 s). Wake-ups
   (`sessionEventWaiters.ts`) are hints registered *before* the read and only

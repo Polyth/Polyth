@@ -18,7 +18,7 @@ import type {
   SpaceContext,
   WorkspaceMutationScope,
 } from "@polyth/contracts";
-import { roleAtLeast } from "@polyth/contracts";
+import { keepFound, roleAtLeast } from "@polyth/contracts";
 import { runWithSecureSafeSpace, secretSavePartition } from "@polyth/credential-vault";
 import { sessionsForActor } from "./accountGuardrails.ts";
 import { limitedProjectsForActor, limitedSessionsForActor } from "./accountLimits.ts";
@@ -251,7 +251,8 @@ function scopeSessions(
       if (input.projectId) guard.assertProject(ctx, input.projectId);
       const { personId: _callerPerson, ...query } = input;
       const page = await base.summaries!({ ...query, spaceId: ctx.spaceId, ...(personScope ? { personId: personScope.userId } : {}) });
-      return { ...page, sessions: mine(page.sessions) };
+      const sessions = mine(page.sessions);
+      return { ...page, sessions, ...keepFound(page.found, sessions) };
     }) } : {}),
     async create(input, admission) {
       const project = await projects.get(input.projectId);

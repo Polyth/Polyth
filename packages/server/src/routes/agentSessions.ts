@@ -23,6 +23,7 @@ import {
   sessionDebugObservability,
   sessionDebugRecentErrors,
 } from "@polyth/session";
+import { parseSessionFind, sessionFindSummaryQuery, sessionFindText } from "@polyth/contracts";
 import type { SpaceServicesFor } from "../spaceScope.ts";
 import { parseTurnCommand } from "../turnCommand.ts";
 
@@ -453,6 +454,24 @@ export function agentSessionRoutes(deps: AgentSessionRouteDeps): RouteHandler {
     if (path === "/api/agent/projects" && method === "GET") {
       const [projectRows, sessionRows] = await Promise.all([projects.list(), sessions.list()]);
       json(200, { projects: projectInventory(projectRows, sessionRows) });
+      return true;
+    }
+
+    // One finder line in, one text line per chat out (polyth-mcp `session.find`).
+    if (path === "/api/agent/sessions/find" && method === "GET") {
+      const parsed = parseSessionFind(url.searchParams.get("query") ?? "");
+      if (!parsed.ok) return invalid(parsed.error);
+      if (!sessions.summaries) return unsupported("session summaries unavailable");
+      const projectId = url.searchParams.get("projectId") || undefined;
+      const project = projectId ? await projects.get(projectId) : undefined;
+      if (projectId && !project) return invalid("projectId names no project in this Space");
+      const page = await sessions.summaries({
+        ...sessionFindSummaryQuery(parsed.query),
+        ...(projectId ? { projectId } : {}),
+        limit: integerQuery(url, "limit", 20, 1, 100),
+      });
+      const names = project ? undefined : new Map((await projects.list()).map((row) => [row.id, row.name]));
+      json(200, sessionFindText(page, project ? `in ${project.name}` : "in this Space", names ? { projects: names } : {}));
       return true;
     }
 
