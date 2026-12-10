@@ -326,6 +326,8 @@ export const zhCN: AppMessages = {
   "composer.discovery.mentionFileOrChat": "提及文件或聊天…",
   "composer.discovery.noCommandsAvailable": "无可用命令。",
   "composer.discovery.noCommandsMatch": "没有与“{query}”匹配的命令。",
+  "composer.discovery.modes": "模式",
+  "composer.discovery.mode": "模式",
   "composer.hostPath.file": "文件",
   "composer.hostPath.folder": "文件夹",
   "composer.discovery.noProjectFilesMatch": "没有与“{query}”匹配的项目文件。",

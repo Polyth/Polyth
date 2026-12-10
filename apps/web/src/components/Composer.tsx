@@ -159,6 +159,7 @@ import {
   type AutocompleteOption,
   type CatalogState,
   type ComposerCommand,
+  type SlashModeSource,
   type InsertPlan,
   type ModelAbsenceGate,
   attachmentNote,
@@ -208,7 +209,7 @@ import {
   collectComposerSessionStartExtensions,
   subscribeComposerContributions,
 } from "../composer/contributions.ts";
-import { detectModeTrigger, isModeLeaveKey, modeText } from "../composer/modes.ts";
+import { detectModeTrigger, isModeLeaveKey, modeText, sendModeTrigger, slashModeName, typedModeTrigger } from "../composer/modes.ts";
 import "../composer/composerModes.css";
 import { announce } from "./a11y/live.tsx";
 import { successFeedback, tapFeedback } from "../haptics.ts";
@@ -1460,6 +1461,23 @@ function ComposerBody({
   activeModeRef.current = activeMode;
   const modeTriggerSourcesRef = useRef<() => ComposerMode[]>(() => []);
   modeTriggerSourcesRef.current = () => registeredModes.filter((mode) => mode.trigger && modeAvailable(mode));
+  // A slash trigger is a command too: the `/` menu lists the modes it could
+  // enter now (none while one is on), so a working `/btw` is never "no match".
+  const slashModeSources = (): SlashModeSource[] => {
+    if (activeModeIdRef.current) return [];
+    return modeTriggerSourcesRef.current().flatMap((mode) => {
+      const name = slashModeName(mode.trigger);
+      if (!name) return [];
+      const description = modeText(mode.description);
+      return [{
+        id: mode.id,
+        name,
+        label: modeText(mode.label),
+        ...(description ? { description } : {}),
+        ...(mode.icon ? { icon: mode.icon } : {}),
+      }];
+    });
+  };
   const activeModeLabel = activeMode ? modeText(activeMode.label) : "";
   const leaveMode = useCallback(() => {
     const leaving = activeModeIdRef.current;
@@ -3162,6 +3180,17 @@ function ComposerBody({
     // composing the last word. Commit it first: the sent text and the
     // composer clear must both see the final draft, not a deferred one.
     inputRef.current?.finishComposition();
+    // Send on a typed trigger ("/btw", or "which file? /btw") enters its mode
+    // the way a space after it does; the trigger never reaches the chat.
+    if (!activeModeRef.current && !queueEdit && !parkAsDraft && override === undefined && !restoringDraftRef.current) {
+      const input = inputRef.current;
+      const draft = input?.getText() ?? text;
+      const hit = sendModeTrigger(draft, input?.getSelection().end ?? draft.length, modeTriggerSourcesRef.current());
+      if (hit && enterModeRef.current(hit.modeId)) {
+        input?.replaceText(hit.text, { anchor: hit.caret });
+        return;
+      }
+    }
     // A composer mode takes the draft instead of the session: never queued,
     // steered, parked or blocked by the running turn.
     if (activeModeRef.current && !queueEdit) {
@@ -4167,6 +4196,15 @@ function ComposerBody({
     const h = inputRef.current;
     if (!h) return false;
     const cur = h.getText();
+    if (item.mode) {
+      // A mode is entered, not written: the typed `/bt…` and the space after it go.
+      if (!enterModeRef.current(item.mode.id)) return false;
+      selectedCommandRef.current = undefined;
+      const to = token.to + (cur[token.to] === " " ? 1 : 0);
+      h.replaceText(cur.slice(0, token.from) + cur.slice(to), { anchor: token.from });
+      h.focus();
+      return true;
+    }
     const r = completeToken(cur, token, item.value);
     if (item.person) addPersonMention(item.person);
     selectedCommandRef.current = token.kind === "command" ? item.command : undefined;
@@ -4181,7 +4219,7 @@ function ComposerBody({
   // ---- derived popup view (honest four-state projection) ----------------------
   const acView: AutocompleteViewState | null = (() => {
     if (!acToken) return null;
-    if (acToken.kind === "command") return commandAutocomplete(commandCatalog, acToken.value);
+    if (acToken.kind === "command") return commandAutocomplete(commandCatalog, acToken.value, slashModeSources());
     if (acToken.kind === "snippet") return snippetAutocomplete(snippetCatalog, acToken.value);
     if (acToken.kind === "path") {
       const query = hostPathQuery(acToken.path);
@@ -4211,6 +4249,7 @@ function ComposerBody({
   const renderAutocompleteOption = (item: AutocompleteOption, index: number) => {
     const selected = index === acSel;
     const presentation = item.presentation;
+    const modeIcon = presentation?.kind === "mode" ? item.mode?.icon?.() : null;
     const ItemIcon = presentation?.kind === "skill"
       ? AssistIcon
       : presentation?.kind === "settings"
@@ -4250,7 +4289,9 @@ function ComposerBody({
               {personInitials(item.label)}
             </span>
           )
-          : ItemIcon && <span className="ac-icon" aria-hidden="true"><ItemIcon size={16} strokeWidth={1.75} /></span>}
+          : modeIcon
+            ? <span className="ac-icon" aria-hidden="true">{modeIcon}</span>
+            : ItemIcon && <span className="ac-icon" aria-hidden="true"><ItemIcon size={16} strokeWidth={1.75} /></span>}
         <span className="ac-copy">
           <span className="ac-label">{item.label}</span>
           {(item.detail || item.argumentHint) && (
@@ -4533,9 +4574,19 @@ function ComposerBody({
       // A mode's trigger typed at the start of the draft ("/btw ") enters the
       // mode and leaves only the words after it. A restored draft never does.
       if (!activeModeIdRef.current && !restoringDraftRef.current && !queueEditRef.current) {
-        const hit = detectModeTrigger(val, modeTriggerSourcesRef.current());
+        const sources = modeTriggerSourcesRef.current();
+        const hit = detectModeTrigger(val, sources);
         if (hit && enterModeRef.current(hit.modeId)) {
           inputRef.current?.replaceText(hit.rest, { anchor: hit.rest.length });
+          return;
+        }
+        // Typed after text already in the draft ("which file? /btw "): the
+        // words around it stay as the mode's draft.
+        const typed = source === "user"
+          ? typedModeTrigger(before, val, inputRef.current?.getSelection().end ?? val.length, sources)
+          : null;
+        if (typed && enterModeRef.current(typed.modeId)) {
+          inputRef.current?.replaceText(typed.text, { anchor: typed.caret });
           return;
         }
       }

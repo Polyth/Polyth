@@ -326,6 +326,8 @@ export const ar: AppMessages = {
   "composer.discovery.mentionFileOrChat": "اذكر ملفًا أو محادثة…",
   "composer.discovery.noCommandsAvailable": "لا توجد أوامر متاحة.",
   "composer.discovery.noCommandsMatch": "لا توجد أوامر مطابقة \\\"{query}\\\".",
+  "composer.discovery.modes": "الأوضاع",
+  "composer.discovery.mode": "الوضع",
   "composer.hostPath.file": "ملف",
   "composer.hostPath.folder": "مجلد",
   "composer.discovery.noProjectFilesMatch": "لا توجد ملفات مشروع تطابق \"{query}\".",

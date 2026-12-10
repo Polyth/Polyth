@@ -154,3 +154,105 @@ test("a trigger enters the mode; Enter submits to it and never to the session, e
     api.saveDraft = originalSaveDraft;
   }
 });
+
+test("a slash trigger is a listed command: Enter on it, or after text already written, enters the mode and sends nothing", async () => {
+  const projectId = "mode-menu-project";
+  const sessionId = "mode-menu-session";
+  const originalFetch = globalThis.fetch;
+  const originalSendMessage = api.sendMessage;
+  const originalSaveDraft = api.saveDraft;
+  const agentSends: string[] = [];
+  api.sendMessage = (async (_id, body) => { agentSends.push(body.text); return { turnId: "t" }; }) as typeof api.sendMessage;
+  api.saveDraft = (async () => ({ draftUpdatedAt: 2 })) as typeof api.saveDraft;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    return json(url.includes("/queue") || url.includes("/api/files/search") || url.includes("/mention-candidates") ? [] : {});
+  }) as typeof fetch;
+
+  const unregister = registerComposerMode({
+    id: "side",
+    label: "On the side",
+    description: "A quick side question",
+    trigger: "/side",
+    isAvailable: (context) => context.sessionId !== null,
+    submit() {},
+  });
+
+  activateProject(projectId);
+  setModels([{ providerID: "test", modelID: "model", name: "Test model", connected: true }]);
+  seedSessionCache({
+    id: sessionId, projectId, title: "Idle chat", status: "idle" as const,
+    createdAt: 1, updatedAt: 1, draft: "", draftUpdatedAt: 1,
+  });
+  activateSession(sessionId);
+
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const input = () => host.querySelector<HTMLTextAreaElement>("textarea[data-composer-input]")!;
+  const chip = () => host.querySelector(".composer-mode-chip");
+  const type = async (value: string) => act(async () => {
+    input().value = value;
+    input().setSelectionRange(value.length, value.length);
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const key = async (name: string) => act(async () => {
+    input().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+  const leave = async () => {
+    await type("");
+    await key("Escape");
+    assert.equal(chip(), null);
+  };
+  try {
+    await act(async () => { root.render(createElement(Composer)); });
+
+    // The / menu lists the mode; Enter picks it.
+    await type("/sid");
+    const row = host.querySelector<HTMLElement>(".ac-item[data-kind='mode']");
+    assert.ok(row, "the mode is a row of the / menu");
+    assert.equal(row.querySelector(".ac-label")?.textContent, "/side");
+    assert.equal(row.querySelector(".ac-detail")?.textContent, "A quick side question");
+    assert.equal(row.getAttribute("aria-selected"), "true", "it is the first choice");
+    await key("Enter");
+    assert.ok(chip(), "Enter on the menu row enters the mode");
+    assert.equal(input().value, "");
+    assert.deepEqual(agentSends, []);
+    await leave();
+
+    // The menu closed: Enter on the typed trigger still enters, never sends.
+    await type("/side");
+    await key("Escape");
+    assert.equal(host.querySelector(".ac-item[data-kind='mode']"), null);
+    await key("Enter");
+    assert.ok(chip(), "Enter on a bare trigger enters the mode");
+    assert.equal(input().value, "");
+    assert.deepEqual(agentSends, [], "the trigger never reaches the chat");
+    await leave();
+
+    // Written first, the trigger after it, then Enter.
+    await type("which file?");
+    await type("which file? /side");
+    await key("Enter");
+    assert.ok(chip(), "a trigger after existing text enters on Enter");
+    assert.equal(input().value, "which file?", "the text already written stays as the mode's draft");
+    assert.deepEqual(agentSends, []);
+    await leave();
+
+    // Written first, the trigger after it, then a space.
+    await type("which file?");
+    await type("which file? /side");
+    await type("which file? /side ");
+    assert.ok(chip(), "a trigger after existing text enters on a space");
+    assert.equal(input().value, "which file? ");
+    assert.deepEqual(agentSends, []);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    unregister();
+    globalThis.fetch = originalFetch;
+    api.sendMessage = originalSendMessage;
+    api.saveDraft = originalSaveDraft;
+  }
+});

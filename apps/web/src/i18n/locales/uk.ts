@@ -326,6 +326,8 @@ export const uk: AppMessages = {
   "composer.discovery.mentionFileOrChat": "Згадати файл або чат…",
   "composer.discovery.noCommandsAvailable": "Немає доступних команд.",
   "composer.discovery.noCommandsMatch": "Немає команд, що відповідають запиту «{query}».",
+  "composer.discovery.modes": "Режими",
+  "composer.discovery.mode": "Режим",
   "composer.hostPath.file": "Файл",
   "composer.hostPath.folder": "Папка",
   "composer.discovery.noProjectFilesMatch": "Немає файлів проєкту, що відповідають запиту «{query}».",

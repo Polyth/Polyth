@@ -326,6 +326,8 @@ export const ptBR: AppMessages = {
   "composer.discovery.mentionFileOrChat": "Mencionar um arquivo ou chat…",
   "composer.discovery.noCommandsAvailable": "Comandos Disponíveis:",
   "composer.discovery.noCommandsMatch": "Nenhum comando corresponde a “{query}”.",
+  "composer.discovery.modes": "Modos",
+  "composer.discovery.mode": "Modo",
   "composer.hostPath.file": "Arquivo",
   "composer.hostPath.folder": "Pasta",
   "composer.discovery.noProjectFilesMatch": "Nenhum arquivo de projeto corresponde a \"{query}\".",

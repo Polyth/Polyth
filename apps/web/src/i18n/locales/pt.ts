@@ -326,6 +326,8 @@ export const pt: AppMessages = {
   "composer.discovery.mentionFileOrChat": "Mencionar um ficheiro ou chat…",
   "composer.discovery.noCommandsAvailable": "Sem comandos disponíveis.",
   "composer.discovery.noCommandsMatch": "Nenhum comando corresponde a “{query}”.",
+  "composer.discovery.modes": "Modos",
+  "composer.discovery.mode": "Modo",
   "composer.hostPath.file": "Ficheiro",
   "composer.hostPath.folder": "Pasta",
   "composer.discovery.noProjectFilesMatch": "Nenhum ficheiro de projeto corresponde a \"{query}\".",

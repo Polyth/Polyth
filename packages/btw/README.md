@@ -8,8 +8,10 @@ history.
 
 ## Using it
 
-- Type `/btw ` (trigger plus a space) at the very start of the composer, or
-  choose **Ask on the side** in the composer's Add menu. The composer enters
+- Type `/btw` and a space or Enter — at the start of the composer or after
+  text already written (that text stays as the question) — pick `/btw` in the
+  `/` menu, or choose **Ask on the side** in the composer's Add menu. The
+  composer enters
   the *By the way* mode: a chip at the start of the input, an accent-tinted
   card, the placeholder "Ask a side question — the agent keeps working" and an
   **Ask** button.

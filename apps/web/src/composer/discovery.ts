@@ -30,6 +30,7 @@ import { tr } from "../i18n/index.ts";
 import { promptHistoryShortcutLabel } from "./history.ts";
 import { accessLabel } from "../sessionSharing.ts";
 import { mentionTokenFor } from "../sessionPeople.ts";
+import type { ReactNode } from "react";
 
 // ---------------------------------------------------------------- catalogs
 
@@ -526,12 +527,12 @@ export function autocompleteOptionId(kind: "cmd" | "snip" | "file" | "person" | 
 
 export type ComposerCommand = CatalogCommand;
 
-type AutocompletePresentationKind = "command" | "skill" | "settings" | "person" | "chat" | "file";
+type AutocompletePresentationKind = "command" | "mode" | "skill" | "settings" | "person" | "chat" | "file";
 
 interface AutocompletePresentation {
   kind: AutocompletePresentationKind;
   kindLabel: string;
-  groupId: "people" | "people-outside" | "chats" | "project" | "space" | "personal" | "builtin" | "plugins" | "agent" | "customize" | "files";
+  groupId: "people" | "people-outside" | "chats" | "modes" | "project" | "space" | "personal" | "builtin" | "plugins" | "agent" | "customize" | "files";
   groupLabel: string;
   /** More specific provenance inside the group, such as OpenCode or a package id. */
   sourceLabel?: string;
@@ -548,6 +549,9 @@ export interface AutocompleteOption extends AutocompleteItem {
   person?: { userId: string; name: string; token: string; outside?: boolean };
   /** A chat picked from the chats group; its `value` is the message token. */
   chat?: { sessionId: string; title: string };
+  /** A composer mode picked from the `/` menu: the composer enters it and
+   *  drops the typed token instead of inserting text. */
+  mode?: { id: string; icon?: () => ReactNode };
 }
 
 interface AutocompleteGroup {
@@ -615,6 +619,7 @@ const COMMAND_GROUP_ORDER: Record<AutocompletePresentation["groupId"], number> =
   people: -2,
   "people-outside": -1,
   chats: -0.5,
+  modes: -0.25,
   project: 0,
   space: 1,
   personal: 2,
@@ -645,6 +650,7 @@ const groupLabel = (groupId: AutocompletePresentation["groupId"]): string => {
   if (groupId === "people") return tr("composer.people.group");
   if (groupId === "people-outside") return tr("composer.people.outsideGroup");
   if (groupId === "chats") return tr("composer.chats.group");
+  if (groupId === "modes") return tr("composer.discovery.modes");
   if (groupId === "files") return tr("composer.files");
   if (groupId === "project") return tr("mobile.sessioncontextbar.project");
   if (groupId === "space") return tr("spaces.title");
@@ -774,19 +780,62 @@ export function groupAutocompleteOptions(options: readonly AutocompleteOption[])
       - (COMMAND_GROUP_ORDER[right.id as keyof typeof COMMAND_GROUP_ORDER] ?? 99));
 }
 
+/** A composer mode whose trigger is a slash word (`/btw`): it lists in the
+ *  `/` menu beside the catalog, because typing it is a command too. */
+export interface SlashModeSource {
+  id: string;
+  /** The trigger without its slash. */
+  name: string;
+  label: string;
+  description?: string;
+  icon?: () => ReactNode;
+}
+
+function modeAutocompleteOptions(modes: readonly SlashModeSource[], query: string): AutocompleteOption[] {
+  const presentation: AutocompletePresentation = {
+    kind: "mode",
+    kindLabel: tr("composer.discovery.mode"),
+    groupId: "modes",
+    groupLabel: groupLabel("modes"),
+  };
+  return modes
+    .flatMap((mode) => {
+      const detail = mode.description?.trim() || mode.label;
+      const rank = matchRank(query, mode.name, [], [mode.label, detail, presentation.kindLabel]);
+      if (rank === null) return [];
+      return [{
+        label: `/${mode.name}`,
+        detail,
+        value: "",
+        id: autocompleteOptionId("cmd", `mode:${mode.id}`),
+        presentation,
+        mode: { id: mode.id, ...(mode.icon ? { icon: mode.icon } : {}) },
+        rank,
+      }];
+    })
+    .sort((left, right) => left.rank - right.rank || left.label.localeCompare(right.label))
+    .map(({ rank: _rank, ...option }) => option);
+}
+
 export function commandAutocomplete(
-  catalog: CatalogState<ComposerCommand>, query: string,
+  catalog: CatalogState<ComposerCommand>, query: string, slashModes: readonly SlashModeSource[] = [],
 ): AutocompleteViewState {
-  if (catalog.state === "loading") {
-    return { kind: "cmd", options: [], resultCount: 0, status: { text: tr("composer.discovery.loadingCommands") } };
-  }
   const normalized = query.trim().toLowerCase();
+  const modes = modeAutocompleteOptions(slashModes, normalized);
+  if (catalog.state === "loading") {
+    return { kind: "cmd", options: modes, resultCount: modes.length, status: { text: tr("composer.discovery.loadingCommands") } };
+  }
   const destinations = settingsDestinations(normalized);
   if (catalog.state === "unavailable") {
-    return { kind: "cmd", options: destinations, resultCount: 0, status: { text: tr("composer.discovery.commandsUnavailable") } };
+    return { kind: "cmd", options: [...modes, ...destinations], resultCount: modes.length, status: { text: tr("composer.discovery.commandsUnavailable") } };
   }
   if (catalog.state === "empty") {
-    return { kind: "cmd", options: destinations, resultCount: 0, status: { text: tr("composer.discovery.noCommandsAvailable") } };
+    return {
+      kind: "cmd",
+      options: [...modes, ...destinations],
+      resultCount: modes.length,
+      status: modes.length === 0 ? { text: tr("composer.discovery.noCommandsAvailable") } : null,
+    };
   }
   const options = catalog.items
     .flatMap((command) => {
@@ -825,9 +874,9 @@ export function commandAutocomplete(
     .map(({ rank: _rank, ...option }) => option);
   return {
     kind: "cmd",
-    options: [...options, ...destinations],
-    resultCount: options.length,
-    status: options.length === 0
+    options: [...modes, ...options, ...destinations],
+    resultCount: modes.length + options.length,
+    status: modes.length + options.length === 0
       ? { text: tr("composer.discovery.noCommandsMatch", { query }) }
       : null,
   };

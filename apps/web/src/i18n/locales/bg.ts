@@ -326,6 +326,8 @@ export const bg: AppMessages = {
   "composer.discovery.mentionFileOrChat": "Споменаване на файл или чат…",
   "composer.discovery.noCommandsAvailable": "Няма налични команди.",
   "composer.discovery.noCommandsMatch": "Няма съответстващи команди „{query}“.",
+  "composer.discovery.modes": "Режими",
+  "composer.discovery.mode": "Режим",
   "composer.hostPath.file": "Файл",
   "composer.hostPath.folder": "Папка",
   "composer.discovery.noProjectFilesMatch": "Няма файлове на проекта, които да съответстват на „{query}“.",

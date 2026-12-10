@@ -547,9 +547,16 @@ and `submitLabel`; Enter and Send call `mode.submit(context, trimmedText)`
 instead of the session. A mode submission is never queued, steered, parked as a
 draft or blocked by a running turn and never creates a session; the draft
 clears once `submit` resolves and stays (with a notice) when it throws, and the
-mode stays on for a follow-up. A mode is entered by typing its `trigger`
-followed by whitespace at the very start of the draft (the trigger is removed;
-a restored draft never enters), by an Add-menu item calling
+mode stays on for a follow-up. A mode is entered by its `trigger` as a word of
+its own, which is then removed and leaves the rest of the draft as the mode's
+draft: at the very start of the draft followed by whitespace (typed or pasted),
+typed after text already in the draft and followed by a space, or as the word
+at the caret or the draft's last word on Enter/Send, so `/btw` + Enter never
+reaches the chat. Inside a ``` fence or a `!` shell draft it is plain text, and
+a restored draft never enters. A slash trigger (`/name`) is also a row of the
+`/` menu, in its own *Modes* group first, with the mode's `description` (or
+label) and icon; picking it enters the mode instead of inserting text (none are
+listed while a mode is on). A mode is also entered by an Add-menu item calling
 `context.setMode(id)`, or by `host.composer.setMode(id, { sessionId })`, which
 asks that chat's mounted composer (`null` leaves). It is left by ×, Esc in an
 empty draft, Backspace at the start of an empty draft, or a session change.

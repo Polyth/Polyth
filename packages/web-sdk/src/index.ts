@@ -1098,9 +1098,13 @@ export interface ComposerMode {
   id: string;
   /** Chip label; resolved on every render so a locale switch stays live. */
   label: string | (() => string);
-  /** Typed at the very start of the draft and followed by a space (e.g.
-   *  `/btw`), it enters the mode and is removed from the draft. */
+  /** A word of its own that enters the mode and is removed from the draft:
+   *  at the start of the draft followed by whitespace, typed after existing
+   *  text and followed by a space, or the word at the caret on Send (e.g.
+   *  `/btw`). A slash trigger is also listed, and picked, in the `/` menu. */
   trigger?: string;
+  /** One line beside a slash trigger in the `/` menu; the label when absent. */
+  description?: string | (() => string);
   placeholder?: string | (() => string);
   /** Send control label while the mode is on, e.g. "Ask". */
   submitLabel?: string | (() => string);

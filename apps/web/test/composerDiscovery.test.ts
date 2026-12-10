@@ -227,6 +227,34 @@ test("command autocomplete states carry the exact honest copy", () => {
   assert.equal(hit.options[0]?.label, "/plan");
 });
 
+test("a composer mode's slash trigger lists first in the / menu, in every catalog state", () => {
+  const btw = { id: "btw", name: "btw", label: "By the way", description: "A quick side question" };
+  const avail = { state: "available" as const, items: [cmd("plan"), cmd("bt-helper", "uses btw")] };
+  const exact = commandAutocomplete(avail, "btw", [btw]);
+  assert.equal(exact.status, null, "a working /btw is never \"no commands match\"");
+  assert.equal(exact.resultCount, 2);
+  assert.deepEqual(exact.options.map((option) => option.label), ["/btw", "/bt-helper"], "the mode comes first");
+  const [mode] = exact.options;
+  assert.deepEqual(mode?.mode, { id: "btw" });
+  assert.equal(mode?.value, "", "picking enters the mode, it inserts nothing");
+  assert.equal(mode?.detail, "A quick side question");
+  assert.equal(mode?.presentation?.kind, "mode");
+  assert.equal(mode?.presentation?.groupLabel, tr("composer.discovery.modes"));
+  assert.equal(commandAutocomplete(avail, "", [btw]).options[0]?.label, "/btw", "listed on a bare slash");
+  assert.equal(commandAutocomplete(avail, "pl", [btw]).options[0]?.label, "/plan", "filtered like a command");
+  assert.equal(commandAutocomplete(avail, "btw", [{ ...btw, description: undefined }]).options[0]?.detail, "By the way");
+
+  const loading = commandAutocomplete({ state: "loading" }, "bt", [btw]);
+  assert.deepEqual(loading.options.map((option) => option.label), ["/btw"]);
+  assert.equal(loading.status?.text, tr("composer.discovery.loadingCommands"));
+  const empty = commandAutocomplete({ state: "empty" }, "btw", [btw]);
+  assert.equal(empty.options[0]?.label, "/btw");
+  assert.equal(empty.status, null);
+  const unavailable = commandAutocomplete({ state: "unavailable", reason: "500" }, "btw", [btw]);
+  assert.equal(unavailable.options[0]?.label, "/btw");
+  assert.equal(unavailable.status?.text, tr("composer.discovery.commandsUnavailable"));
+});
+
 test("a pasted host path shows as a file only once the host has it, never as unknown commands", () => {
   const pasted = "/Users/me/Downloads/e2e-03static_w_path.zip";
   // The grammar no longer hands a path to the command picker at all.
