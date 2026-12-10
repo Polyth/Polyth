@@ -383,6 +383,10 @@ const isComposerInputFocused = (): boolean =>
 /** The surface a send belongs to: its session, or the project's new chat. */
 const sendSurfaceKey = (sessionId: string | null, projectId: string | null | undefined): string =>
   sessionId ?? `new:${projectId ?? ""}`;
+/** A first send's create on a project's new-chat surface. It holds that
+ *  surface only while the surface still shows it (see `surfacePending`). */
+const spawnSurfaceKey = (newChatSurface: string, requestId: number): string =>
+  `${newChatSurface}#spawn:${requestId}`;
 
 // A send to a session outlives the Composer that started it: the first send
 // remounts the composer (hero → transcript), and a slow open remounts it again
@@ -1360,9 +1364,18 @@ function ComposerBody({
   const composerSurface = sendSurfaceKey(session?.id ?? null, activeProjectId);
   const composerSurfaceRef = useRef(composerSurface);
   composerSurfaceRef.current = composerSurface;
-  const surfacePending = useCallback((surface: string) => surface.startsWith("new:")
-    ? (sendPendingSurfacesRef.current.get(surface) ?? 0) > 0
-    : sessionAdmitting(surface), []);
+  const surfacePending = useCallback((surface: string) => {
+    if (!surface.startsWith("new:")) return sessionAdmitting(surface);
+    const surfaces = sendPendingSurfacesRef.current;
+    if ((surfaces.get(surface) ?? 0) > 0) return true;
+    // A first send's create holds the new-chat surface only while that
+    // surface still shows its start. New chat detaches the start (store.ts
+    // startNewSession) and the chat keeps starting in the background: the
+    // fresh new chat on the same surface must take a send at once.
+    const spawn = getState().sessionSpawn;
+    return spawn !== null && spawn.sessionId === null
+      && (surfaces.get(spawnSurfaceKey(surface, spawn.requestId)) ?? 0) > 0;
+  }, []);
   const sendPending = surfacePending(composerSurface);
   const sendPendingRef = useRef(sendPending);
   sendPendingRef.current = sendPending;
@@ -3826,8 +3839,9 @@ function ComposerBody({
         ...(spawnHarnessId ? { harnessId: spawnHarnessId } : {}),
         ...(routeCatalog.harnessName ? { harnessName: routeCatalog.harnessName } : {}),
         ...(sentModel ? { model: sentModel } : {}),
+        ...(echoId ? { echoId } : {}),
       });
-      const spawnSurface = sendSurfaceKey(null, activeProjectId);
+      const spawnSurface = spawnSurfaceKey(sendSurfaceKey(null, activeProjectId), spawnRequestId);
       markSendPending(spawnSurface, true);
       // From here the stored new-chat words are this send's recovery copy,
       // not an unsent draft: a New chat entered while the create is pending

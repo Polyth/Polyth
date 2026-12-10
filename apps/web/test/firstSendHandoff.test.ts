@@ -110,6 +110,11 @@ test("a repeated first send creates one chat, and a failed one gives the prompt 
   const spawn = composer.indexOf("const spawnRequestId = beginSessionSpawn(");
   assert.ok(guard > 0 && guard < spawn, "the latch is checked before a spawn begins");
   assert.match(composer, /markSendPending\(spawnSurface, true\);/);
+  // The latch belongs to this start, and holds the new-chat surface only while
+  // that surface still shows it: New chat over a start in flight is usable.
+  assert.match(composer, /const spawnSurface = spawnSurfaceKey\(sendSurfaceKey\(null, activeProjectId\), spawnRequestId\);/);
+  assert.match(composer, /spawn !== null && spawn\.sessionId === null\s*&& \(surfaces\.get\(spawnSurfaceKey\(surface, spawn\.requestId\)\) \?\? 0\) > 0/);
+  assert.match(composer, /\.\.\.\(echoId \? \{ echoId \} : \{\}\),\s*\}\);\s*const spawnSurface/);
   // Release on every outcome; a failed creation restores the text and pills.
   assert.match(composer, /finishSessionSpawn\(spawnRequestId\);\s*markSendPending\(spawnSurface, false\);/);
   assert.match(composer, /startNewSession\(activeProjectId, \{\s*draft: t,/);

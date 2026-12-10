@@ -508,7 +508,7 @@ test("an unbound first-send echo belongs to the spawning surface and holds the c
   };
   const spawning = {
     pendingSends: [echo],
-    sessionSpawn: { requestId: 1, projectId: "p1", sessionId: null as string | null },
+    sessionSpawn: { requestId: 1, projectId: "p1", sessionId: null as string | null, echoId: echo.id },
     activeProjectId: "p1",
   };
   assert.equal(hasInFlightPrompt(spawning, null), true);
@@ -537,6 +537,31 @@ test("an unbound first-send echo belongs to the spawning surface and holds the c
   assert.equal(hasInFlightPrompt(bound, "other-s"), false);
   assert.equal(visibleComposerDraft("unrelated draft", false), "unrelated draft");
   assert.equal(pendingSendsForSurface(bound, "created-s")[0]?.id, echo.id);
+});
+
+test("New chat over a start in flight shows a fresh chat, not the start's prompt", () => {
+  const first = { id: "pending-send-first", sessionId: null, text: "first chat", attachments: [], afterSeq: 0 };
+  // New chat detached the start (startNewSession clears an id-less spawn):
+  // its echo is still waiting for the create, but the fresh new chat on the
+  // same id-less surface neither shows it nor counts it as a send in flight.
+  const detached = { pendingSends: [first], sessionSpawn: null, activeProjectId: "p1" };
+  assert.deepEqual(pendingSendsForSurface(detached, null), []);
+  assert.equal(hasInFlightPrompt(detached, null), false);
+
+  // A second send from that fresh chat starts its own chat: its surface shows
+  // only its own prompt, never the earlier start's.
+  const second = { ...first, id: "pending-send-second", text: "second chat" };
+  const secondSpawning = {
+    pendingSends: [first, second],
+    sessionSpawn: { requestId: 2, projectId: "p1", sessionId: null as string | null, echoId: second.id },
+    activeProjectId: "p1",
+  };
+  assert.deepEqual(pendingSendsForSurface(secondSpawning, null).map((p) => p.id), [second.id]);
+
+  // The earlier create returns: its echo goes with its own chat.
+  const firstBound = { ...secondSpawning, pendingSends: [{ ...first, sessionId: "first-s" }, second] };
+  assert.deepEqual(pendingSendsForSurface(firstBound, "first-s").map((p) => p.text), ["first chat"]);
+  assert.deepEqual(pendingSendsForSurface(firstBound, null).map((p) => p.id), [second.id]);
 });
 
 test("applyEvents updates the open session's attention and waiting status on permission and question events", (t) => {

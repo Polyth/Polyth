@@ -3783,11 +3783,17 @@ it is listed and keeps working in the background. New chat counts as leaving:
 while a start has no chat id yet it owns the id-less new-chat surface, so
 `startNewSession` releases that unbound `sessionSpawn` and the surface becomes a
 fresh, usable new chat instead of staying on "Spawning agent…" (a spawn already
-bound to its chat id is kept for that chat's startup dock). Send-pending holds are per
-surface, so the chat the user moved to stays sendable; the new-chat surface's
-hold stays with the composer that sent, so a fresh new chat in the same project
-does not wait for the earlier creation. Pinned by
-`composerSendDraftReconciliation.test.ts`.
+bound to its chat id is kept for that chat's startup dock). The released start
+takes everything it drew on that surface with it: its id-less prompt echo is
+shown only by its own `sessionSpawn.echoId` (`pendingSendsForSurface`), and the
+held startup dock is keyed by its request, so the fresh chat shows neither the
+earlier prompt nor "Preparing request…". Send-pending holds are per surface, so
+the chat the user moved to stays sendable; the new-chat surface's create hold is
+keyed by its spawn request and counts only while that start is still the
+surface's unbound `sessionSpawn`, so a fresh new chat in the same project takes
+a send at once instead of waiting for the earlier creation. Pinned by
+`composerSendDraftReconciliation.test.ts`, `eventIngestion.test.ts` and
+`firstSendHandoff.test.ts`.
 
 **Running composer delivery:** while a turn is active, the terminal composer
 control is one segmented pill. A sendable draft makes the primary segment

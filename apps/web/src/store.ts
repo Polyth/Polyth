@@ -143,6 +143,10 @@ export interface SessionSpawn {
   requestId: number;
   projectId: string;
   sessionId: string | null;
+  /** The first prompt's echo, staged before the chat has an id. Only this
+   *  start shows it: an echo left behind by a start that New chat detached
+   *  must not land on the fresh new chat, nor on a later start's surface. */
+  echoId?: string;
   harnessId?: string;
   harnessName?: string;
   model?: ModelRef;
@@ -2264,7 +2268,7 @@ let nextSessionSpawnRequestId = 0;
 
 export function beginSessionSpawn(
   projectId: string,
-  harness?: Pick<SessionSpawn, "harnessId" | "harnessName" | "model">,
+  details?: Pick<SessionSpawn, "harnessId" | "harnessName" | "model" | "echoId">,
 ): number {
   const requestId = ++nextSessionSpawnRequestId;
   set({
@@ -2272,9 +2276,10 @@ export function beginSessionSpawn(
       requestId,
       projectId,
       sessionId: null,
-      ...(harness?.harnessId ? { harnessId: harness.harnessId } : {}),
-      ...(harness?.harnessName ? { harnessName: harness.harnessName } : {}),
-      ...(harness?.model ? { model: harness.model } : {}),
+      ...(details?.echoId ? { echoId: details.echoId } : {}),
+      ...(details?.harnessId ? { harnessId: details.harnessId } : {}),
+      ...(details?.harnessName ? { harnessName: details.harnessName } : {}),
+      ...(details?.model ? { model: details.model } : {}),
     },
   });
   return requestId;
@@ -2481,20 +2486,25 @@ const NO_PENDING_SENDS: PendingSend[] = [];
 type PendingSendSurface = Pick<AppState, "pendingSends" | "sessionSpawn" | "activeProjectId">;
 
 /** Echoes that belong to the surface currently on screen. An echo staged
- *  before first-send creation resolved belongs only to the new-chat surface
- *  that spawned it, or to the session that spawn has been bound to — never to
- *  another chat the user switches to while creation is still running. */
+ *  before first-send creation resolved belongs only to the start that staged
+ *  it (`SessionSpawn.echoId`), shown on the new-chat surface that start still
+ *  owns or in the session it has been bound to — never to another chat the
+ *  user switches to while creation is still running, and never to the fresh
+ *  new chat that New chat opened over a start still in flight. */
 export function pendingSendsForSurface(
   current: PendingSendSurface,
   sessionId: string | null,
 ): PendingSend[] {
   if (current.pendingSends.length === 0) return NO_PENDING_SENDS;
   const spawn = current.sessionSpawn;
-  const adoptUnbound = spawn !== null
+  const adoptedEcho = spawn !== null
     && spawn.projectId === current.activeProjectId
-    && spawn.sessionId === sessionId;
-  const mine = current.pendingSends.filter((p) =>
-    p.sessionId === sessionId || (p.sessionId === null && adoptUnbound));
+    && spawn.sessionId === sessionId
+    ? spawn.echoId
+    : undefined;
+  const mine = current.pendingSends.filter((p) => p.sessionId === null
+    ? adoptedEcho !== undefined && p.id === adoptedEcho
+    : p.sessionId === sessionId);
   return mine.length === 0 ? NO_PENDING_SENDS : mine;
 }
 

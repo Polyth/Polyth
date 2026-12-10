@@ -606,9 +606,9 @@ interface StartupDock {
  * height. Hold the last startup dock across that gap — never over the live
  * dock, never past a short bound, and never into another session.
  */
-function useStartupDock(sessionId: string | null, wanted: StartupDock | null, working: boolean): StartupDock | null {
-  const [held, setHeld] = useState<{ sessionId: string | null; dock: StartupDock } | null>(null);
-  const current = wanted ? { sessionId, dock: wanted } : null;
+function useStartupDock(owner: string | null, wanted: StartupDock | null, working: boolean): StartupDock | null {
+  const [held, setHeld] = useState<{ owner: string | null; dock: StartupDock } | null>(null);
+  const current = wanted ? { owner, dock: wanted } : null;
   const currentKey = current ? JSON.stringify(current) : null;
   useEffect(() => {
     // The live dock owns the zone the moment a turn is running. Release the
@@ -630,7 +630,7 @@ function useStartupDock(sessionId: string | null, wanted: StartupDock | null, wo
   }, [currentKey, working]);
   if (working) return null;
   if (wanted) return wanted;
-  return held?.sessionId === sessionId ? held.dock : null;
+  return held?.owner === owner ? held.dock : null;
 }
 
 // The Canvas/chat switch lives in its own component: the chat surface runs a
@@ -716,8 +716,12 @@ function ChatSessionSurface() {
   if (sessionSpawn === null) liveDockSeen.current = false;
   if (working) liveDockSeen.current = true;
   const startupModel = activity.pendingSend?.model ?? activity.model ?? sessionRecord?.model;
+  // An id-less start owns the dock by its request: New chat detaches it, and
+  // the fresh new chat (also id-less) must not inherit its held dock.
+  const startupDockOwner = sessionId
+    ?? (clientSpawning && sessionSpawn !== null ? `spawn:${sessionSpawn.requestId}` : null);
   const startupDock = useStartupDock(
-    sessionId,
+    startupDockOwner,
     !working && !liveDockSeen.current && (spawning || awaitingTurn)
       ? {
           spawning,
