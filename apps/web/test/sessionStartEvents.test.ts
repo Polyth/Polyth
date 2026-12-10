@@ -21,7 +21,8 @@ Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configura
 register("./tsxHooks.mjs", import.meta.url);
 
 const { buildModel } = await import("../src/reduce.ts");
-const { startingQueuePrompts, sessionStartingFromServer } = await import("../src/sessionStart.ts");
+const { startingQueuePrompts, sessionStartingFromServer, startFailureText } = await import("../src/sessionStart.ts");
+const { tr } = await import("../src/i18n/index.ts");
 const { retiredPendingSends, upsertSession, upsertSessions, getState } = await import("../src/store.ts");
 const queueList = await import("../src/components/QueuedMessageList.tsx");
 
@@ -127,7 +128,38 @@ test("session/start-failed shows why; a later prompt clears it; malformed data d
     assert.equal(model.startFailure?.code, "start-failed");
     assert.equal(model.startFailure?.message, "");
     assert.deepEqual(model.startFailure?.attachments, []);
+    assert.equal(model.startFailure?.promptReturned, false);
   }
+});
+
+test("the start-failure notice promises only what is true", () => {
+  seq = 0;
+  const withPrompt = buildModel([
+    ev("session/start-failed", { code: "runtime-unavailable", message: "Claude could not start", text: "build the thing" }),
+  ]).startFailure!;
+  assert.equal(withPrompt.promptReturned, true);
+  const attachmentOnly = buildModel([
+    ev("session/start-failed", { code: "x", message: "", text: "  ", attachments: [{ id: "a1", name: "spec.md" }] }),
+  ]).startFailure!;
+  assert.equal(attachmentOnly.promptReturned, true, "an attachment alone is handed back too");
+  // An automation's direct create carries no prompt: nothing went back.
+  const direct = buildModel([
+    ev("session/start-failed", { code: "runtime-outcome-unknown", message: "Claude Code did not confirm the operation" }),
+  ]).startFailure!;
+  assert.equal(direct.promptReturned, false);
+
+  // A refused create runs again on the next send.
+  assert.equal(startFailureText(withPrompt, "failed"), `Claude could not start. ${tr("timeline.startFailedHint")}`);
+  assert.equal(startFailureText({ message: "", promptReturned: false }, "failed"), tr("timeline.startFailedRetryHint"));
+  // An uncertain create is never run again: the server refuses its sends.
+  assert.equal(startFailureText(direct, "unknown"),
+    `Claude Code did not confirm the operation. ${tr("timeline.startFailedNewChatHint")}`);
+  assert.equal(startFailureText(withPrompt, "unknown"),
+    `Claude could not start. ${tr("timeline.startFailedHint")} ${tr("timeline.startFailedNewChatHint")}`);
+  assert.equal(startFailureText({ message: "Selected harness is unavailable!", promptReturned: true }, "failed"),
+    `Selected harness is unavailable! ${tr("timeline.startFailedHint")}`, "a reason that already ends a sentence keeps its stop");
+  assert.ok(!startFailureText(direct, "unknown").includes(tr("timeline.startFailedHint")),
+    "no claim that a message went back to the composer");
 });
 
 test("a chat whose start failed stays listed while it holds the prompt as a draft", () => {

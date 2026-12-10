@@ -2161,6 +2161,17 @@ test("session surface: unresolved replay is loading, never the fresh-session her
     secrets: [{ status: "pending" }],
   } as unknown as SurfaceModel;
   assert.equal(sessionSurfaceKind("s1", "s1", pendingSecret, idle), "session");
+
+  // A chat whose start failed has no message, yet it is no new chat: it opens
+  // onto its timeline, which says why it never ran (an automation's chat whose
+  // native create stayed uncertain opened onto the New chat screen instead).
+  const startFailed = {
+    ...fresh,
+    startFailure: { code: "runtime-outcome-unknown", message: "Claude Code did not confirm the operation", eventSeq: 7, attachments: [], promptReturned: false },
+  } satisfies SurfaceModel;
+  assert.equal(sessionSurfaceKind("s1", null, startFailed, { status: "unknown" }), "session");
+  assert.equal(sessionSurfaceKind("s1", "s1", startFailed, { status: "unknown" }), "session", "never the loading row either");
+  assert.equal(sessionSurfaceKind("s1", null, { ...fresh, startFailure: null }, idle), "hero", "a cleared failure is fresh again");
 });
 
 test("truthful guards explain exactly why revert/fork are unavailable", () => {

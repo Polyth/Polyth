@@ -515,7 +515,9 @@ export interface RenderModel {
    *  so the queue badge refetches per queue change, not per streamed chunk. */
   queueVersion: number;
   /** `session/start-failed`: why a started chat never got its runtime. Gone
-   *  once a later prompt is admitted. */
-  startFailure?: { code: string; message: string; eventSeq: number; attachments: AttachmentRef[] } | null;
+   *  once a later prompt is admitted. `promptReturned`: the failure handed a
+   *  first prompt (text or attachments) back to the composer; a chat created
+   *  without one (an automation's direct create) has nothing to hand back. */
+  startFailure?: { code: string; message: string; eventSeq: number; attachments: AttachmentRef[]; promptReturned: boolean } | null;
 }
 

@@ -2730,6 +2730,8 @@ export const bg: AppMessages = {
   "timeline.turnFailed": "Ходът беше неуспешен",
   "timeline.startFailed": "Чатът не можа да стартира",
   "timeline.startFailedHint": "Съобщението ви е обратно в полето за писане.",
+  "timeline.startFailedNewChatHint": "Този чат не може да приема съобщения. Започнете нов чат, за да продължите.",
+  "timeline.startFailedRetryHint": "Изпратете съобщение, за да опитате отново.",
   "timeline.unpinFromContext": "Откачване от контекста",
   "timeline.valueAdditionsValueDeletions": "{additions} добавени, {deletions} премахнати",
   "timeline.valueCompleteOfValue": "{completed}/{total} завършени",

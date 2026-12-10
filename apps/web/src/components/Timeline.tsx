@@ -158,7 +158,7 @@ import { PlayIcon } from "./ui/icons.ts";
 import PausedMark from "./PausedMark.tsx";
 import type { TurnLimitState } from "../reduce.ts";
 import { transientTurnNoticeKey } from "../turnNotice.ts";
-import { startingQueuePrompts } from "../sessionStart.ts";
+import { startFailureText, startingQueuePrompts } from "../sessionStart.ts";
 import { shortMessage } from "../errorPresentation.ts";
 import ChatResponseFooter from "./ChatResponseFooter.tsx";
 import MessageQuickActions from "./MessageQuickActions.tsx";
@@ -5131,7 +5131,7 @@ export default function Timeline({
         {pendingSends.map((send) => <PendingPrompt key={send.id} send={send} />)}
         {model.startFailure && pendingSends.length === 0 && (
           <Notice tone="error" className="timeline-start-failed" role="alert" heading={tr("timeline.startFailed")}>
-            {model.startFailure.message ? `${model.startFailure.message} ` : ""}{tr("timeline.startFailedHint")}
+            {startFailureText(model.startFailure, sessionStatus)}
           </Notice>
         )}
         {turnBroken && turn.status === "failed" && turn.limit && sessionId && (

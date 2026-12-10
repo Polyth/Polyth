@@ -3760,10 +3760,18 @@ until the prompt is admitted), so `sessionStartingFromServer` reads the row and
 only excludes `failed` and `archived`; tying it to `reconciling` flashed the
 new-chat hero back twice per start. `session/start-failed` shows an error
 `Notice` with the server's reason in the timeline; the server has put the text
-back in the author's draft, which arrives through ordinary draft sync. A
+back in the author's draft, which arrives through ordinary draft sync. Such a
+chat has no message, yet it opens onto that timeline, never the new-chat hero
+(`sessionSurfaceKind`, `sessionSurface.ts`): as a hero, an automation's chat
+whose create stayed uncertain opened onto the New chat screen, so the tap
+seemed to do nothing. The notice promises only what holds
+(`startFailureText`, `sessionStart.ts`): "your message is back" only when the
+event returned a prompt; for an `unknown` chat, whose sends the server refuses,
+"start a new chat"; otherwise "send a message to try again". A
 failed or unknown chat that never ran is swept from the store only when it
 holds no draft (`isEmptyZombie`), so a failed start stays listed as a draft.
-Pinned by `composerSessionStart.test.ts` and `sessionStartEvents.test.ts`.
+Pinned by `composerSessionStart.test.ts`, `sessionStartEvents.test.ts` and the
+session-surface case in `smoke.test.ts`.
 
 **First send is detached from navigation:** once Send is pressed on a fresh
 chat, the create (and, on an older server, setup and the first prompt) runs to

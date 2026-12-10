@@ -2730,6 +2730,8 @@ export const es: AppMessages = {
   "timeline.turnFailed": "El turno falló",
   "timeline.startFailed": "No se pudo iniciar el chat",
   "timeline.startFailedHint": "Tu mensaje ha vuelto al campo de texto.",
+  "timeline.startFailedNewChatHint": "Este chat no puede recibir mensajes. Empieza un chat nuevo para continuar.",
+  "timeline.startFailedRetryHint": "Envía un mensaje para volver a intentarlo.",
   "timeline.unpinFromContext": "Desfijar del contexto",
   "timeline.valueAdditionsValueDeletions": "{additions} adiciones, {deletions} eliminaciones",
   "timeline.valueCompleteOfValue": "{completed}/{total} completado",

@@ -2730,6 +2730,8 @@ export const pl: AppMessages = {
   "timeline.turnFailed": "Tura nieudana",
   "timeline.startFailed": "Nie udało się uruchomić czatu",
   "timeline.startFailedHint": "Twoja wiadomość wróciła do pola wpisywania.",
+  "timeline.startFailedNewChatHint": "Ten czat nie może przyjmować wiadomości. Rozpocznij nowy czat, aby kontynuować.",
+  "timeline.startFailedRetryHint": "Wyślij wiadomość, aby spróbować ponownie.",
   "timeline.unpinFromContext": "Odepnij od kontekstu",
   "timeline.valueAdditionsValueDeletions": "{additions} dodanych, {deletions} usuniętych",
   "timeline.valueCompleteOfValue": "{completed}/{total} ukończono",

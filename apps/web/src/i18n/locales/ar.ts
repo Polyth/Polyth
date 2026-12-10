@@ -2730,6 +2730,8 @@ export const ar: AppMessages = {
   "timeline.turnFailed": "فشل دور الوكيل",
   "timeline.startFailed": "تعذّر بدء المحادثة",
   "timeline.startFailedHint": "عادت رسالتك إلى مربع الكتابة.",
+  "timeline.startFailedNewChatHint": "لا يمكن لهذه المحادثة استقبال الرسائل. ابدأ محادثة جديدة للمتابعة.",
+  "timeline.startFailedRetryHint": "أرسل رسالة للمحاولة مرة أخرى.",
   "timeline.unpinFromContext": "إزالة التثبيت من السياق",
   "timeline.valueAdditionsValueDeletions": "{additions} إضافات، {deletions} حذف",
   "timeline.valueCompleteOfValue": "{completed}/{total} مكتملة",

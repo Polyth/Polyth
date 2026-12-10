@@ -2730,6 +2730,8 @@ export const zhCN: AppMessages = {
   "timeline.turnFailed": "轮次失败",
   "timeline.startFailed": "无法启动聊天",
   "timeline.startFailedHint": "你的消息已回到输入框。",
+  "timeline.startFailedNewChatHint": "此对话无法接收消息。请新建对话以继续。",
+  "timeline.startFailedRetryHint": "发送一条消息以重试。",
   "timeline.unpinFromContext": "从上下文取消固定",
   "timeline.valueAdditionsValueDeletions": "新增 {additions} 行，删除 {deletions} 行",
   "timeline.valueCompleteOfValue": "已完成 {completed}/{total}",

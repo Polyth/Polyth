@@ -384,15 +384,17 @@ export function reduceEvent(model: RenderModel, ev: SessionEvent): RenderModel {
     // Ignorable and maybe from a newer server: take only well-formed fields.
     const data = d !== null && typeof d === "object" && !Array.isArray(d) ? d : {};
     const message = str(data, "message");
+    const attachments = Array.isArray(data.attachments)
+      ? (data.attachments as unknown[]).filter((item): item is AttachmentRef =>
+        item !== null && typeof item === "object" && typeof (item as { id?: unknown }).id === "string"
+        && typeof (item as { name?: unknown }).name === "string")
+      : [];
     model.startFailure = {
       code: str(data, "code") ?? "start-failed",
       message: message?.trim() ? message : "",
       eventSeq: ev.seq,
-      attachments: Array.isArray(data.attachments)
-        ? (data.attachments as unknown[]).filter((item): item is AttachmentRef =>
-          item !== null && typeof item === "object" && typeof (item as { id?: unknown }).id === "string"
-          && typeof (item as { name?: unknown }).name === "string")
-        : [],
+      attachments,
+      promptReturned: Boolean(str(data, "text")?.trim()) || attachments.length > 0,
     };
   } else if (ev.type === "user/message" && model.startFailure) model.startFailure = null;
   const handler = FAMILY_REDUCERS.get(ev.type);

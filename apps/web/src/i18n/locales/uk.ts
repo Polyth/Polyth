@@ -2730,6 +2730,8 @@ export const uk: AppMessages = {
   "timeline.turnFailed": "Хід завершився збоєм",
   "timeline.startFailed": "Чат не вдалося запустити",
   "timeline.startFailedHint": "Ваше повідомлення повернулося в поле вводу.",
+  "timeline.startFailedNewChatHint": "Цей чат не може приймати повідомлення. Почніть новий чат, щоб продовжити.",
+  "timeline.startFailedRetryHint": "Надішліть повідомлення, щоб спробувати ще раз.",
   "timeline.unpinFromContext": "Відкріпити від контексту",
   "timeline.valueAdditionsValueDeletions": "Додано: {additions}, вилучено: {deletions}",
   "timeline.valueCompleteOfValue": "Завершено: {completed}/{total}",
