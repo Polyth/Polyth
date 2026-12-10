@@ -20,6 +20,7 @@ import {
   fallbackTitleFromRequest,
   readGeneratedTitle,
   selectOpenCodeFreeModel,
+  titleActivityInput,
   titleConversationInput,
   titlePromptInput,
   type CustomTitleAttempt,
@@ -76,6 +77,27 @@ export const namingConversation = (events: readonly SessionEvent[]): string[] =>
     if (typeof text === "string" && text.trim()) requests.push(text);
   }
   return requests;
+};
+
+/** What a session holds when the person sent only files, no words: the
+ * agent's updates and the names of the files on the person's visible
+ * messages. Empty when neither exists. */
+export const namingActivity = (events: readonly SessionEvent[]): { updates: string[]; files: string[] } => {
+  const updates: string[] = [];
+  const files: string[] = [];
+  for (const event of events) {
+    if (event.type === "assistant/message") {
+      const text = (event.data as { text?: unknown }).text;
+      if (typeof text === "string" && text.trim()) updates.push(text);
+    } else if (event.type === "user/message" && event.data.hiddenUserMessage !== true) {
+      const attachments = (event.data as { attachments?: unknown }).attachments;
+      for (const ref of Array.isArray(attachments) ? attachments : []) {
+        const name = (ref as { name?: unknown } | null)?.name;
+        if (typeof name === "string" && name.trim()) files.push(name);
+      }
+    }
+  }
+  return { updates, files };
 };
 
 /** The request a session is named after automatically: its first visible
@@ -262,11 +284,16 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         // person's words, bounded), not just the first. One that has only a
         // draft is named after it. The Space-scoped snapshot carries the
         // caller's own draft, never another person's.
-        const requests = namingConversation(await sessions.events(sessionId));
-        const kind: CustomTitleInputKind = requests.length ? "conversation" : "request";
+        // A chat whose person sent only files, without words, is named after
+        // the agent's updates and those files' names.
+        const events = await sessions.events(sessionId);
+        const requests = namingConversation(events);
+        const activity = requests.length || before.draft?.trim() ? undefined : namingActivity(events);
+        const activityInput = activity ? titleActivityInput(activity.updates, activity.files) : "";
+        const kind: CustomTitleInputKind = requests.length ? "conversation" : activityInput ? "activity" : "request";
         const prompt = requests.length
           ? titleConversationInput(requests)
-          : before.draft?.trim() ? before.draft : undefined;
+          : before.draft?.trim() ? before.draft : activityInput || undefined;
         if (prompt === undefined) throw Object.assign(new Error("Write a message before regenerating the title"), { code: "invalid-input" });
         let title: string | undefined;
         let fallback = false;

@@ -170,6 +170,42 @@ test("always mode owns automatic titles from admission and rejects native replac
   await f.store.close();
 });
 
+for (const mode of ["always", "fallback"] as const) {
+  test(`${mode} mode names a session whose first message carried only files after the agent's first reply`, async () => {
+    const f = fixture({ mode, fallbackDelayMs: 250 });
+    const session = await f.sessions.create({ projectId: "p" });
+    await f.sessions.send(session.id, {
+      text: "",
+      attachments: [{ id: "a", name: "review.md", mime: "text/plain", size: 0, kind: "url", url: "https://example.com/review.md" }],
+    });
+    // Nothing to name it after yet: the pending title is kept, not dropped.
+    await sleep(320);
+    assert.equal((await f.store.projection(session.id))?.titleSource, "placeholder");
+    assert.equal(f.generated(), 0);
+
+    f.emit(session.id, { type: "assistant/message", partId: "p1", text: "Reading the review notes about the toast overlap." });
+    await waitUntil(async () => (await f.store.projection(session.id))?.title === "Generated semantic title");
+    assert.equal(f.generated(), 1);
+    assert.equal(f.generatedPrompt(), "Reading the review notes about the toast overlap.\nAttached files: review.md");
+    await f.store.close();
+  });
+}
+
+test("without Custom Titles a files-only session takes its title from the agent's first reply", async () => {
+  const f = fixture(undefined);
+  const session = await f.sessions.create({ projectId: "p" });
+  await f.sessions.send(session.id, {
+    text: "",
+    autoTitle: true,
+    attachments: [{ id: "a", name: "shot.png", mime: "image/png", size: 0, kind: "url", url: "https://example.com/shot.png" }],
+  });
+  f.emit(session.id, { type: "assistant/message", partId: "p1", text: "Cropping the screenshot to find the menu button." });
+  await waitUntil(async () => (await f.store.projection(session.id))?.titleSource === "polyth");
+  assert.match((await f.store.projection(session.id))?.title ?? "", /^Cropping the screenshot/);
+  assert.equal(f.generated(), 0);
+  await f.store.close();
+});
+
 test("always mode persists a prompt title when custom generation fails and rejects native replacement", async () => {
   const f = fixture({ mode: "always", fallbackDelayMs: 250 }, { generationFails: true });
   const session = await f.sessions.create({ projectId: "p" });

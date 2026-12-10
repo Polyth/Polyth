@@ -28,6 +28,12 @@ title such a session, so both modes generate at once instead of waiting for a
 native title; without Custom Titles the session service applies the
 prompt-derived title.
 
+A first message that carries only files (screenshots, a notes file) and no
+words gives naming nothing to read at admission. The session service keeps the
+pending title instead of dropping it and names the session once the agent's
+first reply arrives: that reply plus the files' names (`Attached files: …`). In
+fallback mode a deadline still pending runs first, so a native title can win.
+
 The default generator selects an available free text model from the OpenCode
 runtime's catalog, preferring the models measured fastest on a title turn and
 treating slow reasoning models (Nemotron, "ultra"/"lightning") as a last resort.
@@ -85,13 +91,15 @@ hosted), each compacted to its opening and its closing, repeated requests
 dropped, and the list bounded to 1,500 characters by keeping the first request
 and the latest that fit — the first states the session's intent, the latest say
 what it became. A chat with no sent message yet uses the caller's own synced
-composer draft, framed as its first message. It applies the current Space's
+composer draft, framed as its first message. A chat whose person sent only
+files, with no words and no draft, is named from the agent's updates (its first
+six) and the attached files' names, framed as such. It applies the current Space's
 generator and the session project's language, style, and rules, regardless of the automatic naming mode.
 The existing title stays intact when generation fails or it changes during generation.
 Successful regeneration uses the canonical rename event path and protects the
 explicitly requested title from later automatic/native naming, including the
-first send after a draft was titled. A session with neither a message nor a
-draft is rejected; concurrent regeneration requests are rejected.
+first send after a draft was titled. A session with no message, no draft and
+no attached file is rejected; concurrent regeneration requests are rejected.
 Errors before the canonical rename starts report that the title mutation did
 not start, with specific messages for a timeout or an unavailable generator or
 model. A model that merely answers badly is not an error: see above. An

@@ -44,6 +44,7 @@ function fixture(t: TestContext, stage?: "context" | "runtime" | "catalog" | "co
   let prompt = "Fix title generation";
   // The session's visible user requests, unless a test replaces them.
   let conversation: string[] | undefined;
+  let rawEvents: Array<{ type: string; data: Record<string, unknown> }> | undefined;
   const renames: Array<{ sessionId: string; title: string }> = [];
   const snapshot = async (sessionId: string) => {
     const projection = projections.get(sessionId);
@@ -90,6 +91,7 @@ function fixture(t: TestContext, stage?: "context" | "runtime" | "catalog" | "co
         snapshot,
         events: async (sessionId: string) => {
           await snapshot(sessionId);
+          if (rawEvents) return rawEvents;
           const texts = conversation ?? ["  ", prompt];
           return texts.map((text) => ({ type: "user/message", data: { text } }));
         },
@@ -161,6 +163,7 @@ function fixture(t: TestContext, stage?: "context" | "runtime" | "catalog" | "co
     useLegacyPool() { delete host.runtimes.forSession; },
     setPrompt(value: string) { prompt = value; },
     setConversation(...texts: string[]) { conversation = texts; },
+    setEvents(events: Array<{ type: string; data: Record<string, unknown> }>) { rawEvents = events; },
     setTitle(title: string) { projections.set("session", { ...projections.get("session")!, title, titleSource: "manual" }); },
     setDraft(draft: string) { projections.set("session", { ...projections.get("session")!, draft }); },
     saveSettings(value: CustomTitleSettings) {
@@ -359,6 +362,31 @@ test("empty sessions cannot regenerate and requests must use POST", async (t) =>
   assert.equal((await f.request("session", "GET")).handled, false);
   assert.equal(f.calls(), 0);
   assert.equal((await f.snapshot("session")).title, "Existing title");
+});
+
+test("a chat whose person sent only files is named after the agent's updates and the file names", async (t) => {
+  const f = fixture(t);
+  f.setEvents([
+    { type: "user/message", data: { text: "", attachments: [
+      { id: "a", name: "review-image.png", mime: "image/png", size: 1, kind: "image" },
+      { id: "b", name: "review.md", mime: "text/plain", size: 1, kind: "file" },
+    ] } },
+    { type: "assistant/message", data: { text: "Cropping the review screenshot to see the menu button up close." } },
+    { type: "assistant/message", data: { text: "Found it: the toast overlaps the navigator islands." } },
+  ]);
+  const response = await f.request();
+  assert.equal(response.status, 200);
+  const prompt = f.completion()?.prompt ?? "";
+  assert.match(prompt, /^The agent's updates and the attached files \(the person wrote no words\):\n"""/);
+  assert.match(prompt, /Cropping the review screenshot[^\n]*\nFound it: the toast overlaps[^\n]*\nAttached files: review-image\.png, review\.md/);
+  assert.match(f.completion()?.systemPrompt ?? "", /The person sent only files, without words/);
+});
+
+test("a chat with only files and no reply yet is still named after the file names", async (t) => {
+  const f = fixture(t);
+  f.setEvents([{ type: "user/message", data: { text: "  ", attachments: [{ id: "a", name: "crash.log" }] } }]);
+  assert.equal((await f.request()).status, 200);
+  assert.match(f.completion()?.prompt ?? "", /Attached files: crash\.log/);
 });
 
 test("a later manual title wins over pending regeneration", async (t) => {

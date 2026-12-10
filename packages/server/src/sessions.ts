@@ -1511,6 +1511,9 @@ export function createSessionService(deps: {
   // until an explicit rename supersedes it.
   const autoTitleRequested = new Set<string>();
   const autoTitlePrompt = new Map<string, string>();
+  // A naming message that carried only files, no words: the names of those
+  // files, kept until the agent's first reply gives the title something to say.
+  const autoTitleFilesOnly = new Map<string, string[]>();
   const titleFallbackTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const titlePolicies = new Map<string, SessionTitlePolicy | null>();
   const titleFallbackClaimed = new Set<string>();
@@ -3842,6 +3845,7 @@ export function createSessionService(deps: {
 
   const clearAutomaticTitleTracking = (sessionId: string): void => {
     autoTitlePrompt.delete(sessionId);
+    autoTitleFilesOnly.delete(sessionId);
     autoTitleRequested.delete(sessionId);
     titlePolicies.delete(sessionId);
     titleFallbackClaimed.delete(sessionId);
@@ -4383,7 +4387,8 @@ export function createSessionService(deps: {
     }
     const prompt = autoTitlePrompt.get(sessionId) ?? "";
     if (!prompt.trim()) {
-      clearAutomaticTitleTracking(sessionId);
+      // Files without words: the agent's first reply names the session.
+      if (!autoTitleFilesOnly.has(sessionId)) clearAutomaticTitleTracking(sessionId);
       return;
     }
 
@@ -4461,6 +4466,21 @@ export function createSessionService(deps: {
     clearAutomaticTitleTracking(sessionId);
     void Promise.resolve(hooks.onSessionTitleChanged?.(sessionId, fallback, "fallback"))
       .catch((error) => console.error("[polyth] session title follow-up failed", error));
+  }
+
+  /** A session whose naming message carried only files is named after the
+   * agent's first reply plus those files' names. A pending fallback deadline
+   * still runs first (a native title may yet arrive); it now has words. */
+  async function nameFilesOnlySession(sessionId: string, reply: string): Promise<void> {
+    const files = autoTitleFilesOnly.get(sessionId);
+    if (!files || !autoTitleRequested.has(sessionId) || autoTitlePrompt.get(sessionId)?.trim()) return;
+    const update = reply.replace(/\s+/g, " ").trim().slice(0, 1_000);
+    const names = [...new Set(files)].join(", ").slice(0, 300);
+    autoTitlePrompt.set(sessionId, names ? `${update}\nAttached files: ${names}` : update);
+    const policy = await resolveAutomaticTitlePolicy(sessionId);
+    if (!autoTitleRequested.has(sessionId) || titleFallbackTimers.has(sessionId)) return;
+    if (policy) titleFallbackClaimed.add(sessionId);
+    await applyPromptTitleFallback(sessionId, policy !== undefined);
   }
 
   /** SSE is the primary native-title path, but some harnesses only expose the
@@ -6494,6 +6514,10 @@ export function createSessionService(deps: {
         await persist(sessionId, ev.type, rest as unknown as JsonObject);
         if (sideEffects && ev.type === "assistant/message" && ev.text.trim()) {
           scheduleQuietTurnCheck(sessionId);
+          if (autoTitleFilesOnly.has(sessionId)) {
+            void nameFilesOnlySession(sessionId, ev.text)
+              .catch((error) => console.warn("[polyth] naming a files-only session failed", error));
+          }
         }
       }
     }
@@ -9556,7 +9580,12 @@ export function createSessionService(deps: {
       const wantsAutomaticTitle = input.autoTitle === true || titlePolicy !== undefined;
       if (wantsAutomaticTitle) {
         autoTitleRequested.add(sessionId);
-        if (input.text.trim()) autoTitlePrompt.set(sessionId, input.text);
+        if (input.text.trim()) {
+          autoTitlePrompt.set(sessionId, input.text);
+          autoTitleFilesOnly.delete(sessionId);
+        } else if (input.attachments?.length && !autoTitlePrompt.has(sessionId)) {
+          autoTitleFilesOnly.set(sessionId, input.attachments.map((ref) => ref.name ?? "").filter((name) => name.trim()));
+        }
         if (titlePolicy?.mode === "always") titleFallbackClaimed.add(sessionId);
       } else {
         clearAutomaticTitleTracking(sessionId);
