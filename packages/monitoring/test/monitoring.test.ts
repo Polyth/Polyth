@@ -383,7 +383,7 @@ test("package discovery, lifecycle and partial registration failure clean up cap
   assert.deepEqual(pkg.remoteAccess, { routeScopes: ["monitoring"], http: [] });
   await pkg.onEnable!(); assert.equal(contributions.size, 2); assert.equal(purpose, true);
   const tool = contributions.get("monitoring.monitoring_read")!.descriptor as unknown as { inputSchema: { properties: { action: { enum: string[] } } }; mutating: boolean };
-  assert.deepEqual(tool.inputSchema.properties.action.enum, ["policy", "metrics", "history", "processes", "services", "logs"]);
+  assert.deepEqual(tool.inputSchema.properties.action.enum, ["policy", "machines", "metrics", "history", "processes", "services", "logs", "endpoints"]);
   assert.equal(tool.mutating, false);
   await pkg.onDisable!(); assert.equal(contributions.size, 0); assert.equal(purpose, false);
   await pkg.onEnable!(); assert.equal(contributions.size, 2); await pkg.onDisable!();

@@ -17,6 +17,8 @@ export const INCIDENT_WRITE_INTERVAL_MS = 5 * 60_000;
 interface IncidentRecord {
   /** Chat this package opened for the project's incident; absent while none exists. */
   sessionId?: string;
+  /** The Space's Monitoring agent took the incident instead of a chat. */
+  agentId?: string;
   openedAt: number;
   /** Last sample where the project had any problem at all. */
   lastWarningAt: number;
@@ -35,7 +37,7 @@ export interface StoredProblem {
   peak?: number;
 }
 
-const KINDS = new Set(["memory", "load", "disk", "service"]);
+const KINDS = new Set(["memory", "load", "disk", "service", "endpoint"]);
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const text = (value: unknown, max = 200): string | undefined => typeof value === "string" && value && value.length <= max ? value : undefined;
 const KEY_LIMIT = 64;
@@ -54,8 +56,9 @@ export const incidentStore = (storage: SpaceStorage, quietMs = INCIDENT_QUIET_MS
   /** A v1 record has no problems and no `told`; both read as unknown. */
   const record = (value: unknown): IncidentRecord | undefined => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-    const { sessionId, openedAt, lastWarningAt, problems, told, chatAt, askedBy } = value as Record<string, unknown>;
+    const { sessionId, agentId, openedAt, lastWarningAt, problems, told, chatAt, askedBy } = value as Record<string, unknown>;
     if (sessionId !== undefined && !text(sessionId)) return undefined;
+    if (agentId !== undefined && !text(agentId)) return undefined;
     if (!finite(openedAt) || !finite(lastWarningAt)) return undefined;
     const kept = Object.create(null) as Record<string, StoredProblem>;
     if (problems && typeof problems === "object" && !Array.isArray(problems)) {
@@ -66,7 +69,7 @@ export const incidentStore = (storage: SpaceStorage, quietMs = INCIDENT_QUIET_MS
     }
     const toldValue = told && typeof told === "object" && !Array.isArray(told) ? told as Record<string, unknown> : undefined;
     const keys = toldValue && Array.isArray(toldValue.keys) ? toldValue.keys.filter((key): key is string => !!text(key)).slice(0, KEY_LIMIT) : undefined;
-    return { ...(sessionId ? { sessionId: sessionId as string } : {}), openedAt, lastWarningAt, problems: kept,
+    return { ...(sessionId ? { sessionId: sessionId as string } : {}), ...(agentId ? { agentId: agentId as string } : {}), openedAt, lastWarningAt, problems: kept,
       ...(toldValue && finite(toldValue.at) && keys ? { told: { at: toldValue.at, keys } } : {}),
       ...(finite(chatAt) ? { chatAt } : {}), ...(text(askedBy) ? { askedBy: askedBy as string } : {}) };
   };
@@ -120,11 +123,16 @@ export const incidentStore = (storage: SpaceStorage, quietMs = INCIDENT_QUIET_MS
       const item = read()[id];
       return live(item, at) ? item : undefined;
     },
-    /** A chat now handles the project's incident; a record still inside its window keeps its problems. */
-    open(id: string, sessionId: string, at: number, opts: { askedBy?: string; told?: { at: number; keys: string[] } } = {}): IncidentRecord {
+    /**
+     * A chat (`sessionId`) or the Space's Monitoring agent (`opts.agentId`, no
+     * chat) now handles the project's incident; a record still inside its
+     * window keeps its problems.
+     */
+    open(id: string, sessionId: string | undefined, at: number, opts: { askedBy?: string; told?: { at: number; keys: string[] }; agentId?: string } = {}): IncidentRecord {
       let item = read()[id];
       if (!live(item, at)) item = create(id, at);
-      item.sessionId = sessionId;
+      if (sessionId) item.sessionId = sessionId; else delete item.sessionId;
+      if (opts.agentId) item.agentId = opts.agentId; else delete item.agentId;
       item.chatAt = at;
       item.lastWarningAt = Math.max(item.lastWarningAt, at);
       if (opts.askedBy) item.askedBy = opts.askedBy; else delete item.askedBy;

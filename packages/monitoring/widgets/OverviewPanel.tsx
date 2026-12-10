@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import { diskPercent, HISTORY_RANGES, type HistoryRange, type MetricHistory, type MonitoringHost, type MonitoringIncident, type MonitoringPolicy, type MonitoringSnapshot, type ProcessSnapshot, type ServiceHealth } from "../src/contracts.ts";
+import { diskPercent, HISTORY_RANGES, type EndpointResult, type HistoryRange, type MetricHistory, type MonitoringHost, type MonitoringIncident, type MonitoringPolicy, type MonitoringSnapshot, type ProcessSnapshot, type ServiceHealth } from "../src/contracts.ts";
 import { agoText, api, bytes, clockText, endpoint, fixed, unitText, whole } from "./format.ts";
 import { bottleneckOf, chartOf, fill, loadTrendOf, minutesOverLimit, vitalsOf, type ChartMetric, type Vital } from "./model.ts";
 import { monitoringWords, type Words } from "./strings.ts";
@@ -144,6 +144,32 @@ const STATE_WORDS = (t: Words): Record<ServiceHealth["state"], string> => ({
   activating: t("Starting", "Запускається"), deactivating: t("Stopping", "Зупиняється"), unknown: t("Unknown", "Невідомо"),
 });
 
+const DAY_MS = 86_400_000;
+/** "Up · 120 ms", "Down: status 503", "Slow · 2300 ms", "Certificate expires in 6 days". */
+export function endpointState(result: EndpointResult, now: number, locale: string, t: Words): string {
+  if (result.state === "up") return result.latencyMs !== undefined ? fill(t("Up · {ms} ms", "Працює · {ms} мс"), { ms: whole(result.latencyMs, locale) }) : t("Up", "Працює");
+  if (result.state === "slow") return result.latencyMs !== undefined ? fill(t("Slow · {ms} ms", "Повільно · {ms} мс"), { ms: whole(result.latencyMs, locale) }) : t("Slow", "Повільно");
+  if (result.state === "cert") {
+    const days = result.certExpiresAt === undefined ? undefined : Math.floor((result.certExpiresAt - now) / DAY_MS);
+    return days === undefined ? t("Certificate expires soon", "Сертифікат скоро спливе") : days < 0 ? t("Certificate expired", "Сертифікат протермінований")
+      : fill(t("Certificate expires in {days} days", "Сертифікат спливе за {days} дн."), { days: whole(days, locale) });
+  }
+  return result.reason ? fill(t("Down: {reason}", "Не відповідає: {reason}"), { reason: result.reason }) : t("Down", "Не відповідає");
+}
+
+function EndpointSection({ results, now, locale, t }: { results: EndpointResult[]; now: number; locale: string; t: Words }) {
+  // Problems first, then the order the policy lists them in.
+  const rows = [...results].sort((a, b) => Number(a.state === "up") - Number(b.state === "up"));
+  return <section className="pkg-monitoring-section">
+    <div className="pkg-monitoring-heading"><h3>{t("Addresses", "Адреси")}</h3><span>{fill(t("{count} up", "працює: {count}"), { count: results.filter((item) => item.state === "up").length })}</span></div>
+    <div className="pkg-monitoring-list">{rows.map((result) => <div className="pkg-monitoring-item" key={result.id} data-endpoint={result.state}>
+      <i className="pkg-monitoring-dot" data-tone={result.state === "up" ? "ok" : result.state === "down" ? "bad" : "warn"} />
+      <span className="pkg-monitoring-grow">{result.name ?? result.target ?? result.id}</span>
+      <span className="pkg-monitoring-value" {...(result.state !== "up" ? { "data-warn": "" } : {})}>{endpointState(result, now, locale, t)}</span>
+    </div>)}</div>
+  </section>;
+}
+
 export function OverviewPanel({ host, project, name, policy, snapshot, active, onOpenRules }: {
   host: WebPackageHost; project: MonitoringHost; name: string; policy: MonitoringPolicy | undefined; snapshot: Reading; active: boolean; onOpenRules: () => void;
 }) {
@@ -196,6 +222,7 @@ export function OverviewPanel({ host, project, name, policy, snapshot, active, o
     if (trend === "rising") sentences.push(t("It is still rising.", "Воно ще зростає."));
   }
   if (warnings.includes("memory")) sentences.push(fill(t("Memory is {percent}% used.", "Використано {percent}% пам’яті."), { percent: whole((1 - metrics.memoryAvailable / metrics.memoryTotal) * 100, locale) }));
+  if (warnings.includes("endpoint")) sentences.push(fill(t("Not answering: {names}.", "Не відповідає: {names}."), { names: (reading.endpoints ?? []).filter((item) => item.state !== "up").map((item) => item.name ?? item.id).join(", ") }));
   if (warnings.includes("service")) sentences.push(fill(t("Not running: {units}.", "Не працює: {units}."), { units: down.map((service) => service.unit).join(", ") }));
   const since = openSince(open);
   if (warnings.length && since !== undefined) sentences.push(fill(t("Over the limit since {when}.", "Понад межею з {when}."), { when: whenText(since, now, locale, t) }));
@@ -205,6 +232,7 @@ export function OverviewPanel({ host, project, name, policy, snapshot, active, o
         : warnings[0] === "load" ? t("Load is high", "Високе навантаження")
           : warnings[0] === "memory" ? t("Memory is high", "Мало вільної пам’яті")
             : warnings[0] === "service" ? t("A service is down", "Служба не працює")
+              : warnings[0] === "endpoint" ? t("An address is not answering", "Адреса не відповідає")
               : t("All good", "Усе добре");
   const agents = policy?.agentAccess;
   const canAsk = !lost && warnings.length > 0;
@@ -244,6 +272,7 @@ export function OverviewPanel({ host, project, name, policy, snapshot, active, o
               <span className="pkg-monitoring-grow">{service.unit}</span><span className="pkg-monitoring-value">{words[service.state]}</span>
             </div>)}</div>}
       </section>
+      {reading.endpoints && reading.endpoints.length > 0 && <EndpointSection results={reading.endpoints} now={now} locale={locale} t={t} />}
       <section className="pkg-monitoring-section">
         <div className="pkg-monitoring-list">
           <button type="button" className="pkg-monitoring-item" onClick={onOpenRules}>

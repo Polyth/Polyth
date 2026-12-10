@@ -23,7 +23,8 @@ const problemName = (problem: Pick<IncidentProblem, "kind" | "subject">, t: Word
   problem.kind === "disk" ? (problem.subject ? fill(t("disk {mount}", "диск {mount}"), { mount: problem.subject }) : t("the disk", "диск"))
     : problem.kind === "load" ? t("load", "навантаження")
       : problem.kind === "memory" ? t("memory", "пам’ять")
-        : fill(t("service {unit}", "служба {unit}"), { unit: problem.subject ?? "" });
+        : problem.kind === "endpoint" ? fill(t("address {name}", "адреса {name}"), { name: problem.subject ?? "" })
+          : fill(t("service {unit}", "служба {unit}"), { unit: problem.subject ?? "" });
 
 /** What the agent was asked about: "load", "disk /tmp and load". */
 const topicsOf = (keys: readonly string[], t: Words, locale: string): string => {
@@ -58,7 +59,13 @@ export function IncidentCard({ host, incident, current, locale, t, now, busy, on
   const news = newsOf(incident, current);
   const state = cardStateOf(incident, news);
   const agent = incident?.agent ?? null;
-  const open = () => { if (agent) void host.conversation.openSession(agent.sessionId); };
+  const open = () => { if (agent?.sessionId) void host.conversation.openSession(agent.sessionId); };
+  // The Space's Monitoring agent: its own page, and a chat only once it has started one.
+  const agentId = agent?.agentId;
+  const openAgent = () => { if (agentId) host.navigation.openPage?.("agents", agentId, agent?.projectId ? { projectId: agent.projectId } : {}); };
+  const chatButton = (key: string, variant: "primary" | "ghost"): ReactNode => agent?.sessionId
+    ? <Button key={key} variant={variant} onClick={open}>{t("Open the chat", "Відкрити чат")}</Button>
+    : agentId ? <Button key={key} variant={variant} onClick={openAgent}>{t("Open agent", "Відкрити агента")}</Button> : null;
 
   let head: ReactNode; let meta = ""; let body: ReactNode = null; let tone: "wait" | undefined;
   let primary: ReactNode = null; const quiet: ReactNode[] = [];
@@ -66,19 +73,20 @@ export function IncidentCard({ host, incident, current, locale, t, now, busy, on
     const where = incident?.rules?.projectName;
     head = t("No agent on it", "Агента не запускали");
     meta = incident?.rules?.agent === false ? t("auto-start is off", "автозапуск вимкнено") : "";
-    body = where ? fill(t("Its chat will open in {project}.", "Чат відкриється в проєкті {project}."), { project: where }) : null;
+    body = incident?.rules?.agentName ? fill(t("{agent} will look into it.", "{agent} розбереться з цим."), { agent: incident.rules.agentName })
+      : where ? fill(t("Its chat will open in {project}.", "Чат відкриється в проєкті {project}."), { project: where }) : null;
     primary = <Button variant="primary" busy={busy} iconStart={SparkleGlyph} onClick={onAsk}>{t("Ask an agent to look", "Попросити агента")}</Button>;
   } else if (state === "running") {
     head = <>{Spinner && <Spinner size="sm" />}{t("The agent is checking", "Агент перевіряє")}</>;
     meta = fill(t("sent at {time}", "надіслано о {time}"), { time: clockText(agent!.told.at, locale) });
     body = agent!.told.keys.length ? fill(t("It has: {problems}.", "Отримав: {problems}."), { problems: topicsOf(agent!.told.keys, t, locale) }) : null;
-    quiet.push(<Button key="open" variant="ghost" onClick={open}>{t("Open the chat", "Відкрити чат")}</Button>);
+    quiet.push(chatButton("open", "ghost"));
   } else if (state === "waiting") {
     tone = "wait";
     head = t("The agent is waiting for you", "Агент чекає на вас");
     meta = agent!.reply ? whenText(agent!.reply.at, now, locale, t) : "";
     body = agent!.reply?.text ?? null;
-    primary = <Button variant="primary" onClick={open}>{t("Open the chat", "Відкрити чат")}</Button>;
+    primary = chatButton("open", "primary");
   } else {
     // An incident from before stage 1 does not know what its chat was told.
     head = agent!.told.keys.length ? fill(t("The agent answered about {topics}", "Агент відповів про {topics}"), { topics: topicsOf(agent!.told.keys, t, locale) })
@@ -87,22 +95,25 @@ export function IncidentCard({ host, incident, current, locale, t, now, busy, on
     body = agent!.reply?.text ?? null;
     if (state === "news") {
       primary = <Button variant="primary" busy={busy} iconStart={icons?.SendIcon} onClick={onAsk}>{t("Send to the agent", "Надіслати агенту")}</Button>;
-      quiet.push(<Button key="open" variant="ghost" onClick={open}>{t("Open the chat", "Відкрити чат")}</Button>);
+      quiet.push(chatButton("open", "ghost"));
     } else {
-      primary = <Button variant="primary" onClick={open}>{t("Open the chat", "Відкрити чат")}</Button>;
+      primary = chatButton("open", "primary");
       quiet.push(<Button key="again" variant="ghost" busy={busy} onClick={onAsk}>{t("Check again", "Перевірити ще раз")}</Button>);
     }
   }
 
+  if (agentId && agent?.sessionId) quiet.push(<Button key="agent" variant="ghost" onClick={openAgent}>{t("Open agent", "Відкрити агента")}</Button>);
+
   return <div className="pkg-monitoring-incident" data-state={state}>
     <div className="pkg-monitoring-thread" {...(tone ? { "data-tone": tone } : {})}>
+      {agent?.agentName && <p className="pkg-monitoring-thread-title">{agent.agentName}</p>}
       <p className="pkg-monitoring-thread-head"><span>{head}</span>{meta && <span className="ui-meta">{meta}</span>}</p>
       {body && <p className="pkg-monitoring-thread-body">{body}</p>}
       {state === "news" && <p className="pkg-monitoring-thread-news"><strong>{t("New since then:", "Нове відтоді:")}</strong> {newsText(news, locale, t)}</p>}
     </div>
-    {(primary || quiet.length > 0) && <div className="pkg-monitoring-incident-actions">
+    {(primary || quiet.some(Boolean)) && <div className="pkg-monitoring-incident-actions">
       {primary}
-      {quiet.length > 0 && <div className="pkg-monitoring-incident-quiet">{quiet}</div>}
+      {quiet.some(Boolean) && <div className="pkg-monitoring-incident-quiet">{quiet}</div>}
     </div>}
   </div>;
 }
