@@ -8,6 +8,7 @@ Object.assign(globalThis, {
   document: dom.document as unknown as Document,
 });
 Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configurable: true });
+Object.defineProperty(globalThis, "MutationObserver", { value: dom.MutationObserver, configurable: true });
 Object.defineProperty(globalThis, "requestAnimationFrame", {
   configurable: true,
   value: (callback: FrameRequestCallback) => {
@@ -153,10 +154,15 @@ test("shared menus focus, navigate, dismiss, and restore their trigger", async (
         key: "Escape", bubbles: true, cancelable: true,
       }));
     });
-    assert.equal(container.querySelector('[role="menu"]'), null);
-    assert.equal(document.activeElement, trigger);
+    assert.equal(!!container.querySelector('[role="menu"]'), false);
+    assert.ok(document.activeElement === trigger);
 
     await act(async () => { trigger.click(); });
+    // The person just used the menu, so a dialog that appears is its own.
+    await act(async () => {
+      container.querySelector('[role="menuitem"]')!
+        .dispatchEvent(new MouseEventCtor("pointerdown", { bubbles: true, cancelable: true }));
+    });
     const dialog = document.createElement("div");
     dialog.setAttribute("role", "dialog");
     const dialogButton = document.createElement("button");
@@ -176,8 +182,8 @@ test("shared menus focus, navigate, dismiss, and restore their trigger", async (
     await act(async () => {
       document.body.dispatchEvent(new MouseEventCtor("pointerdown", { bubbles: true, cancelable: true }));
     });
-    assert.equal(container.querySelector('[role="menu"]'), null);
-    assert.equal(document.activeElement, trigger);
+    assert.equal(!!container.querySelector('[role="menu"]'), false);
+    assert.ok(document.activeElement === trigger);
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
@@ -259,7 +265,7 @@ test("a menu closes on an outside press inside a host that stops press propagati
       other.dispatchEvent(new MouseEventCtor("pointerdown", { bubbles: true, cancelable: true }));
     });
     assert.equal(!!container.querySelector('[role="menu"]'), false, "the press closes the menu despite stopPropagation");
-    assert.equal(document.activeElement, trigger, "focus returns to the opener");
+    assert.ok(document.activeElement === trigger, "focus returns to the opener");
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
@@ -280,12 +286,41 @@ test("a menu closes when the window loses focus", async () => {
     assert.ok(container.querySelector('[role="menu"]'), "the menu is open before the window blurs");
     await act(async () => { dispatchWindowBlur(); });
     assert.equal(!!container.querySelector('[role="menu"]'), false, "a window blur dismisses the menu");
-    assert.equal(document.activeElement, trigger, "focus returns to the opener");
+    assert.ok(document.activeElement === trigger, "focus returns to the opener");
 
     // A closed menu must not keep a listener that reacts to later blurs.
     await act(async () => { trigger.click(); });
     await act(async () => { dispatchWindowBlur(); });
     assert.equal(!!container.querySelector('[role="menu"]'), false);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+test("a menu closes when an unrelated dialog appears over it", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(Harness)); });
+    const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Actions"]')!;
+    await act(async () => { trigger.click(); });
+    assert.ok(container.querySelector('[role="menu"]'));
+
+    // A hotkey-opened report sheet: no press or key inside the menu preceded it.
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const field = document.createElement("textarea");
+    dialog.append(field);
+    await act(async () => {
+      document.body.append(dialog);
+      field.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(!!container.querySelector('[role="menu"]'), false, "the menu does not float over an unrelated dialog");
+    assert.ok(document.activeElement === field, "closing the menu leaves focus on the dialog");
+    dialog.remove();
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();

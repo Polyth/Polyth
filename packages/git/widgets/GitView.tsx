@@ -28,7 +28,7 @@ import {
 } from "../../../apps/web/src/review/anchors.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { closeAllModules, openWorktreeSessionDialog, setGitBranch, setGitDiffPath, setUiError, startNewSession, useStore, getState, workspaceProjectId, workspaceSessionId, workspacePresentationKey } from "../../../apps/web/src/store.ts";
-import { diffStat } from "../../../apps/web/src/utils.ts";
+import { copyText, diffStat } from "../../../apps/web/src/utils.ts";
 import { setPaneLastResource } from "../../../apps/web/src/workspace/panePrefs.ts";
 import {
   PROJECT_PRESENTATION_HYDRATED_EVENT,
@@ -284,7 +284,7 @@ function CopyTextButton({ text, label }: { text: string; label: string }) {
     return () => window.clearTimeout(timer);
   }, [copied]);
   return <IconButton icon={copied ? CheckIcon : CopyIcon} size="sm" variant="ghost" label={label} onClick={() => {
-    void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined);
+    void copyText(text).then((ok) => { if (ok) setCopied(true); });
   }} />;
 }
 

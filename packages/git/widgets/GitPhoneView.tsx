@@ -48,6 +48,7 @@ import { createBranchDiffClient } from "./branchDiffClient.ts";
 import { fileStatKey } from "./ChangeList.tsx";
 import { setGitPrefs, type GitPrefs } from "./gitPrefs.ts";
 import { useLanding } from "./LandingBar.tsx";
+import { copyText } from "../../../apps/web/src/utils.ts";
 import type { DiffLineStats } from "./PendingChangesBar.tsx";
 import {
   commitStagePlan,
@@ -545,7 +546,7 @@ export default function GitPhoneView(props: GitPhoneViewProps) {
       { id: "show-staged", kind: "radio" as const, checked: file.staged, label: tr("gitphone.showStaged"), onSelect: () => openFile(fileChange.staged!) },
       "separator" as const,
     ] : []),
-    { id: "copy", label: tr("gitphone.copyPath"), icon: CopyIcon, onSelect: () => { void navigator.clipboard?.writeText(file.path).catch(() => undefined); } },
+    { id: "copy", label: tr("gitphone.copyPath"), icon: CopyIcon, onSelect: () => { void copyText(file.path); } },
     ...(fileEntry && !fileChange?.conflicted ? [{ id: "revert", label: tr("gitphone.revertFile"), detail: tr("gitphone.asksFirst"), icon: UndoIcon, danger: true, disabled: busy, onSelect: () => discardFile(fileEntry) }] : []),
   ];
 
@@ -705,7 +706,7 @@ export default function GitPhoneView(props: GitPhoneViewProps) {
             header={<div className="git-phone-branch-head">
               <div className="git-phone-branch-name">
                 <span className="mono" title={branchName}>{branchName}</span>
-                {status?.branch && <IconButton icon={CopyIcon} variant="ghost" label={tr("gitphone.copyBranch")} onClick={() => { void navigator.clipboard?.writeText(status.branch ?? "").catch(() => undefined); }} />}
+                {status?.branch && <IconButton icon={CopyIcon} variant="ghost" label={tr("gitphone.copyBranch")} onClick={() => { void copyText(status.branch ?? ""); }} />}
               </div>
               <p className="git-phone-branch-note ui-meta">
                 {[isolated && base ? tr("gitphone.basedOn", { base }) : "", trackingNote].filter(Boolean).join(" · ")}
